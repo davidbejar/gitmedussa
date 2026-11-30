@@ -33,3 +33,14 @@ Machine: Apple M1 Pro, macOS 27, Rust 1.100.1 (stable; `cargo` not on PATH, so e
 ## CI (GitHub Actions, PR #10)
 
 Round 1 passed for all three targets, both toolkits, no fixes needed. Windows ARM64 used the native hosted runner `windows-11-arm` (free for public repositories). Wall time per job: Windows x64 about 8 min, Windows ARM64 about 10 min, macOS about 8.5 min (macOS job started late: it sat in the queue for about 10 min). Windows apps were built, not run: nobody has yet started them on Windows, including in the Parallels ARM VM with virtualised graphics. That is the open question for the maintainer.
+
+## Windows: missing VCRUNTIME140.dll (2026-12-01)
+
+- Failure seen: in a clean Windows 11 ARM virtual machine (no Visual C++ redistributable), both `smoke-gpui.exe` and `smoke-slint.exe` (ARM64) refuse to start with "The code execution cannot proceed because VCRUNTIME140.dll was not found." Same cause for both toolkits, so it is not toolkit-specific: Rust's MSVC target links the C runtime dynamically by default.
+- Fix: `.cargo/config.toml` in each crate (`spikes/smoke-slint`, `spikes/smoke-gpui`) with `-C target-feature=+crt-static` for `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`. The workflow already runs cargo from inside each crate directory and sets no `RUSTFLAGS`, so the files apply. Neither crate had a `.cargo/config.toml` before, so nothing was merged. No toolkit needed the dynamic CRT; both stay static.
+- Check added: `spikes/tools/check_imports.py` (pefile) prints each Windows exe's imported DLLs in the CI log and fails the job if any VCRUNTIME*, MSVCP* or MSVCR* import is present. It reports `api-ms-win-crt-*`/`ucrtbase` imports.
+- Result (CI run 46473228913, Windows x64 and ARM64 jobs green): no VCRUNTIME/MSVCP imports, and no UCRT imports at all in any of the four exes.
+  - smoke-slint (x64 and ARM64 identical): ADVAPI32, KERNEL32, USER32, api-ms-win-core-synch-l1-2-0, api-ms-win-core-winrt-error-l1-1-0, bcryptprimitives, combase, comctl32, dwmapi, dwrite, gdi32, imm32, kernel32, ntdll, ole32, oleaut32, opengl32, shell32, shlwapi, uiautomationcore, user32, uxtheme.
+  - smoke-gpui (x64 and ARM64 identical): KERNEL32, USERENV, advapi32, api-ms-win-core-synch-l1-2-0, api-ms-win-core-winrt-error-l1-1-0, api-ms-win-core-winrt-l1-1-0, api-ms-win-shcore-scaling-l1-1-1, bcryptprimitives, combase, comctl32, d3d11, dcomp, dwmapi, dwrite, dxgi, gdi32, icuuc, imm32, kernel32, ntdll, ole32, oleaut32, shell32, uiautomationcore, user32, winmm.
+- Sizes (bytes / KiB). ARM64 before: smoke-gpui 9,750 KB, smoke-slint 10,437 KB. ARM64 after: smoke-gpui 10,121,216 (9,884 KiB), smoke-slint 10,821,120 (10,567 KiB). x64 after: smoke-gpui 11,649,536 (11,377 KiB), smoke-slint 12,111,360 (11,827 KiB); x64 before not recorded. The static CRT added about 130 KiB per exe on ARM64.
+- Not verified: that the exes now start in the clean VM. That needs the maintainer to run the new artifacts.
