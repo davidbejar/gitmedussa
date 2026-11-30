@@ -1,0 +1,70 @@
+name: Spike smoke test
+
+on:
+  pull_request:
+    paths:
+      - "spikes/**"
+      - ".github/workflows/spike-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.artifact }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - artifact: smoke-macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            ext: ""
+          - artifact: smoke-windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: ".exe"
+          - artifact: smoke-windows-arm64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            ext: ".exe"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust target
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+          rustup default stable
+          rustc --version
+      - name: Build Slint
+        id: slint
+        continue-on-error: true
+        shell: bash
+        working-directory: spikes/smoke-slint
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Build GPUI
+        id: gpui
+        continue-on-error: true
+        shell: bash
+        working-directory: spikes/smoke-gpui
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Collect binaries
+        shell: bash
+        run: |
+          mkdir -p out
+          cp spikes/smoke-slint/target/${{ matrix.target }}/release/smoke-slint${{ matrix.ext }} out/ || true
+          cp spikes/smoke-gpui/target/${{ matrix.target }}/release/smoke-gpui${{ matrix.ext }} out/ || true
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: out/
+          if-no-files-found: error
+      - name: Fail if a toolkit failed
+        if: steps.slint.outcome == 'failure' || steps.gpui.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "slint=${{ steps.slint.outcome }} gpui=${{ steps.gpui.outcome }}"
+          exit 1
