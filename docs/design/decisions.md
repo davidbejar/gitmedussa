@@ -38,6 +38,7 @@ The roadmap will split this into iterations; this is the whole intended surface.
 | Design review format | Interactive HTML mockup, iterated until approved. It is a design prototype and implies nothing about the final technology. | 2026-11-30 |
 | Main window | The main window mockup (tabs, toolbar, left panel, commit graph, right panel, palette and typeface) is approved as the look and feel. | 2026-11-30 |
 | Logo | Approved: concept D. A green Medusa face (curved inverted triangle, almond eyes, no mouth) with five multicolour snake-lanes rising upward, pink and blue crossing and swapping places, each ending in a small snake head in its lane colour with a forked tongue. Wordmark: "git" in green, "Medussa" in bold white (Inter). Artwork: [docs/design/logo](logo/). | 2026-11-30 |
+| Screens and interactions | The mockups of the right-click and drag-and-drop menus, the diff view (unified, split, inline, word-level), file history and blame, the merge conflict tool, interactive rebase, and the fuzzy finder and command palette are approved as designed. The blame file view is left as drawn; panel widths are tuned in the real application. Sources: [docs/design/mockup](mockup/). | 2026-11-30 |
 | Commit menu | "Edit commit message" stays in the commit and branch menus, as in the original. | 2026-11-30 |
 
 The mockup sources are in [docs/design/mockup](mockup/).
@@ -56,4 +57,3 @@ The maintainer's brief, verbatim:
 
 - Language, frameworks and architecture: decided after the design round.
 - Roadmap and the content of the first iterations.
-- Mockups awaiting the maintainer's review: context menus, diff, file history and blame, merge tool, interactive rebase, fuzzy finder.

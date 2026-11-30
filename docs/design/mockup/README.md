@@ -13,12 +13,12 @@ page kept by the maintainer.
 | `Main.dc.html` | Main window: tabs, toolbar, left panel, commit graph, right panel | Approved |
 | `Logo-D.dc.html` | Logo, concept D with bold wordmark | Approved |
 | `Logo-A.dc.html`, `Logo-B.dc.html`, `Logo-E.dc.html`, `Logo-F.dc.html` | Earlier logo concepts and wordmark alternatives | Not chosen, kept for the record |
-| `Menus.dc.html` | Right-click and drag-and-drop menus | Awaiting review |
-| `Diff.dc.html` | Diff view: unified, split, inline, word-level | Awaiting review |
-| `History.dc.html` | File history and blame | Awaiting review |
-| `MergeTool.dc.html` | Merge conflict tool | Awaiting review |
-| `Rebase.dc.html` | Interactive rebase | Awaiting review |
-| `Finder.dc.html` | Fuzzy finder and command palette | Awaiting review |
+| `Menus.dc.html` | Right-click and drag-and-drop menus | Approved |
+| `Diff.dc.html` | Diff view: unified, split, inline, word-level | Approved |
+| `History.dc.html` | File history and blame | Approved |
+| `MergeTool.dc.html` | Merge conflict tool | Approved |
+| `Rebase.dc.html` | Interactive rebase | Approved |
+| `Finder.dc.html` | Fuzzy finder and command palette | Approved |
 
 All repositories, people, commits and code shown in the mockup are fictional sample data. The
 mockup is a design prototype and implies nothing about the technology gitMedussa will be built
