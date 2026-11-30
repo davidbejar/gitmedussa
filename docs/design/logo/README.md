@@ -11,5 +11,6 @@ graph.
 
 ![gitMedussa mark](gitmedussa-mark.svg)
 
-The marks are drawn for a dark background (`#16181d`); the eyes use that colour. Wordmark: "git"
-in green `#35d39a`, "Medussa" in white `#e6e8ec`, Inter extra bold.
+The marks are drawn for a dark background. The eyes are filled with the background colour:
+`#16181d` in the full mark, and `#20242b` (the app-icon tile colour) in the two small versions.
+Wordmark: "git" in green `#35d39a`, "Medussa" in white `#e6e8ec`, Inter extra bold.
