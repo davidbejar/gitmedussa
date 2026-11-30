@@ -43,6 +43,8 @@ every Claude Code session here.
   sensitive code (credentials, SSH keys, tokens, and destructive Git operations such as hard
   reset, force push and discard), written tests first and reviewed by a second, independent
   subagent.
+- **Never commit to main.** Every change, documentation included, is made on a branch and reaches
+  main only through a pull request that the maintainer merges. This is the only way to work here.
 - **The maintainer releases.** Never merge, tag, publish or open the next pull request without an
   explicit instruction, including when the maintainer is away.
 
