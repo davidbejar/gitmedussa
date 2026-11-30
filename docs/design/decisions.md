@@ -1,0 +1,54 @@
+# Design decisions
+
+Decisions taken by the maintainer during the design round interviews. This file is the source for
+every design and build brief. A decision changes only when the maintainer says so, and the change
+is recorded here.
+
+Background research: [early GitKraken features and design](../research/early-gitkraken-features-and-design.md).
+
+## Product
+
+| Topic | Decision | Date |
+|---|---|---|
+| Name | gitMedussa. The double "s" is intentional. | 2026-11-30 |
+| Platforms | Windows and macOS. Linux carries no weight in decisions. | 2026-11-30 |
+| Licence | GPL-3.0, public repository. | 2026-11-30 |
+| Performance target | Lightning fast at roughly 100,000 commits and hundreds of branches. | 2026-11-30 |
+| Most valued capabilities | Multi-branch commit graph; right-click commit actions; diff, blame and file history; drag-and-drop branch actions. | 2026-11-30 |
+
+## Feature vision
+
+The roadmap will split this into iterations; this is the whole intended surface.
+
+| Topic | Decision | Date |
+|---|---|---|
+| Base scope | The 2016 core of early GitKraken plus its 2016 to 2017 refinements. Core: commit graph, right-click menus, drag-and-drop, staging by file, hunk and line, diff, file history and blame, stash, merge conflict tool, undo and redo. Refinements: fuzzy finder and command palette, tree view, branch folders, left-panel filter, multi-select, commit search. | 2026-11-30 |
+| Later-era extras included | Repository tabs; split and inline diff modes; word-level diff; interactive rebase. | 2026-11-30 |
+| Not in the vision | Git Flow, submodules, Git LFS, Git hooks, profiles. | 2026-11-30 |
+| Integrations | Pure Git with no accounts or sign-in: any remote through the user's existing Git credentials and SSH keys. Hosting integration (pull requests and similar) is a later roadmap item. | 2026-11-30 |
+
+## Look and feel
+
+| Topic | Decision | Date |
+|---|---|---|
+| Visual style | Faithful in spirit to early GitKraken, modernised: same layout, graph style and mood, redrawn with a present-day finish and our own palette, typeface and icon set. | 2026-11-30 |
+| Themes | Dark only. | 2026-11-30 |
+| Graph row | Early style (branch labels, graph with avatar nodes, message, relative date) by default; author, date and SHA columns can be switched on. | 2026-11-30 |
+| Brand assets | gitMedussa's own. GitKraken's name, logo, mascot, icons and images are never used. | 2026-11-30 |
+| Design review format | Interactive HTML mockup, iterated until approved. It is a design prototype and implies nothing about the final technology. | 2026-11-30 |
+
+### Logo
+
+The maintainer's brief, verbatim:
+
+> the icon wuold be a Medussa, the greek mythological creature, so where gitkraken has a kraken
+> with many legs, gitMedussa has a medussa with many snakes like the legs of the kraken... the
+> snakes, yet will have to look like going upwards as oposed as in all directions as it is
+> typicaly decipted, and as oposed as going downwards in the kraken of gitkraken, but the idea is
+> to resemble the branches graphically, like in gitkraken
+
+## Open
+
+- Language, frameworks and architecture: decided after the design round.
+- Roadmap and the content of the first iterations.
+- Logo concept, palette and typeface: under review in the design mockup.
