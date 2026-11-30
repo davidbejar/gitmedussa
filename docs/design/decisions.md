@@ -36,6 +36,8 @@ The roadmap will split this into iterations; this is the whole intended surface.
 | Graph row | Early style (branch labels, graph with avatar nodes, message, relative date) by default; author, date and SHA columns can be switched on. | 2026-11-30 |
 | Brand assets | gitMedussa's own. GitKraken's name, logo, mascot, icons and images are never used. | 2026-11-30 |
 | Design review format | Interactive HTML mockup, iterated until approved. It is a design prototype and implies nothing about the final technology. | 2026-11-30 |
+| Main window | The main window mockup (tabs, toolbar, left panel, commit graph, right panel, palette and typeface) is approved as the look and feel. | 2026-11-30 |
+| Logo direction | Concept D: a green Medusa face with five multicolour snake-lanes rising upward, pink and blue crossing, small snake heads in the lane colours; wordmark with "git" in green and "Medussa" in bold white. Details still being refined. | 2026-11-30 |
 
 ### Logo
 
@@ -51,4 +53,5 @@ The maintainer's brief, verbatim:
 
 - Language, frameworks and architecture: decided after the design round.
 - Roadmap and the content of the first iterations.
-- Logo concept, palette and typeface: under review in the design mockup.
+- Final logo artwork: concept D is being refined in the design mockup.
+- Mockups still to come: context menus, diff, file history and blame, merge tool, interactive rebase.
