@@ -62,6 +62,13 @@ jobs:
           name: ${{ matrix.artifact }}
           path: out/
           if-no-files-found: error
+      - name: Verify no VC++ runtime dependency (Windows)
+        if: runner.os == 'Windows' && steps.slint.outcome == 'success' && steps.gpui.outcome == 'success'
+        shell: bash
+        run: |
+          python -m pip install pefile
+          python spikes/tools/check_imports.py out/smoke-slint.exe out/smoke-gpui.exe
+          ls -l out
       - name: Fail if a toolkit failed
         if: steps.slint.outcome == 'failure' || steps.gpui.outcome == 'failure'
         shell: bash
