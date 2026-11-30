@@ -1,9 +1,29 @@
-# gitMedussa
+<p align="center">
+  <img src="docs/design/logo/gitmedussa-mark.svg" alt="gitMedussa logo: a green Medusa face with five coloured snakes rising like branch lanes" width="160">
+</p>
 
-A light, fast and beautiful Git client for Windows and macOS, built around a visual commit graph.
+<h1 align="center">gitMedussa</h1>
 
-> **Status: design phase.** There is no application code yet. The project is currently agreeing
-> its features, look and feel; architecture and technology choices come after that.
+<p align="center">
+  A light, fast and beautiful Git client for Windows and macOS, built around a visual commit graph.
+</p>
+
+> **Status: choosing the UI toolkit.** There is no application code yet. The design round is
+> finished and the first technology decisions are made; two candidate UI toolkits are now being
+> compared with small measured prototypes.
+
+## Where the project stands
+
+- **Research** on the early GitKraken interface: done.
+- **Design** of the main window, menus, diff, file history and blame, merge tool, interactive
+  rebase and fuzzy finder: approved. See the [design decisions](docs/design/decisions.md) and the
+  [mockup sources](docs/design/mockup/README.md).
+- **Technology**, decided so far: a core written in Rust; the Git already installed on the
+  machine does the Git work, nothing is bundled; first releases are unsigned builds for Apple
+  Silicon Macs and for Windows on x64 and ARM64. The research behind this is in
+  [docs/research/desktop-git-client-stack-options.md](docs/research/desktop-git-client-stack-options.md).
+- **UI toolkit**: not chosen yet. GPUI and Slint are being compared.
+- **Roadmap**: follows the toolkit choice.
 
 ## Why
 
@@ -30,13 +50,17 @@ Priorities, in order:
 - Repository tabs, a fuzzy finder and commit search
 - Pure Git: works with any remote using your existing credentials, with no account or sign-in
 
-The roadmap and the content of the first releases are not decided yet.
+The interface is dark only. The roadmap and the content of the first releases are not decided yet.
 
 ## Inspiration
 
 gitMedussa is inspired by the early, free versions of GitKraken (2016 to 2017). The research
 behind that is in
 [docs/research/early-gitkraken-features-and-design.md](docs/research/early-gitkraken-features-and-design.md).
+
+The name and the logo follow the same idea: where GitKraken has a kraken, gitMedussa has a Medusa
+whose snakes rise upward like the branch lanes of a commit graph. The artwork is in
+[docs/design/logo](docs/design/logo/).
 
 gitMedussa is an independent project. It is not affiliated with or endorsed by GitKraken or its
 makers, and uses none of their code or assets.
