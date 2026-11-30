@@ -1,0 +1,911 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gitMedussa interactive rebase</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#16181d}
+a{color:#4c8dff}a:hover{color:#8fb3ff}
+.gm-root *{box-sizing:border-box}
+.gm-root button{font-family:inherit}
+.gm-root ::placeholder{color:#9aa3b2;opacity:1}
+.gm-root button:focus-visible,.gm-root input:focus-visible,.gm-root textarea:focus-visible{outline:2px solid #35d39a;outline-offset:-2px}
+.gm-tool{appearance:none;border:0;background:transparent;color:#e6e8ec;cursor:pointer;border-radius:8px;transition:background-color .12s}
+.gm-tool:hover{background:#2c313a}
+.gm-tool:disabled{opacity:.42;cursor:default;background:transparent}
+.gm-ghost{appearance:none;border:0;background:transparent;color:inherit;cursor:pointer;transition:background-color .12s}
+.gm-ghost:hover{box-shadow:inset 0 0 0 999px rgba(255,255,255,.05)}
+.gm-ghost:disabled{cursor:default;box-shadow:none}
+.gm-file{appearance:none;border:0;background:transparent;color:#e6e8ec;cursor:pointer;text-align:left;font:inherit}
+.gm-file:hover{box-shadow:inset 0 0 0 999px rgba(255,255,255,.05)}
+.gm-scroll::-webkit-scrollbar{width:10px;height:10px}
+.gm-scroll::-webkit-scrollbar-thumb{background:#2e333c;border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+.gm-scroll::-webkit-scrollbar-track{background:transparent}
+.rb-pill{appearance:none;border:1px solid transparent;background:transparent;color:#c3c8d1;cursor:pointer;font:inherit;font-size:11.5px;transition:background-color .12s}
+.rb-pill:hover{background:#2c313a;color:#e6e8ec}
+.rb-handle{cursor:grab}
+@media (max-width:1180px){.gm-right{width:330px!important;flex-basis:330px!important}}
+@media (max-width:920px){.gm-left{display:none!important}.gm-toolbar{grid-template-columns:minmax(0,1fr)!important;justify-items:center}}
+@media (max-width:720px){.gm-root{height:auto!important}.gm-main{flex-direction:column!important}.rb-center{flex:0 0 auto!important}.gm-right{width:100%!important;flex-basis:auto!important;border-left:0!important;border-top:1px solid #2e333c}.gm-search{width:100%!important}}
+</style>
+</helmet>
+<div class="gm-root" style="height: 100vh; min-height: 640px; display: flex; flex-direction: column; background: #16181d; color: #e6e8ec; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 13px; line-height: 1.4; overflow: hidden; -webkit-font-smoothing: antialiased">
+
+  <div role="tablist" aria-label="Open repositories" style="display: flex; align-items: flex-end; gap: 2px; height: 40px; padding: 0 8px; background: #16181d; flex: 0 0 auto; overflow-x: auto">
+    <sc-for list="{{tabs}}" as="tab" hint-placeholder-count="3">
+      <div style="display: flex; align-items: center; height: 34px; border-radius: 8px 8px 0 0; background: {{tab.bg}}; box-shadow: {{tab.shadow}}; flex: 0 0 auto">
+        <button type="button" role="tab" class="gm-ghost" aria-selected="{{tab.selected}}" onClick="{{tab.pick}}" style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 4px 0 14px; border-radius: 8px 0 0 0; color: {{tab.fg}}; font-size: 13px; font-weight: {{tab.weight}}; background: transparent">
+          <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.7px; stroke-linecap: round; stroke-linejoin: round"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H18v15H6.5A1.5 1.5 0 0 0 5 19.5z"></path><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H18"></path></svg>
+          <span style="white-space: nowrap">{{tab.name}}</span>
+        </button>
+        <button type="button" class="gm-ghost" aria-label="Close {{tab.name}}" style="display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: 0 8px 0 4px; border-radius: 6px; color: #9aa3b2">
+          <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+        </button>
+      </div>
+    </sc-for>
+    <button type="button" class="gm-ghost" aria-label="Open a repository in a new tab" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: 0 0 3px 4px; border-radius: 7px; color: #9aa3b2; flex: 0 0 auto">
+      <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round"><path d="M12 5v14M5 12h14"></path></svg>
+    </button>
+  </div>
+
+  <div class="gm-toolbar" style="display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; min-height: 60px; padding: 6px 12px; background: #20242b; border-bottom: 1px solid #2e333c; flex: 0 0 auto">
+    <div style="display: flex; align-items: center; min-width: 0">
+      <button type="button" class="gm-ghost" aria-label="Checked-out branch {{headName}}, switch branch" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px; border-radius: 8px; min-width: 0; max-width: 100%">
+        <span style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 7px; background: #2c313a; color: {{headColor}}; flex: 0 0 auto">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.9px; stroke-linecap: round; stroke-linejoin: round"><circle cx="6" cy="5" r="2.2"></circle><circle cx="6" cy="19" r="2.2"></circle><circle cx="18" cy="7" r="2.2"></circle><path d="M6 7.2v9.6"></path><path d="M18 9.2c0 5-6 4.4-11.2 8.2"></path></svg>
+        </span>
+        <span style="display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.25">
+          <span style="font-size: 11px; color: #9aa3b2">lumen-notes</span>
+          <span style="font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px">{{headName}}</span>
+        </span>
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M6 9l6 6 6-6"></path></svg>
+      </button>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: center">
+      <button type="button" class="gm-tool" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 54px; height: 46px">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><path d="M9 14 4 9l5-5"></path><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path></svg>
+        <span style="font-size: 11px; color: #9aa3b2">Undo</span>
+      </button>
+      <button type="button" class="gm-tool" disabled="{{ true }}" aria-label="Redo, nothing to redo" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 54px; height: 46px">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><path d="M15 14l5-5-5-5"></path><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"></path></svg>
+        <span style="font-size: 11px; color: #9aa3b2">Redo</span>
+      </button>
+      <span aria-hidden="true" style="width: 1px; height: 26px; background: #2e333c; margin: 0 6px"></span>
+      <div style="display: flex; align-items: stretch">
+        <button type="button" class="gm-tool" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 50px; height: 46px; border-radius: 8px 0 0 8px">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><path d="M12 3v11"></path><path d="M7.5 9.5 12 14l4.5-4.5"></path><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"></path></svg>
+          <span style="font-size: 11px; color: #9aa3b2">Pull</span>
+        </button>
+        <button type="button" class="gm-tool" aria-label="Pull options" style="display: flex; align-items: center; justify-content: center; width: 18px; height: 46px; border-radius: 0 8px 8px 0; color: #9aa3b2">
+          <svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.6px; stroke-linecap: round; stroke-linejoin: round"><path d="M6 9l6 6 6-6"></path></svg>
+        </button>
+      </div>
+      <button type="button" class="gm-tool" style="position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 54px; height: 46px">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><path d="M12 15V4"></path><path d="M7.5 8.5 12 4l4.5 4.5"></path><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"></path></svg>
+        <span style="font-size: 11px; color: #9aa3b2">Push</span>
+        <span aria-label="1 commit to push" style="position: absolute; top: 3px; right: 9px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: #4c8dff; color: #0f1420; font-size: 10px; font-weight: 700; line-height: 15px; text-align: center">1</span>
+      </button>
+      <span aria-hidden="true" style="width: 1px; height: 26px; background: #2e333c; margin: 0 6px"></span>
+      <button type="button" class="gm-tool" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 54px; height: 46px">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><circle cx="6" cy="5" r="2.2"></circle><circle cx="6" cy="19" r="2.2"></circle><circle cx="18" cy="7" r="2.2"></circle><path d="M6 7.2v9.6"></path><path d="M18 9.2c0 5-6 4.4-11.2 8.2"></path></svg>
+        <span style="font-size: 11px; color: #9aa3b2">Branch</span>
+      </button>
+      <button type="button" class="gm-tool" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 54px; height: 46px">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><path d="M4 13h4.2l1.6 2.6h4.4l1.6-2.6H20v6a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"></path><path d="M12 3v7.5"></path><path d="M8.8 7.5 12 10.7l3.2-3.2"></path></svg>
+        <span style="font-size: 11px; color: #9aa3b2">Stash</span>
+      </button>
+      <button type="button" class="gm-tool" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 54px; height: 46px">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><path d="M4 13h4.2l1.6 2.6h4.4l1.6-2.6H20v6a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"></path><path d="M12 10.5V3"></path><path d="M8.8 6.2 12 3l3.2 3.2"></path></svg>
+        <span style="font-size: 11px; color: #9aa3b2">Pop</span>
+      </button>
+    </div>
+
+    <div style="display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0">
+      <label class="gm-search" style="position: relative; display: flex; align-items: center; width: 240px; min-width: 0">
+        <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="position: absolute; left: 10px; fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round"><circle cx="11" cy="11" r="6.5"></circle><path d="M20 20l-4.2-4.2"></path></svg>
+        <input id="gm-commit-search" type="search" aria-label="Search commits" placeholder="Search commits" onChange="{{onQuery}}" style="appearance: none; width: 100%; height: 32px; padding: 0 10px 0 32px; border-radius: 8px; border: 1px solid #2e333c; background: #16181d; color: #e6e8ec; font: inherit; font-size: 13px">
+      </label>
+      <button type="button" class="gm-tool" aria-label="Settings" style="display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; color: #e6e8ec; flex: 0 0 auto">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><circle cx="12" cy="12" r="3"></circle><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8"></path><circle cx="12" cy="12" r="6.6"></circle></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="gm-main" style="display: flex; flex: 1 1 auto; min-height: 0">
+
+    <nav class="gm-left" aria-label="References" style="width: 240px; flex: 0 0 240px; display: flex; flex-direction: column; min-height: 0; background: #1e2128; border-right: 1px solid #2e333c">
+      <div style="padding: 10px 10px 8px">
+        <label style="position: relative; display: flex; align-items: center">
+          <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="position: absolute; left: 9px; fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round"><path d="M4 6h16M7 12h10M10 18h4"></path></svg>
+          <input id="gm-ref-filter" type="search" aria-label="Filter branches, stashes and tags" placeholder="Filter" onChange="{{onFilter}}" style="appearance: none; width: 100%; height: 30px; padding: 0 10px 0 30px; border-radius: 7px; border: 1px solid #2e333c; background: #16181d; color: #e6e8ec; font: inherit; font-size: 12.5px">
+        </label>
+      </div>
+      <div class="gm-scroll" style="flex: 1 1 auto; overflow-y: auto; padding-bottom: 12px">
+        <sc-for list="{{sections}}" as="sec" hint-placeholder-count="4">
+          <div style="display: flex; flex-direction: column">
+            <button type="button" class="gm-ghost" aria-expanded="{{sec.open}}" onClick="{{sec.toggle}}" style="display: flex; align-items: center; gap: 7px; width: 100%; height: 32px; padding: 0 10px 0 8px; color: #e6e8ec; text-align: left; border-top: 1px solid #262a32">
+              <sc-if value="{{sec.open}}" hint-placeholder-val="{{ true }}">
+                <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M6 9l6 6 6-6"></path></svg>
+              </sc-if>
+              <sc-if value="{{sec.closed}}" hint-placeholder-val="{{ false }}">
+                <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M9 6l6 6-6 6"></path></svg>
+              </sc-if>
+              <sc-if value="{{sec.iLocal}}" hint-placeholder-val="{{ false }}">
+                <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V15H5z"></path><path d="M2.5 18.5h19"></path></svg>
+              </sc-if>
+              <sc-if value="{{sec.iRemote}}" hint-placeholder-val="{{ false }}">
+                <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.4a3.6 3.6 0 0 0 1.4 7.1z"></path></svg>
+              </sc-if>
+              <sc-if value="{{sec.iStash}}" hint-placeholder-val="{{ false }}">
+                <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 4.5h17v4h-17z"></path><path d="M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5"></path><path d="M10 12.5h4"></path></svg>
+              </sc-if>
+              <sc-if value="{{sec.iTag}}" hint-placeholder-val="{{ false }}">
+                <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 12V4.5a1 1 0 0 1 1-1H12l8.5 8.5-8.5 8.5z"></path><circle cx="8" cy="8" r="1.3"></circle></svg>
+              </sc-if>
+              <span style="flex: 1 1 auto; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; color: #e6e8ec">{{sec.title}}</span>
+              <span style="min-width: 22px; height: 18px; padding: 0 6px; border-radius: 9px; background: #2c313a; color: #e6e8ec; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center">{{sec.count}}</span>
+            </button>
+            <sc-if value="{{sec.open}}" hint-placeholder-val="{{ true }}">
+              <div style="display: flex; flex-direction: column; padding: 2px 0 8px">
+                <sc-for list="{{sec.items}}" as="it" hint-placeholder-count="3">
+                  <sc-if value="{{it.isGroup}}" hint-placeholder-val="{{ false }}">
+                    <div style="display: flex; align-items: center; gap: 7px; height: 26px; padding-left: {{it.indent}}px; padding-right: 10px; color: #9aa3b2; font-size: 12.5px">
+                      <sc-if value="{{it.gRemote}}" hint-placeholder-val="{{ false }}">
+                        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.4a3.6 3.6 0 0 0 1.4 7.1z"></path></svg>
+                      </sc-if>
+                      <sc-if value="{{it.gFolder}}" hint-placeholder-val="{{ false }}">
+                        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.2l2 2H19A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"></path></svg>
+                      </sc-if>
+                      <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{it.name}}</span>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{it.isRef}}" hint-placeholder-val="{{ true }}">
+                    <button type="button" class="gm-file" onClick="{{it.select}}" title="{{it.full}}" style="display: flex; align-items: center; gap: 7px; width: 100%; height: 26px; padding-left: {{it.indent}}px; padding-right: 10px; background: {{it.bg}}; font-size: 12.5px; font-weight: {{it.weight}}">
+                      <sc-if value="{{it.kBranch}}" hint-placeholder-val="{{ true }}">
+                        <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><circle cx="6" cy="5" r="2.2"></circle><circle cx="6" cy="19" r="2.2"></circle><circle cx="18" cy="7" r="2.2"></circle><path d="M6 7.2v9.6"></path><path d="M18 9.2c0 5-6 4.4-11.2 8.2"></path></svg>
+                      </sc-if>
+                      <sc-if value="{{it.kTag}}" hint-placeholder-val="{{ false }}">
+                        <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 12V4.5a1 1 0 0 1 1-1H12l8.5 8.5-8.5 8.5z"></path><circle cx="8" cy="8" r="1.3"></circle></svg>
+                      </sc-if>
+                      <sc-if value="{{it.kStash}}" hint-placeholder-val="{{ false }}">
+                        <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 4.5h17v4h-17z"></path><path d="M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5"></path><path d="M10 12.5h4"></path></svg>
+                      </sc-if>
+                      <span style="flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{it.name}}</span>
+                      <sc-if value="{{it.hasAhead}}" hint-placeholder-val="{{ false }}">
+                        <span title="{{it.aheadTitle}}" style="display: flex; align-items: center; gap: 2px; color: #9aa3b2; font-size: 11px; font-weight: 500; flex: 0 0 auto">
+                          <svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.6px; stroke-linecap: round; stroke-linejoin: round"><path d="M12 19V5M6.5 10.5 12 5l5.5 5.5"></path></svg>{{it.ahead}}
+                        </span>
+                      </sc-if>
+                      <sc-if value="{{it.head}}" hint-placeholder-val="{{ false }}">
+                        <svg width="14" height="14" viewBox="0 0 24 24" role="img" aria-label="Checked out" style="fill: none; stroke: {{accent}}; stroke-width: 2.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 12.5l4.5 4.5L19 7"></path></svg>
+                      </sc-if>
+                    </button>
+                  </sc-if>
+                </sc-for>
+                <sc-if value="{{sec.empty}}" hint-placeholder-val="{{ false }}">
+                  <div style="padding: 4px 12px 4px 30px; color: #9aa3b2; font-size: 12px">No matches</div>
+                </sc-if>
+              </div>
+            </sc-if>
+          </div>
+        </sc-for>
+      </div>
+    </nav>
+
+    <section class="rb-center" aria-label="Interactive rebase" style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; background: #1a1d23">
+
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 20px; padding: 14px 16px 12px 20px; border-bottom: 1px solid #2e333c; flex: 0 0 auto">
+        <div style="display: flex; flex-direction: column; gap: 6px; flex: 1 1 380px; min-width: 0">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px">
+            <h1 style="margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; white-space: nowrap">Interactive rebase</h1>
+            <span style="display: flex; align-items: center; gap: 8px; min-width: 0">
+              <span title="feature/offline-sync (checked out)" style="display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 5px; min-width: 0; background: #a56bff; border: 1px solid #a56bff; color: #11141a; font-size: 11.5px; font-weight: 700">
+                <svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 3.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 12.5l4.5 4.5L19 7"></path></svg>
+                <span style="white-space: nowrap">feature/offline-sync</span>
+              </span>
+              <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+              <span style="font-size: 12.5px; color: #9aa3b2">onto</span>
+              <span title="develop (local and origin)" style="display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 5px; min-width: 0; background: rgba(76, 141, 255, 0.16); border: 1px solid rgba(76, 141, 255, 0.55); color: #e6e8ec; font-size: 11.5px; font-weight: 500">
+                <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V15H5z"></path><path d="M2.5 18.5h19"></path></svg>
+                <span style="white-space: nowrap">develop</span>
+              </span>
+            </span>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12.5px">
+            <span style="color: #e6e8ec; font-variant-numeric: tabular-nums">{{summary}}</span>
+            <span style="color: #9aa3b2">{{becomes}}</span>
+          </div>
+          <sc-if value="{{hasIssue}}" hint-placeholder-val="{{ false }}">
+            <div role="alert" style="display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: {{issueColor}}">
+              <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M12 4 2.8 19.5h18.4z"></path><path d="M12 10v4.2M12 17.2v.1"></path></svg>
+              <span>{{issue}}</span>
+            </div>
+          </sc-if>
+          <sc-if value="{{started}}" hint-placeholder-val="{{ false }}">
+            <div role="status" style="display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: #e6e8ec">
+              <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: {{accent}}; stroke-width: 2.6px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 12.5l4.5 4.5L19 7"></path></svg>
+              <span>{{doneText}}</span>
+            </div>
+          </sc-if>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-top: 2px">
+          <button type="button" class="gm-ghost" onClick="{{cancel}}" style="height: 32px; padding: 0 14px; border-radius: 8px; border: 1px solid #3a404b; color: #e6e8ec; font-size: 13px; font-weight: 500">Cancel</button>
+          <button type="button" disabled="{{startDisabled}}" onClick="{{start}}" style="appearance: none; height: 32px; padding: 0 16px; border: 0; border-radius: 8px; background: {{startBg}}; color: {{startFg}}; font: inherit; font-size: 13px; font-weight: 600; cursor: {{startCursor}}; white-space: nowrap">{{startLabel}}</button>
+        </div>
+      </div>
+
+      <div class="gm-scroll" style="flex: 1 1 auto; min-height: 0; overflow: auto">
+        <div style="min-width: 720px">
+          <div style="position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: 24px 290px minmax(0, 1fr) 72px 68px; align-items: center; height: 30px; padding: 0 12px 0 8px; background: #1a1d23; border-bottom: 1px solid #2e333c; color: #9aa3b2; font-size: 11.5px; font-weight: 600">
+            <span></span>
+            <span style="padding-left: 4px">Action</span>
+            <span style="display: flex; align-items: center; gap: 5px; padding-left: 12px">
+              Commit, oldest first
+              <svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.6px; stroke-linecap: round; stroke-linejoin: round"><path d="M12 5v14M6.5 13.5 12 19l5.5-5.5"></path></svg>
+            </span>
+            <span style="padding-left: 8px">SHA</span>
+            <span style="text-align: right">Order</span>
+          </div>
+          <ol aria-label="Commits to rebase, oldest first" style="list-style: none; margin: 0; padding: 4px 0 12px">
+            <sc-for list="{{rows}}" as="row" hint-placeholder-count="6">
+              <li style="display: grid; grid-template-columns: 24px 290px minmax(0, 1fr) 72px 68px; align-items: center; height: 58px; padding: 0 12px 0 8px; background: {{row.bg}}; border-bottom: 1px solid {{row.divider}}">
+                <span class="rb-handle" title="Drag to reorder" style="display: flex; align-items: center; justify-content: center; height: 100%; color: #9aa3b2">
+                  <svg width="12" height="16" viewBox="0 0 12 16" aria-hidden="true" style="fill: currentColor"><circle cx="3.5" cy="3" r="1.4"></circle><circle cx="8.5" cy="3" r="1.4"></circle><circle cx="3.5" cy="8" r="1.4"></circle><circle cx="8.5" cy="8" r="1.4"></circle><circle cx="3.5" cy="13" r="1.4"></circle><circle cx="8.5" cy="13" r="1.4"></circle></svg>
+                </span>
+                <div role="group" aria-label="{{row.groupLabel}}" style="display: flex; align-items: center; gap: 2px; width: max-content; padding: 2px; border-radius: 8px; background: #1e2128; border: 1px solid #2e333c">
+                  <sc-for list="{{row.acts}}" as="act" hint-placeholder-count="5">
+                    <button type="button" class="rb-pill" aria-pressed="{{act.on}}" onClick="{{act.pick}}" style="height: 24px; padding: 0 8px; border-radius: 6px; background: {{act.bg}}; border-color: {{act.border}}; color: {{act.fg}}; font-weight: {{act.weight}}">{{act.label}}</button>
+                  </sc-for>
+                </div>
+                <div style="position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; height: 100%; padding-left: {{row.indent}}px">
+                  <sc-if value="{{row.tucked}}" hint-placeholder-val="{{ false }}">
+                    <span aria-hidden="true" style="position: absolute; left: 12px; top: {{row.connTop}}px; width: 20px; height: {{row.connH}}px; border-left: 2px solid {{row.connColor}}; border-bottom: 2px solid {{row.connColor}}; border-bottom-left-radius: 9px; z-index: 1"></span>
+                  </sc-if>
+                  <sc-if value="{{row.isRewordRow}}" hint-placeholder-val="{{ false }}">
+                    <div style="display: flex; align-items: center; gap: 10px; min-width: 0; width: 100%">
+                      <span title="{{row.authorName}}" style="flex: 0 0 auto; display: flex; width: 26px; height: 26px; padding: 1.5px; border-radius: 50%; border: 2px solid #a56bff; background: #1a1d23">
+                        <span style="flex: 1 1 auto; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: {{row.avColor}}; color: #ffffff; font-size: 9.5px; font-weight: 700; line-height: 1">{{row.initials}}</span>
+                      </span>
+                      <label style="display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 auto">
+                        <input id="{{row.inputId}}" type="text" aria-label="{{row.inputLabel}}" value="{{row.rewordText}}" onChange="{{row.onReword}}" onFocus="{{row.select}}" style="appearance: none; width: 100%; height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid #4c8dff; background: #16181d; color: #e6e8ec; font: inherit; font-size: 13px; font-weight: 500">
+                        <span style="font-size: 11.5px; color: {{row.metaColor}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{row.meta}}</span>
+                      </label>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{row.isPlainRow}}" hint-placeholder-val="{{ true }}">
+                    <button type="button" class="gm-ghost" aria-pressed="{{row.selected}}" onClick="{{row.select}}" style="display: flex; align-items: center; gap: 10px; min-width: 0; width: 100%; height: 48px; padding: 0 8px 0 0; border-radius: 7px; text-align: left">
+                      <span title="{{row.authorName}}" style="flex: 0 0 auto; display: flex; width: 26px; height: 26px; padding: 1.5px; border-radius: 50%; border: 2px solid #a56bff; background: #1a1d23; opacity: {{row.avOpacity}}">
+                        <span style="flex: 1 1 auto; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: {{row.avColor}}; color: #ffffff; font-size: 9.5px; font-weight: 700; line-height: 1">{{row.initials}}</span>
+                      </span>
+                      <span style="display: flex; flex-direction: column; gap: 3px; min-width: 0">
+                        <span style="font-size: 13px; font-weight: 500; color: {{row.msgColor}}; text-decoration: {{row.deco}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{row.msg}}</span>
+                        <span style="font-size: 11.5px; color: {{row.metaColor}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{row.meta}}</span>
+                      </span>
+                    </button>
+                  </sc-if>
+                </div>
+                <span style="padding-left: 8px; color: {{row.shaColor}}; font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; text-decoration: {{row.deco}}">{{row.short}}</span>
+                <span style="display: flex; align-items: center; justify-content: flex-end; gap: 2px">
+                  <button type="button" class="gm-tool" aria-label="{{row.upLabel}}" disabled="{{row.isFirst}}" onClick="{{row.up}}" style="display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; color: #c3c8d1">
+                    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round"><path d="M6 15l6-6 6 6"></path></svg>
+                  </button>
+                  <button type="button" class="gm-tool" aria-label="{{row.downLabel}}" disabled="{{row.isLast}}" onClick="{{row.down}}" style="display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; color: #c3c8d1">
+                    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round"><path d="M6 9l6 6 6-6"></path></svg>
+                  </button>
+                </span>
+              </li>
+            </sc-for>
+          </ol>
+        </div>
+      </div>
+
+      <div aria-label="Result preview" style="display: flex; flex-direction: column; gap: 6px; padding: 12px 16px 14px 20px; background: #1e2128; border-top: 1px solid #2e333c; flex: 0 0 auto">
+        <div style="display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px">
+          <span style="font-size: 13px; font-weight: 600">Result preview</span>
+          <span style="font-size: 12px; color: #9aa3b2">{{previewNote}}</span>
+        </div>
+        <div class="gm-scroll" style="overflow-x: auto">
+          <div style="display: flex; align-items: flex-start; min-width: 0; padding-top: 2px">
+            <sc-for list="{{preview}}" as="p" hint-placeholder-count="5">
+              <div style="position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; flex: 1 1 0; min-width: 104px; max-width: 190px; padding: 0 6px">
+                <span style="display: flex; align-items: center; height: 20px">
+                  <sc-if value="{{p.hasChip}}" hint-placeholder-val="{{ false }}">
+                    <span style="display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 5px; background: {{p.chipBg}}; border: 1px solid {{p.chipBorder}}; color: {{p.chipFg}}; font-size: 11.5px; font-weight: {{p.chipWeight}}; white-space: nowrap">{{p.chip}}</span>
+                  </sc-if>
+                </span>
+                <span style="position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 28px">
+                  <span aria-hidden="true" style="position: absolute; top: 13px; left: -6px; width: calc(50% + 6px); height: 2px; background: {{p.lineL}}"></span>
+                  <span aria-hidden="true" style="position: absolute; top: 13px; right: -6px; width: calc(50% + 6px); height: 2px; background: {{p.lineR}}"></span>
+                  <span title="{{p.authorName}}" style="position: relative; display: flex; width: 28px; height: 28px; padding: 1.5px; border-radius: 50%; border: 2px solid {{p.ring}}; background: #1e2128">
+                    <span style="flex: 1 1 auto; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: {{p.avColor}}; color: #ffffff; font-size: 9.5px; font-weight: 700; line-height: 1">{{p.initials}}</span>
+                  </span>
+                  <sc-if value="{{p.hasBadge}}" hint-placeholder-val="{{ false }}">
+                    <span style="position: absolute; top: -6px; left: calc(50% + 8px); min-width: 22px; height: 16px; padding: 0 4px; border-radius: 8px; background: #a56bff; color: #11141a; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center">{{p.badge}}</span>
+                  </sc-if>
+                </span>
+                <span style="max-width: 100%; font-size: 12px; line-height: 1.35; text-align: center; color: {{p.msgColor}}; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">{{p.msg}}</span>
+                <span style="font-size: 11px; color: #9aa3b2; white-space: nowrap">{{p.note}}</span>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="gm-right" aria-label="Commit panel" style="width: 380px; flex: 0 0 380px; display: flex; flex-direction: column; min-height: 0; background: #262a32; border-left: 1px solid #2e333c">
+      <div class="gm-scroll" style="flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 44px; padding: 0 16px; border-bottom: 1px solid #2e333c; flex: 0 0 auto">
+          <div style="display: flex; align-items: center; gap: 8px">
+            <span style="font-size: 12px; color: #9aa3b2">{{d.kindLabel}}</span>
+            <span style="padding: 2px 7px; border-radius: 5px; background: #1e2128; border: 1px solid #2e333c; font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: #e6e8ec">{{d.short}}</span>
+          </div>
+          <span style="font-size: 12px; color: #9aa3b2">{{d.rel}}</span>
+        </div>
+
+        <div style="display: flex; gap: 12px; align-items: center; padding: 16px 16px 12px">
+          <span style="flex: 0 0 auto; width: 44px; height: 44px; border-radius: 50%; background: {{d.avColor}}; color: #ffffff; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; box-shadow: 0 0 0 2px #262a32, 0 0 0 4px {{d.laneColor}}">{{d.initials}}</span>
+          <div style="display: flex; flex-direction: column; min-width: 0">
+            <span style="font-size: 14px; font-weight: 600">{{d.authorName}}</span>
+            <span style="font-size: 12px; color: #9aa3b2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{d.authorEmail}}</span>
+          </div>
+        </div>
+
+        <div style="margin: 0 16px; padding: 12px 14px; border-radius: 8px; background: #1e2128; border: 1px solid #2e333c">
+          <div style="font-size: 14px; font-weight: 600; line-height: 1.45">{{d.summary}}</div>
+          <sc-if value="{{d.hasBody}}" hint-placeholder-val="{{ false }}">
+            <div style="margin-top: 8px; font-size: 12.5px; line-height: 1.55; color: #c3c8d1; white-space: pre-line">{{d.body}}</div>
+          </sc-if>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 12px; row-gap: 8px; padding: 14px 16px; font-size: 12px; align-items: baseline">
+          <span style="color: #9aa3b2; text-align: right">Rebase</span>
+          <span style="display: flex; align-items: baseline; gap: 6px; min-width: 0">
+            <span style="flex: 0 0 auto; padding: 0 6px; border-radius: 5px; background: {{d.actBg}}; border: 1px solid {{d.actBorder}}; font-size: 11.5px; font-weight: 600">{{d.actLabel}}</span>
+            <span style="min-width: 0; color: #c3c8d1">{{d.actText}}</span>
+          </span>
+          <span style="color: #9aa3b2; text-align: right">Commit</span>
+          <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 11px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{d.sha}}</span>
+          <span style="color: #9aa3b2; text-align: right">Parent</span>
+          <span style="display: flex; flex-wrap: wrap; gap: 6px">
+            <sc-for list="{{d.parents}}" as="par" hint-placeholder-count="1">
+              <button type="button" class="gm-ghost" onClick="{{par.select}}" title="{{par.title}}" style="padding: 1px 6px; border-radius: 5px; border: 1px solid #2e333c; color: #8fb3ff; font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px">{{par.short}}</button>
+            </sc-for>
+          </span>
+          <span style="color: #9aa3b2; text-align: right">Author</span>
+          <span>{{d.authorName}}</span>
+          <span style="color: #9aa3b2; text-align: right">Date</span>
+          <span>{{d.dateLong}}</span>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-top: 1px solid #2e333c; border-bottom: 1px solid #2e333c; font-size: 12px; font-variant-numeric: tabular-nums">
+          <span style="display: flex; align-items: center; gap: 6px"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style="fill: none; stroke: #4cd964; stroke-width: 1.4px; stroke-linecap: round"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="M7 4.5v5M4.5 7h5"></path></svg>{{d.added}} added</span>
+          <span style="display: flex; align-items: center; gap: 6px"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style="fill: none; stroke: #ff9a3d; stroke-width: 1.4px; stroke-linecap: round"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="M7 5.6a1.4 1.4 0 1 1 0 2.8a1.4 1.4 0 1 1 0-2.8"></path></svg>{{d.modified}} modified</span>
+          <span style="display: flex; align-items: center; gap: 6px"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style="fill: none; stroke: #ff5d5d; stroke-width: 1.4px; stroke-linecap: round"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="M4.5 7h5"></path></svg>{{d.deleted}} deleted</span>
+        </div>
+
+        <div style="display: flex; flex-direction: column; padding: 8px 0 16px">
+          <sc-for list="{{d.files}}" as="f" hint-placeholder-count="3">
+            <div title="{{f.title}}" style="display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 16px; min-width: 0; font-size: 12.5px">
+              <svg width="14" height="14" viewBox="0 0 14 14" role="img" aria-label="{{f.statusLabel}}" stroke="{{f.color}}" style="fill: none; stroke-width: 1.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="{{f.glyph}}"></path></svg>
+              <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: #9aa3b2">{{f.dir}}</span>{{f.name}}</span>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <footer style="display: flex; align-items: center; gap: 16px; height: 26px; padding: 0 12px; background: #16181d; border-top: 1px solid #2e333c; color: #9aa3b2; font-size: 11.5px; flex: 0 0 auto; white-space: nowrap; overflow: hidden">
+    <span style="display: flex; align-items: center; gap: 6px; min-width: 0">
+      <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.2l2 2H19A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"></path></svg>
+      <span style="overflow: hidden; text-overflow: ellipsis">~/code/lumen-notes</span>
+    </span>
+    <span style="display: flex; align-items: center; gap: 6px">
+      <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round"><circle cx="6" cy="5" r="2.2"></circle><circle cx="6" cy="19" r="2.2"></circle><circle cx="18" cy="7" r="2.2"></circle><path d="M6 7.2v9.6"></path><path d="M18 9.2c0 5-6 4.4-11.2 8.2"></path></svg>
+      {{headName}}, 1 ahead of origin
+    </span>
+    <span>{{footerState}}</span>
+    <span>Working tree clean</span>
+    <span style="flex: 1 1 auto"></span>
+    <button type="button" class="gm-ghost" aria-label="Zoom level, 100 percent" style="height: 20px; padding: 0 6px; border-radius: 4px; color: #9aa3b2; font-size: 11.5px">100%</button>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#35d39a","options":["#35d39a","#6fa4ff","#f2c94c"],"section":"Theme"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(...args) {
+    super(...args);
+    this.state = this.initialPlan();
+    this.state.tab = 0;
+    this.state.filter = '';
+    this.state.collapsed = {};
+  }
+
+  initialPlan() {
+    return {
+      order: ['c14', 'c18', 'c21b', 'c22', 'c22b', 'c24'],
+      actions: { c14: 'pick', c18: 'pick', c21b: 'squash', c22: 'reword', c22b: 'drop', c24: 'pick' },
+      rewords: { c22: 'Queue note writes in IndexedDB while offline' },
+      sel: 'c21b',
+      started: false
+    };
+  }
+
+  data() {
+    if (this._data) return this._data;
+    const authors = {
+      MO: { name: 'Maya Okafor', email: 'maya.okafor@example.org', color: '#4f46a8' },
+      JL: { name: 'Jonas Lindqvist', email: 'jonas.lindqvist@example.org', color: '#36639f' },
+      PR: { name: 'Priya Raman', email: 'priya.raman@example.org', color: '#a63d5f' },
+      TF: { name: 'Tomás Ferreira', email: 'tomas.ferreira@example.org', color: '#2b7566' },
+      HS: { name: 'Hana Sato', email: 'hana.sato@example.org', color: '#995317' },
+      LB: { name: 'Leo Brandt', email: 'leo.brandt@example.org', color: '#7a4a9e' }
+    };
+    // The commits feature/offline-sync has on top of its fork point, oldest first (same ids as the main window).
+    const commits = {
+      c14: { p: 'c13', a: 'MO', t: '2026-11-23 17:40', rel: 'last week',
+        m: 'Add a connectivity watcher service',
+        f: ['A src/sync/connectivity.ts', 'M src/sync/index.ts'] },
+      c18: { p: 'c14', a: 'MO', t: '2026-11-25 18:44', rel: '5 days ago',
+        m: 'Store pending mutations in IndexedDB',
+        f: ['A src/sync/idb-store.ts', 'M package.json', 'M pnpm-lock.yaml'] },
+      c21b: { p: 'c18', a: 'MO', t: '2026-11-26 16:02', rel: '4 days ago',
+        m: 'Handle quota errors from IndexedDB',
+        f: ['M src/sync/idb-store.ts', 'A src/sync/errors.ts'] },
+      c22: { p: 'c21b', a: 'MO', t: '2026-11-27 15:48', rel: '3 days ago',
+        m: 'Queue writes while offline',
+        f: ['A src/sync/queue.ts', 'M src/sync/index.ts', 'M src/store/notes.ts'] },
+      c22b: { p: 'c22', a: 'JL', t: '2026-11-28 11:30', rel: '2 days ago',
+        m: 'Log every socket frame while debugging reconnects',
+        b: 'Temporary. Prints each frame with a timestamp so the reconnect\nloop can be followed in the console.',
+        f: ['M src/sync/socket.ts', 'A src/sync/debug-log.ts'] },
+      c24: { p: 'c22b', a: 'MO', t: '2026-11-30 09:12', rel: '2 hours ago',
+        m: 'Replay queued writes when the socket reconnects',
+        b: 'Pending mutations are flushed in order once the socket reports open.\nWrites rejected with 409 are rebased on the server copy instead of being dropped.',
+        f: ['M src/sync/queue.ts', 'M src/sync/socket.ts', 'A test/sync/replay.test.ts'] }
+    };
+    const outside = { c13: 'Bump TypeScript to 5.9', c23: 'Translate the settings screen to Portuguese' };
+    const local = [
+      { name: 'develop', at: 'c23' },
+      { name: 'feature/offline-sync', at: 'c24', head: true, ahead: 1 },
+      { name: 'feature/tag-autocomplete', at: 'c19' },
+      { name: 'fix/editor-cursor-jump', at: 'c21' },
+      { name: 'main', at: 'c11' }
+    ];
+    const remote = [
+      { name: 'develop', at: 'c23' },
+      { name: 'feature/export-markdown', at: 'c08' },
+      { name: 'feature/offline-sync', at: 'c22' },
+      { name: 'fix/editor-cursor-jump', at: 'c21' },
+      { name: 'main', at: 'c11' }
+    ];
+    const tags = [
+      { name: 'v1.4.0', at: 'c11' },
+      { name: 'v1.4.0-rc.1', at: 'c10' },
+      { name: 'v1.3.0', at: 'c01' }
+    ];
+    const stashes = [
+      { name: 'WIP on feature/offline-sync: backoff experiment', at: 'c25' }
+    ];
+    this._data = { authors, commits, outside, local, remote, tags, stashes };
+    return this._data;
+  }
+
+  rgba(hex, a) {
+    const h = String(hex || '#000000').replace('#', '');
+    const full = h.length === 3 ? h.split('').map((x) => x + x).join('') : h.slice(0, 6);
+    const n = parseInt(full, 16) || 0;
+    return 'rgba(' + ((n >> 16) & 255) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255) + ', ' + a + ')';
+  }
+
+  inkOn(hex) {
+    const h = String(hex || '#000000').replace('#', '');
+    const full = h.length === 3 ? h.split('').map((x) => x + x).join('') : h.slice(0, 6);
+    const n = parseInt(full, 16) || 0;
+    const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    const L = 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+    return L > 0.2 ? '#0d1512' : '#ffffff';
+  }
+
+  sha(id) {
+    let h = 2166136261 >>> 0;
+    let out = '';
+    for (let k = 0; k < 5; k++) {
+      const s = id + ':' + k;
+      for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+      out += h.toString(16).padStart(8, '0');
+    }
+    return out;
+  }
+
+  when(t) {
+    const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(t || '');
+    if (!m) return { short: '', long: '' };
+    const y = +m[1], mo = +m[2] - 1, d = +m[3];
+    const dt = new Date(Date.UTC(y, mo, d));
+    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return {
+      short: months[mo] + ' ' + d + ', ' + m[4] + ':' + m[5],
+      long: days[dt.getUTCDay()] + ', ' + months[mo] + ' ' + d + ', ' + y + ' at ' + m[4] + ':' + m[5]
+    };
+  }
+
+  status(s) {
+    const map = {
+      A: { color: '#4cd964', glyph: 'M7 4.5v5M4.5 7h5', label: 'Added' },
+      M: { color: '#ff9a3d', glyph: 'M7 5.6a1.4 1.4 0 1 1 0 2.8a1.4 1.4 0 1 1 0-2.8', label: 'Modified' },
+      D: { color: '#ff5d5d', glyph: 'M4.5 7h5', label: 'Deleted' },
+      R: { color: '#4c8dff', glyph: 'M4.5 7h5M7.5 5l2 2-2 2', label: 'Renamed' }
+    };
+    return map[s] || map.M;
+  }
+
+  fileEntry(code) {
+    const s = code.charAt(0);
+    const path = code.slice(2);
+    const cut = path.lastIndexOf('/');
+    const st = this.status(s);
+    return {
+      s,
+      dir: cut >= 0 ? path.slice(0, cut + 1) : '',
+      name: cut >= 0 ? path.slice(cut + 1) : path,
+      title: path, color: st.color, glyph: st.glyph, statusLabel: st.label
+    };
+  }
+
+  treeItems(refs, indent, kind, selId, accent) {
+    const out = [];
+    const groups = {};
+    const order = [];
+    const D = this.data();
+    refs.forEach((r) => {
+      const slash = r.name.indexOf('/');
+      if (slash > 0) {
+        const g = r.name.slice(0, slash);
+        if (!groups[g]) { groups[g] = []; order.push({ g, key: g }); }
+        groups[g].push(r);
+      } else {
+        order.push({ r, key: r.name });
+      }
+    });
+    order.sort((x, y) => x.key.localeCompare(y.key));
+    const refItem = (r, label, ind) => ({
+      isGroup: false, isRef: true, gFolder: false, gRemote: false,
+      kBranch: kind === 'branch', kTag: kind === 'tag', kStash: kind === 'stash',
+      name: label, full: r.full || r.name, indent: ind,
+      head: !!r.head, hasAhead: !!r.ahead, ahead: r.ahead || 0,
+      aheadTitle: r.ahead ? r.ahead + ' commit ahead of origin' : '',
+      weight: r.head ? 600 : 400,
+      bg: r.at === selId ? this.rgba(accent, 0.14) : 'transparent',
+      select: () => { if (D.commits[r.at]) this.setState({ sel: r.at }); }
+    });
+    order.forEach((o) => {
+      if (o.g) {
+        out.push({ isGroup: true, isRef: false, gFolder: true, gRemote: false, name: o.g, indent });
+        groups[o.g].forEach((r) => out.push(refItem(r, r.name.slice(o.g.length + 1), indent + 16)));
+      } else {
+        out.push(refItem(o.r, o.r.name, indent));
+      }
+    });
+    return out;
+  }
+
+  setAction(id, act) {
+    const actions = Object.assign({}, this.state.actions);
+    actions[id] = act;
+    const next = { actions, sel: id, started: false };
+    if (act === 'reword' && !(this.state.rewords || {})[id]) {
+      const rewords = Object.assign({}, this.state.rewords);
+      rewords[id] = this.data().commits[id].m;
+      next.rewords = rewords;
+    }
+    this.setState(next);
+  }
+
+  move(id, dir) {
+    const order = this.state.order.slice();
+    const i = order.indexOf(id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= order.length) return;
+    order[i] = order[j];
+    order[j] = id;
+    this.setState({ order, sel: id, started: false });
+  }
+
+  // Works out what the rebase produces; the list, the summary line and the preview all read from this.
+  plan() {
+    const st = this.state;
+    const D = this.data();
+    const results = [];
+    const owner = {};
+    const orphans = [];
+    let emptyReword = false;
+    st.order.forEach((id) => {
+      const act = st.actions[id] || 'pick';
+      const c = D.commits[id];
+      if (act === 'drop') return;
+      if (act === 'squash' || act === 'fixup') {
+        const target = results[results.length - 1];
+        if (!target) { orphans.push(id); return; }
+        target.melded.push({ id, act });
+        owner[id] = target.id;
+        return;
+      }
+      const text = act === 'reword' ? String((st.rewords || {})[id] || '') : c.m;
+      if (act === 'reword' && !text.trim()) emptyReword = true;
+      results.push({ id, act, msg: text.trim() ? text : c.m, melded: [] });
+      owner[id] = id;
+    });
+    return { results, owner, orphans, emptyReword };
+  }
+
+  renderVals() {
+    const st = this.state;
+    const D = this.data();
+    const accent = this.props.accent ?? '#35d39a';
+    const LANE = '#a56bff';
+    const DEV = '#4c8dff';
+    const P = this.plan();
+    const ACTS = [
+      { key: 'pick', label: 'Pick', color: '#9aa3b2' },
+      { key: 'reword', label: 'Reword', color: '#4c8dff' },
+      { key: 'squash', label: 'Squash', color: '#a56bff' },
+      { key: 'fixup', label: 'Fixup', color: '#f062b5' },
+      { key: 'drop', label: 'Drop', color: '#ff5d5d' }
+    ];
+    const actColor = {};
+    ACTS.forEach((a) => { actColor[a.key] = a.color; });
+    const n = st.order.length;
+    const sel = st.order.indexOf(st.sel) >= 0 ? st.sel : st.order[0];
+
+    const rows = st.order.map((id, i) => {
+      const c = D.commits[id];
+      const au = D.authors[c.a];
+      const act = st.actions[id] || 'pick';
+      const isDrop = act === 'drop';
+      const melds = act === 'squash' || act === 'fixup';
+      const orphan = P.orphans.indexOf(id) >= 0;
+      const tucked = melds && !orphan;
+      const target = tucked ? D.commits[P.owner[id]] : null;
+      const nextAct = i + 1 < n ? (st.actions[st.order[i + 1]] || 'pick') : 'pick';
+      const nextTucked = (nextAct === 'squash' || nextAct === 'fixup') && P.orphans.indexOf(st.order[i + 1]) < 0;
+      const prevAct = i > 0 ? (st.actions[st.order[i - 1]] || 'pick') : 'pick';
+      const prevTucked = i > 0 && (prevAct === 'squash' || prevAct === 'fixup') && P.orphans.indexOf(st.order[i - 1]) < 0;
+      const selected = sel === id;
+      const tint = isDrop ? 'rgba(255, 93, 93, 0.05)' : (tucked ? this.rgba(LANE, 0.06) : 'transparent');
+      let meta = au.name + ' · ' + c.rel;
+      let metaColor = selected ? '#c3c8d1' : '#9aa3b2';
+      if (tucked) meta = (act === 'squash' ? 'Squash into ' : 'Fixup into ') + '‘' + target.m + '’' + (act === 'squash' ? ', messages combined' : ', message discarded');
+      if (orphan) { meta = 'Nothing above to ' + act + ' into: move it down or pick it'; metaColor = '#ffb15c'; }
+      if (isDrop) meta = 'Dropped · ' + au.name + ' · ' + c.rel;
+      if (act === 'reword') meta = 'Reword · was ‘' + c.m + '’';
+      const select = () => this.setState({ sel: id });
+      return {
+        id,
+        bg: selected ? 'linear-gradient(' + this.rgba(accent, 0.14) + ', ' + this.rgba(accent, 0.14) + '), ' + tint : tint,
+        divider: nextTucked ? 'transparent' : '#262a32',
+        groupLabel: 'Action for ' + c.m,
+        acts: ACTS.map((a) => {
+          const on = a.key === act;
+          return {
+            label: a.label, on,
+            bg: on ? (a.key === 'pick' ? '#2c313a' : this.rgba(a.color, 0.22)) : 'transparent',
+            border: on ? (a.key === 'pick' ? '#3a404b' : this.rgba(a.color, 0.7)) : 'transparent',
+            fg: on ? '#e6e8ec' : '#c3c8d1',
+            weight: on ? 600 : 500,
+            pick: () => this.setAction(id, a.key)
+          };
+        }),
+        indent: tucked ? 34 : 0,
+        tucked, connColor: act === 'fixup' ? '#f062b5' : LANE,
+        connTop: prevTucked ? -30 : -16, connH: prevTucked ? 59 : 45,
+        isRewordRow: act === 'reword', isPlainRow: act !== 'reword',
+        inputId: 'rb-reword-' + id,
+        inputLabel: 'New message for ' + c.m,
+        rewordText: String((st.rewords || {})[id] ?? c.m),
+        onReword: (e) => {
+          const rewords = Object.assign({}, this.state.rewords);
+          rewords[id] = (e && e.target && e.target.value) || '';
+          this.setState({ rewords, started: false });
+        },
+        selected, select,
+        authorName: au.name, initials: c.a, avColor: au.color,
+        avOpacity: isDrop ? 0.45 : 1,
+        msg: c.m,
+        msgColor: isDrop ? (selected ? '#c3c8d1' : '#9aa3b2') : '#e6e8ec',
+        deco: isDrop ? 'line-through' : 'none',
+        meta, metaColor,
+        short: this.sha(id).slice(0, 7),
+        shaColor: isDrop && !selected ? '#9aa3b2' : '#c3c8d1',
+        isFirst: i === 0, isLast: i === n - 1,
+        upLabel: 'Move ‘' + c.m + '’ up', downLabel: 'Move ‘' + c.m + '’ down',
+        up: () => this.move(id, -1),
+        down: () => this.move(id, 1)
+      };
+    });
+
+    // Summary line
+    const count = (k) => st.order.filter((id) => (st.actions[id] || 'pick') === k).length;
+    const parts = [n + ' commits'];
+    [['squash', 'squash', 'squashes'], ['fixup', 'fixup', 'fixups'], ['reword', 'reword', 'rewords'], ['drop', 'drop', 'drops']].forEach((x) => {
+      const k = count(x[0]);
+      if (k) parts.push(k + ' ' + (k === 1 ? x[1] : x[2]));
+    });
+    if (parts.length === 1) parts.push('all picked');
+    const outN = P.results.length;
+    const becomes = n + ' commits become ' + outN + (outN === 1 ? ' commit' : ' commits') + ' on top of develop';
+
+    let issue = '';
+    let issueColor = '#ffb15c';
+    let blocking = false;
+    if (P.orphans.length) {
+      issue = '‘' + D.commits[P.orphans[0]].m + '’ is first in line, so there is nothing above it to ' + (st.actions[P.orphans[0]]) + ' into.';
+      blocking = true;
+    } else if (P.emptyReword) {
+      issue = 'A reworded commit needs a message.';
+      blocking = true;
+    } else if (!P.results.length) {
+      issue = 'Every commit is dropped. feature/offline-sync will point at the tip of develop.';
+      issueColor = '#c3c8d1';
+    }
+    const canStart = !blocking && !st.started;
+
+    // Preview lane: develop tip, then the resulting commits.
+    const preview = [];
+    const tipAu = D.authors.TF;
+    const total = P.results.length;
+    preview.push({
+      hasChip: true, chip: total ? 'develop' : 'develop, feature/offline-sync',
+      chipBg: this.rgba(DEV, 0.16), chipBorder: this.rgba(DEV, 0.55), chipFg: '#e6e8ec', chipWeight: 500,
+      lineL: DEV, lineR: total ? LANE : 'transparent',
+      ring: DEV, authorName: tipAu.name, avColor: tipAu.color, initials: 'TF',
+      hasBadge: false, badge: '',
+      msg: D.outside.c23, msgColor: '#c3c8d1', note: 'develop tip'
+    });
+    P.results.forEach((r, k) => {
+      const c = D.commits[r.id];
+      const au = D.authors[c.a];
+      const last = k === total - 1;
+      const sq = r.melded.filter((x) => x.act === 'squash').length;
+      const fx = r.melded.filter((x) => x.act === 'fixup').length;
+      let note = r.act === 'reword' ? 'reworded' : 'picked';
+      if (sq || fx) note = (r.melded.length + 1) + ' commits combined';
+      preview.push({
+        hasChip: last,
+        chip: 'feature/offline-sync',
+        chipBg: LANE, chipBorder: LANE, chipFg: '#11141a', chipWeight: 700,
+        lineL: LANE, lineR: last ? 'transparent' : LANE,
+        ring: LANE, authorName: au.name, avColor: au.color, initials: c.a,
+        hasBadge: r.melded.length > 0, badge: '+' + r.melded.length,
+        msg: r.msg, msgColor: '#e6e8ec', note
+      });
+    });
+
+    // Right panel: selected commit
+    const sc = D.commits[sel];
+    const sau = D.authors[sc.a];
+    const sact = st.actions[sel] || 'pick';
+    const files = sc.f.map((code) => this.fileEntry(code));
+    const nf = (s) => files.filter((f) => f.s === s).length;
+    const full = this.sha(sel);
+    let actText = 'Kept as it is';
+    if (sact === 'reword') actText = 'New message: ‘' + ((st.rewords || {})[sel] || '') + '’';
+    if (sact === 'squash' || sact === 'fixup') {
+      actText = P.owner[sel]
+        ? (sact === 'squash' ? 'Combined with ' : 'Folded into ') + this.sha(P.owner[sel]).slice(0, 7) + ' ' + D.commits[P.owner[sel]].m
+        : 'No commit above to ' + sact + ' into';
+    }
+    if (sact === 'drop') actText = 'Removed from the branch';
+    const ac = actColor[sact];
+    const parentCommit = D.commits[sc.p];
+    const d = {
+      kindLabel: 'Commit', short: full.slice(0, 7), sha: full, rel: sc.rel,
+      initials: sc.a, avColor: sau.color, laneColor: LANE,
+      authorName: sau.name, authorEmail: sau.email,
+      summary: sc.m, body: sc.b || '', hasBody: !!sc.b,
+      actLabel: ACTS.filter((a) => a.key === sact)[0].label,
+      actBg: sact === 'pick' ? '#2c313a' : this.rgba(ac, 0.22),
+      actBorder: sact === 'pick' ? '#3a404b' : this.rgba(ac, 0.7),
+      actText,
+      parents: [{
+        short: this.sha(sc.p).slice(0, 7),
+        title: parentCommit ? parentCommit.m : (D.outside[sc.p] || ''),
+        select: () => { if (parentCommit) this.setState({ sel: sc.p }); }
+      }],
+      dateLong: this.when(sc.t).long,
+      added: nf('A'), modified: nf('M'), deleted: nf('D'),
+      files
+    };
+
+    // Left panel
+    const f = (st.filter || '').trim().toLowerCase();
+    const keep = (name) => !f || name.toLowerCase().indexOf(f) >= 0;
+    const collapsed = st.collapsed || {};
+    const mkSection = (key, title, flags, items, totalN) => {
+      const open = !collapsed[key];
+      return Object.assign({
+        key, title, count: totalN, open, closed: !open,
+        iLocal: false, iRemote: false, iStash: false, iTag: false,
+        items, empty: items.length === 0,
+        toggle: () => {
+          const next = Object.assign({}, this.state.collapsed);
+          next[key] = !next[key];
+          this.setState({ collapsed: next });
+        }
+      }, flags);
+    };
+    const localRefs = D.local.filter((r) => keep(r.name));
+    const remoteRefs = D.remote.filter((r) => keep('origin/' + r.name)).map((r) => Object.assign({ full: 'origin/' + r.name }, r));
+    const stashRefs = D.stashes.filter((r) => keep(r.name));
+    const tagRefs = D.tags.filter((r) => keep(r.name));
+    const remoteItems = remoteRefs.length
+      ? [{ isGroup: true, isRef: false, gFolder: false, gRemote: true, name: 'origin', indent: 16 }].concat(this.treeItems(remoteRefs, 32, 'branch', sel, accent))
+      : [];
+    const flat = (r, kind) => ({
+      isGroup: false, isRef: true, gFolder: false, gRemote: false,
+      kBranch: false, kTag: kind === 'tag', kStash: kind === 'stash', name: r.name, full: r.name, indent: 16,
+      head: false, hasAhead: false, ahead: 0, aheadTitle: '', weight: 400,
+      bg: 'transparent', select: () => {}
+    });
+    const sections = [
+      mkSection('local', 'LOCAL', { iLocal: true }, this.treeItems(localRefs, 16, 'branch', sel, accent), localRefs.length),
+      mkSection('remote', 'REMOTE', { iRemote: true }, remoteItems, remoteRefs.length),
+      mkSection('stashes', 'STASHES', { iStash: true }, stashRefs.map((r) => flat(r, 'stash')), stashRefs.length),
+      mkSection('tags', 'TAGS', { iTag: true }, tagRefs.map((r) => flat(r, 'tag')), tagRefs.length)
+    ];
+
+    const tabNames = ['lumen-notes', 'lumen-sync-server', 'design-tokens'];
+    const tabs = tabNames.map((name, i) => {
+      const on = st.tab === i;
+      return {
+        name, selected: on,
+        bg: on ? '#20242b' : 'transparent',
+        shadow: on ? 'inset 0 1px 0 #2e333c' : 'none',
+        fg: on ? '#e6e8ec' : '#9aa3b2',
+        weight: on ? 600 : 500,
+        pick: () => this.setState({ tab: i })
+      };
+    });
+
+    return {
+      accent, tabs, sections,
+      headName: 'feature/offline-sync', headColor: LANE,
+      onQuery: () => {},
+      onFilter: (e) => this.setState({ filter: (e && e.target && e.target.value) || '' }),
+      summary: parts.join(' · '),
+      becomes,
+      hasIssue: !!issue, issue, issueColor,
+      started: !!st.started,
+      doneText: 'Rebased onto develop: ' + outN + (outN === 1 ? ' commit' : ' commits') + ' rewritten. Undo puts the branch back as it was.',
+      cancel: () => this.setState(this.initialPlan()),
+      start: () => { if (canStart) this.setState({ started: true }); },
+      startDisabled: !canStart,
+      startBg: canStart ? accent : '#2c313a',
+      startFg: canStart ? this.inkOn(accent) : '#9aa3b2',
+      startCursor: canStart ? 'pointer' : 'default',
+      startLabel: st.started ? 'Rebased' : 'Start rebase',
+      rows,
+      previewNote: 'Oldest to newest, as the branch will read after the rebase',
+      preview,
+      d,
+      footerState: st.started ? 'Rebase finished' : 'Planning an interactive rebase onto develop'
+    };
+  }
+}
+</script>
+</body>
+</html>

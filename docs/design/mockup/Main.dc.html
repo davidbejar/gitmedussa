@@ -1,0 +1,1063 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gitMedussa main window</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#16181d}
+a{color:#4c8dff}a:hover{color:#8fb3ff}
+.gm-root *{box-sizing:border-box}
+.gm-root button{font-family:inherit}
+.gm-root ::placeholder{color:#9aa3b2;opacity:1}
+.gm-root button:focus-visible,.gm-root input:focus-visible,.gm-root textarea:focus-visible{outline:2px solid #35d39a;outline-offset:-2px}
+.gm-tool{appearance:none;border:0;background:transparent;color:#e6e8ec;cursor:pointer;border-radius:8px;transition:background-color .12s}
+.gm-tool:hover{background:#2c313a}
+.gm-tool:disabled{opacity:.42;cursor:default;background:transparent}
+.gm-ghost{appearance:none;border:0;background:transparent;color:inherit;cursor:pointer;transition:background-color .12s}
+.gm-ghost:hover{box-shadow:inset 0 0 0 999px rgba(255,255,255,.05)}
+.gm-row{appearance:none;border:0;margin:0;padding:0;color:#e6e8ec;cursor:default;text-align:left;font:inherit}
+.gm-row:hover{box-shadow:inset 0 0 0 999px rgba(255,255,255,.035)}
+.gm-file{appearance:none;border:0;background:transparent;color:#e6e8ec;cursor:pointer;text-align:left;font:inherit}
+.gm-file:hover{box-shadow:inset 0 0 0 999px rgba(255,255,255,.05)}
+.gm-scroll::-webkit-scrollbar{width:10px;height:10px}
+.gm-scroll::-webkit-scrollbar-thumb{background:#2e333c;border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+.gm-scroll::-webkit-scrollbar-track{background:transparent}
+@media (max-width:1180px){.gm-right{width:330px!important;flex-basis:330px!important}}
+@media (max-width:920px){.gm-left{display:none!important}.gm-toolbar{grid-template-columns:minmax(0,1fr)!important;justify-items:center}}
+@media (max-width:720px){.gm-root{height:auto!important}.gm-main{flex-direction:column!important}.gm-graphpane{height:520px!important;flex:0 0 auto!important}.gm-right{width:100%!important;flex-basis:auto!important;border-left:0!important;border-top:1px solid #2e333c}.gm-search{width:100%!important}}
+</style>
+</helmet>
+<div class="gm-root" style="height: 100vh; min-height: 640px; display: flex; flex-direction: column; background: #16181d; color: #e6e8ec; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 13px; line-height: 1.4; overflow: hidden; -webkit-font-smoothing: antialiased">
+
+  <div role="tablist" aria-label="Open repositories" style="display: flex; align-items: flex-end; gap: 2px; height: 40px; padding: 0 8px; background: #16181d; flex: 0 0 auto; overflow-x: auto">
+    <sc-for list="{{tabs}}" as="tab" hint-placeholder-count="3">
+      <div style="display: flex; align-items: center; height: 34px; border-radius: 8px 8px 0 0; background: {{tab.bg}}; box-shadow: {{tab.shadow}}; flex: 0 0 auto">
+        <button type="button" role="tab" class="gm-ghost" aria-selected="{{tab.selected}}" onClick="{{tab.pick}}" style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 4px 0 14px; border-radius: 8px 0 0 0; color: {{tab.fg}}; font-size: 13px; font-weight: {{tab.weight}}; background: transparent">
+          <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.7px; stroke-linecap: round; stroke-linejoin: round"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H18v15H6.5A1.5 1.5 0 0 0 5 19.5z"></path><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H18"></path></svg>
+          <span style="white-space: nowrap">{{tab.name}}</span>
+        </button>
+        <button type="button" class="gm-ghost" aria-label="Close {{tab.name}}" style="display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: 0 8px 0 4px; border-radius: 6px; color: #9aa3b2">
+          <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+        </button>
+      </div>
+    </sc-for>
+    <button type="button" class="gm-ghost" aria-label="Open a repository in a new tab" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: 0 0 3px 4px; border-radius: 7px; color: #9aa3b2; flex: 0 0 auto">
+      <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round"><path d="M12 5v14M5 12h14"></path></svg>
+    </button>
+  </div>
+
+  <div class="gm-toolbar" style="display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; min-height: 60px; padding: 6px 12px; background: #20242b; border-bottom: 1px solid #2e333c; flex: 0 0 auto">
+    <div style="display: flex; align-items: center; min-width: 0">
+      <button type="button" class="gm-ghost" aria-label="Checked-out branch {{headName}}, switch branch" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px; border-radius: 8px; min-width: 0; max-width: 100%">
+        <span style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 7px; background: #2c313a; color: {{headColor}}; flex: 0 0 auto">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.9px; stroke-linecap: round; stroke-linejoin: round"><circle cx="6" cy="5" r="2.2"></circle><circle cx="6" cy="19" r="2.2"></circle><circle cx="18" cy="7" r="2.2"></circle><path d="M6 7.2v9.6"></path><path d="M18 9.2c0 5-6 4.4-11.2 8.2"></path></svg>
+        </span>
+        <span style="display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.25">
+          <span style="font-size: 11px; color: #9aa3b2">lumen-notes</span>
+          <span style="font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px">{{headName}}</span>
+        </span>
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M6 9l6 6 6-6"></path></svg>
+      </button>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: center">
+      <button type="button" class="gm-tool" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 54px; height: 46px">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><path d="M9 14 4 9l5-5"></path><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path></svg>
+        <span style="font-size: 11px; color: #9aa3b2">Undo</span>
+      </button>
+      <button type="button" class="gm-tool" disabled="{{ true }}" aria-label="Redo, nothing to redo" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 54px; height: 46px">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><path d="M15 14l5-5-5-5"></path><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"></path></svg>
+        <span style="font-size: 11px; color: #9aa3b2">Redo</span>
+      </button>
+      <span aria-hidden="true" style="width: 1px; height: 26px; background: #2e333c; margin: 0 6px"></span>
+      <div style="display: flex; align-items: stretch">
+        <button type="button" class="gm-tool" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 50px; height: 46px; border-radius: 8px 0 0 8px">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><path d="M12 3v11"></path><path d="M7.5 9.5 12 14l4.5-4.5"></path><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"></path></svg>
+          <span style="font-size: 11px; color: #9aa3b2">Pull</span>
+        </button>
+        <button type="button" class="gm-tool" aria-label="Pull options" style="display: flex; align-items: center; justify-content: center; width: 18px; height: 46px; border-radius: 0 8px 8px 0; color: #9aa3b2">
+          <svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.6px; stroke-linecap: round; stroke-linejoin: round"><path d="M6 9l6 6 6-6"></path></svg>
+        </button>
+      </div>
+      <button type="button" class="gm-tool" style="position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 54px; height: 46px">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><path d="M12 15V4"></path><path d="M7.5 8.5 12 4l4.5 4.5"></path><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"></path></svg>
+        <span style="font-size: 11px; color: #9aa3b2">Push</span>
+        <span aria-label="1 commit to push" style="position: absolute; top: 3px; right: 9px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: #4c8dff; color: #0f1420; font-size: 10px; font-weight: 700; line-height: 15px; text-align: center">1</span>
+      </button>
+      <span aria-hidden="true" style="width: 1px; height: 26px; background: #2e333c; margin: 0 6px"></span>
+      <button type="button" class="gm-tool" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 54px; height: 46px">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><circle cx="6" cy="5" r="2.2"></circle><circle cx="6" cy="19" r="2.2"></circle><circle cx="18" cy="7" r="2.2"></circle><path d="M6 7.2v9.6"></path><path d="M18 9.2c0 5-6 4.4-11.2 8.2"></path></svg>
+        <span style="font-size: 11px; color: #9aa3b2">Branch</span>
+      </button>
+      <button type="button" class="gm-tool" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 54px; height: 46px">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><path d="M4 13h4.2l1.6 2.6h4.4l1.6-2.6H20v6a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"></path><path d="M12 3v7.5"></path><path d="M8.8 7.5 12 10.7l3.2-3.2"></path></svg>
+        <span style="font-size: 11px; color: #9aa3b2">Stash</span>
+      </button>
+      <button type="button" class="gm-tool" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 54px; height: 46px">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><path d="M4 13h4.2l1.6 2.6h4.4l1.6-2.6H20v6a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"></path><path d="M12 10.5V3"></path><path d="M8.8 6.2 12 3l3.2 3.2"></path></svg>
+        <span style="font-size: 11px; color: #9aa3b2">Pop</span>
+      </button>
+    </div>
+
+    <div style="display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0">
+      <label class="gm-search" style="position: relative; display: flex; align-items: center; width: 240px; min-width: 0">
+        <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="position: absolute; left: 10px; fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round"><circle cx="11" cy="11" r="6.5"></circle><path d="M20 20l-4.2-4.2"></path></svg>
+        <input id="gm-commit-search" type="search" aria-label="Search commits" placeholder="Search commits" onChange="{{onQuery}}" style="appearance: none; width: 100%; height: 32px; padding: 0 10px 0 32px; border-radius: 8px; border: 1px solid #2e333c; background: #16181d; color: #e6e8ec; font: inherit; font-size: 13px">
+      </label>
+      <button type="button" class="gm-tool" aria-label="Settings" style="display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; color: #e6e8ec; flex: 0 0 auto">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><circle cx="12" cy="12" r="3"></circle><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8"></path><circle cx="12" cy="12" r="6.6"></circle></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="gm-main" style="display: flex; flex: 1 1 auto; min-height: 0">
+
+    <nav class="gm-left" aria-label="References" style="width: 240px; flex: 0 0 240px; display: flex; flex-direction: column; min-height: 0; background: #1e2128; border-right: 1px solid #2e333c">
+      <div style="padding: 10px 10px 8px">
+        <label style="position: relative; display: flex; align-items: center">
+          <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="position: absolute; left: 9px; fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round"><path d="M4 6h16M7 12h10M10 18h4"></path></svg>
+          <input id="gm-ref-filter" type="search" aria-label="Filter branches, stashes and tags" placeholder="Filter" onChange="{{onFilter}}" style="appearance: none; width: 100%; height: 30px; padding: 0 10px 0 30px; border-radius: 7px; border: 1px solid #2e333c; background: #16181d; color: #e6e8ec; font: inherit; font-size: 12.5px">
+        </label>
+      </div>
+      <div class="gm-scroll" style="flex: 1 1 auto; overflow-y: auto; padding-bottom: 12px">
+        <sc-for list="{{sections}}" as="sec" hint-placeholder-count="4">
+          <div style="display: flex; flex-direction: column">
+            <button type="button" class="gm-ghost" aria-expanded="{{sec.open}}" onClick="{{sec.toggle}}" style="display: flex; align-items: center; gap: 7px; width: 100%; height: 32px; padding: 0 10px 0 8px; color: #e6e8ec; text-align: left; border-top: 1px solid #262a32">
+              <sc-if value="{{sec.open}}" hint-placeholder-val="{{ true }}">
+                <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M6 9l6 6 6-6"></path></svg>
+              </sc-if>
+              <sc-if value="{{sec.closed}}" hint-placeholder-val="{{ false }}">
+                <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M9 6l6 6-6 6"></path></svg>
+              </sc-if>
+              <sc-if value="{{sec.iLocal}}" hint-placeholder-val="{{ false }}">
+                <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V15H5z"></path><path d="M2.5 18.5h19"></path></svg>
+              </sc-if>
+              <sc-if value="{{sec.iRemote}}" hint-placeholder-val="{{ false }}">
+                <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.4a3.6 3.6 0 0 0 1.4 7.1z"></path></svg>
+              </sc-if>
+              <sc-if value="{{sec.iStash}}" hint-placeholder-val="{{ false }}">
+                <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 4.5h17v4h-17z"></path><path d="M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5"></path><path d="M10 12.5h4"></path></svg>
+              </sc-if>
+              <sc-if value="{{sec.iTag}}" hint-placeholder-val="{{ false }}">
+                <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 12V4.5a1 1 0 0 1 1-1H12l8.5 8.5-8.5 8.5z"></path><circle cx="8" cy="8" r="1.3"></circle></svg>
+              </sc-if>
+              <span style="flex: 1 1 auto; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; color: #e6e8ec">{{sec.title}}</span>
+              <span style="min-width: 22px; height: 18px; padding: 0 6px; border-radius: 9px; background: #2c313a; color: #e6e8ec; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center">{{sec.count}}</span>
+            </button>
+            <sc-if value="{{sec.open}}" hint-placeholder-val="{{ true }}">
+              <div style="display: flex; flex-direction: column; padding: 2px 0 8px">
+                <sc-for list="{{sec.items}}" as="it" hint-placeholder-count="3">
+                  <sc-if value="{{it.isGroup}}" hint-placeholder-val="{{ false }}">
+                    <div style="display: flex; align-items: center; gap: 7px; height: 26px; padding-left: {{it.indent}}px; padding-right: 10px; color: #9aa3b2; font-size: 12.5px">
+                      <sc-if value="{{it.gRemote}}" hint-placeholder-val="{{ false }}">
+                        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.4a3.6 3.6 0 0 0 1.4 7.1z"></path></svg>
+                      </sc-if>
+                      <sc-if value="{{it.gFolder}}" hint-placeholder-val="{{ false }}">
+                        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.2l2 2H19A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"></path></svg>
+                      </sc-if>
+                      <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{it.name}}</span>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{it.isRef}}" hint-placeholder-val="{{ true }}">
+                    <button type="button" class="gm-file" onClick="{{it.select}}" title="{{it.full}}" style="display: flex; align-items: center; gap: 7px; width: 100%; height: 26px; padding-left: {{it.indent}}px; padding-right: 10px; background: {{it.bg}}; font-size: 12.5px; font-weight: {{it.weight}}">
+                      <sc-if value="{{it.kBranch}}" hint-placeholder-val="{{ true }}">
+                        <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><circle cx="6" cy="5" r="2.2"></circle><circle cx="6" cy="19" r="2.2"></circle><circle cx="18" cy="7" r="2.2"></circle><path d="M6 7.2v9.6"></path><path d="M18 9.2c0 5-6 4.4-11.2 8.2"></path></svg>
+                      </sc-if>
+                      <sc-if value="{{it.kTag}}" hint-placeholder-val="{{ false }}">
+                        <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 12V4.5a1 1 0 0 1 1-1H12l8.5 8.5-8.5 8.5z"></path><circle cx="8" cy="8" r="1.3"></circle></svg>
+                      </sc-if>
+                      <sc-if value="{{it.kStash}}" hint-placeholder-val="{{ false }}">
+                        <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 4.5h17v4h-17z"></path><path d="M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5"></path><path d="M10 12.5h4"></path></svg>
+                      </sc-if>
+                      <span style="flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{it.name}}</span>
+                      <sc-if value="{{it.hasAhead}}" hint-placeholder-val="{{ false }}">
+                        <span title="{{it.aheadTitle}}" style="display: flex; align-items: center; gap: 2px; color: #9aa3b2; font-size: 11px; font-weight: 500; flex: 0 0 auto">
+                          <svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.6px; stroke-linecap: round; stroke-linejoin: round"><path d="M12 19V5M6.5 10.5 12 5l5.5 5.5"></path></svg>{{it.ahead}}
+                        </span>
+                      </sc-if>
+                      <sc-if value="{{it.head}}" hint-placeholder-val="{{ false }}">
+                        <svg width="14" height="14" viewBox="0 0 24 24" role="img" aria-label="Checked out" style="fill: none; stroke: {{accent}}; stroke-width: 2.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 12.5l4.5 4.5L19 7"></path></svg>
+                      </sc-if>
+                    </button>
+                  </sc-if>
+                </sc-for>
+                <sc-if value="{{sec.empty}}" hint-placeholder-val="{{ false }}">
+                  <div style="padding: 4px 12px 4px 30px; color: #9aa3b2; font-size: 12px">No matches</div>
+                </sc-if>
+              </div>
+            </sc-if>
+          </div>
+        </sc-for>
+      </div>
+    </nav>
+
+    <section class="gm-graphpane" aria-label="Commit graph" style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; background: #1a1d23">
+      <div class="gm-scroll" style="flex: 1 1 auto; overflow: auto; min-height: 0">
+        <div style="min-width: {{graphMinW}}px">
+          <sc-if value="{{showCols}}" hint-placeholder-val="{{ false }}">
+            <div style="position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: {{cols}}; align-items: center; height: 30px; padding-right: 12px; background: #1a1d23; border-bottom: 1px solid #2e333c; color: #9aa3b2; font-size: 11.5px; font-weight: 600">
+              <span style="padding-left: 12px">Branch / tag</span>
+              <span style="padding-left: 8px">Graph</span>
+              <span style="padding-left: 12px">Commit message</span>
+              <span style="padding-left: 8px">Author</span>
+              <span style="padding-left: 8px">Date</span>
+              <span style="padding-left: 8px">SHA</span>
+            </div>
+          </sc-if>
+          <div style="display: flex; flex-direction: column; padding: 4px 0 12px">
+            <sc-for list="{{rows}}" as="row" hint-placeholder-count="14">
+              <button type="button" class="gm-row" aria-pressed="{{row.selected}}" aria-label="{{row.aria}}" onClick="{{row.select}}" style="display: grid; grid-template-columns: {{row.cols}}; align-items: center; width: 100%; height: {{row.h}}px; padding-right: 12px; background: {{row.bg}}; opacity: {{row.op}}">
+                <span style="display: flex; align-items: center; gap: 4px; height: 100%; min-width: 0; padding-left: 8px">
+                  <sc-for list="{{row.chips}}" as="chip" hint-placeholder-count="1">
+                    <span title="{{chip.title}}" style="display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 5px; min-width: 0; max-width: 168px; flex: 0 1 auto; background: {{chip.bg}}; border: 1px solid {{chip.border}}; color: {{chip.fg}}; font-size: 11.5px; font-weight: {{chip.weight}}">
+                      <sc-if value="{{chip.head}}" hint-placeholder-val="{{ false }}">
+                        <svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 3.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 12.5l4.5 4.5L19 7"></path></svg>
+                      </sc-if>
+                      <sc-if value="{{chip.local}}" hint-placeholder-val="{{ true }}">
+                        <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V15H5z"></path><path d="M2.5 18.5h19"></path></svg>
+                      </sc-if>
+                      <sc-if value="{{chip.remote}}" hint-placeholder-val="{{ false }}">
+                        <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.4a3.6 3.6 0 0 0 1.4 7.1z"></path></svg>
+                      </sc-if>
+                      <sc-if value="{{chip.tag}}" hint-placeholder-val="{{ false }}">
+                        <svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 12V4.5a1 1 0 0 1 1-1H12l8.5 8.5-8.5 8.5z"></path><circle cx="8" cy="8" r="1.3"></circle></svg>
+                      </sc-if>
+                      <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{chip.name}}</span>
+                    </span>
+                  </sc-for>
+                  <sc-if value="{{row.hasChips}}" hint-placeholder-val="{{ false }}">
+                    <span aria-hidden="true" style="flex: 1 1 8px; min-width: 8px; height: 1.5px; background: {{row.color}}"></span>
+                  </sc-if>
+                </span>
+                <span style="position: relative; display: block; width: {{row.graphW}}px; height: {{row.h}}px">
+                  <svg width="{{row.graphW}}" height="{{row.h}}" viewBox="{{row.viewBox}}" aria-hidden="true" style="position: absolute; left: 0; top: 0; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round">
+                    <path d="{{row.conn}}" stroke="{{row.color}}" style="stroke-width: 1.5px"></path>
+                    <path d="{{row.p0}}" style="stroke: #2bc4e0; stroke-width: 2px"></path>
+                    <path d="{{row.p1}}" style="stroke: #4c8dff; stroke-width: 2px"></path>
+                    <path d="{{row.p2}}" style="stroke: #a56bff; stroke-width: 2px"></path>
+                    <path d="{{row.p3}}" style="stroke: #f062b5; stroke-width: 2px"></path>
+                    <path d="{{row.p4}}" style="stroke: #ff5d5d; stroke-width: 2px"></path>
+                    <path d="{{row.p5}}" style="stroke: #ff9a3d; stroke-width: 2px"></path>
+                    <path d="{{row.p6}}" style="stroke: #f2c94c; stroke-width: 2px"></path>
+                    <path d="{{row.p7}}" style="stroke: #4cd964; stroke-width: 2px"></path>
+                    <path d="{{row.pw}}" stroke="{{row.wipColor}}" style="stroke-width: 2px; stroke-dasharray: 3 4"></path>
+                  </svg>
+                  <sc-if value="{{row.isAvatar}}" hint-placeholder-val="{{ true }}">
+                    <span title="{{row.authorName}}" style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; display: flex; padding: 1.5px; border-radius: 50%; border: 2px solid {{row.color}}; background: #1a1d23">
+                      <span style="flex: 1 1 auto; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: {{row.avColor}}; color: #ffffff; font-size: {{row.initFs}}px; font-weight: 700; line-height: 1">{{row.initials}}</span>
+                    </span>
+                  </sc-if>
+                  <sc-if value="{{row.isMerge}}" hint-placeholder-val="{{ false }}">
+                    <span title="{{row.authorName}}" style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 50%; background: {{row.color}}; box-shadow: 0 0 0 2.5px #1a1d23"></span>
+                  </sc-if>
+                  <sc-if value="{{row.isStash}}" hint-placeholder-val="{{ false }}">
+                    <span title="Stash" style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 4px; border: 2px dashed {{row.color}}; background: #1a1d23"></span>
+                  </sc-if>
+                  <sc-if value="{{row.isWip}}" hint-placeholder-val="{{ false }}">
+                    <span title="Uncommitted changes" style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 50%; border: 2px dashed {{row.color}}; background: #1a1d23"></span>
+                  </sc-if>
+                </span>
+                <span style="display: flex; align-items: center; gap: 8px; min-width: 0; padding-left: 12px">
+                  <sc-if value="{{row.isWip}}" hint-placeholder-val="{{ false }}">
+                    <span style="display: flex; align-items: center; gap: 8px; min-width: 0">
+                      <span style="flex: 0 0 auto; padding: 1px 6px; border-radius: 4px; background: #2c313a; color: #e6e8ec; font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 11px">WIP</span>
+                      <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{row.msgColor}}; font-style: {{row.msgStyle}}">{{row.msg}}</span>
+                      <span style="display: flex; gap: 6px; flex: 0 0 auto; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums">
+                        <span style="color: #4cd964">{{row.wipAdded}}</span>
+                        <span style="color: #ff9a3d">{{row.wipModified}}</span>
+                        <span style="color: #ff5d5d">{{row.wipDeleted}}</span>
+                      </span>
+                    </span>
+                  </sc-if>
+                  <sc-if value="{{row.isCommitLike}}" hint-placeholder-val="{{ true }}">
+                    <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{row.msgColor}}; font-style: {{row.msgStyle}}">{{row.msg}}</span>
+                  </sc-if>
+                </span>
+                <sc-if value="{{row.showCols}}" hint-placeholder-val="{{ false }}">
+                  <span style="display: flex; align-items: center; gap: 7px; min-width: 0; padding-left: 8px; color: {{row.muted}}; font-size: 12px">
+                    <span style="flex: 0 0 auto; width: 18px; height: 18px; border-radius: 50%; background: {{row.avColor}}; color: #ffffff; font-size: 8px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{row.initials}}</span>
+                    <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{row.authorName}}</span>
+                  </span>
+                  <span style="padding-left: 8px; color: {{row.muted}}; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums">{{row.dateShort}}</span>
+                  <span style="padding-left: 8px; color: {{row.muted}}; font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px">{{row.short}}</span>
+                </sc-if>
+                <sc-if value="{{row.showRel}}" hint-placeholder-val="{{ true }}">
+                  <span style="text-align: right; color: {{row.muted}}; font-size: 12px; white-space: nowrap">{{row.rel}}</span>
+                </sc-if>
+              </button>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="gm-right" aria-label="Commit panel" style="width: 380px; flex: 0 0 380px; display: flex; flex-direction: column; min-height: 0; background: #262a32; border-left: 1px solid #2e333c">
+
+      <sc-if value="{{showDetails}}" hint-placeholder-val="{{ true }}">
+        <div class="gm-scroll" style="flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 44px; padding: 0 16px; border-bottom: 1px solid #2e333c; flex: 0 0 auto">
+            <div style="display: flex; align-items: center; gap: 8px">
+              <span style="font-size: 12px; color: #9aa3b2">{{d.kindLabel}}</span>
+              <span style="padding: 2px 7px; border-radius: 5px; background: #1e2128; border: 1px solid #2e333c; font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: #e6e8ec">{{d.short}}</span>
+            </div>
+            <span style="font-size: 12px; color: #9aa3b2">{{d.rel}}</span>
+          </div>
+
+          <div style="display: flex; gap: 12px; align-items: center; padding: 16px 16px 12px">
+            <span style="flex: 0 0 auto; width: 44px; height: 44px; border-radius: 50%; background: {{d.avColor}}; color: #ffffff; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; box-shadow: 0 0 0 2px #262a32, 0 0 0 4px {{d.laneColor}}">{{d.initials}}</span>
+            <div style="display: flex; flex-direction: column; min-width: 0">
+              <span style="font-size: 14px; font-weight: 600">{{d.authorName}}</span>
+              <span style="font-size: 12px; color: #9aa3b2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{d.authorEmail}}</span>
+            </div>
+          </div>
+
+          <div style="margin: 0 16px; padding: 12px 14px; border-radius: 8px; background: #1e2128; border: 1px solid #2e333c">
+            <div style="font-size: 14px; font-weight: 600; line-height: 1.45">{{d.summary}}</div>
+            <sc-if value="{{d.hasBody}}" hint-placeholder-val="{{ false }}">
+              <div style="margin-top: 8px; font-size: 12.5px; line-height: 1.55; color: #c3c8d1; white-space: pre-line">{{d.body}}</div>
+            </sc-if>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 12px; row-gap: 8px; padding: 14px 16px; font-size: 12px; align-items: baseline">
+            <span style="color: #9aa3b2; text-align: right">Commit</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 11px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{d.sha}}</span>
+            <span style="color: #9aa3b2; text-align: right">{{d.parentLabel}}</span>
+            <span style="display: flex; flex-wrap: wrap; gap: 6px">
+              <sc-for list="{{d.parents}}" as="par" hint-placeholder-count="1">
+                <button type="button" class="gm-ghost" onClick="{{par.select}}" title="{{par.title}}" style="padding: 1px 6px; border-radius: 5px; border: 1px solid #2e333c; color: #8fb3ff; font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px">{{par.short}}</button>
+              </sc-for>
+            </span>
+            <span style="color: #9aa3b2; text-align: right">Author</span>
+            <span>{{d.authorName}}</span>
+            <span style="color: #9aa3b2; text-align: right">Date</span>
+            <span>{{d.dateLong}}</span>
+          </div>
+
+          <div style="display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-top: 1px solid #2e333c; border-bottom: 1px solid #2e333c; font-size: 12px; font-variant-numeric: tabular-nums">
+            <span style="display: flex; align-items: center; gap: 6px"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style="fill: none; stroke: #4cd964; stroke-width: 1.4px; stroke-linecap: round"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="M7 4.5v5M4.5 7h5"></path></svg>{{d.added}} added</span>
+            <span style="display: flex; align-items: center; gap: 6px"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style="fill: none; stroke: #ff9a3d; stroke-width: 1.4px; stroke-linecap: round"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="M7 5.6a1.4 1.4 0 1 1 0 2.8a1.4 1.4 0 1 1 0-2.8"></path></svg>{{d.modified}} modified</span>
+            <span style="display: flex; align-items: center; gap: 6px"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style="fill: none; stroke: #ff5d5d; stroke-width: 1.4px; stroke-linecap: round"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="M4.5 7h5"></path></svg>{{d.deleted}} deleted</span>
+            <sc-if value="{{d.hasRenamed}}" hint-placeholder-val="{{ false }}">
+              <span style="display: flex; align-items: center; gap: 6px"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style="fill: none; stroke: #4c8dff; stroke-width: 1.4px; stroke-linecap: round; stroke-linejoin: round"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="M4.5 7h5M7.5 5l2 2-2 2"></path></svg>{{d.renamed}} renamed</span>
+            </sc-if>
+          </div>
+
+          <div style="display: flex; flex-direction: column; padding: 8px 0 16px">
+            <sc-for list="{{d.files}}" as="f" hint-placeholder-count="4">
+              <div title="{{f.title}}" style="display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 16px; min-width: 0; font-size: 12.5px">
+                <svg width="14" height="14" viewBox="0 0 14 14" role="img" aria-label="{{f.statusLabel}}" stroke="{{f.color}}" style="fill: none; stroke-width: 1.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="{{f.glyph}}"></path></svg>
+                <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: #9aa3b2">{{f.dir}}</span>{{f.name}}</span>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{showStaging}}" hint-placeholder-val="{{ false }}">
+        <div style="flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 44px; padding: 0 12px 0 16px; border-bottom: 1px solid #2e333c; flex: 0 0 auto">
+            <span style="display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px">
+              <span style="color: #9aa3b2; white-space: nowrap">{{s.total}} on</span>
+              <span style="display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 5px; min-width: 0; background: {{s.chipBg}}; border: 1px solid {{headColor}}; font-size: 11.5px; font-weight: 600">
+                <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{headName}}</span>
+              </span>
+            </span>
+            <div role="group" aria-label="File list layout" style="display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: #1e2128; border: 1px solid #2e333c; flex: 0 0 auto">
+              <button type="button" class="gm-ghost" aria-label="Show full paths" aria-pressed="{{s.isPath}}" onClick="{{s.setPath}}" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 24px; border-radius: 5px; background: {{s.pathBg}}; color: #e6e8ec">
+                <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"></path></svg>
+              </button>
+              <button type="button" class="gm-ghost" aria-label="Show as tree" aria-pressed="{{s.isTree}}" onClick="{{s.setTree}}" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 24px; border-radius: 5px; background: {{s.treeBg}}; color: #e6e8ec">
+                <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round"><path d="M4 4h6M7 4v13h5M7 10.5h5"></path><path d="M14 8.5h6v4h-6zM14 15h6v4h-6z"></path></svg>
+              </button>
+            </div>
+          </div>
+
+          <div style="flex: 1 1 50%; min-height: 0; display: flex; flex-direction: column; border-bottom: 1px solid #2e333c">
+            <div style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 16px; flex: 0 0 auto">
+              <span style="font-size: 13px; font-weight: 600">Unstaged files</span>
+              <span style="min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; background: #2c313a; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center">{{s.unCount}}</span>
+              <span style="flex: 1 1 auto"></span>
+              <button type="button" class="gm-ghost" onClick="{{s.discardAll}}" disabled="{{s.noUnstaged}}" style="display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: 6px; color: #ff8080; font-size: 12px; font-weight: 500; opacity: {{s.unOpacity}}">
+                <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"></path></svg>
+                Discard all
+              </button>
+              <button type="button" class="gm-ghost" onClick="{{s.stageAll}}" disabled="{{s.noUnstaged}}" style="height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid {{accent}}; color: {{accent}}; font-size: 12px; font-weight: 600; opacity: {{s.unOpacity}}">Stage all</button>
+            </div>
+            <div class="gm-scroll" style="flex: 1 1 auto; overflow-y: auto; padding-bottom: 6px">
+              <sc-for list="{{s.unstaged}}" as="e" hint-placeholder-count="3">
+                <sc-if value="{{e.isFolder}}" hint-placeholder-val="{{ false }}">
+                  <div style="display: flex; align-items: center; gap: 7px; height: 26px; padding-left: 16px; color: #9aa3b2; font-size: 12px">
+                    <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.9px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.2l2 2H19A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"></path></svg>
+                    <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{e.name}}</span>
+                  </div>
+                </sc-if>
+                <sc-if value="{{e.isFile}}" hint-placeholder-val="{{ true }}">
+                  <button type="button" class="gm-file" onClick="{{e.move}}" title="{{e.title}}" style="display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding-left: {{e.indent}}px; padding-right: 12px; font-size: 12.5px">
+                    <svg width="14" height="14" viewBox="0 0 14 14" role="img" aria-label="{{e.statusLabel}}" stroke="{{e.color}}" style="fill: none; stroke-width: 1.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="{{e.glyph}}"></path></svg>
+                    <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: #9aa3b2">{{e.dir}}</span>{{e.name}}</span>
+                  </button>
+                </sc-if>
+              </sc-for>
+              <sc-if value="{{s.noUnstaged}}" hint-placeholder-val="{{ false }}">
+                <div style="padding: 6px 16px; color: #9aa3b2; font-size: 12px">No unstaged changes</div>
+              </sc-if>
+            </div>
+          </div>
+
+          <div style="flex: 1 1 50%; min-height: 0; display: flex; flex-direction: column">
+            <div style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 16px; flex: 0 0 auto">
+              <span style="font-size: 13px; font-weight: 600">Staged files</span>
+              <span style="min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; background: #2c313a; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center">{{s.stCount}}</span>
+              <span style="flex: 1 1 auto"></span>
+              <button type="button" class="gm-ghost" onClick="{{s.unstageAll}}" disabled="{{s.noStaged}}" style="height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid #2e333c; color: #e6e8ec; font-size: 12px; font-weight: 500; opacity: {{s.stOpacity}}">Unstage all</button>
+            </div>
+            <div class="gm-scroll" style="flex: 1 1 auto; overflow-y: auto; padding-bottom: 6px">
+              <sc-for list="{{s.staged}}" as="e" hint-placeholder-count="2">
+                <sc-if value="{{e.isFolder}}" hint-placeholder-val="{{ false }}">
+                  <div style="display: flex; align-items: center; gap: 7px; height: 26px; padding-left: 16px; color: #9aa3b2; font-size: 12px">
+                    <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.9px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.2l2 2H19A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"></path></svg>
+                    <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{e.name}}</span>
+                  </div>
+                </sc-if>
+                <sc-if value="{{e.isFile}}" hint-placeholder-val="{{ true }}">
+                  <button type="button" class="gm-file" onClick="{{e.move}}" title="{{e.title}}" style="display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding-left: {{e.indent}}px; padding-right: 12px; font-size: 12.5px">
+                    <svg width="14" height="14" viewBox="0 0 14 14" role="img" aria-label="{{e.statusLabel}}" stroke="{{e.color}}" style="fill: none; stroke-width: 1.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="{{e.glyph}}"></path></svg>
+                    <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: #9aa3b2">{{e.dir}}</span>{{e.name}}</span>
+                  </button>
+                </sc-if>
+              </sc-for>
+              <sc-if value="{{s.noStaged}}" hint-placeholder-val="{{ false }}">
+                <div style="padding: 6px 16px; color: #9aa3b2; font-size: 12px">Click a file above to stage it</div>
+              </sc-if>
+            </div>
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 16px; background: #22262d; border-top: 1px solid #2e333c; flex: 0 0 auto">
+            <div style="display: flex; align-items: center; justify-content: space-between">
+              <label for="gm-summary" style="font-size: 13px; font-weight: 600">Commit message</label>
+              <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #e6e8ec; cursor: pointer">
+                <input id="gm-amend" type="checkbox" onChange="{{s.toggleAmend}}" style="width: 14px; height: 14px; margin: 0; accent-color: {{accent}}">
+                Amend
+              </label>
+            </div>
+            <div style="position: relative">
+              <input id="gm-summary" type="text" placeholder="{{s.summaryPlaceholder}}" aria-label="Summary" onChange="{{s.onSummary}}" style="appearance: none; width: 100%; height: 34px; padding: 0 46px 0 10px; border-radius: 7px; border: 1px solid #3a404b; background: #1a1d23; color: #e6e8ec; font: inherit; font-size: 13px; font-weight: 500">
+              <span style="position: absolute; right: 10px; top: 9px; font-size: 11px; color: {{s.countColor}}; font-variant-numeric: tabular-nums">{{s.remaining}}</span>
+            </div>
+            <textarea id="gm-description" aria-label="Description" placeholder="Description" rows="3" style="appearance: none; width: 100%; padding: 8px 10px; border-radius: 7px; border: 1px solid #3a404b; background: #1a1d23; color: #e6e8ec; font: inherit; font-size: 12.5px; line-height: 1.5; resize: none"></textarea>
+            <button type="button" disabled="{{s.commitDisabled}}" style="appearance: none; height: 38px; border: 0; border-radius: 8px; background: {{s.commitBg}}; color: {{s.commitFg}}; font: inherit; font-size: 13px; font-weight: 600; cursor: {{s.commitCursor}}">{{s.commitLabel}}</button>
+          </div>
+        </div>
+      </sc-if>
+    </aside>
+  </div>
+
+  <footer style="display: flex; align-items: center; gap: 16px; height: 26px; padding: 0 12px; background: #16181d; border-top: 1px solid #2e333c; color: #9aa3b2; font-size: 11.5px; flex: 0 0 auto; white-space: nowrap; overflow: hidden">
+    <span style="display: flex; align-items: center; gap: 6px; min-width: 0">
+      <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.2l2 2H19A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"></path></svg>
+      <span style="overflow: hidden; text-overflow: ellipsis">~/code/lumen-notes</span>
+    </span>
+    <span style="display: flex; align-items: center; gap: 6px">
+      <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round"><circle cx="6" cy="5" r="2.2"></circle><circle cx="6" cy="19" r="2.2"></circle><circle cx="18" cy="7" r="2.2"></circle><path d="M6 7.2v9.6"></path><path d="M18 9.2c0 5-6 4.4-11.2 8.2"></path></svg>
+      {{headName}}, 1 ahead of origin
+    </span>
+    <span>{{commitCount}} commits loaded</span>
+    <span>{{changeCount}}</span>
+    <span style="flex: 1 1 auto"></span>
+    <button type="button" class="gm-ghost" aria-label="Zoom level, 100 percent" style="height: 20px; padding: 0 6px; border-radius: 4px; color: #9aa3b2; font-size: 11.5px">100%</button>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"showColumns":{"editor":"boolean","default":false,"section":"Graph"},"rowDensity":{"editor":"enum","options":["compact","comfortable"],"default":"comfortable","section":"Graph"},"accent":{"editor":"color","default":"#35d39a","options":["#35d39a","#6fa4ff","#f2c94c"],"section":"Theme"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(...args) {
+    super(...args);
+    this.state = {
+      sel: 'c24',
+      tab: 0,
+      filter: '',
+      query: '',
+      summary: '',
+      amend: false,
+      view: 'path',
+      collapsed: {},
+      unstaged: [
+        { s: 'M', p: 'src/sync/socket.ts' },
+        { s: 'A', p: 'src/sync/backoff.ts' },
+        { s: 'D', p: 'src/sync/legacy-poller.ts' },
+        { s: 'M', p: 'README.md' }
+      ],
+      staged: [
+        { s: 'M', p: 'src/sync/queue.ts' },
+        { s: 'A', p: 'test/sync/queue.test.ts' }
+      ]
+    };
+  }
+
+  data() {
+    if (this._data) return this._data;
+    const authors = {
+      MO: { name: 'Maya Okafor', email: 'maya.okafor@example.org', color: '#4f46a8' },
+      JL: { name: 'Jonas Lindqvist', email: 'jonas.lindqvist@example.org', color: '#36639f' },
+      PR: { name: 'Priya Raman', email: 'priya.raman@example.org', color: '#a63d5f' },
+      TF: { name: 'Tomás Ferreira', email: 'tomas.ferreira@example.org', color: '#2b7566' },
+      HS: { name: 'Hana Sato', email: 'hana.sato@example.org', color: '#995317' },
+      LB: { name: 'Leo Brandt', email: 'leo.brandt@example.org', color: '#7a4a9e' }
+    };
+    // History, newest first. Lanes: 0 main, 1 develop, 2..4 topic branches.
+    const commits = [
+      { id: 'c25', kind: 'stash', lane: 3, p: ['c24'], a: 'MO', t: '2026-11-30 10:40', rel: '1 hour ago',
+        m: 'WIP on feature/offline-sync: backoff experiment',
+        f: ['M src/sync/socket.ts', 'A src/sync/backoff.ts'] },
+      { id: 'c24', lane: 2, p: ['c22'], a: 'MO', t: '2026-11-30 09:12', rel: '2 hours ago',
+        m: 'Replay queued writes when the socket reconnects',
+        b: 'Pending mutations are flushed in order once the socket reports open.\nWrites rejected with 409 are rebased on the server copy instead of being dropped.',
+        f: ['M src/sync/queue.ts', 'M src/sync/socket.ts', 'A test/sync/replay.test.ts'] },
+      { id: 'c23', lane: 1, p: ['c20'], a: 'TF', t: '2026-11-27 17:05', rel: '3 days ago',
+        m: 'Translate the settings screen to Portuguese',
+        f: ['A src/i18n/pt-PT/settings.json', 'M src/i18n/index.ts'] },
+      { id: 'c22', lane: 2, p: ['c21b'], a: 'MO', t: '2026-11-27 15:48', rel: '3 days ago',
+        m: 'Queue writes while offline',
+        f: ['A src/sync/queue.ts', 'M src/sync/index.ts', 'M src/store/notes.ts'] },
+      { id: 'c21', lane: 4, p: ['c17'], a: 'PR', t: '2026-11-27 11:20', rel: '3 days ago',
+        m: 'Keep caret position when a remote patch lands',
+        b: 'Map the caret through the incoming patch before applying it, so an edit\nabove the cursor no longer throws it to the end of the line.',
+        f: ['M src/editor/caret.ts', 'M src/editor/remote-patch.ts', 'M test/editor/caret.test.ts'] },
+      { id: 'c21b', lane: 2, p: ['c18'], a: 'MO', t: '2026-11-26 16:02', rel: '4 days ago',
+        m: 'Handle quota errors from IndexedDB',
+        f: ['M src/sync/idb-store.ts', 'A src/sync/errors.ts'] },
+      { id: 'c20', lane: 1, p: ['c16', 'c19'], a: 'JL', t: '2026-11-26 14:30', rel: '4 days ago',
+        m: "Merge branch 'feature/tag-autocomplete' into develop",
+        f: ['A src/tags/suggest-client.ts', 'A src/tags/popover.tsx', 'A src/tags/rank.ts', 'M src/editor/plugins.ts', 'M src/styles/popover.css'] },
+      { id: 'c19', lane: 3, p: ['c15'], a: 'TF', t: '2026-11-26 10:15', rel: '4 days ago',
+        m: 'Rank tag suggestions by recent use',
+        f: ['A src/tags/rank.ts', 'M src/tags/suggest-client.ts', 'A test/tags/rank.test.ts'] },
+      { id: 'c18', lane: 2, p: ['c14'], a: 'MO', t: '2026-11-25 18:44', rel: '5 days ago',
+        m: 'Store pending mutations in IndexedDB',
+        f: ['A src/sync/idb-store.ts', 'M package.json', 'M pnpm-lock.yaml'] },
+      { id: 'c17', lane: 4, p: ['c16'], a: 'PR', t: '2026-11-25 13:02', rel: '5 days ago',
+        m: 'Reproduce the caret jump in a failing test',
+        f: ['A test/editor/caret.test.ts'] },
+      { id: 'c16', lane: 1, p: ['c14b'], a: 'HS', t: '2026-11-25 09:30', rel: '5 days ago',
+        m: 'Raise the editor bundle budget to 240 kB',
+        f: ['M size-limit.config.js'] },
+      { id: 'c15', lane: 3, p: ['c12'], a: 'TF', t: '2026-11-24 16:20', rel: '6 days ago',
+        m: 'Show tag suggestions in a popover under the caret',
+        f: ['A src/tags/popover.tsx', 'M src/editor/plugins.ts', 'M src/styles/popover.css'] },
+      { id: 'c14b', lane: 1, p: ['c13'], a: 'LB', t: '2026-11-24 11:05', rel: '6 days ago',
+        m: 'Show sync status in the status bar',
+        f: ['M src/app/status-bar.tsx', 'A src/sync/status.ts'] },
+      { id: 'c14', lane: 2, p: ['c13'], a: 'MO', t: '2026-11-23 17:40', rel: 'last week',
+        m: 'Add a connectivity watcher service',
+        f: ['A src/sync/connectivity.ts', 'M src/sync/index.ts'] },
+      { id: 'c13', lane: 1, p: ['c10'], a: 'LB', t: '2026-11-23 10:12', rel: 'last week',
+        m: 'Bump TypeScript to 5.9',
+        f: ['M package.json', 'M pnpm-lock.yaml', 'M tsconfig.json'] },
+      { id: 'c12', lane: 3, p: ['c10'], a: 'TF', t: '2026-11-20 15:55', rel: 'last week',
+        m: 'Add a client for the tag suggestion endpoint',
+        f: ['A src/tags/suggest-client.ts', 'M src/api/routes.ts'] },
+      { id: 'c11', lane: 0, p: ['c01', 'c10'], a: 'JL', t: '2026-11-20 12:00', rel: 'last week',
+        m: "Merge branch 'develop' for release 1.4.0",
+        f: ['M package.json', 'M CHANGELOG.md', 'A src/export/markdown.ts', 'A src/tags/model.ts', 'R src/notes/list.tsx|src/notes/NoteList.tsx'] },
+      { id: 'c10', lane: 1, p: ['c09'], a: 'TF', t: '2026-11-20 09:41', rel: 'last week',
+        m: 'Fix the flaky sync test on CI',
+        f: ['M test/sync/sync.test.ts', 'M .github/workflows/ci.yml'] },
+      { id: 'c09', lane: 1, p: ['c07b', 'c08'], a: 'HS', t: '2026-11-19 16:30', rel: 'last week',
+        m: "Merge branch 'feature/export-markdown' into develop",
+        f: ['A src/export/markdown.ts', 'A src/export/front-matter.ts', 'A src/export/escape.ts', 'M src/app/menu.ts'] },
+      { id: 'c08', lane: 2, p: ['c06'], a: 'HS', t: '2026-11-19 11:02', rel: 'last week',
+        m: 'Escape wiki links in exported Markdown',
+        f: ['A src/export/escape.ts', 'M src/export/markdown.ts', 'A test/export/escape.test.ts'] },
+      { id: 'c07b', lane: 1, p: ['c07'], a: 'PR', t: '2026-11-18 15:10', rel: 'last week',
+        m: 'Fix sidebar overflow on narrow windows',
+        f: ['M src/styles/sidebar.css'] },
+      { id: 'c07', lane: 1, p: ['c05'], a: 'LB', t: '2026-11-18 10:05', rel: 'last week',
+        m: 'Lint: enable no-floating-promises',
+        f: ['M .eslintrc.cjs', 'M src/sync/index.ts', 'M src/store/notes.ts', 'M src/app/menu.ts'] },
+      { id: 'c06', lane: 2, p: ['c04'], a: 'HS', t: '2026-11-17 17:20', rel: 'last week',
+        m: 'Write front matter with tags and dates',
+        f: ['A src/export/front-matter.ts', 'M src/export/markdown.ts'] },
+      { id: 'c05', lane: 1, p: ['c03'], a: 'LB', t: '2026-11-17 09:48', rel: 'last week',
+        m: 'Virtualise the note list',
+        b: 'Rows are recycled from a pool of 40, which keeps scrolling smooth\nwith 20,000 notes.',
+        f: ['R src/notes/list.tsx|src/notes/NoteList.tsx', 'A src/notes/virtual-rows.ts', 'M src/styles/notes.css', 'D src/notes/NoteRow.tsx'] },
+      { id: 'c04', lane: 2, p: ['c03'], a: 'HS', t: '2026-11-16 14:00', rel: '2 weeks ago',
+        m: 'Scaffold the Markdown exporter',
+        f: ['A src/export/markdown.ts', 'M src/app/menu.ts'] },
+      { id: 'c03', lane: 1, p: ['c02'], a: 'JL', t: '2026-11-13 11:30', rel: '2 weeks ago',
+        m: 'Add tag model and migration',
+        f: ['A src/tags/model.ts', 'A migrations/0007_tags.sql', 'M src/store/schema.ts'] },
+      { id: 'c02', lane: 1, p: ['c01'], a: 'JL', t: '2026-11-13 09:00', rel: '2 weeks ago',
+        m: 'Open the 1.4 development cycle',
+        f: ['M package.json', 'M CHANGELOG.md'] },
+      { id: 'c01', lane: 0, p: [], tail: true, a: 'JL', t: '2026-11-12 16:45', rel: '2 weeks ago',
+        m: 'Release 1.3.0',
+        f: ['M package.json', 'M CHANGELOG.md'] }
+    ];
+    const local = [
+      { name: 'develop', at: 'c23' },
+      { name: 'feature/offline-sync', at: 'c24', head: true, ahead: 1 },
+      { name: 'feature/tag-autocomplete', at: 'c19' },
+      { name: 'fix/editor-cursor-jump', at: 'c21' },
+      { name: 'main', at: 'c11' }
+    ];
+    const remote = [
+      { name: 'develop', at: 'c23' },
+      { name: 'feature/export-markdown', at: 'c08' },
+      { name: 'feature/offline-sync', at: 'c22' },
+      { name: 'fix/editor-cursor-jump', at: 'c21' },
+      { name: 'main', at: 'c11' }
+    ];
+    const tags = [
+      { name: 'v1.4.0', at: 'c11' },
+      { name: 'v1.4.0-rc.1', at: 'c10' },
+      { name: 'v1.3.0', at: 'c01' }
+    ];
+    const stashes = [
+      { name: 'WIP on feature/offline-sync: backoff experiment', at: 'c25' }
+    ];
+    this._data = { authors, commits, local, remote, tags, stashes };
+    return this._data;
+  }
+
+  lanes() {
+    return ['#2bc4e0', '#4c8dff', '#a56bff', '#f062b5', '#ff5d5d', '#ff9a3d', '#f2c94c', '#4cd964'];
+  }
+
+  rgba(hex, a) {
+    const h = String(hex || '#000000').replace('#', '');
+    const full = h.length === 3 ? h.split('').map((x) => x + x).join('') : h.slice(0, 6);
+    const n = parseInt(full, 16) || 0;
+    return 'rgba(' + ((n >> 16) & 255) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255) + ', ' + a + ')';
+  }
+
+  inkOn(hex) {
+    const h = String(hex || '#000000').replace('#', '');
+    const full = h.length === 3 ? h.split('').map((x) => x + x).join('') : h.slice(0, 6);
+    const n = parseInt(full, 16) || 0;
+    const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    const L = 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+    return L > 0.2 ? '#0d1512' : '#ffffff';
+  }
+
+  sha(id) {
+    let h = 2166136261 >>> 0;
+    let out = '';
+    for (let k = 0; k < 5; k++) {
+      const s = id + ':' + k;
+      for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+      out += h.toString(16).padStart(8, '0');
+    }
+    return out;
+  }
+
+  when(t) {
+    const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(t || '');
+    if (!m) return { short: '', long: '' };
+    const y = +m[1], mo = +m[2] - 1, d = +m[3];
+    const dt = new Date(Date.UTC(y, mo, d));
+    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return {
+      short: months[mo] + ' ' + d + ', ' + m[4] + ':' + m[5],
+      long: days[dt.getUTCDay()] + ', ' + months[mo] + ' ' + d + ', ' + y + ' at ' + m[4] + ':' + m[5]
+    };
+  }
+
+  status(s) {
+    const map = {
+      A: { color: '#4cd964', glyph: 'M7 4.5v5M4.5 7h5', label: 'Added' },
+      M: { color: '#ff9a3d', glyph: 'M7 5.6a1.4 1.4 0 1 1 0 2.8a1.4 1.4 0 1 1 0-2.8', label: 'Modified' },
+      D: { color: '#ff5d5d', glyph: 'M4.5 7h5', label: 'Deleted' },
+      R: { color: '#4c8dff', glyph: 'M4.5 7h5M7.5 5l2 2-2 2', label: 'Renamed' }
+    };
+    return map[s] || map.M;
+  }
+
+  fileEntry(code) {
+    const s = code.charAt(0);
+    const rest = code.slice(2);
+    const parts = rest.split('|');
+    const path = parts[0];
+    const cut = path.lastIndexOf('/');
+    const st = this.status(s);
+    return {
+      s,
+      dir: cut >= 0 ? path.slice(0, cut + 1) : '',
+      name: cut >= 0 ? path.slice(cut + 1) : path,
+      title: parts[1] ? parts[1] + ' to ' + path : path,
+      color: st.color,
+      glyph: st.glyph,
+      statusLabel: st.label
+    };
+  }
+
+  // Per-row lane geometry derived from parent links.
+  layout(list, G) {
+    const idx = {};
+    list.forEach((c, i) => { idx[c.id] = i; });
+    const H = G.h, c = G.h / 2, R = G.r;
+    const X = (l) => G.pad + l * G.laneW + G.laneW / 2;
+    const rows = list.map(() => ({ lanes: {}, wip: '' }));
+    const warnings = [];
+    const add = (r, l, d, dashed) => {
+      if (dashed) { rows[r].wip += d; return; }
+      if (!rows[r].lanes[l]) rows[r].lanes[l] = [];
+      rows[r].lanes[l].push(d);
+    };
+    const full = (l) => 'M' + X(l) + ' 0V' + H;
+    list.forEach((ch, i) => {
+      if (ch.tail) add(i, ch.lane, 'M' + X(ch.lane) + ' ' + c + 'V' + H, false);
+      (ch.p || []).forEach((pid, k) => {
+        const j = idx[pid];
+        if (j === undefined || j <= i) { warnings.push('parent ' + pid + ' of ' + ch.id + ' is not below it'); return; }
+        const a = ch.lane, b = list[j].lane;
+        const dashed = ch.kind === 'wip';
+        if (a === b) {
+          add(i, a, 'M' + X(a) + ' ' + c + 'V' + H, dashed);
+          for (let r = i + 1; r < j; r++) add(r, a, full(a), dashed);
+          add(j, a, 'M' + X(a) + ' 0V' + c, dashed);
+        } else if (k === 0) {
+          const dir = b < a ? -1 : 1;
+          add(i, a, 'M' + X(a) + ' ' + c + 'V' + H, dashed);
+          for (let r = i + 1; r < j; r++) add(r, a, full(a), dashed);
+          add(j, a, 'M' + X(a) + ' 0V' + (c - R) + 'Q' + X(a) + ' ' + c + ' ' + (X(a) + dir * R) + ' ' + c + 'H' + X(b), dashed);
+        } else {
+          const dir = b > a ? 1 : -1;
+          add(i, b, 'M' + X(a) + ' ' + c + 'H' + (X(b) - dir * R) + 'Q' + X(b) + ' ' + c + ' ' + X(b) + ' ' + (c + R) + 'V' + H, dashed);
+          for (let r = i + 1; r < j; r++) add(r, b, full(b), dashed);
+          add(j, b, 'M' + X(b) + ' 0V' + c, dashed);
+        }
+      });
+    });
+    return { rows, warnings, X };
+  }
+
+  chipsFor(id, D, color) {
+    const chips = [];
+    const tint = this.rgba(color, 0.16);
+    const edge = this.rgba(color, 0.55);
+    D.local.filter((r) => r.at === id).forEach((r) => {
+      const onRemote = D.remote.some((x) => x.name === r.name && x.at === id);
+      chips.push({
+        name: r.name, title: r.name + (onRemote ? ' (local and origin)' : ' (local only)'),
+        head: !!r.head, local: true, remote: onRemote, tag: false,
+        bg: r.head ? color : tint, border: r.head ? color : edge, fg: r.head ? '#11141a' : '#e6e8ec',
+        weight: r.head ? 700 : 500, order: r.head ? 0 : 1
+      });
+    });
+    D.remote.filter((r) => r.at === id && !D.local.some((x) => x.name === r.name && x.at === id)).forEach((r) => {
+      chips.push({
+        name: 'origin/' + r.name, title: 'origin/' + r.name + ' (remote)',
+        head: false, local: false, remote: true, tag: false,
+        bg: 'transparent', border: edge, fg: '#e6e8ec', weight: 500, order: 2
+      });
+    });
+    D.tags.filter((t) => t.at === id).forEach((t) => {
+      chips.push({
+        name: t.name, title: 'Tag ' + t.name,
+        head: false, local: false, remote: false, tag: true,
+        bg: '#2c313a', border: '#3a404b', fg: '#e6e8ec', weight: 500, order: 3
+      });
+    });
+    return chips.sort((x, y) => x.order - y.order);
+  }
+
+  treeItems(refs, indent, kind, selId, accent) {
+    const out = [];
+    const groups = {};
+    const order = [];
+    refs.forEach((r) => {
+      const slash = r.name.indexOf('/');
+      if (slash > 0) {
+        const g = r.name.slice(0, slash);
+        if (!groups[g]) { groups[g] = []; order.push({ g, key: g }); }
+        groups[g].push(r);
+      } else {
+        order.push({ r, key: r.name });
+      }
+    });
+    order.sort((x, y) => x.key.localeCompare(y.key));
+    const refItem = (r, label, ind) => ({
+      isGroup: false, isRef: true, gFolder: false, gRemote: false,
+      kBranch: kind === 'branch', kTag: kind === 'tag', kStash: kind === 'stash',
+      name: label, full: r.full || r.name, indent: ind,
+      head: !!r.head, hasAhead: !!r.ahead, ahead: r.ahead || 0,
+      aheadTitle: r.ahead ? r.ahead + ' commit ahead of origin' : '',
+      weight: r.head ? 600 : 400,
+      bg: r.at === selId ? this.rgba(accent, 0.14) : 'transparent',
+      select: () => this.setState({ sel: r.at })
+    });
+    order.forEach((o) => {
+      if (o.g) {
+        out.push({ isGroup: true, isRef: false, gFolder: true, gRemote: false, name: o.g, indent });
+        groups[o.g].forEach((r) => out.push(refItem(r, r.name.slice(o.g.length + 1), indent + 16)));
+      } else {
+        out.push(refItem(o.r, o.r.name, indent));
+      }
+    });
+    return out;
+  }
+
+  move(from, to, p) {
+    const src = this.state[from];
+    const f = src.find((x) => x.p === p);
+    if (!f) return;
+    const next = {};
+    next[from] = src.filter((x) => x.p !== p);
+    next[to] = this.state[to].concat([f]);
+    this.setState(next);
+  }
+
+  stagingEntries(arr, from, to, tree) {
+    const make = (f, ind, showDir) => {
+      const cut = f.p.lastIndexOf('/');
+      const st = this.status(f.s);
+      return {
+        isFolder: false, isFile: true, indent: ind,
+        dir: showDir && cut >= 0 ? f.p.slice(0, cut + 1) : '',
+        name: cut >= 0 ? f.p.slice(cut + 1) : f.p,
+        title: f.p, color: st.color, glyph: st.glyph, statusLabel: st.label,
+        move: () => this.move(from, to, f.p)
+      };
+    };
+    if (!tree) return arr.map((f) => make(f, 16, true));
+    const byDir = {};
+    arr.forEach((f) => {
+      const cut = f.p.lastIndexOf('/');
+      const d = cut >= 0 ? f.p.slice(0, cut) : '';
+      (byDir[d] = byDir[d] || []).push(f);
+    });
+    const out = [];
+    Object.keys(byDir).sort().forEach((d) => {
+      if (d) out.push({ isFolder: true, isFile: false, name: d, indent: 16 });
+      byDir[d].forEach((f) => out.push(make(f, d ? 36 : 16, false)));
+    });
+    return out;
+  }
+
+  renderVals() {
+    const D = this.data();
+    const st = this.state;
+    const LANES = this.lanes();
+    const accent = this.props.accent ?? '#35d39a';
+    const showCols = !!(this.props.showColumns ?? false);
+    const compact = (this.props.rowDensity ?? 'comfortable') === 'compact';
+    const G = compact
+      ? { h: 28, laneW: 26, node: 22, dot: 8, mark: 12, r: 7, pad: 5, fs: 8 }
+      : { h: 34, laneW: 30, node: 26, dot: 10, mark: 14, r: 8, pad: 6, fs: 9.5 };
+
+    const headRef = D.local.find((r) => r.head);
+    const headCommit = D.commits.find((x) => x.id === headRef.at);
+    const headColor = LANES[headCommit.lane % LANES.length];
+    const allChanges = st.unstaged.concat(st.staged);
+    const hasWip = allChanges.length > 0;
+    const wip = hasWip ? { id: 'wip', kind: 'wip', lane: headCommit.lane, p: [headRef.at], a: 'MO', t: '', rel: '', m: '', f: [] } : null;
+    const list = wip ? [wip].concat(D.commits) : D.commits.slice();
+    const sel = (st.sel === 'wip' && !hasWip) ? headRef.at : st.sel;
+
+    const geo = this.layout(list, G);
+    if (geo.warnings.length && typeof console !== 'undefined') console.warn('gitMedussa graph:', geo.warnings);
+    const X = geo.X;
+    const maxLane = list.reduce((m, x) => Math.max(m, x.lane), 0);
+    const labelW = 184;
+    const graphW = G.pad * 2 + (maxLane + 1) * G.laneW;
+    const cols = labelW + 'px ' + graphW + 'px minmax(0, 1fr) ' + (showCols ? '132px 104px 68px' : '108px');
+    const q = (st.query || '').trim().toLowerCase();
+    const count = (s) => allChanges.filter((f) => f.s === s).length;
+
+    const rows = list.map((cm, i) => {
+      const color = LANES[cm.lane % LANES.length];
+      const isWip = cm.kind === 'wip';
+      const isStash = cm.kind === 'stash';
+      const isMerge = !isWip && !isStash && (cm.p || []).length > 1;
+      const isAvatar = !isWip && !isStash && !isMerge;
+      const au = D.authors[cm.a];
+      const sha = isWip ? '' : this.sha(cm.id);
+      const selected = sel === cm.id;
+      const chips = isWip ? [] : this.chipsFor(cm.id, D, color);
+      const nodeD = isAvatar ? G.node : isMerge ? G.dot : isStash ? G.mark : G.node - 6;
+      const nx = X(cm.lane);
+      const washX = labelW + nx;
+      const wash = 'linear-gradient(90deg, transparent 0 ' + washX + 'px, ' + this.rgba(color, 0.075) + ' ' + washX + 'px 100%)';
+      const bg = selected
+        ? 'linear-gradient(' + this.rgba(accent, 0.17) + ', ' + this.rgba(accent, 0.17) + '), ' + wash
+        : wash;
+      const lanePaths = geo.rows[i].lanes;
+      const pathFor = (l) => (lanePaths[l] && lanePaths[l].length ? lanePaths[l].join('') : 'M0 0');
+      const matches = !q || isWip ||
+        cm.m.toLowerCase().indexOf(q) >= 0 ||
+        (au && au.name.toLowerCase().indexOf(q) >= 0) ||
+        sha.indexOf(q) === 0;
+      const msg = isWip ? (st.summary.trim() || 'Uncommitted changes') : cm.m;
+      const isMergeMsg = isMerge;
+      const wh = this.when(cm.t);
+      return {
+        id: cm.id,
+        cols, h: G.h, graphW, viewBox: '0 0 ' + graphW + ' ' + G.h,
+        bg, op: matches ? 1 : 0.32, selected,
+        aria: (isWip ? 'Work in progress' : (isStash ? 'Stash: ' : 'Commit: ') + cm.m),
+        color, chips, hasChips: chips.length > 0,
+        conn: chips.length ? 'M0 ' + (G.h / 2) + 'H' + (nx - nodeD / 2 - 1) : 'M0 0',
+        p0: pathFor(0), p1: pathFor(1), p2: pathFor(2), p3: pathFor(3),
+        p4: pathFor(4), p5: pathFor(5), p6: pathFor(6), p7: pathFor(7),
+        pw: geo.rows[i].wip || 'M0 0', wipColor: headColor,
+        isAvatar, isMerge, isStash, isWip, isCommitLike: !isWip,
+        nodeD, nodeL: nx - nodeD / 2, nodeT: G.h / 2 - nodeD / 2,
+        avColor: au ? au.color : '#2c313a', initials: isWip ? '' : cm.a, initFs: G.fs,
+        authorName: isWip ? '' : au.name,
+        msg,
+        msgColor: (isWip && !st.summary.trim()) || isMergeMsg || isStash ? (selected ? '#c3c8d1' : '#9aa3b2') : '#e6e8ec',
+        muted: selected ? '#c3c8d1' : '#9aa3b2',
+        msgStyle: isWip && !st.summary.trim() ? 'italic' : 'normal',
+        wipAdded: isWip && count('A') ? '+' + count('A') : '',
+        wipModified: isWip && count('M') ? '~' + count('M') : '',
+        wipDeleted: isWip && count('D') ? '−' + count('D') : '',
+        showCols, showRel: !showCols,
+        rel: cm.rel, dateShort: wh.short, short: sha.slice(0, 7),
+        select: () => this.setState({ sel: cm.id })
+      };
+    });
+
+    // Right panel: commit details
+    const selC = list.find((x) => x.id === sel) || headCommit;
+    const showStaging = sel === 'wip' && hasWip;
+    let d = {};
+    if (!showStaging) {
+      const au = D.authors[selC.a];
+      const files = (selC.f || []).map((code) => this.fileEntry(code));
+      const n = (s) => files.filter((f) => f.s === s).length;
+      const full = this.sha(selC.id);
+      d = {
+        kindLabel: selC.kind === 'stash' ? 'Stash' : (selC.p.length > 1 ? 'Merge commit' : 'Commit'),
+        short: full.slice(0, 7), sha: full, rel: selC.rel,
+        initials: selC.a, avColor: au.color, laneColor: LANES[selC.lane % LANES.length],
+        authorName: au.name, authorEmail: au.email,
+        summary: selC.m, body: selC.b || '', hasBody: !!selC.b,
+        parentLabel: selC.p.length > 1 ? 'Parents' : 'Parent',
+        parents: selC.p.length ? selC.p.map((pid) => {
+          const pc = D.commits.find((x) => x.id === pid);
+          return { short: this.sha(pid).slice(0, 7), title: pc ? pc.m : '', select: () => this.setState({ sel: pid }) };
+        }) : [{ short: this.sha('c00').slice(0, 7), title: 'Older history', select: () => {} }],
+        dateLong: this.when(selC.t).long,
+        added: n('A'), modified: n('M'), deleted: n('D'), renamed: n('R'), hasRenamed: n('R') > 0,
+        files
+      };
+    }
+
+    // Right panel: staging
+    const tree = st.view === 'tree';
+    const summaryLen = st.summary.length;
+    const canCommit = st.staged.length > 0 && (st.summary.trim().length > 0 || st.amend);
+    const s = {
+      total: allChanges.length + (allChanges.length === 1 ? ' change' : ' changes'),
+      chipBg: this.rgba(headColor, 0.16),
+      isPath: !tree, isTree: tree,
+      pathBg: tree ? 'transparent' : '#2c313a', treeBg: tree ? '#2c313a' : 'transparent',
+      setPath: () => this.setState({ view: 'path' }),
+      setTree: () => this.setState({ view: 'tree' }),
+      unCount: st.unstaged.length, stCount: st.staged.length,
+      noUnstaged: st.unstaged.length === 0, noStaged: st.staged.length === 0,
+      unOpacity: st.unstaged.length ? 1 : 0.4, stOpacity: st.staged.length ? 1 : 0.4,
+      unstaged: this.stagingEntries(st.unstaged, 'unstaged', 'staged', tree),
+      staged: this.stagingEntries(st.staged, 'staged', 'unstaged', tree),
+      stageAll: () => this.setState({ staged: this.state.staged.concat(this.state.unstaged), unstaged: [] }),
+      unstageAll: () => this.setState({ unstaged: this.state.unstaged.concat(this.state.staged), staged: [] }),
+      discardAll: () => this.setState({ unstaged: [] }),
+      toggleAmend: (e) => this.setState({ amend: !!(e && e.target && e.target.checked) }),
+      onSummary: (e) => this.setState({ summary: (e && e.target && e.target.value) || '' }),
+      summaryPlaceholder: st.amend ? headCommit.m : 'Summary',
+      remaining: String(72 - summaryLen),
+      countColor: summaryLen > 72 ? '#ff5d5d' : '#9aa3b2',
+      commitDisabled: !canCommit,
+      commitBg: canCommit ? accent : '#2c313a',
+      commitFg: canCommit ? this.inkOn(accent) : '#9aa3b2',
+      commitCursor: canCommit ? 'pointer' : 'default',
+      commitLabel: st.staged.length === 0
+        ? 'Stage files to commit'
+        : (st.amend ? 'Amend previous commit' : (st.summary.trim() ? 'Commit ' + st.staged.length + (st.staged.length === 1 ? ' file' : ' files') : 'Write a summary to commit'))
+    };
+
+    // Left panel
+    const f = (st.filter || '').trim().toLowerCase();
+    const keep = (name) => !f || name.toLowerCase().indexOf(f) >= 0;
+    const collapsed = st.collapsed || {};
+    const mkSection = (key, title, flags, items, total) => {
+      const open = !collapsed[key];
+      return Object.assign({
+        key, title, count: total, open, closed: !open,
+        iLocal: false, iRemote: false, iStash: false, iTag: false,
+        items, empty: items.length === 0,
+        toggle: () => {
+          const next = Object.assign({}, this.state.collapsed);
+          next[key] = !next[key];
+          this.setState({ collapsed: next });
+        }
+      }, flags);
+    };
+    const localRefs = D.local.filter((r) => keep(r.name));
+    const remoteRefs = D.remote.filter((r) => keep('origin/' + r.name)).map((r) => Object.assign({ full: 'origin/' + r.name }, r));
+    const stashRefs = D.stashes.filter((r) => keep(r.name));
+    const tagRefs = D.tags.filter((r) => keep(r.name));
+    const remoteItems = remoteRefs.length
+      ? [{ isGroup: true, isRef: false, gFolder: false, gRemote: true, name: 'origin', indent: 16 }].concat(this.treeItems(remoteRefs, 32, 'branch', sel, accent))
+      : [];
+    const sections = [
+      mkSection('local', 'LOCAL', { iLocal: true }, this.treeItems(localRefs, 16, 'branch', sel, accent), localRefs.length),
+      mkSection('remote', 'REMOTE', { iRemote: true }, remoteItems, remoteRefs.length),
+      mkSection('stashes', 'STASHES', { iStash: true }, stashRefs.map((r) => ({
+        isGroup: false, isRef: true, gFolder: false, gRemote: false,
+        kBranch: false, kTag: false, kStash: true, name: r.name, full: r.name, indent: 16,
+        head: false, hasAhead: false, ahead: 0, aheadTitle: '', weight: 400,
+        bg: r.at === sel ? this.rgba(accent, 0.14) : 'transparent',
+        select: () => this.setState({ sel: r.at })
+      })), stashRefs.length),
+      mkSection('tags', 'TAGS', { iTag: true }, tagRefs.map((r) => ({
+        isGroup: false, isRef: true, gFolder: false, gRemote: false,
+        kBranch: false, kTag: true, kStash: false, name: r.name, full: r.name, indent: 16,
+        head: false, hasAhead: false, ahead: 0, aheadTitle: '', weight: 400,
+        bg: r.at === sel ? this.rgba(accent, 0.14) : 'transparent',
+        select: () => this.setState({ sel: r.at })
+      })), tagRefs.length)
+    ];
+
+    const tabNames = ['lumen-notes', 'lumen-sync-server', 'design-tokens'];
+    const tabs = tabNames.map((name, i) => {
+      const on = st.tab === i;
+      return {
+        name, selected: on,
+        bg: on ? '#20242b' : 'transparent',
+        shadow: on ? 'inset 0 1px 0 #2e333c' : 'none',
+        fg: on ? '#e6e8ec' : '#9aa3b2',
+        weight: on ? 600 : 500,
+        pick: () => this.setState({ tab: i })
+      };
+    });
+
+    return {
+      accent, headName: headRef.name, headColor,
+      tabs, sections, rows, cols, showCols,
+      graphMinW: labelW + graphW + 12 + (showCols ? 150 + 304 : 260 + 108),
+      showDetails: !showStaging, showStaging, d, s,
+      commitCount: D.commits.filter((x) => x.kind !== 'stash').length,
+      changeCount: hasWip ? allChanges.length + ' uncommitted ' + (allChanges.length === 1 ? 'change' : 'changes') : 'Working tree clean',
+      onQuery: (e) => this.setState({ query: (e && e.target && e.target.value) || '' }),
+      onFilter: (e) => this.setState({ filter: (e && e.target && e.target.value) || '' })
+    };
+  }
+}
+</script>
+</body>
+</html>

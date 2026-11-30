@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="64" height="64" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="gitMedussa logo">
+<title>gitMedussa</title>
+<path d="M46 82 V80 Q46 72 38 72 H34 Q26 72 26 64 V41" stroke="#ff9a3d" stroke-width="9" />
+<path d="M74 82 V80 Q74 72 82 72 H86 Q94 72 94 64 V41" stroke="#2bc4e0" stroke-width="9" />
+<path d="M60 82 V16" stroke="#a56bff" stroke-width="9" />
+<path d="M70 62 L50 47" stroke="#20242b" stroke-width="15" />
+<path d="M74 82 V70 Q74 65 70 62 L50 47 Q46 44 46 39 V28" stroke="#4c8dff" stroke-width="9" />
+<path d="M50 62 L70 47" stroke="#20242b" stroke-width="15" />
+<path d="M46 82 V70 Q46 65 50 62 L70 47 Q74 44 74 39 V28" stroke="#f062b5" stroke-width="9" />
+<path d="M26 31 Q31.5 31 32.5 37.5 Q33.5 43.5 26 46 Q18.5 43.5 19.5 37.5 Q20.5 31 26 31 Z" fill="#ff9a3d" />
+<path d="M46 18 Q51.5 18 52.5 24.5 Q53.5 30.5 46 33 Q38.5 30.5 39.5 24.5 Q40.5 18 46 18 Z" fill="#4c8dff" />
+<path d="M60 6 Q65.5 6 66.5 12.5 Q67.5 18.5 60 21 Q52.5 18.5 53.5 12.5 Q54.5 6 60 6 Z" fill="#a56bff" />
+<path d="M74 18 Q79.5 18 80.5 24.5 Q81.5 30.5 74 33 Q66.5 30.5 67.5 24.5 Q68.5 18 74 18 Z" fill="#f062b5" />
+<path d="M94 31 Q99.5 31 100.5 37.5 Q101.5 43.5 94 46 Q86.5 43.5 87.5 37.5 Q88.5 31 94 31 Z" fill="#2bc4e0" />
+<path d="M60 76 C72 76 82.5 77 82.5 84 C82.5 96 71.5 106.5 60 113 C48.5 106.5 37.5 96 37.5 84 C37.5 77 48 76 60 76 Z" fill="#35d39a" />
+<path d="M42.5 92 Q49 85 55.5 92 Q49 99 42.5 92 Z" fill="#20242b" />
+<path d="M64.5 92 Q71 85 77.5 92 Q71 99 64.5 92 Z" fill="#20242b" />
+</svg>
