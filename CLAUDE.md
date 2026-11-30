@@ -56,6 +56,9 @@ every Claude Code session here.
 - **Model and effort are always visible.** Every subagent launch also sets its reasoning effort
   explicitly, and its description starts with both, for example `[opus·high] Build the diff
   view`, so the maintainer can see what each subagent runs on as well as what it is doing.
+- **Commits name the model that made them.** Each commit's `Co-Authored-By` line names the model of
+  the subagent that actually made it, for example `Co-Authored-By: Claude Haiku 5.5
+  <noreply@anthropic.com>`, not the main agent's model.
 - **Fable is the project advisor.** It runs the main session: it interviews, plans, briefs,
   reviews and reports. It does not implement.
 
