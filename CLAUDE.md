@@ -53,6 +53,9 @@ every Claude Code session here.
 - **Opus is the highest model for subagents.** Every subagent launch names its model explicitly
   (Haiku, Sonnet or Opus); none is left to inherit the main agent's model, and forks of the main
   agent are not used for work.
+- **Model and effort are always visible.** Every subagent launch also sets its reasoning effort
+  explicitly, and its description starts with both, for example `[opus·high] Build the diff
+  view`, so the maintainer can see what each subagent runs on as well as what it is doing.
 - **Fable is the project advisor.** It runs the main session: it interviews, plans, briefs,
   reviews and reports. It does not implement.
 

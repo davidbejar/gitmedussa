@@ -1,0 +1,956 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gitMedussa context menus</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#16181d}
+a{color:#4c8dff}a:hover{color:#8fb3ff}
+.ms-root *{box-sizing:border-box}
+.ms-root button{font-family:inherit}
+.ms-root button:focus-visible{outline:2px solid #35d39a;outline-offset:-2px}
+.pn{display:flex;flex-direction:column;gap:10px;min-width:0}
+.cap{display:flex;flex-direction:column;height:40px;min-width:0}
+.ct{font-size:14px;line-height:20px;font-weight:600;color:#e6e8ec}
+.cs{font-size:12.5px;line-height:18px;color:#9aa3b2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card{position:relative;overflow:hidden;background:#1a1d23;border:1px solid #2e333c;border-radius:10px;flex:0 0 auto}
+.fr{position:absolute;top:0;bottom:0;right:0;width:56px;background:linear-gradient(90deg,rgba(26,29,35,0),#1a1d23);pointer-events:none;z-index:1}
+.fl{position:absolute;top:0;bottom:0;left:0;width:56px;background:linear-gradient(270deg,rgba(26,29,35,0),#1a1d23);pointer-events:none;z-index:1}
+.clk{position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;border:1.5px solid #35d39a;background:rgba(53,211,154,.16);z-index:2;pointer-events:none}
+.mn{position:absolute;z-index:3;display:flex;flex-direction:column;width:max-content;min-width:200px;padding:5px;background:#2c313a;border:1px solid #3a404b;border-radius:8px;box-shadow:0 14px 34px rgba(0,0,0,.5),0 2px 8px rgba(0,0,0,.35);text-align:left}
+.mn .mn{min-width:180px}
+.mi{position:relative;appearance:none;border:0;margin:0;display:flex;align-items:center;gap:10px;height:28px;padding:0 10px 0 8px;border-radius:5px;background:transparent;color:#e6e8ec;font-size:13px;font-weight:400;line-height:16px;text-align:left;white-space:nowrap;cursor:default;flex:0 0 auto;transition:background-color .1s}
+.mi:hover,.mi.hi{background:rgba(53,211,154,.18)}
+.mic{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:#b4bcc8;stroke-width:1.7px;stroke-linecap:round;stroke-linejoin:round}
+.mi:hover .mic,.mi.hi .mic{stroke:#35d39a}
+.mi.dg{color:#ff8080}
+.mi.dg .mic{stroke:#ff8080}
+.mi.dg:hover{background:rgba(255,93,93,.12)}
+.mi:disabled{color:#9aa3b2}
+.mi:disabled:hover{background:transparent}
+.mi:disabled .mic{stroke:#9aa3b2;opacity:.6}
+.ml{flex:0 0 auto}
+.mb{font-weight:600}
+.ref{font-family:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;font-size:12px;font-weight:500;color:inherit}
+.mnew{flex:0 0 auto;margin-left:-4px;fill:none;stroke:#9aa3b2;stroke-width:1.4px}
+.msp{flex:1 1 auto;min-width:0}
+.mkey,.mhint{flex:0 0 auto;color:#9aa3b2;font-size:12px}
+.mkey{letter-spacing:.06em}
+.mchev{flex:0 0 auto;fill:none;stroke:#9aa3b2;stroke-width:2.2px;stroke-linecap:round;stroke-linejoin:round}
+.mi:hover .mkey,.mi.hi .mkey,.mi:hover .mhint,.mi.hi .mhint{color:#c3c8d1}
+.mi:hover .mchev,.mi.hi .mchev,.mi:hover .mnew,.mi.hi .mnew{stroke:#c3c8d1}
+.msep{flex:0 0 auto;height:1px;margin:4px 6px;background:#3a404b}
+.cur{position:absolute;z-index:6;fill:#ffffff;stroke:#0f1115;stroke-width:1.3px;stroke-linejoin:round;filter:drop-shadow(0 1px 2px rgba(0,0,0,.55));pointer-events:none}
+.ghost{position:absolute;z-index:4;display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;border-radius:5px;font-size:11.5px;white-space:nowrap;opacity:.94;transform:rotate(-2deg);box-shadow:0 8px 18px rgba(0,0,0,.5);pointer-events:none}
+</style>
+</helmet>
+<div class="ms-root" style="position: relative; box-sizing: border-box; width: 1440px; height: 2006px; overflow: hidden; display: flex; flex-direction: column; gap: 0; padding: 40px 48px; background: #16181d; color: #e6e8ec; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 13px; line-height: 1.4; -webkit-font-smoothing: antialiased">
+
+  <header style="display: flex; flex-direction: column; height: 92px; flex: 0 0 auto">
+    <h1 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: 600; letter-spacing: -0.01em; color: #e6e8ec">Right-click and drag-and-drop menus</h1>
+    <p style="margin: 6px 0 0; font-size: 14px; line-height: 20px; color: #9aa3b2">Every right-click target in lumen-notes, drawn with one menu component. The checked-out branch is feature/offline-sync.</p>
+    <div style="display: flex; align-items: center; gap: 24px; margin-top: 14px; height: 18px; font-size: 13px; line-height: 18px; color: #c3c8d1">
+      <span style="display: flex; align-items: center; gap: 8px">
+        <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 1.4px"><circle cx="4" cy="4" r="2.9"></circle></svg>
+        Added by gitMedussa; unmarked entries are in the 2016–2017 original
+      </span>
+      <span style="display: flex; align-items: center; gap: 8px">
+        <span aria-hidden="true" style="width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid #35d39a; background: rgba(53,211,154,.16)"></span>
+        Where the right-click landed
+      </span>
+      <span style="display: flex; align-items: center; gap: 8px">
+        <span aria-hidden="true" style="width: 28px; height: 16px; border-radius: 4px; background: rgba(53,211,154,.18); box-shadow: inset 0 0 0 1px #3a404b"></span>
+        Row under the pointer
+      </span>
+    </div>
+  </header>
+
+  <div style="display: grid; grid-template-columns: 800px 512px; column-gap: 32px; align-items: start; height: 710px; margin-top: 36px; flex: 0 0 auto">
+<div style="display: flex; flex-direction: column; gap: 28px; min-width: 0">
+<section class="pn" aria-label="Right-click a commit">
+<div class="cap"><span class="ct">Right-click a commit</span><span class="cs">A commit with no branch or tag on it. Reset submenu open.</span></div>
+<div class="card" style="height: 432px">
+<div aria-hidden="true" style="position: absolute; left: 0px; top: 0px; width: 798px">
+<sc-for list="{{f1}}" as="row" hint-placeholder-count="13">
+<div style="display: grid; grid-template-columns: 184px 162px minmax(0, 1fr) 108px; align-items: center; height: 34px; padding-right: 12px; background: {{row.bg}}; box-shadow: {{row.ring}}">
+<span style="display: flex; align-items: center; gap: 4px; height: 100%; min-width: 0; padding-left: 8px">
+<sc-for list="{{row.chips}}" as="chip" hint-placeholder-count="1">
+<span style="display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 5px; min-width: 0; max-width: 168px; flex: 0 1 auto; background: {{chip.bg}}; border: 1px solid {{chip.border}}; color: {{chip.fg}}; font-size: 11.5px; font-weight: {{chip.weight}}; box-shadow: {{chip.ring}}; opacity: {{chip.op}}">
+<sc-if value="{{chip.head}}" hint-placeholder-val="{{ false }}"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 3.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></sc-if>
+<sc-if value="{{chip.local}}" hint-placeholder-val="{{ true }}"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V15H5z"></path><path d="M2.5 18.5h19"></path></svg></sc-if>
+<sc-if value="{{chip.remote}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.4a3.6 3.6 0 0 0 1.4 7.1z"></path></svg></sc-if>
+<sc-if value="{{chip.tag}}" hint-placeholder-val="{{ false }}"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 12V4.5a1 1 0 0 1 1-1H12l8.5 8.5-8.5 8.5z"></path><circle cx="8" cy="8" r="1.3"></circle></svg></sc-if>
+<span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{chip.name}}</span>
+</span>
+</sc-for>
+<sc-if value="{{row.hasChips}}" hint-placeholder-val="{{ false }}"><span style="flex: 1 1 8px; min-width: 8px; height: 1.5px; background: {{row.color}}"></span></sc-if>
+</span>
+<span style="position: relative; display: block; width: 162px; height: 34px">
+<svg width="162" height="34" viewBox="0 0 162 34" aria-hidden="true" style="position: absolute; left: 0; top: 0; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round"><path d="{{row.conn}}" stroke="{{row.color}}" style="stroke-width: 1.5px"></path><path d="{{row.p0}}" style="stroke: #2bc4e0; stroke-width: 2px"></path><path d="{{row.p1}}" style="stroke: #4c8dff; stroke-width: 2px"></path><path d="{{row.p2}}" style="stroke: #a56bff; stroke-width: 2px"></path><path d="{{row.p3}}" style="stroke: #f062b5; stroke-width: 2px"></path><path d="{{row.p4}}" style="stroke: #ff5d5d; stroke-width: 2px"></path><path d="{{row.pw}}" style="stroke: #a56bff; stroke-width: 2px; stroke-dasharray: 3 4"></path></svg>
+<sc-if value="{{row.isAvatar}}" hint-placeholder-val="{{ true }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; display: flex; padding: 1.5px; border-radius: 50%; border: 2px solid {{row.color}}; background: #1a1d23"><span style="flex: 1 1 auto; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: {{row.avColor}}; color: #ffffff; font-size: 9.5px; font-weight: 700; line-height: 1">{{row.initials}}</span></span></sc-if>
+<sc-if value="{{row.isMerge}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 50%; background: {{row.color}}; box-shadow: 0 0 0 2.5px #1a1d23"></span></sc-if>
+<sc-if value="{{row.isStash}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 4px; border: 2px dashed {{row.color}}; background: #1a1d23"></span></sc-if>
+<sc-if value="{{row.isWip}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 50%; border: 2px dashed {{row.color}}; background: #1a1d23"></span></sc-if>
+</span>
+<span style="display: flex; align-items: center; min-width: 0; padding-left: 12px"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{row.msgColor}}; font-style: {{row.msgStyle}}">{{row.msg}}</span></span>
+<span style="text-align: right; color: #9aa3b2; font-size: 12px; white-space: nowrap">{{row.rel}}</span>
+</div>
+</sc-for>
+</div>
+<span class="clk" style="left: 120px; top: 119px"></span>
+<div class="mn" role="menu" aria-label="Commit actions" style="left: 122px; top: 121px">
+<sc-for list="{{m1}}" as="it" hint-placeholder-count="10">
+<sc-if value="{{it.sep}}" hint-placeholder-val="{{ false }}"><div class="msep" role="separator"></div></sc-if>
+<sc-if value="{{it.item}}" hint-placeholder-val="{{ true }}"><button type="button" role="menuitem" class="mi {{it.cls}}" disabled="{{it.disabled}}" aria-haspopup="{{it.popup}}"><sc-if value="{{it.hasIcon}}" hint-placeholder-val="{{ true }}"><svg class="mic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="{{it.icon}}"></path></svg></sc-if><span class="ml"><b class="mb">{{it.s}}</b>{{it.a}}<code class="ref">{{it.r1}}</code>{{it.b}}<code class="ref">{{it.r2}}</code>{{it.c}}</span><sc-if value="{{it.isNew}}" hint-placeholder-val="{{ false }}"><svg class="mnew" width="8" height="8" viewBox="0 0 8 8" role="img" aria-label="Added by gitMedussa"><circle cx="4" cy="4" r="2.9"></circle></svg></sc-if><span class="msp"></span><sc-if value="{{it.hasHint}}" hint-placeholder-val="{{ false }}"><span class="mhint">{{it.hint}}</span></sc-if><sc-if value="{{it.hasKey}}" hint-placeholder-val="{{ false }}"><span class="mkey">{{it.key}}</span></sc-if><sc-if value="{{it.hasSub}}" hint-placeholder-val="{{ false }}"><svg class="mchev" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></sc-if></button></sc-if>
+</sc-for>
+<div class="mn" role="menu" aria-label="Reset mode" style="left: calc(100% - 4px); top: {{pos.s1}}px">
+<sc-for list="{{m1s}}" as="it" hint-placeholder-count="3">
+<sc-if value="{{it.sep}}" hint-placeholder-val="{{ false }}"><div class="msep" role="separator"></div></sc-if>
+<sc-if value="{{it.item}}" hint-placeholder-val="{{ true }}"><button type="button" role="menuitem" class="mi {{it.cls}}" disabled="{{it.disabled}}" aria-haspopup="{{it.popup}}"><sc-if value="{{it.hasIcon}}" hint-placeholder-val="{{ true }}"><svg class="mic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="{{it.icon}}"></path></svg></sc-if><span class="ml"><b class="mb">{{it.s}}</b>{{it.a}}<code class="ref">{{it.r1}}</code>{{it.b}}<code class="ref">{{it.r2}}</code>{{it.c}}</span><sc-if value="{{it.isNew}}" hint-placeholder-val="{{ false }}"><svg class="mnew" width="8" height="8" viewBox="0 0 8 8" role="img" aria-label="Added by gitMedussa"><circle cx="4" cy="4" r="2.9"></circle></svg></sc-if><span class="msp"></span><sc-if value="{{it.hasHint}}" hint-placeholder-val="{{ false }}"><span class="mhint">{{it.hint}}</span></sc-if><sc-if value="{{it.hasKey}}" hint-placeholder-val="{{ false }}"><span class="mkey">{{it.key}}</span></sc-if><sc-if value="{{it.hasSub}}" hint-placeholder-val="{{ false }}"><svg class="mchev" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></sc-if></button></sc-if>
+</sc-for>
+<svg class="cur" width="17" height="24" viewBox="0 0 17 24" aria-hidden="true" style="left: 104px; top: {{pos.c1s}}px"><path d="M1.5 1.5v18.2l4.6-4.4 3 6.9 3.1-1.3-3-6.8h6.4z"></path></svg>
+</div>
+</div>
+</div>
+</section>
+<section class="pn" aria-label="Right-click a stash">
+<div class="cap"><span class="ct">Right-click a stash</span><span class="cs">The stash row in the graph; the same menu opens from the left panel.</span></div>
+<div class="card" style="height: 150px">
+<div aria-hidden="true" style="position: absolute; left: 0px; top: 0px; width: 798px">
+<sc-for list="{{f5}}" as="row" hint-placeholder-count="5">
+<div style="display: grid; grid-template-columns: 184px 162px minmax(0, 1fr) 108px; align-items: center; height: 34px; padding-right: 12px; background: {{row.bg}}; box-shadow: {{row.ring}}">
+<span style="display: flex; align-items: center; gap: 4px; height: 100%; min-width: 0; padding-left: 8px">
+<sc-for list="{{row.chips}}" as="chip" hint-placeholder-count="1">
+<span style="display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 5px; min-width: 0; max-width: 168px; flex: 0 1 auto; background: {{chip.bg}}; border: 1px solid {{chip.border}}; color: {{chip.fg}}; font-size: 11.5px; font-weight: {{chip.weight}}; box-shadow: {{chip.ring}}; opacity: {{chip.op}}">
+<sc-if value="{{chip.head}}" hint-placeholder-val="{{ false }}"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 3.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></sc-if>
+<sc-if value="{{chip.local}}" hint-placeholder-val="{{ true }}"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V15H5z"></path><path d="M2.5 18.5h19"></path></svg></sc-if>
+<sc-if value="{{chip.remote}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.4a3.6 3.6 0 0 0 1.4 7.1z"></path></svg></sc-if>
+<sc-if value="{{chip.tag}}" hint-placeholder-val="{{ false }}"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 12V4.5a1 1 0 0 1 1-1H12l8.5 8.5-8.5 8.5z"></path><circle cx="8" cy="8" r="1.3"></circle></svg></sc-if>
+<span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{chip.name}}</span>
+</span>
+</sc-for>
+<sc-if value="{{row.hasChips}}" hint-placeholder-val="{{ false }}"><span style="flex: 1 1 8px; min-width: 8px; height: 1.5px; background: {{row.color}}"></span></sc-if>
+</span>
+<span style="position: relative; display: block; width: 162px; height: 34px">
+<svg width="162" height="34" viewBox="0 0 162 34" aria-hidden="true" style="position: absolute; left: 0; top: 0; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round"><path d="{{row.conn}}" stroke="{{row.color}}" style="stroke-width: 1.5px"></path><path d="{{row.p0}}" style="stroke: #2bc4e0; stroke-width: 2px"></path><path d="{{row.p1}}" style="stroke: #4c8dff; stroke-width: 2px"></path><path d="{{row.p2}}" style="stroke: #a56bff; stroke-width: 2px"></path><path d="{{row.p3}}" style="stroke: #f062b5; stroke-width: 2px"></path><path d="{{row.p4}}" style="stroke: #ff5d5d; stroke-width: 2px"></path><path d="{{row.pw}}" style="stroke: #a56bff; stroke-width: 2px; stroke-dasharray: 3 4"></path></svg>
+<sc-if value="{{row.isAvatar}}" hint-placeholder-val="{{ true }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; display: flex; padding: 1.5px; border-radius: 50%; border: 2px solid {{row.color}}; background: #1a1d23"><span style="flex: 1 1 auto; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: {{row.avColor}}; color: #ffffff; font-size: 9.5px; font-weight: 700; line-height: 1">{{row.initials}}</span></span></sc-if>
+<sc-if value="{{row.isMerge}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 50%; background: {{row.color}}; box-shadow: 0 0 0 2.5px #1a1d23"></span></sc-if>
+<sc-if value="{{row.isStash}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 4px; border: 2px dashed {{row.color}}; background: #1a1d23"></span></sc-if>
+<sc-if value="{{row.isWip}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 50%; border: 2px dashed {{row.color}}; background: #1a1d23"></span></sc-if>
+</span>
+<span style="display: flex; align-items: center; min-width: 0; padding-left: 12px"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{row.msgColor}}; font-style: {{row.msgStyle}}">{{row.msg}}</span></span>
+<span style="text-align: right; color: #9aa3b2; font-size: 12px; white-space: nowrap">{{row.rel}}</span>
+</div>
+</sc-for>
+</div>
+<span class="clk" style="left: 296px; top: 17px"></span>
+<div class="mn" role="menu" aria-label="Stash actions" style="left: 298px; top: 19px">
+<sc-for list="{{m5}}" as="it" hint-placeholder-count="4">
+<sc-if value="{{it.sep}}" hint-placeholder-val="{{ false }}"><div class="msep" role="separator"></div></sc-if>
+<sc-if value="{{it.item}}" hint-placeholder-val="{{ true }}"><button type="button" role="menuitem" class="mi {{it.cls}}" disabled="{{it.disabled}}" aria-haspopup="{{it.popup}}"><sc-if value="{{it.hasIcon}}" hint-placeholder-val="{{ true }}"><svg class="mic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="{{it.icon}}"></path></svg></sc-if><span class="ml"><b class="mb">{{it.s}}</b>{{it.a}}<code class="ref">{{it.r1}}</code>{{it.b}}<code class="ref">{{it.r2}}</code>{{it.c}}</span><sc-if value="{{it.isNew}}" hint-placeholder-val="{{ false }}"><svg class="mnew" width="8" height="8" viewBox="0 0 8 8" role="img" aria-label="Added by gitMedussa"><circle cx="4" cy="4" r="2.9"></circle></svg></sc-if><span class="msp"></span><sc-if value="{{it.hasHint}}" hint-placeholder-val="{{ false }}"><span class="mhint">{{it.hint}}</span></sc-if><sc-if value="{{it.hasKey}}" hint-placeholder-val="{{ false }}"><span class="mkey">{{it.key}}</span></sc-if><sc-if value="{{it.hasSub}}" hint-placeholder-val="{{ false }}"><svg class="mchev" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></sc-if></button></sc-if>
+</sc-for>
+<svg class="cur" width="17" height="24" viewBox="0 0 17 24" aria-hidden="true" style="left: 104px; top: {{pos.c5}}px"><path d="M1.5 1.5v18.2l4.6-4.4 3 6.9 3.1-1.3-3-6.8h6.4z"></path></svg>
+</div>
+</div>
+</section>
+</div>
+<section class="pn" aria-label="Right-click a local branch label">
+<div class="cap"><span class="ct">Right-click a local branch label</span><span class="cs">develop, not checked out. Push is unavailable: nothing to push.</span></div>
+<div class="card" style="height: 660px">
+<div aria-hidden="true" style="position: absolute; left: 0px; top: 0px; width: 820px">
+<sc-for list="{{f2}}" as="row" hint-placeholder-count="20">
+<div style="display: grid; grid-template-columns: 184px 162px minmax(0, 1fr) 108px; align-items: center; height: 34px; padding-right: 12px; background: {{row.bg}}; box-shadow: {{row.ring}}">
+<span style="display: flex; align-items: center; gap: 4px; height: 100%; min-width: 0; padding-left: 8px">
+<sc-for list="{{row.chips}}" as="chip" hint-placeholder-count="1">
+<span style="display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 5px; min-width: 0; max-width: 168px; flex: 0 1 auto; background: {{chip.bg}}; border: 1px solid {{chip.border}}; color: {{chip.fg}}; font-size: 11.5px; font-weight: {{chip.weight}}; box-shadow: {{chip.ring}}; opacity: {{chip.op}}">
+<sc-if value="{{chip.head}}" hint-placeholder-val="{{ false }}"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 3.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></sc-if>
+<sc-if value="{{chip.local}}" hint-placeholder-val="{{ true }}"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V15H5z"></path><path d="M2.5 18.5h19"></path></svg></sc-if>
+<sc-if value="{{chip.remote}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.4a3.6 3.6 0 0 0 1.4 7.1z"></path></svg></sc-if>
+<sc-if value="{{chip.tag}}" hint-placeholder-val="{{ false }}"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 12V4.5a1 1 0 0 1 1-1H12l8.5 8.5-8.5 8.5z"></path><circle cx="8" cy="8" r="1.3"></circle></svg></sc-if>
+<span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{chip.name}}</span>
+</span>
+</sc-for>
+<sc-if value="{{row.hasChips}}" hint-placeholder-val="{{ false }}"><span style="flex: 1 1 8px; min-width: 8px; height: 1.5px; background: {{row.color}}"></span></sc-if>
+</span>
+<span style="position: relative; display: block; width: 162px; height: 34px">
+<svg width="162" height="34" viewBox="0 0 162 34" aria-hidden="true" style="position: absolute; left: 0; top: 0; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round"><path d="{{row.conn}}" stroke="{{row.color}}" style="stroke-width: 1.5px"></path><path d="{{row.p0}}" style="stroke: #2bc4e0; stroke-width: 2px"></path><path d="{{row.p1}}" style="stroke: #4c8dff; stroke-width: 2px"></path><path d="{{row.p2}}" style="stroke: #a56bff; stroke-width: 2px"></path><path d="{{row.p3}}" style="stroke: #f062b5; stroke-width: 2px"></path><path d="{{row.p4}}" style="stroke: #ff5d5d; stroke-width: 2px"></path><path d="{{row.pw}}" style="stroke: #a56bff; stroke-width: 2px; stroke-dasharray: 3 4"></path></svg>
+<sc-if value="{{row.isAvatar}}" hint-placeholder-val="{{ true }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; display: flex; padding: 1.5px; border-radius: 50%; border: 2px solid {{row.color}}; background: #1a1d23"><span style="flex: 1 1 auto; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: {{row.avColor}}; color: #ffffff; font-size: 9.5px; font-weight: 700; line-height: 1">{{row.initials}}</span></span></sc-if>
+<sc-if value="{{row.isMerge}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 50%; background: {{row.color}}; box-shadow: 0 0 0 2.5px #1a1d23"></span></sc-if>
+<sc-if value="{{row.isStash}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 4px; border: 2px dashed {{row.color}}; background: #1a1d23"></span></sc-if>
+<sc-if value="{{row.isWip}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 50%; border: 2px dashed {{row.color}}; background: #1a1d23"></span></sc-if>
+</span>
+<span style="display: flex; align-items: center; min-width: 0; padding-left: 12px"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{row.msgColor}}; font-style: {{row.msgStyle}}">{{row.msg}}</span></span>
+<span style="text-align: right; color: #9aa3b2; font-size: 12px; white-space: nowrap">{{row.rel}}</span>
+</div>
+</sc-for>
+</div>
+<div class="fr"></div>
+<span class="clk" style="left: 44px; top: 86px"></span>
+<div class="mn" role="menu" aria-label="Branch develop actions" style="left: 46px; top: 88px">
+<sc-for list="{{m2}}" as="it" hint-placeholder-count="22">
+<sc-if value="{{it.sep}}" hint-placeholder-val="{{ false }}"><div class="msep" role="separator"></div></sc-if>
+<sc-if value="{{it.item}}" hint-placeholder-val="{{ true }}"><button type="button" role="menuitem" class="mi {{it.cls}}" disabled="{{it.disabled}}" aria-haspopup="{{it.popup}}"><sc-if value="{{it.hasIcon}}" hint-placeholder-val="{{ true }}"><svg class="mic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="{{it.icon}}"></path></svg></sc-if><span class="ml"><b class="mb">{{it.s}}</b>{{it.a}}<code class="ref">{{it.r1}}</code>{{it.b}}<code class="ref">{{it.r2}}</code>{{it.c}}</span><sc-if value="{{it.isNew}}" hint-placeholder-val="{{ false }}"><svg class="mnew" width="8" height="8" viewBox="0 0 8 8" role="img" aria-label="Added by gitMedussa"><circle cx="4" cy="4" r="2.9"></circle></svg></sc-if><span class="msp"></span><sc-if value="{{it.hasHint}}" hint-placeholder-val="{{ false }}"><span class="mhint">{{it.hint}}</span></sc-if><sc-if value="{{it.hasKey}}" hint-placeholder-val="{{ false }}"><span class="mkey">{{it.key}}</span></sc-if><sc-if value="{{it.hasSub}}" hint-placeholder-val="{{ false }}"><svg class="mchev" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></sc-if></button></sc-if>
+</sc-for>
+<svg class="cur" width="17" height="24" viewBox="0 0 17 24" aria-hidden="true" style="left: 150px; top: {{pos.c2}}px"><path d="M1.5 1.5v18.2l4.6-4.4 3 6.9 3.1-1.3-3-6.8h6.4z"></path></svg>
+</div>
+</div>
+</section>
+</div>
+
+  <div style="display: grid; grid-template-columns: 520px 420px 340px; column-gap: 32px; align-items: start; height: 440px; margin-top: 44px; flex: 0 0 auto">
+<section class="pn" aria-label="Right-click a remote branch">
+<div class="cap"><span class="ct">Right-click a remote branch</span><span class="cs">origin/develop in the left panel</span></div>
+<div class="card" style="height: 390px">
+<div aria-hidden="true" style="position: absolute; left: 240px; top: 0px; width: 820px">
+<sc-for list="{{f3}}" as="row" hint-placeholder-count="11">
+<div style="display: grid; grid-template-columns: 184px 162px minmax(0, 1fr) 108px; align-items: center; height: 34px; padding-right: 12px; background: {{row.bg}}; box-shadow: {{row.ring}}">
+<span style="display: flex; align-items: center; gap: 4px; height: 100%; min-width: 0; padding-left: 8px">
+<sc-for list="{{row.chips}}" as="chip" hint-placeholder-count="1">
+<span style="display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 5px; min-width: 0; max-width: 168px; flex: 0 1 auto; background: {{chip.bg}}; border: 1px solid {{chip.border}}; color: {{chip.fg}}; font-size: 11.5px; font-weight: {{chip.weight}}; box-shadow: {{chip.ring}}; opacity: {{chip.op}}">
+<sc-if value="{{chip.head}}" hint-placeholder-val="{{ false }}"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 3.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></sc-if>
+<sc-if value="{{chip.local}}" hint-placeholder-val="{{ true }}"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V15H5z"></path><path d="M2.5 18.5h19"></path></svg></sc-if>
+<sc-if value="{{chip.remote}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.4a3.6 3.6 0 0 0 1.4 7.1z"></path></svg></sc-if>
+<sc-if value="{{chip.tag}}" hint-placeholder-val="{{ false }}"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 12V4.5a1 1 0 0 1 1-1H12l8.5 8.5-8.5 8.5z"></path><circle cx="8" cy="8" r="1.3"></circle></svg></sc-if>
+<span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{chip.name}}</span>
+</span>
+</sc-for>
+<sc-if value="{{row.hasChips}}" hint-placeholder-val="{{ false }}"><span style="flex: 1 1 8px; min-width: 8px; height: 1.5px; background: {{row.color}}"></span></sc-if>
+</span>
+<span style="position: relative; display: block; width: 162px; height: 34px">
+<svg width="162" height="34" viewBox="0 0 162 34" aria-hidden="true" style="position: absolute; left: 0; top: 0; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round"><path d="{{row.conn}}" stroke="{{row.color}}" style="stroke-width: 1.5px"></path><path d="{{row.p0}}" style="stroke: #2bc4e0; stroke-width: 2px"></path><path d="{{row.p1}}" style="stroke: #4c8dff; stroke-width: 2px"></path><path d="{{row.p2}}" style="stroke: #a56bff; stroke-width: 2px"></path><path d="{{row.p3}}" style="stroke: #f062b5; stroke-width: 2px"></path><path d="{{row.p4}}" style="stroke: #ff5d5d; stroke-width: 2px"></path><path d="{{row.pw}}" style="stroke: #a56bff; stroke-width: 2px; stroke-dasharray: 3 4"></path></svg>
+<sc-if value="{{row.isAvatar}}" hint-placeholder-val="{{ true }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; display: flex; padding: 1.5px; border-radius: 50%; border: 2px solid {{row.color}}; background: #1a1d23"><span style="flex: 1 1 auto; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: {{row.avColor}}; color: #ffffff; font-size: 9.5px; font-weight: 700; line-height: 1">{{row.initials}}</span></span></sc-if>
+<sc-if value="{{row.isMerge}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 50%; background: {{row.color}}; box-shadow: 0 0 0 2.5px #1a1d23"></span></sc-if>
+<sc-if value="{{row.isStash}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 4px; border: 2px dashed {{row.color}}; background: #1a1d23"></span></sc-if>
+<sc-if value="{{row.isWip}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 50%; border: 2px dashed {{row.color}}; background: #1a1d23"></span></sc-if>
+</span>
+<span style="display: flex; align-items: center; min-width: 0; padding-left: 12px"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{row.msgColor}}; font-style: {{row.msgStyle}}">{{row.msg}}</span></span>
+<span style="text-align: right; color: #9aa3b2; font-size: 12px; white-space: nowrap">{{row.rel}}</span>
+</div>
+</sc-for>
+</div>
+<div class="fr"></div>
+<div aria-hidden="true" style="position: absolute; left: 0; top: 0; bottom: 0; width: 240px; display: flex; flex-direction: column; background: #1e2128; border-right: 1px solid #2e333c; font-size: 12.5px; color: #e6e8ec">
+<div style="display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px 0 8px; border-top: 1px solid #262a32; flex: 0 0 auto"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M6 9l6 6 6-6"></path></svg><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.4a3.6 3.6 0 0 0 1.4 7.1z"></path></svg><span style="flex: 1 1 auto; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; color: #e6e8ec">REMOTE</span><span style="min-width: 22px; height: 18px; padding: 0 6px; border-radius: 9px; background: #2c313a; color: #e6e8ec; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center">5</span></div>
+<div style="display: flex; flex-direction: column; padding: 2px 0 8px; flex: 0 0 auto">
+<div style="display: flex; align-items: center; gap: 7px; height: 26px; padding-left: 16px; padding-right: 10px; color: #9aa3b2; flex: 0 0 auto"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.4a3.6 3.6 0 0 0 1.4 7.1z"></path></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">origin</span></div>
+<div style="display: flex; align-items: center; gap: 7px; height: 26px; padding-left: 32px; padding-right: 10px; background: rgba(53, 211, 154, 0.14); box-shadow: inset 0 0 0 1px rgba(53, 211, 154, 0.7); flex: 0 0 auto"><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><circle cx="6" cy="5" r="2.2"></circle><circle cx="6" cy="19" r="2.2"></circle><circle cx="18" cy="7" r="2.2"></circle><path d="M6 7.2v9.6"></path><path d="M18 9.2c0 5-6 4.4-11.2 8.2"></path></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">develop</span></div>
+<div style="display: flex; align-items: center; gap: 7px; height: 26px; padding-left: 32px; padding-right: 10px; color: #9aa3b2; flex: 0 0 auto"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.2l2 2H19A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"></path></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">feature</span></div>
+<div style="display: flex; align-items: center; gap: 7px; height: 26px; padding-left: 48px; padding-right: 10px; flex: 0 0 auto"><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><circle cx="6" cy="5" r="2.2"></circle><circle cx="6" cy="19" r="2.2"></circle><circle cx="18" cy="7" r="2.2"></circle><path d="M6 7.2v9.6"></path><path d="M18 9.2c0 5-6 4.4-11.2 8.2"></path></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">export-markdown</span></div>
+<div style="display: flex; align-items: center; gap: 7px; height: 26px; padding-left: 48px; padding-right: 10px; flex: 0 0 auto"><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><circle cx="6" cy="5" r="2.2"></circle><circle cx="6" cy="19" r="2.2"></circle><circle cx="18" cy="7" r="2.2"></circle><path d="M6 7.2v9.6"></path><path d="M18 9.2c0 5-6 4.4-11.2 8.2"></path></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">offline-sync</span></div>
+<div style="display: flex; align-items: center; gap: 7px; height: 26px; padding-left: 32px; padding-right: 10px; color: #9aa3b2; flex: 0 0 auto"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.2l2 2H19A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"></path></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">fix</span></div>
+<div style="display: flex; align-items: center; gap: 7px; height: 26px; padding-left: 48px; padding-right: 10px; flex: 0 0 auto"><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><circle cx="6" cy="5" r="2.2"></circle><circle cx="6" cy="19" r="2.2"></circle><circle cx="18" cy="7" r="2.2"></circle><path d="M6 7.2v9.6"></path><path d="M18 9.2c0 5-6 4.4-11.2 8.2"></path></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">editor-cursor-jump</span></div>
+<div style="display: flex; align-items: center; gap: 7px; height: 26px; padding-left: 32px; padding-right: 10px; flex: 0 0 auto"><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><circle cx="6" cy="5" r="2.2"></circle><circle cx="6" cy="19" r="2.2"></circle><circle cx="18" cy="7" r="2.2"></circle><path d="M6 7.2v9.6"></path><path d="M18 9.2c0 5-6 4.4-11.2 8.2"></path></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">main</span></div>
+</div>
+<div style="display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px 0 8px; border-top: 1px solid #262a32; flex: 0 0 auto"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M9 6l6 6-6 6"></path></svg><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 4.5h17v4h-17z"></path><path d="M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5"></path><path d="M10 12.5h4"></path></svg><span style="flex: 1 1 auto; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; color: #e6e8ec">STASHES</span><span style="min-width: 22px; height: 18px; padding: 0 6px; border-radius: 9px; background: #2c313a; color: #e6e8ec; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center">1</span></div>
+<div style="display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px 0 8px; border-top: 1px solid #262a32; flex: 0 0 auto"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M9 6l6 6-6 6"></path></svg><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 12V4.5a1 1 0 0 1 1-1H12l8.5 8.5-8.5 8.5z"></path><circle cx="8" cy="8" r="1.3"></circle></svg><span style="flex: 1 1 auto; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; color: #e6e8ec">TAGS</span><span style="min-width: 22px; height: 18px; padding: 0 6px; border-radius: 9px; background: #2c313a; color: #e6e8ec; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center">3</span></div>
+</div>
+<span class="clk" style="left: 70px; top: 73px"></span>
+<div class="mn" role="menu" aria-label="Remote branch origin/develop actions" style="left: 72px; top: 75px">
+<sc-for list="{{m3}}" as="it" hint-placeholder-count="12">
+<sc-if value="{{it.sep}}" hint-placeholder-val="{{ false }}"><div class="msep" role="separator"></div></sc-if>
+<sc-if value="{{it.item}}" hint-placeholder-val="{{ true }}"><button type="button" role="menuitem" class="mi {{it.cls}}" disabled="{{it.disabled}}" aria-haspopup="{{it.popup}}"><sc-if value="{{it.hasIcon}}" hint-placeholder-val="{{ true }}"><svg class="mic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="{{it.icon}}"></path></svg></sc-if><span class="ml"><b class="mb">{{it.s}}</b>{{it.a}}<code class="ref">{{it.r1}}</code>{{it.b}}<code class="ref">{{it.r2}}</code>{{it.c}}</span><sc-if value="{{it.isNew}}" hint-placeholder-val="{{ false }}"><svg class="mnew" width="8" height="8" viewBox="0 0 8 8" role="img" aria-label="Added by gitMedussa"><circle cx="4" cy="4" r="2.9"></circle></svg></sc-if><span class="msp"></span><sc-if value="{{it.hasHint}}" hint-placeholder-val="{{ false }}"><span class="mhint">{{it.hint}}</span></sc-if><sc-if value="{{it.hasKey}}" hint-placeholder-val="{{ false }}"><span class="mkey">{{it.key}}</span></sc-if><sc-if value="{{it.hasSub}}" hint-placeholder-val="{{ false }}"><svg class="mchev" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></sc-if></button></sc-if>
+</sc-for>
+<svg class="cur" width="17" height="24" viewBox="0 0 17 24" aria-hidden="true" style="left: 150px; top: {{pos.c3}}px"><path d="M1.5 1.5v18.2l4.6-4.4 3 6.9 3.1-1.3-3-6.8h6.4z"></path></svg>
+</div>
+</div>
+</section>
+<section class="pn" aria-label="Right-click a tag">
+<div class="cap"><span class="ct">Right-click a tag</span><span class="cs">v1.4.0 on the release merge, already on origin</span></div>
+<div class="card" style="height: 390px">
+<div aria-hidden="true" style="position: absolute; left: 0px; top: 0px; width: 820px">
+<sc-for list="{{f4}}" as="row" hint-placeholder-count="11">
+<div style="display: grid; grid-template-columns: 184px 162px minmax(0, 1fr) 108px; align-items: center; height: 34px; padding-right: 12px; background: {{row.bg}}; box-shadow: {{row.ring}}">
+<span style="display: flex; align-items: center; gap: 4px; height: 100%; min-width: 0; padding-left: 8px">
+<sc-for list="{{row.chips}}" as="chip" hint-placeholder-count="1">
+<span style="display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 5px; min-width: 0; max-width: 168px; flex: 0 1 auto; background: {{chip.bg}}; border: 1px solid {{chip.border}}; color: {{chip.fg}}; font-size: 11.5px; font-weight: {{chip.weight}}; box-shadow: {{chip.ring}}; opacity: {{chip.op}}">
+<sc-if value="{{chip.head}}" hint-placeholder-val="{{ false }}"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 3.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></sc-if>
+<sc-if value="{{chip.local}}" hint-placeholder-val="{{ true }}"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V15H5z"></path><path d="M2.5 18.5h19"></path></svg></sc-if>
+<sc-if value="{{chip.remote}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.4a3.6 3.6 0 0 0 1.4 7.1z"></path></svg></sc-if>
+<sc-if value="{{chip.tag}}" hint-placeholder-val="{{ false }}"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 12V4.5a1 1 0 0 1 1-1H12l8.5 8.5-8.5 8.5z"></path><circle cx="8" cy="8" r="1.3"></circle></svg></sc-if>
+<span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{chip.name}}</span>
+</span>
+</sc-for>
+<sc-if value="{{row.hasChips}}" hint-placeholder-val="{{ false }}"><span style="flex: 1 1 8px; min-width: 8px; height: 1.5px; background: {{row.color}}"></span></sc-if>
+</span>
+<span style="position: relative; display: block; width: 162px; height: 34px">
+<svg width="162" height="34" viewBox="0 0 162 34" aria-hidden="true" style="position: absolute; left: 0; top: 0; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round"><path d="{{row.conn}}" stroke="{{row.color}}" style="stroke-width: 1.5px"></path><path d="{{row.p0}}" style="stroke: #2bc4e0; stroke-width: 2px"></path><path d="{{row.p1}}" style="stroke: #4c8dff; stroke-width: 2px"></path><path d="{{row.p2}}" style="stroke: #a56bff; stroke-width: 2px"></path><path d="{{row.p3}}" style="stroke: #f062b5; stroke-width: 2px"></path><path d="{{row.p4}}" style="stroke: #ff5d5d; stroke-width: 2px"></path><path d="{{row.pw}}" style="stroke: #a56bff; stroke-width: 2px; stroke-dasharray: 3 4"></path></svg>
+<sc-if value="{{row.isAvatar}}" hint-placeholder-val="{{ true }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; display: flex; padding: 1.5px; border-radius: 50%; border: 2px solid {{row.color}}; background: #1a1d23"><span style="flex: 1 1 auto; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: {{row.avColor}}; color: #ffffff; font-size: 9.5px; font-weight: 700; line-height: 1">{{row.initials}}</span></span></sc-if>
+<sc-if value="{{row.isMerge}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 50%; background: {{row.color}}; box-shadow: 0 0 0 2.5px #1a1d23"></span></sc-if>
+<sc-if value="{{row.isStash}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 4px; border: 2px dashed {{row.color}}; background: #1a1d23"></span></sc-if>
+<sc-if value="{{row.isWip}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 50%; border: 2px dashed {{row.color}}; background: #1a1d23"></span></sc-if>
+</span>
+<span style="display: flex; align-items: center; min-width: 0; padding-left: 12px"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{row.msgColor}}; font-style: {{row.msgStyle}}">{{row.msg}}</span></span>
+<span style="text-align: right; color: #9aa3b2; font-size: 12px; white-space: nowrap">{{row.rel}}</span>
+</div>
+</sc-for>
+</div>
+<div class="fr"></div>
+<span class="clk" style="left: 92px; top: 85px"></span>
+<div class="mn" role="menu" aria-label="Tag v1.4.0 actions" style="left: 94px; top: 87px">
+<sc-for list="{{m4}}" as="it" hint-placeholder-count="10">
+<sc-if value="{{it.sep}}" hint-placeholder-val="{{ false }}"><div class="msep" role="separator"></div></sc-if>
+<sc-if value="{{it.item}}" hint-placeholder-val="{{ true }}"><button type="button" role="menuitem" class="mi {{it.cls}}" disabled="{{it.disabled}}" aria-haspopup="{{it.popup}}"><sc-if value="{{it.hasIcon}}" hint-placeholder-val="{{ true }}"><svg class="mic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="{{it.icon}}"></path></svg></sc-if><span class="ml"><b class="mb">{{it.s}}</b>{{it.a}}<code class="ref">{{it.r1}}</code>{{it.b}}<code class="ref">{{it.r2}}</code>{{it.c}}</span><sc-if value="{{it.isNew}}" hint-placeholder-val="{{ false }}"><svg class="mnew" width="8" height="8" viewBox="0 0 8 8" role="img" aria-label="Added by gitMedussa"><circle cx="4" cy="4" r="2.9"></circle></svg></sc-if><span class="msp"></span><sc-if value="{{it.hasHint}}" hint-placeholder-val="{{ false }}"><span class="mhint">{{it.hint}}</span></sc-if><sc-if value="{{it.hasKey}}" hint-placeholder-val="{{ false }}"><span class="mkey">{{it.key}}</span></sc-if><sc-if value="{{it.hasSub}}" hint-placeholder-val="{{ false }}"><svg class="mchev" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></sc-if></button></sc-if>
+</sc-for>
+<svg class="cur" width="17" height="24" viewBox="0 0 17 24" aria-hidden="true" style="left: 120px; top: {{pos.c4}}px"><path d="M1.5 1.5v18.2l4.6-4.4 3 6.9 3.1-1.3-3-6.8h6.4z"></path></svg>
+</div>
+</div>
+</section>
+<section class="pn" aria-label="Right-click a file in a commit">
+<div class="cap"><span class="ct">Right-click a file in a commit</span><span class="cs">Commit details, changed files</span></div>
+<div class="card" style="height: 390px">
+<div style="position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; background: #262a32; font-size: 12.5px; color: #e6e8ec">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 44px; padding: 0 16px; border-bottom: 1px solid #2e333c; flex: 0 0 auto">
+<div style="display: flex; align-items: center; gap: 8px"><span style="font-size: 12px; color: #9aa3b2">Commit</span><span style="padding: 2px 7px; border-radius: 5px; background: #1e2128; border: 1px solid #2e333c; font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 12px">{{sha24}}</span></div>
+<span style="font-size: 12px; color: #9aa3b2">2 hours ago</span>
+</div>
+<div style="display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px; flex: 0 0 auto">
+<span style="flex: 0 0 auto; width: 32px; height: 32px; border-radius: 50%; background: #4f46a8; color: #ffffff; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; box-shadow: 0 0 0 2px #262a32, 0 0 0 4px #a56bff">MO</span>
+<div style="display: flex; flex-direction: column; min-width: 0; line-height: 18px"><span style="font-size: 13.5px; font-weight: 600">Maya Okafor</span><span style="font-size: 12px; color: #9aa3b2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">maya.okafor@example.org</span></div>
+</div>
+<div style="display: flex; align-items: center; gap: 14px; height: 38px; padding: 0 16px; border-top: 1px solid #2e333c; border-bottom: 1px solid #2e333c; font-size: 12px; font-variant-numeric: tabular-nums; flex: 0 0 auto">
+<span style="display: flex; align-items: center; gap: 6px"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style="fill: none; stroke: #4cd964; stroke-width: 1.4px; stroke-linecap: round"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="M7 4.5v5M4.5 7h5"></path></svg>1 added</span>
+<span style="display: flex; align-items: center; gap: 6px"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style="fill: none; stroke: #ff9a3d; stroke-width: 1.4px; stroke-linecap: round"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="M7 5.6a1.4 1.4 0 1 1 0 2.8a1.4 1.4 0 1 1 0-2.8"></path></svg>2 modified</span>
+<span style="display: flex; align-items: center; gap: 6px"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style="fill: none; stroke: #ff5d5d; stroke-width: 1.4px; stroke-linecap: round"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="M4.5 7h5"></path></svg>0 deleted</span>
+</div>
+<div style="display: flex; flex-direction: column; padding-top: 8px; flex: 0 0 auto">
+<sc-for list="{{files6}}" as="f" hint-placeholder-count="3">
+<div style="display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px 0 16px; min-width: 0; background: {{f.bg}}; box-shadow: {{f.ring}}">
+<svg width="14" height="14" viewBox="0 0 14 14" role="img" aria-label="{{f.label}}" stroke="{{f.color}}" style="fill: none; stroke-width: 1.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="{{f.glyph}}"></path></svg>
+<span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: {{f.dirColor}}">{{f.dir}}</span>{{f.name}}</span>
+</div>
+</sc-for>
+</div>
+</div>
+<span class="clk" style="left: 80px; top: 188px"></span>
+<div class="mn" role="menu" aria-label="File src/sync/socket.ts actions" style="left: 82px; top: 190px">
+<sc-for list="{{m6}}" as="it" hint-placeholder-count="6">
+<sc-if value="{{it.sep}}" hint-placeholder-val="{{ false }}"><div class="msep" role="separator"></div></sc-if>
+<sc-if value="{{it.item}}" hint-placeholder-val="{{ true }}"><button type="button" role="menuitem" class="mi {{it.cls}}" disabled="{{it.disabled}}" aria-haspopup="{{it.popup}}"><sc-if value="{{it.hasIcon}}" hint-placeholder-val="{{ true }}"><svg class="mic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="{{it.icon}}"></path></svg></sc-if><span class="ml"><b class="mb">{{it.s}}</b>{{it.a}}<code class="ref">{{it.r1}}</code>{{it.b}}<code class="ref">{{it.r2}}</code>{{it.c}}</span><sc-if value="{{it.isNew}}" hint-placeholder-val="{{ false }}"><svg class="mnew" width="8" height="8" viewBox="0 0 8 8" role="img" aria-label="Added by gitMedussa"><circle cx="4" cy="4" r="2.9"></circle></svg></sc-if><span class="msp"></span><sc-if value="{{it.hasHint}}" hint-placeholder-val="{{ false }}"><span class="mhint">{{it.hint}}</span></sc-if><sc-if value="{{it.hasKey}}" hint-placeholder-val="{{ false }}"><span class="mkey">{{it.key}}</span></sc-if><sc-if value="{{it.hasSub}}" hint-placeholder-val="{{ false }}"><svg class="mchev" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></sc-if></button></sc-if>
+</sc-for>
+<svg class="cur" width="17" height="24" viewBox="0 0 17 24" aria-hidden="true" style="left: 104px; top: {{pos.c6}}px"><path d="M1.5 1.5v18.2l4.6-4.4 3 6.9 3.1-1.3-3-6.8h6.4z"></path></svg>
+</div>
+</div>
+</section>
+</div>
+
+  <div style="display: grid; grid-template-columns: 600px 712px; column-gap: 32px; align-items: start; height: 560px; margin-top: 44px; flex: 0 0 auto">
+<section class="pn" aria-label="Right-click an unstaged file">
+<div class="cap"><span class="ct">Right-click an unstaged file</span><span class="cs">Staging panel. Ignore submenu open, flipped left at the window edge.</span></div>
+<div class="card" style="height: 510px">
+<div aria-hidden="true" style="position: absolute; left: -600px; top: 0px; width: 820px">
+<sc-for list="{{f7}}" as="row" hint-placeholder-count="15">
+<div style="display: grid; grid-template-columns: 184px 162px minmax(0, 1fr) 108px; align-items: center; height: 34px; padding-right: 12px; background: {{row.bg}}; box-shadow: {{row.ring}}">
+<span style="display: flex; align-items: center; gap: 4px; height: 100%; min-width: 0; padding-left: 8px">
+<sc-for list="{{row.chips}}" as="chip" hint-placeholder-count="1">
+<span style="display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 5px; min-width: 0; max-width: 168px; flex: 0 1 auto; background: {{chip.bg}}; border: 1px solid {{chip.border}}; color: {{chip.fg}}; font-size: 11.5px; font-weight: {{chip.weight}}; box-shadow: {{chip.ring}}; opacity: {{chip.op}}">
+<sc-if value="{{chip.head}}" hint-placeholder-val="{{ false }}"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 3.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></sc-if>
+<sc-if value="{{chip.local}}" hint-placeholder-val="{{ true }}"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V15H5z"></path><path d="M2.5 18.5h19"></path></svg></sc-if>
+<sc-if value="{{chip.remote}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.4a3.6 3.6 0 0 0 1.4 7.1z"></path></svg></sc-if>
+<sc-if value="{{chip.tag}}" hint-placeholder-val="{{ false }}"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 12V4.5a1 1 0 0 1 1-1H12l8.5 8.5-8.5 8.5z"></path><circle cx="8" cy="8" r="1.3"></circle></svg></sc-if>
+<span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{chip.name}}</span>
+</span>
+</sc-for>
+<sc-if value="{{row.hasChips}}" hint-placeholder-val="{{ false }}"><span style="flex: 1 1 8px; min-width: 8px; height: 1.5px; background: {{row.color}}"></span></sc-if>
+</span>
+<span style="position: relative; display: block; width: 162px; height: 34px">
+<svg width="162" height="34" viewBox="0 0 162 34" aria-hidden="true" style="position: absolute; left: 0; top: 0; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round"><path d="{{row.conn}}" stroke="{{row.color}}" style="stroke-width: 1.5px"></path><path d="{{row.p0}}" style="stroke: #2bc4e0; stroke-width: 2px"></path><path d="{{row.p1}}" style="stroke: #4c8dff; stroke-width: 2px"></path><path d="{{row.p2}}" style="stroke: #a56bff; stroke-width: 2px"></path><path d="{{row.p3}}" style="stroke: #f062b5; stroke-width: 2px"></path><path d="{{row.p4}}" style="stroke: #ff5d5d; stroke-width: 2px"></path><path d="{{row.pw}}" style="stroke: #a56bff; stroke-width: 2px; stroke-dasharray: 3 4"></path></svg>
+<sc-if value="{{row.isAvatar}}" hint-placeholder-val="{{ true }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; display: flex; padding: 1.5px; border-radius: 50%; border: 2px solid {{row.color}}; background: #1a1d23"><span style="flex: 1 1 auto; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: {{row.avColor}}; color: #ffffff; font-size: 9.5px; font-weight: 700; line-height: 1">{{row.initials}}</span></span></sc-if>
+<sc-if value="{{row.isMerge}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 50%; background: {{row.color}}; box-shadow: 0 0 0 2.5px #1a1d23"></span></sc-if>
+<sc-if value="{{row.isStash}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 4px; border: 2px dashed {{row.color}}; background: #1a1d23"></span></sc-if>
+<sc-if value="{{row.isWip}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 50%; border: 2px dashed {{row.color}}; background: #1a1d23"></span></sc-if>
+</span>
+<span style="display: flex; align-items: center; min-width: 0; padding-left: 12px"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{row.msgColor}}; font-style: {{row.msgStyle}}">{{row.msg}}</span></span>
+<span style="text-align: right; color: #9aa3b2; font-size: 12px; white-space: nowrap">{{row.rel}}</span>
+</div>
+</sc-for>
+</div>
+<div class="fl"></div>
+<div style="position: absolute; left: 220px; top: 0; bottom: 0; width: 378px; display: flex; flex-direction: column; background: #262a32; border-left: 1px solid #2e333c; font-size: 12.5px; color: #e6e8ec">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 44px; padding: 0 12px 0 16px; border-bottom: 1px solid #2e333c; flex: 0 0 auto">
+<span style="display: flex; align-items: center; gap: 8px; min-width: 0"><span style="color: #9aa3b2; white-space: nowrap">7 changes on</span><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 5px; background: rgba(165, 107, 255, 0.16); border: 1px solid #a56bff; font-size: 11.5px; font-weight: 600; white-space: nowrap">feature/offline-sync</span></span>
+<span style="display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: #1e2128; border: 1px solid #2e333c; flex: 0 0 auto">
+<span style="display: flex; align-items: center; justify-content: center; width: 28px; height: 24px; border-radius: 5px; background: #2c313a"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #e6e8ec; stroke-width: 2px; stroke-linecap: round"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"></path></svg></span>
+<span style="display: flex; align-items: center; justify-content: center; width: 28px; height: 24px; border-radius: 5px"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #e6e8ec; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round"><path d="M4 4h6M7 4v13h5M7 10.5h5"></path><path d="M14 8.5h6v4h-6zM14 15h6v4h-6z"></path></svg></span>
+</span>
+</div>
+<div style="display: flex; flex-direction: column; height: 186px; border-bottom: 1px solid #2e333c; flex: 0 0 auto">
+<div style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 16px; flex: 0 0 auto">
+<span style="font-size: 13px; font-weight: 600">Unstaged files</span>
+<span style="min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; background: #2c313a; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center">5</span>
+<span style="flex: 1 1 auto"></span>
+<span style="display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; color: #ff8080; font-size: 12px; font-weight: 500"><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"></path></svg>Discard all</span>
+<span style="display: flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid #35d39a; color: #35d39a; font-size: 12px; font-weight: 600">Stage all</span>
+</div>
+<sc-for list="{{unstaged7}}" as="f" hint-placeholder-count="5">
+<div style="display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px 0 16px; min-width: 0; background: {{f.bg}}; box-shadow: {{f.ring}}">
+<svg width="14" height="14" viewBox="0 0 14 14" role="img" aria-label="{{f.label}}" stroke="{{f.color}}" style="fill: none; stroke-width: 1.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="{{f.glyph}}"></path></svg>
+<span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: {{f.dirColor}}">{{f.dir}}</span>{{f.name}}</span>
+</div>
+</sc-for>
+</div>
+<div style="display: flex; flex-direction: column; height: 104px; flex: 0 0 auto">
+<div style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 16px; flex: 0 0 auto">
+<span style="font-size: 13px; font-weight: 600">Staged files</span>
+<span style="min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; background: #2c313a; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center">2</span>
+<span style="flex: 1 1 auto"></span>
+<span style="display: flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid #2e333c; font-size: 12px; font-weight: 500">Unstage all</span>
+</div>
+<sc-for list="{{staged7}}" as="f" hint-placeholder-count="2">
+<div style="display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px 0 16px; min-width: 0; background: {{f.bg}}; box-shadow: {{f.ring}}">
+<svg width="14" height="14" viewBox="0 0 14 14" role="img" aria-label="{{f.label}}" stroke="{{f.color}}" style="fill: none; stroke-width: 1.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="{{f.glyph}}"></path></svg>
+<span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: {{f.dirColor}}">{{f.dir}}</span>{{f.name}}</span>
+</div>
+</sc-for>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 16px; background: #22262d; border-top: 1px solid #2e333c; flex: 1 1 auto">
+<div style="display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600"><span>Commit message</span><span style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 400"><span style="width: 14px; height: 14px; border-radius: 3px; border: 1px solid #5b6372; background: #1a1d23"></span>Amend</span></div>
+<div style="display: flex; align-items: center; height: 34px; padding: 0 10px; border-radius: 7px; border: 1px solid #3a404b; background: #1a1d23; color: #9aa3b2; font-size: 13px">Summary</div>
+<div style="height: 70px; padding: 8px 10px; border-radius: 7px; border: 1px solid #3a404b; background: #1a1d23; color: #9aa3b2">Description</div>
+</div>
+</div>
+<span class="clk" style="left: 330px; top: 154px"></span>
+<div class="mn" role="menu" aria-label="File tmp/sync-debug.log actions" style="left: 332px; top: 156px">
+<sc-for list="{{m7}}" as="it" hint-placeholder-count="11">
+<sc-if value="{{it.sep}}" hint-placeholder-val="{{ false }}"><div class="msep" role="separator"></div></sc-if>
+<sc-if value="{{it.item}}" hint-placeholder-val="{{ true }}"><button type="button" role="menuitem" class="mi {{it.cls}}" disabled="{{it.disabled}}" aria-haspopup="{{it.popup}}"><sc-if value="{{it.hasIcon}}" hint-placeholder-val="{{ true }}"><svg class="mic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="{{it.icon}}"></path></svg></sc-if><span class="ml"><b class="mb">{{it.s}}</b>{{it.a}}<code class="ref">{{it.r1}}</code>{{it.b}}<code class="ref">{{it.r2}}</code>{{it.c}}</span><sc-if value="{{it.isNew}}" hint-placeholder-val="{{ false }}"><svg class="mnew" width="8" height="8" viewBox="0 0 8 8" role="img" aria-label="Added by gitMedussa"><circle cx="4" cy="4" r="2.9"></circle></svg></sc-if><span class="msp"></span><sc-if value="{{it.hasHint}}" hint-placeholder-val="{{ false }}"><span class="mhint">{{it.hint}}</span></sc-if><sc-if value="{{it.hasKey}}" hint-placeholder-val="{{ false }}"><span class="mkey">{{it.key}}</span></sc-if><sc-if value="{{it.hasSub}}" hint-placeholder-val="{{ false }}"><svg class="mchev" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></sc-if></button></sc-if>
+</sc-for>
+<div class="mn" role="menu" aria-label="Ignore" style="right: calc(100% - 4px); top: {{pos.s7}}px">
+<sc-for list="{{m7s}}" as="it" hint-placeholder-count="3">
+<sc-if value="{{it.sep}}" hint-placeholder-val="{{ false }}"><div class="msep" role="separator"></div></sc-if>
+<sc-if value="{{it.item}}" hint-placeholder-val="{{ true }}"><button type="button" role="menuitem" class="mi {{it.cls}}" disabled="{{it.disabled}}" aria-haspopup="{{it.popup}}"><sc-if value="{{it.hasIcon}}" hint-placeholder-val="{{ true }}"><svg class="mic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="{{it.icon}}"></path></svg></sc-if><span class="ml"><b class="mb">{{it.s}}</b>{{it.a}}<code class="ref">{{it.r1}}</code>{{it.b}}<code class="ref">{{it.r2}}</code>{{it.c}}</span><sc-if value="{{it.isNew}}" hint-placeholder-val="{{ false }}"><svg class="mnew" width="8" height="8" viewBox="0 0 8 8" role="img" aria-label="Added by gitMedussa"><circle cx="4" cy="4" r="2.9"></circle></svg></sc-if><span class="msp"></span><sc-if value="{{it.hasHint}}" hint-placeholder-val="{{ false }}"><span class="mhint">{{it.hint}}</span></sc-if><sc-if value="{{it.hasKey}}" hint-placeholder-val="{{ false }}"><span class="mkey">{{it.key}}</span></sc-if><sc-if value="{{it.hasSub}}" hint-placeholder-val="{{ false }}"><svg class="mchev" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></sc-if></button></sc-if>
+</sc-for>
+<svg class="cur" width="17" height="24" viewBox="0 0 17 24" aria-hidden="true" style="left: 104px; top: {{pos.c7s}}px"><path d="M1.5 1.5v18.2l4.6-4.4 3 6.9 3.1-1.3-3-6.8h6.4z"></path></svg>
+</div>
+</div>
+</div>
+</section>
+<section class="pn" aria-label="Drag a branch label onto another">
+<div class="cap"><span class="ct">Drag a branch label onto another</span><span class="cs">develop dropped on main. The target outlines while hovered; the first entry is pre-selected.</span></div>
+<div class="card" style="height: 310px">
+<div aria-hidden="true" style="position: absolute; left: 0px; top: 0px; width: 820px">
+<sc-for list="{{f8a}}" as="row" hint-placeholder-count="10">
+<div style="display: grid; grid-template-columns: 184px 162px minmax(0, 1fr) 108px; align-items: center; height: 34px; padding-right: 12px; background: {{row.bg}}; box-shadow: {{row.ring}}">
+<span style="display: flex; align-items: center; gap: 4px; height: 100%; min-width: 0; padding-left: 8px">
+<sc-for list="{{row.chips}}" as="chip" hint-placeholder-count="1">
+<span style="display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 5px; min-width: 0; max-width: 168px; flex: 0 1 auto; background: {{chip.bg}}; border: 1px solid {{chip.border}}; color: {{chip.fg}}; font-size: 11.5px; font-weight: {{chip.weight}}; box-shadow: {{chip.ring}}; opacity: {{chip.op}}">
+<sc-if value="{{chip.head}}" hint-placeholder-val="{{ false }}"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 3.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></sc-if>
+<sc-if value="{{chip.local}}" hint-placeholder-val="{{ true }}"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V15H5z"></path><path d="M2.5 18.5h19"></path></svg></sc-if>
+<sc-if value="{{chip.remote}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.4a3.6 3.6 0 0 0 1.4 7.1z"></path></svg></sc-if>
+<sc-if value="{{chip.tag}}" hint-placeholder-val="{{ false }}"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 12V4.5a1 1 0 0 1 1-1H12l8.5 8.5-8.5 8.5z"></path><circle cx="8" cy="8" r="1.3"></circle></svg></sc-if>
+<span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{chip.name}}</span>
+</span>
+</sc-for>
+<sc-if value="{{row.hasChips}}" hint-placeholder-val="{{ false }}"><span style="flex: 1 1 8px; min-width: 8px; height: 1.5px; background: {{row.color}}"></span></sc-if>
+</span>
+<span style="position: relative; display: block; width: 162px; height: 34px">
+<svg width="162" height="34" viewBox="0 0 162 34" aria-hidden="true" style="position: absolute; left: 0; top: 0; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round"><path d="{{row.conn}}" stroke="{{row.color}}" style="stroke-width: 1.5px"></path><path d="{{row.p0}}" style="stroke: #2bc4e0; stroke-width: 2px"></path><path d="{{row.p1}}" style="stroke: #4c8dff; stroke-width: 2px"></path><path d="{{row.p2}}" style="stroke: #a56bff; stroke-width: 2px"></path><path d="{{row.p3}}" style="stroke: #f062b5; stroke-width: 2px"></path><path d="{{row.p4}}" style="stroke: #ff5d5d; stroke-width: 2px"></path><path d="{{row.pw}}" style="stroke: #a56bff; stroke-width: 2px; stroke-dasharray: 3 4"></path></svg>
+<sc-if value="{{row.isAvatar}}" hint-placeholder-val="{{ true }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; display: flex; padding: 1.5px; border-radius: 50%; border: 2px solid {{row.color}}; background: #1a1d23"><span style="flex: 1 1 auto; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: {{row.avColor}}; color: #ffffff; font-size: 9.5px; font-weight: 700; line-height: 1">{{row.initials}}</span></span></sc-if>
+<sc-if value="{{row.isMerge}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 50%; background: {{row.color}}; box-shadow: 0 0 0 2.5px #1a1d23"></span></sc-if>
+<sc-if value="{{row.isStash}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 4px; border: 2px dashed {{row.color}}; background: #1a1d23"></span></sc-if>
+<sc-if value="{{row.isWip}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 50%; border: 2px dashed {{row.color}}; background: #1a1d23"></span></sc-if>
+</span>
+<span style="display: flex; align-items: center; min-width: 0; padding-left: 12px"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{row.msgColor}}; font-style: {{row.msgStyle}}">{{row.msg}}</span></span>
+<span style="text-align: right; color: #9aa3b2; font-size: 12px; white-space: nowrap">{{row.rel}}</span>
+</div>
+</sc-for>
+</div>
+<div class="fr"></div>
+<span class="ghost" aria-hidden="true" style="left: 72px; top: 94px; background: #222f46; border: 1px solid #4c8dff; color: #e6e8ec; font-weight: 500"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V15H5z"></path><path d="M2.5 18.5h19"></path></svg><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.4a3.6 3.6 0 0 0 1.4 7.1z"></path></svg><span>develop</span></span>
+<div class="mn" role="menu" aria-label="Drop develop on main" style="left: 78px; top: 128px">
+<sc-for list="{{m8}}" as="it" hint-placeholder-count="6">
+<sc-if value="{{it.sep}}" hint-placeholder-val="{{ false }}"><div class="msep" role="separator"></div></sc-if>
+<sc-if value="{{it.item}}" hint-placeholder-val="{{ true }}"><button type="button" role="menuitem" class="mi {{it.cls}}" disabled="{{it.disabled}}" aria-haspopup="{{it.popup}}"><sc-if value="{{it.hasIcon}}" hint-placeholder-val="{{ true }}"><svg class="mic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="{{it.icon}}"></path></svg></sc-if><span class="ml"><b class="mb">{{it.s}}</b>{{it.a}}<code class="ref">{{it.r1}}</code>{{it.b}}<code class="ref">{{it.r2}}</code>{{it.c}}</span><sc-if value="{{it.isNew}}" hint-placeholder-val="{{ false }}"><svg class="mnew" width="8" height="8" viewBox="0 0 8 8" role="img" aria-label="Added by gitMedussa"><circle cx="4" cy="4" r="2.9"></circle></svg></sc-if><span class="msp"></span><sc-if value="{{it.hasHint}}" hint-placeholder-val="{{ false }}"><span class="mhint">{{it.hint}}</span></sc-if><sc-if value="{{it.hasKey}}" hint-placeholder-val="{{ false }}"><span class="mkey">{{it.key}}</span></sc-if><sc-if value="{{it.hasSub}}" hint-placeholder-val="{{ false }}"><svg class="mchev" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></sc-if></button></sc-if>
+</sc-for>
+</div>
+<svg class="cur" width="17" height="24" viewBox="0 0 17 24" aria-hidden="true" style="left: 72.5px; top: 122.5px"><path d="M1.5 1.5v18.2l4.6-4.4 3 6.9 3.1-1.3-3-6.8h6.4z"></path></svg>
+</div>
+<div class="cap" style="height: 20px; flex-direction: row; align-items: baseline; gap: 8px"><span class="ct">Local branch onto a remote branch</span><span class="cs">pushes, even when that remote branch is not the upstream</span></div>
+<div class="card" style="height: 160px">
+<div aria-hidden="true" style="position: absolute; left: 0px; top: 0px; width: 820px">
+<sc-for list="{{f8b}}" as="row" hint-placeholder-count="5">
+<div style="display: grid; grid-template-columns: 184px 162px minmax(0, 1fr) 108px; align-items: center; height: 34px; padding-right: 12px; background: {{row.bg}}; box-shadow: {{row.ring}}">
+<span style="display: flex; align-items: center; gap: 4px; height: 100%; min-width: 0; padding-left: 8px">
+<sc-for list="{{row.chips}}" as="chip" hint-placeholder-count="1">
+<span style="display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 5px; min-width: 0; max-width: 168px; flex: 0 1 auto; background: {{chip.bg}}; border: 1px solid {{chip.border}}; color: {{chip.fg}}; font-size: 11.5px; font-weight: {{chip.weight}}; box-shadow: {{chip.ring}}; opacity: {{chip.op}}">
+<sc-if value="{{chip.head}}" hint-placeholder-val="{{ false }}"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 3.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></sc-if>
+<sc-if value="{{chip.local}}" hint-placeholder-val="{{ true }}"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V15H5z"></path><path d="M2.5 18.5h19"></path></svg></sc-if>
+<sc-if value="{{chip.remote}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.4a3.6 3.6 0 0 0 1.4 7.1z"></path></svg></sc-if>
+<sc-if value="{{chip.tag}}" hint-placeholder-val="{{ false }}"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 12V4.5a1 1 0 0 1 1-1H12l8.5 8.5-8.5 8.5z"></path><circle cx="8" cy="8" r="1.3"></circle></svg></sc-if>
+<span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{chip.name}}</span>
+</span>
+</sc-for>
+<sc-if value="{{row.hasChips}}" hint-placeholder-val="{{ false }}"><span style="flex: 1 1 8px; min-width: 8px; height: 1.5px; background: {{row.color}}"></span></sc-if>
+</span>
+<span style="position: relative; display: block; width: 162px; height: 34px">
+<svg width="162" height="34" viewBox="0 0 162 34" aria-hidden="true" style="position: absolute; left: 0; top: 0; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round"><path d="{{row.conn}}" stroke="{{row.color}}" style="stroke-width: 1.5px"></path><path d="{{row.p0}}" style="stroke: #2bc4e0; stroke-width: 2px"></path><path d="{{row.p1}}" style="stroke: #4c8dff; stroke-width: 2px"></path><path d="{{row.p2}}" style="stroke: #a56bff; stroke-width: 2px"></path><path d="{{row.p3}}" style="stroke: #f062b5; stroke-width: 2px"></path><path d="{{row.p4}}" style="stroke: #ff5d5d; stroke-width: 2px"></path><path d="{{row.pw}}" style="stroke: #a56bff; stroke-width: 2px; stroke-dasharray: 3 4"></path></svg>
+<sc-if value="{{row.isAvatar}}" hint-placeholder-val="{{ true }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; display: flex; padding: 1.5px; border-radius: 50%; border: 2px solid {{row.color}}; background: #1a1d23"><span style="flex: 1 1 auto; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: {{row.avColor}}; color: #ffffff; font-size: 9.5px; font-weight: 700; line-height: 1">{{row.initials}}</span></span></sc-if>
+<sc-if value="{{row.isMerge}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 50%; background: {{row.color}}; box-shadow: 0 0 0 2.5px #1a1d23"></span></sc-if>
+<sc-if value="{{row.isStash}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 4px; border: 2px dashed {{row.color}}; background: #1a1d23"></span></sc-if>
+<sc-if value="{{row.isWip}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; left: {{row.nodeL}}px; top: {{row.nodeT}}px; width: {{row.nodeD}}px; height: {{row.nodeD}}px; border-radius: 50%; border: 2px dashed {{row.color}}; background: #1a1d23"></span></sc-if>
+</span>
+<span style="display: flex; align-items: center; min-width: 0; padding-left: 12px"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{row.msgColor}}; font-style: {{row.msgStyle}}">{{row.msg}}</span></span>
+<span style="text-align: right; color: #9aa3b2; font-size: 12px; white-space: nowrap">{{row.rel}}</span>
+</div>
+</sc-for>
+</div>
+<div class="fr"></div>
+<span class="ghost" aria-hidden="true" style="left: 148px; top: 60px; max-width: 168px; background: #a56bff; border: 1px solid #a56bff; color: #11141a; font-weight: 700"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 3.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 12.5l4.5 4.5L19 7"></path></svg><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V15H5z"></path><path d="M2.5 18.5h19"></path></svg><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis">feature/offline-sync</span></span>
+<div class="mn" role="menu" aria-label="Drop feature/offline-sync on origin/feature/offline-sync" style="left: 154px; top: 94px">
+<sc-for list="{{m9}}" as="it" hint-placeholder-count="1">
+<sc-if value="{{it.sep}}" hint-placeholder-val="{{ false }}"><div class="msep" role="separator"></div></sc-if>
+<sc-if value="{{it.item}}" hint-placeholder-val="{{ true }}"><button type="button" role="menuitem" class="mi {{it.cls}}" disabled="{{it.disabled}}" aria-haspopup="{{it.popup}}"><sc-if value="{{it.hasIcon}}" hint-placeholder-val="{{ true }}"><svg class="mic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="{{it.icon}}"></path></svg></sc-if><span class="ml"><b class="mb">{{it.s}}</b>{{it.a}}<code class="ref">{{it.r1}}</code>{{it.b}}<code class="ref">{{it.r2}}</code>{{it.c}}</span><sc-if value="{{it.isNew}}" hint-placeholder-val="{{ false }}"><svg class="mnew" width="8" height="8" viewBox="0 0 8 8" role="img" aria-label="Added by gitMedussa"><circle cx="4" cy="4" r="2.9"></circle></svg></sc-if><span class="msp"></span><sc-if value="{{it.hasHint}}" hint-placeholder-val="{{ false }}"><span class="mhint">{{it.hint}}</span></sc-if><sc-if value="{{it.hasKey}}" hint-placeholder-val="{{ false }}"><span class="mkey">{{it.key}}</span></sc-if><sc-if value="{{it.hasSub}}" hint-placeholder-val="{{ false }}"><svg class="mchev" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></sc-if></button></sc-if>
+</sc-for>
+</div>
+<svg class="cur" width="17" height="24" viewBox="0 0 17 24" aria-hidden="true" style="left: 148.5px; top: 88.5px"><path d="M1.5 1.5v18.2l4.6-4.4 3 6.9 3.1-1.3-3-6.8h6.4z"></path></svg>
+</div>
+</section>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2006}}'>
+class Component extends DCLogic {
+  data() {
+    if (this._data) return this._data;
+    const authors = {
+      MO: { name: 'Maya Okafor', email: 'maya.okafor@example.org', color: '#4f46a8' },
+      JL: { name: 'Jonas Lindqvist', email: 'jonas.lindqvist@example.org', color: '#36639f' },
+      PR: { name: 'Priya Raman', email: 'priya.raman@example.org', color: '#a63d5f' },
+      TF: { name: 'Tomás Ferreira', email: 'tomas.ferreira@example.org', color: '#2b7566' },
+      HS: { name: 'Hana Sato', email: 'hana.sato@example.org', color: '#995317' },
+      LB: { name: 'Leo Brandt', email: 'leo.brandt@example.org', color: '#7a4a9e' }
+    };
+    // Same history as Main.dc.html, newest first. Lanes: 0 main, 1 develop, 2..4 topic branches.
+    const commits = [
+      { id: 'c25', kind: 'stash', lane: 3, p: ['c24'], a: 'MO', rel: '1 hour ago', m: 'WIP on feature/offline-sync: backoff experiment' },
+      { id: 'c24', lane: 2, p: ['c22'], a: 'MO', rel: '2 hours ago', m: 'Replay queued writes when the socket reconnects' },
+      { id: 'c23', lane: 1, p: ['c20'], a: 'TF', rel: '3 days ago', m: 'Translate the settings screen to Portuguese' },
+      { id: 'c22', lane: 2, p: ['c21b'], a: 'MO', rel: '3 days ago', m: 'Queue writes while offline' },
+      { id: 'c21', lane: 4, p: ['c17'], a: 'PR', rel: '3 days ago', m: 'Keep caret position when a remote patch lands' },
+      { id: 'c21b', lane: 2, p: ['c18'], a: 'MO', rel: '4 days ago', m: 'Handle quota errors from IndexedDB' },
+      { id: 'c20', lane: 1, p: ['c16', 'c19'], a: 'JL', rel: '4 days ago', m: "Merge branch 'feature/tag-autocomplete' into develop" },
+      { id: 'c19', lane: 3, p: ['c15'], a: 'TF', rel: '4 days ago', m: 'Rank tag suggestions by recent use' },
+      { id: 'c18', lane: 2, p: ['c14'], a: 'MO', rel: '5 days ago', m: 'Store pending mutations in IndexedDB' },
+      { id: 'c17', lane: 4, p: ['c16'], a: 'PR', rel: '5 days ago', m: 'Reproduce the caret jump in a failing test' },
+      { id: 'c16', lane: 1, p: ['c14b'], a: 'HS', rel: '5 days ago', m: 'Raise the editor bundle budget to 240 kB' },
+      { id: 'c15', lane: 3, p: ['c12'], a: 'TF', rel: '6 days ago', m: 'Show tag suggestions in a popover under the caret' },
+      { id: 'c14b', lane: 1, p: ['c13'], a: 'LB', rel: '6 days ago', m: 'Show sync status in the status bar' },
+      { id: 'c14', lane: 2, p: ['c13'], a: 'MO', rel: 'last week', m: 'Add a connectivity watcher service' },
+      { id: 'c13', lane: 1, p: ['c10'], a: 'LB', rel: 'last week', m: 'Bump TypeScript to 5.9' },
+      { id: 'c12', lane: 3, p: ['c10'], a: 'TF', rel: 'last week', m: 'Add a client for the tag suggestion endpoint' },
+      { id: 'c11', lane: 0, p: ['c01', 'c10'], a: 'JL', rel: 'last week', m: "Merge branch 'develop' for release 1.4.0" },
+      { id: 'c10', lane: 1, p: ['c09'], a: 'TF', rel: 'last week', m: 'Fix the flaky sync test on CI' },
+      { id: 'c09', lane: 1, p: ['c07b', 'c08'], a: 'HS', rel: 'last week', m: "Merge branch 'feature/export-markdown' into develop" },
+      { id: 'c08', lane: 2, p: ['c06'], a: 'HS', rel: 'last week', m: 'Escape wiki links in exported Markdown' },
+      { id: 'c07b', lane: 1, p: ['c07'], a: 'PR', rel: 'last week', m: 'Fix sidebar overflow on narrow windows' },
+      { id: 'c07', lane: 1, p: ['c05'], a: 'LB', rel: 'last week', m: 'Lint: enable no-floating-promises' },
+      { id: 'c06', lane: 2, p: ['c04'], a: 'HS', rel: 'last week', m: 'Write front matter with tags and dates' },
+      { id: 'c05', lane: 1, p: ['c03'], a: 'LB', rel: 'last week', m: 'Virtualise the note list' },
+      { id: 'c04', lane: 2, p: ['c03'], a: 'HS', rel: '2 weeks ago', m: 'Scaffold the Markdown exporter' },
+      { id: 'c03', lane: 1, p: ['c02'], a: 'JL', rel: '2 weeks ago', m: 'Add tag model and migration' },
+      { id: 'c02', lane: 1, p: ['c01'], a: 'JL', rel: '2 weeks ago', m: 'Open the 1.4 development cycle' },
+      { id: 'c01', lane: 0, p: [], tail: true, a: 'JL', rel: '2 weeks ago', m: 'Release 1.3.0' }
+    ];
+    const local = [
+      { name: 'develop', at: 'c23' },
+      { name: 'feature/offline-sync', at: 'c24', head: true },
+      { name: 'feature/tag-autocomplete', at: 'c19' },
+      { name: 'fix/editor-cursor-jump', at: 'c21' },
+      { name: 'main', at: 'c11' }
+    ];
+    const remote = [
+      { name: 'develop', at: 'c23' },
+      { name: 'feature/export-markdown', at: 'c08' },
+      { name: 'feature/offline-sync', at: 'c22' },
+      { name: 'fix/editor-cursor-jump', at: 'c21' },
+      { name: 'main', at: 'c11' }
+    ];
+    const tags = [
+      { name: 'v1.4.0', at: 'c11' },
+      { name: 'v1.4.0-rc.1', at: 'c10' },
+      { name: 'v1.3.0', at: 'c01' }
+    ];
+    this._data = { authors, commits, local, remote, tags };
+    return this._data;
+  }
+
+  lanes() {
+    return ['#2bc4e0', '#4c8dff', '#a56bff', '#f062b5', '#ff5d5d', '#ff9a3d', '#f2c94c', '#4cd964'];
+  }
+
+  rgba(hex, a) {
+    const h = String(hex || '#000000').replace('#', '');
+    const full = h.length === 3 ? h.split('').map((x) => x + x).join('') : h.slice(0, 6);
+    const n = parseInt(full, 16) || 0;
+    return 'rgba(' + ((n >> 16) & 255) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255) + ', ' + a + ')';
+  }
+
+  sha(id) {
+    let h = 2166136261 >>> 0;
+    let out = '';
+    for (let k = 0; k < 5; k++) {
+      const s = id + ':' + k;
+      for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+      out += h.toString(16).padStart(8, '0');
+    }
+    return out;
+  }
+
+  // Lane geometry, identical to Main.dc.html.
+  layout(list, G) {
+    const idx = {};
+    list.forEach((c, i) => { idx[c.id] = i; });
+    const H = G.h, c = G.h / 2, R = G.r;
+    const X = (l) => G.pad + l * G.laneW + G.laneW / 2;
+    const rows = list.map(() => ({ lanes: {}, wip: '' }));
+    const add = (r, l, d, dashed) => {
+      if (dashed) { rows[r].wip += d; return; }
+      if (!rows[r].lanes[l]) rows[r].lanes[l] = [];
+      rows[r].lanes[l].push(d);
+    };
+    const full = (l) => 'M' + X(l) + ' 0V' + H;
+    list.forEach((ch, i) => {
+      if (ch.tail) add(i, ch.lane, 'M' + X(ch.lane) + ' ' + c + 'V' + H, false);
+      (ch.p || []).forEach((pid, k) => {
+        const j = idx[pid];
+        if (j === undefined || j <= i) return;
+        const a = ch.lane, b = list[j].lane;
+        const dashed = ch.kind === 'wip';
+        if (a === b) {
+          add(i, a, 'M' + X(a) + ' ' + c + 'V' + H, dashed);
+          for (let r = i + 1; r < j; r++) add(r, a, full(a), dashed);
+          add(j, a, 'M' + X(a) + ' 0V' + c, dashed);
+        } else if (k === 0) {
+          const dir = b < a ? -1 : 1;
+          add(i, a, 'M' + X(a) + ' ' + c + 'V' + H, dashed);
+          for (let r = i + 1; r < j; r++) add(r, a, full(a), dashed);
+          add(j, a, 'M' + X(a) + ' 0V' + (c - R) + 'Q' + X(a) + ' ' + c + ' ' + (X(a) + dir * R) + ' ' + c + 'H' + X(b), dashed);
+        } else {
+          const dir = b > a ? 1 : -1;
+          add(i, b, 'M' + X(a) + ' ' + c + 'H' + (X(b) - dir * R) + 'Q' + X(b) + ' ' + c + ' ' + X(b) + ' ' + (c + R) + 'V' + H, dashed);
+          for (let r = i + 1; r < j; r++) add(r, b, full(b), dashed);
+          add(j, b, 'M' + X(b) + ' 0V' + c, dashed);
+        }
+      });
+    });
+    return { rows, X };
+  }
+
+  chipsFor(id, D, color) {
+    const chips = [];
+    const tint = this.rgba(color, 0.16);
+    const edge = this.rgba(color, 0.55);
+    D.local.filter((r) => r.at === id).forEach((r) => {
+      const onRemote = D.remote.some((x) => x.name === r.name && x.at === id);
+      chips.push({
+        name: r.name, head: !!r.head, local: true, remote: onRemote, tag: false,
+        bg: r.head ? color : tint, border: r.head ? color : edge, fg: r.head ? '#11141a' : '#e6e8ec',
+        weight: r.head ? 700 : 500, order: r.head ? 0 : 1
+      });
+    });
+    D.remote.filter((r) => r.at === id && !D.local.some((x) => x.name === r.name && x.at === id)).forEach((r) => {
+      chips.push({
+        name: 'origin/' + r.name, head: false, local: false, remote: true, tag: false,
+        bg: 'transparent', border: edge, fg: '#e6e8ec', weight: 500, order: 2
+      });
+    });
+    D.tags.filter((t) => t.at === id).forEach((t) => {
+      chips.push({
+        name: t.name, head: false, local: false, remote: false, tag: true,
+        bg: '#2c313a', border: '#3a404b', fg: '#e6e8ec', weight: 500, order: 3
+      });
+    });
+    return chips.sort((x, y) => x.order - y.order);
+  }
+
+  // One graph row in Main's comfortable density. o: { target, sel, ring, glow, dim }
+  row(cm, i, geo, G, o) {
+    const D = this.data();
+    const LANES = this.lanes();
+    const A = '#35d39a';
+    const color = LANES[cm.lane % LANES.length];
+    const isWip = cm.kind === 'wip';
+    const isStash = cm.kind === 'stash';
+    const isMerge = !isWip && !isStash && (cm.p || []).length > 1;
+    const isAvatar = !isWip && !isStash && !isMerge;
+    const au = D.authors[cm.a];
+    const chips = isWip ? [] : this.chipsFor(cm.id, D, color).map((ch) => Object.assign(ch, {
+      ring: ch.name === o.ring ? '0 0 0 2px ' + A
+        : (ch.name === o.glow ? '0 0 0 2px ' + A + ', 0 0 0 6px ' + this.rgba(A, 0.22) : 'none'),
+      op: 1
+    }, ch.name === o.dim ? { bg: 'transparent', border: color, fg: '#e6e8ec', weight: 500 } : {}));
+    const nodeD = isAvatar ? G.node : isMerge ? G.dot : isStash ? G.mark : G.node - 6;
+    const nx = geo.X(cm.lane);
+    const washX = 184 + nx;
+    const wash = 'linear-gradient(90deg, transparent 0 ' + washX + 'px, ' + this.rgba(color, 0.075) + ' ' + washX + 'px 100%)';
+    const tgt = o.target === cm.id;
+    const sel = o.sel === cm.id;
+    const tint = tgt ? this.rgba(A, 0.12) : (sel ? this.rgba(A, 0.17) : '');
+    const lp = geo.rows[i].lanes;
+    const pf = (l) => (lp[l] && lp[l].length ? lp[l].join('') : 'M0 0');
+    return {
+      bg: tint ? 'linear-gradient(' + tint + ', ' + tint + '), ' + wash : wash,
+      ring: tgt ? 'inset 0 0 0 1px ' + this.rgba(A, 0.7) : 'none',
+      chips, hasChips: chips.length > 0, color,
+      conn: chips.length ? 'M0 ' + (G.h / 2) + 'H' + (nx - nodeD / 2 - 1) : 'M0 0',
+      p0: pf(0), p1: pf(1), p2: pf(2), p3: pf(3), p4: pf(4),
+      pw: geo.rows[i].wip || 'M0 0',
+      isAvatar, isMerge, isStash, isWip,
+      nodeD, nodeL: nx - nodeD / 2, nodeT: G.h / 2 - nodeD / 2,
+      avColor: au ? au.color : '#2c313a', initials: isWip ? '' : cm.a,
+      msg: isWip ? 'Uncommitted changes' : cm.m,
+      msgColor: isWip || isMerge || isStash ? '#9aa3b2' : '#e6e8ec',
+      msgStyle: isWip ? 'italic' : 'normal',
+      rel: cm.rel
+    };
+  }
+
+  icons() {
+    const c = (x, y, r) => 'M' + (x - r) + ' ' + y + 'a' + r + ' ' + r + ' 0 1 0 ' + (2 * r) + ' 0a' + r + ' ' + r + ' 0 1 0 ' + (-2 * r) + ' 0';
+    const tray = 'M4 13h4.2l1.6 2.6h4.4l1.6-2.6H20v6a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z';
+    return {
+      checkout: c(12, 12, 8.5) + 'M8.3 12.3l2.6 2.6 4.9-5.4',
+      branch: c(6, 5, 2.2) + c(6, 19, 2.2) + c(18, 7, 2.2) + 'M6 7.2v9.6M18 9.2c0 5-6 4.4-11.2 8.2',
+      tag: 'M3.5 12V4.5a1 1 0 0 1 1-1H12l8.5 8.5-8.5 8.5z' + c(8, 8, 1.3),
+      cherry: c(7, 16.8, 3.2) + c(16.5, 18, 3.2) + 'M7 13.6C7.8 9.2 10.6 5.6 15 3.8M16.5 14.8c-.3-4.2-.7-7.6-1.5-11M15 3.8l3.6-.4',
+      revert: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
+      reset: 'M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4v4.5H9',
+      irebase: 'M4 6h10M4 12h10M4 18h7M18 7v12M15.5 16.5 18 19l2.5-2.5',
+      copy: 'M9.5 8.5h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1zM15.5 8.5v-4a1 1 0 0 0-1-1h-9a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3',
+      pull: 'M12 3v11M7.5 9.5 12 14l4.5-4.5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3',
+      push: 'M12 15V4M7.5 8.5 12 4l4.5 4.5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3',
+      upstream: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+      merge: c(6, 5, 2.2) + c(6, 19, 2.2) + c(18, 5, 2.2) + 'M6 7.2v9.6M18 7.2c0 5.4-6.2 6.2-11.4 9.4',
+      rebase: c(6, 19, 2.2) + c(18, 5, 2.2) + 'M6 16.8V3M18 7.2v3.3a3 3 0 0 1-3 3H9.5M12 11l-2.5 2.5L12 16',
+      ffwd: 'M4 6.5l7 5.5-7 5.5zM13 6.5l7 5.5-7 5.5z',
+      rename: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
+      editmsg: 'M5 19v-3.5L15.5 5a1.5 1.5 0 0 1 2.1 0L19 6.4a1.5 1.5 0 0 1 0 2.1L8.5 19zM13.5 7l3.5 3.5M12 21h8',
+      trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+      hide: 'M3 3l18 18M10.6 6.1A9.4 9.4 0 0 1 12 6c5 0 8.5 4.5 9.5 6a14.6 14.6 0 0 1-2.9 3.4M6.6 7.6C4.6 9 3.1 10.9 2.5 12c1 1.5 4.5 6 9.5 6a9 9 0 0 0 4.4-1.2M9.9 9.9a3 3 0 0 0 4.2 4.2',
+      solo: c(12, 12, 8.5) + c(12, 12, 3.5),
+      apply: tray + 'M12 10.5V3M8.8 6.2 12 3l3.2 3.2',
+      pop: tray + 'M14.5 3.5H20V9M20 3.5l-7 7',
+      history: c(12, 12, 8.5) + 'M12 7.5V12l3 2',
+      blame: 'M4 6h8M4 12h8M4 18h8' + c(17.5, 8.5, 2) + 'M14.5 17c0-2 1.3-3.5 3-3.5s3 1.5 3 3.5',
+      open: 'M14 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8zM14 3.5V8h4.5',
+      folder: 'M3.5 7A1.5 1.5 0 0 1 5 5.5h4.2l2 2H19A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z',
+      stage: 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM12 8v8M8 12h8',
+      ignore: c(12, 12, 8.5) + 'M6 6l12 12'
+    };
+  }
+
+  renderVals() {
+    const D = this.data();
+    const G = { h: 34, laneW: 30, node: 26, dot: 10, mark: 14, r: 8, pad: 6, fs: 9.5 };
+    const C = D.commits;
+    const geo = this.layout(C, G);
+    const W = [{ id: 'wip', kind: 'wip', lane: 2, p: ['c24'], a: 'MO', rel: '', m: '' }].concat(C);
+    const geoW = this.layout(W, G);
+    const frag = (L, g, from, n, o) => L.slice(from, from + n).map((cm, k) => this.row(cm, from + k, g, G, o || {}));
+
+    // Menus. Every entry: label parts (s bold, a, r1 ref, b, r2 ref, c) plus flags.
+    const I = this.icons();
+    const HEAD = 'feature/offline-sync';
+    const SEP = { sep: true };
+    const e = (a, r1, b, r2, c, o) => Object.assign({ a: a || '', r1: r1 || '', b: b || '', r2: r2 || '', c: c || '' }, o || {});
+    const mk = (rows) => rows.map((x) => (x.sep ? { sep: true, item: false } : {
+      sep: false, item: true,
+      s: x.s || '', a: x.a || '', r1: x.r1 || '', b: x.b || '', r2: x.r2 || '', c: x.c || '',
+      icon: x.icon || '', hasIcon: !!x.icon, isNew: !!x.isNew,
+      key: x.key || '', hasKey: !!x.key, hint: x.hint || '', hasHint: !!x.hint,
+      hasSub: !!x.sub, popup: x.sub ? 'menu' : 'false',
+      disabled: !!x.off,
+      cls: [x.hi ? 'hi' : '', x.danger ? 'dg' : ''].join(' ').trim()
+    }));
+    // Vertical offsets inside a menu's padding box: rows 28px, separators 9px, 5px top padding.
+    const topOf = (rows, test) => {
+      let y = 5;
+      for (let i = 0; i < rows.length; i++) {
+        if (test(rows[i])) return y;
+        y += rows[i].sep ? 9 : 28;
+      }
+      return -200;
+    };
+    const curY = (rows) => topOf(rows, (x) => !!x.cur) + 9;
+    const subY = (rows) => topOf(rows, (x) => !!x.sub) - 6;
+
+    const m1 = [
+      e('Checkout this commit', '', '', '', '', { icon: I.checkout, isNew: true }),
+      e('Create branch here', '', '', '', '', { icon: I.branch }),
+      e('Create tag here', '', '', '', '', { icon: I.tag }),
+      SEP,
+      e('Cherry-pick commit', '', '', '', '', { icon: I.cherry }),
+      e('Edit commit message', '', '', '', '', { icon: I.editmsg }),
+      e('Revert commit', '', '', '', '', { icon: I.revert }),
+      e('Reset ', HEAD, ' to this commit', '', '', { icon: I.reset, sub: true, hi: true }),
+      e('Interactive rebase ', HEAD, ' from here', '', '', { icon: I.irebase, isNew: true }),
+      SEP,
+      e('Copy commit SHA', '', '', '', '', { icon: I.copy, isNew: true, key: '⌘C' })
+    ];
+    const m1s = [
+      e(': keep all changes staged', '', '', '', '', { s: 'Soft' }),
+      e(': keep changes unstaged', '', '', '', '', { s: 'Mixed', hi: true, cur: true }),
+      e(': discard all changes', '', '', '', '', { s: 'Hard', danger: true })
+    ];
+    const m2 = [
+      e('Checkout ', 'develop', '', '', '', { icon: I.checkout }),
+      SEP,
+      e('Pull (fast-forward if possible)', '', '', '', '', { icon: I.pull }),
+      e('Push', '', '', '', '', { icon: I.push, off: true, hint: 'Nothing to push' }),
+      e('Set upstream…', '', '', '', '', { icon: I.upstream }),
+      SEP,
+      e('Merge ', 'develop', ' into ', HEAD, '', { icon: I.merge, hi: true, cur: true }),
+      e('Rebase ', HEAD, ' onto ', 'develop', '', { icon: I.rebase, isNew: true }),
+      e('Interactive rebase ', HEAD, ' onto ', 'develop', '', { icon: I.irebase, isNew: true }),
+      SEP,
+      e('Create branch here', '', '', '', '', { icon: I.branch }),
+      e('Create tag here', '', '', '', '', { icon: I.tag }),
+      e('Cherry-pick commit', '', '', '', '', { icon: I.cherry }),
+      e('Edit commit message', '', '', '', '', { icon: I.editmsg }),
+      e('Revert commit', '', '', '', '', { icon: I.revert }),
+      e('Reset ', HEAD, ' to this commit', '', '', { icon: I.reset, sub: true }),
+      SEP,
+      e('Rename ', 'develop', '…', '', '', { icon: I.rename }),
+      e('Delete ', 'develop', '', '', '', { icon: I.trash, danger: true }),
+      SEP,
+      e('Hide', '', '', '', '', { icon: I.hide }),
+      e('Solo', '', '', '', '', { icon: I.solo }),
+      e('Copy branch name', '', '', '', '', { icon: I.copy, isNew: true, key: '⌘C' })
+    ];
+    const m3 = [
+      e('Checkout ', 'origin/develop', ' (as a local branch)', '', '', { icon: I.checkout }),
+      SEP,
+      e('Merge ', 'origin/develop', ' into ', HEAD, '', { icon: I.merge, isNew: true, hi: true, cur: true }),
+      e('Rebase ', HEAD, ' onto ', 'origin/develop', '', { icon: I.rebase, isNew: true }),
+      SEP,
+      e('Create branch here', '', '', '', '', { icon: I.branch }),
+      SEP,
+      e('Delete ', 'origin/develop', '', '', '', { icon: I.trash, danger: true, isNew: true }),
+      SEP,
+      e('Hide', '', '', '', '', { icon: I.hide }),
+      e('Solo', '', '', '', '', { icon: I.solo }),
+      e('Copy branch name', '', '', '', '', { icon: I.copy, isNew: true, key: '⌘C' })
+    ];
+    const m4 = [
+      e('Checkout ', 'v1.4.0', '', '', '', { icon: I.checkout, isNew: true }),
+      e('Create branch here', '', '', '', '', { icon: I.branch, isNew: true, hi: true, cur: true }),
+      SEP,
+      e('Push ', 'v1.4.0', ' to origin', '', '', { icon: I.push, off: true, hint: 'On origin' }),
+      SEP,
+      e('Delete ', 'v1.4.0', ' locally', '', '', { icon: I.trash, danger: true }),
+      e('Delete ', 'v1.4.0', ' from origin', '', '', { icon: I.trash, danger: true }),
+      SEP,
+      e('Hide', '', '', '', '', { icon: I.hide }),
+      e('Copy tag name', '', '', '', '', { icon: I.copy, isNew: true, key: '⌘C' })
+    ];
+    const m5 = [
+      e('Apply stash', '', '', '', '', { icon: I.apply, hi: true, cur: true }),
+      e('Pop stash', '', '', '', '', { icon: I.pop }),
+      SEP,
+      e('Delete stash', '', '', '', '', { icon: I.trash, danger: true })
+    ];
+    const m6 = [
+      e('File history', '', '', '', '', { icon: I.history, hi: true, cur: true }),
+      e('File blame', '', '', '', '', { icon: I.blame }),
+      SEP,
+      e('Open file', '', '', '', '', { icon: I.open }),
+      e('Show in Finder', '', '', '', '', { icon: I.folder }),
+      e('Copy file path', '', '', '', '', { icon: I.copy, isNew: true, key: '⌥⌘C' })
+    ];
+    const m7 = [
+      e('Stage file', '', '', '', '', { icon: I.stage, isNew: true }),
+      e('Discard changes', '', '', '', '', { icon: I.trash, danger: true }),
+      SEP,
+      e('Ignore', '', '', '', '', { icon: I.ignore, sub: true, hi: true }),
+      SEP,
+      e('File history', '', '', '', '', { icon: I.history }),
+      e('File blame', '', '', '', '', { icon: I.blame }),
+      SEP,
+      e('Open file', '', '', '', '', { icon: I.open }),
+      e('Show in Finder', '', '', '', '', { icon: I.folder }),
+      e('Copy file path', '', '', '', '', { icon: I.copy, isNew: true, key: '⌥⌘C' })
+    ];
+    const m7s = [
+      e('Ignore this file'),
+      e('Ignore all ', '.log', ' files', '', '', { hi: true, cur: true }),
+      e('Ignore all files in ', 'tmp/', '', '', '')
+    ];
+    const m8 = [
+      e('Fast-forward ', 'main', ' to ', 'develop', '', { icon: I.ffwd, hi: true }),
+      e('Merge ', 'develop', ' into ', 'main', '', { icon: I.merge }),
+      e('Rebase ', 'develop', ' onto ', 'main', '', { icon: I.rebase }),
+      e('Interactive rebase ', 'develop', ' onto ', 'main', '', { icon: I.irebase, isNew: true }),
+      SEP,
+      e('Reset ', 'develop', ' to this commit', '', '', { icon: I.reset, sub: true })
+    ];
+    const m9 = [
+      e('Push ', HEAD, ' to ', 'origin/' + HEAD, '', { icon: I.push, hi: true })
+    ];
+
+    const st = (s) => {
+      const map = {
+        A: { color: '#4cd964', glyph: 'M7 4.5v5M4.5 7h5', label: 'Added' },
+        M: { color: '#ff9a3d', glyph: 'M7 5.6a1.4 1.4 0 1 1 0 2.8a1.4 1.4 0 1 1 0-2.8', label: 'Modified' },
+        D: { color: '#ff5d5d', glyph: 'M4.5 7h5', label: 'Deleted' }
+      };
+      return map[s] || map.M;
+    };
+    const fileRow = (s, path, target) => {
+      const cut = path.lastIndexOf('/');
+      const x = st(s);
+      return {
+        dir: cut >= 0 ? path.slice(0, cut + 1) : '', name: cut >= 0 ? path.slice(cut + 1) : path,
+        dirColor: target ? '#c3c8d1' : '#9aa3b2',
+        color: x.color, glyph: x.glyph, label: x.label,
+        bg: target ? 'rgba(53, 211, 154, 0.14)' : 'transparent',
+        ring: target ? 'inset 0 0 0 1px rgba(53, 211, 154, 0.7)' : 'none'
+      };
+    };
+
+    return {
+      f1: frag(C, geo, 10, 13, { target: 'c14' }),
+      f2: frag(C, geo, 0, 20, { ring: 'develop' }),
+      f3: frag(C, geo, 0, 12, {}),
+      f4: frag(C, geo, 14, 12, { ring: 'v1.4.0' }),
+      f5: frag(C, geo, 0, 5, { target: 'c25' }),
+      f7: frag(W, geoW, 0, 15, { sel: 'wip' }),
+      f8a: frag(C, geo, 13, 10, { glow: 'main' }),
+      f8b: frag(C, geo, 1, 5, { glow: 'origin/' + HEAD, dim: HEAD }),
+      m1: mk(m1), m1s: mk(m1s), m2: mk(m2), m3: mk(m3), m4: mk(m4), m5: mk(m5),
+      m6: mk(m6), m7: mk(m7), m7s: mk(m7s), m8: mk(m8), m9: mk(m9),
+      pos: {
+        s1: subY(m1), s7: subY(m7),
+        c1s: curY(m1s), c2: curY(m2), c3: curY(m3), c4: curY(m4), c5: curY(m5), c6: curY(m6), c7s: curY(m7s)
+      },
+      sha24: this.sha('c24').slice(0, 7),
+      files6: [
+        fileRow('M', 'src/sync/queue.ts', false),
+        fileRow('M', 'src/sync/socket.ts', true),
+        fileRow('A', 'test/sync/replay.test.ts', false)
+      ],
+      unstaged7: [
+        fileRow('M', 'src/sync/socket.ts', false),
+        fileRow('A', 'src/sync/backoff.ts', false),
+        fileRow('A', 'tmp/sync-debug.log', true),
+        fileRow('D', 'src/sync/legacy-poller.ts', false),
+        fileRow('M', 'README.md', false)
+      ],
+      staged7: [
+        fileRow('M', 'src/sync/queue.ts', false),
+        fileRow('A', 'test/sync/queue.test.ts', false)
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

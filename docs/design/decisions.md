@@ -37,7 +37,10 @@ The roadmap will split this into iterations; this is the whole intended surface.
 | Brand assets | gitMedussa's own. GitKraken's name, logo, mascot, icons and images are never used. | 2026-11-30 |
 | Design review format | Interactive HTML mockup, iterated until approved. It is a design prototype and implies nothing about the final technology. | 2026-11-30 |
 | Main window | The main window mockup (tabs, toolbar, left panel, commit graph, right panel, palette and typeface) is approved as the look and feel. | 2026-11-30 |
-| Logo direction | Concept D: a green Medusa face with five multicolour snake-lanes rising upward, pink and blue crossing, small snake heads in the lane colours; wordmark with "git" in green and "Medussa" in bold white. Details still being refined. | 2026-11-30 |
+| Logo | Approved: concept D. A green Medusa face (curved inverted triangle, almond eyes, no mouth) with five multicolour snake-lanes rising upward, pink and blue crossing and swapping places, each ending in a small snake head in its lane colour with a forked tongue. Wordmark: "git" in green, "Medussa" in bold white (Inter). Artwork: [docs/design/logo](logo/). | 2026-11-30 |
+| Commit menu | "Edit commit message" stays in the commit and branch menus, as in the original. | 2026-11-30 |
+
+The mockup sources are in [docs/design/mockup](mockup/).
 
 ### Logo
 
@@ -53,5 +56,4 @@ The maintainer's brief, verbatim:
 
 - Language, frameworks and architecture: decided after the design round.
 - Roadmap and the content of the first iterations.
-- Final logo artwork: concept D is being refined in the design mockup.
-- Mockups still to come: context menus, diff, file history and blame, merge tool, interactive rebase.
+- Mockups awaiting the maintainer's review: context menus, diff, file history and blame, merge tool, interactive rebase, fuzzy finder.

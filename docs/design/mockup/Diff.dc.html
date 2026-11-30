@@ -1,0 +1,1319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gitMedussa diff view</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#16181d}
+a{color:#4c8dff}a:hover{color:#8fb3ff}
+.gm-root *{box-sizing:border-box}
+.gm-root button{font-family:inherit}
+.gm-root ::placeholder{color:#9aa3b2;opacity:1}
+.gm-root button:focus-visible,.gm-root input:focus-visible,.gm-root textarea:focus-visible{outline:2px solid #35d39a;outline-offset:-2px}
+.gm-tool{appearance:none;border:0;background:transparent;color:#e6e8ec;cursor:pointer;border-radius:8px;transition:background-color .12s}
+.gm-tool:hover{background:#2c313a}
+.gm-tool:disabled{opacity:.42;cursor:default;background:transparent}
+.gm-ghost{appearance:none;border:0;background:transparent;color:inherit;cursor:pointer;transition:background-color .12s}
+.gm-ghost:hover{box-shadow:inset 0 0 0 999px rgba(255,255,255,.05)}
+.gm-row{appearance:none;border:0;margin:0;padding:0;color:#e6e8ec;cursor:default;text-align:left;font:inherit}
+.gm-row:hover{box-shadow:inset 0 0 0 999px rgba(255,255,255,.035)}
+.gm-file{appearance:none;border:0;background:transparent;color:#e6e8ec;cursor:pointer;text-align:left;font:inherit}
+.gm-file:hover{box-shadow:inset 0 0 0 999px rgba(255,255,255,.05)}
+.gm-scroll::-webkit-scrollbar{width:10px;height:10px}
+.gm-scroll::-webkit-scrollbar-thumb{background:#2e333c;border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+.gm-scroll::-webkit-scrollbar-track{background:transparent}
+@media (max-width:1180px){.gm-right{width:330px!important;flex-basis:330px!important}}
+@media (max-width:920px){.gm-left{display:none!important}.gm-toolbar{grid-template-columns:minmax(0,1fr)!important;justify-items:center}}
+@media (max-width:720px){.gm-root{height:auto!important}.gm-main{flex-direction:column!important}.gm-graphpane{height:520px!important;flex:0 0 auto!important}.gm-right{width:100%!important;flex-basis:auto!important;border-left:0!important;border-top:1px solid #2e333c}.gm-search{width:100%!important}}
+.gm-root a:focus-visible{outline:2px solid #35d39a;outline-offset:-2px}
+.gm-close:hover{background:#2c313a}
+.gm-seg{appearance:none;border:0;cursor:pointer;font-family:inherit;transition:background-color .12s}
+.gm-seg:hover{box-shadow:inset 0 0 0 999px rgba(255,255,255,.05)}
+.gm-dl{position:relative}
+.gm-stage{position:absolute;left:4px;top:2px;display:flex;align-items:center;justify-content:center;width:16px;height:16px;padding:0;border:1px solid #35d39a;border-radius:4px;cursor:pointer;opacity:0;transition:opacity .1s}
+.gm-dl:hover .gm-stage,.gm-stage:focus-visible,.gm-stage[data-on="true"],.gm-stage[aria-pressed="true"]{opacity:1}
+@media (max-width:720px){.gm-tiny{display:none!important}}
+</style>
+</helmet>
+<div class="gm-root" style="height: 100vh; min-height: 640px; display: flex; flex-direction: column; background: #16181d; color: #e6e8ec; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 13px; line-height: 1.4; overflow: hidden; -webkit-font-smoothing: antialiased">
+
+  <div role="tablist" aria-label="Open repositories" style="display: flex; align-items: flex-end; gap: 2px; height: 40px; padding: 0 8px; background: #16181d; flex: 0 0 auto; overflow-x: auto">
+    <sc-for list="{{tabs}}" as="tab" hint-placeholder-count="3">
+      <div style="display: flex; align-items: center; height: 34px; border-radius: 8px 8px 0 0; background: {{tab.bg}}; box-shadow: {{tab.shadow}}; flex: 0 0 auto">
+        <button type="button" role="tab" class="gm-ghost" aria-selected="{{tab.selected}}" onClick="{{tab.pick}}" style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 4px 0 14px; border-radius: 8px 0 0 0; color: {{tab.fg}}; font-size: 13px; font-weight: {{tab.weight}}; background: transparent">
+          <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.7px; stroke-linecap: round; stroke-linejoin: round"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H18v15H6.5A1.5 1.5 0 0 0 5 19.5z"></path><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H18"></path></svg>
+          <span style="white-space: nowrap">{{tab.name}}</span>
+        </button>
+        <button type="button" class="gm-ghost" aria-label="Close {{tab.name}}" style="display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: 0 8px 0 4px; border-radius: 6px; color: #9aa3b2">
+          <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+        </button>
+      </div>
+    </sc-for>
+    <button type="button" class="gm-ghost" aria-label="Open a repository in a new tab" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: 0 0 3px 4px; border-radius: 7px; color: #9aa3b2; flex: 0 0 auto">
+      <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round"><path d="M12 5v14M5 12h14"></path></svg>
+    </button>
+  </div>
+
+  <div class="gm-toolbar" style="display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; min-height: 60px; padding: 6px 12px; background: #20242b; border-bottom: 1px solid #2e333c; flex: 0 0 auto">
+    <div style="display: flex; align-items: center; min-width: 0">
+      <button type="button" class="gm-ghost" aria-label="Checked-out branch {{headName}}, switch branch" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px; border-radius: 8px; min-width: 0; max-width: 100%">
+        <span style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 7px; background: #2c313a; color: {{headColor}}; flex: 0 0 auto">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.9px; stroke-linecap: round; stroke-linejoin: round"><circle cx="6" cy="5" r="2.2"></circle><circle cx="6" cy="19" r="2.2"></circle><circle cx="18" cy="7" r="2.2"></circle><path d="M6 7.2v9.6"></path><path d="M18 9.2c0 5-6 4.4-11.2 8.2"></path></svg>
+        </span>
+        <span style="display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.25">
+          <span style="font-size: 11px; color: #9aa3b2">lumen-notes</span>
+          <span style="font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px">{{headName}}</span>
+        </span>
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M6 9l6 6 6-6"></path></svg>
+      </button>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: center">
+      <button type="button" class="gm-tool" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 54px; height: 46px">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><path d="M9 14 4 9l5-5"></path><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path></svg>
+        <span style="font-size: 11px; color: #9aa3b2">Undo</span>
+      </button>
+      <button type="button" class="gm-tool" disabled="{{ true }}" aria-label="Redo, nothing to redo" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 54px; height: 46px">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><path d="M15 14l5-5-5-5"></path><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"></path></svg>
+        <span style="font-size: 11px; color: #9aa3b2">Redo</span>
+      </button>
+      <span aria-hidden="true" style="width: 1px; height: 26px; background: #2e333c; margin: 0 6px"></span>
+      <div style="display: flex; align-items: stretch">
+        <button type="button" class="gm-tool" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 50px; height: 46px; border-radius: 8px 0 0 8px">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><path d="M12 3v11"></path><path d="M7.5 9.5 12 14l4.5-4.5"></path><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"></path></svg>
+          <span style="font-size: 11px; color: #9aa3b2">Pull</span>
+        </button>
+        <button type="button" class="gm-tool" aria-label="Pull options" style="display: flex; align-items: center; justify-content: center; width: 18px; height: 46px; border-radius: 0 8px 8px 0; color: #9aa3b2">
+          <svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.6px; stroke-linecap: round; stroke-linejoin: round"><path d="M6 9l6 6 6-6"></path></svg>
+        </button>
+      </div>
+      <button type="button" class="gm-tool" style="position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 54px; height: 46px">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><path d="M12 15V4"></path><path d="M7.5 8.5 12 4l4.5 4.5"></path><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"></path></svg>
+        <span style="font-size: 11px; color: #9aa3b2">Push</span>
+        <span aria-label="1 commit to push" style="position: absolute; top: 3px; right: 9px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: #4c8dff; color: #0f1420; font-size: 10px; font-weight: 700; line-height: 15px; text-align: center">1</span>
+      </button>
+      <span aria-hidden="true" style="width: 1px; height: 26px; background: #2e333c; margin: 0 6px"></span>
+      <button type="button" class="gm-tool" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 54px; height: 46px">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><circle cx="6" cy="5" r="2.2"></circle><circle cx="6" cy="19" r="2.2"></circle><circle cx="18" cy="7" r="2.2"></circle><path d="M6 7.2v9.6"></path><path d="M18 9.2c0 5-6 4.4-11.2 8.2"></path></svg>
+        <span style="font-size: 11px; color: #9aa3b2">Branch</span>
+      </button>
+      <button type="button" class="gm-tool" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 54px; height: 46px">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><path d="M4 13h4.2l1.6 2.6h4.4l1.6-2.6H20v6a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"></path><path d="M12 3v7.5"></path><path d="M8.8 7.5 12 10.7l3.2-3.2"></path></svg>
+        <span style="font-size: 11px; color: #9aa3b2">Stash</span>
+      </button>
+      <button type="button" class="gm-tool" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 54px; height: 46px">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><path d="M4 13h4.2l1.6 2.6h4.4l1.6-2.6H20v6a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"></path><path d="M12 10.5V3"></path><path d="M8.8 6.2 12 3l3.2 3.2"></path></svg>
+        <span style="font-size: 11px; color: #9aa3b2">Pop</span>
+      </button>
+    </div>
+
+    <div style="display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0">
+      <label class="gm-search" style="position: relative; display: flex; align-items: center; width: 240px; min-width: 0">
+        <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="position: absolute; left: 10px; fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round"><circle cx="11" cy="11" r="6.5"></circle><path d="M20 20l-4.2-4.2"></path></svg>
+        <input id="gm-commit-search" type="search" aria-label="Search commits" placeholder="Search commits" onChange="{{onQuery}}" style="appearance: none; width: 100%; height: 32px; padding: 0 10px 0 32px; border-radius: 8px; border: 1px solid #2e333c; background: #16181d; color: #e6e8ec; font: inherit; font-size: 13px">
+      </label>
+      <button type="button" class="gm-tool" aria-label="Settings" style="display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; color: #e6e8ec; flex: 0 0 auto">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round"><circle cx="12" cy="12" r="3"></circle><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8"></path><circle cx="12" cy="12" r="6.6"></circle></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="gm-main" style="display: flex; flex: 1 1 auto; min-height: 0">
+
+    <nav class="gm-left" aria-label="References" style="width: 240px; flex: 0 0 240px; display: flex; flex-direction: column; min-height: 0; background: #1e2128; border-right: 1px solid #2e333c">
+      <div style="padding: 10px 10px 8px">
+        <label style="position: relative; display: flex; align-items: center">
+          <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="position: absolute; left: 9px; fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round"><path d="M4 6h16M7 12h10M10 18h4"></path></svg>
+          <input id="gm-ref-filter" type="search" aria-label="Filter branches, stashes and tags" placeholder="Filter" onChange="{{onFilter}}" style="appearance: none; width: 100%; height: 30px; padding: 0 10px 0 30px; border-radius: 7px; border: 1px solid #2e333c; background: #16181d; color: #e6e8ec; font: inherit; font-size: 12.5px">
+        </label>
+      </div>
+      <div class="gm-scroll" style="flex: 1 1 auto; overflow-y: auto; padding-bottom: 12px">
+        <sc-for list="{{sections}}" as="sec" hint-placeholder-count="4">
+          <div style="display: flex; flex-direction: column">
+            <button type="button" class="gm-ghost" aria-expanded="{{sec.open}}" onClick="{{sec.toggle}}" style="display: flex; align-items: center; gap: 7px; width: 100%; height: 32px; padding: 0 10px 0 8px; color: #e6e8ec; text-align: left; border-top: 1px solid #262a32">
+              <sc-if value="{{sec.open}}" hint-placeholder-val="{{ true }}">
+                <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M6 9l6 6 6-6"></path></svg>
+              </sc-if>
+              <sc-if value="{{sec.closed}}" hint-placeholder-val="{{ false }}">
+                <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M9 6l6 6-6 6"></path></svg>
+              </sc-if>
+              <sc-if value="{{sec.iLocal}}" hint-placeholder-val="{{ false }}">
+                <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V15H5z"></path><path d="M2.5 18.5h19"></path></svg>
+              </sc-if>
+              <sc-if value="{{sec.iRemote}}" hint-placeholder-val="{{ false }}">
+                <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.4a3.6 3.6 0 0 0 1.4 7.1z"></path></svg>
+              </sc-if>
+              <sc-if value="{{sec.iStash}}" hint-placeholder-val="{{ false }}">
+                <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 4.5h17v4h-17z"></path><path d="M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5"></path><path d="M10 12.5h4"></path></svg>
+              </sc-if>
+              <sc-if value="{{sec.iTag}}" hint-placeholder-val="{{ false }}">
+                <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 12V4.5a1 1 0 0 1 1-1H12l8.5 8.5-8.5 8.5z"></path><circle cx="8" cy="8" r="1.3"></circle></svg>
+              </sc-if>
+              <span style="flex: 1 1 auto; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; color: #e6e8ec">{{sec.title}}</span>
+              <span style="min-width: 22px; height: 18px; padding: 0 6px; border-radius: 9px; background: #2c313a; color: #e6e8ec; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center">{{sec.count}}</span>
+            </button>
+            <sc-if value="{{sec.open}}" hint-placeholder-val="{{ true }}">
+              <div style="display: flex; flex-direction: column; padding: 2px 0 8px">
+                <sc-for list="{{sec.items}}" as="it" hint-placeholder-count="3">
+                  <sc-if value="{{it.isGroup}}" hint-placeholder-val="{{ false }}">
+                    <div style="display: flex; align-items: center; gap: 7px; height: 26px; padding-left: {{it.indent}}px; padding-right: 10px; color: #9aa3b2; font-size: 12.5px">
+                      <sc-if value="{{it.gRemote}}" hint-placeholder-val="{{ false }}">
+                        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.4a3.6 3.6 0 0 0 1.4 7.1z"></path></svg>
+                      </sc-if>
+                      <sc-if value="{{it.gFolder}}" hint-placeholder-val="{{ false }}">
+                        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.2l2 2H19A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"></path></svg>
+                      </sc-if>
+                      <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{it.name}}</span>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{it.isRef}}" hint-placeholder-val="{{ true }}">
+                    <button type="button" class="gm-file" onClick="{{it.select}}" title="{{it.full}}" style="display: flex; align-items: center; gap: 7px; width: 100%; height: 26px; padding-left: {{it.indent}}px; padding-right: 10px; background: {{it.bg}}; font-size: 12.5px; font-weight: {{it.weight}}">
+                      <sc-if value="{{it.kBranch}}" hint-placeholder-val="{{ true }}">
+                        <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><circle cx="6" cy="5" r="2.2"></circle><circle cx="6" cy="19" r="2.2"></circle><circle cx="18" cy="7" r="2.2"></circle><path d="M6 7.2v9.6"></path><path d="M18 9.2c0 5-6 4.4-11.2 8.2"></path></svg>
+                      </sc-if>
+                      <sc-if value="{{it.kTag}}" hint-placeholder-val="{{ false }}">
+                        <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 12V4.5a1 1 0 0 1 1-1H12l8.5 8.5-8.5 8.5z"></path><circle cx="8" cy="8" r="1.3"></circle></svg>
+                      </sc-if>
+                      <sc-if value="{{it.kStash}}" hint-placeholder-val="{{ false }}">
+                        <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: #9aa3b2; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 4.5h17v4h-17z"></path><path d="M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5"></path><path d="M10 12.5h4"></path></svg>
+                      </sc-if>
+                      <span style="flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{it.name}}</span>
+                      <sc-if value="{{it.hasAhead}}" hint-placeholder-val="{{ false }}">
+                        <span title="{{it.aheadTitle}}" style="display: flex; align-items: center; gap: 2px; color: #9aa3b2; font-size: 11px; font-weight: 500; flex: 0 0 auto">
+                          <svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.6px; stroke-linecap: round; stroke-linejoin: round"><path d="M12 19V5M6.5 10.5 12 5l5.5 5.5"></path></svg>{{it.ahead}}
+                        </span>
+                      </sc-if>
+                      <sc-if value="{{it.head}}" hint-placeholder-val="{{ false }}">
+                        <svg width="14" height="14" viewBox="0 0 24 24" role="img" aria-label="Checked out" style="fill: none; stroke: {{accent}}; stroke-width: 2.8px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M5 12.5l4.5 4.5L19 7"></path></svg>
+                      </sc-if>
+                    </button>
+                  </sc-if>
+                </sc-for>
+                <sc-if value="{{sec.empty}}" hint-placeholder-val="{{ false }}">
+                  <div style="padding: 4px 12px 4px 30px; color: #9aa3b2; font-size: 12px">No matches</div>
+                </sc-if>
+              </div>
+            </sc-if>
+          </div>
+        </sc-for>
+      </div>
+    </nav>
+
+    <div class="gm-tiny" aria-hidden="true" style="width: 44px; flex: 0 0 44px; overflow: hidden; padding-top: 4px; background: #1a1d23; border-right: 1px solid #2e333c">
+      <sc-for list="{{tiny}}" as="t" hint-placeholder-count="20">
+        <span title="{{t.title}}" style="position: relative; display: block; height: 34px; background: {{t.bg}}">
+          <span style="position: absolute; left: 21px; top: 0; height: 17px; border-left: 2px {{t.upStyle}} {{t.upColor}}"></span>
+          <span style="position: absolute; left: 21px; top: 17px; height: 17px; border-left: 2px {{t.downStyle}} {{t.downColor}}"></span>
+          <span style="position: absolute; left: {{t.l}}px; top: {{t.tp}}px; width: {{t.d}}px; height: {{t.d}}px; display: flex; padding: {{t.pad}}px; border-radius: {{t.radius}}; border: 2px {{t.ringStyle}} {{t.color}}; background: {{t.fill}}; box-shadow: 0 0 0 2px #1a1d23">
+            <span style="flex: 1 1 auto; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: {{t.av}}; color: #ffffff; font-size: 8px; font-weight: 700; line-height: 1">{{t.initials}}</span>
+          </span>
+        </span>
+      </sc-for>
+    </div>
+
+    <section class="gm-graphpane" aria-label="Diff of src/sync/socket.ts" style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; background: #1a1d23">
+      <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-height: 46px; padding: 6px 8px 6px 14px; background: #1e2128; border-bottom: 1px solid #2e333c; flex: 0 0 auto">
+        <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 240px">
+          <svg width="14" height="14" viewBox="0 0 14 14" role="img" aria-label="Modified" style="fill: none; stroke: #ff9a3d; stroke-width: 1.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="M7 5.6a1.4 1.4 0 1 1 0 2.8a1.4 1.4 0 1 1 0-2.8"></path></svg>
+          <span title="src/sync/socket.ts" style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px"><span style="color: #9aa3b2">src/sync/</span><span style="font-weight: 600">socket.ts</span></span>
+          <span style="display: flex; gap: 8px; flex: 0 0 auto; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums">
+            <span style="color: #4cd964">{{addedLabel}}</span>
+            <span style="color: #ff8080">{{removedLabel}}</span>
+          </span>
+          <span style="flex: 0 0 auto; height: 20px; padding: 0 7px; border-radius: 5px; background: {{filePillBg}}; color: {{filePillFg}}; font-size: 11.5px; font-weight: 500; line-height: 20px; white-space: nowrap">{{filePill}}</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px; flex: 0 0 auto">
+          <button type="button" class="gm-ghost" onClick="{{askDiscard}}" disabled="{{noLive}}" style="display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px; border-radius: 6px; color: #ff8080; font-size: 12px; font-weight: 500">
+            <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"></path></svg>
+            Discard
+          </button>
+          <button type="button" class="gm-ghost" onClick="{{stageFile}}" disabled="{{noLive}}" style="height: 28px; padding: 0 11px; border-radius: 6px; border: 1px solid {{stageFileBorder}}; color: {{stageFileFg}}; font-size: 12px; font-weight: 600; white-space: nowrap">{{stageFileLabel}}</button>
+          <span aria-hidden="true" style="width: 1px; height: 22px; margin: 0 4px; background: #2e333c"></span>
+          <a href="Main.dc.html" class="gm-close" aria-label="Close the diff and return to the commit graph" title="Close (Esc)" style="display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 7px; color: #e6e8ec; text-decoration: none">
+            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2.2px; stroke-linecap: round"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+          </a>
+        </div>
+      </div>
+
+      <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; min-height: 42px; padding: 5px 14px; background: #1e2128; border-bottom: 1px solid #2e333c; flex: 0 0 auto; font-size: 12px">
+        <div role="group" aria-label="Diff layout" style="display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: #16181d; border: 1px solid #2e333c">
+          <sc-for list="{{modes}}" as="m" hint-placeholder-count="3">
+            <button type="button" class="gm-seg" aria-pressed="{{m.on}}" onClick="{{m.pick}}" style="height: 26px; padding: 0 12px; border-radius: 5px; background: {{m.bg}}; color: {{m.fg}}; font-size: 12px; font-weight: {{m.weight}}">{{m.label}}</button>
+          </sc-for>
+        </div>
+        <label style="display: flex; align-items: center; gap: 6px; color: {{wordFg}}; cursor: pointer">
+          <input id="gm-word-diff" type="checkbox" checked="{{wordOn}}" disabled="{{wordLocked}}" onChange="{{toggleWord}}" style="width: 14px; height: 14px; margin: 0; accent-color: #35d39a">
+          Word diff
+        </label>
+        <label style="display: flex; align-items: center; gap: 6px; color: #e6e8ec; cursor: pointer">
+          <input id="gm-ignore-ws" type="checkbox" checked="{{ignoreWs}}" onChange="{{toggleWs}}" style="width: 14px; height: 14px; margin: 0; accent-color: #35d39a">
+          Ignore whitespace
+        </label>
+        <div role="group" aria-label="Context shown" style="display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: #16181d; border: 1px solid #2e333c">
+          <sc-for list="{{spans}}" as="m" hint-placeholder-count="2">
+            <button type="button" class="gm-seg" aria-pressed="{{m.on}}" onClick="{{m.pick}}" style="height: 26px; padding: 0 12px; border-radius: 5px; background: {{m.bg}}; color: {{m.fg}}; font-size: 12px; font-weight: {{m.weight}}">{{m.label}}</button>
+          </sc-for>
+        </div>
+      </div>
+
+      <sc-if value="{{confirm}}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 8px 14px; background: #2b1a1e; border-bottom: 1px solid #5a2630; font-size: 12.5px; flex: 0 0 auto">
+          <span style="flex: 1 1 280px; min-width: 0">Discard every unstaged change in socket.ts? This can’t be undone.</span>
+          <button type="button" class="gm-ghost" onClick="{{cancelDiscard}}" style="height: 28px; padding: 0 11px; border-radius: 6px; border: 1px solid #3a404b; color: #e6e8ec; font-size: 12px; font-weight: 500">Cancel</button>
+          <button type="button" onClick="{{confirmDiscard}}" style="appearance: none; height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: #ff6b6b; color: #1a0d0f; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer">Discard changes</button>
+        </div>
+      </sc-if>
+
+      <div class="gm-scroll" style="flex: 1 1 auto; overflow: auto; min-height: 0; padding-bottom: 24px; font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 20px; font-variant-ligatures: none">
+        <sc-for list="{{items}}" as="it" hint-placeholder-count="14">
+          <sc-if value="{{it.isHead}}" hint-placeholder-val="{{ false }}">
+            <div style="position: sticky; top: 0; z-index: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 34px; margin-top: {{it.mt}}px; padding: 3px 10px 3px 14px; background: #20242b; border-top: 1px solid #2e333c; border-bottom: 1px solid #2e333c; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 12px; line-height: 1.4">
+              <span style="display: flex; align-items: center; gap: 10px; flex: 1 1 220px; min-width: 0">
+                <span style="flex: 0 0 auto; font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; color: #9aa3b2; white-space: nowrap">{{it.range}}</span>
+                <span style="min-width: 0; flex: 0 1 auto; font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; color: #c3c8d1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{it.fn}}</span>
+                <sc-if value="{{it.hasPill}}" hint-placeholder-val="{{ false }}">
+                  <span style="flex: 0 0 auto; height: 18px; padding: 0 6px; border-radius: 4px; background: {{it.pillBg}}; color: {{it.pillFg}}; font-size: 11px; font-weight: 600; line-height: 18px; white-space: nowrap">{{it.pill}}</span>
+                </sc-if>
+              </span>
+              <sc-if value="{{it.hasActions}}" hint-placeholder-val="{{ false }}">
+                <span style="display: flex; align-items: center; gap: 4px; flex: 0 0 auto">
+                  <sc-if value="{{it.hasPicks}}" hint-placeholder-val="{{ false }}">
+                    <button type="button" onClick="{{it.stagePicked}}" style="appearance: none; height: 24px; padding: 0 9px; border: 0; border-radius: 5px; background: #35d39a; color: #0d1512; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap">{{it.pickLabel}}</button>
+                  </sc-if>
+                  <button type="button" class="gm-ghost" onClick="{{it.discard}}" style="height: 24px; padding: 0 8px; border-radius: 5px; color: #ff8080; font-size: 12px; font-weight: 500; white-space: nowrap">Discard hunk</button>
+                  <button type="button" class="gm-ghost" onClick="{{it.stageToggle}}" style="height: 24px; padding: 0 9px; border-radius: 5px; border: 1px solid {{it.btnBorder}}; color: {{it.btnFg}}; font-size: 12px; font-weight: 600; white-space: nowrap">{{it.stageText}}</button>
+                </span>
+              </sc-if>
+            </div>
+          </sc-if>
+          <sc-if value="{{it.isGone}}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; align-items: center; gap: 10px; min-height: 34px; margin-top: {{it.mt}}px; padding: 3px 10px 3px 14px; background: #1e2128; border-top: 1px solid #2e333c; border-bottom: 1px solid #2e333c; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 12px; line-height: 1.4; color: #c3c8d1">
+              <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; color: #9aa3b2; white-space: nowrap">{{it.range}}</span>
+              <span>Hunk discarded</span>
+              <span style="flex: 1 1 auto"></span>
+              <button type="button" class="gm-ghost" onClick="{{it.undo}}" style="height: 24px; padding: 0 9px; border-radius: 5px; border: 1px solid #3a404b; color: #e6e8ec; font-size: 12px; font-weight: 500">Undo</button>
+            </div>
+          </sc-if>
+          <sc-if value="{{it.isLine}}" hint-placeholder-val="{{ true }}">
+            <div class="gm-dl" style="display: grid; grid-template-columns: 48px 48px 22px minmax(0, 1fr); min-height: 20px; background: {{it.bg}}; box-shadow: {{it.shadow}}">
+              <span style="position: relative; padding-right: 8px; text-align: right; color: #9aa3b2; background: {{it.gutBg}}; font-size: 11.5px; font-variant-numeric: tabular-nums; user-select: none"><sc-if value="{{it.canStage}}" hint-placeholder-val="{{ false }}"><button type="button" class="gm-stage" aria-label="{{it.stageLabel}}" aria-pressed="{{it.picked}}" title="{{it.stageLabel}}" data-on="{{it.stOn}}" onClick="{{it.toggle}}" style="background: {{it.stBg}}; color: {{it.stFg}}"><sc-if value="{{it.icoPlus}}" hint-placeholder-val="{{ true }}"><svg width="10" height="10" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 3.2px; stroke-linecap: round"><path d="M12 5v14M5 12h14"></path></svg></sc-if><sc-if value="{{it.icoCheck}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 3.4px; stroke-linecap: round; stroke-linejoin: round"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></sc-if></button></sc-if>{{it.o}}</span>
+              <span style="padding-right: 8px; text-align: right; color: #9aa3b2; background: {{it.gutBg}}; font-size: 11.5px; font-variant-numeric: tabular-nums; user-select: none">{{it.n}}</span>
+              <span style="text-align: center; color: {{it.markColor}}; user-select: none">{{it.mark}}</span>
+              <span style="min-width: 0; padding-right: 16px; white-space: pre-wrap; overflow-wrap: anywhere; color: #e6e8ec"><sc-for list="{{it.toks}}" as="tk" hint-placeholder-count="3"><span style="color: {{tk.c}}; background: {{tk.bg}}; text-decoration: {{tk.deco}}; border-radius: {{tk.r}}">{{tk.x}}</span></sc-for></span>
+            </div>
+          </sc-if>
+          <sc-if value="{{it.isSplit}}" hint-placeholder-val="{{ false }}">
+            <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)">
+              <div class="gm-dl" style="display: grid; grid-template-columns: 48px 22px minmax(0, 1fr); min-height: 20px; background: {{it.l.bg}}; box-shadow: {{it.l.shadow}}">
+                <span style="position: relative; padding-right: 8px; text-align: right; color: #9aa3b2; background: {{it.l.gutBg}}; font-size: 11.5px; font-variant-numeric: tabular-nums; user-select: none"><sc-if value="{{it.l.canStage}}" hint-placeholder-val="{{ false }}"><button type="button" class="gm-stage" aria-label="{{it.l.stageLabel}}" aria-pressed="{{it.l.picked}}" title="{{it.l.stageLabel}}" data-on="{{it.l.stOn}}" onClick="{{it.l.toggle}}" style="background: {{it.l.stBg}}; color: {{it.l.stFg}}"><sc-if value="{{it.l.icoPlus}}" hint-placeholder-val="{{ true }}"><svg width="10" height="10" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 3.2px; stroke-linecap: round"><path d="M12 5v14M5 12h14"></path></svg></sc-if><sc-if value="{{it.l.icoCheck}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 3.4px; stroke-linecap: round; stroke-linejoin: round"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></sc-if></button></sc-if>{{it.l.n}}</span>
+                <span style="text-align: center; color: {{it.l.markColor}}; user-select: none">{{it.l.mark}}</span>
+                <span style="min-width: 0; padding-right: 12px; white-space: pre-wrap; overflow-wrap: anywhere; color: #e6e8ec"><sc-for list="{{it.l.toks}}" as="tk" hint-placeholder-count="3"><span style="color: {{tk.c}}; background: {{tk.bg}}; text-decoration: {{tk.deco}}; border-radius: {{tk.r}}">{{tk.x}}</span></sc-for></span>
+              </div>
+              <div class="gm-dl" style="display: grid; grid-template-columns: 48px 22px minmax(0, 1fr); min-height: 20px; border-left: 1px solid #2e333c; background: {{it.r.bg}}; box-shadow: {{it.r.shadow}}">
+                <span style="position: relative; padding-right: 8px; text-align: right; color: #9aa3b2; background: {{it.r.gutBg}}; font-size: 11.5px; font-variant-numeric: tabular-nums; user-select: none"><sc-if value="{{it.r.canStage}}" hint-placeholder-val="{{ false }}"><button type="button" class="gm-stage" aria-label="{{it.r.stageLabel}}" aria-pressed="{{it.r.picked}}" title="{{it.r.stageLabel}}" data-on="{{it.r.stOn}}" onClick="{{it.r.toggle}}" style="background: {{it.r.stBg}}; color: {{it.r.stFg}}"><sc-if value="{{it.r.icoPlus}}" hint-placeholder-val="{{ true }}"><svg width="10" height="10" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 3.2px; stroke-linecap: round"><path d="M12 5v14M5 12h14"></path></svg></sc-if><sc-if value="{{it.r.icoCheck}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 3.4px; stroke-linecap: round; stroke-linejoin: round"><path d="M5 12.5l4.5 4.5L19 7"></path></svg></sc-if></button></sc-if>{{it.r.n}}</span>
+                <span style="text-align: center; color: {{it.r.markColor}}; user-select: none">{{it.r.mark}}</span>
+                <span style="min-width: 0; padding-right: 12px; white-space: pre-wrap; overflow-wrap: anywhere; color: #e6e8ec"><sc-for list="{{it.r.toks}}" as="tk" hint-placeholder-count="3"><span style="color: {{tk.c}}; background: {{tk.bg}}; text-decoration: {{tk.deco}}; border-radius: {{tk.r}}">{{tk.x}}</span></sc-for></span>
+              </div>
+            </div>
+          </sc-if>
+        </sc-for>
+        <sc-if value="{{noLive}}" hint-placeholder-val="{{ false }}">
+          <div style="padding: 48px 24px; text-align: center; color: #9aa3b2; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 13px">No unstaged changes left in socket.ts</div>
+        </sc-if>
+      </div>
+    </section>
+
+    <aside class="gm-right" aria-label="Commit panel" style="width: 380px; flex: 0 0 380px; display: flex; flex-direction: column; min-height: 0; background: #262a32; border-left: 1px solid #2e333c">
+      <sc-if value="{{showStaging}}" hint-placeholder-val="{{ false }}">
+        <div style="flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 44px; padding: 0 12px 0 16px; border-bottom: 1px solid #2e333c; flex: 0 0 auto">
+            <span style="display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px">
+              <span style="color: #9aa3b2; white-space: nowrap">{{s.total}} on</span>
+              <span style="display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 5px; min-width: 0; background: {{s.chipBg}}; border: 1px solid {{headColor}}; font-size: 11.5px; font-weight: 600">
+                <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{headName}}</span>
+              </span>
+            </span>
+            <div role="group" aria-label="File list layout" style="display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: #1e2128; border: 1px solid #2e333c; flex: 0 0 auto">
+              <button type="button" class="gm-ghost" aria-label="Show full paths" aria-pressed="{{s.isPath}}" onClick="{{s.setPath}}" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 24px; border-radius: 5px; background: {{s.pathBg}}; color: #e6e8ec">
+                <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"></path></svg>
+              </button>
+              <button type="button" class="gm-ghost" aria-label="Show as tree" aria-pressed="{{s.isTree}}" onClick="{{s.setTree}}" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 24px; border-radius: 5px; background: {{s.treeBg}}; color: #e6e8ec">
+                <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round"><path d="M4 4h6M7 4v13h5M7 10.5h5"></path><path d="M14 8.5h6v4h-6zM14 15h6v4h-6z"></path></svg>
+              </button>
+            </div>
+          </div>
+
+          <div style="flex: 1 1 50%; min-height: 0; display: flex; flex-direction: column; border-bottom: 1px solid #2e333c">
+            <div style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 16px; flex: 0 0 auto">
+              <span style="font-size: 13px; font-weight: 600">Unstaged files</span>
+              <span style="min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; background: #2c313a; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center">{{s.unCount}}</span>
+              <span style="flex: 1 1 auto"></span>
+              <button type="button" class="gm-ghost" onClick="{{s.discardAll}}" disabled="{{s.noUnstaged}}" style="display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: 6px; color: #ff8080; font-size: 12px; font-weight: 500; opacity: {{s.unOpacity}}">
+                <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"></path></svg>
+                Discard all
+              </button>
+              <button type="button" class="gm-ghost" onClick="{{s.stageAll}}" disabled="{{s.noUnstaged}}" style="height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid {{accent}}; color: {{accent}}; font-size: 12px; font-weight: 600; opacity: {{s.unOpacity}}">Stage all</button>
+            </div>
+            <div class="gm-scroll" style="flex: 1 1 auto; overflow-y: auto; padding-bottom: 6px">
+              <sc-for list="{{s.unstaged}}" as="e" hint-placeholder-count="3">
+                <sc-if value="{{e.isFolder}}" hint-placeholder-val="{{ false }}">
+                  <div style="display: flex; align-items: center; gap: 7px; height: 26px; padding-left: 16px; color: #9aa3b2; font-size: 12px">
+                    <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.9px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.2l2 2H19A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"></path></svg>
+                    <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{e.name}}</span>
+                  </div>
+                </sc-if>
+                <sc-if value="{{e.isFile}}" hint-placeholder-val="{{ true }}">
+                  <button type="button" class="gm-file" onClick="{{e.move}}" title="{{e.title}}" style="display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding-left: {{e.indent}}px; padding-right: 12px; font-size: 12.5px; background: {{e.bg}}">
+                    <svg width="14" height="14" viewBox="0 0 14 14" role="img" aria-label="{{e.statusLabel}}" stroke="{{e.color}}" style="fill: none; stroke-width: 1.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="{{e.glyph}}"></path></svg>
+                    <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: #9aa3b2">{{e.dir}}</span>{{e.name}}</span>
+                  </button>
+                </sc-if>
+              </sc-for>
+              <sc-if value="{{s.noUnstaged}}" hint-placeholder-val="{{ false }}">
+                <div style="padding: 6px 16px; color: #9aa3b2; font-size: 12px">No unstaged changes</div>
+              </sc-if>
+            </div>
+          </div>
+
+          <div style="flex: 1 1 50%; min-height: 0; display: flex; flex-direction: column">
+            <div style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 16px; flex: 0 0 auto">
+              <span style="font-size: 13px; font-weight: 600">Staged files</span>
+              <span style="min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; background: #2c313a; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center">{{s.stCount}}</span>
+              <span style="flex: 1 1 auto"></span>
+              <button type="button" class="gm-ghost" onClick="{{s.unstageAll}}" disabled="{{s.noStaged}}" style="height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid #2e333c; color: #e6e8ec; font-size: 12px; font-weight: 500; opacity: {{s.stOpacity}}">Unstage all</button>
+            </div>
+            <div class="gm-scroll" style="flex: 1 1 auto; overflow-y: auto; padding-bottom: 6px">
+              <sc-for list="{{s.staged}}" as="e" hint-placeholder-count="2">
+                <sc-if value="{{e.isFolder}}" hint-placeholder-val="{{ false }}">
+                  <div style="display: flex; align-items: center; gap: 7px; height: 26px; padding-left: 16px; color: #9aa3b2; font-size: 12px">
+                    <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.9px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.2l2 2H19A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"></path></svg>
+                    <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{e.name}}</span>
+                  </div>
+                </sc-if>
+                <sc-if value="{{e.isFile}}" hint-placeholder-val="{{ true }}">
+                  <button type="button" class="gm-file" onClick="{{e.move}}" title="{{e.title}}" style="display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding-left: {{e.indent}}px; padding-right: 12px; font-size: 12.5px; background: {{e.bg}}">
+                    <svg width="14" height="14" viewBox="0 0 14 14" role="img" aria-label="{{e.statusLabel}}" stroke="{{e.color}}" style="fill: none; stroke-width: 1.4px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><rect x="1" y="1" width="12" height="12" rx="3"></rect><path d="{{e.glyph}}"></path></svg>
+                    <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: #9aa3b2">{{e.dir}}</span>{{e.name}}</span>
+                  </button>
+                </sc-if>
+              </sc-for>
+              <sc-if value="{{s.noStaged}}" hint-placeholder-val="{{ false }}">
+                <div style="padding: 6px 16px; color: #9aa3b2; font-size: 12px">Click a file above to stage it</div>
+              </sc-if>
+            </div>
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 16px; background: #22262d; border-top: 1px solid #2e333c; flex: 0 0 auto">
+            <div style="display: flex; align-items: center; justify-content: space-between">
+              <label for="gm-summary" style="font-size: 13px; font-weight: 600">Commit message</label>
+              <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #e6e8ec; cursor: pointer">
+                <input id="gm-amend" type="checkbox" onChange="{{s.toggleAmend}}" style="width: 14px; height: 14px; margin: 0; accent-color: {{accent}}">
+                Amend
+              </label>
+            </div>
+            <div style="position: relative">
+              <input id="gm-summary" type="text" placeholder="{{s.summaryPlaceholder}}" aria-label="Summary" onChange="{{s.onSummary}}" style="appearance: none; width: 100%; height: 34px; padding: 0 46px 0 10px; border-radius: 7px; border: 1px solid #3a404b; background: #1a1d23; color: #e6e8ec; font: inherit; font-size: 13px; font-weight: 500">
+              <span style="position: absolute; right: 10px; top: 9px; font-size: 11px; color: {{s.countColor}}; font-variant-numeric: tabular-nums">{{s.remaining}}</span>
+            </div>
+            <textarea id="gm-description" aria-label="Description" placeholder="Description" rows="3" style="appearance: none; width: 100%; padding: 8px 10px; border-radius: 7px; border: 1px solid #3a404b; background: #1a1d23; color: #e6e8ec; font: inherit; font-size: 12.5px; line-height: 1.5; resize: none"></textarea>
+            <button type="button" disabled="{{s.commitDisabled}}" style="appearance: none; height: 38px; border: 0; border-radius: 8px; background: {{s.commitBg}}; color: {{s.commitFg}}; font: inherit; font-size: 13px; font-weight: 600; cursor: {{s.commitCursor}}">{{s.commitLabel}}</button>
+          </div>
+        </div>
+      </sc-if>
+    </aside>
+  </div>
+
+  <footer style="display: flex; align-items: center; gap: 16px; height: 26px; padding: 0 12px; background: #16181d; border-top: 1px solid #2e333c; color: #9aa3b2; font-size: 11.5px; flex: 0 0 auto; white-space: nowrap; overflow: hidden">
+    <span style="display: flex; align-items: center; gap: 6px; min-width: 0">
+      <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto"><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.2l2 2H19A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"></path></svg>
+      <span style="overflow: hidden; text-overflow: ellipsis">~/code/lumen-notes</span>
+    </span>
+    <span style="display: flex; align-items: center; gap: 6px">
+      <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round"><circle cx="6" cy="5" r="2.2"></circle><circle cx="6" cy="19" r="2.2"></circle><circle cx="18" cy="7" r="2.2"></circle><path d="M6 7.2v9.6"></path><path d="M18 9.2c0 5-6 4.4-11.2 8.2"></path></svg>
+      {{headName}}, 1 ahead of origin
+    </span>
+    <span>{{commitCount}} commits loaded</span>
+    <span>{{changeCount}}</span>
+    <span style="flex: 1 1 auto"></span>
+    <button type="button" class="gm-ghost" aria-label="Zoom level, 100 percent" style="height: 20px; padding: 0 6px; border-radius: 4px; color: #9aa3b2; font-size: 11.5px">100%</button>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["unified","split","inline"],"default":"unified","section":"Diff"},"wordDiff":{"editor":"boolean","default":true,"section":"Diff"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(...args) {
+    super(...args);
+    this.state = {
+      sel: 'wip',
+      tab: 0,
+      filter: '',
+      summary: '',
+      amend: false,
+      view: 'path',
+      collapsed: {},
+      mode: null,
+      word: null,
+      ignoreWs: false,
+      whole: false,
+      confirm: false,
+      picked: { 'h0:3': true },
+      stagedLines: {},
+      discarded: {},
+      unstaged: [
+        { s: 'A', p: 'src/sync/backoff.ts' },
+        { s: 'D', p: 'src/sync/legacy-poller.ts' },
+        { s: 'M', p: 'README.md' }
+      ],
+      staged: [
+        { s: 'M', p: 'src/sync/queue.ts' },
+        { s: 'A', p: 'test/sync/queue.test.ts' }
+      ]
+    };
+  }
+
+  data() {
+    if (this._data) return this._data;
+    const authors = {
+      MO: { name: 'Maya Okafor', email: 'maya.okafor@example.org', color: '#4f46a8' },
+      JL: { name: 'Jonas Lindqvist', email: 'jonas.lindqvist@example.org', color: '#36639f' },
+      PR: { name: 'Priya Raman', email: 'priya.raman@example.org', color: '#a63d5f' },
+      TF: { name: 'Tomás Ferreira', email: 'tomas.ferreira@example.org', color: '#2b7566' },
+      HS: { name: 'Hana Sato', email: 'hana.sato@example.org', color: '#995317' },
+      LB: { name: 'Leo Brandt', email: 'leo.brandt@example.org', color: '#7a4a9e' }
+    };
+    const local = [
+      { name: 'develop', at: 'c23' },
+      { name: 'feature/offline-sync', at: 'c24', head: true, ahead: 1 },
+      { name: 'feature/tag-autocomplete', at: 'c19' },
+      { name: 'fix/editor-cursor-jump', at: 'c21' },
+      { name: 'main', at: 'c11' }
+    ];
+    const remote = [
+      { name: 'develop', at: 'c23' },
+      { name: 'feature/export-markdown', at: 'c08' },
+      { name: 'feature/offline-sync', at: 'c22' },
+      { name: 'fix/editor-cursor-jump', at: 'c21' },
+      { name: 'main', at: 'c11' }
+    ];
+    const tags = [
+      { name: 'v1.4.0', at: 'c11' },
+      { name: 'v1.4.0-rc.1', at: 'c10' },
+      { name: 'v1.3.0', at: 'c01' }
+    ];
+    const stashes = [
+      { name: 'WIP on feature/offline-sync: backoff experiment', at: 'c25' }
+    ];
+    // The commit graph squeezed to one column: [id, lane, kind, author].
+    const tiny = [
+      ['c25', 3, 'stash', 'MO'], ['c24', 2, '', 'MO'], ['c23', 1, '', 'TF'], ['c22', 2, '', 'MO'],
+      ['c21', 4, '', 'PR'], ['c21b', 2, '', 'MO'], ['c20', 1, 'merge', 'JL'], ['c19', 3, '', 'TF'],
+      ['c18', 2, '', 'MO'], ['c17', 4, '', 'PR'], ['c16', 1, '', 'HS'], ['c15', 3, '', 'TF'],
+      ['c14b', 1, '', 'LB'], ['c14', 2, '', 'MO'], ['c13', 1, '', 'LB'], ['c12', 3, '', 'TF'],
+      ['c11', 0, 'merge', 'JL'], ['c10', 1, '', 'TF'], ['c09', 1, 'merge', 'HS'], ['c08', 2, '', 'HS'],
+      ['c07b', 1, '', 'PR'], ['c07', 1, '', 'LB'], ['c06', 2, '', 'HS'], ['c05', 1, '', 'LB'],
+      ['c04', 2, '', 'HS'], ['c03', 1, '', 'JL'], ['c02', 1, '', 'JL'], ['c01', 0, '', 'JL']
+    ];
+    // src/sync/socket.ts as committed at HEAD (c24); the History artboard shows the same text.
+    const oldFile = [
+      "import { flushQueue } from './queue';",
+      "import { RECONNECT_DELAY_MS } from './constants';",
+      "import { TypedEmitter } from './emitter';",
+      "",
+      "export type SocketStatus = 'connecting' | 'open' | 'closed';",
+      "",
+      "type SocketEvents = {",
+      "  status: (status: SocketStatus) => void;",
+      "  message: (data: unknown) => void;",
+      "};",
+      "",
+      "export class SyncSocket extends TypedEmitter<SocketEvents> {",
+      "  private ws: WebSocket | null = null;",
+      "  private retries = 0;",
+      "  private timer: ReturnType<typeof setTimeout> | null = null;",
+      "",
+      "  constructor(private readonly url: string) {",
+      "    super();",
+      "  }",
+      "",
+      "  open(): void {",
+      "    if (this.ws) return;",
+      "    this.emit('status', 'connecting');",
+      "    this.ws = new WebSocket(this.url);",
+      "    this.ws.onmessage = (e) => this.emit('message', JSON.parse(e.data));",
+      "    this.ws.onclose = () => this.scheduleReconnect();",
+      "    this.ws.onerror = (e) => console.warn('[sync] socket error', e);",
+      "    this.ws.onopen = async () => {",
+      "      this.retries = 0;",
+      "      this.emit('status', 'open');",
+      "      await flushQueue((msg) => this.ws?.send(msg));",
+      "    };",
+      "  }",
+      "",
+      "  close(): void {",
+      "    this.ws?.close(1000, 'client closing');",
+      "    this.ws = null;",
+      "  }",
+      "",
+      "  private scheduleReconnect(): void {",
+      "    this.ws = null;",
+      "    if (this.timer) return;",
+      "    const delay = RECONNECT_DELAY_MS * (this.retries + 1);",
+      "    this.retries += 1;",
+      "    this.emit('status', 'connecting');",
+      "    this.timer = setTimeout(() => this.open(), delay);",
+      "  }",
+      "}"
+    ];
+    // The working-copy change to socket.ts. o / n are the first old / new line numbers of each hunk;
+    // every line is [type, text]. Line numbers, ranges, pairing and word-level tokens are derived.
+    const hunks = [
+      { o: 1, n: 1, fn: '', lines: [
+        [' ', "import { flushQueue } from './queue';"],
+        ['-', "import { RECONNECT_DELAY_MS } from './constants';"],
+        ['+', "import { nextDelay } from './backoff';"],
+        ['+', "import type { BackoffOptions } from './backoff';"],
+        [' ', "import { TypedEmitter } from './emitter';"],
+        [' ', ""],
+        [' ', "export type SocketStatus = 'connecting' | 'open' | 'closed';"]
+      ] },
+      { o: 14, n: 15, fn: 'export class SyncSocket extends TypedEmitter<SocketEvents>', lines: [
+        [' ', "  private retries = 0;"],
+        [' ', "  private timer: ReturnType<typeof setTimeout> | null = null;"],
+        [' ', ""],
+        ['-', "  constructor(private readonly url: string) {"],
+        ['+', "  constructor("],
+        ['+', "    private readonly url: string,"],
+        ['+', "    private readonly backoff: BackoffOptions = { baseMs: 500, maxMs: 30_000 },"],
+        ['+', "  ) {"],
+        [' ', "    super();"],
+        [' ', "  }"],
+        [' ', ""]
+      ] },
+      { o: 40, n: 44, fn: 'private scheduleReconnect(): void', lines: [
+        [' ', "  private scheduleReconnect(): void {"],
+        [' ', "    this.ws = null;"],
+        [' ', "    if (this.timer) return;"],
+        ['-', "    const delay = RECONNECT_DELAY_MS * (this.retries + 1);"],
+        ['-', "    this.retries += 1;"],
+        ['+', "    // Full jitter keeps a fleet of clients from reconnecting in lockstep."],
+        ['+', "    const delay = nextDelay(this.retries++, this.backoff);"],
+        [' ', "    this.emit('status', 'connecting');"],
+        ['-', "    this.timer = setTimeout(() => this.open(), delay);"],
+        ['+', "    this.timer = setTimeout(() => {"],
+        ['+', "      this.timer = null;"],
+        ['+', "      this.open();"],
+        ['+', "    }, delay);"],
+        [' ', "  }"],
+        [' ', "}"]
+      ] }
+    ];
+    // Prepare once: number every line and tokenise it.
+    const prepared = hunks.map((h, hi) => {
+      let o = h.o, n = h.n;
+      const lines = h.lines.map((L, li) => {
+        const t = L[0];
+        const row = { t, text: L[1], tok: this.tokenize(L[1]), key: 'h' + hi + ':' + li, o: t !== '+' ? o : '', n: t !== '-' ? n : '' };
+        if (t !== '+') o++;
+        if (t !== '-') n++;
+        return row;
+      });
+      return {
+        h, hi, lines, oCount: o - h.o, nCount: n - h.n,
+        keys: lines.filter((x) => x.t !== ' ').map((x) => x.key),
+        added: lines.filter((x) => x.t === '+').length,
+        removed: lines.filter((x) => x.t === '-').length
+      };
+    });
+    const oldTok = oldFile.map((s) => this.tokenize(s));
+    this._data = { authors, local, remote, tags, stashes, tiny, oldFile, oldTok, hunks, prepared };
+    return this._data;
+  }
+
+  lanes() {
+    return ['#2bc4e0', '#4c8dff', '#a56bff', '#f062b5', '#ff5d5d', '#ff9a3d', '#f2c94c', '#4cd964'];
+  }
+
+  rgba(hex, a) {
+    const h = String(hex || '#000000').replace('#', '');
+    const full = h.length === 3 ? h.split('').map((x) => x + x).join('') : h.slice(0, 6);
+    const n = parseInt(full, 16) || 0;
+    return 'rgba(' + ((n >> 16) & 255) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255) + ', ' + a + ')';
+  }
+
+  inkOn(hex) {
+    const h = String(hex || '#000000').replace('#', '');
+    const full = h.length === 3 ? h.split('').map((x) => x + x).join('') : h.slice(0, 6);
+    const n = parseInt(full, 16) || 0;
+    const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    const L = 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+    return L > 0.2 ? '#0d1512' : '#ffffff';
+  }
+
+  sha(id) {
+    let h = 2166136261 >>> 0;
+    let out = '';
+    for (let k = 0; k < 5; k++) {
+      const s = id + ':' + k;
+      for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+      out += h.toString(16).padStart(8, '0');
+    }
+    return out;
+  }
+
+  when(t) {
+    const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(t || '');
+    if (!m) return { short: '', long: '' };
+    const y = +m[1], mo = +m[2] - 1, d = +m[3];
+    const dt = new Date(Date.UTC(y, mo, d));
+    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return {
+      short: months[mo] + ' ' + d + ', ' + m[4] + ':' + m[5],
+      long: days[dt.getUTCDay()] + ', ' + months[mo] + ' ' + d + ', ' + y + ' at ' + m[4] + ':' + m[5]
+    };
+  }
+
+  status(s) {
+    const map = {
+      A: { color: '#4cd964', glyph: 'M7 4.5v5M4.5 7h5', label: 'Added' },
+      M: { color: '#ff9a3d', glyph: 'M7 5.6a1.4 1.4 0 1 1 0 2.8a1.4 1.4 0 1 1 0-2.8', label: 'Modified' },
+      D: { color: '#ff5d5d', glyph: 'M4.5 7h5', label: 'Deleted' },
+      R: { color: '#4c8dff', glyph: 'M4.5 7h5M7.5 5l2 2-2 2', label: 'Renamed' }
+    };
+    return map[s] || map.M;
+  }
+
+  fileEntry(code) {
+    const s = code.charAt(0);
+    const rest = code.slice(2);
+    const parts = rest.split('|');
+    const path = parts[0];
+    const cut = path.lastIndexOf('/');
+    const st = this.status(s);
+    return {
+      s,
+      dir: cut >= 0 ? path.slice(0, cut + 1) : '',
+      name: cut >= 0 ? path.slice(cut + 1) : path,
+      title: parts[1] ? parts[1] + ' to ' + path : path,
+      color: st.color,
+      glyph: st.glyph,
+      statusLabel: st.label
+    };
+  }
+
+  treeItems(refs, indent, kind, selId, accent) {
+    const out = [];
+    const groups = {};
+    const order = [];
+    refs.forEach((r) => {
+      const slash = r.name.indexOf('/');
+      if (slash > 0) {
+        const g = r.name.slice(0, slash);
+        if (!groups[g]) { groups[g] = []; order.push({ g, key: g }); }
+        groups[g].push(r);
+      } else {
+        order.push({ r, key: r.name });
+      }
+    });
+    order.sort((x, y) => x.key.localeCompare(y.key));
+    const refItem = (r, label, ind) => ({
+      isGroup: false, isRef: true, gFolder: false, gRemote: false,
+      kBranch: kind === 'branch', kTag: kind === 'tag', kStash: kind === 'stash',
+      name: label, full: r.full || r.name, indent: ind,
+      head: !!r.head, hasAhead: !!r.ahead, ahead: r.ahead || 0,
+      aheadTitle: r.ahead ? r.ahead + ' commit ahead of origin' : '',
+      weight: r.head ? 600 : 400,
+      bg: r.at === selId ? this.rgba(accent, 0.14) : 'transparent',
+      select: () => this.setState({ sel: r.at })
+    });
+    order.forEach((o) => {
+      if (o.g) {
+        out.push({ isGroup: true, isRef: false, gFolder: true, gRemote: false, name: o.g, indent });
+        groups[o.g].forEach((r) => out.push(refItem(r, r.name.slice(o.g.length + 1), indent + 16)));
+      } else {
+        out.push(refItem(o.r, o.r.name, indent));
+      }
+    });
+    return out;
+  }
+
+  move(from, to, p) {
+    const src = this.state[from];
+    const f = src.find((x) => x.p === p);
+    if (!f) return;
+    const next = {};
+    next[from] = src.filter((x) => x.p !== p);
+    next[to] = this.state[to].concat([f]);
+    this.setState(next);
+  }
+
+  stagingEntries(arr, from, to, tree) {
+    const make = (f, ind, showDir) => {
+      const cut = f.p.lastIndexOf('/');
+      const st = this.status(f.s);
+      return {
+        isFolder: false, isFile: true, indent: ind,
+        dir: showDir && cut >= 0 ? f.p.slice(0, cut + 1) : '',
+        name: cut >= 0 ? f.p.slice(cut + 1) : f.p,
+        title: f.p, color: st.color, glyph: st.glyph, statusLabel: st.label,
+        move: () => this.move(from, to, f.p)
+      };
+    };
+    if (!tree) return arr.map((f) => make(f, 16, true));
+    const byDir = {};
+    arr.forEach((f) => {
+      const cut = f.p.lastIndexOf('/');
+      const d = cut >= 0 ? f.p.slice(0, cut) : '';
+      (byDir[d] = byDir[d] || []).push(f);
+    });
+    const out = [];
+    Object.keys(byDir).sort().forEach((d) => {
+      if (d) out.push({ isFolder: true, isFile: false, name: d, indent: 16 });
+      byDir[d].forEach((f) => out.push(make(f, d ? 36 : 16, false)));
+    });
+    return out;
+  }
+
+  // ---- Diff engine (identical in Diff.dc.html and History.dc.html) ----
+
+  syn() {
+    return { kw: '#c3a6ff', str: '#e5c07b', num: '#f0a46a', type: '#7cc7e6', fn: '#8fb3ff', com: '#a4acb9', p: '#c3c8d1', id: '#e6e8ec', ws: '#e6e8ec' };
+  }
+
+  tokenize(s) {
+    const KW = ['import', 'from', 'export', 'type', 'const', 'let', 'class', 'extends', 'private', 'public', 'readonly', 'async', 'await', 'return', 'if', 'else', 'new', 'this', 'null', 'void', 'typeof', 'true', 'false', 'constructor', 'super', 'function'];
+    const out = [];
+    const re = /(\/\/.*$)|('(?:[^'\\]|\\.)*'?|"(?:[^"\\]|\\.)*"?|`(?:[^`\\]|\\.)*`?)|(\d[\d_]*(?:\.\d+)?)|([A-Za-z_$][\w$]*)|(\s+)|([\s\S])/g;
+    let m;
+    while ((m = re.exec(s)) !== null) {
+      if (m[1]) out.push({ x: m[1], k: 'com' });
+      else if (m[2]) out.push({ x: m[2], k: 'str' });
+      else if (m[3]) out.push({ x: m[3], k: 'num' });
+      else if (m[4]) out.push({ x: m[4], k: KW.indexOf(m[4]) >= 0 ? 'kw' : (/^[A-Z]/.test(m[4]) ? 'type' : 'id') });
+      else if (m[5]) out.push({ x: m[5], k: 'ws' });
+      else out.push({ x: m[6], k: 'p' });
+    }
+    for (let i = 0; i < out.length; i++) {
+      if (out[i].k !== 'id') continue;
+      let j = i + 1;
+      while (j < out.length && out[j].k === 'ws') j++;
+      if (j < out.length && out[j].x === '(') out[i].k = 'fn';
+    }
+    return out;
+  }
+
+  lcs(a, b, ws) {
+    const n = a.length, m = b.length;
+    const same = (p, q) => p.x === q.x || (ws && p.k === 'ws' && q.k === 'ws');
+    const dp = [];
+    for (let i = 0; i <= n; i++) dp.push(new Array(m + 1).fill(0));
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        dp[i][j] = same(a[i], b[j]) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    const ops = [];
+    let i = 0, j = 0;
+    while (i < n && j < m) {
+      if (same(a[i], b[j])) { ops.push({ o: '=', a: a[i], b: b[j] }); i++; j++; }
+      else if (dp[i + 1][j] >= dp[i][j + 1]) ops.push({ o: '-', a: a[i++] });
+      else ops.push({ o: '+', b: b[j++] });
+    }
+    while (i < n) ops.push({ o: '-', a: a[i++] });
+    while (j < m) ops.push({ o: '+', b: b[j++] });
+    return { ops, len: dp[0][0] };
+  }
+
+  sim(a, b) {
+    const A = a.filter((t) => t.k !== 'ws');
+    const B = b.filter((t) => t.k !== 'ws');
+    if (!A.length || !B.length) return 0;
+    return (2 * this.lcs(A, B, false).len) / (A.length + B.length);
+  }
+
+  // Word-level segments of a removed/added line pair; one-character islands between changes are absorbed.
+  wordSegs(a, b, ws) {
+    const segs = [];
+    this.lcs(a, b, ws).ops.forEach((op) => {
+      const eq = op.o === '=';
+      let last = segs[segs.length - 1];
+      if (!last || last.eq !== eq) { last = { eq, a: [], b: [] }; segs.push(last); }
+      if (op.a) last.a.push(op.a);
+      if (op.b) last.b.push(op.b);
+    });
+    let again = true;
+    while (again) {
+      again = false;
+      for (let k = 1; k < segs.length - 1; k++) {
+        const s = segs[k];
+        if (s.eq && !segs[k - 1].eq && !segs[k + 1].eq && s.a.map((t) => t.x).join('').trim().length <= 1) {
+          const prev = segs[k - 1], next = segs[k + 1];
+          prev.a = prev.a.concat(s.a, next.a);
+          prev.b = prev.b.concat(s.b, next.b);
+          segs.splice(k, 2);
+          again = true;
+          break;
+        }
+      }
+    }
+    return segs;
+  }
+
+  // A: removed-line tokens, B: added-line tokens (w = changed word), M: one merged stream for the inline layout.
+  markPair(a, b, ws) {
+    const A = [], B = [], M = [];
+    this.wordSegs(a, b, ws).forEach((s) => {
+      s.a.forEach((t) => A.push({ x: t.x, k: t.k, w: !s.eq }));
+      s.b.forEach((t) => B.push({ x: t.x, k: t.k, w: !s.eq }));
+      if (s.eq) s.b.forEach((t) => M.push({ x: t.x, k: t.k, op: '=' }));
+      else {
+        s.a.forEach((t) => M.push({ x: t.x, k: t.k, op: '-' }));
+        s.b.forEach((t) => M.push({ x: t.x, k: t.k, op: '+' }));
+      }
+    });
+    return { A, B, M };
+  }
+
+  pairUp(dels, adds) {
+    const pairs = [];
+    if (dels.some((d) => d.pid)) {
+      dels.forEach((d, i) => {
+        const j = adds.findIndex((x) => x.pid && x.pid === d.pid);
+        if (j >= 0) pairs.push([i, j]);
+      });
+      return pairs;
+    }
+    let from = 0;
+    dels.forEach((d, i) => {
+      let best = -1, score = 0.4;
+      for (let j = from; j < adds.length; j++) {
+        const s = this.sim(d.tok, adds[j].tok);
+        if (s > score) { score = s; best = j; }
+      }
+      if (best >= 0) { pairs.push([i, best]); from = best + 1; }
+    });
+    return pairs;
+  }
+
+  // Group a hunk's lines into context lines and change blocks with paired lines.
+  blocks(lines, ws) {
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      if (lines[i].t === ' ') { out.push({ ctx: lines[i] }); i++; continue; }
+      const dels = [], adds = [];
+      while (i < lines.length && lines[i].t === '-') dels.push(lines[i++]);
+      while (i < lines.length && lines[i].t === '+') adds.push(lines[i++]);
+      const markA = {}, markB = {}, steps = [];
+      let di = 0, aj = 0;
+      this.pairUp(dels, adds).forEach((pr) => {
+        steps.push({ ds: dels.slice(di, pr[0]), as: adds.slice(aj, pr[1]) });
+        const mk = this.markPair(dels[pr[0]].tok, adds[pr[1]].tok, ws);
+        markA[pr[0]] = mk.A;
+        markB[pr[1]] = mk.B;
+        steps.push({ pa: dels[pr[0]], pb: adds[pr[1]], A: mk.A, B: mk.B, M: mk.M });
+        di = pr[0] + 1;
+        aj = pr[1] + 1;
+      });
+      steps.push({ ds: dels.slice(di), as: adds.slice(aj) });
+      out.push({ dels, adds, markA, markB, steps });
+    }
+    return out;
+  }
+
+  // Row specs for one layout. Single-column rows: {t, o, n, toks, keys}; split rows: {l, r}.
+  specs(blocks, mode, word) {
+    const rows = [];
+    const side = (t, n, toks, keys) => ({ t, n, toks, keys });
+    blocks.forEach((b) => {
+      if (b.ctx) {
+        const toks = this.paint(b.ctx.tok, ' ', false);
+        if (mode === 'split') rows.push({ l: side(' ', b.ctx.o, toks, []), r: side(' ', b.ctx.n, toks, []) });
+        else rows.push({ t: ' ', o: b.ctx.o, n: b.ctx.n, toks, keys: [] });
+        return;
+      }
+      if (mode === 'unified') {
+        b.dels.forEach((d, i) => rows.push({ t: '-', o: d.o, n: '', toks: this.paint(b.markA[i] || d.tok, '-', word), keys: [d.key] }));
+        b.adds.forEach((a, j) => rows.push({ t: '+', o: '', n: a.n, toks: this.paint(b.markB[j] || a.tok, '+', word), keys: [a.key] }));
+        return;
+      }
+      b.steps.forEach((s) => {
+        if (s.pa) {
+          if (mode === 'split') rows.push({ l: side('-', s.pa.o, this.paint(s.A, '-', word), [s.pa.key]), r: side('+', s.pb.n, this.paint(s.B, '+', word), [s.pb.key]) });
+          else rows.push({ t: '~', o: s.pa.o, n: s.pb.n, toks: this.paint(s.M, 'm', true), keys: [s.pa.key, s.pb.key] });
+          return;
+        }
+        if (mode === 'split') {
+          const k = Math.max(s.ds.length, s.as.length);
+          for (let q = 0; q < k; q++) {
+            const d = s.ds[q], a = s.as[q];
+            rows.push({
+              l: d ? side('-', d.o, this.paint(d.tok, '-', false), [d.key]) : null,
+              r: a ? side('+', a.n, this.paint(a.tok, '+', false), [a.key]) : null
+            });
+          }
+        } else {
+          s.ds.forEach((d) => rows.push({ t: '-', o: d.o, n: '', toks: this.paint(d.tok, '-', false), keys: [d.key] }));
+          s.as.forEach((a) => rows.push({ t: '+', o: '', n: a.n, toks: this.paint(a.tok, '+', false), keys: [a.key] }));
+        }
+      });
+    });
+    return rows;
+  }
+
+  // Tokens to coloured spans; changed words get the strong tint only when word diff is on.
+  paint(toks, side, word) {
+    const SYN = this.syn();
+    const out = [];
+    toks.forEach((t) => {
+      const op = t.op || side;
+      const hot = !!(word && (t.w || (t.op && t.op !== '=')));
+      let c = SYN[t.k] || '#e6e8ec';
+      let bg = 'transparent', deco = 'none';
+      if (hot) {
+        bg = op === '-' ? '#5a2630' : '#1f4f33';
+        if (t.k === 'com') c = '#d0d4db';
+        if (t.op === '-') deco = 'line-through';
+      }
+      const last = out[out.length - 1];
+      if (last && last.bg === bg && last.deco === deco && (t.k === 'ws' || last.c === c)) { last.x += t.x; return; }
+      out.push({ x: t.x, c, bg, deco });
+    });
+    // Round only the outer corners of a highlighted run, so neighbouring spans join seamlessly.
+    out.forEach((s, i) => {
+      if (!s.x.trim()) s.x = s.x.replace(/ /g, ' ');
+      const hot = s.bg !== 'transparent';
+      const joinL = hot && i > 0 && out[i - 1].bg === s.bg;
+      const joinR = hot && i < out.length - 1 && out[i + 1].bg === s.bg;
+      const l = hot && !joinL ? '3px' : '0', r = hot && !joinR ? '3px' : '0';
+      s.r = l + ' ' + r + ' ' + r + ' ' + l;
+    });
+    return out;
+  }
+
+  look(t) {
+    const L = {
+      ' ': { bg: 'transparent', gut: 'transparent', mark: '', mc: '#9aa3b2' },
+      '-': { bg: '#2b1a1e', gut: '#361e24', mark: '−', mc: '#ff8080' },
+      '+': { bg: '#17281e', gut: '#1b3123', mark: '+', mc: '#4cd964' },
+      '~': { bg: '#1e2129', gut: '#242833', mark: '~', mc: '#ff9a3d' },
+      x: { bg: 'repeating-linear-gradient(135deg, #1e2127 0 5px, #1a1d23 5px 10px)', gut: 'transparent', mark: '', mc: '#9aa3b2' }
+    };
+    return L[t] || L[' '];
+  }
+
+  cell(spec, stageFn) {
+    const L = this.look(spec ? spec.t : 'x');
+    const c = {
+      bg: L.bg, gutBg: L.gut, mark: L.mark, markColor: L.mc, shadow: 'none',
+      toks: spec ? spec.toks : [],
+      o: spec && spec.o !== undefined && spec.o !== '' ? String(spec.o) : '',
+      n: spec && spec.n !== undefined && spec.n !== '' ? String(spec.n) : '',
+      canStage: false, picked: false, stOn: false, icoPlus: true, icoCheck: false,
+      stBg: '#1a1d23', stFg: '#35d39a', stageLabel: '', toggle: () => {}
+    };
+    if (spec && spec.keys.length && stageFn) Object.assign(c, stageFn(spec.keys, L));
+    return c;
+  }
+
+  // ---- Staging ----
+
+  togglePick(keys) {
+    const p = Object.assign({}, this.state.picked);
+    const on = keys.every((k) => p[k]);
+    keys.forEach((k) => { if (on) delete p[k]; else p[k] = true; });
+    this.setState({ picked: p });
+  }
+
+  stageKeys(keys) {
+    const s = Object.assign({}, this.state.stagedLines);
+    const p = Object.assign({}, this.state.picked);
+    keys.forEach((k) => { s[k] = true; delete p[k]; });
+    this.setState({ stagedLines: s, picked: p });
+  }
+
+  unstageKeys(keys) {
+    const s = Object.assign({}, this.state.stagedLines);
+    keys.forEach((k) => { delete s[k]; });
+    this.setState({ stagedLines: s });
+  }
+
+  setDiscarded(his, on) {
+    const d = Object.assign({}, this.state.discarded);
+    his.forEach((hi) => { if (on) d[hi] = true; else delete d[hi]; });
+    this.setState({ discarded: d, confirm: false });
+  }
+
+  // Counts changes of a tweak prop. A click stores its override with the current count, so the override
+  // lapses for good as soon as the tweak is changed in the Tweaks panel.
+  tweakGen(key) {
+    this._tg = this._tg || {};
+    const g = this._tg[key] || { v: undefined, n: 0, seen: false };
+    if (!g.seen || g.v !== this.props[key]) { g.n += 1; g.v = this.props[key]; g.seen = true; }
+    this._tg[key] = g;
+    return g.n;
+  }
+
+  renderVals() {
+    const D = this.data();
+    const st = this.state;
+    const LANES = this.lanes();
+    const accent = '#35d39a';
+    // Tweaks drive the view; a click in the artboard overrides them until the tweak itself changes.
+    const gMode = this.tweakGen('mode'), gWord = this.tweakGen('wordDiff');
+    const mode = st.mode && st.mode.g === gMode ? st.mode.v : (this.props.mode || 'unified');
+    const wordPref = st.word && st.word.g === gWord ? st.word.v : (this.props.wordDiff ?? true);
+    const word = mode === 'inline' ? true : !!wordPref;
+    const ws = !!st.ignoreWs;
+    const whole = !!st.whole;
+    const sel = 'wip';
+    const headRef = D.local.find((r) => r.head);
+    const headColor = LANES[2];
+    const headSubject = 'Replay queued writes when the socket reconnects';
+
+    // ---- Diff body ----
+    const live = D.prepared.filter((P) => !st.discarded[P.hi]);
+    const liveKeys = [].concat.apply([], live.map((P) => P.keys));
+    const stagedN = liveKeys.filter((k) => st.stagedLines[k]).length;
+    const anyUn = liveKeys.length > stagedN;
+    const anyStaged = stagedN > 0;
+    const stageFn = (keys, L) => {
+      const staged = keys.every((k) => st.stagedLines[k]);
+      const picked = !staged && keys.every((k) => st.picked[k]);
+      const r = {
+        canStage: true, picked, stOn: staged || picked, icoPlus: !staged && !picked, icoCheck: staged || picked,
+        stBg: picked ? accent : '#1a1d23', stFg: picked ? '#0d1512' : accent,
+        stageLabel: staged ? 'Unstage this line' : (picked ? 'Deselect this line' : 'Select this line for staging'),
+        toggle: () => (staged ? this.unstageKeys(keys) : this.togglePick(keys))
+      };
+      if (picked) {
+        r.bg = 'linear-gradient(rgba(53, 211, 154, 0.16), rgba(53, 211, 154, 0.16)), ' + L.bg;
+        r.shadow = 'inset 0 0 0 1px rgba(53, 211, 154, 0.6)';
+      }
+      return r;
+    };
+    const items = [];
+    const pushRows = (lines, stageable) => {
+      this.specs(this.blocks(lines, ws), mode, word).forEach((sp) => {
+        if (mode === 'split') items.push({ isHead: false, isGone: false, isLine: false, isSplit: true, l: this.cell(sp.l, stageable ? stageFn : null), r: this.cell(sp.r, stageable ? stageFn : null) });
+        else items.push(Object.assign({ isHead: false, isGone: false, isLine: true, isSplit: false }, this.cell(sp, stageable ? stageFn : null)));
+      });
+    };
+    const gap = (from, to, shift) => {
+      const lines = [];
+      for (let k = from; k <= to; k++) lines.push({ t: ' ', o: k, n: k + shift, text: D.oldFile[k - 1], tok: D.oldTok[k - 1], key: '' });
+      if (lines.length) pushRows(lines, false);
+    };
+    let cursor = 1, tailShift = 0;
+    D.prepared.forEach((P, idx) => {
+      const h = P.h;
+      if (whole) gap(cursor, h.o - 1, h.n - h.o);
+      cursor = h.o + P.oCount;
+      tailShift = (h.n + P.nCount) - cursor;
+      const range = '@@ -' + h.o + ',' + P.oCount + ' +' + h.n + ',' + P.nCount + ' @@';
+      const mt = whole || idx === 0 ? 0 : 14;
+      if (st.discarded[P.hi]) {
+        items.push({ isHead: false, isGone: true, isLine: false, isSplit: false, mt, range, undo: () => this.setDiscarded([P.hi], false) });
+        return;
+      }
+      const nSt = P.keys.filter((k) => st.stagedLines[k]).length;
+      const all = nSt === P.keys.length;
+      const picks = P.keys.filter((k) => st.picked[k] && !st.stagedLines[k]);
+      items.push({
+        isHead: true, isGone: false, isLine: false, isSplit: false, mt, range, fn: h.fn,
+        hasPill: nSt > 0, pill: all ? 'Staged' : 'Partly staged',
+        pillBg: all ? 'rgba(53, 211, 154, 0.16)' : '#2c313a', pillFg: all ? accent : '#e6e8ec',
+        hasActions: true, hasPicks: picks.length > 0,
+        pickLabel: 'Stage ' + picks.length + ' selected ' + (picks.length === 1 ? 'line' : 'lines'),
+        stagePicked: () => this.stageKeys(picks),
+        discard: () => this.setDiscarded([P.hi], true),
+        stageText: all ? 'Unstage hunk' : 'Stage hunk',
+        btnBorder: all ? '#3a404b' : accent, btnFg: all ? '#e6e8ec' : accent,
+        stageToggle: () => (all ? this.unstageKeys(P.keys) : this.stageKeys(P.keys))
+      });
+      pushRows(P.lines, true);
+    });
+    if (whole) gap(cursor, D.oldFile.length, tailShift);
+
+    const added = live.reduce((s, P) => s + P.added, 0);
+    const removed = live.reduce((s, P) => s + P.removed, 0);
+    const allLiveStaged = liveKeys.length > 0 && !anyUn;
+    const segBtn = (label, on, pick) => ({ label, on, pick, bg: on ? '#2c313a' : 'transparent', fg: on ? '#e6e8ec' : '#9aa3b2', weight: on ? 600 : 500 });
+    const modes = [['unified', 'Unified'], ['split', 'Split'], ['inline', 'Inline']].map((m) => segBtn(m[1], mode === m[0], () => this.setState({ mode: { v: m[0], g: gMode } })));
+    const spans = [segBtn('Hunks', !whole, () => this.setState({ whole: false })), segBtn('Whole file', whole, () => this.setState({ whole: true }))];
+
+    // ---- Tiny graph ----
+    const tinyList = [['wip', 2, 'wip', '']].concat(D.tiny);
+    const tiny = tinyList.map((c, i) => {
+      const kind = c[2];
+      const color = LANES[c[1] % LANES.length];
+      const au = D.authors[c[3]];
+      const d = kind === 'wip' ? 18 : kind === 'stash' ? 12 : kind === 'merge' ? 10 : 22;
+      return {
+        title: kind === 'wip' ? 'Uncommitted changes' : (au ? au.name : ''),
+        bg: kind === 'wip' ? this.rgba(accent, 0.17) : 'transparent',
+        upColor: i === 0 ? 'transparent' : (i === 1 ? headColor : '#3a404b'),
+        upStyle: i === 1 ? 'dashed' : 'solid',
+        downColor: kind === 'wip' ? headColor : '#3a404b',
+        downStyle: kind === 'wip' ? 'dashed' : 'solid',
+        color, d, l: 22 - d / 2, tp: 17 - d / 2,
+        pad: kind === '' ? 1.5 : 0,
+        radius: kind === 'stash' ? '3px' : '50%',
+        ringStyle: kind === 'wip' || kind === 'stash' ? 'dashed' : 'solid',
+        fill: kind === 'merge' ? color : '#1a1d23',
+        av: kind === '' && au ? au.color : 'transparent',
+        initials: kind === '' ? c[3] : ''
+      };
+    });
+
+    // ---- Right panel: staging, with socket.ts open in the diff ----
+    const sock = { s: 'M', p: 'src/sync/socket.ts' };
+    const unArr = (anyUn ? [sock] : []).concat(st.unstaged);
+    const stArr = (anyStaged ? [sock] : []).concat(st.staged);
+    const openIn = anyUn ? 'unstaged' : 'staged';
+    const tree = st.view === 'tree';
+    const mark = (list, where) => list.map((e) => {
+      const isSock = e.title === sock.p;
+      return Object.assign(e, {
+        bg: isSock && where === openIn ? this.rgba(accent, 0.14) : 'transparent',
+        move: isSock ? () => {} : e.move
+      });
+    });
+    const paths = {};
+    unArr.concat(stArr).forEach((f) => { paths[f.p] = true; });
+    const total = Object.keys(paths).length;
+    const allHunks = D.prepared.map((P) => P.hi);
+    const summaryLen = st.summary.length;
+    const canCommit = stArr.length > 0 && (st.summary.trim().length > 0 || st.amend);
+    const s = {
+      total: total + (total === 1 ? ' change' : ' changes'),
+      chipBg: this.rgba(headColor, 0.16),
+      isPath: !tree, isTree: tree,
+      pathBg: tree ? 'transparent' : '#2c313a', treeBg: tree ? '#2c313a' : 'transparent',
+      setPath: () => this.setState({ view: 'path' }),
+      setTree: () => this.setState({ view: 'tree' }),
+      unCount: unArr.length, stCount: stArr.length,
+      noUnstaged: unArr.length === 0, noStaged: stArr.length === 0,
+      unOpacity: unArr.length ? 1 : 0.4, stOpacity: stArr.length ? 1 : 0.4,
+      unstaged: mark(this.stagingEntries(unArr, 'unstaged', 'staged', tree), 'unstaged'),
+      staged: mark(this.stagingEntries(stArr, 'staged', 'unstaged', tree), 'staged'),
+      stageAll: () => {
+        const lines = Object.assign({}, this.state.stagedLines);
+        liveKeys.forEach((k) => { lines[k] = true; });
+        this.setState({ staged: this.state.staged.concat(this.state.unstaged), unstaged: [], stagedLines: lines, picked: {} });
+      },
+      unstageAll: () => this.setState({ unstaged: this.state.unstaged.concat(this.state.staged), staged: [], stagedLines: {} }),
+      discardAll: () => this.setState({ unstaged: [], discarded: allHunks.reduce((o, hi) => { o[hi] = true; return o; }, {}), confirm: false }),
+      toggleAmend: (e) => this.setState({ amend: !!(e && e.target && e.target.checked) }),
+      onSummary: (e) => this.setState({ summary: (e && e.target && e.target.value) || '' }),
+      summaryPlaceholder: st.amend ? headSubject : 'Summary',
+      remaining: String(72 - summaryLen),
+      countColor: summaryLen > 72 ? '#ff5d5d' : '#9aa3b2',
+      commitDisabled: !canCommit,
+      commitBg: canCommit ? accent : '#2c313a',
+      commitFg: canCommit ? this.inkOn(accent) : '#9aa3b2',
+      commitCursor: canCommit ? 'pointer' : 'default',
+      commitLabel: stArr.length === 0
+        ? 'Stage files to commit'
+        : (st.amend ? 'Amend previous commit' : (st.summary.trim() ? 'Commit ' + stArr.length + (stArr.length === 1 ? ' file' : ' files') : 'Write a summary to commit'))
+    };
+
+    // Left panel
+    const f = (st.filter || '').trim().toLowerCase();
+    const keep = (name) => !f || name.toLowerCase().indexOf(f) >= 0;
+    const collapsed = st.collapsed || {};
+    const mkSection = (key, title, flags, items, total) => {
+      const open = !collapsed[key];
+      return Object.assign({
+        key, title, count: total, open, closed: !open,
+        iLocal: false, iRemote: false, iStash: false, iTag: false,
+        items, empty: items.length === 0,
+        toggle: () => {
+          const next = Object.assign({}, this.state.collapsed);
+          next[key] = !next[key];
+          this.setState({ collapsed: next });
+        }
+      }, flags);
+    };
+    const localRefs = D.local.filter((r) => keep(r.name));
+    const remoteRefs = D.remote.filter((r) => keep('origin/' + r.name)).map((r) => Object.assign({ full: 'origin/' + r.name }, r));
+    const stashRefs = D.stashes.filter((r) => keep(r.name));
+    const tagRefs = D.tags.filter((r) => keep(r.name));
+    const remoteItems = remoteRefs.length
+      ? [{ isGroup: true, isRef: false, gFolder: false, gRemote: true, name: 'origin', indent: 16 }].concat(this.treeItems(remoteRefs, 32, 'branch', sel, accent))
+      : [];
+    const sections = [
+      mkSection('local', 'LOCAL', { iLocal: true }, this.treeItems(localRefs, 16, 'branch', sel, accent), localRefs.length),
+      mkSection('remote', 'REMOTE', { iRemote: true }, remoteItems, remoteRefs.length),
+      mkSection('stashes', 'STASHES', { iStash: true }, stashRefs.map((r) => ({
+        isGroup: false, isRef: true, gFolder: false, gRemote: false,
+        kBranch: false, kTag: false, kStash: true, name: r.name, full: r.name, indent: 16,
+        head: false, hasAhead: false, ahead: 0, aheadTitle: '', weight: 400,
+        bg: r.at === sel ? this.rgba(accent, 0.14) : 'transparent',
+        select: () => this.setState({ sel: r.at })
+      })), stashRefs.length),
+      mkSection('tags', 'TAGS', { iTag: true }, tagRefs.map((r) => ({
+        isGroup: false, isRef: true, gFolder: false, gRemote: false,
+        kBranch: false, kTag: true, kStash: false, name: r.name, full: r.name, indent: 16,
+        head: false, hasAhead: false, ahead: 0, aheadTitle: '', weight: 400,
+        bg: r.at === sel ? this.rgba(accent, 0.14) : 'transparent',
+        select: () => this.setState({ sel: r.at })
+      })), tagRefs.length)
+    ];
+
+    const tabNames = ['lumen-notes', 'lumen-sync-server', 'design-tokens'];
+    const tabs = tabNames.map((name, i) => {
+      const on = st.tab === i;
+      return {
+        name, selected: on,
+        bg: on ? '#20242b' : 'transparent',
+        shadow: on ? 'inset 0 1px 0 #2e333c' : 'none',
+        fg: on ? '#e6e8ec' : '#9aa3b2',
+        weight: on ? 600 : 500,
+        pick: () => this.setState({ tab: i })
+      };
+    });
+
+    return {
+      accent, headName: headRef.name, headColor,
+      tabs, sections, tiny, items, modes, spans,
+      wordOn: word, wordLocked: mode === 'inline', wordFg: mode === 'inline' ? '#9aa3b2' : '#e6e8ec',
+      toggleWord: (e) => this.setState({ word: { v: !!(e && e.target && e.target.checked), g: gWord } }),
+      ignoreWs: ws,
+      toggleWs: (e) => this.setState({ ignoreWs: !!(e && e.target && e.target.checked) }),
+      addedLabel: '+' + added, removedLabel: '−' + removed,
+      filePill: live.length === 0 ? 'Discarded' : (allLiveStaged ? 'Staged' : (anyStaged ? 'Partly staged' : 'Unstaged')),
+      filePillBg: allLiveStaged ? 'rgba(53, 211, 154, 0.16)' : '#2c313a',
+      filePillFg: allLiveStaged ? accent : '#e6e8ec',
+      noLive: live.length === 0,
+      stageFileLabel: allLiveStaged ? 'Unstage file' : 'Stage file',
+      stageFileBorder: allLiveStaged ? '#3a404b' : accent,
+      stageFileFg: allLiveStaged ? '#e6e8ec' : accent,
+      stageFile: () => (allLiveStaged ? this.unstageKeys(liveKeys) : this.stageKeys(liveKeys)),
+      confirm: !!st.confirm,
+      askDiscard: () => this.setState({ confirm: true }),
+      cancelDiscard: () => this.setState({ confirm: false }),
+      confirmDiscard: () => this.setDiscarded(allHunks, true),
+      showDetails: false, showStaging: true, d: {}, s,
+      commitCount: 27,
+      changeCount: total ? total + ' uncommitted ' + (total === 1 ? 'change' : 'changes') : 'Working tree clean',
+      onQuery: () => {},
+      onFilter: (e) => this.setState({ filter: (e && e.target && e.target.value) || '' })
+    };
+  }
+}
+</script>
+</body>
+</html>
