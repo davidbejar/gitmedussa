@@ -1,0 +1,6 @@
+# Raw research notes stay local; only finished reports are committed
+research_notes/
+
+# OS
+.DS_Store
+Thumbs.db
