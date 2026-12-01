@@ -146,6 +146,25 @@ fn main() {
             }
         });
     }
+    // Files dropped from the OS: Slint has no API for this; the winit event filter sees
+    // `DroppedFile` (one event per file) and `HoveredFile`.
+    {
+        let weak = probe.app.as_weak();
+        probe.app.window().on_winit_window_event(move |_, event| {
+            use slint::winit_030::EventResult;
+            use winit::event::WindowEvent;
+            let msg = match event {
+                WindowEvent::DroppedFile(path) => format!("Dropped file: {}", path.display()),
+                WindowEvent::HoveredFile(path) => format!("Drop to open: {}", path.display()),
+                WindowEvent::HoveredFileCancelled => "Drop cancelled".to_string(),
+                _ => return EventResult::Propagate,
+            };
+            if let Some(app) = weak.upgrade() {
+                app.global::<probe_slint::AppState>().set_status(msg.into());
+            }
+            EventResult::Propagate
+        });
+    }
     if let Ok(script) = std::env::var("PROBE_DEMO") {
         run_demo(&probe.app, script);
     }
