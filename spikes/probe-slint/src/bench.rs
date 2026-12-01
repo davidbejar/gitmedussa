@@ -92,6 +92,7 @@ struct State {
     fps_frames: u32,
     fps_shown_idle: bool,
     stream_go: Option<std::sync::mpsc::Sender<()>>,
+    timed_out: bool,
 }
 
 thread_local! {
@@ -120,6 +121,7 @@ pub fn install(
         fps_frames: 0,
         fps_shown_idle: false,
         stream_go: None,
+        timed_out: false,
     }));
 
     if stream {
@@ -130,6 +132,16 @@ pub fn install(
     let st = state.clone();
     app.window()
         .set_rendering_notifier(move |rs, api| {
+            if std::env::var_os("PROBE_TRACE").is_some() {
+                if let Some(c) = st.borrow().cfg.as_ref() {
+                    if st.borrow().first_rows_ms.is_none() {
+                        eprintln!(
+                            "trace {:8.2} ms  notifier {rs:?}",
+                            c.start.elapsed().as_secs_f64() * 1000.0
+                        );
+                    }
+                }
+            }
             if let RenderingState::RenderingSetup = rs {
                 st.borrow_mut().graphics_api = match api {
                     GraphicsAPI::NativeOpenGL { .. } => "NativeOpenGL",
@@ -142,6 +154,18 @@ pub fn install(
             }
         })
         .map_err(|e| format!("{e:?}"))?;
+
+    // Deadline: a renderer that never presents a frame must not hang a bench run. The result is
+    // written with "timed_out": true and the process exits as usual.
+    if let Some(cfg) = state.borrow().cfg.as_ref() {
+        let limit = cfg.seconds.unwrap_or(cfg.scenario.default_seconds()) + 60.0;
+        let weak = app.as_weak();
+        let st = state.clone();
+        Timer::single_shot(Duration::from_secs_f64(limit), move || {
+            st.borrow_mut().timed_out = true;
+            finish(&weak, &st);
+        });
+    }
 
     // Watchdog: if a frame chain stalls (no redraw requested), poke the window.
     if state.borrow().cfg.is_some() {
@@ -437,6 +461,9 @@ fn finish(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
         s.first_rows_ms.map(|v| format!("{v:.2}")).unwrap_or_else(|| "null".into()),
     );
     field("rss_bytes_at_end", opt_u64(rss));
+    if s.timed_out {
+        field("timed_out", "true".into());
+    }
     field("peak_rss_bytes", opt_u64(peak));
     if matches!(
         cfg.scenario,
@@ -469,7 +496,7 @@ fn finish(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
 /// What the probe knows about the renderer: the configured one (Slint has no API that names the
 /// renderer it chose) and the graphics API the rendering notifier reported.
 fn renderer_description(observed_api: &str) -> String {
-    let env = std::env::var("SLINT_BACKEND").ok();
+    let env = std::env::var("SLINT_BACKEND").ok().filter(|v| !v.is_empty());
     let configured = match env.as_deref() {
         Some(v) => format!("SLINT_BACKEND={v}"),
         None if cfg!(feature = "skia") => "winit default order: skia, femtovg, software (assumed skia)".into(),

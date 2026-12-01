@@ -49,7 +49,10 @@ fn parse_args() -> Result<Args, String> {
 /// `SLINT_BACKEND` (for example `winit-software`, `winit-skia`) still chooses the renderer:
 /// a programmatic selection would otherwise override the variable.
 fn select_backend() {
-    let name = std::env::var("SLINT_BACKEND").unwrap_or_else(|_| "winit".into());
+    let name = std::env::var("SLINT_BACKEND")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "winit".into());
     slint::BackendSelector::new()
         .backend_name(name)
         .with_winit_window_attributes_hook(|attrs| attrs.with_theme(Some(winit::window::Theme::Dark)))
@@ -139,11 +142,21 @@ fn main() {
             std::process::exit(2);
         })
     });
+    let trace = std::env::var_os("PROBE_TRACE").is_some();
+    let mark = |what: &str| {
+        if trace {
+            eprintln!("trace {:8.2} ms  {what}", start.elapsed().as_secs_f64() * 1000.0);
+        }
+    };
+    mark("args parsed");
     let snap = Snapshot::load(&args.snapshot)
         .unwrap_or_else(|e| panic!("load {}: {e}", args.snapshot.display()))
         .into_static();
+    mark("snapshot loaded");
     select_backend();
+    mark("backend selected");
     let probe = Probe::new(snap).expect("create window");
+    mark("window component created");
     if let Some(path) = &args.diff {
         let text = std::fs::read_to_string(path)
             .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
@@ -151,6 +164,7 @@ fn main() {
             Diff::parse(text).unwrap_or_else(|e| panic!("parse {}: {e}", path.display())),
         ));
         probe.set_diff(diff);
+        mark("diff parsed and attached");
     }
     {
         // Bring the window to the front once it exists (a binary started from a terminal is not
@@ -201,6 +215,7 @@ fn main() {
     if let Ok(script) = std::env::var("PROBE_DEMO") {
         run_demo(&probe.app, script);
     }
+    mark("entering event loop");
     probe.app.run().expect("run event loop");
     if scenario.is_some() {
         std::process::exit(0);
