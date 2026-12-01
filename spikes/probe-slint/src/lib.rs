@@ -12,11 +12,11 @@ use std::rc::Rc;
 
 use probe_core::diff::{Diff, DiffLineKind};
 use probe_core::layout::EdgeKind;
-use probe_core::rows::{
-    DateStyle, Row, RowOptions, Rows, AVATAR_PALETTE, GEOMETRY, LANE_PALETTE,
-};
+use probe_core::rows::{DateStyle, Row, RowOptions, Rows, AVATAR_PALETTE, GEOMETRY, LANE_PALETTE};
 use probe_core::snapshot::{ChipKind, Snapshot};
-use slint::{Color, ComponentHandle, Model, ModelNotify, ModelRc, ModelTracker, SharedString, VecModel};
+use slint::{
+    Color, ComponentHandle, Model, ModelNotify, ModelRc, ModelTracker, SharedString, VecModel,
+};
 
 /// Rows laid out per refill of the model's window cache.
 const WINDOW_ROWS: u32 = 160;
@@ -77,7 +77,8 @@ fn chip_kind(k: ChipKind) -> i32 {
 pub fn graph_row(row: &Row, paths: &mut [String; 8], cull_x: f32) -> GraphRow {
     let g = GEOMETRY;
     lane_paths(row, paths, cull_x);
-    let node_x = g.pad as f32 + row.node_lane as f32 * g.lane_width as f32 + g.lane_width as f32 / 2.0;
+    let node_x =
+        g.pad as f32 + row.node_lane as f32 * g.lane_width as f32 + g.lane_width as f32 / 2.0;
     let chip = |i: usize| row.refs.get(i);
     let shown = row.refs.len().min(2);
     GraphRow {
@@ -200,7 +201,11 @@ impl Model for GraphModel {
             rows.fill(start..start + WINDOW_ROWS, &RowOptions::default());
         }
         let row = rows.get((i - rows.range().start) as usize);
-        Some(graph_row(&row, &mut self.paths.borrow_mut(), self.cull_x.get()))
+        Some(graph_row(
+            &row,
+            &mut self.paths.borrow_mut(),
+            self.cull_x.get(),
+        ))
     }
 
     fn model_tracker(&self) -> &dyn ModelTracker {
@@ -221,7 +226,10 @@ pub struct DiffModel {
 
 impl DiffModel {
     pub fn new(diff: &'static Diff) -> Rc<Self> {
-        Rc::new(DiffModel { diff, notify: ModelNotify::default() })
+        Rc::new(DiffModel {
+            diff,
+            notify: ModelNotify::default(),
+        })
     }
     /// Longest shown line in characters (capped), for the horizontal scroll extent.
     pub fn max_chars(&self) -> usize {
@@ -246,7 +254,10 @@ impl Model for DiffModel {
             Some((cut, _)) => &text[..cut],
             None => text,
         };
-        let num = |n: Option<u32>| n.map(|n| SharedString::from(n.to_string())).unwrap_or_default();
+        let num = |n: Option<u32>| {
+            n.map(|n| SharedString::from(n.to_string()))
+                .unwrap_or_default()
+        };
         Some(DiffRow {
             kind: match line.kind {
                 DiffLineKind::FileHeader => 0,
@@ -357,7 +368,8 @@ impl Probe {
             state.on_menu_action(move |row, action| {
                 if let Some(app) = weak.upgrade() {
                     let sha = &snap.sha_hex(row as u32)[..7];
-                    app.global::<AppState>().set_status(format!("{action} ({sha})").into());
+                    app.global::<AppState>()
+                        .set_status(format!("{action} ({sha})").into());
                 }
             });
         }
@@ -405,7 +417,15 @@ pub fn select_row(app: &AppWindow, snap: &Snapshot, i: i32) {
         email: r.author_email.into(),
         date: r.date.into(),
         subject: r.subject.into(),
-        parents: if parents.is_empty() { "none".into() } else { parents.join("  ").into() },
-        refs: if refs.is_empty() { "none".into() } else { refs.join(", ").into() },
+        parents: if parents.is_empty() {
+            "none".into()
+        } else {
+            parents.join("  ").into()
+        },
+        refs: if refs.is_empty() {
+            "none".into()
+        } else {
+            refs.join(", ").into()
+        },
     });
 }

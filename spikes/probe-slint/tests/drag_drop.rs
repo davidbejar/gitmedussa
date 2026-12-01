@@ -27,7 +27,11 @@ fn snapshot() -> &'static Snapshot {
         author_tz_minutes: 60,
         subject: format!("Commit number {i}"),
         refs: match i {
-            0 => vec![RefName { kind: RefKind::LocalBranch, name: "main".into(), is_head: true }],
+            0 => vec![RefName {
+                kind: RefKind::LocalBranch,
+                name: "main".into(),
+                is_head: true,
+            }],
             1 => vec![RefName::new(RefKind::LocalBranch, "feature/a")],
             _ => vec![],
         },
@@ -56,7 +60,10 @@ fn drag_row_onto_row_opens_drop_menu_and_escape_cancels() {
     // Press on row 1 and drag, in small steps, to row 4.
     let (a, b) = (row_point(1), row_point(4));
     w.dispatch_event(WindowEvent::PointerMoved { position: a });
-    w.dispatch_event(WindowEvent::PointerPressed { position: a, button: PointerEventButton::Left });
+    w.dispatch_event(WindowEvent::PointerPressed {
+        position: a,
+        button: PointerEventButton::Left,
+    });
     let steps = 12;
     for s in 1..=steps {
         let t = s as f32 / steps as f32;
@@ -70,20 +77,42 @@ fn drag_row_onto_row_opens_drop_menu_and_escape_cancels() {
     assert_eq!(app.get_drag_source(), 1, "drag source");
     assert_eq!(app.get_drag_target(), 4, "highlighted drop target");
 
-    w.dispatch_event(WindowEvent::PointerReleased { position: b, button: PointerEventButton::Left });
+    w.dispatch_event(WindowEvent::PointerReleased {
+        position: b,
+        button: PointerEventButton::Left,
+    });
 
     // The drop menu is open with source A and target B.
-    assert!(app.get_drop_open(), "drop menu should be open after the release");
+    assert!(
+        app.get_drop_open(),
+        "drop menu should be open after the release"
+    );
     assert!(!app.get_dragging(), "the drag ends on release");
     assert_eq!(app.get_drop_source(), 1);
     assert_eq!(app.get_drop_target(), 4);
-    assert_eq!(app.get_drop_source_label(), "feature/a", "source is named by its ref chip");
+    assert_eq!(
+        app.get_drop_source_label(),
+        "feature/a",
+        "source is named by its ref chip"
+    );
     let target_sha = &snap.sha_hex(4)[..7];
-    assert_eq!(app.get_drop_target_label(), target_sha, "target without a chip is its short SHA");
+    assert_eq!(
+        app.get_drop_target_label(),
+        target_sha,
+        "target without a chip is its short SHA"
+    );
 
     // Escape closes the menu and records nothing.
-    w.dispatch_event(WindowEvent::KeyPressed { text: Key::Escape.into() });
-    w.dispatch_event(WindowEvent::KeyReleased { text: Key::Escape.into() });
+    w.dispatch_event(WindowEvent::KeyPressed {
+        text: Key::Escape.into(),
+    });
+    w.dispatch_event(WindowEvent::KeyReleased {
+        text: Key::Escape.into(),
+    });
     assert!(!app.get_drop_open(), "Escape should close the drop menu");
-    assert_eq!(app.global::<AppState>().get_status(), status_before, "no action recorded");
+    assert_eq!(
+        app.global::<AppState>().get_status(),
+        status_before,
+        "no action recorded"
+    );
 }

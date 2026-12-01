@@ -1,4 +1,7 @@
-#![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
+#![cfg_attr(
+    all(not(debug_assertions), target_os = "windows"),
+    windows_subsystem = "windows"
+)]
 
 mod bench;
 
@@ -55,7 +58,9 @@ fn select_backend() {
         .unwrap_or_else(|| "winit".into());
     slint::BackendSelector::new()
         .backend_name(name)
-        .with_winit_window_attributes_hook(|attrs| attrs.with_theme(Some(winit::window::Theme::Dark)))
+        .with_winit_window_attributes_hook(|attrs| {
+            attrs.with_theme(Some(winit::window::Theme::Dark))
+        })
         .select()
         .expect("select Slint backend");
 }
@@ -96,14 +101,32 @@ fn run_demo(app: &probe_slint::AppWindow, script: String) {
             let r = PointerEventButton::Right;
             match p[0] {
                 "move" => w.dispatch_event(WindowEvent::PointerMoved { position: pos() }),
-                "down" => w.dispatch_event(WindowEvent::PointerPressed { position: pos(), button: l }),
-                "up" => w.dispatch_event(WindowEvent::PointerReleased { position: pos(), button: l }),
-                "rdown" => w.dispatch_event(WindowEvent::PointerPressed { position: pos(), button: r }),
-                "rup" => w.dispatch_event(WindowEvent::PointerReleased { position: pos(), button: r }),
+                "down" => w.dispatch_event(WindowEvent::PointerPressed {
+                    position: pos(),
+                    button: l,
+                }),
+                "up" => w.dispatch_event(WindowEvent::PointerReleased {
+                    position: pos(),
+                    button: l,
+                }),
+                "rdown" => w.dispatch_event(WindowEvent::PointerPressed {
+                    position: pos(),
+                    button: r,
+                }),
+                "rup" => w.dispatch_event(WindowEvent::PointerReleased {
+                    position: pos(),
+                    button: r,
+                }),
                 "click" => {
                     w.dispatch_event(WindowEvent::PointerMoved { position: pos() });
-                    w.dispatch_event(WindowEvent::PointerPressed { position: pos(), button: l });
-                    w.dispatch_event(WindowEvent::PointerReleased { position: pos(), button: l });
+                    w.dispatch_event(WindowEvent::PointerPressed {
+                        position: pos(),
+                        button: l,
+                    });
+                    w.dispatch_event(WindowEvent::PointerReleased {
+                        position: pos(),
+                        button: l,
+                    });
                 }
                 "key" => {
                     let text: SharedString = match p.get(1).copied().unwrap_or("") {
@@ -145,7 +168,10 @@ fn main() {
     let trace = std::env::var_os("PROBE_TRACE").is_some();
     let mark = |what: &str| {
         if trace {
-            eprintln!("trace {:8.2} ms  {what}", start.elapsed().as_secs_f64() * 1000.0);
+            eprintln!(
+                "trace {:8.2} ms  {what}",
+                start.elapsed().as_secs_f64() * 1000.0
+            );
         }
     };
     mark("args parsed");
@@ -198,10 +224,12 @@ fn main() {
     let cfg = scenario.map(|scenario| bench::BenchConfig {
         scenario,
         seconds: args.seconds,
-        out: args
-            .out
-            .clone()
-            .unwrap_or_else(|| PathBuf::from(format!("probe-slint-{}.json", args.bench.as_deref().unwrap_or("")))),
+        out: args.out.clone().unwrap_or_else(|| {
+            PathBuf::from(format!(
+                "probe-slint-{}.json",
+                args.bench.as_deref().unwrap_or("")
+            ))
+        }),
         start,
         snap,
     });

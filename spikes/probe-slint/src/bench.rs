@@ -109,7 +109,10 @@ pub fn install(
     cfg: Option<BenchConfig>,
 ) -> Result<(), String> {
     GRAPH.with(|g| *g.borrow_mut() = Some(graph.clone()));
-    let stream = cfg.as_ref().map(|c| c.scenario == Scenario::ScrollStream).unwrap_or(false);
+    let stream = cfg
+        .as_ref()
+        .map(|c| c.scenario == Scenario::ScrollStream)
+        .unwrap_or(false);
     let state = Rc::new(RefCell::new(State {
         cfg,
         phase: Phase::WaitingFirstRows,
@@ -218,18 +221,24 @@ fn on_frame(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
             let weak = weak.clone();
             Timer::single_shot(Duration::ZERO, move || {
                 if let Some(app) = weak.upgrade() {
-                    app.global::<AppState>().set_fps(format!("{fps:.0} fps").into());
+                    app.global::<AppState>()
+                        .set_fps(format!("{fps:.0} fps").into());
                 }
             });
         }
     }
 
     let mut s = st.borrow_mut();
-    let Some(scenario) = s.cfg.as_ref().map(|c| c.scenario) else { return };
+    let Some(scenario) = s.cfg.as_ref().map(|c| c.scenario) else {
+        return;
+    };
     match s.phase {
         Phase::WaitingFirstRows => {
             let have_rows = GRAPH.with(|g| {
-                g.borrow().as_ref().map(|m| m.first_row_requested.get()).unwrap_or(false)
+                g.borrow()
+                    .as_ref()
+                    .map(|m| m.first_row_requested.get())
+                    .unwrap_or(false)
             });
             if !have_rows {
                 return;
@@ -242,11 +251,17 @@ fn on_frame(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
         }
         Phase::Running => {
             if let Some(last) = s.last_frame {
-                s.frame_ms.push(now.duration_since(last).as_secs_f64() * 1000.0);
+                s.frame_ms
+                    .push(now.duration_since(last).as_secs_f64() * 1000.0);
             }
             s.last_frame = Some(now);
             let elapsed = now.duration_since(s.run_start.unwrap()).as_secs_f64();
-            let seconds = s.cfg.as_ref().unwrap().seconds.unwrap_or(scenario.default_seconds());
+            let seconds = s
+                .cfg
+                .as_ref()
+                .unwrap()
+                .seconds
+                .unwrap_or(scenario.default_seconds());
             match scenario {
                 Scenario::SelectWalk => {
                     s.walked += 1;
@@ -302,7 +317,11 @@ fn scroll_to(app: &AppWindow, scenario: Scenario, elapsed: f64) {
         (app.get_graph_max_scroll(), |a, y| a.set_graph_scroll(y))
     };
     let travel = elapsed * SCROLL_SPEED;
-    let pos = if max > 0.0 { (travel % max as f64) as f32 } else { 0.0 };
+    let pos = if max > 0.0 {
+        (travel % max as f64) as f32
+    } else {
+        0.0
+    };
     set(app, -pos);
     app.window().request_redraw();
 }
@@ -388,7 +407,10 @@ fn start_stream(app: &AppWindow, graph: &Rc<GraphModel>, st: &Rc<RefCell<State>>
             }
             let end = (next + STREAM_BATCH).min(total);
             rows.fill(next..end, &RowOptions::default());
-            let batch: Vec<GraphRow> = rows.iter().map(|r| graph_row(&r, &mut paths, cull_x)).collect();
+            let batch: Vec<GraphRow> = rows
+                .iter()
+                .map(|r| graph_row(&r, &mut paths, cull_x))
+                .collect();
             next = end;
             let weak = weak.clone();
             let delivered = end;
@@ -449,7 +471,12 @@ fn finish(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
     let w = app.window();
     let scale = w.scale_factor();
     let size = w.size();
-    let rows = GRAPH.with(|g| g.borrow().as_ref().map(|m| slint::Model::row_count(&**m)).unwrap_or(0));
+    let rows = GRAPH.with(|g| {
+        g.borrow()
+            .as_ref()
+            .map(|m| slint::Model::row_count(&**m))
+            .unwrap_or(0)
+    });
     let rss = memory_stats::memory_stats().map(|m| m.physical_mem as u64);
     let peak = peak_rss();
 
@@ -468,7 +495,15 @@ fn finish(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
     field("os", json_str(std::env::consts::OS));
     field("arch", json_str(std::env::consts::ARCH));
     field("scenario", json_str(cfg.scenario.name()));
-    field("lane_culling", (if probe_slint::cull_enabled() { "true" } else { "false" }).into());
+    field(
+        "lane_culling",
+        (if probe_slint::cull_enabled() {
+            "true"
+        } else {
+            "false"
+        })
+        .into(),
+    );
     field("snapshot_rows", cfg.snap.row_count().to_string());
     field("rows_in_model_at_end", rows.to_string());
     field("window_width", format!("{}", size.width as f32 / scale));
@@ -476,7 +511,9 @@ fn finish(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
     field("scale_factor", format!("{scale}"));
     field(
         "first_rows_ms",
-        s.first_rows_ms.map(|v| format!("{v:.2}")).unwrap_or_else(|| "null".into()),
+        s.first_rows_ms
+            .map(|v| format!("{v:.2}"))
+            .unwrap_or_else(|| "null".into()),
     );
     field("rss_bytes_at_end", opt_u64(rss));
     if s.timed_out {
@@ -497,16 +534,28 @@ fn finish(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
         field("p50_ms", format!("{:.3}", percentile(&sorted, 0.50)));
         field("p95_ms", format!("{:.3}", percentile(&sorted, 0.95)));
         field("p99_ms", format!("{:.3}", percentile(&sorted, 0.99)));
-        field("max_ms", format!("{:.3}", sorted.last().copied().unwrap_or(0.0)));
-        field("over_16_7_ms", sorted.iter().filter(|&&v| v > 16.7).count().to_string());
-        field("over_33_ms", sorted.iter().filter(|&&v| v > 33.0).count().to_string());
+        field(
+            "max_ms",
+            format!("{:.3}", sorted.last().copied().unwrap_or(0.0)),
+        );
+        field(
+            "over_16_7_ms",
+            sorted.iter().filter(|&&v| v > 16.7).count().to_string(),
+        );
+        field(
+            "over_33_ms",
+            sorted.iter().filter(|&&v| v > 33.0).count().to_string(),
+        );
         // Diagnostic, not a common field: Slint's own scene rendering time per frame
         // (BeforeRendering to AfterRendering, excluding layout and model work done before).
         let mut r = s.render_ms.clone();
         r.sort_by(|a, b| a.partial_cmp(b).unwrap());
         field("render_p50_ms", format!("{:.3}", percentile(&r, 0.50)));
         field("render_p95_ms", format!("{:.3}", percentile(&r, 0.95)));
-        field("render_max_ms", format!("{:.3}", r.last().copied().unwrap_or(0.0)));
+        field(
+            "render_max_ms",
+            format!("{:.3}", r.last().copied().unwrap_or(0.0)),
+        );
         let arr: Vec<String> = s.frame_ms.iter().map(|v| format!("{v:.3}")).collect();
         field("frame_ms", format!("[{}]", arr.join(",")));
     }
@@ -521,10 +570,14 @@ fn finish(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
 /// What the probe knows about the renderer: the configured one (Slint has no API that names the
 /// renderer it chose) and the graphics API the rendering notifier reported.
 fn renderer_description(observed_api: &str) -> String {
-    let env = std::env::var("SLINT_BACKEND").ok().filter(|v| !v.is_empty());
+    let env = std::env::var("SLINT_BACKEND")
+        .ok()
+        .filter(|v| !v.is_empty());
     let configured = match env.as_deref() {
         Some(v) => format!("SLINT_BACKEND={v}"),
-        None if cfg!(feature = "skia") => "winit default order: skia, femtovg, software (assumed skia)".into(),
+        None if cfg!(feature = "skia") => {
+            "winit default order: skia, femtovg, software (assumed skia)".into()
+        }
         None => "winit default order: femtovg (OpenGL), software (assumed femtovg)".into(),
     };
     format!("{configured}; rendering notifier GraphicsAPI: {observed_api}")
@@ -560,7 +613,11 @@ fn peak_rss() -> Option<u64> {
     #[link(name = "kernel32")]
     extern "system" {
         fn GetCurrentProcess() -> isize;
-        fn K32GetProcessMemoryInfo(process: isize, counters: *mut ProcessMemoryCounters, cb: u32) -> i32;
+        fn K32GetProcessMemoryInfo(
+            process: isize,
+            counters: *mut ProcessMemoryCounters,
+            cb: u32,
+        ) -> i32;
     }
     // SAFETY: an all-zero PROCESS_MEMORY_COUNTERS is valid; cb is set before the call.
     let mut c: ProcessMemoryCounters = unsafe { std::mem::zeroed() };
