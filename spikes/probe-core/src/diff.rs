@@ -79,19 +79,32 @@ impl Diff {
         let (mut old, mut new, mut rem_old, mut rem_new) = (0u32, 0u32, 0u32, 0u32);
         let mut pos = 0usize;
         let mut lineno = 0u32;
-        let err = |line: u32, message: &str| DiffError { line, message: message.to_string() };
+        let err = |line: u32, message: &str| DiffError {
+            line,
+            message: message.to_string(),
+        };
         while pos < text.len() {
             let (line_end, next) = match text[pos..].find('\n') {
                 Some(i) => (pos + i, pos + i + 1),
                 None => (text.len(), text.len()),
             };
-            let end = if line_end > pos && text.as_bytes()[line_end - 1] == b'\r' { line_end - 1 } else { line_end };
+            let end = if line_end > pos && text.as_bytes()[line_end - 1] == b'\r' {
+                line_end - 1
+            } else {
+                line_end
+            };
             let line = &text[pos..end];
             lineno += 1;
             let (start, stop) = (pos as u32, end as u32);
             macro_rules! push {
                 ($kind:expr, $old:expr, $new:expr) => {
-                    lines.push(DiffLine { kind: $kind, old_line: $old, new_line: $new, start, end: stop })
+                    lines.push(DiffLine {
+                        kind: $kind,
+                        old_line: $old,
+                        new_line: $new,
+                        start,
+                        end: stop,
+                    })
                 };
             }
             if rem_old > 0 || rem_new > 0 {
@@ -126,7 +139,8 @@ impl Diff {
                     _ => return Err(err(lineno, "unexpected line inside a hunk")),
                 }
             } else if line.starts_with("@@") {
-                let (a, b, c, d) = parse_hunk_header(line).ok_or_else(|| err(lineno, "malformed hunk header"))?;
+                let (a, b, c, d) =
+                    parse_hunk_header(line).ok_or_else(|| err(lineno, "malformed hunk header"))?;
                 push!(DiffLineKind::HunkHeader, None, None);
                 (old, rem_old, new, rem_new) = (a, b, c, d);
             } else if line.starts_with('\\') {
@@ -135,7 +149,10 @@ impl Diff {
                 let index = lines.len() as u32;
                 if let Some(rest) = line.strip_prefix("diff --git ") {
                     let path = rest.rsplit_once(" b/").map(|(_, p)| p).unwrap_or(rest);
-                    files.push(DiffFile { path: path.to_string(), first_line: index });
+                    files.push(DiffFile {
+                        path: path.to_string(),
+                        first_line: index,
+                    });
                 } else if let (Some(p), Some(f)) = (line.strip_prefix("+++ b/"), files.last_mut()) {
                     f.path = p.to_string();
                 }
@@ -184,7 +201,11 @@ impl Diff {
     pub fn content(&self, i: usize) -> &str {
         let t = self.line_text(i);
         match self.lines[i].kind {
-            DiffLineKind::Context | DiffLineKind::Added | DiffLineKind::Removed if !t.is_empty() => &t[1..],
+            DiffLineKind::Context | DiffLineKind::Added | DiffLineKind::Removed
+                if !t.is_empty() =>
+            {
+                &t[1..]
+            }
             _ => t,
         }
     }
@@ -213,19 +234,39 @@ pub const DEFAULT_DIFF_LINES: u32 = 20_000;
 /// one new, one deleted, one binary), many hunks with context, added and removed lines of
 /// source-code-like text, and a few very long lines. Line endings are `\n`.
 pub fn generate_diff(seed: u64, target_lines: u32) -> String {
-    let mut g = DiffGen { rng: Rng::new(seed ^ 0x0D1F_F00D_5EED), out: String::new(), lines: 0, depth: 0 };
+    let mut g = DiffGen {
+        rng: Rng::new(seed ^ 0x0D1F_F00D_5EED),
+        out: String::new(),
+        lines: 0,
+        depth: 0,
+    };
     let t = target_lines.max(200);
     // (path, language, kind, share of the line budget in thousandths)
     let plan: [(&str, Lang, FileKind, u32); 12] = [
         ("src/graph/layout.rs", Lang::Rust, FileKind::Modified, 150),
         ("src/graph/render.rs", Lang::Rust, FileKind::Modified, 120),
         ("src/ui/theme.ts", Lang::Ts, FileKind::Modified, 90),
-        ("src/ui/components/CommitRow.tsx", Lang::Ts, FileKind::Modified, 110),
+        (
+            "src/ui/components/CommitRow.tsx",
+            Lang::Ts,
+            FileKind::Modified,
+            110,
+        ),
         ("src/git/parse_log.c", Lang::C, FileKind::Modified, 100),
         ("docs/architecture.md", Lang::Md, FileKind::Modified, 60),
-        ("assets/fixtures/graph.min.json", Lang::Json, FileKind::LongLines, 2),
+        (
+            "assets/fixtures/graph.min.json",
+            Lang::Json,
+            FileKind::LongLines,
+            2,
+        ),
         ("src/diff/word_diff.rs", Lang::Rust, FileKind::New, 90),
-        ("src/legacy/old_renderer.ts", Lang::Ts, FileKind::Deleted, 60),
+        (
+            "src/legacy/old_renderer.ts",
+            Lang::Ts,
+            FileKind::Deleted,
+            60,
+        ),
         ("assets/icons/logo.png", Lang::Md, FileKind::Binary, 0),
         ("src/git/remote.rs", Lang::Rust, FileKind::Modified, 110),
         ("tests/graph_tests.rs", Lang::Rust, FileKind::Modified, 108),
@@ -256,14 +297,29 @@ enum FileKind {
 }
 
 const VARS: [&str; 20] = [
-    "row", "lane", "commit", "parents", "edges", "width", "index", "cache", "buffer", "theme", "color", "node",
-    "offset", "chip", "author", "subject", "range", "window", "slot", "count",
+    "row", "lane", "commit", "parents", "edges", "width", "index", "cache", "buffer", "theme",
+    "color", "node", "offset", "chip", "author", "subject", "range", "window", "slot", "count",
 ];
 const FUNCS: [&str; 15] = [
-    "layout_row", "draw_edges", "parse_header", "resolve_parent", "load_snapshot", "format_date", "measure_text",
-    "intern_author", "find_lane", "push_chip", "render_node", "scroll_to", "hit_test", "clamp_range", "reuse_slot",
+    "layout_row",
+    "draw_edges",
+    "parse_header",
+    "resolve_parent",
+    "load_snapshot",
+    "format_date",
+    "measure_text",
+    "intern_author",
+    "find_lane",
+    "push_chip",
+    "render_node",
+    "scroll_to",
+    "hit_test",
+    "clamp_range",
+    "reuse_slot",
 ];
-const TYPES: [&str; 10] = ["Row", "Lane", "Commit", "Edge", "Snapshot", "Theme", "Chip", "Range", "Window", "Graph"];
+const TYPES: [&str; 10] = [
+    "Row", "Lane", "Commit", "Edge", "Snapshot", "Theme", "Chip", "Range", "Window", "Graph",
+];
 const COMMENTS: [&str; 10] = [
     "Keep the lane of the first parent so a branch never drifts.",
     "This runs once per frame; do not allocate here.",
@@ -316,7 +372,7 @@ impl DiffGen {
         if self.depth > 0 && roll < 12 {
             self.depth -= 1;
             let indent = "    ".repeat(self.depth as usize + 1);
-            return format!("{indent}{}", if lang == Lang::C { "}" } else { "}" });
+            return format!("{indent}}}");
         }
         if self.depth < 3 && roll < 24 {
             self.depth += 1;
@@ -418,7 +474,11 @@ impl DiffGen {
         let mut s = String::from(" \"lanes\": [");
         while s.len() < len {
             let v = *self.rng.pick(&VARS);
-            s.push_str(&format!("{{\"{v}\":{},\"c\":{}}},", self.rng.below(100_000), self.rng.below(8)));
+            s.push_str(&format!(
+                "{{\"{v}\":{},\"c\":{}}},",
+                self.rng.below(100_000),
+                self.rng.below(8)
+            ));
         }
         s.push_str("{}],");
         s
@@ -532,11 +592,15 @@ Binary files a/img.png and b/img.png differ
         assert_eq!(
             kinds(&d)[..17],
             [
-                FileHeader, FileHeader, FileHeader, FileHeader, HunkHeader, Context, Removed, Added, Added, Context,
-                HunkHeader, Context, Removed, Added, NoNewline, FileHeader, FileHeader
+                FileHeader, FileHeader, FileHeader, FileHeader, HunkHeader, Context, Removed,
+                Added, Added, Context, HunkHeader, Context, Removed, Added, NoNewline, FileHeader,
+                FileHeader
             ]
         );
-        let nums: Vec<(Option<u32>, Option<u32>)> = d.lines()[5..15].iter().map(|l| (l.old_line, l.new_line)).collect();
+        let nums: Vec<(Option<u32>, Option<u32>)> = d.lines()[5..15]
+            .iter()
+            .map(|l| (l.old_line, l.new_line))
+            .collect();
         assert_eq!(
             nums,
             vec![
@@ -552,27 +616,42 @@ Binary files a/img.png and b/img.png differ
                 (None, None),
             ]
         );
-        assert_eq!(d.content(6), "-- not a header, a removed line starting with two dashes");
+        assert_eq!(
+            d.content(6),
+            "-- not a header, a removed line starting with two dashes"
+        );
         assert_eq!(d.line_text(4), "@@ -1,3 +1,4 @@ fn main() {");
         assert_eq!(
-            d.files().iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
+            d.files()
+                .iter()
+                .map(|f| f.path.as_str())
+                .collect::<Vec<_>>(),
             vec!["src/a.rs", "new.txt", "old.txt", "img.png"]
         );
         let new_file = d.files()[1].first_line as usize;
         assert_eq!(d.line_text(new_file), "diff --git a/new.txt b/new.txt");
         let last = d.len() - 1;
         assert_eq!(d.lines()[last].kind, FileHeader);
-        assert_eq!(d.line_text(last), "Binary files a/img.png and b/img.png differ");
+        assert_eq!(
+            d.line_text(last),
+            "Binary files a/img.png and b/img.png differ"
+        );
         // Deleted file: removed line numbered in the old file.
         let gone = (0..d.len()).find(|&i| d.line_text(i) == "-gone").unwrap();
-        assert_eq!((d.lines()[gone].old_line, d.lines()[gone].new_line), (Some(1), None));
+        assert_eq!(
+            (d.lines()[gone].old_line, d.lines()[gone].new_line),
+            (Some(1), None)
+        );
     }
 
     #[test]
     fn accepts_crlf_and_rejects_broken_hunks() {
         let crlf = SAMPLE.replace('\n', "\r\n");
         let d = Diff::parse(crlf).unwrap();
-        assert_eq!(d.content(6), "-- not a header, a removed line starting with two dashes");
+        assert_eq!(
+            d.content(6),
+            "-- not a header, a removed line starting with two dashes"
+        );
         assert_eq!(d.len(), Diff::parse(SAMPLE.to_string()).unwrap().len());
 
         let bad = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n?b\n";
@@ -581,7 +660,10 @@ Binary files a/img.png and b/img.png differ
         let bad_header = "diff --git a/x b/x\n@@ -x +1 @@\n";
         assert_eq!(Diff::parse(bad_header.to_string()).unwrap_err().line, 2);
         let short = "diff --git a/x b/x\n@@ -1,3 +1,3 @@\n a\n";
-        assert!(Diff::parse(short.to_string()).is_err(), "hunk ends before its counts are met");
+        assert!(
+            Diff::parse(short.to_string()).is_err(),
+            "hunk ends before its counts are met"
+        );
     }
 
     #[test]
@@ -595,7 +677,9 @@ Binary files a/img.png and b/img.png differ
         let count = |k| d.lines().iter().filter(|l| l.kind == k).count();
         assert!(count(HunkHeader) >= 200, "{} hunks", count(HunkHeader));
         assert!(count(Added) > 3_000 && count(Removed) > 2_000 && count(Context) > 5_000);
-        let long = (0..d.len()).filter(|&i| d.line_text(i).len() > 1_000).count();
+        let long = (0..d.len())
+            .filter(|&i| d.line_text(i).len() > 1_000)
+            .count();
         assert!((3..=20).contains(&long), "{long} very long lines");
         assert!(d.text().lines().any(|l| l.starts_with("Binary files")));
         assert!(d.text().contains("new file mode"));

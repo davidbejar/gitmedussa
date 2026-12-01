@@ -45,7 +45,11 @@ fn same_seed_gives_identical_repositories() {
 
     let c = TempDir::new("gen-c");
     generate_repo(c.path(), &small(8, false)).unwrap();
-    assert_ne!(refs(a.path()), refs(c.path()), "a different seed gives a different history");
+    assert_ne!(
+        refs(a.path()),
+        refs(c.path()),
+        "a different seed gives a different history"
+    );
 }
 
 #[test]
@@ -60,9 +64,15 @@ fn repository_has_the_requested_shape() {
     assert_eq!(count(d, "refs/tags/"), 6);
     assert!(count(d, "refs/remotes/") >= 5);
     assert_eq!(count(d, "refs/gen/"), 0, "scratch refs are removed");
-    let merges: usize = git(d, &["rev-list", "--all", "--min-parents=2", "--count"]).parse().unwrap();
-    let octopus: usize = git(d, &["rev-list", "--all", "--min-parents=3", "--count"]).parse().unwrap();
-    let roots: usize = git(d, &["rev-list", "--all", "--max-parents=0", "--count"]).parse().unwrap();
+    let merges: usize = git(d, &["rev-list", "--all", "--min-parents=2", "--count"])
+        .parse()
+        .unwrap();
+    let octopus: usize = git(d, &["rev-list", "--all", "--min-parents=3", "--count"])
+        .parse()
+        .unwrap();
+    let roots: usize = git(d, &["rev-list", "--all", "--max-parents=0", "--count"])
+        .parse()
+        .unwrap();
     assert!(merges >= 100, "{merges} merges");
     assert!(octopus >= 1, "{octopus} octopus merges");
     assert!(roots >= 2, "{roots} roots");
@@ -74,13 +84,14 @@ fn repository_has_the_requested_shape() {
     assert!(distinct.len() >= 30, "{} authors", distinct.len());
     // Author times never decrease from parent to child.
     let lines = git(d, &["log", "--all", "--format=%at %P"]);
-    let times: std::collections::HashMap<String, i64> = git(d, &["log", "--all", "--format=%H %at"])
-        .lines()
-        .map(|l| {
-            let (h, t) = l.split_once(' ').unwrap();
-            (h.to_string(), t.parse().unwrap())
-        })
-        .collect();
+    let times: std::collections::HashMap<String, i64> =
+        git(d, &["log", "--all", "--format=%H %at"])
+            .lines()
+            .map(|l| {
+                let (h, t) = l.split_once(' ').unwrap();
+                (h.to_string(), t.parse().unwrap())
+            })
+            .collect();
     for l in lines.lines() {
         let mut it = l.split(' ');
         let t: i64 = it.next().unwrap().parse().unwrap();

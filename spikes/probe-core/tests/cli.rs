@@ -33,13 +33,32 @@ fn generate_snapshot_inspect_bench_and_diff() {
     let repo = tmp.path().join("repo");
     let snap = tmp.path().join("fixture.snap");
     let diff = tmp.path().join("fixture.diff");
-    let (repo_s, snap_s, diff_s) = (repo.to_str().unwrap(), snap.to_str().unwrap(), diff.to_str().unwrap());
+    let (repo_s, snap_s, diff_s) = (
+        repo.to_str().unwrap(),
+        snap.to_str().unwrap(),
+        diff.to_str().unwrap(),
+    );
 
-    let g = stdout(&run(&["gen-repo", repo_s, "--commits", "800", "--branches", "20", "--seed", "9"]));
+    let g = stdout(&run(&[
+        "gen-repo",
+        repo_s,
+        "--commits",
+        "800",
+        "--branches",
+        "20",
+        "--seed",
+        "9",
+    ]));
     assert!(g.contains("commits: 800"), "{g}");
 
     let s = stdout(&run(&["snapshot", repo_s, "-o", snap_s]));
-    for key in ["first row", "total walk", "layout", "bytes per commit", "file size"] {
+    for key in [
+        "first row",
+        "total walk",
+        "layout",
+        "bytes per commit",
+        "file size",
+    ] {
         assert!(s.contains(key), "missing {key:?} in:\n{s}");
     }
     let loaded = Snapshot::load(&snap).unwrap();
@@ -49,13 +68,27 @@ fn generate_snapshot_inspect_bench_and_diff() {
     assert!(d.contains("date"), "{d}");
 
     let i = stdout(&run(&["inspect", snap_s, "--rows", "0..12"]));
-    assert!(i.lines().filter(|l| l.contains('*') || l.contains('M')).count() >= 12, "{i}");
+    assert!(
+        i.lines()
+            .filter(|l| l.contains('*') || l.contains('M'))
+            .count()
+            >= 12,
+        "{i}"
+    );
     assert!(i.contains(&loaded.sha_hex(0)[..7]), "{i}");
 
     let b = stdout(&run(&["bench", repo_s]));
     let json = b.trim();
     assert!(json.starts_with('{') && json.ends_with('}'), "{json}");
-    for key in ["\"commits\":800", "\"first_row_ms\":", "\"walk_ms\":", "\"layout_ms\":", "\"load_ms\":", "\"rows60_median_us\":", "\"max_lanes\":"] {
+    for key in [
+        "\"commits\":800",
+        "\"first_row_ms\":",
+        "\"walk_ms\":",
+        "\"layout_ms\":",
+        "\"load_ms\":",
+        "\"rows60_median_us\":",
+        "\"max_lanes\":",
+    ] {
         assert!(json.contains(key), "missing {key} in {json}");
     }
 
@@ -68,7 +101,10 @@ fn generate_snapshot_inspect_bench_and_diff() {
 
 #[test]
 fn bad_usage_fails_with_a_message() {
-    let out = Command::new(env!("CARGO_BIN_EXE_probe-fixture")).arg("frobnicate").output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_probe-fixture"))
+        .arg("frobnicate")
+        .output()
+        .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("usage"));
 }

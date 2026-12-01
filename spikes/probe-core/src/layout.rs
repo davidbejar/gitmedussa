@@ -59,7 +59,10 @@ impl std::fmt::Display for GraphError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             GraphError::BadParent { row, parent } => {
-                write!(f, "row {row} has parent row {parent}, which is not below it")
+                write!(
+                    f,
+                    "row {row} has parent row {parent}, which is not below it"
+                )
             }
             GraphError::BadOffsets => write!(f, "parent offset table is inconsistent"),
         }
@@ -72,7 +75,10 @@ impl Graph {
     /// Builds a graph from one parent list per row. Duplicate parents of one row are removed
     /// (the first occurrence is kept).
     pub fn from_lists(lists: &[Vec<u32>]) -> Graph {
-        let mut g = Graph { start: Vec::with_capacity(lists.len() + 1), parents: Vec::new() };
+        let mut g = Graph {
+            start: Vec::with_capacity(lists.len() + 1),
+            parents: Vec::new(),
+        };
         g.start.push(0);
         for list in lists {
             g.push_row(list);
@@ -104,7 +110,11 @@ impl Graph {
     /// Checks offsets and that every parent lies below its child and inside the graph.
     pub fn validate(&self) -> Result<(), GraphError> {
         if self.start.is_empty() {
-            return if self.parents.is_empty() { Ok(()) } else { Err(GraphError::BadOffsets) };
+            return if self.parents.is_empty() {
+                Ok(())
+            } else {
+                Err(GraphError::BadOffsets)
+            };
         }
         if self.start[0] != 0 || *self.start.last().unwrap() as usize != self.parents.len() {
             return Err(GraphError::BadOffsets);
@@ -182,7 +192,11 @@ pub struct Edge {
 
 impl Edge {
     fn new(kind: EdgeKind, lane: u16) -> Edge {
-        Edge { kind, lane, color: (lane % LANE_COLORS) as u8 }
+        Edge {
+            kind,
+            lane,
+            color: (lane % LANE_COLORS) as u8,
+        }
     }
 }
 
@@ -409,7 +423,11 @@ impl Layout {
         width_sum: u64,
     ) -> Option<Layout> {
         let rows = lanes.len() as u64;
-        let expected = if interval == 0 { return None } else { rows.div_ceil(interval as u64) };
+        let expected = if interval == 0 {
+            return None;
+        } else {
+            rows.div_ceil(interval as u64)
+        };
         if cp_start.len() as u64 != expected + 1
             || cp_start.first() != Some(&0)
             || *cp_start.last().unwrap() as usize != cp_slots.len()
@@ -417,7 +435,14 @@ impl Layout {
         {
             return None;
         }
-        Some(Layout { lanes, interval, cp_start, cp_slots, width, width_sum })
+        Some(Layout {
+            lanes,
+            interval,
+            cp_start,
+            cp_slots,
+            width,
+            width_sum,
+        })
     }
 
     /// Bytes of heap memory held by this layout.
@@ -430,7 +455,12 @@ impl Layout {
 /// the row's edge segments. Returns the node lane and the row width. This is the only place the
 /// layout rules live; the full pass, the checkpointing pass and window replay all call it, which
 /// is what makes resumed windows identical to a full pass.
-fn step(slots: &mut Vec<u32>, row: u32, parents: &[u32], mut out: Option<&mut Vec<Edge>>) -> (u16, u16) {
+fn step(
+    slots: &mut Vec<u32>,
+    row: u32,
+    parents: &[u32],
+    mut out: Option<&mut Vec<Edge>>,
+) -> (u16, u16) {
     // 1. Node lane: leftmost slot awaiting this row, else leftmost free slot, else a new one.
     let node = match slots.iter().position(|&s| s == row) {
         Some(i) => i,
@@ -440,7 +470,14 @@ fn step(slots: &mut Vec<u32>, row: u32, parents: &[u32], mut out: Option<&mut Ve
     if let Some(out) = out.as_deref_mut() {
         for (i, &s) in slots.iter().enumerate() {
             if s == row {
-                out.push(Edge::new(if i == node { EdgeKind::TopToNode } else { EdgeKind::CurveIn }, i as u16));
+                out.push(Edge::new(
+                    if i == node {
+                        EdgeKind::TopToNode
+                    } else {
+                        EdgeKind::CurveIn
+                    },
+                    i as u16,
+                ));
             } else if s != FREE {
                 out.push(Edge::new(EdgeKind::Vertical, i as u16));
             }
@@ -538,8 +575,18 @@ mod tests {
             rows,
             vec![
                 row(0, true, 2, &[e(NodeToBottom, 0), e(CurveOut, 1)]),
-                row(0, false, 2, &[e(TopToNode, 0), e(Vertical, 1), e(NodeToBottom, 0)]),
-                row(1, false, 2, &[e(Vertical, 0), e(TopToNode, 1), e(NodeToBottom, 1)]),
+                row(
+                    0,
+                    false,
+                    2,
+                    &[e(TopToNode, 0), e(Vertical, 1), e(NodeToBottom, 0)]
+                ),
+                row(
+                    1,
+                    false,
+                    2,
+                    &[e(Vertical, 0), e(TopToNode, 1), e(NodeToBottom, 1)]
+                ),
                 row(0, false, 2, &[e(TopToNode, 0), e(CurveIn, 1)]),
             ]
         );
@@ -552,11 +599,51 @@ mod tests {
         assert_eq!(
             rows,
             vec![
-                row(0, true, 3, &[e(NodeToBottom, 0), e(CurveOut, 1), e(CurveOut, 2)]),
-                row(0, false, 3, &[e(TopToNode, 0), e(Vertical, 1), e(Vertical, 2), e(NodeToBottom, 0)]),
-                row(1, false, 3, &[e(Vertical, 0), e(TopToNode, 1), e(Vertical, 2), e(NodeToBottom, 1)]),
-                row(2, false, 3, &[e(Vertical, 0), e(Vertical, 1), e(TopToNode, 2), e(NodeToBottom, 2)]),
-                row(0, false, 3, &[e(TopToNode, 0), e(CurveIn, 1), e(CurveIn, 2)]),
+                row(
+                    0,
+                    true,
+                    3,
+                    &[e(NodeToBottom, 0), e(CurveOut, 1), e(CurveOut, 2)]
+                ),
+                row(
+                    0,
+                    false,
+                    3,
+                    &[
+                        e(TopToNode, 0),
+                        e(Vertical, 1),
+                        e(Vertical, 2),
+                        e(NodeToBottom, 0)
+                    ]
+                ),
+                row(
+                    1,
+                    false,
+                    3,
+                    &[
+                        e(Vertical, 0),
+                        e(TopToNode, 1),
+                        e(Vertical, 2),
+                        e(NodeToBottom, 1)
+                    ]
+                ),
+                row(
+                    2,
+                    false,
+                    3,
+                    &[
+                        e(Vertical, 0),
+                        e(Vertical, 1),
+                        e(TopToNode, 2),
+                        e(NodeToBottom, 2)
+                    ]
+                ),
+                row(
+                    0,
+                    false,
+                    3,
+                    &[e(TopToNode, 0), e(CurveIn, 1), e(CurveIn, 2)]
+                ),
             ]
         );
     }
@@ -570,9 +657,39 @@ mod tests {
             rows,
             vec![
                 row(0, true, 2, &[e(NodeToBottom, 0), e(CurveOut, 1)]),
-                row(2, true, 3, &[e(Vertical, 0), e(Vertical, 1), e(NodeToBottom, 2), e(CurveOut, 0)]),
-                row(0, false, 3, &[e(TopToNode, 0), e(Vertical, 1), e(Vertical, 2), e(NodeToBottom, 0)]),
-                row(1, false, 3, &[e(Vertical, 0), e(TopToNode, 1), e(CurveIn, 2), e(NodeToBottom, 1)]),
+                row(
+                    2,
+                    true,
+                    3,
+                    &[
+                        e(Vertical, 0),
+                        e(Vertical, 1),
+                        e(NodeToBottom, 2),
+                        e(CurveOut, 0)
+                    ]
+                ),
+                row(
+                    0,
+                    false,
+                    3,
+                    &[
+                        e(TopToNode, 0),
+                        e(Vertical, 1),
+                        e(Vertical, 2),
+                        e(NodeToBottom, 0)
+                    ]
+                ),
+                row(
+                    1,
+                    false,
+                    3,
+                    &[
+                        e(Vertical, 0),
+                        e(TopToNode, 1),
+                        e(CurveIn, 2),
+                        e(NodeToBottom, 1)
+                    ]
+                ),
                 row(0, false, 2, &[e(TopToNode, 0), e(CurveIn, 1)]),
             ]
         );
@@ -583,14 +700,20 @@ mod tests {
         // Two unrelated histories, the second starts after the first ended: lane 0 is reused.
         let g = graph(&[&[1], &[], &[3], &[]]);
         let rows = Layout::full_rows(&g);
-        assert_eq!(rows.iter().map(|r| r.node_lane).collect::<Vec<_>>(), vec![0, 0, 0, 0]);
+        assert_eq!(
+            rows.iter().map(|r| r.node_lane).collect::<Vec<_>>(),
+            vec![0, 0, 0, 0]
+        );
         assert_eq!(rows[1].edges, vec![e(TopToNode, 0)]);
         assert_eq!(rows[2].edges, vec![e(NodeToBottom, 0)]);
 
         // Two interleaved histories: the free lane 0 below row 2 is kept as a hole.
         let g = graph(&[&[2], &[3], &[], &[]]);
         let rows = Layout::full_rows(&g);
-        assert_eq!(rows.iter().map(|r| r.node_lane).collect::<Vec<_>>(), vec![0, 1, 0, 1]);
+        assert_eq!(
+            rows.iter().map(|r| r.node_lane).collect::<Vec<_>>(),
+            vec![0, 1, 0, 1]
+        );
         assert_eq!(rows[2].edges, vec![e(TopToNode, 0), e(Vertical, 1)]);
         assert_eq!(rows[3], row(1, false, 2, &[e(TopToNode, 1)]));
     }
@@ -600,9 +723,18 @@ mod tests {
         // Lane 1 frees at row 3 (a root); the tip at row 4 takes it rather than opening lane 3.
         let g = graph(&[&[5], &[3], &[5], &[], &[5], &[]]);
         let rows = Layout::full_rows(&g);
-        assert_eq!(rows.iter().map(|r| r.node_lane).collect::<Vec<_>>(), vec![0, 1, 2, 1, 1, 0]);
-        assert_eq!(rows[4].edges, vec![e(Vertical, 0), e(Vertical, 2), e(NodeToBottom, 1)]);
-        assert_eq!(rows[5].edges, vec![e(TopToNode, 0), e(CurveIn, 1), e(CurveIn, 2)]);
+        assert_eq!(
+            rows.iter().map(|r| r.node_lane).collect::<Vec<_>>(),
+            vec![0, 1, 2, 1, 1, 0]
+        );
+        assert_eq!(
+            rows[4].edges,
+            vec![e(Vertical, 0), e(Vertical, 2), e(NodeToBottom, 1)]
+        );
+        assert_eq!(
+            rows[5].edges,
+            vec![e(TopToNode, 0), e(CurveIn, 1), e(CurveIn, 2)]
+        );
     }
 
     #[test]
@@ -610,8 +742,29 @@ mod tests {
         // Row 2 ends lane 1 (CurveIn) and opens a lane for parent 4: it must be lane 2, not 1.
         let g = graph(&[&[2], &[2], &[3, 4], &[4], &[]]);
         let rows = Layout::full_rows(&g);
-        assert_eq!(rows[2], row(0, true, 3, &[e(TopToNode, 0), e(CurveIn, 1), e(NodeToBottom, 0), e(CurveOut, 2)]));
-        assert_eq!(rows[3], row(0, false, 3, &[e(TopToNode, 0), e(Vertical, 2), e(NodeToBottom, 0)]));
+        assert_eq!(
+            rows[2],
+            row(
+                0,
+                true,
+                3,
+                &[
+                    e(TopToNode, 0),
+                    e(CurveIn, 1),
+                    e(NodeToBottom, 0),
+                    e(CurveOut, 2)
+                ]
+            )
+        );
+        assert_eq!(
+            rows[3],
+            row(
+                0,
+                false,
+                3,
+                &[e(TopToNode, 0), e(Vertical, 2), e(NodeToBottom, 0)]
+            )
+        );
         assert_eq!(rows[4], row(0, false, 3, &[e(TopToNode, 0), e(CurveIn, 2)]));
     }
 
@@ -619,7 +772,15 @@ mod tests {
     fn merge_into_a_parent_already_awaited_joins_that_lane() {
         let g = graph(&[&[2], &[3, 2], &[3], &[]]);
         let rows = Layout::full_rows(&g);
-        assert_eq!(rows[1], row(1, true, 2, &[e(Vertical, 0), e(NodeToBottom, 1), e(CurveOut, 0)]));
+        assert_eq!(
+            rows[1],
+            row(
+                1,
+                true,
+                2,
+                &[e(Vertical, 0), e(NodeToBottom, 1), e(CurveOut, 0)]
+            )
+        );
     }
 
     #[test]
@@ -653,11 +814,23 @@ mod tests {
 
     #[test]
     fn graph_validation_rejects_parents_above_children() {
-        let g = Graph { start: vec![0, 1, 1], parents: vec![0] };
-        assert_eq!(g.validate(), Err(GraphError::BadParent { row: 0, parent: 0 }));
-        let g = Graph { start: vec![0, 1, 1], parents: vec![5] };
+        let g = Graph {
+            start: vec![0, 1, 1],
+            parents: vec![0],
+        };
+        assert_eq!(
+            g.validate(),
+            Err(GraphError::BadParent { row: 0, parent: 0 })
+        );
+        let g = Graph {
+            start: vec![0, 1, 1],
+            parents: vec![5],
+        };
         assert!(g.validate().is_err());
-        let g = Graph { start: vec![0, 2, 1], parents: vec![1] };
+        let g = Graph {
+            start: vec![0, 2, 1],
+            parents: vec![1],
+        };
         assert_eq!(g.validate(), Err(GraphError::BadOffsets));
     }
 
@@ -679,7 +852,11 @@ mod tests {
         let layout = Layout::compute(&g, 2);
         for a in 0..=5u32 {
             for b in a..=5u32 {
-                assert_eq!(layout.window(&g, a..b), full[a as usize..b as usize].to_vec(), "{a}..{b}");
+                assert_eq!(
+                    layout.window(&g, a..b),
+                    full[a as usize..b as usize].to_vec(),
+                    "{a}..{b}"
+                );
             }
         }
         // Out-of-range windows are clamped.
@@ -694,7 +871,13 @@ mod tests {
         for r in 0..n {
             let mut ps = Vec::new();
             if r + 1 < n && !rng.chance(0.03) {
-                let k = if rng.chance(0.8) { 1 } else if rng.chance(0.8) { 2 } else { rng.range(3, 5) };
+                let k = if rng.chance(0.8) {
+                    1
+                } else if rng.chance(0.8) {
+                    2
+                } else {
+                    rng.range(3, 5)
+                };
                 for _ in 0..k {
                     let max_gap = if rng.chance(0.9) { 6 } else { 300 };
                     let gap = rng.range(1, max_gap) as u32;
@@ -738,8 +921,14 @@ mod tests {
             let mut prev_bottom: Vec<u16> = Vec::new();
             for (i, r) in rows.iter().enumerate() {
                 let (top, bottom) = sides(r);
-                assert_eq!(top, prev_bottom, "row {i}: top side does not continue the row above");
-                assert!(r.edges.iter().all(|e| e.lane < r.width), "row {i}: edge outside width");
+                assert_eq!(
+                    top, prev_bottom,
+                    "row {i}: top side does not continue the row above"
+                );
+                assert!(
+                    r.edges.iter().all(|e| e.lane < r.width),
+                    "row {i}: edge outside width"
+                );
                 assert!(r.node_lane < r.width);
                 prev_bottom = bottom;
             }
@@ -756,8 +945,14 @@ mod tests {
             let full = Layout::full_rows(&g);
             let interval = *rng.pick(&[1u32, 2, 7, 64, 1024]);
             let layout = Layout::compute(&g, interval);
-            assert_eq!(layout.lanes(), full.iter().map(|r| r.node_lane).collect::<Vec<_>>());
-            assert_eq!(layout.width(), full.iter().map(|r| r.width).max().unwrap_or(0));
+            assert_eq!(
+                layout.lanes(),
+                full.iter().map(|r| r.node_lane).collect::<Vec<_>>()
+            );
+            assert_eq!(
+                layout.width(),
+                full.iter().map(|r| r.width).max().unwrap_or(0)
+            );
             let mut buf = WindowBuf::default();
             for _ in 0..25 {
                 let a = rng.below(n as u64 + 1) as u32;
@@ -767,8 +962,20 @@ mod tests {
                 for (i, want) in full[a as usize..b as usize].iter().enumerate() {
                     let got = buf.rows[i];
                     assert_eq!(
-                        (got.node_lane, got.node_color, got.is_merge, got.width, buf.edges_of(i)),
-                        (want.node_lane, want.node_color, want.is_merge, want.width, &want.edges[..]),
+                        (
+                            got.node_lane,
+                            got.node_color,
+                            got.is_merge,
+                            got.width,
+                            buf.edges_of(i)
+                        ),
+                        (
+                            want.node_lane,
+                            want.node_color,
+                            want.is_merge,
+                            want.width,
+                            &want.edges[..]
+                        ),
                         "round {round}, interval {interval}, window {a}..{b}, row {}",
                         a as usize + i
                     );

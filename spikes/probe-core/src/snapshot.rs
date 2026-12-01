@@ -87,7 +87,9 @@ impl fmt::Display for SnapshotError {
                 write!(f, "snapshot format version {v} is not supported (this build reads {FORMAT_VERSION})")
             }
             SnapshotError::Truncated => write!(f, "snapshot file is truncated"),
-            SnapshotError::TrailingBytes => write!(f, "snapshot file has unexpected trailing bytes"),
+            SnapshotError::TrailingBytes => {
+                write!(f, "snapshot file has unexpected trailing bytes")
+            }
             SnapshotError::Corrupt(what) => write!(f, "snapshot file is corrupt: {what}"),
         }
     }
@@ -161,7 +163,11 @@ impl SnapshotBuilder {
         }
         let row = self.ids.len() as u32;
         if let Some(first) = self.ids.first() {
-            assert_eq!(first.as_bytes().len(), record.id.as_bytes().len(), "mixed object id lengths");
+            assert_eq!(
+                first.as_bytes().len(),
+                record.id.as_bytes().len(),
+                "mixed object id lengths"
+            );
         }
         self.index.insert(record.id, row);
         self.ids.push(record.id);
@@ -222,7 +228,8 @@ impl SnapshotBuilder {
         let mut rows: Vec<u32> = Vec::new();
         for row in 0..n {
             rows.clear();
-            let ps = &self.parent_ids[self.parent_start[row] as usize..self.parent_start[row + 1] as usize];
+            let ps = &self.parent_ids
+                [self.parent_start[row] as usize..self.parent_start[row + 1] as usize];
             for p in ps {
                 match self.index.get(p) {
                     Some(&pr) if pr as usize > row => rows.push(pr),
@@ -301,7 +308,9 @@ impl SnapshotBuilder {
 }
 
 /// Turns the refs of one commit into ordered chips `(kind, flags, name)`.
-fn chips_for_row<'a>(refs: impl Iterator<Item = &'a crate::history::RefName>) -> Vec<(ChipKind, u8, String)> {
+fn chips_for_row<'a>(
+    refs: impl Iterator<Item = &'a crate::history::RefName>,
+) -> Vec<(ChipKind, u8, String)> {
     let mut head = false;
     let mut locals: Vec<(String, u8)> = Vec::new();
     let mut remotes: Vec<String> = Vec::new();
@@ -309,7 +318,9 @@ fn chips_for_row<'a>(refs: impl Iterator<Item = &'a crate::history::RefName>) ->
     for r in refs {
         match r.kind {
             RefKind::DetachedHead => head = true,
-            RefKind::LocalBranch => locals.push((r.name.clone(), if r.is_head { FLAG_HEAD } else { 0 })),
+            RefKind::LocalBranch => {
+                locals.push((r.name.clone(), if r.is_head { FLAG_HEAD } else { 0 }))
+            }
             RefKind::RemoteBranch => remotes.push(r.name.clone()),
             RefKind::Tag => tags.push(r.name.clone()),
         }
@@ -324,7 +335,11 @@ fn chips_for_row<'a>(refs: impl Iterator<Item = &'a crate::history::RefName>) ->
             None => true,
         }
     });
-    locals.sort_by(|a, b| (b.1 & FLAG_HEAD).cmp(&(a.1 & FLAG_HEAD)).then_with(|| a.0.cmp(&b.0)));
+    locals.sort_by(|a, b| {
+        (b.1 & FLAG_HEAD)
+            .cmp(&(a.1 & FLAG_HEAD))
+            .then_with(|| a.0.cmp(&b.0))
+    });
     locals.dedup_by(|a, b| a.0 == b.0);
     remotes.sort();
     remotes.dedup();
@@ -476,7 +491,8 @@ impl Snapshot {
         let flags = self.chip_flags[i];
         RefChip {
             kind: ChipKind::from_u8(self.chip_kind[i]).unwrap_or(ChipKind::Branch),
-            name: &self.chip_names[self.chip_name_start[i] as usize..self.chip_name_start[i + 1] as usize],
+            name: &self.chip_names
+                [self.chip_name_start[i] as usize..self.chip_name_start[i + 1] as usize],
             is_head: flags & FLAG_HEAD != 0,
             on_remote: flags & FLAG_ON_REMOTE != 0,
         }
@@ -520,7 +536,10 @@ impl Snapshot {
 
     /// Heap bytes of the text arenas (subjects, author names and emails, chip names, initials).
     pub fn text_bytes(&self) -> usize {
-        self.subjects.capacity() + self.author_text.capacity() + self.chip_names.capacity() + self.initials.capacity()
+        self.subjects.capacity()
+            + self.author_text.capacity()
+            + self.chip_names.capacity()
+            + self.initials.capacity()
     }
 
     /// Heap bytes of everything except the text arenas.
@@ -624,8 +643,17 @@ impl Snapshot {
         if hash_len != 20 && hash_len != 32 {
             return Err(Corrupt("object id length"));
         }
-        let (n, np, na, nc, ns, nat, ncn, interval, ncs) =
-            (h(16), h(20), h(24), h(28), h(32), h(36), h(40), h(44), h(48));
+        let (n, np, na, nc, ns, nat, ncn, interval, ncs) = (
+            h(16),
+            h(20),
+            h(24),
+            h(28),
+            h(32),
+            h(36),
+            h(40),
+            h(44),
+            h(48),
+        );
         if interval == 0 {
             return Err(Corrupt("checkpoint interval"));
         }
@@ -654,17 +682,40 @@ impl Snapshot {
         if (bytes.len() as u64) > expected {
             return Err(SnapshotError::TrailingBytes);
         }
-        let (n, np, na, nc, ns, nat, ncn, ncs) =
-            (n as usize, np as usize, na as usize, nc as usize, ns as usize, nat as usize, ncn as usize, ncs as usize);
+        let (n, np, na, nc, ns, nat, ncn, ncs) = (
+            n as usize,
+            np as usize,
+            na as usize,
+            nc as usize,
+            ns as usize,
+            nat as usize,
+            ncn as usize,
+            ncs as usize,
+        );
 
-        let mut r = Reader { bytes, pos: HEADER_LEN };
+        let mut r = Reader {
+            bytes,
+            pos: HEADER_LEN,
+        };
         let ids = r.take(n * hash_len as usize).to_vec();
         let parent_start = r.u32s(n + 1);
         let parents = r.u32s(np);
         let author_of = r.u32s(n);
-        let time: Vec<i64> = r.take(n * 8).chunks_exact(8).map(|c| i64::from_le_bytes(c.try_into().unwrap())).collect();
-        let tz: Vec<i16> = r.take(n * 2).chunks_exact(2).map(|c| i16::from_le_bytes(c.try_into().unwrap())).collect();
-        let lanes: Vec<u16> = r.take(n * 2).chunks_exact(2).map(|c| u16::from_le_bytes(c.try_into().unwrap())).collect();
+        let time: Vec<i64> = r
+            .take(n * 8)
+            .chunks_exact(8)
+            .map(|c| i64::from_le_bytes(c.try_into().unwrap()))
+            .collect();
+        let tz: Vec<i16> = r
+            .take(n * 2)
+            .chunks_exact(2)
+            .map(|c| i16::from_le_bytes(c.try_into().unwrap()))
+            .collect();
+        let lanes: Vec<u16> = r
+            .take(n * 2)
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes(c.try_into().unwrap()))
+            .collect();
         let subject_start = r.u32s(n + 1);
         let subjects = r.text(ns).ok_or(Corrupt("subject text is not UTF-8"))?;
         let author_start = r.u32s(2 * na + 1);
@@ -678,7 +729,8 @@ impl Snapshot {
         let cp_slots = r.u32s(ncs);
         debug_assert_eq!(r.pos, bytes.len());
 
-        let graph = Graph::from_parts(parent_start, parents).map_err(|_| Corrupt("parent links"))?;
+        let graph =
+            Graph::from_parts(parent_start, parents).map_err(|_| Corrupt("parent links"))?;
         if graph.len() != n {
             return Err(Corrupt("parent offsets"));
         }
@@ -697,8 +749,9 @@ impl Snapshot {
         if lanes.iter().any(|&l| l >= width) {
             return Err(Corrupt("lane outside the stored width"));
         }
-        let layout = Layout::from_parts(lanes, interval as u32, cp_start, cp_slots, width, width_sum)
-            .ok_or(Corrupt("layout checkpoints"))?;
+        let layout =
+            Layout::from_parts(lanes, interval as u32, cp_start, cp_slots, width, width_sum)
+                .ok_or(Corrupt("layout checkpoints"))?;
 
         let mut snap = Snapshot {
             hash_len,
@@ -778,7 +831,9 @@ fn check_offsets(offsets: &[u32], text: &str) -> Option<()> {
     if offsets.first() != Some(&0) || *offsets.last()? as usize != text.len() {
         return None;
     }
-    if offsets.windows(2).any(|w| w[0] > w[1]) || offsets.iter().any(|&o| !text.is_char_boundary(o as usize)) {
+    if offsets.windows(2).any(|w| w[0] > w[1])
+        || offsets.iter().any(|&o| !text.is_char_boundary(o as usize))
+    {
         return None;
     }
     Some(())
@@ -797,7 +852,10 @@ impl<'a> Reader<'a> {
     }
 
     fn u32s(&mut self, count: usize) -> Vec<u32> {
-        self.take(count * 4).chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect()
+        self.take(count * 4)
+            .chunks_exact(4)
+            .map(|c| u32::from_le_bytes(c.try_into().unwrap()))
+            .collect()
     }
 
     fn text(&mut self, len: usize) -> Option<String> {
@@ -829,17 +887,34 @@ pub(crate) mod tests {
 
     /// A small history: merge, branch, tags, a remote, unusual text.
     pub(crate) fn sample() -> Snapshot {
-        let mut r0 = rec(0, &[1, 2], "Ada Lovelace", "Merge branch 'feature' into main");
+        let mut r0 = rec(
+            0,
+            &[1, 2],
+            "Ada Lovelace",
+            "Merge branch 'feature' into main",
+        );
         r0.refs = vec![
-            RefName { kind: RefKind::LocalBranch, name: "main".into(), is_head: true },
+            RefName {
+                kind: RefKind::LocalBranch,
+                name: "main".into(),
+                is_head: true,
+            },
             RefName::new(RefKind::RemoteBranch, "origin/main"),
             RefName::new(RefKind::Tag, "v2.0"),
         ];
-        let r1 = rec(1, &[3], "Grace Hopper", "Fix the parser \u{fffd} for caf\u{e9} input");
+        let r1 = rec(
+            1,
+            &[3],
+            "Grace Hopper",
+            "Fix the parser \u{fffd} for caf\u{e9} input",
+        );
         let mut r2 = rec(2, &[3], "Ada Lovelace", "Add feature");
         r2.refs = vec![RefName::new(RefKind::LocalBranch, "feature")];
         let mut r3 = rec(3, &[], "Zoë Ångström-Øberg", "Initial commit");
-        r3.refs = vec![RefName::new(RefKind::Tag, "v1.0"), RefName::new(RefKind::DetachedHead, "HEAD")];
+        r3.refs = vec![
+            RefName::new(RefKind::Tag, "v1.0"),
+            RefName::new(RefKind::DetachedHead, "HEAD"),
+        ];
         Snapshot::from_records([r0, r1, r2, r3])
     }
 
@@ -880,28 +955,43 @@ pub(crate) mod tests {
             RefName::new(RefKind::Tag, "v1"),
             RefName::new(RefKind::RemoteBranch, "origin/main"),
             RefName::new(RefKind::LocalBranch, "zeta"),
-            RefName { kind: RefKind::LocalBranch, name: "main".into(), is_head: true },
+            RefName {
+                kind: RefKind::LocalBranch,
+                name: "main".into(),
+                is_head: true,
+            },
             RefName::new(RefKind::LocalBranch, "feature"),
             RefName::new(RefKind::RemoteBranch, "upstream/main"),
             RefName::new(RefKind::RemoteBranch, "origin/feature-x"),
             RefName::new(RefKind::Tag, "v0"),
         ];
         let s = Snapshot::from_records([r]);
-        let chips: Vec<_> = s.chips(0).map(|c| (c.kind, c.name.to_string(), c.is_head, c.on_remote)).collect();
+        let chips: Vec<_> = s
+            .chips(0)
+            .map(|c| (c.kind, c.name.to_string(), c.is_head, c.on_remote))
+            .collect();
         assert_eq!(
             chips,
             vec![
                 (ChipKind::Branch, "main".to_string(), true, true),
                 (ChipKind::Branch, "feature".to_string(), false, false),
                 (ChipKind::Branch, "zeta".to_string(), false, false),
-                (ChipKind::Remote, "origin/feature-x".to_string(), false, false),
+                (
+                    ChipKind::Remote,
+                    "origin/feature-x".to_string(),
+                    false,
+                    false
+                ),
                 (ChipKind::Tag, "v0".to_string(), false, false),
                 (ChipKind::Tag, "v1".to_string(), false, false),
             ]
         );
         let s = sample();
         let chips: Vec<_> = s.chips(3).map(|c| (c.kind, c.name)).collect();
-        assert_eq!(chips, vec![(ChipKind::Head, "HEAD"), (ChipKind::Tag, "v1.0")]);
+        assert_eq!(
+            chips,
+            vec![(ChipKind::Head, "HEAD"), (ChipKind::Tag, "v1.0")]
+        );
         assert_eq!(s.chips(1).count(), 0);
         assert_eq!(s.chip_count(), 5);
     }
@@ -957,22 +1047,42 @@ pub(crate) mod tests {
         let bytes = sample().to_bytes();
         let mut bad = bytes.clone();
         bad[0] = b'X';
-        assert!(matches!(Snapshot::from_bytes(&bad), Err(SnapshotError::BadMagic)));
+        assert!(matches!(
+            Snapshot::from_bytes(&bad),
+            Err(SnapshotError::BadMagic)
+        ));
         for v in [0u32, 2, 99] {
             let mut old = bytes.clone();
             old[8..12].copy_from_slice(&v.to_le_bytes());
-            assert!(matches!(Snapshot::from_bytes(&old), Err(SnapshotError::UnsupportedVersion(x)) if x == v));
+            assert!(
+                matches!(Snapshot::from_bytes(&old), Err(SnapshotError::UnsupportedVersion(x)) if x == v)
+            );
         }
-        assert!(matches!(Snapshot::from_bytes(&bytes[..10]), Err(SnapshotError::Truncated)));
+        assert!(matches!(
+            Snapshot::from_bytes(&bytes[..10]),
+            Err(SnapshotError::Truncated)
+        ));
         for cut in [HEADER_LEN, HEADER_LEN + 7, bytes.len() - 1] {
-            assert!(matches!(Snapshot::from_bytes(&bytes[..cut]), Err(SnapshotError::Truncated)), "cut {cut}");
+            assert!(
+                matches!(
+                    Snapshot::from_bytes(&bytes[..cut]),
+                    Err(SnapshotError::Truncated)
+                ),
+                "cut {cut}"
+            );
         }
         let mut long = bytes.clone();
         long.push(0);
-        assert!(matches!(Snapshot::from_bytes(&long), Err(SnapshotError::TrailingBytes)));
+        assert!(matches!(
+            Snapshot::from_bytes(&long),
+            Err(SnapshotError::TrailingBytes)
+        ));
         let mut hl = bytes.clone();
         hl[12] = 21;
-        assert!(matches!(Snapshot::from_bytes(&hl), Err(SnapshotError::Corrupt(_))));
+        assert!(matches!(
+            Snapshot::from_bytes(&hl),
+            Err(SnapshotError::Corrupt(_))
+        ));
     }
 
     #[test]
@@ -980,29 +1090,45 @@ pub(crate) mod tests {
         // A parent above its child.
         let mut s = sample();
         s.graph = Graph::from_lists(&[vec![1, 2], vec![0], vec![3], vec![]]);
-        assert!(matches!(Snapshot::from_bytes(&s.to_bytes()), Err(SnapshotError::Corrupt(_))));
+        assert!(matches!(
+            Snapshot::from_bytes(&s.to_bytes()),
+            Err(SnapshotError::Corrupt(_))
+        ));
         // Invalid UTF-8 in the subject arena.
         let s = sample();
         let mut bytes = s.to_bytes();
         let at = find(&bytes, b"Initial commit");
         bytes[at] = 0xFF;
-        assert!(matches!(Snapshot::from_bytes(&bytes), Err(SnapshotError::Corrupt(_))));
+        assert!(matches!(
+            Snapshot::from_bytes(&bytes),
+            Err(SnapshotError::Corrupt(_))
+        ));
         // Author index out of range.
         let mut s = sample();
         s.author_of[1] = 99;
-        assert!(matches!(Snapshot::from_bytes(&s.to_bytes()), Err(SnapshotError::Corrupt(_))));
+        assert!(matches!(
+            Snapshot::from_bytes(&s.to_bytes()),
+            Err(SnapshotError::Corrupt(_))
+        ));
         // Chip on a row that does not exist.
         let mut s = sample();
         *s.chip_row.last_mut().unwrap() = 50;
-        assert!(matches!(Snapshot::from_bytes(&s.to_bytes()), Err(SnapshotError::Corrupt(_))));
+        assert!(matches!(
+            Snapshot::from_bytes(&s.to_bytes()),
+            Err(SnapshotError::Corrupt(_))
+        ));
         // Lane outside the stored width.
         let mut s = sample();
         let (st, sl) = s.layout.checkpoint_parts();
         let (st, sl) = (st.to_vec(), sl.to_vec());
         let mut lanes = s.layout.lanes().to_vec();
         lanes[2] = 40;
-        s.layout = Layout::from_parts(lanes, s.layout.interval(), st, sl, s.layout.width(), 8).unwrap();
-        assert!(matches!(Snapshot::from_bytes(&s.to_bytes()), Err(SnapshotError::Corrupt(_))));
+        s.layout =
+            Layout::from_parts(lanes, s.layout.interval(), st, sl, s.layout.width(), 8).unwrap();
+        assert!(matches!(
+            Snapshot::from_bytes(&s.to_bytes()),
+            Err(SnapshotError::Corrupt(_))
+        ));
     }
 
     fn find(hay: &[u8], needle: &[u8]) -> usize {
@@ -1020,7 +1146,12 @@ pub(crate) mod tests {
             if i % 7 == 0 && i + 5 < n {
                 ps.push(i + 5);
             }
-            rec(i, &ps, ["A B", "C D", "E F"][i as usize % 3], "Some subject line of typical length here")
+            rec(
+                i,
+                &ps,
+                ["A B", "C D", "E F"][i as usize % 3],
+                "Some subject line of typical length here",
+            )
         });
         let s = Snapshot::from_records(records);
         let per_commit = s.heap_bytes_without_text() as f64 / n as f64;

@@ -51,7 +51,10 @@ struct Args {
 
 impl Args {
     fn parse(args: &[String], with_value: &[&str]) -> Result<Args, String> {
-        let mut a = Args { positional: Vec::new(), named: Vec::new() };
+        let mut a = Args {
+            positional: Vec::new(),
+            named: Vec::new(),
+        };
         let mut it = args.iter();
         while let Some(x) = it.next() {
             if x.starts_with('-') {
@@ -69,7 +72,11 @@ impl Args {
     }
 
     fn check(&self, allowed: &[&str], positionals: usize) -> Result<(), String> {
-        if let Some((k, _)) = self.named.iter().find(|(k, _)| !allowed.contains(&k.as_str())) {
+        if let Some((k, _)) = self
+            .named
+            .iter()
+            .find(|(k, _)| !allowed.contains(&k.as_str()))
+        {
             return Err(format!("unknown option {k}"));
         }
         if self.positional.len() != positionals {
@@ -83,11 +90,19 @@ impl Args {
     }
 
     fn value(&self, k: &str) -> Option<&str> {
-        self.named.iter().rev().find(|(n, _)| n == k).and_then(|(_, v)| v.as_deref())
+        self.named
+            .iter()
+            .rev()
+            .find(|(n, _)| n == k)
+            .and_then(|(_, v)| v.as_deref())
     }
 
     fn values(&self, k: &str) -> Vec<String> {
-        self.named.iter().filter(|(n, _)| n == k).filter_map(|(_, v)| v.clone()).collect()
+        self.named
+            .iter()
+            .filter(|(n, _)| n == k)
+            .filter_map(|(_, v)| v.clone())
+            .collect()
     }
 
     fn num<T: std::str::FromStr>(&self, k: &str, default: T) -> Result<T, String> {
@@ -104,7 +119,16 @@ fn ms(d: Duration) -> f64 {
 
 fn gen_repo(args: &[String]) -> Result<(), String> {
     let a = Args::parse(args, &["--commits", "--branches", "--tags", "--seed"])?;
-    a.check(&["--commits", "--branches", "--tags", "--seed", "--no-commit-graph"], 1)?;
+    a.check(
+        &[
+            "--commits",
+            "--branches",
+            "--tags",
+            "--seed",
+            "--no-commit-graph",
+        ],
+        1,
+    )?;
     let d = GenOptions::default();
     let opts = GenOptions {
         commits: a.num("--commits", d.commits)?,
@@ -115,7 +139,10 @@ fn gen_repo(args: &[String]) -> Result<(), String> {
         ..d
     };
     if !(300..=500).contains(&opts.branches) {
-        eprintln!("note: {} branches is outside the 300 to 500 design range", opts.branches);
+        eprintln!(
+            "note: {} branches is outside the 300 to 500 design range",
+            opts.branches
+        );
     }
     let dir = PathBuf::from(&a.positional[0]);
     let r = generate_repo(&dir, &opts).map_err(|e| e.to_string())?;
@@ -125,7 +152,10 @@ fn gen_repo(args: &[String]) -> Result<(), String> {
     println!("commits: {}", s.commits);
     println!("merges: {} (octopus: {})", s.merges, s.octopus);
     println!("roots: {}", s.roots);
-    println!("local branches: {} (never merged: {})", s.branches, s.unmerged_branches);
+    println!(
+        "local branches: {} (never merged: {})",
+        s.branches, s.unmerged_branches
+    );
     println!("remote branches: {}", s.remote_branches);
     println!("tags: {}", s.tags);
     println!("import time: {:.0} ms", ms(r.import));
@@ -139,16 +169,23 @@ fn gen_repo(args: &[String]) -> Result<(), String> {
 
 fn walk_options(a: &Args) -> WalkOptions {
     WalkOptions {
-        order: if a.flag("--date-order") { WalkOrder::Date } else { WalkOrder::Topo },
+        order: if a.flag("--date-order") {
+            WalkOrder::Date
+        } else {
+            WalkOrder::Topo
+        },
         config: a.values("--config"),
         ..WalkOptions::default()
     }
 }
 
 fn has_commit_graph(repo: &Path) -> bool {
-    [repo.join(".git").join("objects").join("info"), repo.join("objects").join("info")]
-        .iter()
-        .any(|info| info.join("commit-graph").exists() || info.join("commit-graphs").exists())
+    [
+        repo.join(".git").join("objects").join("info"),
+        repo.join("objects").join("info"),
+    ]
+    .iter()
+    .any(|info| info.join("commit-graph").exists() || info.join("commit-graphs").exists())
 }
 
 fn snapshot(args: &[String]) -> Result<(), String> {
@@ -160,23 +197,43 @@ fn snapshot(args: &[String]) -> Result<(), String> {
     let interval = a.num("--interval", DEFAULT_CHECKPOINT_INTERVAL)?;
     let (snap, stats) = load_snapshot(&repo, &opts, interval).map_err(|e| e.to_string())?;
     let t = Instant::now();
-    snap.save(out).map_err(|e| format!("cannot write {out}: {e}"))?;
+    snap.save(out)
+        .map_err(|e| format!("cannot write {out}: {e}"))?;
     let save = t.elapsed();
     let size = std::fs::metadata(out).map(|m| m.len()).unwrap_or(0);
     let n = snap.row_count().max(1) as f64;
-    println!("repository: {} (commit-graph file: {})", repo.display(), if has_commit_graph(&repo) { "yes" } else { "no" });
-    println!("order: {}", if opts.order == WalkOrder::Date { "date" } else { "topo" });
+    println!(
+        "repository: {} (commit-graph file: {})",
+        repo.display(),
+        if has_commit_graph(&repo) { "yes" } else { "no" }
+    );
+    println!(
+        "order: {}",
+        if opts.order == WalkOrder::Date {
+            "date"
+        } else {
+            "topo"
+        }
+    );
     println!("commits: {}", snap.row_count());
     println!("ref chips: {}", snap.chip_count());
     println!("authors: {}", snap.author_count());
     print_load(&stats);
-    println!("lane width: max {} lanes, mean {:.1}", snap.lane_width(), snap.layout().mean_width());
+    println!(
+        "lane width: max {} lanes, mean {:.1}",
+        snap.lane_width(),
+        snap.layout().mean_width()
+    );
     println!(
         "bytes per commit in memory: {:.1} without text, {:.1} with text",
         snap.heap_bytes_without_text() as f64 / n,
         snap.heap_bytes() as f64 / n
     );
-    println!("snapshot file size: {size} bytes ({:.1} bytes per commit), written in {:.1} ms", size as f64 / n, ms(save));
+    println!(
+        "snapshot file size: {size} bytes ({:.1} bytes per commit), written in {:.1} ms",
+        size as f64 / n,
+        ms(save)
+    );
     println!("snapshot: {out}");
     Ok(())
 }
@@ -187,12 +244,17 @@ fn print_load(s: &LoadStats) {
         None => println!("time to first row: (no commits)"),
     }
     println!("total walk: {:.1} ms", ms(s.walk));
-    println!("build (resolve parents, chips, layout): {:.1} ms", ms(s.build));
+    println!(
+        "build (resolve parents, chips, layout): {:.1} ms",
+        ms(s.build)
+    );
     println!("layout: {:.1} ms", ms(s.layout));
 }
 
 fn parse_range(s: &str) -> Result<std::ops::Range<u32>, String> {
-    let (a, b) = s.split_once("..").ok_or_else(|| format!("bad range {s}, expected A..B"))?;
+    let (a, b) = s
+        .split_once("..")
+        .ok_or_else(|| format!("bad range {s}, expected A..B"))?;
     let a: u32 = a.parse().map_err(|_| format!("bad range {s}"))?;
     let b: u32 = b.parse().map_err(|_| format!("bad range {s}"))?;
     Ok(a..b)
@@ -219,7 +281,9 @@ fn ascii_graph(row: &Row<'_>, lanes: usize) -> String {
     for e in row.edges {
         let l = e.lane as usize;
         match e.kind {
-            EdgeKind::Vertical | EdgeKind::TopToNode | EdgeKind::NodeToBottom => put(l * 2, b'|', 2, &mut cells),
+            EdgeKind::Vertical | EdgeKind::TopToNode | EdgeKind::NodeToBottom => {
+                put(l * 2, b'|', 2, &mut cells)
+            }
             EdgeKind::CurveIn | EdgeKind::CurveOut => {
                 let (lo, hi) = (l.min(node), l.max(node));
                 for c in lo * 2 + 1..hi * 2 {
@@ -230,7 +294,12 @@ fn ascii_graph(row: &Row<'_>, lanes: usize) -> String {
             }
         }
     }
-    put(node * 2, if row.is_merge { b'M' } else { b'*' }, 4, &mut cells);
+    put(
+        node * 2,
+        if row.is_merge { b'M' } else { b'*' },
+        4,
+        &mut cells,
+    );
     let mut s = String::from_utf8(cells).unwrap();
     if node >= lanes {
         // The node is beyond the drawn lanes: say where it is.
@@ -244,7 +313,12 @@ fn chip_text(row: &Row<'_>) -> String {
     for c in row.refs {
         let mark = match c.kind {
             ChipKind::Head => "HEAD".to_string(),
-            ChipKind::Branch => format!("{}{}{}", if c.is_head { "*" } else { "" }, c.name, if c.on_remote { " (+origin)" } else { "" }),
+            ChipKind::Branch => format!(
+                "{}{}{}",
+                if c.is_head { "*" } else { "" },
+                c.name,
+                if c.on_remote { " (+origin)" } else { "" }
+            ),
             ChipKind::Remote => c.name.to_string(),
             ChipKind::Tag => format!("tag: {}", c.name),
         };
@@ -265,7 +339,11 @@ fn inspect(args: &[String]) -> Result<(), String> {
     };
     let max_lanes: usize = a.num("--max-lanes", 40)?;
     let opts = RowOptions {
-        date_style: if a.flag("--absolute") { DateStyle::Absolute } else { DateStyle::Relative },
+        date_style: if a.flag("--absolute") {
+            DateStyle::Absolute
+        } else {
+            DateStyle::Relative
+        },
         now: None,
     };
     let rows = snap.rows(range, &opts);
@@ -277,7 +355,11 @@ fn inspect(args: &[String]) -> Result<(), String> {
         snap.layout().mean_width(),
         rows.range(),
         rows.max_width(),
-        if (rows.max_width() as usize) > max_lanes { format!(", drawing the first {max_lanes}") } else { String::new() }
+        if (rows.max_width() as usize) > max_lanes {
+            format!(", drawing the first {max_lanes}")
+        } else {
+            String::new()
+        }
     );
     for r in rows.iter() {
         println!(
@@ -311,9 +393,17 @@ fn gen_diff(args: &[String]) -> Result<(), String> {
     let text = generate_diff(a.num("--seed", 1)?, a.num("--lines", DEFAULT_DIFF_LINES)?);
     std::fs::write(out, &text).map_err(|e| format!("cannot write {out}: {e}"))?;
     let d = Diff::parse(text).map_err(|e| e.to_string())?;
-    let longest = (0..d.len()).map(|i| d.line_text(i).len()).max().unwrap_or(0);
+    let longest = (0..d.len())
+        .map(|i| d.line_text(i).len())
+        .max()
+        .unwrap_or(0);
     println!("diff: {out}");
-    println!("lines: {}, files: {}, bytes: {}, longest line: {longest} bytes", d.len(), d.files().len(), d.text().len());
+    println!(
+        "lines: {}, files: {}, bytes: {}, longest line: {longest} bytes",
+        d.len(),
+        d.files().len(),
+        d.text().len()
+    );
     Ok(())
 }
 
@@ -337,7 +427,8 @@ fn bench(args: &[String]) -> Result<(), String> {
         .unwrap_or_default();
 
     let (built, stats) = load_snapshot(&repo, &opts, interval).map_err(|e| e.to_string())?;
-    let file = std::env::temp_dir().join(format!("probe-fixture-bench-{}.snap", std::process::id()));
+    let file =
+        std::env::temp_dir().join(format!("probe-fixture-bench-{}.snap", std::process::id()));
     let t = Instant::now();
     built.save(&file).map_err(|e| e.to_string())?;
     let save = t.elapsed();
@@ -375,7 +466,8 @@ fn bench(args: &[String]) -> Result<(), String> {
     let (mut widest, mut widest_w) = (0u32, 0u16);
     let mut c = 0;
     while c < n {
-        snap.layout().window_into(snap.graph(), c..(c + 4096).min(n), &mut buf);
+        snap.layout()
+            .window_into(snap.graph(), c..(c + 4096).min(n), &mut buf);
         for (i, r) in buf.rows.iter().enumerate() {
             if r.width > widest_w {
                 (widest, widest_w) = (c + i as u32, r.width);
@@ -411,7 +503,11 @@ fn bench(args: &[String]) -> Result<(), String> {
     }
     let (rmin, rmed, rp95, rmax) = summary(reused);
     let (_, fmed, _, _) = summary(fresh);
-    let bmed = if boundary.is_empty() { 0.0 } else { summary(boundary).1 };
+    let bmed = if boundary.is_empty() {
+        0.0
+    } else {
+        summary(boundary).1
+    };
     let probe = snap.sha_hex(n.saturating_sub(1).min(n / 2));
     let t = Instant::now();
     let found = snap.find_by_sha_prefix(&probe[..7]);
@@ -429,19 +525,42 @@ fn bench(args: &[String]) -> Result<(), String> {
     };
     let q = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
     field("git", q(&git_version));
-    field("os", q(&format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)));
-    field("order", q(if opts.order == WalkOrder::Date { "date" } else { "topo" }));
+    field(
+        "os",
+        q(&format!(
+            "{}-{}",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        )),
+    );
+    field(
+        "order",
+        q(if opts.order == WalkOrder::Date {
+            "date"
+        } else {
+            "topo"
+        }),
+    );
     field("commit_graph_file", has_commit_graph(&repo).to_string());
     field("config", q(&opts.config.join(" ")));
     field("commits", n.to_string());
     field("ref_chips", snap.chip_count().to_string());
     field("authors", snap.author_count().to_string());
-    field("first_row_ms", format!("{:.2}", stats.first_record.map(ms).unwrap_or(0.0)));
+    field(
+        "first_row_ms",
+        format!("{:.2}", stats.first_record.map(ms).unwrap_or(0.0)),
+    );
     field("walk_ms", format!("{:.1}", ms(stats.walk)));
     field("build_ms", format!("{:.1}", ms(stats.build)));
     field("layout_ms", format!("{:.2}", ms(stats.layout)));
-    field("bytes_per_commit_no_text", format!("{:.1}", snap.heap_bytes_without_text() as f64 / nn));
-    field("bytes_per_commit_with_text", format!("{:.1}", snap.heap_bytes() as f64 / nn));
+    field(
+        "bytes_per_commit_no_text",
+        format!("{:.1}", snap.heap_bytes_without_text() as f64 / nn),
+    );
+    field(
+        "bytes_per_commit_with_text",
+        format!("{:.1}", snap.heap_bytes() as f64 / nn),
+    );
     field("snapshot_heap_bytes", snap.heap_bytes().to_string());
     field("snapshot_file_bytes", file_bytes.to_string());
     field("save_ms", format!("{:.2}", ms(save)));
@@ -459,7 +578,12 @@ fn bench(args: &[String]) -> Result<(), String> {
     field("rows60_before_checkpoint_median_us", format!("{bmed:.1}"));
     field("rows60_fresh_alloc_median_us", format!("{fmed:.1}"));
     field("find_sha_prefix_us", format!("{find_us:.1}"));
-    field("peak_rss_bytes", peak_rss().map(|b| b.to_string()).unwrap_or_else(|| "null".into()));
+    field(
+        "peak_rss_bytes",
+        peak_rss()
+            .map(|b| b.to_string())
+            .unwrap_or_else(|| "null".into()),
+    );
     j.push('}');
     println!("{j}");
     Ok(())
@@ -496,7 +620,11 @@ fn peak_rss() -> Option<u64> {
     #[link(name = "kernel32")]
     extern "system" {
         fn GetCurrentProcess() -> isize;
-        fn K32GetProcessMemoryInfo(process: isize, counters: *mut ProcessMemoryCounters, cb: u32) -> i32;
+        fn K32GetProcessMemoryInfo(
+            process: isize,
+            counters: *mut ProcessMemoryCounters,
+            cb: u32,
+        ) -> i32;
     }
     let mut c: ProcessMemoryCounters = unsafe { std::mem::zeroed() };
     c.cb = std::mem::size_of::<ProcessMemoryCounters>() as u32;

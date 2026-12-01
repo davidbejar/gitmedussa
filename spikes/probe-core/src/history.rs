@@ -15,7 +15,10 @@ impl ObjectId {
         if hex.len() != 40 && hex.len() != 64 {
             return None;
         }
-        let mut id = ObjectId { len: (hex.len() / 2) as u8, bytes: [0; 32] };
+        let mut id = ObjectId {
+            len: (hex.len() / 2) as u8,
+            bytes: [0; 32],
+        };
         for (i, pair) in hex.chunks_exact(2).enumerate() {
             id.bytes[i] = (nibble(pair[0])? << 4) | nibble(pair[1])?;
         }
@@ -27,7 +30,10 @@ impl ObjectId {
         if raw.len() != 20 && raw.len() != 32 {
             return None;
         }
-        let mut id = ObjectId { len: raw.len() as u8, bytes: [0; 32] };
+        let mut id = ObjectId {
+            len: raw.len() as u8,
+            bytes: [0; 32],
+        };
         id.bytes[..raw.len()].copy_from_slice(raw);
         Some(id)
     }
@@ -102,7 +108,11 @@ pub struct RefName {
 impl RefName {
     /// Convenience constructor.
     pub fn new(kind: RefKind, name: &str) -> RefName {
-        RefName { kind, name: name.to_string(), is_head: false }
+        RefName {
+            kind,
+            name: name.to_string(),
+            is_head: false,
+        }
     }
 }
 
@@ -138,7 +148,13 @@ mod tests {
         assert_eq!(id.to_hex(), hex.to_lowercase());
         assert_eq!(id.as_bytes().len(), 20);
         let long = "ab".repeat(32);
-        assert_eq!(ObjectId::from_hex(long.as_bytes()).unwrap().as_bytes().len(), 32);
+        assert_eq!(
+            ObjectId::from_hex(long.as_bytes())
+                .unwrap()
+                .as_bytes()
+                .len(),
+            32
+        );
         assert!(ObjectId::from_hex(b"abc").is_none());
         assert!(ObjectId::from_hex("g".repeat(40).as_bytes()).is_none());
         assert_eq!(ObjectId::from_bytes(id.as_bytes()), Some(id));

@@ -73,7 +73,12 @@ pub struct WalkOptions {
 
 impl Default for WalkOptions {
     fn default() -> Self {
-        WalkOptions { order: WalkOrder::Topo, git: PathBuf::from("git"), config: Vec::new(), extra_env: Vec::new() }
+        WalkOptions {
+            order: WalkOrder::Topo,
+            git: PathBuf::from("git"),
+            config: Vec::new(),
+            extra_env: Vec::new(),
+        }
     }
 }
 
@@ -95,7 +100,9 @@ impl std::fmt::Display for LoadError {
         match self {
             LoadError::Spawn(e) => write!(f, "cannot start git: {e}"),
             LoadError::Io(e) => write!(f, "cannot read git output: {e}"),
-            LoadError::Git { status, stderr } => write!(f, "git failed ({status}): {}", stderr.trim()),
+            LoadError::Git { status, stderr } => {
+                write!(f, "git failed ({status}): {}", stderr.trim())
+            }
             LoadError::Protocol(m) => write!(f, "unexpected git output: {m}"),
         }
     }
@@ -125,11 +132,23 @@ impl Walk {
             cmd.arg("-c").arg(c);
         }
         cmd.args(log_args(options.order));
-        cmd.env("GIT_FLUSH", "0").env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0");
-        cmd.envs(options.extra_env.iter().map(|(k, v)| (k.as_os_str(), v.as_os_str())));
-        cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd.env("GIT_FLUSH", "0")
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .env("GIT_TERMINAL_PROMPT", "0");
+        cmd.envs(
+            options
+                .extra_env
+                .iter()
+                .map(|(k, v)| (k.as_os_str(), v.as_os_str())),
+        );
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         let mut child = cmd.spawn().map_err(LoadError::Spawn)?;
-        let stdout = child.stdout.take().map(|o| BufReader::with_capacity(64 * 1024, o));
+        let stdout = child
+            .stdout
+            .take()
+            .map(|o| BufReader::with_capacity(64 * 1024, o));
         let stderr = child.stderr.take().map(|mut e| {
             std::thread::spawn(move || {
                 let mut buf = Vec::new();
@@ -137,7 +156,13 @@ impl Walk {
                 buf
             })
         });
-        Ok(Walk { child: Some(child), stdout, stderr, fields: Default::default(), done: false })
+        Ok(Walk {
+            child: Some(child),
+            stdout,
+            stderr,
+            fields: Default::default(),
+            done: false,
+        })
     }
 
     /// Reads the next seven fields. `Ok(false)` at a clean end of stream.
@@ -147,7 +172,11 @@ impl Walk {
             field.clear();
             let n = std::io::BufRead::read_until(reader, 0, field).map_err(LoadError::Io)?;
             if n == 0 {
-                return if i == 0 { Ok(false) } else { Err(LoadError::Protocol("record cut short".into())) };
+                return if i == 0 {
+                    Ok(false)
+                } else {
+                    Err(LoadError::Protocol("record cut short".into()))
+                };
             }
             if field.last() == Some(&0) {
                 field.pop();
@@ -160,14 +189,17 @@ impl Walk {
 
     fn parse(&self) -> Result<CommitRecord, LoadError> {
         let f = &self.fields;
-        let id = ObjectId::from_hex(&f[0])
-            .ok_or_else(|| LoadError::Protocol(format!("expected a commit id, got {:?}", lossy(&f[0]))))?;
+        let id = ObjectId::from_hex(&f[0]).ok_or_else(|| {
+            LoadError::Protocol(format!("expected a commit id, got {:?}", lossy(&f[0])))
+        })?;
         let mut parents = Vec::new();
         for p in f[1].split(|&b| b == b' ').filter(|p| !p.is_empty()) {
-            parents.push(ObjectId::from_hex(p).ok_or_else(|| LoadError::Protocol("bad parent id".into()))?);
+            parents.push(
+                ObjectId::from_hex(p).ok_or_else(|| LoadError::Protocol("bad parent id".into()))?,
+            );
         }
-        let (author_time, author_tz_minutes) =
-            parse_raw_date(&f[4]).ok_or_else(|| LoadError::Protocol(format!("bad date {:?}", lossy(&f[4]))))?;
+        let (author_time, author_tz_minutes) = parse_raw_date(&f[4])
+            .ok_or_else(|| LoadError::Protocol(format!("bad date {:?}", lossy(&f[4]))))?;
         Ok(CommitRecord {
             id,
             parents,
@@ -187,11 +219,18 @@ impl Walk {
             Some(mut c) => c.wait().map_err(LoadError::Io)?,
             None => return Ok(()),
         };
-        let stderr = self.stderr.take().and_then(|h| h.join().ok()).unwrap_or_default();
+        let stderr = self
+            .stderr
+            .take()
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default();
         if status.success() {
             Ok(())
         } else {
-            Err(LoadError::Git { status: status.to_string(), stderr: lossy(&stderr) })
+            Err(LoadError::Git {
+                status: status.to_string(),
+                stderr: lossy(&stderr),
+            })
         }
     }
 }
@@ -294,7 +333,11 @@ pub fn parse_decorations(d: &str) -> Vec<RefName> {
             out.push(RefName::new(RefKind::DetachedHead, "HEAD"));
         } else if let Some(target) = item.strip_prefix("HEAD -> ") {
             if let Some(name) = target.strip_prefix("refs/heads/") {
-                out.push(RefName { kind: RefKind::LocalBranch, name: name.to_string(), is_head: true });
+                out.push(RefName {
+                    kind: RefKind::LocalBranch,
+                    name: name.to_string(),
+                    is_head: true,
+                });
             }
         } else if let Some(name) = item.strip_prefix("tag: refs/tags/") {
             out.push(RefName::new(RefKind::Tag, name));
@@ -328,7 +371,11 @@ pub struct LoadStats {
 }
 
 /// Walks `repo` and builds a snapshot with a layout checkpoint every `interval` rows.
-pub fn load_snapshot(repo: &Path, options: &WalkOptions, interval: u32) -> Result<(Snapshot, LoadStats), LoadError> {
+pub fn load_snapshot(
+    repo: &Path,
+    options: &WalkOptions,
+    interval: u32,
+) -> Result<(Snapshot, LoadStats), LoadError> {
     let t0 = Instant::now();
     let mut stats = LoadStats::default();
     let mut builder = SnapshotBuilder::new();
@@ -358,19 +405,29 @@ mod tests {
         assert_eq!(
             parse_decorations(d),
             vec![
-                RefName { kind: RefKind::LocalBranch, name: "main".into(), is_head: true },
+                RefName {
+                    kind: RefKind::LocalBranch,
+                    name: "main".into(),
+                    is_head: true
+                },
                 RefName::new(RefKind::Tag, "v1"),
                 RefName::new(RefKind::RemoteBranch, "origin/main"),
                 RefName::new(RefKind::LocalBranch, "a,b"),
             ]
         );
-        assert_eq!(parse_decorations("HEAD"), vec![RefName::new(RefKind::DetachedHead, "HEAD")]);
+        assert_eq!(
+            parse_decorations("HEAD"),
+            vec![RefName::new(RefKind::DetachedHead, "HEAD")]
+        );
         assert!(parse_decorations("").is_empty());
     }
 
     #[test]
     fn raw_dates_are_parsed() {
-        assert_eq!(parse_raw_date(b"1700000000 +0100"), Some((1_700_000_000, 60)));
+        assert_eq!(
+            parse_raw_date(b"1700000000 +0100"),
+            Some((1_700_000_000, 60))
+        );
         assert_eq!(parse_raw_date(b"-5 -0530"), Some((-5, -330)));
         assert_eq!(parse_raw_date(b"12 +01"), None);
         assert_eq!(parse_raw_date(b"x +0100"), None);

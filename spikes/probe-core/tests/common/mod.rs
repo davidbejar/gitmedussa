@@ -85,7 +85,10 @@ pub fn hermetic_env() -> Vec<(OsString, OsString)> {
         ("GIT_TERMINAL_PROMPT".into(), "0".into()),
     ];
     if let Some(parent) = std::env::temp_dir().parent() {
-        env.push(("GIT_CEILING_DIRECTORIES".into(), parent.as_os_str().to_owned()));
+        env.push((
+            "GIT_CEILING_DIRECTORIES".into(),
+            parent.as_os_str().to_owned(),
+        ));
     }
     env
 }
@@ -94,7 +97,13 @@ pub fn hermetic_env() -> Vec<(OsString, OsString)> {
 pub fn git_cmd(dir: &Path) -> Command {
     let mut c = Command::new("git");
     c.arg("-C").arg(dir);
-    for var in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE"] {
+    for var in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_NAMESPACE",
+    ] {
         c.env_remove(var);
     }
     c.envs(hermetic_env());
@@ -103,7 +112,10 @@ pub fn git_cmd(dir: &Path) -> Command {
 
 /// Runs git and returns stdout (trimmed); panics with stderr on failure.
 pub fn git(dir: &Path, args: &[&str]) -> String {
-    let out = git_cmd(dir).args(args).output().expect("cannot start git (is it on PATH?)");
+    let out = git_cmd(dir)
+        .args(args)
+        .output()
+        .expect("cannot start git (is it on PATH?)");
     assert!(
         out.status.success(),
         "git {:?} failed: {}",
@@ -135,5 +147,14 @@ pub fn git_stdin(dir: &Path, args: &[&str], input: &[u8]) -> String {
 
 /// `git init` with a fixed branch name and hash, ignoring the machine's defaults.
 pub fn init_repo(dir: &Path) {
-    git(dir, &["init", "-q", "--initial-branch=main", "--object-format=sha1", "."]);
+    git(
+        dir,
+        &[
+            "init",
+            "-q",
+            "--initial-branch=main",
+            "--object-format=sha1",
+            ".",
+        ],
+    );
 }

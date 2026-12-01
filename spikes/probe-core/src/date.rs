@@ -33,7 +33,12 @@ pub fn format_absolute(out: &mut String, t: i64, tz_minutes: i16) {
     let local = t + tz_minutes as i64 * 60;
     let (y, m, d) = civil_from_days(local.div_euclid(86_400));
     let secs = local.rem_euclid(86_400);
-    let _ = write!(out, "{y:04}-{m:02}-{d:02} {:02}:{:02}", secs / 3600, secs % 3600 / 60);
+    let _ = write!(
+        out,
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}",
+        secs / 3600,
+        secs % 3600 / 60
+    );
 }
 
 /// Proleptic Gregorian date of a day count since 1970-01-01 (Howard Hinnant's algorithm).

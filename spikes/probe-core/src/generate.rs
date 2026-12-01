@@ -91,7 +91,9 @@ impl std::fmt::Display for GenError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             GenError::Io(e) => write!(f, "{e}"),
-            GenError::Git { command, stderr } => write!(f, "git {command} failed: {}", stderr.trim()),
+            GenError::Git { command, stderr } => {
+                write!(f, "git {command} failed: {}", stderr.trim())
+            }
         }
     }
 }
@@ -117,7 +119,17 @@ pub fn write_stream(options: &GenOptions, out: &mut impl Write) -> std::io::Resu
 pub fn generate_repo(dir: &Path, options: &GenOptions) -> Result<GenReport, GenError> {
     let t0 = Instant::now();
     std::fs::create_dir_all(dir)?;
-    run_git(dir, options, &["init", "-q", "--initial-branch=main", "--object-format=sha1", "."])?;
+    run_git(
+        dir,
+        options,
+        &[
+            "init",
+            "-q",
+            "--initial-branch=main",
+            "--object-format=sha1",
+            ".",
+        ],
+    )?;
 
     let mut child = git_command(dir, options)
         .args(["fast-import", "--quiet", "--done"])
@@ -154,22 +166,38 @@ pub fn generate_repo(dir: &Path, options: &GenOptions) -> Result<GenReport, GenE
     } else {
         None
     };
-    Ok(GenReport { stats, import, commit_graph, total: t0.elapsed() })
+    Ok(GenReport {
+        stats,
+        import,
+        commit_graph,
+        total: t0.elapsed(),
+    })
 }
 
 fn git_command(dir: &Path, options: &GenOptions) -> Command {
     let mut c = Command::new(&options.git);
     c.arg("-C").arg(dir);
-    c.envs(options.extra_env.iter().map(|(k, v)| (k.as_os_str(), v.as_os_str())));
+    c.envs(
+        options
+            .extra_env
+            .iter()
+            .map(|(k, v)| (k.as_os_str(), v.as_os_str())),
+    );
     c
 }
 
 fn run_git(dir: &Path, options: &GenOptions, args: &[&str]) -> Result<(), GenError> {
-    let out = git_command(dir, options).args(args).stdin(Stdio::null()).output()?;
+    let out = git_command(dir, options)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()?;
     if out.status.success() {
         Ok(())
     } else {
-        Err(GenError::Git { command: args.join(" "), stderr: String::from_utf8_lossy(&out.stderr).into_owned() })
+        Err(GenError::Git {
+            command: args.join(" "),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        })
     }
 }
 
@@ -189,7 +217,12 @@ const AUTHORS: [(&str, &str, &str, i16); 40] = [
     ("Chloé Moreau", "chloe.moreau@example.net", "cmoreau", 60),
     ("Dmitri Volkov", "dvolkov@example.com", "dvolkov", 180),
     ("Emeka Nwosu", "emeka.nwosu@example.com", "emekan", 60),
-    ("Fatima Al-Sayed", "fatima.alsayed@example.org", "fatima-as", 240),
+    (
+        "Fatima Al-Sayed",
+        "fatima.alsayed@example.org",
+        "fatima-as",
+        240,
+    ),
     ("Grace Liu", "grace.liu@example.com", "gliu", 480),
     ("Hiroshi Tanaka", "h.tanaka@example.jp", "htanaka", 540),
     ("Isabela Rocha", "isabela@example.com.br", "irocha", -180),
@@ -198,7 +231,12 @@ const AUTHORS: [(&str, &str, &str, i16); 40] = [
     ("Liam O'Connor", "liam.oconnor@example.ie", "loconnor", 0),
     ("María José García", "mj.garcia@example.es", "mjgarcia", 60),
     ("Nils Lindqvist", "nils@example.se", "nlindqvist", 60),
-    ("Olga Petrenko", "olga.petrenko@example.com", "opetrenko", 120),
+    (
+        "Olga Petrenko",
+        "olga.petrenko@example.com",
+        "opetrenko",
+        120,
+    ),
     ("Pedro Alves", "pedro.alves@example.pt", "palves", 0),
     ("Quinn Harper", "quinn@example.com", "qharper", -300),
     ("Rania Haddad", "rania.haddad@example.org", "rhaddad", 120),
@@ -210,58 +248,198 @@ const AUTHORS: [(&str, &str, &str, i16); 40] = [
     ("Xavier Dubois", "xavier.dubois@example.fr", "xdubois", 60),
     ("Yara Costa", "yara.costa@example.com", "ycosta", -180),
     ("Zainab Bello", "zainab.bello@example.ng", "zbello", 60),
-    ("Ahmet Yılmaz", "ahmet.yilmaz@example.com.tr", "ayilmaz", 180),
-    ("Inés Fernández", "ines.fernandez@example.ar", "ifernandez", -180),
+    (
+        "Ahmet Yılmaz",
+        "ahmet.yilmaz@example.com.tr",
+        "ayilmaz",
+        180,
+    ),
+    (
+        "Inés Fernández",
+        "ines.fernandez@example.ar",
+        "ifernandez",
+        -180,
+    ),
     ("Jean-Luc Martin", "jl.martin@example.fr", "jlmartin", 60),
     ("佐藤 恵子", "keiko.sato@example.jp", "ksato", 540),
     ("Lars van der Berg", "lars.vdberg@example.nl", "lvdberg", 60),
     ("Mei-Ling Chen", "meiling.chen@example.tw", "mlchen", 480),
     ("Noah Fischer", "noah.fischer@example.de", "nfischer", 60),
     ("Priya Natarajan", "priya.n@example.com", "priyan", -420),
-    ("Rafael Mendes", "12345678+rmendes@users.noreply.example.com", "rmendes", -180),
+    (
+        "Rafael Mendes",
+        "12345678+rmendes@users.noreply.example.com",
+        "rmendes",
+        -180,
+    ),
     ("Саша Иванова", "sasha.ivanova@example.ru", "sivanova", 180),
-    ("Thandiwe Dlamini", "thandiwe@example.co.za", "tdlamini", 120),
+    (
+        "Thandiwe Dlamini",
+        "thandiwe@example.co.za",
+        "tdlamini",
+        120,
+    ),
     ("Ulrich Becker", "ulrich.becker@example.de", "ubecker", 60),
     ("valentina", "valentina.russo.dev@example.it", "vrusso", 60),
     ("build-bot", "build-bot@ci.example.com", "build-bot", 0),
 ];
 
 const VERBS: [&str; 30] = [
-    "Add", "Fix", "Update", "Remove", "Refactor", "Improve", "Simplify", "Rename", "Move", "Document",
-    "Optimise", "Handle", "Support", "Prevent", "Avoid", "Clean up", "Extract", "Inline", "Bump", "Allow",
-    "Disable", "Enable", "Speed up", "Guard against", "Log", "Test", "Validate", "Cache", "Reduce", "Restore",
+    "Add",
+    "Fix",
+    "Update",
+    "Remove",
+    "Refactor",
+    "Improve",
+    "Simplify",
+    "Rename",
+    "Move",
+    "Document",
+    "Optimise",
+    "Handle",
+    "Support",
+    "Prevent",
+    "Avoid",
+    "Clean up",
+    "Extract",
+    "Inline",
+    "Bump",
+    "Allow",
+    "Disable",
+    "Enable",
+    "Speed up",
+    "Guard against",
+    "Log",
+    "Test",
+    "Validate",
+    "Cache",
+    "Reduce",
+    "Restore",
 ];
 
 const OBJECTS: [&str; 36] = [
-    "the diff parser", "commit graph rendering", "branch label layout", "avatar loading",
-    "the settings dialog", "the remote fetch timeout", "SSH key handling", "merge conflict markers",
-    "the stash list", "file history pagination", "blame annotations", "the credential prompt",
-    "toolbar icons", "keyboard shortcuts", "dark theme colours", "the fuzzy finder",
-    "rebase todo editing", "tag creation", "the status bar", "lane colour assignment",
-    "the repository tab strip", "hunk staging", "line staging", "the commit message editor",
-    "word-level diff", "the left panel filter", "branch folders", "undo and redo",
-    "the context menu", "drag and drop onto branches", "push progress reporting", "the welcome screen",
-    "config file parsing", "path quoting", "the file watcher", "error reporting",
+    "the diff parser",
+    "commit graph rendering",
+    "branch label layout",
+    "avatar loading",
+    "the settings dialog",
+    "the remote fetch timeout",
+    "SSH key handling",
+    "merge conflict markers",
+    "the stash list",
+    "file history pagination",
+    "blame annotations",
+    "the credential prompt",
+    "toolbar icons",
+    "keyboard shortcuts",
+    "dark theme colours",
+    "the fuzzy finder",
+    "rebase todo editing",
+    "tag creation",
+    "the status bar",
+    "lane colour assignment",
+    "the repository tab strip",
+    "hunk staging",
+    "line staging",
+    "the commit message editor",
+    "word-level diff",
+    "the left panel filter",
+    "branch folders",
+    "undo and redo",
+    "the context menu",
+    "drag and drop onto branches",
+    "push progress reporting",
+    "the welcome screen",
+    "config file parsing",
+    "path quoting",
+    "the file watcher",
+    "error reporting",
 ];
 
 const DETAILS: [&str; 16] = [
-    " when the repository is empty", " on Windows", " for detached HEAD", " in large repositories",
-    " after a failed push", " with non-ASCII paths", " during an interactive rebase", " on high-DPI displays",
-    " when the index is locked", " for octopus merges", " behind a proxy", " on macOS",
-    " with CRLF line endings", " for submodules", " when offline", " after resizing the window",
+    " when the repository is empty",
+    " on Windows",
+    " for detached HEAD",
+    " in large repositories",
+    " after a failed push",
+    " with non-ASCII paths",
+    " during an interactive rebase",
+    " on high-DPI displays",
+    " when the index is locked",
+    " for octopus merges",
+    " behind a proxy",
+    " on macOS",
+    " with CRLF line endings",
+    " for submodules",
+    " when offline",
+    " after resizing the window",
 ];
 
-const SHORT: [&str; 8] = ["Fix typo", "wip", "Fix tests", "Formatting", "Address review comments", "Oops", "Lint", "More tests"];
+const SHORT: [&str; 8] = [
+    "Fix typo",
+    "wip",
+    "Fix tests",
+    "Formatting",
+    "Address review comments",
+    "Oops",
+    "Lint",
+    "More tests",
+];
 
 const ADJECTIVES: [&str; 20] = [
-    "quick", "lazy", "shiny", "async", "faster", "safer", "new", "better", "smart", "compact", "inline", "nested",
-    "stable", "partial", "incremental", "streamed", "cached", "virtual", "native", "secure",
+    "quick",
+    "lazy",
+    "shiny",
+    "async",
+    "faster",
+    "safer",
+    "new",
+    "better",
+    "smart",
+    "compact",
+    "inline",
+    "nested",
+    "stable",
+    "partial",
+    "incremental",
+    "streamed",
+    "cached",
+    "virtual",
+    "native",
+    "secure",
 ];
 
 const NOUNS: [&str; 30] = [
-    "graph", "diff", "blame", "stash", "rebase", "toolbar", "sidebar", "avatar", "search", "finder", "palette",
-    "tabs", "history", "merge", "conflict", "remote", "fetch", "push", "credentials", "theme", "layout", "status",
-    "index", "hunk", "staging", "tags", "settings", "shortcuts", "onboarding", "watcher",
+    "graph",
+    "diff",
+    "blame",
+    "stash",
+    "rebase",
+    "toolbar",
+    "sidebar",
+    "avatar",
+    "search",
+    "finder",
+    "palette",
+    "tabs",
+    "history",
+    "merge",
+    "conflict",
+    "remote",
+    "fetch",
+    "push",
+    "credentials",
+    "theme",
+    "layout",
+    "status",
+    "index",
+    "hunk",
+    "staging",
+    "tags",
+    "settings",
+    "shortcuts",
+    "onboarding",
+    "watcher",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -370,7 +548,14 @@ impl<'a, W: Write> Sim<'a, W> {
         a.min(b) as usize
     }
 
-    fn add_branch(&mut self, name: String, kind: Kind, state: State, head: u32, owner: usize) -> usize {
+    fn add_branch(
+        &mut self,
+        name: String,
+        kind: Kind,
+        state: State,
+        head: u32,
+        owner: usize,
+    ) -> usize {
         self.names.insert(name.clone());
         self.branches.push(Branch {
             name,
@@ -409,7 +594,9 @@ impl<'a, W: Write> Sim<'a, W> {
         let object = *self.rng.pick(&OBJECTS);
         let mut s = if r < 18 {
             let scope = *self.rng.pick(&NOUNS);
-            let kind = *self.rng.pick(&["fix", "feat", "refactor", "perf", "docs", "test", "chore"]);
+            let kind = *self
+                .rng
+                .pick(&["fix", "feat", "refactor", "perf", "docs", "test", "chore"]);
             format!("{kind}({scope}): {} {object}", verb.to_lowercase())
         } else if r < 21 {
             format!("WIP: {verb} {object}")
@@ -422,7 +609,9 @@ impl<'a, W: Write> Sim<'a, W> {
         if self.rng.chance(0.12) {
             let v2 = self.rng.pick(&VERBS).to_lowercase();
             let o2 = *self.rng.pick(&OBJECTS);
-            s.push_str(&format!(", and {v2} {o2} so that the behaviour matches the documentation"));
+            s.push_str(&format!(
+                ", and {v2} {o2} so that the behaviour matches the documentation"
+            ));
         }
         if self.rng.chance(0.15) {
             s.push_str(&format!(" (#{})", self.rng.range(10, 9_999)));
@@ -438,21 +627,30 @@ impl<'a, W: Write> Sim<'a, W> {
         let m = self.mark;
         self.time += 20 + self.rng.below(4_400) as i64;
         let (name, email, _, tz) = AUTHORS[author];
-        let tz = format!("{}{:02}{:02}", if tz < 0 { '-' } else { '+' }, tz.abs() / 60, tz.abs() % 60);
+        let tz = format!(
+            "{}{:02}{:02}",
+            if tz < 0 { '-' } else { '+' },
+            tz.abs() / 60,
+            tz.abs() % 60
+        );
         let w = &mut *self.out;
         if parents.is_empty() {
             write!(w, "reset {SCRATCH_REF}\n\n")?;
         }
         write!(w, "commit {SCRATCH_REF}\nmark :{m}\n")?;
-        write!(w, "author {name} <{email}> {} {tz}\n", self.time)?;
-        write!(w, "committer {name} <{email}> {} {tz}\n", self.time)?;
+        writeln!(w, "author {name} <{email}> {} {tz}", self.time)?;
+        writeln!(w, "committer {name} <{email}> {} {tz}", self.time)?;
         write!(w, "data {}\n{msg}\n", msg.len() + 1)?;
         for (i, p) in parents.iter().enumerate() {
-            write!(w, "{} :{p}\n", if i == 0 { "from" } else { "merge" })?;
+            writeln!(w, "{} :{p}", if i == 0 { "from" } else { "merge" })?;
         }
         if parents.len() < 2 {
             let content = format!("{m}\n");
-            write!(w, "M 100644 inline file.txt\ndata {}\n{content}\n", content.len())?;
+            write!(
+                w,
+                "M 100644 inline file.txt\ndata {}\n{content}\n",
+                content.len()
+            )?;
         }
         writeln!(w)?;
         self.stats.commits += 1;
@@ -558,13 +756,18 @@ impl<'a, W: Write> Sim<'a, W> {
 
     fn commit_on(&mut self, b: usize) -> std::io::Result<()> {
         let br = &self.branches[b];
-        let (head, owner, long_running, name) = (br.head, br.owner, br.long_running, br.name.clone());
+        let (head, owner, long_running, name) =
+            (br.head, br.owner, br.long_running, br.name.clone());
         let m = if long_running && self.rng.chance(0.04) && self.branches[DEVELOP].head != head {
             let msg = format!("Merge branch 'develop' into {name}");
             let dev = self.branches[DEVELOP].head;
             self.commit(&[head, dev], owner, &msg)?
         } else {
-            let author = if self.rng.chance(0.8) && b > DEVELOP { owner } else { self.author() };
+            let author = if self.rng.chance(0.8) && b > DEVELOP {
+                owner
+            } else {
+                self.author()
+            };
             let msg = self.subject();
             self.commit(&[head], author, &msg)?
         };
@@ -620,7 +823,11 @@ impl<'a, W: Write> Sim<'a, W> {
 
     fn start_release(&mut self) {
         let (major, minor, _) = self.version;
-        let (major, minor) = if minor >= 5 { (major + 1, 0) } else { (major, minor + 1) };
+        let (major, minor) = if minor >= 5 {
+            (major + 1, 0)
+        } else {
+            (major, minor + 1)
+        };
         self.version = (major, minor, 0);
         let name = self.unique(format!("release/{major}.{minor}"));
         let head = self.branches[DEVELOP].head;
@@ -640,7 +847,13 @@ impl<'a, W: Write> Sim<'a, W> {
         self.hotfix = Some(b);
     }
 
-    fn merge_into(&mut self, target: usize, from: &[usize], author: usize, msg: &str) -> std::io::Result<bool> {
+    fn merge_into(
+        &mut self,
+        target: usize,
+        from: &[usize],
+        author: usize,
+        msg: &str,
+    ) -> std::io::Result<bool> {
         if self.full() {
             return Ok(false);
         }
@@ -660,7 +873,10 @@ impl<'a, W: Write> Sim<'a, W> {
         }
         let name = self.branches[f].name.clone();
         let owner = self.branches[f].owner;
-        if let Some(p) = self.branches[f].parent_feature.filter(|&p| self.branches[p].state == State::Open) {
+        if let Some(p) = self.branches[f]
+            .parent_feature
+            .filter(|&p| self.branches[p].state == State::Open)
+        {
             let msg = format!("Merge branch '{name}' into {}", self.branches[p].name);
             if self.merge_into(p, &[f], owner, &msg)? {
                 self.branches[f].state = State::Merged;
@@ -669,13 +885,17 @@ impl<'a, W: Write> Sim<'a, W> {
         }
         // Octopus merges are paced: about one per `octopus_every` commits, at least two.
         let octopus_every = self.o.commits / (self.o.commits / 2_500).max(2);
-        let behind = (self.stats.octopus as u64 + 1) * octopus_every as u64 <= self.mark as u64 + octopus_every as u64 / 2;
+        let behind = (self.stats.octopus as u64 + 1) * octopus_every as u64
+            <= self.mark as u64 + octopus_every as u64 / 2;
         if behind && self.rng.chance(0.5) {
             self.branches[f].state = State::Pending;
             self.pending.push(f);
             if self.pending.len() >= self.octopus_size {
                 let group = std::mem::take(&mut self.pending);
-                let names: Vec<String> = group.iter().map(|&g| format!("'{}'", self.branches[g].name)).collect();
+                let names: Vec<String> = group
+                    .iter()
+                    .map(|&g| format!("'{}'", self.branches[g].name))
+                    .collect();
                 let (last, rest) = names.split_last().unwrap();
                 let msg = format!("Merge branches {} and {last} into develop", rest.join(", "));
                 if self.merge_into(DEVELOP, &group, owner, &msg)? {
@@ -691,7 +911,10 @@ impl<'a, W: Write> Sim<'a, W> {
         }
         let msg = if self.rng.chance(0.4) {
             self.pull_request += self.rng.range(1, 4) as u32;
-            format!("Merge pull request #{} from {}/{name}", self.pull_request, AUTHORS[owner].2)
+            format!(
+                "Merge pull request #{} from {}/{name}",
+                self.pull_request, AUTHORS[owner].2
+            )
         } else {
             format!("Merge branch '{name}' into develop")
         };
@@ -712,10 +935,16 @@ impl<'a, W: Write> Sim<'a, W> {
             let (major, minor, _) = self.version;
             let annotated = self.rng.below(3) < 2;
             let head = self.branches[MAIN].head;
-            self.tags.push((format!("v{major}.{minor}.0"), head, annotated, self.time));
+            self.tags
+                .push((format!("v{major}.{minor}.0"), head, annotated, self.time));
         }
         // Back-merges are done by the CI bot, the last author.
-        self.merge_into(DEVELOP, &[MAIN], AUTHORS.len() - 1, "Merge branch 'main' into develop")?;
+        self.merge_into(
+            DEVELOP,
+            &[MAIN],
+            AUTHORS.len() - 1,
+            "Merge branch 'main' into develop",
+        )?;
         Ok(())
     }
 
@@ -723,11 +952,21 @@ impl<'a, W: Write> Sim<'a, W> {
         self.hotfix = None;
         let name = self.branches[h].name.clone();
         let owner = self.branches[h].owner;
-        if !self.merge_into(MAIN, &[h], owner, &format!("Merge branch '{name}' into main"))? {
+        if !self.merge_into(
+            MAIN,
+            &[h],
+            owner,
+            &format!("Merge branch '{name}' into main"),
+        )? {
             return Ok(());
         }
         self.branches[h].state = State::Merged;
-        self.merge_into(DEVELOP, &[h], owner, &format!("Merge branch '{name}' into develop"))?;
+        self.merge_into(
+            DEVELOP,
+            &[h],
+            owner,
+            &format!("Merge branch '{name}' into develop"),
+        )?;
         Ok(())
     }
 
@@ -756,7 +995,10 @@ impl<'a, W: Write> Sim<'a, W> {
             let i = self.rng.below(merged.len() as u64) as usize;
             kept.push(merged.swap_remove(i));
         }
-        let mut chosen: Vec<(String, u32, usize)> = live.iter().map(|(n, h)| (n.clone(), *h, usize::MAX)).collect();
+        let mut chosen: Vec<(String, u32, usize)> = live
+            .iter()
+            .map(|(n, h)| (n.clone(), *h, usize::MAX))
+            .collect();
         for &k in &kept {
             chosen.push((self.branches[k].name.clone(), self.branches[k].head, k));
         }
@@ -810,7 +1052,8 @@ impl<'a, W: Write> Sim<'a, W> {
             } else {
                 *self.rng.pick(&self.main_history)
             };
-            self.tags.push((format!("build-{build:04}"), m, false, self.time));
+            self.tags
+                .push((format!("build-{build:04}"), m, false, self.time));
         }
         let tags = std::mem::take(&mut self.tags);
         for (name, m, annotated, time) in &tags {
@@ -838,7 +1081,13 @@ mod tests {
     use super::*;
 
     fn stream(seed: u64, commits: u32, branches: u32, tags: u32) -> (Vec<u8>, GenStats) {
-        let opts = GenOptions { commits, branches, tags, seed, ..GenOptions::default() };
+        let opts = GenOptions {
+            commits,
+            branches,
+            tags,
+            seed,
+            ..GenOptions::default()
+        };
         let mut out = Vec::new();
         let stats = write_stream(&opts, &mut out).unwrap();
         (out, stats)
@@ -856,13 +1105,21 @@ mod tests {
 
     #[test]
     fn stream_meets_the_requested_counts() {
-        for (commits, branches, tags) in [(3_000, 40, 8), (20_000, 300, 36), (20_000, 500, 20), (200, 8, 2)] {
+        for (commits, branches, tags) in [
+            (3_000, 40, 8),
+            (20_000, 300, 36),
+            (20_000, 500, 20),
+            (200, 8, 2),
+        ] {
             let (s, st) = stream(5, commits, branches, tags);
             assert_eq!(st.commits, commits);
             assert_eq!(st.branches, branches);
             assert_eq!(st.tags, tags);
             let text = String::from_utf8_lossy(&s);
-            assert_eq!(text.matches("\ncommit refs/").count() + usize::from(text.starts_with("commit ")), commits as usize);
+            assert_eq!(
+                text.matches("\ncommit refs/").count() + usize::from(text.starts_with("commit ")),
+                commits as usize
+            );
             assert!(st.merges >= commits / 20, "{st:?}");
             assert!(st.unmerged_branches <= branches);
             assert!(st.remote_branches > 0);
