@@ -90,6 +90,10 @@ pub struct Bench {
     pub prev_offset: f64,
     pub offset_travelled: f64,
     pub zero_range_frames: u32,
+    pub measure_start: Option<Instant>,
+    pub measure_end: Option<Instant>,
+    /// Per measured frame: from the start of `render()` to after `present()` returned.
+    pub cpu_ms: Vec<f64>,
 }
 
 impl Bench {
@@ -116,6 +120,9 @@ impl Bench {
             prev_offset: 0.0,
             offset_travelled: 0.0,
             zero_range_frames: 0,
+            measure_start: None,
+            measure_end: None,
+            cpu_ms: Vec::new(),
         }
     }
 
@@ -214,6 +221,15 @@ pub fn render_json(b: &Bench, w: &WindowFacts) -> String {
         if let Some(done) = b.stream_complete_at {
             field("stream_complete_ms", f(b.ms_since_t0(done)));
         }
+        // Gaps at the start or end of the measured period (frames GPUI did not draw, e.g. while the
+        // window was covered) do not show up as intervals, so report the coverage explicitly.
+        if let (Some(start), Some(end)) = (b.measure_start, b.measure_end) {
+            field("measured_period_ms", f((end - start).as_secs_f64() * 1000.0));
+            if let (Some(first), Some(last)) = (b.frames.first(), b.frames.last()) {
+                field("first_frame_after_start_ms", f((*first - start).as_secs_f64() * 1000.0));
+                field("last_frame_before_end_ms", f((end - *last).as_secs_f64() * 1000.0));
+            }
+        }
         field("frames", intervals.len().to_string());
         field("p50_ms", f(percentile(&sorted, 0.50)));
         field("p95_ms", f(percentile(&sorted, 0.95)));
@@ -221,6 +237,15 @@ pub fn render_json(b: &Bench, w: &WindowFacts) -> String {
         field("max_ms", f(sorted.last().copied().unwrap_or(0.0)));
         field("over_16_7_ms", intervals.iter().filter(|&&v| v > 16.7).count().to_string());
         field("over_33_ms", intervals.iter().filter(|&&v| v > 33.0).count().to_string());
+        let mut cpu = b.cpu_ms.clone();
+        cpu.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        field(
+            "cpu_frame_definition",
+            s("per frame, from the start of the root view's render() to after Window::present() returned, on the main thread: render, layout, prepaint, paint, scene submission, and any wait inside present() for a free Metal drawable / DXGI buffer, so it is an upper bound on CPU work"),
+        );
+        field("cpu_frame_p50_ms", f(percentile(&cpu, 0.50)));
+        field("cpu_frame_p95_ms", f(percentile(&cpu, 0.95)));
+        field("cpu_frame_max_ms", f(cpu.last().copied().unwrap_or(0.0)));
         let arr: Vec<String> = intervals.iter().map(|v| format!("{v:.3}")).collect();
         field("frame_ms", format!("[{}]", arr.join(",")));
     }

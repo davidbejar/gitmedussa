@@ -36,6 +36,9 @@ pub struct RowGraph {
 
 /// Paints lanes and elbows of one row into `bounds` (the graph cell), clipped to it.
 pub fn paint_row(g: &RowGraph, bounds: Bounds<Pixels>, window: &mut Window) {
+    if experiment() & 1 != 0 {
+        return;
+    }
     let o = bounds.origin;
     let width = f32::from(bounds.size.width);
     let h = ROW_H;
@@ -122,6 +125,9 @@ pub fn paint_row(g: &RowGraph, bounds: Bounds<Pixels>, window: &mut Window) {
             }
         }
 
+        if experiment() & 2 != 0 {
+            return;
+        }
         for (i, b) in elbows.into_iter().enumerate() {
             if let Some(b) = b {
                 if let Ok(path) = b.build() {
@@ -200,4 +206,11 @@ pub fn graph_cell(
             .size_full(),
         )
         .when(xn - NODE_D / 2. < graph_width, |d| d.child(node))
+}
+
+/// Profiling switch, `PROBE_EXPERIMENT`: bit 1 skips all lane painting, bit 2 skips the elbow
+/// paths. Only used to find where frame time goes; off by default.
+pub fn experiment() -> u32 {
+    static V: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var("PROBE_EXPERIMENT").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
 }

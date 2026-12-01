@@ -1429,7 +1429,9 @@ impl ProbeView {
             this.update(cx, |v, cx| {
                 if let Some(b) = v.bench.as_mut() {
                     if b.phase == Phase::Settling {
-                        b.phase = Phase::Measuring { start: Instant::now() };
+                        let now = Instant::now();
+                        b.phase = Phase::Measuring { start: now };
+                        b.measure_start = Some(now);
                     }
                 }
                 cx.notify();
@@ -1509,6 +1511,7 @@ impl ProbeView {
                         if let Some(b) = v.bench.as_mut() {
                             if matches!(b.phase, Phase::Measuring { .. }) {
                                 b.frames.push(t);
+                                b.cpu_ms.push((t - now).as_secs_f64() * 1000.0);
                             }
                         }
                     })
@@ -1525,6 +1528,7 @@ impl ProbeView {
             return;
         }
         b.phase = Phase::Done;
+        b.measure_end = Some(Instant::now());
         let vs = window.viewport_size();
         let facts = bench::WindowFacts {
             width: f32::from(vs.width),
