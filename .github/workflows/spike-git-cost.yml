@@ -1,0 +1,68 @@
+name: Spike git cost
+
+on:
+  pull_request:
+    paths:
+      - "spikes/git-cost/**"
+      - "spikes/probe-core/**"
+      - ".github/workflows/spike-git-cost.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  git-cost:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            ext: ""
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: ".exe"
+          - name: windows-arm64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            ext: ".exe"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain and git
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+          rustup default stable
+          rustc --version
+          cargo --version
+          echo "git found at: $(command -v git)"
+          git --version
+      - name: Build release
+        run: |
+          cargo build --release --locked --target ${{ matrix.target }} --manifest-path spikes/probe-core/Cargo.toml
+          cargo build --release --locked --target ${{ matrix.target }} --manifest-path spikes/git-cost/Cargo.toml
+      - name: Generate the repository and measure
+        run: |
+          T="${{ matrix.target }}"
+          FIX="spikes/probe-core/target/$T/release/probe-fixture${{ matrix.ext }}"
+          COST="spikes/git-cost/target/$T/release/git-cost${{ matrix.ext }}"
+          REPO="$RUNNER_TEMP/probe-repo-100k"
+          OUT="$GITHUB_WORKSPACE/git-cost-out"
+          mkdir -p "$OUT"
+          "$FIX" gen-repo "$REPO"
+          "$COST" "$REPO" --out "$OUT/git-cost-${{ matrix.name }}.json"
+          cp "$FIX" "$COST" "$OUT/"
+      - name: Print the result
+        run: cat git-cost-out/git-cost-${{ matrix.name }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: git-cost-${{ matrix.name }}
+          path: git-cost-out/
+          if-no-files-found: error

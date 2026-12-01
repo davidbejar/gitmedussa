@@ -1,0 +1,16 @@
+[package]
+name = "git-cost"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+description = "Spike: what does starting the installed git cost, per operation, on this machine?"
+
+[[bin]]
+name = "git-cost"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+debug = false
