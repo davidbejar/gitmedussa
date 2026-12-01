@@ -84,6 +84,8 @@ export global AppState {
     callback select(int);
     callback filter-edited(string);
     callback menu-action(int, string);
+    // Name of a row for the drop menu: its first ref chip, else its short SHA.
+    pure callback row-label(int) -> string;
 }
 
 component ToolButton inherits Rectangle {
@@ -184,9 +186,15 @@ component GraphRowView inherits Rectangle {
     out property <bool> hovered: ta.has-hover;
     callback clicked();
     callback menu-action(string);
+    // Drag and drop of a row onto another row.
+    in property <bool> drag-active;
+    in property <bool> drop-highlight;
+    callback drag-start();
+    callback drag-move(int);
+    callback drag-end(length, length);
 
     height: Geo.row-height;
-    background: root.selected ? Theme.accent.with-alpha(0.17) : ta.has-hover ? #ffffff0d : transparent;
+    background: root.drop-highlight ? Theme.info.with-alpha(0.22) : root.selected ? Theme.accent.with-alpha(0.17) : ta.has-hover && !root.drag-active ? #ffffff0d : transparent;
 
     property <length> graph-x: Geo.chips-width;
     property <length> text-x: root.graph-x + root.graph-col-width;
@@ -361,6 +369,45 @@ component GraphRowView inherits Rectangle {
         }
         ta := TouchArea {
             clicked => { root.clicked(); }
+            pointer-event(ev) => {
+                if ev.button == PointerEventButton.left && ev.kind == PointerEventKind.up && root.drag-active {
+                    root.drag-end(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
+            moved => {
+                if self.pressed && !root.drag-active && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px) {
+                    root.drag-start();
+                }
+                if root.drag-active {
+                    root.drag-move(root.data.index + floor(self.mouse-y / root.height));
+                }
+            }
+        }
+        if root.drop-highlight: Rectangle {
+            border-width: 1px;
+            border-color: Theme.info;
+        }
+    }
+}
+
+component DropMenuItem inherits Rectangle {
+    in property <string> text;
+    callback activated();
+    height: 28px;
+    border-radius: 5px;
+    background: mta.has-hover ? Theme.info.with-alpha(0.25) : transparent;
+    mta := TouchArea {
+        clicked => { root.activated(); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 12.5px;
+            vertical-alignment: center;
+            overflow: elide;
         }
     }
 }
@@ -402,15 +449,66 @@ export component AppWindow inherits Window {
 
     forward-focus: graph-keys;
 
-    // Drag a row onto a row (state read by the test; not implemented yet).
+    // Drag a row onto a row (state read by the test).
     out property <bool> dragging: false;
     out property <int> drag-source: -1;
     out property <int> drag-target: -1;
-    out property <bool> drop-open: false;
+    out property <bool> drop-open: drop-popup.is-open;
     out property <int> drop-source: -1;
     out property <int> drop-target: -1;
     out property <string> drop-source-label;
     out property <string> drop-target-label;
+    property <length> drop-x;
+    property <length> drop-y;
+
+    function end-drag(x: length, y: length) {
+        if !root.dragging { return; }
+        root.dragging = false;
+        if root.drag-target < 0 || root.drag-target == root.drag-source {
+            root.drag-target = -1;
+            return;
+        }
+        root.drop-source = root.drag-source;
+        root.drop-target = root.drag-target;
+        root.drop-source-label = AppState.row-label(root.drop-source);
+        root.drop-target-label = AppState.row-label(root.drop-target);
+        root.drop-x = min(x, root.width - 300px);
+        root.drop-y = min(y, root.height - 120px);
+        root.drag-target = -1;
+        drop-popup.show();
+    }
+
+    // The menu shown after a drop, at the pointer. A PopupWindow (drawn by Slint), not a native
+    // menu, so the headless test exercises the same code the application ships.
+    drop-popup := PopupWindow {
+        x: root.drop-x;
+        y: root.drop-y;
+        width: 300px;
+        Rectangle {
+            background: Theme.raised;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: #3a404b;
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: #00000080;
+            VerticalLayout {
+                padding: 5px;
+                DropMenuItem {
+                    text: "Merge " + root.drop-source-label + " into " + root.drop-target-label;
+                    activated => { AppState.status = self.text; }
+                }
+                DropMenuItem {
+                    text: "Rebase " + root.drop-source-label + " onto " + root.drop-target-label;
+                    activated => { AppState.status = self.text; }
+                }
+                DropMenuItem {
+                    text: "Cherry-pick " + root.drop-source-label;
+                    activated => { AppState.status = self.text; }
+                }
+            }
+        }
+    }
 
     pure function page-rows() -> int {
         return max(1, floor(graph-list.visible-height / Geo.row-height) - 1);
@@ -488,6 +586,12 @@ export component AppWindow inherits Window {
                         if event.text == Key.PageDown { root.move-selection(root.page-rows()); return accept; }
                         if event.text == Key.Home { root.move-selection(-AppState.row-count); return accept; }
                         if event.text == Key.End { root.move-selection(AppState.row-count); return accept; }
+                        if event.text == Key.Escape && root.dragging {
+                            root.dragging = false;
+                            root.drag-target = -1;
+                            AppState.status = "Drag cancelled";
+                            return accept;
+                        }
                         reject
                     }
                     graph-list := ListView {
@@ -500,6 +604,16 @@ export component AppWindow inherits Window {
                                 AppState.select(row.index);
                             }
                             menu-action(action) => { AppState.menu-action(row.index, action); }
+                            drag-active: root.dragging;
+                            drop-highlight: root.dragging && row.index == root.drag-target && row.index != root.drag-source;
+                            drag-start => {
+                                graph-keys.focus();
+                                root.dragging = true;
+                                root.drag-source = row.index;
+                                root.drag-target = row.index;
+                            }
+                            drag-move(t) => { root.drag-target = clamp(t, 0, AppState.row-count - 1); }
+                            drag-end(x, y) => { root.end-drag(x, y); }
                         }
                     }
                 }

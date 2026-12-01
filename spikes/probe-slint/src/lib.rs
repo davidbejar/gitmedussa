@@ -246,6 +246,17 @@ impl Probe {
             });
         }
 
+        // Row names for the drop menu.
+        state.on_row_label(move |row| {
+            if row < 0 || row as u32 >= snap.row_count() {
+                return SharedString::default();
+            }
+            match snap.chips(row as u32).next() {
+                Some(chip) => chip.name.into(),
+                None => snap.sha_hex(row as u32)[..7].into(),
+            }
+        });
+
         // Context menu choices: recorded in the status line only.
         {
             let weak = app.as_weak();
