@@ -1,0 +1,114 @@
+name: Spike bundle (Windows measurement kit)
+
+# Builds both probes, probe-fixture and git-cost for Windows x64 and ARM64, generates the fixtures
+# and uploads ONE artifact per architecture: everything the maintainer needs to copy to a Windows
+# machine (or the Parallels VM) and run measure-windows.ps1. Then runs measure-windows.ps1 -Quick
+# as a smoke test of the script itself. Hosted runners may have no usable display or GPU: if the
+# probes cannot open a window there, the script says so and exits 0, and the job does not fail
+# for that reason alone; the output is uploaded as smoke-measure-windows-<arch>.
+
+on:
+  pull_request:
+    paths:
+      - "spikes/**"
+      - ".github/workflows/spike-bundle.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    name: bundle-windows-${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain and git
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+          rustup default stable
+          rustc --version
+          git --version
+      - name: Build probe-gpui
+        run: cargo build --release --locked --target ${{ matrix.target }} --manifest-path spikes/probe-gpui/Cargo.toml
+      - name: Build probe-slint
+        run: cargo build --release --locked --target ${{ matrix.target }} --manifest-path spikes/probe-slint/Cargo.toml
+      - name: Build probe-fixture
+        run: cargo build --release --locked --target ${{ matrix.target }} --manifest-path spikes/probe-core/Cargo.toml
+      - name: Build git-cost
+        run: cargo build --release --locked --target ${{ matrix.target }} --manifest-path spikes/git-cost/Cargo.toml
+      - name: Assemble the bundle (executables, fixtures, scripts)
+        run: |
+          T="${{ matrix.target }}"
+          B="$GITHUB_WORKSPACE/bundle"
+          mkdir -p "$B"
+          cp "spikes/probe-gpui/target/$T/release/probe-gpui.exe" "$B/"
+          cp "spikes/probe-slint/target/$T/release/probe-slint.exe" "$B/"
+          cp "spikes/probe-core/target/$T/release/probe-fixture.exe" "$B/"
+          cp "spikes/git-cost/target/$T/release/git-cost.exe" "$B/"
+          REPO="$RUNNER_TEMP/probe-repo-100k"
+          "$B/probe-fixture.exe" gen-repo "$REPO"
+          "$B/probe-fixture.exe" snapshot "$REPO" -o "$B/probe-100k-date.snap" --date-order
+          "$B/probe-fixture.exe" snapshot "$REPO" -o "$B/probe-100k-topo.snap"
+          "$B/probe-fixture.exe" gen-diff -o "$B/probe-20k.diff"
+          cp spikes/measure/measure-windows.ps1 spikes/measure/run-windows.ps1 spikes/measure/CHECKLIST.md "$B/"
+          cp spikes/measure/bundle-README.txt "$B/README.txt"
+          ls -l "$B"
+          (cd "$B" && (sha256sum * || shasum -a 256 *))
+      - name: Verify no VC++ runtime dependency (import check on the executables)
+        run: |
+          python -m pip install pefile
+          python spikes/tools/check_imports.py bundle/probe-gpui.exe bundle/probe-slint.exe bundle/probe-fixture.exe bundle/git-cost.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitmedussa-probe-bundle-windows-${{ matrix.arch }}
+          path: bundle/
+          if-no-files-found: error
+      # Smoke test of measure-windows.ps1 under Windows PowerShell 5.1 (not pwsh), from a copy of
+      # the bundle on the runner's local disk. A hosted runner may have no display or GPU; then
+      # the script reports that and still exits 0.
+      - name: Smoke test measure-windows.ps1 -Quick (Windows PowerShell 5.1)
+        id: smoke
+        continue-on-error: true
+        timeout-minutes: 25
+        shell: powershell
+        run: |
+          $PSVersionTable.PSVersion | Out-String | Write-Host
+          $dst = Join-Path $env:RUNNER_TEMP 'bundle-smoke'
+          Copy-Item -Recurse (Join-Path $env:GITHUB_WORKSPACE 'bundle') $dst
+          New-Item -ItemType Directory -Force -Path (Join-Path $env:GITHUB_WORKSPACE 'smoke-out') | Out-Null
+          Set-Location $dst
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\measure-windows.ps1 -Quick -Yes 2>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'smoke-out\smoke.log')
+          Write-Host ('script exit code: ' + $LASTEXITCODE)
+          if (Test-Path (Join-Path $dst 'results')) { Copy-Item -Recurse (Join-Path $dst 'results') (Join-Path $env:GITHUB_WORKSPACE 'smoke-out\results') }
+          Get-ChildItem $dst -Filter *.zip | ForEach-Object { Copy-Item $_.FullName (Join-Path $env:GITHUB_WORKSPACE 'smoke-out') }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-measure-windows-${{ matrix.arch }}
+          path: smoke-out/
+          if-no-files-found: warn
+      - name: Report the smoke test outcome
+        if: always()
+        run: |
+          echo "smoke step outcome: ${{ steps.smoke.outcome }}"
+          ls smoke-out smoke-out/results/* 2>/dev/null || true
+          # The script must at least have run to the end (machine.json is written last).
+          if ! ls smoke-out/results/*/machine.json >/dev/null 2>&1; then
+            echo "measure-windows.ps1 did not complete (no machine.json): this is a script problem, not a missing display."
+            exit 1
+          fi
+          grep -h -E "CANNOT RUN|could not open|ok  |DISCARD|GAVE UP|Git cost|NOT FOUND" smoke-out/smoke.log || true
