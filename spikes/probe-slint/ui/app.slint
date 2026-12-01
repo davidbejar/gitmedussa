@@ -23,8 +23,8 @@ export global Theme {
     out property <color> added: #4cd964;
     out property <color> modified: #ff9a3d;
     out property <string> mono: "JetBrains Mono";
-    // LANE_PALETTE from probe_core, index = colour index.
-    out property <[color]> lanes: [#2BC4E0, #4C8DFF, #A56BFF, #F062B5, #FF5D5D, #FF9A3D, #F2C94C, #4CD964];
+    // LANE_PALETTE from probe_core, index = colour index; set from Rust at start.
+    in property <[color]> lanes;
 }
 
 // Geometry of the graph rows (probe_core::rows::GEOMETRY, filled in from Rust).
@@ -707,6 +707,9 @@ export component AppWindow inherits Window {
                     diff-list := ListView {
                         content-width: max(self.visible-width, 96px + 20px + AppState.diff-max-chars * 7.2px);
                         for line in AppState.diff-rows: DiffLineView {
+                            // Rows default to the visible width; make them as wide as the content
+                            // so the tinted backgrounds scroll with the text.
+                            width: diff-list.content-width;
                             data: line;
                             scroll-x: diff-list.content-x;
                         }
@@ -714,16 +717,22 @@ export component AppWindow inherits Window {
                 }
                 divider := TouchArea {
                     visible: !AppState.diff-mode;
+                    // The divider moves with the width it sets, so the drag is measured in window
+                    // coordinates (absolute-position + mouse-x), not relative to the divider.
                     property <length> start-width;
+                    property <length> start-pointer;
                     x: Geo.chips-width + AppState.graph-col-width - 3px;
                     width: 7px;
                     mouse-cursor: col-resize;
                     pointer-event(ev) => {
-                        if ev.kind == PointerEventKind.down { self.start-width = AppState.graph-col-width; }
+                        if ev.kind == PointerEventKind.down {
+                            self.start-width = AppState.graph-col-width;
+                            self.start-pointer = self.absolute-position.x + self.mouse-x;
+                        }
                         if ev.kind == PointerEventKind.up { AppState.graph-width-committed(AppState.graph-col-width); }
                     }
                     moved => {
-                        AppState.graph-col-width = clamp(self.start-width + self.mouse-x - self.pressed-x, 40px, parent.width - Geo.chips-width - 120px);
+                        AppState.graph-col-width = clamp(self.start-width + (self.absolute-position.x + self.mouse-x - self.start-pointer), 40px, parent.width - Geo.chips-width - 120px);
                     }
                     Rectangle {
                         x: 3px;

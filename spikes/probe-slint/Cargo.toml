@@ -32,5 +32,5 @@ i-slint-backend-testing = "=1.19.1"
 [features]
 # Optional renderers for comparison runs on the Mac (select with SLINT_BACKEND=winit-skia or
 # winit-femtovg-wgpu). Not used by the shipped configuration; see NOTES.md.
-skia = ["slint/renderer-skia"]
+skia = ["slint/renderer-skia", "slint/unstable-wgpu-30"]
 femtovg-wgpu = ["slint/renderer-femtovg-wgpu"]

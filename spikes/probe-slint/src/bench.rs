@@ -460,6 +460,20 @@ fn json_str(s: &str) -> String {
     o
 }
 
+/// Writes a minimal result with an `error` field. Used when a bench cannot run (no rendering
+/// notifier, a panic), so that a run on a machine without a console still leaves a result.
+pub fn write_error(out: &std::path::Path, scenario: &str, error: &str) {
+    let j = format!(
+        "{{\"toolkit\": \"slint\",\n \"toolkit_version\": \"1.19.1\",\n \"renderer\": {},\n \"os\": {},\n \"arch\": {},\n \"scenario\": {},\n \"error\": {}\n}}\n",
+        json_str(&renderer_description("not observed")),
+        json_str(std::env::consts::OS),
+        json_str(std::env::consts::ARCH),
+        json_str(scenario),
+        json_str(error)
+    );
+    let _ = std::fs::write(out, j);
+}
+
 fn opt_u64(v: Option<u64>) -> String {
     v.map(|v| v.to_string()).unwrap_or_else(|| "null".into())
 }

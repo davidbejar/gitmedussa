@@ -67,7 +67,7 @@ fn select_backend() {
 
 /// Development aid for checking interactions on screen without OS input tools: `PROBE_DEMO`
 /// holds `;`-separated steps run 1 s after start, 150 ms apart: `move X Y`, `down X Y`,
-/// `up X Y`, `rdown X Y`, `rup X Y`, `click X Y`, `key Name` (Up, Down, PageDown, Escape, Return,
+/// `up X Y`, `rdown X Y`, `rup X Y`, `click X Y`, `scroll X Y DX DY`, `key Name` (Up, Down, PageDown, Escape, Return,
 /// or one character), `wait MS`. Events go through `slint::Window::dispatch_event`, so they
 /// exercise Slint's event handling, not the OS input path.
 fn run_demo(app: &probe_slint::AppWindow, script: String) {
@@ -128,6 +128,14 @@ fn run_demo(app: &probe_slint::AppWindow, script: String) {
                         button: l,
                     });
                 }
+                "scroll" => {
+                    let d = |i: usize| p.get(i).and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                    w.dispatch_event(WindowEvent::PointerScrolled {
+                        position: pos(),
+                        delta_x: d(3),
+                        delta_y: d(4),
+                    })
+                }
                 "key" => {
                     let text: SharedString = match p.get(1).copied().unwrap_or("") {
                         "Up" => Key::UpArrow.into(),
@@ -165,6 +173,20 @@ fn main() {
             std::process::exit(2);
         })
     });
+    let out_path = args.out.clone().unwrap_or_else(|| {
+        PathBuf::from(format!(
+            "probe-slint-{}.json",
+            args.bench.as_deref().unwrap_or("")
+        ))
+    });
+    if let Some(name) = args.bench.clone() {
+        // In bench mode every failure still leaves a result (there is no console on Windows).
+        let out = out_path.clone();
+        std::panic::set_hook(Box::new(move |info| {
+            bench::write_error(&out, &name, &format!("panic: {info}"));
+            std::process::exit(0);
+        }));
+    }
     let trace = std::env::var_os("PROBE_TRACE").is_some();
     let mark = |what: &str| {
         if trace {
@@ -224,20 +246,22 @@ fn main() {
     let cfg = scenario.map(|scenario| bench::BenchConfig {
         scenario,
         seconds: args.seconds,
-        out: args.out.clone().unwrap_or_else(|| {
-            PathBuf::from(format!(
-                "probe-slint-{}.json",
-                args.bench.as_deref().unwrap_or("")
-            ))
-        }),
+        out: out_path.clone(),
         start,
         snap,
     });
     if let Err(e) = bench::install(&probe.app, probe.graph.clone(), cfg) {
         // The software renderer may not support a rendering notifier; the app still runs.
         eprintln!("probe-slint: no rendering notifier: {e}");
-        if scenario.is_some() {
-            std::process::exit(3);
+        if let Some(name) = args.bench.as_deref() {
+            bench::write_error(
+                &out_path,
+                name,
+                &format!(
+                    "the renderer offers no rendering notifier ({e}); no frame timing possible"
+                ),
+            );
+            std::process::exit(0);
         }
     }
     if let Ok(script) = std::env::var("PROBE_DEMO") {

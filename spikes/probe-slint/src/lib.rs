@@ -313,6 +313,9 @@ impl Probe {
         geo.set_node_diameter(GEOMETRY.node_diameter as f32);
         geo.set_merge_dot(GEOMETRY.merge_dot_diameter as f32);
         geo.set_stroke(GEOMETRY.stroke as f32);
+        let lanes: Vec<Color> = LANE_PALETTE.iter().map(|&c| rgb(c)).collect();
+        app.global::<Theme>()
+            .set_lanes(ModelRc::from(Rc::new(VecModel::from(lanes))));
 
         let graph = GraphModel::new(snap);
         state.set_rows(ModelRc::from(graph.clone()));

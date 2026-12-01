@@ -42,55 +42,59 @@ were taken unlocked; a set taken while locked is kept only as a footnote.
 
 ## Renderer
 
-- Shipped configuration: **femtovg on OpenGL** (Slint's default), on both systems.
-- Why:
-  - It is the only GPU renderer here that works on Windows together with the static C runtime
-    without building Skia from source. `skia-bindings 0.157.0` downloads prebuilt Skia binaries
-    whose cache key gets a `-static` suffix under `+crt-static`
-    (`build_support/binary_cache/binaries.rs`), and the `rust-skia/skia-binaries` release
-    `0.157.0` has no `-static` asset for any Windows target (checked with `gh api`). Skia on
-    Windows therefore means a full Skia source build in CI (Python, LLVM/clang, ninja; the Slint
-    docs add Visual Studio 2022 and path-length workarounds), which I could not watch. Skia with
-    the dynamic C runtime brings back the VCRUNTIME140.dll failure recorded in
-    `spikes/NOTES.md`.
-  - The Slint docs name no recommended desktop renderer; they call femtovg's "text and path
-    rendering quality sometimes sub-optimal" and Skia's disk footprint "heavy".
-  - What a real application would ship is probably Skia (Metal on macOS, Direct3D on Windows)
-    once the Windows build question is solved. That is a decision for the maintainer.
-- Other renderers, built as optional Cargo features (`--features skia`,
-  `--features femtovg-wgpu`) in separate target directories:
-  - Skia (Metal on macOS): built on this Mac in 1 min 15 s from a clean target directory
-    (prebuilt binary download). The docs warn that Skia fails with only the command-line tools
-    ("xcrun: error: unable to lookup item 'PlatformVersion'"); that did not happen, because the
-    prebuilt binary was used. Binary 29,646,776 bytes. It runs and draws the probe correctly
-    (screenshot; text looked the same as femtovg to my eye), but **the rendering notifier is
-    never called**: `set_rendering_notifier` returns `Ok`, yet no `RenderingSetup`,
-    `BeforeRendering` or `AfterRendering` ever arrives. The reason is in the source: the Skia
-    renderer only calls the notifier through `Surface::with_graphics_api`, and the Metal (and
-    Direct3D) surfaces use the trait's default, an empty body
-    (`i-slint-renderer-skia-1.19.1/lib.rs:1163`). So no bench can be run on Skia with the
-    toolkit's own frame hook, and a real application could not use the notifier for its own
-    drawing or timing on Skia on macOS or Windows.
-  - femtovg-wgpu (Metal through wgpu): 1 min 08 s clean, binary 25,964,088 bytes. Draws, and the
-    notifier works (`GraphicsAPI` reported as a non-OpenGL variant). Measured below for
-    comparison. Its first run after the build took 1,047 ms to first rows (shader compilation,
-    presumably); later runs 262 to 507 ms. It did not draw at all while the screen was locked,
-    and once (unlocked) stopped drawing for 43.9 s in the middle of a scroll run; most likely the
-    window was covered by the other probe's window (both probes were running benches), but this
-    was not proven. A rerun was clean.
-  - Software renderer (`SLINT_BACKEND=winit-software`): runs and draws, but
-    `set_rendering_notifier` returns `Unsupported`, so the bench (which needs it for frame
-    timing) cannot run on it. Idle RSS with the 100k snapshot: 165 MB (femtovg: 128 MB).
-- Which renderer is active: Slint has no API that names it. The probe reports the configured
-  choice (the `SLINT_BACKEND` value, or the default order) plus the graphics API the rendering
-  notifier reported at `RenderingSetup` (`NativeOpenGL` for femtovg). So `renderer` in the bench
-  JSON is "femtovg, assumed from the default order, OpenGL observed".
-- Shipping femtovg-wgpu instead of femtovg/OpenGL would avoid OpenGL (deprecated on macOS) and
-  measured slightly better first-rows times here, at 6 MB more binary and a wgpu dependency tree;
-  it was not tried on Windows.
-- `SLINT_BACKEND` still selects the renderer: the probe passes the variable's value (or
-  `winit`) to `BackendSelector::backend_name`, because a programmatic selection otherwise
-  overrides the variable.
+**Position.** The probe ships Slint's default, **femtovg on OpenGL**, because it is the one
+configuration that is known to build for Windows with the static C runtime, keeps drawing when
+the window is hidden, and needs no extra Cargo features. It is not the fastest to start: it
+missed the 300 ms first-rows mark in every run (373 to 551 ms), while Skia (Metal through wgpu)
+and femtovg-wgpu (Metal) reached it in some runs (see the tables). A real application with these
+priorities would probably move to one of those two; which one, and whether it builds and runs
+on Windows, is open and is the maintainer's decision.
+
+- Skia and Windows: `skia-bindings 0.157.0` downloads prebuilt Skia binaries whose cache key
+  gets a `-static` suffix under `+crt-static` (`build_support/binary_cache/binaries.rs`), and the
+  `rust-skia/skia-binaries` release `0.157.0` has no `-static` asset for any Windows target
+  (checked with `gh api`). So Skia on Windows with the project's static C runtime means a full
+  Skia source build in CI (Python, LLVM/clang, ninja; the Slint docs add Visual Studio 2022 and
+  path-length workarounds), which I could not try. Skia with the dynamic C runtime brings back
+  the VCRUNTIME140.dll failure recorded in `spikes/NOTES.md`.
+- femtovg-wgpu has no such binary download (wgpu is Rust), so it should build with the static C
+  runtime on Windows; that was not tried.
+- The Slint docs name no recommended desktop renderer; they call femtovg's "text and path
+  rendering quality sometimes sub-optimal" and Skia's disk footprint "heavy".
+
+Other renderers, built as optional Cargo features in separate target directories
+(`--features skia`, `--features femtovg-wgpu`; select with `SLINT_BACKEND`):
+
+- **Skia** (`SLINT_BACKEND=winit-skia`): built on this Mac in 1 min 15 s from a clean target
+  directory (prebuilt binary download). The docs warn that Skia fails with only the
+  command-line tools ("xcrun: error: unable to lookup item 'PlatformVersion'"); that did not
+  happen, because the prebuilt binary was used. Binary 29,646,776 bytes (29,809,976 with `unstable-wgpu-30`). On macOS 1.19.1 Skia
+  renders to Metal through a wgpu surface (`i-slint-renderer-skia`: `metal_wgpu_surface_factory`;
+  the crate has no separate Metal or Direct3D surface, only OpenGL, software, Vulkan and wgpu).
+  It drew the probe correctly (screenshot), but **at first the rendering notifier was never
+  called**: `set_rendering_notifier` returned `Ok`, yet no notification arrived. The cause: the
+  notifier is called through `Surface::with_graphics_api`, whose trait default is an empty body
+  (`lib.rs:1163`), and the wgpu surface overrides it only with the `unstable-wgpu-30` feature
+  (`wgpu_30_surface.rs:536`). Nothing in the docs says so; I found it in the source. Adding
+  `slint/unstable-wgpu-30` to the probe's `skia` feature made the notifier work (this added
+  entries to `Cargo.lock`, because Cargo resolves the optional dependencies of every feature).
+- **femtovg-wgpu** (`SLINT_BACKEND=winit-femtovg-wgpu`): 1 min 08 s clean, binary 25,964,088
+  bytes. Draws, and the notifier works. Its first run after the build took 1,047 ms to first rows
+  (shader compilation, presumably); later runs 262 to 507 ms. It drew nothing while the screen
+  was locked, and once (unlocked) stopped drawing for 43.9 s in the middle of a scroll run, most
+  likely because the window was covered by the other probe's window (both probes were running
+  benches); not proven. A rerun was clean.
+- **Software renderer** (`SLINT_BACKEND=winit-software`): runs and draws, but
+  `set_rendering_notifier` returns `Unsupported`, so no frame timing is possible; the bench then
+  writes a result with an `error` field. Idle RSS with the 100k snapshot: 165 MB by `ps`
+  (femtovg: 128 MB). A Windows VM without OpenGL falls back to this renderer.
+
+Which renderer is active: Slint has no API that names it. The probe reports the configured
+choice (the `SLINT_BACKEND` value, or the default order) plus the graphics API the rendering
+notifier reported at `RenderingSetup` (`NativeOpenGL` for femtovg; a non-OpenGL variant for the
+wgpu-based ones). `SLINT_BACKEND` still selects the renderer: the probe passes the variable's
+value (or `winit`) to `BackendSelector::backend_name`, because a programmatic selection
+otherwise overrides the variable.
 
 ## Direct dependencies and licences
 
@@ -102,7 +106,8 @@ were taken unlocked; a set taken while locked is kept only as a footnote.
 | slint-build (build) | =1.19.1 | same as slint | Compiles `ui/app.slint` |
 | i-slint-backend-testing (dev) | =1.19.1 | same as slint | Headless testing backend for the test-first behaviour |
 
-No other Slint-ecosystem or third-party crate was used. `Cargo.lock`: 561 packages (the smoke
+No other Slint-ecosystem or third-party crate was used. `Cargo.lock`: 563 packages (561 before
+`unstable-wgpu-30` was added to the optional `skia` feature) (the smoke
 test has 543; the difference is mostly `slint-build`, `i-slint-backend-testing` and
 `memory-stats`).
 
@@ -115,8 +120,8 @@ test has 543; the difference is mostly `slint-build`, `i-slint-backend-testing` 
 | Incremental, after touching `ui/app.slint` (build script reruns the Slint compiler) | 6.8 s |
 | Incremental, after touching `src/main.rs` | 0.9 s |
 | `cargo test --release` after a build | about 8 to 9 s, the test itself 0.09 to 0.11 s |
-| Binary, `target/release/probe-slint` | 19,758,760 bytes (smoke test: 13,284,952) |
-| With `--features skia` | 29,646,776 bytes |
+| Binary, `target/release/probe-slint` | 19,777,032 bytes at the end (19,758,760 at the first measurement; smoke test: 13,284,952) |
+| With `--features skia` | 29,646,776 bytes; 29,809,976 with `unstable-wgpu-30` |
 | With `--features femtovg-wgpu` | 25,964,088 bytes |
 
 Warning on every build, harmless: `stripping debug info with rust-objcopy failed` (missing
@@ -152,7 +157,7 @@ Warning on every build, harmless: `stripping debug info with rust-objcopy failed
 
 ## Build-and-fix rounds
 
-Ten rounds in total on the Mac; none took more than a few minutes.
+Fourteen rounds in total on the Mac; none took more than a few minutes of work.
 
 1. Step 1 (window, fonts, static layout): built at the first attempt (1 min 01 s from a cold
    target directory, registry warm from the smoke test). The toolbar glyphs ↶ ↷ ⑂ rendered as
@@ -175,14 +180,27 @@ Ten rounds in total on the Mac; none took more than a few minutes.
    name". Renamed to `show-row`.
 6. `SLINT_BACKEND=` (set but empty) made my backend selection fail ("backend requested but it
    is not available"). Treated empty as unset.
-7. The software renderer refused the rendering notifier (`Unsupported`); the bench now exits
-   with a message instead of running without frame timing.
+7. The software renderer refused the rendering notifier (`Unsupported`); the bench first exited
+   with code 3 and no result, then (round 13) writes a result with an `error` field and exits 0.
 8. A renderer that never draws (Skia and femtovg-wgpu while the screen was locked) hung the
    bench. Added a deadline (scenario seconds + 60 s) that writes the result with
    `"timed_out": true`.
 9. Test first: the test compiled against stub properties and failed on its first assertion
    ("a drag should be in progress"), as intended.
 10. The implementation passed the test at the first build.
+11. Draggable divider: it lagged the pointer. The delta was `mouse-x - pressed-x` inside a
+    `TouchArea` whose `x` moves with the width it sets, so the pointer's position relative to
+    the divider shrinks as the divider follows it. Fixed by measuring in window coordinates
+    (`absolute-position.x + mouse-x`). Found by review, then checked on screen.
+12. Diff view, horizontal scrolling: the gutters stayed in place, but the tinted line backgrounds
+    stopped at the visible width, because `ListView` rows are as wide as the viewport, not as
+    the `content-width` I set. Fixed by binding each row's `width` to the list's
+    `content-width`.
+13. Bench failures left no result (exit code 3 for an unsupported notifier; nothing on a panic,
+    and on Windows nobody sees stderr). Now a JSON object with an `error` field is written to
+    `--out` and the process exits 0; checked with `SLINT_BACKEND=winit-software`.
+14. Skia: the rendering notifier never fired (see Renderer); fixed by adding
+    `slint/unstable-wgpu-30` to the probe's `skia` feature, found in the renderer source.
 
 ## Feature status
 
@@ -194,23 +212,23 @@ probe's own development driver (`PROBE_DEMO`, see `src/main.rs`) dispatched Slin
 |---|---|---|---|
 | Window 1440x900, resizable, dark, fonts embedded | done | `Window` with `preferred-width/height`; `import` of the TTF files | seen. The bench reports 1440x864 to 866 logical: macOS shrank the window to fit the 14" screen (1512x982 logical with the menu bar and Dock). |
 | Dark title bar | done on macOS | winit `with_theme(Dark)` through the attributes hook | seen on macOS; Windows not run |
-| Toolbar with hover | done | `Rectangle` + `TouchArea.has-hover`; icons as `Path` | seen (static); hover not driven |
+| Toolbar with hover | done | `Rectangle` + `TouchArea.has-hover`; icons as `Path` | driven and seen (hover on Undo) |
 | Left panel: Filter input and branch list | done | std-widget `LineEdit` (fluent-dark), `ListView` over a `VecModel<SharedString>` that Rust refilters on every `edited` | driven and seen: typing "feat" left 241 of 400 branches |
 | Graph list, all 100,000 rows, virtualised | done | std-widget `ListView` over a custom `slint::Model` that lays out rows on demand from a reusable `probe_core::Rows` window (160 rows per refill) and copies only the rows Slint asks for | seen, scrolled by keyboard |
 | Ref chips (two at most, "+N") with connector | done | `ChipView` components; connector `Rectangle` to the node | seen |
-| Lanes per edge kind, rounded elbows | done | eight `Path` elements per row (one per lane colour, as the mockup does), SVG commands built in Rust from `Edge` kinds with quadratic elbows; clipped to the graph column; edges fully right of the column are culled | seen, date order |
+| Lanes per edge kind, rounded elbows | done | eight `Path` elements per row (one per lane colour, as the mockup does), SVG commands built in Rust from `Edge` kinds with quadratic elbows; colours from `LANE_PALETTE`, avatar colours from `AVATAR_PALETTE`; clipped to the graph column; edges fully right of the column are culled | seen, date and topo order. In topo order almost every node lies right of the 360 px column, so the column shows only passing lane lines (screenshot during the topo scroll bench). |
 | Avatar node with initials / merge dot | done | nested `Rectangle`s with `border-radius`, `Text` | seen |
 | Subject, author, date, short SHA (JetBrains Mono) | done | `Text` in a `HorizontalLayout` | seen |
-| Draggable divider graph/subject | done | `TouchArea` with `col-resize` cursor | not driven |
+| Draggable divider graph/subject | done | `TouchArea` with `col-resize` cursor; lane culling follows the new width on release | driven and seen after the fix in round 11 (the column grew by the pointer travel) |
 | Hover highlight, click selection | done | row `TouchArea` | click driven and seen |
-| Up/Down/PageUp/PageDown/Home/End, keep visible | done | `FocusScope.key-pressed`, `show-row` adjusts `content-y` | driven and seen (Down, Down, PageDown, Up) |
+| Up/Down/PageUp/PageDown/Home/End, keep visible | done | `FocusScope.key-pressed`, `show-row` adjusts `content-y` | driven and seen: Down, Down, PageDown, Up; End (last row, "Initial commit", selected and visible); End, PageUp, Home (first row) |
 | Right panel details, "Open diff" button | done | `Details` struct set from Rust on selection | seen |
 | Context menu with Reset submenu | done | `ContextMenuArea` per row with `Menu`/`MenuItem`/`MenuSeparator`; choice recorded in the status line | driven and seen, both variants: the native macOS menu (dark, submenu arrow, separator) and, with `SLINT_NO_MUDA=1`, the Slint-drawn fluent-dark menu with the Soft/Mixed/Hard submenu open; choosing "Checkout this commit" put "Checkout this commit (fa05143)" in the status line (Slint-drawn variant). Right-click does not select the row (see above). |
-| Drag a row onto a row, drop menu, Escape | done | row `TouchArea` `moved`/`pointer-event`, target from the pointer's row offset; drop menu is a `PopupWindow` at the pointer | by the automated test, and driven and seen: blue drop-target highlight while dragging, the menu at the pointer after release, choosing the first entry put "Merge feature/quick-theme-7 into ab71419" in the status line. No auto-scroll near the list edges. |
+| Drag a row onto a row, drop menu, Escape | done | row `TouchArea` `moved`/`pointer-event`, target from the pointer's row offset; drop menu is a `PopupWindow` at the pointer | by the automated test, and driven and seen: blue drop-target highlight while dragging, the menu at the pointer after release, choosing the first entry put "Merge feature/quick-theme-7 into ab71419" in the status line; Escape during a drag showed "Drag cancelled" and no menu opened on release. No auto-scroll near the list edges. |
 | File dropped from the OS | built, unverified | winit `DroppedFile` through `on_winit_window_event` | **not verified**: no OS drag source available to me |
-| Diff view, 20,099 lines | done | `ListView` over a custom model; per line a tinted `Rectangle`, two gutters kept in place during horizontal scrolling, `Text` in JetBrains Mono; lines capped at 400 characters (the fixture's longest is 10,062) | opened with D, seen: file headers, blue hunk headers, red and green tinted lines, both gutters. Horizontal scrolling and Escape back to the graph not driven on screen. |
+| Diff view, 20,099 lines | done | `ListView` over a custom model; per line a tinted `Rectangle`, two gutters kept in place during horizontal scrolling, `Text` in JetBrains Mono; lines capped at 400 characters (the fixture's longest is 10,062) | opened with D, seen: file headers, blue hunk headers, red and green tinted lines, both gutters; horizontal scrolling (trackpad-style scroll events) with the gutters in place after the fix in round 12; Escape back to the graph |
 | Status line: last action, row count, fps | done | fps counted in the rendering notifier, shown at most once per second | seen |
-| Bench mode | done | see below | runs |
+| Bench mode | done | see below | runs; screenshots taken during the date scroll, the topo scroll and the diff-scroll runs show the list or the diff moving at 116 to 119 fps (status line) |
 
 ## Test first: drag a row onto a row
 
@@ -251,6 +269,8 @@ probe's own development driver (`PROBE_DEMO`, see `src/main.rs`) dispatched Slin
   `content-y` from the wall time since the run started (6,000 logical px per second, wrapping to
   the top at the end) and requests a redraw; a 100 ms watchdog requests redraws if the chain
   stalls. Every recorded frame drew a new scroll position.
+- **Two readings of the brief to reconcile with the other probe:** `scroll-stream` (when the
+  batches arrive) and `select-walk` (no settle wait), described next.
 - `scroll-stream`: the model starts empty; a background thread lays out rows and converts them
   to the Slint row struct, delivering batches of 1,000 through `slint::invoke_from_event_loop`.
   The first batch is sent at once (so there are first rows to wait for); the other 99 follow
@@ -258,7 +278,8 @@ probe's own development driver (`PROBE_DEMO`, see `src/main.rs`) dispatched Slin
   then live in a `Vec<GraphRow>` (all 100,000 converted rows are kept in memory).
 - `diff-scroll`: the diff view is opened right after the first graph rows; scrolling starts
   1,000 ms later.
-- `select-walk`: starts right after the first rows (no 1,000 ms wait); each frame schedules
+- `select-walk`: starts right after the first rows (no 1,000 ms wait, because the brief names it
+  only for `scroll`); each frame schedules
   "selection down by one", which also fills the details panel and keeps the row visible.
 - Memory: `rss_bytes_at_end` from `memory-stats` (`physical_mem`); `peak_rss_bytes` from
   `getrusage` (`ru_maxrss`) on macOS and `K32GetProcessMemoryInfo` on Windows, declared directly
@@ -271,60 +292,92 @@ probe's own development driver (`PROBE_DEMO`, see `src/main.rs`) dispatched Slin
 
 ### Preliminary numbers
 
-Taken on the Mac after the screen was unlocked, one run each, date-order snapshot unless
-marked topo, window 1440x865 logical at scale factor 2, display refresh 120 Hz (ProMotion; the
-p50 of 8.33 ms is one refresh), lane culling on. Load average 7 to 15 during the runs (the other
-probe was running too). Raw JSON (with `frame_ms`) is not committed; these are the summaries.
+All on the Mac with the screen unlocked, one run each unless stated, date-order snapshot unless
+marked topo, window 1440x865 logical at scale factor 2, display refresh 120 Hz (ProMotion: one
+refresh is 8.33 ms, the p50 of every scroll run). Lane culling on. The other probe was building
+or running at the same time (load averages given per set). Raw JSON (with `frame_ms`) is not
+committed. "% ≤12.5 ms" is the share of frame intervals at or under 12.5 ms (1.5 refreshes): my
+interval is a render-completion timestamp taken before the buffer swap, so it jitters around
+8.33 ms even when no refresh is missed, and p95 alone overstates missed refreshes.
 
-**femtovg / OpenGL (the shipped configuration)**, 09:00 to 09:02:
+**femtovg / OpenGL (the shipped configuration), final set**, 09:17 to 09:19, load average 4 to 7,
+built from the final source:
 
-| Scenario | first rows ms | RSS end MB | peak RSS MB | frames | p50 ms | p95 ms | p99 ms | max ms | >16.7 | >33 | render p50/p95 ms |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| startup, date | 487 | 118.3 | 136.1 | | | | | | | | |
-| idle 30 s, date | 400 | 97.5 | 135.9 | | | | | | | | |
-| scroll, date | 427 | 117.6 | 146.1 | 2340 | 8.34 | 9.31 | 15.69 | 49.2 | 20 | 2 | 3.92/4.87 |
-| scroll-stream, date | 551 | 113.4 | 223.8 | 2319 | 8.33 | 9.58 | 17.25 | 45.4 | 30 | 3 | 3.72/4.82 |
-| diff-scroll | 419 | 101.6 | 139.1 | 2319 | 8.35 | 11.91 | 17.95 | 76.6 | 30 | 4 | 3.63/4.79 |
-| select-walk, date | 412 | 114.9 | 144.6 | 600 | 8.35 | 13.47 | 23.47 | 40.9 | 15 | 2 | 3.50/4.92 |
-| scroll, topo | 373 | 150.5 | 176.8 | 2339 | 8.35 | 9.28 | 13.89 | 105.9 | 7 | 4 | 3.85/5.66 |
+| Scenario | first rows ms | RSS end MB | peak RSS MB | frames | p50 ms | p95 ms | p99 ms | max ms | >16.7 | >33 | % ≤12.5 ms | render p50/p95 ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| startup, date | 441 | 136.7 | 136.7 | | | | | | | | | |
+| idle 30 s, date | 394 | 92.1 | 135.6 | | | | | | | | | |
+| scroll, date | 419 | 115.9 | 146.5 | 2346 | 8.34 | 9.26 | 15.53 | 39.7 | 18 | 1 | 98.4 | 3.85/4.95 |
+| scroll-stream, date | 563 | 126.5 | 222.2 | 2372 | 8.32 | 9.28 | 12.46 | 30.2 | 9 | 0 | 99.0 | 4.36/5.48 |
+| diff-scroll | 381 | 109.3 | 140.6 | 2277 | 8.35 | 12.89 | 20.52 | 50.2 | 39 | 5 | 94.4 | 3.93/5.47 |
+| select-walk, date | 391 | 148.5 | 148.7 | 600 | 8.34 | 9.10 | 13.23 | 23.3 | 2 | 0 | 98.7 | 4.17/5.36 |
+| scroll, topo | 378 | 176.4 | 178.4 | 2351 | 8.35 | 9.49 | 14.46 | 40.4 | 14 | 2 | 98.3 | 4.39/6.16 |
 
-**For comparison: femtovg-wgpu (Metal)**, `--features femtovg-wgpu`,
-`SLINT_BACKEND=winit-femtovg-wgpu`, 09:02 to 09:05 (this binary was built before the render-time
-fields were added):
+Idle RSS at the end of 30 s, three runs in this set: 92.1, 97.2, 100.0 MB.
 
-| Scenario | first rows ms | RSS end MB | peak RSS MB | frames | p50 ms | p95 ms | p99 ms | max ms | >16.7 | >33 | render p50/p95 ms |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| startup, date | 507 | 150.5 | 171.5 | | | | | | | | |
-| idle 30 s, date | 262 | 95.9 | 173.9 | | | | | | | | |
-| scroll, date | 311 | 101.1 | 170.8 | 181 | 8.33 | 13.93 | 64.03 | 43909.1 | 5 | 2 | not recorded |
-| scroll-stream, date | 445 | 117.5 | 221.0 | 2319 | 8.37 | 11.61 | 16.35 | 132.1 | 17 | 2 | not recorded |
-| diff-scroll | 365 | 111.3 | 167.6 | 2306 | 8.34 | 13.79 | 18.02 | 137.2 | 36 | 3 | not recorded |
-| select-walk, date | 341 | 141.9 | 172.6 | 600 | 8.34 | 12.19 | 18.81 | 57.7 | 10 | 2 | not recorded |
-| scroll, topo | 280 | 192.1 | 296.7 | 2367 | 8.34 | 10.60 | 14.05 | 81.6 | 6 | 1 | not recorded |
+**femtovg / OpenGL, first unlocked set**, 09:00 to 09:02, load average 7 to 12, before the
+divider and diff-row fixes (they do not touch the scrolled paths except the diff row width):
+
+| Scenario | first rows ms | RSS end MB | peak RSS MB | frames | p50 ms | p95 ms | p99 ms | max ms | >16.7 | >33 | % ≤12.5 ms | render p50/p95 ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| startup, date | 487 | 118.3 | 136.1 | | | | | | | | | |
+| idle 30 s, date | 400 | 97.5 | 135.9 | | | | | | | | | |
+| scroll, date | 427 | 117.6 | 146.1 | 2340 | 8.34 | 9.31 | 15.69 | 49.2 | 20 | 2 | 97.9 | 3.92/4.87 |
+| scroll-stream, date | 551 | 113.4 | 223.8 | 2319 | 8.33 | 9.58 | 17.25 | 45.4 | 30 | 3 | 97.4 | 3.72/4.82 |
+| diff-scroll | 419 | 101.6 | 139.1 | 2319 | 8.35 | 11.91 | 17.95 | 76.6 | 30 | 4 | 95.9 | 3.63/4.79 |
+| select-walk, date | 412 | 114.9 | 144.6 | 600 | 8.35 | 13.47 | 23.47 | 40.9 | 15 | 2 | 93.0 | 3.50/4.92 |
+| scroll, topo | 373 | 150.5 | 176.8 | 2339 | 8.35 | 9.28 | 13.89 | 105.9 | 7 | 4 | 98.7 | 3.85/5.66 |
+
+**femtovg-wgpu (Metal)**, `--features femtovg-wgpu`, `SLINT_BACKEND=winit-femtovg-wgpu`, 09:02 to
+09:05, load average 8 to 15 (binary built before the render-time fields were added):
+
+| Scenario | first rows ms | RSS end MB | peak RSS MB | frames | p50 ms | p95 ms | p99 ms | max ms | >16.7 | >33 | % ≤12.5 ms | render p50/p95 ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| startup, date | 507 | 150.5 | 171.5 | | | | | | | | | |
+| idle 30 s, date | 262 | 95.9 | 173.9 | | | | | | | | | |
+| scroll, date | 311 | 101.1 | 170.8 | 181 | 8.33 | 13.93 | 64.03 | 43909.1 | 5 | 2 | 93.9 | not recorded |
+| scroll-stream, date | 445 | 117.5 | 221.0 | 2319 | 8.37 | 11.61 | 16.35 | 132.1 | 17 | 2 | 96.4 | not recorded |
+| diff-scroll | 365 | 111.3 | 167.6 | 2306 | 8.34 | 13.79 | 18.02 | 137.2 | 36 | 3 | 91.6 | not recorded |
+| select-walk, date | 341 | 141.9 | 172.6 | 600 | 8.34 | 12.19 | 18.81 | 57.7 | 10 | 2 | 96.2 | not recorded |
+| scroll, topo | 280 | 192.1 | 296.7 | 2367 | 8.34 | 10.60 | 14.05 | 81.6 | 6 | 1 | 98.1 | not recorded |
 
 The wgpu `scroll, date` row contains the 43.9 s stall described under Renderer (181 frames). A
 rerun right after: first rows 362 ms, 2366 frames, p50 8.34, p95 10.98,
 p99 14.39, max 26.6 ms, 9 over 16.7, 0 over 33.
 
-Skia: no numbers (rendering notifier never called, see Renderer). Software renderer: no numbers
-(notifier `Unsupported`).
+**Skia (Metal through wgpu)**, `--features skia` with `unstable-wgpu-30`, `SLINT_BACKEND=winit-skia`
+(binary built before the diff-row fix): startup runs 329, 271 and 381 ms to first rows; idle
+288 ms to first rows and 87.9 MB RSS at the end of 30 s (135.0 MB peak); one scroll run (date,
+09:11): first rows 270 ms, 2269 frames, p50 8.36, p95 11.29, p99 16.72,
+max 457.8 ms, 23 over 16.7, 6 over 33, 96.7 % ≤12.5 ms, render p50/p95
+3.82/5.00 ms. The full Skia set could not be taken: the screen locked again at about
+09:21, Skia (like femtovg-wgpu) draws nothing while locked, and the scroll, scroll-stream and
+diff-scroll runs ended at the deadline with `"timed_out": true`.
 
-Against the pass marks (preliminary, under load, one run each):
+Software renderer: no numbers (notifier `Unsupported`; the bench writes an `error` result).
 
-- First rows under 300 ms warm: **missed** with femtovg/OpenGL (373 to 551 ms; the startup
-  trace puts about 260 ms between entering the event loop and the OpenGL context being ready).
-  femtovg-wgpu was under 300 ms in 3 of 9 warm runs (262 to 507 ms; the first run after the
-  build took 1,047 ms).
-- Under 100 MB idle: **just met** with femtovg/OpenGL (97.5 MB at the end of 30 s idle;
-  118 MB at the end of the startup run). The bare smoke window already uses about 97 MB, see
-  Memory floor.
+Against the pass marks (preliminary, one machine, under load, few runs):
+
+- First rows under 300 ms warm: **missed** with femtovg/OpenGL (373 to 563 ms over 16 unlocked runs;
+  the startup trace puts about 260 ms between entering the event loop and the OpenGL context
+  being ready). Skia was under 300 ms in 3 of 5 runs (270 to 381 ms), femtovg-wgpu in 3 of 9 warm
+  runs (262 to 507 ms; its first run after the build took 1,047 ms).
+- Under 100 MB idle: **at the mark** with femtovg/OpenGL: 92.1, 97.2 and 100.0 MB at the end
+  of 30 s in the final set, 97.5 MB in the first set (and 129.9 MB in a run with the screen
+  locked). Peak RSS during start-up is 135 to 137 MB; the bare smoke window already uses about
+  97 MB (see Memory floor). Skia: 87.9 MB (one run).
 - Under 10 % growth after five minutes of scrolling: **not measured** (the runs are 20 s).
-- 95 % of scroll frames within one refresh: at 120 Hz one refresh is 8.33 ms and p95 was 9.3 ms
-  (date and topo) and 9.6 to 13.5 ms in the other scenarios, so **missed** at 120 Hz; the same
-  runs would meet it at 60 Hz (16.7 ms). Slint's own rendering took 3.5 to 3.9 ms at the median
-  and under 5.7 ms at p95, so most of each frame interval was not rendering.
-- No frame over 33 ms: **missed** (2 to 4 per run with femtovg/OpenGL, max 41 to 106 ms; the
-  wgpu rerun had none).
+- 95 % of scroll frames within one refresh: by the "≤12.5 ms" share, **met** in the graph
+  scenarios (98.3 to 99.0 % in the final set) and **missed narrowly** in diff-scroll (94.4 %).
+  By raw p95 against 8.33 ms it would be missed everywhere, which I think overstates it (see
+  above). At 60 Hz it would be met everywhere.
+- No frame over 33 ms: **missed** in 3 of the 5 frame-timed femtovg runs of the final set (1 to
+  5 frames over 33 ms, max 39.7 to 50.2 ms); met in scroll-stream and select-walk. Slint's own
+  rendering took 3.9 to 4.4 ms at the median and at most 6.2 ms at p95, so the long frames are
+  not explained by rendering time alone; not investigated further.
+- Topo scroll is not comparable to a view that shows the nodes: in topo order almost every
+  node lies right of the 360 px graph column (screenshot), so most rows draw only passing lane
+  lines there.
 
 Taken while the screen was locked (08:52 to 08:54, femtovg/OpenGL, load average 8 to 49), for
 the record only: first rows 353 to 434 ms, scroll date p95 9.28 ms with 0 over 33 ms, topo p95
@@ -350,7 +403,8 @@ the record only: first rows 353 to 434 ms, scroll date p95 9.28 ms with 0 over 3
 
 The bare smoke window (`spikes/smoke-slint`, three lines of text) uses about 97 MB RSS (`ps`) on
 this Mac with femtovg/OpenGL and 115 MB with the software renderer. The probe with the 100k
-snapshot and the diff loaded: about 109 to 128 MB at startup. Most of Slint's idle memory on
+snapshot and the diff loaded: about 118 to 137 MB just after the first frame, falling to 92 to
+100 MB after 30 s idle. Most of Slint's idle memory on
 macOS is therefore the renderer and window setup, not the data. The pass mark "under 100 MB
 idle" is below the toolkit's own floor here.
 
@@ -393,8 +447,12 @@ fallback seen for ↶ ↷ ⑂).
 
 ## Three worst friction points
 
-1. Renderer choice versus the static C runtime on Windows: Skia has no prebuilt static-CRT
-   binaries, so the better-quality GPU renderer means building Skia from source in CI.
+1. Renderers: the default (femtovg/OpenGL) misses the first-rows mark; Skia has no prebuilt
+   static-CRT binaries for Windows (so it means building Skia from source in CI), and on macOS
+   its rendering notifier stays silent unless an unstable feature (`unstable-wgpu-30`) is
+   enabled, which I found only in the source; the Metal-based renderers draw nothing while the
+   screen is locked; the software renderer has no notifier at all. Slint cannot tell the
+   application which renderer it chose.
 2. Several needed things live outside Slint's stable API: OS file drop, a dark title bar and
    raising the window need `unstable-winit-030`; the test harness is an "internal" crate pinned
    with `=`; element queries in tests need debug info compiled in.
