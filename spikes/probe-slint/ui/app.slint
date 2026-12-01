@@ -577,7 +577,7 @@ export component AppWindow inherits Window {
     }
 
     // Scrolls the graph list so that row `i` is fully visible.
-    public function ensure-visible(i: int) {
+    public function show-row(i: int) {
         if i * Geo.row-height + graph-list.content-y < 0 {
             graph-list.content-y = -i * Geo.row-height;
         } else if (i + 1) * Geo.row-height + graph-list.content-y > graph-list.visible-height {
@@ -600,7 +600,7 @@ export component AppWindow inherits Window {
     public function move-selection(delta: int) {
         if AppState.row-count <= 0 { return; }
         AppState.select(clamp(max(AppState.selected, 0) + delta, 0, AppState.row-count - 1));
-        root.ensure-visible(AppState.selected);
+        root.show-row(AppState.selected);
     }
 
     VerticalLayout {

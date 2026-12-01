@@ -1,5 +1,7 @@
 #![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
 
+mod bench;
+
 use std::path::PathBuf;
 
 use probe_core::diff::Diff;
@@ -123,7 +125,7 @@ fn run_demo(app: &probe_slint::AppWindow, script: String) {
 }
 
 fn main() {
-    let _start = std::time::Instant::now();
+    let start = std::time::Instant::now();
     let args = match parse_args() {
         Ok(a) => a,
         Err(e) => {
@@ -131,7 +133,12 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let _ = (&args.diff, &args.bench, &args.out, &args.seconds);
+    let scenario = args.bench.as_deref().map(|name| {
+        bench::Scenario::parse(name).unwrap_or_else(|| {
+            eprintln!("probe-slint: unknown bench scenario {name}");
+            std::process::exit(2);
+        })
+    });
     let snap = Snapshot::load(&args.snapshot)
         .unwrap_or_else(|e| panic!("load {}: {e}", args.snapshot.display()))
         .into_static();
@@ -174,8 +181,28 @@ fn main() {
             EventResult::Propagate
         });
     }
+    let cfg = scenario.map(|scenario| bench::BenchConfig {
+        scenario,
+        seconds: args.seconds,
+        out: args
+            .out
+            .clone()
+            .unwrap_or_else(|| PathBuf::from(format!("probe-slint-{}.json", args.bench.as_deref().unwrap_or("")))),
+        start,
+        snap,
+    });
+    if let Err(e) = bench::install(&probe.app, probe.graph.clone(), cfg) {
+        // The software renderer may not support a rendering notifier; the app still runs.
+        eprintln!("probe-slint: no rendering notifier: {e}");
+        if scenario.is_some() {
+            std::process::exit(3);
+        }
+    }
     if let Ok(script) = std::env::var("PROBE_DEMO") {
         run_demo(&probe.app, script);
     }
     probe.app.run().expect("run event loop");
+    if scenario.is_some() {
+        std::process::exit(0);
+    }
 }
