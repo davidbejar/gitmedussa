@@ -143,7 +143,7 @@ jobs:
         if: always()
         run: |
           if ls smoke-out/results/*/machine.json >/dev/null 2>&1; then
-            python spikes/measure/analyze.py --no-write smoke-out/results/* | tee smoke-out/analyze-output.md | head -150
+            python spikes/measure/analyze.py --no-write smoke-out/results/* | tee smoke-out/analyze-output.md
           else
             echo "no smoke results to analyse"
           fi

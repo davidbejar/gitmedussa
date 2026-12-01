@@ -486,14 +486,14 @@ if ($Cold) {
         $fix = Join-Path $here 'probe-fixture.exe'
         $cost = Join-Path $here 'git-cost.exe'
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
-        $pr = Start-Process -FilePath $fix -ArgumentList @('gen-repo', ('"' + $work + '"')) -NoNewWindow -Wait -PassThru
+        $pr = Start-Process -FilePath $fix -ArgumentList @('gen-repo', ('"' + $work + '"')) -NoNewWindow -Wait -PassThru -RedirectStandardOutput (Join-Path $resDir 'gen-repo.out.txt') -RedirectStandardError (Join-Path $resDir 'gen-repo.err.txt')
         Write-Host ('  gen-repo exit ' + $pr.ExitCode + ' after ' + [math]::Round($sw.Elapsed.TotalSeconds) + ' s')
         if ($pr.ExitCode -ne 0) { throw 'probe-fixture gen-repo failed' }
         $costOut = Join-Path $resDir 'git-cost.json'
         $costArgs = @(('"' + $work + '"'), '--out', ('"' + $costOut + '"'))
         if ($q) { $costArgs += @('--iterations', '20') }
         $sw.Restart()
-        $pc = Start-Process -FilePath $cost -ArgumentList $costArgs -NoNewWindow -Wait -PassThru
+        $pc = Start-Process -FilePath $cost -ArgumentList $costArgs -NoNewWindow -Wait -PassThru -RedirectStandardOutput (Join-Path $resDir 'git-cost.out.txt') -RedirectStandardError (Join-Path $resDir 'git-cost.err.txt')
         Write-Host ('  git-cost exit ' + $pc.ExitCode + ' after ' + [math]::Round($sw.Elapsed.TotalSeconds) + ' s')
         if ($pc.ExitCode -ne 0) { throw 'git-cost failed' }
         $gitStatus = 'ok'
