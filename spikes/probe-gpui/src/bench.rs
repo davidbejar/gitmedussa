@@ -95,6 +95,8 @@ pub struct Bench {
     pub measure_end: Option<Instant>,
     /// Per measured frame: from the start of `render()` to after `present()` returned.
     pub cpu_ms: Vec<f64>,
+    /// Per measured frame: the instant `render()` started (paced by the display link).
+    pub frame_starts: Vec<Instant>,
 }
 
 impl Bench {
@@ -124,6 +126,7 @@ impl Bench {
             measure_start: None,
             measure_end: None,
             cpu_ms: Vec::new(),
+            frame_starts: Vec::new(),
         }
     }
 
@@ -280,6 +283,31 @@ pub fn render_json(b: &Bench, w: &WindowFacts) -> String {
             "over_33_ms",
             intervals.iter().filter(|&&v| v > 33.0).count().to_string(),
         );
+        // Second series: render-start to render-start. Free of the jitter that the variable
+        // main-thread time adds to post-present timestamps, so it shows skipped refreshes directly.
+        let starts: Vec<f64> = b
+            .frame_starts
+            .windows(2)
+            .map(|p| (p[1] - p[0]).as_secs_f64() * 1000.0)
+            .collect();
+        let mut ss = starts.clone();
+        ss.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let refresh = w.refresh_interval_ms.unwrap_or(1000.0 / 60.0);
+        field(
+            "render_start_definition",
+            s("render_start_*: intervals between the starts of consecutive render() calls of measured frames; within_one_refresh counts intervals <= 1.5 x refresh_interval_ms"),
+        );
+        field("render_start_p50_ms", f(percentile(&ss, 0.50)));
+        field("render_start_p95_ms", f(percentile(&ss, 0.95)));
+        field("render_start_p99_ms", f(percentile(&ss, 0.99)));
+        field("render_start_max_ms", f(ss.last().copied().unwrap_or(0.0)));
+        field(
+            "render_start_within_one_refresh",
+            starts.iter().filter(|&&v| v <= 1.5 * refresh).count().to_string(),
+        );
+        field("render_start_over_33_ms", starts.iter().filter(|&&v| v > 33.0).count().to_string());
+        let sarr: Vec<String> = starts.iter().map(|v| format!("{v:.3}")).collect();
+        field("render_start_ms", format!("[{}]", sarr.join(",")));
         let mut cpu = b.cpu_ms.clone();
         cpu.sort_by(|a, b| a.partial_cmp(b).unwrap());
         field(

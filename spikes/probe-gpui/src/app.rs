@@ -1821,6 +1821,7 @@ impl ProbeView {
                         if let Some(b) = v.bench.as_mut() {
                             if matches!(b.phase, Phase::Measuring { .. }) {
                                 b.frames.push(t);
+                                b.frame_starts.push(now);
                                 b.cpu_ms.push((t - now).as_secs_f64() * 1000.0);
                             }
                         }

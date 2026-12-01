@@ -2,7 +2,7 @@
 //!
 //! GPUI itself has no text input element. This is adapted from GPUI's own example
 //! `crates/gpui/examples/input.rs` at Zed commit 7ac54b35 (Apache-2.0, compatible with this
-//! GPL-3.0 probe): the IME-aware `EntityInputHandler`, a custom `Element` that shapes and paints
+//! GPL-3.0 probe; licence text in `text_input-LICENSE-APACHE`): the IME-aware `EntityInputHandler`, a custom `Element` that shapes and paints
 //! the line, cursor and selection. Changes: dark styling, a placeholder colour, an event when the
 //! text changes, and the example scaffolding removed.
 

@@ -45,7 +45,8 @@ content (profiling only).
 | `raw-window-handle` (Windows only) | 0.6.2 | MIT OR Apache-2.0 OR Zlib |
 | Fonts: Inter 4.1, JetBrains Mono 2.304 (embedded) | | SIL OFL 1.1 (texts in `fonts/`) |
 
-`src/text_input.rs` is adapted from GPUI's `examples/input.rs` (Apache-2.0). All of these are
+`src/text_input.rs` is adapted from GPUI's `examples/input.rs` (Apache-2.0; licence text in
+`src/text_input-LICENSE-APACHE`). All of these are
 GPL-3.0 compatible. The transitive graph was not audited licence by licence.
 
 ## Build-and-fix rounds
@@ -150,7 +151,7 @@ settings.
 | Draggable divider graph/subject | done | headless test (drag 100 px left, column 100 px narrower) |
 | Hover, click select, Up/Down/PageUp/PageDown/Home/End keeping the selection visible | done | headless test (click, keys, End scrolls row 199 into view) |
 | 4. Right panel details + "Open diff" | done | screenshot (`PROBE_START=select`) |
-| 5. Context menu with Reset submenu, records choice in the status line | done | headless test (right click, hover submenu, click Hard); screenshot of the menu (`PROBE_START=menu`). The submenu did not show in the screenshot of `PROBE_START=submenu`, most likely because the real pointer was over another entry, whose hover closes it; seen only in the headless test |
+| 5. Context menu with Reset submenu, records choice in the status line | done | headless test (right click, hover submenu, click Hard); screenshot of the menu (taken with `PROBE_START=submenu`). The submenu did not show in that screenshot, most likely because the real pointer was over another entry, whose hover closes it; seen only in the headless test |
 | 6. Drag a row onto a row, drop menu, Escape cancels | done | test-first headless test + tests choosing "Merge" and pressing Escape mid-drag; screenshot of the drop menu (`PROBE_START=drop`) |
 | 7. OS file drop shows the path | done | headless test feeds `FileDropEvent::Entered/Pending/Submit`; a real drag from Finder was not tried (no pointer input from this session) |
 | 8. Diff view (D / Open diff, Escape back) | done | headless test (open/close); screenshot (`PROBE_START=diff`); horizontal scrolling never exercised by hand |
@@ -247,8 +248,8 @@ separately); first rows presented at 195 to 231 ms.
 
 ### Preliminary numbers
 
-Mac, release build, date-order snapshot unless marked topo, window 1440x900 (viewport 1440x866:
-GPUI's window bounds include the 34 px title bar), scale 2, display 120 Hz (`refresh_interval_ms`
+Mac, release build, date-order snapshot unless marked topo, window 1440x900 (viewport 1440x864 to 866
+across runs: GPUI's window bounds include the title bar), scale 2, display 120 Hz (`refresh_interval_ms`
 8.333), low power mode off, display kept awake with `caffeinate -d -u`. Each scenario ran once
 (results in a scratch directory, not committed). Not idle machine: the Slint probe was being built
 and benched in the same session; this pass was started when no `probe-slint` process was running,
