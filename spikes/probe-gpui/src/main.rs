@@ -122,6 +122,9 @@ fn main() {
             eprintln!("window opened at {:?}", t0.elapsed());
         }
         probe_gpui::platform::dark_title_bar(&window, cx);
+        if let Ok(state) = std::env::var("PROBE_START") {
+            window.update(cx, |view, window, cx| view.apply_start_state(&state, window, cx)).ok();
+        }
         if let Some(b) = bench {
             window.update(cx, |view, window, cx| view.start_bench(b, window, cx)).ok();
         }

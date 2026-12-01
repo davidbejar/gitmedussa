@@ -84,6 +84,12 @@ pub struct Bench {
     pub timed_out: bool,
     pub stream_go: Option<std::sync::mpsc::Sender<()>>,
     pub stream_complete_at: Option<Instant>,
+    pub last_offset: f64,
+    pub last_max_offset: f64,
+    pub max_offset_seen: f64,
+    pub prev_offset: f64,
+    pub offset_travelled: f64,
+    pub zero_range_frames: u32,
 }
 
 impl Bench {
@@ -104,6 +110,12 @@ impl Bench {
             timed_out: false,
             stream_go: None,
             stream_complete_at: None,
+            last_offset: 0.0,
+            last_max_offset: 0.0,
+            max_offset_seen: 0.0,
+            prev_offset: 0.0,
+            offset_travelled: 0.0,
+            zero_range_frames: 0,
         }
     }
 
@@ -192,6 +204,12 @@ pub fn render_json(b: &Bench, w: &WindowFacts) -> String {
         } else {
             field("scroll_px_per_s", f(SCROLL_PX_PER_S));
             field("seconds", f(b.seconds));
+            // Proof that the list really moved: offsets are in logical px from the top.
+            field("last_offset_px", f(b.last_offset));
+            field("last_max_offset_px", f(b.last_max_offset));
+            field("max_offset_seen_px", f(b.max_offset_seen));
+            field("offset_travelled_px", f(b.offset_travelled));
+            field("frames_with_no_scroll_range", b.zero_range_frames.to_string());
         }
         if let Some(done) = b.stream_complete_at {
             field("stream_complete_ms", f(b.ms_since_t0(done)));

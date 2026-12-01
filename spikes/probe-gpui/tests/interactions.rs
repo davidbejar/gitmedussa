@@ -152,3 +152,30 @@ fn d_opens_the_diff_view_and_escape_returns(cx: &mut TestAppContext) {
     assert!(!view.read_with(cx, |v, _| v.diff_mode()));
     std::fs::remove_file(&path).ok();
 }
+
+#[gpui::test]
+fn dragging_the_divider_resizes_the_graph_column(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let before = view.read_with(cx, |v, _| v.graph_width());
+    let d = cx.debug_bounds("graph-divider").expect("divider").center();
+    let none = Modifiers::none();
+    cx.simulate_mouse_down(d, MouseButton::Left, none);
+    cx.simulate_mouse_move(d + point(px(5.), px(0.)), MouseButton::Left, none);
+    cx.simulate_mouse_move(d + point(px(-100.), px(0.)), MouseButton::Left, none);
+    cx.simulate_mouse_up(d + point(px(-100.), px(0.)), MouseButton::Left, none);
+    let after = view.read_with(cx, |v, _| v.graph_width());
+    assert!((before - after - 100.).abs() < 2., "graph column {before} -> {after}");
+}
+
+#[gpui::test]
+fn dropping_a_file_from_the_os_shows_its_path(cx: &mut TestAppContext) {
+    use gpui::{ExternalPaths, FileDropEvent};
+    let (view, cx) = open(cx);
+    let at = cx.debug_bounds("row-2").expect("row 2").center();
+    let paths = ExternalPaths(vec![std::path::PathBuf::from("/tmp/example.patch")].into());
+    cx.simulate_event(FileDropEvent::Entered { position: at, paths });
+    cx.simulate_event(FileDropEvent::Pending { position: at });
+    cx.simulate_event(FileDropEvent::Submit { position: at });
+    let status = view.read_with(cx, |v, _| v.status().to_string());
+    assert_eq!(status, "File dropped: /tmp/example.patch");
+}

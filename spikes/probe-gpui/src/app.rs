@@ -224,6 +224,34 @@ impl ProbeView {
         self.context_menu.as_ref().is_some_and(|m| m.submenu_open)
     }
 
+    /// Graph column width in logical pixels, for tests.
+    pub fn graph_width(&self) -> f32 {
+        self.graph_width
+    }
+
+    /// Status line text, for tests.
+    pub fn status(&self) -> &str {
+        &self.status
+    }
+
+    /// Opens a UI state for screenshots (`PROBE_START`): `select`, `menu`, `submenu`, `drop`, `diff`.
+    pub fn apply_start_state(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let row = 3u32.min(self.visible_count.saturating_sub(1));
+        self.select(row, cx);
+        let at = point(px(LEFT_W + CHIPS_W + 200.), px(TOOLBAR_H + HEADER_H + ROW_H * (row as f32 + 0.5)));
+        match state {
+            "menu" | "submenu" => {
+                self.context_menu = Some(ContextMenu { row, position: at, submenu_open: state == "submenu" })
+            }
+            "drop" => self.drop_menu = Some(DropMenu { source: 0, target: row, position: at }),
+            "diff" => {
+                self.open_diff(window, cx);
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
     /// Whether the diff view replaces the graph, for tests.
     pub fn diff_mode(&self) -> bool {
         self.diff_mode
@@ -580,6 +608,7 @@ impl ProbeView {
                     .child(
                         div()
                             .id("graph-divider")
+                            .debug_selector(|| "graph-divider".into())
                             .absolute()
                             .right(px(-4.))
                             .top_0()
@@ -1380,6 +1409,7 @@ impl ProbeView {
             _ => Duration::from_millis(1000),
         };
         b.phase = Phase::Settling;
+        let scenario = b.scenario;
         let wh = self.window_handle;
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
@@ -1387,6 +1417,14 @@ impl ProbeView {
                 if let Some(wh) = wh {
                     wh.update(cx, |_, window, _| eprintln!("settle timer fired; visible {} active {}", window.is_visible(), window.is_window_active())).ok();
                 }
+            }
+            // Start-up and idle end here, without needing another frame.
+            if let (true, Some(wh)) = (!scenario.has_frames(), wh) {
+                wh.update(cx, |_, window, cx| {
+                    this.update(cx, |v, cx| v.bench_finish(window, cx)).ok();
+                })
+                .ok();
+                return;
             }
             this.update(cx, |v, cx| {
                 if let Some(b) = v.bench.as_mut() {
@@ -1452,6 +1490,17 @@ impl ProbeView {
                     let max = f32::from(state.base_handle.max_offset().y) as f64;
                     let y = if max > 0. { (elapsed * bench::SCROLL_PX_PER_S) % max } else { 0. };
                     state.base_handle.set_offset(point(px(0.), px(-(y as f32))));
+                    drop(state);
+                    if let Some(b) = self.bench.as_mut() {
+                        b.last_offset = y;
+                        b.last_max_offset = max;
+                        b.max_offset_seen = b.max_offset_seen.max(max);
+                        b.offset_travelled += (y - b.prev_offset).abs();
+                        b.prev_offset = y;
+                        if max <= 0. {
+                            b.zero_range_frames += 1;
+                        }
+                    }
                 }
                 let weak = cx.entity().downgrade();
                 cx.defer(move |cx| {
