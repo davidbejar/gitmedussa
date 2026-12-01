@@ -157,6 +157,9 @@ pub struct ProbeView {
     diff_max_chars: usize,
     // Bench mode.
     bench: Option<Bench>,
+    /// `--trivial-rows`: the graph list shows one fixed short text per row, nothing from the
+    /// snapshot (noise-floor control, see spikes/measure/README.md).
+    trivial_rows: bool,
     window_handle: Option<AnyWindowHandle>,
     frame_times: std::collections::VecDeque<Instant>,
     _subscriptions: Vec<Subscription>,
@@ -205,6 +208,7 @@ impl ProbeView {
             diff_char_w: 0.,
             diff_max_chars: 0,
             bench: None,
+            trivial_rows: false,
             window_handle: None,
             frame_times: Default::default(),
             _subscriptions: vec![sub],
@@ -374,6 +378,14 @@ impl ProbeView {
     }
     fn open_diff_action(&mut self, _: &OpenDiff, window: &mut Window, cx: &mut Context<Self>) {
         self.open_diff(window, cx);
+    }
+
+    /// `--trivial-rows` (noise-floor control): every graph row is one short fixed text.
+    pub fn set_trivial_rows(&mut self, on: bool) {
+        self.trivial_rows = on;
+        if let Some(b) = self.bench.as_mut() {
+            b.trivial_rows = on;
+        }
     }
 
     pub fn set_diff_path(&mut self, path: Option<String>) {
@@ -723,6 +735,36 @@ impl ProbeView {
         range: Range<usize>,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        if self.trivial_rows {
+            // Noise-floor control: one short fixed text per row, nothing read from the snapshot.
+            // The empty canvas only carries the first-rows timing hook; it draws nothing.
+            let mut hook = self.first_rows_hook(cx);
+            return range
+                .map(|_| {
+                    let h = hook.take();
+                    div()
+                        .relative()
+                        .h(px(ROW_H))
+                        .w_full()
+                        .px_2()
+                        .text_color(c(TEXT))
+                        .child("Trivial row")
+                        .child(
+                            gpui::canvas(
+                                |_, _, _| (),
+                                move |_, _, w, cx| {
+                                    if let Some(f) = h {
+                                        f(w, cx)
+                                    }
+                                },
+                            )
+                            .absolute()
+                            .size_full(),
+                        )
+                        .into_any_element()
+                })
+                .collect();
+        }
         self.rows
             .fill(range.start as u32..range.end as u32, &self.row_options);
         let snap = self.snap;
@@ -1597,6 +1639,7 @@ impl ProbeView {
     /// Starts a bench scenario. Called once, right after the window opened.
     pub fn start_bench(&mut self, mut bench: Bench, window: &mut Window, cx: &mut Context<Self>) {
         self.window_handle = Some(window.window_handle());
+        bench.trivial_rows = self.trivial_rows;
         if bench.scenario == Scenario::ScrollStream {
             self.visible_count = 0;
             let total = self.snap.row_count();
@@ -1675,13 +1718,20 @@ impl ProbeView {
             let paint = Instant::now();
             cx.defer(move |cx| {
                 let presented = Instant::now();
-                weak.update(cx, |v, cx| v.bench_first_rows(paint, presented, cx))
+                let wall = bench::epoch_ms_now();
+                weak.update(cx, |v, cx| v.bench_first_rows(paint, presented, wall, cx))
                     .ok();
             });
         }))
     }
 
-    fn bench_first_rows(&mut self, paint: Instant, presented: Instant, cx: &mut Context<Self>) {
+    fn bench_first_rows(
+        &mut self,
+        paint: Instant,
+        presented: Instant,
+        wall_ms: f64,
+        cx: &mut Context<Self>,
+    ) {
         let Some(b) = self.bench.as_mut() else { return };
         if b.phase != Phase::WaitingFirstRows {
             return;
@@ -1691,6 +1741,7 @@ impl ProbeView {
         }
         b.first_rows_paint = Some(paint);
         b.first_rows_presented = Some(presented);
+        b.first_rows_epoch_ms = Some(wall_ms);
         let wait = match b.scenario {
             Scenario::Startup => Duration::from_millis(500),
             Scenario::Idle => Duration::from_secs_f64(b.seconds),
@@ -1771,6 +1822,15 @@ impl ProbeView {
                     }
                 }
                 let now = Instant::now();
+                let (active, visible) = (window.is_window_active(), window.is_visible());
+                if let Some(b) = self.bench.as_mut() {
+                    if !active {
+                        b.frames_inactive += 1;
+                    }
+                    if !visible {
+                        b.frames_not_visible += 1;
+                    }
+                }
                 if scenario == Scenario::SelectWalk {
                     if walk_steps >= bench::SELECT_WALK_FRAMES {
                         self.bench_finish(window, cx);
@@ -1846,6 +1906,7 @@ impl ProbeView {
             height: f32::from(vs.height),
             scale_factor: window.scale_factor(),
             active: window.is_window_active(),
+            visible: window.is_visible(),
             refresh_interval_ms: window.refresh_interval(cx).map(|d| d.as_secs_f64() * 1000.),
             snapshot_rows: self.snap.row_count(),
             rows_in_list: self.visible_count,

@@ -76,6 +76,46 @@ pub struct BenchConfig {
     pub out: PathBuf,
     pub start: Instant,
     pub snap: &'static Snapshot,
+    /// `--launch-epoch-ms`: wall clock (Unix epoch, ms) at which the launcher started the process.
+    pub launch_epoch_ms: Option<u64>,
+    /// `--trivial-rows`.
+    pub trivial_rows: bool,
+}
+
+/// Wall clock, milliseconds since the Unix epoch.
+fn epoch_ms_now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64() * 1000.0)
+        .unwrap_or(0.0)
+}
+
+// Window-state reports from winit (see main.rs), used to flag a run in which the window was
+// covered (`Occluded`) or lost the focus while it was being measured.
+thread_local! {
+    static RUNNING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static OCCLUDED_NOW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static OCCLUDED_DURING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static OCCLUDED_EVENTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static FOCUS_LOST_DURING: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// winit `WindowEvent::Occluded` (macOS and Wayland report it; Windows does not).
+pub fn note_occluded(occluded: bool) {
+    OCCLUDED_NOW.with(|c| c.set(occluded));
+    if occluded {
+        OCCLUDED_EVENTS.with(|c| c.set(c.get() + 1));
+        if RUNNING.with(|r| r.get()) {
+            OCCLUDED_DURING.with(|c| c.set(true));
+        }
+    }
+}
+
+/// winit `WindowEvent::Focused`.
+pub fn note_focused(focused: bool) {
+    if !focused && RUNNING.with(|r| r.get()) {
+        FOCUS_LOST_DURING.with(|c| c.set(c.get() + 1));
+    }
 }
 
 struct State {
@@ -84,8 +124,23 @@ struct State {
     first_rows_ms: Option<f64>,
     graphics_api: &'static str,
     run_start: Option<Instant>,
+    /// Primary series (`frame_ms`): the zero-delay timer that follows each frame, i.e. after
+    /// the redraw handler (render and buffer swap) returned.
+    first_frame: Option<Instant>,
     last_frame: Option<Instant>,
     frame_ms: Vec<f64>,
+    /// Secondary series (`after_rendering_ms`): `AfterRendering` notifications, taken before
+    /// the buffer swap.
+    last_after_rendering: Option<Instant>,
+    after_rendering_ms: Vec<f64>,
+    /// Secondary series (`render_start_ms`): `BeforeRendering` notifications, taken after the
+    /// previous frame's swap returned.
+    last_before: Option<Instant>,
+    render_start_ms: Vec<f64>,
+    first_rows_after_rendering_ms: Option<f64>,
+    first_rows_epoch_ms: Option<f64>,
+    frames_minimized: u32,
+    frames_not_visible: u32,
     walked: usize,
     // frame counter for the status line
     fps_window_start: Instant,
@@ -119,8 +174,17 @@ pub fn install(
         first_rows_ms: None,
         graphics_api: "unknown",
         run_start: None,
+        first_frame: None,
         last_frame: None,
         frame_ms: Vec::with_capacity(4096),
+        last_after_rendering: None,
+        after_rendering_ms: Vec::with_capacity(4096),
+        last_before: None,
+        render_start_ms: Vec::with_capacity(4096),
+        first_rows_after_rendering_ms: None,
+        first_rows_epoch_ms: None,
+        frames_minimized: 0,
+        frames_not_visible: 0,
         walked: 0,
         fps_window_start: Instant::now(),
         fps_frames: 0,
@@ -157,7 +221,16 @@ pub fn install(
                 };
             }
             if let RenderingState::BeforeRendering = rs {
-                st.borrow_mut().render_begin = Some(Instant::now());
+                let now = Instant::now();
+                let mut s = st.borrow_mut();
+                s.render_begin = Some(now);
+                if s.phase == Phase::Running {
+                    if let Some(l) = s.last_before {
+                        s.render_start_ms
+                            .push(now.duration_since(l).as_secs_f64() * 1000.0);
+                    }
+                    s.last_before = Some(now);
+                }
             }
             if let RenderingState::AfterRendering = rs {
                 {
@@ -205,7 +278,9 @@ pub fn install(
 
 fn on_frame(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
     let now = Instant::now();
-    let Some(app) = weak.upgrade() else { return };
+    if weak.upgrade().is_none() {
+        return;
+    }
 
     // Frame counter for the status line (updated at most once per second).
     {
@@ -244,17 +319,35 @@ fn on_frame(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
                 return;
             }
             let start = s.cfg.as_ref().unwrap().start;
-            s.first_rows_ms = Some(now.duration_since(start).as_secs_f64() * 1000.0);
+            s.first_rows_after_rendering_ms =
+                Some(now.duration_since(start).as_secs_f64() * 1000.0);
             s.phase = Phase::Settling;
             drop(s);
-            on_first_rows(&app, st, scenario);
+            // `first_rows_ms` is stamped after the frame's redraw handler returned (the swap is
+            // done), the point nearest to GPUI's "after present": a zero-delay timer runs when
+            // the event loop next starts an iteration.
+            let weak = weak.clone();
+            let st2 = st.clone();
+            Timer::single_shot(Duration::ZERO, move || {
+                let t = Instant::now();
+                let wall = epoch_ms_now();
+                {
+                    let mut s = st2.borrow_mut();
+                    let start = s.cfg.as_ref().unwrap().start;
+                    s.first_rows_ms = Some(t.duration_since(start).as_secs_f64() * 1000.0);
+                    s.first_rows_epoch_ms = Some(wall);
+                }
+                if let Some(app) = weak.upgrade() {
+                    on_first_rows(&app, &st2, scenario);
+                }
+            });
         }
         Phase::Running => {
-            if let Some(last) = s.last_frame {
-                s.frame_ms
+            if let Some(last) = s.last_after_rendering {
+                s.after_rendering_ms
                     .push(now.duration_since(last).as_secs_f64() * 1000.0);
             }
-            s.last_frame = Some(now);
+            s.last_after_rendering = Some(now);
             let elapsed = now.duration_since(s.run_start.unwrap()).as_secs_f64();
             let seconds = s
                 .cfg
@@ -273,7 +366,9 @@ fn on_frame(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
                     }
                     drop(s);
                     let weak = weak.clone();
+                    let st = st.clone();
                     Timer::single_shot(Duration::ZERO, move || {
+                        post_frame(&weak, &st);
                         if let Some(app) = weak.upgrade() {
                             app.invoke_move_selection(1);
                         }
@@ -288,7 +383,9 @@ fn on_frame(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
                     }
                     drop(s);
                     let weak = weak.clone();
+                    let st = st.clone();
                     Timer::single_shot(Duration::ZERO, move || {
+                        post_frame(&weak, &st);
                         if let Some(app) = weak.upgrade() {
                             scroll_to(&app, scenario, run_elapsed());
                         }
@@ -297,6 +394,33 @@ fn on_frame(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
             }
         }
         _ => {}
+    }
+}
+
+/// First thing the post-frame timer does: the primary frame timestamp (`frame_ms`) and the
+/// per-frame window-state counters.
+fn post_frame(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
+    let now = Instant::now();
+    let mut s = st.borrow_mut();
+    if s.phase != Phase::Running {
+        return;
+    }
+    if let Some(last) = s.last_frame {
+        s.frame_ms
+            .push(now.duration_since(last).as_secs_f64() * 1000.0);
+    }
+    if s.first_frame.is_none() {
+        s.first_frame = Some(now);
+    }
+    s.last_frame = Some(now);
+    if let Some(app) = weak.upgrade() {
+        let w = app.window();
+        if w.is_minimized() {
+            s.frames_minimized += 1;
+        }
+        if !w.is_visible() {
+            s.frames_not_visible += 1;
+        }
     }
 }
 
@@ -334,7 +458,14 @@ fn on_first_rows(app: &AppWindow, st: &Rc<RefCell<State>>, scenario: Scenario) {
         let mut s = st2.borrow_mut();
         s.phase = Phase::Running;
         s.run_start = Some(now);
+        s.first_frame = None;
         s.last_frame = None;
+        s.last_after_rendering = None;
+        s.last_before = None;
+        RUNNING.with(|r| r.set(true));
+        if OCCLUDED_NOW.with(|c| c.get()) {
+            OCCLUDED_DURING.with(|c| c.set(true));
+        }
         RUN_START.with(|r| r.set(Some(now)));
         if let Some(go) = s.stream_go.take() {
             let _ = go.send(());
@@ -343,7 +474,7 @@ fn on_first_rows(app: &AppWindow, st: &Rc<RefCell<State>>, scenario: Scenario) {
         if let Some(app) = weak.upgrade() {
             app.window().request_redraw();
             if scenario == Scenario::SelectWalk {
-                app.invoke_move_selection(1);
+                app.invoke_move_selection(-1);
             }
         }
     };
@@ -384,6 +515,13 @@ fn on_first_rows(app: &AppWindow, st: &Rc<RefCell<State>>, scenario: Scenario) {
 /// The first batch is sent at once (so there are first rows to wait for); the rest follow every
 /// 10 ms once scrolling has started, so they arrive while the list scrolls.
 fn start_stream(app: &AppWindow, graph: &Rc<GraphModel>, st: &Rc<RefCell<State>>) {
+    // Default: stream row counts only and read rows lazily from the snapshot, as probe-gpui does.
+    // PROBE_STREAM_ROWS=1 keeps the earlier variant (rows laid out and converted on the
+    // background thread and all kept in the model); the JSON records it.
+    if std::env::var_os("PROBE_STREAM_ROWS").is_none() {
+        start_count_stream(app, graph, st);
+        return;
+    }
     graph.start_stream();
     app.global::<AppState>().set_row_count(0);
     let snap = st.borrow().cfg.as_ref().unwrap().snap;
@@ -426,6 +564,46 @@ fn start_stream(app: &AppWindow, graph: &Rc<GraphModel>, st: &Rc<RefCell<State>>
             })
             .is_err()
             {
+                return;
+            }
+        }
+    });
+}
+
+/// `scroll-stream`, equal to probe-gpui: the first batch of 1,000 rows is announced at once, the
+/// remaining 99 every 10 ms, the first of them 10 ms after scrolling starts. The thread sends
+/// row counts; rows are read lazily from the snapshot when Slint asks for them.
+fn start_count_stream(app: &AppWindow, graph: &Rc<GraphModel>, st: &Rc<RefCell<State>>) {
+    graph.start_count_stream();
+    app.global::<AppState>().set_row_count(0);
+    let snap = st.borrow().cfg.as_ref().unwrap().snap;
+    let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+    st.borrow_mut().stream_go = Some(go_tx);
+    let weak = app.as_weak();
+    std::thread::spawn(move || {
+        let total = snap.row_count();
+        let mut n = STREAM_BATCH.min(total);
+        let send = |n: u32| -> bool {
+            let weak = weak.clone();
+            slint::invoke_from_event_loop(move || {
+                GRAPH.with(|g| {
+                    if let Some(m) = g.borrow().as_ref() {
+                        m.set_streamed_count(n as usize);
+                    }
+                });
+                if let Some(app) = weak.upgrade() {
+                    app.global::<AppState>().set_row_count(n as i32);
+                }
+            })
+            .is_ok()
+        };
+        if !send(n) || go_rx.recv().is_err() {
+            return;
+        }
+        while n < total {
+            std::thread::sleep(STREAM_EVERY);
+            n = (n + STREAM_BATCH).min(total);
+            if !send(n) {
                 return;
             }
         }
@@ -518,6 +696,16 @@ fn finish(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
         })
         .into(),
     );
+    field("harness_version", "2".into());
+    field("trivial_rows", cfg.trivial_rows.to_string());
+    field(
+        "stream_mode",
+        json_str(if std::env::var_os("PROBE_STREAM_ROWS").is_some() {
+            "rows converted and kept on the background thread (PROBE_STREAM_ROWS)"
+        } else {
+            "row counts streamed, rows read lazily from the snapshot (as probe-gpui)"
+        }),
+    );
     field("snapshot_rows", cfg.snap.row_count().to_string());
     field("rows_in_model_at_end", rows.to_string());
     field("window_width", format!("{}", size.width as f32 / scale));
@@ -529,11 +717,71 @@ fn finish(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
             .map(|v| format!("{v:.2}"))
             .unwrap_or_else(|| "null".into()),
     );
+    field(
+        "first_rows_after_rendering_ms",
+        s.first_rows_after_rendering_ms
+            .map(|v| format!("{v:.2}"))
+            .unwrap_or_else(|| "null".into()),
+    );
+    field(
+        "first_rows_definition",
+        json_str("first_rows_ms: start of main() to the first zero-delay timer after the AfterRendering notification of the first frame that asked the model for rows (the timer runs after the redraw handler, including the buffer swap, returned); first_rows_after_rendering_ms: the same but taken in the notification itself, before the swap"),
+    );
+    field(
+        "launch_epoch_ms",
+        cfg.launch_epoch_ms
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "null".into()),
+    );
+    field(
+        "first_rows_epoch_ms",
+        s.first_rows_epoch_ms
+            .map(|v| format!("{v:.2}"))
+            .unwrap_or_else(|| "null".into()),
+    );
+    field(
+        "first_rows_since_launch_ms",
+        match (s.first_rows_epoch_ms, cfg.launch_epoch_ms) {
+            (Some(t), Some(l)) => format!("{:.2}", t - l as f64),
+            _ => "null".into(),
+        },
+    );
     field("rss_bytes_at_end", opt_u64(rss));
-    if s.timed_out {
-        field("timed_out", "true".into());
-    }
+    field("timed_out", s.timed_out.to_string());
     field("peak_rss_bytes", opt_u64(peak));
+    // Refresh rate of the monitor the window is on, as winit reports it (millihertz).
+    let hz = {
+        use slint::winit_030::WinitWindowAccessor;
+        w.with_winit_window(|ww| {
+            ww.current_monitor()
+                .and_then(|m| m.refresh_rate_millihertz())
+        })
+        .flatten()
+        .map(|mhz| mhz as f64 / 1000.0)
+    };
+    field(
+        "refresh_hz",
+        hz.map(|v| format!("{v:.3}")).unwrap_or_else(|| "null".into()),
+    );
+    field(
+        "refresh_hz_source",
+        json_str("winit MonitorHandle::refresh_rate_millihertz() of the window's monitor (null where the OS does not report it)"),
+    );
+    // Coverage: was the window measured while visible and not covered?
+    let occluded_during = OCCLUDED_DURING.with(|c| c.get());
+    let focus_lost = FOCUS_LOST_DURING.with(|c| c.get());
+    field("window_visible_at_end", w.is_visible().to_string());
+    field("window_minimized_at_end", w.is_minimized().to_string());
+    field("frames_window_minimized", s.frames_minimized.to_string());
+    field("frames_window_not_visible", s.frames_not_visible.to_string());
+    field("occluded_events", OCCLUDED_EVENTS.with(|c| c.get()).to_string());
+    field("occluded_during_run", occluded_during.to_string());
+    field("focus_lost_events_during_run", focus_lost.to_string());
+    field(
+        "coverage_problem",
+        (s.timed_out || occluded_during || s.frames_minimized > 0 || s.frames_not_visible > 0)
+            .to_string(),
+    );
     if matches!(
         cfg.scenario,
         Scenario::Scroll | Scenario::ScrollStream | Scenario::DiffScroll | Scenario::SelectWalk
@@ -542,6 +790,28 @@ fn finish(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
         sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let n = sorted.len();
         field("frames", n.to_string());
+        field(
+            "frame_interval_definition",
+            json_str("frame_ms: interval between consecutive post-frame timestamps, each taken by the zero-delay slint::Timer that follows a frame's AfterRendering notification, i.e. after the redraw handler (render and buffer swap) returned"),
+        );
+        let seconds = cfg.seconds.unwrap_or(cfg.scenario.default_seconds());
+        let expected = if cfg.scenario == Scenario::SelectWalk {
+            Some(WALK_FRAMES as f64)
+        } else {
+            hz.map(|h| seconds * h)
+        };
+        field(
+            "frames_expected",
+            expected
+                .map(|v| format!("{}", v.round()))
+                .unwrap_or_else(|| "null".into()),
+        );
+        if let (Some(a), Some(b)) = (s.first_frame, s.last_frame) {
+            field(
+                "measured_seconds",
+                format!("{:.3}", b.duration_since(a).as_secs_f64()),
+            );
+        }
         if let Some(rs) = s.run_start {
             field("run_seconds", format!("{:.3}", rs.elapsed().as_secs_f64()));
         }
@@ -570,8 +840,13 @@ fn finish(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
             "render_max_ms",
             format!("{:.3}", r.last().copied().unwrap_or(0.0)),
         );
-        let arr: Vec<String> = s.frame_ms.iter().map(|v| format!("{v:.3}")).collect();
-        field("frame_ms", format!("[{}]", arr.join(",")));
+        let arr = |v: &[f64]| {
+            let a: Vec<String> = v.iter().map(|v| format!("{v:.3}")).collect();
+            format!("[{}]", a.join(","))
+        };
+        field("after_rendering_ms", arr(&s.after_rendering_ms));
+        field("render_start_ms", arr(&s.render_start_ms));
+        field("frame_ms", arr(&s.frame_ms));
     }
     j.push_str("\n}\n");
     if let Err(e) = std::fs::write(&cfg.out, j) {

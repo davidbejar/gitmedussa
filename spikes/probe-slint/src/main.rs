@@ -19,6 +19,8 @@ struct Args {
     bench: Option<String>,
     out: Option<PathBuf>,
     seconds: Option<f64>,
+    launch_epoch_ms: Option<u64>,
+    trivial_rows: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -28,6 +30,8 @@ fn parse_args() -> Result<Args, String> {
     let mut bench = None;
     let mut out = None;
     let mut seconds = None;
+    let mut launch_epoch_ms = None;
+    let mut trivial_rows = false;
     while let Some(a) = it.next() {
         let mut val = || it.next().ok_or(format!("{a} needs a value"));
         match a.as_str() {
@@ -36,6 +40,10 @@ fn parse_args() -> Result<Args, String> {
             "--bench" => bench = Some(val()?),
             "--out" => out = Some(PathBuf::from(val()?)),
             "--seconds" => seconds = Some(val()?.parse::<f64>().map_err(|e| e.to_string())?),
+            "--launch-epoch-ms" => {
+                launch_epoch_ms = Some(val()?.parse::<u64>().map_err(|e| e.to_string())?)
+            }
+            "--trivial-rows" => trivial_rows = true,
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -45,6 +53,8 @@ fn parse_args() -> Result<Args, String> {
         bench,
         out,
         seconds,
+        launch_epoch_ms,
+        trivial_rows,
     })
 }
 
@@ -163,7 +173,7 @@ fn main() {
     let args = match parse_args() {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("probe-slint: {e}\nusage: probe-slint --snapshot <file> --diff <file> [--bench <scenario>] [--out <json>] [--seconds N]");
+            eprintln!("probe-slint: {e}\nusage: probe-slint --snapshot <file> --diff <file> [--bench <scenario>] [--out <json>] [--seconds N] [--launch-epoch-ms N] [--trivial-rows]");
             std::process::exit(2);
         }
     };
@@ -231,6 +241,11 @@ fn main() {
         probe.app.window().on_winit_window_event(move |_, event| {
             use slint::winit_030::EventResult;
             use winit::event::WindowEvent;
+            match event {
+                WindowEvent::Occluded(o) => bench::note_occluded(*o),
+                WindowEvent::Focused(f) => bench::note_focused(*f),
+                _ => {}
+            }
             let msg = match event {
                 WindowEvent::DroppedFile(path) => format!("Dropped file: {}", path.display()),
                 WindowEvent::HoveredFile(path) => format!("Drop to open: {}", path.display()),
@@ -249,7 +264,12 @@ fn main() {
         out: out_path.clone(),
         start,
         snap,
+        launch_epoch_ms: args.launch_epoch_ms,
+        trivial_rows: args.trivial_rows,
     });
+    if args.trivial_rows {
+        probe.set_trivial_rows(true);
+    }
     if let Err(e) = bench::install(&probe.app, probe.graph.clone(), cfg) {
         // The software renderer may not support a rendering notifier; the app still runs.
         eprintln!("probe-slint: no rendering notifier: {e}");

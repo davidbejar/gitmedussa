@@ -19,10 +19,12 @@ struct Args {
     bench: Option<Scenario>,
     out: Option<PathBuf>,
     seconds: Option<f64>,
+    launch_epoch_ms: Option<u64>,
+    trivial_rows: bool,
 }
 
 const USAGE: &str =
-    "probe-gpui --snapshot <file> --diff <file> [--bench <scenario>] [--out <json>] [--seconds N]";
+    "probe-gpui --snapshot <file> --diff <file> [--bench <scenario>] [--out <json>] [--seconds N] [--launch-epoch-ms N] [--trivial-rows]";
 
 fn parse_args() -> Result<Args, String> {
     let mut a = Args {
@@ -31,6 +33,8 @@ fn parse_args() -> Result<Args, String> {
         bench: None,
         out: None,
         seconds: None,
+        launch_epoch_ms: None,
+        trivial_rows: false,
     };
     let mut snapshot = None;
     let mut it = std::env::args().skip(1);
@@ -48,6 +52,11 @@ fn parse_args() -> Result<Args, String> {
                 let v = value()?;
                 a.seconds = Some(v.parse().map_err(|_| format!("bad --seconds {v}"))?);
             }
+            "--launch-epoch-ms" => {
+                let v = value()?;
+                a.launch_epoch_ms = Some(v.parse().map_err(|_| format!("bad --launch-epoch-ms {v}"))?);
+            }
+            "--trivial-rows" => a.trivial_rows = true,
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
     }
@@ -91,9 +100,11 @@ fn main() {
         let mut b = Bench::new(scenario, t0, args.seconds, out);
         b.snapshot_load_ms = snapshot_load_ms;
         b.snapshot_path = args.snapshot.clone();
+        b.launch_epoch_ms = args.launch_epoch_ms;
         b
     });
     let diff_path = args.diff.clone();
+    let trivial_rows = args.trivial_rows;
 
     gpui_platform::application()
         .with_assets(probe_gpui::fonts::Icons)
@@ -137,6 +148,7 @@ fn main() {
                     let view = cx.new(|cx| {
                         let mut v = ProbeView::new(snap, window, cx);
                         v.set_diff_path(diff_path.clone());
+                        v.set_trivial_rows(trivial_rows);
                         v
                     });
                     window.focus(&view.focus_handle(cx), cx);
