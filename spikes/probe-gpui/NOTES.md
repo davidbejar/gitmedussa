@@ -248,86 +248,73 @@ separately); first rows presented at 195 to 231 ms.
 
 ### Preliminary numbers
 
-Mac, release build, date-order snapshot unless marked topo, window 1440x900 (viewport 1440x864 to 866
-across runs: GPUI's window bounds include the title bar), scale 2, display 120 Hz (`refresh_interval_ms`
-8.333), low power mode off, display kept awake with `caffeinate -d -u`. Each scenario ran once
-(results in a scratch directory, not committed). Not idle machine: the Slint probe was being built
-and benched in the same session; this pass was started when no `probe-slint` process was running,
-but one may have started during it. `timed_out` was false and the measured period was fully
-covered by frames in every row below (first frame 10 to 20 ms after the start, last frame 5 to
-7 ms before the end).
+Mac, release build, window 1440x900 (viewport 1440x864 to 866 across runs: GPUI's window bounds
+include the title bar, so about one row fewer than a 900 px content area), scale 2, display 120 Hz
+(`refresh_interval_ms` 8.333), low power mode off, display kept awake with `caffeinate -d -u`.
+One run per scenario; JSON files are in a scratch directory, not committed. `timed_out` was false
+everywhere below and the measured period was covered by frames from 10 to 20 ms after its start to
+5 to 7 ms before its end. Not an idle machine: the Slint probe was built and benched in the same
+session. The scroll rows were taken when no `probe-slint` process was running (checked before each
+run and after the last); start-up and idle come from an earlier pass during which a Slint bench
+may have overlapped.
 
-| Scenario | first_rows_ms | RSS at end (MB) | peak RSS (MB) | frames | p50 | p95 | p99 | max | >16.7 | >33 | within 10.4 ms | main-thread p50 / p95 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| startup | 212 | 124.8 | 124.9 | | | | | | | | | |
-| idle (30 s) | 180 | 86.5 | 124.8 | | | | | | | | | |
-| scroll | 258 | 94.1 | 124.1 | 2245 | 8.36 | 15.93 | 24.27 | 40.06 | 96 | 3 | 75.5 % | 4.67 / 11.66 |
-| scroll (topo, 157 lanes) | 260 | 93.7 | 123.7 | 2270 | 8.34 | 15.59 | 22.73 | 55.30 | 85 | 3 | 78.5 % | 3.96 / 11.09 |
-| scroll-stream | 727 | 97.3 | 123.7 | 2295 | 8.34 | 14.89 | 20.52 | 44.34 | 66 | 2 | 77.2 % | 4.43 / 10.73 |
-| diff-scroll | 213 | 100.8 | 128.8 | 2324 | 8.30 | 14.30 | 21.54 | 46.46 | 60 | 2 | 79.0 % | 4.18 / 9.95 |
-| select-walk (600 steps) | 194 | 109.7 | 127.5 | 599 | 8.34 | 14.78 | 21.71 | 41.53 | 17 | 1 | 85.1 % | 4.42 / 10.34 |
+Two interval series are recorded for frame-driven scenarios:
 
-Frame columns in ms. "within 10.4 ms" is the share of intervals within 1.25 refreshes (on time
-with jitter). `diff_open_ms` (read + parse of the 20,099-line diff): 2.4 ms. `scroll-stream`: all
-100,000 rows delivered 3.0 s after `main` started.
+- `frame_ms` (the brief's fields `p50_ms` .. `over_33_ms`): post-present to post-present. Each
+  interval is one refresh plus the change in main-thread frame time between two frames, so it has
+  jitter: about 20 % of intervals are under 6.3 ms, paired with long ones. Its p95 overstates
+  missed refreshes.
+- `render_start_ms` (fields `render_start_*`): start of `render()` to start of `render()`, paced
+  by the display link. This shows skipped refreshes directly.
+
+| Scenario | first_rows_ms | RSS end MB | peak MB | frames (refresh slots) | frame_ms p50 / p95 / p99 / max | >16.7 | >33 | render-start p50 / p95 / p99 / max | render-start within 1.5 refresh | render-start >33 | main-thread p50 / p95 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| startup | 212 | 124.8 | 124.9 | | | | | | | | |
+| idle (30 s) | 180 | 86.5 | 124.8 | | | | | | | | |
+| scroll | 212 | 99.9 | 125.7 | 2306 (2401) | 8.32 / 14.80 / 21.23 / 38.14 | 67 | 1 | 8.34 / 11.94 / 18.42 / 32.80 | 95.5 % | 0 | 3.45 / 9.85 |
+| scroll (topo, 157 lanes) | 427 | 93.2 | 123.5 | 2354 (2400) | 8.34 / 11.63 / 16.34 / 40.83 | 19 | 1 | 8.34 / 10.71 / 15.54 / 34.06 | 97.5 % | 1 | 6.71 / 9.59 |
+| scroll-stream | 254 | 100.5 | 126.4 | 2282 (2400) | 8.34 / 15.38 / 23.32 / 39.04 | 84 | 2 | 8.34 / 13.02 / 19.05 / 33.34 | 94.3 % | 1 | 3.66 / 10.52 |
+| diff-scroll | 208 | 101.2 | 129.3 | 2347 (2401) | 8.33 / 13.40 / 18.01 / 31.52 | 35 | 0 | 8.33 / 10.56 / 16.07 / 27.62 | 97.2 % | 0 | 4.00 / 9.53 |
+| select-walk (600 steps) | 193 | 101.7 | 128.1 | 599 (631) | 8.34 / 15.43 / 20.72 / 34.99 | 23 | 1 | 8.34 / 13.23 / 16.99 / 31.88 | 93.8 % | 0 | 4.04 / 10.15 |
+
+Times in ms. "Refresh slots" is the measured period divided by the refresh interval.
+`diff_open_ms` (read and parse the 20,099-line diff): 2.0 to 2.4 ms. `scroll-stream`: all 100,000
+rows delivered 2.6 to 3.0 s after `main` started.
 
 What the numbers say, and what they do not:
 
-- The median frame is one refresh (8.3 ms) everywhere, and almost nothing exceeds 33 ms (1 to 3
-  frames in 20 s). But only 75 to 85 % of intervals are on time: the rest are mostly two refreshes
-  (12 to 17 ms). At 120 Hz that is well short of the pass mark "95 % of scroll frames within one
-  screen refresh".
-- The lanes are not the cause. With lane painting switched off (`PROBE_EXPERIMENT=1`) or elbow
-  paths off (`2`) the distribution was the same (78 %, 75 %), and with every graph row replaced by an
-  empty box (`4`) still 81 % (those runs overlapped with the Slint probe's benches, so they are
-  noisy). The 157-lane topo snapshot scrolls like the 42-lane one, because only the 360 px column is
-  painted. So the late frames come from the rest of the frame (left and right panels, layout,
-  text, GPUI's frame loop and Metal presentation) or from the machine; I did not find which.
-  The main-thread time per frame (render start to `present()` returned, including any wait for a
-  drawable) has a median of 4 to 5 ms but a p95 of 10 to 12 ms.
-- Memory: about 125 MB resident shortly after start, falling to 87 MB after 30 s idle; 94 to
-  110 MB at the end of the scrolling runs. Peak 124 to 129 MB. Not investigated (Metal and
-  run-time shader compilation are plausible contributors).
-- `first_rows_ms` 180 to 260 ms, except `scroll-stream` (727 ms here, 290 ms in an earlier pass):
-  there the first rows arrive through the stream channel and a foreground task, after a first frame
-  with zero rows; the variance was not investigated.
-- An earlier pass taken while the Slint probe was benchmarking at the same time gave the same
-  picture (p95 14 to 16 ms, 78 to 86 % on time). In an even earlier one the first scroll (topo)
-  recorded frames for only 8.5 of its 20 s: GPUI drew nothing while the window was not visible.
-  That is why the JSON now reports `measured_period_ms`, `first_frame_after_start_ms` and
-  `last_frame_before_end_ms`. One later `scroll` run hit the watchdog (`timed_out: true`, 367
-  frames) for the same reason and was rerun.
+- Against the pass marks (preliminary, loaded machine): first rows 180 to 260 ms warm (427 ms for
+  the first run after a pause), under the 300 ms mark except that one; idle memory 86.5 MB, under
+  100 MB; frames: 93.8 to 97.5 % of render-start intervals within one refresh (with 1.5x
+  tolerance), so around the 95 % mark, two scenarios just under it; and 0 to 2 intervals over
+  33 ms per 20 s run in `frame_ms` (0 to 1 in the render-start series), so the mark "none over
+  33 ms" is missed by one or two frames. Those long frames sit in the middle of the runs (index 245
+  to 1534 of about 2,300), not at the start, so they are not warm-up; not explained. The brief's own
+  `over_16_7_ms` counter is 0.8 to 3.8 % of frames.
+- Frames delivered: 96 to 98 % of refresh slots (2,282 to 2,354 of 2,400).
+- The lanes are not the cost. With lane painting switched off (`PROBE_EXPERIMENT=1`), elbow paths
+  off (`2`) or every graph row replaced by an empty box (`4`), the post-present distribution was
+  about the same (those runs overlapped with Slint benches and used only the post-present series, so
+  they are noisy). The 157-lane topo snapshot scrolls like the 42-lane one, because only the
+  360 px column is painted.
+- Main-thread time per frame (render start to `present()` returned, including any wait for a
+  drawable): median 3.5 to 6.7 ms, p95 9.5 to 10.5 ms, so the slow frames are frames whose work
+  approaches or exceeds the 8.3 ms budget at 120 Hz. Where that time goes (layout of the row
+  `div`s, text, the side panels, Metal) was not profiled.
+- Memory: about 125 MB resident shortly after start, 86.5 MB after 30 s idle, 93 to 102 MB at the
+  end of the scrolling runs; peak 124 to 129 MB. Not investigated (Metal and run-time shader
+  compilation are plausible contributors).
+- `scroll-stream` first rows: 254 ms here, 727 ms and 290 ms in two earlier passes. There the
+  first rows come through the stream channel and a foreground task after a first frame with zero
+  rows; the variance was not investigated.
+- Earlier passes taken while the Slint probe was benchmarking at the same time looked worse
+  (post-present p95 14 to 16 ms). In one, the first scroll recorded frames for only 8.5 of its 20 s:
+  GPUI drew nothing while the window was not visible. That is why the JSON reports
+  `measured_period_ms`, `first_frame_after_start_ms` and `last_frame_before_end_ms`. Another run
+  hit the watchdog for the same reason and was rerun.
 
 Screenshots taken during a topo scroll bench, 2 s apart, show different rows and the status line
 at 113 and 114 fps, so frames were really rendered at new positions.
-
-## Worst friction points
-
-1. Building blocks a real client needs are missing from `gpui` itself: no text input, no menu or
-   popup, no scrollbar, no tooltip, no code/diff view. The examples and Zed's own `ui`/`editor`
-   crates show how, but taking Zed's crates means taking Zed's theme, settings and project stack.
-2. Frame pacing at 120 Hz: only 75 to 85 % of scroll frames arrived on the next refresh, and the
-   cause was not in the probe's own drawing (see the bench section). This needs a proper
-   measurement on an idle machine before it counts against GPUI.
-3. No documentation beyond source comments and examples, and the crates.io release is stale, so
-   every API question meant reading GPUI's source. The source is readable and the examples are
-   current, which made this workable.
-
-Rendering stopping while the window is covered or the screen is locked is reasonable behaviour for
-an application, but it means benches need a visible window and a watchdog.
-
-## Sizes and build times
-
-- Clean release build (`cargo clean` then `cargo build --release --locked`, registry and git
-  caches warm, no other rustc running at the start): 53.7 s wall, 371 s CPU.
-- Incremental release build after touching `src/app.rs`: 3.9 s; after touching `src/main.rs`: 1.3 s.
-- First debug test build (`cargo test`, GPUI with `test-support`): 37 s.
-- Release binary (macOS arm64, not stripped of symbols beyond Cargo's default; `rust-objcopy`
-  stripping fails on this machine as in the smoke test): 15,006,808 bytes (14.3 MiB), of which the
-  six embedded font files are 2,216,872 bytes.
-- `Cargo.lock`: 630 packages (all platforms, including dev-dependencies). Crates actually compiled
-  for the release binary (`cargo tree -e normal,build`, deduplicated): 298 for
-  aarch64-apple-darwin, 261 for x86_64-pc-windows-msvc.
 
 ## Text rendering and look
 
