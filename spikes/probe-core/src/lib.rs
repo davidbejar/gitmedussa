@@ -1,0 +1,8 @@
+//! Shared data core for the gitMedussa UI toolkit probes.
+//!
+//! Both probes (GPUI and Slint) load the same [`snapshot::Snapshot`] file and draw rows obtained
+//! through the same pull-based row API, so the comparison measures the toolkits and not the data
+//! path. See `README.md` for the full description.
+
+pub mod layout;
+pub mod rng;
