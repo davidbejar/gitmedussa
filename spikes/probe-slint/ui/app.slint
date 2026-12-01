@@ -1,0 +1,164 @@
+// gitMedussa probe: Slint candidate. Throwaway spike code.
+import { LineEdit, ListView } from "std-widgets.slint";
+
+import "../fonts/Inter-Regular.ttf";
+import "../fonts/Inter-Medium.ttf";
+import "../fonts/Inter-SemiBold.ttf";
+import "../fonts/Inter-Bold.ttf";
+import "../fonts/JetBrainsMono-Regular.ttf";
+
+export global Theme {
+    out property <color> window: #16181d;
+    out property <color> graph-bg: #1a1d23;
+    out property <color> toolbar: #20242b;
+    out property <color> left-panel: #1e2128;
+    out property <color> right-panel: #262a32;
+    out property <color> hairline: #2e333c;
+    out property <color> raised: #2c313a;
+    out property <color> text: #e6e8ec;
+    out property <color> muted: #9aa3b2;
+    out property <color> accent: #35d39a;
+    out property <color> info: #4c8dff;
+    out property <color> danger: #ff8080;
+    out property <color> added: #4cd964;
+    out property <color> modified: #ff9a3d;
+    out property <string> mono: "JetBrains Mono";
+}
+
+component ToolButton inherits Rectangle {
+    in property <string> label;
+    in property <string> glyph;
+    width: 58px;
+    height: 36px;
+    border-radius: 7px;
+    background: ta.pressed ? #353b46 : ta.has-hover ? Theme.raised : transparent;
+    ta := TouchArea { }
+    VerticalLayout {
+        alignment: center;
+        spacing: 1px;
+        Text {
+            text: root.glyph;
+            color: ta.has-hover ? Theme.text : Theme.muted;
+            font-size: 14px;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.label;
+            color: ta.has-hover ? Theme.text : Theme.muted;
+            font-size: 11px;
+            font-weight: 500;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+component Toolbar inherits Rectangle {
+    height: 44px;
+    background: Theme.toolbar;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 2px;
+        alignment: start;
+        Text {
+            text: "gitMedussa";
+            color: Theme.accent;
+            font-size: 14px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        Rectangle { width: 24px; }
+        ToolButton { y: 4px; label: "Undo"; glyph: "↶"; }
+        ToolButton { y: 4px; label: "Redo"; glyph: "↷"; }
+        Rectangle { width: 12px; }
+        ToolButton { y: 4px; label: "Pull"; glyph: "↓"; }
+        ToolButton { y: 4px; label: "Push"; glyph: "↑"; }
+        Rectangle { width: 12px; }
+        ToolButton { y: 4px; label: "Branch"; glyph: "⑂"; }
+        ToolButton { y: 4px; label: "Stash"; glyph: "▤"; }
+        ToolButton { y: 4px; label: "Pop"; glyph: "▥"; }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.hairline;
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "gitMedussa probe: Slint";
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    min-width: 900px;
+    min-height: 500px;
+    background: Theme.window;
+    default-font-family: "Inter";
+    default-font-size: 12.5px;
+
+    in property <string> status-text: "Ready";
+
+    VerticalLayout {
+        Toolbar { }
+        HorizontalLayout {
+            // Left panel
+            Rectangle {
+                width: 220px;
+                background: Theme.left-panel;
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 8px;
+                    LineEdit {
+                        placeholder-text: "Filter";
+                    }
+                    Text {
+                        text: "LOCAL";
+                        color: Theme.muted;
+                        font-size: 11px;
+                        font-weight: 600;
+                    }
+                    Rectangle { }
+                }
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    background: Theme.hairline;
+                }
+            }
+            // Centre
+            Rectangle {
+                background: Theme.graph-bg;
+                horizontal-stretch: 1;
+            }
+            // Right panel
+            Rectangle {
+                width: 340px;
+                background: Theme.right-panel;
+                Rectangle {
+                    x: 0;
+                    width: 1px;
+                    background: Theme.hairline;
+                }
+            }
+        }
+        // Status line
+        Rectangle {
+            height: 24px;
+            background: Theme.toolbar;
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Theme.hairline;
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                Text {
+                    text: root.status-text;
+                    color: Theme.muted;
+                    font-size: 11.5px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
