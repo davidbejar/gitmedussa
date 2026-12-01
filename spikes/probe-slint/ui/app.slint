@@ -378,6 +378,27 @@ export component AppWindow inherits Window {
     out property <length> graph-max-scroll: max(0px, graph-list.content-height - graph-list.visible-height);
     out property <length> graph-visible-height: graph-list.visible-height;
 
+    forward-focus: graph-keys;
+
+    pure function page-rows() -> int {
+        return max(1, floor(graph-list.visible-height / Geo.row-height) - 1);
+    }
+
+    // Scrolls the graph list so that row `i` is fully visible.
+    public function ensure-visible(i: int) {
+        if i * Geo.row-height + graph-list.content-y < 0 {
+            graph-list.content-y = -i * Geo.row-height;
+        } else if (i + 1) * Geo.row-height + graph-list.content-y > graph-list.visible-height {
+            graph-list.content-y = graph-list.visible-height - (i + 1) * Geo.row-height;
+        }
+    }
+
+    public function move-selection(delta: int) {
+        if AppState.row-count <= 0 { return; }
+        AppState.select(clamp(max(AppState.selected, 0) + delta, 0, AppState.row-count - 1));
+        root.ensure-visible(AppState.selected);
+    }
+
     VerticalLayout {
         Toolbar { }
         HorizontalLayout {
@@ -427,12 +448,44 @@ export component AppWindow inherits Window {
             Rectangle {
                 background: Theme.graph-bg;
                 horizontal-stretch: 1;
-                graph-list := ListView {
-                    for row in AppState.rows: GraphRowView {
-                        data: row;
-                        selected: row.index == AppState.selected;
-                        graph-col-width: AppState.graph-col-width;
-                        clicked => { AppState.select(row.index); }
+                graph-keys := FocusScope {
+                    key-pressed(event) => {
+                        if event.text == Key.UpArrow { root.move-selection(-1); return accept; }
+                        if event.text == Key.DownArrow { root.move-selection(1); return accept; }
+                        if event.text == Key.PageUp { root.move-selection(-root.page-rows()); return accept; }
+                        if event.text == Key.PageDown { root.move-selection(root.page-rows()); return accept; }
+                        if event.text == Key.Home { root.move-selection(-AppState.row-count); return accept; }
+                        if event.text == Key.End { root.move-selection(AppState.row-count); return accept; }
+                        reject
+                    }
+                    graph-list := ListView {
+                        for row in AppState.rows: GraphRowView {
+                            data: row;
+                            selected: row.index == AppState.selected;
+                            graph-col-width: AppState.graph-col-width;
+                            clicked => {
+                                graph-keys.focus();
+                                AppState.select(row.index);
+                            }
+                        }
+                    }
+                }
+                // Draggable divider between the graph column and the subject column.
+                divider := TouchArea {
+                    property <length> start-width;
+                    x: Geo.chips-width + AppState.graph-col-width - 3px;
+                    width: 7px;
+                    mouse-cursor: col-resize;
+                    pointer-event(ev) => {
+                        if ev.kind == PointerEventKind.down { self.start-width = AppState.graph-col-width; }
+                    }
+                    moved => {
+                        AppState.graph-col-width = clamp(self.start-width + self.mouse-x - self.pressed-x, 40px, parent.width - Geo.chips-width - 120px);
+                    }
+                    Rectangle {
+                        x: 3px;
+                        width: 1px;
+                        background: divider.has-hover || divider.pressed ? Theme.accent : Theme.hairline.with-alpha(0.6);
                     }
                 }
             }
