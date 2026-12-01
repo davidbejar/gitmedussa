@@ -300,7 +300,7 @@ function Invoke-Probe($tk, $name, $bench, $extra, $snapKey, $samples, $checkFg, 
 
     # Events in time order: memory samples and one foreground check.
     $events = @()
-    if ($checkFg -and $fgOk) { $events += , @(1.0, 'fg') }
+    if ($checkFg -and $fgOk) { $events += , @(3.0, 'fg') }
     foreach ($t in $samples) { $events += , @([double]$t, 'mem') }
     $events = @($events | Sort-Object { $_[0] })
     $mem = @()

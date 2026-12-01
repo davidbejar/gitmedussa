@@ -223,7 +223,12 @@ def mem_primary(sample):
     return None, None
 
 
-def pick_sample(samples, target_s, tolerance_s=6.0):
+def pick_sample(samples, target_s, tolerance_s=6.0, label=None):
+    """The sample carrying `label` (the scripts label them), else the one nearest `target_s`."""
+    if label:
+        for s in samples or []:
+            if s.get("label") == label:
+                return s
     best = None
     for s in samples or []:
         t = s.get("t_s")
@@ -312,14 +317,14 @@ def analyse_run(entry, machine):
     samples = entry.get("mem") or []
     r["mem_samples"] = samples
     if r["scenario"] == "idle":
-        s = pick_sample(samples, IDLE_SAMPLE_S)
+        s = pick_sample(samples, IDLE_SAMPLE_S, label="idle")
         if s:
             r["idle_bytes"], r["idle_metric"] = mem_primary(s)
             r["idle_sample_t_s"] = s.get("t_s")
             r["idle_sample"] = s
     if r["scenario"] == "scroll-300s":
-        a = pick_sample(samples, GROWTH_START_S, 8.0)
-        b = pick_sample(samples, GROWTH_END_S, 8.0)
+        a = pick_sample(samples, GROWTH_START_S, 8.0, label="growth_start")
+        b = pick_sample(samples, GROWTH_END_S, 8.0, label="growth_end")
         if a and b:
             ma, metric = mem_primary(a)
             mb, _ = mem_primary(b)

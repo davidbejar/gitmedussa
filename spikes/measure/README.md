@@ -128,7 +128,7 @@ rule again independently and reports every discarded run with its reason) when a
 4. the probe wrote an `error` result, or no result.
 
 Recorded but not discarded: whether the probe's window was the frontmost application early in the
-run (`frontmost_ok`; the Mac script asks `lsappinfo`, the Windows script `GetForegroundWindow`),
+run (`frontmost_ok`; the Mac script asks `lsappinfo` and the Windows script `GetForegroundWindow`, three seconds after launch),
 and the probes' count of frames in which the window was not the active window.
 
 A warm-up launch of each toolkit precedes the `startup` runs and is not part of the statistics.
@@ -166,6 +166,29 @@ before `main` runs.
 - In the Windows virtual machine: 3D acceleration on, the display kept awake, the folder copied to
   the VM's own `C:` disk (the scripts refuse to run from a network or Parallels shared path).
   Numbers from the virtual machine are indicative only (decision of 2026-11-30).
+
+## Window activation and covered windows
+
+No script uses `osascript`, AppleScript or System Events (they raise permission dialogs). Each
+probe brings its own window to the front: GPUI calls `cx.activate(true)` once the window is open,
+Slint calls winit's `focus_window()` 50 ms after start. On Windows a process started by the
+foreground console is normally allowed to take the foreground; if it is not, the window opens
+behind and the run is still valid (DWM keeps rendering a covered window).
+
+Whether the harness would notice a covered window, per toolkit and system:
+
+- GPUI on macOS stops drawing when the window is covered, minimised or the screen is locked: the
+  run has too few frames or hits its watchdog (`timed_out`), and is discarded.
+- Slint on macOS reports winit's `Occluded` event, which sets `coverage_problem`. Its OpenGL
+  renderer keeps drawing on a locked screen, which is why the Mac script also reads the lock state
+  (`ioreg`) before and after every run.
+- On Windows neither toolkit's frame count changes when the window is covered, and winit does
+  not report occlusion there, so a covered window is not detected. The scripts record whether the
+  probe was the foreground window three seconds into the run (`frontmost_ok`, a warning only).
+  Do not put anything over the window.
+- Both macOS probes also record how many measured frames the window was not the active window
+  (`frames_window_inactive`, GPUI) or lost the focus (`focus_lost_events_during_run`, Slint);
+  these are warnings, not discards.
 
 ## Order of runs
 
