@@ -117,6 +117,16 @@ impl ProbeView {
         }
     }
 
+    /// Source and target rows of the open drop menu, if any. (Stub: drag and drop is not built yet.)
+    pub fn drop_menu_rows(&self) -> Option<(u32, u32)> {
+        None
+    }
+
+    /// Labels (ref chip or short SHA) of the drop menu's source and target. (Stub.)
+    pub fn drop_menu_labels(&self) -> Option<(String, String)> {
+        None
+    }
+
     /// The last menu action recorded (context menu or drop menu), for tests.
     pub fn last_action(&self) -> Option<&str> {
         self.last_action.as_deref()
