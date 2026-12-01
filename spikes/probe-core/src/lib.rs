@@ -4,7 +4,9 @@
 //! through the same pull-based row API, so the comparison measures the toolkits and not the data
 //! path. See `README.md` for the full description.
 
+pub mod date;
 pub mod history;
 pub mod layout;
 pub mod rng;
+pub mod rows;
 pub mod snapshot;
