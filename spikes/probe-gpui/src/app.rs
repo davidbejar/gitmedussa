@@ -8,9 +8,10 @@ use futures::StreamExt;
 use probe_core::diff::{Diff, DiffLineKind};
 
 use gpui::{
-    deferred, div, anchored, point, prelude::*, px, svg, AnyWindowHandle, ExternalPaths, ScrollEvent, uniform_list, AnyElement, App, Context,
-    DragMoveEvent, Entity, FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, Pixels,
-    Point, ScrollStrategy, SharedString, Subscription, UniformListScrollHandle, Window,
+    anchored, deferred, div, point, prelude::*, px, svg, uniform_list, AnyElement, AnyWindowHandle,
+    App, Context, DragMoveEvent, Entity, ExternalPaths, FocusHandle, Focusable, KeyBinding,
+    MouseButton, MouseDownEvent, Pixels, Point, ScrollEvent, ScrollStrategy, SharedString,
+    Subscription, UniformListScrollHandle, Window,
 };
 use probe_core::rows::{DateStyle, RowOptions, Rows, AVATAR_PALETTE, LANE_PALETTE};
 use probe_core::snapshot::{ChipKind, RefChip, Snapshot};
@@ -22,7 +23,16 @@ use crate::theme::*;
 
 gpui::actions!(
     probe,
-    [Cancel, SelectPrev, SelectNext, SelectPageUp, SelectPageDown, SelectFirst, SelectLast, OpenDiff]
+    [
+        Cancel,
+        SelectPrev,
+        SelectNext,
+        SelectPageUp,
+        SelectPageDown,
+        SelectFirst,
+        SelectLast,
+        OpenDiff
+    ]
 );
 
 pub const TOOLBAR_H: f32 = 44.;
@@ -80,22 +90,25 @@ struct DragGhost {
 
 impl Render for DragGhost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().pl(self.offset.x + px(14.)).pt(self.offset.y + px(6.)).child(
-            div()
-                .flex()
-                .items_center()
-                .h(px(22.))
-                .px(px(8.))
-                .rounded(px(5.))
-                .bg(c(RAISED))
-                .border_1()
-                .border_color(c(INFO))
-                .shadow_lg()
-                .font_family(UI_FONT)
-                .text_size(px(11.5))
-                .text_color(c(TEXT))
-                .child(self.label.clone()),
-        )
+        div()
+            .pl(self.offset.x + px(14.))
+            .pt(self.offset.y + px(6.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .h(px(22.))
+                    .px(px(8.))
+                    .rounded(px(5.))
+                    .bg(c(RAISED))
+                    .border_1()
+                    .border_color(c(INFO))
+                    .shadow_lg()
+                    .font_family(UI_FONT)
+                    .text_size(px(11.5))
+                    .text_color(c(TEXT))
+                    .child(self.label.clone()),
+            )
     }
 }
 
@@ -152,11 +165,15 @@ pub struct ProbeView {
 impl ProbeView {
     pub fn new(snap: &'static Snapshot, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let filter = cx.new(|cx| TextInput::new("Filter", cx));
-        let sub = cx.subscribe_in(&filter, window, |this, input, _: &InputChanged, _window, cx| {
-            let query = input.read(cx).text().to_lowercase();
-            this.apply_filter(&query);
-            cx.notify();
-        });
+        let sub = cx.subscribe_in(
+            &filter,
+            window,
+            |this, input, _: &InputChanged, _window, cx| {
+                let query = input.read(cx).text().to_lowercase();
+                this.apply_filter(&query);
+                cx.notify();
+            },
+        );
 
         let branches = collect_local_branches(snap);
         let filtered = (0..branches.len() as u32).collect();
@@ -201,7 +218,9 @@ impl ProbeView {
 
     /// Labels (ref chip or short SHA) of the drop menu's source and target.
     pub fn drop_menu_labels(&self) -> Option<(String, String)> {
-        self.drop_menu.as_ref().map(|m| (self.row_label(m.source), self.row_label(m.target)))
+        self.drop_menu
+            .as_ref()
+            .map(|m| (self.row_label(m.source), self.row_label(m.target)))
     }
 
     /// Selected row, for tests.
@@ -238,12 +257,25 @@ impl ProbeView {
     pub fn apply_start_state(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
         let row = 3u32.min(self.visible_count.saturating_sub(1));
         self.select(row, cx);
-        let at = point(px(LEFT_W + CHIPS_W + 200.), px(TOOLBAR_H + HEADER_H + ROW_H * (row as f32 + 0.5)));
+        let at = point(
+            px(LEFT_W + CHIPS_W + 200.),
+            px(TOOLBAR_H + HEADER_H + ROW_H * (row as f32 + 0.5)),
+        );
         match state {
             "menu" | "submenu" => {
-                self.context_menu = Some(ContextMenu { row, position: at, submenu_open: state == "submenu" })
+                self.context_menu = Some(ContextMenu {
+                    row,
+                    position: at,
+                    submenu_open: state == "submenu",
+                })
             }
-            "drop" => self.drop_menu = Some(DropMenu { source: 0, target: row, position: at }),
+            "drop" => {
+                self.drop_menu = Some(DropMenu {
+                    source: 0,
+                    target: row,
+                    position: at,
+                })
+            }
             "diff" => {
                 self.open_diff(window, cx);
             }
@@ -298,12 +330,21 @@ impl ProbeView {
         }
         let row = row.min(count - 1);
         self.selected = Some(row);
-        self.graph_scroll.scroll_to_item(row as usize, ScrollStrategy::Nearest);
+        self.graph_scroll
+            .scroll_to_item(row as usize, ScrollStrategy::Nearest);
         cx.notify();
     }
 
     fn page_rows(&self) -> u32 {
-        let h = f32::from(self.graph_scroll.0.borrow().base_handle.bounds().size.height);
+        let h = f32::from(
+            self.graph_scroll
+                .0
+                .borrow()
+                .base_handle
+                .bounds()
+                .size
+                .height,
+        );
         ((h / ROW_H).floor() as u32).saturating_sub(1).max(1)
     }
 
@@ -316,7 +357,9 @@ impl ProbeView {
         self.select(r, cx);
     }
     fn select_page_up(&mut self, _: &SelectPageUp, _: &mut Window, cx: &mut Context<Self>) {
-        let r = self.selected.map_or(0, |r| r.saturating_sub(self.page_rows()));
+        let r = self
+            .selected
+            .map_or(0, |r| r.saturating_sub(self.page_rows()));
         self.select(r, cx);
     }
     fn select_page_down(&mut self, _: &SelectPageDown, _: &mut Window, cx: &mut Context<Self>) {
@@ -348,10 +391,15 @@ impl ProbeView {
             let t = Instant::now();
             let parsed = std::fs::read_to_string(&path)
                 .map_err(|e| e.to_string())
-                .and_then(|text| Diff::parse(text).map_err(|e| format!("line {}: {}", e.line, e.message)));
+                .and_then(|text| {
+                    Diff::parse(text).map_err(|e| format!("line {}: {}", e.line, e.message))
+                });
             match parsed {
                 Ok(d) => {
-                    self.diff_max_chars = (0..d.len()).map(|i| d.line_text(i).chars().count()).max().unwrap_or(0);
+                    self.diff_max_chars = (0..d.len())
+                        .map(|i| d.line_text(i).chars().count())
+                        .max()
+                        .unwrap_or(0);
                     let ms = t.elapsed().as_secs_f64() * 1000.;
                     self.set_status(format!(
                         "Diff loaded and parsed in {ms:.1} ms: {} lines, {} files",
@@ -406,12 +454,22 @@ impl ProbeView {
         cx.notify();
     }
 
-    fn row_dropped(&mut self, drag: &RowDrag, target: u32, window: &mut Window, cx: &mut Context<Self>) {
+    fn row_dropped(
+        &mut self,
+        drag: &RowDrag,
+        target: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if drag.row == target {
             return;
         }
         self.context_menu = None;
-        self.drop_menu = Some(DropMenu { source: drag.row, target, position: window.mouse_position() });
+        self.drop_menu = Some(DropMenu {
+            source: drag.row,
+            target,
+            position: window.mouse_position(),
+        });
         cx.notify();
     }
 
@@ -422,10 +480,20 @@ impl ProbeView {
         self.select(row, cx);
     }
 
-    fn row_right_click(&mut self, row: u32, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn row_right_click(
+        &mut self,
+        row: u32,
+        ev: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         window.focus(&self.graph_focus, cx);
         self.select(row, cx);
-        self.context_menu = Some(ContextMenu { row, position: ev.position, submenu_open: false });
+        self.context_menu = Some(ContextMenu {
+            row,
+            position: ev.position,
+            submenu_open: false,
+        });
         cx.notify();
     }
 
@@ -503,8 +571,18 @@ impl ProbeView {
                         .border_1()
                         .border_color(c(HAIRLINE))
                         .bg(c(WINDOW))
-                        .child(svg().path("icons/filter.svg").size(px(14.)).text_color(c(MUTED)))
-                        .child(div().flex_1().debug_selector(|| "filter".into()).child(self.filter.clone())),
+                        .child(
+                            svg()
+                                .path("icons/filter.svg")
+                                .size(px(14.))
+                                .text_color(c(MUTED)),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .debug_selector(|| "filter".into())
+                                .child(self.filter.clone()),
+                        ),
                 ),
             )
             .child(
@@ -516,7 +594,12 @@ impl ProbeView {
                     .px(px(10.))
                     .border_t_1()
                     .border_color(c(RIGHT_PANEL))
-                    .child(svg().path("icons/local.svg").size(px(15.)).text_color(c(MUTED)))
+                    .child(
+                        svg()
+                            .path("icons/local.svg")
+                            .size(px(15.))
+                            .text_color(c(MUTED)),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -559,9 +642,16 @@ impl ProbeView {
                                     .when(selected, |d| d.bg(ca(ACCENT, 0.14)))
                                     .hover(|s| s.bg(ca(0xffffff, 0.05)))
                                     .when(b.is_head, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
-                                    .child(div().flex_1().min_w_0().truncate().child(b.name.clone()))
+                                    .child(
+                                        div().flex_1().min_w_0().truncate().child(b.name.clone()),
+                                    )
                                     .when(b.is_head, |d| {
-                                        d.child(svg().path("icons/check.svg").size(px(13.)).text_color(c(ACCENT)))
+                                        d.child(
+                                            svg()
+                                                .path("icons/check.svg")
+                                                .size(px(13.))
+                                                .text_color(c(ACCENT)),
+                                        )
                                     })
                                     .on_click(cx.listener(move |this, _, _window, cx| {
                                         this.select(row, cx);
@@ -628,8 +718,13 @@ impl ProbeView {
             .child(col(Some(SHA_W), "SHA"))
     }
 
-    fn render_graph_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        self.rows.fill(range.start as u32..range.end as u32, &self.row_options);
+    fn render_graph_rows(
+        &mut self,
+        range: Range<usize>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        self.rows
+            .fill(range.start as u32..range.end as u32, &self.row_options);
         let snap = self.snap;
         let mut out = Vec::with_capacity(self.rows.len());
         let mut hook = self.first_rows_hook(cx);
@@ -643,11 +738,17 @@ impl ProbeView {
                     div()
                         .h(px(ROW_H))
                         .w_full()
-                        .child(gpui::canvas(|_, _, _| (), move |_, _, w, cx| {
-                            if let Some(f) = h {
-                                f(w, cx)
-                            }
-                        }).size_full())
+                        .child(
+                            gpui::canvas(
+                                |_, _, _| (),
+                                move |_, _, w, cx| {
+                                    if let Some(f) = h {
+                                        f(w, cx)
+                                    }
+                                },
+                            )
+                            .size_full(),
+                        )
                         .into_any_element(),
                 );
                 continue;
@@ -672,7 +773,10 @@ impl ProbeView {
             let date: SharedString = row.date.to_string().into();
             let sha: SharedString = row.short_sha.to_string().into();
             let muted = if selected { TEXT_SOFT } else { MUTED };
-            let drag = RowDrag { row: idx, label: self.row_label(idx).into() };
+            let drag = RowDrag {
+                row: idx,
+                label: self.row_label(idx).into(),
+            };
 
             let el = div()
                 .id(("row", idx as usize))
@@ -686,7 +790,9 @@ impl ProbeView {
                 .when(!selected, |d| d.hover(|s| s.bg(ca(0xffffff, 0.035))))
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, window, cx| this.row_mouse_down(idx, window, cx)),
+                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                        this.row_mouse_down(idx, window, cx)
+                    }),
                 )
                 .on_drag(drag, |drag: &RowDrag, offset, _window, cx| {
                     let label = drag.label.clone();
@@ -795,11 +901,13 @@ impl ProbeView {
             .on_action(cx.listener(Self::select_first))
             .on_action(cx.listener(Self::select_last))
             .on_action(cx.listener(Self::open_diff_action))
-            .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<DividerDrag>, _window, cx| {
-                let x = f32::from(ev.event.position.x - ev.bounds.left()) - CHIPS_W;
-                this.graph_width = x.clamp(40., 2000.);
-                cx.notify();
-            }))
+            .on_drag_move(
+                cx.listener(|this, ev: &DragMoveEvent<DividerDrag>, _window, cx| {
+                    let x = f32::from(ev.event.position.x - ev.bounds.left()) - CHIPS_W;
+                    this.graph_width = x.clamp(40., 2000.);
+                    cx.notify();
+                }),
+            )
             .flex()
             .flex_col()
             .flex_1()
@@ -811,7 +919,9 @@ impl ProbeView {
                 uniform_list(
                     "graph",
                     count,
-                    cx.processor(|this, range: Range<usize>, _window, cx| this.render_graph_rows(range, cx)),
+                    cx.processor(|this, range: Range<usize>, _window, cx| {
+                        this.render_graph_rows(range, cx)
+                    }),
                 )
                 .track_scroll(&self.graph_scroll)
                 .flex_1(),
@@ -841,22 +951,38 @@ impl ProbeView {
         };
         let snap = self.snap;
         let author = snap.author_of(row);
-        let opts = RowOptions { date_style: DateStyle::Absolute, now: None };
+        let opts = RowOptions {
+            date_style: DateStyle::Absolute,
+            now: None,
+        };
         self.detail_rows.fill(row..row + 1, &opts);
         let r = self.detail_rows.get(0);
         let abs_date: SharedString = r.date.to_string().into();
         let lane_color = LANE_PALETTE[r.node_color as usize];
         let short: SharedString = r.short_sha.to_string().into();
-        let parents: Vec<SharedString> =
-            snap.parents(row).iter().map(|&p| SharedString::from(snap.sha_hex(p)[..7].to_string())).collect();
-        let chips: Vec<AnyElement> =
-            snap.chips(row).map(|chip| chip_element(chip, lane_color)).collect();
+        let parents: Vec<SharedString> = snap
+            .parents(row)
+            .iter()
+            .map(|&p| SharedString::from(snap.sha_hex(p)[..7].to_string()))
+            .collect();
+        let chips: Vec<AnyElement> = snap
+            .chips(row)
+            .map(|chip| chip_element(chip, lane_color))
+            .collect();
         let field = |label: &'static str, value: AnyElement| {
             div()
                 .flex()
                 .gap(px(12.))
                 .items_start()
-                .child(div().flex_none().w(px(64.)).text_color(c(MUTED)).flex().justify_end().child(label))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(64.))
+                        .text_color(c(MUTED))
+                        .flex()
+                        .justify_end()
+                        .child(label),
+                )
                 .child(div().flex_1().min_w_0().child(value))
         };
         panel
@@ -875,7 +1001,11 @@ impl ProbeView {
                             .items_center()
                             .gap(px(8.))
                             .child(div().text_size(px(12.)).text_color(c(MUTED)).child(
-                                if snap.parents(row).len() > 1 { "Merge commit" } else { "Commit" },
+                                if snap.parents(row).len() > 1 {
+                                    "Merge commit"
+                                } else {
+                                    "Commit"
+                                },
                             ))
                             .child(
                                 div()
@@ -992,15 +1122,24 @@ impl ProbeView {
                     ))
                     .child(field(
                         "Author",
-                        div().child(SharedString::new_static(snap.author_name(author))).into_any_element(),
+                        div()
+                            .child(SharedString::new_static(snap.author_name(author)))
+                            .into_any_element(),
                     ))
                     .child(field(
                         "Email",
-                        div().truncate().child(SharedString::new_static(snap.author_email(author))).into_any_element(),
+                        div()
+                            .truncate()
+                            .child(SharedString::new_static(snap.author_email(author)))
+                            .into_any_element(),
                     ))
                     .child(field("Date", div().child(abs_date).into_any_element()))
                     .child(field(
-                        if parents.len() > 1 { "Parents" } else { "Parent" },
+                        if parents.len() > 1 {
+                            "Parents"
+                        } else {
+                            "Parent"
+                        },
                         div()
                             .flex()
                             .flex_wrap()
@@ -1014,7 +1153,12 @@ impl ProbeView {
                     .when(!chips.is_empty(), |d| {
                         d.child(field(
                             "Refs",
-                            div().flex().flex_wrap().gap(px(4.)).children(chips).into_any_element(),
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap(px(4.))
+                                .children(chips)
+                                .into_any_element(),
                         ))
                     }),
             )
@@ -1033,7 +1177,13 @@ impl ProbeView {
             .border_color(c(HAIRLINE))
             .text_size(px(11.5))
             .text_color(c(MUTED))
-            .child(div().flex_1().min_w_0().truncate().child(self.status.clone()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(self.status.clone()),
+            )
             .child(SharedString::from(format!(
                 "{} rows",
                 group_thousands(self.visible_count as u64)
@@ -1054,7 +1204,11 @@ impl ProbeView {
         let view = cx.entity().downgrade();
 
         // `top_level`: hovering a top-level entry closes the Reset submenu; submenu entries must not.
-        let item = |id: &'static str, text: &'static str, action: String, danger: bool, top_level: bool| {
+        let item = |id: &'static str,
+                    text: &'static str,
+                    action: String,
+                    danger: bool,
+                    top_level: bool| {
             let view = view.clone();
             menu_item(id, text, danger)
                 .on_hover({
@@ -1087,11 +1241,12 @@ impl ProbeView {
             menu_item("cm-reset", "Reset to this commit", false)
                 .relative()
                 .child(
-                    div()
-                        .absolute()
-                        .right(px(8.))
-                        .top(px(7.))
-                        .child(svg().path("icons/chevron-right.svg").size(px(14.)).text_color(c(MUTED))),
+                    div().absolute().right(px(8.)).top(px(7.)).child(
+                        svg()
+                            .path("icons/chevron-right.svg")
+                            .size(px(14.))
+                            .text_color(c(MUTED)),
+                    ),
                 )
                 .on_hover(move |hovered, _, cx| {
                     if *hovered {
@@ -1112,9 +1267,27 @@ impl ProbeView {
                             .left(px(MENU_W - 14.))
                             .top(px(-6.))
                             .w(px(160.))
-                            .child(item("cm-reset-soft", "Soft", format!("Reset (soft) to {short}"), false, false))
-                            .child(item("cm-reset-mixed", "Mixed", format!("Reset (mixed) to {short}"), false, false))
-                            .child(item("cm-reset-hard", "Hard", format!("Reset (hard) to {short}"), true, false)),
+                            .child(item(
+                                "cm-reset-soft",
+                                "Soft",
+                                format!("Reset (soft) to {short}"),
+                                false,
+                                false,
+                            ))
+                            .child(item(
+                                "cm-reset-mixed",
+                                "Mixed",
+                                format!("Reset (mixed) to {short}"),
+                                false,
+                                false,
+                            ))
+                            .child(item(
+                                "cm-reset-hard",
+                                "Hard",
+                                format!("Reset (hard) to {short}"),
+                                true,
+                                false,
+                            )),
                     )
                 })
         };
@@ -1122,19 +1295,66 @@ impl ProbeView {
         let panel = menu_panel()
             .id("context-menu")
             .w(px(MENU_W))
-            .child(item("cm-checkout", "Checkout this commit", format!("Checkout {label}"), false, true))
-            .child(item("cm-branch", "Create branch here", format!("Create branch at {short}"), false, true))
-            .child(item("cm-cherry", "Cherry-pick commit", format!("Cherry-pick {label}"), false, true))
+            .child(item(
+                "cm-checkout",
+                "Checkout this commit",
+                format!("Checkout {label}"),
+                false,
+                true,
+            ))
+            .child(item(
+                "cm-branch",
+                "Create branch here",
+                format!("Create branch at {short}"),
+                false,
+                true,
+            ))
+            .child(item(
+                "cm-cherry",
+                "Cherry-pick commit",
+                format!("Cherry-pick {label}"),
+                false,
+                true,
+            ))
             .child(reset_item)
-            .child(item("cm-edit", "Edit commit message", format!("Edit message of {short}"), false, true))
-            .child(item("cm-revert", "Revert commit", format!("Revert {label}"), false, true))
+            .child(item(
+                "cm-edit",
+                "Edit commit message",
+                format!("Edit message of {short}"),
+                false,
+                true,
+            ))
+            .child(item(
+                "cm-revert",
+                "Revert commit",
+                format!("Revert {label}"),
+                false,
+                true,
+            ))
             .child(div().h(px(1.)).mx(px(6.)).my(px(5.)).bg(c(RAISED_BORDER)))
-            .child(item("cm-copy", "Copy commit SHA", format!("Copy SHA {short}"), false, true))
-            .child(item("cm-tag", "Create tag here", format!("Create tag at {short}"), false, true));
+            .child(item(
+                "cm-copy",
+                "Copy commit SHA",
+                format!("Copy SHA {short}"),
+                false,
+                true,
+            ))
+            .child(item(
+                "cm-tag",
+                "Create tag here",
+                format!("Create tag at {short}"),
+                false,
+                true,
+            ));
 
         Some(
-            deferred(anchored().position(menu.position).snap_to_window_with_margin(px(8.)).child(panel))
-                .with_priority(2),
+            deferred(
+                anchored()
+                    .position(menu.position)
+                    .snap_to_window_with_margin(px(8.))
+                    .child(panel),
+            )
+            .with_priority(2),
         )
     }
 
@@ -1171,8 +1391,13 @@ impl ProbeView {
             );
         }
         Some(
-            deferred(anchored().position(menu.position).snap_to_window_with_margin(px(8.)).child(panel))
-                .with_priority(2),
+            deferred(
+                anchored()
+                    .position(menu.position)
+                    .snap_to_window_with_margin(px(8.))
+                    .child(panel),
+            )
+            .with_priority(2),
         )
     }
 
@@ -1180,12 +1405,18 @@ impl ProbeView {
         if self.diff_char_w == 0. {
             let ts = window.text_system();
             let id = ts.resolve_font(&gpui::font(MONO_FONT));
-            self.diff_char_w = ts.advance(id, px(DIFF_FONT), 'm').map(|s| f32::from(s.width)).unwrap_or(7.2);
+            self.diff_char_w = ts
+                .advance(id, px(DIFF_FONT), 'm')
+                .map(|s| f32::from(s.width))
+                .unwrap_or(7.2);
         }
         let diff = self.diff.clone().expect("diff loaded");
         let title = format!(
             "{}  ·  {} lines  ·  {} files  ·  Esc returns to the graph",
-            self.diff_path.as_deref().and_then(|p| std::path::Path::new(p).file_name()?.to_str()).unwrap_or("diff"),
+            self.diff_path
+                .as_deref()
+                .and_then(|p| std::path::Path::new(p).file_name()?.to_str())
+                .unwrap_or("diff"),
             group_thousands(diff.len() as u64),
             diff.files().len()
         );
@@ -1206,9 +1437,11 @@ impl ProbeView {
                     dx = f32::from(d.y);
                 }
                 if dx != 0. {
-                    let view_w = f32::from(this.diff_scroll.0.borrow().base_handle.bounds().size.width);
+                    let view_w =
+                        f32::from(this.diff_scroll.0.borrow().base_handle.bounds().size.width);
                     let content_w = (view_w - 2. * DIFF_GUTTER_W - DIFF_MARK_W).max(100.);
-                    let max = (this.diff_max_chars as f32 * this.diff_char_w - content_w + 40.).max(0.);
+                    let max =
+                        (this.diff_max_chars as f32 * this.diff_char_w - content_w + 40.).max(0.);
                     this.diff_h = (this.diff_h - dx).clamp(0., max);
                     cx.notify();
                 }
@@ -1231,7 +1464,9 @@ impl ProbeView {
                 uniform_list(
                     "diff",
                     diff.len(),
-                    cx.processor(|this, range: Range<usize>, _window, _cx| this.render_diff_rows(range)),
+                    cx.processor(|this, range: Range<usize>, _window, _cx| {
+                        this.render_diff_rows(range)
+                    }),
                 )
                 .track_scroll(&self.diff_scroll)
                 .flex_1(),
@@ -1252,16 +1487,48 @@ impl ProbeView {
             .map(|i| {
                 let line = lines[i];
                 let (bg, gutter_bg, mark, mark_color, text_color, text) = match line.kind {
-                    DiffLineKind::FileHeader => (c(TOOLBAR), c(TOOLBAR), "", MUTED, TEXT, diff.line_text(i)),
-                    DiffLineKind::HunkHeader => (c(LEFT_PANEL), c(LEFT_PANEL), "", MUTED, INFO, diff.line_text(i)),
-                    DiffLineKind::Context => (ca(0, 0.), ca(0, 0.), "", MUTED, TEXT, diff.content(i)),
-                    DiffLineKind::Added => (c(DIFF_ADDED_BG), c(DIFF_ADDED_GUTTER), "+", ADDED, TEXT, diff.content(i)),
-                    DiffLineKind::Removed => (c(DIFF_REMOVED_BG), c(DIFF_REMOVED_GUTTER), "\u{2212}", DANGER, TEXT, diff.content(i)),
-                    DiffLineKind::NoNewline => (ca(0, 0.), ca(0, 0.), "", MUTED, MUTED, diff.line_text(i)),
+                    DiffLineKind::FileHeader => {
+                        (c(TOOLBAR), c(TOOLBAR), "", MUTED, TEXT, diff.line_text(i))
+                    }
+                    DiffLineKind::HunkHeader => (
+                        c(LEFT_PANEL),
+                        c(LEFT_PANEL),
+                        "",
+                        MUTED,
+                        INFO,
+                        diff.line_text(i),
+                    ),
+                    DiffLineKind::Context => {
+                        (ca(0, 0.), ca(0, 0.), "", MUTED, TEXT, diff.content(i))
+                    }
+                    DiffLineKind::Added => (
+                        c(DIFF_ADDED_BG),
+                        c(DIFF_ADDED_GUTTER),
+                        "+",
+                        ADDED,
+                        TEXT,
+                        diff.content(i),
+                    ),
+                    DiffLineKind::Removed => (
+                        c(DIFF_REMOVED_BG),
+                        c(DIFF_REMOVED_GUTTER),
+                        "\u{2212}",
+                        DANGER,
+                        TEXT,
+                        diff.content(i),
+                    ),
+                    DiffLineKind::NoNewline => {
+                        (ca(0, 0.), ca(0, 0.), "", MUTED, MUTED, diff.line_text(i))
+                    }
                 };
                 let visible = slice_chars(text, first_char, n_chars);
-                let num = |n: Option<u32>| SharedString::from(n.map(|n| n.to_string()).unwrap_or_default());
-                let is_header = matches!(line.kind, DiffLineKind::FileHeader | DiffLineKind::HunkHeader);
+                let num = |n: Option<u32>| {
+                    SharedString::from(n.map(|n| n.to_string()).unwrap_or_default())
+                };
+                let is_header = matches!(
+                    line.kind,
+                    DiffLineKind::FileHeader | DiffLineKind::HunkHeader
+                );
                 div()
                     .flex()
                     .w_full()
@@ -1270,7 +1537,9 @@ impl ProbeView {
                     .font_family(MONO_FONT)
                     .text_size(px(DIFF_FONT))
                     .line_height(px(DIFF_ROW_H))
-                    .when(line.kind == DiffLineKind::FileHeader, |d| d.font_weight(gpui::FontWeight::MEDIUM))
+                    .when(line.kind == DiffLineKind::FileHeader, |d| {
+                        d.font_weight(gpui::FontWeight::MEDIUM)
+                    })
                     .child(
                         div()
                             .flex_none()
@@ -1393,7 +1662,10 @@ impl ProbeView {
 
     /// For the first row of a frame while the bench waits for first rows: a paint callback that
     /// records the paint time and, after the frame was presented, the presented time.
-    fn first_rows_hook(&self, cx: &mut Context<Self>) -> Option<Box<dyn FnOnce(&mut Window, &mut App)>> {
+    fn first_rows_hook(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<Box<dyn FnOnce(&mut Window, &mut App)>> {
         let b = self.bench.as_ref()?;
         if b.phase != Phase::WaitingFirstRows {
             return None;
@@ -1403,7 +1675,8 @@ impl ProbeView {
             let paint = Instant::now();
             cx.defer(move |cx| {
                 let presented = Instant::now();
-                weak.update(cx, |v, cx| v.bench_first_rows(paint, presented, cx)).ok();
+                weak.update(cx, |v, cx| v.bench_first_rows(paint, presented, cx))
+                    .ok();
             });
         }))
     }
@@ -1431,7 +1704,14 @@ impl ProbeView {
             cx.background_executor().timer(wait).await;
             if std::env::var_os("PROBE_DEBUG").is_some() {
                 if let Some(wh) = wh {
-                    wh.update(cx, |_, window, _| eprintln!("settle timer fired; visible {} active {}", window.is_visible(), window.is_window_active())).ok();
+                    wh.update(cx, |_, window, _| {
+                        eprintln!(
+                            "settle timer fired; visible {} active {}",
+                            window.is_visible(),
+                            window.is_window_active()
+                        )
+                    })
+                    .ok();
                 }
             }
             // Start-up and idle end here, without needing another frame.
@@ -1462,7 +1742,12 @@ impl ProbeView {
     fn bench_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(b) = self.bench.as_ref() else { return };
         if std::env::var_os("PROBE_DEBUG").is_some() {
-            eprintln!("render {:?} phase {:?} active {}", b.t0.elapsed(), b.phase, window.is_window_active());
+            eprintln!(
+                "render {:?} phase {:?} active {}",
+                b.t0.elapsed(),
+                b.phase,
+                window.is_window_active()
+            );
         }
         let scenario = b.scenario;
         let seconds = b.seconds;
@@ -1493,7 +1778,8 @@ impl ProbeView {
                     }
                     let next = self.selected.map_or(0, |r| r + 1);
                     self.selected = Some(next.min(self.visible_count.saturating_sub(1)));
-                    self.graph_scroll.scroll_to_item(next as usize, ScrollStrategy::Nearest);
+                    self.graph_scroll
+                        .scroll_to_item(next as usize, ScrollStrategy::Nearest);
                     if let Some(b) = self.bench.as_mut() {
                         b.walk_steps += 1;
                     }
@@ -1503,10 +1789,18 @@ impl ProbeView {
                         self.bench_finish(window, cx);
                         return;
                     }
-                    let handle = if scenario == Scenario::DiffScroll { &self.diff_scroll } else { &self.graph_scroll };
+                    let handle = if scenario == Scenario::DiffScroll {
+                        &self.diff_scroll
+                    } else {
+                        &self.graph_scroll
+                    };
                     let state = handle.0.borrow();
                     let max = f32::from(state.base_handle.max_offset().y) as f64;
-                    let y = if max > 0. { (elapsed * bench::SCROLL_PX_PER_S) % max } else { 0. };
+                    let y = if max > 0. {
+                        (elapsed * bench::SCROLL_PX_PER_S) % max
+                    } else {
+                        0.
+                    };
                     state.base_handle.set_offset(point(px(0.), px(-(y as f32))));
                     drop(state);
                     if let Some(b) = self.bench.as_mut() {
@@ -1566,8 +1860,10 @@ impl ProbeView {
         if self.context_menu.is_none() && self.drop_menu.is_none() {
             return None;
         }
-        let close_l = cx.listener(|this: &mut Self, _: &MouseDownEvent, _window, cx| this.close_menus(cx));
-        let close_r = cx.listener(|this: &mut Self, _: &MouseDownEvent, _window, cx| this.close_menus(cx));
+        let close_l =
+            cx.listener(|this: &mut Self, _: &MouseDownEvent, _window, cx| this.close_menus(cx));
+        let close_r =
+            cx.listener(|this: &mut Self, _: &MouseDownEvent, _window, cx| this.close_menus(cx));
         Some(
             deferred(
                 div()
@@ -1596,7 +1892,11 @@ impl Render for ProbeView {
         self.bench_frame(window, cx);
         let now = Instant::now();
         self.frame_times.push_back(now);
-        while self.frame_times.front().is_some_and(|t| now - *t > Duration::from_secs(1)) {
+        while self
+            .frame_times
+            .front()
+            .is_some_and(|t| now - *t > Duration::from_secs(1))
+        {
             self.frame_times.pop_front();
         }
         let backdrop = self.render_backdrop(cx);
@@ -1608,7 +1908,11 @@ impl Render for ProbeView {
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::cancel))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _window, cx| {
-                let list: Vec<String> = paths.paths().iter().map(|p| p.display().to_string()).collect();
+                let list: Vec<String> = paths
+                    .paths()
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect();
                 this.record_action(format!("File dropped: {}", list.join(", ")));
                 cx.notify();
             }))
@@ -1673,7 +1977,13 @@ fn menu_item(id: &'static str, text: &'static str, danger: bool) -> gpui::Statef
         .text_size(px(13.))
         .text_color(c(if danger { DANGER } else { TEXT }))
         .cursor_pointer()
-        .hover(move |s| s.bg(if danger { ca(0xff5d5d, 0.12) } else { ca(ACCENT, 0.18) }))
+        .hover(move |s| {
+            s.bg(if danger {
+                ca(0xff5d5d, 0.12)
+            } else {
+                ca(ACCENT, 0.18)
+            })
+        })
         .child(text)
 }
 
@@ -1682,17 +1992,40 @@ fn menu_item(id: &'static str, text: &'static str, danger: bool) -> gpui::Statef
 fn chip_static(snap: &'static Snapshot, row: u32, chip: &RefChip<'_>) -> RefChip<'static> {
     snap.chips(row)
         .find(|c| c.name == chip.name && c.kind == chip.kind)
-        .unwrap_or(RefChip { kind: chip.kind, name: "?", is_head: false, on_remote: false })
+        .unwrap_or(RefChip {
+            kind: chip.kind,
+            name: "?",
+            is_head: false,
+            on_remote: false,
+        })
 }
 
 fn chip_element(chip: RefChip<'static>, lane_color: u32) -> AnyElement {
     let (bg, border, fg, weight) = match chip.kind {
-        ChipKind::Branch | ChipKind::Head if chip.is_head || chip.kind == ChipKind::Head => {
-            (c(lane_color), c(lane_color), c(HEAD_CHIP_TEXT), gpui::FontWeight::BOLD)
-        }
-        ChipKind::Branch => (ca(lane_color, 0.16), ca(lane_color, 0.55), c(TEXT), gpui::FontWeight::MEDIUM),
-        ChipKind::Remote => (ca(lane_color, 0.0), ca(lane_color, 0.55), c(TEXT), gpui::FontWeight::MEDIUM),
-        ChipKind::Tag => (c(RAISED), c(RAISED_BORDER), c(TEXT), gpui::FontWeight::MEDIUM),
+        ChipKind::Branch | ChipKind::Head if chip.is_head || chip.kind == ChipKind::Head => (
+            c(lane_color),
+            c(lane_color),
+            c(HEAD_CHIP_TEXT),
+            gpui::FontWeight::BOLD,
+        ),
+        ChipKind::Branch => (
+            ca(lane_color, 0.16),
+            ca(lane_color, 0.55),
+            c(TEXT),
+            gpui::FontWeight::MEDIUM,
+        ),
+        ChipKind::Remote => (
+            ca(lane_color, 0.0),
+            ca(lane_color, 0.55),
+            c(TEXT),
+            gpui::FontWeight::MEDIUM,
+        ),
+        ChipKind::Tag => (
+            c(RAISED),
+            c(RAISED_BORDER),
+            c(TEXT),
+            gpui::FontWeight::MEDIUM,
+        ),
         ChipKind::Head => unreachable!(),
     };
     let icon = match chip.kind {
@@ -1719,8 +2052,15 @@ fn chip_element(chip: RefChip<'static>, lane_color: u32) -> AnyElement {
         .text_color(fg)
         .text_size(px(11.5))
         .font_weight(weight)
-        .when_some(icon, |d, icon| d.child(svg().flex_none().path(icon).size(px(11.)).text_color(fg)))
-        .child(div().min_w_0().truncate().child(SharedString::new_static(chip.name)))
+        .when_some(icon, |d, icon| {
+            d.child(svg().flex_none().path(icon).size(px(11.)).text_color(fg))
+        })
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .child(SharedString::new_static(chip.name)),
+        )
         .into_any_element()
 }
 
@@ -1729,7 +2069,11 @@ fn collect_local_branches(snap: &'static Snapshot) -> Vec<Branch> {
     for row in 0..snap.row_count() {
         for chip in snap.chips(row) {
             if chip.kind == ChipKind::Branch {
-                out.push(Branch { name: SharedString::new_static(chip.name), row, is_head: chip.is_head });
+                out.push(Branch {
+                    name: SharedString::new_static(chip.name),
+                    row,
+                    is_head: chip.is_head,
+                });
             }
         }
     }
@@ -1756,6 +2100,9 @@ fn slice_chars(text: &str, start: usize, n: usize) -> &str {
         Some((i, _)) => i,
         None => return "",
     };
-    let end = text[begin..].char_indices().nth(n).map_or(text.len(), |(i, _)| begin + i);
+    let end = text[begin..]
+        .char_indices()
+        .nth(n)
+        .map_or(text.len(), |(i, _)| begin + i);
     &text[begin..end]
 }

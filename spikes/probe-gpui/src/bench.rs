@@ -4,7 +4,8 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-pub const TOOLKIT_VERSION: &str = "gpui git zed-industries/zed@7ac54b354902618be46dccf90c06edffdf0b87dd";
+pub const TOOLKIT_VERSION: &str =
+    "gpui git zed-industries/zed@7ac54b354902618be46dccf90c06edffdf0b87dd";
 pub const SCROLL_PX_PER_S: f64 = 6000.0;
 pub const SELECT_WALK_FRAMES: u32 = 600;
 pub const STREAM_BATCH: u32 = 1000;
@@ -160,7 +161,13 @@ pub fn render_json(b: &Bench, w: &WindowFacts) -> String {
         let _ = write!(j, "\"{k}\": {v}");
     };
     let s = |v: &str| format!("\"{}\"", v.replace('\\', "\\\\").replace('"', "\\\""));
-    let f = |v: f64| if v.is_finite() { format!("{v:.3}") } else { "null".into() };
+    let f = |v: f64| {
+        if v.is_finite() {
+            format!("{v:.3}")
+        } else {
+            "null".into()
+        }
+    };
     let opt = |v: Option<f64>| v.map(f).unwrap_or_else(|| "null".into());
 
     field("toolkit", s("gpui"));
@@ -178,10 +185,19 @@ pub fn render_json(b: &Bench, w: &WindowFacts) -> String {
     field("scale_factor", f(w.scale_factor as f64));
     field("window_active_at_end", w.active.to_string());
     field("refresh_interval_ms", opt(w.refresh_interval_ms));
-    field("inactive_frame_limit", s("disabled in bench mode (WindowOptions::inactive_frame_interval = None)"));
+    field(
+        "inactive_frame_limit",
+        s("disabled in bench mode (WindowOptions::inactive_frame_interval = None)"),
+    );
     field("snapshot_load_ms", f(b.snapshot_load_ms));
-    field("first_rows_ms", opt(b.first_rows_presented.map(|t| b.ms_since_t0(t))));
-    field("first_rows_paint_ms", opt(b.first_rows_paint.map(|t| b.ms_since_t0(t))));
+    field(
+        "first_rows_ms",
+        opt(b.first_rows_presented.map(|t| b.ms_since_t0(t))),
+    );
+    field(
+        "first_rows_paint_ms",
+        opt(b.first_rows_paint.map(|t| b.ms_since_t0(t))),
+    );
     field(
         "first_rows_definition",
         s("first_rows_ms: main() start to the end of the frame in which graph rows were painted, taken in a cx.defer callback that GPUI runs after Window::present() returned (Metal command buffer committed / DXGI present called); first_rows_paint_ms: when the first row's lane canvas paint ran in that frame"),
@@ -190,8 +206,17 @@ pub fn render_json(b: &Bench, w: &WindowFacts) -> String {
         field("diff_open_ms", f(ms));
     }
     let mem = memory_stats::memory_stats();
-    field("rss_bytes_at_end", mem.map(|m| m.physical_mem.to_string()).unwrap_or_else(|| "null".into()));
-    field("peak_rss_bytes", peak_rss().map(|v| v.to_string()).unwrap_or_else(|| "null".into()));
+    field(
+        "rss_bytes_at_end",
+        mem.map(|m| m.physical_mem.to_string())
+            .unwrap_or_else(|| "null".into()),
+    );
+    field(
+        "peak_rss_bytes",
+        peak_rss()
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "null".into()),
+    );
     field("timed_out", b.timed_out.to_string());
 
     if b.scenario.has_frames() {
@@ -216,7 +241,10 @@ pub fn render_json(b: &Bench, w: &WindowFacts) -> String {
             field("last_max_offset_px", f(b.last_max_offset));
             field("max_offset_seen_px", f(b.max_offset_seen));
             field("offset_travelled_px", f(b.offset_travelled));
-            field("frames_with_no_scroll_range", b.zero_range_frames.to_string());
+            field(
+                "frames_with_no_scroll_range",
+                b.zero_range_frames.to_string(),
+            );
         }
         if let Some(done) = b.stream_complete_at {
             field("stream_complete_ms", f(b.ms_since_t0(done)));
@@ -224,10 +252,19 @@ pub fn render_json(b: &Bench, w: &WindowFacts) -> String {
         // Gaps at the start or end of the measured period (frames GPUI did not draw, e.g. while the
         // window was covered) do not show up as intervals, so report the coverage explicitly.
         if let (Some(start), Some(end)) = (b.measure_start, b.measure_end) {
-            field("measured_period_ms", f((end - start).as_secs_f64() * 1000.0));
+            field(
+                "measured_period_ms",
+                f((end - start).as_secs_f64() * 1000.0),
+            );
             if let (Some(first), Some(last)) = (b.frames.first(), b.frames.last()) {
-                field("first_frame_after_start_ms", f((*first - start).as_secs_f64() * 1000.0));
-                field("last_frame_before_end_ms", f((end - *last).as_secs_f64() * 1000.0));
+                field(
+                    "first_frame_after_start_ms",
+                    f((*first - start).as_secs_f64() * 1000.0),
+                );
+                field(
+                    "last_frame_before_end_ms",
+                    f((end - *last).as_secs_f64() * 1000.0),
+                );
             }
         }
         field("frames", intervals.len().to_string());
@@ -235,8 +272,14 @@ pub fn render_json(b: &Bench, w: &WindowFacts) -> String {
         field("p95_ms", f(percentile(&sorted, 0.95)));
         field("p99_ms", f(percentile(&sorted, 0.99)));
         field("max_ms", f(sorted.last().copied().unwrap_or(0.0)));
-        field("over_16_7_ms", intervals.iter().filter(|&&v| v > 16.7).count().to_string());
-        field("over_33_ms", intervals.iter().filter(|&&v| v > 33.0).count().to_string());
+        field(
+            "over_16_7_ms",
+            intervals.iter().filter(|&&v| v > 16.7).count().to_string(),
+        );
+        field(
+            "over_33_ms",
+            intervals.iter().filter(|&&v| v > 33.0).count().to_string(),
+        );
         let mut cpu = b.cpu_ms.clone();
         cpu.sort_by(|a, b| a.partial_cmp(b).unwrap());
         field(
@@ -293,7 +336,11 @@ pub fn peak_rss() -> Option<u64> {
     #[link(name = "kernel32")]
     extern "system" {
         fn GetCurrentProcess() -> isize;
-        fn K32GetProcessMemoryInfo(process: isize, counters: *mut ProcessMemoryCounters, cb: u32) -> i32;
+        fn K32GetProcessMemoryInfo(
+            process: isize,
+            counters: *mut ProcessMemoryCounters,
+            cb: u32,
+        ) -> i32;
     }
     // SAFETY: zeroed is a valid PROCESS_MEMORY_COUNTERS.
     let mut c: ProcessMemoryCounters = unsafe { std::mem::zeroed() };

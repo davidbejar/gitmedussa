@@ -12,7 +12,12 @@ pub fn dark_title_bar<V: 'static>(handle: &WindowHandle<V>, cx: &mut App) {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
         #[link(name = "dwmapi")]
         extern "system" {
-            fn DwmSetWindowAttribute(hwnd: isize, attribute: u32, value: *const core::ffi::c_void, size: u32) -> i32;
+            fn DwmSetWindowAttribute(
+                hwnd: isize,
+                attribute: u32,
+                value: *const core::ffi::c_void,
+                size: u32,
+            ) -> i32;
         }
         handle
             .update(cx, |_, window, _| {
@@ -21,7 +26,12 @@ pub fn dark_title_bar<V: 'static>(handle: &WindowHandle<V>, cx: &mut App) {
                         let dark: i32 = 1;
                         // SAFETY: a valid HWND from GPUI, and a BOOL-sized value for attribute 20.
                         unsafe {
-                            DwmSetWindowAttribute(w.hwnd.get(), 20, &dark as *const i32 as *const _, 4);
+                            DwmSetWindowAttribute(
+                                w.hwnd.get(),
+                                20,
+                                &dark as *const i32 as *const _,
+                                4,
+                            );
                         }
                     }
                 }

@@ -20,8 +20,16 @@ fn snapshot() -> &'static Snapshot {
         author_tz_minutes: 60,
         subject: format!("Commit {n}"),
         refs: match n {
-            2 => vec![RefName { kind: RefKind::LocalBranch, name: "topic".into(), is_head: false }],
-            5 => vec![RefName { kind: RefKind::LocalBranch, name: "main".into(), is_head: true }],
+            2 => vec![RefName {
+                kind: RefKind::LocalBranch,
+                name: "topic".into(),
+                is_head: false,
+            }],
+            5 => vec![RefName {
+                kind: RefKind::LocalBranch,
+                name: "main".into(),
+                is_head: true,
+            }],
             _ => vec![],
         },
     });
@@ -38,8 +46,14 @@ fn dragging_a_row_onto_another_opens_the_drop_menu_and_escape_closes_it(cx: &mut
     let (view, cx) = cx.add_window_view(|window, cx| ProbeView::new(snap, window, cx));
     cx.run_until_parked();
 
-    let a = cx.debug_bounds("row-2").expect("row 2 was laid out").center();
-    let b = cx.debug_bounds("row-5").expect("row 5 was laid out").center();
+    let a = cx
+        .debug_bounds("row-2")
+        .expect("row 2 was laid out")
+        .center();
+    let b = cx
+        .debug_bounds("row-5")
+        .expect("row 5 was laid out")
+        .center();
     let none = Modifiers::none();
 
     // Press on row A, move past GPUI's 2 px drag threshold, drag to row B and release.
@@ -49,9 +63,20 @@ fn dragging_a_row_onto_another_opens_the_drop_menu_and_escape_closes_it(cx: &mut
     cx.simulate_mouse_up(b, MouseButton::Left, none);
 
     view.read_with(cx, |v, _| {
-        assert_eq!(v.drop_menu_rows(), Some((2, 5)), "drop menu opens with source A and target B");
-        assert_eq!(v.drop_menu_labels(), Some(("topic".to_string(), "main".to_string())));
-        assert_eq!(v.last_action(), None, "nothing is recorded before a menu entry is chosen");
+        assert_eq!(
+            v.drop_menu_rows(),
+            Some((2, 5)),
+            "drop menu opens with source A and target B"
+        );
+        assert_eq!(
+            v.drop_menu_labels(),
+            Some(("topic".to_string(), "main".to_string()))
+        );
+        assert_eq!(
+            v.last_action(),
+            None,
+            "nothing is recorded before a menu entry is chosen"
+        );
     });
 
     cx.simulate_keystrokes("escape");

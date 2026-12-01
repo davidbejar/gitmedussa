@@ -8,10 +8,18 @@ use probe_gpui::app::ProbeView;
 
 fn snapshot() -> &'static Snapshot {
     let id = |n: u8| ObjectId::from_bytes(&[n + 1; 20]).unwrap();
-    let branch = |name: &str| RefName { kind: RefKind::LocalBranch, name: name.into(), is_head: false };
+    let branch = |name: &str| RefName {
+        kind: RefKind::LocalBranch,
+        name: name.into(),
+        is_head: false,
+    };
     let records = (0..200u32).map(|n| CommitRecord {
         id: id((n % 250) as u8),
-        parents: if n < 199 { vec![id(((n + 1) % 250) as u8)] } else { vec![] },
+        parents: if n < 199 {
+            vec![id(((n + 1) % 250) as u8)]
+        } else {
+            vec![]
+        },
         author_name: "Ada Okafor".into(),
         author_email: "ada@example.com".into(),
         author_time: 1_700_000_000 - n as i64 * 3600,
@@ -49,7 +57,10 @@ fn click_selects_and_keys_move_the_selection(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("end");
     assert_eq!(view.read_with(cx, |v, _| v.selected()), Some(199));
     cx.run_until_parked();
-    assert!(cx.debug_bounds("row-199").is_some(), "End scrolls the last row into view");
+    assert!(
+        cx.debug_bounds("row-199").is_some(),
+        "End scrolls the last row into view"
+    );
     cx.simulate_keystrokes("home pagedown");
     let s = view.read_with(cx, |v, _| v.selected()).unwrap();
     assert!(s > 5, "PageDown moves by a page, got {s}");
@@ -65,10 +76,19 @@ fn right_click_opens_the_menu_and_the_reset_submenu_records_a_choice(cx: &mut Te
 
     let reset = cx.debug_bounds("cm-reset").expect("menu drawn").center();
     cx.simulate_mouse_move(reset, None, Modifiers::none());
-    assert!(view.read_with(cx, |v, _| v.submenu_open()), "hovering Reset opens the submenu");
-    let hard = cx.debug_bounds("cm-reset-hard").expect("submenu opens on hover").center();
+    assert!(
+        view.read_with(cx, |v, _| v.submenu_open()),
+        "hovering Reset opens the submenu"
+    );
+    let hard = cx
+        .debug_bounds("cm-reset-hard")
+        .expect("submenu opens on hover")
+        .center();
     cx.simulate_mouse_move(hard, None, Modifiers::none());
-    assert!(view.read_with(cx, |v, _| v.submenu_open()), "the submenu stays open while hovered");
+    assert!(
+        view.read_with(cx, |v, _| v.submenu_open()),
+        "the submenu stays open while hovered"
+    );
     cx.simulate_click(hard, Modifiers::none());
     view.read_with(cx, |v, _| {
         assert!(!v.context_menu_open());
@@ -99,7 +119,9 @@ fn typing_in_the_filter_narrows_the_branch_list(cx: &mut TestAppContext) {
     assert_eq!(view.read_with(cx, |v, _| v.branches_shown()), 2);
     cx.simulate_input("ure/b");
     assert_eq!(view.read_with(cx, |v, _| v.branches_shown()), 1);
-    cx.simulate_keystrokes("backspace backspace backspace backspace backspace backspace backspace backspace backspace");
+    cx.simulate_keystrokes(
+        "backspace backspace backspace backspace backspace backspace backspace backspace backspace",
+    );
     assert_eq!(view.read_with(cx, |v, _| v.branches_shown()), 3);
 }
 
@@ -113,11 +135,17 @@ fn drop_menu_choice_is_recorded(cx: &mut TestAppContext) {
     cx.simulate_mouse_move(a + point(px(0.), px(6.)), MouseButton::Left, none);
     cx.simulate_mouse_move(b, MouseButton::Left, none);
     cx.simulate_mouse_up(b, MouseButton::Left, none);
-    let merge = cx.debug_bounds("dm-merge").expect("drop menu drawn").center();
+    let merge = cx
+        .debug_bounds("dm-merge")
+        .expect("drop menu drawn")
+        .center();
     cx.simulate_click(merge, none);
     view.read_with(cx, |v, _| {
         assert_eq!(v.drop_menu_rows(), None);
-        assert_eq!(v.last_action(), Some("Merge feature/alpha into bugfix/gamma"));
+        assert_eq!(
+            v.last_action(),
+            Some("Merge feature/alpha into bugfix/gamma")
+        );
     });
 }
 
@@ -164,7 +192,10 @@ fn dragging_the_divider_resizes_the_graph_column(cx: &mut TestAppContext) {
     cx.simulate_mouse_move(d + point(px(-100.), px(0.)), MouseButton::Left, none);
     cx.simulate_mouse_up(d + point(px(-100.), px(0.)), MouseButton::Left, none);
     let after = view.read_with(cx, |v, _| v.graph_width());
-    assert!((before - after - 100.).abs() < 2., "graph column {before} -> {after}");
+    assert!(
+        (before - after - 100.).abs() < 2.,
+        "graph column {before} -> {after}"
+    );
 }
 
 #[gpui::test]
@@ -173,7 +204,10 @@ fn dropping_a_file_from_the_os_shows_its_path(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
     let at = cx.debug_bounds("row-2").expect("row 2").center();
     let paths = ExternalPaths(vec![std::path::PathBuf::from("/tmp/example.patch")].into());
-    cx.simulate_event(FileDropEvent::Entered { position: at, paths });
+    cx.simulate_event(FileDropEvent::Entered {
+        position: at,
+        paths,
+    });
     cx.simulate_event(FileDropEvent::Pending { position: at });
     cx.simulate_event(FileDropEvent::Submit { position: at });
     let status = view.read_with(cx, |v, _| v.status().to_string());

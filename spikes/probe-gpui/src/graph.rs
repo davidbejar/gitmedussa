@@ -52,7 +52,10 @@ pub fn paint_row(g: &RowGraph, bounds: Bounds<Pixels>, window: &mut Window) {
                 return;
             }
             window.paint_quad(fill(
-                Bounds::new(o + point(px(x - half), px(y0)), size(px(STROKE), px(y1 - y0))),
+                Bounds::new(
+                    o + point(px(x - half), px(y0)),
+                    size(px(STROKE), px(y1 - y0)),
+                ),
                 c(color),
             ));
         };
@@ -73,7 +76,10 @@ pub fn paint_row(g: &RowGraph, bounds: Bounds<Pixels>, window: &mut Window) {
             let end = xn - NODE_D / 2. - 1.;
             if end > 0. {
                 window.paint_quad(fill(
-                    Bounds::new(o + point(px(0.), px(cy - 0.75)), size(px(end.min(width)), px(1.5))),
+                    Bounds::new(
+                        o + point(px(0.), px(cy - 0.75)),
+                        size(px(end.min(width)), px(1.5)),
+                    ),
                     c(LANE_PALETTE[g.node_color as usize]),
                 ));
             }
@@ -212,5 +218,10 @@ pub fn graph_cell(
 /// paths, bit 4 renders graph rows as empty boxes. Only used to find where frame time goes; off by default.
 pub fn experiment() -> u32 {
     static V: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *V.get_or_init(|| std::env::var("PROBE_EXPERIMENT").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
+    *V.get_or_init(|| {
+        std::env::var("PROBE_EXPERIMENT")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    })
 }
