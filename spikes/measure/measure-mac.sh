@@ -53,10 +53,10 @@ case "$FIRST" in gpui|slint) ;; *) echo "--first must be gpui or slint" >&2; exi
 die() { echo "STOP: $*" >&2; exit 1; }
 
 # ------------------------------------------------------------------------------------------
-# Tools: cargo is not necessarily on PATH.
+# Tools: cargo is not necessarily on PATH; prefer stable (an older toolchain cannot build GPUI).
 # ------------------------------------------------------------------------------------------
 if ! command -v cargo >/dev/null 2>&1; then
-  for d in "$HOME/.cargo/bin" "$HOME"/.rustup/toolchains/*/bin; do
+  for d in "$HOME/.cargo/bin" "$HOME"/.rustup/toolchains/stable-*/bin "$HOME"/.rustup/toolchains/*/bin; do
     if [ -x "$d/cargo" ]; then PATH="$d:$PATH"; export PATH; break; fi
   done
 fi
@@ -180,6 +180,7 @@ build() {
   echo "  building $dir $*"
   (cd "$REPO/spikes/$dir" && cargo build --release --locked "$@") >>"$BUILD_LOG" 2>&1 || {
     tail -20 "$BUILD_LOG" >&2
+    echo "cargo: $(command -v cargo), $(rustc --version 2>/dev/null)" >&2
     die "build of $dir failed (see $BUILD_LOG)"
   }
 }

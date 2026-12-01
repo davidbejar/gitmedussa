@@ -16,8 +16,9 @@ for a in "$@"; do
 done
 case "$TK" in gpui|slint) ;; *) echo "usage: run-mac.sh gpui|slint [--topo]" >&2; exit 2 ;; esac
 
+# cargo may be off PATH; prefer stable (an older toolchain cannot build GPUI).
 if ! command -v cargo >/dev/null 2>&1; then
-  for d in "$HOME/.cargo/bin" "$HOME"/.rustup/toolchains/*/bin; do
+  for d in "$HOME/.cargo/bin" "$HOME"/.rustup/toolchains/stable-*/bin "$HOME"/.rustup/toolchains/*/bin; do
     if [ -x "$d/cargo" ]; then PATH="$d:$PATH"; export PATH; break; fi
   done
 fi
