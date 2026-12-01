@@ -1,0 +1,827 @@
+// gitMedussa probe: Slint candidate. Throwaway spike code.
+import { LineEdit, ListView } from "std-widgets.slint";
+
+import "../fonts/Inter-Regular.ttf";
+import "../fonts/Inter-Medium.ttf";
+import "../fonts/Inter-SemiBold.ttf";
+import "../fonts/Inter-Bold.ttf";
+import "../fonts/JetBrainsMono-Regular.ttf";
+
+export global Theme {
+    out property <color> window: #16181d;
+    out property <color> graph-bg: #1a1d23;
+    out property <color> toolbar: #20242b;
+    out property <color> left-panel: #1e2128;
+    out property <color> right-panel: #262a32;
+    out property <color> hairline: #2e333c;
+    out property <color> raised: #2c313a;
+    out property <color> text: #e6e8ec;
+    out property <color> muted: #9aa3b2;
+    out property <color> accent: #35d39a;
+    out property <color> info: #4c8dff;
+    out property <color> danger: #ff8080;
+    out property <color> added: #4cd964;
+    out property <color> modified: #ff9a3d;
+    out property <string> mono: "JetBrains Mono";
+    // LANE_PALETTE from probe_core, index = colour index; set from Rust at start.
+    in property <[color]> lanes;
+}
+
+// Geometry of the graph rows (probe_core::rows::GEOMETRY, filled in from Rust).
+export global Geo {
+    in property <length> row-height: 34px;
+    in property <length> node-diameter: 26px;
+    in property <length> merge-dot: 10px;
+    in property <length> stroke: 2px;
+    in property <length> chips-width: 130px;
+}
+
+// One graph row, as handed out by the Rust model. Paths are SVG path commands in row-local
+// coordinates, one string per lane colour (as the mockup does), empty when unused.
+export struct GraphRow {
+    index: int,
+    sha: string,
+    subject: string,
+    author: string,
+    date: string,
+    initials: string,
+    avatar: color,
+    node-x: length,
+    node-color: color,
+    merge: bool,
+    graph-w: length,
+    chip-count: int,
+    chip1: string,
+    chip1-kind: int,
+    chip1-head: bool,
+    chip2: string,
+    chip2-kind: int,
+    chip2-head: bool,
+    more: int,
+    p0: string, p1: string, p2: string, p3: string,
+    p4: string, p5: string, p6: string, p7: string,
+}
+
+// One line of the diff view. kind: 0 file header, 1 hunk header, 2 context, 3 added,
+// 4 removed, 5 "no newline" marker.
+export struct DiffRow {
+    kind: int,
+    old: string,
+    new: string,
+    text: string,
+}
+
+export struct Details {
+    sha: string,
+    author: string,
+    email: string,
+    date: string,
+    subject: string,
+    parents: string,
+    refs: string,
+}
+
+export global AppState {
+    in property <[GraphRow]> rows;
+    in property <int> row-count;
+    in-out property <int> selected: -1;
+    in property <[string]> branches;
+    in property <Details> details;
+    in-out property <string> status: "Ready";
+    in property <string> fps;
+    in-out property <length> graph-col-width: 360px;
+    in property <[DiffRow]> diff-rows;
+    in property <int> diff-line-count;
+    in property <int> diff-max-chars: 200;
+    in-out property <bool> diff-mode;
+    callback select(int);
+    callback filter-edited(string);
+    callback menu-action(int, string);
+    callback graph-width-committed(length);
+    // Name of a row for the drop menu: its first ref chip, else its short SHA.
+    pure callback row-label(int) -> string;
+}
+
+component ToolButton inherits Rectangle {
+    in property <string> label;
+    in property <string> icon; // SVG path commands in a 24x24 box
+    width: 58px;
+    height: 36px;
+    border-radius: 7px;
+    background: ta.pressed ? #353b46 : ta.has-hover ? Theme.raised : transparent;
+    ta := TouchArea { }
+    Path {
+        x: (parent.width - 16px) / 2;
+        y: 4px;
+        width: 16px;
+        height: 16px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        stroke: ta.has-hover ? Theme.text : Theme.muted;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+    }
+    Text {
+        y: 21px;
+        width: parent.width;
+        text: root.label;
+        color: ta.has-hover ? Theme.text : Theme.muted;
+        font-size: 11px;
+        font-weight: 500;
+        horizontal-alignment: center;
+    }
+}
+
+component Toolbar inherits Rectangle {
+    height: 44px;
+    background: Theme.toolbar;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 2px;
+        alignment: start;
+        Text {
+            text: "gitMedussa";
+            color: Theme.accent;
+            font-size: 14px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        Rectangle { width: 24px; }
+        ToolButton { label: "Undo"; icon: "M9 14 L4 9 L9 4 M4 9 H15 A5 5 0 0 1 15 19 H11"; }
+        ToolButton { label: "Redo"; icon: "M15 14 L20 9 L15 4 M20 9 H9 A5 5 0 0 0 9 19 H13"; }
+        Rectangle { width: 12px; }
+        ToolButton { label: "Pull"; icon: "M12 4 V18 M6 12 L12 18 L18 12 M5 21 H19"; }
+        ToolButton { label: "Push"; icon: "M12 20 V6 M6 12 L12 6 L18 12 M5 3 H19"; }
+        Rectangle { width: 12px; }
+        ToolButton { label: "Branch"; icon: "M6 3 V15 M18 9 A3 3 0 1 0 18 9.01 M18 9 C18 15 6 13 6 18 M6 18 A3 3 0 1 0 6 18.01"; }
+        ToolButton { label: "Stash"; icon: "M4 7 H20 V19 H4 Z M4 11 H20 M10 15 H14"; }
+        ToolButton { label: "Pop"; icon: "M4 11 H20 V19 H4 Z M12 3 V9 M9 6 L12 3 L15 6"; }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.hairline;
+    }
+}
+
+// A ref chip: local branch (kind 1), remote (2), tag (3), detached HEAD (0).
+component ChipView inherits Rectangle {
+    in property <string> name;
+    in property <int> kind;
+    in property <bool> head;
+    in property <color> lane;
+    height: 20px;
+    border-radius: 5px;
+    border-width: 1px;
+    background: root.head ? root.lane : root.kind == 3 ? Theme.raised : root.kind == 2 ? transparent : root.lane.with-alpha(0.16);
+    border-color: root.head ? root.lane : root.kind == 3 ? #3a404b : root.lane.with-alpha(0.55);
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        Text {
+            text: root.name;
+            color: root.head ? #11141a : Theme.text;
+            font-size: 11.5px;
+            font-weight: root.head ? 700 : 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component GraphRowView inherits Rectangle {
+    in property <GraphRow> data;
+    in property <bool> selected;
+    in property <length> graph-col-width;
+    out property <bool> hovered: ta.has-hover;
+    callback clicked();
+    callback menu-action(string);
+    // Drag and drop of a row onto another row.
+    in property <bool> drag-active;
+    in property <bool> drop-highlight;
+    callback drag-start();
+    callback drag-move(int);
+    callback drag-end(length, length);
+
+    height: Geo.row-height;
+    background: root.drop-highlight ? Theme.info.with-alpha(0.22) : root.selected ? Theme.accent.with-alpha(0.17) : ta.has-hover && !root.drag-active ? #ffffff0d : transparent;
+
+    property <length> graph-x: Geo.chips-width;
+    property <length> text-x: root.graph-x + root.graph-col-width;
+    property <length> h: Geo.row-height;
+
+    // Lane wash from the node to the right edge (mockup).
+    Rectangle {
+        x: root.graph-x + min(root.data.node-x, root.graph-col-width);
+        width: root.width - self.x;
+        background: root.data.node-color.with-alpha(0.075);
+    }
+
+    // Ref chips, at most two, then "+N", then a connector to the node.
+    chips := HorizontalLayout {
+        x: 8px;
+        width: Geo.chips-width - 12px;
+        height: root.h;
+        spacing: 4px;
+        alignment: start;
+        if root.data.chip-count >= 1: ChipView {
+            y: (root.h - 20px) / 2;
+            max-width: 80px;
+            name: root.data.chip1;
+            kind: root.data.chip1-kind;
+            head: root.data.chip1-head;
+            lane: root.data.node-color;
+        }
+        if root.data.chip-count >= 2: ChipView {
+            y: (root.h - 20px) / 2;
+            max-width: 60px;
+            name: root.data.chip2;
+            kind: root.data.chip2-kind;
+            head: root.data.chip2-head;
+            lane: root.data.node-color;
+        }
+        if root.data.more > 0: Text {
+            text: "+" + root.data.more;
+            color: Theme.muted;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+    }
+    if root.data.chip-count > 0: Rectangle {
+        // Connector from the chip column to the node (clipped at the graph column edge).
+        x: Geo.chips-width - 4px;
+        y: (root.h - 1.5px) / 2;
+        width: max(0px, min(root.data.node-x, root.graph-col-width) + 4px - Geo.node-diameter / 2);
+        height: 1.5px;
+        background: root.data.node-color;
+    }
+
+    // The lane graph, clipped to the graph column.
+    Rectangle {
+        x: root.graph-x;
+        width: root.graph-col-width;
+        height: root.h;
+        clip: true;
+        if root.data.p0 != "": Path { x: 0; y: 0; width: root.data.graph-w; height: root.h; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px; commands: root.data.p0; stroke: Theme.lanes[0]; stroke-width: Geo.stroke; stroke-line-cap: round; }
+        if root.data.p1 != "": Path { x: 0; y: 0; width: root.data.graph-w; height: root.h; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px; commands: root.data.p1; stroke: Theme.lanes[1]; stroke-width: Geo.stroke; stroke-line-cap: round; }
+        if root.data.p2 != "": Path { x: 0; y: 0; width: root.data.graph-w; height: root.h; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px; commands: root.data.p2; stroke: Theme.lanes[2]; stroke-width: Geo.stroke; stroke-line-cap: round; }
+        if root.data.p3 != "": Path { x: 0; y: 0; width: root.data.graph-w; height: root.h; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px; commands: root.data.p3; stroke: Theme.lanes[3]; stroke-width: Geo.stroke; stroke-line-cap: round; }
+        if root.data.p4 != "": Path { x: 0; y: 0; width: root.data.graph-w; height: root.h; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px; commands: root.data.p4; stroke: Theme.lanes[4]; stroke-width: Geo.stroke; stroke-line-cap: round; }
+        if root.data.p5 != "": Path { x: 0; y: 0; width: root.data.graph-w; height: root.h; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px; commands: root.data.p5; stroke: Theme.lanes[5]; stroke-width: Geo.stroke; stroke-line-cap: round; }
+        if root.data.p6 != "": Path { x: 0; y: 0; width: root.data.graph-w; height: root.h; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px; commands: root.data.p6; stroke: Theme.lanes[6]; stroke-width: Geo.stroke; stroke-line-cap: round; }
+        if root.data.p7 != "": Path { x: 0; y: 0; width: root.data.graph-w; height: root.h; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px; commands: root.data.p7; stroke: Theme.lanes[7]; stroke-width: Geo.stroke; stroke-line-cap: round; }
+
+        // The node: avatar with initials, or a merge dot.
+        if !root.data.merge: Rectangle {
+            x: root.data.node-x - Geo.node-diameter / 2;
+            y: (root.h - Geo.node-diameter) / 2;
+            width: Geo.node-diameter;
+            height: Geo.node-diameter;
+            border-radius: self.width / 2;
+            border-width: 2px;
+            border-color: root.data.node-color;
+            background: Theme.graph-bg;
+            Rectangle {
+                x: 3.5px;
+                y: 3.5px;
+                width: parent.width - 7px;
+                height: parent.height - 7px;
+                border-radius: self.width / 2;
+                background: root.data.avatar;
+                Text {
+                    text: root.data.initials;
+                    color: white;
+                    font-size: 9px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if root.data.merge: Rectangle {
+            x: root.data.node-x - Geo.merge-dot / 2 - 2.5px;
+            y: (root.h - Geo.merge-dot) / 2 - 2.5px;
+            width: Geo.merge-dot + 5px;
+            height: Geo.merge-dot + 5px;
+            border-radius: self.width / 2;
+            background: Theme.graph-bg;
+            Rectangle {
+                x: 2.5px;
+                y: 2.5px;
+                width: Geo.merge-dot;
+                height: Geo.merge-dot;
+                border-radius: self.width / 2;
+                background: root.data.node-color;
+            }
+        }
+    }
+
+    // Subject, author, date, short SHA.
+    HorizontalLayout {
+        x: root.text-x;
+        width: root.width - root.text-x;
+        height: root.h;
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.data.subject;
+            color: root.data.merge ? Theme.muted : Theme.text;
+            font-size: 12.5px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            width: 100px;
+            text: root.data.author;
+            color: Theme.muted;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            width: 84px;
+            text: root.data.date;
+            color: Theme.muted;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            width: 54px;
+            text: root.data.sha;
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 11.5px;
+            vertical-alignment: center;
+        }
+    }
+
+    // Right-click menu: Slint's ContextMenuArea (a native menu on macOS and Windows through
+    // muda; drawn by Slint with the widget style when SLINT_NO_MUDA is set).
+    ContextMenuArea {
+        Menu {
+            MenuItem { title: "Checkout this commit"; activated => { root.menu-action(self.title); } }
+            MenuItem { title: "Create branch here"; activated => { root.menu-action(self.title); } }
+            MenuItem { title: "Cherry-pick commit"; activated => { root.menu-action(self.title); } }
+            Menu {
+                title: "Reset to this commit";
+                MenuItem { title: "Soft"; activated => { root.menu-action("Reset to this commit: Soft"); } }
+                MenuItem { title: "Mixed"; activated => { root.menu-action("Reset to this commit: Mixed"); } }
+                MenuItem { title: "Hard"; activated => { root.menu-action("Reset to this commit: Hard"); } }
+            }
+            MenuItem { title: "Edit commit message"; activated => { root.menu-action(self.title); } }
+            MenuItem { title: "Revert commit"; activated => { root.menu-action(self.title); } }
+            MenuSeparator { }
+            MenuItem { title: "Copy commit SHA"; activated => { root.menu-action(self.title); } }
+            MenuItem { title: "Create tag here"; activated => { root.menu-action(self.title); } }
+        }
+        ta := TouchArea {
+            clicked => { root.clicked(); }
+            pointer-event(ev) => {
+                if ev.button == PointerEventButton.left && ev.kind == PointerEventKind.up && root.drag-active {
+                    root.drag-end(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
+            moved => {
+                if self.pressed && !root.drag-active && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px) {
+                    root.drag-start();
+                }
+                if root.drag-active {
+                    root.drag-move(root.data.index + floor(self.mouse-y / root.height));
+                }
+            }
+        }
+        if root.drop-highlight: Rectangle {
+            border-width: 1px;
+            border-color: Theme.info;
+        }
+    }
+}
+
+component DiffLineView inherits Rectangle {
+    in property <DiffRow> data;
+    in property <length> scroll-x; // the list's content-x, to keep the gutters in place
+    property <length> gutter: 96px;
+    height: 20px;
+    background: root.data.kind == 3 ? #4cd96424 : root.data.kind == 4 ? #ff5d5d26 : root.data.kind == 0 ? Theme.raised : root.data.kind == 1 ? #4c8dff1f : transparent;
+    Text {
+        x: root.gutter + 10px;
+        text: root.data.text;
+        color: root.data.kind == 0 ? Theme.text : root.data.kind == 1 ? #8fb5ff : root.data.kind == 5 ? Theme.muted : Theme.text;
+        font-family: Theme.mono;
+        font-size: 12px;
+        font-weight: root.data.kind == 0 ? 700 : 400;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: -root.scroll-x;
+        width: root.gutter;
+        background: root.data.kind == 3 ? #1f3a2c : root.data.kind == 4 ? #3d2228 : root.data.kind == 0 ? Theme.raised : #1d2026;
+        Text {
+            x: 0;
+            width: 40px;
+            text: root.data.old;
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 11px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 46px;
+            width: 40px;
+            text: root.data.new;
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 11px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            x: parent.width - 1px;
+            width: 1px;
+            background: Theme.hairline;
+        }
+    }
+}
+
+component DropMenuItem inherits Rectangle {
+    in property <string> text;
+    callback activated();
+    height: 28px;
+    border-radius: 5px;
+    background: mta.has-hover ? Theme.info.with-alpha(0.25) : transparent;
+    mta := TouchArea {
+        clicked => { root.activated(); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 12.5px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component DetailLine inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> mono;
+    spacing: 2px;
+    Text {
+        text: root.label;
+        color: Theme.muted;
+        font-size: 11px;
+        font-weight: 600;
+    }
+    Text {
+        text: root.value;
+        color: Theme.text;
+        font-size: root.mono ? 11.5px : 12.5px;
+        font-family: root.mono ? Theme.mono : "Inter";
+        wrap: word-wrap;
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "gitMedussa probe: Slint";
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    min-width: 900px;
+    min-height: 500px;
+    background: Theme.window;
+    default-font-family: "Inter";
+    default-font-size: 12.5px;
+
+    // Scroll position of the graph list (negative, as Flickable's content-y), for bench mode.
+    in-out property <length> graph-scroll <=> graph-list.content-y;
+    out property <length> graph-max-scroll: max(0px, graph-list.content-height - graph-list.visible-height);
+    out property <length> graph-visible-height: graph-list.visible-height;
+    in-out property <length> diff-scroll <=> diff-list.content-y;
+    out property <length> diff-max-scroll: max(0px, diff-list.content-height - diff-list.visible-height);
+
+    forward-focus: graph-keys;
+
+    // Drag a row onto a row (state read by the test).
+    out property <bool> dragging: false;
+    out property <int> drag-source: -1;
+    out property <int> drag-target: -1;
+    out property <bool> drop-open: drop-popup.is-open;
+    out property <int> drop-source: -1;
+    out property <int> drop-target: -1;
+    out property <string> drop-source-label;
+    out property <string> drop-target-label;
+    property <length> drop-x;
+    property <length> drop-y;
+
+    function end-drag(x: length, y: length) {
+        if !root.dragging { return; }
+        root.dragging = false;
+        if root.drag-target < 0 || root.drag-target == root.drag-source {
+            root.drag-target = -1;
+            return;
+        }
+        root.drop-source = root.drag-source;
+        root.drop-target = root.drag-target;
+        root.drop-source-label = AppState.row-label(root.drop-source);
+        root.drop-target-label = AppState.row-label(root.drop-target);
+        root.drop-x = min(x, root.width - 300px);
+        root.drop-y = min(y, root.height - 120px);
+        root.drag-target = -1;
+        drop-popup.show();
+    }
+
+    // The menu shown after a drop, at the pointer. A PopupWindow (drawn by Slint), not a native
+    // menu, so the headless test exercises the same code the application ships.
+    drop-popup := PopupWindow {
+        x: root.drop-x;
+        y: root.drop-y;
+        width: 300px;
+        Rectangle {
+            background: Theme.raised;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: #3a404b;
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: #00000080;
+            VerticalLayout {
+                padding: 5px;
+                DropMenuItem {
+                    text: "Merge " + root.drop-source-label + " into " + root.drop-target-label;
+                    activated => { AppState.status = self.text; }
+                }
+                DropMenuItem {
+                    text: "Rebase " + root.drop-source-label + " onto " + root.drop-target-label;
+                    activated => { AppState.status = self.text; }
+                }
+                DropMenuItem {
+                    text: "Cherry-pick " + root.drop-source-label;
+                    activated => { AppState.status = self.text; }
+                }
+            }
+        }
+    }
+
+    pure function page-rows() -> int {
+        return max(1, floor(graph-list.visible-height / Geo.row-height) - 1);
+    }
+
+    // Scrolls the graph list so that row `i` is fully visible.
+    public function show-row(i: int) {
+        if i * Geo.row-height + graph-list.content-y < 0 {
+            graph-list.content-y = -i * Geo.row-height;
+        } else if (i + 1) * Geo.row-height + graph-list.content-y > graph-list.visible-height {
+            graph-list.content-y = graph-list.visible-height - (i + 1) * Geo.row-height;
+        }
+    }
+
+    public function open-diff() {
+        AppState.diff-mode = true;
+        diff-keys.focus();
+        AppState.status = "Diff: " + AppState.diff-line-count + " lines (Escape returns to the graph)";
+    }
+
+    public function close-diff() {
+        AppState.diff-mode = false;
+        graph-keys.focus();
+        AppState.status = "Graph";
+    }
+
+    public function move-selection(delta: int) {
+        if AppState.row-count <= 0 { return; }
+        AppState.select(clamp(max(AppState.selected, 0) + delta, 0, AppState.row-count - 1));
+        root.show-row(AppState.selected);
+    }
+
+    VerticalLayout {
+        Toolbar { }
+        HorizontalLayout {
+            // Left panel
+            Rectangle {
+                width: 220px;
+                background: Theme.left-panel;
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 8px;
+                    filter := LineEdit {
+                        placeholder-text: "Filter";
+                        edited(text) => { AppState.filter-edited(text); }
+                    }
+                    Text {
+                        text: "LOCAL  " + AppState.branches.length;
+                        color: Theme.muted;
+                        font-size: 11px;
+                        font-weight: 600;
+                    }
+                    ListView {
+                        for name in AppState.branches: Rectangle {
+                            height: 24px;
+                            background: bta.has-hover ? Theme.raised : transparent;
+                            border-radius: 5px;
+                            bta := TouchArea { }
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                Text {
+                                    text: name;
+                                    color: Theme.text;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    background: Theme.hairline;
+                }
+            }
+            // Centre: the commit graph
+            Rectangle {
+                background: Theme.graph-bg;
+                horizontal-stretch: 1;
+                graph-keys := FocusScope {
+                    visible: !AppState.diff-mode;
+                    key-pressed(event) => {
+                        if event.text == Key.UpArrow { root.move-selection(-1); return accept; }
+                        if event.text == Key.DownArrow { root.move-selection(1); return accept; }
+                        if event.text == Key.PageUp { root.move-selection(-root.page-rows()); return accept; }
+                        if event.text == Key.PageDown { root.move-selection(root.page-rows()); return accept; }
+                        if event.text == Key.Home { root.move-selection(-AppState.row-count); return accept; }
+                        if event.text == Key.End { root.move-selection(AppState.row-count); return accept; }
+                        if (event.text == "d" || event.text == "D") && !event.modifiers.control && !event.modifiers.meta {
+                            root.open-diff();
+                            return accept;
+                        }
+                        if event.text == Key.Escape && root.dragging {
+                            root.dragging = false;
+                            root.drag-target = -1;
+                            AppState.status = "Drag cancelled";
+                            return accept;
+                        }
+                        reject
+                    }
+                    graph-list := ListView {
+                        for row in AppState.rows: GraphRowView {
+                            data: row;
+                            selected: row.index == AppState.selected;
+                            graph-col-width: AppState.graph-col-width;
+                            clicked => {
+                                graph-keys.focus();
+                                AppState.select(row.index);
+                            }
+                            menu-action(action) => { AppState.menu-action(row.index, action); }
+                            drag-active: root.dragging;
+                            drop-highlight: root.dragging && row.index == root.drag-target && row.index != root.drag-source;
+                            drag-start => {
+                                graph-keys.focus();
+                                root.dragging = true;
+                                root.drag-source = row.index;
+                                root.drag-target = row.index;
+                            }
+                            drag-move(t) => { root.drag-target = clamp(t, 0, AppState.row-count - 1); }
+                            drag-end(x, y) => { root.end-drag(x, y); }
+                        }
+                    }
+                }
+                // Draggable divider between the graph column and the subject column.
+                diff-keys := FocusScope {
+                    visible: AppState.diff-mode;
+                    key-pressed(event) => {
+                        if event.text == Key.Escape { root.close-diff(); return accept; }
+                        reject
+                    }
+                    diff-list := ListView {
+                        content-width: max(self.visible-width, 96px + 20px + AppState.diff-max-chars * 7.2px);
+                        for line in AppState.diff-rows: DiffLineView {
+                            // Rows default to the visible width; make them as wide as the content
+                            // so the tinted backgrounds scroll with the text.
+                            width: diff-list.content-width;
+                            data: line;
+                            scroll-x: diff-list.content-x;
+                        }
+                    }
+                }
+                divider := TouchArea {
+                    visible: !AppState.diff-mode;
+                    // The divider moves with the width it sets, so the drag is measured in window
+                    // coordinates (absolute-position + mouse-x), not relative to the divider.
+                    property <length> start-width;
+                    property <length> start-pointer;
+                    x: Geo.chips-width + AppState.graph-col-width - 3px;
+                    width: 7px;
+                    mouse-cursor: col-resize;
+                    pointer-event(ev) => {
+                        if ev.kind == PointerEventKind.down {
+                            self.start-width = AppState.graph-col-width;
+                            self.start-pointer = self.absolute-position.x + self.mouse-x;
+                        }
+                        if ev.kind == PointerEventKind.up { AppState.graph-width-committed(AppState.graph-col-width); }
+                    }
+                    moved => {
+                        AppState.graph-col-width = clamp(self.start-width + (self.absolute-position.x + self.mouse-x - self.start-pointer), 40px, parent.width - Geo.chips-width - 120px);
+                    }
+                    Rectangle {
+                        x: 3px;
+                        width: 1px;
+                        background: divider.has-hover || divider.pressed ? Theme.accent : Theme.hairline.with-alpha(0.6);
+                    }
+                }
+            }
+            // Right panel
+            Rectangle {
+                width: 340px;
+                background: Theme.right-panel;
+                Rectangle {
+                    x: 0;
+                    width: 1px;
+                    background: Theme.hairline;
+                }
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+                    alignment: start;
+                    Text {
+                        text: AppState.selected < 0 ? "No commit selected" : AppState.details.subject;
+                        color: Theme.text;
+                        font-size: 14px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                    if AppState.selected >= 0: VerticalLayout {
+                        spacing: 12px;
+                        DetailLine { label: "SHA"; value: AppState.details.sha; mono: true; }
+                        DetailLine { label: "AUTHOR"; value: AppState.details.author; }
+                        DetailLine { label: "EMAIL"; value: AppState.details.email; }
+                        DetailLine { label: "DATE"; value: AppState.details.date; }
+                        DetailLine { label: "PARENTS"; value: AppState.details.parents; mono: true; }
+                        DetailLine { label: "REFS"; value: AppState.details.refs; }
+                    }
+                    Rectangle {
+                        height: 32px;
+                        border-radius: 7px;
+                        background: dta.pressed ? #2bb383 : dta.has-hover ? #48e0a9 : Theme.accent;
+                        dta := TouchArea {
+                            clicked => { root.open-diff(); }
+                        }
+                        Text {
+                            text: AppState.diff-mode ? "Diff open (Esc to close)" : "Open diff";
+                            color: #11141a;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+        // Status line
+        Rectangle {
+            height: 24px;
+            background: Theme.toolbar;
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Theme.hairline;
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 16px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: AppState.status;
+                    color: Theme.muted;
+                    font-size: 11.5px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    text: AppState.row-count + " rows";
+                    color: Theme.muted;
+                    font-size: 11.5px;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: AppState.fps;
+                    color: Theme.muted;
+                    font-size: 11.5px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

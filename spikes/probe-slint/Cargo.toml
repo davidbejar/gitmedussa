@@ -1,0 +1,36 @@
+[package]
+name = "probe-slint"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+description = "gitMedussa UI toolkit probe: the Slint candidate (throwaway spike code)."
+
+[lib]
+name = "probe_slint"
+path = "src/lib.rs"
+
+[[bin]]
+name = "probe-slint"
+path = "src/main.rs"
+
+[dependencies]
+# Same pin as spikes/smoke-slint, default features (winit backend, femtovg OpenGL renderer,
+# software renderer fallback, accessibility, native menus through muda on macOS and Windows).
+# unstable-winit-030 gives access to the winit window: OS file drop and a dark title bar.
+slint = { version = "=1.19.1", features = ["unstable-winit-030"] }
+probe-core = { path = "../probe-core" }
+memory-stats = "1.2.0"
+
+[build-dependencies]
+slint-build = "=1.19.1"
+
+[dev-dependencies]
+# Slint's preliminary UI testing API (headless testing backend). Must match the slint version.
+i-slint-backend-testing = "=1.19.1"
+
+[features]
+# Optional renderers for comparison runs on the Mac (select with SLINT_BACKEND=winit-skia or
+# winit-femtovg-wgpu). Not used by the shipped configuration; see NOTES.md.
+skia = ["slint/renderer-skia", "slint/unstable-wgpu-30"]
+femtovg-wgpu = ["slint/renderer-femtovg-wgpu"]
