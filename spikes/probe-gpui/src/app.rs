@@ -204,6 +204,31 @@ impl ProbeView {
         self.drop_menu.as_ref().map(|m| (self.row_label(m.source), self.row_label(m.target)))
     }
 
+    /// Selected row, for tests.
+    pub fn selected(&self) -> Option<u32> {
+        self.selected
+    }
+
+    /// Number of branches shown in the left panel, for tests.
+    pub fn branches_shown(&self) -> usize {
+        self.filtered.len()
+    }
+
+    /// Whether the context menu is open, for tests.
+    pub fn context_menu_open(&self) -> bool {
+        self.context_menu.is_some()
+    }
+
+    /// Whether the Reset submenu is open, for tests.
+    pub fn submenu_open(&self) -> bool {
+        self.context_menu.as_ref().is_some_and(|m| m.submenu_open)
+    }
+
+    /// Whether the diff view replaces the graph, for tests.
+    pub fn diff_mode(&self) -> bool {
+        self.diff_mode
+    }
+
     /// The last menu action recorded (context menu or drop menu), for tests.
     pub fn last_action(&self) -> Option<&str> {
         self.last_action.as_deref()
@@ -451,7 +476,7 @@ impl ProbeView {
                         .border_color(c(HAIRLINE))
                         .bg(c(WINDOW))
                         .child(svg().path("icons/filter.svg").size(px(14.)).text_color(c(MUTED)))
-                        .child(self.filter.clone()),
+                        .child(div().flex_1().debug_selector(|| "filter".into()).child(self.filter.clone())),
                 ),
             )
             .child(
@@ -983,13 +1008,14 @@ impl ProbeView {
         let submenu_open = menu.submenu_open;
         let view = cx.entity().downgrade();
 
-        let item = |id: &'static str, text: &'static str, action: String, danger: bool| {
+        // `top_level`: hovering a top-level entry closes the Reset submenu; submenu entries must not.
+        let item = |id: &'static str, text: &'static str, action: String, danger: bool, top_level: bool| {
             let view = view.clone();
             menu_item(id, text, danger)
                 .on_hover({
                     let view = view.clone();
                     move |hovered, _, cx| {
-                        if *hovered {
+                        if *hovered && top_level {
                             view.update(cx, |this, cx| {
                                 if let Some(m) = this.context_menu.as_mut() {
                                     m.submenu_open = false;
@@ -1041,9 +1067,9 @@ impl ProbeView {
                             .left(px(MENU_W - 14.))
                             .top(px(-6.))
                             .w(px(160.))
-                            .child(item("cm-reset-soft", "Soft", format!("Reset (soft) to {short}"), false))
-                            .child(item("cm-reset-mixed", "Mixed", format!("Reset (mixed) to {short}"), false))
-                            .child(item("cm-reset-hard", "Hard", format!("Reset (hard) to {short}"), true)),
+                            .child(item("cm-reset-soft", "Soft", format!("Reset (soft) to {short}"), false, false))
+                            .child(item("cm-reset-mixed", "Mixed", format!("Reset (mixed) to {short}"), false, false))
+                            .child(item("cm-reset-hard", "Hard", format!("Reset (hard) to {short}"), true, false)),
                     )
                 })
         };
@@ -1051,15 +1077,15 @@ impl ProbeView {
         let panel = menu_panel()
             .id("context-menu")
             .w(px(MENU_W))
-            .child(item("cm-checkout", "Checkout this commit", format!("Checkout {label}"), false))
-            .child(item("cm-branch", "Create branch here", format!("Create branch at {short}"), false))
-            .child(item("cm-cherry", "Cherry-pick commit", format!("Cherry-pick {label}"), false))
+            .child(item("cm-checkout", "Checkout this commit", format!("Checkout {label}"), false, true))
+            .child(item("cm-branch", "Create branch here", format!("Create branch at {short}"), false, true))
+            .child(item("cm-cherry", "Cherry-pick commit", format!("Cherry-pick {label}"), false, true))
             .child(reset_item)
-            .child(item("cm-edit", "Edit commit message", format!("Edit message of {short}"), false))
-            .child(item("cm-revert", "Revert commit", format!("Revert {label}"), false))
+            .child(item("cm-edit", "Edit commit message", format!("Edit message of {short}"), false, true))
+            .child(item("cm-revert", "Revert commit", format!("Revert {label}"), false, true))
             .child(div().h(px(1.)).mx(px(6.)).my(px(5.)).bg(c(RAISED_BORDER)))
-            .child(item("cm-copy", "Copy commit SHA", format!("Copy SHA {short}"), false))
-            .child(item("cm-tag", "Create tag here", format!("Create tag at {short}"), false));
+            .child(item("cm-copy", "Copy commit SHA", format!("Copy SHA {short}"), false, true))
+            .child(item("cm-tag", "Create tag here", format!("Create tag at {short}"), false, true));
 
         Some(
             deferred(anchored().position(menu.position).snap_to_window_with_margin(px(8.)).child(panel))
@@ -1082,6 +1108,7 @@ impl ProbeView {
             panel = panel.child(
                 div()
                     .id(id)
+                    .debug_selector(|| id.to_string())
                     .flex()
                     .items_center()
                     .h(px(28.))
@@ -1568,6 +1595,7 @@ fn menu_panel() -> gpui::Div {
 fn menu_item(id: &'static str, text: &'static str, danger: bool) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
+        .debug_selector(|| id.to_string())
         .flex()
         .items_center()
         .h(px(28.))
