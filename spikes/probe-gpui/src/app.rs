@@ -1,15 +1,21 @@
 //! The probe's single window: toolbar, branch panel, commit graph or diff, details, status line.
 
 use std::ops::Range;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use futures::StreamExt;
+use probe_core::diff::{Diff, DiffLineKind};
 
 use gpui::{
-    deferred, div, anchored, prelude::*, px, svg, uniform_list, AnyElement, App, Context,
+    deferred, div, anchored, point, prelude::*, px, svg, AnyWindowHandle, ExternalPaths, ScrollEvent, uniform_list, AnyElement, App, Context,
     DragMoveEvent, Entity, FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, Pixels,
     Point, ScrollStrategy, SharedString, Subscription, UniformListScrollHandle, Window,
 };
 use probe_core::rows::{DateStyle, RowOptions, Rows, AVATAR_PALETTE, LANE_PALETTE};
 use probe_core::snapshot::{ChipKind, RefChip, Snapshot};
 
+use crate::bench::{self, Bench, Phase, Scenario};
 use crate::graph::{self, RowGraph, ROW_H};
 use crate::text_input::{InputChanged, TextInput};
 use crate::theme::*;
@@ -30,6 +36,10 @@ const AUTHOR_W: f32 = 108.;
 const DATE_W: f32 = 90.;
 const SHA_W: f32 = 66.;
 const MENU_W: f32 = 230.;
+const DIFF_ROW_H: f32 = 20.;
+const DIFF_GUTTER_W: f32 = 52.;
+const DIFF_MARK_W: f32 = 20.;
+const DIFF_FONT: f32 = 12.;
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -123,6 +133,19 @@ pub struct ProbeView {
     drop_menu: Option<DropMenu>,
     last_action: Option<SharedString>,
     status: SharedString,
+    // Diff view.
+    diff_mode: bool,
+    diff_path: Option<String>,
+    diff: Option<Rc<Diff>>,
+    diff_scroll: UniformListScrollHandle,
+    diff_focus: FocusHandle,
+    diff_h: f32,
+    diff_char_w: f32,
+    diff_max_chars: usize,
+    // Bench mode.
+    bench: Option<Bench>,
+    window_handle: Option<AnyWindowHandle>,
+    frame_times: std::collections::VecDeque<Instant>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -156,6 +179,17 @@ impl ProbeView {
             drop_menu: None,
             last_action: None,
             status: "Ready".into(),
+            diff_mode: false,
+            diff_path: None,
+            diff: None,
+            diff_scroll: UniformListScrollHandle::new(),
+            diff_focus: cx.focus_handle(),
+            diff_h: 0.,
+            diff_char_w: 0.,
+            diff_max_chars: 0,
+            bench: None,
+            window_handle: None,
+            frame_times: Default::default(),
             _subscriptions: vec![sub],
         }
     }
@@ -242,8 +276,59 @@ impl ProbeView {
     fn select_last(&mut self, _: &SelectLast, _: &mut Window, cx: &mut Context<Self>) {
         self.select(u32::MAX, cx);
     }
-    fn open_diff_action(&mut self, _: &OpenDiff, _: &mut Window, cx: &mut Context<Self>) {
-        self.set_status("Diff view: not built yet");
+    fn open_diff_action(&mut self, _: &OpenDiff, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_diff(window, cx);
+    }
+
+    pub fn set_diff_path(&mut self, path: Option<String>) {
+        self.diff_path = path;
+    }
+
+    /// Loads and parses the diff fixture on first use, then shows the diff view.
+    fn open_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.diff.is_none() {
+            let Some(path) = self.diff_path.clone() else {
+                self.set_status("No diff file: start with --diff <file>");
+                cx.notify();
+                return false;
+            };
+            let t = Instant::now();
+            let parsed = std::fs::read_to_string(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|text| Diff::parse(text).map_err(|e| format!("line {}: {}", e.line, e.message)));
+            match parsed {
+                Ok(d) => {
+                    self.diff_max_chars = (0..d.len()).map(|i| d.line_text(i).chars().count()).max().unwrap_or(0);
+                    let ms = t.elapsed().as_secs_f64() * 1000.;
+                    self.set_status(format!(
+                        "Diff loaded and parsed in {ms:.1} ms: {} lines, {} files",
+                        group_thousands(d.len() as u64),
+                        d.files().len()
+                    ));
+                    if let Some(b) = self.bench.as_mut() {
+                        b.diff_open_ms = Some(ms);
+                    }
+                    self.diff = Some(Rc::new(d));
+                }
+                Err(e) => {
+                    self.set_status(format!("Cannot open diff {path}: {e}"));
+                    cx.notify();
+                    return false;
+                }
+            }
+        }
+        self.context_menu = None;
+        self.drop_menu = None;
+        self.diff_mode = true;
+        window.focus(&self.diff_focus, cx);
+        cx.notify();
+        true
+    }
+
+    fn close_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.diff_mode = false;
+        window.focus(&self.graph_focus, cx);
+        self.set_status("Back to the graph");
         cx.notify();
     }
 
@@ -262,6 +347,8 @@ impl ProbeView {
             self.context_menu = None;
             self.drop_menu = None;
             self.set_status("Menu closed");
+        } else if self.diff_mode {
+            self.close_diff(window, cx);
         }
         cx.notify();
     }
@@ -491,6 +578,7 @@ impl ProbeView {
         self.rows.fill(range.start as u32..range.end as u32, &self.row_options);
         let snap = self.snap;
         let mut out = Vec::with_capacity(self.rows.len());
+        let mut hook = self.first_rows_hook(cx);
         for i in 0..self.rows.len() {
             let row = self.rows.get(i);
             let idx = row.index;
@@ -578,7 +666,7 @@ impl ProbeView {
                     self.graph_width,
                     AVATAR_PALETTE[snap.avatar_color(author) as usize],
                     SharedString::new_static(snap.author_initials(author)),
-                    None,
+                    hook.take(),
                 ))
                 .child(
                     div()
@@ -880,6 +968,11 @@ impl ProbeView {
                 "{} rows",
                 group_thousands(self.visible_count as u64)
             )))
+            .child(SharedString::from(if self.frame_times.len() > 2 {
+                format!("{} fps", self.frame_times.len())
+            } else {
+                "idle".to_string()
+            }))
     }
 
     fn render_context_menu(&mut self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
@@ -1011,6 +1104,368 @@ impl ProbeView {
         )
     }
 
+    fn render_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.diff_char_w == 0. {
+            let ts = window.text_system();
+            let id = ts.resolve_font(&gpui::font(MONO_FONT));
+            self.diff_char_w = ts.advance(id, px(DIFF_FONT), 'm').map(|s| f32::from(s.width)).unwrap_or(7.2);
+        }
+        let diff = self.diff.clone().expect("diff loaded");
+        let title = format!(
+            "{}  ·  {} lines  ·  {} files  ·  Esc returns to the graph",
+            self.diff_path.as_deref().and_then(|p| std::path::Path::new(p).file_name()?.to_str()).unwrap_or("diff"),
+            group_thousands(diff.len() as u64),
+            diff.files().len()
+        );
+        div()
+            .id("diff-pane")
+            .key_context("Diff")
+            .track_focus(&self.diff_focus)
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .bg(c(GRAPH_BG))
+            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _window, cx| {
+                let d = ev.delta.pixel_delta(px(DIFF_ROW_H));
+                let mut dx = f32::from(d.x);
+                if dx == 0. && ev.modifiers.shift {
+                    dx = f32::from(d.y);
+                }
+                if dx != 0. {
+                    let view_w = f32::from(this.diff_scroll.0.borrow().base_handle.bounds().size.width);
+                    let content_w = (view_w - 2. * DIFF_GUTTER_W - DIFF_MARK_W).max(100.);
+                    let max = (this.diff_max_chars as f32 * this.diff_char_w - content_w + 40.).max(0.);
+                    this.diff_h = (this.diff_h - dx).clamp(0., max);
+                    cx.notify();
+                }
+            }))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .h(px(HEADER_H + 8.))
+                    .px(px(14.))
+                    .bg(c(LEFT_PANEL))
+                    .border_b_1()
+                    .border_color(c(HAIRLINE))
+                    .text_size(px(12.))
+                    .text_color(c(TEXT_SOFT))
+                    .child(SharedString::from(title)),
+            )
+            .child(
+                uniform_list(
+                    "diff",
+                    diff.len(),
+                    cx.processor(|this, range: Range<usize>, _window, _cx| this.render_diff_rows(range)),
+                )
+                .track_scroll(&self.diff_scroll)
+                .flex_1(),
+            )
+    }
+
+    fn render_diff_rows(&mut self, range: Range<usize>) -> Vec<AnyElement> {
+        let diff = self.diff.clone().expect("diff loaded");
+        let cw = self.diff_char_w.max(1.);
+        let view_w = f32::from(self.diff_scroll.0.borrow().base_handle.bounds().size.width);
+        let view_w = if view_w > 0. { view_w } else { 2000. };
+        let content_w = (view_w - 2. * DIFF_GUTTER_W - DIFF_MARK_W).max(100.);
+        let first_char = (self.diff_h / cw).floor() as usize;
+        let shift = self.diff_h - first_char as f32 * cw;
+        let n_chars = (content_w / cw).ceil() as usize + 2;
+        let lines = diff.lines();
+        range
+            .map(|i| {
+                let line = lines[i];
+                let (bg, gutter_bg, mark, mark_color, text_color, text) = match line.kind {
+                    DiffLineKind::FileHeader => (c(TOOLBAR), c(TOOLBAR), "", MUTED, TEXT, diff.line_text(i)),
+                    DiffLineKind::HunkHeader => (c(LEFT_PANEL), c(LEFT_PANEL), "", MUTED, INFO, diff.line_text(i)),
+                    DiffLineKind::Context => (ca(0, 0.), ca(0, 0.), "", MUTED, TEXT, diff.content(i)),
+                    DiffLineKind::Added => (c(DIFF_ADDED_BG), c(DIFF_ADDED_GUTTER), "+", ADDED, TEXT, diff.content(i)),
+                    DiffLineKind::Removed => (c(DIFF_REMOVED_BG), c(DIFF_REMOVED_GUTTER), "\u{2212}", DANGER, TEXT, diff.content(i)),
+                    DiffLineKind::NoNewline => (ca(0, 0.), ca(0, 0.), "", MUTED, MUTED, diff.line_text(i)),
+                };
+                let visible = slice_chars(text, first_char, n_chars);
+                let num = |n: Option<u32>| SharedString::from(n.map(|n| n.to_string()).unwrap_or_default());
+                let is_header = matches!(line.kind, DiffLineKind::FileHeader | DiffLineKind::HunkHeader);
+                div()
+                    .flex()
+                    .w_full()
+                    .h(px(DIFF_ROW_H))
+                    .bg(bg)
+                    .font_family(MONO_FONT)
+                    .text_size(px(DIFF_FONT))
+                    .line_height(px(DIFF_ROW_H))
+                    .when(line.kind == DiffLineKind::FileHeader, |d| d.font_weight(gpui::FontWeight::MEDIUM))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(DIFF_GUTTER_W))
+                            .pr(px(8.))
+                            .flex()
+                            .justify_end()
+                            .bg(gutter_bg)
+                            .text_size(px(11.5))
+                            .text_color(c(MUTED))
+                            .child(num(line.old_line)),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(DIFF_GUTTER_W))
+                            .pr(px(8.))
+                            .flex()
+                            .justify_end()
+                            .bg(gutter_bg)
+                            .text_size(px(11.5))
+                            .text_color(c(MUTED))
+                            .child(num(line.new_line)),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(DIFF_MARK_W))
+                            .flex()
+                            .justify_center()
+                            .text_color(c(mark_color))
+                            .child(mark),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .when(is_header, |d| d.pl(px(4.)))
+                            .child(
+                                div()
+                                    .ml(px(-shift))
+                                    .whitespace_nowrap()
+                                    .text_color(c(text_color))
+                                    .child(SharedString::from(visible.to_string())),
+                            ),
+                    )
+                    .into_any_element()
+            })
+            .collect()
+    }
+
+    // ---- bench mode ----
+
+    /// Starts a bench scenario. Called once, right after the window opened.
+    pub fn start_bench(&mut self, mut bench: Bench, window: &mut Window, cx: &mut Context<Self>) {
+        self.window_handle = Some(window.window_handle());
+        if bench.scenario == Scenario::ScrollStream {
+            self.visible_count = 0;
+            let total = self.snap.row_count();
+            let (tx, mut rx) = futures::channel::mpsc::unbounded::<u32>();
+            let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+            bench.stream_go = Some(go_tx);
+            std::thread::Builder::new()
+                .name("row-stream".into())
+                .spawn(move || {
+                    // The first batch at once, so first rows can be timed; the rest every 10 ms
+                    // once scrolling has started.
+                    let mut n = bench::STREAM_BATCH.min(total);
+                    if tx.unbounded_send(n).is_err() || go_rx.recv().is_err() {
+                        return;
+                    }
+                    while n < total {
+                        std::thread::sleep(bench::STREAM_INTERVAL);
+                        n = (n + bench::STREAM_BATCH).min(total);
+                        if tx.unbounded_send(n).is_err() {
+                            return;
+                        }
+                    }
+                })
+                .expect("spawn row-stream thread");
+            cx.spawn(async move |this, cx| {
+                while let Some(n) = rx.next().await {
+                    let ok = this.update(cx, |v, cx| {
+                        v.visible_count = n;
+                        if n == total {
+                            if let Some(b) = v.bench.as_mut() {
+                                b.stream_complete_at = Some(Instant::now());
+                            }
+                        }
+                        cx.notify();
+                    });
+                    if ok.is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
+        // Watchdog: ends the run on wall-clock time even if frames stop (hidden window).
+        let limit = Duration::from_secs_f64(bench.seconds + 60.);
+        let handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(limit).await;
+            handle
+                .update(cx, |_, window, cx| {
+                    this.update(cx, |v, cx| {
+                        if let Some(b) = v.bench.as_mut() {
+                            b.timed_out = true;
+                        }
+                        v.bench_finish(window, cx);
+                    })
+                    .ok();
+                })
+                .ok();
+        })
+        .detach();
+        self.bench = Some(bench);
+    }
+
+    /// For the first row of a frame while the bench waits for first rows: a paint callback that
+    /// records the paint time and, after the frame was presented, the presented time.
+    fn first_rows_hook(&self, cx: &mut Context<Self>) -> Option<Box<dyn FnOnce(&mut Window, &mut App)>> {
+        let b = self.bench.as_ref()?;
+        if b.phase != Phase::WaitingFirstRows {
+            return None;
+        }
+        let weak = cx.entity().downgrade();
+        Some(Box::new(move |_window, cx| {
+            let paint = Instant::now();
+            cx.defer(move |cx| {
+                let presented = Instant::now();
+                weak.update(cx, |v, cx| v.bench_first_rows(paint, presented, cx)).ok();
+            });
+        }))
+    }
+
+    fn bench_first_rows(&mut self, paint: Instant, presented: Instant, cx: &mut Context<Self>) {
+        let Some(b) = self.bench.as_mut() else { return };
+        if b.phase != Phase::WaitingFirstRows {
+            return;
+        }
+        if std::env::var_os("PROBE_DEBUG").is_some() {
+            eprintln!("first rows presented {:?}", b.t0.elapsed());
+        }
+        b.first_rows_paint = Some(paint);
+        b.first_rows_presented = Some(presented);
+        let wait = match b.scenario {
+            Scenario::Startup => Duration::from_millis(500),
+            Scenario::Idle => Duration::from_secs_f64(b.seconds),
+            Scenario::SelectWalk => Duration::ZERO,
+            _ => Duration::from_millis(1000),
+        };
+        b.phase = Phase::Settling;
+        let wh = self.window_handle;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            if std::env::var_os("PROBE_DEBUG").is_some() {
+                if let Some(wh) = wh {
+                    wh.update(cx, |_, window, _| eprintln!("settle timer fired; visible {} active {}", window.is_visible(), window.is_window_active())).ok();
+                }
+            }
+            this.update(cx, |v, cx| {
+                if let Some(b) = v.bench.as_mut() {
+                    if b.phase == Phase::Settling {
+                        b.phase = Phase::Measuring { start: Instant::now() };
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Called at the start of every render.
+    fn bench_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(b) = self.bench.as_ref() else { return };
+        if std::env::var_os("PROBE_DEBUG").is_some() {
+            eprintln!("render {:?} phase {:?} active {}", b.t0.elapsed(), b.phase, window.is_window_active());
+        }
+        let scenario = b.scenario;
+        let seconds = b.seconds;
+        let walk_steps = b.walk_steps;
+        match b.phase {
+            Phase::WaitingFirstRows | Phase::Done => return,
+            Phase::Settling => {
+                if scenario == Scenario::DiffScroll && !self.diff_mode {
+                    self.open_diff(window, cx);
+                }
+                return;
+            }
+            Phase::Measuring { start } => {
+                if !scenario.has_frames() {
+                    self.bench_finish(window, cx);
+                    return;
+                }
+                if scenario == Scenario::ScrollStream {
+                    if let Some(go) = self.bench.as_mut().and_then(|b| b.stream_go.take()) {
+                        go.send(()).ok();
+                    }
+                }
+                let now = Instant::now();
+                if scenario == Scenario::SelectWalk {
+                    if walk_steps >= bench::SELECT_WALK_FRAMES {
+                        self.bench_finish(window, cx);
+                        return;
+                    }
+                    let next = self.selected.map_or(0, |r| r + 1);
+                    self.selected = Some(next.min(self.visible_count.saturating_sub(1)));
+                    self.graph_scroll.scroll_to_item(next as usize, ScrollStrategy::Nearest);
+                    if let Some(b) = self.bench.as_mut() {
+                        b.walk_steps += 1;
+                    }
+                } else {
+                    let elapsed = (now - start).as_secs_f64();
+                    if elapsed >= seconds {
+                        self.bench_finish(window, cx);
+                        return;
+                    }
+                    let handle = if scenario == Scenario::DiffScroll { &self.diff_scroll } else { &self.graph_scroll };
+                    let state = handle.0.borrow();
+                    let max = f32::from(state.base_handle.max_offset().y) as f64;
+                    let y = if max > 0. { (elapsed * bench::SCROLL_PX_PER_S) % max } else { 0. };
+                    state.base_handle.set_offset(point(px(0.), px(-(y as f32))));
+                }
+                let weak = cx.entity().downgrade();
+                cx.defer(move |cx| {
+                    let t = Instant::now();
+                    weak.update(cx, |v, _| {
+                        if let Some(b) = v.bench.as_mut() {
+                            if matches!(b.phase, Phase::Measuring { .. }) {
+                                b.frames.push(t);
+                            }
+                        }
+                    })
+                    .ok();
+                });
+                window.request_animation_frame();
+            }
+        }
+    }
+
+    fn bench_finish(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(b) = self.bench.as_mut() else { return };
+        if b.phase == Phase::Done {
+            return;
+        }
+        b.phase = Phase::Done;
+        let vs = window.viewport_size();
+        let facts = bench::WindowFacts {
+            width: f32::from(vs.width),
+            height: f32::from(vs.height),
+            scale_factor: window.scale_factor(),
+            active: window.is_window_active(),
+            refresh_interval_ms: window.refresh_interval(cx).map(|d| d.as_secs_f64() * 1000.),
+            snapshot_rows: self.snap.row_count(),
+            rows_in_list: self.visible_count,
+        };
+        let json = bench::render_json(b, &facts);
+        if let Err(e) = std::fs::write(&b.out, json) {
+            eprintln!("probe-gpui: cannot write {}: {e}", b.out.display());
+        }
+        cx.quit();
+    }
+
     fn render_backdrop(&mut self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         if self.context_menu.is_none() && self.drop_menu.is_none() {
             return None;
@@ -1041,7 +1496,13 @@ impl Focusable for ProbeView {
 }
 
 impl Render for ProbeView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.bench_frame(window, cx);
+        let now = Instant::now();
+        self.frame_times.push_back(now);
+        while self.frame_times.front().is_some_and(|t| now - *t > Duration::from_secs(1)) {
+            self.frame_times.pop_front();
+        }
         let backdrop = self.render_backdrop(cx);
         let menu = self.render_context_menu(cx);
         let drop_menu = self.render_drop_menu(cx);
@@ -1050,6 +1511,12 @@ impl Render for ProbeView {
             .key_context("Probe")
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::cancel))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _window, cx| {
+                let list: Vec<String> = paths.paths().iter().map(|p| p.display().to_string()).collect();
+                this.record_action(format!("File dropped: {}", list.join(", ")));
+                cx.notify();
+            }))
+            .drag_over::<ExternalPaths>(|style, _, _, _| style.border_2().border_color(c(INFO)))
             .relative()
             .flex()
             .flex_col()
@@ -1065,7 +1532,13 @@ impl Render for ProbeView {
                     .flex_1()
                     .min_h_0()
                     .child(self.render_left(cx))
-                    .child(self.render_graph(cx))
+                    .map(|d| {
+                        if self.diff_mode {
+                            d.child(self.render_diff(window, cx).into_any_element())
+                        } else {
+                            d.child(self.render_graph(cx).into_any_element())
+                        }
+                    })
                     .child(self.render_right(cx)),
             )
             .child(self.render_status())
@@ -1177,4 +1650,15 @@ pub fn group_thousands(n: u64) -> String {
         out.push(ch);
     }
     out
+}
+
+/// At most `n` characters of `text`, starting at character `start`.
+fn slice_chars(text: &str, start: usize, n: usize) -> &str {
+    let mut it = text.char_indices();
+    let begin = match it.nth(start) {
+        Some((i, _)) => i,
+        None => return "",
+    };
+    let end = text[begin..].char_indices().nth(n).map_or(text.len(), |(i, _)| begin + i);
+    &text[begin..end]
 }

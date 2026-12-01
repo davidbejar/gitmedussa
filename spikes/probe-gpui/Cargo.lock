@@ -3747,6 +3747,7 @@ dependencies = [
  "gpui_platform",
  "memory-stats",
  "probe-core",
+ "raw-window-handle",
  "unicode-segmentation",
 ]
 
