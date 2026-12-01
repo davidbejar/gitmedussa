@@ -179,6 +179,11 @@ before `main` runs.
   a policy can still happen: those runs are discarded by rule 3.
 - Do not touch the keyboard or mouse and do not put another window over the probe while the script
   runs. The script prints its estimate and waits for Enter.
+- Slint needs an OpenGL driver for its default renderer. Where there is none (the hosted CI
+  runners, and possibly a virtual machine without a 3D driver) Slint falls back to its software
+  renderer, which offers no frame timing, so the probe can only write an error result: the Windows
+  script then reports "slint CANNOT RUN here" and measures GPUI alone, which would make the
+  Windows comparison one-sided. Check that in the VM before relying on it.
 - In the Windows virtual machine: 3D acceleration on, the display kept awake, the folder copied to
   the VM's own `C:` disk (the scripts refuse to run from a network or Parallels shared path).
   Numbers from the virtual machine are indicative only (decision of 2026-11-30).

@@ -565,3 +565,20 @@ the other probe was compiling. They are not comparable and are superseded by the
   `osascript`). The Mac script also asks `lsappinfo` whether the probe is the frontmost
   application early in the run.
 - Tests: `cargo test --release --locked` unchanged and passing.
+
+### 2026-12-01, harness round: the Windows measurement kit on hosted runners
+
+Pull request #12 was merged at 03:02 UTC before this work was pushed, so the pull-request workflows
+did not run on the harness commits; they were started by hand (`workflow_dispatch`) on the branch:
+run 46570142639 (this probe: build, `cargo test --release`, import check on macOS arm64, Windows x64 and
+Windows ARM64) was green. The new bundle workflow (`spike-bundle.yml`, run 46571906910) builds the
+probe for both Windows architectures from the probe's own folder and runs `measure-windows.ps1 -Quick`
+under Windows PowerShell 5.1 on the hosted runners. **Result: on both hosted runners (Windows Server
+2025 x64 and Windows 11 ARM64) `probe-slint.exe` falls back to the software renderer, which has no
+rendering notifier, so the probe writes its error result ("the renderer offers no rendering notifier
+(Unsupported); no frame timing possible") and the script reports "slint CANNOT RUN here" and measures
+GPUI alone.** GPUI ran fine on the same runners. A Parallels virtual machine without a working OpenGL
+driver may behave the same way, which would make the Windows comparison one-sided; that needs
+checking in the VM before any Windows number for Slint is expected. Open question, not tried:
+femtovg on wgpu (`--features femtovg-wgpu`, Direct3D 12) as the Windows renderer for such machines,
+and whether it builds for Windows with the static C runtime.

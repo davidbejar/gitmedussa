@@ -451,3 +451,18 @@ new `--trivial-rows` mode, which is off by default):
   `osascript`, no System Events). `bench_frame` records `window.is_window_active()` per measured
   frame. Whether it is frontmost is also checked from outside by the Mac script (`lsappinfo`).
 - Tests: `cargo test --locked` unchanged and passing (11 tests).
+
+### 2026-12-01, harness round: the Windows measurement kit on hosted runners
+
+Pull request #12 was merged at 03:02 UTC before this work was pushed, so the pull-request workflows
+did not run on the harness commits; they were started by hand (`workflow_dispatch`) on the branch:
+run 46570138249 (this probe: build, `cargo test`, import check on macOS arm64, Windows x64 and
+Windows ARM64) was green. The new bundle workflow (`spike-bundle.yml`, run 46571906910) builds the
+probe for both Windows architectures from the probe's own folder (so `.cargo/config.toml`, the static C
+runtime, applies) and runs `measure-windows.ps1 -Quick` under Windows PowerShell 5.1 on the hosted
+runners. **Result: `probe-gpui.exe` opens a window and runs every bench scenario there**, on Windows
+Server 2025 x64 and Windows 11 ARM64 (hosted virtual machines, 1024x768, no physical GPU; presumably
+through Direct3D software rendering, not verified). It reported `refresh_hz` 64 and its frame
+intervals sit at about 15.8 ms. Memory was read from outside with `Get-Process` (private bytes about
+43 to 47 MB at idle), and the two-sample path of the long run worked (run shortened to 40 s). These
+are smoke-test numbers from shared virtual machines, not results.
