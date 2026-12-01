@@ -71,7 +71,7 @@ machine; close other builds, or note the load next to the numbers.
 
 `.github/workflows/spike-git-cost.yml` builds both crates and runs this on macOS arm64, Windows x64
 and Windows ARM64, uploading `git-cost-<platform>` (JSON plus both executables). It only runs once
-a pull request exists and has not been verified yet. GitHub runners are shared virtual machines,
+a pull request exists; its first run is recorded under "CI results, 2026-12-01" below. GitHub runners are shared virtual machines,
 so treat their numbers as indicative.
 
 ## First results, Mac under load, 2026-12-01
@@ -98,3 +98,50 @@ Reading: on a loaded Mac a spawn costs about 16 ms, so one spawn per interaction
 persistent `cat-file --batch` answers in microseconds (about 10 us), one `log --stdin` call gets a
 screenful for the price of one spawn, and the whole 93k-commit ordered history streams in about
 0.1 s with the commit-graph (0.55 s without). The Windows numbers are the open question.
+
+## Windows and CI rounds
+
+### 2026-12-01, round 1: pull request #12, run 46561600913
+
+Failed: nothing. No fix was needed; `macos-arm64`, `windows-x64` and `windows-arm64` were green on the
+first run, which was also the first time `git-cost` and `probe-core` were built for Windows. Build
+(`--locked`, static C runtime), `probe-fixture gen-repo`, `git-cost`, printing the JSON and the artifact
+upload all passed. Job times: 1.3 min (macOS), 2.4 min (Windows x64), 2.8 min (Windows ARM64).
+
+## CI results, 2026-12-01
+
+Run 46561600913, one run per platform, 100,000-commit synthetic repository (93,236 commits reachable
+from HEAD), commit-graph written by `gen-repo`, `--iterations 1000`. GitHub-hosted shared runners:
+indicative only; other workflows of the pull request were running on other runners at the same time,
+and whether Microsoft Defender real-time protection was on for the Windows runners, and
+whether the repository directory (`D:\a\_temp`) was excluded, was not checked. Not a measurement of a
+physical PC. Git: 2.56.1 on macOS (3 CPUs), 2.56.1.windows.1 on both Windows runners (4 CPUs each).
+`CREATE_NO_WINDOW` was set on Windows. Milliseconds, p50 / p95.
+
+| Measure | macOS arm64 | Windows x64 | Windows ARM64 |
+|---|---|---|---|
+| `git --version` spawn, p50 / p95 | 9.3 / 15.4 | 34.2 / 38.0 | 45.9 / 52.3 |
+| `git --version` spawn, p99 / max | 19.4 / 25.6 | 42.2 / 52.7 | 61.2 / 92.2 |
+| `rev-parse HEAD` | 10.4 / 20.8 | 37.5 / 40.1 | 47.7 / 51.9 |
+| `show -s` per commit (spawn each) | 12.6 / 22.1 | 35.9 / 39.2 | 52.3 / 55.3 |
+| `cat-file --batch`, per request | 0.036 / 0.056 | 0.045 / 0.056 | 0.048 / 0.064 |
+| `cat-file --batch`, start-up | 11.7 / 22.3 | 32.9 / 37.7 | 45.6 / 47.1 |
+| `log --no-walk --stdin`, 60 ids | 15.0 / 22.1 | 37.0 / 41.6 | 50.5 / 54.0 |
+| `status --porcelain=v2 --branch` | 13.3 / 20.1 | 36.4 / 38.1 | 50.2 / 52.0 |
+| Walk with commit-graph, first line | 91.5 / 94.4 | 94.9 / 96.9 | 114.5 / 142.4 |
+| Walk with commit-graph, total | 138.9 / 148.0 | 197.8 / 213.7 | 202.9 / 232.4 |
+| Walk without commit-graph, first line | 761.9 / 830.5 | 591.5 / 598.5 | 534.1 / 538.1 |
+| Walk without commit-graph, total | 800.3 / 883.2 | 741.1 / 756.5 | 627.6 / 630.6 |
+
+(Walk rows are 5 runs, so p95 is the maximum. `git rev-list HEAD` alone took 312.8 ms on macOS,
+286.0 ms on Windows x64 and 361.0 ms on Windows ARM64.)
+
+What the numbers show, without a verdict: a `git` spawn costs about 34 ms on the Windows x64 runner and
+about 46 ms on the Windows ARM64 runner, against about 9 ms on the macOS runner and about 16 ms on the
+loaded Mac above; a spawn per interaction would exceed a 16.7 ms frame on both Windows runners, while a
+persistent `cat-file --batch` costs under 0.07 ms per request everywhere, and one `log --no-walk --stdin`
+call for 60 rows costs about one spawn plus 3 to 6 ms. The walk's first line is about 95 to 115 ms with
+the commit-graph on all three; the macOS runner is slower than the Mac above (69 ms) there. The macOS
+runner's no-commit-graph walk (762 ms) is slower than the Windows runners'. The tails are short on
+Windows (p99 within 10 ms of p50 for the x64 spawn), so these runs show no Defender-like long tail;
+that does not say what a physical PC with Defender active would show.

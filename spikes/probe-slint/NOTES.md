@@ -463,3 +463,39 @@ fallback seen for ↶ ↷ ⑂).
 
 No change needed. Listing all local branches uses `Snapshot::chips(row)` for every row (no
 API lists chips directly); it is fast enough (100,000 partition-point lookups).
+
+## Windows and CI rounds
+
+### 2026-12-01, round 1: pull request #12, run 46561600928
+
+Failed: nothing. No fix was needed; all three jobs (`probe-slint-macos-arm64`, `probe-slint-windows-x64`,
+`probe-slint-windows-arm64`) were green on the first run of the workflow, which was also the first time
+the probe was built on Windows. Every step passed on all three platforms: `cargo build --release
+--locked`, `cargo test --release --locked`, collecting the binary, the artifact upload and, on Windows,
+the import check (`spikes/tools/check_imports.py`: no VCRUNTIME/MSVCP/MSVCR import, no UCRT import at
+all).
+
+- Only the shipped configuration was built: Slint's default renderer set (femtovg on OpenGL, software
+  fallback) with the static C runtime. The optional `skia` and `femtovg-wgpu` features were not built on
+  Windows, so the open questions in "Renderer" (Skia needs a Skia source build for the static C runtime;
+  femtovg-wgpu on Windows) are unchanged.
+- The headless drag test (`tests/drag_drop.rs`, 1 test) passed on Windows x64 and ARM64 as on the Mac
+  (0.01 s on both Windows runners, 0.46 s on the Mac runner including start-up of the testing backend).
+- Compiled is all that is known: the dark title bar (winit `with_theme(Dark)`), the native Win32 context
+  menus (muda) and OS file drop have never been seen on Windows, and `probe-slint.exe` has not been run
+  there at all (no window opened, no OpenGL context, no bench). The exe imports `opengl32.dll`, `dwmapi`,
+  `uxtheme`, `dwrite`, `uiautomationcore` among others (full list in the CI log); it needs an OpenGL
+  driver at start, otherwise Slint falls back to the software renderer, which has no frame timing.
+- Job times (shared runners): 4.3 min (macOS), 5.5 min (Windows ARM64), 6.4 min (Windows x64). Of that,
+  the release build took 3.7, 4.5 and 5.5 min and the `cargo test --release` step 0.2 min each.
+
+### Binary sizes from the CI artifacts (release, `--locked`, static C runtime on Windows)
+
+| Platform | Bytes | KiB | Artifact (zip) |
+|---|---|---|---|
+| Windows x64 `probe-slint.exe` | 17,912,320 | 17,492 | `probe-slint-windows-x64`, 8,443,799 bytes |
+| Windows ARM64 `probe-slint.exe` | 16,095,744 | 15,718 | `probe-slint-windows-arm64`, 8,103,992 bytes |
+| macOS arm64 `probe-slint` (CI) | 19,485,472 | 19,029 | `probe-slint-macos-arm64`, 8,608,875 bytes |
+
+The Mac local build was 19,777,032 bytes (see "Build numbers"); the CI Mac binary is 291,560 bytes
+smaller, cause not investigated.

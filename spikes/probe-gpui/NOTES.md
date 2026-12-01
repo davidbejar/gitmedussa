@@ -368,3 +368,43 @@ section folding in the left panel, the row "wash" tint.
   when Windows is in dark mode, and it will set it back if the system theme changes while the probe
   runs. A custom-drawn title bar (`TitlebarOptions::appears_transparent`) would need the caption
   buttons drawn by the app (Zed has a `platform_title_bar` crate for that); not attempted.
+
+## Windows and CI rounds
+
+### 2026-12-01, round 1: pull request #12, run 46561601325
+
+Failed: nothing. No fix was needed; all three jobs (`probe-gpui-macos-arm64`, `probe-gpui-windows-x64`,
+`probe-gpui-windows-arm64`) were green on the first run of the workflow, which was also the first time any
+of this code was built on Windows. Every step passed on all three platforms: `cargo build --release
+--locked`, `cargo test --locked` (debug profile), collecting the binary, the Windows import check
+(`spikes/tools/check_imports.py`: no VCRUNTIME/MSVCP/MSVCR import, no UCRT import at all) and the
+artifact upload. No compiler warnings from the probe's own code were found in the Windows logs.
+
+- The Windows-only code compiled and linked on both x64 and ARM64: `src/platform.rs` (the
+  `DwmSetWindowAttribute` call through `raw-window-handle`, which the Mac could not check) and the
+  `raw-window-handle` dependency. Compiled is all that is known: the dark title bar has still never
+  been seen on a Windows desktop (the earlier "done, not verified" stands), and `probe-gpui.exe` has not
+  been run on Windows at all (no window opened, no GPU, no bench).
+- The headless tests passed on Windows x64 and ARM64 as on the Mac: `tests/drag_drop.rs` (1 test, 0.10 to
+  0.12 s) and `tests/interactions.rs` (9 tests, 0.51 s), plus one test in `src/lib.rs`. So GPUI's
+  `TestPlatform` does work on Windows hosted runners, as expected but not previously shown.
+- Imports of the Windows exe (x64 and ARM64): KERNEL32, USER32, advapi32, bcryptprimitives, combase,
+  comctl32, d3d11, dcomp, dwmapi, dwrite, dxgi, gdi32, icuuc, imm32, kernel32, ntdll, ole32, oleaut32,
+  psapi, shell32, uiautomationcore, userenv, winmm and the api-ms-win-core/shcore forwarders. Direct3D 11
+  (`d3d11`, `dxgi`, `dcomp`) is what the exe asks Windows for, so it needs a Direct3D 11 device at start;
+  whether it starts in the Parallels ARM VM is untested.
+- Job times (shared runners): 9.3 min (Windows ARM64), 9.4 min (macOS), 9.9 min (Windows x64). Of that,
+  the release build took 5.9, 6.4 and 6.1 min and the debug `cargo test` (a second compile of GPUI with
+  `test-support`) took 2.8, 2.6 and 2.7 min.
+
+### Binary sizes from the CI artifacts (release, `--locked`, static C runtime on Windows)
+
+| Platform | Bytes | KiB | Artifact (zip) |
+|---|---|---|---|
+| Windows x64 `probe-gpui.exe` | 15,915,008 | 15,542 | `probe-gpui-windows-x64`, 6,380,468 bytes |
+| Windows ARM64 `probe-gpui.exe` | 13,937,664 | 13,611 | `probe-gpui-windows-arm64`, 6,082,143 bytes |
+| macOS arm64 `probe-gpui` (CI) | 14,662,880 | 14,319 | `probe-gpui-macos-arm64`, 5,763,127 bytes |
+
+The Mac local build was 15,000,280 bytes (see "Sizes and build times"); the CI Mac binary is 337,400
+bytes smaller. The cause was not investigated (the CI runner has a different macOS and, possibly,
+different tools from this Mac, for example Xcode).
