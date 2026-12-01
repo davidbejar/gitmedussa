@@ -813,6 +813,31 @@ impl Snapshot {
         self.initials.shrink_to_fit();
     }
 
+    /// Moves the snapshot to the heap for the rest of the process and returns a `'static`
+    /// reference. A probe keeps one snapshot for its whole life; with a `&'static Snapshot` it can
+    /// keep a reusable [`Rows`](crate::rows::Rows) in the same struct and refill it every frame.
+    /// This is the pattern both probes should use.
+    ///
+    /// ```
+    /// use probe_core::rows::{RowOptions, Rows};
+    /// use probe_core::snapshot::Snapshot;
+    ///
+    /// struct GraphView {
+    ///     snap: &'static Snapshot,
+    ///     rows: Rows<'static>,
+    /// }
+    ///
+    /// // In a probe: Snapshot::load("probe-100k-topo.snap")?.into_static()
+    /// let snap = Snapshot::from_records([]).into_static();
+    /// let mut view = GraphView { snap, rows: Rows::new(snap) };
+    /// // Every frame:
+    /// view.rows.fill(0..60, &RowOptions::default());
+    /// assert!(view.rows.is_empty() && view.snap.row_count() == 0);
+    /// ```
+    pub fn into_static(self) -> &'static Snapshot {
+        Box::leak(Box::new(self))
+    }
+
     /// Loads a snapshot file with one read, then decodes and validates it.
     pub fn load(path: impl AsRef<Path>) -> Result<Snapshot, SnapshotError> {
         let bytes = std::fs::read(path)?;

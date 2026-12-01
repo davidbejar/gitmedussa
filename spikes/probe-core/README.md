@@ -24,11 +24,13 @@ use probe_core::layout::EdgeKind;
 use probe_core::rows::{RowOptions, Rows, GEOMETRY, LANE_PALETTE, AVATAR_PALETTE};
 use probe_core::snapshot::Snapshot;
 
-let snap = Snapshot::load("probe-100k-topo.snap")?;   // once, about 2 ms at 100,000 commits
+// Once, about 2 ms at 100,000 commits. into_static() keeps the snapshot for the life of the
+// process, so a Rows<'static> can live next to it in the probe's view struct.
+let snap: &'static Snapshot = Snapshot::load("probe-100k-topo.snap")?.into_static();
 let total_rows = snap.row_count();                    // size the virtual list
 let graph_lanes = snap.lane_width();                  // widest row, in lanes
 
-let mut rows = Rows::new(&snap);                      // once; its buffers are reused
+let mut rows: Rows<'static> = Rows::new(snap);        // once; its buffers are reused
 // every frame, for the visible rows:
 rows.fill(first..first + visible, &RowOptions::default());
 for row in rows.iter() {
@@ -43,6 +45,7 @@ let jump_to = snap.find_by_sha_prefix("a73a880");     // Option<u32>, the topmos
 | Item | What it is |
 |---|---|
 | `Snapshot::load(path)` / `Snapshot::from_bytes(&[u8])` | Load and fully validate a snapshot file. |
+| `Snapshot::into_static(self) -> &'static Snapshot` | Keep the snapshot for the life of the process (the prescribed way to hold it). |
 | `Snapshot::row_count() -> u32` | Number of rows (commits). Row 0 is the top. |
 | `Snapshot::lane_width() -> u16` | Lanes the whole graph needs. |
 | `Snapshot::rows(range, &RowOptions) -> Rows` | Convenience: a fresh window. |
@@ -57,6 +60,13 @@ let jump_to = snap.find_by_sha_prefix("a73a880");     // Option<u32>, the topmos
 
 A `Row` borrows its strings from the snapshot and from the `Rows` buffer, so it costs nothing to
 read. A probe whose toolkit wants owned model data (Slint's `VecModel`) copies what it shows.
+
+**Holding the snapshot.** `Rows<'s>` borrows the snapshot, so it cannot sit in the same struct as
+an owned `Snapshot`. Both probes should do the same thing: call `into_static()` once after loading
+and store `&'static Snapshot` and `Rows<'static>` side by side (see the doc test on `into_static`).
+Where that does not fit, calling `snap.rows(range, &options)` each frame is the fallback; it
+allocates a fresh window and measured about the same (38 to 43 µs against 36 to 37 µs for 60
+rows).
 
 ### Drawing a row
 
@@ -123,6 +133,13 @@ graphs checks that every window equals the full pass exactly.
   ends at the same commit.
 - **Colour by column.** Two unrelated lines that use the same column at different times share a
   colour; a line that bends into another lane takes that lane's colour.
+- **Overlaps on the centre line.** Several curves in one row (a merge with lines ending at it and
+  lines leaving it) all run horizontally at the node's centre line, so their horizontal parts lie
+  on top of each other. A `CurveOut` that joins a lane already holding a line is drawn over that
+  lane's `Vertical` in the lower half of the row.
+- **Long horizontal runs.** In topological order a curve can cross more than 100 lanes in one row.
+- Lane numbers are `u16`; a graph wider than 65,535 lanes is not supported (the widest measured is
+  157).
 - Row widths are computed when a window is laid out and are not stored, so finding the widest row
   costs a full pass.
 

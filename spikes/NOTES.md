@@ -108,3 +108,5 @@ One `bench` run per case on hosted runners (shared, noisy machines; indicative o
 | `rows()` 60 rows, topo, median / p95 / max | 62 / 179 / 601 µs | 46 / 83 / 141 µs | 47 / 82 / 147 µs |
 | `rows()` 60 rows, date, median / p95 | 27 / 44 µs | 28 / 46 µs | 27 / 43 µs |
 | Peak resident memory of `bench` | 53 MB | 33 MB | 36 MB |
+
+Later pushes to pull request #11 changed only documentation and one helper (`Snapshot::into_static`); they re-ran the workflow, and the pull request's checks show those runs.
