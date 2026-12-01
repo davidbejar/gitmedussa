@@ -101,6 +101,7 @@ jobs:
         timeout-minutes: 25
         shell: powershell
         run: |
+          $ErrorActionPreference = 'Continue'
           $PSVersionTable.PSVersion | Out-String | Write-Host
           $dst = Join-Path $env:RUNNER_TEMP 'bundle-smoke'
           Copy-Item -Recurse (Join-Path $env:GITHUB_WORKSPACE 'bundle') $dst

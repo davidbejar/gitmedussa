@@ -273,6 +273,7 @@ function Test-Result($file, $scenarioName) {
 }
 
 $script:didRun = @{ gpui = 0; slint = 0 }
+$script:lastStderr = ''
 
 function Invoke-Probe($tk, $name, $bench, $extra, $snapKey, $samples, $checkFg, $index, $attempt, $isWarmup, $phase) {
     $snap = if ($snapKey -eq 'topo') { $snapTopo } else { $snapDate }
@@ -289,6 +290,10 @@ function Invoke-Probe($tk, $name, $bench, $extra, $snapKey, $samples, $checkFg, 
     $psi.FileName = $exe[$tk]
     $psi.WorkingDirectory = $here
     $psi.UseShellExecute = $false
+    # The probes write a line to stderr when they cannot run (for example no rendering
+    # notifier): capture it instead of letting it spill into this console.
+    $psi.RedirectStandardError = $true
+    $psi.RedirectStandardOutput = $true
     foreach ($k in @($psi.EnvironmentVariables.Keys)) {
         if ($k -like 'PROBE_*' -or $k -like 'SLINT_*') { $psi.EnvironmentVariables.Remove($k) }
     }
@@ -297,11 +302,20 @@ function Invoke-Probe($tk, $name, $bench, $extra, $snapKey, $samples, $checkFg, 
     $psi.Arguments = $argText + ' --launch-epoch-ms ' + $epoch
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $p = [System.Diagnostics.Process]::Start($psi)
+    $errTask = $p.StandardError.ReadToEndAsync()
+    $outTask = $p.StandardOutput.ReadToEndAsync()
 
     # Events in time order: memory samples and one foreground check.
     $events = @()
     if ($checkFg -and $fgOk) { $events += , @(3.0, 'fg') }
-    foreach ($t in $samples) { $events += , @([double]$t, 'mem') }
+    $k = 0
+    foreach ($t in $samples) {
+        $lab = 'sample'
+        if ($name -eq 'idle') { $lab = 'idle' }
+        elseif ($name -eq 'scroll-300s') { if ($k -eq 0) { $lab = 'growth_start' } else { $lab = 'growth_end' } }
+        $events += , @([double]$t, 'mem', $lab)
+        $k++
+    }
     $events = @($events | Sort-Object { $_[0] })
     $mem = @()
     $fgResult = $null
@@ -316,6 +330,7 @@ function Invoke-Probe($tk, $name, $bench, $extra, $snapKey, $samples, $checkFg, 
             $p.Refresh()
             $mem += , @{
                 t_s         = [math]::Round($sw.Elapsed.TotalSeconds, 2)
+                label       = $ev[2]
                 private     = [int64]$p.PrivateMemorySize64
                 working_set = [int64]$p.WorkingSet64
             }
@@ -332,15 +347,21 @@ function Invoke-Probe($tk, $name, $bench, $extra, $snapKey, $samples, $checkFg, 
     $wall = $sw.Elapsed.TotalSeconds
     $exit = $null
     try { $exit = $p.ExitCode } catch { }
+    $errText = ''
+    try { if ($errTask.Wait(3000)) { $errText = [string]$errTask.Result } } catch { }
+    if ($errText.Length -gt 400) { $errText = $errText.Substring(0, 400) }
+    $errText = ($errText -replace '[\r\n]+', ' ').Trim()
     $reason = Test-Result $outFile $name
     if ($timedOut -and -not $reason) { $reason = 'killed after the script timeout' }
+    $script:lastStderr = $errText
+    if ($reason -and $errText) { $reason = $reason + ' [stderr: ' + $errText + ']' }
     if ($isWarmup) { $reason = $null }
     $rel = 'runs/' + [System.IO.Path]::GetFileName($outFile)
     Add-Manifest ([ordered]@{
         file = $rel; toolkit = $tk; variant = 'default'; scenario = $name; index = $index; attempt = $attempt
         warmup = [bool]$isWarmup; phase = $phase; exit_code = $exit; wall_s = [math]::Round($wall, 2)
         launch_epoch_ms = $epoch; frontmost_ok = $fgResult; discarded = $reason
-        mem_tool = 'Get-Process'; mem = $mem
+        mem_tool = 'Get-Process'; mem = $mem; stderr = $errText
     })
     $script:didRun[$tk] = $script:didRun[$tk] + 1
     return $reason
@@ -375,6 +396,7 @@ if (-not $Cold) {
         if (-not $ok) {
             $usable[$tk] = $false
             $why = 'no result file written'
+            if ($script:lastStderr) { $why = $why + ' (stderr: ' + $script:lastStderr + ')' }
             if (Test-Path $f) { $why = ([regex]::Match([System.IO.File]::ReadAllText($f), '"error"\s*:\s*"([^"]*)"')).Groups[1].Value }
             Write-Host ('  ' + $tk + ' CANNOT RUN here: ' + $why) -ForegroundColor Red
             Write-Host '    (no usable display or graphics driver? a hosted CI runner? a VM without 3D acceleration?)' -ForegroundColor Red
