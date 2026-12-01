@@ -5,6 +5,7 @@
 //! path. See `README.md` for the full description.
 
 pub mod date;
+pub mod generate;
 pub mod history;
 pub mod layout;
 pub mod loader;
