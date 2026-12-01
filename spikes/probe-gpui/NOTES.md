@@ -316,6 +316,35 @@ What the numbers say, and what they do not:
 Screenshots taken during a topo scroll bench, 2 s apart, show different rows and the status line
 at 113 and 114 fps, so frames were really rendered at new positions.
 
+## Worst friction points
+
+1. Building blocks a real client needs are missing from `gpui` itself: no text input, no menu or
+   popup, no scrollbar, no tooltip, no code/diff view. The examples and Zed's own `ui`/`editor`
+   crates show how, but taking Zed's crates means taking Zed's theme, settings and project stack.
+2. Frame pacing at 120 Hz is borderline: about 94 to 97.5 % of frames on the next refresh and one
+   or two frames over 33 ms per 20 s run, with main-thread frame times whose p95 (about 10 ms)
+   exceeds the 8.3 ms budget. Not caused by the lane drawing; not profiled further. Needs the proper
+   measurement on an idle machine.
+3. No documentation beyond source comments and examples, and the crates.io release is stale, so
+   every API question meant reading GPUI's source. The source is readable and the examples are
+   current, which made this workable.
+
+Rendering stopping while the window is covered or the screen is locked is reasonable behaviour for
+an application, but it means benches need a visible window and a watchdog.
+
+## Sizes and build times
+
+- Clean release build (`cargo clean` then `cargo build --release --locked`, registry and git
+  caches warm, no other rustc running at the start): 53.7 s wall, 371 s CPU.
+- Incremental release build after touching `src/app.rs`: 3.9 s; after touching `src/main.rs`: 1.3 s.
+- First debug test build (`cargo test`, GPUI with `test-support`): 37 s.
+- Release binary (macOS arm64, not stripped of symbols beyond Cargo's default; `rust-objcopy`
+  stripping fails on this machine as in the smoke test): 15,000,280 bytes (14.3 MiB, final build), of which the
+  six embedded font files are 2,216,872 bytes.
+- `Cargo.lock`: 630 packages (all platforms, including dev-dependencies). Crates actually compiled
+  for the release binary (`cargo tree -e normal,build`, deduplicated): 298 for
+  aarch64-apple-darwin, 261 for x86_64-pc-windows-msvc.
+
 ## Text rendering and look
 
 From window screenshots (`screencapture -l`, Retina, scale 2): Inter and JetBrains Mono render
