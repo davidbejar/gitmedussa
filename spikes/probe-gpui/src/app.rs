@@ -55,6 +55,47 @@ struct Branch {
 /// Marker dragged by the graph/subject divider.
 struct DividerDrag;
 
+/// The value carried while a commit row is dragged.
+#[derive(Clone)]
+pub struct RowDrag {
+    pub row: u32,
+    label: SharedString,
+}
+
+/// The floating chip that follows the pointer during a row drag.
+struct DragGhost {
+    label: SharedString,
+    offset: Point<Pixels>,
+}
+
+impl Render for DragGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().pl(self.offset.x + px(14.)).pt(self.offset.y + px(6.)).child(
+            div()
+                .flex()
+                .items_center()
+                .h(px(22.))
+                .px(px(8.))
+                .rounded(px(5.))
+                .bg(c(RAISED))
+                .border_1()
+                .border_color(c(INFO))
+                .shadow_lg()
+                .font_family(UI_FONT)
+                .text_size(px(11.5))
+                .text_color(c(TEXT))
+                .child(self.label.clone()),
+        )
+    }
+}
+
+/// Menu shown after a row is dropped onto another row.
+struct DropMenu {
+    source: u32,
+    target: u32,
+    position: Point<Pixels>,
+}
+
 /// Right-click menu on a commit row.
 struct ContextMenu {
     row: u32,
@@ -79,6 +120,7 @@ pub struct ProbeView {
     graph_width: f32,
     pub(crate) selected: Option<u32>,
     context_menu: Option<ContextMenu>,
+    drop_menu: Option<DropMenu>,
     last_action: Option<SharedString>,
     status: SharedString,
     _subscriptions: Vec<Subscription>,
@@ -111,20 +153,21 @@ impl ProbeView {
             graph_width: 360.,
             selected: None,
             context_menu: None,
+            drop_menu: None,
             last_action: None,
             status: "Ready".into(),
             _subscriptions: vec![sub],
         }
     }
 
-    /// Source and target rows of the open drop menu, if any. (Stub: drag and drop is not built yet.)
+    /// Source and target rows of the open drop menu, if any.
     pub fn drop_menu_rows(&self) -> Option<(u32, u32)> {
-        None
+        self.drop_menu.as_ref().map(|m| (m.source, m.target))
     }
 
-    /// Labels (ref chip or short SHA) of the drop menu's source and target. (Stub.)
+    /// Labels (ref chip or short SHA) of the drop menu's source and target.
     pub fn drop_menu_labels(&self) -> Option<(String, String)> {
-        None
+        self.drop_menu.as_ref().map(|m| (self.row_label(m.source), self.row_label(m.target)))
     }
 
     /// The last menu action recorded (context menu or drop menu), for tests.
@@ -206,14 +249,29 @@ impl ProbeView {
 
     fn close_menus(&mut self, cx: &mut Context<Self>) {
         self.context_menu = None;
+        self.drop_menu = None;
         self.set_status("Menu closed");
         cx.notify();
     }
 
-    fn cancel(&mut self, _: &Cancel, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.context_menu.take().is_some() {
+    fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
+        if cx.has_active_drag() {
+            cx.stop_active_drag(window);
+            self.set_status("Drag cancelled");
+        } else if self.context_menu.is_some() || self.drop_menu.is_some() {
+            self.context_menu = None;
+            self.drop_menu = None;
             self.set_status("Menu closed");
         }
+        cx.notify();
+    }
+
+    fn row_dropped(&mut self, drag: &RowDrag, target: u32, window: &mut Window, cx: &mut Context<Self>) {
+        if drag.row == target {
+            return;
+        }
+        self.context_menu = None;
+        self.drop_menu = Some(DropMenu { source: drag.row, target, position: window.mouse_position() });
         cx.notify();
     }
 
@@ -456,6 +514,7 @@ impl ProbeView {
             let date: SharedString = row.date.to_string().into();
             let sha: SharedString = row.short_sha.to_string().into();
             let muted = if selected { TEXT_SOFT } else { MUTED };
+            let drag = RowDrag { row: idx, label: self.row_label(idx).into() };
 
             let el = div()
                 .id(("row", idx as usize))
@@ -471,6 +530,16 @@ impl ProbeView {
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, window, cx| this.row_mouse_down(idx, window, cx)),
                 )
+                .on_drag(drag, |drag: &RowDrag, offset, _window, cx| {
+                    let label = drag.label.clone();
+                    cx.new(|_| DragGhost { label, offset })
+                })
+                .drag_over::<RowDrag>(|style, _, _, _| {
+                    style.bg(ca(INFO, 0.22)).border_color(c(INFO))
+                })
+                .on_drop(cx.listener(move |this, drag: &RowDrag, window, cx| {
+                    this.row_dropped(drag, idx, window, cx)
+                }))
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
@@ -905,8 +974,45 @@ impl ProbeView {
         )
     }
 
+    fn render_drop_menu(&mut self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let menu = self.drop_menu.as_ref()?;
+        let source = self.row_label(menu.source);
+        let target = self.row_label(menu.target);
+        let entries = [
+            ("dm-merge", format!("Merge {source} into {target}")),
+            ("dm-rebase", format!("Rebase {source} onto {target}")),
+            ("dm-cherry", format!("Cherry-pick {source}")),
+        ];
+        let mut panel = menu_panel().id("drop-menu").min_w(px(MENU_W));
+        for (id, text) in entries {
+            let action = text.clone();
+            panel = panel.child(
+                div()
+                    .id(id)
+                    .flex()
+                    .items_center()
+                    .h(px(28.))
+                    .px(px(10.))
+                    .rounded(px(5.))
+                    .text_size(px(13.))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(ca(ACCENT, 0.18)))
+                    .child(SharedString::from(text))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.drop_menu = None;
+                        this.record_action(action.clone());
+                        cx.notify();
+                    })),
+            );
+        }
+        Some(
+            deferred(anchored().position(menu.position).snap_to_window_with_margin(px(8.)).child(panel))
+                .with_priority(2),
+        )
+    }
+
     fn render_backdrop(&mut self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        if self.context_menu.is_none() {
+        if self.context_menu.is_none() && self.drop_menu.is_none() {
             return None;
         }
         let close_l = cx.listener(|this: &mut Self, _: &MouseDownEvent, _window, cx| this.close_menus(cx));
@@ -938,6 +1044,7 @@ impl Render for ProbeView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let backdrop = self.render_backdrop(cx);
         let menu = self.render_context_menu(cx);
+        let drop_menu = self.render_drop_menu(cx);
         div()
             .id("probe-root")
             .key_context("Probe")
@@ -964,6 +1071,7 @@ impl Render for ProbeView {
             .child(self.render_status())
             .children(backdrop)
             .children(menu)
+            .children(drop_menu)
     }
 }
 
