@@ -45,6 +45,10 @@ fn main() {
 
     gpui_platform::application().with_assets(probe_gpui::fonts::Icons).run(move |cx: &mut App| {
         probe_gpui::fonts::load_fonts(cx).expect("embedded fonts");
+        if std::env::var_os("PROBE_LIST_FONTS").is_some() {
+            let names = cx.text_system().all_font_names();
+            eprintln!("Inter: {}, JetBrains Mono: {}", names.iter().any(|n| n == "Inter"), names.iter().any(|n| n == "JetBrains Mono"));
+        }
         probe_gpui::text_input::bind_keys(cx);
         probe_gpui::app::bind_keys(cx);
         let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);

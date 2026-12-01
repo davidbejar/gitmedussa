@@ -2,5 +2,6 @@
 
 pub mod app;
 pub mod fonts;
+pub mod graph;
 pub mod text_input;
 pub mod theme;
