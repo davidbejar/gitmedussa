@@ -209,7 +209,7 @@ pub fn graph_cell(
 }
 
 /// Profiling switch, `PROBE_EXPERIMENT`: bit 1 skips all lane painting, bit 2 skips the elbow
-/// paths. Only used to find where frame time goes; off by default.
+/// paths, bit 4 renders graph rows as empty boxes. Only used to find where frame time goes; off by default.
 pub fn experiment() -> u32 {
     static V: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *V.get_or_init(|| std::env::var("PROBE_EXPERIMENT").ok().and_then(|v| v.parse().ok()).unwrap_or(0))

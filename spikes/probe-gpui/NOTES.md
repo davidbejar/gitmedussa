@@ -11,7 +11,10 @@ probe-gpui --snapshot probe-100k-date.snap --diff probe-20k.diff [--bench <scena
 ```
 
 `PROBE_DEBUG=1` prints a few start-up timestamps and the bench phases to stderr;
-`PROBE_LIST_FONTS=1` prints whether Inter and JetBrains Mono were registered.
+`PROBE_LIST_FONTS=1` prints whether Inter and JetBrains Mono were registered;
+`PROBE_START=select|menu|submenu|drop|diff` opens that state at start (for screenshots, since this
+session had no pointer input); `PROBE_EXPERIMENT=1|2|4` switches off lanes, elbows or the whole row
+content (profiling only).
 
 ## Toolkit
 
@@ -144,15 +147,15 @@ settings.
 | Toolbar with hover states | done | screenshot (hover not captured) |
 | 2. Left panel: filter input + all local branches, live filtering | done | screenshot; headless test types into the filter |
 | 3. Graph: virtualised list of all rows, chips (2 + "+N"), lanes, avatars, merge dots, subject, author, date, SHA | done | screenshots at 100,000 rows |
-| Draggable divider graph/subject | done | not driven by a test or by hand (no pointer input available from this session) |
+| Draggable divider graph/subject | done | headless test (drag 100 px left, column 100 px narrower) |
 | Hover, click select, Up/Down/PageUp/PageDown/Home/End keeping the selection visible | done | headless test (click, keys, End scrolls row 199 into view) |
-| 4. Right panel details + "Open diff" | done | screenshot pending |
-| 5. Context menu with Reset submenu, records choice in the status line | done | headless test (right click, hover submenu, click Hard) |
-| 6. Drag a row onto a row, drop menu, Escape cancels | done | test-first headless test + a second test choosing "Merge" |
-| 7. OS file drop shows the path | done, not verified | needs a real drag from Finder; not exercised |
-| 8. Diff view (D / Open diff, Escape back) | done | headless test (open/close); screenshot pending |
+| 4. Right panel details + "Open diff" | done | screenshot (`PROBE_START=select`) |
+| 5. Context menu with Reset submenu, records choice in the status line | done | headless test (right click, hover submenu, click Hard); screenshot of the menu (`PROBE_START=menu`). The submenu did not show in the screenshot of `PROBE_START=submenu`, most likely because the real pointer was over another entry, whose hover closes it; seen only in the headless test |
+| 6. Drag a row onto a row, drop menu, Escape cancels | done | test-first headless test + tests choosing "Merge" and pressing Escape mid-drag; screenshot of the drop menu (`PROBE_START=drop`) |
+| 7. OS file drop shows the path | done | headless test feeds `FileDropEvent::Entered/Pending/Submit`; a real drag from Finder was not tried (no pointer input from this session) |
+| 8. Diff view (D / Open diff, Escape back) | done | headless test (open/close); screenshot (`PROBE_START=diff`); horizontal scrolling never exercised by hand |
 | 9. Status line: last action, row count, fps | done | fps is the number of frames drawn in the last second, "idle" when GPUI draws nothing |
-| Bench mode, all scenarios | done | see bench section |
+| Bench mode, all scenarios | done | every scenario run on the Mac, see bench section |
 | Windows dark title bar | done, not verified | `DwmSetWindowAttribute(DWMWA_USE_IMMERSIVE_DARK_MODE)` on the HWND after the window opens; GPUI itself only follows the system theme and resets the attribute when the system theme changes |
 | Windows builds | CI written, unverified | `cargo check --target x86_64-pc-windows-msvc` fails on this Mac in GPUI's own build script, so the Windows code was never compiled here |
 
@@ -183,9 +186,10 @@ the menu is closed and still nothing was recorded.
 - Headless: yes, no window server needed (`TestPlatform`). On Windows and in CI: should work, since
   `TestPlatform` is platform-independent, but not yet run there (the workflow runs `cargo test` on
   all three platforms).
-- Beyond the brief: `tests/interactions.rs` (7 tests, written after the code, not test-first)
+- Beyond the brief: `tests/interactions.rs` (9 tests, written after the code, not test-first)
   covers click and keyboard selection, the context menu and submenu, Escape on the menu and during
-  a drag, the drop-menu choice, filter typing, and opening/closing the diff. One of them found the
+  a drag, the drop-menu choice, filter typing, opening/closing the diff, the divider drag and an OS
+  file drop (`FileDropEvent` implements `InputEvent`, so the harness can inject it). One of them found the
   submenu bug in round 8.
 
 Practicality: good. Writing the test took about 10 minutes; the harness API (`simulate_*`,
@@ -243,7 +247,73 @@ separately); first rows presented at 195 to 231 ms.
 
 ### Preliminary numbers
 
-(pending: the screen was locked)
+Mac, release build, date-order snapshot unless marked topo, window 1440x900 (viewport 1440x866:
+GPUI's window bounds include the 34 px title bar), scale 2, display 120 Hz (`refresh_interval_ms`
+8.333), low power mode off, display kept awake with `caffeinate -d -u`. Each scenario ran once
+(results in a scratch directory, not committed). Not idle machine: the Slint probe was being built
+and benched in the same session; this pass was started when no `probe-slint` process was running,
+but one may have started during it. `timed_out` was false and the measured period was fully
+covered by frames in every row below (first frame 10 to 20 ms after the start, last frame 5 to
+7 ms before the end).
+
+| Scenario | first_rows_ms | RSS at end (MB) | peak RSS (MB) | frames | p50 | p95 | p99 | max | >16.7 | >33 | within 10.4 ms | main-thread p50 / p95 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| startup | 212 | 124.8 | 124.9 | | | | | | | | | |
+| idle (30 s) | 180 | 86.5 | 124.8 | | | | | | | | | |
+| scroll | 258 | 94.1 | 124.1 | 2245 | 8.36 | 15.93 | 24.27 | 40.06 | 96 | 3 | 75.5 % | 4.67 / 11.66 |
+| scroll (topo, 157 lanes) | 260 | 93.7 | 123.7 | 2270 | 8.34 | 15.59 | 22.73 | 55.30 | 85 | 3 | 78.5 % | 3.96 / 11.09 |
+| scroll-stream | 727 | 97.3 | 123.7 | 2295 | 8.34 | 14.89 | 20.52 | 44.34 | 66 | 2 | 77.2 % | 4.43 / 10.73 |
+| diff-scroll | 213 | 100.8 | 128.8 | 2324 | 8.30 | 14.30 | 21.54 | 46.46 | 60 | 2 | 79.0 % | 4.18 / 9.95 |
+| select-walk (600 steps) | 194 | 109.7 | 127.5 | 599 | 8.34 | 14.78 | 21.71 | 41.53 | 17 | 1 | 85.1 % | 4.42 / 10.34 |
+
+Frame columns in ms. "within 10.4 ms" is the share of intervals within 1.25 refreshes (on time
+with jitter). `diff_open_ms` (read + parse of the 20,099-line diff): 2.4 ms. `scroll-stream`: all
+100,000 rows delivered 3.0 s after `main` started.
+
+What the numbers say, and what they do not:
+
+- The median frame is one refresh (8.3 ms) everywhere, and almost nothing exceeds 33 ms (1 to 3
+  frames in 20 s). But only 75 to 85 % of intervals are on time: the rest are mostly two refreshes
+  (12 to 17 ms). At 120 Hz that is well short of the pass mark "95 % of scroll frames within one
+  screen refresh".
+- The lanes are not the cause. With lane painting switched off (`PROBE_EXPERIMENT=1`) or elbow
+  paths off (`2`) the distribution was the same (78 %, 75 %), and with every graph row replaced by an
+  empty box (`4`) still 81 % (those runs overlapped with the Slint probe's benches, so they are
+  noisy). The 157-lane topo snapshot scrolls like the 42-lane one, because only the 360 px column is
+  painted. So the late frames come from the rest of the frame (left and right panels, layout,
+  text, GPUI's frame loop and Metal presentation) or from the machine; I did not find which.
+  The main-thread time per frame (render start to `present()` returned, including any wait for a
+  drawable) has a median of 4 to 5 ms but a p95 of 10 to 12 ms.
+- Memory: about 125 MB resident shortly after start, falling to 87 MB after 30 s idle; 94 to
+  110 MB at the end of the scrolling runs. Peak 124 to 129 MB. Not investigated (Metal and
+  run-time shader compilation are plausible contributors).
+- `first_rows_ms` 180 to 260 ms, except `scroll-stream` (727 ms here, 290 ms in an earlier pass):
+  there the first rows arrive through the stream channel and a foreground task, after a first frame
+  with zero rows; the variance was not investigated.
+- An earlier pass taken while the Slint probe was benchmarking at the same time gave the same
+  picture (p95 14 to 16 ms, 78 to 86 % on time). In an even earlier one the first scroll (topo)
+  recorded frames for only 8.5 of its 20 s: GPUI drew nothing while the window was not visible.
+  That is why the JSON now reports `measured_period_ms`, `first_frame_after_start_ms` and
+  `last_frame_before_end_ms`. One later `scroll` run hit the watchdog (`timed_out: true`, 367
+  frames) for the same reason and was rerun.
+
+Screenshots taken during a topo scroll bench, 2 s apart, show different rows and the status line
+at 113 and 114 fps, so frames were really rendered at new positions.
+
+## Worst friction points
+
+1. Building blocks a real client needs are missing from `gpui` itself: no text input, no menu or
+   popup, no scrollbar, no tooltip, no code/diff view. The examples and Zed's own `ui`/`editor`
+   crates show how, but taking Zed's crates means taking Zed's theme, settings and project stack.
+2. Frame pacing at 120 Hz: only 75 to 85 % of scroll frames arrived on the next refresh, and the
+   cause was not in the probe's own drawing (see the bench section). This needs a proper
+   measurement on an idle machine before it counts against GPUI.
+3. No documentation beyond source comments and examples, and the crates.io release is stale, so
+   every API question meant reading GPUI's source. The source is readable and the examples are
+   current, which made this workable.
+
+Rendering stopping while the window is covered or the screen is locked is reasonable behaviour for
+an application, but it means benches need a visible window and a watchdog.
 
 ## Sizes and build times
 
@@ -258,6 +328,26 @@ separately); first rows presented at 195 to 231 ms.
   for the release binary (`cargo tree -e normal,build`, deduplicated): 298 for
   aarch64-apple-darwin, 261 for x86_64-pc-windows-msvc.
 
-## Text rendering
+## Text rendering and look
 
-(pending screenshots)
+From window screenshots (`screencapture -l`, Retina, scale 2): Inter and JetBrains Mono render
+crisply with greyscale antialiasing; weights (medium chips, semibold headers, bold initials) come
+out as intended; ellipsis truncation of subjects, names and chips works; avatar initials are
+centred. Lane strokes and the quadratic elbows are smooth; the 2 px vertical lanes drawn as quads
+are sharp. The diff view's tinted lines and gutters match the mockup's colours. Close to the
+mockup overall; missing compared with it: tabs, the branch/search area of the toolbar, scrollbars,
+section folding in the left panel, the row "wash" tint.
+
+## Windows
+
+- Not built or run on Windows by me. `cargo check --target x86_64-pc-windows-msvc` stops in GPUI's
+  own build script on macOS (it compiles Windows resources/shaders), so the first compile of the
+  Windows-only code (`src/platform.rs`, the `raw-window-handle` dependency) will be in CI.
+- `.github/workflows/spike-probe-gpui.yml`: release build `--locked`, `cargo test` (debug), import
+  check with `spikes/tools/check_imports.py`, artifacts `probe-gpui-<platform>`. Mirrors
+  `spike-smoke.yml`; it can only run once a pull request exists, so it is unverified.
+- Title bar: forced dark with `DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE = 20, TRUE)`
+  after the window opens (HWND from `raw_window_handle`). GPUI already does the same, but only
+  when Windows is in dark mode, and it will set it back if the system theme changes while the probe
+  runs. A custom-drawn title bar (`TitlebarOptions::appears_transparent`) would need the caption
+  buttons drawn by the app (Zed has a `platform_title_bar` crate for that); not attempted.

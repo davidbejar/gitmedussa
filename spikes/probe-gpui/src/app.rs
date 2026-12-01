@@ -636,6 +636,22 @@ impl ProbeView {
         for i in 0..self.rows.len() {
             let row = self.rows.get(i);
             let idx = row.index;
+            if graph::experiment() & 4 != 0 {
+                // Profiling only: an empty row of the right height.
+                let h = hook.take();
+                out.push(
+                    div()
+                        .h(px(ROW_H))
+                        .w_full()
+                        .child(gpui::canvas(|_, _, _| (), move |_, _, w, cx| {
+                            if let Some(f) = h {
+                                f(w, cx)
+                            }
+                        }).size_full())
+                        .into_any_element(),
+                );
+                continue;
+            }
             let author = snap.author_of(idx);
             let lane_color = LANE_PALETTE[row.node_color as usize];
             let selected = self.selected == Some(idx);
