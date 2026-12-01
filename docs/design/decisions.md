@@ -55,5 +55,6 @@ The maintainer's brief, verbatim:
 
 ## Open
 
-- Language, frameworks and architecture: decided after the design round.
+- Language, frameworks and architecture: see
+  [docs/architecture/decisions.md](../architecture/decisions.md).
 - Roadmap and the content of the first iterations.

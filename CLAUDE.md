@@ -18,8 +18,11 @@ In order:
 100,000 commits and hundreds of branches. Performance is designed for and tested against that
 scale.
 
-Language, frameworks and architecture are not decided yet. They are decided with the maintainer
-after the research and the design round (features, UX, UI), and recorded here once agreed.
+**Technology.** Decided so far: a Rust core; the Git installed on the machine does the Git work,
+none is bundled; unsigned releases for Apple Silicon Macs and for Windows on x64 and ARM64;
+screen-reader accessibility is not a goal. The UI toolkit is being chosen by measurement between
+GPUI and Slint. The full record is in
+[docs/architecture/decisions.md](docs/architecture/decisions.md).
 
 ## Working method
 
@@ -67,6 +70,10 @@ every Claude Code session here.
 - **Test-driven development.** Every behaviour change starts with a failing test, then the
   smallest change that makes it pass, then a refactor with the tests green. No production code
   without a test that needed it.
+- **Probes and spikes are the one exception.** In throwaway code under `spikes/`, shared core
+  code is still test-driven, each probe has one interface behaviour written test-first, and the
+  rest may be untested. Any other exception to test-driven development needs the maintainer's
+  explicit approval, asked for beforehand.
 
 ## Process order
 
