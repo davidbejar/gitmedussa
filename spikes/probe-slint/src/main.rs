@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use probe_core::diff::Diff;
 use probe_core::snapshot::Snapshot;
 use probe_slint::Probe;
 use slint::winit_030::{winit, WinitWindowAccessor};
@@ -136,6 +137,14 @@ fn main() {
         .into_static();
     select_backend();
     let probe = Probe::new(snap).expect("create window");
+    if let Some(path) = &args.diff {
+        let text = std::fs::read_to_string(path)
+            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        let diff: &'static Diff = Box::leak(Box::new(
+            Diff::parse(text).unwrap_or_else(|e| panic!("parse {}: {e}", path.display())),
+        ));
+        probe.set_diff(diff);
+    }
     {
         // Bring the window to the front once it exists (a binary started from a terminal is not
         // activated by macOS). Used for the screenshots.

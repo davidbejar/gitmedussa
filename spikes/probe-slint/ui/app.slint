@@ -62,6 +62,15 @@ export struct GraphRow {
     p4: string, p5: string, p6: string, p7: string,
 }
 
+// One line of the diff view. kind: 0 file header, 1 hunk header, 2 context, 3 added,
+// 4 removed, 5 "no newline" marker.
+export struct DiffRow {
+    kind: int,
+    old: string,
+    new: string,
+    text: string,
+}
+
 export struct Details {
     sha: string,
     author: string,
@@ -81,6 +90,10 @@ export global AppState {
     in-out property <string> status: "Ready";
     in property <string> fps;
     in-out property <length> graph-col-width: 360px;
+    in property <[DiffRow]> diff-rows;
+    in property <int> diff-line-count;
+    in property <int> diff-max-chars: 200;
+    in-out property <bool> diff-mode;
     callback select(int);
     callback filter-edited(string);
     callback menu-action(int, string);
@@ -390,6 +403,53 @@ component GraphRowView inherits Rectangle {
     }
 }
 
+component DiffLineView inherits Rectangle {
+    in property <DiffRow> data;
+    in property <length> scroll-x; // the list's content-x, to keep the gutters in place
+    property <length> gutter: 96px;
+    height: 20px;
+    background: root.data.kind == 3 ? #4cd96424 : root.data.kind == 4 ? #ff5d5d26 : root.data.kind == 0 ? Theme.raised : root.data.kind == 1 ? #4c8dff1f : transparent;
+    Text {
+        x: root.gutter + 10px;
+        text: root.data.text;
+        color: root.data.kind == 0 ? Theme.text : root.data.kind == 1 ? #8fb5ff : root.data.kind == 5 ? Theme.muted : Theme.text;
+        font-family: Theme.mono;
+        font-size: 12px;
+        font-weight: root.data.kind == 0 ? 700 : 400;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: -root.scroll-x;
+        width: root.gutter;
+        background: root.data.kind == 3 ? #1f3a2c : root.data.kind == 4 ? #3d2228 : root.data.kind == 0 ? Theme.raised : #1d2026;
+        Text {
+            x: 0;
+            width: 40px;
+            text: root.data.old;
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 11px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 46px;
+            width: 40px;
+            text: root.data.new;
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 11px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            x: parent.width - 1px;
+            width: 1px;
+            background: Theme.hairline;
+        }
+    }
+}
+
 component DropMenuItem inherits Rectangle {
     in property <string> text;
     callback activated();
@@ -446,6 +506,8 @@ export component AppWindow inherits Window {
     in-out property <length> graph-scroll <=> graph-list.content-y;
     out property <length> graph-max-scroll: max(0px, graph-list.content-height - graph-list.visible-height);
     out property <length> graph-visible-height: graph-list.visible-height;
+    in-out property <length> diff-scroll <=> diff-list.content-y;
+    out property <length> diff-max-scroll: max(0px, diff-list.content-height - diff-list.visible-height);
 
     forward-focus: graph-keys;
 
@@ -523,6 +585,18 @@ export component AppWindow inherits Window {
         }
     }
 
+    public function open-diff() {
+        AppState.diff-mode = true;
+        diff-keys.focus();
+        AppState.status = "Diff: " + AppState.diff-line-count + " lines (Escape returns to the graph)";
+    }
+
+    public function close-diff() {
+        AppState.diff-mode = false;
+        graph-keys.focus();
+        AppState.status = "Graph";
+    }
+
     public function move-selection(delta: int) {
         if AppState.row-count <= 0 { return; }
         AppState.select(clamp(max(AppState.selected, 0) + delta, 0, AppState.row-count - 1));
@@ -579,6 +653,7 @@ export component AppWindow inherits Window {
                 background: Theme.graph-bg;
                 horizontal-stretch: 1;
                 graph-keys := FocusScope {
+                    visible: !AppState.diff-mode;
                     key-pressed(event) => {
                         if event.text == Key.UpArrow { root.move-selection(-1); return accept; }
                         if event.text == Key.DownArrow { root.move-selection(1); return accept; }
@@ -586,6 +661,10 @@ export component AppWindow inherits Window {
                         if event.text == Key.PageDown { root.move-selection(root.page-rows()); return accept; }
                         if event.text == Key.Home { root.move-selection(-AppState.row-count); return accept; }
                         if event.text == Key.End { root.move-selection(AppState.row-count); return accept; }
+                        if (event.text == "d" || event.text == "D") && !event.modifiers.control && !event.modifiers.meta {
+                            root.open-diff();
+                            return accept;
+                        }
                         if event.text == Key.Escape && root.dragging {
                             root.dragging = false;
                             root.drag-target = -1;
@@ -618,7 +697,22 @@ export component AppWindow inherits Window {
                     }
                 }
                 // Draggable divider between the graph column and the subject column.
+                diff-keys := FocusScope {
+                    visible: AppState.diff-mode;
+                    key-pressed(event) => {
+                        if event.text == Key.Escape { root.close-diff(); return accept; }
+                        reject
+                    }
+                    diff-list := ListView {
+                        content-width: max(self.visible-width, 96px + 20px + AppState.diff-max-chars * 7.2px);
+                        for line in AppState.diff-rows: DiffLineView {
+                            data: line;
+                            scroll-x: diff-list.content-x;
+                        }
+                    }
+                }
                 divider := TouchArea {
+                    visible: !AppState.diff-mode;
                     property <length> start-width;
                     x: Geo.chips-width + AppState.graph-col-width - 3px;
                     width: 7px;
@@ -664,6 +758,21 @@ export component AppWindow inherits Window {
                         DetailLine { label: "DATE"; value: AppState.details.date; }
                         DetailLine { label: "PARENTS"; value: AppState.details.parents; mono: true; }
                         DetailLine { label: "REFS"; value: AppState.details.refs; }
+                    }
+                    Rectangle {
+                        height: 32px;
+                        border-radius: 7px;
+                        background: dta.pressed ? #2bb383 : dta.has-hover ? #48e0a9 : Theme.accent;
+                        dta := TouchArea {
+                            clicked => { root.open-diff(); }
+                        }
+                        Text {
+                            text: AppState.diff-mode ? "Diff open (Esc to close)" : "Open diff";
+                            color: #11141a;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
                     }
                 }
             }

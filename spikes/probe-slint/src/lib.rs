@@ -10,6 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
 use std::rc::Rc;
 
+use probe_core::diff::{Diff, DiffLineKind};
 use probe_core::layout::EdgeKind;
 use probe_core::rows::{
     DateStyle, Row, RowOptions, Rows, AVATAR_PALETTE, GEOMETRY, LANE_PALETTE,
@@ -184,6 +185,65 @@ impl Model for GraphModel {
     }
 }
 
+/// Characters of a diff line handed to Slint. The fixture's minified JSON lines reach 10,062
+/// bytes; shaping such a line on every frame it is visible is wasteful, so the view shows (and
+/// scrolls horizontally over) at most this many characters and clips the rest.
+pub const DIFF_MAX_CHARS: usize = 400;
+
+/// The diff view's model: a virtual model over a parsed `probe_core::diff::Diff`.
+pub struct DiffModel {
+    diff: &'static Diff,
+    notify: ModelNotify,
+}
+
+impl DiffModel {
+    pub fn new(diff: &'static Diff) -> Rc<Self> {
+        Rc::new(DiffModel { diff, notify: ModelNotify::default() })
+    }
+    /// Longest shown line in characters (capped), for the horizontal scroll extent.
+    pub fn max_chars(&self) -> usize {
+        (0..self.diff.len())
+            .map(|i| self.diff.line_text(i).chars().count().min(DIFF_MAX_CHARS))
+            .max()
+            .unwrap_or(0)
+    }
+}
+
+impl Model for DiffModel {
+    type Data = DiffRow;
+
+    fn row_count(&self) -> usize {
+        self.diff.len()
+    }
+
+    fn row_data(&self, i: usize) -> Option<DiffRow> {
+        let line = self.diff.lines().get(i)?;
+        let text = self.diff.line_text(i);
+        let text = match text.char_indices().nth(DIFF_MAX_CHARS) {
+            Some((cut, _)) => &text[..cut],
+            None => text,
+        };
+        let num = |n: Option<u32>| n.map(|n| SharedString::from(n.to_string())).unwrap_or_default();
+        Some(DiffRow {
+            kind: match line.kind {
+                DiffLineKind::FileHeader => 0,
+                DiffLineKind::HunkHeader => 1,
+                DiffLineKind::Context => 2,
+                DiffLineKind::Added => 3,
+                DiffLineKind::Removed => 4,
+                DiffLineKind::NoNewline => 5,
+            },
+            old: num(line.old_line),
+            new: num(line.new_line),
+            text: text.into(),
+        })
+    }
+
+    fn model_tracker(&self) -> &dyn ModelTracker {
+        &self.notify
+    }
+}
+
 /// All local branch names in the snapshot (from the ref chips), in row order.
 pub fn local_branches(snap: &Snapshot) -> Vec<SharedString> {
     let mut out = Vec::new();
@@ -269,6 +329,15 @@ impl Probe {
         }
 
         Ok(Probe { app, snap, graph })
+    }
+
+    /// Attaches the diff shown by "Open diff" and the D key.
+    pub fn set_diff(&self, diff: &'static Diff) {
+        let model = DiffModel::new(diff);
+        let state = self.app.global::<AppState>();
+        state.set_diff_max_chars(model.max_chars() as i32);
+        state.set_diff_line_count(diff.len() as i32);
+        state.set_diff_rows(ModelRc::from(model));
     }
 }
 
