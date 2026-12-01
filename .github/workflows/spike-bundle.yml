@@ -12,6 +12,15 @@ on:
     paths:
       - "spikes/**"
       - ".github/workflows/spike-bundle.yml"
+  # Also on pushes to spike branches: pull request #12 was merged while this was being written, so
+  # the branch has no open pull request to trigger the run. (workflow_dispatch only works once
+  # this file is on the default branch.)
+  push:
+    branches:
+      - "spike/**"
+    paths:
+      - "spikes/**"
+      - ".github/workflows/spike-bundle.yml"
   workflow_dispatch:
 
 permissions:
