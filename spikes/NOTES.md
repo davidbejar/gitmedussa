@@ -92,3 +92,19 @@ Observations:
 
 ### CI rounds (spike-core.yml)
 
+Round 1 (run 46548922145, pull request #11): all three jobs passed with no fixes; each job took 1 to 2 min. Git on the runners: 2.56.1 on macOS (Homebrew, `/opt/homebrew/bin/git`) and 2.56.1.windows.1 on both Windows runners (MSYS2 paths `/ucrt64/bin/git` and `/clangarm64/bin/git`). All 56 tests passed on every platform. The two snapshots and the diff are byte-identical on all three platforms and identical to the files generated on the Mac above (SHA-256 `2927e2af…` topo snapshot, `256f995b…` date snapshot, `4cc0c9d1…` diff). Artifacts: `probe-fixtures-macos-arm64`, `probe-fixtures-windows-x64`, `probe-fixtures-windows-arm64`.
+
+One `bench` run per case on hosted runners (shared, noisy machines; indicative only):
+
+| Measure | macOS arm64 | Windows x64 | Windows arm64 |
+|---|---|---|---|
+| Generation, 100,000 commits (import, commit-graph) | 11.6 s (10.6, 1.0) | 6.9 s (6.2, 0.7) | 9.5 s (8.6, 0.9) |
+| First row, topo, commit-graph | 78 ms | 89 ms | 109 ms |
+| First row, date, commit-graph | 113 ms | 79 ms | 107 ms |
+| First row, topo, `core.commitGraph=false` | 593 ms | 510 ms | 529 ms |
+| Total walk, topo | 0.89 s | 0.75 s | 0.82 s |
+| Layout, topo / date | 8.8 / 3.4 ms | 6.1 / 3.5 ms | 5.9 / 3.4 ms |
+| Snapshot load (median of 7) | 4.0 ms | 4.6 ms | 4.8 ms |
+| `rows()` 60 rows, topo, median / p95 / max | 62 / 179 / 601 µs | 46 / 83 / 141 µs | 47 / 82 / 147 µs |
+| `rows()` 60 rows, date, median / p95 | 27 / 44 µs | 28 / 46 µs | 27 / 43 µs |
+| Peak resident memory of `bench` | 53 MB | 33 MB | 36 MB |
