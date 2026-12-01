@@ -26,6 +26,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same ref replaces a run still in progress (the build takes about 12 minutes).
+concurrency:
+  group: spike-bundle-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   bundle:
     name: bundle-windows-${{ matrix.arch }}
