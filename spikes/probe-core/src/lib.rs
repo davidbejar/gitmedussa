@@ -7,6 +7,7 @@
 pub mod date;
 pub mod history;
 pub mod layout;
+pub mod loader;
 pub mod rng;
 pub mod rows;
 pub mod snapshot;
