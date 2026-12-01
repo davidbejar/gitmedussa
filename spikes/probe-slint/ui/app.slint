@@ -402,6 +402,16 @@ export component AppWindow inherits Window {
 
     forward-focus: graph-keys;
 
+    // Drag a row onto a row (state read by the test; not implemented yet).
+    out property <bool> dragging: false;
+    out property <int> drag-source: -1;
+    out property <int> drag-target: -1;
+    out property <bool> drop-open: false;
+    out property <int> drop-source: -1;
+    out property <int> drop-target: -1;
+    out property <string> drop-source-label;
+    out property <string> drop-target-label;
+
     pure function page-rows() -> int {
         return max(1, floor(graph-list.visible-height / Geo.row-height) - 1);
     }
