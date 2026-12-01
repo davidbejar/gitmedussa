@@ -1,0 +1,21 @@
+[package]
+name = "probe-core"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+description = "Shared data core for the gitMedussa UI toolkit probes: fixtures, lane layout, snapshot and row API."
+
+[lib]
+name = "probe_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "probe-fixture"
+path = "src/bin/probe-fixture.rs"
+
+# No dependencies on purpose: see README.md, "Dependencies".
+[dependencies]
+
+[profile.release]
+debug = false
