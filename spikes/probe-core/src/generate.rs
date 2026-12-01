@@ -714,7 +714,8 @@ impl<'a, W: Write> Sim<'a, W> {
             let head = self.branches[MAIN].head;
             self.tags.push((format!("v{major}.{minor}.0"), head, annotated, self.time));
         }
-        self.merge_into(DEVELOP, &[MAIN], 1, "Merge branch 'main' into develop")?;
+        // Back-merges are done by the CI bot, the last author.
+        self.merge_into(DEVELOP, &[MAIN], AUTHORS.len() - 1, "Merge branch 'main' into develop")?;
         Ok(())
     }
 
