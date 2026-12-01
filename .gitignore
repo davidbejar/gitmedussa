@@ -7,3 +7,4 @@ Thumbs.db
 
 # Spike build output
 spikes/*/target/
+__pycache__/

@@ -43,13 +43,19 @@ jobs:
           rustc --version
           git --version
       - name: Build probe-gpui
-        run: cargo build --release --locked --target ${{ matrix.target }} --manifest-path spikes/probe-gpui/Cargo.toml
+        working-directory: spikes/probe-gpui
+        run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Build probe-slint
-        run: cargo build --release --locked --target ${{ matrix.target }} --manifest-path spikes/probe-slint/Cargo.toml
+        working-directory: spikes/probe-slint
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      # Each crate is built from its own folder: its .cargo/config.toml (static C runtime on
+      # Windows) is found from the working directory, not from --manifest-path.
       - name: Build probe-fixture
-        run: cargo build --release --locked --target ${{ matrix.target }} --manifest-path spikes/probe-core/Cargo.toml
+        working-directory: spikes/probe-core
+        run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Build git-cost
-        run: cargo build --release --locked --target ${{ matrix.target }} --manifest-path spikes/git-cost/Cargo.toml
+        working-directory: spikes/git-cost
+        run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Assemble the bundle (executables, fixtures, scripts)
         run: |
           T="${{ matrix.target }}"
