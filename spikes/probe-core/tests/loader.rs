@@ -31,7 +31,7 @@ fn data(out: &mut Vec<u8>, bytes: &[u8]) {
 fn make_repo(dir: &std::path::Path) -> HashMap<&'static str, String> {
     init_repo(dir);
     let mut s: Vec<u8> = Vec::new();
-    let mut commit = |s: &mut Vec<u8>, r#ref: &str, mark: u32, who: &[u8], when: &str, msg: &[u8], from: &[&str]| {
+    let commit = |s: &mut Vec<u8>, r#ref: &str, mark: u32, who: &[u8], when: &str, msg: &[u8], from: &[&str]| {
         s.extend_from_slice(format!("commit {ref}\nmark :{mark}\n", ref = r#ref).as_bytes());
         s.extend_from_slice(b"author ");
         s.extend_from_slice(who);
@@ -41,7 +41,7 @@ fn make_repo(dir: &std::path::Path) -> HashMap<&'static str, String> {
         for (i, f) in from.iter().enumerate() {
             s.extend_from_slice(format!("{} {f}\n", if i == 0 { "from" } else { "merge" }).as_bytes());
         }
-        s.extend_from_slice(format!("M 100644 inline file.txt\n").as_bytes());
+        s.extend_from_slice(b"M 100644 inline file.txt\n");
         data(s, format!("content {mark}\n").as_bytes());
         s.push(b'\n');
     };

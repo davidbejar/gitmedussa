@@ -205,6 +205,11 @@ impl SnapshotBuilder {
     /// every `interval` rows. Parents that are not part of the walk (shallow history, or refs
     /// outside the walked set) are dropped and counted in [`Snapshot::dropped_parents`].
     pub fn finish(self, interval: u32) -> Snapshot {
+        self.finish_timed(interval).0
+    }
+
+    /// [`SnapshotBuilder::finish`], also returning the time spent in the lane layout.
+    pub fn finish_timed(self, interval: u32) -> (Snapshot, std::time::Duration) {
         let n = self.ids.len();
         let hash_len = self.ids.first().map(|i| i.as_bytes().len()).unwrap_or(20) as u8;
         let mut ids = Vec::with_capacity(n * hash_len as usize);
@@ -258,7 +263,9 @@ impl SnapshotBuilder {
             i = j;
         }
 
+        let layout_start = std::time::Instant::now();
         let layout = Layout::compute(&graph, interval);
+        let layout_time = layout_start.elapsed();
         let reference_time = self.time.iter().copied().max().unwrap_or(0);
         let mut subject_start = self.subject_start;
         if subject_start.is_empty() {
@@ -289,7 +296,7 @@ impl SnapshotBuilder {
         };
         snap.derive();
         snap.shrink();
-        snap
+        (snap, layout_time)
     }
 }
 
