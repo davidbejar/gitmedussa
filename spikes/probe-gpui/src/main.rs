@@ -76,7 +76,14 @@ fn main() {
     let diff_path = args.diff.clone();
 
     gpui_platform::application().with_assets(probe_gpui::fonts::Icons).run(move |cx: &mut App| {
+        let dbg = std::env::var_os("PROBE_DEBUG").is_some();
+        if dbg {
+            eprintln!("app launched at {:?}", t0.elapsed());
+        }
         probe_gpui::fonts::load_fonts(cx).expect("embedded fonts");
+        if dbg {
+            eprintln!("fonts loaded at {:?}", t0.elapsed());
+        }
         if std::env::var_os("PROBE_LIST_FONTS").is_some() {
             let names = cx.text_system().all_font_names();
             eprintln!(
@@ -111,6 +118,9 @@ fn main() {
                 view
             })
             .expect("open window");
+        if dbg {
+            eprintln!("window opened at {:?}", t0.elapsed());
+        }
         probe_gpui::platform::dark_title_bar(&window, cx);
         if let Some(b) = bench {
             window.update(cx, |view, window, cx| view.start_bench(b, window, cx)).ok();
