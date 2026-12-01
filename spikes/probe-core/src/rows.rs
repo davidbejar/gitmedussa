@@ -15,6 +15,44 @@ use crate::snapshot::{RefChip, Snapshot};
 /// Length of the short SHA shown in rows.
 pub const SHORT_SHA_LEN: usize = 7;
 
+/// Lane colours as `0xRRGGBB`, indexed by `node_color` and `Edge::color` (from the approved
+/// main-window mockup, `docs/design/mockup/Main.dc.html`).
+pub const LANE_PALETTE: [u32; crate::layout::LANE_COLORS as usize] =
+    [0x2BC4E0, 0x4C8DFF, 0xA56BFF, 0xF062B5, 0xFF5D5D, 0xFF9A3D, 0xF2C94C, 0x4CD964];
+
+/// Avatar background colours as `0xRRGGBB`, indexed by `avatar_color`. The first six are the
+/// mockup's author colours; the last two are added in the same muted style.
+pub const AVATAR_PALETTE: [u32; crate::snapshot::AVATAR_COLORS as usize] =
+    [0x4F46A8, 0x36639F, 0xA63D5F, 0x2B7566, 0x995317, 0x7A4A9E, 0x3D6E2F, 0x8A3B2E];
+
+/// Reference row geometry in logical pixels, from the mockup's graph code. A lane's centre is
+/// `pad + lane * lane_width + lane_width / 2`; the node centre is at half the row height.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Geometry {
+    /// Row height.
+    pub row_height: u16,
+    /// Width of one lane column.
+    pub lane_width: u16,
+    /// Diameter of the avatar node (ordinary commits).
+    pub node_diameter: u16,
+    /// Diameter of the merge dot (merge commits).
+    pub merge_dot_diameter: u16,
+    /// Radius of the rounded elbow of `CurveIn` and `CurveOut`.
+    pub elbow_radius: u16,
+    /// Padding left and right of the lanes.
+    pub pad: u16,
+    /// Stroke width of edges.
+    pub stroke: u16,
+}
+
+/// The mockup's default (comfortable) row geometry.
+pub const GEOMETRY: Geometry =
+    Geometry { row_height: 34, lane_width: 30, node_diameter: 26, merge_dot_diameter: 10, elbow_radius: 8, pad: 6, stroke: 2 };
+
+/// The mockup's compact row geometry.
+pub const GEOMETRY_COMPACT: Geometry =
+    Geometry { row_height: 28, lane_width: 26, node_diameter: 22, merge_dot_diameter: 8, elbow_radius: 7, pad: 5, stroke: 2 };
+
 /// How dates are formatted.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DateStyle {
@@ -342,6 +380,17 @@ mod tests {
             reused.fill(start..start + 60, &o);
         }
         assert_eq!(reused.capacity_bytes(), warm, "buffers grew after warm-up");
+    }
+
+    #[test]
+    fn palettes_and_geometry_are_consistent() {
+        assert_eq!(LANE_PALETTE.len(), LANE_COLORS as usize);
+        assert_eq!(AVATAR_PALETTE.len(), crate::snapshot::AVATAR_COLORS as usize);
+        for g in [GEOMETRY, GEOMETRY_COMPACT] {
+            assert!(g.node_diameter <= g.lane_width && g.node_diameter <= g.row_height);
+            assert!(g.elbow_radius * 2 <= g.lane_width && g.elbow_radius * 2 <= g.row_height);
+            assert!(g.merge_dot_diameter < g.node_diameter);
+        }
     }
 
     #[test]
