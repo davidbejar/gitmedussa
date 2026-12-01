@@ -83,6 +83,7 @@ export global AppState {
     in-out property <length> graph-col-width: 360px;
     callback select(int);
     callback filter-edited(string);
+    callback menu-action(int, string);
 }
 
 component ToolButton inherits Rectangle {
@@ -182,6 +183,7 @@ component GraphRowView inherits Rectangle {
     in property <length> graph-col-width;
     out property <bool> hovered: ta.has-hover;
     callback clicked();
+    callback menu-action(string);
 
     height: Geo.row-height;
     background: root.selected ? Theme.accent.with-alpha(0.17) : ta.has-hover ? #ffffff0d : transparent;
@@ -338,8 +340,28 @@ component GraphRowView inherits Rectangle {
         }
     }
 
-    ta := TouchArea {
-        clicked => { root.clicked(); }
+    // Right-click menu: Slint's ContextMenuArea (a native menu on macOS and Windows through
+    // muda; drawn by Slint with the widget style when SLINT_NO_MUDA is set).
+    ContextMenuArea {
+        Menu {
+            MenuItem { title: "Checkout this commit"; activated => { root.menu-action(self.title); } }
+            MenuItem { title: "Create branch here"; activated => { root.menu-action(self.title); } }
+            MenuItem { title: "Cherry-pick commit"; activated => { root.menu-action(self.title); } }
+            Menu {
+                title: "Reset to this commit";
+                MenuItem { title: "Soft"; activated => { root.menu-action("Reset to this commit: Soft"); } }
+                MenuItem { title: "Mixed"; activated => { root.menu-action("Reset to this commit: Mixed"); } }
+                MenuItem { title: "Hard"; activated => { root.menu-action("Reset to this commit: Hard"); } }
+            }
+            MenuItem { title: "Edit commit message"; activated => { root.menu-action(self.title); } }
+            MenuItem { title: "Revert commit"; activated => { root.menu-action(self.title); } }
+            MenuSeparator { }
+            MenuItem { title: "Copy commit SHA"; activated => { root.menu-action(self.title); } }
+            MenuItem { title: "Create tag here"; activated => { root.menu-action(self.title); } }
+        }
+        ta := TouchArea {
+            clicked => { root.clicked(); }
+        }
     }
 }
 
@@ -467,6 +489,7 @@ export component AppWindow inherits Window {
                                 graph-keys.focus();
                                 AppState.select(row.index);
                             }
+                            menu-action(action) => { AppState.menu-action(row.index, action); }
                         }
                     }
                 }

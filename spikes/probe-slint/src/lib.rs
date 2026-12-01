@@ -246,6 +246,17 @@ impl Probe {
             });
         }
 
+        // Context menu choices: recorded in the status line only.
+        {
+            let weak = app.as_weak();
+            state.on_menu_action(move |row, action| {
+                if let Some(app) = weak.upgrade() {
+                    let sha = &snap.sha_hex(row as u32)[..7];
+                    app.global::<AppState>().set_status(format!("{action} ({sha})").into());
+                }
+            });
+        }
+
         Ok(Probe { app, snap, graph })
     }
 }
