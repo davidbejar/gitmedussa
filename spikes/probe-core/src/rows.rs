@@ -7,6 +7,8 @@
 
 use std::ops::Range;
 
+use crate::date::{format_absolute, format_relative};
+use crate::history::{nibble, push_hex};
 use crate::layout::{Edge, WindowBuf};
 use crate::snapshot::{RefChip, Snapshot};
 
@@ -105,8 +107,40 @@ impl<'s> Rows<'s> {
     /// Replaces the contents with the rows in `range` (clamped to the snapshot; an inverted
     /// range is empty), reusing this value's buffers.
     pub fn fill(&mut self, range: Range<u32>, options: &RowOptions) {
-        let _ = (range, options);
-        todo!("Rows::fill")
+        let snap = self.snap;
+        let end = range.end.min(snap.row_count());
+        let start = range.start.min(end);
+        self.first = start;
+        self.text.clear();
+        self.meta.clear();
+        self.chips.clear();
+        snap.layout.window_into(&snap.graph, start..end, &mut self.window);
+        self.max_width = self.window.rows.iter().map(|r| r.width).max().unwrap_or(0);
+        let now = options.now.unwrap_or(snap.reference_time);
+        for row in start..end {
+            let sha = self.text.len();
+            push_hex(&mut self.text, &snap.id(row)[..SHORT_SHA_LEN.div_ceil(2)]);
+            self.text.truncate(sha + SHORT_SHA_LEN);
+            let date_start = self.text.len();
+            match options.date_style {
+                DateStyle::Relative => format_relative(&mut self.text, snap.author_time(row), now),
+                DateStyle::Absolute => {
+                    format_absolute(&mut self.text, snap.author_time(row), snap.author_tz_minutes(row))
+                }
+            }
+            let date_end = self.text.len();
+            let chip_start = self.chips.len();
+            for i in snap.chip_range(row) {
+                self.chips.push(snap.chip(i));
+            }
+            self.meta.push(RowText {
+                sha: sha as u32,
+                date_start: date_start as u32,
+                date_end: date_end as u32,
+                chip_start: chip_start as u32,
+                chip_end: self.chips.len() as u32,
+            });
+        }
     }
 
     /// Number of rows in the window.
@@ -131,8 +165,27 @@ impl<'s> Rows<'s> {
 
     /// Row `i` of the window (`0..len()`), not the absolute row number.
     pub fn get(&self, i: usize) -> Row<'_> {
-        let _ = i;
-        todo!("Rows::get")
+        let m = self.meta[i];
+        let w = self.window.rows[i];
+        let row = self.first + i as u32;
+        let snap = self.snap;
+        let author = snap.author_of(row);
+        Row {
+            index: row,
+            short_sha: &self.text[m.sha as usize..m.sha as usize + SHORT_SHA_LEN],
+            subject: snap.subject(row),
+            author_name: snap.author_name(author),
+            author_email: snap.author_email(author),
+            author_initials: snap.author_initials(author),
+            avatar_color: snap.avatar_color(author),
+            date: &self.text[m.date_start as usize..m.date_end as usize],
+            refs: &self.chips[m.chip_start as usize..m.chip_end as usize],
+            node_lane: w.node_lane,
+            node_color: w.node_color,
+            is_merge: w.is_merge,
+            width: w.width,
+            edges: self.window.edges_of(i),
+        }
     }
 
     /// All rows of the window in order.
@@ -162,8 +215,20 @@ impl Snapshot {
     /// Returns `None` for an empty, too long or non-hex prefix, or when nothing matches.
     /// A linear scan: about a millisecond at 100,000 commits.
     pub fn find_by_sha_prefix(&self, prefix: &str) -> Option<u32> {
-        let _ = prefix;
-        todo!("find_by_sha_prefix")
+        let p = prefix.as_bytes();
+        if p.is_empty() || p.len() > self.hash_len() * 2 {
+            return None;
+        }
+        let full = p.len() / 2;
+        let mut bytes = [0u8; 32];
+        for (i, pair) in p.chunks_exact(2).enumerate() {
+            bytes[i] = (nibble(pair[0])? << 4) | nibble(pair[1])?;
+        }
+        let half = if p.len() % 2 == 1 { Some(nibble(p[p.len() - 1])?) } else { None };
+        (0..self.row_count()).find(|&row| {
+            let id = self.id(row);
+            id[..full] == bytes[..full] && half.is_none_or(|h| id[full] >> 4 == h)
+        })
     }
 }
 
@@ -284,9 +349,11 @@ mod tests {
         let s = sample();
         let full = id(2).to_hex();
         assert_eq!(s.find_by_sha_prefix(&full), Some(2));
-        assert_eq!(s.find_by_sha_prefix(&full[..7]), Some(2));
-        assert_eq!(s.find_by_sha_prefix(&full[..7].to_uppercase()), Some(2));
-        assert_eq!(s.find_by_sha_prefix(&full[..5]), Some(2));
+        // The test ids are "0000000<row>" followed by more digits, so 8 digits are unique.
+        assert_eq!(s.find_by_sha_prefix(&full[..8]), Some(2));
+        assert_eq!(s.find_by_sha_prefix(&full[..9]), Some(2)); // odd length
+        assert_eq!(s.find_by_sha_prefix(&full.to_uppercase()), Some(2));
+        // An ambiguous prefix gives the topmost match.
         assert_eq!(s.find_by_sha_prefix("0000000"), Some(0));
         // Ids start with the row number in hex: "00000003...".
         assert_eq!(s.find_by_sha_prefix("00000003"), Some(3));
