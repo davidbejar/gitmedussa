@@ -156,8 +156,39 @@ impl SnapshotBuilder {
 
     /// Adds the next commit in walk order. A commit id seen before is ignored.
     pub fn push(&mut self, record: CommitRecord) {
-        let _ = record;
-        todo!("SnapshotBuilder::push")
+        if self.index.contains_key(&record.id) {
+            return;
+        }
+        let row = self.ids.len() as u32;
+        if let Some(first) = self.ids.first() {
+            assert_eq!(first.as_bytes().len(), record.id.as_bytes().len(), "mixed object id lengths");
+        }
+        self.index.insert(record.id, row);
+        self.ids.push(record.id);
+        if self.parent_start.is_empty() {
+            self.parent_start.push(0);
+            self.subject_start.push(0);
+        }
+        self.parent_ids.extend_from_slice(&record.parents);
+        self.parent_start.push(self.parent_ids.len() as u32);
+        let key = (record.author_name, record.author_email);
+        let author = match self.authors.get(&key) {
+            Some(&a) => a,
+            None => {
+                let a = self.author_list.len() as u32;
+                self.author_list.push(key.clone());
+                self.authors.insert(key, a);
+                a
+            }
+        };
+        self.author_of.push(author);
+        self.time.push(record.author_time);
+        self.tz.push(record.author_tz_minutes);
+        self.subjects.push_str(&record.subject);
+        self.subject_start.push(self.subjects.len() as u32);
+        for r in record.refs {
+            self.refs.push((row, r));
+        }
     }
 
     /// Number of commits pushed so far.
@@ -174,9 +205,163 @@ impl SnapshotBuilder {
     /// every `interval` rows. Parents that are not part of the walk (shallow history, or refs
     /// outside the walked set) are dropped and counted in [`Snapshot::dropped_parents`].
     pub fn finish(self, interval: u32) -> Snapshot {
-        let _ = interval;
-        todo!("SnapshotBuilder::finish")
+        let n = self.ids.len();
+        let hash_len = self.ids.first().map(|i| i.as_bytes().len()).unwrap_or(20) as u8;
+        let mut ids = Vec::with_capacity(n * hash_len as usize);
+        for id in &self.ids {
+            ids.extend_from_slice(id.as_bytes());
+        }
+
+        let mut graph = Graph::from_lists(&[]);
+        let mut dropped = 0u32;
+        let mut rows: Vec<u32> = Vec::new();
+        for row in 0..n {
+            rows.clear();
+            let ps = &self.parent_ids[self.parent_start[row] as usize..self.parent_start[row + 1] as usize];
+            for p in ps {
+                match self.index.get(p) {
+                    Some(&pr) if pr as usize > row => rows.push(pr),
+                    _ => dropped += 1,
+                }
+            }
+            graph.push_row(&rows);
+        }
+
+        let mut author_start = vec![0u32];
+        let mut author_text = String::new();
+        for (name, email) in &self.author_list {
+            author_text.push_str(name);
+            author_start.push(author_text.len() as u32);
+            author_text.push_str(email);
+            author_start.push(author_text.len() as u32);
+        }
+
+        let mut chip_row = Vec::new();
+        let mut chip_kind = Vec::new();
+        let mut chip_flags = Vec::new();
+        let mut chip_name_start = vec![0u32];
+        let mut chip_names = String::new();
+        let mut i = 0;
+        while i < self.refs.len() {
+            let row = self.refs[i].0;
+            let mut j = i;
+            while j < self.refs.len() && self.refs[j].0 == row {
+                j += 1;
+            }
+            for (kind, flags, name) in chips_for_row(self.refs[i..j].iter().map(|(_, r)| r)) {
+                chip_row.push(row);
+                chip_kind.push(kind as u8);
+                chip_flags.push(flags);
+                chip_names.push_str(&name);
+                chip_name_start.push(chip_names.len() as u32);
+            }
+            i = j;
+        }
+
+        let layout = Layout::compute(&graph, interval);
+        let reference_time = self.time.iter().copied().max().unwrap_or(0);
+        let mut subject_start = self.subject_start;
+        if subject_start.is_empty() {
+            subject_start.push(0);
+        }
+        let mut snap = Snapshot {
+            hash_len,
+            ids,
+            graph,
+            author_of: self.author_of,
+            time: self.time,
+            tz: self.tz,
+            subject_start,
+            subjects: self.subjects,
+            author_start,
+            author_text,
+            chip_row,
+            chip_kind,
+            chip_flags,
+            chip_name_start,
+            chip_names,
+            layout,
+            reference_time,
+            dropped_parents: dropped,
+            initials_start: Vec::new(),
+            initials: String::new(),
+            avatar: Vec::new(),
+        };
+        snap.derive();
+        snap.shrink();
+        snap
     }
+}
+
+/// Turns the refs of one commit into ordered chips `(kind, flags, name)`.
+fn chips_for_row<'a>(refs: impl Iterator<Item = &'a crate::history::RefName>) -> Vec<(ChipKind, u8, String)> {
+    let mut head = false;
+    let mut locals: Vec<(String, u8)> = Vec::new();
+    let mut remotes: Vec<String> = Vec::new();
+    let mut tags: Vec<String> = Vec::new();
+    for r in refs {
+        match r.kind {
+            RefKind::DetachedHead => head = true,
+            RefKind::LocalBranch => locals.push((r.name.clone(), if r.is_head { FLAG_HEAD } else { 0 })),
+            RefKind::RemoteBranch => remotes.push(r.name.clone()),
+            RefKind::Tag => tags.push(r.name.clone()),
+        }
+    }
+    remotes.retain(|remote| {
+        let short = remote.split_once('/').map(|(_, b)| b).unwrap_or(remote);
+        match locals.iter_mut().find(|(name, _)| name == short) {
+            Some(local) => {
+                local.1 |= FLAG_ON_REMOTE;
+                false
+            }
+            None => true,
+        }
+    });
+    locals.sort_by(|a, b| (b.1 & FLAG_HEAD).cmp(&(a.1 & FLAG_HEAD)).then_with(|| a.0.cmp(&b.0)));
+    locals.dedup_by(|a, b| a.0 == b.0);
+    remotes.sort();
+    remotes.dedup();
+    tags.sort();
+    tags.dedup();
+    let mut out = Vec::new();
+    if head {
+        out.push((ChipKind::Head, 0, "HEAD".to_string()));
+    }
+    out.extend(locals.into_iter().map(|(n, f)| (ChipKind::Branch, f, n)));
+    out.extend(remotes.into_iter().map(|n| (ChipKind::Remote, 0, n)));
+    out.extend(tags.into_iter().map(|n| (ChipKind::Tag, 0, n)));
+    out
+}
+
+/// Avatar initials: first letters of the first and last words, upper-cased; one letter for a
+/// single word; `?` for an empty name.
+fn initials_of(name: &str) -> String {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    let mut out = String::new();
+    let mut push_first = |w: &str| {
+        if let Some(c) = w.chars().next() {
+            out.extend(c.to_uppercase());
+        }
+    };
+    match words.len() {
+        0 => return "?".to_string(),
+        1 => push_first(words[0]),
+        _ => {
+            push_first(words[0]);
+            push_first(words[words.len() - 1]);
+        }
+    }
+    out
+}
+
+/// Avatar colour from the email: FNV-1a over the ASCII-lowercased bytes, modulo the palette.
+fn avatar_of(email: &str) -> u8 {
+    let mut h: u32 = 0x811C_9DC5;
+    for b in email.bytes() {
+        h ^= b.to_ascii_lowercase() as u32;
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    (h % AVATAR_COLORS as u32) as u8
 }
 
 impl Snapshot {
@@ -271,9 +456,7 @@ impl Snapshot {
     /// Ref chips of `row`, in display order: detached HEAD, checked-out branch, other local
     /// branches, remote branches, tags; by name within a kind.
     pub fn chips(&self, row: u32) -> impl Iterator<Item = RefChip<'_>> + '_ {
-        let a = self.chip_row.partition_point(|&r| r < row);
-        let b = self.chip_row.partition_point(|&r| r <= row);
-        (a..b).map(move |i| self.chip(i))
+        self.chip_range(row).map(move |i| self.chip(i))
     }
 
     pub(crate) fn chip_range(&self, row: u32) -> std::ops::Range<usize> {
@@ -353,7 +536,58 @@ impl Snapshot {
 
     /// Serialises the snapshot to bytes in the file format.
     pub fn to_bytes(&self) -> Vec<u8> {
-        todo!("Snapshot::to_bytes")
+        let n = self.row_count() as usize;
+        let (cp_start, cp_slots) = self.layout.checkpoint_parts();
+        let mut out = Vec::with_capacity(HEADER_LEN + self.heap_bytes());
+        out.extend_from_slice(&MAGIC);
+        out.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+        out.extend_from_slice(&[self.hash_len, 0, 0, 0]);
+        for v in [
+            n as u32,
+            self.graph.parent_rows().len() as u32,
+            self.author_count(),
+            self.chip_row.len() as u32,
+            self.subjects.len() as u32,
+            self.author_text.len() as u32,
+            self.chip_names.len() as u32,
+            self.layout.interval(),
+            cp_slots.len() as u32,
+        ] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend_from_slice(&self.layout.width().to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&self.layout.width_sum().to_le_bytes());
+        out.extend_from_slice(&self.reference_time.to_le_bytes());
+        out.extend_from_slice(&self.dropped_parents.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        debug_assert_eq!(out.len(), HEADER_LEN);
+
+        out.extend_from_slice(&self.ids);
+        put_u32s(&mut out, self.graph.offsets());
+        put_u32s(&mut out, self.graph.parent_rows());
+        put_u32s(&mut out, &self.author_of);
+        for v in &self.time {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in &self.tz {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in self.layout.lanes() {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        put_u32s(&mut out, &self.subject_start);
+        out.extend_from_slice(self.subjects.as_bytes());
+        put_u32s(&mut out, &self.author_start);
+        out.extend_from_slice(self.author_text.as_bytes());
+        put_u32s(&mut out, &self.chip_row);
+        out.extend_from_slice(&self.chip_kind);
+        out.extend_from_slice(&self.chip_flags);
+        put_u32s(&mut out, &self.chip_name_start);
+        out.extend_from_slice(self.chip_names.as_bytes());
+        put_u32s(&mut out, cp_start);
+        put_u32s(&mut out, cp_slots);
+        out
     }
 
     /// Writes the snapshot to `path`.
@@ -363,14 +597,204 @@ impl Snapshot {
 
     /// Parses and fully validates a snapshot from bytes.
     pub fn from_bytes(bytes: &[u8]) -> Result<Snapshot, SnapshotError> {
-        let _ = bytes;
-        todo!("Snapshot::from_bytes")
+        use SnapshotError::Corrupt;
+        let m = bytes.len().min(8);
+        if bytes[..m] != MAGIC[..m] {
+            return Err(SnapshotError::BadMagic);
+        }
+        if bytes.len() < 12 {
+            return Err(SnapshotError::Truncated);
+        }
+        let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+        if version != FORMAT_VERSION {
+            return Err(SnapshotError::UnsupportedVersion(version));
+        }
+        if bytes.len() < HEADER_LEN {
+            return Err(SnapshotError::Truncated);
+        }
+        let h = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as u64;
+        let hash_len = bytes[12];
+        if hash_len != 20 && hash_len != 32 {
+            return Err(Corrupt("object id length"));
+        }
+        let (n, np, na, nc, ns, nat, ncn, interval, ncs) =
+            (h(16), h(20), h(24), h(28), h(32), h(36), h(40), h(44), h(48));
+        if interval == 0 {
+            return Err(Corrupt("checkpoint interval"));
+        }
+        let width = u16::from_le_bytes(bytes[52..54].try_into().unwrap());
+        let width_sum = u64::from_le_bytes(bytes[56..64].try_into().unwrap());
+        let reference_time = i64::from_le_bytes(bytes[64..72].try_into().unwrap());
+        let dropped_parents = h(72) as u32;
+        let ncp = n.div_ceil(interval) + 1;
+        let expected = HEADER_LEN as u64
+            + n * hash_len as u64
+            + (n + 1) * 4
+            + np * 4
+            + n * (4 + 8 + 2 + 2)
+            + (n + 1) * 4
+            + ns
+            + (2 * na + 1) * 4
+            + nat
+            + nc * (4 + 1 + 1)
+            + (nc + 1) * 4
+            + ncn
+            + ncp * 4
+            + ncs * 4;
+        if (bytes.len() as u64) < expected {
+            return Err(SnapshotError::Truncated);
+        }
+        if (bytes.len() as u64) > expected {
+            return Err(SnapshotError::TrailingBytes);
+        }
+        let (n, np, na, nc, ns, nat, ncn, ncs) =
+            (n as usize, np as usize, na as usize, nc as usize, ns as usize, nat as usize, ncn as usize, ncs as usize);
+
+        let mut r = Reader { bytes, pos: HEADER_LEN };
+        let ids = r.take(n * hash_len as usize).to_vec();
+        let parent_start = r.u32s(n + 1);
+        let parents = r.u32s(np);
+        let author_of = r.u32s(n);
+        let time: Vec<i64> = r.take(n * 8).chunks_exact(8).map(|c| i64::from_le_bytes(c.try_into().unwrap())).collect();
+        let tz: Vec<i16> = r.take(n * 2).chunks_exact(2).map(|c| i16::from_le_bytes(c.try_into().unwrap())).collect();
+        let lanes: Vec<u16> = r.take(n * 2).chunks_exact(2).map(|c| u16::from_le_bytes(c.try_into().unwrap())).collect();
+        let subject_start = r.u32s(n + 1);
+        let subjects = r.text(ns).ok_or(Corrupt("subject text is not UTF-8"))?;
+        let author_start = r.u32s(2 * na + 1);
+        let author_text = r.text(nat).ok_or(Corrupt("author text is not UTF-8"))?;
+        let chip_row = r.u32s(nc);
+        let chip_kind = r.take(nc).to_vec();
+        let chip_flags = r.take(nc).to_vec();
+        let chip_name_start = r.u32s(nc + 1);
+        let chip_names = r.text(ncn).ok_or(Corrupt("chip names are not UTF-8"))?;
+        let cp_start = r.u32s(ncp as usize);
+        let cp_slots = r.u32s(ncs);
+        debug_assert_eq!(r.pos, bytes.len());
+
+        let graph = Graph::from_parts(parent_start, parents).map_err(|_| Corrupt("parent links"))?;
+        if graph.len() != n {
+            return Err(Corrupt("parent offsets"));
+        }
+        if author_of.iter().any(|&a| a as usize >= na) {
+            return Err(Corrupt("author index out of range"));
+        }
+        check_offsets(&subject_start, &subjects).ok_or(Corrupt("subject offsets"))?;
+        check_offsets(&author_start, &author_text).ok_or(Corrupt("author offsets"))?;
+        check_offsets(&chip_name_start, &chip_names).ok_or(Corrupt("chip name offsets"))?;
+        if chip_row.windows(2).any(|w| w[0] > w[1]) || chip_row.iter().any(|&c| c as usize >= n) {
+            return Err(Corrupt("chip rows"));
+        }
+        if chip_kind.iter().any(|&k| ChipKind::from_u8(k).is_none()) {
+            return Err(Corrupt("chip kind"));
+        }
+        if lanes.iter().any(|&l| l >= width) {
+            return Err(Corrupt("lane outside the stored width"));
+        }
+        let layout = Layout::from_parts(lanes, interval as u32, cp_start, cp_slots, width, width_sum)
+            .ok_or(Corrupt("layout checkpoints"))?;
+
+        let mut snap = Snapshot {
+            hash_len,
+            ids,
+            graph,
+            author_of,
+            time,
+            tz,
+            subject_start,
+            subjects,
+            author_start,
+            author_text,
+            chip_row,
+            chip_kind,
+            chip_flags,
+            chip_name_start,
+            chip_names,
+            layout,
+            reference_time,
+            dropped_parents,
+            initials_start: Vec::new(),
+            initials: String::new(),
+            avatar: Vec::new(),
+        };
+        snap.derive();
+        Ok(snap)
+    }
+
+    /// Computes the fields that are derived rather than stored (initials, avatar colours).
+    fn derive(&mut self) {
+        let na = self.author_count();
+        self.initials_start = Vec::with_capacity(na as usize + 1);
+        self.initials_start.push(0);
+        self.initials.clear();
+        self.avatar = Vec::with_capacity(na as usize);
+        for a in 0..na {
+            let initials = initials_of(self.author_name(a));
+            let avatar = avatar_of(self.author_email(a));
+            self.initials.push_str(&initials);
+            self.initials_start.push(self.initials.len() as u32);
+            self.avatar.push(avatar);
+        }
+    }
+
+    fn shrink(&mut self) {
+        self.ids.shrink_to_fit();
+        self.author_of.shrink_to_fit();
+        self.time.shrink_to_fit();
+        self.tz.shrink_to_fit();
+        self.subject_start.shrink_to_fit();
+        self.subjects.shrink_to_fit();
+        self.author_start.shrink_to_fit();
+        self.author_text.shrink_to_fit();
+        self.chip_row.shrink_to_fit();
+        self.chip_kind.shrink_to_fit();
+        self.chip_flags.shrink_to_fit();
+        self.chip_name_start.shrink_to_fit();
+        self.chip_names.shrink_to_fit();
+        self.initials.shrink_to_fit();
     }
 
     /// Loads a snapshot file with one read, then decodes and validates it.
     pub fn load(path: impl AsRef<Path>) -> Result<Snapshot, SnapshotError> {
         let bytes = std::fs::read(path)?;
         Snapshot::from_bytes(&bytes)
+    }
+}
+
+fn put_u32s(out: &mut Vec<u8>, values: &[u32]) {
+    for v in values {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+}
+
+/// Offsets must start at 0, never decrease, end at the text length and fall on char boundaries.
+fn check_offsets(offsets: &[u32], text: &str) -> Option<()> {
+    if offsets.first() != Some(&0) || *offsets.last()? as usize != text.len() {
+        return None;
+    }
+    if offsets.windows(2).any(|w| w[0] > w[1]) || offsets.iter().any(|&o| !text.is_char_boundary(o as usize)) {
+        return None;
+    }
+    Some(())
+}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, len: usize) -> &'a [u8] {
+        let s = &self.bytes[self.pos..self.pos + len];
+        self.pos += len;
+        s
+    }
+
+    fn u32s(&mut self, count: usize) -> Vec<u32> {
+        self.take(count * 4).chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect()
+    }
+
+    fn text(&mut self, len: usize) -> Option<String> {
+        std::str::from_utf8(self.take(len)).ok().map(str::to_string)
     }
 }
 

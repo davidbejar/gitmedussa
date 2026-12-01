@@ -383,6 +383,11 @@ impl Layout {
         }
     }
 
+    /// Sum of all row widths (for the mean width).
+    pub fn width_sum(&self) -> u64 {
+        self.width_sum
+    }
+
     /// Checkpoint interval in rows.
     pub fn interval(&self) -> u32 {
         self.interval
