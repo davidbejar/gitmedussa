@@ -101,7 +101,7 @@ try {
 if ($arch -eq 'amd64') { $arch = 'x64' }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmm'
 $prefix = 'windows-' + $arch
-if ($Cold) { $prefix = $prefix + '-cold' }
+if ($Cold) { $prefix = $prefix + '-cold' } elseif ($Quick) { $prefix = $prefix + '-quick' }
 $resName = $prefix + '-' + $stamp
 $resDir = Join-Path (Join-Path $here 'results') $resName
 $runsDir = Join-Path $resDir 'runs'

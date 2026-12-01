@@ -137,7 +137,7 @@ SNAP_TOPO="$CACHE/probe-100k-topo.snap"
 DIFF="$CACHE/probe-20k.diff"
 
 STAMP=$(date +%Y%m%d-%H%M)
-if [ $COLD -eq 1 ]; then RESNAME="mac-cold-$STAMP"; else RESNAME="mac-$STAMP"; fi
+if [ $COLD -eq 1 ]; then RESNAME="mac-cold-$STAMP"; elif [ $QUICK -eq 1 ]; then RESNAME="mac-quick-$STAMP"; else RESNAME="mac-$STAMP"; fi
 RES="$OUT_ROOT/$RESNAME"
 RUNS="$RES/runs"
 MANIFEST="$RES/manifest.jsonl"
@@ -168,6 +168,7 @@ caffeinate -dimu -t $((EST + 1200)) >/dev/null 2>&1 &
 CAFF_PID=$!
 cleanup() { kill "$CAFF_PID" 2>/dev/null; }
 trap cleanup EXIT
+trap 'kill $(jobs -p) 2>/dev/null; cleanup; echo; echo "Interrupted."; exit 130' INT TERM
 
 # ------------------------------------------------------------------------------------------
 # Build.
