@@ -211,6 +211,57 @@ class PassMarks(unittest.TestCase):
         r = self.make([e])
         self.assertEqual(r["sets"][0]["scenarios"]["select-walk"]["valid_runs"], 1)
 
+    def test_one_refresh_rate_for_the_folder_and_implausible_values_ignored(self):
+        # GPUI reports 120 Hz, Slint reports null; machine.json says an implausible 1 Hz.
+        g = self.scroll(1, frames(2400))
+        sl = dict(self.scroll(1, frames(2400)), toolkit="slint")
+        sl["result"] = dict(sl["result"], toolkit="slint", refresh_hz=None, frames_expected=None)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        lines = []
+        for e in (g, sl):
+            e = dict(e)
+            res = e.pop("result")
+            e["file"] = write_run(tmp.name, "r%d.json" % len(lines), **res)
+            lines.append(json.dumps(e))
+        with open(os.path.join(tmp.name, "manifest.jsonl"), "w") as f:
+            f.write("\n".join(lines) + "\n")
+        with open(os.path.join(tmp.name, "machine.json"), "w") as f:
+            json.dump({"kind": "windows", "display_refresh_hz": 1}, f)
+        r = a.analyse_dir(tmp.name)
+        self.assertEqual(r["refresh_hz_used"], 120.0)
+        for s in r["sets"]:
+            run = s["scenarios"]["scroll"]["runs"][0]
+            self.assertEqual(run["refresh_hz"], 120.0)
+            self.assertAlmostEqual(run["slots_on_time_pct"], 100.0)
+
+    def test_implausible_machine_refresh_is_unknown(self):
+        self.assertIsNone(a.plausible_hz(1))
+        self.assertIsNone(a.plausible_hz(None))
+        self.assertIsNone(a.plausible_hz(100000))
+        self.assertEqual(a.plausible_hz("59.94"), 59.94)
+        hz, src = a.folder_refresh([{"result": {"refresh_hz": None}}], {"display_refresh_hz": 1})
+        self.assertIsNone(hz)
+        hz, src = a.folder_refresh([{"result": {}}], {"display_refresh_hz": 144})
+        self.assertEqual((hz, src), (144.0, "machine.json"))
+
+    def test_render_start_series_is_shown_beside_the_primary_one(self):
+        e = self.scroll(1, frames(2400, slow=144), render_start_ms=frames(2400))
+        r = self.make([e])
+        row = self.marks(r)["95% of scroll frames within one screen refresh"]
+        self.assertEqual(row["verdict"], "FAIL")
+        self.assertIn("render-start series", row["also"])
+        self.assertIn("100.00", row["also"])
+
+    def test_pre_swap_start_up_alternative(self):
+        e = {"toolkit": "slint", "variant": "default", "scenario": "startup", "index": 1,
+             "result": {"toolkit": "slint", "scenario": "startup", "first_rows_ms": 560.0,
+                        "first_rows_after_rendering_ms": 390.0, "first_rows_since_launch_ms": 570.0}}
+        r = self.make([e])
+        row = self.marks(r, "slint")["First drawn rows under 300 ms, warm"]
+        self.assertEqual(row["verdict"], "FAIL")
+        self.assertIn("400 ms if taken before the buffer swap", row["also"])
+
     def test_no_winner_words(self):
         r = self.make([self.scroll(1, frames(2400))])
         text = a.render_markdown(r).lower()

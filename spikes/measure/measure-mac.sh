@@ -139,6 +139,7 @@ DIFF="$CACHE/probe-20k.diff"
 STAMP=$(date +%Y%m%d-%H%M)
 if [ $COLD -eq 1 ]; then RESNAME="mac-cold-$STAMP"; elif [ $QUICK -eq 1 ]; then RESNAME="mac-quick-$STAMP"; else RESNAME="mac-$STAMP"; fi
 RES="$OUT_ROOT/$RESNAME"
+n=1; while [ -e "$RES" ]; do n=$((n + 1)); RES="$OUT_ROOT/$RESNAME-$n"; done  # never reuse a folder
 RUNS="$RES/runs"
 MANIFEST="$RES/manifest.jsonl"
 

@@ -34,13 +34,23 @@
 
 .PARAMETER Yes
   Do not wait for Enter before starting (for unattended runs).
+
+.PARAMETER Only
+  Run only these scenarios (startup, scroll, scroll-trivial, scroll-stream, diff-scroll,
+  select-walk, scroll-topo, idle, scroll-300s). For re-running one scenario or for testing.
+
+.PARAMETER LongSeconds
+  Length of the long run in seconds (default 300). For testing the sampling path only: the memory
+  samples are then taken at 15 s and LongSeconds - 15 s.
 #>
 param(
     [switch]$Quick,
     [switch]$Cold,
     [ValidateSet('gpui', 'slint')][string]$First = 'gpui',
     [switch]$SkipGit,
-    [switch]$Yes
+    [switch]$Yes,
+    [string[]]$Only = @(),
+    [int]$LongSeconds = 300
 )
 
 $ErrorActionPreference = 'Stop'
@@ -104,6 +114,8 @@ $prefix = 'windows-' + $arch
 if ($Cold) { $prefix = $prefix + '-cold' } elseif ($Quick) { $prefix = $prefix + '-quick' }
 $resName = $prefix + '-' + $stamp
 $resDir = Join-Path (Join-Path $here 'results') $resName
+$n = 1
+while (Test-Path $resDir) { $n++; $resName = $prefix + '-' + $stamp + '-' + $n; $resDir = Join-Path (Join-Path $here 'results') $resName }
 $runsDir = Join-Path $resDir 'runs'
 New-Item -ItemType Directory -Force -Path $runsDir | Out-Null
 $manifest = Join-Path $resDir 'manifest.jsonl'
@@ -199,9 +211,14 @@ if ($Cold) {
     $plan += , @('select-walk', 'select-walk', @(), $(if ($q) { 1 } else { 3 }), 8, 'date', @(), $true)
     $plan += , @('scroll-topo', 'scroll', @('--seconds', $scrollSeconds), $(if ($q) { 1 } else { 2 }), ($scrollSeconds + 3), 'topo', @(), $true)
     $plan += , @('idle', 'idle', @('--seconds', $idleSeconds), $(if ($q) { 1 } else { 3 }), ($idleSeconds + 3), 'date', @($idleSample), $false)
-    if (-not $q) {
-        $plan += , @('scroll-300s', 'scroll', @('--seconds', 300), 1, 303, 'date', @(15, 285), $true)
+    if ((-not $q) -or ($Only -contains 'scroll-300s')) {
+        $plan += , @('scroll-300s', 'scroll', @('--seconds', $LongSeconds), 1, ($LongSeconds + 3), 'date', @(15, ($LongSeconds - 15)), $true)
     }
+}
+if ($Only.Count -gt 0) {
+    $filtered = @()
+    foreach ($s in $plan) { if ($Only -contains $s[0]) { $filtered += , $s } }
+    $plan = $filtered
 }
 $pause = 3
 $secs = 0
@@ -229,6 +246,10 @@ Write-Host 'screen, keep the display on, close other programs, and do not put an
 if ($isVm) { Write-Host 'In the virtual machine: keep its window visible and the VM display awake.' }
 Write-Host ''
 if (-not $Yes) { [void](Read-Host 'Press Enter to start (Ctrl+C to cancel)') }
+
+# Written now and rewritten at the end, so that a failure later still leaves it behind.
+$machineFile = Join-Path $resDir 'machine.json'
+[System.IO.File]::WriteAllText($machineFile, (ConvertTo-Json -InputObject $machine -Depth 6), $utf8)
 
 # ---------------------------------------------------------------------------------------------
 # 5. Helpers.
@@ -414,6 +435,8 @@ $phaseName = if ($Cold) { 'cold' } else { 'main' }
 $order = @('gpui', 'slint')
 if ($First -eq 'slint') { $order = @('slint', 'gpui') }
 $anyUsable = $usable['gpui'] -or $usable['slint']
+$runError = $null
+try {
 if (-not $anyUsable) {
     Write-Host ''
     Write-Host 'Neither probe could open a window on this machine. No measurements were taken.' -ForegroundColor Red
@@ -431,6 +454,11 @@ if (-not $anyUsable) {
             }
         }
     }
+}
+} catch {
+    $runError = [string]$_.Exception.Message
+    Write-Host ('ERROR during the run plan: ' + $runError) -ForegroundColor Red
+    Write-Host 'The results so far are kept and will be zipped.' -ForegroundColor Red
 }
 $loadEnd = Get-CpuLoad
 
@@ -482,11 +510,16 @@ if ($Cold) {
 $machine['cpu_load_percent_end'] = $loadEnd
 $machine['git_cost'] = $gitStatus
 $machine['probes_usable'] = @{ gpui = $usable['gpui']; slint = $usable['slint'] }
-[System.IO.File]::WriteAllText((Join-Path $resDir 'machine.json'), (ConvertTo-Json -InputObject $machine -Depth 6), $utf8)
+$machine['run_error'] = $runError
+try { [System.IO.File]::WriteAllText($machineFile, (ConvertTo-Json -InputObject $machine -Depth 6), $utf8) } catch { Write-Host ('cannot rewrite machine.json: ' + $_.Exception.Message) -ForegroundColor Red }
 
 $zip = Join-Path $here ($resName + '.zip')
-if (Test-Path $zip) { Remove-Item -Force $zip }
-Compress-Archive -Path $resDir -DestinationPath $zip -Force
+try {
+    if (Test-Path $zip) { Remove-Item -Force $zip }
+    Compress-Archive -Path $resDir -DestinationPath $zip -Force
+} catch {
+    Write-Host ('cannot create the zip: ' + $_.Exception.Message + ' - zip the folder ' + $resDir + ' by hand') -ForegroundColor Red
+}
 
 Write-Host ''
 Write-Host '--------------------------------------------------------------------------'

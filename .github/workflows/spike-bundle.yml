@@ -114,6 +114,10 @@ jobs:
           Set-Location $dst
           powershell -NoProfile -ExecutionPolicy Bypass -File .\measure-windows.ps1 -Quick -Yes 2>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'smoke-out\smoke.log')
           Write-Host ('script exit code: ' + $LASTEXITCODE)
+          # The two-sample memory path of the long run, shortened to 40 s (does nothing useful if the
+          # probes cannot open a window here).
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\measure-windows.ps1 -Quick -Yes -SkipGit -Only scroll-300s -LongSeconds 40 2>&1 | Tee-Object -Append -FilePath (Join-Path $env:GITHUB_WORKSPACE 'smoke-out\smoke.log')
+          Write-Host ('second script exit code: ' + $LASTEXITCODE)
           if (Test-Path (Join-Path $dst 'results')) { Copy-Item -Recurse (Join-Path $dst 'results') (Join-Path $env:GITHUB_WORKSPACE 'smoke-out\results') }
           Get-ChildItem $dst -Filter *.zip | ForEach-Object { Copy-Item $_.FullName (Join-Path $env:GITHUB_WORKSPACE 'smoke-out') }
       - uses: actions/upload-artifact@v4
@@ -133,3 +137,19 @@ jobs:
             exit 1
           fi
           grep -h -E "CANNOT RUN|could not open|ok  |DISCARD|GAVE UP|Git cost|NOT FOUND" smoke-out/smoke.log || true
+      # analyze.py on the Windows-format result folders of the smoke test (a cross-check of the
+      # PowerShell manifest format against the analysis; not official data).
+      - name: Run analyze.py on the smoke results
+        if: always()
+        run: |
+          if ls smoke-out/results/*/machine.json >/dev/null 2>&1; then
+            python spikes/measure/analyze.py --no-write smoke-out/results/* | tee smoke-out/analyze-output.md | head -150
+          else
+            echo "no smoke results to analyse"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-analysis-windows-${{ matrix.arch }}
+          path: smoke-out/analyze-output.md
+          if-no-files-found: ignore

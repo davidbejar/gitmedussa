@@ -521,7 +521,11 @@ the other probe was compiling. They are not comparable and are superseded by the
   vertical blank depends on the renderer and platform and was not established; neither point is the
   moment the pixels reach the screen.
 - **`first_rows_ms`** is stamped by the same kind of timer (after the swap) instead of in the
-  notification; the old value is `first_rows_after_rendering_ms`. **`--launch-epoch-ms <n>`**
+  notification; the old value is `first_rows_after_rendering_ms`. **This moves the start-up figure
+  of the default renderer by 170 to 190 ms** (validation runs on the Mac, not official: 567 ms
+  against 394 ms; the first swap of femtovg on macOS is slow). With Skia and femtovg-wgpu the shift
+  is 7 to 13 ms. The harness uses the after-swap figure for the pass mark and prints the other as
+  an alternative. **`--launch-epoch-ms <n>`**
   adds `launch_epoch_ms`, `first_rows_epoch_ms` and `first_rows_since_launch_ms` (wall clock at
   first rows minus the launcher's epoch).
 - **`--trivial-rows`**: `AppState.trivial-rows` makes `GraphRowView` draw one `Text` ("Trivial row")

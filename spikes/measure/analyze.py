@@ -52,6 +52,7 @@ FRAME_SCENARIOS = [
     "scroll-300s",
 ]
 SKIP_FILES = {"machine.json", "summary.json", "git-cost.json"}
+PLAUSIBLE_HZ = (20.0, 500.0)  # a refresh rate outside this range is treated as unknown
 
 
 # ---------------------------------------------------------------------------------------------
@@ -239,7 +240,34 @@ def pick_sample(samples, target_s, tolerance_s=6.0, label=None):
     return best
 
 
-def analyse_run(entry, machine):
+def plausible_hz(v):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return None
+    return v if PLAUSIBLE_HZ[0] <= v <= PLAUSIBLE_HZ[1] else None
+
+
+def folder_refresh(entries, machine):
+    """ONE refresh rate for the whole results folder, so that both toolkits are scored against the
+    same period: the most common plausible value the probes reported, else the plausible value in
+    machine.json, else None (each run then estimates its own and is flagged)."""
+    counts = {}
+    for e in entries:
+        res = e.get("result") or {}
+        hz = plausible_hz(res.get("refresh_hz"))
+        if hz:
+            key = round(hz, 1)
+            counts[key] = counts.get(key, 0) + 1
+    if counts:
+        return max(counts.items(), key=lambda kv: (kv[1], kv[0]))[0], "probes (most common value)"
+    hz = plausible_hz((machine or {}).get("display_refresh_hz"))
+    if hz:
+        return hz, "machine.json"
+    return None, None
+
+
+def analyse_run(entry, machine, folder_hz=None, folder_hz_source=None):
     """All numbers of one launch, recomputed from raw data."""
     res = entry.get("result")
     r = {
@@ -277,6 +305,10 @@ def analyse_run(entry, machine):
         r["warnings"].append("window not the active window in %s frames" % res["frames_window_inactive"])
     r["first_rows_ms"] = res.get("first_rows_ms")
     r["first_rows_since_launch_ms"] = res.get("first_rows_since_launch_ms")
+    ar = res.get("first_rows_after_rendering_ms")
+    if ar is not None and r["first_rows_ms"] is not None and r["first_rows_since_launch_ms"] is not None:
+        # Slint only: the same start-up figure taken before the buffer swap instead of after it.
+        r["first_rows_pre_swap_since_launch_ms"] = r["first_rows_since_launch_ms"] - (r["first_rows_ms"] - ar)
     r["rss_bytes_at_end"] = res.get("rss_bytes_at_end")
     r["peak_rss_bytes"] = res.get("peak_rss_bytes")
     r["window"] = "%sx%s @%sx" % (res.get("window_width"), res.get("window_height"), res.get("scale_factor"))
@@ -287,23 +319,33 @@ def analyse_run(entry, machine):
         if not frames:
             r["reasons"].append("no frame_ms array")
         else:
-            hz = res.get("refresh_hz")
-            source = "probe"
-            if not hz and machine:
-                hz = machine.get("display_refresh_hz")
-                source = "machine.json"
+            probe_hz = plausible_hz(res.get("refresh_hz"))
+            hz = folder_hz
+            source = folder_hz_source
+            if not hz:
+                hz = probe_hz
+                source = "probe (this run only)"
             if not hz:
                 period = statistics.median(frames)
                 source = "estimated from the median interval"
                 hz = 1000.0 / period if period else None
             else:
                 period = 1000.0 / float(hz)
+            if probe_hz and folder_hz and abs(probe_hz - folder_hz) > 0.02 * folder_hz:
+                r["warnings"].append("probe reported %.1f Hz, the folder uses %.1f Hz" % (probe_hz, folder_hz))
             r["refresh_hz"] = hz
             r["refresh_source"] = source
             if source.startswith("estimated"):
                 r["warnings"].append("refresh rate unknown: estimated from the run")
             r.update(frame_stats(frames, period))
+            rs = res.get("render_start_ms")
+            if rs:
+                st = frame_stats(rs, period)
+                r["rs_slots_on_time_pct"] = st["slots_on_time_pct"]
+                r["rs_over_33_ms"] = st["over_33_ms"]
             expected = res.get("frames_expected")
+            if expected is not None and probe_hz and hz and abs(probe_hz - hz) > 0.02 * hz:
+                expected = float(expected) * float(hz) / probe_hz
             if expected is None and r["scenario"] != "select-walk" and source != "estimated from the median interval":
                 seconds = res.get("seconds") or 20.0
                 expected = round(float(seconds) * float(hz))
@@ -353,7 +395,8 @@ def analyse_dir(root):
         except ValueError:
             machine = None
     entries = load_entries(root)
-    runs = [analyse_run(e, machine) for e in entries]
+    folder_hz, folder_src = folder_refresh(entries, machine)
+    runs = [analyse_run(e, machine, folder_hz, folder_src) for e in entries]
     kind = "windows" if os.path.basename(os.path.normpath(root)).startswith("windows") else "mac"
     if machine and machine.get("kind"):
         kind = machine["kind"]
@@ -363,6 +406,8 @@ def analyse_dir(root):
         groups.setdefault(key, []).append(r)
     out = {
         "results_dir": os.path.abspath(root),
+        "refresh_hz_used": folder_hz,
+        "refresh_hz_source": folder_src,
         "kind": kind,
         "machine": machine,
         "has_manifest": bool(entries and entries[0].get("_has_manifest")),
@@ -404,7 +449,7 @@ def summarise_set(toolkit, variant, runs):
             entry["first_rows_ms"] = med_range([x.get("first_rows_ms") for x in v])
             entry["first_rows_since_launch_ms"] = med_range([x.get("first_rows_since_launch_ms") for x in v])
         if name in FRAME_SCENARIOS:
-            for k in ("slots_on_time_pct", "over_33_ms", "p50_ms", "p95_ms", "p99_ms", "max_ms", "intervals"):
+            for k in ("slots_on_time_pct", "over_33_ms", "p50_ms", "p95_ms", "p99_ms", "max_ms", "intervals", "rs_slots_on_time_pct", "rs_over_33_ms"):
                 entry[k] = med_range([x.get(k) for x in v])
         if name == "idle":
             entry["idle_bytes"] = med_range([x.get("idle_bytes") for x in v])
@@ -429,6 +474,7 @@ def pass_marks(s):
     v = valid("startup")
     vals = [x.get("first_rows_since_launch_ms") for x in v if x.get("first_rows_since_launch_ms") is not None]
     inmain = [x.get("first_rows_ms") for x in v if x.get("first_rows_ms") is not None]
+    pre = [x.get("first_rows_pre_swap_since_launch_ms") for x in v if x.get("first_rows_pre_swap_since_launch_ms") is not None]
     if vals:
         mx = max(vals)
         rows.append(
@@ -437,9 +483,10 @@ def pass_marks(s):
                 "reading": "every warm startup run's first_rows_since_launch_ms < 300",
                 "value": "max %.0f ms of %d runs" % (mx, len(vals)),
                 "verdict": verdict(mx < WARM_LIMIT_MS),
-                "also": "median %.0f ms; in-main median %s" % (
+                "also": "median %.0f ms; in-main median %s%s" % (
                     statistics.median(vals),
                     ("%.0f ms" % statistics.median(inmain)) if inmain else "n/a",
+                    ("; max %.0f ms if taken before the buffer swap (Slint only)" % max(pre)) if pre else "",
                 ),
                 "control": "",
             }
@@ -520,6 +567,12 @@ def pass_marks(s):
             return "trivial rows: no run"
         return "trivial rows: " + fmt(vals)
 
+    def rs_text(runs):
+        vals_rs = [x.get("rs_slots_on_time_pct") for x in runs if x.get("rs_slots_on_time_pct") is not None]
+        if not vals_rs:
+            return ""
+        return "; render-start series (secondary): min %.2f %%" % min(vals_rs)
+
     pcts = [x.get("slots_on_time_pct") for x in sv if x.get("slots_on_time_pct") is not None]
     if pcts:
         rows.append(
@@ -528,7 +581,7 @@ def pass_marks(s):
                 "reading": "slots on time %% of every valid scroll run >= 95 (%d runs)" % len(pcts),
                 "value": "min %.2f %%" % min(pcts),
                 "verdict": verdict(min(pcts) >= ON_TIME_LIMIT_PCT),
-                "also": "median %.2f %%, max %.2f %%" % (statistics.median(pcts), max(pcts)),
+                "also": "median %.2f %%, max %.2f %%%s" % (statistics.median(pcts), max(pcts), rs_text(sv)),
                 "control": trivial_text("slots_on_time_pct", lambda v: "min %.2f %%, median %.2f %%" % (min(v), statistics.median(v))),
             }
         )
@@ -543,6 +596,12 @@ def pass_marks(s):
                 "control": trivial_text("slots_on_time_pct", lambda v: "min %.2f %%" % min(v)),
             }
         )
+    def rs_over_text(runs):
+        vals_rs = [x.get("rs_over_33_ms") for x in runs if x.get("rs_over_33_ms") is not None]
+        if not vals_rs:
+            return ""
+        return "; render-start series (secondary), per run: %s" % ", ".join(str(int(c)) for c in vals_rs)
+
     counts = [x.get("over_33_ms") for x in sv if x.get("over_33_ms") is not None]
     if counts:
         rows.append(
@@ -551,7 +610,7 @@ def pass_marks(s):
                 "reading": "zero intervals over 33 ms in every valid scroll run (%d runs)" % len(counts),
                 "value": "per run: %s" % ", ".join(str(int(c)) for c in counts),
                 "verdict": verdict(max(counts) == 0),
-                "also": "worst run %d" % max(counts),
+                "also": "worst run %d%s" % (max(counts), rs_over_text(sv)),
                 "control": trivial_text("over_33_ms", lambda v: "per run: %s" % ", ".join(str(int(c)) for c in v)),
             }
         )
@@ -624,6 +683,9 @@ def render_markdown(result):
         L.append("")
         L.append("No manifest.jsonl: scenarios were inferred from the result files; memory and lock checks are missing.")
     L.append("")
+    if result.get("refresh_hz_used"):
+        L.append("Refresh rate used for both toolkits: %.1f Hz (%s)." % (result["refresh_hz_used"], result["refresh_hz_source"]))
+        L.append("")
     L.append("All figures are recomputed from raw `frame_ms` arrays and the external memory samples. This report does not rank the toolkits or name a winner.")
     L.append("")
     if m:
@@ -669,17 +731,17 @@ def render_markdown(result):
             L.append("")
         frames = [n for n in FRAME_SCENARIOS if n in sc]
         if frames:
-            L.append("| Scenario | valid / discarded | slots on time % | intervals over 33 ms (per run) | p50 ms | p95 ms | p99 ms | max ms | intervals |")
-            L.append("|---|---|---|---|---|---|---|---|---|")
+            L.append("| Scenario | valid / discarded | slots on time % | intervals over 33 ms (per run) | p50 ms | p95 ms | p99 ms | max ms | intervals | slots on time %, render-start series |")
+            L.append("|---|---|---|---|---|---|---|---|---|---|")
             for name in frames:
                 e = sc[name]
                 per_run = ", ".join(str(int(x.get("over_33_ms", 0))) for x in e["runs"]) or "n/a"
                 L.append(
-                    "| %s | %d / %d | %s | %s | %s | %s | %s | %s | %s |"
+                    "| %s | %d / %d | %s | %s | %s | %s | %s | %s | %s | %s |"
                     % (
                         name, e["valid_runs"], e["discarded_runs"], mr_text(e["slots_on_time_pct"], 2), per_run,
                         mr_text(e["p50_ms"], 2), mr_text(e["p95_ms"], 2), mr_text(e["p99_ms"], 2), mr_text(e["max_ms"], 1),
-                        mr_text(e["intervals"], 0),
+                        mr_text(e["intervals"], 0), mr_text(e.get("rs_slots_on_time_pct"), 2),
                     )
                 )
             L.append("")

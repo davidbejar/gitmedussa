@@ -92,9 +92,22 @@ so the point is the nearest each allows:
 
 Both primary points are "after the toolkit finished handing the frame to the OS". Neither is
 the moment the pixels reach the glass, which no application can observe. The slot rule below
-absorbs jitter smaller than half a refresh, so the two are comparable for slot counting; they are
-less comparable for percentiles and for the over-33 ms count, because each includes a different
-amount of main-thread work after presentation. The secondary series let the sensitivity be checked.
+absorbs jitter smaller than half a refresh, but the two points are **not equally pessimistic**:
+in a validation run on the Mac (battery power, not official data) GPUI's `frame_ms` gave slots on
+time 4 to 6 points below its own `render_start_ms` series (88.4 against 92.5, 88.2 against 94.7),
+because its post-present timestamp carries the frame-to-frame variation of main-thread work, while
+Slint's three series (`frame_ms`, `render_start_ms`, `after_rendering_ms`) agreed within about half
+a point. So the primary series are comparable in definition but GPUI's reads lower than its own
+secondary series; `analyze.py` prints the render-start series beside every slot figure and in the
+Alternatives column of the 95 % mark, so the sensitivity is visible and the maintainer can apply
+the other reading.
+
+First rows is stamped at the same two points. For Slint's default renderer (femtovg on OpenGL,
+macOS) the first buffer swap is slow: in the same validation run `first_rows_ms` (after the swap)
+was 170 to 190 ms later than `first_rows_after_rendering_ms` (before it), e.g. 567 against 394 ms;
+with the Skia and femtovg-wgpu renderers the difference was 7 to 13 ms, and for GPUI the paint-to-
+presented gap was 8 to 10 ms. The start-up pass mark uses the after-swap figure (nearer to when
+the user sees rows); the before-swap figure is printed in the Alternatives column.
 
 ### "On time" (one definition, both toolkits, from raw `frame_ms` only)
 
@@ -107,10 +120,13 @@ With the refresh period `T = 1000 / refresh_hz` and one interval `d` from `frame
 - **intervals over 33 ms** = the count of `d > 33`;
 - **p50, p95, p99, max** of the intervals, percentile index `ceil(p * n) - 1` on the sorted values.
 
-`refresh_hz` comes from the probe (the display link on macOS, winit's monitor on Slint). If the
-probe could not report it (`null`), `analyze.py` takes it from `machine.json`, and if that has
-none either, uses the median interval of the run and flags the figure "refresh estimated". Never
-silently 60.
+`refresh_hz` comes from the probes (the display link on macOS, winit's monitor on Slint). One
+value is used for the whole results folder, so both toolkits are scored against the same period:
+the most common plausible value (20 to 500 Hz) the probes reported; if none reported one, the
+plausible value in `machine.json` (a hosted runner that says "1 Hz" is treated as unknown); if
+there is none, each run uses the median of its own intervals and is flagged "refresh rate
+unknown: estimated". Never silently 60. A run whose probe reported a different rate than the
+folder's is flagged.
 
 ### Run validity
 
