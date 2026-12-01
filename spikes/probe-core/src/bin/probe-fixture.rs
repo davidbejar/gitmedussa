@@ -231,7 +231,12 @@ fn ascii_graph(row: &Row<'_>, lanes: usize) -> String {
         }
     }
     put(node * 2, if row.is_merge { b'M' } else { b'*' }, 4, &mut cells);
-    String::from_utf8(cells).unwrap()
+    let mut s = String::from_utf8(cells).unwrap();
+    if node >= lanes {
+        // The node is beyond the drawn lanes: say where it is.
+        s.push_str(&format!(" >{}{node}", if row.is_merge { 'M' } else { '*' }));
+    }
+    s
 }
 
 fn chip_text(row: &Row<'_>) -> String {

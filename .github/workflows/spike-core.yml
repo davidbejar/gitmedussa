@@ -1,0 +1,73 @@
+name: Spike probe core
+
+on:
+  pull_request:
+    paths:
+      - "spikes/probe-core/**"
+      - ".github/workflows/spike-core.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            ext: ""
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: ".exe"
+          - name: windows-arm64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            ext: ".exe"
+    defaults:
+      run:
+        shell: bash
+        working-directory: spikes/probe-core
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain and git
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+          rustup default stable
+          rustc --version
+          cargo --version
+          echo "git found at: $(command -v git)"
+          git --version
+      - name: Test
+        run: cargo test --locked --target ${{ matrix.target }}
+      - name: Build release
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Generate fixtures and measure
+        run: |
+          BIN="target/${{ matrix.target }}/release/probe-fixture${{ matrix.ext }}"
+          REPO="$RUNNER_TEMP/probe-repo-100k"
+          OUT="$GITHUB_WORKSPACE/probe-fixtures"
+          mkdir -p "$OUT"
+          "$BIN" gen-repo "$REPO"
+          git -C "$REPO" rev-parse main develop
+          "$BIN" snapshot "$REPO" -o "$OUT/probe-100k-topo.snap"
+          "$BIN" snapshot "$REPO" -o "$OUT/probe-100k-date.snap" --date-order
+          "$BIN" bench "$REPO" | tee "$OUT/bench-topo.json"
+          "$BIN" bench "$REPO" --date-order | tee "$OUT/bench-date.json"
+          "$BIN" bench "$REPO" --config core.commitGraph=false | tee "$OUT/bench-topo-no-commit-graph.json"
+          "$BIN" gen-diff -o "$OUT/probe-20k.diff"
+          "$BIN" inspect "$OUT/probe-100k-topo.snap" --rows 0..20
+          cd "$OUT"
+          # Identical hashes on every platform mean identical fixtures.
+          sha256sum *.snap *.diff || shasum -a 256 *.snap *.diff
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probe-fixtures-${{ matrix.name }}
+          path: probe-fixtures/
+          if-no-files-found: error
