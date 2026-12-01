@@ -97,6 +97,7 @@ export global AppState {
     callback select(int);
     callback filter-edited(string);
     callback menu-action(int, string);
+    callback graph-width-committed(length);
     // Name of a row for the drop menu: its first ref chip, else its short SHA.
     pure callback row-label(int) -> string;
 }
@@ -719,6 +720,7 @@ export component AppWindow inherits Window {
                     mouse-cursor: col-resize;
                     pointer-event(ev) => {
                         if ev.kind == PointerEventKind.down { self.start-width = AppState.graph-col-width; }
+                        if ev.kind == PointerEventKind.up { AppState.graph-width-committed(AppState.graph-col-width); }
                     }
                     moved => {
                         AppState.graph-col-width = clamp(self.start-width + self.mouse-x - self.pressed-x, 40px, parent.width - Geo.chips-width - 120px);

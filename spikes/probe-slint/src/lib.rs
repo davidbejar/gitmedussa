@@ -27,7 +27,10 @@ fn rgb(c: u32) -> Color {
 
 /// Builds the eight per-colour SVG path strings of one row, exactly per probe_core's edge kinds
 /// (the path logic of `layout()` in the mockup: straight lines and quadratic elbows).
-fn lane_paths(row: &Row, out: &mut [String; 8]) {
+///
+/// Edges that lie entirely right of `cull_x` (the visible width of the graph column) are left
+/// out: the column clips them anyway, and in topological order a row can carry 150 lanes.
+fn lane_paths(row: &Row, out: &mut [String; 8], cull_x: f32) {
     let g = GEOMETRY;
     let lw = g.lane_width as f32;
     let pad = g.pad as f32;
@@ -42,6 +45,9 @@ fn lane_paths(row: &Row, out: &mut [String; 8]) {
     for e in row.edges {
         let s = &mut out[(e.color % 8) as usize];
         let xa = x(e.lane);
+        if xa.min(xn) - lw > cull_x {
+            continue;
+        }
         let _ = match e.kind {
             EdgeKind::Vertical => write!(s, "M{xa} 0V{h}"),
             EdgeKind::TopToNode => write!(s, "M{xn} 0V{c}"),
@@ -68,9 +74,9 @@ fn chip_kind(k: ChipKind) -> i32 {
 }
 
 /// Converts one probe_core row to the Slint struct (the copy Slint's model API requires).
-pub fn graph_row(row: &Row, paths: &mut [String; 8]) -> GraphRow {
+pub fn graph_row(row: &Row, paths: &mut [String; 8], cull_x: f32) -> GraphRow {
     let g = GEOMETRY;
-    lane_paths(row, paths);
+    lane_paths(row, paths, cull_x);
     let node_x = g.pad as f32 + row.node_lane as f32 * g.lane_width as f32 + g.lane_width as f32 / 2.0;
     let chip = |i: usize| row.refs.get(i);
     let shown = row.refs.len().min(2);
@@ -118,6 +124,8 @@ pub struct GraphModel {
     count: Cell<usize>,
     streamed: RefCell<Option<Vec<GraphRow>>>,
     notify: ModelNotify,
+    /// Lanes right of this x are culled (see `lane_paths`); infinite when culling is off.
+    cull_x: Cell<f32>,
     /// Set the first time Slint asks for a row (used to detect the first frame with rows).
     pub first_row_requested: Cell<bool>,
 }
@@ -131,8 +139,23 @@ impl GraphModel {
             count: Cell::new(snap.row_count() as usize),
             streamed: RefCell::new(None),
             notify: ModelNotify::default(),
+            cull_x: Cell::new(if cull_enabled() { 360.0 } else { f32::INFINITY }),
             first_row_requested: Cell::new(false),
         })
+    }
+
+    /// The graph column was resized: rows are rebuilt with the new culling limit.
+    pub fn set_column_width(&self, w: f32) {
+        if cull_enabled() && w != self.cull_x.get() {
+            self.cull_x.set(w);
+            if self.streamed.borrow().is_none() {
+                self.notify.reset();
+            }
+        }
+    }
+
+    pub fn cull_x(&self) -> f32 {
+        self.cull_x.get()
     }
 
     /// Switches to streaming mode with no rows.
@@ -177,7 +200,7 @@ impl Model for GraphModel {
             rows.fill(start..start + WINDOW_ROWS, &RowOptions::default());
         }
         let row = rows.get((i - rows.range().start) as usize);
-        Some(graph_row(&row, &mut self.paths.borrow_mut()))
+        Some(graph_row(&row, &mut self.paths.borrow_mut(), self.cull_x.get()))
     }
 
     fn model_tracker(&self) -> &dyn ModelTracker {
@@ -244,6 +267,11 @@ impl Model for DiffModel {
     }
 }
 
+/// Lane culling is on unless `PROBE_NO_CULL` is set (kept switchable for measurements).
+pub fn cull_enabled() -> bool {
+    std::env::var_os("PROBE_NO_CULL").is_none()
+}
+
 /// All local branch names in the snapshot (from the ref chips), in row order.
 pub fn local_branches(snap: &Snapshot) -> Vec<SharedString> {
     let mut out = Vec::new();
@@ -294,6 +322,12 @@ impl Probe {
                     .collect();
                 branch_model.set_vec(filtered);
             });
+        }
+
+        // Graph column resized with the divider (on release).
+        {
+            let graph = graph.clone();
+            state.on_graph_width_committed(move |w| graph.set_column_width(w));
         }
 
         // Selection and the details panel.

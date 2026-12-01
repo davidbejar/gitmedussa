@@ -93,6 +93,8 @@ struct State {
     fps_shown_idle: bool,
     stream_go: Option<std::sync::mpsc::Sender<()>>,
     timed_out: bool,
+    render_begin: Option<Instant>,
+    render_ms: Vec<f64>,
 }
 
 thread_local! {
@@ -122,6 +124,8 @@ pub fn install(
         fps_shown_idle: false,
         stream_go: None,
         timed_out: false,
+        render_begin: None,
+        render_ms: Vec::with_capacity(4096),
     }));
 
     if stream {
@@ -149,7 +153,19 @@ pub fn install(
                     _ => "other (not OpenGL)",
                 };
             }
+            if let RenderingState::BeforeRendering = rs {
+                st.borrow_mut().render_begin = Some(Instant::now());
+            }
             if let RenderingState::AfterRendering = rs {
+                {
+                    let mut s = st.borrow_mut();
+                    if s.phase == Phase::Running {
+                        if let Some(b) = s.render_begin {
+                            let ms = b.elapsed().as_secs_f64() * 1000.0;
+                            s.render_ms.push(ms);
+                        }
+                    }
+                }
                 on_frame(&weak, &st);
             }
         })
@@ -355,6 +371,7 @@ fn start_stream(app: &AppWindow, graph: &Rc<GraphModel>, st: &Rc<RefCell<State>>
     let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
     st.borrow_mut().stream_go = Some(go_tx);
     let weak = app.as_weak();
+    let cull_x = graph.cull_x();
     std::thread::spawn(move || {
         let mut rows = Rows::new(snap);
         let mut paths: [String; 8] = Default::default();
@@ -371,7 +388,7 @@ fn start_stream(app: &AppWindow, graph: &Rc<GraphModel>, st: &Rc<RefCell<State>>
             }
             let end = (next + STREAM_BATCH).min(total);
             rows.fill(next..end, &RowOptions::default());
-            let batch: Vec<GraphRow> = rows.iter().map(|r| graph_row(&r, &mut paths)).collect();
+            let batch: Vec<GraphRow> = rows.iter().map(|r| graph_row(&r, &mut paths, cull_x)).collect();
             next = end;
             let weak = weak.clone();
             let delivered = end;
@@ -451,6 +468,7 @@ fn finish(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
     field("os", json_str(std::env::consts::OS));
     field("arch", json_str(std::env::consts::ARCH));
     field("scenario", json_str(cfg.scenario.name()));
+    field("lane_culling", (if probe_slint::cull_enabled() { "true" } else { "false" }).into());
     field("snapshot_rows", cfg.snap.row_count().to_string());
     field("rows_in_model_at_end", rows.to_string());
     field("window_width", format!("{}", size.width as f32 / scale));
@@ -482,6 +500,13 @@ fn finish(weak: &slint::Weak<AppWindow>, st: &Rc<RefCell<State>>) {
         field("max_ms", format!("{:.3}", sorted.last().copied().unwrap_or(0.0)));
         field("over_16_7_ms", sorted.iter().filter(|&&v| v > 16.7).count().to_string());
         field("over_33_ms", sorted.iter().filter(|&&v| v > 33.0).count().to_string());
+        // Diagnostic, not a common field: Slint's own scene rendering time per frame
+        // (BeforeRendering to AfterRendering, excluding layout and model work done before).
+        let mut r = s.render_ms.clone();
+        r.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        field("render_p50_ms", format!("{:.3}", percentile(&r, 0.50)));
+        field("render_p95_ms", format!("{:.3}", percentile(&r, 0.95)));
+        field("render_max_ms", format!("{:.3}", r.last().copied().unwrap_or(0.0)));
         let arr: Vec<String> = s.frame_ms.iter().map(|v| format!("{v:.3}")).collect();
         field("frame_ms", format!("[{}]", arr.join(",")));
     }
