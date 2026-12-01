@@ -253,22 +253,82 @@ pub struct Layout {
 impl Layout {
     /// Lays out the whole graph, storing a checkpoint every `interval` rows (`interval` > 0).
     pub fn compute(graph: &Graph, interval: u32) -> Layout {
-        let _ = (graph, interval);
-        todo!("Layout::compute")
+        assert!(interval > 0, "checkpoint interval must be positive");
+        let n = graph.len();
+        let mut layout = Layout {
+            lanes: Vec::with_capacity(n),
+            interval,
+            cp_start: Vec::with_capacity(n / interval as usize + 2),
+            cp_slots: Vec::new(),
+            width: 0,
+            width_sum: 0,
+        };
+        layout.cp_start.push(0);
+        let mut slots: Vec<u32> = Vec::new();
+        for row in 0..n as u32 {
+            if row % interval == 0 {
+                layout.cp_slots.extend_from_slice(&slots);
+                layout.cp_start.push(layout.cp_slots.len() as u32);
+            }
+            let (node, width) = step(&mut slots, row, graph.parents(row), None);
+            layout.lanes.push(node);
+            layout.width = layout.width.max(width);
+            layout.width_sum += width as u64;
+        }
+        layout
     }
 
     /// Lays out every row in one pass from the top, without using checkpoints. Meant for tests
     /// and for checking [`Layout::window_into`]; it allocates per row.
     pub fn full_rows(graph: &Graph) -> Vec<RowLayout> {
-        let _ = graph;
-        todo!("Layout::full_rows")
+        let mut slots: Vec<u32> = Vec::new();
+        (0..graph.len() as u32)
+            .map(|row| {
+                let parents = graph.parents(row);
+                let mut edges = Vec::new();
+                let (node, width) = step(&mut slots, row, parents, Some(&mut edges));
+                RowLayout {
+                    node_lane: node,
+                    node_color: (node % LANE_COLORS) as u8,
+                    is_merge: parents.len() > 1,
+                    width,
+                    edges,
+                }
+            })
+            .collect()
     }
 
     /// Lays out the rows in `range` into `buf`, replaying from the nearest checkpoint. Reuses the
     /// buffer's allocations. `range` is clamped to the graph.
     pub fn window_into(&self, graph: &Graph, range: Range<u32>, buf: &mut WindowBuf) {
-        let _ = (graph, range, buf);
-        todo!("Layout::window_into")
+        buf.rows.clear();
+        buf.edges.clear();
+        let n = self.lanes.len().min(graph.len()) as u32;
+        let end = range.end.min(n);
+        let start = range.start.min(end);
+        if start == end {
+            return;
+        }
+        let k = (start / self.interval) as usize;
+        let cp = &self.cp_slots[self.cp_start[k] as usize..self.cp_start[k + 1] as usize];
+        buf.slots.clear();
+        buf.slots.extend_from_slice(cp);
+        for row in k as u32 * self.interval..start {
+            step(&mut buf.slots, row, graph.parents(row), None);
+        }
+        for row in start..end {
+            let parents = graph.parents(row);
+            let edge_start = buf.edges.len() as u32;
+            let (node, width) = step(&mut buf.slots, row, parents, Some(&mut buf.edges));
+            buf.rows.push(WindowRow {
+                node_lane: node,
+                node_color: (node % LANE_COLORS) as u8,
+                is_merge: parents.len() > 1,
+                width,
+                edge_start,
+                edge_end: buf.edges.len() as u32,
+            });
+        }
     }
 
     /// Convenience form of [`Layout::window_into`] that returns owned rows.
@@ -359,6 +419,71 @@ impl Layout {
     pub fn heap_bytes(&self) -> usize {
         self.lanes.capacity() * 2 + self.cp_start.capacity() * 4 + self.cp_slots.capacity() * 4
     }
+}
+
+/// Lays out one row: updates `slots` (the state between rows) and, when `out` is given, appends
+/// the row's edge segments. Returns the node lane and the row width. This is the only place the
+/// layout rules live; the full pass, the checkpointing pass and window replay all call it, which
+/// is what makes resumed windows identical to a full pass.
+fn step(slots: &mut Vec<u32>, row: u32, parents: &[u32], mut out: Option<&mut Vec<Edge>>) -> (u16, u16) {
+    // 1. Node lane: leftmost slot awaiting this row, else leftmost free slot, else a new one.
+    let node = match slots.iter().position(|&s| s == row) {
+        Some(i) => i,
+        None => slots.iter().position(|&s| s == FREE).unwrap_or(slots.len()),
+    };
+    // 2. Top-side segments, left to right.
+    if let Some(out) = out.as_deref_mut() {
+        for (i, &s) in slots.iter().enumerate() {
+            if s == row {
+                out.push(Edge::new(if i == node { EdgeKind::TopToNode } else { EdgeKind::CurveIn }, i as u16));
+            } else if s != FREE {
+                out.push(Edge::new(EdgeKind::Vertical, i as u16));
+            }
+        }
+    }
+    if node == slots.len() {
+        slots.push(FREE);
+    }
+    // 3. First parent continues in the node's lane; a root frees it.
+    match parents.first() {
+        Some(&p0) => {
+            slots[node] = p0;
+            if let Some(out) = out.as_deref_mut() {
+                out.push(Edge::new(EdgeKind::NodeToBottom, node as u16));
+            }
+        }
+        None => slots[node] = FREE,
+    }
+    // 4. Further parents join the lane already awaiting them, else the leftmost slot that was
+    //    free before this row (slots ending here still hold `row`, so they are not taken).
+    for &p in parents.iter().skip(1) {
+        let lane = match slots.iter().position(|&s| s == p) {
+            Some(j) => j,
+            None => {
+                let j = slots.iter().position(|&s| s == FREE).unwrap_or(slots.len());
+                if j == slots.len() {
+                    slots.push(p);
+                } else {
+                    slots[j] = p;
+                }
+                j
+            }
+        };
+        if let Some(out) = out.as_deref_mut() {
+            out.push(Edge::new(EdgeKind::CurveOut, lane as u16));
+        }
+    }
+    // 5. Lines that ended here free their slots; the vector is kept without trailing free slots.
+    let width = slots.len() as u16;
+    for s in slots.iter_mut() {
+        if *s == row {
+            *s = FREE;
+        }
+    }
+    while slots.last() == Some(&FREE) {
+        slots.pop();
+    }
+    (node as u16, width)
 }
 
 #[cfg(test)]
