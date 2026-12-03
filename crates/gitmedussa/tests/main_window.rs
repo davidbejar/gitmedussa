@@ -33,7 +33,9 @@ fn the_root_view_fills_the_window_with_the_design_background(cx: &mut TestAppCon
     // #16181d: the page background of docs/design/mockup/Main.dc.html.
     let expected = Hsla::from(rgb(0x16181d));
     let (quads, window_size) = cx.update(|window, _| {
-        let scaled = window.viewport_size().map(|side| side.scale(window.scale_factor()));
+        let scaled = window
+            .viewport_size()
+            .map(|side| side.scale(window.scale_factor()));
         (window.painted_quads(), scaled)
     });
     let background = quads

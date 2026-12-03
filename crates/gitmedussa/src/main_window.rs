@@ -1,17 +1,31 @@
 //! The main window.
 
+use crate::theme;
 use gitmedussa_core::PRODUCT_NAME;
 use gpui::{
-    px, size, App, AppContext, Bounds, Context, IntoElement, Render, TitlebarOptions, Window, WindowBounds,
-    WindowHandle, WindowOptions,
+    div, px, size, App, AppContext, Bounds, Context, InteractiveElement, IntoElement,
+    ParentElement, Render, Styled, TitlebarOptions, Window, WindowBounds, WindowHandle,
+    WindowOptions,
 };
 
-/// The window's root view. Empty for now.
+/// The window's root view: the product name on the design background.
 pub struct MainView;
 
 impl Render for MainView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        gpui::div()
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::background())
+            .text_color(theme::text())
+            .text_size(px(32.))
+            .child(
+                div()
+                    .debug_selector(|| "product-name".into())
+                    .child(PRODUCT_NAME),
+            )
     }
 }
 
