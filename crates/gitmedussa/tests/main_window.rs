@@ -1,5 +1,6 @@
 //! Headless tests of the main window, on GPUI's test platform (no window, no GPU).
 
+use gitmedussa_core::PRODUCT_NAME;
 use gpui::{rgb, Hsla, TestAppContext, VisualTestContext};
 
 #[gpui::test]
@@ -52,6 +53,26 @@ fn the_root_view_shows_the_product_name_as_text(cx: &mut TestAppContext) {
         .debug_bounds("product-name")
         .expect("the product name element is drawn");
     assert!(bounds.size.width > gpui::px(0.) && bounds.size.height > gpui::px(0.));
+}
+
+#[gpui::test]
+fn the_product_name_element_is_as_wide_as_the_product_name_in_the_view_font(
+    cx: &mut TestAppContext,
+) {
+    let cx = open_and_draw(cx);
+    let bounds = cx
+        .debug_bounds("product-name")
+        .expect("the product name element is drawn");
+    // The view sets the text size to 32 px. A different text would give a different width. Layout
+    // rounds to whole pixels, so allow less than one pixel of difference.
+    let expected = cx.update(|window, _| {
+        let run = window.text_style().to_run(PRODUCT_NAME.len());
+        window
+            .text_system()
+            .shape_line(PRODUCT_NAME.into(), gpui::px(32.), &[run], None)
+            .width
+    });
+    assert!((bounds.size.width - expected).abs() < gpui::px(1.));
 }
 
 #[gpui::test]
