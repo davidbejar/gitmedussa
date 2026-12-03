@@ -13,10 +13,12 @@ on:
       - "it[0-9]*/**"
   workflow_dispatch:
 
-# A newer run on the same ref makes the older one pointless.
+# Runs on one ref queue instead of cancelling each other: a later push that changes no packaging
+# file ends at the gate in seconds, and must not cancel an installer build that is still running.
+# (GitHub keeps only the newest waiting run.)
 concurrency:
   group: package-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
