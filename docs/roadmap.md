@@ -47,6 +47,7 @@ the model and reasoning effort that suits its chunk.
    `iteration/0-foundations`.
 4. **Parallel work.** Subagents work on small branches off the iteration branch, each in its own git
    worktree, so that two of them never share one checkout. Work that depends on other work waits.
+   The convention is in [parallel work](development/parallel-work.md).
 5. **Independent review.** Every piece of work is reviewed by a second subagent that did not write
    it. Sensitive code (credentials, SSH keys, tokens, destructive Git operations) keeps the stricter
    rule: Opus writes it, tests first, and a separate reviewer checks it.
@@ -158,6 +159,38 @@ start-up and 5 MB more binary than the probe. The library is adopted only if it 
 limits. Outside them, the main agent recommends and the maintainer decides at the end of iteration
 0. The skeleton proceeds without the library meanwhile.
 
+### Iteration 0 outcome
+
+Dated 2026-12-03. All six packages are reviewed and merged into `iteration/0-foundations`.
+
+- **a. Component trial.** The trial is in `spikes/trial-gpui-component/`. Against an empty GPUI
+  window, `gpui-component` is outside all three proposed limits: about +177 ms start-up, +11 to
+  17 MB idle memory and +12.7 MB stripped binary. The skeleton was built without the library, on
+  Zed's GPUI. Whether to adopt the library is still open for the maintainer.
+- **b. Parallel work.** [parallel-work.md](development/parallel-work.md): one git worktree per
+  actor, separate build folders, at most two builds at once.
+- **c. Skeleton.** The Cargo workspace and its crates (see [crates/README.md](../crates/README.md)),
+  an empty window with the product name, and CI on macOS arm64, Windows x64 and Windows ARM64.
+- **d. Installers.** A `.dmg` and Inno Setup installers for Windows x64 and ARM64, built by CI;
+  see [packaging.md](development/packaging.md).
+- **e. Agent tooling.** The two skills under `.claude/skills/` (`gpui-rules`, `gpui-test`);
+  see [agent-tooling.md](development/agent-tooling.md).
+- **f. Product benchmark.** Bench flags in the product, the script and analyser in `tools/bench/`,
+  results and rules in [docs/benchmarks/](benchmarks/README.md).
+
+**Official benchmark, attempt 1** ([summary](benchmarks/iteration-0/attempt-1-20261203T113806Z/summary.md)).
+On the maintainer's Mac (M1 Pro, 120 Hz display, on mains power). Result: nothing gated yet. All
+three gates are "not measurable yet": they need the 100,000-commit repository and scrolling, which
+arrive in iteration 1. Recorded figures for the empty window, not gates:
+
+| Figure | Median | Range |
+|---|---|---|
+| Empty window to first frame, from launch | 186.1 ms | 162.5 to 188.7 ms |
+| Empty window to first frame, from the first statement of `main` | 179.9 ms | 156.8 to 182.8 ms |
+| Idle physical footprint | 59.4 MB | 59.4 to 59.5 MB |
+
+The load average was 8.07 at the start and 3.81 at the end.
+
 ### Iteration 1: open a repository and the commit graph
 
 **Goal.** Open a repository and see its history as a graph, fast, at 100,000 commits.
@@ -181,6 +214,18 @@ old, and read the message.
 
 **Risks.** GPUI ships few ready-made parts, so the graph rows and scrolling are built by hand. The
 lane layout is the largest piece of design work in the milestone.
+
+**Carried in from iteration 0.**
+
+- An empty window already takes about 185 ms of the 300 ms first-rows gate.
+- The benchmark needs a repository or dataset option in the command-line parser, an array type in
+  the result writer for per-frame timing, the first-frame seam armed after rows are in the view,
+  and the previous-result comparison keyed by dataset (all noted by the package f reviewer).
+- The GPUI rules skill lacks rules for: pixel snapping of one-pixel lines on high-density screens,
+  hit-testing inside a painted cell, throttling data from the background Git process, autoscroll
+  while dragging, horizontal scroll and column resize in a uniform list, application menus, and a
+  caret that stops blinking when idle.
+- A panic in our own background code aborts the app under `panic = "abort"`.
 
 ### Iteration 2: commit details and the diff views
 
@@ -302,19 +347,28 @@ interface after the graph.
 
 ## Open points and proposals
 
+Settled in iteration 0:
+
+| Point | Settled as | Where |
+|---|---|---|
+| Benchmark results location | Under `docs/benchmarks/` | [docs/benchmarks/](benchmarks/README.md) |
+| Shared or separate cargo build cache between worktrees | Separate per worktree | [parallel-work.md](development/parallel-work.md) |
+| The Zed GPUI test skill's licence | Allowed vendoring (GPL-3.0-or-later, inferred from the repository's statements) | [agent-tooling.md](development/agent-tooling.md) |
+| The rust-analyzer plugin command | Confirmed by reading, not yet run. Installing it is the maintainer's step: `rustup component add rust-analyzer`, then `/plugin install rust-analyzer-lsp@claude-plugins-official` at user scope | [agent-tooling.md](development/agent-tooling.md) |
+| `gpui-component` pins `gpui-pre =0.3.15` | Verified | `spikes/trial-gpui-component/NOTES.md` |
+| Windows ARM64 support of the installer tool | The ARM64 setup installs and uninstalls on a native ARM64 CI runner | [packaging.md](development/packaging.md) |
+
+Still open, for the maintainer:
+
 | Point | Where it gets settled |
 |---|---|
-| PROPOSAL: "small cost" for the component library (about 10 MB idle memory, 30 ms start-up, 5 MB binary) | Package a; the maintainer decides if the limits are exceeded, at the end of iteration 0 |
-| TO VERIFY: the library pins `gpui-pre =0.3.15` | Package a |
-| Which GPUI the product pins | After package a |
-| PROPOSAL: crate layout of the workspace | Iteration 0 explanation |
-| PROPOSAL: installer technology (for example WiX MSI against Inno Setup) | Package d |
-| TO VERIFY: Windows ARM64 support of each installer tool | Package d |
-| TO VERIFY: the Zed GPUI test skill's licence allows copying into a GPL-3.0 repository | Package e |
-| TO VERIFY: the rust-analyzer plugin command, and the `rust-analyzer` rustup component | When the maintainer installs it, package e |
-| PROPOSAL: benchmark results under `docs/benchmarks/` | Package f |
-| Shared or separate cargo build cache between worktrees | Package b |
-| PROPOSAL: the model, effort and reviewer for each package | Each iteration's explanation |
+| Adopt the component library or build our own parts (the trial evidence is in) | The maintainer, at the end of iteration 0 |
 | PROPOSAL: minimum Git version | Iteration 1 |
-| PROPOSAL: command palette with read-only commands in iteration 4 | Iteration 4 explanation |
 | Syntax colouring in diffs: which later milestone, and whether it fits the memory budget | After milestone 1 |
+| PROPOSAL, in use: crate layout (`gitmedussa-core`, `gitmedussa`) | The maintainer confirms |
+| PROPOSAL, in use: macOS bundle identifier `io.github.davidbejar.gitmedussa` and minimum macOS 12.0 | The maintainer confirms |
+| PROPOSAL, in use: Windows installer technology, Inno Setup 6, chosen by package d | The maintainer confirms |
+| PROPOSAL, in use: the GPUI pin, Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd`, as in the probe. It follows from the component-library decision. | The maintainer, with the component library |
+| The app icon's tile | The maintainer |
+| PROPOSAL: the model, effort and reviewer for each package | Each iteration's explanation |
+| PROPOSAL: command palette with read-only commands in iteration 4 | Iteration 4 explanation |

@@ -1,0 +1,6 @@
+{"binary": "trial", "run": 1, "footprint_bytes": 62325720}
+{"binary": "trial", "run": 2, "footprint_bytes": 62276568}
+{"binary": "trial", "run": 3, "footprint_bytes": 56755136}
+{"binary": "baseline", "run": 1, "footprint_bytes": 45269928}
+{"binary": "baseline", "run": 2, "footprint_bytes": 45564816}
+{"binary": "baseline", "run": 3, "footprint_bytes": 44991376}

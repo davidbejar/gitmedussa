@@ -1,0 +1,70 @@
+name: Spike trial gpui-component
+
+on:
+  push:
+    branches:
+      - "it0/**"
+      - "iteration/**"
+    paths:
+      - "spikes/trial-gpui-component/**"
+      - ".github/workflows/spike-trial-gpui-component.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    name: trial-gpui-component-${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            ext: ""
+          - platform: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: ".exe"
+          - platform: windows-arm64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            ext: ".exe"
+    defaults:
+      run:
+        shell: bash
+        working-directory: spikes/trial-gpui-component
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust target
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+          rustup default stable
+          rustc --version
+      - name: Build release
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Collect binary
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp "target/${{ matrix.target }}/release/trial-gpui-component${{ matrix.ext }}" "$GITHUB_WORKSPACE/out/"
+          ls -l "$GITHUB_WORKSPACE/out"
+      - name: Report binary size
+        run: |
+          f="$GITHUB_WORKSPACE/out/trial-gpui-component${{ matrix.ext }}"
+          bytes=$(wc -c < "$f" | tr -d ' ')
+          echo "trial-gpui-component ${{ matrix.platform }}: $bytes bytes"
+          echo "trial-gpui-component ${{ matrix.platform }}: $bytes bytes" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify no VC++ runtime dependency (Windows)
+        if: runner.os == 'Windows'
+        working-directory: .
+        run: |
+          python -m pip install pefile
+          python spikes/tools/check_imports.py out/trial-gpui-component.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-gpui-component-${{ matrix.platform }}
+          path: out/
+          if-no-files-found: error

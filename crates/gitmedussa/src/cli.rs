@@ -1,0 +1,374 @@
+//! The command line: `--version` and the bench modes. Pure, so it is tested without GPUI.
+
+use crate::bench::{ScenarioDef, SCENARIOS};
+use gitmedussa_core::{PRODUCT_NAME, VERSION};
+use std::ffi::OsString;
+use std::fmt;
+use std::path::PathBuf;
+
+/// What was asked for on the command line.
+#[derive(Debug)]
+pub enum Command {
+    /// No arguments: the normal application.
+    Run,
+    /// `--version`: print the version and exit, without a window.
+    Version,
+    /// `--bench <scenario> ...`: the normal application, measured.
+    Bench(BenchArgs),
+}
+
+/// The arguments of `--bench`.
+#[derive(Debug)]
+pub struct BenchArgs {
+    pub scenario: &'static ScenarioDef,
+    pub out: PathBuf,
+    pub seconds: Option<u64>,
+    pub launch_epoch_ms: Option<u64>,
+}
+
+/// Why the command line was refused.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CliError {
+    UnknownArgument(String),
+    MissingValue(&'static str),
+    UnknownScenario(String),
+    MissingOut,
+    MissingSeconds(&'static str),
+    SecondsNotAllowed(&'static str),
+    BadNumber { flag: &'static str, value: String },
+    WithoutBench(&'static str),
+    Repeated(&'static str),
+    VersionAlone,
+}
+
+impl fmt::Display for CliError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CliError::UnknownArgument(arg) => write!(f, "unknown argument `{arg}`"),
+            CliError::MissingValue(flag) => write!(f, "`{flag}` needs a value"),
+            CliError::UnknownScenario(name) => {
+                let known: Vec<&str> = SCENARIOS.iter().map(|s| s.name).collect();
+                write!(f, "unknown scenario `{name}` (known: {})", known.join(", "))
+            }
+            CliError::MissingOut => write!(f, "`--bench` needs `--out <file>`"),
+            CliError::MissingSeconds(name) => {
+                write!(f, "the {name} scenario needs `--seconds <n>`")
+            }
+            CliError::SecondsNotAllowed(name) => {
+                write!(f, "the {name} scenario does not take `--seconds`")
+            }
+            CliError::BadNumber { flag, value } => {
+                write!(
+                    f,
+                    "bad value `{value}` for `{flag}`: expected a whole number"
+                )?;
+                if *flag == "--seconds" {
+                    write!(f, " of at least 1")?;
+                }
+                Ok(())
+            }
+            CliError::WithoutBench(flag) => write!(f, "`{flag}` only works with `--bench`"),
+            CliError::Repeated(flag) => write!(f, "`{flag}` given more than once"),
+            CliError::VersionAlone => {
+                write!(f, "`--version` cannot be combined with other arguments")
+            }
+        }
+    }
+}
+
+/// The usage text, printed after an error.
+pub const USAGE: &str = "usage: gitmedussa [--version | --bench <scenario> --out <file> [--seconds <n>] [--launch-epoch-ms <n>]]";
+
+/// The line `--version` prints.
+pub fn version_line() -> String {
+    format!("{PRODUCT_NAME} {VERSION}")
+}
+
+/// Parses the arguments after the program name.
+pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, CliError> {
+    let args: Vec<OsString> = args.into_iter().collect();
+    if args.is_empty() {
+        return Ok(Command::Run);
+    }
+    if args.iter().any(|arg| arg == "--version") {
+        return if args.len() == 1 {
+            Ok(Command::Version)
+        } else {
+            Err(CliError::VersionAlone)
+        };
+    }
+
+    let mut scenario: Option<OsString> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut seconds: Option<u64> = None;
+    let mut launch_epoch_ms: Option<u64> = None;
+    let mut rest = args.into_iter();
+    while let Some(arg) = rest.next() {
+        let flag = match arg.to_str() {
+            Some("--bench") => "--bench",
+            Some("--out") => "--out",
+            Some("--seconds") => "--seconds",
+            Some("--launch-epoch-ms") => "--launch-epoch-ms",
+            _ => {
+                return Err(CliError::UnknownArgument(
+                    arg.to_string_lossy().into_owned(),
+                ))
+            }
+        };
+        let value = rest.next().ok_or(CliError::MissingValue(flag))?;
+        let repeated = match flag {
+            "--bench" => scenario.replace(value).is_some(),
+            "--out" => out.replace(PathBuf::from(value)).is_some(),
+            "--seconds" => seconds.replace(number(flag, &value, 1)?).is_some(),
+            _ => launch_epoch_ms.replace(number(flag, &value, 0)?).is_some(),
+        };
+        if repeated {
+            return Err(CliError::Repeated(flag));
+        }
+    }
+
+    let Some(scenario) = scenario else {
+        let stray = [
+            ("--out", out.is_some()),
+            ("--seconds", seconds.is_some()),
+            ("--launch-epoch-ms", launch_epoch_ms.is_some()),
+        ];
+        let (flag, _) = stray
+            .iter()
+            .find(|(_, given)| *given)
+            .expect("an argument was given");
+        return Err(CliError::WithoutBench(flag));
+    };
+    let name = scenario.to_string_lossy().into_owned();
+    let scenario = SCENARIOS
+        .iter()
+        .find(|def| def.name == name)
+        .ok_or(CliError::UnknownScenario(name))?;
+    let out = out.ok_or(CliError::MissingOut)?;
+    match (scenario.takes_seconds, seconds) {
+        (true, None) => return Err(CliError::MissingSeconds(scenario.name)),
+        (false, Some(_)) => return Err(CliError::SecondsNotAllowed(scenario.name)),
+        _ => {}
+    }
+    Ok(Command::Bench(BenchArgs {
+        scenario,
+        out,
+        seconds,
+        launch_epoch_ms,
+    }))
+}
+
+/// A whole number of at least `min`.
+fn number(flag: &'static str, value: &OsString, min: u64) -> Result<u64, CliError> {
+    value
+        .to_str()
+        .and_then(|text| text.parse::<u64>().ok())
+        .filter(|n| *n >= min)
+        .ok_or_else(|| CliError::BadNumber {
+            flag,
+            value: value.to_string_lossy().into_owned(),
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_strs(args: &[&str]) -> Result<Command, CliError> {
+        parse(args.iter().map(OsString::from))
+    }
+
+    fn bench(args: &[&str]) -> BenchArgs {
+        match parse_strs(args) {
+            Ok(Command::Bench(b)) => b,
+            other => panic!("expected a bench command, got {other:?}"),
+        }
+    }
+
+    fn error(args: &[&str]) -> CliError {
+        parse_strs(args).expect_err("the arguments are refused")
+    }
+
+    #[test]
+    fn no_arguments_run_the_normal_application() {
+        assert!(matches!(parse_strs(&[]), Ok(Command::Run)));
+    }
+
+    #[test]
+    fn version_asks_for_the_version() {
+        assert!(matches!(parse_strs(&["--version"]), Ok(Command::Version)));
+    }
+
+    #[test]
+    fn the_version_line_is_the_name_then_the_version() {
+        assert_eq!(version_line(), format!("gitMedussa {}", VERSION));
+    }
+
+    #[test]
+    fn version_cannot_be_combined_with_anything() {
+        assert_eq!(error(&["--version", "--bench"]), CliError::VersionAlone);
+        assert_eq!(
+            error(&["--bench", "startup", "--version"]),
+            CliError::VersionAlone
+        );
+    }
+
+    #[test]
+    fn bench_startup_takes_an_output_file() {
+        let b = bench(&["--bench", "startup", "--out", "result.json"]);
+        assert_eq!(b.scenario.name, "startup");
+        assert_eq!(b.out, PathBuf::from("result.json"));
+        assert_eq!(b.seconds, None);
+        assert_eq!(b.launch_epoch_ms, None);
+    }
+
+    #[test]
+    fn bench_startup_takes_the_launch_epoch() {
+        let b = bench(&[
+            "--bench",
+            "startup",
+            "--launch-epoch-ms",
+            "1764768000123",
+            "--out",
+            "r.json",
+        ]);
+        assert_eq!(b.launch_epoch_ms, Some(1_764_768_000_123));
+    }
+
+    #[test]
+    fn bench_idle_takes_seconds() {
+        let b = bench(&["--bench", "idle", "--seconds", "30", "--out", "r.json"]);
+        assert_eq!(b.scenario.name, "idle");
+        assert_eq!(b.seconds, Some(30));
+    }
+
+    #[test]
+    fn options_may_come_before_the_scenario_is_named_by_bench() {
+        let b = bench(&["--out", "r.json", "--bench", "startup"]);
+        assert_eq!(b.scenario.name, "startup");
+    }
+
+    #[test]
+    fn unknown_arguments_are_refused() {
+        assert_eq!(
+            error(&["--frobnicate"]),
+            CliError::UnknownArgument("--frobnicate".into())
+        );
+        assert_eq!(
+            error(&["somefile"]),
+            CliError::UnknownArgument("somefile".into())
+        );
+        assert_eq!(
+            error(&["--bench", "startup", "--out", "r.json", "--extra"]),
+            CliError::UnknownArgument("--extra".into())
+        );
+    }
+
+    #[test]
+    fn an_unknown_scenario_is_refused() {
+        assert_eq!(
+            error(&["--bench", "scroll", "--out", "r.json"]),
+            CliError::UnknownScenario("scroll".into())
+        );
+    }
+
+    #[test]
+    fn a_flag_without_its_value_is_refused() {
+        assert_eq!(error(&["--bench"]), CliError::MissingValue("--bench"));
+        assert_eq!(
+            error(&["--bench", "startup", "--out"]),
+            CliError::MissingValue("--out")
+        );
+    }
+
+    #[test]
+    fn bench_needs_an_output_file() {
+        assert_eq!(error(&["--bench", "startup"]), CliError::MissingOut);
+    }
+
+    #[test]
+    fn idle_needs_seconds() {
+        assert_eq!(
+            error(&["--bench", "idle", "--out", "r.json"]),
+            CliError::MissingSeconds("idle")
+        );
+    }
+
+    #[test]
+    fn startup_does_not_take_seconds() {
+        assert_eq!(
+            error(&["--bench", "startup", "--out", "r.json", "--seconds", "3"]),
+            CliError::SecondsNotAllowed("startup")
+        );
+    }
+
+    #[test]
+    fn numbers_must_be_whole_and_seconds_at_least_one() {
+        for value in ["abc", "-1", "1.5", "", "0"] {
+            assert_eq!(
+                error(&["--bench", "idle", "--out", "r", "--seconds", value]),
+                CliError::BadNumber {
+                    flag: "--seconds",
+                    value: value.into()
+                },
+                "value {value:?}"
+            );
+        }
+        assert_eq!(
+            error(&[
+                "--bench",
+                "startup",
+                "--out",
+                "r",
+                "--launch-epoch-ms",
+                "soon"
+            ]),
+            CliError::BadNumber {
+                flag: "--launch-epoch-ms",
+                value: "soon".into()
+            }
+        );
+    }
+
+    #[test]
+    fn bench_options_without_bench_are_refused() {
+        assert_eq!(error(&["--out", "r.json"]), CliError::WithoutBench("--out"));
+        assert_eq!(
+            error(&["--seconds", "3"]),
+            CliError::WithoutBench("--seconds")
+        );
+        assert_eq!(
+            error(&["--launch-epoch-ms", "3"]),
+            CliError::WithoutBench("--launch-epoch-ms")
+        );
+    }
+
+    #[test]
+    fn a_flag_given_twice_is_refused() {
+        assert_eq!(
+            error(&["--bench", "startup", "--out", "a", "--out", "b"]),
+            CliError::Repeated("--out")
+        );
+        assert_eq!(
+            error(&["--bench", "startup", "--bench", "idle", "--out", "a"]),
+            CliError::Repeated("--bench")
+        );
+    }
+
+    #[test]
+    fn every_error_has_a_message_that_names_the_problem() {
+        let message = |args: &[&str]| error(args).to_string();
+        assert!(message(&["--frobnicate"]).contains("--frobnicate"));
+        let unknown = message(&["--bench", "scroll", "--out", "r"]);
+        assert!(
+            unknown.contains("scroll") && unknown.contains("startup") && unknown.contains("idle")
+        );
+        assert!(message(&["--bench", "startup"]).contains("--out"));
+        assert!(message(&["--bench", "idle", "--out", "r"]).contains("--seconds"));
+        assert!(
+            message(&["--bench", "startup", "--out", "r", "--seconds", "1"]).contains("--seconds")
+        );
+        assert!(message(&["--bench", "idle", "--out", "r", "--seconds", "x"]).contains("`x`"));
+        assert!(message(&["--version", "x"]).contains("--version"));
+    }
+}

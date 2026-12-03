@@ -1,0 +1,597 @@
+#!/usr/bin/python3
+"""Summarise one benchmark results folder, compare it with the previous result, apply the gates.
+
+    /usr/bin/python3 tools/bench/analyze.py <results-folder> [--results-root DIR] [--no-index]
+
+Standard library only, Python 3.9 syntax (the Mac's /usr/bin/python3). The definitions are in
+docs/benchmarks/README.md. The folder holds machine.json, launches.jsonl (one line per launch,
+written by bench-mac.sh) and runs/*.json (one result per launch, written by the product).
+
+Writes summary.md and summary.json into the folder, and the results index in the README of the
+results root. A gate that cannot be measured yet is reported as "NOT MEASURABLE YET" and never as a
+pass.
+"""
+import glob
+import json
+import os
+import sys
+
+SCHEMA_VERSION = 1
+
+# The gates (docs/roadmap.md, "Speed gates and the benchmark"). They apply only to results measured
+# on this dataset: the synthetic 100,000-commit repository.
+GATE_DATASET = "synthetic-100k"
+FIRST_ROWS_SCENARIO = "first-rows"  # a later iteration adds this scenario
+FIRST_ROWS_LIMIT_MS = 300.0
+IDLE_LIMIT_BYTES = 100000000  # the strictest reading of "100 MB"
+GROWTH_LIMIT_PCT = 10.0
+
+PASS = "PASS"
+FAIL = "FAIL"
+NOT_YET = "NOT MEASURABLE YET"
+
+INDEX_START = "<!-- results-index:start -->"
+INDEX_END = "<!-- results-index:end -->"
+
+
+# ---------------------------------------------------------------------------------------------
+# Arithmetic.
+# ---------------------------------------------------------------------------------------------
+def median(values):
+    ordered = sorted(values)
+    n = len(ordered)
+    if n == 0:
+        return None
+    middle = n // 2
+    if n % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2
+
+
+def stats(values):
+    """Count, median, minimum and maximum; None for no values."""
+    values = list(values)
+    if not values:
+        return None
+    return {"n": len(values), "median": median(values), "min": min(values), "max": max(values)}
+
+
+# ---------------------------------------------------------------------------------------------
+# Loading.
+# ---------------------------------------------------------------------------------------------
+def read_json(path):
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def read_launches(folder):
+    """The launches with their result: a list of dicts with a "result" key (None if missing)."""
+    launches = []
+    with open(os.path.join(folder, "launches.jsonl"), "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            launch = json.loads(line)
+            path = os.path.join(folder, *launch["file"].split("/"))
+            launch["result"], launch["unreadable"] = None, False
+            if os.path.exists(path):
+                try:
+                    launch["result"] = read_json(path)
+                except (OSError, ValueError):
+                    launch["unreadable"] = True  # for example the product was killed while writing
+            launches.append(launch)
+    return launches
+
+
+def sample(launch, label):
+    for item in launch.get("mem") or []:
+        if item.get("label") == label:
+            return item
+    return None
+
+
+def invalid_reason(launch):
+    """Why a launch does not count, or None when it counts."""
+    if launch.get("discarded"):
+        return launch["discarded"]
+    if launch.get("exit_code") != 0:
+        return "exit code %s" % launch.get("exit_code")
+    if launch.get("unreadable"):
+        return "result file unreadable"
+    result = launch.get("result")
+    if result is None:
+        return "no result file"
+    if result.get("status") != "ok":
+        return "result status %s" % result.get("status")
+    if launch.get("scenario") == "idle" and sample(launch, "idle") is None:
+        return "no memory sample"
+    return None
+
+
+# ---------------------------------------------------------------------------------------------
+# The summary.
+# ---------------------------------------------------------------------------------------------
+def values(runs, key):
+    return [r["result"][key] for r in runs if r["result"].get(key) is not None]
+
+
+def runs_of(valid, scenario, dataset=False):
+    """Valid launches of a scenario. With `dataset` true, only those run on the gate dataset."""
+    out = [r for r in valid if r["scenario"] == scenario]
+    if dataset:
+        out = [r for r in out if r["result"].get("dataset") == GATE_DATASET]
+    return out
+
+
+def start_figures(runs):
+    if not runs:
+        return None
+    hz = values(runs, "refresh_hz")
+    return {
+        "n": len(runs),
+        "first_frame_ms": stats(values(runs, "first_frame_ms")),
+        "since_launch_ms": stats(values(runs, "since_launch_ms")),
+        "main_start_after_launch_ms": stats(values(runs, "main_start_after_launch_ms")),
+        "refresh_hz": median(hz) if hz else None,
+    }
+
+
+def idle_figures(runs):
+    if not runs:
+        return None
+    foot = [sample(r, "idle").get("footprint_bytes") for r in runs]
+    rss = [sample(r, "idle").get("rss_bytes") for r in runs]
+    return {
+        "n": len(runs),
+        "sample_t_s": sample(runs[0], "idle").get("t_s"),
+        "idle_seconds": median(values(runs, "idle_seconds")) if values(runs, "idle_seconds") else None,
+        "footprint_bytes": stats([v for v in foot if v is not None]),
+        "rss_bytes": stats([v for v in rss if v is not None]),
+    }
+
+
+def incomplete(runs, scenario, plan):
+    """A reason, when fewer runs are valid than planned: a gate is never passed on part of its runs."""
+    planned = plan.get(scenario, 0)
+    if len(runs) < planned:
+        return "only %d of %d planned %s runs are valid" % (len(runs), planned, scenario)
+    return None
+
+
+def gate_first_rows(valid, plan):
+    base = {"id": "first_rows", "title": "First rows drawn, warm start", "limit": "under 300 ms from launch"}
+    runs = runs_of(valid, FIRST_ROWS_SCENARIO, dataset=True)
+    if not runs:
+        base.update(
+            status=NOT_YET,
+            value=None,
+            reason="needs the 100,000-commit repository opened and its first rows drawn; the product "
+            "cannot open a repository yet. The start-up figure is an empty window to first frame.",
+        )
+        return base
+    since = values(runs, "since_launch_ms")
+    if not since:
+        base.update(status=NOT_YET, value=None, reason="the runs have no launch epoch (since_launch_ms)")
+        return base
+    top = max(since)
+    short = incomplete(runs, FIRST_ROWS_SCENARIO, plan)
+    base.update(
+        status=FAIL if top >= FIRST_ROWS_LIMIT_MS else NOT_YET if short else PASS,
+        value="max %.0f ms, median %.0f ms, of %d runs" % (top, median(since), len(since)),
+        reason=short or "every warm run must be under 300 ms (ms since launch, first rows presented)",
+    )
+    return base
+
+
+def gate_idle(valid, plan):
+    base = {"id": "idle_memory", "title": "Idle memory", "limit": "under 100 MB (100,000,000 bytes)"}
+    runs = runs_of(valid, "idle", dataset=True)
+    if not runs:
+        base.update(
+            status=NOT_YET,
+            value=None,
+            reason="the gate is defined with the 100,000-commit repository open; this iteration's idle "
+            "run is an empty window, recorded only.",
+        )
+        return base
+    foot = [sample(r, "idle").get("footprint_bytes") for r in runs]
+    foot = [v for v in foot if v is not None]
+    if not foot:
+        base.update(status=NOT_YET, value=None, reason="no /usr/bin/footprint sample (the gate does not use ps)")
+        return base
+    top = max(foot)
+    short = incomplete(runs, "idle", plan)
+    base.update(
+        status=FAIL if top >= IDLE_LIMIT_BYTES else NOT_YET if short else PASS,
+        value="max %.1f MB, median %.1f MB, of %d runs" % (top / 1e6, median(foot) / 1e6, len(foot)),
+        reason=short or "every idle run must be under 100,000,000 bytes of physical footprint",
+    )
+    return base
+
+
+def growth_of(valid):
+    for run in runs_of(valid, "scroll", dataset=True):
+        start, end = sample(run, "growth_start"), sample(run, "growth_end")
+        if start and end and start.get("footprint_bytes") and end.get("footprint_bytes") is not None:
+            a, b = start["footprint_bytes"], end["footprint_bytes"]
+            return a, b, 100.0 * (b - a) / a
+    return None
+
+
+def gate_growth(valid):
+    base = {"id": "memory_growth", "title": "Memory growth after five minutes of scrolling", "limit": "under 10%"}
+    found = growth_of(valid)
+    if found is None:
+        base.update(
+            status=NOT_YET,
+            value=None,
+            reason="needs the five-minute scroll over the 100,000-commit repository; there is no scroll yet.",
+        )
+        return base
+    a, b, pct = found
+    base.update(
+        status=PASS if pct < GROWTH_LIMIT_PCT else FAIL,
+        value="%.1f %% (%.1f MB to %.1f MB)" % (pct, a / 1e6, b / 1e6),
+        reason="(footprint at the end - footprint at the start) / at the start must be under 10%",
+    )
+    return base
+
+
+def verdict_of(gates):
+    statuses = [g["status"] for g in gates]
+    if FAIL in statuses:
+        return "FAIL"
+    if all(s == NOT_YET for s in statuses):
+        return "NOTHING GATED YET"
+    if all(s == PASS for s in statuses):
+        return "PASS"
+    return "PASS SO FAR (some gates not measurable yet)"
+
+
+def machine_key(machine):
+    return (machine.get("model_identifier"), machine.get("chip"), machine.get("memory_bytes"))
+
+
+def summarise(folder):
+    machine = read_json(os.path.join(folder, "machine.json"))
+    launches = read_launches(folder)
+    measured = [l for l in launches if not l.get("warmup")]
+    valid, discarded = [], []
+    for launch in measured:
+        reason = invalid_reason(launch)
+        if reason is None:
+            valid.append(launch)
+        else:
+            discarded.append({"file": launch.get("file"), "scenario": launch.get("scenario"), "reason": reason})
+
+    problems = []
+    for scenario, planned in sorted((machine.get("plan") or {}).items()):
+        got = len(runs_of(valid, scenario))
+        if got < planned:
+            problems.append("%s: only %d of %d planned runs are valid" % (scenario, got, planned))
+    if machine.get("quick"):
+        problems.append("quick run: it tests the script, its figures are not results")
+    if machine.get("forced"):
+        problems.append("forced run: the run conditions were overridden (%s)" % ", ".join(machine.get("overridden") or ["?"]))
+    if machine.get("tree_clean") is False:
+        problems.append("the working tree was not clean when the run started")
+    official = not problems
+
+    plan = machine.get("plan") or {}
+    gates = [gate_first_rows(valid, plan), gate_idle(valid, plan), gate_growth(valid)]
+    figures = {"startup": start_figures(runs_of(valid, "startup")), "idle": idle_figures(runs_of(valid, "idle"))}
+    first_rows = start_figures(runs_of(valid, FIRST_ROWS_SCENARIO))
+    if first_rows:
+        figures["first_rows"] = first_rows
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "id": "%s/%s" % (os.path.basename(os.path.dirname(os.path.abspath(folder))), os.path.basename(os.path.abspath(folder))),
+        "label": machine.get("label"),
+        "attempt": machine.get("attempt"),
+        "start_utc": machine.get("start_utc"),
+        "quick": bool(machine.get("quick")),
+        "forced": bool(machine.get("forced")),
+        "official": official,
+        "problems": problems,
+        "machine": {
+            "model_identifier": machine.get("model_identifier"),
+            "model": machine.get("model"),
+            "chip": machine.get("chip"),
+            "memory_bytes": machine.get("memory_bytes"),
+            "macos_version": machine.get("macos_version"),
+            "display_mode": machine.get("display_mode"),
+        },
+        "conditions": {
+            "power": machine.get("power"),
+            "load_average_start": machine.get("load_average_start"),
+            "load_average_end": machine.get("load_average_end"),
+            "git_commit": machine.get("git_commit"),
+            "tree_clean": machine.get("tree_clean"),
+            "rustc": machine.get("rustc"),
+            "memory_tool": machine.get("memory_tool"),
+            "waited_s": machine.get("waited_s"),
+        },
+        "gates": gates,
+        "verdict": verdict_of(gates),
+        "frame_timing": {
+            "status": NOT_YET,
+            "reason": "needs a scroll scenario; the product draws one static frame. When it exists, "
+            "frame timing is recorded and a clear drop from the previous iteration is flagged, but it "
+            "does not fail an iteration.",
+        },
+        "figures": figures,
+        "discarded": discarded,
+        "comparison": None,
+    }
+
+
+# ---------------------------------------------------------------------------------------------
+# Comparison with the previous result.
+# ---------------------------------------------------------------------------------------------
+def compared_figures(summary):
+    """(name, unit, value) for the figures that are compared between results."""
+    out = []
+    start = summary["figures"].get("startup")
+    if start:
+        for key in ("first_frame_ms", "since_launch_ms"):
+            if start.get(key):
+                out.append(("startup %s (median)" % key, "ms", start[key]["median"]))
+    idle = summary["figures"].get("idle")
+    if idle:
+        for key in ("footprint_bytes", "rss_bytes"):
+            if idle.get(key):
+                out.append(("idle %s (median)" % key, "bytes", idle[key]["median"]))
+    return out
+
+
+def find_previous(summary, results_root):
+    """The latest earlier official result of the same machine, from the committed summary.json files."""
+    best = None
+    pattern = os.path.join(results_root, "*", "attempt-*", "summary.json")
+    for path in glob.glob(pattern):
+        try:
+            other = read_json(path)
+        except (OSError, ValueError):
+            continue
+        if other.get("id") == summary["id"] or not other.get("official"):
+            continue
+        if machine_key(other.get("machine") or {}) != machine_key(summary["machine"]):
+            continue
+        if not (other.get("start_utc") and other["start_utc"] < summary["start_utc"]):
+            continue
+        if best is None or other["start_utc"] > best["start_utc"]:
+            best = other
+    return best
+
+
+def compare(summary, previous):
+    before = dict((name, value) for name, _unit, value in compared_figures(previous))
+    rows = []
+    for name, unit, value in compared_figures(summary):
+        if name not in before or before[name] in (None, 0):
+            continue
+        delta = value - before[name]
+        rows.append(
+            {
+                "name": name,
+                "unit": unit,
+                "previous": before[name],
+                "current": value,
+                "delta": delta,
+                "delta_pct": 100.0 * delta / before[name],
+            }
+        )
+    return {
+        "previous": {"id": previous["id"], "label": previous["label"], "attempt": previous["attempt"], "start_utc": previous["start_utc"]},
+        "figures": rows,
+    }
+
+
+# ---------------------------------------------------------------------------------------------
+# Text.
+# ---------------------------------------------------------------------------------------------
+def ms(value):
+    return "-" if value is None else "%.1f" % value
+
+
+def mb(value):
+    return "-" if value is None else "%.1f" % (value / 1e6)
+
+
+def stat_row(label, st, fmt):
+    if not st:
+        return "| %s | - | - | - | 0 |" % label
+    return "| %s | %s | %s | %s | %d |" % (label, fmt(st["median"]), fmt(st["min"]), fmt(st["max"]), st["n"])
+
+
+def render_markdown(s):
+    lines = []
+    add = lines.append
+    add("# Benchmark %s, attempt %s" % (s["label"], s["attempt"]))
+    add("")
+    add("**Result: %s.** %s" % (s["verdict"], "Official run." if s["official"] else "NOT an official run."))
+    add("")
+    for problem in s["problems"]:
+        add("- Problem: %s" % problem)
+    if s["problems"]:
+        add("")
+    m, c = s["machine"], s["conditions"]
+    add("Started %s (UTC), commit `%s`, working tree %s." % (
+        s["start_utc"], (c.get("git_commit") or "?")[:10], "clean" if c.get("tree_clean") else "NOT clean"))
+    add("")
+    add("## Gates")
+    add("")
+    add("| Gate | Limit | Status | Value | Why |")
+    add("|---|---|---|---|---|")
+    for g in s["gates"]:
+        add("| %s | %s | %s | %s | %s |" % (g["title"], g["limit"], g["status"], g["value"] or "-", g["reason"]))
+    add("")
+    add("## Recorded figures (not gates)")
+    add("")
+    start = s["figures"].get("startup")
+    add("### Start-up, empty window to first frame")
+    add("")
+    add("This is an empty window to first frame, warm: **not the gate's \"first rows\"**, which needs the")
+    add("100,000-commit repository (not measurable yet). Milliseconds; the first frame is the end of the")
+    add("first frame GPUI presented.")
+    add("")
+    if start:
+        add("| Figure | Median | Min | Max | Runs |")
+        add("|---|---|---|---|---|")
+        add(stat_row("From the first statement of `main`", start["first_frame_ms"], ms))
+        add(stat_row("From the launcher's clock", start["since_launch_ms"], ms))
+        add(stat_row("Launch to `main` (process start-up)", start["main_start_after_launch_ms"], ms))
+        add("")
+        add("Display refresh rate: %s Hz." % ("unknown" if start["refresh_hz"] is None else "%.0f" % start["refresh_hz"]))
+    else:
+        add("No valid start-up run.")
+    add("")
+    idle = s["figures"].get("idle")
+    add("### Idle memory, empty window")
+    add("")
+    add("Empty window, no repository: recorded only, the memory gate is not measurable yet. Megabytes (1 MB = 1,000,000 bytes).")
+    add("The gate figure is the physical footprint from `/usr/bin/footprint`; resident size from `ps` is recorded, not gated.")
+    add("")
+    if idle:
+        add("| Figure | Median | Min | Max | Runs |")
+        add("|---|---|---|---|---|")
+        add(stat_row("Physical footprint (`footprint`)", idle["footprint_bytes"], mb))
+        add(stat_row("Resident size (`ps`)", idle["rss_bytes"], mb))
+        add("")
+        add("Sampled %s s after launch, in a run idle for %s s." % (idle["sample_t_s"], "?" if idle["idle_seconds"] is None else "%.0f" % idle["idle_seconds"]))
+    else:
+        add("No valid idle run.")
+    add("")
+    add("## Frame timing")
+    add("")
+    add("Not measurable yet: %s" % s["frame_timing"]["reason"])
+    add("")
+    add("## Compared with the previous result")
+    add("")
+    comparison = s["comparison"]
+    if comparison is None:
+        add("There is no earlier official result for this machine, so there is nothing to compare with.")
+    else:
+        p = comparison["previous"]
+        add("Previous: `%s` (%s, attempt %s, started %s UTC): the latest earlier official result of this machine." % (
+            p["id"], p["label"], p["attempt"], p["start_utc"]))
+        add("")
+        add("| Figure | Previous | Now | Change | Change % |")
+        add("|---|---|---|---|---|")
+        for r in comparison["figures"]:
+            fmt = mb if r["unit"] == "bytes" else ms
+            add("| %s (%s) | %s | %s | %s | %+.1f %% |" % (
+                r["name"], "MB" if r["unit"] == "bytes" else "ms", fmt(r["previous"]), fmt(r["current"]),
+                ("%+.1f" % (r["delta"] / 1e6 if r["unit"] == "bytes" else r["delta"])), r["delta_pct"]))
+    add("")
+    add("## Run conditions")
+    add("")
+    add("- Machine: %s (%s), %s, %.0f GB, macOS %s, display %s." % (
+        m.get("model"), m.get("model_identifier"), m.get("chip"), (m.get("memory_bytes") or 0) / 2 ** 30,
+        m.get("macos_version"), m.get("display_mode")))
+    add("- Power: %s." % c.get("power"))
+    add("- Load average at start %s, at end %s." % (c.get("load_average_start"), c.get("load_average_end")))
+    add("- Waited for the conditions: %s s." % (c.get("waited_s") if c.get("waited_s") is not None else "0"))
+    add("- Toolchain: %s. Memory tool: %s." % (c.get("rustc"), c.get("memory_tool")))
+    if s["discarded"]:
+        add("")
+        add("## Discarded launches")
+        add("")
+        for d in s["discarded"]:
+            add("- %s: %s" % (d["file"], d["reason"]))
+    add("")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------------------------
+# Entry points.
+# ---------------------------------------------------------------------------------------------
+def analyze_folder(folder, results_root=None, write=True):
+    """Summarises a results folder and compares it with the previous result. Returns the summary."""
+    if results_root is None:
+        results_root = os.path.dirname(os.path.dirname(os.path.abspath(folder)))
+    summary = summarise(folder)
+    previous = find_previous(summary, results_root)
+    if previous is not None:
+        summary["comparison"] = compare(summary, previous)
+    if write:
+        with open(os.path.join(folder, "summary.json"), "w", encoding="utf-8") as f:
+            json.dump(summary, f, indent=2)
+            f.write("\n")
+        with open(os.path.join(folder, "summary.md"), "w", encoding="utf-8") as f:
+            f.write(render_markdown(summary))
+    return summary
+
+
+def index_table(results_root):
+    rows = []
+    for path in glob.glob(os.path.join(results_root, "*", "attempt-*", "summary.json")):
+        try:
+            rows.append(read_json(path))
+        except (OSError, ValueError):
+            continue
+    rows.sort(key=lambda s: (s.get("start_utc") or "", s.get("id") or ""))
+    lines = [
+        "| Result | Label | Attempt | Started (UTC) | Kind | Verdict | Empty window to first frame, median (ms) | Idle footprint, median (MB) |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for s in rows:
+        kind = "quick" if s.get("quick") else "forced" if s.get("forced") else "official" if s.get("official") else "incomplete"
+        start = (s.get("figures") or {}).get("startup")
+        idle = (s.get("figures") or {}).get("idle")
+        lines.append("| [%s](%s/summary.md) | %s | %s | %s | %s | %s | %s | %s |" % (
+            s["id"], s["id"], s.get("label"), s.get("attempt"), s.get("start_utc"), kind, s.get("verdict"),
+            ms(start["first_frame_ms"]["median"]) if start and start.get("first_frame_ms") else "-",
+            mb(idle["footprint_bytes"]["median"]) if idle and idle.get("footprint_bytes") else "-"))
+    if not rows:
+        lines.append("| (no results yet) | | | | | | | |")
+    return "\n".join(lines)
+
+
+def update_index(results_root):
+    """Rewrites the results index between the markers of README.md. False if there is no README."""
+    path = os.path.join(results_root, "README.md")
+    if not os.path.exists(path):
+        return False
+    with open(path, "r", encoding="utf-8") as f:
+        text = f.read()
+    start, end = text.find(INDEX_START), text.find(INDEX_END)
+    if start < 0 or end < start:
+        return False
+    new = text[: start + len(INDEX_START)] + "\n" + index_table(results_root) + "\n" + text[end:]
+    if new != text:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(new)
+    return True
+
+
+def main(argv):
+    folder, root, index = None, None, True
+    args = list(argv)
+    while args:
+        arg = args.pop(0)
+        if arg == "--results-root" and args:
+            root = args.pop(0)
+        elif arg == "--no-index":
+            index = False
+        elif folder is None and not arg.startswith("--"):
+            folder = arg
+        else:
+            sys.stderr.write("usage: analyze.py <results-folder> [--results-root DIR] [--no-index]\n")
+            return 2
+    if folder is None:
+        sys.stderr.write("usage: analyze.py <results-folder> [--results-root DIR] [--no-index]\n")
+        return 2
+    if not (os.path.exists(os.path.join(folder, "machine.json")) and os.path.exists(os.path.join(folder, "launches.jsonl"))):
+        sys.stderr.write("analyze.py: %s has no machine.json and launches.jsonl\n" % os.path.basename(os.path.abspath(folder)))
+        return 2
+    summary = analyze_folder(folder, root, write=True)
+    if index:
+        update_index(root or os.path.dirname(os.path.dirname(os.path.abspath(folder))))
+    sys.stdout.write(render_markdown(summary))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

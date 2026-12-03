@@ -1,0 +1,9 @@
+[package]
+name = "gitmedussa-core"
+description = "gitMedussa core: product identity now, the Git engine and the commit graph later. No UI dependency."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]

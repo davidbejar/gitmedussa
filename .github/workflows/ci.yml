@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches:
+      - "iteration/**"
+      - "it[0-9]*/**"
+  workflow_dispatch:
+
+# A newer run on the same ref makes the older one pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Incremental build data is useless in CI and bloats the cache.
+  CARGO_INCREMENTAL: "0"
+  # The toolchain is pinned here, not in a rust-toolchain.toml: that file would also apply to the
+  # standalone spike crates, whose workflows install their own toolchain.
+  RUST_TOOLCHAIN: "1.100.1"
+
+jobs:
+  build:
+    name: ${{ matrix.artifact }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - artifact: gitmedussa-macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            ext: ""
+          - artifact: gitmedussa-windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: ".exe"
+          - artifact: gitmedussa-windows-arm64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            ext: ".exe"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt,clippy --target ${{ matrix.target }}
+          rustup default "$RUST_TOOLCHAIN"
+          rustc --version
+          cargo --version
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked --target ${{ matrix.target }} -- -D warnings
+      # Debug profile on purpose: the window tests find elements through debug selectors, which
+      # GPUI records only with debug assertions. They run on GPUI's headless test platform.
+      - name: Test
+        run: cargo test --workspace --locked --target ${{ matrix.target }}
+      - name: Build release
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Collect binary
+        run: |
+          mkdir -p out
+          cp "target/${{ matrix.target }}/release/gitmedussa${{ matrix.ext }}" out/
+          ls -l out
+      - name: Verify no VC++ runtime dependency (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          python -m pip install pefile
+          python spikes/tools/check_imports.py out/gitmedussa.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: out/
+          if-no-files-found: error
+
+  # The benchmark analysis (tools/bench/analyze.py) is plain Python with no dependency; its tests
+  # take a fraction of a second. The benchmark script itself only runs on the maintainer's Mac.
+  bench-tools:
+    name: bench-tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the benchmark analysis
+        run: python3 -m unittest discover -s tools/bench -p 'test_*.py'

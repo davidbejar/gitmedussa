@@ -1,0 +1,61 @@
+//! The gitMedussa application: window setup and views. The binary in `main.rs` only calls [`run`].
+
+mod bench;
+mod cli;
+mod main_window;
+mod theme;
+
+use cli::Command;
+use gpui::{App, QuitMode};
+use std::ffi::OsString;
+use std::process::ExitCode;
+use std::time::Instant;
+
+pub use main_window::{main_window_options, on_first_frame_presented, open_main_window, MainView};
+
+/// Runs the application for the command line `args` (without the program name) and returns the
+/// process exit code. `t0` is taken by `main` as its first statement: the bench modes time from it.
+///
+/// - No arguments: opens the window and runs until its last window is closed.
+/// - `--version`: prints the version and returns, without a window.
+/// - `--bench ...`: the same window, measured; see [`cli`] and [`bench`]. The process ends when
+///   the scenario is done.
+/// - Anything else: an error on stderr and exit code 2, without a window.
+///
+/// With `GITMEDUSSA_DEBUG` set, a line is printed to stderr when the first frame is presented.
+///
+/// Not covered by a test: GPUI's test platform has no real event loop, its `quit` does nothing,
+/// and the quit mode cannot be read back. The branches are exercised by running the binary.
+pub fn run(t0: Instant, args: impl IntoIterator<Item = OsString>) -> ExitCode {
+    match cli::parse(args) {
+        Ok(Command::Version) => {
+            println!("{}", cli::version_line());
+        }
+        Ok(Command::Run) => launch(None, t0),
+        Ok(Command::Bench(args)) => launch(Some(args), t0),
+        Err(error) => {
+            eprintln!("gitmedussa: {error}\n{}", cli::USAGE);
+            return ExitCode::from(2);
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+fn launch(bench: Option<cli::BenchArgs>, t0: Instant) {
+    // GPUI's default keeps a macOS application alive with no windows. The first window is the whole
+    // application for now, so closing it quits on both systems.
+    gpui_platform::application()
+        .with_quit_mode(QuitMode::LastWindowClosed)
+        .run(move |cx: &mut App| {
+            let window = open_main_window(cx);
+            if std::env::var_os("GITMEDUSSA_DEBUG").is_some() {
+                on_first_frame_presented(window, cx, |_| {
+                    eprintln!("gitmedussa: first frame presented")
+                });
+            }
+            if let Some(args) = bench {
+                bench::start(args, t0, window, cx);
+            }
+            cx.activate(true);
+        });
+}

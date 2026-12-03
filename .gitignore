@@ -8,3 +8,7 @@ Thumbs.db
 # Spike build output
 spikes/*/target/
 __pycache__/
+.worktrees/
+
+# Cargo build output
+/target/

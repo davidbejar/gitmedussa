@@ -1,0 +1,14 @@
+{"file":"runs/warmup-startup.json","scenario":"startup","index":0,"warmup":true,"slot_attempt":1,"exit_code":0,"wall_s":1,"locked_before":false,"locked_after":false,"discarded":null,"mem":[]}
+{"file":"runs/startup-01.json","scenario":"startup","index":1,"warmup":false,"slot_attempt":1,"exit_code":0,"wall_s":0,"locked_before":false,"locked_after":false,"discarded":null,"mem":[]}
+{"file":"runs/startup-02.json","scenario":"startup","index":2,"warmup":false,"slot_attempt":1,"exit_code":0,"wall_s":1,"locked_before":false,"locked_after":false,"discarded":null,"mem":[]}
+{"file":"runs/startup-03.json","scenario":"startup","index":3,"warmup":false,"slot_attempt":1,"exit_code":0,"wall_s":0,"locked_before":false,"locked_after":false,"discarded":null,"mem":[]}
+{"file":"runs/startup-04.json","scenario":"startup","index":4,"warmup":false,"slot_attempt":1,"exit_code":0,"wall_s":0,"locked_before":false,"locked_after":false,"discarded":null,"mem":[]}
+{"file":"runs/startup-05.json","scenario":"startup","index":5,"warmup":false,"slot_attempt":1,"exit_code":0,"wall_s":0,"locked_before":false,"locked_after":false,"discarded":null,"mem":[]}
+{"file":"runs/startup-06.json","scenario":"startup","index":6,"warmup":false,"slot_attempt":1,"exit_code":0,"wall_s":0,"locked_before":false,"locked_after":false,"discarded":null,"mem":[]}
+{"file":"runs/startup-07.json","scenario":"startup","index":7,"warmup":false,"slot_attempt":1,"exit_code":0,"wall_s":1,"locked_before":false,"locked_after":false,"discarded":null,"mem":[]}
+{"file":"runs/startup-08.json","scenario":"startup","index":8,"warmup":false,"slot_attempt":1,"exit_code":0,"wall_s":0,"locked_before":false,"locked_after":false,"discarded":null,"mem":[]}
+{"file":"runs/startup-09.json","scenario":"startup","index":9,"warmup":false,"slot_attempt":1,"exit_code":0,"wall_s":0,"locked_before":false,"locked_after":false,"discarded":null,"mem":[]}
+{"file":"runs/startup-10.json","scenario":"startup","index":10,"warmup":false,"slot_attempt":1,"exit_code":0,"wall_s":0,"locked_before":false,"locked_after":false,"discarded":null,"mem":[]}
+{"file":"runs/idle-01.json","scenario":"idle","index":1,"warmup":false,"slot_attempt":1,"exit_code":0,"wall_s":31,"locked_before":false,"locked_after":false,"discarded":null,"mem":[{"t_s":25,"label":"idle","footprint_bytes":59540416,"rss_bytes":94076928}]}
+{"file":"runs/idle-02.json","scenario":"idle","index":2,"warmup":false,"slot_attempt":1,"exit_code":0,"wall_s":31,"locked_before":false,"locked_after":false,"discarded":null,"mem":[{"t_s":25,"label":"idle","footprint_bytes":59409296,"rss_bytes":81231872}]}
+{"file":"runs/idle-03.json","scenario":"idle","index":3,"warmup":false,"slot_attempt":1,"exit_code":0,"wall_s":32,"locked_before":false,"locked_after":false,"discarded":null,"mem":[{"t_s":25,"label":"idle","footprint_bytes":59442112,"rss_bytes":93962240}]}
