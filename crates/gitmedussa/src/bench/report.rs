@@ -16,6 +16,12 @@ impl From<&str> for Value {
     }
 }
 
+impl From<String> for Value {
+    fn from(text: String) -> Value {
+        Value::Str(text)
+    }
+}
+
 impl From<u64> for Value {
     fn from(n: u64) -> Value {
         Value::Uint(n)

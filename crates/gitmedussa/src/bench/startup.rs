@@ -1,6 +1,6 @@
 //! Scenario `startup`: time from the first statement of `main` to the first presented frame.
 
-use super::{Run, ScenarioDef};
+use super::{when_first_frame_presented, Run, ScenarioDef};
 use crate::MainView;
 use gpui::{App, WindowHandle};
 
@@ -10,8 +10,10 @@ pub const DEF: ScenarioDef = ScenarioDef {
     run,
 };
 
-fn run(_run: Run, _window: WindowHandle<MainView>, _cx: &mut App) {
-    todo!("startup scenario")
+fn run(run: Run, window: WindowHandle<MainView>, cx: &mut App) {
+    when_first_frame_presented(run, window, cx, |run, first_frame, cx| {
+        run.finish(&run.report("ok", None, Some(&first_frame)), cx);
+    });
 }
 
 #[cfg(test)]

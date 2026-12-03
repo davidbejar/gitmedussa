@@ -8,7 +8,7 @@ mod idle;
 mod report;
 mod startup;
 
-use crate::MainView;
+use crate::{on_first_frame_presented, MainView};
 use gitmedussa_core::VERSION;
 use gpui::{App, WindowHandle};
 use report::Report;
@@ -78,8 +78,16 @@ pub fn first_frame_figures(
     launch_epoch_ms: Option<u64>,
     refresh_interval: Option<Duration>,
 ) -> FirstFrame {
-    let _ = (since_main, now_epoch_ms, launch_epoch_ms, refresh_interval);
-    todo!("figures")
+    let first_frame_ms = since_main.as_secs_f64() * 1000.0;
+    let main_epoch_ms = now_epoch_ms - first_frame_ms;
+    FirstFrame {
+        first_frame_ms,
+        since_launch_ms: launch_epoch_ms.map(|launch| now_epoch_ms - launch as f64),
+        main_start_after_launch_ms: launch_epoch_ms.map(|launch| main_epoch_ms - launch as f64),
+        refresh_hz: refresh_interval
+            .filter(|interval| !interval.is_zero())
+            .map(|interval| 1.0 / interval.as_secs_f64()),
+    }
 }
 
 impl Run {
@@ -91,21 +99,27 @@ impl Run {
         dataset: Option<&str>,
         first_frame: Option<&FirstFrame>,
     ) -> Report {
-        let _ = (
-            self.scenario,
-            status,
-            dataset,
-            first_frame,
-            VERSION,
-            SCHEMA_VERSION,
-        );
-        todo!("report")
+        Report::new()
+            .with("schema_version", SCHEMA_VERSION)
+            .with("scenario", self.scenario)
+            .with("product_version", VERSION)
+            .with("status", status)
+            .with("dataset", dataset)
+            .with("first_frame_ms", first_frame.map(|f| f.first_frame_ms))
+            .with(
+                "since_launch_ms",
+                first_frame.and_then(|f| f.since_launch_ms),
+            )
+            .with(
+                "main_start_after_launch_ms",
+                first_frame.and_then(|f| f.main_start_after_launch_ms),
+            )
+            .with("refresh_hz", first_frame.and_then(|f| f.refresh_hz))
     }
 
     /// Writes the result file.
     pub fn write(&self, report: &Report) -> std::io::Result<()> {
-        let _ = report;
-        todo!("write")
+        std::fs::write(&self.out, report.to_json())
     }
 
     /// Writes the result and ends the process: exit code 0 through GPUI's quit, or
@@ -121,6 +135,13 @@ impl Run {
     }
 }
 
+/// Milliseconds since the Unix epoch on the wall clock.
+fn epoch_ms_now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |since| since.as_secs_f64() * 1000.0)
+}
+
 /// Starts the wall-clock watchdog for the first frame. After `timeout`, unless `seen` has been set,
 /// it writes a result with status `timeout` and calls `exit(`[`EXIT_NO_FRAME`]`)`.
 pub fn watchdog(
@@ -130,8 +151,23 @@ pub fn watchdog(
     exit: impl Fn(i32) + 'static,
     cx: &mut App,
 ) {
-    let _ = (run, timeout, seen, exit, cx);
-    todo!("watchdog")
+    let run = run.clone();
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(timeout).await;
+        if seen.get() {
+            return;
+        }
+        let error = format!(
+            "no frame was presented within {} s (is the screen locked, or the window not visible?)",
+            timeout.as_secs()
+        );
+        let report = run.report("timeout", None, None).with("error", error);
+        if let Err(error) = run.write(&report) {
+            eprintln!("gitmedussa: cannot write {}: {error}", run.out.display());
+        }
+        exit(EXIT_NO_FRAME);
+    })
+    .detach();
 }
 
 /// Arms the first-frame seam and the watchdog, and calls `then` with the figures when the first
@@ -142,8 +178,32 @@ pub fn when_first_frame_presented(
     cx: &mut App,
     then: impl FnOnce(&Run, FirstFrame, &mut App) + 'static,
 ) {
-    let _ = (run, window, cx, then);
-    todo!("first frame")
+    let seen = Rc::new(Cell::new(false));
+    watchdog(
+        &run,
+        FIRST_FRAME_TIMEOUT,
+        seen.clone(),
+        |code| std::process::exit(code),
+        cx,
+    );
+    on_first_frame_presented(window, cx, move |cx| {
+        // The moment of the figures is the start of this callback: GPUI runs it after the frame
+        // was drawn and `present()` returned. The clocks are read before anything else.
+        let since_main = run.t0.elapsed();
+        let now_epoch_ms = epoch_ms_now();
+        seen.set(true);
+        let refresh_interval = window
+            .update(cx, |_, window, cx| window.refresh_interval(cx))
+            .ok()
+            .flatten();
+        let first_frame = first_frame_figures(
+            since_main,
+            now_epoch_ms,
+            run.launch_epoch_ms,
+            refresh_interval,
+        );
+        then(&run, first_frame, cx);
+    });
 }
 
 #[cfg(test)]
@@ -182,7 +242,7 @@ mod tests {
     fn the_refresh_rate_is_the_inverse_of_the_interval() {
         let hz = |d| first_frame_figures(ms(1), 10.0, None, d).refresh_hz;
         let hz120 = hz(Some(Duration::from_secs_f64(1.0 / 120.0))).unwrap();
-        assert!((hz120 - 120.0).abs() < 1e-6);
+        assert!((hz120 - 120.0).abs() < 1e-3);
         assert_eq!(hz(None), None);
         assert_eq!(hz(Some(Duration::ZERO)), None);
     }

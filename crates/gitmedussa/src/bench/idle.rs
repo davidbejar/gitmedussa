@@ -1,8 +1,9 @@
 //! Scenario `idle`: open the window, then draw nothing for a number of seconds.
 
-use super::{Run, ScenarioDef};
+use super::{when_first_frame_presented, Run, ScenarioDef};
 use crate::MainView;
 use gpui::{App, WindowHandle};
+use std::time::Duration;
 
 pub const DEF: ScenarioDef = ScenarioDef {
     name: "idle",
@@ -10,8 +11,22 @@ pub const DEF: ScenarioDef = ScenarioDef {
     run,
 };
 
-fn run(_run: Run, _window: WindowHandle<MainView>, _cx: &mut App) {
-    todo!("idle scenario")
+/// The idle time starts when the first frame has been presented.
+fn run(run: Run, window: WindowHandle<MainView>, cx: &mut App) {
+    when_first_frame_presented(run, window, cx, |run, first_frame, cx| {
+        let run = run.clone();
+        let seconds = run.seconds.expect("the idle scenario takes --seconds");
+        cx.spawn(async move |cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs(seconds))
+                .await;
+            let report = run
+                .report("ok", None, Some(&first_frame))
+                .with("idle_seconds", seconds);
+            cx.update(|cx| run.finish(&report, cx));
+        })
+        .detach();
+    });
 }
 
 #[cfg(test)]
