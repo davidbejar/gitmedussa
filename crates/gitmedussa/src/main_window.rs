@@ -13,13 +13,13 @@ type FrameCallback = Box<dyn FnOnce(&mut App)>;
 
 /// The window's root view: the product name on the design background.
 pub struct MainView {
-    /// Armed by [`on_first_frame_presented`]; runs at the end of the next frame.
-    on_frame: Option<FrameCallback>,
+    /// Armed by [`on_first_frame_presented`]; each runs once, at the end of the next frame.
+    on_frame: Vec<FrameCallback>,
 }
 
 impl Render for MainView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(callback) = self.on_frame.take() {
+        for callback in self.on_frame.drain(..) {
             cx.defer(callback);
         }
         div()
@@ -54,7 +54,9 @@ pub fn main_window_options(cx: &App) -> WindowOptions {
 /// Opens the main window.
 pub fn open_main_window(cx: &mut App) -> WindowHandle<MainView> {
     cx.open_window(main_window_options(cx), |_window, cx| {
-        cx.new(|_| MainView { on_frame: None })
+        cx.new(|_| MainView {
+            on_frame: Vec::new(),
+        })
     })
     .expect("the main window can be opened")
 }
@@ -73,7 +75,7 @@ pub fn on_first_frame_presented(
 ) {
     window
         .update(cx, |view, _window, cx| {
-            view.on_frame = Some(Box::new(callback));
+            view.on_frame.push(Box::new(callback));
             // `open_window` has already drawn once, without presenting. Without this, the platform's
             // next frame would only present that old draw and `render` would not run.
             cx.notify();
