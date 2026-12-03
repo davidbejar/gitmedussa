@@ -1,6 +1,6 @@
 //! Headless tests of the main window, on GPUI's test platform (no window, no GPU).
 
-use gpui::TestAppContext;
+use gpui::{rgb, Hsla, TestAppContext, VisualTestContext};
 
 #[gpui::test]
 fn the_main_window_title_is_the_product_name(cx: &mut TestAppContext) {
@@ -17,4 +17,37 @@ fn opening_the_main_window_opens_exactly_one_window(cx: &mut TestAppContext) {
         gitmedussa::open_main_window(cx);
     });
     assert_eq!(cx.windows().len(), 1);
+}
+
+/// Opens the main window and lets it draw one frame.
+fn open_and_draw(cx: &mut TestAppContext) -> &mut VisualTestContext {
+    let window = cx.update(|cx| gitmedussa::open_main_window(cx));
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    cx.run_until_parked();
+    cx
+}
+
+#[gpui::test]
+fn the_root_view_fills_the_window_with_the_design_background(cx: &mut TestAppContext) {
+    let cx = open_and_draw(cx);
+    // #16181d: the page background of docs/design/mockup/Main.dc.html.
+    let expected = Hsla::from(rgb(0x16181d));
+    let (quads, window_size) = cx.update(|window, _| {
+        let scaled = window.viewport_size().map(|side| side.scale(window.scale_factor()));
+        (window.painted_quads(), scaled)
+    });
+    let background = quads
+        .iter()
+        .find(|quad| quad.background.as_solid() == Some(expected))
+        .expect("a quad painted in the design background colour");
+    assert_eq!(background.bounds.size, window_size);
+}
+
+#[gpui::test]
+fn the_root_view_shows_the_product_name_as_text(cx: &mut TestAppContext) {
+    let cx = open_and_draw(cx);
+    let bounds = cx
+        .debug_bounds("product-name")
+        .expect("the product name element is drawn");
+    assert!(bounds.size.width > gpui::px(0.) && bounds.size.height > gpui::px(0.));
 }
