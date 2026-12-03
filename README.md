@@ -8,9 +8,9 @@
   A light, fast and beautiful Git client for Windows and macOS, built around a visual commit graph.
 </p>
 
-> **Status: choosing the UI toolkit.** There is no application code yet. The design round is
-> finished and the first technology decisions are made; two candidate UI toolkits are now being
-> compared with small measured prototypes.
+> **Status: planning the roadmap.** There is no application code yet. The design round is
+> finished and the main technology decisions are made, including the UI toolkit (GPUI). The
+> roadmap and the first iterations are next.
 
 ## Where the project stands
 
@@ -22,8 +22,12 @@
   machine does the Git work, nothing is bundled; first releases are unsigned builds for Apple
   Silicon Macs and for Windows on x64 and ARM64. The research behind this is in
   [docs/research/desktop-git-client-stack-options.md](docs/research/desktop-git-client-stack-options.md).
-- **UI toolkit**: not chosen yet. GPUI and Slint are being compared.
-- **Roadmap**: follows the toolkit choice.
+- **UI toolkit**: GPUI, chosen on 2026-12-02 after a measured comparison with Slint. The numbers,
+  and the frame-timing marks the maintainer set aside, are in the
+  [probe results](docs/research/ui-toolkit-probe-results.md).
+- **Git read path**: a long-lived `git` process, no in-process Git library. See the
+  [architecture decisions](docs/architecture/decisions.md).
+- **Roadmap**: next.
 
 ## Why
 

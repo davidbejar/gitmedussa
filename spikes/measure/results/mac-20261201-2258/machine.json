@@ -1,0 +1,29 @@
+{
+  "load_average_start": "{ 5.07 3.89 5.98 }",
+  "kind": "mac",
+  "model": "MacBook Pro",
+  "model_identifier": "MacBookPro18,3",
+  "chip": "Apple M1 Pro",
+  "macos_version": "27.2.1 (26B131)",
+  "cpu": "Apple M1 Pro",
+  "cpu_count": "10",
+  "memory_bytes": 17179869184,
+  "display": "3024 x 1964 Retina",
+  "display_refresh_hz": null,
+  "display_refresh_note": "macOS does not report it here; the probes report the refresh rate themselves (refresh_hz)",
+  "power": "Now drawing from 'AC Power'",
+  "power_source": "mains",
+  "git_version": "git version 2.54.0 (Apple Git-157)",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "toolkit_versions": {
+    "gpui": "git zed-industries/zed@7ac54b354902618be46dccf90c06edffdf0b87dd (gpui_platform 0.1.0)",
+    "slint": "1.19.1"
+  },
+  "repository_commit": "1e44dcfef5c1669783959fc2b513527db1b86507",
+  "repository_dirty_files_under_spikes": 2,
+  "memory_tool": "footprint",
+  "memory_tool_note": "physical footprint from /usr/bin/footprint",
+  "quick": false,
+  "cold": false,
+  "load_average_end": "{ 6.19 4.00 3.75 }"
+}
