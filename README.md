@@ -32,6 +32,9 @@
   to 5. See the [roadmap](docs/roadmap.md). Work starts with iteration 0 once the maintainer
   approves it.
 
+The code is a Cargo workspace; see [crates/README.md](crates/README.md) for what each crate is for
+and how to build, test and run it.
+
 ## Why
 
 Visual Git clients make team history readable: who committed what, on which branch, and when.
