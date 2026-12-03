@@ -8,10 +8,10 @@
   A light, fast and beautiful Git client for Windows and macOS, built around a visual commit graph.
 </p>
 
-> **Status: roadmap written, waiting for approval.** There is no application code yet. The design
-> round is finished, the main technology decisions are made, including the UI toolkit (GPUI), and
-> the [roadmap](docs/roadmap.md) is written. Work starts with iteration 0 once the maintainer
-> approves it.
+> **Status: roadmap written, waiting for approval.** The application is only a skeleton so far: an
+> empty window with the product name. The design round is finished, the main technology decisions
+> are made, including the UI toolkit (GPUI), and the [roadmap](docs/roadmap.md) is written. Work
+> starts with iteration 0 once the maintainer approves it.
 
 ## Where the project stands
 
@@ -31,6 +31,9 @@
 - **Roadmap**: written, in four milestones. The first is a read-only viewer, built in iterations 0
   to 5. See the [roadmap](docs/roadmap.md). Work starts with iteration 0 once the maintainer
   approves it.
+
+The code is a Cargo workspace; see [crates/README.md](crates/README.md) for what each crate is for
+and how to build, test and run it.
 
 ## Why
 

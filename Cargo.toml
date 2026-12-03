@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+# The spike crates stay standalone, each with its own lock file. They are throwaway reference code.
+exclude = ["spikes"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+gitmedussa-core = { path = "crates/gitmedussa-core" }
+gpui = { git = "https://github.com/zed-industries/zed", rev = "7ac54b354902618be46dccf90c06edffdf0b87dd" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "7ac54b354902618be46dccf90c06edffdf0b87dd", features = ["font-kit"] }
+
+# Mirrors the [patch.crates-io] entries of the Zed workspace at the pinned commit
+# that gpui's dependency graph needs (a git dependency does not inherit them).
+# These must live in the root manifest: cargo ignores them in member crates.
+[patch.crates-io]
+async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
+calloop = { git = "https://github.com/zed-industries/calloop", rev = "3759371fee14c40066d64777e2a36b6ffcc22590" }
+
+[profile.release]
+# Speed outranks size in this project, so the optimiser stays at the default full level.
+opt-level = 3
+# Whole-program optimisation across GPUI and our crates: smaller and faster code, slower build.
+lto = "fat"
+# One code-generation unit per crate lets the optimiser inline across the whole crate.
+codegen-units = 1
+# No unwinding tables or landing pads: a smaller, faster binary. A panic ends the process.
+panic = "abort"
+# Symbol names are not needed to run; dropping them shrinks the file.
+strip = "symbols"
+debug = false
