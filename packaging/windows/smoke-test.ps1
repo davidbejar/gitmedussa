@@ -60,8 +60,9 @@ if ($k.UninstallString -match '^"([^"]+)"') { $u = $Matches[1] }
 $p = Start-Process -FilePath $u -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
 if ($p.ExitCode -ne 0) { Fail "uninstaller exit code $($p.ExitCode)" }
 # The uninstaller can hand over to a temporary copy of itself: wait for it to finish.
-for ($i = 0; $i -lt 60 -and ((Test-Path $exe) -or (Test-Path $key)); $i++) { Start-Sleep -Milliseconds 500 }
+for ($i = 0; $i -lt 60 -and ((Test-Path $exe) -or (Test-Path $key) -or (Test-Path $dir)); $i++) { Start-Sleep -Milliseconds 500 }
 if (Test-Path $exe) { Fail 'the executable is still there after uninstall' }
+if (Test-Path $dir) { Fail "the install folder $dir is still there after uninstall: $((Get-ChildItem $dir -Force | ForEach-Object Name) -join ', ')" }
 if (Test-Path $lnk) { Fail 'the Start menu shortcut is still there after uninstall' }
 if (Test-Path $key) { Fail 'the uninstall entry is still registered after uninstall' }
 Write-Host 'OK: uninstalled cleanly'

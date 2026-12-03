@@ -96,8 +96,8 @@ Every package job installs and starts the result, so a broken installer fails CI
 ## Icons
 
 `packaging/icons/gitmedussa.icns` and `gitmedussa.ico` are committed. `make-icons.sh` regenerates
-them from `docs/design/logo/` using only macOS tools (`qlmanage` to rasterise the SVGs, `iconutil`,
-and `python3` to write the `.ico`). Each size comes from the logo version meant for it (full mark
+them from `docs/design/logo/` using macOS tools (a small AppKit program built with `swiftc` draws the
+SVGs on a transparent background, `iconutil`, and `python3` to write the `.ico`). Each size comes from the logo version meant for it (full mark
 from 128 px, the 64 px and 32 px versions below) on the `#20242b` tile. macOS icons keep the
 standard margin; Windows icons fill the canvas. The tile and mark placement is my choice, not part
 of the approved logo: the designer should look at it.

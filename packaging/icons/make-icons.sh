@@ -1,7 +1,7 @@
 #!/bin/sh
 # Regenerates gitmedussa.icns and gitmedussa.ico from the approved logo in docs/design/logo/.
-# Run on a Mac: it uses only tools that ship with macOS (qlmanage, iconutil) and python3 from the
-# Xcode command line tools. The results are committed, so CI needs no SVG rasteriser.
+# Run on a Mac with the Xcode command line tools: it uses swiftc (AppKit draws the SVG on a
+# transparent background), iconutil and python3. The results are committed, so CI needs no SVG rasteriser.
 #
 #   sh packaging/icons/make-icons.sh
 #
@@ -14,10 +14,29 @@ logo="$here/../../docs/design/logo"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+# The rasteriser: draws an SVG at <pixels> x <pixels> on a transparent background. (qlmanage was
+# tried first: it adds a white background and mis-scales sizes below 512 px.)
+cat > "$work/raster.swift" <<'SWIFT'
+import AppKit
+let a = CommandLine.arguments
+guard a.count == 4, let px = Int(a[2]), let img = NSImage(contentsOf: URL(fileURLWithPath: a[1])) else { exit(1) }
+let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+rep.size = NSSize(width: px, height: px)
+NSGraphicsContext.saveGraphicsState()
+NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+NSGraphicsContext.current?.imageInterpolation = .high
+NSColor.clear.set()
+NSRect(x: 0, y: 0, width: px, height: px).fill(using: .copy)
+img.draw(in: NSRect(x: 0, y: 0, width: px, height: px))
+NSGraphicsContext.restoreGraphicsState()
+try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: a[3]))
+SWIFT
+swiftc -O "$work/raster.swift" -o "$work/raster"
+
 # inner <source> <variant>: the drawing elements of a logo SVG, without its <svg> wrapper.
 inner() { sed -e '/<svg /d' -e '/<\/svg>/d' -e '/<title>/d' "$1"; }
 
-# render <pixels> <source svg> <output png>: tile + mark, rasterised by Quick Look.
+# render <pixels> <source svg> <output png>: tile + mark, rasterised by the program above.
 # macOS icons keep a margin around the tile (Apple icon grid); Windows icons fill the canvas.
 render() {
   px=$1; src=$2; out=$3; margin=${4:-0}
@@ -32,8 +51,7 @@ render() {
     inner "$src"
     echo '</g></svg>'
   } > "$svg"
-  qlmanage -t -s "$px" -o "$work" "$svg" >/dev/null 2>&1
-  mv "$work/$(basename "$svg").png" "$out"
+  "$work/raster" "$svg" "$px" "$out"
 }
 
 pick() { # pick <pixels>: which logo version to draw from
