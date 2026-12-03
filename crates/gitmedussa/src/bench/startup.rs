@@ -13,3 +13,40 @@ pub const DEF: ScenarioDef = ScenarioDef {
 fn run(_run: Run, _window: WindowHandle<MainView>, _cx: &mut App) {
     todo!("startup scenario")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bench::test_support::{field, temp_path};
+    use crate::open_main_window;
+    use gpui::TestAppContext;
+    use std::time::Instant;
+
+    #[gpui::test]
+    fn startup_writes_its_result_when_the_first_frame_is_presented(cx: &mut TestAppContext) {
+        let out = temp_path("startup");
+        let launch = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64
+            - 5;
+        let run = Run {
+            scenario: "startup",
+            t0: Instant::now(),
+            out: out.clone(),
+            seconds: None,
+            launch_epoch_ms: Some(launch),
+        };
+        cx.update(|cx| {
+            let window = open_main_window(cx);
+            (DEF.run)(run, window, cx);
+        });
+        cx.run_until_parked();
+        let json = std::fs::read_to_string(&out).expect("the result file is written");
+        std::fs::remove_file(&out).unwrap();
+        assert_eq!(field(&json, "scenario"), "\"startup\"");
+        assert_eq!(field(&json, "status"), "\"ok\"");
+        assert!(field(&json, "first_frame_ms").parse::<f64>().unwrap() >= 0.0);
+        assert!(field(&json, "since_launch_ms").parse::<f64>().unwrap() >= 5.0);
+    }
+}
