@@ -55,16 +55,17 @@ fn the_root_view_shows_the_product_name_as_text(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_first_frame_hook_runs_once_after_a_frame_is_drawn(cx: &mut TestAppContext) {
+fn the_first_frame_hook_runs_once_when_the_view_is_first_drawn(cx: &mut TestAppContext) {
+    // GPUI's test platform draws windows itself and never delivers the platform's frame
+    // requests, so the hook is tied to the root view's first render, which happens inside a draw.
     let drawn = std::rc::Rc::new(std::cell::Cell::new(0));
     let window = cx.update(|cx| {
-        let window = gitmedussa::open_main_window(cx);
         let drawn = drawn.clone();
-        gitmedussa::on_first_frame(&window, cx, move || drawn.set(drawn.get() + 1));
-        window
+        gitmedussa::open_main_window_with_hook(cx, move || drawn.set(drawn.get() + 1))
     });
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     assert_eq!(drawn.get(), 1);
 }
