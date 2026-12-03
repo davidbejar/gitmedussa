@@ -75,18 +75,62 @@ fn the_product_name_element_is_as_wide_as_the_product_name_in_the_view_font(
     assert!((bounds.size.width - expected).abs() < gpui::px(1.));
 }
 
-#[gpui::test]
-fn the_first_frame_hook_runs_once_when_the_view_is_first_drawn(cx: &mut TestAppContext) {
-    // GPUI's test platform draws windows itself and never delivers the platform's frame
-    // requests, so the hook is tied to the root view's first render, which happens inside a draw.
-    let drawn = std::rc::Rc::new(std::cell::Cell::new(0));
+/// Opens the main window, arms the frame callback after `open_window` returned, and counts how
+/// often it ran. Also records whether the window could be updated from inside the callback, which
+/// is only possible when the draw that ran it has finished.
+struct Armed {
+    window: gpui::WindowHandle<gitmedussa::MainView>,
+    runs: std::rc::Rc<std::cell::Cell<u32>>,
+    window_free: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+fn open_and_arm(cx: &mut TestAppContext) -> Armed {
+    let runs = std::rc::Rc::new(std::cell::Cell::new(0));
+    let window_free = std::rc::Rc::new(std::cell::Cell::new(false));
     let window = cx.update(|cx| {
-        let drawn = drawn.clone();
-        gitmedussa::open_main_window_with_hook(cx, move || drawn.set(drawn.get() + 1))
+        let window = gitmedussa::open_main_window(cx);
+        let (runs, window_free) = (runs.clone(), window_free.clone());
+        gitmedussa::on_first_frame_presented(window, cx, move |cx| {
+            runs.set(runs.get() + 1);
+            window_free.set(window.update(cx, |_, _, _| ()).is_ok());
+        });
+        window
     });
-    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    Armed {
+        window,
+        runs,
+        window_free,
+    }
+}
+
+// GPUI's test platform draws windows itself and never presents, so these tests prove the order
+// (armed after `open_window`, run once, after the draw has finished) and not the presentation.
+// That the platform really presented the frame can only be seen on a real screen.
+
+#[gpui::test]
+fn the_frame_callback_does_not_run_before_a_frame_is_drawn(cx: &mut TestAppContext) {
+    // `open_window` has already drawn the window once by the time it returns. That draw must not
+    // count: it has no `present()`.
+    let armed = open_and_arm(cx);
+    assert_eq!(armed.runs.get(), 0);
+}
+
+#[gpui::test]
+fn the_frame_callback_runs_once_when_the_next_frame_is_drawn(cx: &mut TestAppContext) {
+    let armed = open_and_arm(cx);
+    let cx = VisualTestContext::from_window(armed.window.into(), cx).into_mut();
     cx.run_until_parked();
+    assert_eq!(armed.runs.get(), 1);
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
-    assert_eq!(drawn.get(), 1);
+    assert_eq!(armed.runs.get(), 1, "later frames do not run it again");
+}
+
+#[gpui::test]
+fn the_frame_callback_runs_after_the_draw_has_finished(cx: &mut TestAppContext) {
+    let armed = open_and_arm(cx);
+    let cx = VisualTestContext::from_window(armed.window.into(), cx).into_mut();
+    cx.run_until_parked();
+    // During a draw the window is checked out of the app and cannot be updated.
+    assert!(armed.window_free.get());
 }

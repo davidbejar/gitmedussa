@@ -7,9 +7,7 @@ mod theme;
 
 use gpui::QuitMode;
 
-pub use main_window::{
-    main_window_options, open_main_window, open_main_window_with_hook, MainView,
-};
+pub use main_window::{main_window_options, on_first_frame_presented, open_main_window, MainView};
 
 /// Runs the application until its last window is closed.
 ///
@@ -23,10 +21,11 @@ pub fn run() {
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx| {
+            let window = open_main_window(cx);
             if std::env::var_os("GITMEDUSSA_DEBUG").is_some() {
-                open_main_window_with_hook(cx, || eprintln!("gitmedussa: first frame drawn"));
-            } else {
-                open_main_window(cx);
+                on_first_frame_presented(window, cx, |_| {
+                    eprintln!("gitmedussa: first frame presented")
+                });
             }
             cx.activate(true);
         });
