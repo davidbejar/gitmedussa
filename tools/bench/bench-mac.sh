@@ -80,6 +80,26 @@ PY=/usr/bin/python3
 [ -x "$PY" ] || PY=$(command -v python3) || die "python3 not found"
 
 # ------------------------------------------------------------------------------------------
+# Clean-up and keeping the Mac awake come first, so that waiting for the conditions is covered too.
+# ------------------------------------------------------------------------------------------
+CHILD_PID=""
+KILLER_PID=""
+CAFF_PID=""
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/gitmedussa-bench.XXXXXX") || die "cannot create a temporary folder"
+cleanup() {
+  [ -n "$KILLER_PID" ] && { pkill -P "$KILLER_PID" 2>/dev/null; kill "$KILLER_PID" 2>/dev/null; }
+  [ -n "$CHILD_PID" ] && kill -9 "$CHILD_PID" 2>/dev/null
+  [ -n "$CAFF_PID" ] && kill "$CAFF_PID" 2>/dev/null
+  [ -n "$WORK" ] && rm -rf "$WORK"
+}
+trap cleanup EXIT
+trap 'echo; echo "Interrupted."; exit 130' INT TERM
+
+# Keep the system and the display awake for the whole run; -w makes caffeinate end with this script.
+caffeinate -dimu -w $$ >/dev/null 2>&1 &
+CAFF_PID=$!
+
+# ------------------------------------------------------------------------------------------
 # Run conditions.
 # ------------------------------------------------------------------------------------------
 lock_state() {
@@ -108,6 +128,14 @@ check_conditions() {
 
 WAITED_S=0
 OVERRIDDEN=""
+# The failed conditions of the last check_conditions that --force has not already accepted.
+unforced_failures() {
+  local tag out=""
+  for tag in $COND_FAIL; do
+    case " $OVERRIDDEN " in *" $tag "*) ;; *) out="$out $tag" ;; esac
+  done
+  echo "${out# }"
+}
 # Applies the --wait / --force policy. $1 is "start" (refuse or wait) or "again" (re-check).
 ensure_conditions() {
   check_conditions
@@ -179,21 +207,6 @@ RUNS="$RES/runs"
 mkdir -p "$RUNS" || die "cannot create the results folder"
 LAUNCHES="$RES/launches.jsonl"
 : > "$LAUNCHES"
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/gitmedussa-bench.XXXXXX") || die "cannot create a temporary folder"
-
-CHILD_PID=""
-CAFF_PID=""
-cleanup() {
-  [ -n "$CHILD_PID" ] && kill -9 "$CHILD_PID" 2>/dev/null
-  [ -n "$CAFF_PID" ] && kill "$CAFF_PID" 2>/dev/null
-  rm -rf "$WORK"
-}
-trap cleanup EXIT
-trap 'echo; echo "Interrupted."; exit 130' INT TERM
-
-# Keep the system and the display awake for the whole run; -w makes caffeinate end with this script.
-caffeinate -dimu -w $$ >/dev/null 2>&1 &
-CAFF_PID=$!
 
 echo "  results folder  : ${RES#"$REPO"/}"
 echo "  power           : $BATT"
@@ -325,19 +338,21 @@ LAST_REASON=""
 # run_launch name product-scenario "extra args" "samples" nominal-seconds index slot-attempt warmup
 run_launch() {
   local name=$1 bench=$2 extra=$3 samples=$4 nominal=$5 idx=$6 att=$7 warm=$8
-  local tag file rel lb la pid t0 killer ec wall mem="" ev label at now fpv rssk
+  local tag file rel lb la fb fa pid t0 killer ec wall mem="" ev label at now fpv rssk
   if [ "$warm" = 1 ]; then tag="warmup-$name"; else tag="$name-$(printf %02d "$idx")"; fi
   [ "$att" -gt 1 ] && tag="$tag-a$att"
   rel="runs/$tag.json"; file="$RES/$rel"
 
   [ $WAIT -eq 1 ] && ensure_conditions again
-  lb=$(lock_state)
+  check_conditions
+  fb=$(unforced_failures)
+  case " $COND_FAIL " in *" lock "*) lb=true ;; *) lb=false ;; esac
   # shellcheck disable=SC2086
   env -u GITMEDUSSA_DEBUG "$PY" -c "$LAUNCH" "$BIN" --bench "$bench" --out "$file" $extra </dev/null >/dev/null 2>"$WORK/stderr.txt" &
   pid=$!; CHILD_PID=$pid
   t0=$(now_s)
   ( sleep $((nominal + 60)); kill -9 $pid 2>/dev/null ) >/dev/null 2>&1 &
-  killer=$!
+  killer=$!; KILLER_PID=$killer
   for ev in $(echo "$samples" | tr ',' ' '); do
     label=${ev%%:*}; at=${ev##*:}
     while [ $(( $(now_s) - t0 )) -lt "$at" ]; do
@@ -357,14 +372,17 @@ run_launch() {
   wait $pid 2>/dev/null; ec=$?
   CHILD_PID=""
   pkill -P $killer 2>/dev/null; kill $killer 2>/dev/null; wait $killer 2>/dev/null
+  KILLER_PID=""
   wall=$(( $(now_s) - t0 ))
-  la=$(lock_state)
+  check_conditions
+  fa=$(unforced_failures)
+  case " $COND_FAIL " in *" lock "*) la=true ;; *) la=false ;; esac
 
   LAST_REASON=""
   if [ ! -f "$file" ]; then LAST_REASON="no result file (the product did not start, or crashed: exit code $ec)"
   elif [ "$ec" != 0 ]; then LAST_REASON="exit code $ec"
   elif ! grep -q '"status": "ok"' "$file"; then LAST_REASON="the product wrote a result that is not ok (no frame presented? window hidden or screen locked)"
-  elif [ "$lb" = true ] || [ "$la" = true ]; then LAST_REASON="screen locked or display asleep"
+  elif [ -n "$fb$fa" ]; then LAST_REASON="the run conditions broke around the launch (${fb:-none} before, ${fa:-none} after): power, screen lock or a build"
   elif [ -n "$samples" ] && [ -z "$mem" ]; then LAST_REASON="no memory sample was taken"
   fi
   [ "$warm" = 1 ] && [ -z "$LAST_REASON" ] && LAST_REASON=""

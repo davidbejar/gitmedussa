@@ -77,7 +77,9 @@ Every figure says what exactly was timed.
 - no `cargo` or `rustc` process is running (checked again after the script's own build).
 
 `--wait` polls until they hold (`--wait-limit MIN`, default 60; exit code 11 when the time is up).
-`--force` runs anyway; the run is then recorded as forced and is not official.
+`--force` runs anyway; the run is then recorded as forced and is not official. The conditions are
+checked again before and after every launch: a launch during which power, the screen lock or a
+build changed is discarded with that reason and tried again.
 
 The script keeps the machine and the display awake with `caffeinate` for its whole run and stops it
 on exit or interrupt. It never uses `osascript` or System Events, which raise permission dialogs.
