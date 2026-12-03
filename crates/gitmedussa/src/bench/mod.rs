@@ -5,6 +5,7 @@
 //! one line to that table. The command-line parser and the dispatch both read the table.
 
 mod idle;
+mod report;
 mod startup;
 
 use crate::MainView;
