@@ -27,7 +27,7 @@ Set `GITMEDUSSA_DEBUG=1` to make the application print `gitmedussa: first frame 
 error output when its first frame is drawn. GPUI only draws while the screen is unlocked.
 
 CI also runs `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings`
-on macOS (Apple Silicon), Windows x64 and Windows ARM64. Every commit must pass them.
+on macOS (Apple Silicon), Windows x64 and Windows ARM64. The tip of every branch must pass them.
 
 Tests are written first: a commit that adds a failing test comes before the commit that makes it
 pass.
