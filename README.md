@@ -8,9 +8,10 @@
   A light, fast and beautiful Git client for Windows and macOS, built around a visual commit graph.
 </p>
 
-> **Status: planning the roadmap.** There is no application code yet. The design round is
-> finished and the main technology decisions are made, including the UI toolkit (GPUI). The
-> roadmap and the first iterations are next.
+> **Status: roadmap written, waiting for approval.** There is no application code yet. The design
+> round is finished, the main technology decisions are made, including the UI toolkit (GPUI), and
+> the [roadmap](docs/roadmap.md) is written. Work starts with iteration 0 once the maintainer
+> approves it.
 
 ## Where the project stands
 
@@ -27,7 +28,9 @@
   [probe results](docs/research/ui-toolkit-probe-results.md).
 - **Git read path**: a long-lived `git` process, no in-process Git library. See the
   [architecture decisions](docs/architecture/decisions.md).
-- **Roadmap**: next.
+- **Roadmap**: written, in four milestones. The first is a read-only viewer, built in iterations 0
+  to 5. See the [roadmap](docs/roadmap.md). Work starts with iteration 0 once the maintainer
+  approves it.
 
 ## Why
 
@@ -54,7 +57,7 @@ Priorities, in order:
 - Repository tabs, a fuzzy finder and commit search
 - Pure Git: works with any remote using your existing credentials, with no account or sign-in
 
-The interface is dark only. The roadmap and the content of the first releases are not decided yet.
+The interface is dark only. The order in which these arrive is in the [roadmap](docs/roadmap.md).
 
 ## Inspiration
 
