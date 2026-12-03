@@ -21,7 +21,7 @@ fn opening_the_main_window_opens_exactly_one_window(cx: &mut TestAppContext) {
 
 /// Opens the main window and lets it draw one frame.
 fn open_and_draw(cx: &mut TestAppContext) -> &mut VisualTestContext {
-    let window = cx.update(|cx| gitmedussa::open_main_window(cx));
+    let window = cx.update(gitmedussa::open_main_window);
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     cx.run_until_parked();
     cx
