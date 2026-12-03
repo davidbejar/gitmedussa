@@ -3,4 +3,6 @@
 mod main_window;
 mod theme;
 
-pub use main_window::{main_window_options, open_main_window, MainView};
+pub use main_window::{
+    main_window_options, open_main_window, open_main_window_with_hook, MainView,
+};

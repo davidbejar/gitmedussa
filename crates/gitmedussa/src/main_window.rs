@@ -9,10 +9,16 @@ use gpui::{
 };
 
 /// The window's root view: the product name on the design background.
-pub struct MainView;
+pub struct MainView {
+    /// Runs once, the first time the view renders. Used to see that a real screen drew a frame.
+    on_first_render: Option<Box<dyn FnOnce()>>,
+}
 
 impl Render for MainView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(hook) = self.on_first_render.take() {
+            hook();
+        }
         div()
             .size_full()
             .flex()
@@ -44,6 +50,23 @@ pub fn main_window_options(cx: &App) -> WindowOptions {
 
 /// Opens the main window.
 pub fn open_main_window(cx: &mut App) -> WindowHandle<MainView> {
-    cx.open_window(main_window_options(cx), |_window, cx| cx.new(|_| MainView))
-        .expect("the main window can be opened")
+    open_main_window_with(cx, None)
+}
+
+/// Opens the main window and runs `hook` once, when its root view first renders.
+pub fn open_main_window_with_hook(
+    cx: &mut App,
+    hook: impl FnOnce() + 'static,
+) -> WindowHandle<MainView> {
+    open_main_window_with(cx, Some(Box::new(hook)))
+}
+
+fn open_main_window_with(
+    cx: &mut App,
+    on_first_render: Option<Box<dyn FnOnce()>>,
+) -> WindowHandle<MainView> {
+    cx.open_window(main_window_options(cx), |_window, cx| {
+        cx.new(|_| MainView { on_first_render })
+    })
+    .expect("the main window can be opened")
 }
