@@ -74,6 +74,14 @@ def main(argv):
             elif symbol not in body:
                 bad += 1
                 print(f"MISSING SYMBOL {name}: {prefix}:{rel}#{symbol}")
+    skill_text = open(os.path.join(HERE, "SKILL.md"), encoding="utf-8").read()
+    log_text = open(os.path.join(HERE, "reference", "verification-log.md"), encoding="utf-8").read()
+    rules = re.findall(r"^- \*\*([A-Z]\d+)\.", skill_text, re.M)
+    for rule in rules:
+        if not re.search(r"^\| %s \|" % rule, log_text, re.M):
+            bad += 1
+            print(f"NO EVIDENCE ROW in verification-log.md for rule {rule}")
+    print(f"{len(rules)} rules in SKILL.md")
     print(f"{total} citations checked, {bad} failed (pin {PIN[:7]}, Zed at {zed})")
     return 1 if bad else 0
 

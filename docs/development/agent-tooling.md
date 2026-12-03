@@ -18,7 +18,7 @@ subagent, and makes it checkable.
 | Tool | Where | What it is for | Who keeps it true |
 |---|---|---|---|
 | `gpui-test` skill | `.claude/skills/gpui-test/` | Zed's own skill for `#[gpui::test]`: seeds, iterations, parking failures, reproducing flaky tests. Vendored unmodified. | Nobody edits `SKILL.md`; our corrections are in `PINNED-VERSION-NOTES.md` beside it |
-| `gpui-rules` skill | `.claude/skills/gpui-rules/` | 95 rules for writing GPUI code in this product, each with a pointer to its proof, plus a test-first pattern, a source map and a verification log | The agent that changes the GPUI pin (below) |
+| `gpui-rules` skill | `.claude/skills/gpui-rules/` | 95 rules for writing GPUI code in this product, each with a pointer to its proof and a per-rule evidence class, plus a test-first pattern, a source map and a verification log | The agent that changes the GPUI pin (below) |
 | `check-citations.py` | `.claude/skills/gpui-rules/` | Re-checks every `path#symbol` citation in the rules against the pinned source and the probe. 176 citations at the time of writing, all passing. | Run it after any change to the rules or the pin |
 | rust-analyzer plugin | maintainer's Claude Code install, not in the repository | Diagnostics and code navigation for `.rs` files | The maintainer (steps below) |
 | Worktree convention | [parallel-work.md](parallel-work.md) | Several subagents at once without trampling each other | Already in place (package b) |
@@ -188,12 +188,12 @@ GPL-3.0-or-later (vendoring allowed); the plugin command is as above, still unru
 
 | Item | Why not |
 |---|---|
-| `AprilNEA/gpui-skills` (`gpui/`, `gpui-component/` skills with `rules/`) | Used as a topic checklist only. The repository has no licence file at its top level (the API reports none), so nothing was copied, and its text describes unspecified GPUI versions. |
-| `longbridge/gpui-component` agent files (`.agents`, `.claude`, `AGENTS.md`, `skills`) | About the component library, which the product does not use; written for that library's own pinned GPUI snapshot. |
+| `AprilNEA/gpui-skills` | Looked at only its file listing on GitHub (a `gpui` and a `gpui-component` skill, each with `rules/`). I did not read the rules, so none of their text informed ours. The GitHub API reports no licence for the repository and it has no licence file at its top level (the brief expected MIT; not confirmed), so nothing could be copied anyway. |
+| `longbridge/gpui-component` agent files | Looked at only the names at its top level (`.agents`, `.claude`, `AGENTS.md`, `skills`) and its licence field (`NOASSERTION`; an `LICENSE-APACHE` file is present). Not read: the component library is out of scope for the product, and the brief said not to write rules about it. |
 | Zed's other skills at the pin (`gpui-bench`, `lint-creator`, `zed-cherry-pick`) | `gpui-bench` is about Zed's Criterion benchmarks; revisit when the product benchmark (package f) needs GPUI frame measurements. `lint-creator` and `zed-cherry-pick` are about Zed's own repository. |
 | Zed's `AGENTS.md` | Zed's Rust style rules and workflow, including an instruction to edit `README.md`; third-party text, read for the GPUI summary and the timer rule only. Cited, not copied. |
 | Zed's `ui` and `editor` crates | They need Zed's theme and settings stack; the probe counted 39 Zed crates among the editor's 70 direct dependencies (`NOTES.md`). |
 | GPUI's `crates/gpui_tokio` | Exists at the pin; not read and not needed (Git work goes through a long-lived `git` process). |
-| Other language-server plugins in the official marketplace | Only `rust-analyzer-lsp` is for a language this project uses. |
+| Other language-server plugins in the official marketplace | Only `rust-analyzer-lsp` is for a language this project uses. Claude Code's page on the official code-intelligence plugins (`plugins/code-intelligence.md`) was not read; the plugin facts above come from the marketplace repository and two other documentation pages that agree. |
 | Rust workflow commands in `CLAUDE.md` | Decided against on 2026-12-03: they belong in briefs and CI. |
 | A Claude Code settings change or hook to load the skills | Not needed: project skills are discovered by path; no settings are changed. |

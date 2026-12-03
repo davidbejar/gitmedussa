@@ -4,7 +4,9 @@
 It comes from the same commit as our GPUI pin (`7ac54b354902618be46dccf90c06edffdf0b87dd`), so
 there is no version drift. What follows are the places where the text is imprecise, written for
 Zed's own workspace, or does not apply to gitMedussa, each checked against the source in
-`~/.cargo/git/checkouts/zed-*/7ac54b3/crates/`. Everything not listed here was read and holds.
+`~/.cargo/git/checkouts/zed-*/7ac54b3/crates/`. The macro arguments, parameter types and
+environment variables of the skill were each read in the source (next section); the diagnosis advice
+and the debugging workflow were not tested by running anything.
 
 How to use the two skills together: read `SKILL.md` for the seed, iteration and parking behaviour
 of `#[gpui::test]`; read this file for corrections; read `../gpui-rules/reference/testing-pattern.md`
@@ -40,8 +42,9 @@ for how gitMedussa writes UI tests.
    due (`scheduler/src/test_scheduler.rs`: `run`, `step_filtered`; `TestDispatcher::run_until_parked`
    in `platform/test/dispatcher.rs` is `while self.tick(false) {}`). `run_with_clock_advancement`
    is the variant that jumps ahead, and `run_until_parked` does not call it. So for debounced or
-   timed work: advance the clock first, then `run_until_parked`. A pending timer that nobody
-   advances is the typical cause of `Parking forbidden`.
+   timed work: advance the clock first, then `run_until_parked`. `SKILL.md` lists a missing clock
+   advance as a cause of `Parking forbidden`; that follows from the above but I did not read the
+   code paths that park, so treat it as the skill's claim.
 3. **`cx.background_executor().timer(..)` on `TestAppContext`.** `TestAppContext` has no
    `background_executor()` method, only a public (doc-hidden) field `background_executor` and the
    method `executor()` (`app/test_context.rs`). Inside tests, write
@@ -69,8 +72,9 @@ for how gitMedussa writes UI tests.
 
 ## Does not apply to gitMedussa as written
 
-- The commands use `cargo nextest`/`-p <crate>` of Zed's workspace. Ours is our own workspace:
-  use `cargo test -p <our-crate> <name>`; the environment variables are the same.
+- The commands are `cargo -q test -p <crate-name> <test_name>` (the skill names `cargo nextest` only
+  as another runner), with crate names of Zed's workspace. Use our own crate names; the environment
+  variables are the same.
 - `#[gpui::test]` needs `gpui` with feature `test-support` as a **dev-dependency**, and a
   dependency named `rand` in the crate that uses `StdRng` arguments (the macro expands to
   `rand::SeedableRng::seed_from_u64`). The probe's `Cargo.toml` shows the dev-dependency form.

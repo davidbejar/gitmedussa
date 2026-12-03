@@ -28,7 +28,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 
 - **T1. The pin is Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd`.** Depend on `gpui` and
   `gpui_platform` by git `rev`, never by version. Reason: the crates.io `gpui` (0.2.2) is stale and
-  `gpui_platform` is not published (`probe:NOTES.md#Documentation gaps`). Proof: `probe:Cargo.toml#rev =`.
+  `gpui_platform` is not published (`probe:NOTES.md#Documentation gaps`). Proof: `probe:Cargo.toml#rev = "7ac54b354902618be46dccf90c06edffdf0b87dd"`.
 - **T2. Read the source locally, not from the web.** It is at
   `~/.cargo/git/checkouts/zed-*/7ac54b3*/` (any cargo build of the pin puts it there). Web pages,
   blog posts and community skills describe other versions; use them only as a topic list. Proof:
@@ -70,7 +70,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 
 - **E1. State lives in the `App`; you hold handles.** `cx.new(|cx| State{..})` returns an
   `Entity<T>`; read with `.read(cx)` / `.read_with`, change with `.update(cx, |t, cx| ..)`. A view is
-  an entity that implements `Render`. Proof: `gpui:src/_ownership_and_data_flow.rs#entity handle`.
+  an entity that implements `Render`. Proof: `gpui:src/_ownership_and_data_flow.rs#It's merely an inert identifier`.
 - **E2. Never update an entity from inside its own update** (or read it while it is updated): GPUI
   panics. Reason: the entity is leased out. Defer the second step with `cx.defer(..)` /
   `window.defer(..)` or restructure. Proof: `gpui:src/app/entity_map.rs#double_lease_panic`.
@@ -98,10 +98,11 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 
 ## 4. Rendering and elements
 
-- **R1. `render` runs whenever the window is redrawn and the view is not cached: keep it to building elements.** No I/O, no
-  parsing, no sorting 100,000 things. Compute in `update`/listeners, store the result, draw it.
-  Reason: the frame budget is 8.3 ms at 120 Hz and the probe's main-thread p95 was about 10 ms.
-  Proof: `probe:NOTES.md#Main-thread time per frame`.
+- **R1. `render` runs on every draw of the window for every view that is not cached: keep it to
+  building elements.** No I/O, no parsing, no sorting 100,000 things. Compute in `update` or
+  listeners, store the result, draw it. Reason: a draw re-renders the whole uncached tree and the
+  budget is 8.3 ms at 120 Hz (the probe missed the 95%-on-time mark, `repo:docs/research/ui-toolkit-probe-results.md#Fail: 85.96 to 88.83%`).
+  Proof: `gpui:src/view.rs#let mut element = render(window, cx);` (the uncached branch of `request_layout_view`).
 - **R2. Give an element `.id(..)` before using `on_click`, `on_hover` (stateful handlers), drag or
   scroll tracking.** `id` turns a `Div` into `Stateful<Div>`. Proof:
   `gpui:src/elements/div.rs#pub trait StatefulInteractiveElement`.
@@ -147,8 +148,8 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   offset on `handle.0.borrow().base_handle` with `set_offset(point(px(0.), px(-y)))` (offsets are
   negative). Proof: `gpui:src/elements/uniform_list.rs#pub fn scroll_to_item(&self, ix: usize`,
   `gpui:src/elements/div.rs#pub fn set_offset(&self, position`, `probe:src/app.rs#.track_scroll(&self.graph_scroll)`.
-- **L7. There is no scrollbar element in `gpui`.** Draw your own if needed. Proof: `probe:NOTES.md#What a real application would have to build itself`; the element list in
-  `gpui:src/elements/mod.rs#pub use`.
+- **L7. There is no scrollbar element in `gpui`.** Draw your own if needed. Proof:
+  `probe:NOTES.md#What a real application would have to build itself`.
 
 ## 6. Custom painting (the commit graph is painted, not built from elements)
 
@@ -174,7 +175,8 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 - **P7. Shape single lines with `window.text_system().shape_line(text, font_size, &runs, None)`;
   the text must not contain a newline** (debug assertion). Proof: `gpui:src/text_system.rs#pub fn shape_line`.
 - **P8. Per-row canvases were not the measured cost at 100,000 rows** (switching lane painting off
-  did not change frame times, in noisy runs); do not optimise the painting before profiling the row layout. Proof:
+  did not change frame times; preliminary and noisy runs, not repeated with the final harness); do
+  not optimise the painting before profiling the row layout. Proof:
   `probe:NOTES.md#The lanes are not the cost`.
 
 ## 7. Styling, fonts, icons
@@ -210,7 +212,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 - **K4. Keyboard handling is: `key_context("Graph")` + `.track_focus(&focus_handle)` +
   `.on_action(cx.listener(Self::method))` on one element, and a binding for that context.** The
   binding fires only when focus is inside an element carrying that context. Proof:
-  `probe:src/app.rs#.key_context("Graph")`, `gpui:docs/key_dispatch.md#key context`.
+  `probe:src/app.rs#.key_context("Graph")`, `gpui:docs/key_dispatch.md#declare a _key context_`.
 - **K5. A view that takes keys implements `Focusable` and owns a `FocusHandle` from
   `cx.focus_handle()`.** A mouse press inside a tracked element focuses it (unless
   `cx.prevent_default()`). Proof: `probe:src/app.rs#impl Focusable for ProbeView`,
@@ -325,16 +327,20 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 
 ## 13. Performance and memory (the project's first priority)
 
-- **F1. Budgets: first rows under 300 ms warm, idle memory under 100 MB, 100,000 commits.** The probe
-  idles at 86.5 MB, so there is about 13 MB of headroom for the whole product: every cache is a
-  decision. Proof: `repo:docs/roadmap.md#Speed gates`, `probe:NOTES.md#Preliminary numbers`.
+- **F1. Budgets: first rows under 300 ms warm, idle memory under 100 MB, 100,000 commits.** The
+  probe, measured by the final harness (run `mac-20261201-2258`), had first rows at a median 215 ms
+  (max 235 ms) and idle memory at most 93.9 MB by `footprint`: about 6 MB of headroom for the whole
+  product, so every cache is a decision. It missed the frame-timing marks. Proof:
+  `repo:docs/roadmap.md#Speed gates`, `repo:docs/research/ui-toolkit-probe-results.md#Pass: max 93.9 MB`.
 - **F2. Idle must draw nothing.** No timers that `notify` on a loop, no permanent
   `request_animation_frame`, no blinking cursor without a stop. Proof: `probe:NOTES.md#"idle" when GPUI draws nothing`.
 - **F3. Never build per-frame `String`s or `Vec`s for rows you do not draw** (L4, R5), and do not
   clone data into closures per row (clone an `Rc`/`SharedString`, not the data). Proof: `probe:NOTES.md#copies nothing`.
 - **F4. Start-up path: no work before `open_window` that the first frame does not need.** Load the
-  repository in a background task and stream rows in (A3). In the probe, snapshot load was 7 ms, GPUI
-  launch 73 ms, `open_window` 184 to 219 ms (Metal setup), first rows 195 to 231 ms. Proof: `probe:NOTES.md#Start-up breakdown`.
+  repository in a background task and stream rows in (A3). In the probe's own early debug run (a
+  breakdown from the superseded preliminary numbers, taken on a locked screen, so indicative only):
+  snapshot load 7 ms, GPUI launch 73 ms, `open_window` 184 to 219 ms (Metal setup, shaders compiled
+  at run time). Proof: `probe:NOTES.md#Start-up breakdown`.
 - **F5. Cap what you hold:** a 100,000-row list is fine, 100,000 shaped text layouts are not (let
   `uniform_list` shape only visible rows). Diffs: shape only visible characters of very long lines
   (monospace slice from one measured `advance`). Proof: `probe:NOTES.md#shapes only the characters that can be on screen`.

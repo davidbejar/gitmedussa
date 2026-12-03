@@ -16,20 +16,117 @@ pin or a rule changes.
 4. Nothing was built or run for this skill. The probe's own tests and CI runs are the only runtime
    evidence (the probe's tests passed on macOS and both Windows targets).
 
-## Kinds of evidence behind the rules
+## Evidence per rule
 
-- **Read in the pinned source, behaviour obvious from the code or its doc comment:** T1, T3, T4,
-  S1 to S6, E1 to E7, R2 to R8, L1 to L3, L5, L6, P1 to P5, P7, Y1 to Y4, K1, K2, K3, K5 to K7,
-  M1, M2, M4 to M8, A1, A2, A4 to A5, A7, A9, I1, I2, W1, W2, X3 to X5.
-- **Proven by the probe running (code that compiles and tests that pass), also read in source:** L1,
-  L3, L6, P1 to P4, K4, M2 to M5, I2, I3, X1 to X3, X5.
-- **From the probe's notes only (measured or reported, not re-derived here):** F1, F2, F4, F5, P8, A8,
-  W3 to W7, the anti-pattern table rows that cite rounds 3 to 8.
-- **Guidance, not a fact about GPUI:** R1, F3, F6, X2, X6, X7, T2, T6.
-- **Read but not proven by running anywhere:** E8 (`Entity::cached`), L2's `list()` alternative,
-  K3's `KeyBinding::load` route to `secondary-`, A3's `background_spawn` (exists; the probe used a
-  thread), A6 (when exactly `defer` runs relative to presenting), W5 (the Windows dark title bar was
-  compiled by CI but never seen).
+Classes (a rule can have several):
+
+- **A**: read in the pinned GPUI source (code or its doc comment); the citation points at it.
+- **B**: shown by the probe's code or tests, which compile and pass on the pin (macOS, and Windows
+  x64 and ARM64 on CI); also read in the source where A is listed.
+- **C**: rests on the probe's notes or the probe-results document (measured or reported there), not
+  re-derived here. The figures are from one machine under some load.
+- **D**: guidance for this project, not a statement about GPUI.
+- **E**: read in the source but never run by anyone (no probe code, no test uses it).
+
+`check-citations.py` fails if a rule in `SKILL.md` has no row in this table.
+
+| Rule | Classes |
+|---|---|
+| T1 | A, C |
+| T2 | C, D |
+| T3 | A, C |
+| T4 | B |
+| T5 | B |
+| T6 | C |
+| S1 | A, B |
+| S2 | A, B |
+| S3 | A |
+| S4 | A, B |
+| S5 | A, B |
+| S6 | B |
+| E1 | A |
+| E2 | A |
+| E3 | A |
+| E4 | A, B |
+| E5 | A, B |
+| E6 | A, B |
+| E7 | A, B |
+| E8 | A, E |
+| R1 | A |
+| R2 | A |
+| R3 | A, C |
+| R4 | A, B |
+| R5 | A, C |
+| R6 | A, B |
+| R7 | A, C |
+| R8 | A, B |
+| L1 | A, B |
+| L2 | A, E |
+| L3 | A, B |
+| L4 | B, D |
+| L5 | A, B |
+| L6 | A, B |
+| L7 | A, C |
+| P1 | A, B |
+| P2 | A, B |
+| P3 | A, B |
+| P4 | A, B |
+| P5 | A |
+| P6 | A, B |
+| P7 | A |
+| P8 | C |
+| Y1 | B |
+| Y2 | A, B |
+| Y3 | A, B |
+| Y4 | A, B |
+| K1 | A, B |
+| K2 | A, C |
+| K3 | A, B, E |
+| K4 | A, B |
+| K5 | A, B |
+| K6 | B |
+| K7 | A |
+| M1 | A, B |
+| M2 | A, B |
+| M3 | B, C |
+| M4 | A, B |
+| M5 | B |
+| M6 | A, B |
+| M7 | A, B |
+| M8 | A, C |
+| A1 | A |
+| A2 | A, B |
+| A3 | A, B, E |
+| A4 | A |
+| A5 | A, B |
+| A6 | A, E |
+| A7 | A |
+| A8 | A, C |
+| A9 | A, B |
+| I1 | A, B |
+| I2 | A, B |
+| I3 | B |
+| I4 | B |
+| W1 | A, C |
+| W2 | A, C |
+| W3 | B, C |
+| W4 | B |
+| W5 | C, E |
+| W6 | B, C |
+| W7 | C |
+| F1 | C |
+| F2 | C, D |
+| F3 | C, D |
+| F4 | C |
+| F5 | C, D |
+| F6 | C, D |
+| X1 | A, B |
+| X2 | B, D |
+| X3 | A, B |
+| X4 | A |
+| X5 | A, B |
+| X6 | A, D |
+| X7 | D |
 
 ## Corrections to the probe's notes, found by reading the source
 
@@ -48,9 +145,8 @@ pin or a rule changes.
 
 ## Rules I considered and dropped (could not verify, or not for this product)
 
-- "GPUI re-renders only the notified view" and "child views are not re-rendered unless they notify":
-  true only for `Entity::cached` (E8); for uncached views I found no source statement and did not
-  read the draw loop to the end. Dropped as a general rule.
+- "GPUI re-renders only the notified view": false for uncached views (they render on every draw, see R1);
+  true only for `Entity::cached` (E8). Written as R1 and E8 instead.
 - "Use `cx.observe_global` / `Global` for app-wide state": exists in the source but nothing in the
   probe or the product plan uses it, and I did not read its semantics through. Dropped.
 - "Use GPUI's `gpui_tokio` for async I/O": the crate exists; not read, not part of the plan (Git
