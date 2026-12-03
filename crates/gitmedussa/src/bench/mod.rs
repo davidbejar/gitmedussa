@@ -1,0 +1,394 @@
+//! Bench modes: the product measures itself when started with `--bench <scenario>`.
+//!
+//! Each scenario is one module with one [`ScenarioDef`] in [`SCENARIOS`]. A later iteration adds a
+//! scenario (open the 100,000-commit repository, scroll for five minutes) by adding a module and
+//! one line to that table. The command-line parser and the dispatch both read the table.
+
+mod idle;
+mod report;
+mod startup;
+
+use crate::cli::BenchArgs;
+use crate::{on_first_frame_presented, MainView};
+use gitmedussa_core::VERSION;
+use gpui::{App, WindowHandle};
+use report::Report;
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+/// The result file layout version. Raised when a field changes meaning, never reused.
+pub const SCHEMA_VERSION: u64 = 1;
+
+/// How long the first frame may take before the run is given up (GPUI draws nothing while the
+/// window is not visible, for example behind a locked screen).
+pub const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Exit code when no frame was presented in time.
+pub const EXIT_NO_FRAME: i32 = 3;
+/// Exit code when the result file could not be written.
+pub const EXIT_CANNOT_WRITE: i32 = 4;
+
+/// One bench scenario.
+#[derive(Debug)]
+pub struct ScenarioDef {
+    /// The name given to `--bench`, and written to the result as `scenario`.
+    pub name: &'static str,
+    /// Whether the scenario takes `--seconds`. If it does, the option is required; if it does
+    /// not, the option is an error.
+    pub takes_seconds: bool,
+    /// Starts the scenario once the main window is open.
+    pub run: fn(Run, WindowHandle<MainView>, &mut App),
+}
+
+/// Every scenario the binary knows.
+pub const SCENARIOS: &[ScenarioDef] = &[startup::DEF, idle::DEF];
+
+/// What one bench launch was asked to do, and when the process started.
+#[derive(Debug, Clone)]
+pub struct Run {
+    /// The name of the scenario, written to the result.
+    pub scenario: &'static str,
+    /// The first statement of `main`.
+    pub t0: Instant,
+    pub out: PathBuf,
+    pub seconds: Option<u64>,
+    pub launch_epoch_ms: Option<u64>,
+}
+
+/// Starts the scenario the command line asked for, once the main window is open.
+pub fn start(args: BenchArgs, t0: Instant, window: WindowHandle<MainView>, cx: &mut App) {
+    let run = Run {
+        scenario: args.scenario.name,
+        t0,
+        out: args.out,
+        seconds: args.seconds,
+        launch_epoch_ms: args.launch_epoch_ms,
+    };
+    (args.scenario.run)(run, window, cx);
+}
+
+/// The figures taken when the first frame has been presented.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FirstFrame {
+    /// Milliseconds from the first statement of `main` to the end of the first presented frame.
+    pub first_frame_ms: f64,
+    /// Milliseconds from the launcher's epoch to the same moment, with the launcher's clock.
+    pub since_launch_ms: Option<f64>,
+    /// Milliseconds from the launcher's epoch to the first statement of `main` (process start-up).
+    pub main_start_after_launch_ms: Option<f64>,
+    /// The refresh rate of the display the window is on, if GPUI knows it.
+    pub refresh_hz: Option<f64>,
+}
+
+/// Works out the [`FirstFrame`] figures from three readings taken at one moment: the time since
+/// `main` started, the wall clock in milliseconds since the Unix epoch, and the display's refresh
+/// interval.
+pub fn first_frame_figures(
+    since_main: Duration,
+    now_epoch_ms: f64,
+    launch_epoch_ms: Option<u64>,
+    refresh_interval: Option<Duration>,
+) -> FirstFrame {
+    let first_frame_ms = since_main.as_secs_f64() * 1000.0;
+    let main_epoch_ms = now_epoch_ms - first_frame_ms;
+    FirstFrame {
+        first_frame_ms,
+        since_launch_ms: launch_epoch_ms.map(|launch| now_epoch_ms - launch as f64),
+        main_start_after_launch_ms: launch_epoch_ms.map(|launch| main_epoch_ms - launch as f64),
+        refresh_hz: refresh_interval
+            .filter(|interval| !interval.is_zero())
+            .map(|interval| 1.0 / interval.as_secs_f64()),
+    }
+}
+
+impl Run {
+    /// The fields every result has. `dataset` names the data the scenario ran on; `null` when it
+    /// used none. The first-frame fields are `null` when `first_frame` is `None`.
+    pub fn report(
+        &self,
+        status: &str,
+        dataset: Option<&str>,
+        first_frame: Option<&FirstFrame>,
+    ) -> Report {
+        Report::new()
+            .with("schema_version", SCHEMA_VERSION)
+            .with("scenario", self.scenario)
+            .with("product_version", VERSION)
+            .with("status", status)
+            .with("dataset", dataset)
+            .with("first_frame_ms", first_frame.map(|f| f.first_frame_ms))
+            .with(
+                "since_launch_ms",
+                first_frame.and_then(|f| f.since_launch_ms),
+            )
+            .with(
+                "main_start_after_launch_ms",
+                first_frame.and_then(|f| f.main_start_after_launch_ms),
+            )
+            .with("refresh_hz", first_frame.and_then(|f| f.refresh_hz))
+    }
+
+    /// Writes the result file.
+    pub fn write(&self, report: &Report) -> std::io::Result<()> {
+        std::fs::write(&self.out, report.to_json())
+    }
+
+    /// Writes the result and ends the process: exit code 0 through GPUI's quit, or
+    /// [`EXIT_CANNOT_WRITE`] when the file cannot be written.
+    pub fn finish(&self, report: &Report, cx: &mut App) {
+        match self.write(report) {
+            Ok(()) => cx.quit(),
+            Err(error) => {
+                eprintln!("gitmedussa: cannot write {}: {error}", self.out.display());
+                std::process::exit(EXIT_CANNOT_WRITE);
+            }
+        }
+    }
+}
+
+/// Milliseconds since the Unix epoch on the wall clock.
+fn epoch_ms_now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |since| since.as_secs_f64() * 1000.0)
+}
+
+/// Starts the wall-clock watchdog for the first frame. After `timeout`, unless `seen` has been set,
+/// it writes a result with status `timeout` and calls `exit(`[`EXIT_NO_FRAME`]`)`.
+pub fn watchdog(
+    run: &Run,
+    timeout: Duration,
+    seen: Rc<Cell<bool>>,
+    exit: impl Fn(i32) + 'static,
+    cx: &mut App,
+) {
+    let run = run.clone();
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(timeout).await;
+        if seen.get() {
+            return;
+        }
+        let error = format!(
+            "no frame was presented within {} s (is the screen locked, or the window not visible?)",
+            timeout.as_secs()
+        );
+        let report = run.report("timeout", None, None).with("error", error);
+        if let Err(error) = run.write(&report) {
+            eprintln!("gitmedussa: cannot write {}: {error}", run.out.display());
+        }
+        exit(EXIT_NO_FRAME);
+    })
+    .detach();
+}
+
+/// Arms the first-frame seam and the watchdog, and calls `then` with the figures when the first
+/// frame has been presented. Every scenario starts here.
+pub fn when_first_frame_presented(
+    run: Run,
+    window: WindowHandle<MainView>,
+    cx: &mut App,
+    then: impl FnOnce(&Run, FirstFrame, &mut App) + 'static,
+) {
+    let seen = Rc::new(Cell::new(false));
+    watchdog(
+        &run,
+        FIRST_FRAME_TIMEOUT,
+        seen.clone(),
+        |code| std::process::exit(code),
+        cx,
+    );
+    on_first_frame_presented(window, cx, move |cx| {
+        // The moment of the figures is the start of this callback: GPUI runs it after the frame
+        // was drawn and `present()` returned. The clocks are read before anything else.
+        let since_main = run.t0.elapsed();
+        let now_epoch_ms = epoch_ms_now();
+        seen.set(true);
+        let refresh_interval = window
+            .update(cx, |_, window, cx| window.refresh_interval(cx))
+            .ok()
+            .flatten();
+        let first_frame = first_frame_figures(
+            since_main,
+            now_epoch_ms,
+            run.launch_epoch_ms,
+            refresh_interval,
+        );
+        then(&run, first_frame, cx);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    #[test]
+    fn figures_without_a_launch_epoch_have_only_the_main_clock() {
+        let ff = first_frame_figures(ms(250), 1_000_250.0, None, None);
+        assert_eq!(
+            ff,
+            FirstFrame {
+                first_frame_ms: 250.0,
+                since_launch_ms: None,
+                main_start_after_launch_ms: None,
+                refresh_hz: None,
+            }
+        );
+    }
+
+    #[test]
+    fn figures_with_a_launch_epoch_split_launch_overhead_from_main() {
+        // The launcher read its clock at 999 980; `main` started 20 ms later, at 1 000 000; the
+        // frame was presented 250 ms after that.
+        let ff = first_frame_figures(ms(250), 1_000_250.0, Some(999_980), None);
+        assert_eq!(ff.first_frame_ms, 250.0);
+        assert_eq!(ff.since_launch_ms, Some(270.0));
+        assert_eq!(ff.main_start_after_launch_ms, Some(20.0));
+    }
+
+    #[test]
+    fn the_refresh_rate_is_the_inverse_of_the_interval() {
+        let hz = |d| first_frame_figures(ms(1), 10.0, None, d).refresh_hz;
+        let hz120 = hz(Some(Duration::from_secs_f64(1.0 / 120.0))).unwrap();
+        assert!((hz120 - 120.0).abs() < 1e-3);
+        assert_eq!(hz(None), None);
+        assert_eq!(hz(Some(Duration::ZERO)), None);
+    }
+
+    fn run() -> Run {
+        Run {
+            scenario: "startup",
+            t0: Instant::now(),
+            out: PathBuf::from("unused.json"),
+            seconds: None,
+            launch_epoch_ms: None,
+        }
+    }
+
+    #[test]
+    fn a_report_starts_with_the_fields_every_result_has() {
+        let ff = FirstFrame {
+            first_frame_ms: 250.0,
+            since_launch_ms: Some(270.0),
+            main_start_after_launch_ms: Some(20.0),
+            refresh_hz: Some(120.0),
+        };
+        let json = run().report("ok", None, Some(&ff)).to_json();
+        assert_eq!(
+            json,
+            format!(
+                "{{\n  \"schema_version\": 1,\n  \"scenario\": \"startup\",\n  \"product_version\": \"{VERSION}\",\n  \"status\": \"ok\",\n  \"dataset\": null,\n  \"first_frame_ms\": 250.000,\n  \"since_launch_ms\": 270.000,\n  \"main_start_after_launch_ms\": 20.000,\n  \"refresh_hz\": 120.000\n}}\n"
+            )
+        );
+    }
+
+    #[test]
+    fn a_report_without_a_frame_has_null_figures_and_can_name_a_dataset() {
+        let json = run()
+            .report("timeout", Some("synthetic-100k"), None)
+            .to_json();
+        assert!(json.contains("\"dataset\": \"synthetic-100k\""));
+        assert!(json.contains("\"status\": \"timeout\""));
+        assert!(json.contains("\"first_frame_ms\": null"));
+        assert!(json.contains("\"refresh_hz\": null"));
+    }
+
+    #[test]
+    fn write_creates_the_result_file_and_reports_a_bad_path() {
+        let out = test_support::temp_path("write");
+        let run = Run {
+            out: out.clone(),
+            ..run()
+        };
+        run.write(&Report::new().with("a", 1u64)).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "{\n  \"a\": 1\n}\n");
+        std::fs::remove_file(&out).unwrap();
+        let bad = Run {
+            out: out.parent().unwrap().join("no-such-folder").join("r.json"),
+            ..run
+        };
+        assert!(bad.write(&Report::new()).is_err());
+    }
+
+    fn watched(
+        out: &std::path::Path,
+        seen: bool,
+        cx: &mut gpui::TestAppContext,
+    ) -> Rc<std::cell::RefCell<Vec<i32>>> {
+        let exits = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let run = Run {
+            out: out.to_owned(),
+            ..run()
+        };
+        let recorded = exits.clone();
+        cx.update(|cx| {
+            watchdog(
+                &run,
+                Duration::from_secs(30),
+                Rc::new(Cell::new(seen)),
+                move |code| recorded.borrow_mut().push(code),
+                cx,
+            )
+        });
+        exits
+    }
+
+    #[gpui::test]
+    fn the_watchdog_writes_a_timeout_result_and_exits_when_no_frame_came(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let out = test_support::temp_path("watchdog");
+        let exits = watched(&out, false, cx);
+        cx.executor().advance_clock(Duration::from_millis(29_999));
+        cx.run_until_parked();
+        assert!(
+            exits.borrow().is_empty() && !out.exists(),
+            "not before the time is up"
+        );
+        cx.executor().advance_clock(Duration::from_millis(2));
+        cx.run_until_parked();
+        assert_eq!(*exits.borrow(), vec![EXIT_NO_FRAME]);
+        let json = std::fs::read_to_string(&out).unwrap();
+        assert_eq!(test_support::field(&json, "status"), "\"timeout\"");
+        assert!(test_support::field(&json, "error").contains("30 s"));
+        std::fs::remove_file(&out).unwrap();
+    }
+
+    #[gpui::test]
+    fn the_watchdog_does_nothing_when_the_frame_came(cx: &mut gpui::TestAppContext) {
+        let out = test_support::temp_path("watchdog-quiet");
+        let exits = watched(&out, true, cx);
+        cx.executor().advance_clock(Duration::from_secs(60));
+        cx.run_until_parked();
+        assert!(exits.borrow().is_empty() && !out.exists());
+    }
+}
+
+/// Helpers for the tests of the scenarios.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use std::path::PathBuf;
+
+    /// A result path no other test uses.
+    pub fn temp_path(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "gitmedussa-bench-{}-{name}.json",
+            std::process::id()
+        ))
+    }
+
+    /// The raw JSON text of one top-level field of a result written by `Report`.
+    pub fn field(json: &str, key: &str) -> String {
+        let prefix = format!("  \"{key}\": ");
+        json.lines()
+            .find_map(|line| line.strip_prefix(&prefix))
+            .unwrap_or_else(|| panic!("no field {key} in {json}"))
+            .trim_end_matches(',')
+            .to_owned()
+    }
+}

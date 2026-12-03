@@ -4,6 +4,10 @@
     windows_subsystem = "windows"
 )]
 
-fn main() {
-    gitmedussa::run();
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    // First statement: the bench modes time start-up from here.
+    let t0 = std::time::Instant::now();
+    gitmedussa::run(t0, std::env::args_os().skip(1))
 }

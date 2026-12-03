@@ -23,8 +23,26 @@ cargo test --workspace    # headless: no window and no GPU are needed
 cargo run --release
 ```
 
-Set `GITMEDUSSA_DEBUG=1` to make the application print `gitmedussa: first frame drawn` to the
-error output when its first frame is drawn. GPUI only draws while the screen is unlocked.
+Set `GITMEDUSSA_DEBUG=1` to make the application print `gitmedussa: first frame presented` to the
+error output when the platform has presented its first frame. GPUI only draws while the screen is
+unlocked.
+
+## Command line
+
+The program takes these arguments; anything else is an error on stderr with exit code 2 and no
+window. The bench modes are what `tools/bench/bench-mac.sh` runs; the definitions of the figures
+are in [docs/benchmarks/README.md](../docs/benchmarks/README.md).
+
+- `--version` prints `gitMedussa <version>` and exits 0 without a window.
+- `--bench startup --out <file> [--launch-epoch-ms <n>]` opens the main window and, when the first
+  frame has been presented, writes a JSON result to `<file>` and exits 0.
+- `--bench idle --seconds <n> --out <file> [--launch-epoch-ms <n>]` does the same, then stays idle
+  for `n` seconds before writing the result and exiting.
+
+If no frame is presented within 30 s (screen locked), the result has status `timeout` and the exit
+code is 3; exit code 4 means the result file could not be written. A release build on Windows has
+no console, so these messages are not visible there. A new scenario is a module in
+`gitmedussa/src/bench/` plus one line in its `SCENARIOS` table.
 
 CI also runs `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings`
 on macOS (Apple Silicon), Windows x64 and Windows ARM64. The tip of every branch must pass them.
