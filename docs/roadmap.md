@@ -47,6 +47,7 @@ the model and reasoning effort that suits its chunk.
    `iteration/0-foundations`.
 4. **Parallel work.** Subagents work on small branches off the iteration branch, each in its own git
    worktree, so that two of them never share one checkout. Work that depends on other work waits.
+   The convention is in [parallel work](development/parallel-work.md).
 5. **Independent review.** Every piece of work is reviewed by a second subagent that did not write
    it. Sensitive code (credentials, SSH keys, tokens, destructive Git operations) keeps the stricter
    rule: Opus writes it, tests first, and a separate reviewer checks it.
