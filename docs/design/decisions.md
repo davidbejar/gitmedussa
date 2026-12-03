@@ -57,4 +57,4 @@ The maintainer's brief, verbatim:
 
 - Language, frameworks and architecture: see
   [docs/architecture/decisions.md](../architecture/decisions.md).
-- Roadmap and the content of the first iterations.
+- The roadmap is written: [docs/roadmap.md](../roadmap.md).

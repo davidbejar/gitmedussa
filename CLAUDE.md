@@ -16,7 +16,9 @@ In order:
 
 **Performance target.** The application must stay lightning fast on large repositories: roughly
 100,000 commits and hundreds of branches. Performance is designed for and tested against that
-scale.
+scale. At the end of each iteration the main agent runs the benchmark on the maintainer's Mac and
+records the figures; the gates and the three-attempt rule are in
+[docs/roadmap.md](docs/roadmap.md).
 
 **Technology.** Decided so far: a Rust core; the Git installed on the machine does the Git work,
 none is bundled; unsigned releases for Apple Silicon Macs and for Windows on x64 and ARM64;
@@ -35,9 +37,10 @@ every Claude Code session here.
   with options per round.
 - **Ask, do not assume.** When a request is unclear or a decision belongs to the maintainer, ask
   before acting.
-- **Explain, then wait.** Before each increment, explain its work packages: what each is for and
-  how it will be built. Then wait for questions. A question about starting is not a go: start only
-  on an explicit go, and that go covers only the packages just listed.
+- **Explain, then wait.** Before each iteration, explain its work packages: what each is for, how
+  it will be built, and which model and effort its subagent gets. Then wait for questions. A
+  question about starting is not a go: start only on an explicit go. One go covers one whole
+  iteration as explained, and nothing beyond it.
 - **The main agent orchestrates, subagents do the work.** The main agent plans, briefs, reviews and
   reports, and may read the repository and the pull request state to do so. Every change is made
   by subagents, small jobs included, launched in parallel when the work is independent.
@@ -46,10 +49,23 @@ every Claude Code session here.
   sensitive code (credentials, SSH keys, tokens, and destructive Git operations such as hard
   reset, force push and discard), written tests first and reviewed by a second, independent
   subagent.
+- **Iterations run on an iteration branch.** Each iteration has its own branch,
+  `iteration/<n>-<name>`, cut from main. Subagents work in parallel on small branches, each in its
+  own worktree. Reviewed work is merged into the iteration branch by a subagent. The finished
+  iteration reaches main through one pull request.
+- **Every piece of work is reviewed independently.** A second subagent that did not write the work
+  reviews it before it is merged into the iteration branch. Sensitive code keeps the stricter rule
+  above.
+- **Park and continue.** During an iteration, do not block on a question while other work can go
+  on: take the conservative choice or leave that piece, and list every open question and assumption
+  in the end-of-iteration report. Stop only for something risky or irreversible, or when nothing
+  else can move.
 - **Never commit to main.** Every change, documentation included, is made on a branch and reaches
-  main only through a pull request that the maintainer merges. This is the only way to work here.
-- **The maintainer releases.** Never merge, tag, publish or open the next pull request without an
-  explicit instruction, including when the maintainer is away.
+  main only through a pull request that the maintainer merges. Merging reviewed work into an
+  iteration branch is the only merge Claude performs.
+- **The maintainer releases.** Never merge into main, tag, publish, or start the next iteration
+  without an explicit instruction, including when the maintainer is away. The pull request that
+  ends an iteration is the only one opened without asking.
 
 ## Models
 
@@ -81,3 +97,5 @@ every Claude Code session here.
 2. Design round: agree the features, look and feel, and UX with the maintainer.
 3. Architecture and framework decisions.
 4. Roadmap and the content of the first iterations.
+
+Steps 1 to 3 are done. The roadmap is [docs/roadmap.md](docs/roadmap.md).
