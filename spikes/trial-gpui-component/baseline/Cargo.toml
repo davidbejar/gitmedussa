@@ -1,0 +1,20 @@
+[package]
+name = "baseline-gpui"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+description = "The empty-window baseline of the component trial: spikes/smoke-gpui plus the shared bench hook (throwaway spike code)."
+
+[dependencies]
+gpui = { git = "https://github.com/zed-industries/zed", rev = "7ac54b354902618be46dccf90c06edffdf0b87dd" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "7ac54b354902618be46dccf90c06edffdf0b87dd", features = ["font-kit"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "7ac54b354902618be46dccf90c06edffdf0b87dd", features = ["font-kit", "runtime_shaders"] }
+
+# Mirrors the [patch.crates-io] entries of the Zed workspace at the pinned commit
+# that gpui's dependency graph needs (a git dependency does not inherit them).
+[patch.crates-io]
+async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
+calloop = { git = "https://github.com/zed-industries/calloop", rev = "3759371fee14c40066d64777e2a36b6ffcc22590" }

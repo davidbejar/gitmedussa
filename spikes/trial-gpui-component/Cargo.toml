@@ -1,0 +1,15 @@
+[package]
+name = "trial-gpui-component"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+description = "gitMedussa component-library trial: gpui-component (GPUI Kit) from crates.io (throwaway spike code)."
+
+[dependencies]
+# The umbrella crate of the library: it pulls the matching gpui-pre-* snapshot crates, the component
+# library (gpui-component), gpui-base and the default icon assets. No Cargo feature turns off the
+# heavy parts of gpui-component that are not optional (see NOTES.md); none of the optional ones
+# (tree-sitter, syntect, speech, decimal, inspector) is enabled.
+gpui-kit = { version = "=0.12.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
+serde_json = "1"
