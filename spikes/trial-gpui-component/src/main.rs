@@ -179,8 +179,11 @@ fn main() {
             eprintln!("theme applied at {:.0} ms", ms());
         }
 
+        // The hook is armed after `open_window` returns, so that it fires on the first frame driven by
+        // the display, not in `open_window`'s own initial draw (as `probe-gpui` does with `start_bench`).
+        let bench_on = bench.is_some();
         let hook = bench.map(|b| b.first_frame_hook());
-        let options = WindowOptions {
+        let mut options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(None, size(px(900.), px(600.)), cx)),
             titlebar: Some(TitlebarOptions {
                 title: Some("gitMedussa trial: gpui-component".into()),
@@ -188,11 +191,19 @@ fn main() {
             }),
             ..Default::default()
         };
-        gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| Trial::new(hook, window, cx)))
+        if bench_on {
+            // As in the probe: an inactive window would be capped at about 30 fps.
+            options.inactive_frame_interval = None;
+        }
+        let (_, view) = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Trial::new(None, window, cx)))
             .expect("open window");
         if dbg {
             eprintln!("window opened at {:.0} ms", ms());
         }
+        view.update(cx, |trial, cx| {
+            trial.hook = hook;
+            cx.notify();
+        });
         cx.activate(true);
     });
 }

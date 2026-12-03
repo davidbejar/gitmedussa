@@ -44,20 +44,28 @@ fn main() {
     let t0 = Instant::now();
     let bench = bench::Bench::from_args(t0);
     gpui_platform::application().run(move |cx: &mut App| {
+        // The hook is armed after `open_window` returns (see the trial's `main.rs`).
+        let bench_on = bench.is_some();
         let hook = bench.map(|b| b.first_frame_hook());
         let bounds = Bounds::centered(None, size(px(900.), px(600.)), cx);
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(gpui::TitlebarOptions {
-                    title: Some("gitMedussa baseline: GPUI".into()),
-                    ..Default::default()
-                }),
+        let mut options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(gpui::TitlebarOptions {
+                title: Some("gitMedussa baseline: GPUI".into()),
                 ..Default::default()
-            },
-            |_, cx| cx.new(|_| Smoke { hook }),
-        )
-        .unwrap();
+            }),
+            ..Default::default()
+        };
+        if bench_on {
+            options.inactive_frame_interval = None;
+        }
+        let window = cx.open_window(options, |_, cx| cx.new(|_| Smoke { hook: None })).unwrap();
+        window
+            .update(cx, |smoke, _, cx| {
+                smoke.hook = hook;
+                cx.notify();
+            })
+            .unwrap();
         cx.activate(true);
     });
 }
