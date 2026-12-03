@@ -1,5 +1,7 @@
 //! The gitMedussa application: window setup and views. The binary in `main.rs` only calls [`run`].
 
+mod bench;
+mod cli;
 mod main_window;
 mod theme;
 
