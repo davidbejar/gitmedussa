@@ -77,7 +77,9 @@ pub fn on_first_frame_presented(
         .update(cx, |view, _window, cx| {
             view.on_frame.push(Box::new(callback));
             // `open_window` has already drawn once, without presenting. Without this, the platform's
-            // next frame would only present that old draw and `render` would not run.
+            // next frame would only present that old draw, and `render` would run in a later frame
+            // (about 40 ms later on the maintainer's Mac). With it, the first presented frame is
+            // the one that runs the callback.
             cx.notify();
         })
         .expect("the window is open");

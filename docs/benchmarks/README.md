@@ -20,6 +20,9 @@ The data is the synthetic 100,000-commit repository, on the maintainer's Mac
 | Idle memory | under 100 MB | Every one of the 3 idle launches is under 100,000,000 bytes of physical footprint, sampled 25 s after launch. |
 | Memory growth after five minutes of scrolling | under 10% | (footprint at the end - footprint at the start) / footprint at the start. |
 
+A gate is never passed on part of its runs: with fewer valid runs than planned it stays "NOT
+MEASURABLE YET" (a run already over the limit still fails it).
+
 Frame timing is recorded and reported. A clear drop from the previous iteration is flagged, but it
 does not fail an iteration.
 
@@ -48,7 +51,10 @@ Every figure says what exactly was timed.
   draw `render` asks GPUI to run the hook at the end of the update. GPUI draws and presents inside
   one update, so the hook runs after `Window::present()` returned. On macOS that means the Metal
   command buffer was committed; the frame is not yet on the glass, which is a few milliseconds
-  more. The first thing the hook does is read the clocks.
+  more. The first thing the hook does is read the clocks. Without the extra draw the first presented frame
+  would, by GPUI's source, show the draw made inside `open_window`, and the hook would run in a later
+  frame (about 40 ms later on the maintainer's Mac, measured); with it, the hook runs in the first presented frame. Users
+  who pass no flag do not get the extra draw.
 - **`since_launch_ms`**: the same moment on the wall clock minus the launcher's epoch. The
   launcher is a one-line `/usr/bin/python3` that reads the wall clock in whole milliseconds and then
   replaces itself with the product (`execv`), so process start-up and dynamic linking are included.
