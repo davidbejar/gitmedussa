@@ -189,8 +189,7 @@ arrive in iteration 1. Recorded figures for the empty window, not gates:
 | Empty window to first frame, from the first statement of `main` | 179.9 ms | 156.8 to 182.8 ms |
 | Idle physical footprint | 59.4 MB | 59.4 to 59.5 MB |
 
-The load average was 8.07 at the start and 3.81 at the end (the machine is shared with a virtual
-machine, and the start figure includes the build that the script runs just before measuring).
+The load average was 8.07 at the start and 3.81 at the end.
 
 ### Iteration 1: open a repository and the commit graph
 
@@ -353,13 +352,11 @@ Settled in iteration 0:
 | Point | Settled as | Where |
 |---|---|---|
 | Benchmark results location | Under `docs/benchmarks/` | [docs/benchmarks/](benchmarks/README.md) |
-| Windows installer technology | Inno Setup 6, on x64 and ARM64 | [packaging.md](development/packaging.md) |
 | Shared or separate cargo build cache between worktrees | Separate per worktree | [parallel-work.md](development/parallel-work.md) |
 | The Zed GPUI test skill's licence | Allowed vendoring (GPL-3.0-or-later, inferred from the repository's statements) | [agent-tooling.md](development/agent-tooling.md) |
 | The rust-analyzer plugin command | Confirmed by reading, not yet run. Installing it is the maintainer's step: `rustup component add rust-analyzer`, then `/plugin install rust-analyzer-lsp@claude-plugins-official` at user scope | [agent-tooling.md](development/agent-tooling.md) |
 | `gpui-component` pins `gpui-pre =0.3.15` | Verified | `spikes/trial-gpui-component/NOTES.md` |
 | Windows ARM64 support of the installer tool | The ARM64 setup installs and uninstalls on a native ARM64 CI runner | [packaging.md](development/packaging.md) |
-| Which GPUI the product pins | Zed's GPUI at commit `7ac54b354902618be46dccf90c06edffdf0b87dd`, as in the probe | [decisions](architecture/decisions.md) |
 
 Still open, for the maintainer:
 
@@ -370,6 +367,8 @@ Still open, for the maintainer:
 | Syntax colouring in diffs: which later milestone, and whether it fits the memory budget | After milestone 1 |
 | PROPOSAL, in use: crate layout (`gitmedussa-core`, `gitmedussa`) | The maintainer confirms |
 | PROPOSAL, in use: macOS bundle identifier `io.github.davidbejar.gitmedussa` and minimum macOS 12.0 | The maintainer confirms |
+| PROPOSAL, in use: Windows installer technology, Inno Setup 6, chosen by package d | The maintainer confirms |
+| PROPOSAL, in use: the GPUI pin, Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd`, as in the probe. It follows from the component-library decision. | The maintainer, with the component library |
 | The app icon's tile | The maintainer |
 | PROPOSAL: the model, effort and reviewer for each package | Each iteration's explanation |
 | PROPOSAL: command palette with read-only commands in iteration 4 | Iteration 4 explanation |

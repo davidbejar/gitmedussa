@@ -30,7 +30,6 @@ Design decisions are in [docs/design/decisions.md](../design/decisions.md).
 | Component library trial before adoption | `gpui-component` (Longbridge) gets a time-boxed trial first, at the start of iteration 0, in `spikes/trial-gpui-component/` as one last probe. It is adopted only if the cost is small. | 2026-12-03 |
 | Syntax colouring in diffs | Not in milestone 1. A later milestone, measured against the memory budget before adoption. | 2026-12-03 |
 | Agent tooling | Anthropic's rust-analyzer plugin; a copy of the Zed team's GPUI test skill in this repository's skills folder, if its licence allows; a project GPUI rules skill of our own, each rule checked against GPUI's source. Rust workflow commands are not added to CLAUDE.md: they belong in subagent briefs and CI. | 2026-12-03 |
-| GPUI pin | The product pins Zed's GPUI at commit `7ac54b354902618be46dccf90c06edffdf0b87dd`, the same commit as the probe. The component library `gpui-component` is not a dependency. | 2026-12-03 |
 | Benchmark results | Results are recorded in the repository under `docs/benchmarks/`, one folder per iteration attempt, with an index in its README. See [docs/benchmarks/README.md](../benchmarks/README.md). | 2026-12-03 |
 | Parallel work | Parallel subagents work in separate git worktrees under `.worktrees/`, each with its own build folder, at most two builds at once. See [parallel-work.md](../development/parallel-work.md). | 2026-12-03 |
 
@@ -43,7 +42,11 @@ Waiting for the maintainer's confirmation:
 - The crate layout (`gitmedussa-core`, `gitmedussa`): proposed and in use.
 - The macOS bundle identifier `io.github.davidbejar.gitmedussa` and the minimum macOS 12.0:
   proposed and in use.
-- Windows installer technology: Inno Setup 6, as chosen by package d and in use.
+- Windows installer technology: Inno Setup 6, chosen by package d and in use, awaiting the
+  maintainer's confirmation.
+- The GPUI pin, Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd` (the same as the probe): in
+  use, pending the component-library decision, which it follows from. The component library
+  `gpui-component` is not a dependency.
 - `panic = "abort"` in the release profile: in use, and a panic in our own background code ends
   the app.
 - The minimum Git version, to be proposed in iteration 1.
