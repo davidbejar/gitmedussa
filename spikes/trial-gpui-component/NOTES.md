@@ -256,14 +256,15 @@ the job summary, `spikes/tools/check_imports.py` on the Windows executables, art
 Triggers: push to `it0/**` and `iteration/**` touching the trial folder or the workflow file, plus
 `workflow_dispatch`. No tests are run (none exist). The baseline is not built in CI.
 
-First run, id **47068134056** (commit `2d8c9eb`, the trial before the `--rows` and debug additions):
-all three jobs succeeded, no job needed a re-run.
+Run on the final code, id **47072926428** (commit `91bb40d`): all three jobs succeeded, no re-run
+needed ("not acquired by Runner" did not occur). An earlier run on the first version of the code
+(id 47068134056, commit `2d8c9eb`) also succeeded on all three, with sizes within 4 KB of these.
 
-| Target | Result | Binary (unstripped) | Build time in the job |
+| Target | Result | Binary (unstripped) | Build step time |
 |---|---|---|---|
-| macOS arm64 | success | 27,614,896 bytes | 7 min 05 s |
-| Windows x64 | success | 26,724,352 bytes | 6 min 20 s |
-| Windows ARM64 | success | 22,765,568 bytes | 6 min 25 s |
+| macOS arm64 | success | 27,615,472 bytes | 8 min 11 s |
+| Windows x64 | success | 26,727,936 bytes | 9 min 21 s |
+| Windows ARM64 | success | 22,768,640 bytes | 6 min 39 s |
 
 `check_imports.py` on both Windows executables: no VC++ runtime imports and no UCRT imports ("UCRT
 imports present: none"). Imports include system DLLs only (for example `d3d11`, `dcomp`, `dwmapi`,
@@ -368,6 +369,9 @@ engine is a large crate. The probe's own notes already say GPUI ships few ready-
    in section 3.
 
 ## What I could not verify
+
+One full-screen capture of the launched window was taken to see that it draws; it is kept only in a
+scratch folder, not in the repository.
 
 - Interaction in the trial window (right-click, submenu, typing, scrolling, scrollbar thumb): built,
   drawn, not driven.
