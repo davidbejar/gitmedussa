@@ -443,5 +443,26 @@ class CommandLine(unittest.TestCase):
             self.assertNotEqual(analyze.main([root, "--results-root", root, "--no-index"]), 0)
 
 
+class RealQuickRun(unittest.TestCase):
+    """A quick run of bench-mac.sh on a real Mac, kept as the contract between script and analysis."""
+
+    def test_the_analysis_reads_what_the_script_writes(self):
+        import shutil
+
+        source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "quick-run")
+        with tempfile.TemporaryDirectory() as root:
+            folder = os.path.join(root, "validation", "attempt-1-20261203T103851Z")
+            shutil.copytree(source, folder)
+            summary = analyze.analyze_folder(folder, root, write=True)
+            self.assertEqual(summary["figures"]["startup"]["n"], 2)
+            self.assertEqual(summary["figures"]["idle"]["n"], 1)
+            self.assertGreater(summary["figures"]["idle"]["footprint_bytes"]["median"], 1e6)
+            self.assertGreater(summary["figures"]["startup"]["first_frame_ms"]["median"], 0)
+            self.assertIsNotNone(summary["figures"]["startup"]["since_launch_ms"])
+            self.assertFalse(summary["official"])  # a quick run
+            self.assertEqual([g["status"] for g in summary["gates"]], [NOT_YET] * 3)
+            self.assertEqual(summary["discarded"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

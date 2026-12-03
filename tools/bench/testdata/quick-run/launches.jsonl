@@ -1,0 +1,4 @@
+{"file":"runs/warmup-startup.json","scenario":"startup","index":0,"warmup":true,"slot_attempt":1,"exit_code":0,"wall_s":1,"locked_before":false,"locked_after":false,"discarded":null,"mem":[]}
+{"file":"runs/startup-01.json","scenario":"startup","index":1,"warmup":false,"slot_attempt":1,"exit_code":0,"wall_s":0,"locked_before":false,"locked_after":false,"discarded":null,"mem":[]}
+{"file":"runs/startup-02.json","scenario":"startup","index":2,"warmup":false,"slot_attempt":1,"exit_code":0,"wall_s":1,"locked_before":false,"locked_after":false,"discarded":null,"mem":[]}
+{"file":"runs/idle-01.json","scenario":"idle","index":1,"warmup":false,"slot_attempt":1,"exit_code":0,"wall_s":9,"locked_before":false,"locked_after":false,"discarded":null,"mem":[{"t_s":5,"label":"idle","footprint_bytes":60687296,"rss_bytes":86491136}]}
