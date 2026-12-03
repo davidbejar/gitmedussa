@@ -1,0 +1,439 @@
+#!/bin/bash
+# gitMedussa product benchmark on macOS: the one script the main agent runs at the end of an iteration.
+#
+#   tools/bench/bench-mac.sh --label <iteration-name> [--attempt <n>] [options]
+#
+#   --label NAME       Required. The iteration, for example iteration-0 (letters, digits, . _ -).
+#   --attempt N        Which attempt at the gates this is (default 1; at most three per iteration).
+#   --quick            Testing the script itself: 2 start-ups and 1 idle run of 8 s. Not a result.
+#   --wait             Wait until the run conditions hold instead of refusing (for unattended use).
+#   --wait-limit MIN   With --wait: give up after MIN minutes (default 60). Exit code 11.
+#   --force            Run although a condition is not met. Recorded in the results; the run is then
+#                      not official.
+#   --out-root DIR     Where results go (default docs/benchmarks in this repository).
+#   --no-index         Do not update the results index in the README of the output root.
+#   -h, --help         This text.
+#
+# Run conditions (docs/benchmarks/README.md): on mains power, screen unlocked, no cargo or rustc
+# running. The machine and the display are kept awake with caffeinate for the whole run.
+#
+# Exit codes: 0 done; 1 something failed; 2 bad usage; 10 conditions not met (refused);
+#             11 gave up waiting for the conditions; 12 a result file holds personal data;
+#             130 interrupted.
+#
+# What it does: builds the release binary with --locked, records the machine, then runs one
+# discarded warm-up start-up, 10 warm start-up launches and 3 idle launches (memory sampled with
+# /usr/bin/footprint at 25 s), and runs analyze.py on the results folder.
+#
+# Adding a scenario later: add one line to `plan_main` below (name, product bench scenario, extra
+# product arguments, number of launches, nominal seconds, memory samples). Nothing else here
+# changes; analyze.py reads the per-launch lines and result files.
+
+set -u
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+REPO=$(cd "$HERE/../.." && pwd)
+
+EXIT_CONDITIONS=10
+EXIT_WAIT_LIMIT=11
+EXIT_PRIVACY=12
+
+LABEL=""; ATTEMPT=1; QUICK=0; WAIT=0; WAIT_LIMIT_MIN=60; FORCE=0; NO_INDEX=0
+OUT_ROOT="$REPO/docs/benchmarks"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --label) [ $# -ge 2 ] || { echo "--label needs a value" >&2; exit 2; }; LABEL="$2"; shift ;;
+    --attempt) [ $# -ge 2 ] || { echo "--attempt needs a value" >&2; exit 2; }; ATTEMPT="$2"; shift ;;
+    --quick) QUICK=1 ;;
+    --wait) WAIT=1 ;;
+    --wait-limit) [ $# -ge 2 ] || { echo "--wait-limit needs a value" >&2; exit 2; }; WAIT_LIMIT_MIN="$2"; shift ;;
+    --force) FORCE=1 ;;
+    --out-root) [ $# -ge 2 ] || { echo "--out-root needs a value" >&2; exit 2; }; OUT_ROOT="$2"; shift ;;
+    --no-index) NO_INDEX=1 ;;
+    -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
+    *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
+  esac
+  shift
+done
+[ -n "$LABEL" ] || { echo "--label is required (for example --label iteration-0)" >&2; exit 2; }
+case "$LABEL" in *[!A-Za-z0-9._-]*|"") echo "--label may only hold letters, digits, . _ -" >&2; exit 2 ;; esac
+case "$ATTEMPT" in *[!0-9]*|"") echo "--attempt must be a whole number" >&2; exit 2 ;; esac
+case "$WAIT_LIMIT_MIN" in *[!0-9]*|"") echo "--wait-limit must be a whole number of minutes" >&2; exit 2 ;; esac
+[ "$(uname -s)" = Darwin ] || { echo "this script is for macOS" >&2; exit 2; }
+
+die() { echo "STOP: $*" >&2; exit 1; }
+now_s() { date +%s; }
+
+# ------------------------------------------------------------------------------------------
+# Tools. cargo is not necessarily on PATH. An older toolchain cannot build GPUI, so a stable-*
+# toolchain is put first on PATH whenever one is installed.
+# ------------------------------------------------------------------------------------------
+RUSTUP_DIR="${RUSTUP_HOME:-$HOME/.rustup}"
+for d in "$RUSTUP_DIR"/toolchains/stable-*/bin; do
+  if [ -x "$d/cargo" ]; then PATH="$d:$PATH"; export PATH; break; fi
+done
+if ! command -v cargo >/dev/null 2>&1; then
+  [ -x "$HOME/.cargo/bin/cargo" ] && { PATH="$HOME/.cargo/bin:$PATH"; export PATH; }
+fi
+command -v cargo >/dev/null 2>&1 || die "cargo not found (not on PATH, no stable toolchain in $RUSTUP_DIR/toolchains)"
+PY=/usr/bin/python3
+[ -x "$PY" ] || PY=$(command -v python3) || die "python3 not found"
+
+# ------------------------------------------------------------------------------------------
+# Run conditions.
+# ------------------------------------------------------------------------------------------
+lock_state() {
+  if ioreg -n Root -d1 2>/dev/null | grep -Eq 'IOConsoleLocked" = Yes|CGSSessionScreenIsLocked"=Yes'; then echo true; else echo false; fi
+}
+
+# Sets COND_FAIL (tags: power, lock, builds) and COND_MSG (sentences); BATT is the pmset line.
+check_conditions() {
+  COND_FAIL=""; COND_MSG=""
+  BATT=$(pmset -g batt 2>/dev/null | head -1)
+  case "$BATT" in
+    *"AC Power"*) ;;
+    *) COND_FAIL="$COND_FAIL power"; COND_MSG="$COND_MSG
+  - the Mac is on battery power ($BATT): plug it in" ;;
+  esac
+  if [ "$(lock_state)" = true ]; then
+    COND_FAIL="$COND_FAIL lock"; COND_MSG="$COND_MSG
+  - the screen is locked: GPUI draws nothing then; unlock it"
+  fi
+  if pgrep -x cargo >/dev/null 2>&1 || pgrep -x rustc >/dev/null 2>&1; then
+    COND_FAIL="$COND_FAIL builds"; COND_MSG="$COND_MSG
+  - cargo or rustc is running: another build would disturb the timings"
+  fi
+  COND_FAIL="${COND_FAIL# }"
+}
+
+WAITED_S=0
+OVERRIDDEN=""
+# Applies the --wait / --force policy. $1 is "start" (refuse or wait) or "again" (re-check).
+ensure_conditions() {
+  check_conditions
+  [ -z "$COND_FAIL" ] && return 0
+  if [ $WAIT -eq 1 ]; then
+    local t0 last
+    t0=$(now_s); last=0
+    echo "Waiting for the run conditions:$COND_MSG"
+    while [ -n "$COND_FAIL" ]; do
+      if [ $(( $(now_s) - t0 )) -ge $((WAIT_LIMIT_MIN * 60)) ]; then
+        WAITED_S=$((WAITED_S + $(now_s) - t0))
+        echo "Gave up after $WAIT_LIMIT_MIN minutes; still not met:$COND_MSG" >&2
+        exit $EXIT_WAIT_LIMIT
+      fi
+      sleep 10
+      check_conditions
+      if [ $(( $(now_s) - t0 - last )) -ge 300 ] && [ -n "$COND_FAIL" ]; then
+        last=$(( $(now_s) - t0 )); echo "  still waiting ($((last / 60)) min):$COND_MSG"
+      fi
+    done
+    WAITED_S=$((WAITED_S + $(now_s) - t0))
+    echo "The run conditions hold now (waited $((WAITED_S))s in total)."
+    return 0
+  fi
+  if [ $FORCE -eq 1 ]; then
+    echo "WARNING: --force given although:$COND_MSG"
+    echo "         The run goes ahead and is recorded as forced: it is not an official result."
+    local tag
+    for tag in $COND_FAIL; do
+      case " $OVERRIDDEN " in *" $tag "*) ;; *) OVERRIDDEN="${OVERRIDDEN:+$OVERRIDDEN }$tag" ;; esac
+    done
+    return 0
+  fi
+  echo "REFUSED: the run conditions are not met:$COND_MSG" >&2
+  echo "Fix them, or use --wait to wait for them, or --force to run anyway (recorded as forced)." >&2
+  exit $EXIT_CONDITIONS
+}
+
+# ------------------------------------------------------------------------------------------
+# Plan. One line per scenario:
+#   name | product scenario | extra product arguments | launches | nominal seconds | samples
+# samples: label:seconds-after-launch, comma separated (taken with footprint and ps).
+# ------------------------------------------------------------------------------------------
+if [ $QUICK -eq 1 ]; then IDLE_SECONDS=8; IDLE_SAMPLE=5; STARTUPS=2; IDLES=1; else IDLE_SECONDS=30; IDLE_SAMPLE=25; STARTUPS=10; IDLES=3; fi
+plan_main() {
+  echo "startup|startup||$STARTUPS|3|"
+  echo "idle|idle|--seconds $IDLE_SECONDS|$IDLES|$((IDLE_SECONDS + 4))|idle:$IDLE_SAMPLE"
+}
+PAUSE=3
+
+# ------------------------------------------------------------------------------------------
+# Start: conditions, repository state, results folder.
+# ------------------------------------------------------------------------------------------
+echo
+echo "gitMedussa product benchmark, macOS"
+echo "  label / attempt : $LABEL / $ATTEMPT$([ $QUICK -eq 1 ] && echo '  (QUICK: tests the script, not a result)')"
+ensure_conditions start
+START_UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+LOAD_START=$(sysctl -n vm.loadavg 2>/dev/null)
+
+# The state of the repository is recorded before anything is written into it.
+GIT_COMMIT=$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo unknown)
+if [ -z "$(git -C "$REPO" status --porcelain 2>/dev/null)" ]; then TREE_CLEAN=true; else TREE_CLEAN=false; fi
+
+RES="$OUT_ROOT/$LABEL/attempt-$ATTEMPT-$STAMP"
+n=1; while [ -e "$RES" ]; do n=$((n + 1)); RES="$OUT_ROOT/$LABEL/attempt-$ATTEMPT-$STAMP-$n"; done
+RUNS="$RES/runs"
+mkdir -p "$RUNS" || die "cannot create the results folder"
+LAUNCHES="$RES/launches.jsonl"
+: > "$LAUNCHES"
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/gitmedussa-bench.XXXXXX") || die "cannot create a temporary folder"
+
+CHILD_PID=""
+CAFF_PID=""
+cleanup() {
+  [ -n "$CHILD_PID" ] && kill -9 "$CHILD_PID" 2>/dev/null
+  [ -n "$CAFF_PID" ] && kill "$CAFF_PID" 2>/dev/null
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+trap 'echo; echo "Interrupted."; exit 130' INT TERM
+
+# Keep the system and the display awake for the whole run; -w makes caffeinate end with this script.
+caffeinate -dimu -w $$ >/dev/null 2>&1 &
+CAFF_PID=$!
+
+echo "  results folder  : ${RES#"$REPO"/}"
+echo "  power           : $BATT"
+echo "  commit          : ${GIT_COMMIT:0:10}, working tree clean: $TREE_CLEAN"
+echo
+
+# ------------------------------------------------------------------------------------------
+# Build.
+# ------------------------------------------------------------------------------------------
+echo "Building the release binary (cargo build --release --locked)"
+BUILD_LOG="$WORK/build.log"
+(cd "$REPO" && cargo build --release --locked) >"$BUILD_LOG" 2>&1 || {
+  tail -25 "$BUILD_LOG" >&2
+  die "the release build failed"
+}
+BIN="$REPO/target/release/gitmedussa"
+[ -x "$BIN" ] || die "the release binary is missing after the build"
+VERSION_LINE=$("$BIN" --version 2>/dev/null) || die "the binary does not answer --version"
+echo "  built: $VERSION_LINE"
+
+# Another build may have started during ours: check again right before measuring.
+ensure_conditions again
+
+# ------------------------------------------------------------------------------------------
+# Memory tool: /usr/bin/footprint is the gate's tool; ps is recorded as a second figure.
+# ------------------------------------------------------------------------------------------
+fp_bytes() { /usr/bin/footprint -f bytes --noCategories "$1" 2>/dev/null | sed -n 's/.*Footprint: \([0-9][0-9]*\) B.*/\1/p' | head -1; }
+MEM_TOOL=ps
+if [ -x /usr/bin/footprint ]; then
+  sleep 30 & TEST_PID=$!
+  TEST_FP=$(fp_bytes $TEST_PID)
+  kill $TEST_PID 2>/dev/null; wait $TEST_PID 2>/dev/null
+  [ -n "$TEST_FP" ] && MEM_TOOL=footprint
+fi
+if [ "$MEM_TOOL" = footprint ]; then
+  echo "Memory tool: /usr/bin/footprint (physical footprint, bytes); ps resident size recorded as well."
+else
+  echo "WARNING: /usr/bin/footprint did not work here; only ps resident size is recorded. The memory gate needs footprint."
+fi
+
+# ------------------------------------------------------------------------------------------
+# machine.json. No user name, host name or home path: strings are scrubbed of the home folder.
+# ------------------------------------------------------------------------------------------
+write_machine() {  # $1 = start | end
+  LOAD="$(sysctl -n vm.loadavg 2>/dev/null)" WHEN="$1" RESDIR="$RES" LABEL="$LABEL" ATTEMPT="$ATTEMPT" \
+  QUICKF=$QUICK FORCEF=$FORCE OVERRIDDEN="$OVERRIDDEN" WAITED="$WAITED_S" START_UTC="$START_UTC" \
+  GIT_COMMIT="$GIT_COMMIT" TREE_CLEAN="$TREE_CLEAN" BATT="$BATT" MEM_TOOL="$MEM_TOOL" \
+  IDLE_SAMPLE="$IDLE_SAMPLE" STARTUPS="$STARTUPS" IDLES="$IDLES" IDLE_SECONDS="$IDLE_SECONDS" \
+  BIN="$BIN" VERSION_LINE="$VERSION_LINE" REPO="$REPO" "$PY" - <<'PYEOF'
+import datetime, json, os, re, subprocess
+
+def sh(*cmd):
+    try:
+        return subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode("utf-8", "replace").strip()
+    except Exception:
+        return None
+
+home = os.path.expanduser("~")
+def scrub(value):
+    if isinstance(value, str):
+        return value.replace(home, "~")
+    if isinstance(value, list):
+        return [scrub(v) for v in value]
+    if isinstance(value, dict):
+        return dict((k, scrub(v)) for k, v in value.items())
+    return value
+
+path = os.path.join(os.environ["RESDIR"], "machine.json")
+try:
+    m = json.load(open(path))
+except Exception:
+    m = {}
+when = os.environ["WHEN"]
+m["load_average_" + when] = os.environ.get("LOAD")
+if when == "end":
+    m["end_utc"] = datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+    m["waited_s"] = int(os.environ["WAITED"])
+else:
+    hw = sh("system_profiler", "SPHardwareDataType") or ""
+    disp = sh("system_profiler", "SPDisplaysDataType") or ""
+    def grab(text, key):
+        mt = re.search(r"^\s*" + re.escape(key) + r":\s*(.+)$", text, re.M)
+        return mt.group(1).strip() if mt else None
+    forced = os.environ["FORCEF"] == "1"
+    m.update({
+        "schema_version": 1,
+        "label": os.environ["LABEL"],
+        "attempt": int(os.environ["ATTEMPT"]),
+        "start_utc": os.environ["START_UTC"],
+        "quick": os.environ["QUICKF"] == "1",
+        "forced": forced and bool(os.environ["OVERRIDDEN"].strip()),
+        "overridden": os.environ["OVERRIDDEN"].split(),
+        "model": grab(hw, "Model Name"),
+        "model_identifier": grab(hw, "Model Identifier"),
+        "chip": grab(hw, "Chip"),
+        "memory_bytes": int(sh("sysctl", "-n", "hw.memsize") or 0),
+        "cpu_count": int(sh("sysctl", "-n", "hw.ncpu") or 0),
+        "macos_version": (sh("sw_vers", "-productVersion") or "") + " (" + (sh("sw_vers", "-buildVersion") or "") + ")",
+        "display_mode": grab(disp, "Resolution"),
+        "display_note": "macOS does not report the refresh rate here; the product reports it in each result (refresh_hz)",
+        "power": os.environ["BATT"],
+        "power_source": "mains" if "AC Power" in os.environ["BATT"] else "battery",
+        "git_commit": os.environ["GIT_COMMIT"],
+        "tree_clean": os.environ["TREE_CLEAN"] == "true",
+        "rustc": sh("rustc", "--version"),
+        "cargo": sh("cargo", "--version"),
+        "product": os.environ["VERSION_LINE"],
+        "binary_bytes": os.path.getsize(os.environ["BIN"]),
+        "memory_tool": os.environ["MEM_TOOL"],
+        "idle_sample_s": int(os.environ["IDLE_SAMPLE"]),
+        "idle_seconds": int(os.environ["IDLE_SECONDS"]),
+        "plan": {"startup": int(os.environ["STARTUPS"]), "idle": int(os.environ["IDLES"])},
+    })
+with open(path, "w") as f:
+    json.dump(scrub(m), f, indent=2)
+    f.write("\n")
+PYEOF
+}
+write_machine start
+
+# ------------------------------------------------------------------------------------------
+# One launch.
+# ------------------------------------------------------------------------------------------
+# The launcher takes the wall clock and then replaces itself with the product, so the product has
+# the same pid and gets the launcher's epoch in milliseconds.
+LAUNCH='import os,sys,time; t=int(time.time()*1000); os.execv(sys.argv[1], sys.argv[1:]+["--launch-epoch-ms", str(t)])'
+
+LAST_REASON=""
+# run_launch name product-scenario "extra args" "samples" nominal-seconds index slot-attempt warmup
+run_launch() {
+  local name=$1 bench=$2 extra=$3 samples=$4 nominal=$5 idx=$6 att=$7 warm=$8
+  local tag file rel lb la pid t0 killer ec wall mem="" ev label at now fpv rssk
+  if [ "$warm" = 1 ]; then tag="warmup-$name"; else tag="$name-$(printf %02d "$idx")"; fi
+  [ "$att" -gt 1 ] && tag="$tag-a$att"
+  rel="runs/$tag.json"; file="$RES/$rel"
+
+  [ $WAIT -eq 1 ] && ensure_conditions again
+  lb=$(lock_state)
+  # shellcheck disable=SC2086
+  env -u GITMEDUSSA_DEBUG "$PY" -c "$LAUNCH" "$BIN" --bench "$bench" --out "$file" $extra </dev/null >/dev/null 2>"$WORK/stderr.txt" &
+  pid=$!; CHILD_PID=$pid
+  t0=$(now_s)
+  ( sleep $((nominal + 60)); kill -9 $pid 2>/dev/null ) >/dev/null 2>&1 &
+  killer=$!
+  for ev in $(echo "$samples" | tr ',' ' '); do
+    label=${ev%%:*}; at=${ev##*:}
+    while [ $(( $(now_s) - t0 )) -lt "$at" ]; do
+      kill -0 $pid 2>/dev/null || break
+      sleep 0.2
+    done
+    kill -0 $pid 2>/dev/null || break
+    now=$(( $(now_s) - t0 ))
+    fpv=""; [ "$MEM_TOOL" = footprint ] && fpv=$(fp_bytes $pid)
+    rssk=$(ps -o rss= -p $pid 2>/dev/null | tr -d ' ')
+    [ -n "$mem" ] && mem="$mem,"
+    mem="$mem{\"t_s\":$now,\"label\":\"$label\""
+    [ -n "$fpv" ] && mem="$mem,\"footprint_bytes\":$fpv"
+    [ -n "$rssk" ] && mem="$mem,\"rss_bytes\":$((rssk * 1024))"
+    mem="$mem}"
+  done
+  wait $pid 2>/dev/null; ec=$?
+  CHILD_PID=""
+  pkill -P $killer 2>/dev/null; kill $killer 2>/dev/null; wait $killer 2>/dev/null
+  wall=$(( $(now_s) - t0 ))
+  la=$(lock_state)
+
+  LAST_REASON=""
+  if [ ! -f "$file" ]; then LAST_REASON="no result file (the product did not start, or crashed: exit code $ec)"
+  elif [ "$ec" != 0 ]; then LAST_REASON="exit code $ec"
+  elif ! grep -q '"status": "ok"' "$file"; then LAST_REASON="the product wrote a result that is not ok (no frame presented? window hidden or screen locked)"
+  elif [ "$lb" = true ] || [ "$la" = true ]; then LAST_REASON="screen locked or display asleep"
+  elif [ -n "$samples" ] && [ -z "$mem" ]; then LAST_REASON="no memory sample was taken"
+  fi
+  [ "$warm" = 1 ] && [ -z "$LAST_REASON" ] && LAST_REASON=""
+  local disc=null
+  [ -n "$LAST_REASON" ] && disc="\"$LAST_REASON\""
+  printf '{"file":"%s","scenario":"%s","index":%s,"warmup":%s,"slot_attempt":%s,"exit_code":%s,"wall_s":%s,"locked_before":%s,"locked_after":%s,"discarded":%s,"mem":[%s]}\n' \
+    "$rel" "$name" "$idx" "$([ "$warm" = 1 ] && echo true || echo false)" "$att" "$ec" "$wall" "$lb" "$la" "$disc" "$mem" >> "$LAUNCHES"
+}
+
+# run_slot name bench extra samples nominal index: up to three tries for one launch of the plan.
+run_slot() {
+  local att=1 max=3
+  [ $QUICK -eq 1 ] && max=1
+  while [ $att -le $max ]; do
+    run_launch "$1" "$2" "$3" "$4" "$5" "$6" "$att" 0
+    if [ -z "$LAST_REASON" ]; then
+      echo "  ok       $1 #$6$([ $att -gt 1 ] && echo " (try $att)")"
+      sleep $PAUSE
+      return
+    fi
+    echo "  DISCARD  $1 #$6 try $att: $LAST_REASON"
+    sleep $PAUSE
+    att=$((att + 1))
+  done
+  echo "  GAVE UP  $1 #$6 after $max try(ies)"
+}
+
+# ------------------------------------------------------------------------------------------
+# Run.
+# ------------------------------------------------------------------------------------------
+echo
+echo "Warm-up launch (not part of the statistics)"
+run_launch startup startup "" "" 3 0 1 1
+echo "  warm-up: ${LAST_REASON:-ok}"
+sleep $PAUSE
+
+while IFS='|' read -r name bench extra reps nominal samples; do
+  [ -n "$name" ] || continue
+  echo
+  echo "== $name x $reps"
+  i=1
+  while [ "$i" -le "$reps" ]; do
+    run_slot "$name" "$bench" "$extra" "$samples" "$nominal" "$i"
+    i=$((i + 1))
+  done
+done < <(plan_main)
+
+write_machine end
+
+# ------------------------------------------------------------------------------------------
+# Analyse, then check that nothing personal is in the results.
+# ------------------------------------------------------------------------------------------
+echo
+echo "--------------------------------------------------------------------------"
+ANALYZE_ARGS=("$RES" --results-root "$OUT_ROOT")
+[ $NO_INDEX -eq 1 ] && ANALYZE_ARGS+=(--no-index)
+"$PY" "$HERE/analyze.py" "${ANALYZE_ARGS[@]}" || die "analyze.py failed"
+echo "--------------------------------------------------------------------------"
+echo "Results folder: ${RES#"$REPO"/}"
+
+PRIVATE=""
+for needle in "$HOME" "$(id -un)" "$(hostname)" "$(hostname -s)" "$(scutil --get LocalHostName 2>/dev/null)" "$(scutil --get ComputerName 2>/dev/null)"; do
+  [ -n "$needle" ] && [ "$needle" != "/" ] || continue
+  hits=$(grep -rIlF -e "$needle" "$RES" 2>/dev/null)
+  [ -n "$hits" ] && PRIVATE="$PRIVATE $hits"
+done
+if [ -n "$PRIVATE" ]; then
+  echo "STOP: these result files hold the home folder, the user name or the host name:$PRIVATE" >&2
+  echo "Do not commit them. Fix the script." >&2
+  exit $EXIT_PRIVACY
+fi
+exit 0
