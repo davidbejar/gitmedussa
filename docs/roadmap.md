@@ -11,18 +11,21 @@ section collects both, with the place where each gets settled.
 
 ## Milestones
 
-The product is built in four milestones. Each one ends with an application the maintainer can try
+The product is built in four milestones. Milestone 1 ends with an application the maintainer tries
 on the Mac and in the Windows virtual machine. The mockup screens are the approved designs in
 [docs/design/mockup](design/mockup/README.md).
 
 | Milestone | Content | Mockup screens it implements |
 |---|---|---|
 | 1. Read-only viewer | Open a repository. Commit graph with branches and tags. Commit details. Diff views: unified, split, inline and word-level changes. Left panel: local branches, remotes, tags and stashes, where a click jumps to the item in the graph. Uncommitted changes shown read-only: a work-in-progress row, the changed files and their diffs, no staging. Automatic refresh when the repository changes on disk (file watching, incremental, no full reload). Search and filter of commits by message, author and hash. Fuzzy finder. Repository tabs remembered between launches. File history and blame. | Main (without the staging form), Diff, History, Finder (read-only commands) |
-| 2. Everyday writing | Stage, commit, create and switch branches, fetch, pull, push. | Main (staging area and commit form) |
-| 3. Right-click and drag-and-drop | Merge, rebase, cherry-pick, reset, stash and tags, from menus and by dragging. | Menus; Finder (the write commands) |
-| 4. Hard cases | Merge conflict tool and interactive rebase. | MergeTool, Rebase |
+| 2. Writing | Stage, commit, create and switch branches, fetch, pull, push. | Main (staging area and commit form) |
+| 3. Right-click and drag-and-drop | Merge, rebase, cherry-pick, reset, stash and tags, from menus and by dragging. | Menus |
+| 4. Conflicts and rebase | Merge conflict tool and interactive rebase. | MergeTool, Rebase |
 
 File history and blame were first placed in milestone 4 and moved into milestone 1: they only read.
+
+The command palette in the Finder mockup also lists commands that write, such as stage all, discard,
+stash, pop stash and fetch. Each of those arrives with the milestone that adds the action.
 
 Syntax colouring in diffs is not in milestone 1. It is a later milestone, and it is measured against
 the memory budget before it is adopted.
@@ -89,10 +92,9 @@ Frame timing is recorded and reported. A clear drop from the previous iteration 
 report, but it does not fail an iteration. The maintainer set the two frame-timing marks aside for
 GPUI on 2026-12-02.
 
-There are no timing checks in CI: hosted runners are too noisy to read milliseconds from. CI builds
-and tests. The main agent itself runs one benchmark script on the Mac at the end of each iteration,
-and the figures are committed to the repository (PROPOSAL: under `docs/benchmarks/`; settled in
-iteration 0, package f).
+There are no timing checks in CI. CI builds and tests. The main agent itself runs one benchmark
+script on the Mac at the end of each iteration, and the figures are committed to the repository
+(PROPOSAL: under `docs/benchmarks/`; settled in iteration 0, package f).
 
 ### Three attempts
 
@@ -152,9 +154,9 @@ a Zed git commit. Package b follows. Then c and e run together. Packages d and f
 to exist, so they start once c is merged into the iteration branch, and run together.
 
 **The trial's rule.** PROPOSAL for "small cost": at most about 10 MB more idle memory, 30 ms more
-start-up and 5 MB more binary than the probe. Inside those limits the library is adopted. Outside
-them, the main agent recommends and the maintainer decides at the end of iteration 0. The skeleton
-proceeds without the library meanwhile.
+start-up and 5 MB more binary than the probe. The library is adopted only if it stays inside those
+limits. Outside them, the main agent recommends and the maintainer decides at the end of iteration
+0. The skeleton proceeds without the library meanwhile.
 
 ### Iteration 1: open a repository and the commit graph
 
@@ -166,7 +168,7 @@ old, and read the message.
 
 **Mockup screen.** Main.
 
-**Main work packages (indicative, the detailed table comes when the iteration is explained).**
+**Main work packages (indicative; the detailed table comes when this iteration is explained).**
 
 | Package | Model and effort |
 |---|---|
@@ -189,7 +191,7 @@ and switch between unified, split and inline views, with word-level changes high
 
 **Mockup screens.** Main (right panel) and Diff.
 
-**Main work packages (indicative).**
+**Main work packages (indicative; the detailed table comes when this iteration is explained).**
 
 | Package | Model and effort |
 |---|---|
@@ -211,11 +213,11 @@ another program and watch the work-in-progress row and its diff change, with no 
 
 **Mockup screen.** Main (left panel and work-in-progress row).
 
-**Main work packages (indicative).**
+**Main work packages (indicative; the detailed table comes when this iteration is explained).**
 
 | Package | Model and effort |
 |---|---|
-| Left panel: local branches, remotes, tags and stashes, with counts and folders. | Sonnet, high |
+| Left panel: local branches, remotes, tags and stashes, with counts. | Sonnet, high |
 | Click to jump to the item in the graph. | Sonnet, medium |
 | Uncommitted changes: the work-in-progress row, changed files and their diffs, read-only. | Sonnet, high |
 | File watching with incremental update of refs and graph. | Opus, high |
@@ -235,7 +237,7 @@ launch.
 **Mockup screen.** Finder. The command palette arrives here with read-only commands only
 (PROPOSAL).
 
-**Main work packages (indicative).**
+**Main work packages (indicative; the detailed table comes when this iteration is explained).**
 
 | Package | Model and effort |
 |---|---|
@@ -256,7 +258,7 @@ that last changed it, and jump from there to the commit.
 
 **Mockup screen.** History.
 
-**Main work packages (indicative).**
+**Main work packages (indicative; the detailed table comes when this iteration is explained).**
 
 | Package | Model and effort |
 |---|---|
@@ -277,9 +279,9 @@ before milestone 2 is planned.
 
 These are in outline only and are detailed after milestone 1, when its lessons are known.
 
-**Milestone 2** adds writing: stage by file, hunk and line, commit, create and switch branches,
-fetch, pull and push. Push and pull handle credentials, so the Opus rule for sensitive code applies
-heavily from here on.
+**Milestone 2** adds writing: staging, commit, create and switch branches, fetch, pull and push.
+Push and pull handle credentials, so the Opus rule for sensitive code applies heavily from here
+on.
 
 **Milestone 3** adds the right-click menus and drag-and-drop for merge, rebase, cherry-pick, reset,
 stash and tags. Reset, discard and force push are destructive, so they follow the same rule.
