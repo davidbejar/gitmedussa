@@ -53,3 +53,18 @@ fn the_root_view_shows_the_product_name_as_text(cx: &mut TestAppContext) {
         .expect("the product name element is drawn");
     assert!(bounds.size.width > gpui::px(0.) && bounds.size.height > gpui::px(0.));
 }
+
+#[gpui::test]
+fn the_first_frame_hook_runs_once_after_a_frame_is_drawn(cx: &mut TestAppContext) {
+    let drawn = std::rc::Rc::new(std::cell::Cell::new(0));
+    let window = cx.update(|cx| {
+        let window = gitmedussa::open_main_window(cx);
+        let drawn = drawn.clone();
+        gitmedussa::on_first_frame(&window, cx, move || drawn.set(drawn.get() + 1));
+        window
+    });
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    cx.run_until_parked();
+    cx.run_until_parked();
+    assert_eq!(drawn.get(), 1);
+}
