@@ -8,10 +8,11 @@
   A light, fast and beautiful Git client for Windows and macOS, built around a visual commit graph.
 </p>
 
-> **Status: roadmap written, waiting for approval.** The application is only a skeleton so far: an
-> empty window with the product name. The design round is finished, the main technology decisions
-> are made, including the UI toolkit (GPUI), and the [roadmap](docs/roadmap.md) is written. Work
-> starts with iteration 0 once the maintainer approves it.
+> **Status: iteration 0 (foundations) is done.** The application is an empty window with the
+> product name. What exists: a Cargo workspace, CI on macOS and on Windows x64 and ARM64, unsigned
+> installers (`.dmg` and Windows setup), and a repeatable benchmark. Iteration 1 (open a
+> repository and the commit graph) is next, once the maintainer starts it. See the
+> [roadmap](docs/roadmap.md).
 
 ## Where the project stands
 
@@ -29,11 +30,16 @@
 - **Git read path**: a long-lived `git` process, no in-process Git library. See the
   [architecture decisions](docs/architecture/decisions.md).
 - **Roadmap**: written, in four milestones. The first is a read-only viewer, built in iterations 0
-  to 5. See the [roadmap](docs/roadmap.md). Work starts with iteration 0 once the maintainer
-  approves it.
+  to 5. Iteration 0 is done; see its outcome in the [roadmap](docs/roadmap.md). Iteration 1 starts
+  when the maintainer gives the go.
+- **Iteration 0**: an empty window, installers built by CI, and the benchmark, whose results are in
+  [docs/benchmarks/](docs/benchmarks/README.md).
 
 The code is a Cargo workspace; see [crates/README.md](crates/README.md) for what each crate is for
 and how to build, test and run it.
+
+**Try it.** How to build the installers and install them is in
+[docs/development/packaging.md](docs/development/packaging.md).
 
 ## Why
 
