@@ -1,0 +1,60 @@
+warning: unused workspace dependency `errno`
+   --> Cargo.toml:119:1
+    |
+119 | errno = { version = "0.3.14", default-features = false }
+    | ^^^^^
+    |
+    = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `errno`
+warning: unused workspace dependency `gpui-shell`
+  --> Cargo.toml:58:1
+   |
+58 | gpui-shell = { path = "crates/shell", version = "0.12.0", default-features = false }
+   | ^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `gpui-shell`
+warning: unused workspace dependency `story`
+  --> Cargo.toml:60:1
+   |
+60 | story = { path = "crates/story" }
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `story`
+warning: unused workspace dependency `wasm-bindgen`
+   --> Cargo.toml:117:1
+    |
+117 | wasm-bindgen = "0.2.113"
+    | ^^^^^^^^^^^^
+    |
+help: consider removing the workspace dependency `wasm-bindgen`
+warning: unused field `publish` in `workspace.package`
+  --> Cargo.toml:48:1
+   |
+48 | publish = false
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.publish`
+warning: workspace (manifest) generated 5 warnings
+warning: profile package spec `gpui-pre-platform` in profile `dev` did not match any packages
+warning: profile package spec `gpui-pre-reqwest-client` in profile `dev` did not match any packages
+warning: profile package spec `rustybuzz` in profile `dev` did not match any packages
+   Compiling gpui-component-macros v0.12.0 (<scratch>/gpui-kit/crates/component-macros)
+    Checking gpui-component v0.12.0 (<scratch>/gpui-kit/crates/component)
+warning: unused dependency `core-text`
+   --> crates/component/Cargo.toml:214:1
+    |
+214 | core-text = "=21.0.0"
+    | ^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `core-text`
+warning: unused dependency `enum-iterator`
+   --> crates/component/Cargo.toml:152:1
+    |
+152 | enum-iterator = "2.1.0"
+    | ^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: consider removing the dependency on `enum-iterator`
+warning: `gpui-component` (manifest) generated 2 warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.53s

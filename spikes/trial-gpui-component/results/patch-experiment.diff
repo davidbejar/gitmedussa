@@ -1,0 +1,50 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 288d56a..651aa81 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -66,18 +66,18 @@ story = { path = "crates/story" }
+ # onto a newer snapshot that gpui-component did not compile with (#3156). Bump
+ # every snapshot crate together with its Cargo.lock entry; `script/check-gpui-pin.ts`
+ # fails CI when a pin is not exact.
+-gpui = { package = "gpui-pre", version = "=0.3.15" }
+-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15", default-features = false, features = ["font-kit", "wayland", "runtime_shaders"] }
+-gpui_web = { package = "gpui-pre-web", version = "=0.3.15", default-features = false }
++gpui = { package = "gpui", git = "https://github.com/zed-industries/zed", rev = "7ac54b354902618be46dccf90c06edffdf0b87dd" }
++gpui_platform = { package = "gpui_platform", git = "https://github.com/zed-industries/zed", rev = "7ac54b354902618be46dccf90c06edffdf0b87dd", default-features = false, features = ["font-kit", "runtime_shaders"] }
++gpui_web = { package = "gpui_web", git = "https://github.com/zed-industries/zed", rev = "7ac54b354902618be46dccf90c06edffdf0b87dd", default-features = false }
+ # Fast is optional; existing crates select it through their gpui-fast feature.
+ # Explicit package fields make Cargo use these dependency keys as Rust crate names;
+ # the packages declare the same library names as the pre backend.
+ gpui-fast = { package = "gpui-fast", version = "0.1.20", features = ["windows-manifest-provided-by-host"] }
+ gpui-fast-platform = { package = "gpui-fast-platform", version = "0.1.20", default-features = false, features = ["font-kit", "wayland", "runtime_shaders"] }
+ gpui-fast-web = { package = "gpui-fast-web", version = "0.1.20", default-features = false }
+-gpui_macros = { package = "gpui-pre-macros", version = "=0.3.15" }
+-reqwest_client = { package = "gpui-pre-reqwest-client", version = "=0.3.15" }
+-sum-tree = { package = "gpui-pre-sum-tree", version = "=0.3.15" }
++gpui_macros = { package = "gpui_macros", git = "https://github.com/zed-industries/zed", rev = "7ac54b354902618be46dccf90c06edffdf0b87dd" }
++reqwest_client = { package = "reqwest_client", git = "https://github.com/zed-industries/zed", rev = "7ac54b354902618be46dccf90c06edffdf0b87dd" }
++sum-tree = { package = "sum_tree", git = "https://github.com/zed-industries/zed", rev = "7ac54b354902618be46dccf90c06edffdf0b87dd" }
+ reqwest = { package = "gpui-pre-reqwest", version = "=0.12.15", default-features = false, features = [
+     "charset",
+     "http2",
+@@ -195,3 +195,7 @@ consts = "consts"
+ 
+ [workspace.metadata.cargo-machete]
+ ignored = ["log", "anyhow", "serde"]
++
++[patch.crates-io]
++async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
++calloop = { git = "https://github.com/zed-industries/calloop", rev = "3759371fee14c40066d64777e2a36b6ffcc22590" }
+diff --git a/crates/component-macros/src/crate_path.rs b/crates/component-macros/src/crate_path.rs
+index 778dbdb..6a56b0d 100644
+--- a/crates/component-macros/src/crate_path.rs
++++ b/crates/component-macros/src/crate_path.rs
+@@ -4,7 +4,7 @@ use quote::quote;
+ 
+ /// Resolve the consumer's GPUI API, preferring the Kit facade over a direct engine.
+ pub(crate) fn gpui() -> syn::Result<TokenStream> {
+-    for package in ["gpui-kit", "gpui-pre", "gpui-fast"] {
++    for package in ["gpui-kit", "gpui-pre", "gpui", "gpui-fast"] {
+         if let Ok(found) = crate_name(package) {
+             return Ok(found_crate_path(found));
+         }

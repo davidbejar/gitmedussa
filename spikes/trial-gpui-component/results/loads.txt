@@ -1,0 +1,5 @@
+load before: { 3.52 9.21 7.79 }
+load after startup: { 4.68 8.96 7.75 }
+load after idle: { 2.17 5.80 6.65 }
+load before rows10: { 2.75 5.44 6.47 }
+load after: { 3.64 4.97 6.16 }

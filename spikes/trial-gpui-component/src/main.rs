@@ -23,7 +23,7 @@ use gpui_kit::*;
 
 actions!(trial, [CopyRow, SortAscending, SortDescending, Refresh]);
 
-const ROWS: usize = 100_000;
+const DEFAULT_ROWS: usize = 100_000;
 
 /// A dark palette in the colours of the approved mockup's dark look (approximate: spike only).
 const THEME_JSON: &str = r##"{
@@ -40,13 +40,14 @@ const THEME_JSON: &str = r##"{
 
 struct Rows {
     selected: Option<IndexPath>,
+    count: usize,
 }
 
 impl ListDelegate for Rows {
     type Item = ListItem;
 
     fn items_count(&self, _section: usize, _cx: &App) -> usize {
-        ROWS
+        self.count
     }
 
     fn render_item(
@@ -69,6 +70,18 @@ impl ListDelegate for Rows {
     }
 }
 
+/// `--rows N` changes the list length (default 100,000); used to separate the list's cost from the
+/// library's fixed cost when measuring.
+fn rows_arg() -> usize {
+    let mut it = std::env::args();
+    while let Some(a) = it.next() {
+        if a == "--rows" {
+            return it.next().and_then(|v| v.parse().ok()).unwrap_or(DEFAULT_ROWS);
+        }
+    }
+    DEFAULT_ROWS
+}
+
 struct Trial {
     input: Entity<InputState>,
     list: Entity<ListState<Rows>>,
@@ -84,7 +97,7 @@ impl Trial {
         cx: &mut Context<Self>,
     ) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Type here"));
-        let rows = Rows { selected: None };
+        let rows = Rows { selected: None, count: rows_arg() };
         let list = cx.new(|cx| ListState::new(rows, window, cx));
         Self { input, list, side_scroll: ScrollHandle::new(), hook }
     }
@@ -150,10 +163,21 @@ fn main() {
     let t0 = Instant::now();
     let bench = bench::Bench::from_args(t0);
     gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx: &mut App| {
+        let dbg = std::env::var_os("TRIAL_DEBUG").is_some();
+        let ms = move || t0.elapsed().as_secs_f64() * 1000.0;
+        if dbg {
+            eprintln!("app running at {:.0} ms", ms());
+        }
         gpui_kit::init(cx);
+        if dbg {
+            eprintln!("gpui_kit::init done at {:.0} ms", ms());
+        }
         let config: ThemeConfig = serde_json::from_str(THEME_JSON).expect("theme json");
         let config = Rc::new(config);
         Theme::update(cx, |theme| theme.apply_config(&config));
+        if dbg {
+            eprintln!("theme applied at {:.0} ms", ms());
+        }
 
         let hook = bench.map(|b| b.first_frame_hook());
         let options = WindowOptions {
@@ -166,6 +190,9 @@ fn main() {
         };
         gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| Trial::new(hook, window, cx)))
             .expect("open window");
+        if dbg {
+            eprintln!("window opened at {:.0} ms", ms());
+        }
         cx.activate(true);
     });
 }

@@ -1,0 +1,815 @@
+warning: unused workspace dependency `errno`
+   --> Cargo.toml:119:1
+    |
+119 | errno = { version = "0.3.14", default-features = false }
+    | ^^^^^
+    |
+    = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `errno`
+warning: unused workspace dependency `gpui-shell`
+  --> Cargo.toml:58:1
+   |
+58 | gpui-shell = { path = "crates/shell", version = "0.12.0", default-features = false }
+   | ^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `gpui-shell`
+warning: unused workspace dependency `story`
+  --> Cargo.toml:60:1
+   |
+60 | story = { path = "crates/story" }
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `story`
+warning: unused workspace dependency `wasm-bindgen`
+   --> Cargo.toml:117:1
+    |
+117 | wasm-bindgen = "0.2.113"
+    | ^^^^^^^^^^^^
+    |
+help: consider removing the workspace dependency `wasm-bindgen`
+warning: unused field `publish` in `workspace.package`
+  --> Cargo.toml:48:1
+   |
+48 | publish = false
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.publish`
+warning: workspace (manifest) generated 5 warnings
+    Updating git repository `https://github.com/smol-rs/async-task`
+    Updating git repository `https://github.com/zed-industries/calloop`
+    Updating git repository `https://github.com/zed-industries/zed`
+    Updating crates.io index
+    Updating git repository `https://github.com/zed-industries/wasm_thread`
+    Updating git repository `https://github.com/zed-industries/reqwest.git`
+    Updating git repository `https://github.com/zed-industries/oo7`
+    Updating git repository `https://github.com/zed-industries/scap`
+    Updating git repository `https://github.com/zed-industries/xim-rs.git`
+    Updating git repository `https://github.com/gfx-rs/wgpu`
+    Updating git repository `https://github.com/zed-industries/font-kit`
+     Locking 1213 packages to highest compatible versions
+      Adding ashpd v0.13.13 (available: v0.14.3)
+      Adding core-graphics v0.24.0 (available: v0.25.0)
+      Adding core-text v21.0.0 (available: v22.0.0)
+      Adding cpal v0.15.3 (available: v0.18.2)
+      Adding dirs v6.0.0 (available: v7.0.0)
+      Adding fake v2.10.0 (available: v5.1.0)
+      Adding gdkx11 v0.18.2 (available: v0.19.0)
+      Adding generic-array v0.14.7 (available: v0.14.9)
+      Adding getrandom v0.2.17 (available: v0.4.3)
+      Adding gtk v0.18.2 (available: v0.19.0)
+      Adding html5ever v0.27.0 (available: v0.40.1)
+      Adding itertools v0.14.0 (available: v0.15.0)
+      Adding js-sys v0.3.104 (available: v0.3.107)
+      Adding markup5ever_rcdom v0.3.0 (available: v0.40.1+unofficial)
+      Adding proc-macro-crate v2.0.0 (available: v2.0.2)
+      Adding quickjs-jit v0.14.1 (available: v0.14.2)
+      Adding quickjs-jit-core v0.14.1 (available: v0.14.2)
+      Adding quickjs-jit-macro v0.14.1 (available: v0.14.2)
+      Adding quickjs-jit-runtime v0.14.1 (available: v0.14.2)
+      Adding quickjs-jit-stdlib v0.14.1 (available: v0.14.2)
+      Adding quickjs-jit-sys v0.14.1 (available: v0.14.2)
+      Adding rand v0.8.8 (available: v0.10.4)
+      Adding resvg v0.49.0 (available: v0.50.0)
+      Adding rsa v0.10.0-rc.19 (available: v0.10.0)
+      Adding sha2 v0.10.9 (available: v0.11.3)
+      Adding similar v2.7.0 (available: v3.2.1)
+      Adding syn v2.0.119 (available: v3.0.10)
+      Adding sysinfo v0.37.2 (available: v0.40.5)
+      Adding taffy v0.15.0 (available: v0.15.1)
+      Adding tree-sitter v0.26.13 (available: v0.27.2)
+      Adding tree-sitter-bash v0.23.3 (available: v0.25.1)
+      Adding tree-sitter-c-sharp v0.23.5 (available: v0.24.0)
+      Adding tree-sitter-css v0.23.2 (available: v0.25.0)
+      Adding tree-sitter-embedded-template v0.23.2 (available: v0.25.0)
+      Adding tree-sitter-go v0.23.4 (available: v0.25.0)
+      Adding tree-sitter-graphql v0.1.0 (available: v0.3.0)
+      Adding tree-sitter-javascript v0.23.1 (available: v0.25.0)
+      Adding tree-sitter-jsdoc v0.23.2 (available: v0.25.0)
+      Adding tree-sitter-lua v0.4.1 (available: v0.5.0)
+      Adding tree-sitter-php v0.24.2 (available: v0.25.2)
+      Adding tree-sitter-proto v0.2.0 (available: v0.6.1)
+      Adding tree-sitter-python v0.23.6 (available: v0.25.0)
+      Adding tree-sitter-scala v0.23.4 (available: v0.26.14)
+      Adding tungstenite v0.29.0 (available: v0.30.0)
+      Adding two-face v0.4.5 (available: v0.5.3+bat-0.27.0)
+      Adding unicode-properties v0.1.3 (available: v0.1.5)
+      Adding usvg v0.49.0 (available: v0.50.0)
+      Adding wasm-bindgen v0.2.127 (available: v0.2.130)
+      Adding wasm-bindgen-futures v0.4.77 (available: v0.4.80)
+      Adding wasm-bindgen-macro v0.2.127 (available: v0.2.130)
+      Adding wasm-bindgen-macro-support v0.2.127 (available: v0.2.130)
+      Adding wasm-bindgen-shared v0.2.127 (available: v0.2.130)
+      Adding web-sys v0.3.104 (available: v0.3.107)
+      Adding windows v0.62.2 (available: v0.101.0)
+      Adding windows-collections v0.3.2 (available: v0.101.0)
+      Adding windows-future v0.3.2 (available: v0.101.0)
+      Adding wry v0.57.4 (available: v0.58.2)
+ Downloading crates ...
+  Downloaded wasm-bindgen-macro-support v0.2.127
+  Downloaded wasm-bindgen-shared v0.2.127
+  Downloaded wasm-bindgen-macro v0.2.127
+  Downloaded wasm-bindgen v0.2.127
+warning: profile package spec `gpui-pre-platform` in profile `dev` did not match any packages
+warning: profile package spec `gpui-pre-reqwest-client` in profile `dev` did not match any packages
+warning: profile package spec `rustybuzz` in profile `dev` did not match any packages
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling libc v0.2.191
+    Checking cfg-if v1.0.5
+   Compiling serde_core v1.0.229
+    Checking bitflags v2.13.2
+   Compiling autocfg v1.5.1
+    Checking smallvec v1.16.6
+    Checking stable_deref_trait v1.2.1
+    Checking memchr v2.8.3
+    Checking pin-project-lite v0.2.19
+   Compiling crossbeam-utils v0.8.23
+   Compiling serde v1.0.229
+   Compiling crossbeam-epoch v0.9.21
+    Checking futures-core v0.3.34
+   Compiling crossbeam-deque v0.8.8
+   Compiling objc2 v0.6.5
+    Checking futures-io v0.3.34
+    Checking simd-adler32 v0.3.10
+    Checking objc2-encode v4.1.0
+   Compiling zmij v1.0.23
+    Checking parking v2.2.1
+   Compiling rustversion v1.0.23
+    Checking scopeguard v1.2.0
+    Checking siphasher v1.0.4
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+    Checking adler2 v2.0.1
+    Checking writeable v0.6.4
+    Checking lock_api v0.4.14
+   Compiling aho-corasick v1.1.5
+   Compiling libm v0.2.16
+   Compiling regex-syntax v0.8.12
+    Checking slab v0.4.12
+    Checking log v0.4.35
+   Compiling num-traits v0.2.19
+    Checking objc2-core-foundation v0.3.2
+   Compiling zerocopy v0.8.66
+    Checking litemap v0.8.3
+   Compiling parking_lot_core v0.9.12
+    Checking concurrent-queue v2.5.0
+    Checking miniz_oxide v0.9.1
+   Compiling bstr v1.14.0
+    Checking utf_types v1.0.0
+   Compiling same-file v1.0.6
+   Compiling crc32fast v1.5.6
+   Compiling walkdir v2.5.1
+    Checking event-listener v5.4.2
+    Checking utf8_iter v1.1.0
+   Compiling regex-automata v0.4.19
+    Checking itoa v1.0.19
+   Compiling rand_core v0.6.4
+    Checking fastrand v2.5.0
+    Checking arrayvec v0.7.9
+   Compiling winnow v1.0.5
+   Compiling rand v0.8.8
+    Checking event-listener-strategy v0.5.4
+    Checking parking_lot v0.12.5
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling phf_shared v0.11.3
+   Compiling icu_normalizer_data v2.4.0
+    Checking once_cell v1.21.4
+   Compiling version_check v0.9.5
+    Checking futures-sink v0.3.34
+   Compiling synstructure v0.14.0
+    Checking core-foundation-sys v0.8.7
+   Compiling icu_properties_data v2.4.0
+    Checking foldhash v0.2.0
+   Compiling slotmap v1.1.1
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling phf_generator v0.11.3
+    Checking flate2 v1.1.11
+    Checking futures-lite v2.7.0
+    Checking errno v0.3.15
+   Compiling serde_json v1.0.154
+   Compiling globset v0.4.22
+   Compiling hashbrown v0.17.2
+    Checking equivalent v1.0.3
+   Compiling rayon-core v1.13.0
+   Compiling typenum v1.20.1
+   Compiling zerocopy-derive v0.8.66
+   Compiling getrandom v0.3.4
+   Compiling rustix v1.1.6
+   Compiling serde_derive v1.0.229
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling zerovec-derive v0.11.7
+   Compiling displaydoc v0.2.7
+   Compiling bytemuck_derive v1.12.1
+    Checking async-task v4.7.1 (https://github.com/smol-rs/async-task?rev=41fd3359c75e221bd8b187a8ee361aa309c1714c#41fd3359)
+   Compiling hybrid-array v0.4.15
+    Checking indexmap v2.14.2
+   Compiling futures-macro v0.3.34
+    Checking zerofrom v0.1.8
+    Checking bytemuck v1.25.2
+    Checking futures-channel v0.3.34
+    Checking miniz_oxide v0.8.9
+    Checking yoke v0.8.4
+    Checking futures-task v0.3.34
+    Checking new_debug_unreachable v1.0.6
+    Checking float-cmp v0.9.0
+    Checking futures-util v0.3.34
+    Checking font-types v0.12.7
+    Checking strict-num v0.1.1
+    Checking read-fonts v0.41.0
+    Checking zerovec v0.11.9
+    Checking zerotrie v0.2.5
+   Compiling string_cache_codegen v0.5.4
+   Compiling phf_codegen v0.11.3
+    Checking async-channel v2.5.0
+    Checking polycool v0.4.0
+   Compiling encoding_rs v0.8.44
+   Compiling serde_spanned v1.1.3
+    Checking block2 v0.6.2
+    Checking tinystr v0.8.5
+    Checking potential_utf v0.1.6
+    Checking fdeflate v0.3.7
+    Checking icu_collections v2.4.0
+   Compiling async-io v2.6.0
+    Checking icu_locale_core v2.4.0
+   Compiling icu_locale_fallback_data v2.4.0
+   Compiling getrandom v0.4.3
+    Checking weezl v0.1.12
+    Checking mac v0.1.1
+    Checking arrayref v0.3.9
+   Compiling toml_writer v1.2.0+spec-1.1.0
+    Checking either v1.19.0
+   Compiling shlex v2.0.1
+    Checking percent-encoding v2.3.2
+    Checking zune-core v0.5.4
+   Compiling anyhow v1.0.105
+   Compiling ref-cast v1.0.27
+   Compiling semver v1.0.28
+   Compiling find-msvc-tools v0.1.16
+    Checking icu_provider v2.4.0
+    Checking quick-error v2.0.1
+    Checking zune-jpeg v0.5.15
+    Checking polling v3.11.0
+   Compiling rustc_version v0.4.1
+   Compiling cc v1.12.0
+    Checking form_urlencoded v1.2.3
+    Checking icu_properties v2.4.0
+    Checking icu_normalizer v2.4.0
+   Compiling toml v1.2.3+spec-1.1.0
+    Checking ppv-lite86 v0.2.21
+    Checking half v2.7.1
+    Checking futures-executor v0.3.34
+    Checking tiny-skia-path v0.12.0
+    Checking futf v0.1.5
+    Checking png v0.18.1
+    Checking objc2-foundation v0.3.2
+   Compiling markup5ever v0.12.1
+    Checking kurbo v0.13.1
+    Checking idna_adapter v1.2.2
+    Checking rand_core v0.9.5
+   Compiling ignore v0.4.35
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.1
+   Compiling ref-cast-impl v1.0.27
+   Compiling serde_derive_internals v0.30.0
+    Checking euclid v0.22.14
+    Checking memmap2 v0.9.12
+   Compiling heapless v0.9.4
+    Checking precomputed-hash v0.1.1
+    Checking atomic-waker v1.1.2
+    Checking utf-8 v0.7.6
+   Compiling unicode-segmentation v1.13.3
+   Compiling multiversion_no_op v1.0.0
+    Checking bytes v1.12.2
+    Checking tinyvec v1.13.3
+    Checking byteorder-lite v0.1.0
+   Compiling unicase v2.10.0
+   Compiling heck v0.5.0
+   Compiling const-oid v0.10.3
+   Compiling simdutf8 v0.1.5
+   Compiling option-ext v0.2.0
+    Checking color_quant v1.1.0
+    Checking gimli v0.34.0
+    Checking byteorder v1.5.1
+   Compiling icu_segmenter_data v2.4.0
+   Compiling bitflags v1.3.2
+    Checking gif v0.14.2
+    Checking http v1.6.0
+   Compiling digest v0.11.3
+    Checking hash32 v0.3.1
+   Compiling globwalk v0.8.1
+   Compiling dirs-sys v0.5.0
+   Compiling schemars_derive v1.2.3
+    Checking fontdb v0.24.0
+   Compiling mime_guess v2.0.5
+   Compiling convert_case v0.10.0
+    Checking image-webp v0.2.5
+    Checking tendril v0.4.3
+    Checking piper v0.2.5
+    Checking string_cache v0.8.9
+    Checking harfrust v0.12.0
+    Checking skrifa v0.44.0
+    Checking svgtypes v0.16.2
+    Checking rand_chacha v0.9.0
+    Checking idna v1.1.0
+   Compiling embed-resource v3.0.12
+    Checking futures v0.3.34
+    Checking addr2line v0.27.1
+    Checking rayon v1.12.0
+    Checking phf v0.11.3
+   Compiling toml_datetime v0.6.11
+   Compiling serde_spanned v0.6.9
+   Compiling cpufeatures v0.3.1
+    Checking iana-time-zone v0.1.65
+    Checking simplecss v0.2.2
+    Checking spin v0.9.9
+    Checking zune-inflate v0.2.54
+    Checking roxmltree v0.21.2
+    Checking object v0.40.0
+   Compiling arraydeque v0.5.1
+    Checking pico-args v0.5.0
+    Checking unicode-bidi v0.3.18
+    Checking fax v0.2.7
+   Compiling toml_write v0.1.2
+    Checking base64 v0.23.1
+    Checking lebe v0.5.3
+    Checking ryu v1.0.23
+    Checking bit_field v0.10.4
+    Checking xmlwriter v0.1.0
+    Checking rustc-demangle v0.1.28
+    Checking unicode-script v0.5.9
+    Checking data-url v0.3.2
+   Compiling unicode-width v0.2.3
+    Checking imagesize v0.15.0
+    Checking pxfm v0.1.30
+    Checking dyn-clone v1.0.20
+   Compiling thiserror v2.0.21
+    Checking unicode-vo v0.1.0
+   Compiling anstyle v1.0.15
+   Compiling winnow v0.7.15
+    Checking usvg v0.49.0
+   Compiling granit-parser v1.3.0
+    Checking schemars v1.2.3
+   Compiling annotate-snippets v0.12.18
+    Checking exr v1.74.3
+    Checking serde_urlencoded v0.7.1
+    Checking tiff v0.11.3
+    Checking flume v0.12.0
+    Checking chrono v0.4.45
+   Compiling sha2 v0.11.3
+   Compiling gpui v0.2.2 (https://github.com/zed-industries/zed?rev=7ac54b354902618be46dccf90c06edffdf0b87dd#7ac54b35)
+   Compiling toml_edit v0.22.27
+    Checking moxcms v0.8.1
+    Checking uuid v1.29.3
+    Checking url v2.5.9
+    Checking icu_locale_fallback v2.4.0
+    Checking rand v0.9.5
+   Compiling encoding_rs_io v0.1.8
+    Checking blocking v1.7.0
+   Compiling derive_more-impl v2.1.1
+    Checking http-body v1.1.0
+   Compiling dirs v6.0.0
+   Compiling strum_macros v0.28.0
+    Checking lyon_geom v1.0.20
+    Checking tiny-skia v0.12.0
+    Checking qoi v0.4.1
+    Checking backtrace v0.3.77
+    Checking rgb v0.8.53
+   Compiling thiserror-impl v2.0.21
+   Compiling pin-project-internal v1.2.0
+   Compiling profiling-procmacros v1.0.18
+   Compiling enumn v0.1.14
+   Compiling derive_refineable v0.1.0 (https://github.com/zed-industries/zed?rev=7ac54b354902618be46dccf90c06edffdf0b87dd#7ac54b35)
+   Compiling html5ever v0.27.0
+    Checking signal-hook-registry v1.4.8
+    Checking async-lock v3.5.0
+    Checking objc2-core-video v0.3.2
+   Compiling arc-swap v1.9.5
+    Checking smol_str v0.3.7
+    Checking web-time v1.1.0
+    Checking rustc-hash v2.1.3
+   Compiling nohash-hasher v0.2.0
+   Compiling mime v0.3.18
+    Checking svg_fmt v0.4.5
+    Checking strum v0.28.0
+   Compiling serde-saphyr v1.3.0
+   Compiling itertools v0.11.0
+    Checking etagere v0.2.15
+    Checking gpui_util v0.1.0 (https://github.com/zed-industries/zed?rev=7ac54b354902618be46dccf90c06edffdf0b87dd#7ac54b35)
+    Checking refineable v0.1.0 (https://github.com/zed-industries/zed?rev=7ac54b354902618be46dccf90c06edffdf0b87dd#7ac54b35)
+    Checking scheduler v0.1.0 (https://github.com/zed-industries/zed?rev=7ac54b354902618be46dccf90c06edffdf0b87dd#7ac54b35)
+   Compiling triomphe v0.1.17
+    Checking gpui_shared_string v0.1.0 (https://github.com/zed-industries/zed?rev=7ac54b354902618be46dccf90c06edffdf0b87dd#7ac54b35)
+    Checking image v0.25.10
+    Checking pin-project v1.2.0
+    Checking derive_more v2.1.1
+    Checking async-signal v0.2.14
+    Checking accesskit v0.24.1
+    Checking profiling v1.0.18
+    Checking resvg v0.49.0
+   Compiling toml v0.8.23
+    Checking lyon_path v1.0.19
+   Compiling shellexpand v3.1.2
+    Checking sum_tree v0.1.0 (https://github.com/zed-industries/zed?rev=7ac54b354902618be46dccf90c06edffdf0b87dd#7ac54b35)
+    Checking http_client v0.1.0 (https://github.com/zed-industries/zed?rev=7ac54b354902618be46dccf90c06edffdf0b87dd#7ac54b35)
+    Checking icu_segmenter v2.4.0
+   Compiling rust-embed-utils v8.14.0
+   Compiling gpui_macros v0.1.0 (https://github.com/zed-industries/zed?rev=7ac54b354902618be46dccf90c06edffdf0b87dd#7ac54b35)
+    Checking regex v1.13.2
+    Checking itertools v0.14.0
+    Checking taffy v0.15.0
+   Compiling foreign-types-macros v0.2.4
+    Checking core-foundation v0.10.1
+    Checking num_cpus v1.17.0
+    Checking spin v0.10.1
+    Checking inventory v0.3.25
+    Checking pollster v0.4.0
+    Checking foreign-types-shared v0.3.1
+    Checking waker-fn v1.2.0
+    Checking ttf-parser v0.25.1
+    Checking raw-window-handle v0.6.2
+   Compiling gpui-kit-assets v0.12.0 (<scratch>/gpui-kit/crates/assets)
+    Checking seahash v4.1.0
+   Compiling normpath v1.5.2
+   Compiling base62 v2.2.6
+    Checking fluent-uri v0.1.4
+    Checking foreign-types v0.5.0
+   Compiling rust-i18n v4.2.4
+   Compiling rust-i18n-support v4.2.4
+    Checking core-graphics-types v0.2.0
+   Compiling rust-embed-impl v8.14.0
+    Checking objc2-quartz-core v0.3.2
+    Checking objc2-cloud-kit v0.3.2
+    Checking objc2-core-image v0.3.2
+    Checking objc2-core-data v0.3.2
+    Checking async-process v2.5.0
+    Checking async-fs v2.2.0
+    Checking async-net v2.0.0
+    Checking xml5ever v0.18.1
+   Compiling toml_edit v0.25.21+spec-1.1.0
+    Checking async-executor v1.14.1
+   Compiling serde_repr v0.1.21
+   Compiling tracing-attributes v0.1.31
+    Checking tracing-core v0.1.36
+    Checking objc2-core-graphics v0.3.2
+    Checking objc2-core-text v0.3.2
+    Checking jiff-core v1.1.0
+   Compiling notify v9.0.0
+   Compiling glob v0.3.4
+    Checking unicode-id v0.3.7
+   Compiling paste v1.0.15
+    Checking str_indices v0.4.4
+    Checking markdown v1.0.0
+    Checking objc2-app-kit v0.3.2
+   Compiling rust-i18n-macro v4.2.4
+    Checking ropey v2.0.0-beta.1
+    Checking jiff v1.1.0
+   Compiling proc-macro-crate v3.5.0
+    Checking tracing v0.1.44
+    Checking lsp-types v0.97.0
+    Checking markup5ever_rcdom v0.3.0
+    Checking smol v2.0.2
+    Checking rust-embed v8.14.0
+    Checking core-graphics v0.24.0
+   Compiling enum-iterator-derive v1.5.0
+    Checking objc2-core-services v0.3.2
+    Checking notify-types v2.3.1
+    Checking instant v0.1.13
+    Checking unicode-linebreak v0.1.5
+   Compiling gpui-component v0.12.0 (<scratch>/gpui-kit/crates/component)
+    Checking sys-locale v0.3.2
+    Checking xxhash-rust v0.8.21
+    Checking core-text v21.0.0
+   Compiling gpui-component-macros v0.12.0 (<scratch>/gpui-kit/crates/component-macros)
+    Checking enum-iterator v2.3.0
+    Checking similar v2.7.0
+    Checking gpui-base v0.12.0 (<scratch>/gpui-kit/crates/base)
+error[E0433]: cannot find `gpui_fast` in the list of imported crates
+  --> crates/component/src/chart/area_chart.rs:25:10
+   |
+25 | #[derive(IntoPlot)]
+   |          ^^^^^^^^ could not find `gpui_fast` in the list of imported crates
+   |
+   = note: this error originates in the derive macro `IntoPlot` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0433]: cannot find `gpui_fast` in the list of imported crates
+  --> crates/component/src/chart/bar_chart.rs:37:10
+   |
+37 | #[derive(IntoPlot)]
+   |          ^^^^^^^^ could not find `gpui_fast` in the list of imported crates
+   |
+   = note: this error originates in the derive macro `IntoPlot` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0433]: cannot find `gpui_fast` in the list of imported crates
+  --> crates/component/src/chart/candlestick_chart.rs:24:10
+   |
+24 | #[derive(IntoPlot)]
+   |          ^^^^^^^^ could not find `gpui_fast` in the list of imported crates
+   |
+   = note: this error originates in the derive macro `IntoPlot` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0433]: cannot find `gpui_fast` in the list of imported crates
+  --> crates/component/src/chart/line_chart.rs:25:10
+   |
+25 | #[derive(IntoPlot)]
+   |          ^^^^^^^^ could not find `gpui_fast` in the list of imported crates
+   |
+   = note: this error originates in the derive macro `IntoPlot` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0433]: cannot find `gpui_fast` in the list of imported crates
+  --> crates/component/src/chart/pie_chart.rs:53:10
+   |
+53 | #[derive(IntoPlot)]
+   |          ^^^^^^^^ could not find `gpui_fast` in the list of imported crates
+   |
+   = note: this error originates in the derive macro `IntoPlot` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0433]: cannot find `gpui_fast` in the list of imported crates
+  --> crates/component/src/chart/radar_chart.rs:76:10
+   |
+76 | #[derive(IntoPlot)]
+   |          ^^^^^^^^ could not find `gpui_fast` in the list of imported crates
+   |
+   = note: this error originates in the derive macro `IntoPlot` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0433]: cannot find `gpui_fast` in the list of imported crates
+   --> crates/component/src/chart/sankey_chart.rs:115:10
+    |
+115 | #[derive(IntoPlot)]
+    |          ^^^^^^^^ could not find `gpui_fast` in the list of imported crates
+    |
+    = note: this error originates in the derive macro `IntoPlot` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0223]: ambiguous associated type
+  --> crates/component/src/chart/area_chart.rs:25:10
+   |
+25 | #[derive(IntoPlot)]
+   |          ^^^^^^^^
+   |
+   = note: this error originates in the derive macro `IntoPlot` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0223]: ambiguous associated type
+  --> crates/component/src/chart/bar_chart.rs:37:10
+   |
+37 | #[derive(IntoPlot)]
+   |          ^^^^^^^^
+   |
+   = note: this error originates in the derive macro `IntoPlot` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0223]: ambiguous associated type
+  --> crates/component/src/chart/candlestick_chart.rs:24:10
+   |
+24 | #[derive(IntoPlot)]
+   |          ^^^^^^^^
+   |
+   = note: this error originates in the derive macro `IntoPlot` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0223]: ambiguous associated type
+  --> crates/component/src/chart/line_chart.rs:25:10
+   |
+25 | #[derive(IntoPlot)]
+   |          ^^^^^^^^
+   |
+   = note: this error originates in the derive macro `IntoPlot` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0223]: ambiguous associated type
+  --> crates/component/src/chart/pie_chart.rs:53:10
+   |
+53 | #[derive(IntoPlot)]
+   |          ^^^^^^^^
+   |
+   = note: this error originates in the derive macro `IntoPlot` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0223]: ambiguous associated type
+  --> crates/component/src/chart/radar_chart.rs:76:10
+   |
+76 | #[derive(IntoPlot)]
+   |          ^^^^^^^^
+   |
+   = note: this error originates in the derive macro `IntoPlot` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0223]: ambiguous associated type
+   --> crates/component/src/chart/sankey_chart.rs:115:10
+    |
+115 | #[derive(IntoPlot)]
+    |          ^^^^^^^^
+    |
+    = note: this error originates in the derive macro `IntoPlot` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `AreaChart<T, X, Y>: IntoElement` is not satisfied
+   --> crates/component/src/chart/area_chart.rs:399:24
+    |
+399 | impl<T, X, Y> Plot for AreaChart<T, X, Y>
+    |                        ^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |
+help: the trait `gpui::Element` is not implemented for `AreaChart<T, X, Y>`
+   --> crates/component/src/chart/area_chart.rs:26:1
+    |
+ 26 | pub struct AreaChart<T, X, Y>
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: the following other types implement trait `gpui::Element`:
+              &'static str
+              Anchored
+              AnimationElement<E>
+              AnyElement
+              CodeText
+              ContainerQuery
+              ContextMenu<E>
+              Deferred
+            and 35 others
+    = note: required for `AreaChart<T, X, Y>` to implement `IntoElement`
+note: required by a bound in `gpui_base::plot::Plot`
+   --> crates/base/src/plot/mod.rs:107:17
+    |
+107 | pub trait Plot: IntoElement {
+    |                 ^^^^^^^^^^^ required by this bound in `Plot`
+
+error[E0277]: the trait bound `BarChart<T, B, V>: IntoElement` is not satisfied
+   --> crates/component/src/chart/bar_chart.rs:760:24
+    |
+760 | impl<T, B, V> Plot for BarChart<T, B, V>
+    |                        ^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |
+help: the trait `gpui::Element` is not implemented for `BarChart<T, B, V>`
+   --> crates/component/src/chart/bar_chart.rs:38:1
+    |
+ 38 | pub struct BarChart<T, B, V>
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: the following other types implement trait `gpui::Element`:
+              &'static str
+              Anchored
+              AnimationElement<E>
+              AnyElement
+              CodeText
+              ContainerQuery
+              ContextMenu<E>
+              Deferred
+            and 35 others
+    = note: required for `BarChart<T, B, V>` to implement `IntoElement`
+note: required by a bound in `gpui_base::plot::Plot`
+   --> crates/base/src/plot/mod.rs:107:17
+    |
+107 | pub trait Plot: IntoElement {
+    |                 ^^^^^^^^^^^ required by this bound in `Plot`
+
+error[E0277]: the trait bound `CandlestickChart<T, X, Y>: IntoElement` is not satisfied
+   --> crates/component/src/chart/candlestick_chart.rs:312:24
+    |
+312 | impl<T, X, Y> Plot for CandlestickChart<T, X, Y>
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |
+help: the trait `gpui::Element` is not implemented for `CandlestickChart<T, X, Y>`
+   --> crates/component/src/chart/candlestick_chart.rs:25:1
+    |
+ 25 | pub struct CandlestickChart<T, X, Y>
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: the following other types implement trait `gpui::Element`:
+              &'static str
+              Anchored
+              AnimationElement<E>
+              AnyElement
+              CodeText
+              ContainerQuery
+              ContextMenu<E>
+              Deferred
+            and 35 others
+    = note: required for `CandlestickChart<T, X, Y>` to implement `IntoElement`
+note: required by a bound in `gpui_base::plot::Plot`
+   --> crates/base/src/plot/mod.rs:107:17
+    |
+107 | pub trait Plot: IntoElement {
+    |                 ^^^^^^^^^^^ required by this bound in `Plot`
+
+error[E0277]: the trait bound `LineChart<T, X, Y>: IntoElement` is not satisfied
+   --> crates/component/src/chart/line_chart.rs:389:24
+    |
+389 | impl<T, X, Y> Plot for LineChart<T, X, Y>
+    |                        ^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |
+help: the trait `gpui::Element` is not implemented for `LineChart<T, X, Y>`
+   --> crates/component/src/chart/line_chart.rs:26:1
+    |
+ 26 | pub struct LineChart<T, X, Y>
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: the following other types implement trait `gpui::Element`:
+              &'static str
+              Anchored
+              AnimationElement<E>
+              AnyElement
+              CodeText
+              ContainerQuery
+              ContextMenu<E>
+              Deferred
+            and 35 others
+    = note: required for `LineChart<T, X, Y>` to implement `IntoElement`
+note: required by a bound in `gpui_base::plot::Plot`
+   --> crates/base/src/plot/mod.rs:107:17
+    |
+107 | pub trait Plot: IntoElement {
+    |                 ^^^^^^^^^^^ required by this bound in `Plot`
+
+error[E0277]: the trait bound `PieChart<T>: IntoElement` is not satisfied
+   --> crates/component/src/chart/pie_chart.rs:355:18
+    |
+355 | impl<T> Plot for PieChart<T> {
+    |                  ^^^^^^^^^^^ unsatisfied trait bound
+    |
+help: the trait `gpui::Element` is not implemented for `PieChart<T>`
+   --> crates/component/src/chart/pie_chart.rs:54:1
+    |
+ 54 | pub struct PieChart<T: 'static> {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: the following other types implement trait `gpui::Element`:
+              &'static str
+              Anchored
+              AnimationElement<E>
+              AnyElement
+              CodeText
+              ContainerQuery
+              ContextMenu<E>
+              Deferred
+            and 35 others
+    = note: required for `PieChart<T>` to implement `IntoElement`
+note: required by a bound in `gpui_base::plot::Plot`
+   --> crates/base/src/plot/mod.rs:107:17
+    |
+107 | pub trait Plot: IntoElement {
+    |                 ^^^^^^^^^^^ required by this bound in `Plot`
+
+error[E0277]: the trait bound `RadarChart<T, Y>: IntoElement` is not satisfied
+   --> crates/component/src/chart/radar_chart.rs:448:21
+    |
+448 | impl<T, Y> Plot for RadarChart<T, Y>
+    |                     ^^^^^^^^^^^^^^^^ unsatisfied trait bound
+    |
+help: the trait `gpui::Element` is not implemented for `RadarChart<T, Y>`
+   --> crates/component/src/chart/radar_chart.rs:77:1
+    |
+ 77 | pub struct RadarChart<T, Y>
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: the following other types implement trait `gpui::Element`:
+              &'static str
+              Anchored
+              AnimationElement<E>
+              AnyElement
+              CodeText
+              ContainerQuery
+              ContextMenu<E>
+              Deferred
+            and 35 others
+    = note: required for `RadarChart<T, Y>` to implement `IntoElement`
+note: required by a bound in `gpui_base::plot::Plot`
+   --> crates/base/src/plot/mod.rs:107:17
+    |
+107 | pub trait Plot: IntoElement {
+    |                 ^^^^^^^^^^^ required by this bound in `Plot`
+
+error[E0277]: the trait bound `SankeyChart<T>: IntoElement` is not satisfied
+   --> crates/component/src/chart/sankey_chart.rs:542:18
+    |
+542 | impl<T> Plot for SankeyChart<T> {
+    |                  ^^^^^^^^^^^^^^ unsatisfied trait bound
+    |
+help: the trait `gpui::Element` is not implemented for `SankeyChart<T>`
+   --> crates/component/src/chart/sankey_chart.rs:116:1
+    |
+116 | pub struct SankeyChart<T: 'static> {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: the following other types implement trait `gpui::Element`:
+              &'static str
+              Anchored
+              AnimationElement<E>
+              AnyElement
+              CodeText
+              ContainerQuery
+              ContextMenu<E>
+              Deferred
+            and 35 others
+    = note: required for `SankeyChart<T>` to implement `IntoElement`
+note: required by a bound in `gpui_base::plot::Plot`
+   --> crates/base/src/plot/mod.rs:107:17
+    |
+107 | pub trait Plot: IntoElement {
+    |                 ^^^^^^^^^^^ required by this bound in `Plot`
+
+Some errors have detailed explanations: E0223, E0277, E0433.
+For more information about an error, try `rustc --explain E0223`.
+error: could not compile `gpui-component` (lib) due to 21 previous errors
+warning: unused dependency `core-text`
+   --> crates/component/Cargo.toml:214:1
+    |
+214 | core-text = "=21.0.0"
+    | ^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `core-text`
+warning: unused dependency `enum-iterator`
+   --> crates/component/Cargo.toml:152:1
+    |
+152 | enum-iterator = "2.1.0"
+    | ^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: consider removing the dependency on `enum-iterator`
+warning: `gpui-component` (manifest) generated 2 warnings
