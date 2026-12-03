@@ -18,7 +18,7 @@ applied by the maintainer.
 | `analyze.py` | Python 3 standard library only. `python3 analyze.py <results-dir> [<results-dir> ...]` prints and writes `summary.md` and `summary.json`. Tests: `python3 -m unittest` in this folder. |
 | `run-mac.sh`, `run-windows.ps1` | Open one probe for the hands-on check in `CHECKLIST.md`. |
 | `CHECKLIST.md` | The hands-on check the harness cannot do. |
-| `results/` | One folder per run (`mac-<date>-<time>`, `windows-<arch>-<date>-<time>`). Not git-ignored: results are committed as evidence. |
+| `results/` | One folder per run (`mac-<date>-<time>`, `windows-<arch>-<date>-<time>`). Not git-ignored: results are committed as evidence. The two Mac runs of 2026-12-01 (`mac-20261201-2139`, loaded; `mac-20261201-2258`, quieter) are committed as the raw record. |
 
 ## Pass marks and the decision rule (verbatim from `docs/architecture/decisions.md`)
 

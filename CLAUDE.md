@@ -20,9 +20,9 @@ scale.
 
 **Technology.** Decided so far: a Rust core; the Git installed on the machine does the Git work,
 none is bundled; unsigned releases for Apple Silicon Macs and for Windows on x64 and ARM64;
-screen-reader accessibility is not a goal. The UI toolkit is being chosen by measurement between
-GPUI and Slint. The full record is in
-[docs/architecture/decisions.md](docs/architecture/decisions.md).
+screen-reader accessibility is not a goal. The UI is built with GPUI. Reads go through a long-lived
+`git` process. `spikes/` is frozen reference code: it may be read, but is not copied into the
+product. The full record is in [docs/architecture/decisions.md](docs/architecture/decisions.md).
 
 ## Working method
 
