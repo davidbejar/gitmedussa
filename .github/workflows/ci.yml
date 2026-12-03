@@ -85,3 +85,13 @@ jobs:
           name: ${{ matrix.artifact }}
           path: out/
           if-no-files-found: error
+
+  # The benchmark analysis (tools/bench/analyze.py) is plain Python with no dependency; its tests
+  # take a fraction of a second. The benchmark script itself only runs on the maintainer's Mac.
+  bench-tools:
+    name: bench-tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the benchmark analysis
+        run: python3 -m unittest discover -s tools/bench -p 'test_*.py'
