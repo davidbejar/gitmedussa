@@ -84,6 +84,8 @@ export struct Details {
 export global AppState {
     in property <[GraphRow]> rows;
     in property <int> row-count;
+    // --trivial-rows (noise-floor control): every graph row is one short fixed text.
+    in property <bool> trivial-rows;
     in-out property <int> selected: -1;
     in property <[string]> branches;
     in property <Details> details;
@@ -214,15 +216,25 @@ component GraphRowView inherits Rectangle {
     property <length> text-x: root.graph-x + root.graph-col-width;
     property <length> h: Geo.row-height;
 
+    // --trivial-rows: one short fixed text and nothing else (the blocks below are skipped).
+    if AppState.trivial-rows: Text {
+        x: 8px;
+        text: "Trivial row";
+        color: Theme.text;
+        font-size: 12.5px;
+        vertical-alignment: center;
+        height: root.h;
+    }
+
     // Lane wash from the node to the right edge (mockup).
-    Rectangle {
+    if !AppState.trivial-rows: Rectangle {
         x: root.graph-x + min(root.data.node-x, root.graph-col-width);
         width: root.width - self.x;
         background: root.data.node-color.with-alpha(0.075);
     }
 
     // Ref chips, at most two, then "+N", then a connector to the node.
-    chips := HorizontalLayout {
+    if !AppState.trivial-rows: chips := HorizontalLayout {
         x: 8px;
         width: Geo.chips-width - 12px;
         height: root.h;
@@ -251,7 +263,7 @@ component GraphRowView inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    if root.data.chip-count > 0: Rectangle {
+    if root.data.chip-count > 0 && !AppState.trivial-rows: Rectangle {
         // Connector from the chip column to the node (clipped at the graph column edge).
         x: Geo.chips-width - 4px;
         y: (root.h - 1.5px) / 2;
@@ -261,7 +273,7 @@ component GraphRowView inherits Rectangle {
     }
 
     // The lane graph, clipped to the graph column.
-    Rectangle {
+    if !AppState.trivial-rows: Rectangle {
         x: root.graph-x;
         width: root.graph-col-width;
         height: root.h;
@@ -321,7 +333,7 @@ component GraphRowView inherits Rectangle {
     }
 
     // Subject, author, date, short SHA.
-    HorizontalLayout {
+    if !AppState.trivial-rows: HorizontalLayout {
         x: root.text-x;
         width: root.width - root.text-x;
         height: root.h;

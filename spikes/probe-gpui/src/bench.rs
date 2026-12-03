@@ -97,6 +97,16 @@ pub struct Bench {
     pub cpu_ms: Vec<f64>,
     /// Per measured frame: the instant `render()` started (paced by the display link).
     pub frame_starts: Vec<Instant>,
+    /// `--launch-epoch-ms`: wall clock (Unix epoch, ms) at which the launcher started the process.
+    pub launch_epoch_ms: Option<u64>,
+    /// `--trivial-rows`: every graph row is one short fixed text (the noise-floor control).
+    pub trivial_rows: bool,
+    /// Wall clock (Unix epoch, ms) taken together with `first_rows_presented`.
+    pub first_rows_epoch_ms: Option<f64>,
+    /// Measured frames in which the window was not the active (key) window.
+    pub frames_inactive: u32,
+    /// Measured frames in which `Window::is_visible()` was false.
+    pub frames_not_visible: u32,
 }
 
 impl Bench {
@@ -127,6 +137,11 @@ impl Bench {
             measure_end: None,
             cpu_ms: Vec::new(),
             frame_starts: Vec::new(),
+            launch_epoch_ms: None,
+            trivial_rows: false,
+            first_rows_epoch_ms: None,
+            frames_inactive: 0,
+            frames_not_visible: 0,
         }
     }
 
@@ -141,9 +156,18 @@ pub struct WindowFacts {
     pub height: f32,
     pub scale_factor: f32,
     pub active: bool,
+    pub visible: bool,
     pub refresh_interval_ms: Option<f64>,
     pub snapshot_rows: u32,
     pub rows_in_list: u32,
+}
+
+/// Wall clock, milliseconds since the Unix epoch.
+pub fn epoch_ms_now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64() * 1000.0)
+        .unwrap_or(0.0)
 }
 
 /// Percentile as both probes compute it: sort, index = ceil(p * n) - 1.
@@ -192,6 +216,8 @@ pub fn render_json(b: &Bench, w: &WindowFacts) -> String {
         "inactive_frame_limit",
         s("disabled in bench mode (WindowOptions::inactive_frame_interval = None)"),
     );
+    field("harness_version", "2".into());
+    field("trivial_rows", b.trivial_rows.to_string());
     field("snapshot_load_ms", f(b.snapshot_load_ms));
     field(
         "first_rows_ms",
@@ -204,6 +230,20 @@ pub fn render_json(b: &Bench, w: &WindowFacts) -> String {
     field(
         "first_rows_definition",
         s("first_rows_ms: main() start to the end of the frame in which graph rows were painted, taken in a cx.defer callback that GPUI runs after Window::present() returned (Metal command buffer committed / DXGI present called); first_rows_paint_ms: when the first row's lane canvas paint ran in that frame"),
+    );
+    field(
+        "launch_epoch_ms",
+        b.launch_epoch_ms
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "null".into()),
+    );
+    field("first_rows_epoch_ms", opt(b.first_rows_epoch_ms));
+    field(
+        "first_rows_since_launch_ms",
+        opt(match (b.first_rows_epoch_ms, b.launch_epoch_ms) {
+            (Some(t), Some(l)) => Some(t - l as f64),
+            _ => None,
+        }),
     );
     if let Some(ms) = b.diff_open_ms {
         field("diff_open_ms", f(ms));
@@ -221,6 +261,23 @@ pub fn render_json(b: &Bench, w: &WindowFacts) -> String {
             .unwrap_or_else(|| "null".into()),
     );
     field("timed_out", b.timed_out.to_string());
+    field(
+        "refresh_hz",
+        opt(w.refresh_interval_ms.filter(|v| *v > 0.0).map(|v| 1000.0 / v)),
+    );
+    field(
+        "refresh_hz_source",
+        s("Window::refresh_interval() (macOS: the display link's interval; None where GPUI does not know)"),
+    );
+    field("window_visible_at_end", w.visible.to_string());
+    field("frames_window_inactive", b.frames_inactive.to_string());
+    field("frames_window_not_visible", b.frames_not_visible.to_string());
+    // Rendering stops entirely while GPUI's window is covered, minimised or the screen is
+    // locked, so an unseen window shows up as a timeout, missing frames, or the counters above.
+    field(
+        "coverage_problem",
+        (b.timed_out || b.frames_not_visible > 0 || !w.visible).to_string(),
+    );
 
     if b.scenario.has_frames() {
         let intervals: Vec<f64> = b
@@ -271,6 +328,21 @@ pub fn render_json(b: &Bench, w: &WindowFacts) -> String {
             }
         }
         field("frames", intervals.len().to_string());
+        // seconds x refresh for the timed scenarios; select-walk is frame-driven (600 frames).
+        let expected = if b.scenario == Scenario::SelectWalk {
+            Some(SELECT_WALK_FRAMES as f64)
+        } else {
+            w.refresh_interval_ms
+                .filter(|v| *v > 0.0)
+                .map(|v| b.seconds * 1000.0 / v)
+        };
+        field("frames_expected", opt(expected.map(|v| v.round())));
+        if let (Some(first), Some(last)) = (b.frames.first(), b.frames.last()) {
+            field(
+                "measured_seconds",
+                f((*last - *first).as_secs_f64()),
+            );
+        }
         field("p50_ms", f(percentile(&sorted, 0.50)));
         field("p95_ms", f(percentile(&sorted, 0.95)));
         field("p99_ms", f(percentile(&sorted, 0.99)));

@@ -129,6 +129,11 @@ pub struct GraphModel {
     cull_x: Cell<f32>,
     /// Set the first time Slint asks for a row (used to detect the first frame with rows).
     pub first_row_requested: Cell<bool>,
+    /// `--trivial-rows`: rows carry no data (the view draws one fixed text per row).
+    trivial: Cell<bool>,
+    /// Streaming of row counts only (the `scroll-stream` bench): rows are still read lazily
+    /// from the snapshot, as in `probe-gpui`.
+    count_stream: Cell<bool>,
 }
 
 impl GraphModel {
@@ -142,7 +147,30 @@ impl GraphModel {
             notify: ModelNotify::default(),
             cull_x: Cell::new(if cull_enabled() { 360.0 } else { f32::INFINITY }),
             first_row_requested: Cell::new(false),
+            trivial: Cell::new(false),
+            count_stream: Cell::new(false),
         })
+    }
+
+    /// `--trivial-rows`: no data is read from probe-core for any row.
+    pub fn set_trivial(&self, on: bool) {
+        self.trivial.set(on);
+    }
+
+    /// Streaming of row counts only: the model starts empty and grows with `set_streamed_count`.
+    pub fn start_count_stream(&self) {
+        self.count_stream.set(true);
+        self.count.set(0);
+        self.notify.reset();
+    }
+
+    /// The streamed count grew to `n` rows (rows are read lazily from the snapshot).
+    pub fn set_streamed_count(&self, n: usize) {
+        let old = self.count.get();
+        if n > old {
+            self.count.set(n);
+            self.notify.row_added(old, n - old);
+        }
     }
 
     /// The graph column was resized: rows are rebuilt with the new culling limit.
@@ -191,6 +219,12 @@ impl Model for GraphModel {
             return None;
         }
         self.first_row_requested.set(true);
+        if self.trivial.get() {
+            return Some(GraphRow {
+                index: i as i32,
+                ..Default::default()
+            });
+        }
         if let Some(v) = self.streamed.borrow().as_ref() {
             return v.get(i).cloned();
         }
@@ -378,6 +412,12 @@ impl Probe {
         }
 
         Ok(Probe { app, snap, graph })
+    }
+
+    /// `--trivial-rows`: every graph row becomes one short fixed text, with no data behind it.
+    pub fn set_trivial_rows(&self, on: bool) {
+        self.graph.set_trivial(on);
+        self.app.global::<AppState>().set_trivial_rows(on);
     }
 
     /// Attaches the diff shown by "Open diff" and the D key.

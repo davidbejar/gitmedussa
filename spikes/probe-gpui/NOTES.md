@@ -408,3 +408,61 @@ artifact upload. No compiler warnings from the probe's own code were found in th
 The Mac local build was 15,000,280 bytes (see "Sizes and build times"); the CI Mac binary is 337,400
 bytes smaller. The cause was not investigated (the CI runner has a different macOS and, possibly,
 different tools from this Mac, for example Xcode).
+
+## Measurement harness alignment, 2026-12-01
+
+The preliminary numbers above were taken by this builder and the Slint builder at different
+timestamp points, with different summaries, in-process memory only and in-`main` start-up, while
+the other probe was compiling. They are not comparable and are superseded by the harness in
+`spikes/measure/` (protocol and definitions: `spikes/measure/README.md`). Changes to this probe,
+all in `src/bench.rs`, `src/main.rs` and `src/app.rs`; nothing that is drawn changed (except the
+new `--trivial-rows` mode, which is off by default):
+
+- **`frame_ms`** (raw array of intervals) is written for every frame-timed scenario, as before.
+  Where the timestamp is taken, exactly: inside `render()` the probe registers a `cx.defer`
+  callback; GPUI runs it when the update that wraps drawing and presenting ends, that is after
+  `Window::present()` returned (macOS: Metal command buffer committed and drawable scheduled;
+  Windows: DXGI `Present` called). The interval is between two such timestamps. Unchanged.
+  The existing extra series stay: `render_start_ms` (start of one `render()` to the start of the
+  next) and the `cpu_frame_*` fields.
+- **`--launch-epoch-ms <n>`**: the launcher passes the Unix wall-clock time in milliseconds at which
+  it started the process. The probe records the wall clock in the same `cx.defer` callback that
+  stamps `first_rows_ms` (`first_rows_epoch_ms`), and `first_rows_since_launch_ms` is that minus
+  `launch_epoch_ms`. The in-`main` figure `first_rows_ms` is unchanged; the difference between the
+  two is the time the operating system spent loading the program.
+- **`--trivial-rows`**: `render_graph_rows` returns, for every visible row, a `div` of the row
+  height holding the text "Trivial row" and an empty absolutely positioned canvas that only carries
+  the first-rows timing hook. Nothing is read from probe-core for these rows (`Rows::fill` is not
+  called). The flag is recorded as `trivial_rows`. Selection, details panel, diff and the rest are
+  unchanged.
+- **`refresh_hz`** from `Window::refresh_interval()` (null where GPUI cannot say), with
+  `refresh_hz_source`; **`frames_expected`** = `seconds x refresh_hz` (600 for `select-walk`);
+  **`measured_seconds`** (wall time between the first and the last measured frame).
+- **Coverage** (to detect a covered, minimised or locked-screen run): `frames_window_inactive`,
+  `frames_window_not_visible`, `window_visible_at_end` and `coverage_problem` (true when the
+  watchdog fired, a measured frame had `is_visible() == false`, or the window was not visible at the
+  end). GPUI stops drawing entirely while the window is occluded, so a covered window shows up as
+  few frames (the harness discards runs below 80 % of `frames_expected`) or the watchdog.
+- **Definitions checked and equal to Slint's now**: `scroll-stream` (first 1,000 rows announced at
+  once, the other 99 batches every 10 ms starting 10 ms after scrolling starts, row counts only,
+  rows read lazily from the snapshot) and `select-walk` (no settle wait, 600 frames, one selection
+  step per frame, 599 intervals) needed no change here.
+- **How the window is activated at launch**: `cx.activate(true)` once the window is open (no
+  `osascript`, no System Events). `bench_frame` records `window.is_window_active()` per measured
+  frame. Whether it is frontmost is also checked from outside by the Mac script (`lsappinfo`).
+- Tests: `cargo test --locked` unchanged and passing (11 tests).
+
+### 2026-12-01, harness round: the Windows measurement kit on hosted runners
+
+Pull request #12 was merged at 03:02 UTC before this work was pushed, so the pull-request workflows
+did not run on the harness commits; they were started by hand (`workflow_dispatch`) on the branch:
+run 46570138249 (this probe: build, `cargo test`, import check on macOS arm64, Windows x64 and
+Windows ARM64) was green. The new bundle workflow (`spike-bundle.yml`, run 46571906910) builds the
+probe for both Windows architectures from the probe's own folder (so `.cargo/config.toml`, the static C
+runtime, applies) and runs `measure-windows.ps1 -Quick` under Windows PowerShell 5.1 on the hosted
+runners. **Result: `probe-gpui.exe` opens a window and runs every bench scenario there**, on Windows
+Server 2025 x64 and Windows 11 ARM64 (hosted virtual machines, 1024x768, no physical GPU; presumably
+through Direct3D software rendering, not verified). It reported `refresh_hz` 64 and its frame
+intervals sit at about 15.8 ms. Memory was read from outside with `Get-Process` (private bytes about
+43 to 47 MB at idle), and the two-sample path of the long run worked (run shortened to 40 s). These
+are smoke-test numbers from shared virtual machines, not results.

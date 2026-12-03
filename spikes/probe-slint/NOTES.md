@@ -499,3 +499,86 @@ all).
 
 The Mac local build was 19,777,032 bytes (see "Build numbers"); the CI Mac binary is 291,560 bytes
 smaller, cause not investigated.
+
+## Measurement harness alignment, 2026-12-01
+
+The preliminary numbers above were taken by this builder and the GPUI builder at different
+timestamp points, with different summaries, in-process memory only and in-`main` start-up, while
+the other probe was compiling. They are not comparable and are superseded by the harness in
+`spikes/measure/` (protocol and definitions: `spikes/measure/README.md`). Changes to this probe, in
+`src/bench.rs`, `src/main.rs`, `src/lib.rs` and `ui/app.slint`:
+
+- **`frame_ms` now has the timestamp nearest to GPUI's "after present".** Each frame's
+  `AfterRendering` notification schedules a zero-delay `slint::Timer`; the timer's first statement
+  takes the timestamp. winit runs Slint's timers at the start of its next loop iteration, which is
+  after the redraw handler (render and buffer swap) returned (`i-slint-backend-winit`
+  `event_loop.rs`, `new_events`). The scroll step and the selection step still run in that timer.
+  The previous series is kept under a new name, **`after_rendering_ms`**: `AfterRendering` to
+  `AfterRendering`, taken before the buffer swap. New **`render_start_ms`**: `BeforeRendering` to
+  `BeforeRendering`, taken after the previous frame's swap returned (the analogue of GPUI's
+  `render_start_ms`). The fields `p50_ms` .. `over_33_ms` written by the probe are now computed
+  from the new `frame_ms`, but the harness ignores them anyway. Whether the swap blocks until the
+  vertical blank depends on the renderer and platform and was not established; neither point is the
+  moment the pixels reach the screen.
+- **`first_rows_ms`** is stamped by the same kind of timer (after the swap) instead of in the
+  notification; the old value is `first_rows_after_rendering_ms`. **This moves the start-up figure
+  of the default renderer by 170 to 190 ms** (validation runs on the Mac, not official: 567 ms
+  against 394 ms; the first swap of femtovg on macOS is slow). With Skia and femtovg-wgpu the shift
+  is 7 to 13 ms. The harness uses the after-swap figure for the pass mark and prints the other as
+  an alternative. **`--launch-epoch-ms <n>`**
+  adds `launch_epoch_ms`, `first_rows_epoch_ms` and `first_rows_since_launch_ms` (wall clock at
+  first rows minus the launcher's epoch).
+- **`--trivial-rows`**: `AppState.trivial-rows` makes `GraphRowView` draw one `Text` ("Trivial row")
+  and skips the lane wash, chips, connector, lane graph and subject columns (`if !AppState.trivial-rows:`
+  in `ui/app.slint`); the model's `row_data` returns an empty `GraphRow` with only the index, so
+  nothing is read from probe-core and no path strings are built. The row's own `ContextMenuArea`
+  and `TouchArea` are still there (they draw nothing). **This adds five conditional elements to
+  every normal row**, so the normal path is not byte-for-byte what it was: instantiating a row is
+  slightly more work. Not measured separately; compare the `scroll` runs of the harness with the
+  preliminary numbers above only with that in mind.
+- **`scroll-stream` is now the same as GPUI's**: the background thread streams row counts (the first
+  1,000 at once, the other 99 batches every 10 ms, the first of them 10 ms after scrolling starts)
+  and the model reads rows lazily from the snapshot when Slint asks for them. The earlier variant
+  (rows laid out and converted on the background thread and all kept in the model, which is where
+  the 222 MB peak came from) is still there under `PROBE_STREAM_ROWS=1`; the JSON has
+  `stream_mode`. The harness never sets it.
+- **`select-walk`**: 600 frames, 599 intervals, as GPUI. The first selection step (to row 0, to
+  start the frame chain) is taken before the first frame, and one step per frame after that.
+- **`refresh_hz`** from winit's `MonitorHandle::refresh_rate_millihertz()` (null where the OS does not
+  report it), with `refresh_hz_source`; **`frames_expected`** = `seconds x refresh_hz` (600 for
+  `select-walk`); `measured_seconds`.
+- **Coverage**: winit's `Occluded` and `Focused` events (through the existing
+  `on_winit_window_event` hook) and per-frame `is_minimized()` / `is_visible()` give
+  `occluded_during_run`, `occluded_events`, `focus_lost_events_during_run`,
+  `frames_window_minimized`, `frames_window_not_visible`, `window_visible_at_end` and
+  `coverage_problem`. winit reports `Occluded` on macOS; on Windows it does not, so a covered window
+  there is not detected (DWM keeps rendering a covered window anyway). On a locked screen femtovg
+  keeps drawing, so the Mac script checks the lock state around every run.
+- **Renderers.** The primary result is the default (femtovg on OpenGL). Skia and femtovg-wgpu are
+  Cargo features, so they can only be selected at run time if compiled in; `measure-mac.sh
+  --secondary-renderers` builds them from the same source into `target/skia` (`--features skia`)
+  and `target/wgpu` (`--features femtovg-wgpu`), with the packages already in the local cargo
+  cache (it worked offline here), and runs them with `SLINT_BACKEND=winit-skia` and
+  `SLINT_BACKEND=winit-femtovg-wgpu`. Their results are separate, SECONDARY result sets. On
+  Windows only the default renderer is built.
+- **How the window is activated at launch**: winit `focus_window()` 50 ms after start (no
+  `osascript`). The Mac script also asks `lsappinfo` whether the probe is the frontmost
+  application early in the run.
+- Tests: `cargo test --release --locked` unchanged and passing.
+
+### 2026-12-01, harness round: the Windows measurement kit on hosted runners
+
+Pull request #12 was merged at 03:02 UTC before this work was pushed, so the pull-request workflows
+did not run on the harness commits; they were started by hand (`workflow_dispatch`) on the branch:
+run 46570142639 (this probe: build, `cargo test --release`, import check on macOS arm64, Windows x64 and
+Windows ARM64) was green. The new bundle workflow (`spike-bundle.yml`, run 46571906910) builds the
+probe for both Windows architectures from the probe's own folder and runs `measure-windows.ps1 -Quick`
+under Windows PowerShell 5.1 on the hosted runners. **Result: on both hosted runners (Windows Server
+2025 x64 and Windows 11 ARM64) `probe-slint.exe` falls back to the software renderer, which has no
+rendering notifier, so the probe writes its error result ("the renderer offers no rendering notifier
+(Unsupported); no frame timing possible") and the script reports "slint CANNOT RUN here" and measures
+GPUI alone.** GPUI ran fine on the same runners. A Parallels virtual machine without a working OpenGL
+driver may behave the same way, which would make the Windows comparison one-sided; that needs
+checking in the VM before any Windows number for Slint is expected. Open question, not tried:
+femtovg on wgpu (`--features femtovg-wgpu`, Direct3D 12) as the Windows renderer for such machines,
+and whether it builds for Windows with the static C runtime.
