@@ -43,8 +43,14 @@ for how gitMedussa writes UI tests.
    in `platform/test/dispatcher.rs` is `while self.tick(false) {}`). `run_with_clock_advancement`
    is the variant that jumps ahead, and `run_until_parked` does not call it. So for debounced or
    timed work: advance the clock first, then `run_until_parked`. `SKILL.md` lists a missing clock
-   advance as a cause of `Parking forbidden`; that follows from the above but I did not read the
-   code paths that park, so treat it as the skill's claim.
+   advance as a cause of `Parking forbidden`; at the pin that is unlikely. `Parking forbidden` is
+   raised only by `TestScheduler::park`, reached from `block_until` (which runs an async test body
+   and blocking waits), and `block_until` first jumps the clock to the next pending timer when
+   parking is forbidden (`advance_clock_to_next_timer`). So a forgotten clock advance usually shows
+   as a stale assertion after `run_until_parked` (the timer never fired), not as a panic; a panic
+   means nothing can run and no timer is pending (a receiver or outside work that never arrives).
+   (Added by the independent review, read in `scheduler/src/test_scheduler.rs`: `block_until`,
+   `park`.)
 3. **`cx.background_executor().timer(..)` on `TestAppContext`.** `TestAppContext` has no
    `background_executor()` method, only a public (doc-hidden) field `background_executor` and the
    method `executor()` (`app/test_context.rs`). Inside tests, write
@@ -54,9 +60,9 @@ for how gitMedussa writes UI tests.
 4. **"Avoid `smol::Timer::after`"**: stated by Zed's `AGENTS.md` and consistent with how the test
    scheduler owns its clock (`TestScheduler` has its own `TestClock`); I did not run a test to
    prove the failure. Treat it as Zed's rule, not as something verified here.
-5. **`ZED_HEADLESS=1` only matters on Linux and FreeBSD.** Its only reader in the pinned tree is
+5. **`ZED_HEADLESS=1` only matters on Linux and FreeBSD.** Its readers in the pinned tree are
    `guess_compositor` in `gpui/src/platform.rs`, compiled for `target_os = "linux"` and
-   `"freebsd"` only. It does nothing on macOS or Windows, where tests use `TestPlatform` anyway.
+   `"freebsd"` only, and `current_platform` in `gpui_linux/src/linux.rs`. It does nothing on macOS or Windows, where tests use `TestPlatform` anyway.
 6. **`failing seed: N` is printed only when more than one seed runs** (`gpui/src/test.rs`:
    `run_test`, guarded by `is_multiple_runs`). A single-seed run just panics; there is no seed to
    copy, because it is the default `0`, the one given in the attribute, or `$SEED`.

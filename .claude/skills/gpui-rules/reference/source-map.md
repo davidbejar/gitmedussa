@@ -29,8 +29,9 @@ scheduler under both the real and the test executor.
 | `testing.rs` | `#[gpui::test]`: windows, actions, async, `allow_parking`, random interleavings |
 | `scrollable.rs`, `tab_stop.rs`, `focus_visible.rs`, `set_menus.rs`, `window.rs`, `text.rs`, `text_layout.rs` | scrolling, tab order, focus ring, application menus, window options, text |
 
-Run one: `cargo run -p gpui --example uniform_list` from the Zed checkout (do not build in
-the cargo cache; copy ideas, not the folder).
+Read them in cargo's checkout but do not build there (it is cargo's shared cache). To run one,
+clone Zed at the pin somewhere else and run `cargo run -p gpui --example uniform_list` there. Copy
+ideas, not files: the examples are Apache-2.0 (see I1).
 
 ## Source files, by task
 
@@ -52,5 +53,5 @@ the cargo cache; copy ideas, not the folder).
 ## Reading the pin against the probe
 
 `spikes/probe-gpui/` is a working app on this exact pin. When the source and the probe seem to
-disagree, the probe may predate a refinement: `verification-log.md` lists the three places where
+disagree, the probe may predate a refinement: `verification-log.md` lists the places where
 the probe's notes were corrected by the source.

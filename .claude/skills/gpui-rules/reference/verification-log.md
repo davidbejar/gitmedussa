@@ -94,12 +94,13 @@ Classes (a rule can have several):
 | M6 | A, B |
 | M7 | A, B |
 | M8 | A, C |
+| M9 | A, E |
 | A1 | A |
 | A2 | A, B |
 | A3 | A, B, E |
 | A4 | A |
 | A5 | A, B |
-| A6 | A, E |
+| A6 | A, B |
 | A7 | A |
 | A8 | A, C |
 | A9 | A, B |
@@ -140,8 +141,12 @@ Classes (a rule can have several):
    "test-support")))`. (`gpui:src/elements/div.rs#Selectors are only recorded in debug builds`)
 3. **`docs/key_dispatch.md` is out of date** for `on_action` (closure takes the view); the method
    signature is `Fn(&A, &mut Window, &mut App)`. (`gpui:src/elements/div.rs#pub fn on_action<A: Action>`)
-4. The probe's belief that `cx.defer` callbacks run after `present()` is **not** confirmed: the source
-   says "at the end of the current effect cycle" (A6).
+4. The probe's belief that `cx.defer` callbacks run after `present()` is **confirmed for frames drawn by
+   the platform's frame callback**, which wraps `draw()` and `present()` in one update whose end runs
+   the deferred effects. It does **not** hold for the first draw inside `open_window`, which has no
+   `present()` (A6). The probe arms its first-rows hook after `open_window`, so its figures are not
+   affected. (Reviewer's correction: the first version of this log called the belief unconfirmed.)
+5. **`prevent_default` is on `Window`**, not on `cx` as the comment in `div.rs` says (K5).
 
 ## Rules I considered and dropped (could not verify, or not for this product)
 
@@ -155,8 +160,10 @@ Classes (a rule can have several):
   product's idle rule (F2) argues for few animations. Dropped.
 - "Application menus (`cx.set_menus`) and the macOS menu bar": `examples/set_menus.rs` exists;
   nothing in the probe. Dropped; read the example when needed.
-- "Tooltips, scrollbars, popup menus have ready-made GPUI parts": false at the pin (they live in
-  Zed's `ui` crate); recorded as L7 and T6 instead.
+- "Scrollbars and popup menus have ready-made GPUI parts": false at the pin (they live in Zed's
+  `ui` crate); recorded as L7 and T6 instead. Tooltips are different: `gpui` has the mechanism
+  (`.tooltip(..)`, show delay, hover), you supply the view; recorded as M9. (Reviewer's correction:
+  the first version listed tooltips as absent.)
 - Rules about `gpui-component`, `AprilNEA/gpui-skills` and `longbridge/gpui-component` skills: out
   of scope by the brief. Not read for claims.
 - "Windows: how title bar, resize and caption buttons behave when drawn by the app": probe did not

@@ -18,8 +18,8 @@ subagent, and makes it checkable.
 | Tool | Where | What it is for | Who keeps it true |
 |---|---|---|---|
 | `gpui-test` skill | `.claude/skills/gpui-test/` | Zed's own skill for `#[gpui::test]`: seeds, iterations, parking failures, reproducing flaky tests. Vendored unmodified. | Nobody edits `SKILL.md`; our corrections are in `PINNED-VERSION-NOTES.md` beside it |
-| `gpui-rules` skill | `.claude/skills/gpui-rules/` | 95 rules for writing GPUI code in this product, each with a pointer to its proof and a per-rule evidence class, plus a test-first pattern, a source map and a verification log | The agent that changes the GPUI pin (below) |
-| `check-citations.py` | `.claude/skills/gpui-rules/` | Re-checks every `path#symbol` citation in the rules against the pinned source and the probe. 176 citations at the time of writing, all passing. | Run it after any change to the rules or the pin |
+| `gpui-rules` skill | `.claude/skills/gpui-rules/` | 96 rules for writing GPUI code in this product, each with a pointer to its proof and a per-rule evidence class, plus a test-first pattern, a source map and a verification log | The agent that changes the GPUI pin (below) |
+| `check-citations.py` | `.claude/skills/gpui-rules/` | Re-checks every `path#symbol` citation in the rules against the pinned source and the probe. 183 citations at the time of writing, all passing. | Run it after any change to the rules or the pin |
 | rust-analyzer plugin | maintainer's Claude Code install, not in the repository | Diagnostics and code navigation for `.rs` files | The maintainer (steps below) |
 | Worktree convention | [parallel-work.md](parallel-work.md) | Several subagents at once without trampling each other | Already in place (package b) |
 
@@ -40,7 +40,7 @@ Read in Claude Code's documentation (code.claude.com/docs/en/skills, on 2026-12-
   the directory name, and unknown fields are ignored without an error. Both of ours have `name` and
   `description`.
 - A skill directory may hold more files (`reference.md`, `scripts/`); `SKILL.md` should link them
-  and stay under 500 lines. `gpui-rules/SKILL.md` is 390 lines, with `reference/` and a script beside it.
+  and stay under 500 lines. `gpui-rules/SKILL.md` is about 410 lines, with `reference/` and a script beside it.
 - Subagents: the sub-agents documentation says a subagent's `skills:` field preloads skills into its
   context, and that without it "the subagent can still discover and invoke project, user, and plugin
   skills through the Skill tool". Built-in agents do not preload skills. Subagents inherit
@@ -158,9 +158,10 @@ This part was prepared by reading; **nothing here was run**, and nothing was ins
    /plugin install rust-analyzer-lsp@claude-plugins-official
    ```
 
-   Review the details, then choose a scope. Choose **user** or **local**; **project** scope would put
-   an entry in `.claude/settings.json`, and no `.claude/settings*.json` is committed in this
-   repository. The equivalent from a shell is `claude plugin install
+   Review the details, then choose a scope. Choose **user**. **Project** scope would put an entry
+   in `.claude/settings.json`, and **local** scope writes `.claude/settings.local.json` inside the
+   checkout, which this repository's `.gitignore` does not list; no `.claude/settings*.json` belongs
+   in this repository. The equivalent from a shell is `claude plugin install
    rust-analyzer-lsp@claude-plugins-official` (user scope by default).
 3. Apply it with `/reload-plugins` if the summary asks for it, then check: `/plugin` shows it on the
    **Installed** tab, `claude plugin list` lists it, and the **Errors** tab is empty. If the server

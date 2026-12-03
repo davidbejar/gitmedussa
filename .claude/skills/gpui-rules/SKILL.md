@@ -42,8 +42,11 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `probe:Cargo.toml#[patch.crates-io]`.
 - **T5. `test-support` is a dev-dependency only.** Reason: it must not reach the release graph.
   Proof: `probe:Cargo.toml#features = ["test-support"]`, `probe:NOTES.md#Toolkit`.
-- **T6. Do not use `gpui-component` or Zed's `ui`/`editor` crates.** The product builds its own
-  parts. Reason: Zed's crates need Zed's theme and settings globals (`probe:NOTES.md#What was used`).
+- **T6. Do not use Zed's `ui`/`editor` crates, and do not add `gpui-component` on your own.**
+  Reason: Zed's crates need Zed's theme and settings globals (`probe:NOTES.md#What was used`).
+  Whether to adopt `gpui-component` is the maintainer's open decision
+  (`repo:docs/architecture/decisions.md#settled by the trial in iteration 0`); these rules cover
+  plain `gpui` only.
 
 ## 2. Start-up and windows
 
@@ -211,12 +214,15 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `probe:src/text_input.rs#cfg(target_os = "macos")`.
 - **K4. Keyboard handling is: `key_context("Graph")` + `.track_focus(&focus_handle)` +
   `.on_action(cx.listener(Self::method))` on one element, and a binding for that context.** The
-  binding fires only when focus is inside an element carrying that context. Proof:
+  binding fires only when focus is inside an element carrying that context (with nothing focused,
+  dispatch starts at the root, so only the root's context applies). Proof:
   `probe:src/app.rs#.key_context("Graph")`, `gpui:docs/key_dispatch.md#declare a _key context_`.
 - **K5. A view that takes keys implements `Focusable` and owns a `FocusHandle` from
-  `cx.focus_handle()`.** A mouse press inside a tracked element focuses it (unless
-  `cx.prevent_default()`). Proof: `probe:src/app.rs#impl Focusable for ProbeView`,
-  `gpui:src/elements/div.rs#automatically transfer focus when hitting the element`.
+  `cx.focus_handle()`.** A mouse press inside a tracked element focuses it, unless a handler that
+  runs first (for example on a child) calls `window.prevent_default()` (it is on `Window`; the
+  source comment's `cx.prevent_default()` is stale). Proof: `probe:src/app.rs#impl Focusable for ProbeView`,
+  `gpui:src/elements/div.rs#automatically transfer focus when hitting the element`,
+  `gpui:src/window.rs#pub fn prevent_default(&mut self)`.
 - **K6. Action handlers are methods `fn select_next(&mut self, _: &SelectNext, window: &mut Window,
   cx: &mut Context<Self>)`** registered through `cx.listener`. Proof: `probe:src/app.rs#fn select_next`.
 - **K7. `docs/key_dispatch.md` shows `on_action(|this: &mut Menu, ..|)`; that is out of date.** The
@@ -250,6 +256,11 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `on_drop::<ExternalPaths>` / `drag_over::<ExternalPaths>` API. Proof: `gpui:src/interactive.rs#pub struct ExternalPaths`.
 - **M8. Wheel scrolling is `on_scroll(|&ScrollEvent, window, cx|)`; `on_scroll_wheel` is deprecated.**
   Proof: `gpui:src/elements/div.rs#renamed to`.
+- **M9. Tooltips are built in: `.tooltip(|window, cx| cx.new(|_| Tip{..}).into())` on an element
+  with `.id(..)`** (you supply the view; `hoverable_tooltip` keeps it open while the pointer is on
+  it). It shows after 500 ms by default (`tooltip_show_delay(d)` changes it), so a test must
+  advance the clock (X6). Not used by the probe. Proof: `gpui:src/elements/div.rs#fn tooltip(mut self, build_tooltip`,
+  `gpui:src/elements/div.rs#const DEFAULT_TOOLTIP_SHOW_DELAY: Duration = Duration::from_millis(500)`.
 
 ## 10. Async work, threads, timers, frames
 
@@ -273,9 +284,14 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   the foreground; Zed's rule for tests is to avoid `smol::Timer`, which the test scheduler may not
   track). Proof: `gpui:src/executor.rs#pub fn timer(&self, duration`,
   `probe:src/app.rs#.timer(wait)`.
-- **A6. `cx.defer(|cx| ..)` runs a closure at the end of the current effect cycle.** Use it to run
-  something after the current update finished (E2). Whether that is exactly after the frame is
-  presented was only believed by the probe, not proven. Proof: `gpui:src/app.rs#pub fn defer(&mut self`.
+- **A6. `cx.defer(|cx| ..)` runs a closure at the end of the current effect cycle**, when the
+  outermost update ends. Use it to run something after the current update finished (E2). A defer
+  registered while a frame is drawn (in `render` or paint) runs after `Window::present()` returned,
+  because the platform's frame callback wraps `draw()` and `present()` in one update. Exception: the
+  first draw inside `open_window` has no `present()`, so a defer from that draw runs before anything
+  was presented; benchmark hooks must be armed after `open_window` returns. Proof:
+  `gpui:src/app.rs#pub fn defer(&mut self`, `gpui:src/window.rs#drawing and presenting frame for window`,
+  `gpui:src/app.rs#allow a window to draw at least once before returning`.
 - **A7. Frame callbacks: `window.on_next_frame(cb)` runs once after the current frame;
   `window.request_animation_frame()` asks for one more frame.** Call the latter only while something
   really animates, and check `cx.reduce_motion()` for decorative motion. Reason: idle must draw
@@ -307,7 +323,8 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 ## 12. macOS and Windows
 
 - **W1. Renderers: Metal on macOS, DirectX 11 on Windows.** GPUI cannot tell you which; the Windows
-  exe imports `d3d11`, so a machine needs a Direct3D 11 device. Proof: `windows:src/directx_renderer.rs#pub(crate) struct DirectXRenderer`,
+  exe imports `d3d11`, so a machine needs a Direct3D 11 device at feature level 10.1 or higher
+  (`windows:src/directx_devices.rs#D3D_FEATURE_LEVEL_10_1`). Proof: `windows:src/directx_renderer.rs#pub(crate) struct DirectXRenderer`,
   `gpui:src/window.rs#Currently returns None on Mac and Windows`.
 - **W2. macOS builds without Xcode's `metal` compiler need the `runtime_shaders` feature of
   `gpui_platform`** (shaders then compile at run time; the probe did not measure what that costs). Proof:
@@ -388,7 +405,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `simulate_keystrokes` parses with the host OS, so `secondary-` works there, and it runs the
   executor until parked. Proof: `gpui:src/app/test_context.rs#pub fn simulate_keystrokes`,
   `probe:tests/drag_drop.rs#simulate_mouse_move`.
-- **X6. After building a window call `cx.run_until_parked()`;** after time-dependent code advance the
+- **X6. After building a window call `cx.run_until_parked()`** (`add_window_view` already does it once); after time-dependent code advance the
   clock first (`cx.executor().advance_clock(d)`), then `run_until_parked()` (see `gpui-test`
   `PINNED-VERSION-NOTES.md`, items 1 and 2). Proof: `gpui:src/executor.rs#pub fn advance_clock`.
 - **X7. Pure logic (graph layout, parsing, git output) is tested without GPUI at all;** only code that
