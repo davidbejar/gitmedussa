@@ -53,8 +53,46 @@ impl Report {
 
     /// The object as JSON text: one field per line, ending with a newline.
     pub fn to_json(&self) -> String {
-        todo!("json")
+        if self.fields.is_empty() {
+            return "{}\n".to_owned();
+        }
+        let lines: Vec<String> = self
+            .fields
+            .iter()
+            .map(|(key, value)| format!("  {}: {}", quote(key), value.to_json()))
+            .collect();
+        format!("{{\n{}\n}}\n", lines.join(",\n"))
     }
+}
+
+impl Value {
+    fn to_json(&self) -> String {
+        match self {
+            Value::Str(text) => quote(text),
+            Value::Uint(n) => n.to_string(),
+            Value::Float(x) if x.is_finite() => format!("{x:.3}"),
+            Value::Float(_) | Value::Null => "null".to_owned(),
+        }
+    }
+}
+
+/// A JSON string literal.
+fn quote(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 #[cfg(test)]
