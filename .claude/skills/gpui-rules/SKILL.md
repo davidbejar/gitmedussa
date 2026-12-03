@@ -1,0 +1,390 @@
+---
+name: gpui-rules
+description: Rules for writing GPUI code in gitMedussa, checked against the exact GPUI the product pins. Load before any work on GPUI views, elements, state and entities, async or background work, input, key bindings, mouse and drag and drop, lists, custom painting or GPUI tests in this repository.
+---
+
+# GPUI rules for gitMedussa
+
+GPUI has almost no written documentation: its source is the documentation. These rules were each
+checked against the source of the commit this product pins, and each one points at where it is
+proven. If a rule and the source disagree, the source wins; fix the rule.
+
+**Citation key** (every backticked `<prefix>:<path>#<symbol>` is a real place; `check-citations.py` in
+this folder re-checks all of them):
+
+- `gpui:` is `crates/gpui/` in the Zed checkout at the pin, `zed:` is the root of that checkout,
+  `gpuiplat:`, `gpuimacros:`, `macos:`, `windows:`, `scheduler:` are `crates/gpui_platform/`,
+  `gpui_macros/`, `gpui_macos/`, `gpui_windows/`, `scheduler/`; `repo:` is this repository's root.
+- `probe:` is `spikes/probe-gpui/` in this repository. `spikes/` is frozen reference code: read it,
+  prove a rule with it, but do not copy it into the product (rewrite test-first).
+- `NOTES` is `spikes/probe-gpui/NOTES.md`.
+
+Companion files: [testing pattern](reference/testing-pattern.md) (how we write UI tests),
+[source map](reference/source-map.md) (what to read first in GPUI), [verification
+log](reference/verification-log.md) (corrections to the probe's notes, dropped rules, how this was
+checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINNED-VERSION-NOTES.md`.
+
+## 1. Where the truth is
+
+- **T1. The pin is Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd`.** Depend on `gpui` and
+  `gpui_platform` by git `rev`, never by version. Reason: the crates.io `gpui` (0.2.2) is stale and
+  `gpui_platform` is not published (`probe:NOTES.md#Documentation gaps`). Proof: `probe:Cargo.toml#rev =`.
+- **T2. Read the source locally, not from the web.** It is at
+  `~/.cargo/git/checkouts/zed-*/7ac54b3*/` (any cargo build of the pin puts it there). Web pages,
+  blog posts and community skills describe other versions; use them only as a topic list. Proof:
+  `probe:NOTES.md#There is no API reference beyond rustdoc comments`.
+- **T3. Read in this order:** `gpui:src/_ownership_and_data_flow.rs`, `gpui:docs/contexts.md`,
+  `gpui:docs/key_dispatch.md` (its code snippets are out of date, see K7), then the example nearest
+  to your task (`reference/source-map.md`), then the rustdoc on the element or method itself. Proof:
+  `probe:NOTES.md#The rustdoc`.
+- **T4. The git dependency needs the workspace `[patch.crates-io]`.** A git dependency does not
+  inherit Zed's patches; copy `async-task` and `calloop` entries from the probe. Proof:
+  `probe:Cargo.toml#[patch.crates-io]`.
+- **T5. `test-support` is a dev-dependency only.** Reason: it must not reach the release graph.
+  Proof: `probe:Cargo.toml#features = ["test-support"]`, `probe:NOTES.md#Toolkit`.
+- **T6. Do not use `gpui-component` or Zed's `ui`/`editor` crates.** The product builds its own
+  parts. Reason: Zed's crates need Zed's theme and settings globals (`probe:NOTES.md#What was used`).
+
+## 2. Start-up and windows
+
+- **S1. Start with `gpui_platform::application().run(|cx: &mut App| ..)`.** The closure is the
+  whole app: open windows, bind keys, register fonts inside it. Proof:
+  `gpuiplat:src/gpui_platform.rs#pub fn application`, `probe:src/main.rs#.run(move |cx: &mut App|`.
+- **S2. Register fonts and assets before opening the window.** `cx.text_system().add_fonts(..)` and
+  `Application::with_assets(..)`, so they exist when the first frame is drawn. Proof:
+  `gpui:src/text_system.rs#pub fn add_fonts`, `gpui:src/app.rs#pub fn with_assets`,
+  `probe:src/fonts.rs#pub fn load_fonts`.
+- **S3. `open_window` draws the window once before it returns.** Keep the root view's constructor
+  and first `render` cheap: they are on the start-up path (budget: first rows under 300 ms). Proof:
+  `gpui:src/app.rs#allow a window to draw at least once before returning`.
+- **S4. Build the root view inside the `open_window` closure and focus it there**
+  (`window.focus(&handle, cx)`), then `cx.activate(true)`. Reason: key bindings are dispatched from the
+  focused element, so something must hold focus (K4). Proof: `probe:src/main.rs#window.focus(&view.focus_handle(cx), cx)`,
+  `gpui:src/window.rs#pub fn focus(&mut self, handle: &FocusHandle`.
+- **S5. Size with `Bounds::centered(None, size(px(w), px(h)), cx)`** inside `WindowOptions`. Proof:
+  `gpui:src/geometry.rs#pub fn centered(display_id`.
+- **S6. Release builds on Windows need `windows_subsystem = "windows"`** or a console window opens.
+  Proof: `probe:src/main.rs#windows_subsystem`.
+
+## 3. Entities, contexts, ownership
+
+- **E1. State lives in the `App`; you hold handles.** `cx.new(|cx| State{..})` returns an
+  `Entity<T>`; read with `.read(cx)` / `.read_with`, change with `.update(cx, |t, cx| ..)`. A view is
+  an entity that implements `Render`. Proof: `gpui:src/_ownership_and_data_flow.rs#entity handle`.
+- **E2. Never update an entity from inside its own update** (or read it while it is updated): GPUI
+  panics. Reason: the entity is leased out. Defer the second step with `cx.defer(..)` /
+  `window.defer(..)` or restructure. Proof: `gpui:src/app/entity_map.rs#double_lease_panic`.
+- **E3. Inside a closure use the closure's `cx`, never the outer one** (two borrows of the app).
+  Proof: `zed:AGENTS.md#provided to the closure must be used`.
+- **E4. Call `cx.notify()` after every change that affects what is drawn, and only then.** Reason:
+  an idle app draws nothing (E8, F2); a missing notify shows stale pixels, a spurious one costs a
+  frame. Proof: `gpui:src/app/context.rs#pub fn notify`, `probe:src/app.rs#cx.notify()`.
+- **E5. Observe or subscribe, and keep the `Subscription`.** `cx.subscribe_in(&other, window, |this,
+  other, event, window, cx| ..)` returns a `Subscription` that cancels when dropped: store it in a
+  field (`_subscriptions: Vec<Subscription>`) or call `.detach()`. Proof:
+  `gpui:src/subscription.rs#When dropped, the subscription`, `probe:src/app.rs#_subscriptions`.
+- **E6. Typed events: `impl EventEmitter<MyEvent> for T {}` plus `cx.emit(MyEvent)`.** Use for
+  child-to-parent messages (the filter input tells the view its text changed). Proof:
+  `probe:src/text_input.rs#impl EventEmitter<InputChanged> for TextInput`,
+  `gpui:src/app/context.rs#pub fn emit`.
+- **E7. Across `.await` and in long-lived closures hold a `WeakEntity`.** `cx.spawn` hands you
+  `this: WeakEntity<T>`; `this.update(cx, ..)` returns `Result` and fails once the entity is gone.
+  Strong handles stored in each other are never dropped (cycle). Proof:
+  `gpui:src/app/context.rs#pub fn spawn<`, `gpui:src/app/entity_map.rs#Returns an error if the entity has`,
+  `zed:AGENTS.md#mutually recursive handles`.
+- **E8. Child views can be cached with `entity.cached(style)`:** the subtree is reused until that
+  entity notifies. It needs a definite size. Not exercised by the probe; measure before relying on
+  it. Proof: `gpui:src/view.rs#pub fn cached(self, style: StyleRefinement)`.
+
+## 4. Rendering and elements
+
+- **R1. `render` runs whenever the window is redrawn and the view is not cached: keep it to building elements.** No I/O, no
+  parsing, no sorting 100,000 things. Compute in `update`/listeners, store the result, draw it.
+  Reason: the frame budget is 8.3 ms at 120 Hz and the probe's main-thread p95 was about 10 ms.
+  Proof: `probe:NOTES.md#Main-thread time per frame`.
+- **R2. Give an element `.id(..)` before using `on_click`, `on_hover` (stateful handlers), drag or
+  scroll tracking.** `id` turns a `Div` into `Stateful<Div>`. Proof:
+  `gpui:src/elements/div.rs#pub trait StatefulInteractiveElement`.
+- **R3. Handlers that need view state use `cx.listener(|this, event, window, cx| ..)`.** Write the
+  `cx.listener(..)` call inline at the `.on_*` site: wrapping it in a helper closure fails with
+  lifetime errors on edition 2021. Proof: `gpui:src/app/context.rs#pub fn listener<E`,
+  `probe:NOTES.md#Build-and-fix rounds`, round 4.
+- **R4. Conditional styling with `.when(cond, |d| d.bg(..))` and `.map(|d| ..)`** from
+  `FluentBuilder` (in `gpui::prelude`). Proof: `gpui:src/util.rs#fn when(self, condition: bool`.
+- **R5. Text is `SharedString`.** Clone is cheap. For text that lives as long as the program use
+  `SharedString::new_static` (a `&'static str` is not copied). Copy only per-row strings that must
+  be built (dates). Proof: `gpui:../gpui_shared_string/gpui_shared_string.rs#pub const fn new_static`,
+  `probe:NOTES.md#What was used`, row "Text".
+- **R6. Ellipsis: `.truncate()` (overflow hidden + no wrap + ellipsis) on the text element, and
+  `.min_w_0()` on a flex child so it may shrink below its content.** Proof:
+  `gpui:src/styled.rs#overflow_hidden().whitespace_nowrap().text_ellipsis()`, `probe:src/app.rs#.min_w_0().truncate()`.
+- **R7. Layout is flexbox via Taffy with Tailwind-style names, but the names are not uniform:**
+  `flex_1()` takes nothing, `flex_shrink(f32)` takes a number, `flex_none()`, `size_full()`,
+  `h(px(..))`. When unsure, grep `gpui:src/styled.rs`. Proof: `gpui:src/styled.rs#fn flex_shrink(mut self, shrink: f32)`.
+- **R8. Lengths are `Pixels`:** `px(12.)`; convert with `f32::from(pixels)`. Proof:
+  `probe:src/app.rs#f32::from(ev.event.position.x`.
+
+## 5. Very long lists (100,000 rows)
+
+- **L1. Use `uniform_list(id, count, processor)` for every long list.** It builds only the visible
+  range, so 100,000 rows cost the same as 40. Never make 100,000 elements. Proof:
+  `gpui:src/elements/uniform_list.rs#pub fn uniform_list<R>`, `probe:src/app.rs#uniform_list(`.
+- **L2. All rows must have the same height.** The list measures item 0 and lays out the rest by
+  arithmetic; that is why it is fast. Variable heights need `list(ListState, ..)` instead
+  (slower; not used by the probe). Proof: `gpui:src/elements/uniform_list.rs#simply measures`,
+  `gpui:src/elements/list.rs#pub fn list(`.
+- **L3. The row closure is `'static` and gets `Range<usize>`: use `cx.processor(|this, range, window,
+  cx| ..)`** to reach the view, and return a `Vec` of the elements for that range only. Proof:
+  `gpui:src/app/context.rs#pub fn processor<E, R>`, `probe:src/app.rs#cx.processor(|this, range: Range<usize>`.
+- **L4. Keep the data outside the elements.** Store rows in a compact structure and fill a small
+  reusable buffer for the visible range per frame (the probe's `Rows::fill`), never one `String` per
+  row up front. Proof: `probe:src/app.rs#.fill(range.start as u32..range.end as u32`.
+- **L5. Give the list a fixed or maximum height:** the list renders only the visible subset when it
+  sits in a container with such a height (the probe: `.flex_1()` list in a flex column whose parent
+  has `.min_h_0()`). Proof: `gpui:src/elements/uniform_list.rs#fixed (or max) height`.
+- **L6. Keep a `UniformListScrollHandle` in the view and pass it with `.track_scroll(&handle)` every
+  frame.** Scroll to a row with `handle.scroll_to_item(ix, ScrollStrategy::Nearest)`; set a pixel
+  offset on `handle.0.borrow().base_handle` with `set_offset(point(px(0.), px(-y)))` (offsets are
+  negative). Proof: `gpui:src/elements/uniform_list.rs#pub fn scroll_to_item(&self, ix: usize`,
+  `gpui:src/elements/div.rs#pub fn set_offset(&self, position`, `probe:src/app.rs#.track_scroll(&self.graph_scroll)`.
+- **L7. There is no scrollbar element in `gpui`.** Draw your own if needed. Proof: `probe:NOTES.md#What a real application would have to build itself`; the element list in
+  `gpui:src/elements/mod.rs#pub use`.
+
+## 6. Custom painting (the commit graph is painted, not built from elements)
+
+- **P1. Paint with `canvas(prepaint, paint)`** placed `.absolute().size_full()` inside a
+  `.relative()` cell of known size. `paint` receives the cell `Bounds` and the `Window`. Proof:
+  `gpui:src/elements/canvas.rs#pub fn canvas<T>`, `probe:src/graph.rs#canvas(`.
+- **P2. Straight lines and rectangles are `window.paint_quad(fill(bounds, color))`**, not paths.
+  Reason: quads are the cheapest primitive. Proof: `gpui:src/window.rs#pub fn paint_quad`,
+  `probe:src/graph.rs#let vline`.
+- **P3. Curves are `PathBuilder::stroke(width)` with `move_to` / `curve_to(to, ctrl)`; `build()` is
+  fallible; draw with `window.paint_path(path, color)`.** Note the argument order: end point first,
+  control point second. Batch all curves of one colour into one path per row. Proof:
+  `gpui:src/path_builder.rs#pub fn curve_to(&mut self, to`, `gpui:src/window.rs#pub fn paint_path`,
+  `probe:src/graph.rs#PathBuilder::stroke`.
+- **P4. Clip to the cell with `window.with_content_mask(Some(ContentMask{ bounds }), |window| ..)`
+  and skip geometry that lies outside it** (the probe culls lanes right of the 360 px column).
+  Proof: `gpui:src/window.rs#pub fn with_content_mask`, `probe:src/graph.rs#with_content_mask`.
+- **P5. Painting methods work only during the paint phase** (inside a `canvas` paint closure or an
+  `Element::paint`), not in `render`. Proof: `gpui:src/window.rs#should only be called as part of the paint phase`.
+- **P6. Write a custom `Element` only when a canvas is not enough** (text with a cursor, IME): the
+  trait has `request_layout`, `prepaint`, `paint` and associated state types. Proof:
+  `gpui:src/element.rs#pub trait Element`, `probe:src/text_input.rs#impl Element for TextElement`.
+- **P7. Shape single lines with `window.text_system().shape_line(text, font_size, &runs, None)`;
+  the text must not contain a newline** (debug assertion). Proof: `gpui:src/text_system.rs#pub fn shape_line`.
+- **P8. Per-row canvases were not the measured cost at 100,000 rows** (switching lane painting off
+  did not change frame times, in noisy runs); do not optimise the painting before profiling the row layout. Proof:
+  `probe:NOTES.md#The lanes are not the cost`.
+
+## 7. Styling, fonts, icons
+
+- **Y1. Keep colours as tokens in one module** (`0xRRGGBB` constants and `c(hex)`, `ca(hex, alpha)`
+  helpers) taken from the approved mockup, not literals scattered in views. Proof:
+  `probe:src/theme.rs#pub fn ca`, `gpui:src/color.rs#pub fn rgb`.
+- **Y2. Embed fonts with `include_bytes!` and name them with `.font_family("Inter")`.** Fonts cost
+  binary size (6 files = 2.2 MB of 15 MB in the probe). On macOS the `font-kit` feature of
+  `gpui_platform` is required or no glyphs are drawn. Proof: `probe:src/fonts.rs#include_bytes!`,
+  `gpui:README.md#renders no glyphs`.
+- **Y3. Icons are SVGs served by an `AssetSource` and drawn with `svg().path("icons/x.svg")`;
+  draw them with `stroke="black"` and colour them with `.text_color(..)`.** Proof:
+  `gpui:src/elements/svg.rs#pub fn path`, `probe:src/fonts.rs#impl AssetSource for Icons`.
+- **Y4. State styles: `.hover(|s| s.bg(..))`, `.cursor_pointer()`, `.cursor_col_resize()`,
+  `.shadow_lg()`, `.rounded(px(..))`, `.text_size(px(..))`, `.line_height(px(..))`.** Proof:
+  `gpui:src/elements/div.rs#fn hover(`, `gpuimacros:src/styles.rs#fn cursor_col_resize`.
+
+## 8. Actions, key bindings, focus
+
+- **K1. Declare actions with `actions!(namespace, [A, B])` and bind with
+  `cx.bind_keys([KeyBinding::new("down", SelectNext, Some("Graph"))])`.** The third argument is the
+  key context. Bind once at start-up, and in tests. Proof: `gpui:src/action.rs#macro_rules! actions`, `probe:src/app.rs#pub fn bind_keys`.
+- **K2. `KeyBinding::new` takes a `&'static str`:** a literal, not `&format!(..)`. Reason: it panics on
+  a bad string at run time (`InvalidKeystrokeError`), so every binding needs a test run. Proof:
+  `gpui:src/keymap/binding.rs#pub fn new<A: Action>(keystrokes: &'static str`.
+- **K3. Modifiers in key strings are `ctrl alt shift cmd fn` (`super`, `win` are aliases of `cmd`).
+  `secondary-` is NOT accepted by `KeyBinding::new`.** Use `cfg(target_os = "macos")` to pick `cmd-`
+  or `ctrl-` (the probe), or build the binding with `KeyBinding::load(.., cx)`, which resolves
+  `secondary-` (read in the source, not run by us). Key names are lower case: `escape`, `pageup`,
+  `pagedown`, `home`, `end`, `backspace`. Proof: `gpui:src/platform/keystroke.rs#eq_ignore_ascii_case("secondary")`,
+  `probe:src/text_input.rs#cfg(target_os = "macos")`.
+- **K4. Keyboard handling is: `key_context("Graph")` + `.track_focus(&focus_handle)` +
+  `.on_action(cx.listener(Self::method))` on one element, and a binding for that context.** The
+  binding fires only when focus is inside an element carrying that context. Proof:
+  `probe:src/app.rs#.key_context("Graph")`, `gpui:docs/key_dispatch.md#key context`.
+- **K5. A view that takes keys implements `Focusable` and owns a `FocusHandle` from
+  `cx.focus_handle()`.** A mouse press inside a tracked element focuses it (unless
+  `cx.prevent_default()`). Proof: `probe:src/app.rs#impl Focusable for ProbeView`,
+  `gpui:src/elements/div.rs#automatically transfer focus when hitting the element`.
+- **K6. Action handlers are methods `fn select_next(&mut self, _: &SelectNext, window: &mut Window,
+  cx: &mut Context<Self>)`** registered through `cx.listener`. Proof: `probe:src/app.rs#fn select_next`.
+- **K7. `docs/key_dispatch.md` shows `on_action(|this: &mut Menu, ..|)`; that is out of date.** The
+  real handler is `Fn(&A, &mut Window, &mut App)`, so go through `cx.listener`. Proof:
+  `gpui:src/elements/div.rs#pub fn on_action<A: Action>(&mut self, listener: impl Fn(&A, &mut Window, &mut App)`.
+
+## 9. Mouse, drag and drop, menus
+
+- **M1. Right-click is `.on_mouse_down(MouseButton::Right, cx.listener(..))`**; open the menu at
+  `ev.position`. Proof: `probe:src/app.rs#MouseButton::Right`, `gpui:src/elements/div.rs#pub fn on_mouse_down(`.
+- **M2. A popup menu is `deferred(anchored().position(p).snap_to_window_with_margin(px(8.)).child(panel))
+  .with_priority(n)`.** `deferred` paints it after (above) the rest; `anchored` keeps it on screen.
+  Give the panel `.occlude()` so clicks do not fall through to rows. Proof:
+  `gpui:src/elements/deferred.rs#pub fn with_priority`, `gpui:src/elements/anchored.rs#pub fn snap_to_window_with_margin`,
+  `probe:src/app.rs#fn menu_panel`.
+- **M3. Close a menu with a full-window transparent backdrop (`deferred(div().absolute().size_full()
+  .occlude().on_mouse_down(..))`, lower priority than the menu), Escape, or a choice.**
+  `on_mouse_down_out` cannot do it when a submenu sits outside the parent's bounds. Proof:
+  `probe:src/app.rs#fn render_backdrop`, `probe:NOTES.md#APIs that did not behave as I assumed`.
+- **M4. Drag and drop is typed:** `.on_drag(payload, |payload, offset, window, cx| cx.new(|_| Ghost{..}))`
+  on the source (the closure returns the view drawn under the pointer; `gpui::EmptyView` for none),
+  `.drag_over::<Payload>(|style, payload, window, cx| style..)` for the hover look, and
+  `.on_drop(cx.listener(|this, payload: &Payload, window, cx| ..))` on the target. One `on_drag` per
+  element. A drag starts after the pointer moves more than 2 px. Proof:
+  `gpui:src/elements/div.rs#pub fn on_drag<T, W>`, `gpui:src/elements/div.rs#const DRAG_THRESHOLD`,
+  `probe:src/app.rs#.drag_over::<RowDrag>`.
+- **M5. Dragging a divider is `on_drag(DividerDrag, ..)` on the handle plus `on_drag_move::<DividerDrag>`
+  on the parent**, reading `ev.event.position` and `ev.bounds`. Proof: `probe:src/app.rs#on_drag_move(`.
+- **M6. Escape during a drag: `cx.stop_active_drag(window)`.** Proof: `gpui:src/app.rs#pub fn stop_active_drag`.
+- **M7. Files dropped from the OS arrive as the payload type `ExternalPaths`** on the same
+  `on_drop::<ExternalPaths>` / `drag_over::<ExternalPaths>` API. Proof: `gpui:src/interactive.rs#pub struct ExternalPaths`.
+- **M8. Wheel scrolling is `on_scroll(|&ScrollEvent, window, cx|)`; `on_scroll_wheel` is deprecated.**
+  Proof: `gpui:src/elements/div.rs#renamed to`.
+
+## 10. Async work, threads, timers, frames
+
+- **A1. All entity and UI work runs on one foreground thread. Anything that can take more than a
+  millisecond (git, file I/O, parsing, sorting) runs elsewhere.** A listener or `render` that blocks
+  stops painting and input. Proof: `zed:AGENTS.md#All use of entities and UI rendering occurs on a single foreground thread`,
+  `gpui:src/app.rs#Spawns the future returned by the given function on the main thread`.
+- **A2. Foreground async: `cx.spawn(async move |this, cx| { .. })`** (in a view; `this` is a
+  `WeakEntity`, `cx` is `&mut AsyncApp`). Await things, then `this.update(cx, |v, cx| { ..; cx.notify() })`
+  and stop the loop on `Err`. Proof: `gpui:src/app/context.rs#pub fn spawn<AsyncFn`,
+  `probe:src/app.rs#cx.spawn(async move |this, cx|`.
+- **A3. Background work: start a thread (or `cx.background_spawn(async move {..})`) and send results
+  back through a channel that a foreground task drains.** The probe streams 100,000 rows as batches
+  over `futures::channel::mpsc`; it sends counts, not row data, and the view reads rows lazily.
+  `background_spawn` exists but the probe did not use it. Proof: `probe:src/app.rs#futures::channel::mpsc::unbounded`,
+  `gpui:src/app.rs#fn background_spawn<R>`.
+- **A4. A `Task` that is dropped is cancelled.** Keep it in a field or call `.detach()`;
+  `Task<Result<..>>` has `detach_and_log_err(cx)`. Proof: `scheduler:src/executor.rs#If you drop a task it will be cancelled`,
+  `gpui:src/executor.rs#fn detach_and_log_err(self`.
+- **A5. Timers are `cx.background_executor().timer(duration).await`** (never `std::thread::sleep` on
+  the foreground; Zed's rule for tests is to avoid `smol::Timer`, which the test scheduler may not
+  track). Proof: `gpui:src/executor.rs#pub fn timer(&self, duration`,
+  `probe:src/app.rs#.timer(wait)`.
+- **A6. `cx.defer(|cx| ..)` runs a closure at the end of the current effect cycle.** Use it to run
+  something after the current update finished (E2). Whether that is exactly after the frame is
+  presented was only believed by the probe, not proven. Proof: `gpui:src/app.rs#pub fn defer(&mut self`.
+- **A7. Frame callbacks: `window.on_next_frame(cb)` runs once after the current frame;
+  `window.request_animation_frame()` asks for one more frame.** Call the latter only while something
+  really animates, and check `cx.reduce_motion()` for decorative motion. Reason: idle must draw
+  nothing. Proof: `gpui:src/window.rs#pub fn request_animation_frame`, `gpui:src/app.rs#pub fn reduce_motion`.
+- **A8. GPUI stops drawing while a window is not visible** (macOS: covered, minimised, other Space,
+  locked screen). Anything that waits for a frame (benchmarks, "first rows" timers) needs a
+  wall-clock watchdog. Proof: `macos:src/window.rs#stop_display_link`, `probe:NOTES.md#Rendering stops when the window is not visible`.
+- **A9. An unfocused window is capped at about 30 fps** by `WindowOptions::inactive_frame_interval`;
+  set it to `None` for benchmark runs. Proof: `gpui:src/platform.rs#pub inactive_frame_interval`,
+  `probe:src/main.rs#inactive_frame_interval = None`.
+
+## 11. Text input (GPUI has none)
+
+- **I1. There is no text input element.** Build one from `gpui:examples/input.rs`, which is
+  Apache-2.0: keep its licence notice with any file derived from it (`probe:src/text_input-LICENSE-APACHE#Apache License`). `probe:src/text_input.rs` is the
+  adapted version (700 lines) and shows what it takes; rewrite it test-first in the product.
+- **I2. The pieces:** an entity implementing `EntityInputHandler` (text, selection, IME marked
+  range, replace-in-range), a custom `Element` that calls `window.handle_input(&focus_handle,
+  ElementInputHandler::new(bounds, entity), cx)` **in paint**, shaped text via `shape_line`, and actions
+  (`Backspace`, `Left`, `SelectAll`, `Paste`..) bound inside a `"TextInput"` key context. Proof:
+  `gpui:src/input.rs#pub trait EntityInputHandler`, `gpui:src/window.rs#pub fn handle_input`,
+  `probe:src/text_input.rs#ElementInputHandler::new`.
+- **I3. The input emits a typed event on change** (E6) and the parent reads `.read(cx).text()`.
+  Clipboard: `cx.read_from_clipboard()` / `cx.write_to_clipboard(ClipboardItem::new_string(..))`.
+  Proof: `probe:src/text_input.rs#ClipboardItem::new_string`.
+- **I4. Tests type with `cx.simulate_input("text")` after clicking the input.** Proof:
+  `probe:tests/interactions.rs#simulate_input`.
+
+## 12. macOS and Windows
+
+- **W1. Renderers: Metal on macOS, DirectX 11 on Windows.** GPUI cannot tell you which; the Windows
+  exe imports `d3d11`, so a machine needs a Direct3D 11 device. Proof: `windows:src/directx_renderer.rs#pub(crate) struct DirectXRenderer`,
+  `gpui:src/window.rs#Currently returns None on Mac and Windows`.
+- **W2. macOS builds without Xcode's `metal` compiler need the `runtime_shaders` feature of
+  `gpui_platform`** (shaders then compile at run time; the probe did not measure what that costs). Proof:
+  `gpuiplat:Cargo.toml#runtime_shaders`, `probe:NOTES.md#Toolkit`.
+- **W3. Windows: link the C runtime statically** (`-C target-feature=+crt-static` in
+  `.cargo/config.toml` for both Windows targets). Proof: `probe:.cargo/config.toml#crt-static`.
+- **W4. Platform modifier: `cmd` on macOS, `ctrl` on Windows** (K3). Proof: `probe:src/text_input.rs#cmd-a`.
+- **W5. The dark title bar on Windows is set through `DwmSetWindowAttribute`** after the window opens;
+  GPUI sets it from the system theme only and may reset it. Compiled on Windows by CI, never seen
+  running by a human yet. Proof: `probe:src/platform.rs#DwmSetWindowAttribute`,
+  `windows:src/util.rs#DWMWA_USE_IMMERSIVE_DARK_MODE`.
+- **W6. `window.window_handle()` (GPUI's `AnyWindowHandle`) clashes with
+  `raw_window_handle::HasWindowHandle::window_handle`;** call the trait fully qualified. Proof:
+  `probe:src/platform.rs#HasWindowHandle::window_handle(window)`.
+- **W7. Headless tests run on `TestPlatform` on all three CI targets;** they do not exercise real
+  rendering, OS input translation, the OS file drop or the drag preview's looks. Proof: `probe:NOTES.md#The test-first behaviour`, "Windows and CI rounds".
+
+## 13. Performance and memory (the project's first priority)
+
+- **F1. Budgets: first rows under 300 ms warm, idle memory under 100 MB, 100,000 commits.** The probe
+  idles at 86.5 MB, so there is about 13 MB of headroom for the whole product: every cache is a
+  decision. Proof: `repo:docs/roadmap.md#Speed gates`, `probe:NOTES.md#Preliminary numbers`.
+- **F2. Idle must draw nothing.** No timers that `notify` on a loop, no permanent
+  `request_animation_frame`, no blinking cursor without a stop. Proof: `probe:NOTES.md#"idle" when GPUI draws nothing`.
+- **F3. Never build per-frame `String`s or `Vec`s for rows you do not draw** (L4, R5), and do not
+  clone data into closures per row (clone an `Rc`/`SharedString`, not the data). Proof: `probe:NOTES.md#copies nothing`.
+- **F4. Start-up path: no work before `open_window` that the first frame does not need.** Load the
+  repository in a background task and stream rows in (A3). In the probe, snapshot load was 7 ms, GPUI
+  launch 73 ms, `open_window` 184 to 219 ms (Metal setup), first rows 195 to 231 ms. Proof: `probe:NOTES.md#Start-up breakdown`.
+- **F5. Cap what you hold:** a 100,000-row list is fine, 100,000 shaped text layouts are not (let
+  `uniform_list` shape only visible rows). Diffs: shape only visible characters of very long lines
+  (monospace slice from one measured `advance`). Proof: `probe:NOTES.md#shapes only the characters that can be on screen`.
+- **F6. Measure with the project benchmark, in release, on a visible window,** not by feel (A8).
+  `debug_selector` data exists only in debug builds (X4), so UI tests and benchmarks are different runs. Proof:
+  `probe:NOTES.md#Bench numbers below were only taken with the window visible`.
+
+## 14. Anti-patterns the probe ran into
+
+| Do not | What happened | Do instead |
+|---|---|---|
+| `KeyBinding::new("secondary-a", ..)` | run-time panic `InvalidKeystrokeError` | K3 |
+| `KeyBinding::new(&format!(..), ..)` | borrow error, string must be `'static` | K2 |
+| wrap `cx.listener(..)` in a helper closure | lifetime errors | R3 |
+| `flex_shrink()` / assuming Tailwind names | compile error, `flex_shrink(f32)` | R7 |
+| `on_scroll_wheel` | deprecated | M8 |
+| `on_mouse_down_out` to close a menu with a submenu | submenu click counts as outside | M3 |
+| call `window.window_handle()` with `raw_window_handle` imported | ambiguous method | W6 |
+| hold `&self.rows` while building elements, or read bench state while mutating it | borrow checker | fill a buffer first, then read it (L4) |
+| hover handler written for top-level entries reused on submenu entries | click fell through to the backdrop (found by a test) | separate flag per level; test it |
+| wait for a frame in a hidden window | no frames, run never ends | A8 watchdog |
+| `debug_bounds` in a release or non-`test-support` build | returns `None` | X4 |
+
+## 15. Testing
+
+- **X1. UI behaviour is tested headless with `#[gpui::test]` and `TestAppContext`: real element
+  tree, layout, hit-testing, hover, drag threshold, drop dispatch, key resolution and actions run;
+  only the GPU, the OS event translation and real fonts do not.** Seeds, iterations and parking
+  failures: the `gpui-test` skill (read its `PINNED-VERSION-NOTES.md` too). Proof: `gpui:src/app/test_context.rs#pub fn add_window_view`,
+  `probe:tests/drag_drop.rs#gpui::test`.
+- **X2. Test-first means a stub that compiles and a test that fails for the right reason, committed
+  red, then the implementation with the test unchanged.** The probe's drag test did exactly that
+  (`probe:NOTES.md#The test-first behaviour`). The pattern, with code, is in
+  [reference/testing-pattern.md](reference/testing-pattern.md).
+- **X3. Give views small read accessors for tests** (`selected()`, `drop_menu_rows()`,
+  `context_menu_open()`), and tag elements with `.debug_selector(|| "row-2".into())` so the test
+  clicks where the element really is (`cx.debug_bounds("row-2")`). Proof:
+  `gpui:src/elements/div.rs#fn debug_selector`, `probe:tests/interactions.rs#debug_bounds`.
+- **X4. Selectors are recorded only in debug builds with the `test-support` feature** (otherwise
+  `debug_bounds` returns `None`). Run UI tests with plain `cargo test`, never `--release`. Proof:
+  `gpui:src/elements/div.rs#Selectors are only recorded in debug builds`.
+- **X5. Drive input with `simulate_mouse_down/move/up`, `simulate_click`, `simulate_keystrokes("down
+  escape")`, `simulate_input("abc")`, `simulate_event(FileDropEvent::..)`.** A drag needs a press, a
+  move of more than 2 px, a move to the target, a release. Hover needs a `simulate_mouse_move`.
+  `simulate_keystrokes` parses with the host OS, so `secondary-` works there, and it runs the
+  executor until parked. Proof: `gpui:src/app/test_context.rs#pub fn simulate_keystrokes`,
+  `probe:tests/drag_drop.rs#simulate_mouse_move`.
+- **X6. After building a window call `cx.run_until_parked()`;** after time-dependent code advance the
+  clock first (`cx.executor().advance_clock(d)`), then `run_until_parked()` (see `gpui-test`
+  `PINNED-VERSION-NOTES.md`, items 1 and 2). Proof: `gpui:src/executor.rs#pub fn advance_clock`.
+- **X7. Pure logic (graph layout, parsing, git output) is tested without GPUI at all;** only code that
+  needs elements, focus or input goes through `TestAppContext`. Keep views thin so most code is the first kind. Proof: the probe's data layer is its own crate,
+  `probe:Cargo.toml#probe-core`.
