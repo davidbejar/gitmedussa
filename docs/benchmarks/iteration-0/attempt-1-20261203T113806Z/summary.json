@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "id": "iteration-0/attempt-1-20261203T113806Z",
+  "label": "iteration-0",
+  "attempt": 1,
+  "start_utc": "2026-12-03T11:38:06Z",
+  "quick": false,
+  "forced": false,
+  "official": true,
+  "problems": [],
+  "machine": {
+    "model_identifier": "MacBookPro18,3",
+    "model": "MacBook Pro",
+    "chip": "Apple M1 Pro",
+    "memory_bytes": 17179869184,
+    "macos_version": "27.2.1 (26B131)",
+    "display_mode": "3024 x 1964 Retina"
+  },
+  "conditions": {
+    "power": "Now drawing from 'AC Power'",
+    "load_average_start": "{ 8.07 5.69 4.52 }",
+    "load_average_end": "{ 3.81 5.17 4.51 }",
+    "git_commit": "d2375c2c8754289e3ac99ce40d4258da872a5adf",
+    "tree_clean": true,
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "memory_tool": "footprint",
+    "waited_s": 0
+  },
+  "gates": [
+    {
+      "id": "first_rows",
+      "title": "First rows drawn, warm start",
+      "limit": "under 300 ms from launch",
+      "status": "NOT MEASURABLE YET",
+      "value": null,
+      "reason": "needs the 100,000-commit repository opened and its first rows drawn; the product cannot open a repository yet. The start-up figure is an empty window to first frame."
+    },
+    {
+      "id": "idle_memory",
+      "title": "Idle memory",
+      "limit": "under 100 MB (100,000,000 bytes)",
+      "status": "NOT MEASURABLE YET",
+      "value": null,
+      "reason": "the gate is defined with the 100,000-commit repository open; this iteration's idle run is an empty window, recorded only."
+    },
+    {
+      "id": "memory_growth",
+      "title": "Memory growth after five minutes of scrolling",
+      "limit": "under 10%",
+      "status": "NOT MEASURABLE YET",
+      "value": null,
+      "reason": "needs the five-minute scroll over the 100,000-commit repository; there is no scroll yet."
+    }
+  ],
+  "verdict": "NOTHING GATED YET",
+  "frame_timing": {
+    "status": "NOT MEASURABLE YET",
+    "reason": "needs a scroll scenario; the product draws one static frame. When it exists, frame timing is recorded and a clear drop from the previous iteration is flagged, but it does not fail an iteration."
+  },
+  "figures": {
+    "startup": {
+      "n": 10,
+      "first_frame_ms": {
+        "n": 10,
+        "median": 179.9245,
+        "min": 156.844,
+        "max": 182.789
+      },
+      "since_launch_ms": {
+        "n": 10,
+        "median": 186.05149999999998,
+        "min": 162.507,
+        "max": 188.704
+      },
+      "main_start_after_launch_ms": {
+        "n": 10,
+        "median": 6.1785,
+        "min": 5.549,
+        "max": 6.937
+      },
+      "refresh_hz": 120.0
+    },
+    "idle": {
+      "n": 3,
+      "sample_t_s": 25,
+      "idle_seconds": 30,
+      "footprint_bytes": {
+        "n": 3,
+        "median": 59442112,
+        "min": 59409296,
+        "max": 59540416
+      },
+      "rss_bytes": {
+        "n": 3,
+        "median": 93962240,
+        "min": 81231872,
+        "max": 94076928
+      }
+    }
+  },
+  "discarded": [],
+  "comparison": null
+}

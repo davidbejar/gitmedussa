@@ -172,5 +172,5 @@ Updated by `analyze.py`; do not edit between the markers.
 <!-- results-index:start -->
 | Result | Label | Attempt | Started (UTC) | Kind | Verdict | Empty window to first frame, median (ms) | Idle footprint, median (MB) |
 |---|---|---|---|---|---|---|---|
-| (no results yet) | | | | | | | |
+| [iteration-0/attempt-1-20261203T113806Z](iteration-0/attempt-1-20261203T113806Z/summary.md) | iteration-0 | 1 | 2026-12-03T11:38:06Z | official | NOTHING GATED YET | 179.9 | 59.4 |
 <!-- results-index:end -->
