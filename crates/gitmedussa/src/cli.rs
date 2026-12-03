@@ -43,8 +43,36 @@ pub enum CliError {
 
 impl fmt::Display for CliError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let _ = f;
-        todo!("messages")
+        match self {
+            CliError::UnknownArgument(arg) => write!(f, "unknown argument `{arg}`"),
+            CliError::MissingValue(flag) => write!(f, "`{flag}` needs a value"),
+            CliError::UnknownScenario(name) => {
+                let known: Vec<&str> = SCENARIOS.iter().map(|s| s.name).collect();
+                write!(f, "unknown scenario `{name}` (known: {})", known.join(", "))
+            }
+            CliError::MissingOut => write!(f, "`--bench` needs `--out <file>`"),
+            CliError::MissingSeconds(name) => {
+                write!(f, "the {name} scenario needs `--seconds <n>`")
+            }
+            CliError::SecondsNotAllowed(name) => {
+                write!(f, "the {name} scenario does not take `--seconds`")
+            }
+            CliError::BadNumber { flag, value } => {
+                write!(
+                    f,
+                    "bad value `{value}` for `{flag}`: expected a whole number"
+                )?;
+                if *flag == "--seconds" {
+                    write!(f, " of at least 1")?;
+                }
+                Ok(())
+            }
+            CliError::WithoutBench(flag) => write!(f, "`{flag}` only works with `--bench`"),
+            CliError::Repeated(flag) => write!(f, "`{flag}` given more than once"),
+            CliError::VersionAlone => {
+                write!(f, "`--version` cannot be combined with other arguments")
+            }
+        }
     }
 }
 
@@ -53,14 +81,93 @@ pub const USAGE: &str = "usage: gitmedussa [--version | --bench <scenario> --out
 
 /// The line `--version` prints.
 pub fn version_line() -> String {
-    todo!("version line")
+    format!("{PRODUCT_NAME} {VERSION}")
 }
 
 /// Parses the arguments after the program name.
 pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, CliError> {
-    let _ = args.into_iter().count();
-    let _ = (PRODUCT_NAME, VERSION, SCENARIOS);
-    todo!("parse")
+    let args: Vec<OsString> = args.into_iter().collect();
+    if args.is_empty() {
+        return Ok(Command::Run);
+    }
+    if args.iter().any(|arg| arg == "--version") {
+        return if args.len() == 1 {
+            Ok(Command::Version)
+        } else {
+            Err(CliError::VersionAlone)
+        };
+    }
+
+    let mut scenario: Option<OsString> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut seconds: Option<u64> = None;
+    let mut launch_epoch_ms: Option<u64> = None;
+    let mut rest = args.into_iter();
+    while let Some(arg) = rest.next() {
+        let flag = match arg.to_str() {
+            Some("--bench") => "--bench",
+            Some("--out") => "--out",
+            Some("--seconds") => "--seconds",
+            Some("--launch-epoch-ms") => "--launch-epoch-ms",
+            _ => {
+                return Err(CliError::UnknownArgument(
+                    arg.to_string_lossy().into_owned(),
+                ))
+            }
+        };
+        let value = rest.next().ok_or(CliError::MissingValue(flag))?;
+        let repeated = match flag {
+            "--bench" => scenario.replace(value).is_some(),
+            "--out" => out.replace(PathBuf::from(value)).is_some(),
+            "--seconds" => seconds.replace(number(flag, &value, 1)?).is_some(),
+            _ => launch_epoch_ms.replace(number(flag, &value, 0)?).is_some(),
+        };
+        if repeated {
+            return Err(CliError::Repeated(flag));
+        }
+    }
+
+    let Some(scenario) = scenario else {
+        let stray = [
+            ("--out", out.is_some()),
+            ("--seconds", seconds.is_some()),
+            ("--launch-epoch-ms", launch_epoch_ms.is_some()),
+        ];
+        let (flag, _) = stray
+            .iter()
+            .find(|(_, given)| *given)
+            .expect("an argument was given");
+        return Err(CliError::WithoutBench(flag));
+    };
+    let name = scenario.to_string_lossy().into_owned();
+    let scenario = SCENARIOS
+        .iter()
+        .find(|def| def.name == name)
+        .ok_or(CliError::UnknownScenario(name))?;
+    let out = out.ok_or(CliError::MissingOut)?;
+    match (scenario.takes_seconds, seconds) {
+        (true, None) => return Err(CliError::MissingSeconds(scenario.name)),
+        (false, Some(_)) => return Err(CliError::SecondsNotAllowed(scenario.name)),
+        _ => {}
+    }
+    Ok(Command::Bench(BenchArgs {
+        scenario,
+        out,
+        seconds,
+        launch_epoch_ms,
+    }))
+}
+
+/// A whole number of at least `min`.
+fn number(flag: &'static str, value: &OsString, min: u64) -> Result<u64, CliError> {
+    value
+        .to_str()
+        .and_then(|text| text.parse::<u64>().ok())
+        .filter(|n| *n >= min)
+        .ok_or_else(|| CliError::BadNumber {
+            flag,
+            value: value.to_string_lossy().into_owned(),
+        })
 }
 
 #[cfg(test)]
