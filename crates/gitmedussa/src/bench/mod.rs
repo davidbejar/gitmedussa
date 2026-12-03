@@ -8,6 +8,7 @@ mod idle;
 mod report;
 mod startup;
 
+use crate::cli::BenchArgs;
 use crate::{on_first_frame_presented, MainView};
 use gitmedussa_core::VERSION;
 use gpui::{App, WindowHandle};
@@ -54,6 +55,18 @@ pub struct Run {
     pub out: PathBuf,
     pub seconds: Option<u64>,
     pub launch_epoch_ms: Option<u64>,
+}
+
+/// Starts the scenario the command line asked for, once the main window is open.
+pub fn start(args: BenchArgs, t0: Instant, window: WindowHandle<MainView>, cx: &mut App) {
+    let run = Run {
+        scenario: args.scenario.name,
+        t0,
+        out: args.out,
+        seconds: args.seconds,
+        launch_epoch_ms: args.launch_epoch_ms,
+    };
+    (args.scenario.run)(run, window, cx);
 }
 
 /// The figures taken when the first frame has been presented.

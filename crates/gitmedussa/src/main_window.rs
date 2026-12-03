@@ -8,10 +8,13 @@ use gpui::{
     WindowOptions,
 };
 
+/// What runs at the end of a frame, once.
+type FrameCallback = Box<dyn FnOnce(&mut App)>;
+
 /// The window's root view: the product name on the design background.
 pub struct MainView {
     /// Armed by [`on_first_frame_presented`]; runs at the end of the next frame.
-    on_frame: Option<Box<dyn FnOnce(&mut App)>>,
+    on_frame: Option<FrameCallback>,
 }
 
 impl Render for MainView {
