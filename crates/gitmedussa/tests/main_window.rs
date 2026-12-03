@@ -103,16 +103,16 @@ fn open_and_arm(cx: &mut TestAppContext) -> Armed {
     }
 }
 
-// GPUI's test platform draws windows itself and never presents, so these tests prove the order
-// (armed after `open_window`, run once, after the draw has finished) and not the presentation.
-// That the platform really presented the frame can only be seen on a real screen.
+// GPUI's test platform draws a dirty window at the end of every update and never presents, so these
+// tests prove the order (armed after `open_window`, run once, after the draw has finished) and not
+// the presentation. That the platform really presented the frame can only be seen on a real screen.
 
 #[gpui::test]
-fn the_frame_callback_does_not_run_before_a_frame_is_drawn(cx: &mut TestAppContext) {
-    // `open_window` has already drawn the window once by the time it returns. That draw must not
-    // count: it has no `present()`.
+fn arming_the_callback_makes_the_window_draw_again(cx: &mut TestAppContext) {
+    // `open_window` has already drawn the view once, and a clean window would not render again, so
+    // the callback (which is registered by `render`) could never run. Arming must dirty the window.
     let armed = open_and_arm(cx);
-    assert_eq!(armed.runs.get(), 0);
+    assert_eq!(armed.runs.get(), 1);
 }
 
 #[gpui::test]

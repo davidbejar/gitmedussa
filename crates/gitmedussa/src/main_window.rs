@@ -15,7 +15,10 @@ pub struct MainView {
 }
 
 impl Render for MainView {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(callback) = self.on_frame.take() {
+            cx.defer(callback);
+        }
         div()
             .size_full()
             .flex()
@@ -54,11 +57,23 @@ pub fn open_main_window(cx: &mut App) -> WindowHandle<MainView> {
 }
 
 /// Runs `callback` once, when the platform has drawn and presented the next frame of `window`.
+///
+/// Call it after `open_window` returned: the draw inside `open_window` has no `present()`. It makes
+/// the window draw once more, so the next frame renders the view and `render` can ask GPUI to run
+/// the callback at the end of that frame. GPUI's frame callback draws and presents inside one
+/// update, and effects deferred during it run when that update ends, after `present()` returned
+/// (on macOS: the Metal command buffer is committed, the frame is not yet on the glass).
 pub fn on_first_frame_presented(
     window: WindowHandle<MainView>,
     cx: &mut App,
     callback: impl FnOnce(&mut App) + 'static,
 ) {
-    let _ = (window, cx, callback);
-    todo!("frame callback")
+    window
+        .update(cx, |view, _window, cx| {
+            view.on_frame = Some(Box::new(callback));
+            // `open_window` has already drawn once, without presenting. Without this, the platform's
+            // next frame would only present that old draw and `render` would not run.
+            cx.notify();
+        })
+        .expect("the window is open");
 }
