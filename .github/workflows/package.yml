@@ -1,0 +1,132 @@
+name: Package
+
+# Builds the release program for each target, wraps it in an installer and smoke-tests the
+# installer. The installers are unsigned. See docs/development/packaging.md.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches:
+      - "iteration/**"
+      # Work branches: the gate job below lets them through only when packaging itself changed
+      # (a `paths` filter cannot be applied to some branches only).
+      - "it[0-9]*/**"
+  workflow_dispatch:
+
+# A newer run on the same ref makes the older one pointless.
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # Same pin as ci.yml.
+  RUST_TOOLCHAIN: "1.100.1"
+  # GPUI at the pinned commit supports macOS 12.0 and later; the Info.plist says the same.
+  MACOSX_DEPLOYMENT_TARGET: "12.0"
+
+jobs:
+  gate:
+    name: gate
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.g.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: g
+        run: |
+          run=true
+          if [ "${{ github.event_name }}" = push ] && [[ "${{ github.ref }}" == refs/heads/it[0-9]* ]]; then
+            before="${{ github.event.before }}"
+            if git cat-file -e "$before^{commit}" 2>/dev/null; then
+              if git diff --name-only "$before" "${{ github.sha }}" | grep -q -E '^(packaging/|\.github/workflows/package\.yml$)'; then
+                run=true
+              else
+                run=false
+              fi
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "package run: $run"
+
+  package:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            arch: x64
+          - name: windows-arm64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            arch: arm64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the version
+        id: version
+        run: |
+          v=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p;}' Cargo.toml)
+          [ -n "$v" ] || { echo "no version in Cargo.toml"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target ${{ matrix.target }}
+          rustup default "$RUST_TOOLCHAIN"
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: package-${{ matrix.target }}
+      # The static C runtime on Windows comes from .cargo/config.toml.
+      - name: Build release
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Package (macOS dmg)
+        if: runner.os == 'macOS'
+        run: |
+          sh packaging/macos/build-dmg.sh "${{ steps.version.outputs.version }}" \
+            target/${{ matrix.target }}/release/gitmedussa \
+            out/gitmedussa-${{ steps.version.outputs.version }}-macos-arm64.dmg
+      - name: Smoke test (macOS dmg)
+        if: runner.os == 'macOS'
+        run: sh packaging/macos/smoke-test.sh out/gitmedussa-${{ steps.version.outputs.version }}-macos-arm64.dmg "${{ steps.version.outputs.version }}"
+
+      - name: Package (Windows installer)
+        if: runner.os == 'Windows'
+        run: |
+          iscc=$(command -v ISCC.exe || true)
+          [ -n "$iscc" ] || iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -f "$iscc" ] || { echo "Inno Setup not found"; exit 1; }
+          "$iscc" //Qp //DAppVersion=${{ steps.version.outputs.version }} //DArch=${{ matrix.arch }} \
+            "//DSourceExe=$(cygpath -w "$PWD/target/${{ matrix.target }}/release/gitmedussa.exe")" \
+            "//DOutDir=$(cygpath -w "$PWD/out")" packaging/windows/gitmedussa.iss
+          ls -l out
+      - name: Smoke test (Windows installer)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/windows/smoke-test.ps1 -Setup "$PWD/out/gitmedussa-${{ steps.version.outputs.version }}-windows-${{ matrix.arch }}-setup.exe" -Arch ${{ matrix.arch }} -Version ${{ steps.version.outputs.version }}
+
+      - name: Show size
+        run: ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitmedussa-installer-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
