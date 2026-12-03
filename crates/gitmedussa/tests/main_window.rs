@@ -134,3 +134,16 @@ fn the_frame_callback_runs_after_the_draw_has_finished(cx: &mut TestAppContext) 
     // During a draw the window is checked out of the app and cannot be updated.
     assert!(armed.window_free.get());
 }
+
+#[gpui::test]
+fn two_frame_callbacks_both_run_once(cx: &mut TestAppContext) {
+    let runs = std::rc::Rc::new(std::cell::Cell::new(0));
+    cx.update(|cx| {
+        let window = gitmedussa::open_main_window(cx);
+        for _ in 0..2 {
+            let runs = runs.clone();
+            gitmedussa::on_first_frame_presented(window, cx, move |_| runs.set(runs.get() + 1));
+        }
+    });
+    assert_eq!(runs.get(), 2);
+}
