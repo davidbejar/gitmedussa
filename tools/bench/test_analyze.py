@@ -266,6 +266,15 @@ class Validity(unittest.TestCase):
         self.edit_launches(folder, lambda lines: [dict(lines[0], exit_code=3)] + lines[1:])
         self.assertEqual(summarise(folder, self.root)["figures"]["startup"]["n"], 9)
 
+    def test_a_result_file_that_cannot_be_read_is_a_discarded_launch_not_a_crash(self):
+        folder = make_folder(self.root)
+        with open(os.path.join(folder, "runs", "startup-01.json"), "w") as f:
+            f.write('{"scenario": "startup", "sta')  # the product was killed while writing
+        summary = summarise(folder, self.root)
+        self.assertEqual(summary["figures"]["startup"]["n"], 9)
+        self.assertIn("unreadable", summary["discarded"][0]["reason"])
+        self.assertFalse(summary["official"])
+
     def test_fewer_valid_runs_than_planned_is_a_problem_and_not_official(self):
         folder = make_folder(self.root, planned={"startup": 12, "idle": 3})
         summary = summarise(folder, self.root)
@@ -304,6 +313,30 @@ class Gates(unittest.TestCase):
     def test_first_rows_fail_when_one_run_reaches_300_ms(self):
         g = self.first_rows([250.0] * 9 + [300.0])
         self.assertEqual(g["status"], "FAIL")
+
+    def test_a_gate_is_not_passed_on_fewer_runs_than_planned(self):
+        folder = make_folder(
+            self.root,
+            dataset=DATASET,
+            startup_scenario="first-rows",
+            startups=[(90.0, 100.0)],
+            planned={"first-rows": 10, "idle": 3},
+        )
+        summary = summarise(folder, self.root)
+        g = gate(summary, "first_rows")
+        self.assertEqual(g["status"], NOT_YET)
+        self.assertIn("1 of 10", g["reason"])
+        self.assertNotEqual(summary["verdict"], "PASS")
+
+    def test_a_gate_already_failed_by_the_runs_taken_fails_even_when_incomplete(self):
+        folder = make_folder(
+            self.root,
+            dataset=DATASET,
+            startup_scenario="first-rows",
+            startups=[(390.0, 400.0)],
+            planned={"first-rows": 10, "idle": 3},
+        )
+        self.assertEqual(gate(summarise(folder, self.root), "first_rows")["status"], "FAIL")
 
     def test_empty_window_start_up_never_counts_as_first_rows(self):
         folder = make_folder(self.root, dataset=DATASET, startup_scenario="startup")
