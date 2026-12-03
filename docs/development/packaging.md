@@ -69,8 +69,11 @@ The WiX, NSIS and MSIX cells come from the readmes and from general knowledge, n
 documentation check, because those tools were not chosen. The CI run confirmed on both
 architectures that the per-user install, shortcut, `HKCU` entry and uninstall work.
 
-Not verified: that the Inno Setup stub is x86 on ARM64 (it is my understanding of Inno Setup 6,
-not something the fetched pages state). A future Inno Setup release may ship a native one.
+Not verified: that the Inno Setup stub is x86 on ARM64. The reviewer re-read the official
+`ArchitecturesAllowed` page: it does not say how Setup itself runs on ARM64, and it describes
+`x64compatible` as covering x64 and Arm64 Windows 11. The CI run shows the ARM64 setup installs
+and uninstalls on a native ARM64 runner and installs an ARM64 executable, which is the part that
+matters.
 
 ## What the smoke tests prove, and what they cannot
 
@@ -129,20 +132,24 @@ on your Mac" (support.apple.com/102445), for macOS Catalina and later with Sequo
 3. Open System Settings, then Privacy & Security, scroll down to the Security section, and click
    **Open Anyway** next to the gitMedussa message. Confirm with your password, then click **Open**.
 
-The Control-click, Open route of older macOS versions is not described on that page and Apple
-removed it in macOS Sequoia; I could not verify that from the page. Advanced alternative, not from
+That page does not mention Control-click or right-click, and its steps carry no version caveat. The
+Control-click, Open route of older macOS versions is not described there; I could not verify that
+Apple removed it in macOS Sequoia. Advanced alternative, not from
 Apple's page: `xattr -dr com.apple.quarantine /Applications/gitMedussa.app`. I could not test any
-of this here (no downloaded copy was run on a Mac); confidence in the Open Anyway steps is high,
-moderate for the exact wording on macOS 26.
+of this here (no downloaded copy was run on a Mac). The Open Anyway steps are confirmed by Apple's
+page; the exact wording on macOS 26 is not.
 
-**Windows 11:** run the downloaded setup. If a blue "Windows protected your PC" window appears,
-click **More info**, check the file name, then click **Run anyway**. Taken from several web
-articles; the Microsoft support page could not be fetched (404). Two cases differ: if Smart App
-Control is on (often on a fresh Windows 11 install), it blocks unsigned programs with no "Run
-anyway" button, and the only way out is to turn it off in Windows Security, App and browser
-control, Smart App Control (it cannot be turned on again without reinstalling Windows). In
-a managed company PC an administrator may block it altogether. Secondary sources only; confidence
-moderate. Setup needs no administrator rights.
+**Windows 11:** Microsoft's SmartScreen page (learn.microsoft.com, Microsoft Defender SmartScreen)
+says that a downloaded file that is not on its list of well-known files gets a warning advising
+caution. Microsoft's Smart App Control page says that in enforcement mode, "unknown, unsigned code"
+is blocked unless Microsoft's app intelligence recognises it or it is signed with a trusted
+certificate, and that you can see the state under Settings, Windows Security, App and Browser
+Control. Not verified from Microsoft's pages (taken from secondary web articles): the exact buttons
+of the SmartScreen window (**More info**, then **Run anyway**), that Smart App Control offers no
+override while on, and that turning it off cannot be undone without reinstalling Windows. Smart
+App Control may also switch itself off in evaluation mode, which its page describes. On a managed
+company PC an administrator may block the installer altogether. Setup needs no administrator
+rights.
 
 ## What changes when signing is added
 
