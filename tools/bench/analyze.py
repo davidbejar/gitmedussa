@@ -74,7 +74,12 @@ def read_launches(folder):
                 continue
             launch = json.loads(line)
             path = os.path.join(folder, *launch["file"].split("/"))
-            launch["result"] = read_json(path) if os.path.exists(path) else None
+            launch["result"], launch["unreadable"] = None, False
+            if os.path.exists(path):
+                try:
+                    launch["result"] = read_json(path)
+                except (OSError, ValueError):
+                    launch["unreadable"] = True  # for example the product was killed while writing
             launches.append(launch)
     return launches
 
@@ -92,6 +97,8 @@ def invalid_reason(launch):
         return launch["discarded"]
     if launch.get("exit_code") != 0:
         return "exit code %s" % launch.get("exit_code")
+    if launch.get("unreadable"):
+        return "result file unreadable"
     result = launch.get("result")
     if result is None:
         return "no result file"
@@ -144,7 +151,15 @@ def idle_figures(runs):
     }
 
 
-def gate_first_rows(valid):
+def incomplete(runs, scenario, plan):
+    """A reason, when fewer runs are valid than planned: a gate is never passed on part of its runs."""
+    planned = plan.get(scenario, 0)
+    if len(runs) < planned:
+        return "only %d of %d planned %s runs are valid" % (len(runs), planned, scenario)
+    return None
+
+
+def gate_first_rows(valid, plan):
     base = {"id": "first_rows", "title": "First rows drawn, warm start", "limit": "under 300 ms from launch"}
     runs = runs_of(valid, FIRST_ROWS_SCENARIO, dataset=True)
     if not runs:
@@ -160,15 +175,16 @@ def gate_first_rows(valid):
         base.update(status=NOT_YET, value=None, reason="the runs have no launch epoch (since_launch_ms)")
         return base
     top = max(since)
+    short = incomplete(runs, FIRST_ROWS_SCENARIO, plan)
     base.update(
-        status=PASS if top < FIRST_ROWS_LIMIT_MS else FAIL,
+        status=FAIL if top >= FIRST_ROWS_LIMIT_MS else NOT_YET if short else PASS,
         value="max %.0f ms, median %.0f ms, of %d runs" % (top, median(since), len(since)),
-        reason="every warm run must be under 300 ms (ms since launch, first rows presented)",
+        reason=short or "every warm run must be under 300 ms (ms since launch, first rows presented)",
     )
     return base
 
 
-def gate_idle(valid):
+def gate_idle(valid, plan):
     base = {"id": "idle_memory", "title": "Idle memory", "limit": "under 100 MB (100,000,000 bytes)"}
     runs = runs_of(valid, "idle", dataset=True)
     if not runs:
@@ -185,10 +201,11 @@ def gate_idle(valid):
         base.update(status=NOT_YET, value=None, reason="no /usr/bin/footprint sample (the gate does not use ps)")
         return base
     top = max(foot)
+    short = incomplete(runs, "idle", plan)
     base.update(
-        status=PASS if top < IDLE_LIMIT_BYTES else FAIL,
+        status=FAIL if top >= IDLE_LIMIT_BYTES else NOT_YET if short else PASS,
         value="max %.1f MB, median %.1f MB, of %d runs" % (top / 1e6, median(foot) / 1e6, len(foot)),
-        reason="every idle run must be under 100,000,000 bytes of physical footprint",
+        reason=short or "every idle run must be under 100,000,000 bytes of physical footprint",
     )
     return base
 
@@ -261,7 +278,8 @@ def summarise(folder):
         problems.append("the working tree was not clean when the run started")
     official = not problems
 
-    gates = [gate_first_rows(valid), gate_idle(valid), gate_growth(valid)]
+    plan = machine.get("plan") or {}
+    gates = [gate_first_rows(valid, plan), gate_idle(valid, plan), gate_growth(valid)]
     figures = {"startup": start_figures(runs_of(valid, "startup")), "idle": idle_figures(runs_of(valid, "idle"))}
     first_rows = start_figures(runs_of(valid, FIRST_ROWS_SCENARIO))
     if first_rows:
