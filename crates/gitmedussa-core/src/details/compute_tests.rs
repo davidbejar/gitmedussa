@@ -310,3 +310,30 @@ fn at_most_four_md5_requests_wait_and_none_without_a_current_file() {
     );
     w.shared.hooks.open_read_gate();
 }
+
+#[test]
+fn the_file_sink_may_call_back_into_the_worker() {
+    let b = blobs("reentrant");
+    let path = b.path.clone();
+    let slot: Arc<std::sync::OnceLock<Arc<Shared>>> = Arc::default();
+    let seen = Arc::clone(&slot);
+    let (tx, rx) = mpsc::channel();
+    let w = DetailsWorker::with_file_sink(
+        move || Git::start(None)?.open(&path),
+        |_event| true,
+        move |event| {
+            // What a sink that asks the worker something does: takes the inbox lock.
+            let latest = seen.get().map(|shared| shared.lock().file_latest);
+            tx.send((event, latest)).is_ok()
+        },
+    );
+    slot.set(Arc::clone(&w.shared)).ok().unwrap();
+    let file = w.request_file(request(&b, LineCounts::Pending));
+    let Ok((event, latest)) = rx.recv_timeout(Duration::from_secs(10)) else {
+        // The file thread is stuck holding the inbox lock: dropping the worker would wait on it.
+        std::mem::forget(w);
+        panic!("the sink was called with the inbox lock held");
+    };
+    assert_eq!(event.generation, file);
+    assert_eq!(latest, Some(file));
+}
