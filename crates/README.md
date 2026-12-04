@@ -81,7 +81,7 @@ iteration 2.
 | `find_git(explicit)` | The absolute path of `git`: the explicit path if given, else the first in the absolute `PATH` folders (relative and empty entries skipped), else, on Windows, `Git\cmd\git.exe` under `%ProgramW6432%`, `%ProgramFiles%`, `%ProgramFiles(x86)%` or `%LOCALAPPDATA%\Programs`. `Error::GitNotFound` otherwise. |
 | `Git::start(explicit)`, `Git::at(path)` | The start-up check: `git --version` against `MINIMUM_GIT_VERSION` (2.31.0, a PROPOSAL, see the [architecture decisions](../docs/architecture/decisions.md)). `GitNotFound` (also for Apple's `/usr/bin/git` stand-in without the command line tools), `GitTooOld`, `GitFailed`, `MalformedOutput`. One run, about 10 ms on a Mac and 35 to 45 ms on Windows. |
 | `Git::open(folder) -> Repository` | One `git rev-parse` run: work tree (none for a bare repository or the `.git` folder), git dir, common dir, and `CommitGraph::{Missing, Single, Chain}`. `NotARepository`, `DubiousOwnership` (Git's `safe.directory` refusal, with the path to add), `UnsupportedRepository(Sha256)`. Never writes. |
-| `Git::command()`, `Repository::command()` | A `GitCommand`: `.arg`, `.args`, `.env`, then `.run()` (whole stdout; non-zero exit is `GitFailed` with a stderr excerpt) or `.stream()`. |
+| `Git::command()`, `Repository::command()` | A `GitCommand`: `.arg`, `.args`, `.env`, then `.run()` (whole stdout; non-zero exit is `GitFailed` with a stderr excerpt) or `.stream()`. `Repository::command()` pins the repository that `open` found (see below). |
 | `GitStream` | `Read` over stdout, read on the caller's thread in large blocks; stderr drained on a small thread (16 KiB kept). `finish()` reaps `git` and reports its exit. Dropping it early kills `git` and everything it started and reaps it. |
 | `GitCancel` | From `GitStream::canceller()`: `cancel()` from any thread kills the run, so a read blocked on another thread returns end of file. |
 
@@ -98,6 +98,38 @@ cannot turn them back on); on Windows no console window (`CREATE_NO_WINDOW`); it
 group (macOS) or kill-on-close job object (Windows, where `cmd\git.exe` is a wrapper around the
 real `git.exe`), so stopping it stops everything it started. The user's own system and global
 config still apply.
+
+**Which repository a run acts on.** `Repository::command()` never lets Git discover the
+repository again: it passes `--git-dir=<git dir>` (the one `open` found) and, when there is a work
+tree, `--work-tree=<work tree>` (the absolute folder Git reported), starting in the work tree when
+that folder exists and in the git dir otherwise. Without a work tree (bare, or the `.git` folder
+opened) it sets `GIT_IMPLICIT_WORK_TREE=0`, as Git does itself there, so the working directory is
+not taken as a work tree. The reason: a repository's own `core.worktree` steers discovery. Pointed
+inside another repository, it made later runs read **that** repository's history; pointed at a
+plain folder, `git log` failed with "not a git repository"; pointed at a missing folder, the run
+could not start. Git's own `open` answer is not steered by it: the git dir and common dir come from
+discovery (a `.git` file or a worktree's `commondir` can point elsewhere, but that is the
+repository's layout, which is how linked worktrees work, not config); `work_tree()` reports what
+Git says, `core.worktree` included, and nothing later depends on it to find the repository. A
+relative `core.worktree` naming a missing folder makes Git's discovery itself fail, so `open`
+returns `GitFailed`, as plain `git` would.
+
+**The work tree is chosen by the repository's config.** `work_tree()` and `--work-tree=` are
+whatever `core.worktree` says, so an untrusted repository can name any folder it likes, such as the
+user's home. For `log`, `for-each-ref` and `rev-parse` the folder is never read. A command that
+reads the work tree (`status`, `diff` against files, `blame` of the work-tree version, `add`) reads
+and lists that folder's files as if they were the repository's, and applies that folder's
+`.gitattributes` and `.gitignore`; a command that writes to it (`checkout`, `reset --hard`,
+`clean`, `stash`) changes or deletes files there. Before iteration 2 adds such a command, compare
+`work_tree()` with the folder the user opened: in every normal layout (plain, linked worktree,
+submodule, separate git dir) the work tree is that folder or one of its ancestors. When it is not,
+show the path and ask, or refuse, and never run a write command on it without that check.
+
+**The `safe.directory` caveat.** With an explicit git dir, Git skips its ownership check
+(`safe.directory`) and `safe.bareRepository`. That is acceptable only because `open` still runs
+Git's discovery with both checks active, and reports `DubiousOwnership` before any `Repository`
+exists. A `Repository` must never be built any other way; ownership that changes after `open` is
+not checked again.
 
 **Untrusted repositories.** A repository's config can name programs. For the commands iteration 1
 runs (`--version`, `rev-parse`, `log`, `for-each-ref`) the ones that could start are a pager,
