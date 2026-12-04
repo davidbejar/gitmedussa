@@ -79,11 +79,11 @@ documentation has the rules with pictures; in plain words:
 
 Measured in release on this Mac (`cargo test -p gitmedussa-core --release --test layout_bench --
 --ignored --nocapture`), on a generated 100,000-commit history with about 400 branches alive at
-once: all pushes 4.8 ms; a 60-row window anywhere 24 µs on average (the worst of 3,000 between 43 and 92 µs over runs), the next page
-when scrolling 21 µs (a one-row scroll costs the same as a jump); 2.95 bytes per row plus a checkpoint every 256 rows, 0.7 MB persistent in
-all; widest row 418 lanes for 417 lines open, against 7,770 for a layout that never reuses a lane.
-No allocation per commit in the steady state and none per window once warm
-(`tests/layout_alloc.rs`).
+once: all pushes 4.8 ms; a 60-row window anywhere 24 µs on average (the worst of 3,000 between 43
+and 92 µs over runs), the next page when scrolling 21 µs (a one-row scroll costs the same as a
+jump); 2.95 bytes per row plus a checkpoint every 256 rows, 0.7 MB persistent in all; widest row 418
+lanes for 417 lines open, against 7,770 for a layout that never reuses a lane. No allocation per
+commit in the steady state and none per window once warm (`tests/layout_alloc.rs`).
 
 ## Build, test and run
 
