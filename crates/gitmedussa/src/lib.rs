@@ -31,7 +31,7 @@ pub fn run(t0: Instant, args: impl IntoIterator<Item = OsString>) -> ExitCode {
         Ok(Command::Version) => {
             println!("{}", cli::version_line());
         }
-        Ok(Command::Run) => launch(None, t0),
+        Ok(Command::Run { path: _ }) => launch(None, t0),
         Ok(Command::Bench(args)) => launch(Some(args), t0),
         Err(error) => {
             eprintln!("gitmedussa: {error}\n{}", cli::USAGE);
