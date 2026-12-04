@@ -522,3 +522,105 @@ fn a_file_superseded_while_it_was_loaded_is_never_computed() {
     assert_eq!(w.shared.hooks.computes(), 0, "never computed");
     assert!(w.shared.lock().compute_pending.is_none(), "nothing is held");
 }
+
+// ---- the window between the check and the request, on the other reads -------------------------
+
+/// Waits until `rx` disconnects (its thread ended), failing if it sends anything or takes long.
+fn ends<T: std::fmt::Debug>(rx: &Receiver<T>, what: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Err(RecvTimeoutError::Disconnected) => return,
+            Ok(event) => panic!("nothing is sent after closing: {event:?}"),
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{what} is stuck in a read the drop should have refused"
+        );
+    }
+}
+
+#[test]
+fn a_drop_between_the_check_and_a_commit_read_stops_the_read() {
+    let b = blobs("window-commit");
+    let bin = b.path.join("bin");
+    let program = install_fake(&bin, "cat-hang-once");
+    let path = b.path.clone();
+    let (tx, rx) = mpsc::channel();
+    let w = DetailsWorker::with_file_sink(
+        move || Git::at(&program)?.open(&path),
+        move |event| tx.send(event).is_ok(),
+        |_event| true,
+    );
+    let shared = Arc::clone(&w.shared);
+    shared.hooks.close_object_gate();
+    w.request(DetailsRequest {
+        commit: ObjectId::from_bytes([1; 20]),
+        first_parent: None,
+    });
+    wait_until("the commit read passed its check", || {
+        shared.hooks.object_reads_begun() == 1
+    });
+    drop(w);
+    shared.hooks.open_object_gate();
+    ends(&rx, "the details thread");
+    assert!(
+        !bin.join("heartbeat").exists(),
+        "the hanging cat-file was never asked"
+    );
+}
+
+#[test]
+fn a_drop_between_the_check_and_an_md5_read_stops_the_read() {
+    let b = blobs("window-md5");
+    let bin = b.path.join("bin");
+    let program = install_fake(&bin, "cat-hang-once");
+    let path = b.path.clone();
+    let (tx, rx) = mpsc::channel();
+    let w = DetailsWorker::with_file_sink(
+        move || Git::at(&program)?.open(&path),
+        |_event| true,
+        move |event| tx.send(event).is_ok(),
+    );
+    let shared = Arc::clone(&w.shared);
+    // The same blob on both sides: answered without git, and the file stays open for MD5s.
+    let file = w.request_file(FileRequest {
+        new_blob: Some(b.old),
+        ..request(&b, LineCounts::Binary)
+    });
+    assert_eq!(rx.recv_timeout(WAIT).expect("an answer").generation, file);
+    shared.hooks.close_read_gate();
+    assert_eq!(w.request_md5(b.old), Some(file));
+    wait_until("the md5 passed its check", || {
+        shared.hooks.reads_begun() == 1
+    });
+    drop(w);
+    shared.hooks.open_read_gate();
+    ends(&rx, "the file thread");
+    assert!(
+        !bin.join("heartbeat").exists(),
+        "the hanging cat-file was never asked"
+    );
+}
+
+#[test]
+fn a_file_waiting_at_close_is_freed_on_the_file_thread() {
+    let b = blobs("free-at-drop");
+    let (w, _rx) = worker(&b);
+    let shared = Arc::clone(&w.shared);
+    shared.hooks.close_gate();
+    w.request_file(request(&b, LineCounts::Pending));
+    wait_until("the first compute started", || shared.hooks.computes() == 1);
+    let waiting = w.request_file(request(&b, LineCounts::Pending));
+    wait_until("the second waits", || {
+        shared.lock().compute_pending.as_ref().map(|(g, _)| *g) == Some(waiting)
+    });
+    let freed_before = shared.hooks.freed_on().len();
+    drop(w);
+    wait_until("the waiting file was freed", || {
+        shared.hooks.freed_on().len() > freed_before
+    });
+    assert_eq!(shared.hooks.freed_on()[freed_before], "file-content");
+    shared.hooks.open_gate();
+}

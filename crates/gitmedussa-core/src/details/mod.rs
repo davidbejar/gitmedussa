@@ -812,6 +812,8 @@ impl Worker {
         let Some(ticket) = self.shared.begin_object_read(generation) else {
             return;
         };
+        #[cfg(test)]
+        self.shared.hooks.after_begin_object_read();
         let commit = match self.reader.as_mut() {
             Some(reader) => {
                 reader.set_ticket(ticket);
@@ -1003,6 +1005,10 @@ struct HookState {
     panic_compute: bool,
     /// The next file read panics.
     panic_read: bool,
+    /// Holds the details thread right after a commit read passed its generation check.
+    object_gate_closed: bool,
+    /// Commit reads that passed their generation check.
+    object_reads_begun: usize,
     /// Holds the file thread when it hands a loaded file to the compute thread.
     handoff_gate_closed: bool,
     /// Loaded files that reached the hand-off.
@@ -1101,6 +1107,28 @@ impl TestHooks {
 
     fn fail_compute_spawn(&self) {
         self.lock().compute_spawn_fails = true;
+    }
+
+    /// Called by the details thread after a commit read passed its generation check.
+    fn after_begin_object_read(&self) {
+        let mut state = self.lock();
+        state.object_reads_begun += 1;
+        while state.object_gate_closed {
+            state = self.gate.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    fn object_reads_begun(&self) -> usize {
+        self.lock().object_reads_begun
+    }
+
+    fn close_object_gate(&self) {
+        self.lock().object_gate_closed = true;
+    }
+
+    fn open_object_gate(&self) {
+        self.lock().object_gate_closed = false;
+        self.gate.notify_all();
     }
 
     fn reads_begun(&self) -> usize {

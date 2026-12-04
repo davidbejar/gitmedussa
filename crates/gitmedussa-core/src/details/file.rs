@@ -710,6 +710,8 @@ impl FileWorker {
             // request stops it at once instead of letting it stream to the end for nothing.
             Ok(reader) => match shared.begin_file_read(generation, u64::MAX) {
                 Some(ticket) => {
+                    #[cfg(test)]
+                    shared.hooks.after_begin_read();
                     reader.set_ticket(ticket);
                     md5(reader, blob)
                 }
