@@ -346,7 +346,17 @@ fn read_side(reader: &mut ObjectReader, id: ObjectId, size: u64, sniff: bool) ->
     if stream.kind() != ObjectKind::Blob {
         return Err(not_a_blob(id, stream.kind()));
     }
-    let size = stream.size().max(size);
+    if stream.size() != size {
+        // The limits were decided on the checked size: content of another size is not trusted.
+        return Err(Error::malformed_output(
+            COMMAND,
+            format!(
+                "{} has {} bytes, but {size} were reported before",
+                id.short_hex(7),
+                stream.size()
+            ),
+        ));
+    }
     let mut data = Vec::new();
     data.try_reserve_exact(size as usize).map_err(|_| {
         Error::git_io(
@@ -417,6 +427,9 @@ pub(super) fn compute(job: ComputeJob) -> DiffOutcome {
 pub(super) fn md5(reader: &mut ObjectReader, blob: ObjectId) -> Option<Result<Option<Md5Digest>>> {
     let result = match reader.open(blob) {
         Ok(None) => Ok(None),
+        Ok(Some(stream)) if stream.kind() != ObjectKind::Blob => {
+            Err(not_a_blob(blob, stream.kind()))
+        }
         Ok(Some(stream)) => md5_of_reader(stream).map(Some).map_err(engine_error),
         Err(error) => Err(error),
     };
