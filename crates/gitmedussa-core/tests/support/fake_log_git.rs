@@ -13,6 +13,9 @@
 //! - `log-fail-no-head`: for `log` with `HEAD` among the arguments, behave like Git on an unborn
 //!   branch (an error, exit 128); without it, pass through.
 //!
+//! - `log-fail-always`: for `log`, the same refusal of `HEAD`, whatever the arguments.
+//! - anything else (for example `pass`): everything goes to the real `git`.
+//!
 //! Every `log` and `for-each-ref` run appends its arguments, joined by spaces, to `runs.txt`.
 
 use std::io::Write;
@@ -102,6 +105,10 @@ fn main() {
             exit(128);
         }
         ("log", "log-fail-no-head") if args.iter().any(|a| a == "HEAD") => {
+            eprintln!("fatal: ambiguous argument 'HEAD': unknown revision or path not in the working tree.");
+            exit(128);
+        }
+        ("log", "log-fail-always") => {
             eprintln!("fatal: ambiguous argument 'HEAD': unknown revision or path not in the working tree.");
             exit(128);
         }

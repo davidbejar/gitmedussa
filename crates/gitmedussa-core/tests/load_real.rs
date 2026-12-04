@@ -437,3 +437,34 @@ fn walk(dir: &std::path::Path) -> Vec<(std::path::PathBuf, u64)> {
     }
     out
 }
+
+#[test]
+fn a_tag_of_a_tag_is_labelled_with_its_commit_or_left_out_never_an_error() {
+    let dir = TempDir::new("nested");
+    let repo = make_repo(&dir.path().join("repo"), 2);
+    git(&repo, ["tag", "-a", "-m", "m", "inner", "HEAD"]);
+    git(
+        &repo,
+        [
+            "-c",
+            "advice.nestedTag=false",
+            "tag",
+            "-a",
+            "-m",
+            "m",
+            "outer",
+            "inner",
+        ],
+    );
+    let head = git(&repo, ["rev-parse", "HEAD"]);
+    let l = load(&repo, LoadOptions::default());
+    assert_eq!(l.total(), Some(2));
+    let tags: Vec<_> = l.refs()[0]
+        .iter()
+        .filter(|r| r.kind == RefKind::Tag)
+        .collect();
+    assert!(tags.iter().any(|t| t.name == "inner"));
+    // Current Git peels all the way; an older one may leave `outer` out. Either way it is
+    // never pointed at the wrong commit.
+    assert!(tags.iter().all(|t| t.target.to_hex().as_str() == head));
+}

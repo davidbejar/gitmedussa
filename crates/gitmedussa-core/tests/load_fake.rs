@@ -76,7 +76,7 @@ fn the_log_command_line_is_the_documented_one() {
     let log: Vec<_> = all.iter().filter(|l| l.contains(" log ")).collect();
     assert_eq!(log.len(), 1, "{all:?}");
     assert!(log[0].ends_with(
-        " log --date-order --date=raw -z --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s --branches --remotes --tags HEAD"
+        " log --date-order --date=raw -z --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s --branches --remotes --tags HEAD --"
     ), "{}", log[0]);
     assert!(!log[0].contains("--all"));
     let refs: Vec<_> = all.iter().filter(|l| l.contains("for-each-ref")).collect();
@@ -193,8 +193,26 @@ fn an_unborn_head_is_retried_once_without_head() {
 }
 
 #[test]
-fn a_log_that_fails_even_without_head_is_reported_after_one_retry() {
-    let (_d, repo, fake) = setup("failtwice", "replay\n128", b"");
+fn a_log_that_fails_for_another_reason_is_not_retried() {
+    let (_d, repo, fake) = setup("failonce", "replay\n128", b"");
+    let l = load(&repo, options_with(&fake));
+    assert!(matches!(
+        l.failure(),
+        Some(Error::GitFailed {
+            exit_code: Some(128),
+            ..
+        })
+    ));
+    let logs = runs(&fake)
+        .into_iter()
+        .filter(|l| l.contains(" log "))
+        .count();
+    assert_eq!(logs, 1, "only an unknown HEAD is worth a second run");
+}
+
+#[test]
+fn a_log_that_refuses_head_and_then_fails_again_is_reported_after_one_retry() {
+    let (_d, repo, fake) = setup("failtwice", "log-fail-always", b"");
     let l = load(&repo, options_with(&fake));
     assert!(matches!(
         l.failure(),
@@ -208,6 +226,18 @@ fn a_log_that_fails_even_without_head_is_reported_after_one_retry() {
         .filter(|l| l.contains(" log "))
         .count();
     assert_eq!(logs, 2);
+}
+
+#[test]
+fn a_normal_load_runs_the_log_once() {
+    let (_d, repo, fake) = setup("once", "pass", b"");
+    let l = load(&repo, options_with(&fake));
+    assert_eq!(l.total(), Some(1));
+    let logs = runs(&fake)
+        .into_iter()
+        .filter(|l| l.contains(" log "))
+        .count();
+    assert_eq!(logs, 1, "no retry: HEAD was accepted");
 }
 
 // ---- other runs go wrong --------------------------------------------------------------------
