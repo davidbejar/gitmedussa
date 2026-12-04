@@ -203,7 +203,7 @@ fn a_merge_commit_paints_a_dot_in_a_ring_of_the_background(cx: &mut TestAppConte
     );
     let ring = in_cell
         .iter()
-        .find(|q| q.colour == Some(Hsla::from(rgb(0x1a1d23))) && near(q.w, 15.))
+        .find(|q| q.colour == Some(Hsla::from(rgb(0x1a1d23))) && near(q.w, 15.) && q.radius > 0.)
         .unwrap_or_else(|| panic!("a ring of the centre background around the dot: {in_cell:?}"));
     assert!(
         near(ring.x + 7.5, x + 21.) && near(ring.radius, 7.5),

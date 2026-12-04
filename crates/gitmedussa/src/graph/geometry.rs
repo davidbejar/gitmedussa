@@ -111,17 +111,51 @@ pub fn row_ops(row: &GraphRow<'_>, scale: f32, width: f32, mut emit: impl FnMut(
             let (from_x, to_x) = (lane_center(edge.from_lane), lane_center(edge.to_lane));
             // The curve reaches half a line left of its leftmost lane.
             if from_x.min(to_x) - LINE_W / 2. < width {
-                let kind = match edge.kind {
-                    EdgeKind::Through => CurveKind::Slant,
-                    EdgeKind::ToNode => CurveKind::Into,
-                    EdgeKind::FromNode => CurveKind::Out,
-                };
-                emit(Op::Curve {
-                    kind,
-                    from_x,
-                    to_x,
-                    color: edge.color,
-                });
+                let color = edge.color;
+                let dir = if to_x >= from_x { 1. } else { -1. };
+                let line = |rect| Op::Line { rect, color };
+                match edge.kind {
+                    EdgeKind::Through => emit(Op::Curve {
+                        kind: CurveKind::Slant,
+                        from_x,
+                        to_x,
+                        color,
+                    }),
+                    EdgeKind::ToNode => {
+                        // Down the old lane, bend, then along the middle to the node.
+                        emit(line(vertical_line(
+                            edge.from_lane,
+                            0.,
+                            mid - ELBOW,
+                            false,
+                            scale,
+                        )));
+                        emit(Op::Curve {
+                            kind: CurveKind::Into,
+                            from_x,
+                            to_x,
+                            color,
+                        });
+                        emit(line(horizontal_line(from_x + dir * ELBOW, to_x, scale)));
+                    }
+                    EdgeKind::FromNode => {
+                        // Along the middle from the node, bend, then down the new lane.
+                        emit(line(horizontal_line(from_x, to_x - dir * ELBOW, scale)));
+                        emit(Op::Curve {
+                            kind: CurveKind::Out,
+                            from_x,
+                            to_x,
+                            color,
+                        });
+                        emit(line(vertical_line(
+                            edge.to_lane,
+                            mid + ELBOW,
+                            ROW_H,
+                            true,
+                            scale,
+                        )));
+                    }
+                }
             }
         }
     }
@@ -146,13 +180,14 @@ pub fn vertical_line(lane: u16, top: f32, bottom: f32, overlap: bool, scale: f32
 /// The rectangle of a horizontal run of a line between the x positions `a` and `b` (either way
 /// round) at the middle of the row, made of whole device pixels at `scale`.
 pub fn horizontal_line(a: f32, b: f32, scale: f32) -> Rect {
-    // Stub: the real rectangle comes with its tests passing.
-    let _ = (a, b, scale);
+    let thickness = device(LINE_W, scale).max(1);
+    let top = (ROW_H / 2. * scale - thickness as f32 / 2.).round() as i32;
+    let (left, right) = (device(a.min(b), scale), device(a.max(b), scale));
     Rect {
-        x: 0.,
-        y: 0.,
-        w: 0.,
-        h: 0.,
+        x: left as f32 / scale,
+        y: top as f32 / scale,
+        w: (right - left) as f32 / scale,
+        h: thickness as f32 / scale,
     }
 }
 
@@ -469,7 +504,8 @@ mod tests {
                 Op::Line { color, .. } | Op::Curve { color, .. } => *color,
             })
             .collect();
-        assert_eq!(colours, vec![1, 2, 3, 3, 4]);
+        // The last edge is an elbow: a run, an arc and a run, all in its colour.
+        assert_eq!(colours, vec![1, 2, 3, 3, 4, 4, 4]);
     }
 
     #[test]
@@ -497,7 +533,8 @@ mod tests {
     #[test]
     fn a_curve_is_kept_when_either_end_is_inside_the_column() {
         let into = [Edge::to_node(40, 0, 1)];
-        assert_eq!(ops_of(&row(0, &into), 1., 100.).len(), 1);
+        // A run, the arc and a run.
+        assert_eq!(ops_of(&row(0, &into), 1., 100.).len(), 3);
         let out_of_view = [Edge::to_node(40, 30, 1)];
         assert_eq!(ops_of(&row(30, &out_of_view), 1., 100.).len(), 0);
     }
