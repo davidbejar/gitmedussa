@@ -510,3 +510,231 @@ fn the_counts_line_is_there_at_once_and_fills_in_with_the_list(cx: &mut TestAppC
     assert!(drawn(cx, "details-count-deleted"));
     assert!(!drawn(cx, "details-count-renamed"));
 }
+
+// ---- the file list -------------------------------------------------------------------------------------
+
+use gitmedussa::{FileLayout, Files};
+use gitmedussa_core::ChangeStatus;
+
+fn many_files(n: usize, counts: bool) -> FileListing {
+    let mut raw = Vec::new();
+    let mut numstat = Vec::new();
+    for i in 0..n {
+        let path = format!("dir{:03}/file{i:05}.rs", i / 100);
+        raw.extend(record("100644", "100644", "M", &path));
+        numstat.extend(format!("1\t2\t{path}\0").into_bytes());
+    }
+    let numstat = counts.then_some(&numstat[..]);
+    FileListing::new(changed_files_from_output(&raw, numstat).unwrap())
+}
+
+fn with_files(
+    panel: &Entity<CommitDetailsPanel>,
+    cx: &mut VisualTestContext,
+    listing: FileListing,
+) {
+    show(panel, cx, summary(&[(1, Some(6))]), 1);
+    apply(panel, cx, 1, DetailsReply::Files(listing));
+}
+
+fn row(i: usize) -> &'static str {
+    Box::leak(format!("details-row-{i}").into_boxed_str())
+}
+
+#[gpui::test]
+fn the_files_are_listed_in_28_pixel_rows_in_git_order(cx: &mut TestAppContext) {
+    let (panel, cx) = open(cx);
+    with_files(&panel, cx, some_files(false));
+    let (first, second) = (bounds(cx, row(0)), bounds(cx, row(1)));
+    assert_eq!(first.size.height, px(28.));
+    assert_eq!(second.top(), first.bottom());
+    assert!(first.right() <= bounds(cx, "host").right() + px(0.5));
+    assert!(!drawn(cx, row(2)));
+    assert!(drawn(cx, "details-glyph-0"));
+}
+
+#[gpui::test]
+fn a_pending_count_is_an_ellipsis_and_the_final_list_fills_in_without_moving_rows(
+    cx: &mut TestAppContext,
+) {
+    let (panel, cx) = open(cx);
+    with_files(&panel, cx, some_files(false));
+    assert!(drawn(cx, "details-badge-pending-0"));
+    assert!(!drawn(cx, "details-badge-lines-0"));
+    let before = bounds(cx, row(0));
+    apply(&panel, cx, 1, DetailsReply::FilesFinal(some_files(true)));
+    assert!(drawn(cx, "details-badge-lines-0"));
+    assert!(!drawn(cx, "details-badge-pending-0"));
+    assert_eq!(bounds(cx, row(0)), before);
+}
+
+#[gpui::test]
+fn a_commit_of_twenty_thousand_files_draws_only_the_rows_in_view(cx: &mut TestAppContext) {
+    let (panel, cx) = open(cx);
+    with_files(&panel, cx, many_files(20_000, true));
+    assert!(drawn(cx, row(0)));
+    assert!(!drawn(cx, row(60)), "only the rows in view are drawn");
+    assert!(!drawn(cx, row(19_999)));
+    let drawn_rows = (0..60).filter(|&i| drawn(cx, row(i))).count();
+    assert!((5..=40).contains(&drawn_rows), "{drawn_rows}");
+}
+
+#[gpui::test]
+fn clicking_a_file_marks_it_and_tells_the_owner_everything_about_it(cx: &mut TestAppContext) {
+    let (panel, cx) = open(cx);
+    let (_, files) = clicks(&panel, cx);
+    with_files(&panel, cx, some_files(true));
+    assert!(!drawn(cx, "details-row-selected"));
+    click(cx, row(1));
+    let events = files.borrow();
+    assert_eq!(events.len(), 1);
+    let e = &events[0];
+    assert_eq!(e.index, 1);
+    assert_eq!(e.path, b"src/sync/backoff.ts");
+    assert_eq!(e.status, ChangeStatus::Added);
+    assert_eq!(e.old_blob, None);
+    assert_eq!(e.new_blob, Some(ObjectId::from_bytes([0x22; 20])));
+    assert_eq!((e.old_mode, e.new_mode), (0, 0o100644));
+    assert_eq!(
+        e.commit,
+        ObjectId::from_hex("0123456789abcdef0123456789abcdef01234567").unwrap()
+    );
+    assert_eq!(e.first_parent, Some(oid(1)));
+    assert_eq!(e.generation, 1);
+    drop(events);
+    let marked = bounds(cx, "details-row-selected");
+    assert_eq!(marked, bounds(cx, row(1)));
+    assert_eq!(
+        panel.read_with(cx, |p, _| p.shown().unwrap().selected_file),
+        Some(1)
+    );
+}
+
+#[gpui::test]
+fn the_marked_file_stays_marked_when_the_counts_arrive_and_across_the_views(
+    cx: &mut TestAppContext,
+) {
+    let (panel, cx) = open(cx);
+    with_files(&panel, cx, some_files(false));
+    click(cx, row(1));
+    apply(&panel, cx, 1, DetailsReply::FilesFinal(some_files(true)));
+    assert_eq!(bounds(cx, "details-row-selected"), bounds(cx, row(1)));
+    click(cx, "details-layout-tree");
+    assert!(drawn(cx, "details-row-selected"));
+    assert_eq!(
+        panel.read_with(cx, |p, _| p.shown().unwrap().selected_file),
+        Some(1)
+    );
+}
+
+#[gpui::test]
+fn a_new_commit_starts_with_no_file_marked(cx: &mut TestAppContext) {
+    let (panel, cx) = open(cx);
+    with_files(&panel, cx, some_files(false));
+    click(cx, row(0));
+    with_files(&panel, cx, some_files(false));
+    assert!(!drawn(cx, "details-row-selected"));
+}
+
+#[gpui::test]
+fn the_tree_view_lists_directories_and_files_and_the_choice_is_remembered(cx: &mut TestAppContext) {
+    let (panel, cx) = open(cx);
+    with_files(&panel, cx, some_files(true));
+    assert_eq!(
+        panel.read_with(cx, |p, _| p.choices().file_layout),
+        FileLayout::Path
+    );
+    assert!(drawn(cx, "details-layout-path") && drawn(cx, "details-layout-tree"));
+    click(cx, "details-layout-tree");
+    assert_eq!(
+        panel.read_with(cx, |p, _| p.choices().file_layout),
+        FileLayout::Tree
+    );
+    // [src/sync] backoff.ts socket.ts
+    assert!(drawn(cx, "details-folder-0"));
+    assert!(drawn(cx, row(1)) && drawn(cx, row(2)));
+    assert!(!drawn(cx, "details-folder-1"));
+    // The choice survives the panel being cleared (a repository closed) and a new commit.
+    panel.update(cx, |p, cx| p.clear(cx));
+    with_files(&panel, cx, some_files(true));
+    assert!(drawn(cx, "details-folder-0"));
+    click(cx, "details-layout-path");
+    assert_eq!(
+        panel.read_with(cx, |p, _| p.choices().file_layout),
+        FileLayout::Path
+    );
+    assert!(!drawn(cx, "details-folder-0"));
+}
+
+#[gpui::test]
+fn clicking_a_directory_does_nothing(cx: &mut TestAppContext) {
+    let (panel, cx) = open(cx);
+    let (_, files) = clicks(&panel, cx);
+    with_files(&panel, cx, some_files(true));
+    click(cx, "details-layout-tree");
+    click(cx, "details-folder-0");
+    assert!(files.borrow().is_empty());
+    assert!(!drawn(cx, "details-row-selected"));
+}
+
+#[gpui::test]
+fn the_list_comes_back_to_the_top_for_a_new_commit(cx: &mut TestAppContext) {
+    let (panel, cx) = open(cx);
+    with_files(&panel, cx, many_files(5_000, true));
+    let at = bounds(cx, row(0)).center();
+    cx.simulate_event(gpui::ScrollEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-28. * 300.))),
+        modifiers: Modifiers::none(),
+        touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
+    });
+    cx.run_until_parked();
+    assert!(!drawn(cx, row(0)), "scrolled away");
+    with_files(&panel, cx, many_files(5_000, true));
+    assert!(drawn(cx, row(0)));
+}
+
+#[gpui::test]
+fn files_that_could_not_be_listed_say_so_quietly_and_cancelled_says_nothing(
+    cx: &mut TestAppContext,
+) {
+    let (panel, cx) = open(cx);
+    show(&panel, cx, summary(&[(1, Some(6))]), 1);
+    assert!(drawn(cx, "details-files-loading"));
+    apply(
+        &panel,
+        cx,
+        1,
+        DetailsReply::FilesFailed(gitmedussa_core::Error::cancelled("git diff-tree")),
+    );
+    assert!(!drawn(cx, "details-files-note"));
+    assert!(drawn(cx, "details-files-loading"));
+    apply(
+        &panel,
+        cx,
+        1,
+        DetailsReply::FilesFailed(gitmedussa_core::Error::malformed_output(
+            "git diff-tree",
+            "broken",
+        )),
+    );
+    assert!(drawn(cx, "details-files-note"));
+    assert!(!drawn(cx, "details-files-loading"));
+    assert!(matches!(
+        panel.read_with(cx, |p, _| p.shown().unwrap().files.clone()),
+        Files::Failed(_)
+    ));
+}
+
+#[gpui::test]
+fn a_commit_with_no_files_says_so(cx: &mut TestAppContext) {
+    let (panel, cx) = open(cx);
+    with_files(
+        &panel,
+        cx,
+        FileListing::new(changed_files_from_output(b"", None).unwrap()),
+    );
+    assert!(drawn(cx, "details-files-note"));
+    assert!(!drawn(cx, row(0)));
+}

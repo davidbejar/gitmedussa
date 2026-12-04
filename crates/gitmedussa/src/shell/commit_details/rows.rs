@@ -120,8 +120,6 @@ pub fn row_of_file(layout: FileLayout, listing: &FileListing, index: usize) -> O
         FileLayout::Path => Some(index),
         FileLayout::Tree => {
             let tree = listing.tree();
-            // The tree keeps files of one directory in list order, so a binary search by
-            // linear probing would do; the list is short enough to scan only on a click.
             (0..tree.len()).find(|&row| tree.get(row) == Some(TreeRow::File(index)))
         }
     }
