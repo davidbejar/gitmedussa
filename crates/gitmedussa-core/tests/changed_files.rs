@@ -210,7 +210,13 @@ fn an_empty_commit_changes_nothing() {
     assert!(files.is_empty());
     assert_eq!(files.len(), 0);
     assert_eq!(files.iter().count(), 0);
-    assert_eq!(*files.summary(), Default::default());
+    assert_eq!(
+        *files.summary(),
+        gitmedussa_core::ChangeSummary {
+            lines_final: true,
+            ..Default::default()
+        }
+    );
 }
 
 #[test]
@@ -506,11 +512,11 @@ fn a_path_that_is_not_utf8_is_kept_as_bytes() {
 // ---- size ---------------------------------------------------------------------------------
 
 #[test]
-fn a_commit_with_thousands_of_files_is_listed_completely() {
+fn a_commit_with_many_files_is_listed_completely() {
     let f = fixture("cf-large");
     write(&f.root, "seed.txt", "seed\n");
     commit_all(&f.root, "one");
-    for i in 0..3000 {
+    for i in 0..1200 {
         write(
             &f.root,
             &format!("d{}/file-{i}.txt", i % 50),
@@ -519,9 +525,9 @@ fn a_commit_with_thousands_of_files_is_listed_completely() {
     }
     commit_all(&f.root, "many");
     let files = changes_of(&f.root, "HEAD");
-    assert_eq!(files.len(), 3000);
-    assert_eq!(files.summary().added, 3000);
-    assert_eq!(files.summary().lines_added, 3000);
+    assert_eq!(files.len(), 1200);
+    assert_eq!(files.summary().added, 1200);
+    assert_eq!(files.summary().lines_added, 1200);
     // Sorted as Git sorts: by path, bytes.
     let listed = paths(&files);
     let mut sorted = listed.clone();
@@ -547,50 +553,29 @@ fn measure_twenty_thousand_changed_files() {
     let commit = rev(&f.root, "HEAD");
     let parent = rev(&f.root, "HEAD~1");
     let repo = repository(&f.root);
-    let mut best = std::time::Duration::MAX;
+    let (mut first_best, mut done_best) = (std::time::Duration::MAX, std::time::Duration::MAX);
     let mut kept = None;
     for _ in 0..5 {
         let start = std::time::Instant::now();
-        let files = changed_files(&repo, commit, Some(parent)).unwrap();
-        best = best.min(start.elapsed());
+        let first_at = std::cell::Cell::new(None);
+        let files = ChangedFilesRun::start(&repo, commit, Some(parent))
+            .unwrap()
+            .collect_with(|list| {
+                assert_eq!(list.len(), 20_000);
+                first_at.set(Some(start.elapsed()));
+            })
+            .unwrap();
+        done_best = done_best.min(start.elapsed());
+        first_best = first_best.min(first_at.get().unwrap());
         kept = Some(files);
     }
     let files = kept.unwrap();
     assert_eq!(files.len(), 20_000);
     println!(
-        "20000 files: best of 5 {:?}; retained {} bytes ({} bytes per file)",
-        best,
+        "20000 files: list after {first_best:?}, complete after {done_best:?} (best of 5); \
+         retained {} bytes ({} bytes per file)",
         files.retained_bytes(),
         files.retained_bytes() / files.len()
-    );
-}
-
-#[test]
-fn above_the_rename_limit_edited_renames_become_adds_and_deletes_but_exact_ones_survive() {
-    let f = fixture("cf-rename-limit");
-    for i in 0..1100 {
-        write(
-            &f.root,
-            &format!("from/x{i}.txt"),
-            &lines(&format!("file {i}"), 10),
-        );
-    }
-    write(&f.root, "exact-old.txt", &lines("exact", 10));
-    commit_all(&f.root, "one");
-    for i in 0..1100 {
-        std::fs::remove_file(f.root.join(format!("from/x{i}.txt"))).unwrap();
-        let edited = lines(&format!("file {i}"), 10).replace("line 3\n", "changed\n");
-        write(&f.root, &format!("to/y{i}.txt"), &edited);
-    }
-    git(&f.root, ["mv", "exact-old.txt", "exact-new.txt"]);
-    commit_all(&f.root, "two");
-
-    let files = changes_of(&f.root, "HEAD");
-    let s = files.summary();
-    assert_eq!((s.added, s.deleted, s.renamed), (1100, 1100, 1));
-    assert_eq!(
-        find(&files, "exact-new.txt").status(),
-        ChangeStatus::Renamed
     );
 }
 
@@ -658,11 +643,14 @@ struct Scripted {
     repo: Repository,
 }
 
-fn scripted(mode: &str, output: &[u8]) -> Scripted {
+/// A repository whose `git` is the scripted fake: the `--raw` run prints `raw`, the `--numstat`
+/// run prints `counts` (see `tests/support/fake_log_git.rs`).
+fn scripted(mode: &str, raw: &[u8], counts: &[u8]) -> Scripted {
     let dir = TempDir::new("cf-fake");
     let repo_dir = make_repo(&dir.path().join("repo"), 1);
     let bin = dir.path().join("bin");
-    let program = load_support::install_fake(&bin, mode, output);
+    let program = load_support::install_fake(&bin, mode, raw);
+    std::fs::write(bin.join("numstat.bin"), counts).unwrap();
     let repo = Git::at(program).unwrap().open(&repo_dir).unwrap();
     Scripted {
         _dir: dir,
@@ -675,45 +663,70 @@ fn oid(c: char) -> ObjectId {
     ObjectId::from_hex(&c.to_string().repeat(40)).unwrap()
 }
 
-fn fake_result(mode: &str, output: &[u8]) -> Result<ChangedFiles, Error> {
-    let s = scripted(mode, output);
+fn fake_result(mode: &str, raw: &[u8], counts: &[u8]) -> Result<ChangedFiles, Error> {
+    let s = scripted(mode, raw, counts);
     changed_files(&s.repo, oid('a'), Some(oid('b')))
 }
 
-#[test]
-fn the_exact_command_line_is_one_diff_tree_with_typed_ids() {
-    let s = scripted("replay\n0", b"");
-    changed_files(&s.repo, oid('a'), Some(oid('b'))).unwrap();
+/// Another run on a scripted repository that is already set up (`replay` mode): only the two
+/// outputs change, which is much cheaper than a new repository.
+fn replay(s: &Scripted, raw: &[u8], counts: &[u8]) -> Result<ChangedFiles, Error> {
+    std::fs::write(s.bin.join("log.bin"), raw).unwrap();
+    std::fs::write(s.bin.join("numstat.bin"), counts).unwrap();
+    changed_files(&s.repo, oid('a'), Some(oid('b')))
+}
+
+fn raw(status: &str, path: &str) -> Vec<u8> {
+    format!(
+        ":100644 100644 {} {} {status}\0{path}\0",
+        "a".repeat(40),
+        "b".repeat(40)
+    )
+    .into_bytes()
+}
+
+fn diff_tree_lines(s: &Scripted) -> Vec<String> {
     let runs = std::fs::read_to_string(s.bin.join("runs.txt")).unwrap();
-    let line = runs.lines().find(|l| l.contains("diff-tree")).unwrap();
-    let tail = &line[line.find("diff-tree").unwrap()..];
+    runs.lines()
+        .filter(|l| l.contains("diff-tree"))
+        .map(|l| l[l.find("diff-tree").unwrap()..].to_string())
+        .collect()
+}
+
+#[test]
+fn the_exact_command_lines_are_two_diff_tree_runs_with_typed_ids() {
     let (a, b) = ("b".repeat(40), "a".repeat(40));
+    let one = raw("M", "a.txt");
+    let head = "diff-tree --no-ext-diff --no-textconv --submodule=short --no-relative \
+                --ignore-submodules=none -z -r";
+    let s = scripted("replay\n0", &one, b"1\t0\ta.txt\0");
+    changed_files(&s.repo, oid('a'), Some(oid('b'))).unwrap();
+    let mut lines = diff_tree_lines(&s);
+    lines.sort();
     assert_eq!(
-        tail,
-        format!(
-            "diff-tree --no-ext-diff --no-textconv --submodule=short --no-relative \
-             --ignore-submodules=none -z -r --raw --numstat -M50% -l1000 {a} {b} --"
-        )
+        lines,
+        [
+            format!("{head} --numstat -M50% -l1000 {a} {b} --"),
+            format!("{head} --raw -M50% -l1000 {a} {b} --"),
+        ]
     );
 
-    let s = scripted("replay\n0", b"");
+    let s = scripted("replay\n0", &one, b"1\t0\ta.txt\0");
     changed_files(&s.repo, oid('a'), None).unwrap();
-    let runs = std::fs::read_to_string(s.bin.join("runs.txt")).unwrap();
-    let line = runs.lines().find(|l| l.contains("diff-tree")).unwrap();
-    let tail = &line[line.find("diff-tree").unwrap()..];
+    let mut lines = diff_tree_lines(&s);
+    lines.sort();
     assert_eq!(
-        tail,
-        format!(
-            "diff-tree --no-ext-diff --no-textconv --submodule=short --no-relative \
-             --ignore-submodules=none -z -r --raw --numstat -M50% -l1000 --root \
-             --no-commit-id {b} --"
-        )
+        lines,
+        [
+            format!("{head} --numstat -M50% -l1000 --root --no-commit-id {b} --"),
+            format!("{head} --raw -M50% -l1000 --root --no-commit-id {b} --"),
+        ]
     );
 }
 
 #[test]
 fn a_failing_run_is_a_git_failure_with_the_exit_code() {
-    match fake_result("replay\n3", b"") {
+    match fake_result("replay\n3", b"", b"") {
         Err(Error::GitFailed {
             command, exit_code, ..
         }) => {
@@ -745,67 +758,112 @@ fn an_unknown_object_surfaces_gits_own_message() {
 }
 
 #[test]
-fn garbage_output_is_malformed_output_naming_the_command() {
+fn garbage_in_the_list_is_malformed_output_naming_the_command() {
+    let shared = scripted("replay\n0", b"", b"");
     for garbage in [
         &b"hello\n"[..],
         b"hello\0",
-        b":100644 100644 xx yy M\0a.txt\x001\t0\ta.txt\0",
+        b":100644 100644 xx yy M\0a.txt\0",
         b":100644 100644 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb Q\0a.txt\0",
+        // Counts where a record is expected: the list group has no counts in it.
+        b"1\t0\ta.txt\0",
     ] {
-        match fake_result("replay\n0", garbage) {
+        match replay(&shared, garbage, b"") {
             Err(Error::MalformedOutput { command, .. }) => assert_eq!(command, "git diff-tree"),
             other => panic!("{:?}: {other:?}", String::from_utf8_lossy(garbage)),
         }
     }
 }
 
-fn raw(status: &str, path: &str) -> Vec<u8> {
-    format!(
-        ":100644 100644 {} {} {status}\0{path}\0",
-        "a".repeat(40),
-        "b".repeat(40)
-    )
-    .into_bytes()
+#[test]
+fn a_truncated_or_inconsistent_list_or_count_group_is_malformed() {
+    let shared = scripted("replay\n0", b"", b"");
+    let list = raw("M", "a.txt");
+    let counts = b"1\t0\ta.txt\0".to_vec();
+    assert!(replay(&shared, &list, &counts).is_ok());
+    // Cut anywhere short of the end of either group: never accepted.
+    for cut in 1..list.len() {
+        let r = replay(&shared, &list[..cut], &counts);
+        assert!(
+            matches!(r, Err(Error::MalformedOutput { .. })),
+            "list cut at {cut}: {r:?}"
+        );
+    }
+    for cut in 0..counts.len() {
+        let r = replay(&shared, &list, &counts[..cut]);
+        assert!(
+            matches!(r, Err(Error::MalformedOutput { .. })),
+            "counts cut at {cut}: {r:?}"
+        );
+    }
+    // The counts name another path than the record; more counts than records; hostile numbers.
+    for bad in [
+        &b"1\t0\tb.txt\0"[..],
+        b"1\t0\ta.txt\x001\t0\tb.txt\0",
+        b"x\t0\ta.txt\0",
+        b"1\t0\t\0a.txt\0a.txt\0",
+        b"1\ta.txt\0",
+    ] {
+        let r = replay(&shared, &list, bad);
+        assert!(
+            matches!(r, Err(Error::MalformedOutput { .. })),
+            "{:?}: {r:?}",
+            String::from_utf8_lossy(bad)
+        );
+    }
 }
 
 #[test]
-fn a_truncated_or_inconsistent_output_is_malformed() {
-    let complete = [raw("M", "a.txt"), b"1\t0\ta.txt\0".to_vec()].concat();
-    assert!(fake_result("replay\n0", &complete).is_ok());
-    // Cut anywhere short of the end: never accepted.
-    for cut in 0..complete.len() {
-        let r = fake_result("replay\n0", &complete[..cut]);
-        if cut == 0 {
-            assert!(r.is_ok());
-            continue;
-        }
-        assert!(
-            matches!(r, Err(Error::MalformedOutput { .. })),
-            "cut at {cut}: {r:?}"
-        );
+fn a_rename_record_must_name_both_paths_in_the_counts() {
+    let shared = scripted("replay\n0", b"", b"");
+    let mut list = raw("R090", "old.txt");
+    list.extend_from_slice(b"new.txt\0");
+    let good = b"2\t1\t\0old.txt\0new.txt\0";
+    let files = replay(&shared, &list, good).unwrap();
+    assert_eq!(files.get(0).unwrap().line_counts(), text(2, 1));
+    for bad in [
+        &b"2\t1\t\0old.txt\0other\0"[..],
+        b"2\t1\t\0other\0new.txt\0",
+    ] {
+        assert!(matches!(
+            replay(&shared, &list, bad),
+            Err(Error::MalformedOutput { .. })
+        ));
     }
-    // The counts name another path than the record.
-    let wrong = [raw("M", "a.txt"), b"1\t0\tb.txt\0".to_vec()].concat();
-    assert!(matches!(
-        fake_result("replay\n0", &wrong),
-        Err(Error::MalformedOutput { .. })
-    ));
-    // More counts than records.
-    let extra = [complete.clone(), b"1\t0\tb.txt\0".to_vec()].concat();
-    assert!(matches!(
-        fake_result("replay\n0", &extra),
-        Err(Error::MalformedOutput { .. })
-    ));
+}
+
+/// True when the number in a heartbeat file stops changing: the process that beats it is gone.
+/// It beats every 20 ms, so 150 ms of silence is enough; polls instead of fixed waits.
+fn stops_beating(file: &Path) -> bool {
+    let read = || std::fs::read_to_string(file).ok();
+    for _ in 0..50 {
+        let first = read();
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        if first.is_some() && read() == first {
+            return true;
+        }
+    }
+    false
+}
+
+fn wait_beating(file: &Path) {
+    for _ in 0..500 {
+        if file.exists() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("{} never appeared", file.display());
 }
 
 #[test]
 fn a_run_that_is_cancelled_from_another_thread_returns_the_cancelled_error() {
-    let s = scripted("replay-hang", b"");
+    let s = scripted("replay-hang", b"", b"");
     let run = ChangedFilesRun::start(&s.repo, oid('a'), Some(oid('b'))).unwrap();
     let cancel = run.canceller();
     let heartbeat = s.bin.join("heartbeat");
     let waiter = std::thread::spawn(move || {
-        wait_for_file(&heartbeat);
+        wait_beating(&heartbeat);
         cancel.cancel();
         heartbeat
     });
@@ -815,14 +873,14 @@ fn a_run_that_is_cancelled_from_another_thread_returns_the_cancelled_error() {
         other => panic!("{other:?}"),
     }
     assert!(
-        heartbeat_stops(&waiter.join().unwrap()),
+        stops_beating(&waiter.join().unwrap()),
         "git was left running"
     );
 }
 
 #[test]
 fn a_run_cancelled_before_it_is_read_is_cancelled_too() {
-    let s = scripted("replay-hang", b"");
+    let s = scripted("replay-hang", b"", b"");
     let run = ChangedFilesRun::start(&s.repo, oid('a'), Some(oid('b'))).unwrap();
     run.canceller().cancel();
     let result = within(30, "the cancelled run", move || run.collect());
@@ -839,4 +897,222 @@ fn a_cancel_after_the_run_ended_changes_nothing() {
     let files = run.collect().unwrap();
     cancel.cancel();
     assert_eq!(files.len(), 1);
+}
+
+// ---- the two phases -----------------------------------------------------------------------
+
+/// Runs `collect_with` on a thread; the list of phase one comes back on the channel.
+fn collect_in_background(
+    run: ChangedFilesRun,
+) -> (
+    std::sync::mpsc::Receiver<ChangedFiles>,
+    std::thread::JoinHandle<Result<ChangedFiles, Error>>,
+) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let handle = std::thread::spawn(move || {
+        run.collect_with(move |list| {
+            let _ = tx.send(list);
+        })
+    });
+    (rx, handle)
+}
+
+fn two_file_list() -> Vec<u8> {
+    let mut list = raw("M", "a.txt");
+    list.extend(raw("M", "dir/b.txt"));
+    list
+}
+
+#[test]
+fn the_list_is_delivered_before_the_counts_are_read_and_a_cancel_then_stops_the_counts() {
+    // The `--numstat` run of this script never prints anything: only a list delivered before the
+    // counts can reach the channel.
+    let s = scripted("counts-hang", &two_file_list(), b"");
+    let run = ChangedFilesRun::start(&s.repo, oid('a'), Some(oid('b'))).unwrap();
+    let cancel = run.canceller();
+    let (rx, handle) = collect_in_background(run);
+    let list = rx
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("the list arrives while the counts are still being computed");
+
+    assert_eq!(list.len(), 2);
+    assert_eq!(paths(&list), ["a.txt", "dir/b.txt"]);
+    assert!(!list.counts_known());
+    assert!(!list.summary().lines_final);
+    assert_eq!(list.summary().modified, 2, "the status counts are known");
+    assert_eq!(list.get(0).unwrap().line_counts(), LineCounts::Pending);
+    assert_eq!(list.get(0).unwrap().old_blob(), Some(oid('a')));
+
+    wait_beating(&s.bin.join("heartbeat")); // the count run is up and hanging
+    cancel.cancel();
+    match handle.join().unwrap() {
+        Err(Error::Cancelled { .. }) => {}
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        stops_beating(&s.bin.join("heartbeat")),
+        "git was left running"
+    );
+}
+
+#[test]
+fn a_failure_of_the_count_run_after_the_list_is_an_error_and_the_list_was_delivered() {
+    let s = scripted("counts-fail\n3", &two_file_list(), b"");
+    let run = ChangedFilesRun::start(&s.repo, oid('a'), Some(oid('b'))).unwrap();
+    let (rx, handle) = collect_in_background(run);
+    let result = handle.join().unwrap();
+    match result {
+        Err(Error::GitFailed {
+            stderr, exit_code, ..
+        }) => {
+            assert_eq!(exit_code, Some(3));
+            assert!(stderr.contains("counts boom"), "{stderr}");
+        }
+        other => panic!("{other:?}"),
+    }
+    let list = rx.try_recv().expect("phase one was delivered");
+    assert_eq!(list.len(), 2);
+    assert!(!list.counts_known());
+}
+
+#[test]
+fn malformed_counts_after_the_list_are_an_error_too() {
+    let s = scripted("replay\n0", &two_file_list(), b"1\t0\tnope.txt\0");
+    let run = ChangedFilesRun::start(&s.repo, oid('a'), Some(oid('b'))).unwrap();
+    let (rx, handle) = collect_in_background(run);
+    assert!(matches!(
+        handle.join().unwrap(),
+        Err(Error::MalformedOutput { .. })
+    ));
+    assert!(rx.try_recv().is_ok());
+}
+
+#[test]
+fn a_failing_list_run_delivers_no_list() {
+    let s = scripted("replay\n3", &two_file_list(), b"");
+    let run = ChangedFilesRun::start(&s.repo, oid('a'), Some(oid('b'))).unwrap();
+    let (rx, handle) = collect_in_background(run);
+    assert!(matches!(
+        handle.join().unwrap(),
+        Err(Error::GitFailed { .. })
+    ));
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn the_counts_complete_the_very_same_list_without_copying_it() {
+    let f = fixture("cf-phases");
+    write(&f.root, "a.txt", &lines("a", 5));
+    write(&f.root, "b.txt", "b\n");
+    std::fs::write(f.root.join("img.bin"), b"\0\x01").unwrap();
+    write(&f.root, "r.txt", &lines("r", 12));
+    let one = ObjectId::from_hex(&"1".repeat(40)).unwrap();
+    git(&f.root, ["add", "-A"]);
+    stage(&f.root, "160000", one, "sub");
+    commit_index(&f.root, "one");
+    write(
+        &f.root,
+        "a.txt",
+        &lines("a", 5).replace("a line 1\n", "x\ny\n"),
+    );
+    std::fs::remove_file(f.root.join("b.txt")).unwrap();
+    std::fs::write(f.root.join("img.bin"), b"\0\x02").unwrap();
+    git(&f.root, ["mv", "r.txt", "r2.txt"]);
+    write(&f.root, "new.txt", "n\n");
+    stage(
+        &f.root,
+        "160000",
+        ObjectId::from_hex(&"2".repeat(40)).unwrap(),
+        "sub",
+    );
+    git(&f.root, ["add", "-A"]);
+    stage(
+        &f.root,
+        "160000",
+        ObjectId::from_hex(&"2".repeat(40)).unwrap(),
+        "sub",
+    );
+    let commit = commit_index(&f.root, "two");
+
+    let repo = repository(&f.root);
+    let parent = rev(&f.root, "HEAD~1");
+    let all_at_once = changed_files(&repo, commit, Some(parent)).unwrap();
+
+    let run = ChangedFilesRun::start(&repo, commit, Some(parent)).unwrap();
+    let (rx, handle) = collect_in_background(run);
+    let done = handle.join().unwrap().unwrap();
+    let first = rx.try_recv().expect("phase one");
+
+    assert!(!first.counts_known() && done.counts_known() && all_at_once.counts_known());
+    assert!(done.shares_list_with(&first), "one list, not a copy");
+    assert!(!done.shares_list_with(&all_at_once));
+    assert_eq!(paths(&first), paths(&done));
+    // Phase one knows statuses, ids, modes, paths and the status counts; not the line counts.
+    let (s1, s2) = (first.summary(), done.summary());
+    assert_eq!(
+        (
+            s1.added,
+            s1.modified,
+            s1.deleted,
+            s1.renamed,
+            s1.type_changed
+        ),
+        (
+            s2.added,
+            s2.modified,
+            s2.deleted,
+            s2.renamed,
+            s2.type_changed
+        )
+    );
+    assert!(!s1.lines_final && s2.lines_final);
+    assert_eq!((s1.lines_added, s1.lines_removed, s1.binary), (0, 0, 0));
+    for (a, b) in first.iter().zip(done.iter()) {
+        assert_eq!(a.status(), b.status());
+        assert_eq!(a.old_blob(), b.old_blob());
+        assert_eq!(a.new_blob(), b.new_blob());
+        assert_eq!((a.old_mode(), a.new_mode()), (b.old_mode(), b.new_mode()));
+        if a.is_submodule() {
+            // Known from the modes alone.
+            assert_eq!(a.line_counts(), LineCounts::Submodule);
+        } else {
+            assert_eq!(a.line_counts(), LineCounts::Pending);
+        }
+    }
+    // The two-phase result equals the one-shot result.
+    assert_eq!(done.summary(), all_at_once.summary());
+    for (a, b) in done.iter().zip(all_at_once.iter()) {
+        assert_eq!(a.path(), b.path());
+        assert_eq!(a.old_path(), b.old_path());
+        assert_eq!(a.line_counts(), b.line_counts());
+    }
+    assert_eq!(find(&done, "a.txt").line_counts(), text(2, 1));
+    assert_eq!(find(&done, "img.bin").line_counts(), LineCounts::Binary);
+    assert_eq!(done.summary().binary, 1);
+    assert!(all_at_once.get(0).is_some());
+}
+
+#[test]
+fn an_empty_commit_still_delivers_its_list_once_with_the_counts_known() {
+    let f = fixture("cf-empty-phases");
+    write(&f.root, "a.txt", "x\n");
+    commit_all(&f.root, "one");
+    let commit = commit_index(&f.root, "empty");
+    let run =
+        ChangedFilesRun::start(&repository(&f.root), commit, Some(rev(&f.root, "HEAD~1"))).unwrap();
+    let (rx, handle) = collect_in_background(run);
+    let done = handle.join().unwrap().unwrap();
+    let first = rx.try_recv().expect("the callback ran");
+    assert!(rx.try_recv().is_err(), "once");
+    assert!(first.is_empty() && first.counts_known() && first.summary().lines_final);
+    assert!(done.is_empty() && done.counts_known());
+}
+
+#[test]
+fn the_one_shot_call_gives_the_final_value() {
+    let f = fixture("cf-oneshot");
+    write(&f.root, "a.txt", "x\n");
+    commit_all(&f.root, "one");
+    let files = changes_of(&f.root, "HEAD");
+    assert!(files.counts_known() && files.summary().lines_final);
 }

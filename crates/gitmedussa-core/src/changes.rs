@@ -6,36 +6,65 @@
 //! [`ChangedFilesRun::canceller`] to whoever may cancel, then [`ChangedFilesRun::collect`] on the
 //! worker thread.
 //!
-//! # The run
+//! # The runs
+//!
+//! One list needs two short `git diff-tree` runs, started together:
 //!
 //! ```text
 //! git diff-tree --no-ext-diff --no-textconv --submodule=short --no-relative
-//!               --ignore-submodules=none -z -r --raw --numstat -M50% -l1000 <parent> <commit> --
-//! git diff-tree ... -l1000 --root --no-commit-id <commit> --          (a root commit)
+//!               --ignore-submodules=none -z -r --raw     -M50% -l1000 <parent> <commit> --
+//! git diff-tree --no-ext-diff --no-textconv --submodule=short --no-relative
+//!               --ignore-submodules=none -z -r --numstat -M50% -l1000 <parent> <commit> --
+//! (a root commit: `--root --no-commit-id <commit>` instead of `<parent> <commit>`)
 //! ```
 //!
-//! It goes through [`Repository::diff_command`], so the repository's config and attributes can
+//! Why two and not one run with `--raw --numstat`: Git computes every file's line counts (it reads
+//! both blobs of every file) before it prints the first numstat byte, and the end of the raw group
+//! can only be recognised by that first byte. Measured on a commit of 20,000 files, the raw group
+//! is complete after about 60 ms but, in a single run, reaches the reader together with the
+//! counts, after about 700 ms. Two runs let the list appear at once; the price is a second short
+//! process and a second rename detection (cheap: rename detection reads blobs only for inexact
+//! matches, which the counts run needs to do anyway).
+//!
+//! Both go through [`Repository::diff_command`], so the repository's config and attributes can
 //! never start an external diff or textconv program. Only typed [`ObjectId`]s are passed, never a
 //! revision string. Two explicit ids give the plain two-tree diff: **a merge commit is compared
 //! with its first parent only**, never as a combined diff. `--no-relative` and
 //! `--ignore-submodules=none` keep `diff.relative` and `diff.ignoreSubmodules` (or a
-//! submodule's `ignore` setting) from hiding files; `-M50%` overrides `diff.renames`.
+//! submodule's `ignore` setting) from hiding files; `-M50%` overrides `diff.renames`. Both runs
+//! use the same options, so they list the same files in the same order.
+//!
+//! # Two phases
+//!
+//! [`ChangedFilesRun::collect_with`] reads the raw run to its end, hands the list to a callback
+//! (phase one: paths, statuses, ids, modes, the added, modified, deleted and renamed counts; line
+//! counts still [`LineCounts::Pending`], the summary's [`ChangeSummary::lines_final`] false), then
+//! reads the numstat run and returns the final value (phase two). Storage is single: the list
+//! (paths and records) is in an `Arc` that phase one and the final value share
+//! ([`ChangedFiles::shares_list_with`]); the final value only adds the line counts, 12 bytes
+//! per file. A consumer on a worker thread sends the phase-one value to the UI and, when
+//! `collect_with` returns, sends the final value, which replaces it (the same paths, the same
+//! order, so the file selected in the list stays selected). If `collect_with` returns an error
+//! after the callback ran (cancelled, a failing `git`, malformed counts), the counts will not
+//! come: the consumer keeps the phase-one value and shows the lines as unavailable. If the
+//! raw run fails, the callback is never called. For an empty commit the callback is called once
+//! with an empty list whose counts are already known.
 //!
 //! # Output format
 //!
-//! With `-z`, `--raw` and `--numstat` print two groups, all raw records first, then one numstat
-//! record per raw record in the same order. Every field ends in NUL:
+//! With `-z`, every field ends in NUL:
 //!
 //! ```text
-//! :<mode> <mode> <old id> <new id> <status>\0<path>\0                 raw
-//! :<mode> <mode> <old id> <new id> R<score>\0<old path>\0<new path>\0 raw, a rename
-//! <added>\t<removed>\t<path>\0                                         numstat
-//! <added>\t<removed>\t\0<old path>\0<new path>\0                       numstat, a rename
+//! :<mode> <mode> <old id> <new id> <status>\0<path>\0                 --raw
+//! :<mode> <mode> <old id> <new id> R<score>\0<old path>\0<new path>\0 --raw, a rename
+//! <added>\t<removed>\t<path>\0                                         --numstat
+//! <added>\t<removed>\t\0<old path>\0<new path>\0                       --numstat, a rename
 //! ```
 //!
-//! `-` for both counts means a binary file. The parser reads the stream as it arrives, in blocks,
-//! and never holds the raw output; it checks that each numstat record names the path of its raw
-//! record, so a mismatch is an error rather than wrong counts.
+//! `-` for both counts means a binary file. Both streams are parsed as they arrive, in blocks;
+//! the raw output is never held. Each numstat record must name the path (both paths for a
+//! rename) of the raw record at the same position, so a mismatch is an error rather than wrong
+//! counts.
 //!
 //! # Choices
 //!
@@ -52,7 +81,7 @@
 //! - **Status.** Added, modified, deleted, renamed and type-changed (a file becoming a symlink or
 //!   a submodule or back). A change of the executable bit alone is `Modified` with the same blob
 //!   on both sides ([`ChangedFile::is_mode_only_change`]).
-//! - **Storage.** All paths live in one byte buffer; a file is a fixed-size record of about 70
+//! - **Storage.** All paths live in one byte buffer; a file is a fixed-size record of about 60
 //!   bytes pointing into it (no allocation per file or per path, and no `String`). Paths are
 //!   bytes: convert lossily for display.
 //! - **Blob ids.** [`ChangedFile::old_blob`] and [`ChangedFile::new_blob`] are `None` for the
@@ -67,13 +96,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use crate::error::{Error, Result};
-use crate::git::{DiffSubcommand, GitCancel, GitStream, Repository};
+use crate::git::{DiffSubcommand, GitCancel, GitCommand, GitStream, Repository};
 use crate::oid::ObjectId;
 
 /// Rename detection: minimum similarity, percent. Git's own default.
 const RENAME_SCORE: &str = "-M50%";
-/// Rename limit; see the module documentation.
-const RENAME_LIMIT: &str = "-l1000";
+/// The rename limit; see the module documentation.
+const RENAME_LIMIT: u32 = 1000;
 /// Size of one read from `git`.
 const READ_BLOCK: usize = 64 * 1024;
 /// Longest single field (a path) accepted, a guard against an endless field.
@@ -110,8 +139,12 @@ pub enum LineCounts {
     },
     /// A binary file: Git has no line counts for it.
     Binary,
-    /// A submodule entry: it has no lines, only two commit ids.
+    /// A submodule entry: it has no lines, only two commit ids. Known from the modes alone, so
+    /// also in phase one.
     Submodule,
+    /// Not known yet: the list of phase one is shown while the counts are still being computed.
+    /// If the counts never come (an error ended the run), the consumer shows nothing for it.
+    Pending,
 }
 
 /// The totals over all files of a commit.
@@ -127,19 +160,16 @@ pub struct ChangeSummary {
     pub renamed: usize,
     /// Files that changed kind.
     pub type_changed: usize,
-    /// Binary files among them (they add nothing to the line totals).
+    /// True once the line counts have been read: only then are `binary`, `lines_added` and
+    /// `lines_removed` final. Before that they are 0.
+    pub lines_final: bool,
+    /// Binary files among them (they add nothing to the line totals). Final only with
+    /// `lines_final`.
     pub binary: usize,
-    /// Lines added in all text files.
+    /// Lines added in all text files. Final only with `lines_final`.
     pub lines_added: u64,
-    /// Lines removed in all text files.
+    /// Lines removed in all text files. Final only with `lines_final`.
     pub lines_removed: u64,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    Text,
-    Binary,
-    Submodule,
 }
 
 /// One file's record. Paths are in the shared buffer: the new path at `path_start`, then, for
@@ -151,67 +181,126 @@ struct Entry {
     path_start: u32,
     path_len: u32,
     old_path_len: u32,
-    added: u32,
-    removed: u32,
     old_mode: u16,
     new_mode: u16,
     status: ChangeStatus,
     score: u8,
-    kind: Kind,
+}
+
+impl Entry {
+    fn gitlink(&self) -> bool {
+        u32::from(self.old_mode) == MODE_GITLINK || u32::from(self.new_mode) == MODE_GITLINK
+    }
+}
+
+/// The line counts of one file, in the same position as its [`Entry`].
+#[derive(Clone, Copy, Debug)]
+struct Count {
+    added: u32,
+    removed: u32,
+    binary: bool,
+}
+
+/// Paths and records: the part both phases share.
+#[derive(Debug, Default)]
+struct FileList {
+    paths: Vec<u8>,
+    entries: Vec<Entry>,
+}
+
+impl FileList {
+    fn path(&self, entry: &Entry) -> &[u8] {
+        let start = entry.path_start as usize;
+        &self.paths[start..start + entry.path_len as usize]
+    }
+
+    fn old_path(&self, entry: &Entry) -> &[u8] {
+        let start = entry.path_start as usize + entry.path_len as usize;
+        &self.paths[start..start + entry.old_path_len as usize]
+    }
 }
 
 /// The files one commit changed, in Git's order (by path). Compact: one buffer for all paths
-/// and one fixed-size record per file.
-#[derive(Debug, Default)]
+/// and one fixed-size record per file. Cloning is cheap (it shares the storage).
+///
+/// There are two kinds of value (see the module documentation): the list of phase one, whose
+/// line counts are [`LineCounts::Pending`] ([`ChangedFiles::counts_known`] is false), and the
+/// final one.
+#[derive(Clone, Debug, Default)]
 pub struct ChangedFiles {
-    paths: Vec<u8>,
-    entries: Vec<Entry>,
+    list: Arc<FileList>,
+    counts: Option<Arc<Vec<Count>>>,
     summary: ChangeSummary,
 }
 
 impl ChangedFiles {
-    /// The totals.
+    /// The totals. Check [`ChangeSummary::lines_final`] before showing the line totals.
     pub fn summary(&self) -> &ChangeSummary {
         &self.summary
     }
 
+    /// True once the line counts have been read (the final value).
+    pub fn counts_known(&self) -> bool {
+        self.counts.is_some()
+    }
+
+    /// True when both values use the same storage for paths and records: the final value of a
+    /// run and the list it delivered in phase one.
+    pub fn shares_list_with(&self, other: &ChangedFiles) -> bool {
+        Arc::ptr_eq(&self.list, &other.list)
+    }
+
     /// Number of changed files.
     pub fn len(&self) -> usize {
-        self.entries.len()
+        self.list.entries.len()
     }
 
     /// True when the commit changed nothing (an empty commit).
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.list.entries.is_empty()
     }
 
     /// The file at `index`.
     pub fn get(&self, index: usize) -> Option<ChangedFile<'_>> {
-        self.entries.get(index).map(|entry| ChangedFile {
-            paths: &self.paths,
+        let entry = self.list.entries.get(index)?;
+        Some(ChangedFile {
+            list: &self.list,
             entry,
+            count: self.counts.as_ref().and_then(|c| c.get(index)),
         })
     }
 
     /// All files, in order.
     pub fn iter(&self) -> impl ExactSizeIterator<Item = ChangedFile<'_>> + '_ {
-        self.entries.iter().map(|entry| ChangedFile {
-            paths: &self.paths,
-            entry,
-        })
+        let counts = self.counts.as_deref().map(Vec::as_slice);
+        self.list
+            .entries
+            .iter()
+            .enumerate()
+            .map(move |(i, entry)| ChangedFile {
+                list: &self.list,
+                entry,
+                count: counts.and_then(|c| c.get(i)),
+            })
     }
 
-    /// The bytes of heap memory this list holds (paths and records).
+    /// The bytes of heap memory this value holds (paths, records and line counts).
     pub fn retained_bytes(&self) -> usize {
-        self.paths.capacity() + self.entries.capacity() * std::mem::size_of::<Entry>()
+        self.list.paths.capacity()
+            + self.list.entries.capacity() * std::mem::size_of::<Entry>()
+            + self
+                .counts
+                .as_ref()
+                .map_or(0, |c| c.capacity() * std::mem::size_of::<Count>())
     }
 }
 
 /// One changed file, borrowed from its [`ChangedFiles`].
 #[derive(Clone, Copy, Debug)]
 pub struct ChangedFile<'a> {
-    paths: &'a [u8],
+    list: &'a FileList,
     entry: &'a Entry,
+    count: Option<&'a Count>,
 }
 
 impl<'a> ChangedFile<'a> {
@@ -223,17 +312,12 @@ impl<'a> ChangedFile<'a> {
     /// The path, as the commit has it (for a deleted file, as the parent had it). Bytes, relative
     /// to the repository root, `/`-separated; not necessarily UTF-8.
     pub fn path(&self) -> &'a [u8] {
-        let start = self.entry.path_start as usize;
-        &self.paths[start..start + self.entry.path_len as usize]
+        self.list.path(self.entry)
     }
 
     /// For a rename, the path before the commit.
     pub fn old_path(&self) -> Option<&'a [u8]> {
-        if self.entry.status != ChangeStatus::Renamed {
-            return None;
-        }
-        let start = self.entry.path_start as usize + self.entry.path_len as usize;
-        Some(&self.paths[start..start + self.entry.old_path_len as usize])
+        (self.entry.status == ChangeStatus::Renamed).then(|| self.list.old_path(self.entry))
     }
 
     /// For a rename, how similar the two files are, in percent (100 for a pure rename).
@@ -270,7 +354,7 @@ impl<'a> ChangedFile<'a> {
     /// True when the entry is a submodule before or after the commit. Its blob ids are commit
     /// ids of the submodule and cannot be read from this repository.
     pub fn is_submodule(&self) -> bool {
-        self.old_mode() == MODE_GITLINK || self.new_mode() == MODE_GITLINK
+        self.entry.gitlink()
     }
 
     /// True when only the mode changed (the executable bit): the same blob on both sides.
@@ -280,15 +364,18 @@ impl<'a> ChangedFile<'a> {
             && self.entry.old_mode != self.entry.new_mode
     }
 
-    /// Lines added and removed, or why there are none.
+    /// Lines added and removed, or why there are none (see [`LineCounts`]).
     pub fn line_counts(&self) -> LineCounts {
-        match self.entry.kind {
-            Kind::Text => LineCounts::Text {
-                added: self.entry.added,
-                removed: self.entry.removed,
+        if self.entry.gitlink() {
+            return LineCounts::Submodule;
+        }
+        match self.count {
+            None => LineCounts::Pending,
+            Some(c) if c.binary => LineCounts::Binary,
+            Some(c) => LineCounts::Text {
+                added: c.added,
+                removed: c.removed,
             },
-            Kind::Binary => LineCounts::Binary,
-            Kind::Submodule => LineCounts::Submodule,
         }
     }
 }
@@ -297,42 +384,63 @@ impl<'a> ChangedFile<'a> {
 #[derive(Clone, Debug)]
 pub struct ChangesCancel {
     cancelled: Arc<AtomicBool>,
-    git: GitCancel,
+    list: GitCancel,
+    counts: GitCancel,
 }
 
 impl ChangesCancel {
-    /// Kills the `git` run; [`ChangedFilesRun::collect`] then returns [`Error::Cancelled`].
-    /// Returns at once. After the run has ended it changes nothing.
+    /// Kills both `git` runs; [`ChangedFilesRun::collect_with`] then returns
+    /// [`Error::Cancelled`], also when the list has been delivered already. Returns at once.
+    /// After the run has ended it changes nothing.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
-        self.git.cancel();
+        self.list.cancel();
+        self.counts.cancel();
     }
 }
 
-/// A started `git diff-tree` run. Dropping it kills `git`.
+/// A started pair of `git diff-tree` runs (see the module documentation). Dropping it kills
+/// both.
 #[derive(Debug)]
 pub struct ChangedFilesRun {
-    stream: GitStream,
+    list: GitStream,
+    counts: GitStream,
     cancelled: Arc<AtomicBool>,
     cancel: ChangesCancel,
 }
 
 impl ChangedFilesRun {
-    /// Starts the run for `commit`, compared with `first_parent` (a commit with no parent: `None`,
-    /// compared with the empty tree). For a merge pass its first parent. Returns at once.
+    /// Starts the runs for `commit`, compared with `first_parent` (a commit with no parent:
+    /// `None`, compared with the empty tree). For a merge pass its first parent. Returns at
+    /// once.
     pub fn start(
         repo: &Repository,
         commit: ObjectId,
         first_parent: Option<ObjectId>,
     ) -> Result<ChangedFilesRun> {
-        let stream = command(repo, commit, first_parent).stream()?;
+        ChangedFilesRun::start_with_rename_limit(repo, commit, first_parent, RENAME_LIMIT)
+    }
+
+    /// [`ChangedFilesRun::start`] with another rename limit. For tests of the limit only.
+    #[doc(hidden)]
+    pub fn start_with_rename_limit(
+        repo: &Repository,
+        commit: ObjectId,
+        first_parent: Option<ObjectId>,
+        rename_limit: u32,
+    ) -> Result<ChangedFilesRun> {
+        let list = command(repo, commit, first_parent, "--raw", rename_limit).stream()?;
+        // If this one cannot start, dropping `list` kills the first.
+        let counts = command(repo, commit, first_parent, "--numstat", rename_limit).stream()?;
         let cancelled = Arc::new(AtomicBool::new(false));
         let cancel = ChangesCancel {
             cancelled: Arc::clone(&cancelled),
-            git: stream.canceller(),
+            list: list.canceller(),
+            counts: counts.canceller(),
         };
         Ok(ChangedFilesRun {
-            stream,
+            list,
+            counts,
             cancelled,
             cancel,
         })
@@ -343,51 +451,97 @@ impl ChangedFilesRun {
         self.cancel.clone()
     }
 
-    /// Reads the run to its end on the calling thread. Errors: [`Error::Cancelled`] after
-    /// [`ChangesCancel::cancel`]; [`Error::GitFailed`] when `git` fails (an unknown object, for
-    /// example) with its stderr excerpt; [`Error::MalformedOutput`] when the output cannot be
-    /// read.
-    pub fn collect(mut self) -> Result<ChangedFiles> {
-        let label = self.stream.label().to_string();
-        let was_cancelled = || self.cancelled.load(Ordering::SeqCst);
-        let mut parser = Parser::new(label.clone());
+    /// Reads the run to its end on the calling thread, giving the list as soon as it is read
+    /// (phase one) and returning the final value (phase two). See the module documentation for
+    /// what a consumer does with the two.
+    ///
+    /// `on_list` is called at most once, on this thread, with the list whose line counts are
+    /// pending (an empty commit: an empty value whose counts are known). It is not called when
+    /// the list run fails. Errors: [`Error::Cancelled`] after [`ChangesCancel::cancel`];
+    /// [`Error::GitFailed`] when `git` fails (an unknown object, for example) with its stderr
+    /// excerpt; [`Error::MalformedOutput`] when the output cannot be read. An error after
+    /// `on_list` ran means the counts will not come. The order of the checks: a cancel wins over
+    /// a failure, a failing `git` over unreadable output.
+    pub fn collect_with(mut self, on_list: impl FnOnce(ChangedFiles)) -> Result<ChangedFiles> {
+        let label = self.list.label().to_string();
+        let cancelled = &*self.cancelled;
         let mut block = vec![0u8; READ_BLOCK];
-        loop {
-            if was_cancelled() {
-                return Err(Error::cancelled(label));
-            }
-            match self.stream.read(&mut block) {
-                Ok(0) => break,
-                Ok(n) => {
-                    if let Err(e) = parser.feed(&block[..n]) {
-                        return Err(if was_cancelled() {
-                            Error::cancelled(label)
-                        } else {
-                            e
-                        });
-                    }
-                }
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(e) => {
-                    return Err(if was_cancelled() {
-                        Error::cancelled(label)
-                    } else {
-                        Error::git_io(label, &e)
-                    });
-                }
-            }
+
+        let mut raw = RawParser::new(label.clone());
+        drain(&mut self.list, cancelled, &label, &mut block, |chunk| {
+            raw.feed(chunk)
+        })?;
+        end(self.list, cancelled, &label)?;
+        let first = raw.finish()?;
+        if first.counts_known() {
+            // Nothing changed: there are no counts to wait for.
+            on_list(first.clone());
+            return Ok(first);
         }
-        let finished = self.stream.finish();
-        if self.cancelled.load(Ordering::SeqCst) {
-            return Err(Error::cancelled(label));
-        }
-        finished?;
-        parser.finish()
+        on_list(first.clone());
+
+        let mut counted = CountParser::new(label.clone(), Arc::clone(&first.list));
+        drain(&mut self.counts, cancelled, &label, &mut block, |chunk| {
+            counted.feed(chunk)
+        })?;
+        end(self.counts, cancelled, &label)?;
+        counted.finish(first)
+    }
+
+    /// Reads the run to its end on the calling thread and returns the final value; see
+    /// [`ChangedFilesRun::collect_with`].
+    pub fn collect(self) -> Result<ChangedFiles> {
+        self.collect_with(|_| {})
     }
 }
 
+/// Reads `stream` to its end in blocks, feeding each to `feed`.
+fn drain(
+    stream: &mut GitStream,
+    cancelled: &AtomicBool,
+    label: &str,
+    block: &mut [u8],
+    mut feed: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<()> {
+    loop {
+        if cancelled.load(Ordering::SeqCst) {
+            return Err(Error::cancelled(label));
+        }
+        match stream.read(block) {
+            Ok(0) => return Ok(()),
+            Ok(n) => {
+                if let Err(e) = feed(&block[..n]) {
+                    return Err(if cancelled.load(Ordering::SeqCst) {
+                        Error::cancelled(label)
+                    } else {
+                        e
+                    });
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => {
+                return Err(if cancelled.load(Ordering::SeqCst) {
+                    Error::cancelled(label)
+                } else {
+                    Error::git_io(label, &e)
+                });
+            }
+        }
+    }
+}
+
+/// Reaps a stream whose output has been read: a cancel wins, then a failing exit.
+fn end(stream: GitStream, cancelled: &AtomicBool, label: &str) -> Result<()> {
+    let finished = stream.finish();
+    if cancelled.load(Ordering::SeqCst) {
+        return Err(Error::cancelled(label));
+    }
+    finished
+}
+
 /// Lists what `commit` changed against `first_parent` (see the module documentation), to the
-/// end, on the calling thread. Not cancellable; use [`ChangedFilesRun`] for that.
+/// end, on the calling thread: the final value. Not cancellable and without the early list; use
+/// [`ChangedFilesRun`] for those.
 pub fn changed_files(
     repo: &Repository,
     commit: ObjectId,
@@ -400,17 +554,18 @@ fn command(
     repo: &Repository,
     commit: ObjectId,
     first_parent: Option<ObjectId>,
-) -> crate::git::GitCommand {
+    group: &str,
+    rename_limit: u32,
+) -> GitCommand {
     let mut cmd = repo.diff_command(DiffSubcommand::DiffTree).args([
         "--no-relative",
         "--ignore-submodules=none",
         "-z",
         "-r",
-        "--raw",
-        "--numstat",
+        group,
         RENAME_SCORE,
-        RENAME_LIMIT,
     ]);
+    cmd = cmd.arg(format!("-l{rename_limit}"));
     match first_parent {
         Some(parent) => cmd = cmd.arg(parent.to_hex().as_str()),
         None => cmd = cmd.args(["--root", "--no-commit-id"]),
@@ -418,51 +573,63 @@ fn command(
     cmd.arg(commit.to_hex().as_str()).arg("--")
 }
 
-// ---- the parser ----------------------------------------------------------------------------
+// ---- the parsers ---------------------------------------------------------------------------
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum State {
-    /// A raw record's header, or (once the raw group is over) the first numstat field.
-    RawHeader,
-    /// The path of a raw record.
-    RawPath,
-    /// The old path of a raw rename record.
-    RawOldPath,
-    /// The new path of a raw rename record.
-    RawNewPath,
-    /// A numstat record.
-    NumHeader,
-    /// The old path of a numstat rename record.
-    NumOldPath,
-    /// The new path of a numstat rename record.
-    NumNewPath,
+/// Splits `chunk` into NUL-terminated fields, calling `field` for each; a field cut by the end of
+/// the chunk waits in `partial`.
+fn split_fields(
+    partial: &mut Vec<u8>,
+    mut chunk: &[u8],
+    mut field: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<()> {
+    while let Some(end) = chunk.iter().position(|&b| b == 0) {
+        let (one, rest) = (&chunk[..end], &chunk[end + 1..]);
+        if partial.is_empty() {
+            field(one)?;
+        } else {
+            partial.extend_from_slice(one);
+            field(partial)?;
+            partial.clear();
+        }
+        chunk = rest;
+    }
+    partial.extend_from_slice(chunk);
+    Ok(())
 }
 
-/// Reads the NUL-delimited output in any chunking.
-struct Parser {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RawState {
+    /// A record's header.
+    Header,
+    /// The path of a record.
+    Path,
+    /// The old path of a rename record.
+    OldPath,
+    /// The new path of a rename record.
+    NewPath,
+}
+
+/// Reads the `--raw` output.
+struct RawParser {
     label: String,
-    state: State,
-    /// A field that is cut by the end of a chunk, until its end arrives.
+    state: RawState,
     partial: Vec<u8>,
     /// The old path of a rename until the new one arrives.
     old_path: Vec<u8>,
     paths: Vec<u8>,
     entries: Vec<Entry>,
-    /// The next entry a numstat record belongs to.
-    counted: usize,
     summary: ChangeSummary,
 }
 
-impl Parser {
-    fn new(label: String) -> Parser {
-        Parser {
+impl RawParser {
+    fn new(label: String) -> RawParser {
+        RawParser {
             label,
-            state: State::RawHeader,
+            state: RawState::Header,
             partial: Vec::new(),
             old_path: Vec::new(),
             paths: Vec::with_capacity(4096),
             entries: Vec::new(),
-            counted: 0,
             summary: ChangeSummary::default(),
         }
     }
@@ -471,89 +638,75 @@ impl Parser {
         Error::malformed_output(self.label.as_str(), detail)
     }
 
-    fn feed(&mut self, mut chunk: &[u8]) -> Result<()> {
-        while let Some(end) = chunk.iter().position(|&b| b == 0) {
-            let (field, rest) = (&chunk[..end], &chunk[end + 1..]);
-            if self.partial.is_empty() {
-                self.field(field)?;
-            } else {
-                let mut whole = std::mem::take(&mut self.partial);
-                whole.extend_from_slice(field);
-                self.field(&whole)?;
-                whole.clear();
-                self.partial = whole;
-            }
-            chunk = rest;
-        }
-        if self.partial.len() + chunk.len() > MAX_FIELD {
+    fn feed(&mut self, chunk: &[u8]) -> Result<()> {
+        let mut partial = std::mem::take(&mut self.partial);
+        let result = split_fields(&mut partial, chunk, |f| self.field(f));
+        self.partial = partial;
+        result?;
+        if self.partial.len() > MAX_FIELD {
             return Err(self.bad("a field is longer than 1 MiB"));
         }
-        self.partial.extend_from_slice(chunk);
         Ok(())
     }
 
+    /// The list; an empty one is complete (there are no counts to wait for).
     fn finish(mut self) -> Result<ChangedFiles> {
         if !self.partial.is_empty() {
             return Err(self.bad("the output ends in the middle of a field"));
         }
-        match self.state {
-            State::RawHeader if self.entries.is_empty() => {}
-            State::NumHeader if self.counted == self.entries.len() => {}
-            _ => return Err(self.bad("the output ends in the middle of a record")),
+        if self.state != RawState::Header {
+            return Err(self.bad("the output ends in the middle of a record"));
         }
         self.paths.shrink_to_fit();
         self.entries.shrink_to_fit();
+        let none = self.entries.is_empty();
+        let mut summary = self.summary;
+        summary.lines_final = none;
         Ok(ChangedFiles {
-            paths: self.paths,
-            entries: self.entries,
-            summary: self.summary,
+            list: Arc::new(FileList {
+                paths: self.paths,
+                entries: self.entries,
+            }),
+            counts: none.then(|| Arc::new(Vec::new())),
+            summary,
         })
     }
 
     fn field(&mut self, field: &[u8]) -> Result<()> {
         match self.state {
-            State::RawHeader if field.first() == Some(&b':') => self.raw_header(&field[1..]),
-            State::RawHeader | State::NumHeader => self.num_header(field),
-            State::RawPath => {
+            RawState::Header => match field.split_first() {
+                Some((b':', header)) => self.header(header),
+                _ => Err(self.bad("a record that does not start with `:`")),
+            },
+            RawState::Path => {
                 self.set_path(field)?;
-                self.state = State::RawHeader;
+                self.state = RawState::Header;
                 Ok(())
             }
-            State::RawOldPath => {
+            RawState::OldPath => {
                 self.old_path.clear();
                 self.old_path.extend_from_slice(field);
-                self.state = State::RawNewPath;
+                self.state = RawState::NewPath;
                 Ok(())
             }
-            State::RawNewPath => {
-                let old = std::mem::take(&mut self.old_path);
+            RawState::NewPath => {
+                if self.old_path.is_empty() {
+                    return Err(self.bad("a rename with an empty old path"));
+                }
                 self.set_path(field)?;
-                let result = self.add_old_path(&old);
+                let old = std::mem::take(&mut self.old_path);
+                if let Some(entry) = self.entries.last_mut() {
+                    entry.old_path_len = old.len() as u32;
+                }
+                self.paths.extend_from_slice(&old);
                 self.old_path = old;
-                self.state = State::RawHeader;
-                result
-            }
-            State::NumOldPath => {
-                if self.entry_old_path_is(field) {
-                    self.state = State::NumNewPath;
-                    Ok(())
-                } else {
-                    Err(self.bad("a line count names another old path than its file"))
-                }
-            }
-            State::NumNewPath => {
-                if self.entry_path_is(field) {
-                    self.counted += 1;
-                    self.state = State::NumHeader;
-                    Ok(())
-                } else {
-                    Err(self.bad("a line count names another path than its file"))
-                }
+                self.state = RawState::Header;
+                Ok(())
             }
         }
     }
 
-    fn raw_header(&mut self, header: &[u8]) -> Result<()> {
+    fn header(&mut self, header: &[u8]) -> Result<()> {
         let mut parts = header.split(|&b| b == b' ');
         let (Some(old_mode), Some(new_mode), Some(old_id), Some(new_id), Some(status), None) = (
             parts.next(),
@@ -607,20 +760,16 @@ impl Parser {
         if self.paths.len() > u32::MAX as usize - 2 * MAX_FIELD {
             return Err(self.bad("more path bytes than gitMedussa can hold"));
         }
-        let gitlink = u32::from(old_mode) == MODE_GITLINK || u32::from(new_mode) == MODE_GITLINK;
         self.entries.push(Entry {
             old_id,
             new_id,
             path_start: self.paths.len() as u32,
             path_len: 0,
             old_path_len: 0,
-            added: 0,
-            removed: 0,
             old_mode,
             new_mode,
             status,
             score,
-            kind: if gitlink { Kind::Submodule } else { Kind::Text },
         });
         match status {
             ChangeStatus::Added => self.summary.added += 1,
@@ -630,9 +779,9 @@ impl Parser {
             ChangeStatus::TypeChanged => self.summary.type_changed += 1,
         }
         self.state = if renamed {
-            State::RawOldPath
+            RawState::OldPath
         } else {
-            State::RawPath
+            RawState::Path
         };
         Ok(())
     }
@@ -665,23 +814,110 @@ impl Parser {
         self.paths.extend_from_slice(path);
         Ok(())
     }
+}
 
-    fn add_old_path(&mut self, old: &[u8]) -> Result<()> {
-        if old.is_empty() {
-            return Err(self.bad("a rename with an empty old path"));
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CountState {
+    /// A record's first field.
+    Header,
+    /// The old path of a rename record.
+    OldPath,
+    /// The new path of a rename record.
+    NewPath,
+}
+
+/// Reads the `--numstat` output against the list of the raw run.
+struct CountParser {
+    label: String,
+    state: CountState,
+    partial: Vec<u8>,
+    list: Arc<FileList>,
+    counts: Vec<Count>,
+    lines_added: u64,
+    lines_removed: u64,
+    binary: usize,
+}
+
+impl CountParser {
+    fn new(label: String, list: Arc<FileList>) -> CountParser {
+        let counts = Vec::with_capacity(list.entries.len());
+        CountParser {
+            label,
+            state: CountState::Header,
+            partial: Vec::new(),
+            list,
+            counts,
+            lines_added: 0,
+            lines_removed: 0,
+            binary: 0,
         }
-        if let Some(entry) = self.entries.last_mut() {
-            entry.old_path_len = old.len() as u32;
+    }
+
+    fn bad(&self, detail: impl std::fmt::Display) -> Error {
+        Error::malformed_output(self.label.as_str(), detail)
+    }
+
+    fn feed(&mut self, chunk: &[u8]) -> Result<()> {
+        let mut partial = std::mem::take(&mut self.partial);
+        let result = split_fields(&mut partial, chunk, |f| self.field(f));
+        self.partial = partial;
+        result?;
+        if self.partial.len() > MAX_FIELD {
+            return Err(self.bad("a field is longer than 1 MiB"));
         }
-        self.paths.extend_from_slice(old);
         Ok(())
     }
 
-    /// The numstat record's first field: `<added>\t<removed>\t<path>`; the path is empty for a
-    /// rename, whose two paths follow as the next two fields.
-    fn num_header(&mut self, field: &[u8]) -> Result<()> {
-        self.state = State::NumHeader;
-        if self.counted >= self.entries.len() {
+    /// The final value: the list of phase one plus the counts.
+    fn finish(self, first: ChangedFiles) -> Result<ChangedFiles> {
+        if !self.partial.is_empty() {
+            return Err(self.bad("the output ends in the middle of a field"));
+        }
+        if self.state != CountState::Header || self.counts.len() != self.list.entries.len() {
+            return Err(self.bad("fewer line counts than changed files"));
+        }
+        let mut summary = first.summary;
+        summary.lines_final = true;
+        summary.lines_added = self.lines_added;
+        summary.lines_removed = self.lines_removed;
+        summary.binary = self.binary;
+        Ok(ChangedFiles {
+            list: first.list,
+            counts: Some(Arc::new(self.counts)),
+            summary,
+        })
+    }
+
+    /// The record being read: the last one started.
+    fn current(&self) -> &Entry {
+        &self.list.entries[self.counts.len() - 1]
+    }
+
+    fn field(&mut self, field: &[u8]) -> Result<()> {
+        match self.state {
+            CountState::Header => self.header(field),
+            CountState::OldPath => {
+                if self.list.old_path(self.current()) != field {
+                    return Err(self.bad("a line count names another old path than its file"));
+                }
+                self.state = CountState::NewPath;
+                Ok(())
+            }
+            CountState::NewPath => {
+                if self.list.path(self.current()) != field {
+                    return Err(self.bad("a line count names another path than its file"));
+                }
+                self.state = CountState::Header;
+                Ok(())
+            }
+        }
+    }
+
+    /// `<added>\t<removed>\t<path>`; the path is empty for a rename, whose two paths follow as
+    /// the next two fields.
+    fn header(&mut self, field: &[u8]) -> Result<()> {
+        let at = self.counts.len();
+        if at >= self.list.entries.len() {
             return Err(self.bad("more line counts than changed files"));
         }
         let mut parts = field.splitn(3, |&b| b == b'\t');
@@ -689,56 +925,40 @@ impl Parser {
         else {
             return Err(self.bad("a line count record without its fields"));
         };
-        let at = self.counted;
-        let renamed = self.entries[at].status == ChangeStatus::Renamed;
+        let entry = self.list.entries[at];
+        let renamed = entry.status == ChangeStatus::Renamed;
         if renamed != path.is_empty() {
             return Err(self.bad("a line count record that does not fit its file"));
         }
-        if !renamed && !self.entry_path_is(path) {
+        if !renamed && self.list.path(&entry) != path {
             return Err(self.bad("a line count names another path than its file"));
         }
-        let entry = &mut self.entries[at];
+        let mut count = Count {
+            added: 0,
+            removed: 0,
+            binary: false,
+        };
         if added == b"-" && removed == b"-" {
-            if entry.kind != Kind::Submodule {
-                entry.kind = Kind::Binary;
-                self.summary.binary += 1;
+            if !entry.gitlink() {
+                count.binary = true;
+                self.binary += 1;
             }
         } else {
             let (Some(a), Some(r)) = (parse_number(added), parse_number(removed)) else {
-                return Err(Error::malformed_output(
-                    self.label.as_str(),
-                    "a line count that is not a number",
-                ));
+                return Err(self.bad("a line count that is not a number"));
             };
-            if entry.kind == Kind::Text {
-                entry.added = a;
-                entry.removed = r;
-                self.summary.lines_added += u64::from(a);
-                self.summary.lines_removed += u64::from(r);
+            if !entry.gitlink() {
+                count.added = a;
+                count.removed = r;
+                self.lines_added += u64::from(a);
+                self.lines_removed += u64::from(r);
             }
         }
+        self.counts.push(count);
         if renamed {
-            self.state = State::NumOldPath;
-        } else {
-            self.counted += 1;
+            self.state = CountState::OldPath;
         }
         Ok(())
-    }
-
-    fn entry_path(&self) -> &[u8] {
-        let entry = &self.entries[self.counted];
-        let start = entry.path_start as usize;
-        &self.paths[start..start + entry.path_len as usize]
-    }
-
-    fn entry_path_is(&self, path: &[u8]) -> bool {
-        self.entry_path() == path
-    }
-
-    fn entry_old_path_is(&self, path: &[u8]) -> bool {
-        let entry = &self.entries[self.counted];
-        let start = entry.path_start as usize + entry.path_len as usize;
-        &self.paths[start..start + entry.old_path_len as usize] == path
     }
 }
 
@@ -775,32 +995,42 @@ mod tests {
         out
     }
 
-    fn sample() -> Vec<u8> {
+    fn list_bytes() -> Vec<u8> {
         let mut out = Vec::new();
         out.extend(raw("100644", "100644", "M", &["a b.txt"]));
         out.extend(raw("100644", "100644", "R087", &["old\tname", "new\nname"]));
         out.extend(raw("000000", "100644", "A", &["bin"]));
+        out
+    }
+
+    fn count_bytes() -> Vec<u8> {
+        let mut out = Vec::new();
         out.extend(b"3\t1\ta b.txt\0");
         out.extend(b"2\t0\t\0old\tname\0new\nname\0");
         out.extend(b"-\t-\tbin\0");
         out
     }
 
-    fn parse(bytes: &[u8], chunk: usize) -> Result<ChangedFiles> {
-        let mut parser = Parser::new("git diff-tree".into());
-        for piece in bytes.chunks(chunk) {
-            parser.feed(piece)?;
+    fn parse(list: &[u8], counts: &[u8], chunk: usize) -> Result<ChangedFiles> {
+        let mut raw = RawParser::new("git diff-tree".into());
+        for piece in list.chunks(chunk) {
+            raw.feed(piece)?;
         }
-        parser.finish()
+        let first = raw.finish()?;
+        let mut counted = CountParser::new("git diff-tree".into(), Arc::clone(&first.list));
+        for piece in counts.chunks(chunk) {
+            counted.feed(piece)?;
+        }
+        counted.finish(first)
     }
 
     #[test]
     fn any_chunking_gives_the_same_list() {
-        let whole = parse(&sample(), 1 << 20).unwrap();
+        let whole = parse(&list_bytes(), &count_bytes(), 1 << 20).unwrap();
         assert_eq!(whole.len(), 3);
         for chunk in [1, 2, 3, 5, 7, 64] {
-            let parts = parse(&sample(), chunk).unwrap();
-            assert_eq!(parts.paths, whole.paths, "chunk {chunk}");
+            let parts = parse(&list_bytes(), &count_bytes(), chunk).unwrap();
+            assert_eq!(parts.list.paths, whole.list.paths, "chunk {chunk}");
             assert_eq!(parts.summary, whole.summary, "chunk {chunk}");
             for (a, b) in parts.iter().zip(whole.iter()) {
                 assert_eq!(a.path(), b.path());
@@ -814,16 +1044,28 @@ mod tests {
         assert_eq!(renamed.similarity(), Some(87));
         assert_eq!(whole.get(2).unwrap().line_counts(), LineCounts::Binary);
         assert_eq!(whole.summary.lines_added, 5);
+        assert!(whole.summary.lines_final && whole.counts_known());
     }
 
     #[test]
-    fn a_record_entry_stays_small() {
-        assert!(std::mem::size_of::<Entry>() <= 72);
+    fn the_list_alone_has_pending_counts_and_final_totals_are_not_claimed() {
+        let mut raw = RawParser::new("git diff-tree".into());
+        raw.feed(&list_bytes()).unwrap();
+        let first = raw.finish().unwrap();
+        assert!(!first.counts_known() && !first.summary.lines_final);
+        assert_eq!(first.get(0).unwrap().line_counts(), LineCounts::Pending);
+        assert_eq!(first.summary.renamed, 1);
+    }
+
+    #[test]
+    fn records_stay_small() {
+        assert!(std::mem::size_of::<Entry>() <= 60);
+        assert_eq!(std::mem::size_of::<Count>(), 12);
     }
 
     #[test]
     fn a_field_over_the_limit_is_refused() {
-        let mut parser = Parser::new("git diff-tree".into());
+        let mut parser = RawParser::new("git diff-tree".into());
         let big = vec![b'x'; MAX_FIELD + 1];
         assert!(parser.feed(&big).is_err());
     }
