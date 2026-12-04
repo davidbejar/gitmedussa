@@ -532,6 +532,75 @@ mod tests {
     }
 
     #[test]
+    fn the_token_cap_is_exactly_1024_a_side() {
+        // "a " is two tokens; one more byte makes an odd count.
+        let tokens = |n: usize| -> Vec<u8> {
+            let mut v = "a ".repeat(n / 2).into_bytes();
+            if n % 2 == 1 {
+                v.push(b'b');
+            }
+            v
+        };
+        assert_eq!(MAX_WORD_TOKENS, 1024);
+        for (n, accepted) in [(1023, true), (1024, true), (1025, false), (1026, false)] {
+            assert_eq!(
+                word_diff(&tokens(n), b"c", false).is_some(),
+                accepted,
+                "{n} old"
+            );
+            assert_eq!(
+                word_diff(b"c", &tokens(n), false).is_some(),
+                accepted,
+                "{n} new"
+            );
+        }
+    }
+
+    #[test]
+    fn a_digit_outside_ascii_is_part_of_a_word() {
+        // U+0663 and U+0664 are digits (numeric, not alphabetic): the word is marked whole.
+        let (r, a) = marks("x\u{663}y z", "x\u{664}y z", false);
+        assert_eq!((r, a), (vec!["x\u{663}y"], vec!["x\u{664}y"]));
+        let (r, a) = marks("\u{663}\u{665}", "\u{664}\u{665}", false);
+        assert_eq!((r, a), (vec!["\u{663}\u{665}"], vec!["\u{664}\u{665}"]));
+    }
+
+    fn span(start: u32, end: u32) -> Range<u32> {
+        start..end
+    }
+
+    #[test]
+    fn an_invalid_lead_byte_is_a_token_of_one_byte() {
+        // `\xc3(` is the lead of a two-byte letter followed by `(`: two tokens, so only the
+        // changed `(` is marked, not the lead byte with it.
+        let marked = |a: &[u8], b: &[u8]| {
+            let d = word_diff(a, b, false).unwrap();
+            (
+                d.removed_spans().collect::<Vec<_>>(),
+                d.added_spans().collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(
+            marked(b"\xc3(", b"\xc3)"),
+            (vec![span(1, 2)], vec![span(1, 2)])
+        );
+        // A truncated three-byte sequence: each of its bytes is a token.
+        assert_eq!(
+            marked(b"\xe2\x82(", b"\xe2\x82)"),
+            (vec![span(2, 3)], vec![span(2, 3)])
+        );
+        // Bytes that can never start a sequence.
+        assert_eq!(
+            marked(b"\xff(", b"\xff)"),
+            (vec![span(1, 2)], vec![span(1, 2)])
+        );
+        assert_eq!(
+            marked(b"\xc0(", b"\xc0)"),
+            (vec![span(1, 2)], vec![span(1, 2)])
+        );
+    }
+
+    #[test]
     fn a_megabyte_on_one_line_is_refused_at_once() {
         let big = vec![b'x'; 1 << 20];
         let other = vec![b'y'; 1 << 20];

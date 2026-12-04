@@ -480,6 +480,34 @@ mod tests {
     }
 
     #[test]
+    fn layouts_built_before_set_context_keep_the_rows_of_the_old_context() {
+        // Documented on `FileDiff::set_context`: a stale layout is not wrong, just for the old
+        // context, and reading it never panics; it must be rebuilt.
+        let old: String = (1..=30).map(|i| format!("line {i}\n")).collect();
+        let new = old
+            .replacen("line 3\n", "x\n", 1)
+            .replacen("line 28\n", "y\n", 1);
+        let mut d = diff(&old, &new, Context::Lines(3));
+        let aligned = AlignedSplitLayout::new(&d, old.as_bytes(), new.as_bytes());
+        let inline = InlineLayout::new(&d, old.as_bytes(), new.as_bytes());
+        let before = (rows(&aligned), aligned.row_count(), inline.row_count());
+        d.set_context(Context::WholeFileWithHeaders);
+        assert_eq!(
+            (rows(&aligned), aligned.row_count(), inline.row_count()),
+            before
+        );
+        assert_eq!(aligned.row(aligned.row_count()), None);
+        // A rebuilt layout has the rows of the new context.
+        let fresh = AlignedSplitLayout::new(&d, old.as_bytes(), new.as_bytes());
+        assert!(fresh.row_count() > aligned.row_count());
+        // The headers of both contexts are the same here, but `Header(h)` indices are the
+        // caller's to refresh: with fewer hunks after the call, an old index is out of range.
+        d.set_context(Context::WholeFile);
+        assert_eq!(d.hunks().len(), 1);
+        assert!(d.hunks().get(1).is_none());
+    }
+
+    #[test]
     fn the_layout_types_can_move_to_another_thread() {
         fn send<T: Send + 'static>() {}
         send::<AlignedSplitLayout>();

@@ -352,6 +352,18 @@ impl FileDiff {
     /// the files are not compared again and the line tables are kept. The view uses this for
     /// its Hunks / Whole file toggle. The result is the same as a fresh [`FileDiff::compute`]
     /// with that context.
+    ///
+    /// # What this makes stale
+    ///
+    /// Everything built from the old layout: an [`InlineLayout`](super::InlineLayout) or an
+    /// [`AlignedSplitLayout`](super::AlignedSplitLayout) built earlier, and any `Header(h)`
+    /// index or hunk taken from [`FileDiff::hunks`] before the call (the number of hunks can
+    /// change; an old index may be out of range or name another hunk). A stale layout is not
+    /// wrong, just for the old context: it keeps returning the rows it had, never panics (it
+    /// does not read the diff after it is built), and its `Header(h)` and line indices no longer
+    /// match [`FileDiff::hunks`]. Build the layouts again after the call. The change blocks,
+    /// [`BlockPairs`](super::BlockPairs) and [`WordDiff`](super::WordDiff)s do not depend on the
+    /// context and stay valid.
     pub fn set_context(&mut self, context: Context) {
         let layout = layout(
             &self.blocks,

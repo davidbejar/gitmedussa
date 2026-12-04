@@ -520,6 +520,43 @@ mod tests {
     }
 
     #[test]
+    fn on_a_tie_the_first_added_line_wins() {
+        // Both added lines are as similar to the removed line (667 per mille); the earlier one
+        // is taken, so the rule is predictable. Counts differ, so this is the greedy rule.
+        let (old, new) = block(
+            &["alpha beta zulu"],
+            &["alpha beta yankee", "alpha beta xray"],
+        );
+        assert_eq!(
+            pairs_of(&old, &new),
+            [("alpha beta zulu", "alpha beta yankee")]
+        );
+    }
+
+    #[test]
+    fn a_similarity_of_exactly_400_per_mille_is_not_paired() {
+        // Five words each, two shared: 2000 * 2 / 10 = 400, not strictly above the floor.
+        assert_eq!(MIN_PAIR_SIMILARITY_PERMILLE, 400);
+        // Rule 1 (as many lines as added lines, every pair similar).
+        let (old, new) = block(&["one two aaa bbb ccc"], &["one two ddd eee fff"]);
+        assert!(pairs_of(&old, &new).is_empty());
+        // The greedy rule (the counts differ), for the first and for the second added line.
+        let (old, new) = block(
+            &["one two aaa bbb ccc"],
+            &["one two ddd eee fff", "one two ggg hhh iii"],
+        );
+        assert!(pairs_of(&old, &new).is_empty());
+        // Just above it (four and five words, two shared: 444) is paired, in both rules.
+        let (old, new) = block(&["one two aaa bbb"], &["one two ddd eee fff"]);
+        assert_eq!(pairs_of(&old, &new).len(), 1);
+        let (old, new) = block(
+            &["one two aaa bbb"],
+            &["zzz yyy xxx", "one two ddd eee fff"],
+        );
+        assert_eq!(pairs_of(&old, &new).len(), 1);
+    }
+
+    #[test]
     fn lines_too_long_to_compare_are_not_paired() {
         let long = format!("let value = {};", "word ".repeat(2000));
         let (old, new) = block(&[&long], &[&format!("{long} // more")]);
