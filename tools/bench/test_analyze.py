@@ -982,6 +982,50 @@ class WindowProblems(unittest.TestCase):
         self.assertFalse(any("scroll-01" in p and "window" in p for p in s["problems"]))
 
 
+class FrameStalls(unittest.TestCase):
+    """A scroll run whose window stopped drawing for a second or more in the middle of the run (hidden,
+    covered, another app in front) is active again at the end, so `window_problem` is null, yet its
+    memory samples may have been taken in the stall: the footprint falls while nothing is drawn. The
+    analysis reads the longest frame interval and makes such a result unofficial, naming the run."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "repo-run")
+        self.folder = os.path.join(self.root, "iteration-1", "attempt-2-20261204T120000Z")
+        shutil.copytree(source, self.folder)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def summary(self):
+        return analyze.analyze_folder(self.folder, self.root, write=False)
+
+    def add_frame(self, name, interval):
+        path = os.path.join(self.folder, "runs", name)
+        with open(path) as f:
+            result = json.load(f)
+        result["frame_ms"].append(interval)
+        write_json(path, result)
+
+    def test_a_stall_of_a_second_makes_the_result_unofficial_and_names_the_run_and_the_stall(self):
+        self.add_frame("scroll-01.json", 16599.6)
+        s = self.summary()
+        self.assertFalse(s["official"])
+        found = [p for p in s["problems"] if "scroll-01" in p]
+        self.assertEqual(len(found), 1, s["problems"])
+        self.assertIn("16.6 s", found[0])
+
+    def test_a_frame_under_a_second_is_not_a_stall(self):
+        self.add_frame("scroll-01.json", 999.0)
+        s = self.summary()
+        self.assertTrue(s["official"], s["problems"])
+
+    def test_a_stall_does_not_change_the_gates_it_only_unofficialises(self):
+        self.add_frame("scroll-01.json", 5000.0)
+        self.assertEqual(gate(self.summary(), "memory_growth")["status"], "PASS")
+
+
 class CommitCounts(unittest.TestCase):
     """A gate reads a run only when the run loaded as many commits as the dataset has (machine.json,
     dataset.commits): a result that opened a different repository, or a truncated load, measures
