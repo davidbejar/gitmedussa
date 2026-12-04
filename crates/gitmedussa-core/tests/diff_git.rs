@@ -61,6 +61,8 @@ fn git_diff(
     match options.context {
         Context::Lines(n) => cmd.arg(format!("-U{n}")),
         Context::WholeFile => cmd.arg("-U1000000"),
+        // The same hunks as `-U3`; only the rows between them differ, and Git has no such mode.
+        Context::WholeFileWithHeaders => cmd.arg("-U3"),
     };
     if options.ignore_whitespace {
         cmd.arg("-w");
