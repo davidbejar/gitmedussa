@@ -287,3 +287,26 @@ fn a_waiting_file_dropped_by_a_new_selection_is_freed_off_the_callers_thread() {
         "the dropped file never computed"
     );
 }
+
+#[test]
+fn at_most_four_md5_requests_wait_and_none_without_a_current_file() {
+    let b = blobs("md5-queue");
+    let (w, _rx) = worker(&b);
+    assert_eq!(w.request_md5(b.new), None, "no file request yet");
+    w.shared.hooks.close_read_gate();
+    let file = w.request_file(request(&b, LineCounts::Pending));
+    wait_until("the file thread is held", || {
+        w.shared.hooks.reads_begun() == 1
+    });
+    for n in 0..MD5_QUEUE_MAX {
+        assert_eq!(w.request_md5(b.new), Some(file), "request {n} is taken");
+    }
+    assert_eq!(w.request_md5(b.new), None, "the queue is full");
+    w.supersede();
+    assert_eq!(
+        w.request_md5(b.new),
+        None,
+        "a commit selection closed the file"
+    );
+    w.shared.hooks.open_read_gate();
+}

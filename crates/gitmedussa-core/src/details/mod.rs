@@ -574,8 +574,8 @@ impl DetailsWorker {
 
     /// Asks for the MD5 of a blob of the current file; the answer is one [`FileReply::Md5`]
     /// tagged with the generation returned, which is the current file request's. Nothing is done
-    /// when no file request is current. Returns at once.
-    pub fn request_md5(&self, blob: ObjectId) -> Generation {
+    /// when no file request is current. Returns at once. Stub: always `Some`.
+    pub fn request_md5(&self, blob: ObjectId) -> Option<Generation> {
         let generation = {
             let mut inbox = self.shared.lock();
             let generation = inbox.file_latest;
@@ -585,7 +585,7 @@ impl DetailsWorker {
             generation
         };
         self.shared.file_wake.notify_one();
-        generation
+        Some(generation)
     }
 
     /// The diff is closed: supersedes the file slot (nothing of it is delivered any more), cancels

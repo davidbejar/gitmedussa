@@ -366,7 +366,7 @@ fn the_md5_of_a_blob_is_its_digest_and_a_missing_blob_has_none() {
         w.worker
             .request_file(modified(r.blob(r.c1, "big.txt"), blob, LineCounts::Binary));
     assert!(matches!(w.outcome(generation), DiffOutcome::Binary { .. }));
-    assert_eq!(w.worker.request_md5(blob), generation);
+    assert_eq!(w.worker.request_md5(blob), Some(generation));
     let FileReply::Md5 { blob: got, digest } = w.reply(generation) else {
         panic!("not an md5")
     };
@@ -702,7 +702,10 @@ fn an_md5_belongs_to_its_file_request_and_a_newer_file_drops_it() {
     let file = w.worker.request_file(binary_request(&f.r));
     assert!(matches!(w.outcome(file), DiffOutcome::Binary { .. }));
     f.set_mode("cat-hang-mid-body");
-    assert_eq!(w.worker.request_md5(f.r.blob(f.r.c2, "big.txt")), file);
+    assert_eq!(
+        w.worker.request_md5(f.r.blob(f.r.c2, "big.txt")),
+        Some(file)
+    );
     wait_for_file(&f.heartbeat());
     stalled();
     f.set_mode("pass");
@@ -735,7 +738,7 @@ fn release_closes_the_file_reader_drops_the_slot_and_a_later_request_works_again
     assert_eq!(w.worker.file_generation(), released);
     wait_for_file(&f.bin.join("clean-exit"));
     // Nothing of the file is current: an MD5 request is not taken.
-    w.worker.request_md5(made_up(0x03));
+    assert_eq!(w.worker.request_md5(made_up(0x03)), None);
     assert!(w.quiet_for(300));
 
     let again = w.diff(modified(made_up(0x01), made_up(0x02), text_counts()));
