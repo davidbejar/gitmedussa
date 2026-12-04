@@ -495,6 +495,17 @@ impl ChangedFilesRun {
     }
 }
 
+/// A [`ChangedFiles`] made from the bytes of the two runs, without running `git`: `raw` is the
+/// output of the `--raw` run and `numstat` that of the `--numstat` run (`None`: the list of phase
+/// one, line counts pending). For tests of code that shows changed files (the details panel),
+/// which need lists of every shape (renames, submodules, binary files, thousands of paths) that
+/// would be slow or awkward to make in a repository. Not part of the product's API.
+#[doc(hidden)]
+pub fn changed_files_from_output(raw: &[u8], numstat: Option<&[u8]>) -> Result<ChangedFiles> {
+    let _ = (raw, numstat);
+    Err(Error::malformed_output("test", "not implemented"))
+}
+
 /// Reads `stream` to its end in blocks, feeding each to `feed`.
 fn drain(
     stream: &mut GitStream,
@@ -979,6 +990,36 @@ fn parse_number(text: &[u8]) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    fn raw_record(status: &str, path: &str) -> Vec<u8> {
+        format!(":100644 100644 {} {} {status}\0{path}\0", "a".repeat(40), "b".repeat(40))
+            .into_bytes()
+    }
+
+    #[test]
+    fn a_list_can_be_made_from_the_bytes_of_the_two_runs() {
+        let mut raw = raw_record("M", "src/a.rs");
+        raw.extend(raw_record("A", "b.txt"));
+        let first = changed_files_from_output(&raw, None).unwrap();
+        assert_eq!(first.len(), 2);
+        assert!(!first.counts_known());
+        assert_eq!(first.get(0).unwrap().path(), b"src/a.rs");
+        assert_eq!(first.get(0).unwrap().line_counts(), LineCounts::Pending);
+
+        let last = changed_files_from_output(&raw, Some(b"3\t1\tsrc/a.rs\x00-\t-\tb.txt\x00")).unwrap();
+        assert!(last.counts_known());
+        assert_eq!(
+            last.get(0).unwrap().line_counts(),
+            LineCounts::Text { added: 3, removed: 1 }
+        );
+        assert_eq!(last.get(1).unwrap().line_counts(), LineCounts::Binary);
+        assert!(last.summary().lines_final);
+    }
+
+    #[test]
+    fn output_that_does_not_parse_is_an_error() {
+        assert!(changed_files_from_output(b"garbage", None).is_err());
+    }
+
     use super::*;
 
     fn raw(old: &str, new: &str, status: &str, paths: &[&str]) -> Vec<u8> {
