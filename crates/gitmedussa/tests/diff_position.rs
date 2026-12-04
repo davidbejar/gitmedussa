@@ -7,7 +7,7 @@ mod diff_common;
 use diff_common::*;
 use gitmedussa::{
     BinaryDiff, ChangeStatus, DiffBody, DiffChoices, DiffDocument, DiffEvent, DiffHeader, DiffMode,
-    DiffView, Layout, PaintedKind, PaintedRow, SharedChoices, BOTTOM_PAD, CACHES, CACHE_SLACK,
+    DiffView, Layout, PaintedKind, PaintedRow, SharedChoices, CACHES, CACHE_SLACK,
     FOREGROUND_BUILD_LINES, LINE_H,
 };
 use gitmedussa_core::diff::{Context, DiffOptions};
@@ -321,7 +321,7 @@ fn there_is_room_under_the_last_row_for_the_horizontal_scrollbar(cx: &mut TestAp
     let last = shown.last().unwrap();
     let room = f32::from(body.size.height) - (last.top + last.height);
     assert!(
-        (room - BOTTOM_PAD as f32).abs() < 0.5,
+        (room - 24.).abs() < 0.5,
         "{room} px under the last row"
     );
 }
@@ -343,6 +343,10 @@ fn a_long_path_and_a_long_old_path_never_run_under_the_buttons(cx: &mut TestAppC
             .into_iter()
             .map(|s| bounds(cx, s))
             .collect();
+        // Each path is one line, cut short: it does not wrap into a tall column.
+        assert!(bounds(cx, "diff-path").size.height <= px(30.), "path at {width} px");
+        assert!(bounds(cx, "diff-old-path").size.height <= px(30.), "old path at {width} px");
+        assert!(bounds(cx, "diff-header").size.height <= px(110.), "header at {width} px");
         for name in ["diff-path", "diff-old-path"] {
             let text = bounds(cx, name);
             for button in &buttons {
