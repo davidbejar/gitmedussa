@@ -22,10 +22,18 @@
 //! * [`Edge`] is 6 bytes. A row typically has 1 to 4 edges (about 6 to 24 bytes) and in a wide
 //!   graph tens of pass-through edges; storing every edge of every row would cost 100,000 rows
 //!   times 100 lanes times 6 bytes = 60 MB at 100 lanes, which is too much.
-//! * So the layout is expected to keep a few bytes per row (for example the node lane, 2 bytes,
-//!   plus a flag byte) and recompute a window's edges by replaying from a nearby checkpoint of
-//!   its internal lane state (the iteration 0 probe: 46 KB of checkpoints at 100,000 rows). The layout
-//!   package owns that choice and may refine it as long as it keeps this read shape.
+//! * So the layout keeps a few bytes per row and recomputes a window's edges by replaying from a
+//!   nearby checkpoint of its internal lane state (the iteration 0 probe: 46 KB of checkpoints at
+//!   100,000 rows, one every 1,024 rows).
+//! * Replay has no access to the commit store, so the layout keeps the per-row input replay needs
+//!   itself: the node lane and the lane changes the row makes (which lanes end at the node, which
+//!   lanes open for extra parents, whether the first parent continues). It does not keep a copy of
+//!   the parent ids (24 bytes or more per row). Target: about 4 to 10 bytes per row on average,
+//!   under 1 MB at 100,000 rows, plus the checkpoints. The layout package owns the encoding and may
+//!   refine it as long as it keeps this read shape.
+//! * A window costs one replay from the checkpoint at or before its first row, so a scrollbar jump
+//!   to any position costs the same as a small scroll: at most one checkpoint interval plus the
+//!   visible rows. Keep a window fill well under a millisecond at 100,000 rows.
 //!
 //! [`RowWindow`] itself costs 8 bytes of row header plus 6 bytes per edge.
 
@@ -226,8 +234,10 @@ impl RowWindow {
 /// The incremental lane layout: commits go in one at a time in display order, rows come out for
 /// any window.
 ///
-/// Implemented by the layout package; driven by whoever receives commits from the loader (the
-/// view's model) and read by the view when it paints. It is object safe, so it can sit behind
+/// Implemented by the layout package. Owned by the graph view's model on the main thread, next to
+/// the commit store: the model calls `push_commit` once per commit of each batch that arrives
+/// (see [`LoadEvent`](crate::LoadEvent)), and the view calls `fill_window` for the visible rows
+/// when it paints, on the same thread, with no lock. It is object safe, so it can sit behind
 /// `Box<dyn GraphLayout>`.
 ///
 /// # Input order
@@ -240,15 +250,23 @@ impl RowWindow {
 /// # Contract
 ///
 /// * **Rows never change.** Once a row has been emitted, later pushes do not alter it. The view
-///   may cache and paint it without asking again. (A layout that wants to compact lines using
-///   information from later commits cannot satisfy this and must say so to the maintainer first.)
+///   may cache and paint it without asking again. With children before parents, a row's geometry
+///   depends only on the commits above it, so an online layout can meet this; what it gives up
+///   is look-ahead compaction (moving a line left because of commits further down). A layout
+///   that wants that must say so to the maintainer first.
+/// * **Rows join up.** The set of lanes where lines leave the bottom of row `r` (the `to_lane` of
+///   its [`EdgeKind::Through`] and [`EdgeKind::FromNode`] edges) equals the set of lanes where
+///   lines enter the top of row `r + 1` (the `from_lane` of its `Through` and
+///   [`EdgeKind::ToNode`] edges). Two segments may meet in one lane at a row boundary (a merge
+///   line joining a lane that already waits for the same parent). This is what lets the view
+///   paint each row in isolation.
 /// * **A parent that never arrives** (a shallow clone, or a parent outside the walk) leaves its
 ///   line open down to the last row. Nothing is retracted and nothing fails.
 /// * **Bad input never panics.** A parent that arrived before its child, a duplicated id, or
 ///   a duplicated parent is treated as a new line; the layout stays consistent, the picture may
 ///   be odd.
 /// * **Lanes** stay within [`MAX_LANE`]; see the module documentation.
-pub trait GraphLayout: Send {
+pub trait GraphLayout {
     /// Adds the next commit in display order, with its parents (first parent first). Returns the
     /// row index it got, which equals [`row_count`](GraphLayout::row_count) before the call.
     fn push_commit(&mut self, id: ObjectId, parents: &[ObjectId]) -> RowIndex;
@@ -264,9 +282,8 @@ pub trait GraphLayout: Send {
     ///
     /// Takes `&mut self` on purpose: replaying from a checkpoint needs scratch lane state, and
     /// the layout can keep that in itself and reuse it every frame, with no per-frame allocation
-    /// and no interior mutability. The price is that the owner shares the layout between the
-    /// loading side (`push_commit`) and the view (`fill_window`) behind one lock or on one
-    /// thread; who does that is for the window shell to decide.
+    /// and no interior mutability. Both calls happen on the main thread (see above), so this
+    /// costs nothing.
     fn fill_window(&mut self, range: Range<RowIndex>, out: &mut RowWindow);
 }
 
@@ -419,12 +436,5 @@ mod tests {
         layout.fill_window(5..9, &mut window);
         assert!(window.is_empty());
         assert_eq!(layout.max_width(), 1);
-    }
-
-    #[test]
-    fn a_layout_can_move_to_another_thread() {
-        fn assert_send<T: Send>() {}
-        assert_send::<Box<dyn GraphLayout>>();
-        assert_send::<RowWindow>();
     }
 }
