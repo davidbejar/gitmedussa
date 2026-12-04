@@ -181,6 +181,9 @@ struct Inbox {
     file_open: bool,
     /// Stops the read in flight on the file thread's reader.
     file_cancel: Option<ObjectCancel>,
+    /// The loaded file waiting for the compute thread: at most one (the newest); a newer one
+    /// replaces it and its contents are freed.
+    compute_pending: Option<(Generation, file::ComputeJob)>,
     /// The handle is gone: the thread ends.
     shutdown: bool,
     /// Stops the changed-files run in progress.
@@ -212,6 +215,7 @@ impl Inbox {
         self.file_latest = generation;
         self.file_pending = None;
         self.md5_queue.clear();
+        self.compute_pending = None;
         self.file_open = false;
         if let Some(cancel) = &self.file_cancel {
             cancel.cancel();
@@ -237,6 +241,8 @@ struct Shared {
     wake: Condvar,
     /// Wakes the file thread.
     file_wake: Condvar,
+    /// Wakes the compute thread.
+    compute_wake: Condvar,
 }
 
 impl Shared {
@@ -348,12 +354,14 @@ impl DetailsWorker {
                     md5_queue: VecDeque::new(),
                     file_open: false,
                     file_cancel: None,
+                    compute_pending: None,
                     shutdown: false,
                     run_cancel: None,
                     object_cancel: None,
                 }),
                 wake: Condvar::new(),
                 file_wake: Condvar::new(),
+                compute_wake: Condvar::new(),
                 #[cfg(test)]
                 hooks: TestHooks::default(),
             }),
@@ -501,6 +509,7 @@ impl Drop for DetailsWorker {
             inbox.pending = None;
             inbox.file_pending = None;
             inbox.md5_queue.clear();
+            inbox.compute_pending = None;
             (
                 inbox.run_cancel.take(),
                 inbox.object_cancel.take(),
@@ -509,6 +518,7 @@ impl Drop for DetailsWorker {
         };
         self.shared.wake.notify_all();
         self.shared.file_wake.notify_all();
+        self.shared.compute_wake.notify_all();
         if let Some(file_read) = file_read {
             file_read.cancel();
         }

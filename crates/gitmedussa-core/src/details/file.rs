@@ -425,6 +425,7 @@ pub(super) fn serve_files(shared: Arc<Shared>, source: Arc<RepoSource>, sink: Sh
         reader: None,
         sink,
         alive: true,
+        compute_started: false,
     };
     while worker.alive {
         let next = {
@@ -458,6 +459,43 @@ pub(super) fn serve_files(shared: Arc<Shared>, source: Arc<RepoSource>, sink: Sh
     drop(sink);
 }
 
+/// The compute thread: computes the waiting diff, one at a time, newest first, and sends it if
+/// it is still current. Owns no reader. Ends at shutdown once the compute running returns.
+fn serve_computes(shared: Arc<Shared>, sink: SharedFileSink) {
+    loop {
+        let next = {
+            let mut inbox = shared.lock();
+            loop {
+                if inbox.shutdown {
+                    break None;
+                }
+                if let Some(next) = inbox.compute_pending.take() {
+                    break Some(next);
+                }
+                inbox = shared
+                    .compute_wake
+                    .wait(inbox)
+                    .unwrap_or_else(|e| e.into_inner());
+            }
+        };
+        let Some((generation, job)) = next else {
+            break;
+        };
+        if !shared.is_file_current(generation) {
+            continue; // dropped unrun: its contents are freed here
+        }
+        #[cfg(test)]
+        shared.hooks.before_compute();
+        // A stale result is dropped on arrival by `send_file`, which frees it.
+        let computed = panic::catch_unwind(AssertUnwindSafe(|| compute(job)));
+        if let Ok(outcome) = computed {
+            if !shared.send_file(&sink, generation, FileReply::Diff(outcome)) {
+                break;
+            }
+        }
+    }
+}
+
 struct FileWorker {
     shared: Arc<Shared>,
     source: Arc<RepoSource>,
@@ -465,6 +503,8 @@ struct FileWorker {
     sink: SharedFileSink,
     /// False once the sink refused an event.
     alive: bool,
+    /// The compute thread has been started.
+    compute_started: bool,
 }
 
 impl FileWorker {
@@ -514,16 +554,32 @@ impl FileWorker {
             Err(Error::Cancelled { .. }) => None,
             Err(error) => Some(Loaded::Done(DiffOutcome::Failed(error))),
         };
-        let outcome = match loaded {
-            None => return,
-            Some(Loaded::Done(outcome)) => outcome,
-            Some(Loaded::Compute(job)) => {
-                #[cfg(test)]
-                self.shared.hooks.before_compute();
-                compute(job)
+        match loaded {
+            None => {}
+            Some(Loaded::Done(outcome)) => self.send(generation, FileReply::Diff(outcome)),
+            Some(Loaded::Compute(job)) => self.hand_to_compute(generation, job),
+        }
+    }
+
+    /// Puts a loaded file in the compute slot (replacing, and freeing, one still waiting there)
+    /// and starts the compute thread if it is not running yet.
+    fn hand_to_compute(&mut self, generation: Generation, job: ComputeJob) {
+        let replaced = {
+            let mut inbox = self.shared.lock();
+            if inbox.file_latest != generation || inbox.shutdown {
+                return;
             }
+            inbox.compute_pending.replace((generation, job))
         };
-        self.send(generation, FileReply::Diff(outcome));
+        drop(replaced);
+        if !self.compute_started {
+            let (shared, sink) = (Arc::clone(&self.shared), Arc::clone(&self.sink));
+            let spawned = std::thread::Builder::new()
+                .name("file-diff-compute".into())
+                .spawn(move || serve_computes(shared, sink));
+            self.compute_started = spawned.is_ok();
+        }
+        self.shared.compute_wake.notify_one();
     }
 
     fn md5(&mut self, generation: Generation, blob: ObjectId) {
