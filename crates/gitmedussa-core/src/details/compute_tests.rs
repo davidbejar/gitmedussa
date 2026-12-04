@@ -402,7 +402,7 @@ fn load_anyway_is_refused_past_the_forced_line_bound() {
     };
     let (xs, ys) = (hash("xs.txt", "x\n"), hash("ys.txt", "y\n"));
     let (w, rx) = worker(&b);
-    let mut forced = |old, new| {
+    let forced = |old, new| {
         let file = w.request_file(FileRequest {
             old_blob: Some(old),
             new_blob: Some(new),
