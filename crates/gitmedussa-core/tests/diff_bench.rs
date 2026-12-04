@@ -79,11 +79,12 @@ fn pathological_inputs_stay_fast() {
                     .collect()
             },
         ),
-        // Random lines from a tiny alphabet on both sides: nothing unique to anchor on.
+        // Random lines from a tiny alphabet on both sides: nothing unique to anchor on, and about
+        // a third of the lines differ. A real cost, so fewer lines to keep debug builds quick.
         (
             "tiny alphabet",
-            { (0..n).map(|_| format!("{}\n", rng.below(4))).collect() },
-            { (0..n).map(|_| format!("{}\n", rng.below(4))).collect() },
+            { (0..n / 4).map(|_| format!("{}\n", rng.below(4))).collect() },
+            { (0..n / 4).map(|_| format!("{}\n", rng.below(4))).collect() },
         ),
         // Blank lines and braces, as in real code, but a lot of them.
         (

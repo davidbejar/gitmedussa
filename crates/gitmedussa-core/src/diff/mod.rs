@@ -56,3 +56,20 @@ pub use file::{
     ChangeBlock, Context, DiffOptions, DiffStats, FileDiff, FileStatus, Hunk, HunkHeader, SplitRow,
     UnifiedRow, DEFAULT_CONTEXT_LINES,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_error_message_names_the_size_and_the_limit() {
+        let text = DiffError::InputTooLarge {
+            bytes: 2_000_000_000,
+        }
+        .to_string();
+        assert_eq!(
+            text,
+            "this file is too large to compare (2000000000 bytes; the limit is 1073741824)"
+        );
+    }
+}

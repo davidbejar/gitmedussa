@@ -83,6 +83,19 @@ fn a_change_at_the_start_has_context_only_after() {
     let new = old.replacen("line 1\n", "one\n", 1);
     let d = diff(&old, &new);
     assert_eq!(d.hunks()[0].header().to_string(), "@@ -1,4 +1,4 @@");
+    assert_eq!(d.hunks()[0].old_range(), 0..4);
+    assert_eq!(d.hunks()[0].new_range(), 0..4);
+}
+
+#[test]
+fn a_hunk_names_the_lines_it_covers_in_both_files() {
+    let old = numbered(10);
+    let new = old.replacen("line 5\n", "five\nand more\n", 1);
+    let d = diff(&old, &new);
+    let hunk = &d.hunks()[0];
+    assert_eq!(hunk.old_range(), 1..8);
+    assert_eq!(hunk.new_range(), 1..9);
+    assert_eq!(hunk.header().to_string(), "@@ -2,7 +2,8 @@");
 }
 
 #[test]
