@@ -260,7 +260,9 @@ fn the_checked_out_branch_reaches_the_toolbar_and_the_status_bar(cx: &mut TestAp
     let (view, cx, tx) = open_with_first_load(cx, &starts);
     cx.run_until_parked();
     view.read_with(cx, |main, _| assert_eq!(main.branch_text(), "No branch"));
+    // `whole_load` sends refs of its own (main checked out): replace them.
     let mut events = whole_load(20, 20, true);
+    events.retain(|e| !matches!(e, LoadEvent::RefsKnown(_)));
     events.insert(2, LoadEvent::RefsKnown(vec![branch("release/2", 3, true)]));
     send_all(&tx, events);
     cx.run_until_parked();

@@ -87,14 +87,16 @@ fn show_load(
 
 /// Copies what the load reports to the main view. Idempotent: it may run after every drain.
 fn sync(main: &mut MainView, graph: &Entity<GraphView>, cx: &mut Context<MainView>) {
-    let (count, missing, status) = {
+    let (count, missing, status, head) = {
         let graph = graph.read(cx);
         (
             graph.row_count() as usize,
             graph.commit_graph_missing(),
             graph.load_status().clone(),
+            graph.head_label().map(str::to_string),
         )
     };
+    main.set_branch(head.as_deref(), cx);
     main.set_commits_loaded(count, cx);
     main.set_commit_graph_hint_visible(missing, cx);
     match status {

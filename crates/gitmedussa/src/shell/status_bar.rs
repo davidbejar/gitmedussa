@@ -21,8 +21,13 @@ pub fn status_text(repository_open: bool, count: usize, loading: bool) -> String
     }
 }
 
-/// The status bar. `repository` is the folder (or "No repository"), `status` the commit text.
-pub fn status_bar(repository: SharedString, status: SharedString) -> impl IntoElement {
+/// The status bar. `repository` is the folder (or "No repository"), `branch` what it is on, and
+/// `status` the commit text.
+pub fn status_bar(
+    repository: SharedString,
+    branch: SharedString,
+    status: SharedString,
+) -> impl IntoElement {
     div()
         .debug_selector(|| "status-bar".into())
         .flex()
@@ -39,7 +44,12 @@ pub fn status_bar(repository: SharedString, status: SharedString) -> impl IntoEl
         .text_color(theme::muted())
         .text_size(px(11.5))
         .child(div().min_w_0().truncate().child(repository))
-        .child(dimmed(div().flex_none().child("No branch")))
+        .child(dimmed(
+            div()
+                .debug_selector(|| "status-branch".into())
+                .flex_none()
+                .child(branch),
+        ))
         .child(
             div()
                 .debug_selector(|| "status-commits".into())
