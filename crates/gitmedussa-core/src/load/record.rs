@@ -71,21 +71,128 @@ impl RecordReader {
         &mut self,
         fields: &mut FieldReader<R>,
     ) -> Result<bool, RecordError> {
-        let _ = fields;
-        todo!()
+        const CAPS: [usize; FIELD_COUNT] = [
+            SHORT_CAP,
+            PARENTS_CAP,
+            SHORT_CAP,
+            NAME_CAP,
+            EMAIL_CAP,
+            SUBJECT_CAP,
+        ];
+        self.bytes.clear();
+        self.id = None;
+        let mut cut = [false; FIELD_COUNT];
+        for (i, cap) in CAPS.iter().enumerate() {
+            let outcome = fields.next_field(&mut self.bytes, *cap).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::UnexpectedEof {
+                    RecordError::Truncated
+                } else {
+                    RecordError::Fatal(Error::git_io("git log", &e))
+                }
+            })?;
+            match outcome {
+                Field::Complete { truncated } => {
+                    if let Some(flag) = cut.get_mut(i) {
+                        *flag = truncated;
+                    }
+                    if let Some(end) = self.ends.get_mut(i) {
+                        *end = self.bytes.len();
+                    }
+                }
+                Field::End if i == 0 => return Ok(false),
+                Field::End => return Err(RecordError::Truncated),
+            }
+        }
+        let bad = |what: &str| RecordError::Fatal(Error::malformed_output("git log", what));
+        if cut.iter().take(3).any(|&c| c) {
+            return Err(bad("an id, parent list or date is too long"));
+        }
+        let id = ObjectId::from_hex_bytes(self.field(0))
+            .map_err(|e| RecordError::Fatal(Error::object_id("git log", e)))?;
+        self.parents.clear();
+        let list = self
+            .bytes
+            .get(self.ends[0]..self.ends[1])
+            .unwrap_or_default();
+        for parent in list.split(|&b| b == b' ').filter(|p| !p.is_empty()) {
+            let parent = ObjectId::from_hex_bytes(parent)
+                .map_err(|e| RecordError::Fatal(Error::object_id("git log", e)))?;
+            self.parents.push(parent);
+        }
+        let (time, offset) = parse_raw_date(self.field(2)).ok_or_else(|| bad("a bad date"))?;
+        self.id = Some(id);
+        self.time = time;
+        self.utc_offset_minutes = offset;
+        Ok(true)
+    }
+
+    /// Field `i` of the record just read.
+    fn field(&self, i: usize) -> &[u8] {
+        let start = match i {
+            0 => 0,
+            _ => self.ends.get(i - 1).copied().unwrap_or(0),
+        };
+        let end = self.ends.get(i).copied().unwrap_or(0);
+        self.bytes.get(start..end).unwrap_or_default()
     }
 
     /// The record `read` just returned `Ok(true)` for.
     pub(crate) fn commit(&self) -> Option<RawCommit<'_>> {
-        todo!()
+        Some(RawCommit {
+            id: self.id?,
+            parents: &self.parents,
+            time: self.time,
+            utc_offset_minutes: self.utc_offset_minutes,
+            name: self.field(3),
+            email: self.field(4),
+            subject: self.field(5),
+        })
     }
 }
 
 /// Parses `git log --date=raw` output: `1700000000 +0530`. The time must be a number; a missing or
 /// odd offset is zero; an absurd one is clamped.
 pub(crate) fn parse_raw_date(text: &[u8]) -> Option<(i64, i16)> {
-    let _ = text;
-    todo!()
+    let mut parts = text.split(|&b| b == b' ');
+    let time = parse_i64(parts.next()?)?;
+    let offset = parts.next().map_or(0, parse_offset);
+    Some((time, offset))
+}
+
+/// An integer with an optional minus sign. Too many digits saturate; no digits is `None`.
+fn parse_i64(text: &[u8]) -> Option<i64> {
+    let (negative, digits) = match text.split_first() {
+        Some((b'-', rest)) => (true, rest),
+        _ => (false, text),
+    };
+    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let mut value: i64 = 0;
+    for d in digits {
+        value = value.saturating_mul(10).saturating_add(i64::from(d - b'0'));
+    }
+    Some(if negative { -value } else { value })
+}
+
+/// `+0530` is 330 minutes, `-0800` is -480. Anything else is 0.
+fn parse_offset(text: &[u8]) -> i16 {
+    let (sign, digits) = match text.split_first() {
+        Some((b'+', rest)) => (1, rest),
+        Some((b'-', rest)) => (-1, rest),
+        _ => return 0,
+    };
+    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+        return 0;
+    }
+    let mut hhmm: i64 = 0;
+    for d in digits {
+        hhmm = hhmm.saturating_mul(10).saturating_add(i64::from(d - b'0'));
+        hhmm = hhmm.min(99_999_999);
+    }
+    let minutes = (hhmm / 100).saturating_mul(60) + hhmm % 100;
+    let minutes = minutes.min(i64::from(MAX_OFFSET_MINUTES));
+    i16::try_from(sign * minutes).unwrap_or(0)
 }
 
 #[cfg(test)]
