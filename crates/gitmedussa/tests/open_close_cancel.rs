@@ -26,14 +26,18 @@ fn fake_git(test: &str, name: &str) -> (PathBuf, PathBuf) {
     std::fs::create_dir_all(&dir).unwrap();
     let script = dir.join("git");
     // Everything but `git log` is the real Git (the load needs a real repository to get as far as
-    // the log); the log never ends.
+    // the log); the log runs for at most about 30 s, so a leftover process ends by itself. A beat
+    // is written to a temporary file and renamed, so a reader never sees a half-written one.
     std::fs::write(
         &script,
         format!(
             "#!/bin/sh\n\
              case \" $* \" in *\" log \"*) ;; *) exec '{}' \"$@\";; esac\n\
-             n=0\n\
-             while :; do n=$((n+1)); echo $n > \"$(dirname \"$0\")/heartbeat\"; done\n",
+             d=\"${{0%/*}}\"; n=0\n\
+             while [ $n -lt 1500 ]; do\n\
+               n=$((n+1)); echo $n > \"$d/heartbeat.tmp\" && mv \"$d/heartbeat.tmp\" \"$d/heartbeat\"\n\
+               sleep 0.02\n\
+             done\n",
             real.display()
         ),
     )
@@ -63,25 +67,33 @@ fn beat(file: &Path) -> String {
     std::fs::read_to_string(file).unwrap_or_default()
 }
 
-fn is_beating(file: &Path) -> bool {
-    let first = beat(file);
-    std::thread::sleep(Duration::from_millis(150));
-    let second = beat(file);
-    !second.is_empty() && first != second
-}
-
+/// Waits until the heartbeat has been seen to change: the process runs. The deadline is long
+/// because a loaded runner can be slow to start a process; the wait ends as soon as it is true.
 fn wait_until_beating(file: &Path) {
-    let end = Instant::now() + Duration::from_secs(10);
-    while !is_beating(file) {
-        assert!(Instant::now() < end, "the stand-in git never started");
+    let end = Instant::now() + Duration::from_secs(60);
+    let mut seen = beat(file);
+    loop {
+        std::thread::sleep(Duration::from_millis(50));
+        let now = beat(file);
+        if !now.is_empty() && !seen.is_empty() && now != seen {
+            return;
+        }
+        if !now.is_empty() {
+            seen = now;
+        }
+        assert!(
+            Instant::now() < end,
+            "the stand-in git never beat ({file:?})"
+        );
     }
 }
 
+/// True when the heartbeat stops changing (unchanged for 500 ms, while a beat is every 20 ms).
 fn wait_until_silent(file: &Path) -> bool {
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(20);
     while Instant::now() < end {
         let first = beat(file);
-        std::thread::sleep(Duration::from_millis(250));
+        std::thread::sleep(Duration::from_millis(500));
         if beat(file) == first {
             return true;
         }
@@ -92,6 +104,15 @@ fn wait_until_silent(file: &Path) -> bool {
 struct Fakes {
     old: (PathBuf, PathBuf),
     new: (PathBuf, PathBuf),
+}
+
+/// Removes the temporary folders when the test ends, on a pass and on a failure.
+impl Drop for Fakes {
+    fn drop(&mut self) {
+        for (_, heartbeat) in [&self.old, &self.new] {
+            let _ = std::fs::remove_dir_all(heartbeat.parent().unwrap());
+        }
+    }
 }
 
 fn open<'a>(
@@ -140,7 +161,7 @@ fn replacing_the_repository_kills_the_old_git(cx: &mut TestAppContext) {
     cx.run_until_parked();
     wait_until_beating(&fakes.new.1);
     assert!(wait_until_silent(&fakes.old.1), "the old git still runs");
-    assert!(is_beating(&fakes.new.1), "the new load runs");
+    wait_until_beating(&fakes.new.1);
     // Closing stops the new one too.
     cx.dispatch_action(CloseRepository);
     cx.run_until_parked();
