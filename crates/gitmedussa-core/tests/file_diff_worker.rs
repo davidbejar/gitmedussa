@@ -711,3 +711,57 @@ fn an_md5_belongs_to_its_file_request_and_a_newer_file_drops_it() {
         "the hung stream was stopped"
     );
 }
+
+// ---- release: the diff is closed ---------------------------------------------------------------
+
+#[test]
+fn release_closes_the_file_reader_drops_the_slot_and_a_later_request_works_again() {
+    let f = fake("fd-release", "cat-serve");
+    let w = f.harness();
+    let file = w
+        .worker
+        .request_file(modified(made_up(0x01), made_up(0x02), text_counts()));
+    assert!(matches!(w.outcome(file), DiffOutcome::Text(_)));
+    w.worker.request_md5(made_up(0x03));
+    assert!(matches!(w.reply(file), FileReply::Md5 { .. }));
+    assert!(!f.bin.join("clean-exit").exists());
+
+    let released = w.worker.release_file();
+    assert!(released > file);
+    assert_eq!(w.worker.file_generation(), released);
+    wait_for_file(&f.bin.join("clean-exit"));
+    // Nothing of the file is current: an MD5 request is not taken.
+    w.worker.request_md5(made_up(0x03));
+    assert!(w.quiet_for(300));
+
+    let again = w.diff(modified(made_up(0x01), made_up(0x02), text_counts()));
+    assert!(matches!(again, DiffOutcome::Text(_)));
+}
+
+#[test]
+fn release_cancels_a_large_read_in_flight() {
+    let f = fake("fd-release-hang", "cat-hang-mid-body");
+    let w = f.harness();
+    let request = FileRequest {
+        force: true,
+        ..modified(made_up(0xff), made_up(0xfe), text_counts())
+    };
+    // The sizes come from a first process that hangs once it is asked for content: `cat-hang-
+    // mid-body` hangs the first process on its first found object, so ask for sizes elsewhere.
+    let _ = request;
+    let md5_file = w
+        .worker
+        .request_file(modified(made_up(0x01), made_up(0x01), text_counts()));
+    assert!(matches!(
+        w.outcome(md5_file),
+        DiffOutcome::Unchanged(UnchangedReason::SameBlob)
+    ));
+    w.worker.request_md5(made_up(0xff));
+    wait_for_file(&f.heartbeat());
+    w.worker.release_file();
+    assert!(
+        heartbeat_stops(&f.heartbeat()),
+        "the read in flight was stopped"
+    );
+    assert!(w.quiet_for(300), "nothing of it is delivered");
+}
