@@ -571,6 +571,42 @@ class Datasets(unittest.TestCase):
         self.assertIsNone(summarise(make_folder(self.root, attempt=2), self.root)["dataset"])
 
 
+class PlanNames(unittest.TestCase):
+    """A plan entry may have its own name (for example idle-repo): the result's scenario decides which
+    gate and which figures a launch belongs to, and the plan counts launches by their plan name."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def renamed(self, planned=None, **kwargs):
+        folder = make_folder(self.root, dataset=DATASET, startup_dataset=None, planned=planned, **kwargs)
+        path = os.path.join(folder, "launches.jsonl")
+        with open(path) as f:
+            lines = [json.loads(line) for line in f if line.strip()]
+        for line in lines:
+            if line["scenario"] == "idle":
+                line["scenario"] = "idle-repo"
+        with open(path, "w") as f:
+            for line in lines:
+                f.write(json.dumps(line) + "\n")
+        return folder
+
+    def test_an_idle_launch_with_its_own_plan_name_still_feeds_the_idle_gate(self):
+        folder = self.renamed(planned={"startup": 10, "idle-repo": 3})
+        summary = summarise(folder, self.root)
+        self.assertEqual(gate(summary, "idle_memory")["status"], "PASS")
+        self.assertEqual(summary["figures"]["idle@" + DATASET]["n"], 3)
+        self.assertEqual(summary["problems"], [])
+
+    def test_the_gate_is_not_passed_on_part_of_the_runs_of_its_plan_name(self):
+        folder = self.renamed(planned={"startup": 10, "idle-repo": 5})
+        self.assertEqual(gate(summarise(folder, self.root), "idle_memory")["status"], NOT_YET)
+
+
 class Attempts(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

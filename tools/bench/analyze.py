@@ -138,6 +138,13 @@ def sample(launch, label):
     return None
 
 
+def kind_of(launch):
+    """The scenario a launch measured: the product's own `scenario` field. The launch's `scenario` is
+    its name in the plan, which may be more specific (for example idle-repo)."""
+    result = launch.get("result") or {}
+    return result.get("scenario") or launch.get("scenario")
+
+
 def invalid_reason(launch):
     """Why a launch does not count, or None when it counts."""
     if launch.get("discarded"):
@@ -151,7 +158,7 @@ def invalid_reason(launch):
         return "no result file"
     if result.get("status") != "ok":
         return "result status %s" % result.get("status")
-    if launch.get("scenario") == "idle" and sample(launch, "idle") is None:
+    if kind_of(launch) == "idle" and sample(launch, "idle") is None:
         return "no memory sample"
     return None
 
@@ -163,9 +170,14 @@ def values(runs, key):
     return [r["result"][key] for r in runs if r["result"].get(key) is not None]
 
 
+def runs_named(valid, name):
+    """Valid launches of a plan entry, by the name it has in the plan."""
+    return [r for r in valid if r["scenario"] == name]
+
+
 def runs_of(valid, scenario, dataset=False):
-    """Valid launches of a scenario. With `dataset` true, only those run on the gate dataset."""
-    out = [r for r in valid if r["scenario"] == scenario]
+    """Valid launches that measured a scenario. With `dataset` true, only those run on the gate dataset."""
+    out = [r for r in valid if kind_of(r) == scenario]
     if dataset:
         out = [r for r in out if r["result"].get("dataset") == GATE_DATASET]
     return out
@@ -215,7 +227,7 @@ def idle_figures(runs):
 
 def incomplete(runs, scenario, plan):
     """A reason, when fewer runs are valid than planned: a gate is never passed on part of its runs."""
-    planned = plan.get(scenario, 0)
+    planned = sum(plan.get(name, 0) for name in set(r["scenario"] for r in runs))
     if len(runs) < planned:
         return "only %d of %d planned %s runs are valid" % (len(runs), planned, scenario)
     return None
@@ -350,7 +362,7 @@ def summarise(folder):
 
     problems = []
     for scenario, planned in sorted((machine.get("plan") or {}).items()):
-        got = len(runs_of(valid, scenario))
+        got = len(runs_named(valid, scenario))
         if got < planned:
             problems.append("%s: only %d of %d planned runs are valid" % (scenario, got, planned))
     if machine.get("quick"):
