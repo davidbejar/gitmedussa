@@ -10,6 +10,7 @@ pub mod graph;
 pub mod load;
 pub mod oid;
 pub mod refs;
+pub mod store;
 pub mod version;
 
 pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
@@ -21,6 +22,7 @@ pub use git::{
 pub use graph::{ColorIndex, Edge, EdgeKind, GraphLayout, GraphRow, RowWindow, MAX_LANE};
 pub use oid::{Hex, ObjectId, ParseObjectIdError};
 pub use refs::{GitRef, RefKind};
+pub use store::{CommitBatch, CommitBatchBuilder, CommitTable};
 pub use version::{GitVersion, ParseVersionError};
 
 /// The product name as shown to people. Note the double s.

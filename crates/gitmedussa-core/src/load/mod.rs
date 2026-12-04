@@ -2,3 +2,5 @@
 
 mod fields;
 mod record;
+
+pub(crate) use record::RawCommit;
