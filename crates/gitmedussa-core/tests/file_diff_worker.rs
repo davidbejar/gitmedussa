@@ -621,6 +621,7 @@ fn a_newer_file_request_gets_past_an_older_one_that_hangs() {
     let w = f.harness();
     let older = w.worker.request_file(binary_request(&f.r));
     wait_for_file(&f.heartbeat());
+    stalled();
     f.set_mode("pass");
     let newer = w.worker.request_file(binary_request(&f.r));
     let event = w
@@ -641,6 +642,7 @@ fn a_new_commit_selection_gets_its_details_past_a_hung_file_read_and_supersedes_
     let w = f.harness();
     let file = w.worker.request_file(binary_request(&f.r));
     wait_for_file(&f.heartbeat());
+    stalled();
     f.set_mode("pass");
     let start = std::time::Instant::now();
     let details = w.worker.request(gitmedussa_core::DetailsRequest {
@@ -670,6 +672,7 @@ fn an_md5_stream_in_flight_does_not_hold_up_commit_details_and_is_dropped_with_i
     f.set_mode("cat-hang-mid-body");
     w.worker.request_md5(f.r.blob(f.r.c2, "big.txt"));
     wait_for_file(&f.heartbeat());
+    stalled();
     f.set_mode("pass");
     let details = w.worker.request(gitmedussa_core::DetailsRequest {
         commit: f.r.c2,
@@ -701,6 +704,7 @@ fn an_md5_belongs_to_its_file_request_and_a_newer_file_drops_it() {
     f.set_mode("cat-hang-mid-body");
     assert_eq!(w.worker.request_md5(f.r.blob(f.r.c2, "big.txt")), file);
     wait_for_file(&f.heartbeat());
+    stalled();
     f.set_mode("pass");
     let newer = w.worker.request_file(binary_request(&f.r));
     let event = w.file_within(PROMPT).expect("the newer file is answered");
@@ -759,4 +763,48 @@ fn release_cancels_a_large_read_in_flight() {
         "the read in flight was stopped"
     );
     assert!(w.quiet_for(300), "nothing of it is delivered");
+}
+
+/// Waits until a read that hangs counts as stalled: only then does a newer request cancel it
+/// (a younger read is healthy and left to finish).
+fn stalled() {
+    std::thread::sleep(gitmedussa_core::details::STALLED_READ_AFTER + Duration::from_millis(50));
+}
+
+#[test]
+fn a_burst_of_file_requests_over_small_healthy_reads_starts_no_new_cat_file() {
+    let f = fake("fd-file-burst", "pass");
+    let w = f.harness();
+    let request = modified(
+        f.r.blob(f.r.c1, "a.txt"),
+        f.r.blob(f.r.c2, "a.txt"),
+        LineCounts::Pending,
+    );
+    let first = w.worker.request_file(request.clone());
+    assert!(matches!(w.outcome(first), DiffOutcome::Text(_)));
+    assert_eq!(f.cat_file_runs().len(), 2, "a sizes and a content process");
+    let mut last = 0;
+    for round in 0..4 {
+        for _ in 0..50 {
+            last = w.worker.request_file(request.clone());
+            let start = std::time::Instant::now();
+            while start.elapsed() < Duration::from_micros(50 * (round + 1)) {
+                std::hint::spin_loop();
+            }
+        }
+    }
+    loop {
+        let event = w
+            .files
+            .recv_timeout(WAIT)
+            .expect("the last request is answered");
+        if event.generation == last {
+            break;
+        }
+    }
+    assert_eq!(
+        f.cat_file_runs().len(),
+        2,
+        "no healthy read was killed and restarted"
+    );
 }

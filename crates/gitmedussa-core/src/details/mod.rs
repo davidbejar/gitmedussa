@@ -195,6 +195,9 @@ pub const CACHE_MAX_ENTRIES: usize = 8;
 /// counts, tree index and message text). An answer larger than half of it is not kept.
 pub const CACHE_MAX_BYTES: usize = 2 * 1024 * 1024;
 
+/// How long a read must have been in flight before a newer request cancels it. Stub.
+pub const STALLED_READ_AFTER: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// The most MD5 requests waiting at a time (a binary file view asks for two); more are dropped.
 const MD5_QUEUE_MAX: usize = 4;
 

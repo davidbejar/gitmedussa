@@ -672,6 +672,7 @@ fn a_newer_request_gets_past_a_hung_commit_read() {
     });
     // The first `cat-file` has read the request and will never answer.
     wait_for_file(&s.bin.join("heartbeat"));
+    stalled();
     s.set_mode("pass");
     let start = Instant::now();
     let new = w.worker.request(DetailsRequest {
@@ -757,4 +758,64 @@ fn a_panic_in_the_worker_does_not_leave_later_requests_waiting_forever() {
         matches!(event.reply, DetailsReply::Commit(Err(Error::GitNotFound))),
         "{event:?}"
     );
+}
+
+/// Waits until a read that hangs counts as stalled: only then does a newer request cancel it
+/// (a younger read is healthy and left to finish).
+fn stalled() {
+    std::thread::sleep(gitmedussa_core::details::STALLED_READ_AFTER + Duration::from_millis(50));
+}
+
+#[test]
+fn a_burst_of_requests_over_healthy_reads_starts_no_new_cat_file() {
+    let (s, h) = scripted("pass", b"");
+    // Thirty commits more, so the cache (eight answers) cannot answer the burst.
+    let mut commits = vec![h.c4];
+    for i in 0..30 {
+        git(
+            &s.repo_dir,
+            ["commit", "-q", "--allow-empty", "-m", &format!("e{i}")],
+        );
+        commits.push(rev(&s.repo_dir, "HEAD"));
+    }
+    let w = s.harness();
+    let first = w.worker.request(DetailsRequest {
+        commit: h.c2,
+        first_parent: Some(h.c1),
+    });
+    loop {
+        let event = w.next();
+        if event.generation == first && matches!(event.reply, DetailsReply::FilesFinal(_)) {
+            break;
+        }
+    }
+    let starts = || {
+        std::fs::read_to_string(s.bin.join("runs.txt"))
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.starts_with("cat-file "))
+            .count()
+    };
+    assert_eq!(starts(), 1, "one content process for the first request");
+    let mut last = 0;
+    for round in 0..4 {
+        for pair in commits.windows(2) {
+            last = w.worker.request(DetailsRequest {
+                commit: pair[1],
+                first_parent: Some(pair[0]),
+            });
+            // A little work between two selections, as a held key leaves.
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_micros(50 * (round + 1)) {
+                std::hint::spin_loop();
+            }
+        }
+    }
+    loop {
+        let event = w.next();
+        if event.generation == last && matches!(event.reply, DetailsReply::FilesFinal(_)) {
+            break;
+        }
+    }
+    assert_eq!(starts(), 1, "no healthy read was killed and restarted");
 }
