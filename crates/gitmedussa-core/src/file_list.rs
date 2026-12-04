@@ -42,8 +42,22 @@ impl TreeIndex {
     /// Builds the index for files with these `paths`, in list order.
     pub fn from_paths<'a>(paths: impl ExactSizeIterator<Item = &'a [u8]>) -> TreeIndex {
         let paths: Vec<&[u8]> = paths.collect();
-        let _ = paths;
-        TreeIndex::default()
+        // A stable sort by directory gathers the files of a directory and keeps Git's order
+        // inside it. The root (the empty directory) sorts first.
+        let mut order: Vec<u32> = (0..paths.len() as u32).collect();
+        order.sort_by_key(|&file| folder_of(paths[file as usize]));
+        let mut rows = Vec::with_capacity(order.len() + order.len() / 4);
+        let mut previous: Option<&[u8]> = None;
+        for file in order {
+            let folder = folder_of(paths[file as usize]);
+            if !folder.is_empty() && previous != Some(folder) {
+                rows.push(FOLDER | file);
+            }
+            previous = Some(folder);
+            rows.push(file);
+        }
+        rows.shrink_to_fit();
+        TreeIndex { rows }
     }
 
     /// The number of rows: the files plus one row for every directory that has files.
@@ -77,8 +91,10 @@ impl TreeIndex {
 /// Splits a path into its directory, with the trailing `/` (empty for a file in the root), and
 /// its name.
 pub fn split_path(path: &[u8]) -> (&[u8], &[u8]) {
-    let _ = path;
-    (&[], &[])
+    match path.iter().rposition(|&b| b == b'/') {
+        Some(slash) => path.split_at(slash + 1),
+        None => (&[], path),
+    }
 }
 
 /// The directory of a path without the trailing `/`; empty for a file in the root.
