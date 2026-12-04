@@ -74,8 +74,9 @@ impl CommitView<'_> {
 ///   `&str` it shows into its own small cache of the visible rows; that copy is the view's, not
 ///   the store's.)
 /// * [`commit`](CommitRows::commit) returns `None` for a row that is not loaded (yet).
-/// * [`labels`](CommitRows::labels) returns the refs pointing at that row's commit, sorted by
-///   [`RefKind`](crate::RefKind) and then by name, or an empty slice. The store resolves ref
+/// * [`labels`](CommitRows::labels) returns the refs pointing at that row's commit, in display
+///   order: the checked-out branch first, then by [`RefKind`](crate::RefKind) (a detached `HEAD`,
+///   local branches, remote-tracking branches, tags) and then by name; or an empty slice. The store resolves ref
 ///   targets to rows itself, as batches arrive, from the latest `RefsKnown` event, whichever of the
 ///   two comes first; a ref whose commit has not arrived yet is kept aside, not dropped. It keeps
 ///   no map from every commit id to its row (that would cost several MB at 100,000 commits and
