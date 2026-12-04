@@ -38,6 +38,7 @@ pub fn error_text(error: &Error) -> ErrorText {
         },
         Error::GitIo { .. } => "Git could not be run",
         Error::MalformedOutput { .. } => "gitMedussa could not understand Git",
+        Error::Cancelled { .. } => "The request was cancelled",
     };
     let body = match error {
         Error::GitNotFound => "gitMedussa uses the Git program installed on this computer, and \
@@ -90,6 +91,7 @@ mod tests {
                 &std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied"),
             ),
             Error::malformed_output("git log", "a record has 3 fields"),
+            Error::cancelled("git cat-file --batch"),
         ]
     }
 
