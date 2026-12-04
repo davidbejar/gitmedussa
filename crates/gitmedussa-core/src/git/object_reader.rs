@@ -94,8 +94,10 @@ impl ObjectCancel {
     /// blocked returns at once with [`Error::Cancelled`] (through an [`ObjectStream`], inside the
     /// `io::Error`, see [`ObjectStream`]). The next request starts a fresh process and works.
     ///
-    /// It only touches a request that is in flight (from the request's start until its stream is
-    /// read to the end or dropped). With nothing in flight it does nothing, so a cancel that
+    /// It only touches a request that is in flight: from the moment its process is running and
+    /// the request is about to be written until its stream is read to the end or dropped. A
+    /// cancel during the start-up of a process (15 to 45 ms) is therefore lost, and one job that
+    /// makes several requests in a row needs a stop flag of its own between them. With nothing in flight it does nothing, so a cancel that
     /// arrives a moment late cannot spoil the request that follows. A reply that was already
     /// complete when the cancel arrived is still delivered.
     pub fn cancel(&self) {
@@ -193,7 +195,11 @@ impl ObjectReader {
         }
     }
 
-    /// Reads a whole object into memory, if it is at most `cap` bytes.
+    /// Reads a whole object into memory, if it is at most `cap` bytes. Over the cap nothing is
+    /// read into memory: the answer is [`ObjectRead::TooLarge`] with the kind and size. The
+    /// reply is dropped unread, so if the object is above [`DRAIN_LIMIT`] the content process is
+    /// killed and the next read pays its start-up: ask [`ObjectReader::info`] first when the
+    /// size is likely to be over the cap.
     pub fn read(&mut self, id: ObjectId, cap: u64) -> Result<ObjectRead> {
         let Some(mut stream) = self.open(id)? else {
             return Ok(ObjectRead::Missing);
@@ -214,10 +220,10 @@ impl ObjectReader {
             Mode::Batch => &mut self.batch,
             Mode::Check => &mut self.check,
         };
-        if slot.is_none() {
-            *slot = Some(BatchProcess::start(&self.repo, mode)?);
-        }
-        let process = slot.as_mut().expect("just started");
+        let process = match slot {
+            Some(process) => process,
+            None => slot.insert(BatchProcess::start(&self.repo, mode)?),
+        };
         self.control.begin(process.canceller());
         let header = process
             .send(&id)
@@ -265,10 +271,7 @@ impl ObjectReader {
             return Error::cancelled(label);
         }
         let excerpt = stderr_excerpt(&stderr);
-        let died = status
-            .and_then(|s| s.code())
-            .filter(|&code| code != 0)
-            .or(None);
+        let died = status.and_then(|s| s.code()).filter(|&code| code != 0);
         match error {
             FrameError::Malformed(m) => Error::malformed_output(label, m),
             FrameError::Eof | FrameError::Io(_) if died.is_some() || !excerpt.trim().is_empty() => {
@@ -441,5 +444,63 @@ impl Drop for ObjectReader {
             process.exited_within(deadline.saturating_duration_since(Instant::now()));
         }
         // Dropping a process that has not exited kills its group and reaps it.
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Git;
+
+    /// A killer for a process that does not matter: a real `git --version` stream's canceller.
+    fn a_killer() -> (crate::GitStream, GitCancel) {
+        let git = Git::start(None).expect("tests need git on PATH");
+        let stream = git.command().arg("--version").stream().unwrap();
+        let canceller = stream.canceller();
+        (stream, canceller)
+    }
+
+    fn control() -> Control {
+        Control {
+            inner: Mutex::new(ControlInner {
+                active: None,
+                hit: false,
+            }),
+        }
+    }
+
+    #[test]
+    fn a_cancel_with_nothing_in_flight_does_nothing_and_is_not_remembered() {
+        let control = control();
+        control.cancel();
+        let (_stream, killer) = a_killer();
+        control.begin(killer);
+        assert!(
+            !control.end(),
+            "a cancel before the request must not hit it"
+        );
+    }
+
+    #[test]
+    fn a_cancel_during_a_request_is_reported_once_at_its_end() {
+        let control = control();
+        let (_stream, killer) = a_killer();
+        control.begin(killer);
+        control.cancel();
+        assert!(control.end(), "the request was hit");
+        assert!(!control.end(), "and the next end starts clean");
+        let (_stream2, killer2) = a_killer();
+        control.begin(killer2);
+        assert!(!control.end(), "a request after a cancel is not hit");
+    }
+
+    #[test]
+    fn a_cancel_after_the_end_does_nothing() {
+        let control = control();
+        let (_stream, killer) = a_killer();
+        control.begin(killer);
+        assert!(!control.end());
+        control.cancel();
+        assert!(!control.end());
     }
 }
