@@ -1,0 +1,177 @@
+"""Tests of prepare-dataset.sh, with a fake generator that writes a tiny Git repository.
+
+Run: /usr/bin/python3 -m unittest discover -s tools/bench -p 'test_*.py'
+The real generator (crates/gitmedussa-testrepo) is not used here; it has its own tests.
+"""
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPT = os.path.join(HERE, "prepare-dataset.sh")
+
+# The fake generator: `fake <folder> [--commits N]`. It logs each call, writes N empty commits with
+# fixed dates (so the head is the same every time) and, unless FAKE_NO_GRAPH is set, a commit-graph.
+FAKE = """#!/bin/bash
+echo "$@" >> "$FAKE_LOG"
+[ -n "$FAKE_FAIL" ] && { echo "boom" >&2; mkdir -p "$1"; exit 1; }
+dir=$1; shift
+n=3
+[ "$1" = "--commits" ] && n=$2
+[ -n "$FAKE_EXTRA" ] && n=$((n + FAKE_EXTRA))
+mkdir -p "$dir" && git init -q "$dir" || exit 1
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+i=1
+while [ $i -le $n ]; do
+  export GIT_AUTHOR_DATE="2026-01-01T00:00:0$i+0000" GIT_COMMITTER_DATE="2026-01-01T00:00:0$i+0000"
+  git -C "$dir" commit -q --allow-empty -m "c$i" || exit 1
+  i=$((i + 1))
+done
+[ -z "$FAKE_NO_GRAPH" ] && git -C "$dir" commit-graph write --reachable
+exit 0
+"""
+
+
+@unittest.skipUnless(shutil.which("git") and shutil.which("bash"), "needs git and bash")
+class PrepareDataset(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        self.fake = os.path.join(self.root, "fake-generator.sh")
+        with open(self.fake, "w") as f:
+            f.write(FAKE)
+        os.chmod(self.fake, 0o755)
+        self.log = os.path.join(self.root, "calls.log")
+        self.dir = os.path.join(self.root, "cache", "synthetic-100k")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def calls(self):
+        if not os.path.exists(self.log):
+            return []
+        with open(self.log) as f:
+            return [line.strip() for line in f if line.strip()]
+
+    def run_script(self, *extra, **env):
+        full = dict(os.environ, FAKE_LOG=self.log, **env)
+        proc = subprocess.run(
+            ["/bin/bash", SCRIPT, "--dir", self.dir, "--generator", self.fake, "--commits", "5"] + list(extra),
+            env=full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+        )
+        out = {}
+        for line in proc.stdout.splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                out[key] = value
+        return proc, out
+
+    def head_of(self, path):
+        return subprocess.check_output(["git", "-C", path, "rev-parse", "HEAD"], universal_newlines=True).strip()
+
+    def test_an_absent_dataset_is_generated_and_described_on_stdout(self):
+        proc, out = self.run_script()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(len(self.calls()), 1)
+        self.assertEqual(out["dataset_dir"], self.dir)
+        self.assertEqual(out["dataset_name"], "synthetic-100k")
+        self.assertEqual(out["dataset_commits"], "5")
+        self.assertEqual(out["dataset_head"], self.head_of(self.dir))
+        self.assertEqual(out["dataset_commit_graph"], "true")
+        self.assertEqual(out["dataset_reused"], "false")
+
+    def test_the_generator_works_in_a_fresh_sibling_and_nothing_is_left_beside_the_dataset(self):
+        self.run_script()
+        self.assertEqual(os.listdir(os.path.dirname(self.dir)), ["synthetic-100k"])
+        self.assertNotIn(self.dir, self.calls()[0].split()[0])  # it did not write into the final folder
+
+    def test_a_dataset_with_the_expected_head_is_reused_without_calling_the_generator(self):
+        _, first = self.run_script()
+        proc, out = self.run_script("--expect-head", first["dataset_head"])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(len(self.calls()), 1)
+        self.assertEqual(out["dataset_reused"], "true")
+        self.assertEqual(out["dataset_commits"], "5")
+        self.assertEqual(out["dataset_commit_graph"], "true")
+
+    def test_a_dataset_with_another_head_is_refused_and_left_alone(self):
+        _, first = self.run_script()
+        before = self.head_of(self.dir)
+        proc, _ = self.run_script("--expect-head", "0" * 40)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("head", proc.stderr)
+        self.assertIn("remove", proc.stderr)
+        self.assertEqual(self.head_of(self.dir), before)
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_a_reused_dataset_without_its_commit_graph_is_refused(self):
+        _, first = self.run_script()
+        os.remove(os.path.join(self.dir, ".git", "objects", "info", "commit-graph"))
+        proc, _ = self.run_script("--expect-head", first["dataset_head"])
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("commit-graph", proc.stderr)
+
+    def test_a_generated_head_that_is_not_the_expected_one_is_refused_and_not_kept(self):
+        proc, _ = self.run_script("--expect-head", "1" * 40)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("head", proc.stderr)
+        self.assertFalse(os.path.exists(self.dir))
+        self.assertEqual(os.listdir(os.path.dirname(self.dir)), [])
+
+    def test_a_generator_that_fails_leaves_nothing_behind(self):
+        proc, _ = self.run_script(FAKE_FAIL="1")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertFalse(os.path.exists(self.dir))
+        self.assertEqual(os.listdir(os.path.dirname(self.dir)), [])
+
+    def test_a_generated_dataset_without_a_commit_graph_is_refused_and_not_kept(self):
+        proc, _ = self.run_script(FAKE_NO_GRAPH="1")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("commit-graph", proc.stderr)
+        self.assertFalse(os.path.exists(self.dir))
+
+    def test_an_empty_existing_folder_is_filled(self):
+        os.makedirs(self.dir)
+        proc, out = self.run_script()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(out["dataset_reused"], "false")
+        self.assertEqual(self.head_of(self.dir), out["dataset_head"])
+
+    def test_a_folder_that_is_not_a_repository_is_refused_and_left_alone(self):
+        os.makedirs(self.dir)
+        with open(os.path.join(self.dir, "precious.txt"), "w") as f:
+            f.write("x")
+        proc, _ = self.run_script()
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertTrue(os.path.exists(os.path.join(self.dir, "precious.txt")))
+        self.assertEqual(self.calls(), [])
+
+    def test_the_default_without_commits_is_the_synthetic_100k_with_its_known_head(self):
+        full = dict(os.environ, FAKE_LOG=self.log)
+        proc = subprocess.run(
+            ["/bin/bash", SCRIPT, "--dir", self.dir, "--generator", self.fake],
+            env=full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+        )
+        # The fake makes 3 commits by default, so the known head of the real dataset does not match.
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("8542cb6c07617ff2992d57d6dcbdb2ea58f98612", proc.stderr)
+        # The real dataset is made with no option: the generator is called with the folder only.
+        self.assertEqual(len(self.calls()), 1)
+        self.assertEqual(len(self.calls()[0].split()), 1)
+
+    def test_usage_errors_exit_2(self):
+        proc = subprocess.run(["/bin/bash", SCRIPT, "--frobnicate"], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, universal_newlines=True)
+        self.assertEqual(proc.returncode, 2)
+
+    def test_the_default_cache_folder_is_outside_the_repository_and_named_by_the_dataset(self):
+        proc = subprocess.run(["/bin/bash", SCRIPT, "--print-default-dir"], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, universal_newlines=True, env=dict(os.environ, XDG_CACHE_HOME=self.root))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), os.path.join(self.root, "gitmedussa", "bench", "synthetic-100k"))
+
+
+if __name__ == "__main__":
+    unittest.main()
