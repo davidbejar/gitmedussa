@@ -1008,6 +1008,8 @@ struct HookState {
     read_gate_closed: bool,
     /// File reads that passed their generation check.
     reads_begun: usize,
+    /// Starting the compute thread fails.
+    compute_spawn_fails: bool,
 }
 
 /// Records, when dropped, the name of the thread that dropped it (tests only).
@@ -1058,6 +1060,14 @@ impl TestHooks {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
+    }
+
+    fn compute_spawn_fails(&self) -> bool {
+        self.lock().compute_spawn_fails
+    }
+
+    fn fail_compute_spawn(&self) {
+        self.lock().compute_spawn_fails = true;
     }
 
     fn reads_begun(&self) -> usize {

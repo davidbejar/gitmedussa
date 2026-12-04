@@ -640,10 +640,19 @@ impl FileWorker {
             inbox.compute_pending = Some((generation, job));
         }
         if !self.compute_started {
-            let (shared, sink) = (Arc::clone(&self.shared), Arc::clone(&self.sink));
-            let spawned = std::thread::Builder::new()
-                .name("file-diff-compute".into())
-                .spawn(move || serve_computes(shared, sink));
+            #[cfg(test)]
+            let refused = self.shared.hooks.compute_spawn_fails();
+            #[cfg(not(test))]
+            let refused = false;
+            let spawned = if refused {
+                Err(io::Error::other("refused by the test"))
+            } else {
+                let (shared, sink) = (Arc::clone(&self.shared), Arc::clone(&self.sink));
+                std::thread::Builder::new()
+                    .name("file-diff-compute".into())
+                    .spawn(move || serve_computes(shared, sink))
+                    .map(|_| ())
+            };
             self.compute_started = spawned.is_ok();
         }
         self.shared.compute_wake.notify_one();

@@ -337,3 +337,50 @@ fn the_file_sink_may_call_back_into_the_worker() {
     assert_eq!(event.generation, file);
     assert_eq!(latest, Some(file));
 }
+
+// ---- no compute thread ------------------------------------------------------------------------
+
+fn failed_diff(event: &FileEvent) -> bool {
+    matches!(event.reply, FileReply::Diff(DiffOutcome::Failed(_)))
+}
+
+#[test]
+fn without_a_compute_thread_a_diff_fails_and_nothing_is_held() {
+    let b = blobs("no-spawn");
+    let (w, rx) = worker(&b);
+    w.shared.hooks.fail_compute_spawn();
+    for _ in 0..2 {
+        let file = w.request_file(request(&b, LineCounts::Pending));
+        let event = rx.recv_timeout(Duration::from_secs(10)).expect("an answer");
+        assert_eq!(event.generation, file);
+        assert!(failed_diff(&event), "{event:?}");
+        assert!(w.shared.lock().compute_pending.is_none(), "nothing is held");
+    }
+}
+
+#[test]
+fn after_the_compute_thread_ended_a_diff_fails_and_nothing_is_held() {
+    let b = blobs("compute-ended");
+    let path = b.path.clone();
+    let (tx, rx) = mpsc::channel();
+    // The compute thread's sink refuses: it ends. The file thread's sink still takes events.
+    let w = DetailsWorker::with_file_sink(
+        move || Git::start(None)?.open(&path),
+        |_event| true,
+        move |event| {
+            std::thread::current().name() != Some("file-diff-compute") && tx.send(event).is_ok()
+        },
+    );
+    w.request_file(request(&b, LineCounts::Pending));
+    let deadline = Instant::now() + WAIT;
+    loop {
+        assert!(Instant::now() < deadline, "no diff failed");
+        let file = w.request_file(request(&b, LineCounts::Pending));
+        match rx.recv_timeout(Duration::from_millis(500)) {
+            Ok(event) if event.generation == file && failed_diff(&event) => break,
+            Ok(event) => panic!("{event:?}"),
+            Err(_) => {}
+        }
+    }
+    assert!(w.shared.lock().compute_pending.is_none(), "nothing is held");
+}
