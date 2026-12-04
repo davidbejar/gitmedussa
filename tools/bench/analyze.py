@@ -8,7 +8,7 @@ docs/benchmarks/README.md. The folder holds machine.json, launches.jsonl (one li
 written by bench-mac.sh) and runs/*.json (one result per launch, written by the product).
 
 Writes summary.md and summary.json into the folder, and the results index in the README of the
-results root. A gate that cannot be measured is reported as "NOT MEASURABLE YET" and never as a
+results root. A gate that cannot be measured is reported as "NOT MEASURED" and never as a
 pass. Figures and the comparison are keyed by scenario and dataset (`figure_key`): a result is only
 compared with the same scenario on the same dataset, and results without a dataset (iteration 0)
 compare with each other. Frame timing (`frame_ms` arrays) is summarised and compared, never gated.
@@ -42,7 +42,7 @@ FRAME_MARKS = (8.33, 16.67)
 
 PASS = "PASS"
 FAIL = "FAIL"
-NOT_YET = "NOT MEASURABLE YET"
+NOT_YET = "NOT MEASURED"  # the input of a gate or figure is absent: never a pass
 
 INDEX_START = "<!-- results-index:start -->"
 INDEX_END = "<!-- results-index:end -->"
@@ -327,7 +327,7 @@ def verdict_of(gates):
         return "NOTHING GATED YET"
     if all(s == PASS for s in statuses):
         return "PASS"
-    return "PASS SO FAR (some gates not measurable yet)"
+    return "PASS SO FAR (some gates not measured)"
 
 
 def figures_of(valid):
@@ -385,16 +385,17 @@ def summarise(folder):
     if frames:
         frame_timing = {
             "status": "RECORDED",
-            "reason": "recorded and compared with the previous result, never gated: a clear drop from "
-            "the previous iteration is flagged in the report but does not fail an iteration.",
+            "reason": "recorded and compared with the previous result, never gated. The comparison table "
+            "shows a drop from the previous iteration; nothing flags it automatically, and it does not "
+            "fail an iteration.",
             "figures": frames,
         }
     else:
         frame_timing = {
             "status": NOT_YET,
             "reason": "no result has a frame_ms list (the per-frame intervals of a scroll run). When "
-            "one does, frame timing is recorded and a clear drop from the previous iteration is "
-            "flagged, but it does not fail an iteration.",
+            "one does, frame timing is recorded and compared with the previous result, but it does "
+            "not fail an iteration.",
         }
     return {
         "schema_version": SCHEMA_VERSION,
@@ -595,7 +596,7 @@ def render_markdown(s):
     add("## Frame timing")
     add("")
     if s["frame_timing"]["status"] == NOT_YET:
-        add("Not measurable yet: %s" % s["frame_timing"]["reason"])
+        add("Not measured: %s" % s["frame_timing"]["reason"])
     else:
         add("Recorded, never gated. %s" % s["frame_timing"]["reason"])
         add("")

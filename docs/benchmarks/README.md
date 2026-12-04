@@ -22,18 +22,20 @@ The data is the synthetic 100,000-commit repository, on the maintainer's Mac
 | Memory growth after five minutes of scrolling | under 10% | (footprint at the end - footprint at the start) / footprint at the start. |
 
 A gate is never passed on part of its runs: with fewer valid runs than planned it stays "NOT
-MEASURABLE YET" (a run already over the limit still fails it).
+MEASURED" (a run already over the limit still fails it).
 
-Frame timing is recorded and reported. A clear drop from the previous iteration is flagged, but it
-does not fail an iteration.
+Frame timing is recorded and reported, and compared with the previous result in a table. It never
+fails an iteration. The roadmap says a clear drop is flagged in the report; the analysis only shows
+the change and does not flag it by itself.
 
 Each gate is evaluated only on results with `"dataset": "synthetic-100k"`, and reads one of three
-verdicts: PASS or FAIL with the figure, or "NOT MEASURABLE YET" with the reason when its input is
+verdicts: PASS or FAIL with the figure, or "NOT MEASURED" with the reason when its input is
 absent (no such run, or the run lacks the field or the memory samples). A missing figure is never a
 pass. An iteration passes when no gate fails and all are measured.
 
-**What is measurable today.** The product is an empty window. So the three gates are reported as
-"NOT MEASURABLE YET", with the reason, and are never reported as passed. What is measured and
+**Iteration 0.** The product was an empty window. So the three gates were reported as
+"NOT MEASURED", with the reason, and were never reported as passed (the committed iteration 0 files
+still say "NOT MEASURABLE YET", the label of that time). What is measured and
 recorded is the **empty window to first frame** (not the gate's "first rows") and the idle memory
 of the empty window. These figures are the baseline that later iterations are compared with.
 
@@ -79,7 +81,10 @@ Every figure says what exactly was timed.
   p99 (nearest rank: the smallest value with at least that share of frames at or below it, so it is a
   real frame), the maximum, and the number and share of frames strictly over 8.33 ms and over
   16.67 ms. The Mac display is 120 Hz, so one frame is 8.33 ms and 16.67 ms is two. Frame timing is
-  recorded and compared with the previous result, and never gated.
+  recorded and compared with the previous result, and never gated. **Caveat:** the marks are the
+  literal 8.33 and 16.67, and the writer prints three decimals, so a perfect 120 Hz interval of
+  8.333 counts as over 8.33 ms (a test pins this). Read the percentiles and the count over 16.67 ms;
+  the choice of the marks is an open question.
 - **Warm start**: one discarded launch of the same binary runs first, so the file cache is warm.
   Cold starts (after a reboot) are not measured.
 - **Memory, the gate**: the physical footprint from `/usr/bin/footprint -f bytes --noCategories
