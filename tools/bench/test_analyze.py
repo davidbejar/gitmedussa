@@ -511,7 +511,10 @@ class Datasets(unittest.TestCase):
 
     def test_a_result_with_a_dataset_is_compared_only_with_the_same_scenario_and_dataset(self):
         self.done(label="iteration-0", stamp="20261201T100000Z", dataset=None)
-        self.done(label="iteration-1", stamp="20261202T100000Z", dataset="small", idles=[(10e6, 11e6)] * 3)
+        self.done(
+            label="iteration-1", stamp="20261202T100000Z", dataset="small", startup_dataset=None,
+            idles=[(10e6, 11e6)] * 3,
+        )
         current = self.done(
             label="iteration-2", stamp="20261203T100000Z", dataset=DATASET, startup_dataset=None,
             idles=[(90e6, 91e6)] * 3,
