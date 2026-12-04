@@ -2,12 +2,16 @@
 
 #![warn(missing_docs)]
 
+pub mod commit;
 pub mod error;
 pub mod oid;
+pub mod refs;
 pub mod version;
 
+pub use commit::{CommitView, RowIndex};
 pub use error::{Error, Result, UnsupportedReason};
 pub use oid::{Hex, ObjectId, ParseObjectIdError};
+pub use refs::{GitRef, RefKind};
 pub use version::{GitVersion, ParseVersionError};
 
 /// The product name as shown to people. Note the double s.
