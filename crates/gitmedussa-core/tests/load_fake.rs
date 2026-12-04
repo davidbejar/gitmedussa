@@ -395,8 +395,14 @@ fn cancelling_kills_a_git_that_has_written_nothing() {
 fn a_sink_that_says_stop_stops_the_load_and_kills_git() {
     let (_d, repo, fake) = setup("sinkstop", "replay-hang", &three_records());
     let (tx, rx) = mpsc::channel();
+    let beat = heartbeat(&fake);
     let handle = start_load(&repo, options_with(&fake), move |ev| {
         let stop = matches!(ev, LoadEvent::Commits(_));
+        if stop {
+            // Git must be running and beating before the stop, or a kill that lands before its
+            // first beat would leave no heartbeat to watch.
+            wait_for_file(&beat);
+        }
         let _ = tx.send(stop);
         !stop
     })
@@ -421,6 +427,7 @@ fn dropping_the_handle_cancels_the_load() {
             break;
         }
     }
+    wait_for_file(&heartbeat(&fake));
     drop(handle);
     assert!(heartbeat_stops(&heartbeat(&fake)));
     // The thread ends and drops its sink: the channel closes.
