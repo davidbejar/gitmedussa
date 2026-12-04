@@ -47,6 +47,18 @@ colours! {
     form = 0x22262d;
     /// Destructive text such as "Discard all", `#ff8080`.
     danger = 0xff8080;
+    /// An added file or line, `#4cd964`.
+    added = 0x000000;
+    /// A modified file, `#ff9a3d`.
+    modified = 0x000000;
+    /// A deleted file or removed line, `#ff5d5d`.
+    deleted = 0x000000;
+    /// A renamed file, `#4c8dff`.
+    renamed = 0x000000;
+    /// A parent id that can be clicked, `#8fb3ff`.
+    link = 0x000000;
+    /// The body of a commit message, `#c3c8d1`.
+    body = 0x000000;
     /// Text on a chip filled with a lane colour (the checked-out branch), `#11141a`.
     on_lane = 0x11141a;
 }
@@ -82,6 +94,16 @@ pub const MONO: &str = "Consolas";
 mod tests {
     use super::*;
     use gitmedussa_core::LANE_COLORS;
+
+    #[test]
+    fn the_colours_of_the_commit_details_are_the_mockups() {
+        assert_eq!(added(), rgb(0x4cd964));
+        assert_eq!(modified(), rgb(0xff9a3d));
+        assert_eq!(deleted(), rgb(0xff5d5d));
+        assert_eq!(renamed(), rgb(0x4c8dff));
+        assert_eq!(link(), rgb(0x8fb3ff));
+        assert_eq!(body(), rgb(0xc3c8d1));
+    }
 
     #[test]
     fn the_palette_has_a_colour_for_every_lane_colour_the_layout_uses() {
