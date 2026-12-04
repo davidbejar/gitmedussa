@@ -4,25 +4,82 @@
 /// ago", "3 hours ago", "yesterday", "4 days ago", "last week", "2 weeks ago", "3 months ago",
 /// "2 years ago". A time after `now` (clock skew in the history) reads as "just now".
 pub fn relative_date(now: i64, then: i64) -> String {
-    let _ = (now, then);
-    String::new()
+    const MINUTE: i64 = 60;
+    const HOUR: i64 = 60 * MINUTE;
+    const DAY: i64 = 24 * HOUR;
+    let seconds = now.saturating_sub(then);
+    let days = seconds / DAY;
+    let (count, unit) = match seconds {
+        ..MINUTE => return "just now".to_string(),
+        ..HOUR => (seconds / MINUTE, "minute"),
+        ..DAY => (seconds / HOUR, "hour"),
+        _ if days == 1 => return "yesterday".to_string(),
+        _ if days < 7 => (days, "day"),
+        _ if days < 14 => return "last week".to_string(),
+        _ if days < 30 => (days / 7, "week"),
+        _ if days < 365 => ((days / 30).min(11), "month"),
+        _ => (days / 365, "year"),
+    };
+    if count == 1 {
+        format!("1 {unit} ago")
+    } else {
+        format!("{count} {unit}s ago")
+    }
 }
 
 /// Up to two capital letters for an avatar, from an author name: the first letter of the first and
 /// of the last word, or the first two letters of a single word. Words are cut on whitespace and
 /// letters are found by characters, not bytes. `"?"` when the name has no letter or digit.
 pub fn initials(name: &str) -> String {
-    let _ = name;
-    String::new()
+    // The first letter or digit of a word, in capitals (some letters have a longer capital form:
+    // the first character of it is kept).
+    fn lead(word: &str) -> Option<char> {
+        word.chars()
+            .find(|c| c.is_alphanumeric())
+            .and_then(|c| c.to_uppercase().next())
+    }
+    let mut words = name.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric));
+    let Some(first) = words.next() else {
+        return "?".to_string();
+    };
+    let mut out = String::with_capacity(8);
+    out.extend(lead(first));
+    match words.next_back() {
+        Some(last) => out.extend(lead(last)),
+        None => {
+            // One word: its first two letters.
+            let second = first
+                .chars()
+                .filter(|c| c.is_alphanumeric())
+                .nth(1)
+                .and_then(|c| c.to_uppercase().next());
+            out.extend(second);
+        }
+    }
+    out
 }
 
 /// The avatar colour of an author, `0xRRGGBB`, from a fixed palette: the same text always gives
 /// the same colour. The caller passes the email when there is one (it is the better identity)
 /// and the name otherwise.
 pub fn avatar_color(identity: &str) -> u32 {
-    let _ = identity;
-    0
+    // FNV-1a over the lower-cased bytes: stable across runs and platforms, no allocation.
+    let mut hash: u32 = 0x811c_9dc5;
+    for byte in identity.bytes() {
+        hash ^= u32::from(byte.to_ascii_lowercase());
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    // Mix the high bits down: the low bits of FNV-1a are the weakest.
+    hash ^= hash >> 15;
+    AVATAR_PALETTE[hash as usize % AVATAR_COLORS]
 }
+
+/// The avatar palette: the mockup's six author colours and four more of the same depth, all
+/// dark enough for white initials.
+const AVATAR_PALETTE: [u32; AVATAR_COLORS] = [
+    0x4f46a8, 0x36639f, 0xa63d5f, 0x2b7566, 0x995317, 0x7a4a9e, 0x2f7a8c, 0x8a3f3f, 0x5f7a2e,
+    0x6b5b95,
+];
 
 /// How many colours the avatar palette has.
 pub const AVATAR_COLORS: usize = 10;
