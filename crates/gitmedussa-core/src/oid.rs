@@ -50,6 +50,17 @@ pub struct Hex {
     len: u8,
 }
 
+const DIGITS: &[u8; 16] = b"0123456789abcdef";
+
+fn digit(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
 impl ObjectId {
     /// Wraps 20 raw bytes.
     pub const fn from_bytes(bytes: [u8; OBJECT_ID_LEN]) -> ObjectId {
@@ -68,33 +79,67 @@ impl ObjectId {
 
     /// Parses 40 hex digits given as bytes (the loader reads `git log` output as bytes).
     pub fn from_hex_bytes(text: &[u8]) -> Result<ObjectId, ParseObjectIdError> {
-        let _ = text;
-        todo!()
+        if text.len() == 2 * 32 {
+            return Err(ParseObjectIdError::Sha256Unsupported);
+        }
+        if text.len() != OBJECT_ID_HEX_LEN {
+            return Err(ParseObjectIdError::BadLength(text.len()));
+        }
+        let mut bytes = [0u8; OBJECT_ID_LEN];
+        for (i, pair) in text.chunks_exact(2).enumerate() {
+            let high = digit(pair[0]).ok_or(ParseObjectIdError::BadDigit { position: 2 * i })?;
+            let low = digit(pair[1]).ok_or(ParseObjectIdError::BadDigit {
+                position: 2 * i + 1,
+            })?;
+            bytes[i] = (high << 4) | low;
+        }
+        Ok(ObjectId(bytes))
     }
 
     /// The full 40-digit lower-case hex text.
     pub fn to_hex(&self) -> Hex {
-        todo!()
+        self.short_hex(OBJECT_ID_HEX_LEN)
     }
 
     /// The first `len` hex digits, with `len` clamped to `7..=40`.
     pub fn short_hex(&self, len: usize) -> Hex {
-        let _ = len;
-        todo!()
+        let len = len.clamp(MIN_SHORT_HEX_LEN, OBJECT_ID_HEX_LEN);
+        let mut buf = [0u8; OBJECT_ID_HEX_LEN];
+        for (i, byte) in self.0.iter().enumerate() {
+            buf[2 * i] = DIGITS[usize::from(byte >> 4)];
+            buf[2 * i + 1] = DIGITS[usize::from(byte & 0x0f)];
+        }
+        Hex {
+            buf,
+            len: len as u8,
+        }
     }
 }
 
 impl Hex {
     /// The text.
     pub fn as_str(&self) -> &str {
-        todo!()
+        // The buffer only ever holds ASCII hex digits, so this cannot fail.
+        std::str::from_utf8(&self.buf[..usize::from(self.len)]).unwrap_or_default()
     }
 }
 
 impl fmt::Display for ParseObjectIdError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let _ = f;
-        todo!()
+        match self {
+            ParseObjectIdError::Sha256Unsupported => {
+                f.write_str("SHA-256 object ids (64 hex digits) are not supported")
+            }
+            ParseObjectIdError::BadLength(found) => {
+                write!(f, "an object id has 40 hex digits, found {found}")
+            }
+            ParseObjectIdError::BadDigit { position } => {
+                write!(
+                    f,
+                    "character {position} of the object id is not a hex digit"
+                )
+            }
+        }
     }
 }
 
