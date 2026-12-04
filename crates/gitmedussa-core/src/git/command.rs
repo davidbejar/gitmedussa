@@ -12,7 +12,10 @@ use crate::git::stream::GitStream;
 ///
 /// - `--no-pager`: never start a pager (`core.pager`, `pager.<cmd>`, `GIT_PAGER`, `PAGER`).
 /// - `core.quotePath=false`: paths with non-ASCII characters are printed as they are.
-/// - `color.ui=false`: no colour codes, even if the config says `always`.
+/// - `color.ui=false` and `color.{diff,branch,status,grep,showBranch}=false`: no colour codes,
+///   even if the config says `always`. `color.ui` is only the default for the families, so each
+///   family a read command follows is switched off too (`color.diff` covers `%C(auto)` in log
+///   formats).
 /// - `log.showSignature=false`: `git log` does not verify signatures, which would start the
 ///   program named by `gpg.program` (or `gpg.ssh.program`, `gpg.x509.program`).
 /// - `log.mailmap=false`: names are printed as recorded; a caller that wants the mailmap asks for
@@ -30,6 +33,16 @@ const GLOBAL_ARGS: &[&str] = &[
     "core.quotePath=false",
     "-c",
     "color.ui=false",
+    "-c",
+    "color.diff=false",
+    "-c",
+    "color.branch=false",
+    "-c",
+    "color.status=false",
+    "-c",
+    "color.grep=false",
+    "-c",
+    "color.showBranch=false",
     "-c",
     "log.showSignature=false",
     "-c",
@@ -78,7 +91,8 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// - on Windows, no console window; on all systems, its own process group (macOS) or job object
 ///   (Windows), so that stopping it also stops anything it started.
 ///
-/// Options: `--no-pager`, `-c core.quotePath=false`, `-c color.ui=false`,
+/// Options: `--no-pager`, `-c core.quotePath=false`, `-c color.ui=false` and the same for
+/// `color.diff`, `color.branch`, `color.status`, `color.grep`, `color.showBranch`,
 /// `-c log.showSignature=false`, `-c log.mailmap=false`, `-c i18n.logOutputEncoding=UTF-8`,
 /// `-c core.fsmonitor=`, `-c protocol.allow=never`.
 ///

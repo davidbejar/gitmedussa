@@ -192,8 +192,22 @@ impl GitStream {
             .unwrap_or_default()
     }
 
-    /// Waits for the child without holding the lock, so a cancel can still get in.
+    /// Waits for the child and reaps it. While a [`GitCancel`] exists the lock is not held
+    /// during the wait (it polls, so a cancel can still get in); without one, nobody else can
+    /// reach the child, so it blocks in `wait` and returns the moment `git` exits.
     fn wait(&self) -> Result<ExitStatus> {
+        if Arc::strong_count(&self.shared) == 1 {
+            let mut state = self.shared.lock();
+            if let Some(status) = state.exit {
+                return Ok(status);
+            }
+            let status = state
+                .child
+                .wait()
+                .map_err(|e| Error::git_io(self.label.as_str(), &e))?;
+            state.exit = Some(status);
+            return Ok(status);
+        }
         let mut pause = Duration::from_millis(1);
         loop {
             {

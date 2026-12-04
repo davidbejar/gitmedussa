@@ -224,8 +224,9 @@ fn native_path(bytes: &[u8]) -> PathBuf {
 }
 
 /// When `stderr` is Git's refusal to open a repository owned by someone else, the folder it
-/// tells the user to add to `safe.directory`. Recognises the wording since Git 2.35.2 ("unsafe
-/// repository") and since 2.36 ("detected dubious ownership"); both end with the
+/// tells the user to add to `safe.directory`. Recognises both wordings: "unsafe repository" (Git
+/// 2.35.2 to 2.37, and the backports to 2.30.3 to 2.34.x) and "detected dubious ownership" (Git
+/// 2.38 and newer, checked in `setup.c` at those tags); both end with the
 /// `git config --global --add safe.directory <path>` line, the path shell-quoted when needed.
 fn dubious_ownership_path(stderr: &str) -> Option<PathBuf> {
     if !(stderr.contains("dubious ownership") || stderr.contains("unsafe repository")) {
@@ -282,7 +283,7 @@ mod tests {
 
     #[test]
     fn the_older_wording_is_recognised() {
-        // Git 2.35.2 to 2.35.x.
+        // Git 2.35.2 to 2.37.x (setup.c at v2.35.2, v2.36.0, v2.37.0).
         let stderr = "fatal: unsafe repository ('/srv/repo' is owned by someone else)\n\
                       To add an exception for this directory, call:\n\n\
                       \tgit config --global --add safe.directory /srv/repo\n";

@@ -72,7 +72,7 @@ against the tags).
 | Generation numbers v2 (corrected commit dates) | Faster ordered walks with clock skew | 2.31.0 | soft | RelNotes 2.31.0: "The commit-graph learned to use corrected commit dates instead of the generation number" |
 | `--no-optional-locks` / `GIT_OPTIONAL_LOCKS` | Reads take no locks | 2.15.0 | soft | RelNotes 2.15.0 |
 | `core.fsmonitor` as a boolean | Neutralised with an empty value, which means "off" in every version (a hook path before 2.36, a boolean since) | 2.36.0 | none | `config.c` at v2.31.0 treats an empty value as no hook; merge 439c1e6d5d `jh/builtin-fsmonitor-part2`, first in v2.36.0, made it a boolean |
-| `safe.directory` (dubious ownership refusal) | Recognised and explained | 2.35.2, and backported to 2.30.3, 2.31.2, 2.32.1, 2.33.2, 2.34.2 | soft | RelNotes 2.36.0, "Backward compatibility warts": taught "not to recognise repositories owned by other users" in those maintenance releases |
+| `safe.directory` (refusal of a repository owned by someone else) | Recognised and explained (`Error::DubiousOwnership`) | 2.35.2, backported to 2.30.3, 2.31.2, 2.32.1, 2.33.2, 2.34.2; reworked in 2.30.4 to 2.35.3; worded "detected dubious ownership" from 2.38.0 ("unsafe repository" before) | soft | RelNotes 2.35.2 ("merges up the fixes that appear in v2.30.3, v2.31.2, v2.32.1, v2.33.2 and v2.34.2 to address ... CVE-2022-24765"), RelNotes 2.36.0 (the fixes "common with versions of Git 2.30.4, 2.31.3, 2.32.2, 2.33.3, 2.34.3, and 2.35.3"); `setup.c` at v2.35.2, v2.36.0, v2.37.0 and v2.38.0 for the wording |
 | `GIT_NO_LAZY_FETCH` | A partial clone never fetches during a read | 2.45.0 | soft (`protocol.allow=never` covers older Git) | RelNotes 2.45.0: "git --no-lazy-fetch cmd" ...; merge 2c206fc82a `jc/no-lazy-fetch`, first in v2.45.0 |
 | `protocol.allow` | No transport at all during reads | 2.12.0 | soft | Commit f1762d772e "transport: add protocol policy config option", merge 9d540e9726, first in v2.12.0 |
 | `for-each-ref --format` with `%(HEAD)`, `log -z --format=%H %P %an %ae %at %s` | The loader's ref list and walk | 1.9 and older | hard | RelNotes 1.9.0 (`%(HEAD)`) |
@@ -96,7 +96,7 @@ if those shipped Git-130 (2.30.1); which Xcode shipped which Apple Git tag is no
 this is a likely reading, not a fact. Updating the command line tools fixes it.
 
 **Not covered by a version number.** Git's security fixes are backported to older release lines
-(for example `safe.directory` reached 2.30.3 and 2.31.2), so a version triple cannot say whether
+(for example the `safe.directory` check reached 2.30.3 and 2.31.2), so a version triple cannot say whether
 an installed Git has a given fix; Apple also patches its own builds. gitMedussa does not try to
 judge that; the engine's own protections (see `GitCommand` in `crates/gitmedussa-core`) do not
 depend on it.
