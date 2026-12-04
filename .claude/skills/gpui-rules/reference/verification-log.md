@@ -117,7 +117,7 @@ Classes (a rule can have several):
 | A7 | A |
 | A8 | A, C |
 | A9 | A, B |
-| A10 | A, B |
+| A10 | A, B, E |
 | A11 | A, B, C, D |
 | A12 | A, B, D |
 | I1 | A, B |
@@ -220,3 +220,25 @@ was open, with `check-citations.py` run afterwards. The same method as above, wi
   - **Still missing, left for a later iteration:** the caret that stops blinking when idle.
 - **T6 was reworded** because the decision it pointed at is now recorded in
   `docs/architecture/decisions.md`; the old citation had also stopped resolving.
+
+## Review of the 2026-12-04 rules (iteration 1, package 3)
+
+An independent reviewer re-read all 21 new rules against the pinned source and the probe, and
+recomputed P10 in f32 from `round_half_toward_zero` (edges at `n / s` plus a canvas origin at `N / s`,
+scales 1 to 3: no failure; logical 1 px and 2 px widths as P10 states, and 2.25 varies too). Changes:
+
+- **X8 was wrong.** It said no test API reads back painted quads. `window.painted_quads()` and
+  `painted_underlines()` exist under `test-support` and Zed's own tests use them. Rewritten; P9 and
+  P10 point to it. Paths still cannot be read back with `test-support` alone.
+- **L9 and L13 were misleading.** In `render`, `offset()` is not just last frame's: the wheel handler
+  adds its delta unclamped and notifies, and the clamp comes in the next prepaint. The rules now say to
+  clamp what is read to `-max_offset()..0`, as Zed's scrollbar does.
+- **L11 overstated `capture_pointer`.** It only makes `is_hovered` true for one hitbox until the next
+  mouse up; it routes nothing.
+- **L10** gained the zero guards (no thumb when `max_offset` is zero or the thumb does not fit).
+- **L12** takes time from `cx.background_executor().now()` so the fake clock works in tests.
+- **P10** said only scales 1 and 2 give a constant width; it is every whole-number scale.
+- **S8** says "first draw" rather than "first frame": the draw inside `open_window` is not a present.
+- **O2** notes `run_until_parked()` before `did_prompt_for_paths()` when the code asks inside a task.
+- "Read, never run" was added to the text of P11, P12, O1, O3 and the executor half of A10 (class E
+  added to A10).

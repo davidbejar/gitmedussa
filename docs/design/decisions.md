@@ -60,7 +60,7 @@ Decided in the interview before iteration 1. The roadmap puts these parts into i
 
 | Topic | Decision | Date |
 |---|---|---|
-| Commit order | By date, newest first, like GitKraken. A parent is always below its children. | 2026-12-04 |
+| Commit order | By date, newest first, like GitKraken. | 2026-12-04 |
 | Avatars | An initial or two in a coloured circle, for now. Fetching pictures is decided in a later iteration, and would be off by default. | 2026-12-04 |
 | Opening a repository | With the system folder picker, from a welcome screen, or by a path on the command line. No drag and drop yet. | 2026-12-04 |
 | Iteration 1 window | It draws every part of the Main mockup. A part that does not work yet is shown disabled. | 2026-12-04 |
