@@ -17,6 +17,7 @@ mod choices;
 pub mod format;
 mod glyph;
 pub mod model;
+pub mod rows;
 pub mod text;
 mod tooltip;
 mod view;
