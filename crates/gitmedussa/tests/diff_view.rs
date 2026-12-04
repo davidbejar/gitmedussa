@@ -650,3 +650,114 @@ fn the_horizontal_scrollbar_scrolls_a_wide_diff(cx: &mut TestAppContext) {
     let jumped = view.read_with(cx, |v, _| v.scroll_left());
     assert!(jumped > 0.95 * max, "{jumped} of {max}");
 }
+
+// ---- Review: what a replaced document, a layout switch and a disabled control must do ---------
+
+fn lettered(prefix: &str, n: usize) -> String {
+    (1..=n).map(|i| format!("{prefix} {i}\n")).collect()
+}
+
+#[gpui::test]
+fn a_replaced_document_paints_its_own_text_not_the_cached_text_of_the_one_before(
+    cx: &mut TestAppContext,
+) {
+    // The cache is keyed by (side, line index): without a clear, B would paint A's lines.
+    let a_old = lettered("alpha", 10);
+    let a_new = a_old.replace("alpha 5\n", "alpha five\n");
+    let (view, cx) = open(cx, document(&a_old, &a_new, hunks()));
+    let shown = |view: &gpui::Entity<gitmedussa::DiffView>, cx: &mut gpui::VisualTestContext| {
+        view.read_with(cx, |v, _| {
+            v.painted()
+                .rows
+                .iter()
+                .flat_map(|r| r.texts.iter().flatten().map(|t| t.to_string()))
+                .collect::<Vec<_>>()
+        })
+    };
+    assert!(shown(&view, cx).iter().any(|t| t.starts_with("alpha")));
+    let b_old = lettered("bravo", 10);
+    let b_new = b_old.replace("bravo 5\n", "bravo five\n");
+    view.update(cx, |v, cx| {
+        v.set_document(document(&b_old, &b_new, hunks()), cx)
+    });
+    cx.run_until_parked();
+    let texts = shown(&view, cx);
+    assert!(!texts.is_empty());
+    assert!(
+        texts.iter().all(|t| t.starts_with("bravo")),
+        "painted {texts:?} after the new document"
+    );
+}
+
+#[gpui::test]
+fn switching_the_layout_keeps_the_offset_inside_a_row_in_a_long_change_block(
+    cx: &mut TestAppContext,
+) {
+    // 39 context lines, then 30 removed lines followed by 30 added ones: in the split layout the
+    // two halves of the block share 30 rows.
+    let old = lettered("same", 39) + &lettered("old", 30) + &lettered("tail", 30);
+    let new = lettered("same", 39) + &lettered("new", 30) + &lettered("tail", 30);
+    let (view, cx) = open(cx, document(&old, &new, whole_file()));
+    for (target, expected) in [(39 + 6, 45), (39 + 30 + 6, 45)] {
+        click(cx, "diff-mode-unified");
+        view.update(cx, |v, cx| {
+            v.scroll_to_row(target, cx);
+            v.scroll_by(0., 7., cx);
+        });
+        cx.run_until_parked();
+        let before = view.read_with(cx, |v, _| v.painted().rows[0].clone());
+        assert_eq!(before.top, -7.);
+        click(cx, "diff-mode-split");
+        let after = view.read_with(cx, |v, _| v.painted().rows[0].clone());
+        assert_eq!(after.row, expected, "{before:?} -> {after:?}");
+        assert_eq!(after.top, -7., "the 7 px inside the row are kept: {after:?}");
+    }
+}
+
+#[gpui::test]
+fn a_mode_that_is_not_available_cannot_be_set(cx: &mut TestAppContext) {
+    let (old, new) = one_change();
+    let (view, cx) = open(cx, document(&old, &new, hunks()));
+    let (events, _subscription) = record(cx, &view);
+    assert!(view.read_with(cx, |v, _| v.mode_available(DiffMode::Unified)));
+    assert!(view.read_with(cx, |v, _| v.mode_available(DiffMode::Split)));
+    for mode in [DiffMode::Unified, DiffMode::Split, DiffMode::Inline] {
+        let available = view.read_with(cx, |v, _| v.mode_available(mode));
+        let before = view.read_with(cx, |v, _| v.choices());
+        events.borrow_mut().clear();
+        view.update(cx, |v, cx| v.set_mode(mode, cx));
+        cx.run_until_parked();
+        if !available {
+            assert_eq!(view.read_with(cx, |v, _| v.choices()), before, "{mode:?}");
+            assert!(events.borrow().is_empty(), "{mode:?}: {:?}", events.borrow());
+        }
+    }
+}
+
+fn pointer_cursor_over(cx: &mut gpui::VisualTestContext, selector: &'static str) -> bool {
+    let at = bounds(cx, selector).center();
+    cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    cx.run_until_parked();
+    let state = TestAppContext::update(&cx.cx, |app| app.debug_state());
+    state.to_string().contains("\"cursor_style\":\"PointingHand\"")
+}
+
+#[gpui::test]
+fn a_disabled_control_shows_no_pointer_cursor_and_a_working_one_does(cx: &mut TestAppContext) {
+    let (old, new) = one_change();
+    let (_view, cx) = open(cx, document(&old, &new, hunks()));
+    // The check can see a pointer when there is one.
+    assert!(pointer_cursor_over(cx, "diff-mode-split"));
+    assert!(pointer_cursor_over(cx, "diff-close"));
+    for selector in [
+        "diff-mode-inline",
+        "diff-word-diff",
+        "diff-stage",
+        "diff-discard",
+    ] {
+        assert!(
+            !pointer_cursor_over(cx, selector),
+            "`{selector}` is disabled and must not show a pointer"
+        );
+    }
+}

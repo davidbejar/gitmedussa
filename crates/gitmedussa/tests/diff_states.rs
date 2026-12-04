@@ -208,3 +208,52 @@ fn setting_a_document_for_a_text_diff_after_a_panel_shows_the_rows(cx: &mut Test
     assert!(present(cx, "diff-body"));
     assert!(view.read_with(cx, |v, _| !v.painted().rows.is_empty()));
 }
+
+#[gpui::test]
+fn escape_closes_the_diff_in_every_state(cx: &mut TestAppContext) {
+    let bodies = [
+        DiffBody::Loading,
+        DiffBody::Binary(BinaryDiff {
+            old: side(1, None),
+            new: side(2, None),
+        }),
+        DiffBody::TooLarge(TooLargeDiff {
+            old_size: Some(3 * 1024 * 1024),
+            new_size: None,
+            old_lines: None,
+            new_lines: None,
+            limit: SizeLimit::default(),
+            exceeded: Exceeded::Bytes,
+        }),
+        DiffBody::Submodule(SubmoduleDiff {
+            old: None,
+            new: Some(blob(2)),
+        }),
+        DiffBody::Unchanged(UnchangedReason::Renamed),
+        DiffBody::Error("git said no".into()),
+    ];
+    let (view, cx) = open(cx, with_body(DiffBody::Loading));
+    let (events, _subscription) = record(cx, &view);
+    let mut expected = 0;
+    for body in bodies {
+        view.update(cx, |v, cx| v.set_document(with_body(body.clone()), cx));
+        cx.run_until_parked();
+        focus(cx, &view);
+        cx.simulate_keystrokes("escape");
+        expected += 1;
+        assert_eq!(events.borrow().len(), expected, "{body:?}");
+    }
+    // A text diff with nothing to show, and one with rows.
+    for doc in [
+        document("same\n", "same\n", hunks()),
+        document("a\n", "b\n", hunks()),
+    ] {
+        view.update(cx, |v, cx| v.set_document(doc, cx));
+        cx.run_until_parked();
+        focus(cx, &view);
+        cx.simulate_keystrokes("escape");
+        expected += 1;
+        assert_eq!(events.borrow().len(), expected);
+    }
+    assert!(events.borrow().iter().all(|e| *e == DiffEvent::CloseRequested));
+}

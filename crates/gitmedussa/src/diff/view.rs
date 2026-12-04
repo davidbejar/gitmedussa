@@ -154,11 +154,16 @@ impl DiffView {
         self.choices.get()
     }
 
-    /// Switches the layout between unified and split, keeping the line at the top of the view at
-    /// the top. The inline layout cannot be chosen yet. Emits [`DiffEvent::ModeChanged`].
+    /// Whether `mode` can be chosen. The inline layout waits for the word-level changes.
+    pub fn mode_available(&self, mode: DiffMode) -> bool {
+        mode != DiffMode::Inline
+    }
+
+    /// Switches the layout, keeping the line at the top of the view at the top. A mode that is
+    /// not [available](DiffView::mode_available) cannot be set. Emits [`DiffEvent::ModeChanged`].
     pub fn set_mode(&mut self, mode: DiffMode, cx: &mut Context<Self>) {
         let mut choices = self.choices.get();
-        if mode == DiffMode::Inline || choices.mode == mode {
+        if !self.mode_available(mode) || choices.mode == mode {
             return;
         }
         choices.mode = mode;
