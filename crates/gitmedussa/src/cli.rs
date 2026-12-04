@@ -40,7 +40,10 @@ impl BenchArgs {
     /// given (opened the way a folder on the command line is, so the load starts before GPUI does),
     /// otherwise the welcome screen.
     pub fn start_state(&self) -> StartState {
-        StartState::Welcome
+        match &self.repo {
+            Some(path) => StartState::from_command_line(Some(path.clone())),
+            None => StartState::Welcome,
+        }
     }
 }
 

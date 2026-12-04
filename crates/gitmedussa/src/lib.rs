@@ -34,7 +34,8 @@ pub use main_window::{
 ///   then.
 /// - `--version`: prints the version and returns, without a window.
 /// - `--bench ...`: the same window, measured; see [`cli`] and [`bench`]. The process ends when
-///   the scenario is done.
+///   the scenario is done. With `--repo <folder>` the window opens that folder exactly like a
+///   folder on the command line (the load starts before GPUI does).
 /// - Anything else: an error on stderr and exit code 2, without a window.
 ///
 /// With `GITMEDUSSA_DEBUG` set, a line is printed to stderr when the first frame is presented.
@@ -47,7 +48,7 @@ pub fn run(t0: Instant, args: impl IntoIterator<Item = OsString>) -> ExitCode {
             println!("{}", cli::version_line());
         }
         Ok(Command::Run { path }) => launch(StartState::from_command_line(path), None, t0),
-        Ok(Command::Bench(args)) => launch(StartState::Welcome, Some(args), t0),
+        Ok(Command::Bench(args)) => launch(args.start_state(), Some(args), t0),
         Err(error) => {
             eprintln!("gitmedussa: {error}\n{}", cli::USAGE);
             return ExitCode::from(2);
