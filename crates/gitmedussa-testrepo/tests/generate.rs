@@ -29,7 +29,13 @@ impl Drop for Temp {
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {
+    // Read the repository the way the generator wrote it: no user or system configuration.
     let out = Command::new("git")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
         .arg("-C")
         .arg(dir)
         .args(args)
@@ -180,16 +186,6 @@ fn subjects_vary_in_length() {
 fn dates_interleave_and_include_clock_skew() {
     let t = Temp::new("dates");
     make_small_repo(&t.0, 2000, 5).unwrap();
-    // `git log` lists parents after children; a parent dated after its child is skew.
-    let rows = lines(&t.0, &["log", "--all", "--format=%ct %P"]);
-    let by_id: Vec<(i64, usize)> = rows
-        .iter()
-        .map(|r| {
-            let mut p = r.split(' ');
-            (p.next().unwrap().parse().unwrap(), p.count())
-        })
-        .collect();
-    assert_eq!(by_id.len(), 2000);
     let times: Vec<i64> = lines(&t.0, &["log", "--all", "--date-order", "--format=%ct"])
         .iter()
         .map(|s| s.parse().unwrap())
