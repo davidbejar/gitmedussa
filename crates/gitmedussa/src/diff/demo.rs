@@ -191,7 +191,9 @@ mod tests {
             panic!()
         };
         assert!(text.diff().hunks().len() >= 2);
-        assert!(text.widest_line_bytes() > 300);
+        let mut scan = crate::diff::width::WidthScan::default();
+        scan.advance(text.diff(), text.old(), text.new_bytes(), u32::MAX);
+        assert!(scan.widest() > 300);
         assert!(document.header.stats.is_some());
     }
 

@@ -11,8 +11,12 @@ mod model;
 mod rows;
 mod scroll;
 mod view;
+mod width;
 
-pub use body::{PaintedBody, PaintedKind, PaintedRow};
+pub use body::{
+    MarkKind, PaintedBody, PaintedKind, PaintedMark, PaintedRow, PaintedSticky, BOTTOM_PAD, CACHES,
+    CACHE_SLACK, FOREGROUND_BUILD_HUNKS, FOREGROUND_BUILD_LINES,
+};
 pub use choices::{DiffChoices, DiffMode, SharedChoices};
 pub use demo::{demo_document, demo_name, DEMOS, DEMO_VARIABLE};
 pub use display::{MAX_LINE_BYTES, NO_NEWLINE_MARKER, TAB_WIDTH};

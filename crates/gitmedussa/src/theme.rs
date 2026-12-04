@@ -61,12 +61,22 @@ colours! {
     diff_added = 0x17281e;
     /// The line-number gutter of an added line, `#1b3123`.
     diff_added_gutter = 0x1b3123;
+    /// The background of a changed row of the inline layout, `#1e2129`.
+    diff_changed = 0x1e2129;
+    /// The line-number gutter of a changed row of the inline layout, `#242833`.
+    diff_changed_gutter = 0x242833;
+    /// The marked words of a removed line, `#5a2630`.
+    diff_word_removed = 0x5a2630;
+    /// The marked words of an added line, `#1f4f33`.
+    diff_word_added = 0x1f4f33;
     /// The status mark of a modified file and, in the inline layout, of a changed line, `#ff9a3d`.
     diff_changed_mark = 0xff9a3d;
     /// The mark and the line count of added lines, `#4cd964`.
     diff_added_mark = 0x4cd964;
-    /// The empty side of a split row: the mockup's hatch, in the average of its two stripes.
-    diff_empty = 0x1c1f25;
+    /// The stripes of the empty side of a split row, `#1e2127` (the mockup's hatch).
+    diff_hatch_stripe = 0x1e2127;
+    /// The ground between the stripes of the empty side of a split row, `#1a1d23`.
+    diff_hatch_ground = 0x1a1d23;
     /// The border of an error box, `#5a2630`.
     error_border = 0x5a2630;
 }

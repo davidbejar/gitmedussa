@@ -511,12 +511,7 @@ fn what_is_not_built_yet_is_drawn_but_does_nothing(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, document(&old, &new, hunks()));
     let (events, _subscription) = record(cx, &view);
     let before = view.read_with(cx, |v, _| v.choices());
-    for selector in [
-        "diff-mode-inline",
-        "diff-word-diff",
-        "diff-stage",
-        "diff-discard",
-    ] {
+    for selector in ["diff-stage", "diff-discard"] {
         click(cx, selector);
     }
     assert!(events.borrow().is_empty(), "{:?}", events.borrow());
@@ -718,27 +713,17 @@ fn switching_the_layout_keeps_the_offset_inside_a_row_in_a_long_change_block(
 }
 
 #[gpui::test]
-fn a_mode_that_is_not_available_cannot_be_set(cx: &mut TestAppContext) {
+fn the_inline_layout_can_be_chosen_like_the_others(cx: &mut TestAppContext) {
     let (old, new) = one_change();
     let (view, cx) = open(cx, document(&old, &new, hunks()));
     let (events, _subscription) = record(cx, &view);
-    assert!(view.read_with(cx, |v, _| v.mode_available(DiffMode::Unified)));
-    assert!(view.read_with(cx, |v, _| v.mode_available(DiffMode::Split)));
-    for mode in [DiffMode::Unified, DiffMode::Split, DiffMode::Inline] {
-        let available = view.read_with(cx, |v, _| v.mode_available(mode));
-        let before = view.read_with(cx, |v, _| v.choices());
-        events.borrow_mut().clear();
-        view.update(cx, |v, cx| v.set_mode(mode, cx));
-        cx.run_until_parked();
-        if !available {
-            assert_eq!(view.read_with(cx, |v, _| v.choices()), before, "{mode:?}");
-            assert!(
-                events.borrow().is_empty(),
-                "{mode:?}: {:?}",
-                events.borrow()
-            );
-        }
-    }
+    click(cx, "diff-mode-inline");
+    assert_eq!(view.read_with(cx, |v, _| v.choices().mode), DiffMode::Inline);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.painted().layout),
+        Some(Layout::Inline)
+    );
+    assert_eq!(*events.borrow(), [DiffEvent::ModeChanged(DiffMode::Inline)]);
 }
 
 fn pointer_cursor_over(cx: &mut gpui::VisualTestContext, selector: &'static str) -> bool {
@@ -758,12 +743,7 @@ fn a_disabled_control_shows_no_pointer_cursor_and_a_working_one_does(cx: &mut Te
     // The check can see a pointer when there is one.
     assert!(pointer_cursor_over(cx, "diff-mode-split"));
     assert!(pointer_cursor_over(cx, "diff-close"));
-    for selector in [
-        "diff-mode-inline",
-        "diff-word-diff",
-        "diff-stage",
-        "diff-discard",
-    ] {
+    for selector in ["diff-stage", "diff-discard"] {
         assert!(
             !pointer_cursor_over(cx, selector),
             "`{selector}` is disabled and must not show a pointer"
