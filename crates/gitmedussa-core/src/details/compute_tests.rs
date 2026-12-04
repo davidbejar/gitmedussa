@@ -131,13 +131,15 @@ fn quick_requests_leave_one_compute_running_and_one_waiting() {
     wait_until("the first compute started", || {
         w.shared.hooks.computes() == 1
     });
-    for _ in 0..5 {
-        w.request_file(request(&b, LineCounts::Pending));
-        // Let the file thread load each one before the next comes.
-        std::thread::sleep(Duration::from_millis(50));
+    let waiting = |w: &DetailsWorker| w.shared.lock().compute_pending.as_ref().map(|(g, _)| *g);
+    let mut last = 0;
+    for _ in 0..6 {
+        last = w.request_file(request(&b, LineCounts::Pending));
+        // Loaded by the file thread, the newest waits in the one-place slot while the first
+        // still computes; the one it replaced was freed unrun.
+        wait_until("the newest loaded file waits", || waiting(&w) == Some(last));
+        assert_eq!(w.shared.hooks.computes(), 1, "nothing else started");
     }
-    let last = w.request_file(request(&b, LineCounts::Pending));
-    std::thread::sleep(Duration::from_millis(100));
     w.shared.hooks.open_gate();
     let event = rx.recv_timeout(WAIT).unwrap();
     assert_eq!(event.generation, last, "only the last request is answered");
