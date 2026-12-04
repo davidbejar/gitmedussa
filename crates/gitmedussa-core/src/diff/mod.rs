@@ -3,18 +3,22 @@
 //!
 //! - [`FileDiff`]: the line diff of one file (histogram algorithm), as hunks, change blocks and
 //!   addressable display rows, without copying the text. Options in [`DiffOptions`]: context lines
-//!   or whole file, and ignore whitespace (`git diff -w` semantics; see [`FileDiff`] for the
+//!   or whole file (with or without the hunk headers), and ignore whitespace (`git diff -w` semantics; see [`FileDiff`] for the
 //!   assumption).
 //! - [`is_binary`]: Git's binary rule (a NUL byte in the first 8,000 bytes), on a prefix.
 //! - [`SizeLimit`]: the "too large" limits (20,000 lines or 5 MiB, both sides together) and the
 //!   cheap checks, from sizes alone first.
 //! - [`md5_of_reader`]: a streamed MD5 of any `Read`, in 64 KiB chunks.
 //!
-//! The word-level changes inside changed lines are a later module's job, built on
-//! [`FileDiff::change_blocks`].
+//! - [`word_diff`]: the word-level changes inside one pair of changed lines (byte ranges, plus the
+//!   segment sequence the inline layout shows), with caps; [`FileDiff::pair_block`] says which
+//!   removed line is compared with which added line; [`InlineLayout`] is the inline row layout.
+//!   All of it is computed lazily, per block or per pair, except that the inline layout pairs
+//!   the whole file once when it is built.
 
 mod binary;
 mod file;
+mod inline;
 mod limit;
 mod lines;
 mod md5;
@@ -26,6 +30,7 @@ pub use binary::{is_binary, BINARY_SNIFF_LEN};
 pub use limit::{Exceeded, SizeCheck, SizeLimit, DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES};
 pub use md5::{md5_of_reader, Md5Digest, MD5_CHUNK_BYTES};
 
+pub use inline::{InlineLayout, InlineRow};
 pub use pairing::{
     BlockPairs, LinePair, MAX_PAIRING_BLOCK_LINES, MIN_PAIR_SIMILARITY_PERMILLE, PAIRING_WINDOW,
 };

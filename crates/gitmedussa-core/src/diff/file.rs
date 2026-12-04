@@ -189,7 +189,7 @@ pub enum SplitRow {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+pub(super) enum Kind {
     /// `old` is the hunk index.
     Header,
     Context,
@@ -198,12 +198,12 @@ enum Kind {
 
 /// A run of consecutive rows of one kind. 28 bytes.
 #[derive(Clone, Copy, Debug)]
-struct Segment {
-    kind: Kind,
-    old: u32,
-    new: u32,
-    old_len: u32,
-    new_len: u32,
+pub(super) struct Segment {
+    pub(super) kind: Kind,
+    pub(super) old: u32,
+    pub(super) new: u32,
+    pub(super) old_len: u32,
+    pub(super) new_len: u32,
     /// Row number of the first row in the unified layout, and in the split layout.
     unified: u32,
     split: u32,
@@ -242,8 +242,12 @@ struct Segment {
 /// - **Split**: a header row per hunk; a context line is one row; a change block is
 ///   `max(removed, added)` rows, the i-th removed line next to the i-th added line, the shorter
 ///   side padded.
-/// - **Inline** (changed lines merged in one row) needs the word-level pairing of removed and
-///   added lines, which a later module adds on top of [`FileDiff::change_blocks`].
+/// - **Inline** (a removed line and the added line it is compared with in one row) needs the
+///   pairing of removed and added lines and so has its own row table: see [`super::InlineLayout`].
+///   The word-level changes of a pair are [`FileDiff::word_diff`].
+///
+/// [`FileDiff::set_context`] changes between the context modes (Hunks, Whole file) without
+/// comparing the files again.
 ///
 /// # Lines, endings and bytes
 ///
@@ -359,6 +363,11 @@ impl FileDiff {
         self.segments = layout.segments;
         self.unified_rows = layout.unified_rows;
         self.split_rows = layout.split_rows;
+    }
+
+    /// The row table, for layouts built on top of this one.
+    pub(super) fn segments(&self) -> &[Segment] {
+        &self.segments
     }
 
     /// Whether the diff compares lines ignoring whitespace ([`DiffOptions::ignore_whitespace`]).
