@@ -12,6 +12,17 @@ frozen reference code outside the workspace.
 - `gitmedussa` is the application. It builds the `gitmedussa` program with GPUI and depends on the
   core crate. For now it opens one window, with the native title bar, that shows the product name.
   Closing the last window quits the application on both systems.
+- `gitmedussa-testrepo` is not shipped. It writes a real Git repository with a deterministic
+  synthetic history through `git fast-import`: the `synthetic-100k` dataset of the speed benchmark
+  (100,000 commits, about 400 branches, remote-tracking branches, tags, merges, octopus merges,
+  unmerged branches, non-ASCII authors, clock skew), and small repositories for tests. Other
+  crates use the library as a dev-dependency
+  (`gitmedussa-testrepo = { path = "../gitmedussa-testrepo" }`) and call
+  `gitmedussa_testrepo::make_small_repo(&dir, commits, seed)`, which returns a `Summary` (counts,
+  HEAD id) to assert on; `generate(&dir, &Options { .. })` gives full control, including
+  `commit_graph: false` for the slow-path tests. The folder must be missing or empty; nothing is
+  ever deleted. The same options and seed give the same commit ids on every system. It runs the
+  `git` found on `PATH`, with the user's and the system's Git configuration switched off.
 
 ## Shared types
 
@@ -87,6 +98,18 @@ no console, so these messages are not visible there. A new scenario is a module 
 
 CI also runs `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings`
 on macOS (Apple Silicon), Windows x64 and Windows ARM64. The tip of every branch must pass them.
+
+### The benchmark dataset
+
+```sh
+cargo run --release -p gitmedussa-testrepo -- /path/to/new-empty-folder   # synthetic-100k, about 11 s
+cargo run --release -p gitmedussa-testrepo -- /path/to/folder --commits 5000 --branches 60 --tags 8 --seed 3 --no-commit-graph
+cargo test --release -p gitmedussa-testrepo -- --ignored --nocapture full_synthetic_100k
+```
+
+With no option the binary builds `synthetic-100k` (100000 commits, 400 branches, 40 tags, seed 1,
+commit-graph written) and prints the summary as `key: value` lines, ending with `head` and
+`disk_bytes`. Exit code 2 is a usage error, 1 is a failure (for example a folder that is not empty).
 
 Tests are written first: a commit that adds a failing test comes before the commit that makes it
 pass.
