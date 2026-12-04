@@ -124,6 +124,15 @@ impl ObjectCancel {
 pub struct CancelTicket(u64);
 
 impl ObjectCancel {
+    /// Cancels the request in flight only if its process has been answering it for `after` or
+    /// longer: a request whose process is still starting, or nothing in flight, is left alone
+    /// (and later requests are not refused). True if it cancelled. Stub: always cancels.
+    pub fn cancel_if_stalled(&self, after: Duration) -> bool {
+        let _ = after;
+        self.control.cancel();
+        true
+    }
+
     /// The mark for [`ObjectReader::set_ticket`].
     pub fn ticket(&self) -> CancelTicket {
         CancelTicket(self.control.lock().cancels)
@@ -703,6 +712,48 @@ mod tests {
         assert!(control.starting(None));
         assert!(control.activate(killer2), "the next one is not");
         assert!(!control.end());
+    }
+
+    fn canceller_of(control: &Arc<Control>) -> ObjectCancel {
+        ObjectCancel {
+            control: Arc::clone(control),
+        }
+    }
+
+    #[test]
+    fn a_stalled_cancel_leaves_a_starting_process_and_an_idle_reader_alone() {
+        let control = Arc::new(control());
+        let cancel = canceller_of(&control);
+        let ticket = cancel.ticket();
+        assert!(
+            !cancel.cancel_if_stalled(Duration::ZERO),
+            "nothing in flight"
+        );
+        assert_eq!(cancel.ticket(), ticket, "later requests are not refused");
+        assert!(control.starting(Some(ticket)));
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(
+            !cancel.cancel_if_stalled(Duration::from_millis(10)),
+            "still starting"
+        );
+        let (_stream, killer) = a_killer();
+        assert!(control.activate(killer), "the request goes on");
+        assert!(!control.end());
+    }
+
+    #[test]
+    fn a_stalled_cancel_hits_only_a_request_answered_for_long_enough() {
+        let control = Arc::new(control());
+        let cancel = canceller_of(&control);
+        let (_stream, killer) = a_killer();
+        assert!(control.begin(killer, None));
+        assert!(!cancel.cancel_if_stalled(Duration::from_secs(10)), "young");
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(
+            cancel.cancel_if_stalled(Duration::from_millis(10)),
+            "stalled"
+        );
+        assert!(control.end(), "the request was hit");
     }
 
     #[test]
