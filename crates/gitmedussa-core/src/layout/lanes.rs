@@ -120,30 +120,24 @@ impl LaneLayout {
         self.replay_pos = checkpoint.stream_pos;
     }
 
-    /// Heap bytes that grow with the number of rows: the encoded rows and the checkpoints
-    /// (allocated capacity, not length).
-    pub fn persistent_bytes(&self) -> usize {
-        self.stream.capacity()
-            + self.checkpoints.capacity() * std::mem::size_of::<Checkpoint>()
-            + self.checkpoint_colors.capacity()
-    }
-
-    /// All heap bytes the layout holds (allocated capacity): [`persistent_bytes`] plus the
-    /// working state, which grows with the number of lines open at once, not with rows. The hash
-    /// map's share is an estimate (its entries plus one control byte each).
-    ///
-    /// [`persistent_bytes`]: LaneLayout::persistent_bytes
-    pub fn heap_bytes(&self) -> usize {
+    /// What the layout holds on the heap, in bytes. See [`LayoutMemory`].
+    pub fn memory(&self) -> LayoutMemory {
         let waiting = &self.waiting;
         let map = waiting.heads.capacity() * (std::mem::size_of::<(IdKey, u32)>() + 1);
-        self.persistent_bytes()
-            + map
-            + waiting.next.capacity() * 4
-            + waiting.first_parent.capacity()
-            + self.state.heap_bytes()
-            + self.replay.heap_bytes()
-            + (self.ops.ends.capacity() + self.ops.extras.capacity()) * 4
-            + self.edges.capacity() * std::mem::size_of::<Edge>()
+        let checkpoints = self.checkpoints.capacity() * std::mem::size_of::<Checkpoint>()
+            + self.checkpoint_colors.capacity();
+        LayoutMemory {
+            encoded_rows: self.stream.len(),
+            checkpoints,
+            persistent: self.stream.capacity() + checkpoints,
+            working: map
+                + waiting.next.capacity() * 4
+                + waiting.first_parent.capacity()
+                + self.state.heap_bytes()
+                + self.replay.heap_bytes()
+                + (self.ops.ends.capacity() + self.ops.extras.capacity()) * 4
+                + self.edges.capacity() * std::mem::size_of::<Edge>(),
+        }
     }
 
     /// Works out the lane changes of the next row from the ids: which slots end at the node,
@@ -241,6 +235,23 @@ impl GraphLayout for LaneLayout {
             self.replayed += 1;
         }
     }
+}
+
+/// The heap bytes of a [`LaneLayout`], from [`LaneLayout::memory`]. Allocated capacity unless
+/// said otherwise.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LayoutMemory {
+    /// The encoded lane changes of all rows (length: what the rows really take).
+    pub encoded_rows: usize,
+    /// The checkpoints and their slot colours.
+    pub checkpoints: usize,
+    /// Everything that grows with the number of rows: the encoded rows' allocation plus the
+    /// checkpoints.
+    pub persistent: usize,
+    /// The working state, which grows with the number of lines open at once, not with rows:
+    /// the id index (an estimate for its hash map: entries plus one control byte each), the lane
+    /// state for pushing and for replay, and scratch buffers.
+    pub working: usize,
 }
 
 /// The default distance in rows between two checkpoints. See the module documentation for the
@@ -1221,20 +1232,22 @@ pub(crate) mod tests {
 
     #[test]
     fn the_layout_reports_its_heap_bytes() {
-        let empty = LaneLayout::new();
-        assert_eq!(empty.persistent_bytes(), 0);
+        assert_eq!(LaneLayout::new().memory().persistent, 0);
         let history = random_history(5, 20_000);
         let layout = pushed(LaneLayout::new().with_checkpoint_interval(256), &history);
-        let persistent = layout.persistent_bytes();
+        let memory = layout.memory();
+        assert_eq!(memory.encoded_rows, layout.stream.len());
         assert_eq!(
-            persistent,
-            layout.stream.capacity()
-                + layout.checkpoints.capacity() * std::mem::size_of::<Checkpoint>()
+            memory.checkpoints,
+            layout.checkpoints.capacity() * std::mem::size_of::<Checkpoint>()
                 + layout.checkpoint_colors.capacity()
         );
-        assert!(persistent >= layout.stream.len() + layout.checkpoint_colors.len());
-        assert!(layout.heap_bytes() > persistent);
+        assert_eq!(
+            memory.persistent,
+            layout.stream.capacity() + memory.checkpoints
+        );
+        assert!(memory.working > 0);
         // A few bytes per row, not a copy of the parents (20 bytes or more each).
-        assert!(layout.stream.len() < 20_000 * 6, "{}", layout.stream.len());
+        assert!(memory.encoded_rows < 20_000 * 6, "{memory:?}");
     }
 }
