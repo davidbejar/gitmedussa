@@ -8,6 +8,11 @@ use crate::commit::RowIndex;
 use crate::graph::{ColorIndex, Edge, GraphLayout, RowWindow, MAX_LANE};
 use crate::oid::ObjectId;
 
+/// The number of colour indices the layout uses: it emits `0..LANE_COLORS`. The mockup's palette
+/// has eight lane colours; a view whose palette has at least this many keeps neighbouring lines
+/// apart, as the layout intends.
+pub const LANE_COLORS: u8 = 8;
+
 /// The incremental lane layout of the commit graph. See the [module documentation](super) for
 /// the lane rules and the memory and time figures.
 ///
@@ -887,5 +892,94 @@ pub(crate) mod tests {
                 assert!(e.from_lane <= 2 && e.to_lane <= 2, "{e:?}");
             }
         }
+    }
+
+    /// Lays out the commits and returns the filled window.
+    fn window_of(commits: &[(u32, &[u32])]) -> RowWindow {
+        let mut layout = LaneLayout::new();
+        for (id, parents) in commits {
+            let parents: Vec<ObjectId> = parents.iter().map(|&p| oid(p)).collect();
+            layout.push_commit(oid(*id), &parents);
+        }
+        let mut window = RowWindow::new();
+        layout.fill_window(0..layout.row_count(), &mut window);
+        window
+    }
+
+    /// The colour of every edge in `lane` (either end) and of nodes in it, over all rows.
+    fn colors_in_lane(window: &RowWindow, lane: u16) -> Vec<ColorIndex> {
+        let mut colors = Vec::new();
+        for row in window.iter() {
+            if row.node_lane == lane {
+                colors.push(row.node_color);
+            }
+            for e in row.edges {
+                let ends_here = match e.kind {
+                    EdgeKind::FromNode => e.to_lane == lane,
+                    _ => e.from_lane == lane,
+                };
+                if ends_here {
+                    colors.push(e.color);
+                }
+            }
+        }
+        colors.sort_unstable();
+        colors.dedup();
+        colors
+    }
+
+    #[test]
+    fn a_branch_keeps_one_colour_and_differs_from_its_neighbour() {
+        let w = window_of(&[(5, &[4, 3]), (3, &[2]), (4, &[1]), (2, &[1]), (1, &[])]);
+        let main = colors_in_lane(&w, 0);
+        let feature = colors_in_lane(&w, 1);
+        assert_eq!(main.len(), 1, "{main:?}");
+        assert_eq!(feature.len(), 1, "{feature:?}");
+        assert_ne!(main, feature);
+    }
+
+    #[test]
+    fn side_by_side_tips_get_different_colours_from_their_neighbours() {
+        let tips: Vec<(u32, Vec<u32>)> = (0..20).map(|i| (100 + i, vec![i])).collect();
+        let tips: Vec<(u32, &[u32])> = tips.iter().map(|(c, p)| (*c, &p[..])).collect();
+        let w = window_of(&tips);
+        let last = w.get(19).unwrap();
+        let mut by_lane = vec![None; 20];
+        for e in last.edges {
+            by_lane[e.from_lane as usize] = Some(e.color);
+        }
+        by_lane[last.node_lane as usize] = Some(last.node_color);
+        let colors: Vec<ColorIndex> = by_lane.into_iter().map(Option::unwrap).collect();
+        for pair in colors.windows(2) {
+            assert_ne!(pair[0], pair[1], "{colors:?}");
+        }
+        assert!(colors.iter().all(|&c| c < LANE_COLORS), "{colors:?}");
+    }
+
+    #[test]
+    fn a_reused_lane_gets_a_new_colour() {
+        let w = window_of(&[(30, &[10]), (31, &[10]), (10, &[9]), (32, &[9]), (9, &[])]);
+        let ended = w.get(1).unwrap().node_color;
+        let reused = w.get(3).unwrap();
+        assert_eq!(reused.node_lane, 1);
+        assert_ne!(reused.node_color, ended);
+        assert_ne!(reused.node_color, w.get(2).unwrap().node_color);
+    }
+
+    #[test]
+    fn a_merge_line_in_a_new_lane_differs_from_its_node() {
+        let w = window_of(&[
+            (50, &[40, 41, 42, 43]),
+            (41, &[40]),
+            (42, &[40]),
+            (43, &[40]),
+            (40, &[]),
+        ]);
+        let merge = w.get(0).unwrap();
+        let mut colors: Vec<ColorIndex> = merge.edges.iter().map(|e| e.color).collect();
+        assert_eq!(colors[0], merge.node_color);
+        colors.sort_unstable();
+        colors.dedup();
+        assert_eq!(colors.len(), 4, "{colors:?}");
     }
 }
