@@ -40,6 +40,24 @@ if ($machine -ne $want) { Fail ('PE machine is 0x{0:X}, want 0x{1:X}' -f $machin
 Write-Host ('OK: installed program is {0} (PE machine 0x{1:X})' -f $Arch, $machine)
 Write-Host "OK: installed to $dir, shortcut and uninstall entry present"
 
+# The executable must carry the application icon: an RT_GROUP_ICON resource with ordinal 1, the id
+# GPUI loads for the window and taskbar (gpui_windows load_icon). Looked up in the file itself, so
+# the generic default icon Windows shows for a program without one cannot satisfy it.
+Add-Type -Namespace Native -Name Res -MemberDefinition @'
+[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+public static extern IntPtr LoadLibraryEx(string file, IntPtr h, uint flags);
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern IntPtr FindResource(IntPtr module, IntPtr name, IntPtr type);
+[DllImport("kernel32.dll")]
+public static extern bool FreeLibrary(IntPtr module);
+'@
+$mod = [Native.Res]::LoadLibraryEx($exe, [IntPtr]::Zero, 0x2)  # LOAD_LIBRARY_AS_DATAFILE
+if ($mod -eq [IntPtr]::Zero) { Fail "cannot open $exe to read its resources" }
+$icon = [Native.Res]::FindResource($mod, [IntPtr]1, [IntPtr]14)  # name 1, RT_GROUP_ICON
+[void][Native.Res]::FreeLibrary($mod)
+if ($icon -eq [IntPtr]::Zero) { Fail 'the executable has no embedded icon (RT_GROUP_ICON id 1)' }
+Write-Host 'OK: the executable has an embedded icon (RT_GROUP_ICON id 1)'
+
 # Start the program for a few seconds.
 $env:GITMEDUSSA_DEBUG = '1'
 $err = Join-Path $env:TEMP 'run.err'
