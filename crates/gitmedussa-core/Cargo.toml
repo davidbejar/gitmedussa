@@ -7,6 +7,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# The line diff (histogram algorithm, the one gitoxide uses). Its `unified_diff` printer is not
+# needed: the diff module builds its own hunks and rows.
+imara-diff = { version = "0.2.0", default-features = false }
+# The streamed MD5 of a file. 0.10 is the version the lock file already holds (GPUI links it),
+# so no new crates come with it; 0.11 would add digest 0.11 and its tree.
+md-5 = { version = "0.10.6", default-features = false }
 
 [dev-dependencies]
 gitmedussa-testrepo = { path = "../gitmedussa-testrepo" }

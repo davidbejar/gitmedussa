@@ -3,6 +3,7 @@
 #![warn(missing_docs)]
 
 pub mod commit;
+pub mod diff;
 pub mod error;
 pub mod event;
 pub mod git;
