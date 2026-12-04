@@ -187,25 +187,30 @@ pub(super) fn decide_from_sizes(
     })
 }
 
-/// The most lines of both sides together that "Load anyway" computes. Stub.
+/// The most lines of both sides together that "Load anyway" computes: past it the answer is
+/// [`DiffOutcome::TooLarge`] with `forcible: false`. Above 100,000 lines a side the engine uses
+/// Myers, whose time grows with the number of differences: just below this bound the worst input
+/// measured (`tests/diff_bench.rs`, every line changed) takes about a second on the compute
+/// thread, while a commit selection still drops it at once.
 pub const MAX_FORCED_LINES: u64 = 500_000;
 
 /// The answer from the line count of both sides, read: `None` when the diff is to be computed.
-/// Stub: only the default line limit, only when not forced.
+/// Past [`MAX_FORCED_LINES`] never computed; past the default line limit only when forced.
 pub(super) fn decide_from_lines(
     request: &FileRequest,
     old_size: Option<u64>,
     new_size: Option<u64>,
     lines: u64,
 ) -> Option<DiffOutcome> {
-    (!request.force && SizeLimit::default().check_lines(lines, 0) != SizeCheck::Fits).then_some(
-        DiffOutcome::TooLarge {
-            old_size,
-            new_size,
-            lines: Some(lines),
-            forcible: true,
-        },
-    )
+    let beyond_bound = lines > MAX_FORCED_LINES;
+    let over_limit =
+        !request.force && SizeLimit::default().check_lines(lines, 0) != SizeCheck::Fits;
+    (beyond_bound || over_limit).then_some(DiffOutcome::TooLarge {
+        old_size,
+        new_size,
+        lines: Some(lines),
+        forcible: !beyond_bound,
+    })
 }
 
 /// The answers that need no `git` at all: a submodule entry, and the same blob on both sides.
@@ -326,12 +331,11 @@ fn load_inner(
         }
     }
     let [old_data, new_data] = contents;
-    if !request.force {
-        let lines =
-            old_data.as_deref().map_or(0, count_lines) + new_data.as_deref().map_or(0, count_lines);
-        if let Some(outcome) = decide_from_lines(request, old_size, new_size, lines) {
-            return Ok(Some(Loaded::Done(outcome)));
-        }
+    // Counted even when forced (a pass at memory speed), for the bound of "Load anyway".
+    let lines =
+        old_data.as_deref().map_or(0, count_lines) + new_data.as_deref().map_or(0, count_lines);
+    if let Some(outcome) = decide_from_lines(request, old_size, new_size, lines) {
+        return Ok(Some(Loaded::Done(outcome)));
     }
     Ok(Some(Loaded::Compute(ComputeJob {
         old: old_data,
