@@ -2,7 +2,9 @@
 //! it is in. Plain data: the view runs no `git`, reads no file and computes no diff.
 
 use super::display::MAX_LINE_BYTES;
-use gitmedussa_core::diff::{DiffOptions, DiffStats, Exceeded, FileDiff, Md5Digest, SizeLimit};
+use gitmedussa_core::diff::{
+    DiffError, DiffOptions, DiffStats, Exceeded, FileDiff, Md5Digest, SizeLimit,
+};
 use gitmedussa_core::ObjectId;
 use gpui::SharedString;
 use std::sync::Arc;
@@ -125,6 +127,23 @@ impl TextDiff {
             options,
             widest: widest.min(MAX_LINE_BYTES) as u32,
         }
+    }
+
+    /// Diffs `old` against `new` with `options` and keeps both. For the pipeline (which would do
+    /// it on a background thread) and for tests; `old` and `new` are `None` for a side that does
+    /// not exist.
+    pub fn compute(
+        old: Option<Vec<u8>>,
+        new: Option<Vec<u8>>,
+        options: DiffOptions,
+    ) -> Result<TextDiff, DiffError> {
+        let diff = FileDiff::compute(old.as_deref(), new.as_deref(), options)?;
+        Ok(TextDiff::new(
+            Arc::new(old.unwrap_or_default()),
+            Arc::new(new.unwrap_or_default()),
+            Arc::new(diff),
+            options,
+        ))
     }
 
     /// The old file's bytes.

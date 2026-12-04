@@ -15,6 +15,12 @@ use std::ffi::OsString;
 use std::process::ExitCode;
 use std::time::Instant;
 
+pub use diff::{
+    bind_diff_keys, BinaryDiff, BinarySide, ChangeStatus, DiffBody, DiffChoices, DiffDocument,
+    DiffEvent, DiffHeader, DiffMode, DiffView, Layout, Md5State, PaintedBody, PaintedKind,
+    PaintedRow, SharedChoices, Side, SubmoduleDiff, TextDiff, TooLargeDiff, UnchangedReason,
+    HEADER_H, HUNK_GAP, LINE_H, MAX_LINE_BYTES, NO_NEWLINE_MARKER, TAB_WIDTH,
+};
 pub use graph::{
     bind_keys as bind_graph_keys, open_main_window_with_loader, open_main_window_with_options,
     real_loader, GraphEvent, GraphView, LoadStatus, PaintedRows, Selection, Session, StartLoad,
