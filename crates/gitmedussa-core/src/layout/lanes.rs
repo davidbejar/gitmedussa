@@ -289,34 +289,36 @@ fn apply(
     let node = ops.node;
     let lane = |slot: u32| fold(slot, max_lane);
     let width_before = state.len();
-    if let Some(edges) = emit.as_deref_mut() {
-        for slot in 0..width_before {
-            if !state.is_free(slot)
-                && !(ops.node_waited && slot == node)
-                && !ops.ends.contains(&slot)
-            {
-                let color = state.color(slot);
-                edges.push(Edge::through(lane(slot), lane(slot), color));
-            }
-        }
-        if ops.node_waited {
-            edges.push(Edge::to_node(lane(node), lane(node), state.color(node)));
-        }
-        for &slot in &ops.ends {
-            edges.push(Edge::to_node(lane(slot), lane(node), state.color(slot)));
-        }
-    }
     // A node in a waiting line takes the line's colour; a branch tip gets a new one.
     let color = if ops.node_waited {
         state.color(node)
     } else {
         state.pick_color(node, None)
     };
+    // The lines ending at the node free their slots (a free slot keeps its colour bits).
     if ops.node_waited {
         state.release(node);
     }
     for &slot in &ops.ends {
         state.release(slot);
+    }
+    if let Some(edges) = emit.as_deref_mut() {
+        // The lines that pass by are now exactly the occupied slots. This loop is most of a
+        // window fill's time, so it is branch-free: it writes every slot and keeps the occupied.
+        let start = edges.len();
+        edges.resize(start + state.colors.len(), Edge::through(0, 0, 0));
+        let mut kept = start;
+        for (slot, &c) in (0u32..).zip(&state.colors) {
+            edges[kept] = Edge::through(lane(slot), lane(slot), c);
+            kept += usize::from(c & FREE == 0);
+        }
+        edges.truncate(kept);
+        if ops.node_waited {
+            edges.push(Edge::to_node(lane(node), lane(node), color));
+        }
+        for &slot in &ops.ends {
+            edges.push(Edge::to_node(lane(slot), lane(node), state.color(slot)));
+        }
     }
     if ops.continues {
         state.occupy(node, color);
