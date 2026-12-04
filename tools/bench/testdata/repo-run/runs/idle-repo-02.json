@@ -9,5 +9,12 @@
   "since_launch_ms": 190.0,
   "main_start_after_launch_ms": 10.0,
   "refresh_hz": 120.0,
-  "idle_seconds": 30
+  "first_rows_since_launch_ms": 190.0,
+  "first_rows_ms": 180.0,
+  "load_finished_ms": 630.0,
+  "idle_seconds": 30,
+  "window_width": 1280.0,
+  "window_height": 800.0,
+  "scale_factor": 2.0,
+  "window_active": true
 }

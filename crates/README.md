@@ -413,15 +413,54 @@ are in [docs/benchmarks/README.md](../docs/benchmarks/README.md).
   benchmark compares by (the folder is never written to a result). The dataset name is letters,
   digits, `.`, `_` and `-`. `startup` takes neither; `idle` takes them optionally; the scenarios
   `first-rows --out <file> --repo <folder> --dataset <name>` and `scroll --seconds <n> --out <file>
-  --repo <folder> --dataset <name>` need them. These repository runs are slots until the graph view
-  lands: the parser refuses a run with `--repo` (exit code 2, "not available until the graph view
-  lands"), because an empty window labelled with a dataset name would pass the memory gate. The
-  welcome-frame runs without a folder keep their names and behaviour, so iteration 0 figures stay
-  comparable.
+  --repo <folder> --dataset <name>` need them. The welcome-frame runs without a folder keep their
+  names and behaviour, so iteration 0 figures stay comparable.
+
+**Repository runs.** With `--repo` the window opens that folder exactly like a folder on the
+command line: `run` turns the arguments into a start state (`BenchArgs::start_state`) and `launch`
+starts the commit loader before GPUI does, so the first frame already holds the first rows. All
+three repository scenarios (`bench/repo.rs`) go through one gateway. It checks that the window shows
+the repository of the run, and arms three things: the first presented frame, the first presented
+frame with a commit row (`GraphView::on_first_rows_presented`) and the end of the load (an
+observation of the graph view, dropped when the load ends). The scenario starts when all three are in.
+A scenario ends in one place, `finish_ok`, which checks the window and the load again (repository
+shown, no error in its place, load `Finished`, rows equal to the total, at least one commit) before
+it writes an `ok` result with `commits`, the window size, the scale factor and whether the window was
+active. So a result with a dataset name is never `ok` for a welcome screen, another folder, a failed,
+stopped or unfinished load: those end with status `load-failed` or `repository-not-open` and exit
+code 6, or `timeout` and exit code 3 (no first rows in 45 s, no end of the load in 45 s, no end of
+the scroll in `--seconds` plus 30 s). The messages of those results are fixed text; a Git error is
+never copied, because it can name the folder.
+
+- `first-rows` writes its result when the load has finished. `first_rows_since_launch_ms` is the
+  launcher's clock at the end of the first frame with commit rows (the gate's figure),
+  `first_rows_ms` the same moment on the process clock, `first_frame_ms` the first frame (which
+  already shows rows when the first batch of the load arrived before the window opened), and
+  `load_finished_ms` the moment the load was seen finished.
+- `idle` with `--repo` counts its `--seconds` from the moment the rows have been presented and the
+  load has finished; the script's footprint sample is taken from outside, at 25 s after launch.
+- `scroll --seconds n` starts when the load has finished and drives the list for `n` seconds with
+  a fixed pattern (`bench/pattern.rs`, a function of the time and the row count, so it does not depend
+  on the display's frame rate): a cycle of 57 s with steady scrolling down (900 to 2,400 px/s) and up
+  (2,400 px/s), three flings of 36,000 to 48,000 px/s that slow down
+  with a time constant of 0.2 s, two jumps (`scroll_to_row`) to other places in the history (the
+  middle, near the end, the top, ... in turn) and a pause. One step is made per frame, by re-arming
+  `Window::on_next_frame` (GPUI boxes one closure per request: the only allocation of the run). The
+  interval between two frame callbacks is stored in a frame log made and written to before the first
+  frame (`bench/frames.rs`, 240 frames per second of room, `frames_dropped` counts what did not fit),
+  and written as `frame_ms`. The run ends on the first frame at or after `n` seconds. The memory
+  samples of the growth gate are the script's, from outside; the product does not read its own
+  footprint.
+
+The window is the one the product opens: 1,280 by 800 logical pixels, which is also the size the
+result records (`window_width`, `window_height`, `scale_factor`). A bench run does not resize it. The
+bench cannot pass its own window options: GPUI caps an inactive window at about 30 frames per second
+(`inactive_frame_interval`, GPUI rules A9), and the result records `window_active` so that a run
+measured while the window was not the active one can be told.
 
 If no frame is presented within 30 s (screen locked), the result has status `timeout` and the exit
-code is 3; exit code 4 means the result file could not be written; exit code 5 means the scenario is
-not available yet (the result has status `unavailable`). A release build on Windows has
+code is 3; exit code 4 means the result file could not be written; exit code 6 means the repository
+of a run could not be loaded or the window did not show it. A release build on Windows has
 no console, so these messages are not visible there. A new scenario is a module in
 `gitmedussa/src/bench/` plus one line in its `SCENARIOS` table.
 

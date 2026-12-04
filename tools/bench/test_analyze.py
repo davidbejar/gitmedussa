@@ -724,9 +724,10 @@ class FrameMarks(unittest.TestCase):
 
 class RepoRunFixture(unittest.TestCase):
     """testdata/repo-run: a committed results folder of a run on the dataset, in the layout that
-    bench-mac.sh and the product write. It is also the contract for the repository scenarios: the
-    follow-up's product output has to read the same way (scenarios first-rows, idle, scroll; fields
-    first_rows_since_launch_ms, frame_ms, dataset, commits; samples growth_start and growth_end)."""
+    bench-mac.sh and the product write. It is also the contract for the repository scenarios, which
+    the product now writes this way (scenarios first-rows, idle, scroll; fields
+    first_rows_since_launch_ms, frame_ms, dataset, commits and the window figures; samples
+    growth_start and growth_end)."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -756,6 +757,22 @@ class RepoRunFixture(unittest.TestCase):
         with open(path, "w") as f:
             for line in lines:
                 f.write(json.dumps(line) + "\n")
+
+    def test_every_repository_result_has_the_fields_the_product_writes(self):
+        common = {"schema_version", "scenario", "status", "dataset", "commits", "first_frame_ms",
+                  "since_launch_ms", "first_rows_since_launch_ms", "first_rows_ms", "load_finished_ms",
+                  "window_width", "window_height", "scale_factor", "window_active"}
+        extra = {"first-rows": set(), "idle": {"idle_seconds"},
+                 "scroll": {"scroll_seconds", "scroll_frames", "frames_dropped", "frame_ms"}}
+        runs = os.path.join(self.folder, "runs")
+        for name in sorted(os.listdir(runs)):
+            with open(os.path.join(runs, name)) as f:
+                result = json.load(f)
+            if result["scenario"] == "startup":
+                continue
+            missing = (common | extra[result["scenario"]]) - set(result)
+            self.assertEqual(missing, set(), name)
+            self.assertIs(type(result["window_active"]), bool, name)
 
     def test_the_run_passes_the_three_gates_and_is_official_attempt_2(self):
         s = self.summary()
