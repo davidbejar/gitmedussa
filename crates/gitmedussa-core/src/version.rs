@@ -26,6 +26,16 @@ pub struct ParseVersionError {
     pub text: String,
 }
 
+/// The number at the start of `part` (`"0-rc1"` gives 0); `None` when it does not start with a
+/// digit or is missing.
+fn leading_number(part: Option<&str>) -> Option<u32> {
+    let part = part?;
+    let end = part
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(part.len());
+    part[..end].parse().ok()
+}
+
 impl GitVersion {
     /// A version from its three numbers.
     pub const fn new(major: u32, minor: u32, patch: u32) -> GitVersion {
@@ -39,22 +49,28 @@ impl GitVersion {
     /// Parses the output of `git --version`, for example `git version 2.39.5 (Apple Git-154)` or
     /// `git version 2.47.1.windows.1`. A trailing newline is fine.
     pub fn parse_git_output(output: &str) -> Result<GitVersion, ParseVersionError> {
-        let _ = output;
-        todo!()
+        let fail = || ParseVersionError {
+            text: output.trim().to_string(),
+        };
+        let rest = output.trim().strip_prefix("git version").ok_or_else(fail)?;
+        let token = rest.split_whitespace().next().ok_or_else(fail)?;
+        let mut parts = token.split('.');
+        let major = leading_number(parts.next()).ok_or_else(fail)?;
+        let minor = leading_number(parts.next()).ok_or_else(fail)?;
+        let patch = leading_number(parts.next()).unwrap_or(0);
+        Ok(GitVersion::new(major, minor, patch))
     }
 }
 
 impl fmt::Display for GitVersion {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let _ = f;
-        todo!()
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
     }
 }
 
 impl fmt::Display for ParseVersionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let _ = f;
-        todo!()
+        write!(f, "could not read a Git version from \"{}\"", self.text)
     }
 }
 
