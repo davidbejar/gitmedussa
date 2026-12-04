@@ -17,13 +17,28 @@ pub struct ErrorText {
 pub const COMMIT_GRAPH_COMMAND: &str = "git commit-graph write --reachable";
 
 /// The text of the commit-graph hint, before the command.
-pub const COMMIT_GRAPH_HINT: &str = "";
+pub const COMMIT_GRAPH_HINT: &str = "This repository has no commit-graph file, so its history loads slower. \
+To speed it up, run this command once in the repository folder:";
 
-/// The text of the message area for `error`.
+/// The text of the message area for `error`. Every variant is matched by name, with no wildcard,
+/// so a variant added to the core crate fails to compile here until it has a text.
+///
+/// The body is the error's own `Display` text, written in the core crate for the user.
 pub fn error_text(error: &Error) -> ErrorText {
+    let heading = match error {
+        Error::GitNotFound => "Git was not found on this computer",
+        Error::GitTooOld { .. } => "Git is too old",
+        Error::NotARepository { .. } => "This folder is not a Git repository",
+        Error::GitFailed { .. } => "Git stopped with an error",
+        Error::UnsupportedRepository(reason) => match reason {
+            UnsupportedReason::Sha256 => "This repository is not supported yet",
+        },
+        Error::GitIo { .. } => "Git could not be run",
+        Error::MalformedOutput { .. } => "Git's answer could not be read",
+    };
     ErrorText {
-        heading: "",
-        body: String::new(),
+        heading,
+        body: error.to_string(),
     }
 }
 
