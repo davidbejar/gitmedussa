@@ -225,8 +225,9 @@ pub(super) struct ComputeJob {
     pub(super) old: Option<Vec<u8>>,
     pub(super) new: Option<Vec<u8>>,
     pub(super) ignore_whitespace: bool,
-    /// Records the thread that frees the job (tests only).
+    /// Records the thread that frees the job (tests only): it is held, never read.
     #[cfg(test)]
+    #[allow(dead_code)]
     pub(super) probe: Option<super::DropProbe>,
 }
 
@@ -436,18 +437,22 @@ pub(super) fn serve_files(shared: Arc<Shared>, source: Arc<RepoSource>, sink: Sh
         compute_started: false,
     };
     while worker.alive {
-        let (next, close) = {
+        let step = {
             let mut inbox = worker.shared.lock();
             loop {
+                // A loaded file a supersede dropped: freed here, outside the lock.
+                if let Some(job) = inbox.discard.take() {
+                    break Step::Free(job);
+                }
                 if inbox.shutdown {
-                    break (None, false);
+                    break Step::Exit;
                 }
                 if std::mem::take(&mut inbox.close_file_reader) {
                     inbox.file_cancel = None;
-                    break (None, true);
+                    break Step::Close;
                 }
-                if let Some(next) = inbox.take_file_job() {
-                    break (Some(next), false);
+                if let Some((generation, job)) = inbox.take_file_job() {
+                    break Step::Job(generation, job);
                 }
                 inbox = worker
                     .shared
@@ -456,13 +461,18 @@ pub(super) fn serve_files(shared: Arc<Shared>, source: Arc<RepoSource>, sink: Sh
                     .unwrap_or_else(|e| e.into_inner());
             }
         };
-        if close {
-            // Closes both `cat-file` processes; the next file request starts them again.
-            worker.reader = None;
-            continue;
-        }
-        let Some((generation, job)) = next else {
-            break;
+        let (generation, job) = match step {
+            Step::Free(job) => {
+                drop(job);
+                continue;
+            }
+            Step::Exit => break,
+            Step::Close => {
+                // Closes both `cat-file` processes; the next file request starts them again.
+                worker.reader = None;
+                continue;
+            }
+            Step::Job(generation, job) => (generation, job),
         };
         let ran = panic::catch_unwind(AssertUnwindSafe(|| worker.run(generation, job)));
         if ran.is_err() {
@@ -471,9 +481,19 @@ pub(super) fn serve_files(shared: Arc<Shared>, source: Arc<RepoSource>, sink: Sh
             worker.reader = None;
         }
     }
+    let left = worker.shared.lock().discard.take();
+    drop(left);
     let FileWorker { reader, sink, .. } = worker;
     drop(reader);
     drop(sink);
+}
+
+/// What the file thread does next.
+enum Step {
+    Free(ComputeJob),
+    Exit,
+    Close,
+    Job(Generation, FileJob),
 }
 
 /// The compute thread: computes the waiting diff, one at a time, newest first, and sends it if
@@ -591,17 +611,21 @@ impl FileWorker {
         }
     }
 
-    /// Puts a loaded file in the compute slot (replacing, and freeing, one still waiting there)
-    /// and starts the compute thread if it is not running yet.
+    /// Puts a loaded file of the current request in the compute slot (empty then: a newer request
+    /// moved anything there to be freed) and starts the compute thread if it is not running yet.
     fn hand_to_compute(&mut self, generation: Generation, job: ComputeJob) {
-        let replaced = {
+        {
             let mut inbox = self.shared.lock();
             if inbox.file_latest != generation || inbox.shutdown {
+                drop(inbox);
+                drop(job); // stale: freed here, outside the lock
                 return;
             }
-            inbox.compute_pending.replace((generation, job))
-        };
-        drop(replaced);
+            // Every supersede empties the slot, and one current request loads one file: the
+            // slot is empty here.
+            debug_assert!(inbox.compute_pending.is_none());
+            inbox.compute_pending = Some((generation, job));
+        }
         if !self.compute_started {
             let (shared, sink) = (Arc::clone(&self.shared), Arc::clone(&self.sink));
             let spawned = std::thread::Builder::new()

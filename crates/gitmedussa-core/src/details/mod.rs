@@ -251,6 +251,9 @@ struct Inbox {
     /// The loaded file waiting for the compute thread: at most one (the newest); a newer one
     /// replaces it and its contents are freed.
     compute_pending: Option<(Generation, file::ComputeJob)>,
+    /// A loaded file taken out of the compute slot by a supersede, for the file thread to free:
+    /// the caller (the UI thread) never frees file contents, and never under this lock.
+    discard: Option<file::ComputeJob>,
     /// The handle is gone: the thread ends.
     shutdown: bool,
     /// Stops the changed-files run in progress.
@@ -287,7 +290,12 @@ impl Inbox {
         self.file_latest = generation;
         self.file_pending = None;
         self.md5_queue.clear();
-        self.compute_pending = None;
+        if let Some((_, job)) = self.compute_pending.take() {
+            // The file thread frees what it put here before it loads another file, so the
+            // place is empty (see `serve_files`).
+            debug_assert!(self.discard.is_none());
+            self.discard = Some(job);
+        }
         self.file_open = false;
         let wasted = self
             .file_read
@@ -483,6 +491,7 @@ impl DetailsWorker {
                     file_cancel: None,
                     close_file_reader: false,
                     compute_pending: None,
+                    discard: None,
                     shutdown: false,
                     run_cancel: None,
                     object_cancel: None,
@@ -520,6 +529,7 @@ impl DetailsWorker {
         };
         self.start_thread();
         self.shared.wake.notify_one();
+        self.shared.file_wake.notify_one();
         if let Some(cancel) = cancel {
             cancel.cancel();
         }
@@ -538,6 +548,7 @@ impl DetailsWorker {
             inbox.supersede_file(generation);
             (inbox.latest, inbox.run_cancel.take())
         };
+        self.shared.file_wake.notify_one();
         if let Some(cancel) = cancel {
             cancel.cancel();
         }
@@ -653,7 +664,9 @@ impl Drop for DetailsWorker {
             inbox.pending = None;
             inbox.file_pending = None;
             inbox.md5_queue.clear();
-            inbox.compute_pending = None;
+            if let Some((_, job)) = inbox.compute_pending.take() {
+                inbox.discard = Some(job); // freed by the file thread as it ends
+            }
             (
                 inbox.run_cancel.take(),
                 inbox.object_cancel.take(),
