@@ -242,9 +242,9 @@ pub(super) enum Loaded {
 pub(super) fn load(
     reader: &mut ObjectReader,
     request: &FileRequest,
-    current: &dyn Fn() -> bool,
+    begin: &dyn Fn(u64) -> bool,
 ) -> Option<Loaded> {
-    match load_inner(reader, request, current) {
+    match load_inner(reader, request, begin) {
         Ok(loaded) => loaded,
         Err(Error::Cancelled { .. }) => None,
         Err(error) => Some(Loaded::Done(DiffOutcome::Failed(error))),
@@ -254,13 +254,13 @@ pub(super) fn load(
 fn load_inner(
     reader: &mut ObjectReader,
     request: &FileRequest,
-    current: &dyn Fn() -> bool,
+    begin: &dyn Fn(u64) -> bool,
 ) -> Result<Option<Loaded>> {
     let (old, new) = sides(request);
     let mut sizes = [None, None];
     for (slot, id) in sizes.iter_mut().zip([old, new]) {
         let Some(id) = id else { continue };
-        if !current() {
+        if !begin(0) {
             return Ok(None);
         }
         let Some(info) = reader.info(id)? else {
@@ -281,7 +281,7 @@ fn load_inner(
         let (Some(id), Some(size)) = (id, size) else {
             continue;
         };
-        if !current() {
+        if !begin(size) {
             return Ok(None);
         }
         match read_side(reader, id, size, sniff)? {
@@ -559,10 +559,13 @@ impl FileWorker {
         }
         let shared = Arc::clone(&self.shared);
         let loaded = match self.reader() {
-            Ok(reader) => load(reader, request, &|| shared.is_file_current(generation)),
+            Ok(reader) => load(reader, request, &|size| {
+                shared.begin_file_read(generation, size)
+            }),
             Err(Error::Cancelled { .. }) => None,
             Err(error) => Some(Loaded::Done(DiffOutcome::Failed(error))),
         };
+        self.shared.end_file_read();
         match loaded {
             None => {}
             Some(Loaded::Done(outcome)) => self.send(generation, FileReply::Diff(outcome)),
@@ -592,11 +595,16 @@ impl FileWorker {
     }
 
     fn md5(&mut self, generation: Generation, blob: ObjectId) {
+        let shared = Arc::clone(&self.shared);
         let digest = match self.reader() {
+            // An MD5 is asked for a binary file, once a side: it counts as large, so a newer
+            // request stops it at once instead of letting it stream to the end for nothing.
+            Ok(_) if !shared.begin_file_read(generation, u64::MAX) => None,
             Ok(reader) => md5(reader, blob),
             Err(Error::Cancelled { .. }) => None,
             Err(error) => Some(Err(error)),
         };
+        self.shared.end_file_read();
         if let Some(digest) = digest {
             self.send(generation, FileReply::Md5 { blob, digest });
         }
