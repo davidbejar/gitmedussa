@@ -710,7 +710,10 @@ fn switching_the_layout_keeps_the_offset_inside_a_row_in_a_long_change_block(
         click(cx, "diff-mode-split");
         let after = view.read_with(cx, |v, _| v.painted().rows[0].clone());
         assert_eq!(after.row, expected, "{before:?} -> {after:?}");
-        assert_eq!(after.top, -7., "the 7 px inside the row are kept: {after:?}");
+        assert_eq!(
+            after.top, -7.,
+            "the 7 px inside the row are kept: {after:?}"
+        );
     }
 }
 
@@ -729,7 +732,11 @@ fn a_mode_that_is_not_available_cannot_be_set(cx: &mut TestAppContext) {
         cx.run_until_parked();
         if !available {
             assert_eq!(view.read_with(cx, |v, _| v.choices()), before, "{mode:?}");
-            assert!(events.borrow().is_empty(), "{mode:?}: {:?}", events.borrow());
+            assert!(
+                events.borrow().is_empty(),
+                "{mode:?}: {:?}",
+                events.borrow()
+            );
         }
     }
 }
@@ -739,7 +746,9 @@ fn pointer_cursor_over(cx: &mut gpui::VisualTestContext, selector: &'static str)
     cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
     cx.run_until_parked();
     let state = TestAppContext::update(&cx.cx, |app| app.debug_state());
-    state.to_string().contains("\"cursor_style\":\"PointingHand\"")
+    state
+        .to_string()
+        .contains("\"cursor_style\":\"PointingHand\"")
 }
 
 #[gpui::test]

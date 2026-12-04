@@ -255,5 +255,8 @@ fn escape_closes_the_diff_in_every_state(cx: &mut TestAppContext) {
         expected += 1;
         assert_eq!(events.borrow().len(), expected);
     }
-    assert!(events.borrow().iter().all(|e| *e == DiffEvent::CloseRequested));
+    assert!(events
+        .borrow()
+        .iter()
+        .all(|e| *e == DiffEvent::CloseRequested));
 }
