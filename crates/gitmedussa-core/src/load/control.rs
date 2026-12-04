@@ -145,3 +145,92 @@ impl Sink {
         self.deliver(&mut state, LoadEvent::RefsKnown(refs))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    fn info() -> RepositoryInfo {
+        RepositoryInfo {
+            work_tree: None,
+            git_dir: "/x/.git".into(),
+            is_bare: true,
+            commit_graph: crate::git::CommitGraph::Missing,
+        }
+    }
+
+    /// A sink whose callback records a word per event and answers `keep_going`.
+    fn sink(keep_going: bool) -> (Sink, Arc<Control>, mpsc::Receiver<&'static str>) {
+        let (tx, rx) = mpsc::channel();
+        let control = Control::new();
+        let callback = move |event: LoadEvent<CommitBatch>| {
+            let word = match event {
+                LoadEvent::Opened(_) => "opened",
+                LoadEvent::Commits(_) => "commits",
+                LoadEvent::RefsKnown(_) => "refs",
+                LoadEvent::Finished { .. } => "finished",
+                LoadEvent::Failed(_) => "failed",
+            };
+            let _ = tx.send(word);
+            keep_going
+        };
+        (
+            Sink::new(Box::new(callback), Arc::clone(&control)),
+            control,
+            rx,
+        )
+    }
+
+    #[test]
+    fn refs_that_are_ready_before_opened_wait_for_it() {
+        let (sink, _control, rx) = sink(true);
+        assert!(sink.send_refs(Vec::new()));
+        assert!(rx.try_recv().is_err(), "nothing yet");
+        assert!(sink.send_opened(info()));
+        assert!(sink.send(LoadEvent::Commits(CommitBatch::default())));
+        assert!(sink.send_refs(Vec::new()));
+        assert!(sink.send(LoadEvent::Finished { total: 0 }));
+        assert_eq!(
+            rx.try_iter().collect::<Vec<_>>(),
+            ["opened", "refs", "commits", "refs", "finished"]
+        );
+    }
+
+    #[test]
+    fn nothing_is_sent_after_the_final_event() {
+        let (sink, _control, rx) = sink(true);
+        assert!(sink.send(LoadEvent::Failed(crate::error::Error::GitNotFound)));
+        assert!(!sink.send(LoadEvent::Commits(CommitBatch::default())));
+        assert!(!sink.send_refs(Vec::new()));
+        assert!(!sink.send(LoadEvent::Finished { total: 0 }));
+        assert_eq!(rx.try_iter().collect::<Vec<_>>(), ["failed"]);
+    }
+
+    #[test]
+    fn a_callback_that_says_stop_cancels_the_load() {
+        let (sink, control, rx) = sink(false);
+        assert!(!sink.send_opened(info()));
+        assert!(control.is_cancelled());
+        assert!(control.is_halted());
+        assert!(!sink.send(LoadEvent::Finished { total: 0 }));
+        assert_eq!(rx.try_iter().collect::<Vec<_>>(), ["opened"]);
+    }
+
+    #[test]
+    fn a_cancelled_load_sends_nothing() {
+        let (sink, control, rx) = sink(true);
+        control.cancel();
+        assert!(!sink.send_opened(info()));
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn halting_is_not_cancelling() {
+        let (sink, control, rx) = sink(true);
+        control.halt();
+        assert!(!control.is_cancelled());
+        assert!(sink.send(LoadEvent::Failed(crate::error::Error::GitNotFound)));
+        assert_eq!(rx.try_iter().collect::<Vec<_>>(), ["failed"]);
+    }
+}

@@ -244,7 +244,7 @@ fn read_history(job: &Job, program: &Path) -> Result<Option<RowIndex>, Failure> 
     if !job.sink.send_opened(info) {
         return Ok(None);
     }
-    let mut progress = Progress::new(job);
+    let mut progress = Progress::new();
     let mut with_head = true;
     loop {
         let stream = match early.take() {
@@ -282,7 +282,7 @@ struct Progress {
 }
 
 impl Progress {
-    fn new(_job: &Job) -> Progress {
+    fn new() -> Progress {
         Progress {
             builder: CommitBatchBuilder::new(),
             total: 0,
@@ -353,10 +353,7 @@ fn read_log(job: &Job, stream: GitStream, progress: &mut Progress) -> LogEnd {
     if !progress.send(job) {
         return LogEnd::Stopped;
     }
-    let exit = |stream: GitStream| match stream.finish() {
-        Ok(()) => None,
-        Err(e) => Some(e),
-    };
+    let exit = |stream: GitStream| stream.finish().err();
     match ended {
         Err(RecordError::Fatal(e)) => LogEnd::Failed(e),
         Err(RecordError::Truncated) => match exit(stream) {

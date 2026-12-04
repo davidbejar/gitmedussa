@@ -187,7 +187,7 @@ mod tests {
             author_name: author,
             author_email: "who@example.com",
             author_time: 1_700_000_000 + i64::from(n),
-            author_utc_offset_minutes: if n % 2 == 0 { 330 } else { -480 },
+            author_utc_offset_minutes: if n.is_multiple_of(2) { 330 } else { -480 },
             subject,
         }
     }
