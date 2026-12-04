@@ -124,6 +124,11 @@ pub fn word_diff(old: &[u8], new: &[u8], ignore_whitespace: bool) -> Option<Word
     }
 }
 
+/// Whether a token (as [`tokenize`] cuts them) is a word.
+pub(super) fn is_word(token: &[u8]) -> bool {
+    char_class(token).0 == Class::Word
+}
+
 /// The length in bytes of the token at the start of `rest` (not empty).
 fn token_len(rest: &[u8]) -> usize {
     let first = rest[0];
@@ -176,7 +181,7 @@ fn char_class(rest: &[u8]) -> (Class, usize) {
 
 /// Cuts `line` into tokens: `starts` gets the offset of each token and then the length of the
 /// line. `false` when there are more than [`MAX_WORD_TOKENS`] tokens.
-fn tokenize(line: &[u8], starts: &mut Vec<u32>) -> bool {
+pub(super) fn tokenize(line: &[u8], starts: &mut Vec<u32>) -> bool {
     let mut at = 0;
     while at < line.len() {
         if starts.len() >= MAX_WORD_TOKENS {
