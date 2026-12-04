@@ -264,7 +264,10 @@ file): in parallel with the log, as built, 83 and 59 ms; no refs at all, 78 and 
 parallel run costs nothing measurable); the log started only after the version check and the open,
 91 and 95 ms; refs listed before the log, 104 and 119 ms. Starting the log before the checks was
 worth about 25 ms (not kept, see "Order of runs"); listing the refs first costs about 40 ms. The
-table above was measured with the log started before the checks.
+table above was measured with the log started before the checks. Rerun in the review, load
+average about 3.5, medians of 15, with the file: in the order kept, `Opened` 20 to 22 ms,
+`RefsKnown` 37 to 40, first batch 68 to 72, `Finished` 597 to 601; the log started before the
+checks, in the same session, first batch 52.5 and `Finished` 584.
 
 Memory, 100,000 commits: the store holds 10.99 MB allocated, 110 bytes a commit, in 26 batches:
 subjects 4.2 MB (42 bytes a commit on average), ids 2.0 MB, the 24-byte records 2.4 MB, parent ids
