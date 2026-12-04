@@ -53,6 +53,37 @@ its type is not fixed in core: the briefs of the loader and the view must name i
 | `Error`, `UnsupportedReason` | What the user must be told: Git not found, Git too old, not a repository, Git failed (exit code and stderr excerpt), Git could not be run (`git_io`), unreadable output (`malformed_output`), unsupported repository. `Error::object_id` maps a SHA-256 id to the unsupported repository and any other bad id to unreadable output. `Display` is plain English. | |
 | `GitVersion` | Parsed `git --version` (Apple and Windows suffixes dropped), ordered by major, minor, patch. | 12 bytes |
 
+## Graph layout
+
+`gitmedussa-core::layout` holds `LaneLayout`, the `GraphLayout` the graph view uses, and
+`check_window` / `check_layout`, which check any layout's rows against the contract (rows join
+up, edges touch their node, nothing enters row 0, no lane above `MAX_LANE`). The module
+documentation has the rules with pictures; in plain words:
+
+- A commit's node sits where the lines waiting for it are, preferring the lane of its own branch
+  (a line from a child's first parent); the other waiting lines bend into it.
+- A new branch tip takes the leftmost free lane, so lanes freed by ended branches are reused.
+- The first parent's line goes straight down in the node's lane: a branch keeps its lane, and its
+  colour, while it lives.
+- A merge line leaves the node sideways in one elbow. It joins a line that already waits for the
+  same parent, or else opens the free lane it reaches by crossing the fewest lines (the left one
+  on a tie). A lane freed at a node is not reused in that same row.
+- Lines never shift sideways between their ends: measured, fixed lanes stay within one lane of
+  the narrowest possible width at the widest row, and 7 to 13 % above it on average, so
+  compaction would add wandering lines for little gain.
+- New lines take the next of 8 colour indices (`LANE_COLORS`) that differs from both neighbours,
+  from the lane's previous line and, for a merge line, from its node.
+- Bad input (missing parents, a parent before its child, repeated parents or commits) is drawn,
+  never refused; lines beyond the highest lane fold into it.
+
+Measured in release on this Mac (`cargo test -p gitmedussa-core --release --test layout_bench --
+--ignored --nocapture`), on a generated 100,000-commit history with about 400 branches alive at
+once: all pushes 4.8 ms; a 60-row window anywhere 24 µs on average (57 µs worst), the next page
+when scrolling 21 µs; 2.95 bytes per row plus a checkpoint every 256 rows, 0.7 MB persistent in
+all; widest row 418 lanes for 417 lines open, against 7,770 for a layout that never reuses a lane.
+No allocation per commit in the steady state and none per window once warm
+(`tests/layout_alloc.rs`).
+
 ## Build, test and run
 
 Run these from the repository root. You need the Rust toolchain pinned in
