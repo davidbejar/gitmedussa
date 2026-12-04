@@ -20,8 +20,8 @@ pub mod store;
 pub mod version;
 
 pub use changes::{
-    changed_files, ChangeStatus, ChangeSummary, ChangedFile, ChangedFiles, ChangedFilesRun,
-    ChangesCancel, LineCounts,
+    changed_files, changed_files_from_output, ChangeStatus, ChangeSummary, ChangedFile,
+    ChangedFiles, ChangedFilesRun, ChangesCancel, LineCounts,
 };
 pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
 pub use commit_object::{

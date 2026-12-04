@@ -502,8 +502,19 @@ impl ChangedFilesRun {
 /// would be slow or awkward to make in a repository. Not part of the product's API.
 #[doc(hidden)]
 pub fn changed_files_from_output(raw: &[u8], numstat: Option<&[u8]>) -> Result<ChangedFiles> {
-    let _ = (raw, numstat);
-    Err(Error::malformed_output("test", "not implemented"))
+    const LABEL: &str = "git diff-tree";
+    let mut parser = RawParser::new(LABEL.to_string());
+    parser.feed(raw)?;
+    let first = parser.finish()?;
+    let Some(numstat) = numstat else {
+        return Ok(first);
+    };
+    if first.counts_known() {
+        return Ok(first);
+    }
+    let mut counted = CountParser::new(LABEL.to_string(), Arc::clone(&first.list));
+    counted.feed(numstat)?;
+    counted.finish(first)
 }
 
 /// Reads `stream` to its end in blocks, feeding each to `feed`.
@@ -991,8 +1002,12 @@ fn parse_number(text: &[u8]) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     fn raw_record(status: &str, path: &str) -> Vec<u8> {
-        format!(":100644 100644 {} {} {status}\0{path}\0", "a".repeat(40), "b".repeat(40))
-            .into_bytes()
+        format!(
+            ":100644 100644 {} {} {status}\0{path}\0",
+            "a".repeat(40),
+            "b".repeat(40)
+        )
+        .into_bytes()
     }
 
     #[test]
@@ -1005,11 +1020,15 @@ mod tests {
         assert_eq!(first.get(0).unwrap().path(), b"src/a.rs");
         assert_eq!(first.get(0).unwrap().line_counts(), LineCounts::Pending);
 
-        let last = changed_files_from_output(&raw, Some(b"3\t1\tsrc/a.rs\x00-\t-\tb.txt\x00")).unwrap();
+        let last =
+            changed_files_from_output(&raw, Some(b"3\t1\tsrc/a.rs\x00-\t-\tb.txt\x00")).unwrap();
         assert!(last.counts_known());
         assert_eq!(
             last.get(0).unwrap().line_counts(),
-            LineCounts::Text { added: 3, removed: 1 }
+            LineCounts::Text {
+                added: 3,
+                removed: 1
+            }
         );
         assert_eq!(last.get(1).unwrap().line_counts(), LineCounts::Binary);
         assert!(last.summary().lines_final);
