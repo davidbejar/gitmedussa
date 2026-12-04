@@ -6,9 +6,8 @@ mod diff_common;
 
 use diff_common::*;
 use gitmedussa::{
-    BinaryDiff, ChangeStatus, DiffBody, DiffChoices, DiffDocument, DiffEvent, DiffHeader, DiffMode,
-    DiffView, Layout, PaintedKind, PaintedRow, SharedChoices, CACHES, CACHE_SLACK,
-    FOREGROUND_BUILD_LINES, LINE_H,
+    ChangeStatus, DiffBody, DiffChoices, DiffDocument, DiffEvent, DiffHeader, DiffMode, DiffView,
+    Layout, PaintedKind, PaintedRow, SharedChoices, CACHES, CACHE_SLACK, FOREGROUND_BUILD_LINES,
 };
 use gitmedussa_core::diff::{Context, DiffOptions};
 use gpui::{point, px, Entity, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext};
@@ -16,11 +15,6 @@ use std::sync::Arc;
 
 fn rows(view: &Entity<DiffView>, cx: &mut VisualTestContext) -> Vec<PaintedRow> {
     view.read_with(cx, |v, _| v.painted().rows.clone())
-}
-
-fn top_line(view: &Entity<DiffView>, cx: &mut VisualTestContext) -> (Option<u32>, Option<u32>) {
-    let first = rows(view, cx)[0].clone();
-    (first.old, first.new)
 }
 
 fn code(n: usize) -> (String, String) {
@@ -320,10 +314,7 @@ fn there_is_room_under_the_last_row_for_the_horizontal_scrollbar(cx: &mut TestAp
     let shown = rows(&view, cx);
     let last = shown.last().unwrap();
     let room = f32::from(body.size.height) - (last.top + last.height);
-    assert!(
-        (room - 24.).abs() < 0.5,
-        "{room} px under the last row"
-    );
+    assert!((room - 24.).abs() < 0.5, "{room} px under the last row");
 }
 
 #[gpui::test]
@@ -344,9 +335,18 @@ fn a_long_path_and_a_long_old_path_never_run_under_the_buttons(cx: &mut TestAppC
             .map(|s| bounds(cx, s))
             .collect();
         // Each path is one line, cut short: it does not wrap into a tall column.
-        assert!(bounds(cx, "diff-path").size.height <= px(30.), "path at {width} px");
-        assert!(bounds(cx, "diff-old-path").size.height <= px(30.), "old path at {width} px");
-        assert!(bounds(cx, "diff-header").size.height <= px(110.), "header at {width} px");
+        assert!(
+            bounds(cx, "diff-path").size.height <= px(30.),
+            "path at {width} px"
+        );
+        assert!(
+            bounds(cx, "diff-old-path").size.height <= px(30.),
+            "old path at {width} px"
+        );
+        assert!(
+            bounds(cx, "diff-header").size.height <= px(110.),
+            "header at {width} px"
+        );
         for name in ["diff-path", "diff-old-path"] {
             let text = bounds(cx, name);
             for button in &buttons {
@@ -427,9 +427,4 @@ fn what_was_painted_is_recorded_only_when_asked(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert!(view.read_with(cx, |v, _| v.painted().rows.is_empty()));
-    let _ = LINE_H;
-    let _ = BinaryDiff {
-        old: None,
-        new: None,
-    };
 }

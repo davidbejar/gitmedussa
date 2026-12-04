@@ -101,6 +101,7 @@ impl Row {
     }
 
     /// The line of the new file this row shows, if any.
+    #[allow(clippy::wrong_self_convention, clippy::new_ret_no_self)]
     pub fn new(self) -> Option<u32> {
         match self {
             Row::Context { new, .. } | Row::Added { new } | Row::Pair { new, .. } => Some(new),
@@ -353,11 +354,13 @@ impl RowMap {
     }
 
     /// The row of the header of hunk `hunk`.
+    #[cfg(test)]
     pub fn header_row(&self, hunk: usize) -> Option<u32> {
         self.hunks.get(hunk).map(|h| h.header_row)
     }
 
     /// The hunk whose header is the last one at or above `row`, if any header is.
+    #[cfg(test)]
     pub fn hunk_at(&self, row: u32) -> Option<usize> {
         self.hunks
             .partition_point(|h| h.header_row <= row)
@@ -366,6 +369,7 @@ impl RowMap {
 
     /// The top of the header strip of `hunk` (below its gap), in pixels from the top of the
     /// content.
+    #[cfg(test)]
     pub fn header_strip_top(&self, hunk: usize) -> Option<f64> {
         self.hunks.get(hunk).map(|h| h.top() + h.gap)
     }

@@ -6,8 +6,7 @@ mod diff_common;
 
 use diff_common::*;
 use gitmedussa::{
-    DiffChoices, DiffEvent, DiffMode, DiffView, Layout, MarkKind, PaintedKind, PaintedRow,
-    MAX_LINE_BYTES,
+    DiffChoices, DiffEvent, DiffMode, DiffView, MarkKind, PaintedKind, PaintedRow, MAX_LINE_BYTES,
 };
 use gpui::{rgb, Entity, Hsla, TestAppContext, VisualTestContext};
 

@@ -197,6 +197,7 @@ pub const NO_NEWLINE_MARKER: &str = "\\ No newline at end of file";
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::single_range_in_vec_init, clippy::cloned_ref_to_slice_refs)]
     use super::*;
 
     fn shown(raw: &[u8]) -> String {

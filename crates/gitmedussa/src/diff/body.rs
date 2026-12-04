@@ -480,10 +480,6 @@ impl BodyState {
         inner.building = None;
     }
 
-    pub(super) fn has_text(&self) -> bool {
-        self.inner.borrow().text.is_some()
-    }
-
     /// Whether rows are being painted.
     pub(super) fn has_rows(&self) -> bool {
         self.inner.borrow().current.is_some()
