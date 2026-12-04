@@ -155,6 +155,9 @@ pub struct FileEvent {
 /// The words for errors of the content reads.
 const COMMAND: &str = "git cat-file --batch";
 
+/// The name of the compute thread, also the command of its errors.
+const COMPUTE_THREAD: &str = "file-diff-compute";
+
 /// The decision from the sizes alone (`None` for an absent side), before any content is read:
 /// `Some` answers the request, `None` means read the contents.
 ///
@@ -544,6 +547,13 @@ fn serve_computes(shared: Arc<Shared>, sink: SharedFileSink) {
             }
         }
     }
+    // From now on the file thread answers diffs itself; a file it put here meanwhile is freed.
+    let left = {
+        let mut inbox = shared.lock();
+        inbox.compute_ended = true;
+        inbox.compute_pending.take()
+    };
+    drop(left);
 }
 
 struct FileWorker {
@@ -625,37 +635,51 @@ impl FileWorker {
     }
 
     /// Puts a loaded file of the current request in the compute slot (empty then: a newer request
-    /// moved anything there to be freed) and starts the compute thread if it is not running yet.
+    /// moved anything there to be freed), starting the compute thread first if it is not running
+    /// yet. If the thread cannot start, or has ended, the diff is answered `Failed` and the file
+    /// is freed: nothing is left waiting for a thread that will never take it.
     fn hand_to_compute(&mut self, generation: Generation, job: ComputeJob) {
-        {
-            let mut inbox = self.shared.lock();
-            if inbox.file_latest != generation || inbox.shutdown {
-                drop(inbox);
-                drop(job); // stale: freed here, outside the lock
+        if !self.compute_started {
+            if let Err(error) = self.start_compute() {
+                drop(job);
+                let error = Error::git_io(COMPUTE_THREAD, &error);
+                self.send(generation, FileReply::Diff(DiffOutcome::Failed(error)));
                 return;
             }
-            // Every supersede empties the slot, and one current request loads one file: the
-            // slot is empty here.
-            debug_assert!(inbox.compute_pending.is_none());
-            inbox.compute_pending = Some((generation, job));
+            self.compute_started = true;
         }
-        if !self.compute_started {
-            #[cfg(test)]
-            let refused = self.shared.hooks.compute_spawn_fails();
-            #[cfg(not(test))]
-            let refused = false;
-            let spawned = if refused {
-                Err(io::Error::other("refused by the test"))
-            } else {
-                let (shared, sink) = (Arc::clone(&self.shared), Arc::clone(&self.sink));
-                std::thread::Builder::new()
-                    .name("file-diff-compute".into())
-                    .spawn(move || serve_computes(shared, sink))
-                    .map(|_| ())
-            };
-            self.compute_started = spawned.is_ok();
+        let mut inbox = self.shared.lock();
+        if inbox.file_latest != generation || inbox.shutdown {
+            drop(inbox);
+            drop(job); // stale: freed here, outside the lock
+            return;
         }
+        if inbox.compute_ended {
+            drop(inbox);
+            drop(job);
+            let error = Error::git_io(COMPUTE_THREAD, &io::Error::other("the thread has ended"));
+            self.send(generation, FileReply::Diff(DiffOutcome::Failed(error)));
+            return;
+        }
+        // Every supersede empties the slot, and one current request loads one file: the slot is
+        // empty here.
+        debug_assert!(inbox.compute_pending.is_none());
+        inbox.compute_pending = Some((generation, job));
+        drop(inbox);
         self.shared.compute_wake.notify_one();
+    }
+
+    /// Starts the compute thread.
+    fn start_compute(&self) -> io::Result<()> {
+        #[cfg(test)]
+        if self.shared.hooks.compute_spawn_fails() {
+            return Err(io::Error::other("refused by the test"));
+        }
+        let (shared, sink) = (Arc::clone(&self.shared), Arc::clone(&self.sink));
+        std::thread::Builder::new()
+            .name(COMPUTE_THREAD.into())
+            .spawn(move || serve_computes(shared, sink))
+            .map(|_| ())
     }
 
     fn md5(&mut self, generation: Generation, blob: ObjectId) {

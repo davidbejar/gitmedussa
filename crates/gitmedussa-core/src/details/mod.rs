@@ -254,6 +254,8 @@ struct Inbox {
     /// A loaded file taken out of the compute slot by a supersede, for the file thread to free:
     /// the caller (the UI thread) never frees file contents, and never under this lock.
     discard: Option<file::ComputeJob>,
+    /// The compute thread has ended (its sink refused, or shutdown).
+    compute_ended: bool,
     /// The handle is gone: the thread ends.
     shutdown: bool,
     /// Stops the changed-files run in progress.
@@ -495,6 +497,7 @@ impl DetailsWorker {
                     close_file_reader: false,
                     compute_pending: None,
                     discard: None,
+                    compute_ended: false,
                     shutdown: false,
                     run_cancel: None,
                     object_cancel: None,
