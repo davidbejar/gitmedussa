@@ -189,9 +189,10 @@ pub(super) fn decide_from_sizes(
 
 /// The most lines of both sides together that "Load anyway" computes: past it the answer is
 /// [`DiffOutcome::TooLarge`] with `forcible: false`. Above 100,000 lines a side the engine uses
-/// Myers, whose time grows with the number of differences: just below this bound the worst input
-/// measured (`tests/diff_bench.rs`, every line changed) takes about a second on the compute
-/// thread, while a commit selection still drops it at once.
+/// Myers, whose time grows with the number of differences: just below this bound (249,999 lines a
+/// side) the worst input measured (`measure_forced_bound` in `tests/diff_bench.rs`: random lines
+/// of a four-line alphabet, a third of them different) took 163 ms in release on an Apple Silicon
+/// Mac; the hardest inputs at 1,000,000 lines a side take seconds and cannot be interrupted.
 pub const MAX_FORCED_LINES: u64 = 500_000;
 
 /// The answer from the line count of both sides, read: `None` when the diff is to be computed.
