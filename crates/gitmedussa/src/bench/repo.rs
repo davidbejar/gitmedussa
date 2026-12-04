@@ -1,11 +1,34 @@
 //! The scenarios that run on a repository: `first-rows` and `scroll`, and `idle` when it is given
 //! `--repo`. Their names are the ones the analysis reads for the gates (`tools/bench/analyze.py`).
 //!
-//! PLACEHOLDERS in this commit: the functions do nothing yet.
+//! All three go through one gateway, [`gateway`]. It checks that the window really shows the
+//! repository of the run, arms the first-frame hook, the first-rows hook and the load, and calls the
+//! scenario only when all three are done. A scenario ends in [`finish_ok`], which checks the window
+//! and the load once more before it writes an `ok` result. A result with a dataset name is therefore
+//! never `ok` when the window shows the welcome screen, another folder, an error, a load that was
+//! not finished or one that failed: those runs end with a non-ok status and a non-zero exit code.
+//! Their results hold fixed messages only: the text of a Git error can name the folder.
 
-use super::{Exit, RepoUse, Run, ScenarioDef};
-use crate::MainView;
-use gpui::{App, WindowHandle};
+use super::frames::FrameLog;
+use super::pattern::{Move, ScrollPattern};
+use super::report::Report;
+use super::{
+    deadline, epoch_ms_now, when_first_frame_presented, Exit, FirstFrame, RepoUse, Run,
+    ScenarioDef, EXIT_LOAD_FAILED, EXIT_NO_FRAME,
+};
+use crate::{GraphView, LoadStatus, MainView, StartState};
+use gpui::{App, Entity, Subscription, Window, WindowHandle};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+/// How long the first commit rows may take to be presented once the first frame is.
+pub const FIRST_ROWS_TIMEOUT: Duration = Duration::from_secs(45);
+/// How long the load of the repository may take. Both limits are under the 60 s the script's
+/// killer allows on top of a launch's nominal time.
+pub const LOAD_TIMEOUT: Duration = Duration::from_secs(45);
+/// How long the scroll scenario may overrun its `--seconds` before it gives up.
+pub const SCROLL_GRACE: Duration = Duration::from_secs(30);
 
 /// First rows of the repository drawn, warm start. Result field `first_rows_since_launch_ms`: the
 /// launcher's clock to the first frame that shows commit rows, which is not the empty "loading"
@@ -34,12 +57,478 @@ fn run_scroll(run: Run, window: WindowHandle<MainView>, cx: &mut App) {
     scroll(run, window, cx, super::real_exit());
 }
 
-pub fn first_rows(_run: Run, _window: WindowHandle<MainView>, _cx: &mut App, _exit: Exit) {}
+/// Why a run ends without a figure: the status and message written to the result, and the exit
+/// code. The messages are fixed text: never the Git error, which can hold the folder.
+#[derive(Debug, Clone, Copy)]
+struct Failure {
+    status: &'static str,
+    error: &'static str,
+    code: i32,
+}
 
-pub fn scroll(_run: Run, _window: WindowHandle<MainView>, _cx: &mut App, _exit: Exit) {}
+const NOT_OPEN: Failure = Failure {
+    status: "repository-not-open",
+    error: "the window does not show the repository of the run",
+    code: EXIT_LOAD_FAILED,
+};
+const LOAD_FAILED: Failure = Failure {
+    status: "load-failed",
+    error: "the load of the repository failed",
+    code: EXIT_LOAD_FAILED,
+};
+const LOAD_STOPPED: Failure = Failure {
+    status: "load-failed",
+    error: "the load of the repository was stopped",
+    code: EXIT_LOAD_FAILED,
+};
+const NO_COMMITS: Failure = Failure {
+    status: "load-failed",
+    error: "the load finished with no commits, or with a count that does not match its rows",
+    code: EXIT_LOAD_FAILED,
+};
 
-/// `idle` on a repository.
-pub fn idle(_run: Run, _window: WindowHandle<MainView>, _cx: &mut App, _exit: Exit) {}
+/// Writes the non-ok result and ends the process with the failure's code.
+fn fail(run: &Run, exit: &Exit, failure: Failure) {
+    let report = run
+        .report(failure.status, None)
+        .with("error", failure.error);
+    end_without_figures(run, exit, report, failure.code);
+}
+
+fn end_without_figures(run: &Run, exit: &Exit, report: Report, code: i32) {
+    if let Err(error) = run.write(&report) {
+        eprintln!("gitmedussa: cannot write {}: {error}", run.out.display());
+    }
+    exit(code);
+}
+
+/// The window's own state when a figure is taken.
+#[derive(Debug, Clone, Copy)]
+struct WindowFigures {
+    width: f32,
+    height: f32,
+    scale_factor: f32,
+    active: bool,
+}
+
+impl WindowFigures {
+    fn of(window: &Window) -> WindowFigures {
+        let size = window.viewport_size();
+        WindowFigures {
+            width: f32::from(size.width),
+            height: f32::from(size.height),
+            scale_factor: window.scale_factor(),
+            active: window.is_window_active(),
+        }
+    }
+}
+
+/// What the load has done, as far as the run is concerned.
+enum LoadState {
+    Loading,
+    Finished(u32),
+    Failed(Failure),
+}
+
+fn load_state(graph: &GraphView) -> LoadState {
+    match graph.load_status() {
+        LoadStatus::Loading => LoadState::Loading,
+        LoadStatus::Finished { total } => {
+            if *total == 0 || graph.row_count() != *total {
+                LoadState::Failed(NO_COMMITS)
+            } else {
+                LoadState::Finished(*total)
+            }
+        }
+        LoadStatus::Failed(_) => LoadState::Failed(LOAD_FAILED),
+        LoadStatus::Stopped => LoadState::Failed(LOAD_STOPPED),
+    }
+}
+
+/// The graph view of the window, when the window shows the repository of the run.
+fn open_graph(
+    run: &Run,
+    window: WindowHandle<MainView>,
+    cx: &App,
+) -> Result<Entity<GraphView>, Failure> {
+    let StartState::Repository(expected) = StartState::from_command_line(run.repo.clone()) else {
+        return Err(NOT_OPEN);
+    };
+    let main = window.read(cx).map_err(|_| NOT_OPEN)?;
+    if main.repository_path() != Some(expected.as_path()) {
+        return Err(NOT_OPEN);
+    }
+    main.graph().ok_or(NOT_OPEN)
+}
+
+/// Whether the window shows the graph, with no error in its place.
+fn shows_graph(window: WindowHandle<MainView>, cx: &App) -> bool {
+    window
+        .read(cx)
+        .is_ok_and(|main| main.error().is_none() && main.has_centre())
+}
+
+/// Everything the scenarios know when the repository is open, its first rows have been presented
+/// and its load has finished.
+struct Ready {
+    run: Run,
+    window: WindowHandle<MainView>,
+    first_frame: FirstFrame,
+    /// Milliseconds from the first statement of `main` to the end of the frame with the first rows.
+    first_rows_ms: f64,
+    /// The same moment on the launcher's clock, when there is a launcher.
+    first_rows_since_launch_ms: Option<f64>,
+    /// Milliseconds from the first statement of `main` to the moment the load was seen finished.
+    load_finished_ms: f64,
+}
+
+type Then = Box<dyn FnOnce(Ready, &mut App)>;
+
+#[derive(Default)]
+struct Progress {
+    first_frame: Option<FirstFrame>,
+    first_rows: Option<(f64, Option<f64>)>,
+    load_finished_ms: Option<f64>,
+    settled: bool,
+    then: Option<Then>,
+}
+
+fn gateway(
+    run: Run,
+    window: WindowHandle<MainView>,
+    cx: &mut App,
+    exit: Exit,
+    then: impl FnOnce(Ready, &mut App) + 'static,
+) {
+    let graph = match open_graph(&run, window, cx) {
+        Ok(graph) => graph,
+        Err(failure) => return fail(&run, &exit, failure),
+    };
+    let progress = Rc::new(RefCell::new(Progress {
+        then: Some(Box::new(then)),
+        ..Progress::default()
+    }));
+    let rows_done = Rc::new(Cell::new(false));
+    let load_done = Rc::new(Cell::new(false));
+    deadline(
+        &run,
+        FIRST_ROWS_TIMEOUT,
+        rows_done.clone(),
+        "timeout",
+        format!(
+            "no frame with commit rows was presented within {} s",
+            FIRST_ROWS_TIMEOUT.as_secs()
+        ),
+        EXIT_NO_FRAME,
+        exit.clone(),
+        cx,
+    );
+    deadline(
+        &run,
+        LOAD_TIMEOUT,
+        load_done.clone(),
+        "timeout",
+        format!(
+            "the load did not finish within {} s",
+            LOAD_TIMEOUT.as_secs()
+        ),
+        EXIT_NO_FRAME,
+        exit.clone(),
+        cx,
+    );
+
+    // The first presented frame.
+    {
+        let (progress, exit) = (progress.clone(), exit.clone());
+        let (rows_done, load_done) = (rows_done.clone(), load_done.clone());
+        when_first_frame_presented(run.clone(), window, cx, move |run, first_frame, cx| {
+            progress.borrow_mut().first_frame = Some(first_frame);
+            try_ready(run, window, &progress, &exit, (&rows_done, &load_done), cx);
+        });
+    }
+    // The first frame with commit rows.
+    {
+        let (progress, exit, run) = (progress.clone(), exit.clone(), run.clone());
+        let (rows_done, load_done) = (rows_done.clone(), load_done.clone());
+        graph.update(cx, |graph, cx| {
+            graph.on_first_rows_presented(cx, move |cx| {
+                // The moment of the figures is the start of this callback, as for the first frame.
+                let since_main = run.t0.elapsed();
+                let now_epoch_ms = epoch_ms_now();
+                rows_done.set(true);
+                let since_launch = run
+                    .launch_epoch_ms
+                    .map(|launch| now_epoch_ms - launch as f64);
+                progress.borrow_mut().first_rows =
+                    Some((since_main.as_secs_f64() * 1000.0, since_launch));
+                try_ready(&run, window, &progress, &exit, (&rows_done, &load_done), cx);
+            });
+        });
+    }
+    // The load: what has already happened, then every change of the view until it has ended.
+    let watch = {
+        let (progress, exit, run) = (progress.clone(), exit.clone(), run.clone());
+        let (rows_done, load_done) = (rows_done.clone(), load_done.clone());
+        let subscription: Rc<RefCell<Option<Subscription>>> = Rc::default();
+        let held = subscription.clone();
+        let check = move |graph: &Entity<GraphView>, cx: &mut App| {
+            if load_done.get() {
+                return;
+            }
+            let state = load_state(graph.read(cx));
+            let since_main = run.t0.elapsed();
+            match state {
+                LoadState::Loading => {}
+                LoadState::Finished(_) => {
+                    load_done.set(true);
+                    progress.borrow_mut().load_finished_ms =
+                        Some(since_main.as_secs_f64() * 1000.0);
+                    held.borrow_mut().take();
+                    let (run, progress, exit) = (run.clone(), progress.clone(), exit.clone());
+                    let (rows_done, load_done) = (rows_done.clone(), load_done.clone());
+                    // Not inside the view's own update: the window may be drawing.
+                    cx.defer(move |cx| {
+                        try_ready(&run, window, &progress, &exit, (&rows_done, &load_done), cx)
+                    });
+                }
+                LoadState::Failed(failure) => {
+                    settle(&progress, (&rows_done, &load_done));
+                    held.borrow_mut().take();
+                    fail(&run, &exit, failure);
+                }
+            }
+        };
+        (check, subscription)
+    };
+    let (check, subscription) = watch;
+    let check = Rc::new(check);
+    check(&graph, cx);
+    let again = check.clone();
+    *subscription.borrow_mut() = Some(cx.observe(&graph, move |graph, cx| again(&graph, cx)));
+}
+
+/// Marks the run as over so that no other callback or timer of it does anything.
+fn settle(progress: &Rc<RefCell<Progress>>, flags: (&Rc<Cell<bool>>, &Rc<Cell<bool>>)) {
+    progress.borrow_mut().settled = true;
+    flags.0.set(true);
+    flags.1.set(true);
+}
+
+/// Calls the scenario once the first frame, the first rows and the end of the load are all in.
+fn try_ready(
+    run: &Run,
+    window: WindowHandle<MainView>,
+    progress: &Rc<RefCell<Progress>>,
+    exit: &Exit,
+    flags: (&Rc<Cell<bool>>, &Rc<Cell<bool>>),
+    cx: &mut App,
+) {
+    let ready = {
+        let mut p = progress.borrow_mut();
+        let (Some(first_frame), Some((first_rows_ms, since_launch)), Some(loaded)) =
+            (&p.first_frame, p.first_rows, p.load_finished_ms)
+        else {
+            return;
+        };
+        if p.settled {
+            return;
+        }
+        let ready = Ready {
+            run: run.clone(),
+            window,
+            first_frame: first_frame.clone(),
+            first_rows_ms,
+            first_rows_since_launch_ms: since_launch,
+            load_finished_ms: loaded,
+        };
+        p.settled = true;
+        flags.0.set(true);
+        flags.1.set(true);
+        let then = p.then.take();
+        (ready, then)
+    };
+    let (ready, then) = ready;
+    let _ = exit;
+    if let Some(then) = then {
+        then(ready, cx);
+    }
+}
+
+/// The fields every repository result has, before the scenario adds its own.
+fn ready_report(ready: &Ready) -> Report {
+    ready
+        .run
+        .report("ok", Some(&ready.first_frame))
+        .with(
+            "first_rows_since_launch_ms",
+            ready.first_rows_since_launch_ms,
+        )
+        .with("first_rows_ms", ready.first_rows_ms)
+        .with("load_finished_ms", ready.load_finished_ms)
+}
+
+/// Checks the window and the load once more and writes the `ok` result with the commit count and
+/// the window's size, scale and activity, then ends the run. A check that fails ends it with a
+/// failure instead.
+fn finish_ok(ready: &Ready, report: Report, exit: &Exit, cx: &mut App) {
+    let run = &ready.run;
+    let graph = match open_graph(run, ready.window, cx) {
+        Ok(graph) => graph,
+        Err(failure) => return fail(run, exit, failure),
+    };
+    let commits = match load_state(graph.read(cx)) {
+        LoadState::Finished(total) => total,
+        LoadState::Loading => return fail(run, exit, LOAD_FAILED),
+        LoadState::Failed(failure) => return fail(run, exit, failure),
+    };
+    if !shows_graph(ready.window, cx) {
+        return fail(run, exit, NOT_OPEN);
+    }
+    let Ok(figures) = ready
+        .window
+        .update(cx, |_, window, _| WindowFigures::of(window))
+    else {
+        return fail(run, exit, NOT_OPEN);
+    };
+    let report = report
+        .set("commits", u64::from(commits))
+        .with("window_width", f64::from(figures.width))
+        .with("window_height", f64::from(figures.height))
+        .with("scale_factor", f64::from(figures.scale_factor))
+        .with("window_active", figures.active);
+    run.finish(&report, cx);
+}
+
+/// `first-rows`: the result is written when the load has finished and the first rows have been
+/// presented. The gate's figure is `first_rows_since_launch_ms`.
+pub fn first_rows(run: Run, window: WindowHandle<MainView>, cx: &mut App, exit: Exit) {
+    let done_exit = exit.clone();
+    gateway(run, window, cx, exit, move |ready, cx| {
+        let report = ready_report(&ready);
+        finish_ok(&ready, report, &done_exit, cx);
+    });
+}
+
+/// `idle` on a repository: the idle time counts from the moment the rows are presented and the load
+/// has finished, so the memory is the one of an open, loaded repository.
+pub fn idle(run: Run, window: WindowHandle<MainView>, cx: &mut App, exit: Exit) {
+    let done_exit = exit.clone();
+    gateway(run, window, cx, exit, move |ready, cx| {
+        let seconds = ready
+            .run
+            .seconds
+            .expect("the idle scenario takes --seconds");
+        cx.spawn(async move |cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs(seconds))
+                .await;
+            let report = ready_report(&ready).with("idle_seconds", seconds);
+            cx.update(|cx| finish_ok(&ready, report, &done_exit, cx));
+        })
+        .detach();
+    });
+}
+
+/// The state of a running scroll.
+struct Driver {
+    ready: Ready,
+    exit: Exit,
+    seconds: u64,
+    pattern: ScrollPattern,
+    log: FrameLog,
+    started: Option<Instant>,
+    last: Option<Instant>,
+    done: Rc<Cell<bool>>,
+    graph: Entity<GraphView>,
+}
+
+/// `scroll`: after the load, the list is driven for `--seconds` seconds, one step per frame (see
+/// [`ScrollPattern`]), and the interval of every frame is recorded. The memory samples of the
+/// growth gate are taken from outside by the script, at 15 s and 285 s after launch.
+pub fn scroll(run: Run, window: WindowHandle<MainView>, cx: &mut App, exit: Exit) {
+    let done_exit = exit.clone();
+    gateway(run, window, cx, exit, move |ready, cx| {
+        let seconds = ready
+            .run
+            .seconds
+            .expect("the scroll scenario takes --seconds");
+        let graph = match open_graph(&ready.run, ready.window, cx) {
+            Ok(graph) => graph,
+            Err(failure) => return fail(&ready.run, &done_exit, failure),
+        };
+        let done = Rc::new(Cell::new(false));
+        deadline(
+            &ready.run,
+            Duration::from_secs(seconds) + SCROLL_GRACE,
+            done.clone(),
+            "timeout",
+            format!(
+                "the scroll did not end within {} s of its start (is the window visible?)",
+                seconds + SCROLL_GRACE.as_secs()
+            ),
+            EXIT_NO_FRAME,
+            done_exit.clone(),
+            cx,
+        );
+        let driver = Rc::new(RefCell::new(Driver {
+            exit: done_exit,
+            seconds,
+            pattern: ScrollPattern::new(),
+            log: FrameLog::for_seconds(seconds),
+            started: None,
+            last: None,
+            done,
+            graph,
+            ready,
+        }));
+        let window = driver.borrow().ready.window;
+        let _ = window.update(cx, |_, window, _| next_frame(window, driver));
+    });
+}
+
+/// Asks for the callback of the next frame. GPUI boxes one closure per request: that is the only
+/// allocation of the scroll, and the frame log itself is made before it starts.
+fn next_frame(window: &Window, driver: Rc<RefCell<Driver>>) {
+    window.on_next_frame(move |window, cx| {
+        let now = cx.background_executor().now();
+        let mut d = driver.borrow_mut();
+        let started = *d.started.get_or_insert(now);
+        let dt = d.last.map_or(0.0, |last| (now - last).as_secs_f64());
+        if d.last.is_some() {
+            d.log.record((dt * 1000.0) as f32);
+        }
+        d.last = Some(now);
+        let elapsed = (now - started).as_secs_f64();
+        if elapsed >= d.seconds as f64 {
+            d.done.set(true);
+            drop(d);
+            // Not inside the frame: the window can be read again after it.
+            cx.defer(move |cx| end_scroll(&driver, cx));
+            return;
+        }
+        let graph = d.graph.clone();
+        let rows = graph.read(cx).row_count();
+        let step = d.pattern.step(elapsed, dt, rows);
+        drop(d);
+        match step {
+            Move::By(pixels) if pixels != 0.0 => {
+                graph.update(cx, |graph, cx| graph.scroll_by(pixels, cx))
+            }
+            Move::ToRow(row) => graph.update(cx, |graph, cx| graph.scroll_to_row(row, cx)),
+            Move::By(_) | Move::Rest => {}
+        }
+        next_frame(window, driver.clone());
+    });
+}
+
+fn end_scroll(driver: &Rc<RefCell<Driver>>, cx: &mut App) {
+    let d = driver.borrow();
+    let report = ready_report(&d.ready)
+        .with("scroll_seconds", d.seconds)
+        .with("frames_dropped", d.log.dropped())
+        .with("frame_ms", d.log.to_ms());
+    finish_ok(&d.ready, report, &d.exit, cx);
+}
 
 #[cfg(test)]
 mod tests {

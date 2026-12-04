@@ -211,7 +211,7 @@ pub fn refuse_unavailable(run: &Run, _cx: &mut App) {
 }
 
 /// Milliseconds since the Unix epoch on the wall clock.
-fn epoch_ms_now() -> f64 {
+pub(crate) fn epoch_ms_now() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0.0, |since| since.as_secs_f64() * 1000.0)
@@ -241,6 +241,35 @@ pub fn watchdog(
             eprintln!("gitmedussa: cannot write {}: {error}", run.out.display());
         }
         exit(EXIT_NO_FRAME);
+    })
+    .detach();
+}
+
+/// Starts a wall-clock deadline. After `timeout`, unless `done` has been set, it writes a result
+/// with `status` and `error`, and calls `exit(code)`. [`watchdog`] is the first-frame case of it.
+#[allow(clippy::too_many_arguments)]
+pub fn deadline(
+    run: &Run,
+    timeout: Duration,
+    done: Rc<Cell<bool>>,
+    status: &'static str,
+    error: String,
+    code: i32,
+    exit: Exit,
+    cx: &mut App,
+) {
+    let run = run.clone();
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(timeout).await;
+        if done.get() {
+            return;
+        }
+        done.set(true);
+        let report = run.report(status, None).with("error", error);
+        if let Err(error) = run.write(&report) {
+            eprintln!("gitmedussa: cannot write {}: {error}", run.out.display());
+        }
+        exit(code);
     })
     .detach();
 }
@@ -515,8 +544,11 @@ pub(crate) mod test_support {
         ObjectId::from_bytes(bytes)
     }
 
-    /// The events of a straight history of `total` commits in batches of `per_batch`, from commit
-    /// `from` on: `Opened` first when `from` is zero, and `Finished` last when `finish`.
+    /// The events of a straight history of `total` commits, from commit `from` up to `upto`, in
+    /// batches of at most `per_batch`: `Opened` first when `from` is zero, and the refs and
+    /// `Finished` last when `finish`. A load sent in several parts uses the same `per_batch` and
+    /// ends each part where the next begins: the batches before `from` are made again (one
+    /// builder serves one load) and not returned.
     pub fn load_events(
         from: u32,
         upto: u32,
@@ -534,9 +566,10 @@ pub(crate) mod test_support {
                 commit_graph: CommitGraph::Single,
             }));
         }
-        let mut first = from;
+        let mut first = 0;
         while first < upto {
-            let count = per_batch.min(upto - first);
+            let limit = if first < from { from } else { upto };
+            let count = per_batch.min(limit - first);
             for k in first..first + count {
                 let parents = if k + 1 < total {
                     vec![oid(k + 1)]
@@ -554,7 +587,10 @@ pub(crate) mod test_support {
                     subject: &subject,
                 });
             }
-            events.push(LoadEvent::Commits(builder.take_batch()));
+            let batch = builder.take_batch();
+            if first >= from {
+                events.push(LoadEvent::Commits(batch));
+            }
             first += count;
         }
         if finish {
@@ -591,7 +627,7 @@ pub(crate) mod test_support {
         send_all(&tx, first);
         let window = cx.update(|cx| {
             open_main_window_with_loader(
-                StartState::Repository(fake_repo()),
+                StartState::from_command_line(Some(fake_repo())),
                 Some(session),
                 Rc::new(|_| Session::injected().1),
                 cx,
