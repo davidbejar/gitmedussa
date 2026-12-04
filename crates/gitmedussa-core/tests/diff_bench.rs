@@ -214,7 +214,7 @@ fn measure() {
 #[test]
 #[ignore = "benchmark: run in release mode on a quiet machine"]
 fn measure_words() {
-    use gitmedussa_core::diff::{word_diff, InlineLayout, LinePair};
+    use gitmedussa_core::diff::{word_diff, AlignedSplitLayout, InlineLayout, LinePair};
 
     let typical: [(&[u8], &[u8]); 4] = [
         (
@@ -290,6 +290,24 @@ fn measure_words() {
     eprintln!(
         "InlineLayout::new (pairs every block): {time:?}, {} rows",
         layout.row_count()
+    );
+    let (time, aligned) = best(7, || {
+        AlignedSplitLayout::new(&diff, old.as_bytes(), new.as_bytes())
+    });
+    eprintln!(
+        "AlignedSplitLayout::new (pairs every block): {time:?}, {} rows (split_row layout: {})",
+        aligned.row_count(),
+        diff.split_row_count()
+    );
+    let rows = aligned.row_count();
+    let (time, _) = best(7, || {
+        for p in (0..rows).step_by(7) {
+            std::hint::black_box(aligned.row(p));
+        }
+    });
+    eprintln!(
+        "AlignedSplitLayout::row: {:?} per row",
+        time / rows.div_ceil(7)
     );
     let (time, _) = best(7, || {
         for b in diff.change_blocks() {

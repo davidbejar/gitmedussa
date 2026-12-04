@@ -1,7 +1,7 @@
 //! The inline layout: a removed line and the added line it is compared with share one row.
 
 use super::file::{FileDiff, Kind};
-use super::pairing::LinePair;
+use super::pairing::{steps, LinePair, Step};
 
 /// A row of the inline layout. Line indices are 0-based.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,27 +128,16 @@ impl InlineLayout {
                 Kind::Change => {
                     let block = &diff.change_blocks()[block_index];
                     block_index += 1;
-                    let (mut old_at, mut new_at) = (seg.old, seg.new);
-                    for LinePair { old: o, new: n } in diff.pair_block(old, new, block).pairs() {
-                        push(&mut runs, Part::Removed, old_at, 0, o - old_at);
-                        push(&mut runs, Part::Added, 0, new_at, n - new_at);
-                        push(&mut runs, Part::Changed, *o, *n, 1);
-                        (old_at, new_at) = (o + 1, n + 1);
-                    }
-                    push(
-                        &mut runs,
-                        Part::Removed,
-                        old_at,
-                        0,
-                        seg.old + seg.old_len - old_at,
-                    );
-                    push(
-                        &mut runs,
-                        Part::Added,
-                        0,
-                        new_at,
-                        seg.new + seg.new_len - new_at,
-                    );
+                    let pairs = diff.pair_block(old, new, block);
+                    steps(block.removed(), block.added(), &pairs, |step| match step {
+                        Step::Gap { old, new } => {
+                            push(&mut runs, Part::Removed, old.start, 0, old.len() as u32);
+                            push(&mut runs, Part::Added, 0, new.start, new.len() as u32);
+                        }
+                        Step::Pair(LinePair { old, new }) => {
+                            push(&mut runs, Part::Changed, old, new, 1)
+                        }
+                    });
                 }
             }
         }

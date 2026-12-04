@@ -11,7 +11,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use gitmedussa_core::diff::{
-    word_diff, Context, DiffOptions, FileDiff, InlineLayout, InlineRow, LinePair,
+    word_diff, AlignedSplitLayout, AlignedSplitRow, Context, DiffOptions, FileDiff, InlineLayout,
+    InlineRow, LinePair,
 };
 
 struct Counting;
@@ -96,6 +97,19 @@ fn the_inline_layout_of_a_20000_line_file_is_built_quickly() {
         })
         .count();
     assert!(changed > 2000, "{changed} pairs");
+
+    let start = Instant::now();
+    let aligned = AlignedSplitLayout::new(&diff, old.as_bytes(), new.as_bytes());
+    let took = start.elapsed();
+    eprintln!(
+        "aligned split layout, {} rows: {took:?}",
+        aligned.row_count()
+    );
+    assert!(took < Duration::from_secs(10), "took {took:?}");
+    let paired = (0..aligned.row_count())
+        .filter(|&n| matches!(aligned.row(n), Some(AlignedSplitRow::Paired { .. })))
+        .count();
+    assert_eq!(paired, changed);
 }
 
 #[test]
@@ -116,12 +130,20 @@ fn a_megabyte_on_one_line_goes_through_every_step_quickly() {
     let block = &diff.change_blocks()[0];
     let pairs = diff.pair_block(old.as_bytes(), new.as_bytes(), block);
     let layout = InlineLayout::new(&diff, old.as_bytes(), new.as_bytes());
+    let aligned = AlignedSplitLayout::new(&diff, old.as_bytes(), new.as_bytes());
     let word = diff.word_diff(old.as_bytes(), new.as_bytes(), LinePair { old: 1, new: 1 });
     let after = start.elapsed();
     eprintln!("1 MB line: compute {compute:?}, pair + inline + word diff {after:?}");
     assert!(pairs.pairs().is_empty());
     assert!(word.is_none());
     assert_eq!(layout.row(2), Some(InlineRow::Removed { old: 1 }));
+    assert_eq!(
+        aligned.row(2),
+        Some(AlignedSplitRow::Change {
+            old: Some(1),
+            new: Some(1)
+        })
+    );
     assert!(after < Duration::from_millis(500), "took {after:?}");
 }
 

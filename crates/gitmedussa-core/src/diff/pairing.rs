@@ -50,6 +50,45 @@ impl BlockPairs {
     }
 }
 
+/// One step through a change block, for the layouts that put a pair on one row.
+pub(super) enum Step {
+    /// Removed lines and added lines between two pairs (or before the first, or after the last);
+    /// either range may be empty, not both.
+    Gap {
+        old: std::ops::Range<u32>,
+        new: std::ops::Range<u32>,
+    },
+    /// A pair.
+    Pair(LinePair),
+}
+
+/// Walks a block (its removed and added line ranges) pair by pair, as the design mockup lays it
+/// out: the unpaired lines before a pair, then the pair; after the last pair the rest.
+pub(super) fn steps(
+    removed: std::ops::Range<u32>,
+    added: std::ops::Range<u32>,
+    pairs: &BlockPairs,
+    mut emit: impl FnMut(Step),
+) {
+    let (mut old_at, mut new_at) = (removed.start, added.start);
+    for pair in pairs.pairs() {
+        if pair.old > old_at || pair.new > new_at {
+            emit(Step::Gap {
+                old: old_at..pair.old,
+                new: new_at..pair.new,
+            });
+        }
+        emit(Step::Pair(*pair));
+        (old_at, new_at) = (pair.old + 1, pair.new + 1);
+    }
+    if removed.end > old_at || added.end > new_at {
+        emit(Step::Gap {
+            old: old_at..removed.end,
+            new: new_at..added.end,
+        });
+    }
+}
+
 impl FileDiff {
     /// Pairs the removed lines of `block` (a block of this diff) with its added lines for word
     /// comparison, from the buffers that were diffed.

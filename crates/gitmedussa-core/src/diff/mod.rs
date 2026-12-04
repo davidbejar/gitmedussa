@@ -11,10 +11,11 @@
 //! - [`md5_of_reader`]: a streamed MD5 of any `Read`, in 64 KiB chunks.
 //! - [`word_diff`]: the word-level changes inside one pair of changed lines (byte ranges, plus the
 //!   segment sequence the inline layout shows), with caps; [`FileDiff::pair_block`] says which
-//!   removed line is compared with which added line; [`InlineLayout`] is the inline row layout.
+//!   removed line is compared with which added line; [`InlineLayout`] and [`AlignedSplitLayout`] are the inline and the aligned split row layouts.
 //!   All of it is computed lazily, per block or per pair, except that the inline layout pairs
 //!   the whole file once when it is built.
 
+mod aligned;
 mod binary;
 mod file;
 mod inline;
@@ -29,6 +30,7 @@ pub use binary::{is_binary, BINARY_SNIFF_LEN};
 pub use limit::{Exceeded, SizeCheck, SizeLimit, DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES};
 pub use md5::{md5_of_reader, Md5Digest, MD5_CHUNK_BYTES};
 
+pub use aligned::{AlignedSplitLayout, AlignedSplitRow};
 pub use inline::{InlineLayout, InlineRow};
 pub use pairing::{
     BlockPairs, LinePair, MAX_PAIRING_BLOCK_LINES, MIN_PAIR_SIMILARITY_PERMILLE, PAIRING_WINDOW,
