@@ -27,21 +27,59 @@ pub(crate) struct FieldReader<R> {
 impl<R: Read> FieldReader<R> {
     /// A reader that reads `src` in blocks of up to `block` bytes.
     pub(crate) fn new(src: R, block: usize) -> FieldReader<R> {
-        let _ = (src, block);
-        todo!()
+        FieldReader {
+            src,
+            buf: vec![0; block.max(1)],
+            pos: 0,
+            end: 0,
+        }
     }
 
     /// True when every byte read so far has been handed out: the next field needs a new read,
     /// which may block.
     pub(crate) fn is_drained(&self) -> bool {
-        todo!()
+        self.pos == self.end
     }
 
     /// Appends the next field to `out`, at most `cap` bytes of it (the rest of a longer field is
     /// read and dropped). An end of stream inside a field is an `UnexpectedEof` error.
     pub(crate) fn next_field(&mut self, out: &mut Vec<u8>, cap: usize) -> io::Result<Field> {
-        let _ = (out, cap);
-        todo!()
+        let start = out.len();
+        let mut truncated = false;
+        let mut started = false;
+        loop {
+            if self.pos == self.end {
+                let n = match self.src.read(&mut self.buf) {
+                    Ok(n) => n,
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(e),
+                };
+                if n == 0 {
+                    return if started {
+                        Err(io::ErrorKind::UnexpectedEof.into())
+                    } else {
+                        Ok(Field::End)
+                    };
+                }
+                self.pos = 0;
+                self.end = n.min(self.buf.len());
+            }
+            let chunk = self.buf.get(self.pos..self.end).unwrap_or_default();
+            let (piece, found) = match chunk.iter().position(|&b| b == 0) {
+                Some(i) => (chunk.get(..i).unwrap_or_default(), true),
+                None => (chunk, false),
+            };
+            let room = cap.saturating_sub(out.len() - start);
+            let take = piece.len().min(room);
+            out.extend_from_slice(piece.get(..take).unwrap_or_default());
+            truncated |= take < piece.len();
+            started = true;
+            if found {
+                self.pos += piece.len() + 1;
+                return Ok(Field::Complete { truncated });
+            }
+            self.pos = self.end;
+        }
     }
 }
 
