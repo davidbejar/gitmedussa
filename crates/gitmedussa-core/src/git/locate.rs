@@ -1,32 +1,102 @@
 //! Finding the `git` program.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
 
+/// The file name of the program on this system.
+const GIT_FILE_NAME: &str = if cfg!(windows) { "git.exe" } else { "git" };
+
 /// Finds the `git` program and returns its absolute path. Does not run it (see
 /// [`Git::start`](crate::Git::start) for the version check).
 ///
-/// Not yet built.
-pub fn find_git(_explicit: Option<&Path>) -> Result<PathBuf> {
+/// - With `explicit` (a path the user chose in settings): that file, or [`Error::GitNotFound`]
+///   if it is not a file.
+/// - Otherwise the first `git` in the folders of `PATH`, skipping relative and empty entries so
+///   that a `git` in the working folder (perhaps a repository someone else made) is never picked.
+///   On macOS a file must also be executable.
+/// - On Windows, when `PATH` has none, where Git for Windows' installer puts it:
+///   `Git\cmd\git.exe` under `%ProgramW6432%`, `%ProgramFiles%`, `%ProgramFiles(x86)%` and, for
+///   a per-user install, `%LOCALAPPDATA%\Programs`.
+/// - Nothing found: [`Error::GitNotFound`].
+///
+/// A Mac app started from the Finder gets the short system `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`),
+/// so it finds Apple's `/usr/bin/git`, not one installed with Homebrew; a setting for an explicit
+/// path is how a user picks another.
+pub fn find_git(explicit: Option<&Path>) -> Result<PathBuf> {
+    if let Some(path) = explicit {
+        return if is_runnable(path) {
+            Ok(std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()))
+        } else {
+            Err(Error::GitNotFound)
+        };
+    }
+    if let Some(found) = search_path(std::env::var_os("PATH").as_deref(), GIT_FILE_NAME) {
+        return Ok(found);
+    }
+    if cfg!(windows) {
+        if let Some(found) = windows_install_candidates(|name| std::env::var_os(name))
+            .into_iter()
+            .find(|c| is_runnable(c))
+        {
+            return Ok(found);
+        }
+    }
     Err(Error::GitNotFound)
 }
 
-/// The first `git` in the folders of a PATH value. Not yet built.
-fn search_path(_path_var: Option<&OsStr>, _file_name: &str) -> Option<PathBuf> {
-    None
+/// The first runnable `file_name` in the absolute folders of a PATH value.
+fn search_path(path_var: Option<&OsStr>, file_name: &str) -> Option<PathBuf> {
+    std::env::split_paths(path_var?)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(file_name))
+        .find(|candidate| is_runnable(candidate))
 }
 
-/// Where Git for Windows installs itself, from the environment. Not yet built.
-fn windows_install_candidates(_var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Vec<PathBuf> {
-    Vec::new()
+/// A regular file (following links) that, on macOS, has an execute bit.
+fn is_runnable(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && has_execute_bit(&meta))
+}
+
+#[cfg(unix)]
+fn has_execute_bit(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    meta.permissions().mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn has_execute_bit(_meta: &std::fs::Metadata) -> bool {
+    true
+}
+
+/// Where Git for Windows installs itself, from the environment: `Git\cmd\git.exe` under the
+/// 64-bit and the 32-bit program folders (the installer's default is the common program folder)
+/// and under `%LOCALAPPDATA%\Programs` (an install without administrator rights). Duplicates
+/// are dropped; missing variables are skipped.
+fn windows_install_candidates(var: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
+    let mut bases: Vec<PathBuf> = Vec::new();
+    for name in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(value) = var(name) {
+            bases.push(PathBuf::from(value));
+        }
+    }
+    if let Some(local) = var("LOCALAPPDATA") {
+        bases.push(Path::new(&local).join("Programs"));
+    }
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    for base in bases {
+        let candidate = base.join("Git").join("cmd").join("git.exe");
+        if !candidates.contains(&candidate) {
+            candidates.push(candidate);
+        }
+    }
+    candidates
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ffi::OsString;
 
     struct Dir(PathBuf);
 
@@ -128,12 +198,12 @@ mod tests {
             }
         };
         let expected: Vec<PathBuf> = [
-            r"C:\Program Files",
-            r"C:\Program Files (x86)",
-            r"C:\Users\me\AppData\Local\Programs",
+            PathBuf::from(r"C:\Program Files"),
+            PathBuf::from(r"C:\Program Files (x86)"),
+            Path::new(r"C:\Users\me\AppData\Local").join("Programs"),
         ]
         .iter()
-        .map(|base| Path::new(base).join("Git").join("cmd").join("git.exe"))
+        .map(|base| base.join("Git").join("cmd").join("git.exe"))
         .collect();
         assert_eq!(windows_install_candidates(var), expected);
     }
