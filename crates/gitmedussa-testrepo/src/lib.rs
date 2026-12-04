@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 mod data;
 mod rng;
 mod sim;
+mod stream;
 
 /// What to generate. `Options::default()` is the `synthetic-100k` dataset of the speed benchmark.
 #[derive(Clone, Debug)]
@@ -91,17 +92,17 @@ pub struct Summary {
 /// Why generation failed.
 #[derive(Debug)]
 pub enum Error {
-    /// The folder exists and is not empty. Nothing was written.
+    /// The folder exists and holds something. Nothing was written.
     NotEmpty(PathBuf),
-    /// The options cannot be honoured.
+    /// The options make no sense.
     BadOptions(String),
-    /// An I/O error.
+    /// A file system or process error.
     Io(std::io::Error),
-    /// A Git command failed.
+    /// A Git command exited with an error.
     Git {
-        /// The arguments.
+        /// The arguments of the command.
         command: String,
-        /// What Git said.
+        /// Its standard error.
         stderr: String,
     },
 }
@@ -109,10 +110,14 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::NotEmpty(p) => write!(f, "{} exists and is not empty", p.display()),
-            Error::BadOptions(m) => write!(f, "{m}"),
-            Error::Io(e) => write!(f, "{e}"),
-            Error::Git { command, stderr } => write!(f, "git {command} failed: {}", stderr.trim()),
+            Error::NotEmpty(p) => {
+                write!(f, "refusing to write into {}: it is not empty", p.display())
+            }
+            Error::BadOptions(why) => f.write_str(why),
+            Error::Io(e) => e.fmt(f),
+            Error::Git { command, stderr } => {
+                write!(f, "`git {command}` failed: {}", stderr.trim())
+            }
         }
     }
 }
@@ -125,10 +130,60 @@ impl From<std::io::Error> for Error {
     }
 }
 
+/// A Git program working in one folder, cut off from the machine's configuration and from every
+/// `GIT_*` variable of the caller, so that the commit ids depend on the options only.
+struct Git<'a> {
+    dir: &'a Path,
+    program: &'a Path,
+}
+
+impl Git<'_> {
+    fn command(&self) -> Command {
+        let mut c = Command::new(self.program);
+        c.arg("-C").arg(self.dir);
+        for (key, _) in std::env::vars_os() {
+            if key
+                .to_string_lossy()
+                .to_ascii_uppercase()
+                .starts_with("GIT_")
+            {
+                c.env_remove(key);
+            }
+        }
+        c.env("GIT_CONFIG_NOSYSTEM", "1")
+            .env(
+                "GIT_CONFIG_GLOBAL",
+                if cfg!(windows) { "NUL" } else { "/dev/null" },
+            )
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("LC_ALL", "C");
+        c
+    }
+
+    fn failure(args: &[&str], stderr: &[u8]) -> Error {
+        Error::Git {
+            command: args.join(" "),
+            stderr: String::from_utf8_lossy(stderr).into_owned(),
+        }
+    }
+
+    fn text(&self, args: &[&str]) -> Result<String, Error> {
+        let out = self.command().args(args).stdin(Stdio::null()).output()?;
+        if !out.status.success() {
+            return Err(Self::failure(args, &out.stderr));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    fn run(&self, args: &[&str]) -> Result<(), Error> {
+        self.text(args).map(drop)
+    }
+}
+
 /// Creates a repository in `dir` (made if missing, refused if it holds anything) with the history
 /// described by `options`.
 pub fn generate(dir: &Path, options: &Options) -> Result<Summary, Error> {
-    sim::validate(options)?;
+    sim::check(options)?;
     if dir.exists() {
         if !dir.is_dir() || std::fs::read_dir(dir)?.next().is_some() {
             return Err(Error::NotEmpty(dir.to_path_buf()));
@@ -136,123 +191,67 @@ pub fn generate(dir: &Path, options: &Options) -> Result<Summary, Error> {
     } else {
         std::fs::create_dir_all(dir)?;
     }
-    let t0 = Instant::now();
-    run_git(
+    let started = Instant::now();
+    let git = Git {
         dir,
-        options,
-        &[
-            "init",
-            "-q",
-            "--initial-branch=main",
-            "--object-format=sha1",
-            "--template=",
-        ],
-    )?;
+        program: &options.git,
+    };
+    git.run(&[
+        "init",
+        "-q",
+        "--initial-branch=main",
+        "--object-format=sha1",
+        "--template=",
+    ])?;
 
-    let mut child = git_command(dir, options)
+    let mut importer = git
+        .command()
         .args(["fast-import", "--quiet", "--done"])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()?;
-    let stats = {
-        let stdin = child.stdin.take().expect("piped stdin");
-        let mut w = std::io::BufWriter::with_capacity(1 << 20, stdin);
-        let stats = sim::write_stream(options, &mut w);
-        let flushed = w.flush();
-        match (stats, flushed) {
-            (Ok(s), Ok(())) => Ok(s),
-            (Err(e), _) | (_, Err(e)) => Err(e),
-        }
-    };
-    let output = child.wait_with_output()?;
-    if !output.status.success() {
-        return Err(Error::Git {
-            command: "fast-import".into(),
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        });
+    let pipe =
+        std::io::BufWriter::with_capacity(1 << 20, importer.stdin.take().expect("stdin was piped"));
+    let produced = sim::run(options, pipe).and_then(|(tally, mut pipe)| {
+        pipe.flush()?;
+        Ok(tally)
+    });
+    // The pipe is closed by now (dropped or flushed and consumed), so Git sees the end of input.
+    let finished = importer.wait_with_output()?;
+    if !finished.status.success() {
+        return Err(Git::failure(&["fast-import"], &finished.stderr));
     }
-    let stats = stats?;
-    run_git(dir, options, &["update-ref", "-d", sim::SCRATCH_REF])?;
-    run_git(dir, options, &["pack-refs", "--all"])?;
-    // HEAD already names main; this writes the (small) working tree and the index.
-    run_git(dir, options, &["reset", "-q", "--hard"])?;
-    let head = git_output(dir, options, &["rev-parse", "HEAD"])?
-        .trim()
-        .to_owned();
-    let history_time = t0.elapsed();
+    let tally = produced?;
+
+    git.run(&["update-ref", "-d", sim::CURSOR_REF])?;
+    git.run(&["pack-refs", "--all"])?;
+    // HEAD already names main; this writes the small working tree and the index.
+    git.run(&["reset", "-q", "--hard"])?;
+    let head = git.text(&["rev-parse", "HEAD"])?.trim().to_owned();
+    let history_time = started.elapsed();
     let commit_graph_time = if options.commit_graph {
-        let t1 = Instant::now();
-        run_git(dir, options, &["commit-graph", "write", "--reachable"])?;
-        Some(t1.elapsed())
+        let t = Instant::now();
+        git.run(&["commit-graph", "write", "--reachable"])?;
+        Some(t.elapsed())
     } else {
         None
     };
     Ok(Summary {
-        commits: stats.commits,
-        merges: stats.merges,
-        octopus_merges: stats.octopus,
-        branches: stats.branches,
-        unmerged_branches: stats.unmerged,
-        remote_branches: stats.remote_branches,
-        tags: stats.tags,
-        annotated_tags: stats.annotated_tags,
-        authors: stats.authors,
+        commits: tally.commits,
+        merges: tally.merges,
+        octopus_merges: tally.octopus,
+        branches: tally.branches,
+        unmerged_branches: tally.unmerged,
+        remote_branches: tally.remotes,
+        tags: tally.tags,
+        annotated_tags: tally.annotated_tags,
+        authors: tally.authors,
         head,
         commit_graph: commit_graph_time.is_some(),
         history_time,
         commit_graph_time,
     })
-}
-
-/// A Git command that ignores the machine's configuration: no system or global config file, no
-/// templates, no pager, no prompts, a fixed locale.
-fn git_command(dir: &Path, options: &Options) -> Command {
-    let mut c = Command::new(&options.git);
-    c.arg("-C").arg(dir);
-    c.env("GIT_CONFIG_NOSYSTEM", "1")
-        .env(
-            "GIT_CONFIG_GLOBAL",
-            if cfg!(windows) { "NUL" } else { "/dev/null" },
-        )
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("LC_ALL", "C");
-    // Every other variable that names a repository, an identity, a date or a configuration of
-    // the caller is dropped, so the commit ids depend on the options only.
-    let inherited: Vec<_> = std::env::vars_os()
-        .map(|(k, _)| k)
-        .filter(|k| {
-            let k = k.to_string_lossy().to_ascii_uppercase();
-            k.starts_with("GIT_")
-                && !matches!(
-                    k.as_str(),
-                    "GIT_CONFIG_NOSYSTEM" | "GIT_CONFIG_GLOBAL" | "GIT_TERMINAL_PROMPT"
-                )
-        })
-        .collect();
-    for k in inherited {
-        c.env_remove(k);
-    }
-    c
-}
-
-fn git_output(dir: &Path, options: &Options, args: &[&str]) -> Result<String, Error> {
-    let out = git_command(dir, options)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-    } else {
-        Err(Error::Git {
-            command: args.join(" "),
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-        })
-    }
-}
-
-fn run_git(dir: &Path, options: &Options, args: &[&str]) -> Result<(), Error> {
-    git_output(dir, options, args).map(|_| ())
 }
 
 /// The call for tests: a small repository of `commits` commits in `dir`, with the commit-graph

@@ -159,6 +159,29 @@ fn merges_octopus_and_unmerged_branches() {
 }
 
 #[test]
+fn some_octopus_merge_has_exactly_three_parents() {
+    let t = Temp::new("octopus3");
+    let o = Options {
+        commits: 2000,
+        branches: 60,
+        tags: 5,
+        ..Options::default()
+    };
+    generate(&t.0, &o).unwrap();
+    let three = count(
+        &t.0,
+        &[
+            "rev-list",
+            "--all",
+            "--min-parents=3",
+            "--max-parents=3",
+            "--count",
+        ],
+    );
+    assert!(three >= 1, "no merge with exactly three parents");
+}
+
+#[test]
 fn authors_vary_and_include_non_ascii() {
     let t = Temp::new("authors");
     let s = make_small_repo(&t.0, 1000, 5).unwrap();
@@ -300,7 +323,7 @@ fn full_synthetic_100k() {
     let size = gitmedussa_testrepo::disk_bytes(&t.0).unwrap();
     println!("100k: {elapsed:?}, {size} bytes on disk, {s:#?}");
     assert_eq!(s.commits, 100_000);
-    assert_eq!(s.head, "2943c97463942daa64ad32527c1208cd13171da8");
+    assert_eq!(s.head, "8542cb6c07617ff2992d57d6dcbdb2ea58f98612");
     assert_eq!(count(&t.0, &["rev-list", "--all", "--count"]), 100_000);
     assert!(s.branches >= 380 && s.branches <= 400);
 }
@@ -351,5 +374,5 @@ fn environment_of_the_caller_does_not_change_the_history() {
 fn small_repository_has_the_same_ids_on_every_platform() {
     let t = Temp::new("golden");
     let s = make_small_repo(&t.0, 500, 11).unwrap();
-    assert_eq!(s.head, "db35a1bda11797fe78a9b05404099d453a57e907");
+    assert_eq!(s.head, "3b2610ec5714ba67bd9651206f720e3b8f9de09f");
 }
