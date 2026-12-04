@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
-use crate::git::{Git, GitCommand};
+use crate::git::{DiffSubcommand, Git, GitCommand};
 
 /// Whether the repository has a commit-graph file, which makes the date-ordered history walk
 /// start streaming at once (about 60 to 95 ms to the first commit at 100,000 commits, against
@@ -113,6 +113,18 @@ impl Repository {
                 .env("GIT_IMPLICIT_WORK_TREE", "0")
                 .current_dir(&self.git_dir),
         }
+    }
+}
+
+impl Repository {
+    /// A run of `git diff`, `diff-tree`, `show` or `log` on this repository (see
+    /// [`Repository::command`]) that can never start an external diff program or a textconv
+    /// filter named by the repository's config or `.gitattributes`: `--no-ext-diff
+    /// --no-textconv` come right after the subcommand. This is the only way the product starts
+    /// these subcommands; see [`DiffSubcommand`]. Add the arguments with
+    /// [`GitCommand::arg`] and [`GitCommand::args`] as usual.
+    pub fn diff_command(&self, subcommand: DiffSubcommand) -> GitCommand {
+        subcommand.apply(self.command())
     }
 }
 

@@ -43,7 +43,37 @@ pub enum ObjectRead {
     },
 }
 
-/// Reads Git objects (blobs, trees, commits, tags) through long-lived `git cat-file` processes.
+/// Reads Git objects (blobs, trees, commits, tags) through long-lived `git cat-file` processes:
+/// about 0.01 to 0.07 ms per request instead of 15 to 45 ms for a `git` run of its own
+/// (`spikes/git-cost`).
+///
+/// - **Two processes, both lazy.** Content comes from `git cat-file --batch`, kind and size alone
+///   from `git cat-file --batch-check` ([`ObjectReader::info`]), each started by the first
+///   request that needs it, not by [`ObjectReader::new`]. (`--batch-command`, which would serve
+///   both from one process, exists only from Git 2.36; the floor is 2.31.) They are set up like
+///   every other run (see [`GitCommand`](crate::GitCommand)): the safe options and environment,
+///   no console window on Windows, their own process group (macOS) or job object (Windows) so
+///   stopping one stops its children. Neither is ever given `--textconv` or `--filters`: what
+///   comes back are the bytes Git stores.
+/// - **Requests are typed.** Only an [`ObjectId`] can be asked for, never a revision string, so a
+///   newline or an option can never reach the process and corrupt its protocol. Callers get blob
+///   ids from the changed-file list.
+/// - **One request at a time.** Every method takes `&mut self`, and the stream of an open
+///   object borrows the reader until it is dropped, so replies cannot interleave.
+/// - **Threads.** `ObjectReader` is `Send`, not `Sync`: build it anywhere, then let one
+///   background thread own it and make all its requests. The only thing to call from another
+///   thread is the [`ObjectCancel`] from [`ObjectReader::canceller`]. A request blocks its
+///   thread until `git` answers; use the canceller to stop one that is taking too long.
+/// - **Abandoned replies** never throw the stream out of step: see [`ObjectStream`]'s drop rule
+///   and [`DRAIN_LIMIT`].
+/// - **Failure and restart.** If a process dies, is killed, or says something that is not a
+///   reply, the request in flight fails with an error that names the command (and, for a dead
+///   process, its exit code and the head of its stderr), the process is killed and reaped, and
+///   the next request starts a fresh one. No request waits forever on a dead process (its
+///   output ends), and stderr is drained all the time so a chatty `git` never blocks. A
+///   `git` that stays alive and silent can only be ended by the canceller.
+/// - **Shutdown.** Dropping the reader closes both stdins, waits up to 200 ms in all for the
+///   processes to leave, then kills what remains: no zombie, nothing left running.
 pub struct ObjectReader {
     repo: Repository,
     batch: Option<BatchProcess>,
@@ -51,14 +81,23 @@ pub struct ObjectReader {
     control: Arc<Control>,
 }
 
-/// Stops the request an [`ObjectReader`] is serving, from any thread.
+/// Stops the request an [`ObjectReader`] is serving, from any thread. Cheap to clone; `Send` and
+/// `Sync`. Made by [`ObjectReader::canceller`]; it works for the reader's whole life, across
+/// restarts of its processes.
 #[derive(Clone)]
 pub struct ObjectCancel {
     control: Arc<Control>,
 }
 
 impl ObjectCancel {
-    /// Stops the request in flight, if any.
+    /// Stops the request in flight, if any: kills the process serving it, so a read that is
+    /// blocked returns at once with [`Error::Cancelled`] (through an [`ObjectStream`], inside the
+    /// `io::Error`, see [`ObjectStream`]). The next request starts a fresh process and works.
+    ///
+    /// It only touches a request that is in flight (from the request's start until its stream is
+    /// read to the end or dropped). With nothing in flight it does nothing, so a cancel that
+    /// arrives a moment late cannot spoil the request that follows. A reply that was already
+    /// complete when the cancel arrived is still delivered.
     pub fn cancel(&self) {
         self.control.cancel();
     }
@@ -252,6 +291,21 @@ enum StreamState {
 }
 
 /// The content of one object, read as it arrives. Made by [`ObjectReader::open`].
+///
+/// The kind and size are known at once ([`ObjectStream::kind`], [`ObjectStream::size`]); the bytes
+/// come through [`Read`], so a caller can read just the start (to see whether it is binary) or
+/// stop at a limit. The stream borrows the reader: no other request can be made until it is
+/// dropped.
+///
+/// - **Dropping it half read** is safe. With less than [`DRAIN_LIMIT`] left, the rest is read
+///   and thrown away (no allocation) and the process goes on. With more, the process is killed
+///   and the next request starts a fresh one, which costs 15 to 45 ms: ask
+///   [`ObjectReader::info`] first and do not open what will not be read.
+/// - **Errors** come as `io::Error`s whose inner error is the engine's [`Error`]
+///   (`e.get_ref().and_then(|e| e.downcast_ref::<Error>())`): [`Error::Cancelled`] after a
+///   cancel, [`Error::GitFailed`] if the process died, [`Error::MalformedOutput`] for bad
+///   framing. After an error the stream stays failed and every read fails. A reply whose end is
+///   not the promised line feed is an error too, reported by the read that reaches it.
 pub struct ObjectStream<'a> {
     reader: &'a mut ObjectReader,
     info: ObjectInfo,
@@ -372,7 +426,7 @@ impl Drop for ObjectStream<'_> {
 
 impl Drop for ObjectReader {
     /// Closes the stdin of both processes, which ends a healthy `cat-file`, waits up to
-    /// [`SHUTDOWN_WAIT`] in all, then kills what remains (with everything it started) and reaps
+    /// 200 ms in all, then kills what remains (with everything it started) and reaps
     /// it: no zombie and no process left behind.
     fn drop(&mut self) {
         let mut processes: Vec<BatchProcess> = [self.batch.take(), self.check.take()]

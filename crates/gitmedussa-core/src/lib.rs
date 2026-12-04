@@ -18,8 +18,8 @@ pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
 pub use error::{Error, Result, UnsupportedReason};
 pub use event::{LoadEvent, RepositoryInfo};
 pub use git::{
-    find_git, CommitGraph, Git, GitCancel, GitCommand, GitStream, ObjectCancel, ObjectInfo,
-    ObjectKind, ObjectRead, ObjectReader, ObjectStream, Repository, DRAIN_LIMIT,
+    find_git, CommitGraph, DiffSubcommand, Git, GitCancel, GitCommand, GitStream, ObjectCancel,
+    ObjectInfo, ObjectKind, ObjectRead, ObjectReader, ObjectStream, Repository, DRAIN_LIMIT,
     MINIMUM_GIT_VERSION,
 };
 pub use graph::{ColorIndex, Edge, EdgeKind, GraphLayout, GraphRow, RowWindow, MAX_LANE};

@@ -77,6 +77,54 @@ const ENV: &[(&str, &str)] = &[
     ("LC_ALL", "C"),
 ];
 
+/// The `git` subcommands that produce a diff, for [`Git::diff_command`](crate::Git::diff_command)
+/// and [`Repository::diff_command`](crate::Repository::diff_command): the one way the product
+/// starts them.
+///
+/// A repository's own files can name programs for `git` to run while it makes a diff:
+/// `diff.external` (or `GIT_EXTERNAL_DIFF`, which the builder removes) replaces the whole diff
+/// with another program's output, and a `.gitattributes` line such as `*.txt diff=driver` with
+/// `diff.driver.command` or `diff.driver.textconv` set does the same per file. Opening someone's
+/// repository must never run their programs, so every run of these subcommands starts with
+/// `--no-ext-diff --no-textconv` right after the subcommand name. Both are command-line options,
+/// so they beat every config and attribute setting. A caller must not add `--ext-diff` or
+/// `--textconv` afterwards: the later option would win.
+///
+/// Working-tree diffs (`git diff` without commits) read the working files through the clean
+/// filters of `.gitattributes` (`filter.<name>.clean`), which are programs too; those runs are
+/// not built here yet and need their own protection when they are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiffSubcommand {
+    /// `git diff`.
+    Diff,
+    /// `git diff-tree`.
+    DiffTree,
+    /// `git show`.
+    Show,
+    /// `git log`, for `-p` and other runs that print patches.
+    Log,
+}
+
+impl DiffSubcommand {
+    /// The name `git` knows it by.
+    pub fn name(self) -> &'static str {
+        match self {
+            DiffSubcommand::Diff => "diff",
+            DiffSubcommand::DiffTree => "diff-tree",
+            DiffSubcommand::Show => "show",
+            DiffSubcommand::Log => "log",
+        }
+    }
+
+    /// `cmd` with the subcommand and the options that keep it from running other programs.
+    pub(crate) fn apply(self, cmd: GitCommand) -> GitCommand {
+        cmd.arg(self.name()).args(DIFF_SAFE_ARGS)
+    }
+}
+
+/// Placed right after a diff subcommand; see [`DiffSubcommand`].
+const DIFF_SAFE_ARGS: [&str; 2] = ["--no-ext-diff", "--no-textconv"];
+
 /// Windows: start `git` without a console window (`CREATE_NO_WINDOW`), so none flashes up.
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
