@@ -2,16 +2,22 @@
 
 mod bench;
 mod cli;
+mod graph;
 mod main_window;
 mod shell;
 mod theme;
 
 use cli::Command;
+use gitmedussa_core::LoadOptions;
 use gpui::{App, QuitMode};
 use std::ffi::OsString;
 use std::process::ExitCode;
 use std::time::Instant;
 
+pub use graph::{
+    bind_keys as bind_graph_keys, open_main_window_with_loader, real_loader, GraphEvent, GraphView,
+    LoadStatus, PaintedRows, Selection, Session, StartLoad,
+};
 pub use main_window::{
     main_window_options, on_first_frame_presented, open_main_window, MainView, OpenRequested,
     StartState,
@@ -22,8 +28,10 @@ pub use main_window::{
 ///
 /// - No arguments: opens the window at the welcome screen and runs until its last window is closed.
 /// - One folder: the same, but the very first frame is already the repository frame (tab named
-///   after the folder, empty centre, status "loading"). The folder is made absolute first
-///   ([`StartState::from_command_line`]) and handed to [`launch`] before GPUI starts.
+///   after the folder, the graph view in the centre, status "loading"). The folder is made
+///   absolute first ([`StartState::from_command_line`]) and handed to [`launch`], which starts
+///   the commit loader before GPUI starts; the first frame shows the rows that have arrived by
+///   then.
 /// - `--version`: prints the version and returns, without a window.
 /// - `--bench ...`: the same window, measured; see [`cli`] and [`bench`]. The process ends when
 ///   the scenario is done.
@@ -49,24 +57,20 @@ pub fn run(t0: Instant, args: impl IntoIterator<Item = OsString>) -> ExitCode {
 }
 
 fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
-    // ---- SEAM FOR THE COMMIT LOADER (package 6) --------------------------------------------
-    // `start` is known here, before `application().run(..)` and before any window exists. When it
-    // is `StartState::Repository(path)`, start the loader here on its own `std::thread` and move
-    // the receiving end of its channel into the `run` closure below (GPUI rules S7 and S8): the
-    // first frame cannot wait for a task, so what the window constructor takes from the channel
-    // without blocking is already in the first draw. Do not route the path through a view event.
-    // ------------------------------------------------------------------------------------------
+    // A folder given on the command line is loaded before GPUI starts, so that Git runs while the
+    // window opens; the receiving end moves into the `run` closure, and the window's first frame
+    // already shows what has arrived (GPUI rules S7 and S8).
+    let first_load = match &start {
+        StartState::Repository(path) => Some(Session::start(path, LoadOptions::default())),
+        StartState::Welcome => None,
+    };
     // GPUI's default keeps a macOS application alive with no windows. The first window is the whole
     // application for now, so closing it quits on both systems.
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
-            let window = open_main_window(start, cx);
-            // SEAM FOR THE COMMIT LOADER (package 6), part two: a folder the user picks later
-            // arrives as `OpenRequested` on the view (`cx.subscribe(&view, ..)`, keep the
-            // subscription or `.detach()` it). Start the loader for that path the same way, and
-            // report back through `MainView::set_commits_loaded`, `set_load_finished`,
-            // `show_error` and `set_commit_graph_hint_visible`.
+            bind_graph_keys(cx);
+            let window = open_main_window_with_loader(start, first_load, real_loader(), cx);
             if std::env::var_os("GITMEDUSSA_DEBUG").is_some() {
                 on_first_frame_presented(window, cx, |_| {
                     eprintln!("gitmedussa: first frame presented")

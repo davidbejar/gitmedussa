@@ -37,8 +37,8 @@ fn tool_button(
     )
 }
 
-/// The toolbar. `repository` is the name shown over the branch switcher.
-pub fn toolbar(repository: SharedString) -> impl IntoElement {
+/// The toolbar. `repository` is the name shown over the branch switcher, `branch` the branch.
+pub fn toolbar(repository: SharedString, branch: SharedString) -> impl IntoElement {
     div()
         .debug_selector(|| "toolbar".into())
         .flex()
@@ -88,9 +88,11 @@ pub fn toolbar(repository: SharedString) -> impl IntoElement {
                             )
                             .child(
                                 div()
+                                    .debug_selector(|| "toolbar-branch-name".into())
+                                    .truncate()
                                     .text_size(px(13.))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("No branch"),
+                                    .child(branch),
                             ),
                     ),
             )),

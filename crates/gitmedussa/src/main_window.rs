@@ -1,5 +1,6 @@
 //! The main window.
 
+use crate::graph::GraphView;
 use crate::shell::panels::Edge;
 use crate::shell::{
     left_panel, notices, panels, right_panel, status_bar, tab_bar, toolbar, welcome,
@@ -8,8 +9,8 @@ use crate::theme;
 use gitmedussa_core::{Error, PRODUCT_NAME};
 use gpui::PathPromptOptions;
 use gpui::{
-    div, prelude::*, px, size, AnyView, App, Bounds, Context, DragMoveEvent, EventEmitter, Pixels,
-    SharedString, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
+    div, prelude::*, px, size, AnyView, App, Bounds, Context, DragMoveEvent, Entity, EventEmitter,
+    Pixels, SharedString, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
 };
 use std::path::{Path, PathBuf};
 
@@ -84,6 +85,9 @@ pub struct MainView {
     /// The user closed the hint: it stays hidden until another repository is opened.
     hint_dismissed: bool,
     centre: Option<AnyView>,
+    /// The graph view of the window, once the loader is wired in.
+    graph: Option<Entity<GraphView>>,
+    branch: SharedString,
     left_width: f32,
     right_width: f32,
     /// A folder picker is open: another click does not open a second one.
@@ -94,7 +98,7 @@ impl EventEmitter<OpenRequested> for MainView {}
 
 impl MainView {
     /// A view that shows `start`. Cheap: it is on the start-up path.
-    fn new(start: StartState) -> Self {
+    pub(crate) fn new(start: StartState) -> Self {
         let mut view = MainView {
             on_frame: Vec::new(),
             repository: None,
@@ -107,6 +111,8 @@ impl MainView {
             hint_visible: false,
             hint_dismissed: false,
             centre: None,
+            graph: None,
+            branch: SharedString::new_static(NO_BRANCH),
             left_width: panels::LEFT_DEFAULT,
             right_width: panels::RIGHT_DEFAULT,
             picker_open: false,
@@ -130,6 +136,7 @@ impl MainView {
         self.hint_visible = false;
         self.hint_dismissed = false;
         self.centre = None;
+        self.branch = SharedString::new_static(NO_BRANCH);
         self.rebuild_status();
     }
 
@@ -154,6 +161,22 @@ impl MainView {
     /// "No repository open" on the welcome screen.
     pub fn status_text(&self) -> &str {
         &self.status
+    }
+
+    /// What the toolbar and the status bar say the repository is on: a branch name, "HEAD
+    /// detached at" and a short id, or "No branch" while that is not known.
+    pub fn branch_text(&self) -> &str {
+        &self.branch
+    }
+
+    /// Sets the branch text (`None` for "No branch"). Cheap to call after every drain: it redraws
+    /// only when the text changes. Opening another repository forgets it.
+    pub fn set_branch(&mut self, branch: Option<&str>, cx: &mut Context<Self>) {
+        let text = branch.unwrap_or(NO_BRANCH);
+        if self.branch != text {
+            self.branch = text.to_string().into();
+            cx.notify();
+        }
     }
 
     /// The error shown in place of the centre content, if any.
@@ -185,6 +208,17 @@ impl MainView {
     /// The width of the right panel as the user set it; see [`MainView::left_panel_width`].
     pub fn right_panel_width(&self) -> Pixels {
         px(self.right_width)
+    }
+
+    /// The graph view of this window, when the loader is wired in (see
+    /// [`open_main_window_with_loader`](crate::open_main_window_with_loader)). It is the same
+    /// entity for every repository the window opens, also while the centre slot is empty.
+    pub fn graph(&self) -> Option<Entity<GraphView>> {
+        self.graph.clone()
+    }
+
+    pub(crate) fn set_graph(&mut self, graph: Entity<GraphView>) {
+        self.graph = Some(graph);
     }
 
     /// Whether a view is in the centre slot.
@@ -335,6 +369,8 @@ impl MainView {
     }
 }
 
+/// The branch text when none is known.
+const NO_BRANCH: &str = "No branch";
 /// The tab title with no repository.
 const WELCOME_TITLE: &str = "Welcome";
 /// The status bar's repository text with no repository.
@@ -425,14 +461,18 @@ impl Render for MainView {
             .text_color(theme::text())
             .text_size(px(13.))
             .child(tab_bar::tab_bar(self.tab_title.clone()))
-            .child(toolbar::toolbar(if self.repository.is_some() {
-                self.tab_title.clone()
-            } else {
-                SharedString::new_static(NO_REPOSITORY)
-            }))
+            .child(toolbar::toolbar(
+                if self.repository.is_some() {
+                    self.tab_title.clone()
+                } else {
+                    SharedString::new_static(NO_REPOSITORY)
+                },
+                self.branch.clone(),
+            ))
             .child(main_row)
             .child(status_bar::status_bar(
                 self.repository_label.clone(),
+                self.branch.clone(),
                 self.status.clone(),
             ))
     }
