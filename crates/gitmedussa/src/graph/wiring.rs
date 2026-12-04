@@ -41,8 +41,9 @@ pub fn open_main_window_with_options(
     adjust: impl FnOnce(&mut WindowOptions, &App),
     cx: &mut App,
 ) -> WindowHandle<MainView> {
-    let _ = adjust;
-    cx.open_window(main_window_options(cx), |window, cx| {
+    let mut options = main_window_options(cx);
+    adjust(&mut options, cx);
+    cx.open_window(options, |window, cx| {
         let main = cx.new(|_| MainView::new(start));
         let graph = cx.new(GraphView::new);
         main.update(cx, |main, cx| {

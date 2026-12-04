@@ -65,13 +65,26 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
         StartState::Repository(path) => Some(Session::start(path, LoadOptions::default())),
         StartState::Welcome => None,
     };
+    let is_bench = bench.is_some();
     // GPUI's default keeps a macOS application alive with no windows. The first window is the whole
     // application for now, so closing it quits on both systems.
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             bind_graph_keys(cx);
-            let window = open_main_window_with_loader(start, first_load, real_loader(), cx);
+            // A bench run pins the window and lifts the frame-rate cap of an inactive one; a normal
+            // run opens the window exactly as before.
+            let window = open_main_window_with_options(
+                start,
+                first_load,
+                real_loader(),
+                |options, cx| {
+                    if is_bench {
+                        bench::pin_window(options, cx);
+                    }
+                },
+                cx,
+            );
             if std::env::var_os("GITMEDUSSA_DEBUG").is_some() {
                 on_first_frame_presented(window, cx, |_| {
                     eprintln!("gitmedussa: first frame presented")

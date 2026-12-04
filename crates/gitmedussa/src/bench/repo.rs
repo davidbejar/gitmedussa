@@ -128,8 +128,18 @@ impl WindowFigures {
 /// end (so GPUI may have throttled or hidden it and the frame figures mean nothing). The text holds
 /// sizes only, never a folder.
 fn window_problem(figures: &WindowFigures, scenario: &str) -> Option<String> {
-    let _ = (figures, scenario);
-    None
+    let (width, height) = super::PINNED_WINDOW;
+    let mut problems = Vec::new();
+    if figures.width != width || figures.height != height {
+        problems.push(format!(
+            "the window is {} by {} points, not the pinned {} by {}",
+            figures.width, figures.height, width, height
+        ));
+    }
+    if scenario == "scroll" && !figures.active {
+        problems.push("the window was not active at the end of the scroll".to_owned());
+    }
+    (!problems.is_empty()).then(|| problems.join("; "))
 }
 
 /// What the load has done, as far as the run is concerned.
@@ -402,7 +412,8 @@ fn finish_ok(ready: &Ready, report: Report, exit: &Exit, cx: &mut App) {
         .with("window_width", f64::from(figures.width))
         .with("window_height", f64::from(figures.height))
         .with("scale_factor", f64::from(figures.scale_factor))
-        .with("window_active", figures.active);
+        .with("window_active", figures.active)
+        .with("window_problem", window_problem(&figures, run.scenario));
     run.finish(&report, cx);
 }
 

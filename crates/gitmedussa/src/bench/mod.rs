@@ -14,7 +14,7 @@ mod startup;
 use crate::cli::BenchArgs;
 use crate::{on_first_frame_presented, MainView};
 use gitmedussa_core::VERSION;
-use gpui::{App, WindowHandle, WindowOptions};
+use gpui::{point, px, size, App, Bounds, WindowBounds, WindowHandle, WindowOptions};
 use report::Report;
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -41,7 +41,17 @@ pub const PINNED_WINDOW: (f32, f32) = (1280., 800.);
 /// point position and not resizable, and an inactive window is not capped at about 30 frames per
 /// second (GPUI rules A9). Normal runs never call it.
 pub fn pin_window(options: &mut WindowOptions, cx: &App) {
-    let _ = (options, cx);
+    let (width, height) = PINNED_WINDOW;
+    let pinned = size(px(width), px(height));
+    // Centred, but on whole points, so that no fractional position changes how the window is laid out.
+    let centred = Bounds::centered(None, pinned, cx);
+    let origin = point(
+        px(f32::from(centred.origin.x).round()),
+        px(f32::from(centred.origin.y).round()),
+    );
+    options.window_bounds = Some(WindowBounds::Windowed(Bounds::new(origin, pinned)));
+    options.is_resizable = false;
+    options.inactive_frame_interval = None;
 }
 
 /// Exit code when the repository of a run could not be loaded, or the window did not show it.
