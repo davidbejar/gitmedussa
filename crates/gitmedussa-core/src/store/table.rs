@@ -2,58 +2,159 @@
 
 use std::ops::Range;
 
+use std::mem::size_of;
+
 use crate::commit::{CommitRows, CommitStore, CommitView, RowIndex};
 use crate::refs::GitRef;
 use crate::store::batch::CommitBatch;
+use crate::store::labels::Labels;
+
+/// A batch in the store, and the row it starts at.
+#[derive(Debug)]
+struct Chunk {
+    first: RowIndex,
+    batch: CommitBatch,
+}
 
 /// The commits loaded so far, as a list of batches, with the authors and the ref labels.
 /// Implements [`CommitRows`] and [`CommitStore`].
+///
+/// Lives on the main thread, inside the graph view's model. [`append`](CommitStore::append) moves
+/// a batch in and copies only its few new authors; reading a row is a binary search over the
+/// batches and allocates nothing.
 #[derive(Debug, Default)]
 pub struct CommitTable {
-    _todo: (),
+    chunks: Vec<Chunk>,
+    rows: RowIndex,
+    /// The text of every author: name then email, one after the other.
+    author_text: String,
+    /// For each author, where its name and its email start in `author_text`.
+    authors: Vec<[u32; 2]>,
+    labels: Labels,
 }
 
 impl CommitTable {
     /// An empty store.
     pub fn new() -> CommitTable {
-        todo!()
+        CommitTable::default()
     }
 
     /// The number of distinct authors seen.
     pub fn author_count(&self) -> usize {
-        todo!()
+        self.authors.len()
     }
 
     /// The heap bytes the store holds, allocated rather than used: the batches, the authors and
     /// the labels.
     pub fn heap_bytes(&self) -> usize {
-        todo!()
+        self.chunks.capacity() * size_of::<Chunk>()
+            + self
+                .chunks
+                .iter()
+                .map(|c| c.batch.heap_bytes())
+                .sum::<usize>()
+            + self.author_text.capacity()
+            + self.authors.capacity() * size_of::<[u32; 2]>()
+            + self.labels.heap_bytes()
+    }
+
+    /// The name and the email of author number `n`; empty for a number not in the list.
+    fn author(&self, n: u32) -> (&str, &str) {
+        let Some([name_start, email_start]) = self.authors.get(n as usize).copied() else {
+            return ("", "");
+        };
+        let end = self
+            .authors
+            .get(n as usize + 1)
+            .map_or(self.author_text.len(), |next| next[0] as usize);
+        let text = |from: u32, to: usize| self.author_text.get(from as usize..to).unwrap_or("");
+        (
+            text(name_start, email_start as usize),
+            text(email_start, end),
+        )
     }
 }
 
 impl CommitRows for CommitTable {
     fn row_count(&self) -> RowIndex {
-        todo!()
+        self.rows
     }
+
     fn commit(&self, row: RowIndex) -> Option<CommitView<'_>> {
-        let _ = row;
-        todo!()
+        let k = self
+            .chunks
+            .partition_point(|c| c.first <= row)
+            .checked_sub(1)?;
+        let chunk = self.chunks.get(k)?;
+        let i = (row - chunk.first) as usize;
+        let batch = &chunk.batch;
+        let record = batch.rows.get(i)?;
+        let next = batch.rows.get(i + 1);
+        let parents_end = next.map_or(batch.parents.len(), |n| n.parent_start as usize);
+        let subject_end = next.map_or(batch.subjects.len(), |n| n.subject_start as usize);
+        let (author_name, author_email) = self.author(record.author);
+        Some(CommitView {
+            id: *batch.ids.get(i)?,
+            parents: batch
+                .parents
+                .get(record.parent_start as usize..parents_end)
+                .unwrap_or_default(),
+            author_name,
+            author_email,
+            author_time: record.time,
+            author_utc_offset_minutes: record.utc_offset_minutes,
+            subject: batch
+                .subjects
+                .get(record.subject_start as usize..subject_end)
+                .unwrap_or_default(),
+        })
     }
+
     fn labels(&self, row: RowIndex) -> &[GitRef] {
-        let _ = row;
-        todo!()
+        self.labels.get(row)
     }
 }
 
 impl CommitStore for CommitTable {
     type Batch = CommitBatch;
+
+    /// Appends the batch. A batch that does not follow the ones before it (its authors do not
+    /// start where the store's end, or the rows would pass `u32::MAX`) is refused: nothing is
+    /// added and the range is empty. That cannot happen when the batches of one load arrive in
+    /// order.
     fn append(&mut self, batch: CommitBatch) -> Range<RowIndex> {
-        let _ = batch;
-        todo!()
+        let start = self.rows;
+        let Ok(added) = RowIndex::try_from(batch.len()) else {
+            return start..start;
+        };
+        let Some(end) = start.checked_add(added) else {
+            return start..start;
+        };
+        if added == 0 || batch.author_base as usize != self.authors.len() {
+            return start..start;
+        }
+        let text_base = u32::try_from(self.author_text.len()).unwrap_or(u32::MAX);
+        self.author_text.push_str(&batch.author_text);
+        self.authors.extend(
+            batch
+                .author_starts
+                .iter()
+                .map(|[n, e]| [n.saturating_add(text_base), e.saturating_add(text_base)]),
+        );
+        self.labels.resolve(start, &batch.ids);
+        self.chunks.push(Chunk {
+            first: start,
+            batch,
+        });
+        self.rows = end;
+        start..end
     }
+
     fn set_refs(&mut self, refs: Vec<GitRef>) {
-        let _ = refs;
-        todo!()
+        self.labels.set(refs);
+        for chunk in &self.chunks {
+            self.labels.resolve(chunk.first, &chunk.batch.ids);
+        }
     }
 }
 

@@ -1,5 +1,8 @@
 //! The owned, compact batch the loader thread sends, and the builder that makes it.
 
+use std::collections::HashMap;
+use std::mem::size_of;
+
 use crate::commit::CommitView;
 use crate::load::RawCommit;
 use crate::oid::ObjectId;
@@ -53,45 +56,119 @@ impl CommitBatch {
 
     /// The object id of the `i`th commit.
     pub fn id(&self, i: usize) -> Option<ObjectId> {
-        let _ = i;
-        todo!()
+        self.ids.get(i).copied()
     }
 
     /// The heap bytes the batch holds (allocated, not just used).
     pub fn heap_bytes(&self) -> usize {
-        todo!()
+        self.ids.capacity() * size_of::<ObjectId>()
+            + self.rows.capacity() * size_of::<Row>()
+            + self.parents.capacity() * size_of::<ObjectId>()
+            + self.subjects.capacity()
+            + self.author_text.capacity()
+            + self.author_starts.capacity() * size_of::<[u32; 2]>()
     }
 }
 
+/// The most distinct authors the loader keeps a lookup table for. Past this, an author seen again
+/// is stored again (a hostile repository with a different author on every commit must not make
+/// the loader's table as big as the history).
+const MAX_INTERNED_AUTHORS: usize = 50_000;
+
+/// The most author text kept for one load, in bytes. Past this, commits get no author.
+const MAX_AUTHOR_TEXT: usize = 256 << 20;
+
+/// The author number of a commit whose author could not be stored.
+pub(super) const NO_AUTHOR: u32 = u32::MAX;
+
 /// Builds [`CommitBatch`]es from commits, on the loader thread. Interns authors across the
-/// batches it makes.
+/// batches it makes: one builder serves one load.
 #[derive(Debug, Default)]
 pub struct CommitBatchBuilder {
-    _todo: (),
+    current: CommitBatch,
+    /// Distinct authors so far, by name, a NUL, and email (no field can hold a NUL).
+    known: HashMap<Box<[u8]>, u32>,
+    /// Authors numbered so far, and the byte length of their text.
+    authors: u32,
+    author_text_len: usize,
+    /// The number of authors before the batch being built.
+    base: u32,
+    key: Vec<u8>,
 }
 
 impl CommitBatchBuilder {
     /// An empty builder.
     pub fn new() -> CommitBatchBuilder {
-        todo!()
+        CommitBatchBuilder::default()
     }
 
     /// Adds a commit to the batch being built.
     pub fn push(&mut self, commit: CommitView<'_>) {
-        let _ = commit;
-        todo!()
+        self.push_raw(&RawCommit {
+            id: commit.id,
+            parents: commit.parents,
+            time: commit.author_time,
+            utc_offset_minutes: commit.author_utc_offset_minutes,
+            name: commit.author_name.as_bytes(),
+            email: commit.author_email.as_bytes(),
+            subject: commit.subject.as_bytes(),
+        });
     }
 
     /// Adds a commit parsed from `git log`: names and subject as raw bytes, converted to text
     /// with invalid UTF-8 replaced.
     pub(crate) fn push_raw(&mut self, commit: &RawCommit<'_>) {
-        let _ = commit;
-        todo!()
+        let author = self.author(commit.name, commit.email);
+        let cur = &mut self.current;
+        cur.rows.push(Row {
+            time: commit.time,
+            subject_start: u32::try_from(cur.subjects.len()).unwrap_or(u32::MAX),
+            parent_start: u32::try_from(cur.parents.len()).unwrap_or(u32::MAX),
+            author,
+            utc_offset_minutes: commit.utc_offset_minutes,
+        });
+        cur.ids.push(commit.id);
+        cur.parents.extend_from_slice(commit.parents);
+        cur.subjects
+            .push_str(&String::from_utf8_lossy(commit.subject));
+    }
+
+    /// The number of the author with this name and email, adding it to the batch if new.
+    fn author(&mut self, name: &[u8], email: &[u8]) -> u32 {
+        self.key.clear();
+        self.key.extend_from_slice(name);
+        self.key.push(0);
+        self.key.extend_from_slice(email);
+        if let Some(&n) = self.known.get(self.key.as_slice()) {
+            return n;
+        }
+        let name = String::from_utf8_lossy(name);
+        let email = String::from_utf8_lossy(email);
+        let added = name.len() + email.len();
+        let batch_text = self.current.author_text.len();
+        if self.author_text_len + added > MAX_AUTHOR_TEXT
+            || self.authors == NO_AUTHOR - 1
+            || u32::try_from(batch_text + added).is_err()
+        {
+            return NO_AUTHOR;
+        }
+        let name_start = batch_text as u32;
+        let email_start = name_start + name.len() as u32;
+        self.current.author_text.push_str(&name);
+        self.current.author_text.push_str(&email);
+        self.current.author_starts.push([name_start, email_start]);
+        self.author_text_len += added;
+        let number = self.authors;
+        self.authors += 1;
+        if self.known.len() < MAX_INTERNED_AUTHORS {
+            self.known.insert(self.key.as_slice().into(), number);
+        }
+        number
     }
 
     /// The number of commits in the batch being built.
     pub fn len(&self) -> usize {
-        todo!()
+        self.current.ids.len()
     }
 
     /// True when no commit has been added since the last batch was taken.
@@ -101,6 +178,22 @@ impl CommitBatchBuilder {
 
     /// Takes the batch built so far and starts the next one. The buffers are trimmed to size.
     pub fn take_batch(&mut self) -> CommitBatch {
-        todo!()
+        let next = CommitBatch {
+            ids: Vec::with_capacity(self.current.ids.len()),
+            rows: Vec::with_capacity(self.current.rows.len()),
+            parents: Vec::with_capacity(self.current.parents.len()),
+            subjects: String::with_capacity(self.current.subjects.len()),
+            ..CommitBatch::default()
+        };
+        let mut batch = std::mem::replace(&mut self.current, next);
+        batch.author_base = self.base;
+        self.base = self.authors;
+        batch.ids.shrink_to_fit();
+        batch.rows.shrink_to_fit();
+        batch.parents.shrink_to_fit();
+        batch.subjects.shrink_to_fit();
+        batch.author_text.shrink_to_fit();
+        batch.author_starts.shrink_to_fit();
+        batch
     }
 }
