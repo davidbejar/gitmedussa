@@ -249,4 +249,13 @@ mod tests {
         assert!(!is_git_variable(OsStr::new("GITHUB_TOKEN")));
         assert!(!is_git_variable(OsStr::new("PATH")));
     }
+
+    #[test]
+    fn a_variable_name_with_non_ascii_letters_is_not_a_crash() {
+        // Byte 4 falls inside a two-byte letter: slicing the name as text there would panic,
+        // and a panic aborts the app.
+        assert!(!is_git_variable(OsStr::new("GIT\u{e9}X")));
+        assert!(!is_git_variable(OsStr::new("a\u{c4}\u{d6}")));
+        assert!(is_git_variable(OsStr::new("GIT_\u{e9}")));
+    }
 }

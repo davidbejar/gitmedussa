@@ -278,6 +278,68 @@ fn a_partial_clone_does_not_fetch_missing_objects() {
 }
 
 #[test]
+fn a_partial_clone_that_allows_its_own_protocol_still_does_not_fetch() {
+    // `protocol.allow` is only the default: a repository's own `protocol.<name>.allow` beats it.
+    // Git before 2.45 ignores `GIT_NO_LAZY_FETCH`; setting it to 0 here plays that older Git.
+    let dir = TempDir::new("partial-allow");
+    let source = make_repo(&dir.path().join("source"), 0);
+    std::fs::write(source.join("file.txt"), "content").unwrap();
+    git(&source, ["add", "file.txt"]);
+    git(&source, ["commit", "-q", "-m", "file"]);
+    git(&source, ["config", "uploadpack.allowFilter", "true"]);
+    let source_path = source.to_string_lossy().replace('\\', "/");
+    let url = if source_path.starts_with('/') {
+        format!("file://{source_path}")
+    } else {
+        format!("file:///{source_path}")
+    };
+    git(
+        dir.path(),
+        [
+            "clone",
+            "-q",
+            "--no-checkout",
+            "--filter=blob:none",
+            &url,
+            "partial",
+        ],
+    );
+    let partial = dir.path().join("partial");
+    git(&partial, ["config", "protocol.file.allow", "always"]);
+    git(&partial, ["config", "protocol.allow", "always"]);
+
+    let repo = engine().open(&partial).unwrap();
+    let engine_read = repo
+        .command()
+        .env("GIT_NO_LAZY_FETCH", "0")
+        .args(["cat-file", "-p", "HEAD:file.txt"])
+        .run();
+    assert!(engine_read.is_err(), "the engine fetched: {engine_read:?}");
+}
+
+/// What `std::fs::canonicalize` returns on Windows, and so what a caller may well pass.
+#[cfg(windows)]
+#[test]
+fn a_verbatim_windows_path_opens_the_repository() {
+    let dir = TempDir::new("verbatim");
+    let root = make_repo(&dir.path().join("repo"), 1);
+    let verbatim = std::fs::canonicalize(&root).unwrap();
+    assert!(
+        verbatim.to_string_lossy().starts_with(r"\\?\"),
+        "{}",
+        verbatim.display()
+    );
+    let repo = engine().open(&verbatim).unwrap();
+    assert!(same_folder(repo.work_tree().unwrap(), &root));
+    assert!(same_folder(repo.git_dir(), &root.join(".git")));
+    let head = repo.command().args(["rev-parse", "HEAD"]).run().unwrap();
+    assert_eq!(
+        String::from_utf8(head).unwrap().trim(),
+        git(&root, ["rev-parse", "HEAD"])
+    );
+}
+
+#[test]
 fn commit_messages_come_out_as_utf8_whatever_the_repository_says() {
     let dir = TempDir::new("encoding");
     let root = make_repo(&dir.path().join("repo"), 0);
