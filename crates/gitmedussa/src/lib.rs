@@ -2,6 +2,7 @@
 
 mod bench;
 mod cli;
+mod graph;
 mod main_window;
 mod shell;
 mod theme;
@@ -12,6 +13,7 @@ use std::ffi::OsString;
 use std::process::ExitCode;
 use std::time::Instant;
 
+pub use graph::{LoadStatus, Session};
 pub use main_window::{
     main_window_options, on_first_frame_presented, open_main_window, MainView, OpenRequested,
     StartState,

@@ -1,0 +1,77 @@
+//! Helpers shared by the integration tests: histories built in memory, as the loader's batches.
+#![allow(dead_code)]
+
+use gitmedussa_core::{
+    CommitBatch, CommitBatchBuilder, CommitView, GitRef, LoadEvent, ObjectId, RefKind,
+    RepositoryInfo,
+};
+use gitmedussa_core::CommitGraph;
+use std::path::PathBuf;
+
+/// The object id of commit number `n` of a test history.
+pub fn oid(n: u32) -> ObjectId {
+    let mut bytes = [0u8; 20];
+    bytes[..4].copy_from_slice(&n.to_be_bytes());
+    bytes[19] = 1;
+    ObjectId::from_bytes(bytes)
+}
+
+/// A straight history of `total` commits, newest first: commit `k` has commit `k + 1` as its
+/// only parent, and the last one has none. Returns commits `first..first + count` as a batch made
+/// by `builder` (one builder serves one load).
+pub fn chain_batch(
+    builder: &mut CommitBatchBuilder,
+    first: u32,
+    count: u32,
+    total: u32,
+) -> CommitBatch {
+    let author = ["Ada Lovelace", "Grace Hopper", "Linus Torvalds"];
+    for k in first..first + count {
+        let parents = if k + 1 < total { vec![oid(k + 1)] } else { vec![] };
+        let subject = format!("Commit number {k}");
+        let name = author[k as usize % author.len()];
+        builder.push(CommitView {
+            id: oid(k),
+            parents: &parents,
+            author_name: name,
+            author_email: "someone@example.org",
+            author_time: 1_700_000_000 - i64::from(k) * 3600,
+            author_utc_offset_minutes: 60,
+            subject: &subject,
+        });
+    }
+    builder.take_batch()
+}
+
+pub fn info(work_tree: bool, commit_graph: CommitGraph) -> RepositoryInfo {
+    RepositoryInfo {
+        work_tree: work_tree.then(|| PathBuf::from("/work/repo")),
+        git_dir: PathBuf::from("/work/repo/.git"),
+        is_bare: !work_tree,
+        commit_graph,
+    }
+}
+
+pub fn branch(name: &str, target: u32, checked_out: bool) -> GitRef {
+    GitRef {
+        kind: RefKind::LocalBranch,
+        name: name.to_string(),
+        target: oid(target),
+        is_checked_out: checked_out,
+    }
+}
+
+/// All the events of a load of `total` commits in batches of `per_batch`, ending in `Finished`.
+pub fn whole_load(total: u32, per_batch: u32, work_tree: bool) -> Vec<LoadEvent<CommitBatch>> {
+    let mut builder = CommitBatchBuilder::new();
+    let mut events = vec![LoadEvent::Opened(info(work_tree, CommitGraph::Single))];
+    let mut first = 0;
+    while first < total {
+        let count = per_batch.min(total - first);
+        events.push(LoadEvent::Commits(chain_batch(&mut builder, first, count, total)));
+        first += count;
+    }
+    events.push(LoadEvent::RefsKnown(vec![branch("main", 0, true)]));
+    events.push(LoadEvent::Finished { total });
+    events
+}

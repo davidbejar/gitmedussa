@@ -1,0 +1,177 @@
+//! The per-load struct without any window: events in, store and layout out.
+
+mod common;
+
+use common::*;
+use gitmedussa::{LoadStatus, Session};
+use gitmedussa_core::{
+    check_layout, CommitBatchBuilder, CommitGraph, CommitRows, Error, GraphLayout, LoadEvent,
+};
+
+#[test]
+fn a_new_session_is_loading_and_empty() {
+    let (_tx, session) = Session::injected();
+    assert_eq!(session.status(), &LoadStatus::Loading);
+    assert_eq!(session.store().row_count(), 0);
+    assert!(session.info().is_none());
+}
+
+#[test]
+fn draining_with_nothing_queued_changes_nothing() {
+    let (_tx, mut session) = Session::injected();
+    assert!(!session.drain_now());
+}
+
+#[test]
+fn every_queued_batch_is_appended_and_pushed_in_one_drain() {
+    let (tx, mut session) = Session::injected();
+    for event in whole_load(10_000, 4096, true) {
+        tx.unbounded_send(event).unwrap();
+    }
+    assert!(session.drain_now());
+    assert_eq!(session.store().row_count(), 10_000);
+    assert_eq!(session.layout().row_count(), 10_000);
+    assert_eq!(session.status(), &LoadStatus::Finished { total: 10_000 });
+    check_layout(session.layout()).expect("the layout joins up");
+}
+
+#[test]
+fn store_and_layout_have_the_same_row_count_after_each_drain() {
+    let (tx, mut session) = Session::injected();
+    let mut builder = CommitBatchBuilder::new();
+    let total = 300;
+    for (first, count) in [(0, 64), (64, 100), (164, 136)] {
+        tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, first, count, total)))
+            .unwrap();
+        assert!(session.drain_now());
+        assert_eq!(session.store().row_count(), session.layout().row_count());
+    }
+    assert_eq!(session.layout().row_count(), 300);
+}
+
+#[test]
+fn an_empty_batch_adds_nothing_and_does_not_break_the_drain() {
+    let (tx, mut session) = Session::injected();
+    let mut builder = CommitBatchBuilder::new();
+    tx.unbounded_send(LoadEvent::Commits(builder.take_batch())).unwrap();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 5, 5))).unwrap();
+    session.drain_now();
+    assert_eq!(session.layout().row_count(), 5);
+    assert_eq!(session.store().row_count(), 5);
+}
+
+#[test]
+fn opened_is_kept_and_refs_label_the_rows() {
+    let (tx, mut session) = Session::injected();
+    let mut builder = CommitBatchBuilder::new();
+    tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Missing))).unwrap();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 5, 5))).unwrap();
+    tx.unbounded_send(LoadEvent::RefsKnown(vec![branch("main", 2, true)])).unwrap();
+    session.drain_now();
+    let info = session.info().expect("opened");
+    assert_eq!(info.commit_graph, CommitGraph::Missing);
+    assert_eq!(session.store().labels(2).len(), 1);
+    assert_eq!(session.store().labels(2)[0].name, "main");
+    assert!(session.store().labels(1).is_empty());
+}
+
+#[test]
+fn failed_ends_the_load_with_its_error() {
+    let (tx, mut session) = Session::injected();
+    tx.unbounded_send(LoadEvent::Failed(Error::GitNotFound)).unwrap();
+    session.drain_now();
+    assert_eq!(session.status(), &LoadStatus::Failed(Error::GitNotFound));
+}
+
+#[test]
+fn a_closed_channel_without_a_final_event_is_a_failure() {
+    let (tx, mut session) = Session::injected();
+    let mut builder = CommitBatchBuilder::new();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 3, 10))).unwrap();
+    drop(tx);
+    assert!(session.drain_now());
+    assert!(matches!(session.status(), LoadStatus::Failed(_)), "{:?}", session.status());
+    assert_eq!(session.store().row_count(), 3, "rows received before stay valid");
+}
+
+#[test]
+fn a_closed_channel_after_finished_is_not_a_failure() {
+    let (tx, mut session) = Session::injected();
+    for event in whole_load(5, 5, true) {
+        tx.unbounded_send(event).unwrap();
+    }
+    drop(tx);
+    session.drain_now();
+    assert_eq!(session.status(), &LoadStatus::Finished { total: 5 });
+}
+
+#[test]
+fn a_load_we_stopped_ourselves_is_stopped_not_failed() {
+    let (tx, mut session) = Session::injected();
+    session.stop();
+    drop(tx);
+    session.drain_now();
+    assert_eq!(session.status(), &LoadStatus::Stopped);
+}
+
+#[test]
+fn events_after_the_final_one_are_ignored() {
+    let (tx, mut session) = Session::injected();
+    tx.unbounded_send(LoadEvent::Finished { total: 0 }).unwrap();
+    let mut builder = CommitBatchBuilder::new();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 3, 3))).unwrap();
+    session.drain_now();
+    assert_eq!(session.store().row_count(), 0);
+}
+
+#[test]
+fn dropping_a_session_closes_its_channel_so_the_sink_learns_to_stop() {
+    let (tx, session) = Session::injected();
+    drop(session);
+    assert!(tx.unbounded_send(LoadEvent::Finished { total: 0 }).is_err());
+}
+
+#[test]
+fn a_real_small_repository_loads_through_the_session() {
+    let dir = tempdir("session-real");
+    let summary = gitmedussa_testrepo::make_small_repo(&dir, 300, 7).expect("a repository");
+    let mut session = Session::start(&dir, gitmedussa_core::LoadOptions::default());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while *session.status() == LoadStatus::Loading {
+        session.drain_now();
+        assert!(std::time::Instant::now() < deadline, "the load did not finish");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(matches!(session.status(), LoadStatus::Finished { .. }), "{:?}", session.status());
+    assert_eq!(session.store().row_count(), summary.commits);
+    assert_eq!(session.layout().row_count(), summary.commits);
+    assert!(session.info().expect("opened").work_tree.is_some());
+    check_layout(session.layout()).expect("the layout joins up");
+}
+
+#[test]
+fn a_folder_that_is_not_a_repository_fails_the_session() {
+    let dir = tempdir("session-not-a-repo");
+    let mut session = Session::start(&dir, gitmedussa_core::LoadOptions::default());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while *session.status() == LoadStatus::Loading {
+        session.drain_now();
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(matches!(session.status(), LoadStatus::Failed(_)), "{:?}", session.status());
+}
+
+#[test]
+fn dropping_a_real_session_stops_its_loader() {
+    let dir = tempdir("session-drop");
+    gitmedussa_testrepo::make_small_repo(&dir, 300, 7).expect("a repository");
+    let session = Session::start(&dir, gitmedussa_core::LoadOptions::default());
+    drop(session); // must neither hang nor panic
+}
+
+fn tempdir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("gitmedussa-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
