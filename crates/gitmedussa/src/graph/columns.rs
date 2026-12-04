@@ -58,14 +58,38 @@ pub struct Budget {
 /// Shares out a centre `centre` wide, for a history `lanes` lanes wide, when the user has not
 /// (`None`) or has (`Some`) dragged the graph column.
 pub fn budget(centre: f32, lanes: u32, chosen_graph: Option<f32>) -> Budget {
-    // Stub: the real rules come with their tests passing.
-    let _ = (centre, chosen_graph);
+    let wanted = match chosen_graph {
+        Some(width) => width.clamp(GRAPH_MIN, GRAPH_MAX),
+        None => auto_graph_width(lanes),
+    };
+    let wide_meta = AUTHOR_W + DATE_W + SHA_W;
+    if centre >= LABEL_W + GRAPH_MIN + MESSAGE_MIN + wide_meta + RIGHT_PAD {
+        let room = centre - LABEL_W - MESSAGE_MIN - wide_meta - RIGHT_PAD;
+        let graph = wanted.min(room).max(GRAPH_MIN);
+        return Budget {
+            mode: Mode::Wide,
+            labels: LABEL_W,
+            graph,
+            message: centre - RIGHT_PAD - wide_meta - LABEL_W - graph,
+            meta: wide_meta,
+        };
+    }
+    // Compact. What the message and the date column keep is taken first; the labels shrink to
+    // their minimum before the graph gives anything up, and the graph never goes below one lane.
+    let room = centre - RIGHT_PAD - META_W - MESSAGE_MIN;
+    let (mut labels, mut graph) = (LABEL_W, wanted);
+    if labels + graph > room {
+        labels = (room - graph).max(LABEL_MIN);
+    }
+    if labels + graph > room {
+        graph = (room - labels).max(GRAPH_FLOOR);
+    }
     Budget {
-        mode: Mode::Wide,
-        labels: LABEL_W,
-        graph: auto_graph_width(lanes),
-        message: 0.,
-        meta: 0.,
+        mode: Mode::Compact,
+        labels,
+        graph,
+        message: (centre - RIGHT_PAD - META_W - labels - graph).max(0.),
+        meta: META_W,
     }
 }
 
