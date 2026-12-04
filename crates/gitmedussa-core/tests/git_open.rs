@@ -5,7 +5,7 @@ mod support;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use gitmedussa_core::{CommitGraph, Error, Git, UnsupportedReason};
+use gitmedussa_core::{CommitGraph, DiffSubcommand, Error, Git, UnsupportedReason};
 use support::*;
 
 fn engine() -> Git {
@@ -145,8 +145,8 @@ fn opening_does_not_write_a_commit_graph() {
     let dir = TempDir::new("graph-none");
     let root = make_repo(&dir.path().join("repo"), 3);
     let repo = engine().open(&root).unwrap();
-    repo.command()
-        .args(["log", "--date-order", "--format=%H"])
+    repo.diff_command(DiffSubcommand::Log)
+        .args(["--date-order", "--format=%H"])
         .run()
         .unwrap();
     let info = root.join(".git").join("objects").join("info");
@@ -227,7 +227,11 @@ fn no_colour_codes_even_when_the_repository_asks_for_them() {
         &["log", "-1", "--format=%C(auto)%d %h"][..],
         &["branch"][..],
     ] {
-        let out = repo.command().args(args).run().unwrap();
+        let out = match args.split_first() {
+            Some((&"log", rest)) => repo.diff_command(DiffSubcommand::Log).args(rest).run(),
+            _ => repo.command().args(args).run(),
+        }
+        .unwrap();
         assert!(
             !out.contains(&0x1b),
             "{args:?}: {}",
@@ -347,16 +351,20 @@ fn commit_messages_come_out_as_utf8_whatever_the_repository_says() {
     git(&root, ["config", "i18n.logOutputEncoding", "ISO-8859-1"]);
     let repo = engine().open(&root).unwrap();
     let out = repo
-        .command()
-        .args(["log", "-1", "--format=%s"])
+        .diff_command(DiffSubcommand::Log)
+        .args(["-1", "--format=%s"])
         .run()
         .unwrap();
     assert_eq!(out, "caf\u{e9}\n".as_bytes());
 }
 
-/// The output of a run through `repo.command()`, trimmed.
+/// The output of a run through `repo.command()` (`repo.diff_command(Log)` for `log`, which the
+/// engine only starts that way), trimmed.
 fn engine_out(repo: &gitmedussa_core::Repository, args: &[&str]) -> String {
-    let out = repo.command().args(args).run();
+    let out = match args.split_first() {
+        Some((&"log", rest)) => repo.diff_command(DiffSubcommand::Log).args(rest).run(),
+        _ => repo.command().args(args).run(),
+    };
     String::from_utf8(out.unwrap_or_else(|e| panic!("{args:?}: {e}")))
         .unwrap()
         .trim()
@@ -604,8 +612,8 @@ fn a_repository_cannot_make_git_log_run_its_signature_program() {
     std::fs::remove_file(&marker).unwrap();
 
     let repo = engine().open(&root).unwrap();
-    repo.command()
-        .args(["log", "-1", "--format=%H"])
+    repo.diff_command(DiffSubcommand::Log)
+        .args(["-1", "--format=%H"])
         .run()
         .unwrap();
     assert!(!marker.exists(), "the engine's git log ran gpg.program");

@@ -20,7 +20,9 @@ pub use diff::{DiffError, DiffOptions, FileDiff, SizeLimit};
 pub use error::{Error, Result, UnsupportedReason};
 pub use event::{LoadEvent, RepositoryInfo};
 pub use git::{
-    find_git, CommitGraph, Git, GitCancel, GitCommand, GitStream, Repository, MINIMUM_GIT_VERSION,
+    find_git, CommitGraph, DiffSubcommand, Git, GitCancel, GitCommand, GitStream, ObjectCancel,
+    ObjectInfo, ObjectKind, ObjectRead, ObjectReader, ObjectStream, Repository, DRAIN_LIMIT,
+    MINIMUM_GIT_VERSION,
 };
 pub use graph::{ColorIndex, Edge, EdgeKind, GraphLayout, GraphRow, RowWindow, MAX_LANE};
 pub use layout::{check_layout, check_window, LaneLayout, LayoutViolation, LANE_COLORS};
