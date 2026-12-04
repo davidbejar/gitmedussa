@@ -1,60 +1,9 @@
-//! The line diff of one file: hunks, rows, line numbers and counts.
-//!
-//! # What it computes
-//!
-//! [`FileDiff::compute`] compares the old and the new content of a file, as bytes, line by line,
-//! with the **histogram** algorithm (what Git users know as `git diff --histogram`; the
-//! implementation is the `imara-diff` crate's, the one gitoxide uses) followed by `imara-diff`'s
-//! indentation heuristic for where an ambiguous change block sits (the same idea as Git's
-//! `--indent-heuristic`). The output is close to, but not always byte-identical with, what
-//! `git diff --histogram` prints on ambiguous input.
-//!
-//! # What it keeps
-//!
-//! The result holds **no text**: the byte offset of each line (4 bytes per line and side), the
-//! change blocks, the hunks and a compact table of row ranges. The caller keeps the two buffers
-//! and passes them to the accessors that return bytes ([`FileDiff::old_line`] and friends), which
-//! return slices of those buffers. Nothing is copied; a buffer that is not the one diffed gives
-//! `None`, not a panic.
-//!
-//! # Rows
-//!
-//! The view shows a diff as rows. [`FileDiff::unified_row`] and [`FileDiff::split_row`] give row
-//! `n` of the whole diff, hunk headers included, in time proportional to the logarithm of the
-//! number of segments (a hunk header, a run of context lines or a change block each is one
-//! segment): a binary search, then arithmetic. No row is materialised; a view that lays out only
-//! the visible rows calls them for those rows only, and [`FileDiff::unified_row_count`] and
-//! [`FileDiff::split_row_count`] give the totals in constant time.
-//!
-//! - **Unified**: a header row per hunk; a context line is one row; a change block is its removed
-//!   lines, then its added lines.
-//! - **Split**: a header row per hunk; a context line is one row; a change block is
-//!   `max(removed, added)` rows, the i-th removed line next to the i-th added line, the shorter
-//!   side padded.
-//! - **Inline** (changed lines merged in one row) needs the word-level pairing of removed and
-//!   added lines, which a later module adds on top of [`FileDiff::change_blocks`].
-//!
-//! # Lines, endings and bytes
-//!
-//! A line's comparable text includes its terminator: `a\r\n` and `a\n` are different lines (a
-//! change), and so are `a` and `a\n` (a missing newline at the end of file), as in Git. A
-//! [`Line`] gives the text without the terminator and the [`LineEnding`], so a CRLF file does
-//! not show stray `\r` and the view can print "No newline at end of file" after a line whose
-//! ending is [`LineEnding::None`]. Content is bytes; nothing assumes UTF-8.
-//!
-//! # Ignoring whitespace
-//!
-//! With [`DiffOptions::ignore_whitespace`] two lines are equal when they are equal after removing
-//! **all** whitespace bytes (space, tab, `\n` and `\r`; vertical tab and form feed are not
-//! whitespace to Git), the semantics of `git diff -w`.
-//! This is an assumption the maintainer can change (Git also has `-b`, which only collapses runs
-//! of whitespace, and `--ignore-space-at-eol`). The lines shown are still the real ones: a
-//! context row carries the index of the line in both files, and their bytes may differ.
+//! The line diff of one file: hunks, rows, line numbers and counts. See [`FileDiff`].
 
 use std::fmt;
 use std::ops::Range;
 
-use imara_diff::{Algorithm, Diff, InternedInput};
+use gix_imara_diff::{Algorithm, Diff, InternedInput};
 
 use super::lines::{check_buffer_len, Line, LineIndex};
 use super::tokens::Tokens;
@@ -252,7 +201,58 @@ struct Segment {
     split: u32,
 }
 
-/// The diff of one file. See the [module documentation](self).
+/// The diff of one file.
+///
+/// # What it computes
+///
+/// [`FileDiff::compute`] compares the old and the new content of a file, as bytes, line by line,
+/// with the **histogram** algorithm (what Git users know as `git diff --histogram`; the
+/// implementation is the `gix-imara-diff` crate's, the copy of `imara-diff` that gitoxide
+/// maintains) followed by its indentation heuristic for where an ambiguous change block sits (the
+/// same idea as Git's `--indent-heuristic`). The output is close to, but not always byte-identical with, what
+/// `git diff --histogram` prints on ambiguous input.
+///
+/// # What it keeps
+///
+/// The result holds **no text**: the byte offset of each line (4 bytes per line and side), the
+/// change blocks, the hunks and a compact table of row ranges. The caller keeps the two buffers
+/// and passes them to the accessors that return bytes ([`FileDiff::old_line`] and friends), which
+/// return slices of those buffers. Nothing is copied; a buffer that is not the one diffed gives
+/// `None`, not a panic.
+///
+/// # Rows
+///
+/// The view shows a diff as rows. [`FileDiff::unified_row`] and [`FileDiff::split_row`] give row
+/// `n` of the whole diff, hunk headers included, in time proportional to the logarithm of the
+/// number of segments (a hunk header, a run of context lines or a change block each is one
+/// segment): a binary search, then arithmetic. No row is materialised; a view that lays out only
+/// the visible rows calls them for those rows only, and [`FileDiff::unified_row_count`] and
+/// [`FileDiff::split_row_count`] give the totals in constant time.
+///
+/// - **Unified**: a header row per hunk; a context line is one row; a change block is its removed
+///   lines, then its added lines.
+/// - **Split**: a header row per hunk; a context line is one row; a change block is
+///   `max(removed, added)` rows, the i-th removed line next to the i-th added line, the shorter
+///   side padded.
+/// - **Inline** (changed lines merged in one row) needs the word-level pairing of removed and
+///   added lines, which a later module adds on top of [`FileDiff::change_blocks`].
+///
+/// # Lines, endings and bytes
+///
+/// A line's comparable text includes its terminator: `a\r\n` and `a\n` are different lines (a
+/// change), and so are `a` and `a\n` (a missing newline at the end of file), as in Git. A
+/// [`Line`] gives the text without the terminator and the [`LineEnding`](super::LineEnding), so a CRLF file does
+/// not show stray `\r` and the view can print "No newline at end of file" after a line whose
+/// ending is [`LineEnding::None`](super::LineEnding::None). Content is bytes; nothing assumes UTF-8.
+///
+/// # Ignoring whitespace
+///
+/// With [`DiffOptions::ignore_whitespace`] two lines are equal when they are equal after removing
+/// **all** whitespace bytes (space, tab, `\n` and `\r`; vertical tab and form feed are not
+/// whitespace to Git), the semantics of `git diff -w`.
+/// This is an assumption the maintainer can change (Git also has `-b`, which only collapses runs
+/// of whitespace, and `--ignore-space-at-eol`). The lines shown are still the real ones: a
+/// context row carries the index of the line in both files, and their bytes may differ.
 #[derive(Clone, Debug)]
 pub struct FileDiff {
     status: FileStatus,
@@ -545,7 +545,7 @@ impl FileDiff {
         self.split_rows
     }
 
-    /// Row `row` of the unified layout (see the [module documentation](self) for the cost), or
+    /// Row `row` of the unified layout (see the [`FileDiff`] documentation for the cost), or
     /// `None` past the end.
     pub fn unified_row(&self, row: u32) -> Option<UnifiedRow> {
         let (seg, offset) = self.locate(row, self.unified_rows, |s| s.unified)?;

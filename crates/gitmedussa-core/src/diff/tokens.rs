@@ -1,9 +1,9 @@
-//! How lines become tokens for `imara-diff`: slices of the input, compared whole or with all
+//! How lines become tokens for `gix-imara-diff`: slices of the input, compared whole or with all
 //! whitespace ignored. Private to the diff module.
 
 use std::hash::{Hash, Hasher};
 
-use imara_diff::TokenSource;
+use gix_imara_diff::TokenSource;
 
 /// Git's whitespace for `-w`: space, `\t`, `\n` and `\r` only. Vertical tab and form feed are
 /// *not* whitespace to `git diff -w` (checked against Git 2.54 in the tests).

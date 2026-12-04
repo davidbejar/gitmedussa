@@ -6,7 +6,7 @@
 
 use std::ops::Range;
 
-use imara_diff::sources::byte_lines;
+use gix_imara_diff::sources::byte_lines;
 
 use super::DiffError;
 
@@ -87,6 +87,8 @@ impl LineIndex {
             at += line.len();
         }
         starts.push(at as u32);
+        // The estimate above is a guess; do not keep the slack.
+        starts.shrink_to_fit();
         Ok(LineIndex {
             starts,
             ends_without_newline: data.last().is_some_and(|&b| b != b'\n'),

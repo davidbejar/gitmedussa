@@ -1,0 +1,211 @@
+//! Speed of the diff engine on large inputs.
+//!
+//! `pathological_inputs_stay_fast` runs with the other tests, with generous bounds (CI builds in
+//! debug mode on slow machines): it exists to catch quadratic behaviour, which would take minutes.
+//! `measure` is the benchmark: ignored by default; run it in release mode on a quiet machine:
+//!
+//! ```sh
+//! cargo test -p gitmedussa-core --release --test diff_bench -- --ignored --nocapture
+//! ```
+
+use std::time::{Duration, Instant};
+
+use gitmedussa_core::diff::{md5_of_reader, Context, DiffOptions, FileDiff, SizeLimit};
+
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, bound: u32) -> u32 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        ((self.0.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 33) % u64::from(bound)) as u32
+    }
+}
+
+fn code_lines(n: u32) -> Vec<String> {
+    (0..n)
+        .map(|i| format!("    let value_{i} = compute(argument_{i}, \"some text {i}\");\n"))
+        .collect()
+}
+
+/// `lines` with about `changes` scattered single-line replacements.
+fn scatter(lines: &[String], changes: u32, rng: &mut Rng) -> Vec<String> {
+    let mut out = lines.to_vec();
+    for _ in 0..changes {
+        let at = rng.below(out.len() as u32) as usize;
+        out[at] = format!("    changed({at});\n");
+    }
+    out
+}
+
+fn best<T>(runs: usize, mut f: impl FnMut() -> T) -> (Duration, T) {
+    let mut best = Duration::MAX;
+    let mut last = None;
+    for _ in 0..runs {
+        let start = Instant::now();
+        let value = f();
+        best = best.min(start.elapsed());
+        last = Some(value);
+    }
+    (best, last.unwrap())
+}
+
+fn run(old: &[u8], new: &[u8], options: DiffOptions) -> FileDiff {
+    FileDiff::compute(Some(old), Some(new), options).unwrap()
+}
+
+#[test]
+fn pathological_inputs_stay_fast() {
+    let mut rng = Rng(7);
+    let n = 100_000u32;
+    let cases: Vec<(&str, Vec<String>, Vec<String>)> = vec![
+        // One repeated line with a few different ones scattered: every line equals most others.
+        ("identical lines", vec!["x\n".to_string(); n as usize], {
+            let mut v = vec!["x\n".to_string(); n as usize];
+            for _ in 0..200 {
+                let at = rng.below(n) as usize;
+                v[at] = "y\n".to_string();
+            }
+            v
+        }),
+        // Two distinct lines, alternating, against a shifted and perturbed copy.
+        (
+            "alternating",
+            (0..n).map(|i| format!("{}\n", i % 2)).collect(),
+            {
+                (0..n)
+                    .map(|i| format!("{}\n", (i + 1 + (i / 997)) % 2))
+                    .collect()
+            },
+        ),
+        // Random lines from a tiny alphabet on both sides: nothing unique to anchor on.
+        (
+            "tiny alphabet",
+            { (0..n).map(|_| format!("{}\n", rng.below(4))).collect() },
+            { (0..n).map(|_| format!("{}\n", rng.below(4))).collect() },
+        ),
+        // Blank lines and braces, as in real code, but a lot of them.
+        (
+            "braces",
+            {
+                (0..n)
+                    .map(|i| {
+                        if i % 3 == 0 {
+                            "}\n".to_string()
+                        } else {
+                            "\n".to_string()
+                        }
+                    })
+                    .collect()
+            },
+            {
+                (0..n)
+                    .map(|i| {
+                        if i % 3 == 1 {
+                            "}\n".to_string()
+                        } else {
+                            "\n".to_string()
+                        }
+                    })
+                    .collect()
+            },
+        ),
+    ];
+    for (name, old, new) in cases {
+        let (old, new) = (old.concat(), new.concat());
+        for ignore_whitespace in [false, true] {
+            let options = DiffOptions {
+                ignore_whitespace,
+                ..DiffOptions::default()
+            };
+            let start = Instant::now();
+            let diff = run(old.as_bytes(), new.as_bytes(), options);
+            let took = start.elapsed();
+            eprintln!(
+                "{name} (ws {ignore_whitespace}): {took:?}, {} blocks",
+                diff.change_blocks().len()
+            );
+            assert!(took < Duration::from_secs(20), "{name} took {took:?}");
+            // Whatever the algorithm found, the counts must be consistent.
+            let stats = diff.stats();
+            assert_eq!(
+                i64::from(diff.new_line_count()) - i64::from(diff.old_line_count()),
+                i64::from(stats.added) - i64::from(stats.removed)
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "benchmark: run in release mode on a quiet machine"]
+fn measure() {
+    let mut rng = Rng(1);
+    let old_lines = code_lines(100_000);
+    let new_lines = scatter(&old_lines, 1_000, &mut rng);
+    let (old, new) = (old_lines.concat(), new_lines.concat());
+    eprintln!(
+        "100,000 lines, about 1,000 scattered changes, {} + {} bytes",
+        old.len(),
+        new.len()
+    );
+
+    for (label, options) in [
+        ("hunks, 3 lines of context", DiffOptions::default()),
+        (
+            "whole file",
+            DiffOptions {
+                context: Context::WholeFile,
+                ..DiffOptions::default()
+            },
+        ),
+        (
+            "hunks, ignore whitespace",
+            DiffOptions {
+                ignore_whitespace: true,
+                ..DiffOptions::default()
+            },
+        ),
+    ] {
+        let (time, diff) = best(7, || run(old.as_bytes(), new.as_bytes(), options));
+        eprintln!(
+            "diff, {label}: {time:?} (best of 7); {} blocks, {} hunks, {} unified rows",
+            diff.change_blocks().len(),
+            diff.hunks().len(),
+            diff.unified_row_count()
+        );
+    }
+
+    let diff = run(old.as_bytes(), new.as_bytes(), DiffOptions::default());
+    let rows = diff.unified_row_count();
+    let positions: Vec<u32> = (0..100_000).map(|_| rng.below(rows)).collect();
+    let (time, sum) = best(7, || {
+        let mut sum = 0u64;
+        for &p in &positions {
+            sum += u64::from(diff.unified_row(p).is_some());
+        }
+        sum
+    });
+    eprintln!(
+        "unified_row: {:?} per row over 100,000 random rows (checksum {sum})",
+        time / 100_000
+    );
+
+    let (time, _) = best(7, || {
+        for start in (0..rows.saturating_sub(60)).step_by(60) {
+            for p in start..start + 60 {
+                std::hint::black_box(diff.unified_row(p));
+            }
+        }
+    });
+    eprintln!("walk all {rows} rows in windows of 60: {time:?}");
+
+    let limit = SizeLimit::default();
+    let (old_part, new_part) = (&old.as_bytes()[..1_000_000], &new.as_bytes()[..1_000_000]);
+    let (time, answer) = best(7, || limit.check_content(Some(old_part), Some(new_part)));
+    eprintln!("size check (lines counted) on 2,000,000 bytes: {time:?} ({answer:?})");
+
+    let big = vec![0x61u8; 256 * 1024 * 1024];
+    let (time, _) = best(1, || md5_of_reader(&big[..]).unwrap());
+    eprintln!("md5 of 256 MiB: {time:?}");
+}

@@ -16,6 +16,7 @@ pub mod store;
 pub mod version;
 
 pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
+pub use diff::{DiffError, DiffOptions, FileDiff, SizeLimit};
 pub use error::{Error, Result, UnsupportedReason};
 pub use event::{LoadEvent, RepositoryInfo};
 pub use git::{

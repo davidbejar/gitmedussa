@@ -1,5 +1,17 @@
-//! The diff engine: bytes in, diff out. See the items below; nothing here runs `git`, reads a
-//! file or touches the UI.
+//! The diff engine: bytes in, diff out. Nothing here runs `git`, reads a file or touches the UI;
+//! the caller supplies the bytes.
+//!
+//! - [`FileDiff`]: the line diff of one file (histogram algorithm), as hunks, change blocks and
+//!   addressable display rows, without copying the text. Options in [`DiffOptions`]: context lines
+//!   or whole file, and ignore whitespace (`git diff -w` semantics; see [`FileDiff`] for the
+//!   assumption).
+//! - [`is_binary`]: Git's binary rule (a NUL byte in the first 8,000 bytes), on a prefix.
+//! - [`SizeLimit`]: the "too large" limits (20,000 lines or 5 MiB, both sides together) and the
+//!   cheap checks, from sizes alone first.
+//! - [`md5_of_reader`]: a streamed MD5 of any `Read`, in 64 KiB chunks.
+//!
+//! The word-level changes inside changed lines are a later module's job, built on
+//! [`FileDiff::change_blocks`].
 
 mod binary;
 mod limit;
