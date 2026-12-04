@@ -1,0 +1,197 @@
+//! The texts of the messages the shell shows: one per [`Error`] variant, and the commit-graph hint.
+//!
+//! Pure functions, tested without GPUI.
+
+use gitmedussa_core::{Error, UnsupportedReason};
+
+/// What the message area shows for an error: a short heading and the explanation under it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ErrorText {
+    /// The heading, in a few words.
+    pub heading: &'static str,
+    /// The explanation: what happened and what to do.
+    pub body: String,
+}
+
+/// The command that writes a commit-graph file. The application only shows it; it never runs it.
+pub const COMMIT_GRAPH_COMMAND: &str = "git commit-graph write --reachable";
+
+/// The text of the commit-graph hint, before the command.
+pub const COMMIT_GRAPH_HINT: &str =
+    "This repository has no commit-graph file, so its history loads slower. \
+To speed it up, run this command once in the repository folder:";
+
+/// The text of the message area for `error`. Every variant is matched by name, with no wildcard,
+/// so a variant added to the core crate fails to compile here until it has a text.
+///
+/// The body is the error's own `Display` text, written in the core crate for the user, except
+/// where that text starts by saying again what the heading says: then the body is written here.
+pub fn error_text(error: &Error) -> ErrorText {
+    let heading = match error {
+        Error::GitNotFound => "Git was not found on this computer",
+        Error::GitTooOld { .. } => "Git is too old",
+        Error::NotARepository { .. } => "This folder is not a Git repository",
+        Error::DubiousOwnership { .. } => "Git does not trust this folder",
+        Error::GitFailed { .. } => "Git stopped with an error",
+        Error::UnsupportedRepository(reason) => match reason {
+            UnsupportedReason::Sha256 => "This repository format is not supported yet",
+        },
+        Error::GitIo { .. } => "Git could not be run",
+        Error::MalformedOutput { .. } => "gitMedussa could not understand Git",
+    };
+    let body = match error {
+        Error::GitNotFound => "gitMedussa uses the Git program installed on this computer, and \
+            could not find one. Install Git, then open gitMedussa again."
+            .to_string(),
+        Error::NotARepository { path } => format!(
+            "\"{}\" is not inside a Git repository. Choose the main folder of a repository, \
+            the one that contains a .git folder.",
+            path.display()
+        ),
+        Error::DubiousOwnership { path } => format!(
+            "Git refuses to open \"{p}\" because the folder belongs to another user. If you \
+            trust this folder, run this command once in a terminal, then open the folder again:\n\
+            git config --global --add safe.directory \"{p}\"",
+            p = path.display()
+        ),
+        Error::GitIo { command, detail } => format!(
+            "gitMedussa tried to run `{command}` and the system answered: {detail}. Check that \
+            Git is installed properly and that you are allowed to run it."
+        ),
+        _ => error.to_string(),
+    };
+    ErrorText { heading, body }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gitmedussa_core::GitVersion;
+    use std::path::PathBuf;
+
+    /// One value of every variant of [`Error`] (and of [`UnsupportedReason`]).
+    fn every_error() -> Vec<Error> {
+        vec![
+            Error::GitNotFound,
+            Error::GitTooOld {
+                found: GitVersion::new(2, 17, 1),
+                minimum: GitVersion::new(2, 30, 0),
+            },
+            Error::NotARepository {
+                path: PathBuf::from("projects").join("notes"),
+            },
+            Error::DubiousOwnership {
+                path: PathBuf::from("projects").join("notes"),
+            },
+            Error::git_failed("git log", Some(128), "fatal: bad object HEAD"),
+            Error::UnsupportedRepository(UnsupportedReason::Sha256),
+            Error::git_io(
+                "git log",
+                &std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied"),
+            ),
+            Error::malformed_output("git log", "a record has 3 fields"),
+        ]
+    }
+
+    #[test]
+    fn every_error_has_a_heading_and_an_explanation() {
+        for error in every_error() {
+            let text = error_text(&error);
+            assert!(!text.heading.is_empty(), "heading of {error:?}");
+            assert!(text.body.len() > 20, "body of {error:?}");
+        }
+    }
+
+    #[test]
+    fn the_headings_differ_between_kinds_of_error() {
+        let headings: Vec<&str> = every_error()
+            .iter()
+            .map(|error| error_text(error).heading)
+            .collect();
+        for (i, a) in headings.iter().enumerate() {
+            for b in &headings[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
+    }
+
+    #[test]
+    fn the_body_does_not_repeat_the_heading() {
+        for error in every_error() {
+            let text = error_text(&error);
+            let heading = text.heading.trim_end_matches('.').to_lowercase();
+            assert!(
+                !text.body.to_lowercase().starts_with(&heading),
+                "the body of {error:?} starts with its heading"
+            );
+        }
+    }
+
+    #[test]
+    fn a_folder_that_is_not_a_repository_is_named() {
+        let path = PathBuf::from("projects").join("notes");
+        let text = error_text(&Error::NotARepository { path: path.clone() });
+        assert!(text.heading.contains("not a Git repository"));
+        assert!(text.body.contains(&path.display().to_string()));
+        assert!(text.body.contains(".git"), "it says what to look for");
+    }
+
+    #[test]
+    fn a_missing_git_is_explained_and_says_what_to_do() {
+        let text = error_text(&Error::GitNotFound);
+        assert!(text.heading.contains("Git was not found"));
+        assert!(text.body.contains("Install Git"));
+        assert!(text.body.contains("open gitMedussa again"));
+    }
+
+    #[test]
+    fn a_folder_owned_by_another_user_is_named_with_the_command_that_trusts_it() {
+        let path = PathBuf::from("projects").join("notes");
+        let shown = path.display().to_string();
+        let text = error_text(&Error::DubiousOwnership { path });
+        assert!(text.body.contains(&shown));
+        assert!(text.body.contains("another user"));
+        assert!(
+            text.body.contains("If you trust this folder"),
+            "{}",
+            text.body
+        );
+        assert!(
+            text.body.contains(&format!(
+                "git config --global --add safe.directory \"{shown}\""
+            )),
+            "{}",
+            text.body
+        );
+    }
+
+    #[test]
+    fn an_old_git_names_both_versions() {
+        let text = error_text(&Error::GitTooOld {
+            found: GitVersion::new(2, 17, 1),
+            minimum: GitVersion::new(2, 30, 0),
+        });
+        assert!(text.heading.contains("too old"));
+        assert!(text.body.contains("2.17.1"));
+        assert!(text.body.contains("2.30.0"));
+    }
+
+    #[test]
+    fn a_failed_git_command_shows_what_git_said() {
+        let text = error_text(&Error::git_failed(
+            "git log",
+            Some(128),
+            "fatal: bad object",
+        ));
+        assert!(text.body.contains("git log"));
+        assert!(text.body.contains("128"));
+        assert!(text.body.contains("fatal: bad object"));
+    }
+
+    #[test]
+    fn the_hint_shows_the_command_and_says_why() {
+        assert_eq!(COMMIT_GRAPH_COMMAND, "git commit-graph write --reachable");
+        assert!(COMMIT_GRAPH_HINT.contains("commit-graph"));
+        assert!(COMMIT_GRAPH_HINT.contains("slower"));
+    }
+}

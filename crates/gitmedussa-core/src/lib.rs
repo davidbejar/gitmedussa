@@ -7,6 +7,7 @@ pub mod error;
 pub mod event;
 pub mod git;
 pub mod graph;
+pub mod layout;
 pub mod load;
 pub mod oid;
 pub mod refs;
@@ -20,6 +21,7 @@ pub use git::{
     find_git, CommitGraph, Git, GitCancel, GitCommand, GitStream, Repository, MINIMUM_GIT_VERSION,
 };
 pub use graph::{ColorIndex, Edge, EdgeKind, GraphLayout, GraphRow, RowWindow, MAX_LANE};
+pub use layout::{check_layout, check_window, LaneLayout, LayoutViolation, LANE_COLORS};
 pub use load::{start_load, LoadHandle, LoadOptions};
 pub use oid::{Hex, ObjectId, ParseObjectIdError};
 pub use refs::{GitRef, RefKind};

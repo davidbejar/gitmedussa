@@ -354,6 +354,203 @@ fn commit_messages_come_out_as_utf8_whatever_the_repository_says() {
     assert_eq!(out, "caf\u{e9}\n".as_bytes());
 }
 
+/// The output of a run through `repo.command()`, trimmed.
+fn engine_out(repo: &gitmedussa_core::Repository, args: &[&str]) -> String {
+    let out = repo.command().args(args).run();
+    String::from_utf8(out.unwrap_or_else(|e| panic!("{args:?}: {e}")))
+        .unwrap()
+        .trim()
+        .to_string()
+}
+
+/// Two repositories with different histories and different branch names: `first` (branch
+/// `main`, one commit) and `second` (an extra commit and the branch `only-in-second`).
+fn two_repositories(dir: &Path) -> (PathBuf, PathBuf) {
+    let first = make_repo(&dir.join("first"), 1);
+    let second = make_repo(&dir.join("second"), 0);
+    git(
+        &second,
+        ["commit", "-q", "--allow-empty", "-m", "second's own"],
+    );
+    git(&second, ["branch", "only-in-second"]);
+    std::fs::create_dir_all(second.join("sub")).unwrap();
+    assert_ne!(
+        git(&first, ["rev-parse", "HEAD"]),
+        git(&second, ["rev-parse", "HEAD"])
+    );
+    (first, second)
+}
+
+/// The history and refs that iteration 1 reads, through the engine, are `expected`'s.
+fn assert_reads_repository(repo: &gitmedussa_core::Repository, expected: &Path) {
+    assert_eq!(
+        engine_out(repo, &["rev-parse", "HEAD"]),
+        git(expected, ["rev-parse", "HEAD"])
+    );
+    assert_eq!(
+        engine_out(repo, &["log", "--date-order", "--format=%H"]),
+        git(expected, ["log", "--date-order", "--format=%H"])
+    );
+    assert_eq!(
+        engine_out(repo, &["for-each-ref", "--format=%(refname) %(objectname)"]),
+        git(
+            expected,
+            ["for-each-ref", "--format=%(refname) %(objectname)"]
+        )
+    );
+}
+
+#[test]
+fn a_core_worktree_inside_another_repository_does_not_redirect_the_reads() {
+    let dir = TempDir::new("worktree-other-repo");
+    let (first, second) = two_repositories(dir.path());
+    std::fs::create_dir_all(first.join("deep")).unwrap();
+    git(
+        &first,
+        ["config", "core.worktree", &config_path(&second.join("sub"))],
+    );
+    for opened in [first.clone(), first.join("deep"), first.join(".git")] {
+        let repo = engine().open(&opened).unwrap();
+        // The git dir comes from discovery, which config cannot steer; the work tree is what
+        // Git itself says.
+        assert!(
+            same_folder(repo.git_dir(), &first.join(".git")),
+            "{opened:?}"
+        );
+        assert!(
+            same_folder(repo.common_dir(), &first.join(".git")),
+            "{opened:?}"
+        );
+        assert!(
+            same_folder(repo.work_tree().unwrap(), &second.join("sub")),
+            "{opened:?}"
+        );
+        assert_reads_repository(&repo, &first);
+    }
+}
+
+#[test]
+fn a_relative_core_worktree_inside_another_repository_does_not_redirect_the_reads() {
+    // A relative value is resolved against the git dir: `../../second` from `first/.git`.
+    let dir = TempDir::new("worktree-relative");
+    let (first, second) = two_repositories(dir.path());
+    git(&first, ["config", "core.worktree", "../../second"]);
+    let repo = engine().open(&first).unwrap();
+    assert!(same_folder(repo.work_tree().unwrap(), &second));
+    assert_reads_repository(&repo, &first);
+}
+
+#[test]
+fn a_core_worktree_naming_a_plain_folder_does_not_break_the_reads() {
+    let dir = TempDir::new("worktree-plain");
+    let (first, _) = two_repositories(dir.path());
+    let plain = dir.path().join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    git(&first, ["config", "core.worktree", &config_path(&plain)]);
+    let repo = engine().open(&first).unwrap();
+    assert!(same_folder(repo.work_tree().unwrap(), &plain));
+    assert_reads_repository(&repo, &first);
+}
+
+#[test]
+fn a_core_worktree_naming_a_missing_folder_does_not_break_the_reads() {
+    let dir = TempDir::new("worktree-missing");
+    let (first, _) = two_repositories(dir.path());
+    let missing = dir.path().join("missing");
+    git(&first, ["config", "core.worktree", &config_path(&missing)]);
+    let repo = engine().open(&first).unwrap();
+    // Git reports the folder although it does not exist.
+    let reported = repo.work_tree().unwrap();
+    assert_eq!(reported.file_name(), missing.file_name());
+    assert!(same_folder(reported.parent().unwrap(), dir.path()));
+    assert_reads_repository(&repo, &first);
+}
+
+#[test]
+fn a_relative_core_worktree_naming_a_missing_folder_is_refused_by_git_itself() {
+    // Git's own discovery tries to enter the folder and fails, so opening fails like plain git.
+    let dir = TempDir::new("worktree-missing-relative");
+    let (first, _) = two_repositories(dir.path());
+    std::fs::write(
+        first.join(".git").join("config"),
+        "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = ../missing\n",
+    )
+    .unwrap();
+    let err = engine().open(&first).unwrap_err();
+    assert!(matches!(err, Error::GitFailed { .. }), "{err:?}");
+}
+
+#[test]
+fn a_bare_repository_with_a_core_worktree_reads_its_own_history() {
+    let dir = TempDir::new("bare-worktree");
+    let (first, second) = two_repositories(dir.path());
+    git(dir.path(), ["clone", "-q", "--bare", "first", "bare.git"]);
+    let bare = dir.path().join("bare.git");
+    git(&bare, ["config", "core.worktree", &config_path(&second)]);
+    let repo = engine().open(&bare).unwrap();
+    assert!(repo.is_bare());
+    assert_eq!(repo.work_tree(), None);
+    assert_eq!(
+        engine_out(&repo, &["rev-parse", "HEAD"]),
+        git(&first, ["rev-parse", "HEAD"])
+    );
+    assert_eq!(
+        engine_out(&repo, &["for-each-ref", "--format=%(refname)"]),
+        git(&bare, ["for-each-ref", "--format=%(refname)"])
+    );
+}
+
+#[test]
+fn a_linked_worktree_reads_its_own_head() {
+    let dir = TempDir::new("linked-head");
+    let main = make_repo(&dir.path().join("main"), 1);
+    git(&main, ["worktree", "add", "-q", "-b", "side", "../linked"]);
+    let linked = dir.path().join("linked");
+    git(&linked, ["commit", "-q", "--allow-empty", "-m", "on side"]);
+    let linked_head = git(&linked, ["rev-parse", "HEAD"]);
+    assert_ne!(linked_head, git(&main, ["rev-parse", "HEAD"]));
+
+    let repo = engine().open(&linked).unwrap();
+    assert_eq!(engine_out(&repo, &["rev-parse", "HEAD"]), linked_head);
+    assert_eq!(engine_out(&repo, &["log", "-1", "--format=%s"]), "on side");
+    assert_eq!(
+        engine_out(&repo, &["rev-parse", "--abbrev-ref", "HEAD"]),
+        "side"
+    );
+    // The shared refs are all there.
+    assert_eq!(
+        engine_out(&repo, &["for-each-ref", "--format=%(refname)"]),
+        "refs/heads/main\nrefs/heads/side"
+    );
+}
+
+#[test]
+fn work_tree_commands_see_the_work_tree_git_reports() {
+    let dir = TempDir::new("status-worktree");
+    let root = make_repo(&dir.path().join("repo"), 1);
+    std::fs::write(root.join("new.txt"), "x").unwrap();
+    let sub = root.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let repo = engine().open(&sub).unwrap();
+    assert_eq!(engine_out(&repo, &["status", "--porcelain"]), "?? new.txt");
+    assert_eq!(engine_out(&repo, &["rev-parse", "--show-prefix"]), "");
+}
+
+#[test]
+fn the_git_folder_opened_has_no_work_tree_in_later_runs_either() {
+    let dir = TempDir::new("dotgit-no-worktree");
+    let root = make_repo(&dir.path().join("repo"), 1);
+    let repo = engine().open(&root.join(".git")).unwrap();
+    assert_eq!(
+        engine_out(&repo, &["rev-parse", "--is-inside-work-tree"]),
+        "false"
+    );
+    assert_eq!(
+        engine_out(&repo, &["rev-parse", "HEAD"]),
+        git(&root, ["rev-parse", "HEAD"])
+    );
+}
+
 /// A config value naming a program: forward slashes work for Git on both systems, also when
 /// Git hands the value to a shell.
 fn config_path(p: &Path) -> String {

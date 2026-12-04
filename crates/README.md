@@ -11,8 +11,13 @@ frozen reference code outside the workspace.
   and the commit loader with its compact commit store (see "Commit loader and store" below); the
   commit graph comes next.
 - `gitmedussa` is the application. It builds the `gitmedussa` program with GPUI and depends on the
-  core crate. For now it opens one window, with the native title bar, that shows the product name.
-  Closing the last window quits the application on both systems.
+  core crate. It opens one window, with the native title bar, that draws the Main mockup: tab bar,
+  toolbar, a left and a right panel you can drag wider or narrower, a centre slot, and a status
+  bar. A part that does not work yet is drawn dimmed. With no repository the centre shows the
+  welcome screen (product name and an "Open repository" button that opens the system folder
+  picker); errors and the commit-graph hint are shown in the centre too. The window shell lives
+  in `crates/gitmedussa/src/shell/`; the view other packages plug into is `MainView` (see its
+  rustdoc). Closing the last window quits the application on both systems.
 - `gitmedussa-testrepo` is not shipped. It writes a real Git repository with a deterministic
   synthetic history through `git fast-import`: the `synthetic-100k` dataset of the speed benchmark
   (100,000 commits, about 400 branches, remote-tracking branches, tags, merges, octopus merges,
@@ -80,7 +85,7 @@ iteration 2.
 | `find_git(explicit)` | The absolute path of `git`: the explicit path if given, else the first in the absolute `PATH` folders (relative and empty entries skipped), else, on Windows, `Git\cmd\git.exe` under `%ProgramW6432%`, `%ProgramFiles%`, `%ProgramFiles(x86)%` or `%LOCALAPPDATA%\Programs`. `Error::GitNotFound` otherwise. |
 | `Git::start(explicit)`, `Git::at(path)` | The start-up check: `git --version` against `MINIMUM_GIT_VERSION` (2.31.0, a PROPOSAL, see the [architecture decisions](../docs/architecture/decisions.md)). `GitNotFound` (also for Apple's `/usr/bin/git` stand-in without the command line tools), `GitTooOld`, `GitFailed`, `MalformedOutput`. One run, about 10 ms on a Mac and 35 to 45 ms on Windows. |
 | `Git::open(folder) -> Repository` | One `git rev-parse` run: work tree (none for a bare repository or the `.git` folder), git dir, common dir, and `CommitGraph::{Missing, Single, Chain}`. `NotARepository`, `DubiousOwnership` (Git's `safe.directory` refusal, with the path to add), `UnsupportedRepository(Sha256)`. Never writes. |
-| `Git::command()`, `Repository::command()` | A `GitCommand`: `.arg`, `.args`, `.env`, then `.run()` (whole stdout; non-zero exit is `GitFailed` with a stderr excerpt) or `.stream()`. |
+| `Git::command()`, `Repository::command()` | A `GitCommand`: `.arg`, `.args`, `.env`, then `.run()` (whole stdout; non-zero exit is `GitFailed` with a stderr excerpt) or `.stream()`. `Repository::command()` pins the repository that `open` found (see below). |
 | `GitStream` | `Read` over stdout, read on the caller's thread in large blocks; stderr drained on a small thread (16 KiB kept). `finish()` reaps `git` and reports its exit. Dropping it early kills `git` and everything it started and reaps it. |
 | `GitCancel` | From `GitStream::canceller()`: `cancel()` from any thread kills the run, so a read blocked on another thread returns end of file. |
 
@@ -97,6 +102,38 @@ cannot turn them back on); on Windows no console window (`CREATE_NO_WINDOW`); it
 group (macOS) or kill-on-close job object (Windows, where `cmd\git.exe` is a wrapper around the
 real `git.exe`), so stopping it stops everything it started. The user's own system and global
 config still apply.
+
+**Which repository a run acts on.** `Repository::command()` never lets Git discover the
+repository again: it passes `--git-dir=<git dir>` (the one `open` found) and, when there is a work
+tree, `--work-tree=<work tree>` (the absolute folder Git reported), starting in the work tree when
+that folder exists and in the git dir otherwise. Without a work tree (bare, or the `.git` folder
+opened) it sets `GIT_IMPLICIT_WORK_TREE=0`, as Git does itself there, so the working directory is
+not taken as a work tree. The reason: a repository's own `core.worktree` steers discovery. Pointed
+inside another repository, it made later runs read **that** repository's history; pointed at a
+plain folder, `git log` failed with "not a git repository"; pointed at a missing folder, the run
+could not start. Git's own `open` answer is not steered by it: the git dir and common dir come from
+discovery (a `.git` file or a worktree's `commondir` can point elsewhere, but that is the
+repository's layout, which is how linked worktrees work, not config); `work_tree()` reports what
+Git says, `core.worktree` included, and nothing later depends on it to find the repository. A
+relative `core.worktree` naming a missing folder makes Git's discovery itself fail, so `open`
+returns `GitFailed`, as plain `git` would.
+
+**The work tree is chosen by the repository's config.** `work_tree()` and `--work-tree=` are
+whatever `core.worktree` says, so an untrusted repository can name any folder it likes, such as the
+user's home. For `log`, `for-each-ref` and `rev-parse` the folder is never read. A command that
+reads the work tree (`status`, `diff` against files, `blame` of the work-tree version, `add`) reads
+and lists that folder's files as if they were the repository's, and applies that folder's
+`.gitattributes` and `.gitignore`; a command that writes to it (`checkout`, `reset --hard`,
+`clean`, `stash`) changes or deletes files there. Before iteration 2 adds such a command, compare
+`work_tree()` with the folder the user opened: in every normal layout (plain, linked worktree,
+submodule, separate git dir) the work tree is that folder or one of its ancestors. When it is not,
+show the path and ask, or refuse, and never run a write command on it without that check.
+
+**The `safe.directory` caveat.** With an explicit git dir, Git skips its ownership check
+(`safe.directory`) and `safe.bareRepository`. That is acceptable only because `open` still runs
+Git's discovery with both checks active, and reports `DubiousOwnership` before any `Repository`
+exists. A `Repository` must never be built any other way; ownership that changes after `open` is
+not checked again.
 
 **Untrusted repositories.** A repository's config can name programs. For the commands iteration 1
 runs (`--version`, `rev-parse`, `log`, `for-each-ref`) the ones that could start are a pager,
@@ -241,6 +278,38 @@ what a test scripts) for a log that is cut short, dies, hangs or garbles, a fail
 dubious ownership, the retry without `HEAD`, and every way to stop. Unit tests cover the field
 reader, the record parser (hostile bytes included), the ref parser, the batch and the store.
 
+## Graph layout
+
+`gitmedussa-core::layout` holds `LaneLayout`, the `GraphLayout` the graph view uses, and
+`check_window` / `check_layout`, which check any layout's rows against the contract (rows join
+up, edges touch their node, nothing enters row 0, no lane above `MAX_LANE`). The module
+documentation has the rules with pictures; in plain words:
+
+- A commit's node sits where the lines waiting for it are, preferring the lane of its own branch
+  (a line from a child's first parent); the other waiting lines bend into it.
+- A new branch tip takes the leftmost free lane, so lanes freed by ended branches are reused.
+- The first parent's line goes straight down in the node's lane: a branch keeps its lane, and its
+  colour, while it lives.
+- A merge line leaves the node sideways in one elbow. It joins a line that already waits for the
+  same parent, or else opens the free lane it reaches by crossing the fewest lines (the left one
+  on a tie). A lane freed at a node is not reused in that same row.
+- Lines never shift sideways between their ends. Measured, the widest row is one lane wider than
+  the most lines open in any row, and rows are 7 to 13 % wider than their open lines on average;
+  where the history narrows going down, gaps can be large in some rows. Compaction would fill
+  them at the price of wandering lines and diagonal rows; it is left out, an open question.
+- New lines take the next of 8 colour indices (`LANE_COLORS`) that differs from both neighbours,
+  from the lane's previous line and, for a merge line, from its node.
+- Bad input (missing parents, a parent before its child, repeated parents or commits) is drawn,
+  never refused; lines beyond the highest lane fold into it.
+
+Measured in release on this Mac (`cargo test -p gitmedussa-core --release --test layout_bench --
+--ignored --nocapture`), on a generated 100,000-commit history with about 400 branches alive at
+once: all pushes 4.8 ms; a 60-row window anywhere 24 µs on average (the worst of 3,000 between 43
+and 92 µs over runs), the next page when scrolling 21 µs (a one-row scroll costs the same as a
+jump); 2.95 bytes per row plus a checkpoint every 256 rows, 0.7 MB persistent in all; widest row 418
+lanes for 417 lines open, against 7,770 for a layout that never reuses a lane. No allocation per
+commit in the steady state and none per window once warm (`tests/layout_alloc.rs`).
+
 ## Build, test and run
 
 Run these from the repository root. You need the Rust toolchain pinned in
@@ -262,6 +331,10 @@ The program takes these arguments; anything else is an error on stderr with exit
 window. The bench modes are what `tools/bench/bench-mac.sh` runs; the definitions of the figures
 are in [docs/benchmarks/README.md](../docs/benchmarks/README.md).
 
+- `gitmedussa <folder>` opens the window already showing that folder (a relative folder is made
+  absolute first; it is not checked here: whether it is a Git repository is for the loader to
+  say). With no argument the window opens at the welcome screen. The folder cannot be combined
+  with other arguments.
 - `--version` prints `gitMedussa <version>` and exits 0 without a window.
 - `--bench startup --out <file> [--launch-epoch-ms <n>]` opens the main window and, when the first
   frame has been presented, writes a JSON result to `<file>` and exits 0.
