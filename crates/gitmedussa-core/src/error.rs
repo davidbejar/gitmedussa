@@ -8,6 +8,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use crate::oid::ParseObjectIdError;
 use crate::version::GitVersion;
 
 /// Longest stderr excerpt kept by [`Error::git_failed`], in characters.
@@ -43,6 +44,23 @@ pub enum Error {
     },
     /// A repository gitMedussa cannot work with.
     UnsupportedRepository(UnsupportedReason),
+    /// `git` could not be started or talked to (other than not being found): permission denied,
+    /// a broken pipe, a read error on its output. Built with [`Error::git_io`].
+    GitIo {
+        /// The command in words, for example `git log`.
+        command: String,
+        /// The system's description of what went wrong.
+        detail: String,
+    },
+    /// `git` ran, but printed something gitMedussa cannot read (a record without its fields, a
+    /// bad object id, an unknown version text). Built with [`Error::malformed_output`] or
+    /// [`Error::object_id`].
+    MalformedOutput {
+        /// The command in words, for example `git log`.
+        command: String,
+        /// What could not be read.
+        detail: String,
+    },
 }
 
 /// Why a repository is unsupported.
@@ -70,6 +88,27 @@ impl Error {
             exit_code,
             stderr,
         }
+    }
+
+    /// Builds [`Error::GitIo`] from the I/O error met while starting or reading `git`. (A `git`
+    /// that is not found at all is [`Error::GitNotFound`]; deciding that is the Git engine's job.)
+    pub fn git_io(command: impl Into<String>, err: &std::io::Error) -> Error {
+        let _ = (command.into(), err);
+        todo!()
+    }
+
+    /// Builds [`Error::MalformedOutput`].
+    pub fn malformed_output(command: impl Into<String>, detail: impl fmt::Display) -> Error {
+        let _ = (command.into(), detail.to_string());
+        todo!()
+    }
+
+    /// Maps an object id that could not be parsed from `command`'s output: a SHA-256 id means the
+    /// repository is unsupported ([`UnsupportedReason::Sha256`]); anything else is
+    /// [`Error::MalformedOutput`].
+    pub fn object_id(command: impl Into<String>, err: ParseObjectIdError) -> Error {
+        let _ = (command.into(), err);
+        todo!()
     }
 }
 
@@ -107,6 +146,7 @@ impl fmt::Display for Error {
                 "This repository uses the SHA-256 object format, which gitMedussa does not \
                  support yet.",
             ),
+            Error::GitIo { .. } | Error::MalformedOutput { .. } => todo!(),
         }
     }
 }
@@ -200,6 +240,51 @@ mod tests {
         assert_eq!(
             Error::UnsupportedRepository(UnsupportedReason::Sha256).to_string(),
             "This repository uses the SHA-256 object format, which gitMedussa does not support yet."
+        );
+    }
+
+    #[test]
+    fn git_io_names_the_command_and_the_system_message() {
+        let io = std::io::Error::new(std::io::ErrorKind::BrokenPipe, "broken pipe");
+        let e = Error::git_io("git log", &io);
+        assert_eq!(
+            e,
+            Error::GitIo {
+                command: "git log".into(),
+                detail: "broken pipe".into()
+            }
+        );
+        assert_eq!(
+            e.to_string(),
+            "Git could not be run: `git log`: broken pipe."
+        );
+    }
+
+    #[test]
+    fn malformed_output_names_the_command_and_what_was_unreadable() {
+        let e = Error::malformed_output("git log", "a record has 3 fields, expected 8");
+        assert_eq!(
+            e.to_string(),
+            "gitMedussa could not read the output of `git log`: a record has 3 fields, expected 8."
+        );
+    }
+
+    #[test]
+    fn a_sha256_object_id_means_an_unsupported_repository() {
+        assert_eq!(
+            Error::object_id("git log", ParseObjectIdError::Sha256Unsupported),
+            Error::UnsupportedRepository(UnsupportedReason::Sha256)
+        );
+    }
+
+    #[test]
+    fn any_other_bad_object_id_is_malformed_output() {
+        assert_eq!(
+            Error::object_id("git log", ParseObjectIdError::BadLength(12)),
+            Error::MalformedOutput {
+                command: "git log".into(),
+                detail: "an object id has 40 hex digits, found 12".into()
+            }
         );
     }
 

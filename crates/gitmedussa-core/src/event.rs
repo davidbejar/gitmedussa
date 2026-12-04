@@ -1,41 +1,49 @@
-//! Events from the background loader to the view.
+//! Events from the background loader to the main thread.
+//!
+//! # Ownership and threads
+//!
+//! The loader thread only runs `git` and parses its output. It packs commits into owned batches
+//! and sends them, as [`LoadEvent::Commits`], over a channel to the main thread. The main thread
+//! owns everything that is read when painting: the graph view's model holds the commit store
+//! (which implements [`CommitRows`](crate::CommitRows)) and the layout
+//! ([`GraphLayout`](crate::GraphLayout)). A foreground task drains the channel; for each batch the
+//! model moves the batch into the store (no copy of the commit text) and calls
+//! [`GraphLayout::push_commit`](crate::GraphLayout::push_commit) once per commit in it, then
+//! notifies the view. Painting reads the store and calls
+//! [`GraphLayout::fill_window`](crate::GraphLayout::fill_window) on the same thread: no lock, no
+//! waiting for the loader, no per-frame allocation once the buffers are warm.
+//!
+//! # Batches
+//!
+//! The batch type `B` belongs to the commit loader: an owned, `Send`, compact chunk of the store
+//! (fixed-size records, one text buffer, one parent-id array; never a `String` per field). The
+//! first batch is small and sent at once (about a screenful) so the first rows can be drawn long
+//! before the load ends; later batches are large (thousands of commits) so the main thread's work
+//! per batch stays a fraction of a frame. The receiving task handles every event already queued
+//! before it notifies, so a slow frame does not let batches pile up into many repaints.
 
 use crate::commit::RowIndex;
 use crate::error::Error;
 use crate::refs::GitRef;
 
-/// One message from the loading thread to the interface. Plain owned data, `Send`.
+/// One message from the loading thread to the main thread. Owned data; `Send` when `B` is.
 ///
-/// Produced by the commit loader as it streams `git log`; consumed by the window's model, which
-/// extends the layout and repaints. For one load the events come in order, and the last one is
-/// either [`LoadEvent::Finished`] or [`LoadEvent::Failed`].
-///
-/// # Open question: how the view reads a commit
-///
-/// [`LoadEvent::CommitsAppended`] is a notification: it says which rows are now available, it
-/// does not carry the commits (carrying them would force one `String` per field per commit, which
-/// the compact store exists to avoid). How the view then reads the commit at row N (author,
-/// subject, date) is the interface of the loader's store, which belongs to the loader package and
-/// is not defined here. The packages that build the loader and the graph rows must agree on it.
+/// Produced by the commit loader; consumed by the graph view's model. For one load the events
+/// come in order, and the last one is either [`LoadEvent::Finished`] or [`LoadEvent::Failed`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum LoadEvent {
-    /// `count` commits were appended to the store, at rows `first_row..first_row + count`. Rows
-    /// are numbered from the top of the display order, so `first_row` equals the number of rows
-    /// announced so far.
-    CommitsAppended {
-        /// Row of the first appended commit.
-        first_row: RowIndex,
-        /// How many commits were appended (at least 1).
-        count: u32,
-    },
-    /// The refs of the repository, all of them. A later `RefsKnown` replaces an earlier one.
+pub enum LoadEvent<B> {
+    /// The next commits in display order, in a batch of the loader's store type. Their rows
+    /// follow the rows of the batches sent before.
+    Commits(B),
+    /// The refs of the repository, all of them. A later `RefsKnown` replaces an earlier one. It
+    /// may come before, between or after commit batches; the store resolves labels either way.
     RefsKnown(Vec<GitRef>),
     /// The history is complete.
     Finished {
         /// The total number of commits (rows).
-        total: u32,
+        total: RowIndex,
     },
-    /// Loading stopped. Rows announced before stay valid.
+    /// Loading stopped. Rows received before stay valid.
     Failed(Error),
 }
 
@@ -43,32 +51,39 @@ pub enum LoadEvent {
 mod tests {
     use super::*;
 
-    #[test]
-    fn events_can_be_sent_to_another_thread() {
-        fn assert_send<T: Send + 'static>() {}
-        assert_send::<LoadEvent>();
+    /// Stand-in for the loader's batch type.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    struct Batch {
+        subjects: String,
+        count: u32,
     }
 
     #[test]
-    fn events_pass_through_a_channel() {
+    fn events_can_be_sent_to_another_thread() {
+        fn assert_send<T: Send + 'static>() {}
+        assert_send::<LoadEvent<Batch>>();
+    }
+
+    #[test]
+    fn batches_pass_through_a_channel_by_move() {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            tx.send(LoadEvent::CommitsAppended {
-                first_row: 0,
-                count: 500,
-            })
+            tx.send(LoadEvent::Commits(Batch {
+                subjects: "a\nb".into(),
+                count: 2,
+            }))
             .unwrap();
-            tx.send(LoadEvent::Finished { total: 500 }).unwrap();
+            tx.send(LoadEvent::Finished { total: 2 }).unwrap();
         });
         let events: Vec<_> = rx.iter().collect();
         assert_eq!(
             events,
             vec![
-                LoadEvent::CommitsAppended {
-                    first_row: 0,
-                    count: 500
-                },
-                LoadEvent::Finished { total: 500 }
+                LoadEvent::Commits(Batch {
+                    subjects: "a\nb".into(),
+                    count: 2
+                }),
+                LoadEvent::Finished { total: 2 }
             ]
         );
     }

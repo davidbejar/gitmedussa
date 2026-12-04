@@ -10,7 +10,7 @@ pub mod oid;
 pub mod refs;
 pub mod version;
 
-pub use commit::{CommitView, RowIndex};
+pub use commit::{CommitRows, CommitView, RowIndex};
 pub use error::{Error, Result, UnsupportedReason};
 pub use event::LoadEvent;
 pub use graph::{ColorIndex, Edge, EdgeKind, GraphLayout, GraphRow, RowWindow, MAX_LANE};
