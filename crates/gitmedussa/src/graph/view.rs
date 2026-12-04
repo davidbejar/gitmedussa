@@ -3,13 +3,14 @@
 
 use super::columns::{auto_graph_width, AUTHOR_W, DATE_W, LABEL_W, RIGHT_PAD, SHA_W};
 use super::geometry::{Item, ListMap, ROW_H};
+use super::paint;
 use super::rowtext::{RowText, TextCache};
 use super::session::{LoadStatus, Session};
 use crate::theme;
-use gitmedussa_core::{CommitGraph, CommitRows, RowIndex, RowWindow};
+use gitmedussa_core::{CommitGraph, CommitRows, GraphLayout, RowIndex, RowWindow};
 use gpui::{
-    div, prelude::*, px, uniform_list, AnyElement, Context, EventEmitter, FontWeight, Render,
-    SharedString, Task, UniformListScrollHandle, Window,
+    canvas, div, prelude::*, px, uniform_list, AnyElement, Context, EventEmitter, FontWeight,
+    Render, SharedString, Task, UniformListScrollHandle, Window,
 };
 use std::cell::{Ref, RefCell};
 use std::ops::Range;
@@ -166,9 +167,20 @@ impl GraphView {
     /// The rows of the list for `range` (list indices).
     fn rows(&mut self, range: Range<usize>, now: i64, graph_w: f32) -> Vec<AnyElement> {
         let map = self.list_map();
-        let Some(session) = self.session.as_ref() else {
+        let Some(session) = self.session.as_mut() else {
             return Vec::new();
         };
+        // The lane geometry of the commit rows in `range`, into the one reused buffer. The list
+        // calls this more than once per frame (it measures one row first); the last call, for
+        // the visible rows, is the one the canvases paint from.
+        {
+            let rows = map.commit_rows(range.clone(), session.store().row_count());
+            let (store, layout) = session.parts();
+            let _ = store;
+            let mut painted = self.painted.borrow_mut();
+            painted.first = rows.start;
+            layout.fill_window(rows, &mut painted.window);
+        }
         let store = session.store();
         range
             .map(|index| match map.item(index) {
@@ -176,7 +188,7 @@ impl GraphView {
                 Item::Commit(row) => match store.commit(row) {
                     Some(commit) => {
                         let text = self.texts.get(row, &commit, store.labels(row), now);
-                        commit_row(row, &text, graph_w).into_any_element()
+                        commit_row(row, &text, graph_w, &self.painted).into_any_element()
                     }
                     None => blank_row(row).into_any_element(),
                 },
@@ -319,7 +331,13 @@ fn wip_row(graph_w: f32) -> impl IntoElement {
         )
 }
 
-fn commit_row(row: RowIndex, text: &Rc<RowText>, graph_w: f32) -> impl IntoElement {
+fn commit_row(
+    row: RowIndex,
+    text: &Rc<RowText>,
+    graph_w: f32,
+    painted: &Rc<RefCell<PaintedRows>>,
+) -> impl IntoElement {
+    let painted = Rc::clone(painted);
     let subject: SharedString = text.subject.clone();
     let author: SharedString = text.author.clone();
     let date: SharedString = text.date.clone();
@@ -330,9 +348,21 @@ fn commit_row(row: RowIndex, text: &Rc<RowText>, graph_w: f32) -> impl IntoEleme
         .child(
             div()
                 .debug_selector(move || format!("graph-row-{row}-graph"))
+                .relative()
+                .overflow_hidden()
                 .flex_none()
                 .w(px(graph_w))
-                .h(px(ROW_H)),
+                .h(px(ROW_H))
+                .child(
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds, _, window, _| {
+                            paint::paint_row(&painted.borrow(), row, graph_w, bounds, window)
+                        },
+                    )
+                    .absolute()
+                    .size_full(),
+                ),
         )
         .child(
             div()

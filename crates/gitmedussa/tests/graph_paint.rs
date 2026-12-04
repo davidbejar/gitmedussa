@@ -73,7 +73,8 @@ fn quads(cx: &mut VisualTestContext) -> (Vec<Q>, f32) {
 }
 
 fn cell(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
-    cx.debug_bounds(selector).unwrap_or_else(|| panic!("`{selector}` is not drawn"))
+    cx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("`{selector}` is not drawn"))
 }
 
 fn lane_colour(index: u8) -> Hsla {
@@ -85,8 +86,13 @@ fn lane_quads(all: &[Q], cell: Bounds<Pixels>) -> Vec<Q> {
     let (left, top) = (f32::from(cell.left()), f32::from(cell.top()));
     let (right, bottom) = (f32::from(cell.right()), f32::from(cell.bottom()));
     all.iter()
-        .filter(|q| q.x >= left - 0.01 && q.y >= top - 0.01 && q.y < bottom - 0.01 && q.x < right + 400.)
-        .filter(|q| q.colour.is_some_and(|c| (0..8).any(|i| c == lane_colour(i))))
+        .filter(|q| {
+            q.x >= left - 0.01 && q.y >= top - 0.01 && q.y < bottom - 0.01 && q.x < right + 400.
+        })
+        .filter(|q| {
+            q.colour
+                .is_some_and(|c| (0..8).any(|i| c == lane_colour(i)))
+        })
         .copied()
         .collect()
 }
@@ -99,22 +105,33 @@ fn near(a: f32, b: f32) -> bool {
 fn a_straight_history_paints_one_line_in_lane_zero_through_every_row(cx: &mut TestAppContext) {
     let (view, cx) = open_graph(cx, history_from(&[&[1], &[2], &[3], &[4], &[]], true));
     let graph = graph_of(&view, cx);
-    let colour = graph.read_with(cx, |g, _| g.painted_rows().window.get(2).unwrap().node_color);
+    let colour = graph.read_with(cx, |g, _| {
+        g.painted_rows().window.get(2).unwrap().node_color
+    });
     let cell = cell(cx, "graph-row-2-graph");
     let (all, _scale) = quads(cx);
     let mine = lane_quads(&all, cell);
     // Row 2 has a line in from the top and one out to the bottom, in the same lane.
     let (x, y) = (f32::from(cell.left()), f32::from(cell.top()));
     assert_eq!(mine.len(), 2, "{mine:?}");
-    let upper = mine.iter().find(|q| near(q.y, y)).expect("the line from the top");
-    let lower = mine.iter().find(|q| near(q.y, y + 17.)).expect("the line to the bottom");
+    let upper = mine
+        .iter()
+        .find(|q| near(q.y, y))
+        .expect("the line from the top");
+    let lower = mine
+        .iter()
+        .find(|q| near(q.y, y + 17.))
+        .expect("the line to the bottom");
     for q in [upper, lower] {
         assert!(near(q.x, x + 20.), "centred on lane 0: {q:?}");
         assert!(near(q.w, 2.), "{q:?}");
         assert_eq!(q.colour, Some(lane_colour(colour)));
     }
     assert!(near(upper.h, 17.), "{upper:?}");
-    assert!(lower.h >= 17. && lower.h <= 17.51, "the lower line overlaps the next row by a pixel: {lower:?}");
+    assert!(
+        lower.h >= 17. && lower.h <= 17.51,
+        "the lower line overlaps the next row by a pixel: {lower:?}"
+    );
 }
 
 #[gpui::test]
@@ -126,10 +143,18 @@ fn the_first_row_has_nothing_entering_from_the_top_and_the_last_nothing_leaving(
     let last = cell(cx, "graph-row-1-graph");
     let (all, _) = quads(cx);
     let top = lane_quads(&all, first);
-    assert_eq!(top.len(), 1, "row 0 only has the line out of its node: {top:?}");
+    assert_eq!(
+        top.len(),
+        1,
+        "row 0 only has the line out of its node: {top:?}"
+    );
     assert!(near(top[0].y, f32::from(first.top()) + 17.));
     let bottom = lane_quads(&all, last);
-    assert_eq!(bottom.len(), 1, "the root only has the line into its node: {bottom:?}");
+    assert_eq!(
+        bottom.len(),
+        1,
+        "the root only has the line into its node: {bottom:?}"
+    );
     assert!(near(bottom[0].y, f32::from(last.top())));
 }
 
@@ -161,23 +186,34 @@ fn a_merge_commit_paints_a_dot_in_a_ring_of_the_background(cx: &mut TestAppConte
     let cell = cell(cx, "graph-row-0-graph");
     let (all, _) = quads(cx);
     let (x, y) = (f32::from(cell.left()), f32::from(cell.top()));
-    let in_cell: Vec<&Q> = all.iter().filter(|q| q.x >= x - 0.01 && q.x < x + 72. && q.y >= y - 0.01 && q.y < y + 34.).collect();
+    let in_cell: Vec<&Q> = all
+        .iter()
+        .filter(|q| q.x >= x - 0.01 && q.x < x + 72. && q.y >= y - 0.01 && q.y < y + 34.)
+        .collect();
+    // GPUI splits a rounded quad into several primitives (an interior and its corner
+    // pieces); the ones that carry the radius are the ones to look at.
     let dot = in_cell
         .iter()
-        .find(|q| q.colour == Some(lane_colour(colour)) && near(q.w, 10.))
+        .find(|q| q.colour == Some(lane_colour(colour)) && near(q.w, 10.) && q.radius > 0.)
         .unwrap_or_else(|| panic!("a 10 px dot in the lane colour: {in_cell:?}"));
     assert!(near(dot.radius, 5.), "round: {dot:?}");
-    assert!(near(dot.x + 5., x + 21.) && near(dot.y + 5., y + 17.), "centred on the node: {dot:?}");
+    assert!(
+        near(dot.x + 5., x + 21.) && near(dot.y + 5., y + 17.),
+        "centred on the node: {dot:?}"
+    );
     let ring = in_cell
         .iter()
         .find(|q| q.colour == Some(Hsla::from(rgb(0x1a1d23))) && near(q.w, 15.))
         .unwrap_or_else(|| panic!("a ring of the centre background around the dot: {in_cell:?}"));
-    assert!(near(ring.x + 7.5, x + 21.) && near(ring.radius, 7.5), "{ring:?}");
+    assert!(
+        near(ring.x + 7.5, x + 21.) && near(ring.radius, 7.5),
+        "{ring:?}"
+    );
 }
 
 #[gpui::test]
 fn lanes_beyond_the_column_are_not_painted(cx: &mut TestAppContext) {
-    // 20 branch tips, then their parents: row 19 has 20 lines open, lane 19 is at x = 576.
+    // 20 branch tips, then their parents: row 12 has 13 lines open, lane 12 is at x = 366.
     let mut table: Vec<Vec<u32>> = (0..20).map(|i| vec![20 + i]).collect();
     table.extend((0..20).map(|_| Vec::new()));
     let refs: Vec<&[u32]> = table.iter().map(|v| v.as_slice()).collect();
@@ -185,14 +221,17 @@ fn lanes_beyond_the_column_are_not_painted(cx: &mut TestAppContext) {
     let graph = graph_of(&view, cx);
     let width = graph.read_with(cx, |g, _| g.graph_column_width());
     assert_eq!(width, 240., "the column does not grow to fit the lanes");
-    let cell19 = cell(cx, "graph-row-19-graph");
+    let cell12 = cell(cx, "graph-row-12-graph");
     let (all, _) = quads(cx);
-    let right = f32::from(cell19.right());
-    let mine: Vec<Q> = lane_quads(&all, cell19);
+    let right = f32::from(cell12.right());
+    let mine: Vec<Q> = lane_quads(&all, cell12);
     assert!(!mine.is_empty());
-    assert!(mine.len() <= 8 * 2 + 2, "{} quads in row 19", mine.len());
+    assert!(mine.len() <= 8 * 2 + 2, "{} quads in row 12", mine.len());
     for q in &mine {
-        assert!(q.x < right, "a quad starts beyond the column: {q:?} right edge {right}");
+        assert!(
+            q.x < right,
+            "a quad starts beyond the column: {q:?} right edge {right}"
+        );
     }
 }
 
@@ -210,7 +249,11 @@ fn lines_are_whole_device_pixels_at_fractional_scales(cx: &mut TestAppContext) {
         for q in mine {
             let dev_w = q.w * scale;
             assert!(near(dev_w, dev_w.round()), "scale {scale}: width {dev_w}");
-            assert_eq!(dev_w.round() as i32, ((2. * scale).round() as i32).max(1), "scale {scale}");
+            assert_eq!(
+                dev_w.round() as i32,
+                ((2. * scale).round() as i32).max(1),
+                "scale {scale}"
+            );
         }
     }
 }

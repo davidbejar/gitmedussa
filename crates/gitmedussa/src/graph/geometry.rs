@@ -7,6 +7,7 @@
 //! rule P10), so a two-pixel line is as thick at 1.25 or 1.5 as at 2.
 
 use gitmedussa_core::{EdgeKind, GraphRow, RowIndex};
+use std::ops::Range;
 
 /// The height of every row.
 pub const ROW_H: f32 = 34.;
@@ -188,6 +189,15 @@ impl ListMap {
         } else {
             Item::Commit(index as RowIndex)
         }
+    }
+
+    /// The commit rows among the list rows `range`, clamped to the `loaded` rows. Empty (starting
+    /// where the commits would) when the range holds only the work-tree row.
+    pub fn commit_rows(&self, range: Range<usize>, loaded: RowIndex) -> Range<RowIndex> {
+        let skip = usize::from(self.has_wip);
+        let start = range.start.saturating_sub(skip) as RowIndex;
+        let end = range.end.saturating_sub(skip) as RowIndex;
+        start.min(loaded)..end.min(loaded)
     }
 
     /// The list index of the commit at `row`.
@@ -435,6 +445,19 @@ mod tests {
         assert_eq!(map.len(5), 5);
         assert_eq!(map.item(0), Item::Commit(0));
         assert_eq!(map.index_of(3), 3);
+    }
+
+    #[test]
+    fn the_commit_rows_of_a_list_range_skip_the_work_tree_row_and_stop_at_the_loaded_rows() {
+        let wip = ListMap { has_wip: true };
+        assert_eq!(wip.commit_rows(0..5, 100), 0..4);
+        assert_eq!(wip.commit_rows(0..1, 100), 0..0);
+        assert_eq!(wip.commit_rows(10..20, 100), 9..19);
+        assert_eq!(wip.commit_rows(10..200, 100), 9..100);
+        assert_eq!(wip.commit_rows(150..200, 100), 100..100);
+        let bare = ListMap { has_wip: false };
+        assert_eq!(bare.commit_rows(0..5, 100), 0..5);
+        assert_eq!(bare.commit_rows(0..1, 0), 0..0);
     }
 
     #[test]
