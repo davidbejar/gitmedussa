@@ -71,14 +71,98 @@ impl std::error::Error for LayoutViolation {}
 /// up, and, when `first_row` is 0, nothing enters the top of row 0. The bottom of the window's
 /// last row is not checked (it joins a row outside the window).
 pub fn check_window(window: &RowWindow, first_row: RowIndex) -> Result<(), LayoutViolation> {
-    let _ = (window, first_row);
+    let mut above: Vec<u16> = Vec::new();
+    let mut below: Vec<u16> = Vec::new();
+    for (i, row) in window.iter().enumerate() {
+        let index = first_row + i as RowIndex;
+        if row.node_lane > MAX_LANE {
+            return Err(LayoutViolation::LaneTooHigh {
+                row: index,
+                lane: row.node_lane,
+            });
+        }
+        below.clear();
+        for edge in row.edges {
+            for lane in [edge.from_lane, edge.to_lane] {
+                if lane > MAX_LANE {
+                    return Err(LayoutViolation::LaneTooHigh { row: index, lane });
+                }
+            }
+            let detached = match edge.kind {
+                EdgeKind::Through => false,
+                EdgeKind::ToNode => edge.to_lane != row.node_lane,
+                EdgeKind::FromNode => edge.from_lane != row.node_lane,
+            };
+            if detached {
+                return Err(LayoutViolation::DetachedEdge {
+                    row: index,
+                    edge: *edge,
+                });
+            }
+            match edge.kind {
+                EdgeKind::Through | EdgeKind::ToNode => below.push(edge.from_lane),
+                EdgeKind::FromNode => {}
+            }
+        }
+        // `below` holds this row's top lanes; compare them with the bottom of the row above.
+        below.sort_unstable();
+        below.dedup();
+        if i == 0 {
+            if index == 0 {
+                if let Some(&lane) = below.first() {
+                    return Err(LayoutViolation::EntersFirstRow { lane });
+                }
+            }
+        } else if let Some(lane) = first_difference(&above, &below) {
+            return Err(LayoutViolation::Gap {
+                row: index - 1,
+                lane,
+            });
+        }
+        above.clear();
+        above.extend(row.edges.iter().filter_map(|e| match e.kind {
+            EdgeKind::Through | EdgeKind::FromNode => Some(e.to_lane),
+            EdgeKind::ToNode => None,
+        }));
+        above.sort_unstable();
+        above.dedup();
+    }
     Ok(())
 }
+
+/// The lowest lane in exactly one of two sorted, deduplicated lane lists.
+fn first_difference(a: &[u16], b: &[u16]) -> Option<u16> {
+    let (mut i, mut j) = (0, 0);
+    loop {
+        match (a.get(i), b.get(j)) {
+            (None, None) => return None,
+            (Some(&x), None) => return Some(x),
+            (None, Some(&y)) => return Some(y),
+            (Some(&x), Some(&y)) if x == y => {
+                i += 1;
+                j += 1;
+            }
+            (Some(&x), Some(&y)) => return Some(x.min(y)),
+        }
+    }
+}
+
+/// Rows per window in [`check_layout`].
+const CHECK_CHUNK: RowIndex = 512;
 
 /// Checks every row of `layout` with [`check_window`], in windows that overlap by one row so that
 /// the boundaries between windows are checked too.
 pub fn check_layout<L: GraphLayout + ?Sized>(layout: &mut L) -> Result<(), LayoutViolation> {
-    let _ = layout;
+    let rows = layout.row_count();
+    let mut window = RowWindow::new();
+    let mut start = 0;
+    while start < rows {
+        // One row of overlap with the previous window, so its last boundary is checked here.
+        let first = start.saturating_sub(1);
+        layout.fill_window(first..start + CHECK_CHUNK, &mut window);
+        check_window(&window, first)?;
+        start += CHECK_CHUNK;
+    }
     Ok(())
 }
 
@@ -234,7 +318,7 @@ mod tests {
         assert_eq!(check_layout(&mut ok), Ok(()));
         // Break the join at an arbitrary row far from the start.
         let mut broken = linear(3000);
-        broken.rows[1700].1[1] = Edge::from_node(0, 1, 0);
+        broken.rows[1700].1.push(Edge::from_node(0, 1, 0));
         assert_eq!(
             check_layout(&mut broken),
             Err(LayoutViolation::Gap { row: 1700, lane: 1 })
@@ -242,7 +326,7 @@ mod tests {
         // Every boundary between the checker's own windows is checked.
         for row in [511, 512, 1023, 1024, 2047] {
             let mut broken = linear(3000);
-            broken.rows[row].1[1] = Edge::from_node(0, 1, 0);
+            broken.rows[row].1.push(Edge::from_node(0, 1, 0));
             assert_eq!(
                 check_layout(&mut broken),
                 Err(LayoutViolation::Gap {
