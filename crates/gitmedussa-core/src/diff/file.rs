@@ -244,6 +244,11 @@ pub(super) struct Segment {
 /// ambiguous change differently from histogram; at or below the threshold nothing changes. The
 /// threshold is an assumption recorded for the maintainer.
 ///
+/// Myers does not bound every input: both sides drawn at random from 16 repeated lines (a long
+/// edit script) take about 130 ms at 50,000 lines a side, 1.2 s at 250,000 and 9 s at 1,000,000,
+/// and histogram falls back to the same Myers on that input. Such files are over the line limit
+/// unless the user forces them, and the details worker computes on a thread of its own.
+///
 /// # What it keeps
 ///
 /// The result holds **no text**: the byte offset of each line (4 bytes per line and side), the

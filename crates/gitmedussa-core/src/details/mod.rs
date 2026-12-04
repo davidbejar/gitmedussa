@@ -46,8 +46,9 @@
 //! - **Lazy.** No thread, no `git` process and no repository handle exist until the first
 //!   request: opening a repository costs nothing here. The thread opens the repository itself
 //!   (`open` is called on it), so the caller needs no `Repository` on the UI thread.
-//! - **One thread owns the [`ObjectReader`]** (it is `Send`, not `Sync`) and makes every request.
-//!   The only things other threads touch are the cancel handles and the mutex of the inbox.
+//! - **One thread owns each [`ObjectReader`]** (it is `Send`, not `Sync`) and makes every
+//!   request on it: the details thread its own, the file thread (below) another. The only things
+//!   other threads touch are the cancel handles and the mutex of the inbox.
 //! - **The sink.** Replies go to a closure, like the commit loader's events; the application
 //!   puts them on a channel that a foreground task drains. The worker never touches the UI. A
 //!   sink that returns `false` (the receiver is gone) ends the worker.
@@ -68,14 +69,67 @@
 //! are kept; a commit's answer never changes, so the cache never needs invalidating. It lives
 //! on the worker thread and goes with it.
 //!
-//! # For the next package: file contents
+//! # File contents: the diff view
 //!
-//! The pipeline package adds requests that read file contents through the same reader (the
-//! blobs named by [`ChangedFile::old_blob`](crate::ChangedFile::old_blob) and `new_blob`). The
-//! place for it: add a variant to the private `Job` enum, a [`DetailsRequest`]-like type and
-//! reply variant here, and handle the job in `Worker::run`, where the generation rule above
-//! (`Shared::is_current`) already applies to every job. [`DetailsReply`] is the only enum the
-//! receiver matches on.
+//! A worker made with [`DetailsWorker::with_file_sink`] also loads file contents for the diff
+//! view. Its replies go to the second sink as [`FileEvent`]s, tagged with the generation of the
+//! **file slot**, which is separate from the commit's:
+//!
+//! - [`DetailsWorker::request_file`] asks for the diff of one changed file ([`FileRequest`],
+//!   most simply [`FileRequest::new`] from a [`ChangedFile`](crate::ChangedFile)). It is answered
+//!   by exactly one [`FileReply::Diff`] with a [`DiffOutcome`], unless superseded first. It
+//!   supersedes the previous file request only: the commit's details (a counts run still going,
+//!   for one) are not touched.
+//! - [`DetailsWorker::request_md5`] asks for the MD5 of a blob of the current file; answered by
+//!   one [`FileReply::Md5`] under the current file generation, streamed (one 64 KiB chunk in
+//!   memory). Up to four wait; they go with their file request.
+//! - [`DetailsWorker::release_file`]: the diff is closed (see there).
+//! - A new commit selection ([`DetailsWorker::request`], [`DetailsWorker::supersede`])
+//!   supersedes the file slot as well.
+//! - A superseded file reply is **never delivered**: the check and the send happen under the
+//!   inbox lock. (A reply already in the receiver's channel when the UI makes a newer request is
+//!   still there: the receiver compares generations as for details.) [`Error::Cancelled`] is
+//!   never delivered.
+//!
+//! **Order of work, cheapest first.** A submodule entry, and the same blob on both sides, are
+//! answered without `git`. The absent side of an added or deleted file is empty and never read
+//! (the all-zero id is never asked for). Then the sizes, from the object headers
+//! (`cat-file --batch-check`): a final binary count ([`LineCounts::Binary`](crate::LineCounts))
+//! answers [`DiffOutcome::Binary`] at once, forced or not; over the byte limit
+//! ([`SizeLimit`](crate::SizeLimit), 5 MiB both sides) answers [`DiffOutcome::TooLarge`] unless
+//! forced; a side over [`MAX_SIDE_BYTES`](crate::diff::MAX_SIDE_BYTES) is too large even when
+//! forced. Then the contents: with pending counts the first 8,000 bytes decide binary
+//! ([`is_binary`](crate::diff::is_binary)) before the rest is read; then the line limit (20,000
+//! lines both sides) unless forced; then the diff is computed.
+//!
+//! **Three threads, all lazy.**
+//!
+//! - `commit-details` (above) owns the first [`ObjectReader`] and reads only commits.
+//! - `file-content`, started by the first file request, owns a **second** [`ObjectReader`]: its
+//!   own `cat-file --batch-check` and `cat-file --batch`, started on first use and closed by
+//!   [`DetailsWorker::release_file`]. A large or hung blob read, or an MD5 stream, therefore
+//!   never holds up commit details. Measured (release, Apple Silicon Mac): the details of a
+//!   commit not in the cache arrive in 0.15 ms with or without a 50 MB MD5 stream in flight; the
+//!   two extra processes hold about 11.5 MiB resident while a diff is open, nothing after
+//!   release. A newer request of either kind cancels the read in flight on this reader (killing
+//!   the process; the next read restarts it in 14 to 46 ms).
+//! - `file-diff-compute`, started by the first diff to compute, runs
+//!   [`FileDiff::compute`](crate::FileDiff::compute) and owns no reader. One compute runs at a
+//!   time and **one waits** (a newer loaded file replaces the waiting one, freeing it), so quick
+//!   clicks cannot stack computations that each hold two files. A compute cannot be interrupted:
+//!   its result, if stale, is dropped (and freed) when it arrives. [`FileDiff`](crate::FileDiff)
+//!   holds no text, so the two contents travel inside the reply ([`TextDiff`]) and the worker
+//!   keeps nothing of a file once it is answered: no cache of contents or diffs.
+//!
+//! **Closing.** Dropping the worker never waits: the file thread ends after its current read
+//! (cancelled) and closes its processes; the compute thread ends when its running compute
+//! returns. That bound is the compute itself: up to about a second for 250,000 lines a side of
+//! the hardest input measured, several seconds at 1,000,000 lines a side (see
+//! [`FileDiff`](crate::FileDiff)). The file sink is dropped by the last of the two threads.
+//!
+//! **Sinks.** Each sink is called on a worker thread and must not call back into the worker; the
+//! file sink is called with the inbox lock held, so it must only hand the event on (a channel
+//! send).
 
 mod file;
 
