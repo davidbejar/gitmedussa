@@ -148,7 +148,7 @@ use crate::commit_object::{CommitObject, MAX_COMMIT_READ};
 use crate::error::{Error, Result};
 use crate::file_list::FileListing;
 use crate::git::Repository;
-use crate::git::{ObjectCancel, ObjectKind, ObjectReader, DRAIN_LIMIT};
+use crate::git::{CancelTicket, ObjectCancel, ObjectKind, ObjectReader, DRAIN_LIMIT};
 use crate::oid::ObjectId;
 
 /// Tells replies of different requests apart. It grows with every request; a reply whose
@@ -351,13 +351,18 @@ impl Shared {
         inbox.file_latest == generation && !inbox.shutdown
     }
 
-    /// A commit read of `generation` is about to start: false if the request is no longer
-    /// current. Records the start, under the lock, for [`Inbox::cancel_stalled_object_read`].
-    fn begin_object_read(&self, generation: Generation) -> bool {
+    /// A commit read of `generation` is about to start: `None` if the request is no longer
+    /// current. Records the start, under the lock, for [`Inbox::cancel_stalled_object_read`], and
+    /// returns the reader's cancel ticket taken under the same lock: a cancel made after this
+    /// check makes the read refused instead of being lost.
+    fn begin_object_read(&self, generation: Generation) -> Option<CancelTicket> {
         let mut inbox = self.lock();
         let current = inbox.latest == generation && !inbox.shutdown;
-        inbox.object_read_since = current.then(Instant::now);
-        current
+        let ticket = current
+            .then(|| inbox.object_cancel.as_ref().map(ObjectCancel::ticket))
+            .flatten();
+        inbox.object_read_since = ticket.map(|_| Instant::now());
+        ticket
     }
 
     /// The commit read is over.
@@ -367,12 +372,16 @@ impl Shared {
 
     /// A read of `size` bytes (0 for a header) on the file reader is about to start for the file
     /// request `generation`: false if it is no longer current. A read over [`DRAIN_LIMIT`] is
-    /// large: a newer request cancels it at once, a smaller one only once it is stalled.
-    fn begin_file_read(&self, generation: Generation, size: u64) -> bool {
+    /// large: a newer request cancels it at once, a smaller one only once it is stalled. The
+    /// cancel ticket as for [`Shared::begin_object_read`].
+    fn begin_file_read(&self, generation: Generation, size: u64) -> Option<CancelTicket> {
         let mut inbox = self.lock();
         let current = inbox.file_latest == generation && !inbox.shutdown;
-        inbox.file_read = current.then(|| (Instant::now(), size > DRAIN_LIMIT));
-        current
+        let ticket = current
+            .then(|| inbox.file_cancel.as_ref().map(ObjectCancel::ticket))
+            .flatten();
+        inbox.file_read = ticket.map(|_| (Instant::now(), size > DRAIN_LIMIT));
+        ticket
     }
 
     /// The file reader is idle.
@@ -791,11 +800,14 @@ impl Worker {
         // 1. The commit object, before any `git diff-tree` is started. A newer request (or a drop)
         // that came while the repository opened is seen here; one that comes during the read
         // cancels it.
-        if !self.shared.begin_object_read(generation) {
+        let Some(ticket) = self.shared.begin_object_read(generation) else {
             return;
-        }
+        };
         let commit = match self.reader.as_mut() {
-            Some(reader) => read_commit(reader, request.commit),
+            Some(reader) => {
+                reader.set_ticket(ticket);
+                read_commit(reader, request.commit)
+            }
             None => return,
         };
         self.shared.end_object_read();

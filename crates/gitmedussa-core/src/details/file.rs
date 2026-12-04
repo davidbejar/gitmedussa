@@ -10,7 +10,7 @@ use crate::diff::{
     BINARY_SNIFF_LEN, MAX_SIDE_BYTES,
 };
 use crate::error::{Error, Result};
-use crate::git::{ObjectKind, ObjectReader};
+use crate::git::{CancelTicket, ObjectKind, ObjectReader};
 use crate::oid::ObjectId;
 
 use std::panic::{self, AssertUnwindSafe};
@@ -242,7 +242,7 @@ pub(super) enum Loaded {
 pub(super) fn load(
     reader: &mut ObjectReader,
     request: &FileRequest,
-    begin: &dyn Fn(u64) -> bool,
+    begin: &dyn Fn(u64) -> Option<CancelTicket>,
 ) -> Option<Loaded> {
     match load_inner(reader, request, begin) {
         Ok(loaded) => loaded,
@@ -254,15 +254,16 @@ pub(super) fn load(
 fn load_inner(
     reader: &mut ObjectReader,
     request: &FileRequest,
-    begin: &dyn Fn(u64) -> bool,
+    begin: &dyn Fn(u64) -> Option<CancelTicket>,
 ) -> Result<Option<Loaded>> {
     let (old, new) = sides(request);
     let mut sizes = [None, None];
     for (slot, id) in sizes.iter_mut().zip([old, new]) {
         let Some(id) = id else { continue };
-        if !begin(0) {
+        let Some(ticket) = begin(0) else {
             return Ok(None);
-        }
+        };
+        reader.set_ticket(ticket);
         let Some(info) = reader.info(id)? else {
             return Ok(Some(Loaded::Done(DiffOutcome::Missing)));
         };
@@ -281,9 +282,10 @@ fn load_inner(
         let (Some(id), Some(size)) = (id, size) else {
             continue;
         };
-        if !begin(size) {
+        let Some(ticket) = begin(size) else {
             return Ok(None);
-        }
+        };
+        reader.set_ticket(ticket);
         match read_side(reader, id, size, sniff)? {
             Side::Missing => return Ok(Some(Loaded::Done(DiffOutcome::Missing))),
             Side::Binary => {
@@ -560,10 +562,10 @@ impl FileWorker {
         let shared = Arc::clone(&self.shared);
         let loaded = match self.reader() {
             Ok(reader) => load(reader, request, &|size| {
-                let current = shared.begin_file_read(generation, size);
+                let ticket = shared.begin_file_read(generation, size);
                 #[cfg(test)]
                 shared.hooks.after_begin_read();
-                current
+                ticket
             }),
             Err(Error::Cancelled { .. }) => None,
             Err(error) => Some(Loaded::Done(DiffOutcome::Failed(error))),
@@ -602,8 +604,13 @@ impl FileWorker {
         let digest = match self.reader() {
             // An MD5 is asked for a binary file, once a side: it counts as large, so a newer
             // request stops it at once instead of letting it stream to the end for nothing.
-            Ok(_) if !shared.begin_file_read(generation, u64::MAX) => None,
-            Ok(reader) => md5(reader, blob),
+            Ok(reader) => match shared.begin_file_read(generation, u64::MAX) {
+                Some(ticket) => {
+                    reader.set_ticket(ticket);
+                    md5(reader, blob)
+                }
+                None => None,
+            },
             Err(Error::Cancelled { .. }) => None,
             Err(error) => Some(Err(error)),
         };
