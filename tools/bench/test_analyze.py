@@ -11,7 +11,7 @@ from contextlib import redirect_stdout
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import analyze  # noqa: E402
 
-NOT_YET = "NOT MEASURABLE YET"
+NOT_YET = "NOT MEASURED"
 DATASET = "synthetic-100k"
 
 
@@ -246,7 +246,7 @@ class IterationZero(unittest.TestCase):
             text = f.read()
         self.assertIn("empty window to first frame", text)
         self.assertIn("not the gate", text)
-        self.assertIn("not measurable yet", text.lower())
+        self.assertIn("not measured", text.lower())
         self.assertNotIn("PASS", text)
         self.assertTrue(os.path.exists(os.path.join(self.folder, "summary.json")))
 
@@ -699,6 +699,134 @@ class FrameTiming(unittest.TestCase):
         self.assertIn("p95", text)
         self.assertIn("8.33", text)
         self.assertIn("never gated", text)
+
+
+class FrameMarks(unittest.TestCase):
+    def test_a_frame_of_a_perfect_120_hz_run_is_over_the_literal_8_33_mark(self):
+        # Characterisation: the marks are the literal 8.33 and 16.67 of the brief, so intervals that
+        # print as 8.333 count as over. docs/benchmarks/README.md says to read the percentiles and
+        # the count over 16.67 ms, and lists this as an open question.
+        figures = analyze.frame_figures([8.333] * 100)
+        self.assertEqual(figures["over_8_33"], 100)
+        self.assertEqual(figures["over_16_67"], 0)
+
+
+class RepoRunFixture(unittest.TestCase):
+    """testdata/repo-run: a committed results folder of a run on the dataset, in the layout that
+    bench-mac.sh and the product write. It is also the contract for the repository scenarios: the
+    follow-up's product output has to read the same way (scenarios first-rows, idle, scroll; fields
+    first_rows_since_launch_ms, frame_ms, dataset, commits; samples growth_start and growth_end)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "repo-run")
+        self.folder = os.path.join(self.root, "iteration-1", "attempt-2-20261204T120000Z")
+        shutil.copytree(source, self.folder)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def summary(self):
+        return analyze.analyze_folder(self.folder, self.root, write=True)
+
+    def edit_result(self, name, edit):
+        path = os.path.join(self.folder, "runs", name)
+        with open(path) as f:
+            result = json.load(f)
+        edit(result)
+        write_json(path, result)
+
+    def edit_launches(self, edit):
+        path = os.path.join(self.folder, "launches.jsonl")
+        with open(path) as f:
+            lines = [json.loads(line) for line in f if line.strip()]
+        edit(lines)
+        with open(path, "w") as f:
+            for line in lines:
+                f.write(json.dumps(line) + "\n")
+
+    def test_the_run_passes_the_three_gates_and_is_official_attempt_2(self):
+        s = self.summary()
+        self.assertEqual([g["status"] for g in s["gates"]], ["PASS", "PASS", "PASS"])
+        self.assertEqual(s["verdict"], "PASS")
+        self.assertTrue(s["official"], s["problems"])
+        self.assertEqual(s["attempt"], 2)
+        self.assertEqual(s["dataset"]["name"], DATASET)
+        self.assertIn("max 260 ms", gate(s, "first_rows")["value"])
+        self.assertIn("72.0 MB", gate(s, "idle_memory")["value"])
+        self.assertIn("5.0 %", gate(s, "memory_growth")["value"])
+
+    def test_the_figures_are_grouped_by_scenario_and_dataset(self):
+        figures = self.summary()["figures"]
+        self.assertEqual(figures["startup"]["n"], 2)
+        self.assertIsNone(figures["idle"])
+        self.assertEqual(figures["idle@" + DATASET]["n"], 3)
+        self.assertEqual(figures["first-rows@" + DATASET]["first_rows_since_launch_ms"]["median"], 250.0)
+        self.assertEqual(figures["scroll@" + DATASET]["frame_ms"]["n"], 54)
+
+    def test_frame_timing_is_derived_from_the_arrays_and_recorded_only(self):
+        s = self.summary()
+        frames = s["frame_timing"]["figures"]["scroll@" + DATASET]
+        self.assertEqual((frames["n"], frames["max"]), (54, 25.0))
+        self.assertEqual((frames["over_8_33"], frames["over_16_67"]), (14, 2))
+        self.assertEqual(s["frame_timing"]["status"], "RECORDED")
+
+    def test_first_rows_at_300_ms_fail(self):
+        self.edit_result("first-rows-03.json", lambda r: r.update(first_rows_since_launch_ms=300.0))
+        g = gate(self.summary(), "first_rows")
+        self.assertEqual(g["status"], "FAIL")
+        self.assertIn("300 ms", g["value"])
+
+    def test_first_rows_without_the_field_are_not_measured(self):
+        for name in ("first-rows-01.json", "first-rows-02.json", "first-rows-03.json"):
+            self.edit_result(name, lambda r: r.pop("first_rows_since_launch_ms"))
+        s = self.summary()
+        self.assertEqual(gate(s, "first_rows")["status"], NOT_YET)
+        self.assertEqual(s["verdict"], "PASS SO FAR (some gates not measured)")
+
+    def test_idle_memory_of_100_million_bytes_fails(self):
+        def edit(lines):
+            for line in lines:
+                if line["scenario"] == "idle-repo" and line["index"] == 3:
+                    line["mem"][0]["footprint_bytes"] = 100000000
+
+        self.edit_launches(edit)
+        s = self.summary()
+        self.assertEqual(gate(s, "idle_memory")["status"], "FAIL")
+        self.assertEqual(s["verdict"], "FAIL")
+
+    def test_growth_of_ten_percent_fails_and_missing_samples_are_not_measured(self):
+        def grow(lines):
+            for line in lines:
+                if line["scenario"] == "scroll":
+                    line["mem"][1]["footprint_bytes"] = 88000000
+
+        self.edit_launches(grow)
+        self.assertEqual(gate(self.summary(), "memory_growth")["status"], "FAIL")
+
+        def drop(lines):
+            for line in lines:
+                if line["scenario"] == "scroll":
+                    line["mem"] = []
+
+        self.edit_launches(drop)
+        self.assertEqual(gate(self.summary(), "memory_growth")["status"], NOT_YET)
+
+    def test_a_missing_idle_run_is_not_measured_and_a_run_with_the_wrong_dataset_does_not_count(self):
+        self.edit_result("idle-repo-01.json", lambda r: r.update(dataset="small"))
+        self.edit_result("idle-repo-02.json", lambda r: r.update(dataset="small"))
+        self.edit_result("idle-repo-03.json", lambda r: r.update(dataset=None))
+        self.assertEqual(gate(self.summary(), "idle_memory")["status"], NOT_YET)
+
+    def test_the_summary_files_name_the_dataset_but_never_its_folder_or_the_home(self):
+        self.summary()
+        home = os.path.expanduser("~")
+        for name in ("summary.md", "summary.json"):
+            with open(os.path.join(self.folder, name)) as f:
+                text = f.read()
+            self.assertNotIn(home, text)
+            self.assertIn(DATASET, text)
 
 
 class Index(unittest.TestCase):

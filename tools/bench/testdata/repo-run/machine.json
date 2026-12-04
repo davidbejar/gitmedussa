@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "label": "iteration-1",
+  "attempt": 2,
+  "start_utc": "2026-12-04T12:00:00Z",
+  "quick": false,
+  "forced": false,
+  "overridden": [],
+  "model": "MacBook Pro",
+  "model_identifier": "MacBookPro18,3",
+  "chip": "Apple M1 Pro",
+  "memory_bytes": 17179869184,
+  "cpu_count": 10,
+  "macos_version": "27.2.1 (26B131)",
+  "display_mode": "3024 x 1964 Retina",
+  "power": "Now drawing from 'AC Power'",
+  "power_source": "mains",
+  "git_commit": "0123456789abcdef0123456789abcdef01234567",
+  "tree_clean": true,
+  "rustc": "rustc 1.100.1",
+  "memory_tool": "footprint",
+  "idle_sample_s": 25,
+  "idle_seconds": 30,
+  "plan": {
+    "startup": 2,
+    "idle-repo": 3,
+    "first-rows": 3,
+    "scroll": 1
+  },
+  "dataset": {
+    "name": "synthetic-100k",
+    "commits": 100000,
+    "head": "8542cb6c07617ff2992d57d6dcbdb2ea58f98612",
+    "commit_graph": true
+  },
+  "load_average_start": "{ 1.50 1.80 2.00 }",
+  "load_average_end": "{ 1.10 1.50 1.90 }",
+  "end_utc": "2026-12-04T12:10:00Z",
+  "waited_s": 0
+}
