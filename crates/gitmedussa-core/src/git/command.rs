@@ -80,9 +80,10 @@ const ENV: &[(&str, &str)] = &[
 /// The `git` subcommands that print patches, for
 /// [`Git::diff_command`](crate::Git::diff_command) and
 /// [`Repository::diff_command`](crate::Repository::diff_command): the only way the product
-/// starts them. A plain [`GitCommand`] for any of them (these and `whatchanged`, `annotate`,
-/// `range-diff`, `reflog`, `stash`, which have no safe builder yet) is refused when it is started
-/// (see [`GitCommand::stream`]), as is a safe one that adds an option listed below.
+/// starts them. A plain [`GitCommand`] for any of these, or for `diff-index`, `diff-files`,
+/// `format-patch`, `blame`, `annotate`, `whatchanged`, `range-diff`, `reflog` or `stash` (which
+/// have no safe builder yet, see below), is refused when it is started (see
+/// [`GitCommand::stream`]), as is a safe one that adds an option listed below.
 ///
 /// A repository's own files can name programs for `git` to run while it makes a diff:
 /// `diff.external` (or `GIT_EXTERNAL_DIFF`, which the builder removes) replaces the whole diff
@@ -103,28 +104,38 @@ const ENV: &[(&str, &str)] = &[
 /// is allowed). Arguments after `--` are paths and are not examined. Setting `GIT_EXTERNAL_DIFF`
 /// with [`GitCommand::env`] is refused as well.
 ///
-/// Working-tree diffs (`diff`, `diff-files`, `diff-index` against the working files) read the
-/// files through the clean filters of `.gitattributes` (`filter.<name>.clean`), which are
-/// programs too; the builder does not cover that, and the run that reads working files needs
-/// its own protection when the product adds it.
+/// # What the builder does not cover
+///
+/// - **Runs that read working files.** `diff` with no revision, `diff-files`, `diff-index`
+///   against the work tree and `blame` without a revision read the working files through the
+///   clean filters of `.gitattributes` (`filter.<name>.clean`), which are programs too, and the
+///   three safe options do not stop them. Only runs that compare objects (two revisions, a
+///   revision and `show`, `diff-tree`, `log`) are covered, which is why only `Diff`, `DiffTree`,
+///   `Show` and `Log` have a builder. A package that needs a working-tree run needs its own
+///   protection first.
+/// - **Subcommands without a builder.** `diff-index`, `diff-files`, `format-patch`, `blame`,
+///   `annotate`, `whatchanged`, `range-diff`, `reflog` and `stash` are refused. A later package
+///   that needs one (the one that lists stashes needs a route for `stash`; `blame` runs textconv
+///   by default and the safe options do stop it; `range-diff` ignores `--no-textconv`) adds it
+///   to this enum after a real-`git` test proves it safe.
+///
+/// # Notes for callers
+///
+/// - Put `--` before any file path: a path that looks like an option or a revision must not be
+///   read as one.
+/// - Signature display (`--show-signature`, the `%G?` family of format codes) would start the
+///   program named by `gpg.program`. It is held off only by the global `log.showSignature=false`
+///   in every run (see the global options); do not ask for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffSubcommand {
     /// `git diff`.
     Diff,
     /// `git diff-tree`.
     DiffTree,
-    /// `git diff-index`.
-    DiffIndex,
-    /// `git diff-files`.
-    DiffFiles,
     /// `git show`.
     Show,
     /// `git log`: the history walk and `-p` runs.
     Log,
-    /// `git format-patch`.
-    FormatPatch,
-    /// `git blame`.
-    Blame,
 }
 
 impl DiffSubcommand {
@@ -133,12 +144,8 @@ impl DiffSubcommand {
         match self {
             DiffSubcommand::Diff => "diff",
             DiffSubcommand::DiffTree => "diff-tree",
-            DiffSubcommand::DiffIndex => "diff-index",
-            DiffSubcommand::DiffFiles => "diff-files",
             DiffSubcommand::Show => "show",
             DiffSubcommand::Log => "log",
-            DiffSubcommand::FormatPatch => "format-patch",
-            DiffSubcommand::Blame => "blame",
         }
     }
 
@@ -172,7 +179,11 @@ const PATCH_SUBCOMMANDS: &[&str] = &[
     "stash",
 ];
 
-/// Git's global options that take their value as the next argument.
+/// Git's global options that take their value as the next argument (the others take it attached
+/// with `=`, or none). Checked against `handle_options` in Git's `git.c`: `-c`, `-C`,
+/// `--git-dir`, `--work-tree`, `--namespace`, `--config-env`, `--attr-source` and
+/// `--shallow-file` accept a separate value; `--exec-path` and `--list-cmds` only an attached
+/// one; `--literal-pathspecs`, `--no-optional-locks`, `--bare` and the rest are flags.
 const GLOBAL_OPTIONS_WITH_VALUE: &[&str] = &[
     "-c",
     "-C",
@@ -181,6 +192,8 @@ const GLOBAL_OPTIONS_WITH_VALUE: &[&str] = &[
     "--namespace",
     "--super-prefix",
     "--config-env",
+    "--attr-source",
+    "--shallow-file",
 ];
 
 /// Windows: start `git` without a console window (`CREATE_NO_WINDOW`), so none flashes up.
@@ -320,7 +333,8 @@ impl GitCommand {
         };
         if !self.diff_safe {
             return Err(refuse(format!(
-                "gitMedussa runs `{name}` only through `diff_command`, which keeps a repository's                  config from starting an external diff or textconv program"
+                "gitMedussa runs `{name}` only through `diff_command`, which keeps a repository's \
+                 config from starting an external diff or textconv program"
             )));
         }
         // The builder's own options sit right after the subcommand; the caller's come after them.

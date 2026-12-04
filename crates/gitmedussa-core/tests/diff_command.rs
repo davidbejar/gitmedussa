@@ -75,7 +75,6 @@ fn arguments(sub: DiffSubcommand, t: &Trap) -> Vec<String> {
         DiffSubcommand::DiffTree => vec!["-p".into(), a, b],
         DiffSubcommand::Show => vec![b],
         DiffSubcommand::Log => vec!["-p".into(), "-1".into(), b],
-        other => panic!("not part of this test: {other:?}"),
     }
 }
 
@@ -290,7 +289,6 @@ fn submodule_arguments(sub: DiffSubcommand, t: &SubmoduleTrap) -> Vec<String> {
         DiffSubcommand::DiffTree => vec!["-p".into(), a, b],
         DiffSubcommand::Show => vec![b],
         DiffSubcommand::Log => vec!["-p".into(), "-1".into(), b],
-        other => panic!("not part of this test: {other:?}"),
     }
 }
 

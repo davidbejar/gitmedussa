@@ -117,7 +117,7 @@ impl Repository {
 }
 
 impl Repository {
-    /// A run of a subcommand that can print patches (`diff`, `show`, `log`, ...; see
+    /// A run of `diff`, `diff-tree`, `show` or `log` (the subcommands that can print patches that have a builder; see
     /// [`DiffSubcommand`]) on this repository (see [`Repository::command`]) that can never start
     /// an external diff program or a textconv filter named by the repository's config or
     /// `.gitattributes`, nor a submodule's: `--no-ext-diff --no-textconv --submodule=short` come

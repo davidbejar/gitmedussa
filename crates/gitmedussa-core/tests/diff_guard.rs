@@ -75,6 +75,21 @@ fn global_options_before_the_subcommand_do_not_hide_it() {
         vec!["--git-dir", "x", "log"],
         vec!["--work-tree", "y", "-c", "k=v", "show"],
         vec!["--no-pager", "--namespace", "ns", "diff"],
+        vec!["--attr-source", "HEAD", "diff"],
+        vec!["--attr-source=HEAD", "diff"],
+        vec!["--shallow-file", "some-file", "log"],
+        vec![
+            "--config-env=a.b=VAR",
+            "--literal-pathspecs",
+            "--no-optional-locks",
+            "show",
+        ],
+        vec![
+            "--exec-path=somewhere",
+            "--bare",
+            "--no-replace-objects",
+            "log",
+        ],
     ] {
         let err = f.git.command().args(&args).run().unwrap_err();
         assert!(matches!(err, Error::GitIo { .. }), "{args:?}: {err:?}");
@@ -112,12 +127,8 @@ fn the_safe_builder_starts_every_one_of_its_subcommands() {
     for sub in [
         DiffSubcommand::Diff,
         DiffSubcommand::DiffTree,
-        DiffSubcommand::DiffIndex,
-        DiffSubcommand::DiffFiles,
         DiffSubcommand::Show,
         DiffSubcommand::Log,
-        DiffSubcommand::FormatPatch,
-        DiffSubcommand::Blame,
     ] {
         let _ = std::fs::remove_file(&f.marker);
         assert!(GUARDED.contains(&sub.name()), "{}", sub.name());
@@ -147,6 +158,67 @@ fn an_option_that_undoes_the_safe_options_is_refused_even_through_the_builder() 
         assert!(matches!(err, Error::GitIo { .. }), "{bad}: {err:?}");
         assert!(!f.marker.exists(), "{bad} was started");
     }
+}
+
+#[test]
+fn the_external_diff_variable_is_refused_even_through_the_builder() {
+    let f = fake();
+    for key in ["GIT_EXTERNAL_DIFF", "git_external_diff"] {
+        let err = f
+            .git
+            .diff_command(DiffSubcommand::Show)
+            .env(key, "some-program")
+            .arg("HEAD")
+            .run()
+            .unwrap_err();
+        assert!(matches!(err, Error::GitIo { .. }), "{key}: {err:?}");
+        assert!(!f.marker.exists(), "{key} was started");
+    }
+    // Other variables are the caller's business.
+    f.git
+        .diff_command(DiffSubcommand::Show)
+        .env("GIT_FLUSH", "0")
+        .run()
+        .unwrap();
+    assert!(f.marker.exists());
+}
+
+#[test]
+fn the_refusals_say_what_to_do_in_plain_words() {
+    let f = fake();
+    let err = f
+        .git
+        .command()
+        .args(["-c", "a.b=c", "log"])
+        .run()
+        .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "Git could not be run: `git log`: gitMedussa runs `log` only through `diff_command`, \
+         which keeps a repository's config from starting an external diff or textconv program."
+    );
+    let err = f
+        .git
+        .diff_command(DiffSubcommand::Diff)
+        .arg("--ext-diff")
+        .run()
+        .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "Git could not be run: `git diff`: the option `--ext-diff` would undo the safe options \
+         of `diff_command`."
+    );
+    let err = f
+        .git
+        .diff_command(DiffSubcommand::Diff)
+        .env("GIT_EXTERNAL_DIFF", "x")
+        .run()
+        .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "Git could not be run: `git diff`: the variable `GIT_EXTERNAL_DIFF` would undo the safe \
+         options of `diff_command`."
+    );
 }
 
 #[test]
