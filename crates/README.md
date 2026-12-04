@@ -109,6 +109,17 @@ Git says, `core.worktree` included, and nothing later depends on it to find the 
 relative `core.worktree` naming a missing folder makes Git's discovery itself fail, so `open`
 returns `GitFailed`, as plain `git` would.
 
+**The work tree is chosen by the repository's config.** `work_tree()` and `--work-tree=` are
+whatever `core.worktree` says, so an untrusted repository can name any folder it likes, such as the
+user's home. For `log`, `for-each-ref` and `rev-parse` the folder is never read. A command that
+reads the work tree (`status`, `diff` against files, `blame` of the work-tree version, `add`) reads
+and lists that folder's files as if they were the repository's, and applies that folder's
+`.gitattributes` and `.gitignore`; a command that writes to it (`checkout`, `reset --hard`,
+`clean`, `stash`) changes or deletes files there. Before iteration 2 adds such a command, compare
+`work_tree()` with the folder the user opened: in every normal layout (plain, linked worktree,
+submodule, separate git dir) the work tree is that folder or one of its ancestors. When it is not,
+show the path and ask, or refuse, and never run a write command on it without that check.
+
 **The `safe.directory` caveat.** With an explicit git dir, Git skips its ownership check
 (`safe.directory`) and `safe.bareRepository`. That is acceptable only because `open` still runs
 Git's discovery with both checks active, and reports `DubiousOwnership` before any `Repository`
