@@ -380,6 +380,15 @@ fn the_md5_of_a_blob_is_its_digest_and_a_missing_blob_has_none() {
         panic!("not an md5")
     };
     assert_eq!(digest.unwrap(), None);
+
+    w.worker.request_md5(r.c2);
+    let FileReply::Md5 { digest, .. } = w.reply(generation) else {
+        panic!("not an md5")
+    };
+    let Err(Error::MalformedOutput { detail, .. }) = digest else {
+        panic!("a commit is not a blob: {digest:?}")
+    };
+    assert!(detail.contains("not a blob"), "{detail}");
 }
 
 // ---- the scripted fake: made-up blobs --------------------------------------------------------
@@ -502,6 +511,20 @@ fn load_anyway_reads_past_the_byte_limit() {
     };
     assert_eq!(text.old.len() as u64, size(0xff));
     assert_eq!(text.new.len() as u64, size(0xfe));
+}
+
+#[test]
+fn a_content_size_other_than_the_checked_size_fails() {
+    let f = fake("fd-size-mismatch", "cat-size-mismatch");
+    let w = f.harness();
+    let outcome = w.diff(modified(made_up(0x01), made_up(0x02), text_counts()));
+    let DiffOutcome::Failed(Error::MalformedOutput { detail, .. }) = &outcome else {
+        panic!("{outcome:?}")
+    };
+    assert!(
+        detail.contains("16384") && detail.contains("16389"),
+        "{detail}"
+    );
 }
 
 #[test]

@@ -49,6 +49,7 @@
 //! - `cat-reply-marker`: objects are `b` bytes (not `b * 16384`), so a whole reply fits one pipe
 //!   write; after each reply the process writes a `replied` file.
 //! - `cat-flood`: writes 8 MiB on stderr while answering requests.
+//! - `cat-size-mismatch`: `--batch-check` reports every blob 5 bytes larger than `--batch` sends.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -159,6 +160,9 @@ fn cat_file(mode: &str, param: &str, args: &[String]) -> ! {
         let object = made_up(request, if mode == "cat-reply-marker" { 1 } else { 16384 });
         let header = match &object {
             None => format!("{request} missing\n"),
+            Some(data) if check && mode == "cat-size-mismatch" => {
+                format!("{request} blob {}\n", data.len() + 5)
+            }
             Some(data) => format!("{request} blob {}\n", data.len()),
         };
         let content = if check {
