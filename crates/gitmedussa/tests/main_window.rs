@@ -63,16 +63,18 @@ fn the_product_name_element_is_as_wide_as_the_product_name_in_the_view_font(
     let bounds = cx
         .debug_bounds("product-name")
         .expect("the product name element is drawn");
-    // The view sets the text size to 32 px. A different text would give a different width. Layout
-    // rounds to whole pixels, so allow less than one pixel of difference.
+    // The welcome screen sets the word-mark to 32 px, semibold. A different text would give a
+    // different width. The mark is two runs ("git" and "Medussa"), so there is no kerning between
+    // them; layout rounds to whole pixels, so allow less than two pixels of difference.
     let expected = cx.update(|window, _| {
-        let run = window.text_style().to_run(PRODUCT_NAME.len());
+        let mut run = window.text_style().to_run(PRODUCT_NAME.len());
+        run.font.weight = gpui::FontWeight::SEMIBOLD;
         window
             .text_system()
             .shape_line(PRODUCT_NAME.into(), gpui::px(32.), &[run], None)
             .width
     });
-    assert!((bounds.size.width - expected).abs() < gpui::px(1.));
+    assert!((bounds.size.width - expected).abs() < gpui::px(2.));
 }
 
 /// Opens the main window, arms the frame callback after `open_window` returned, and counts how

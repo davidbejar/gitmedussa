@@ -1,0 +1,251 @@
+//! The right panel: the commit details (empty until a commit can be selected, iteration 2) and the
+//! staging form of the mockup, empty and dimmed.
+
+use super::{count_chip, dimmed};
+use crate::theme;
+use gpui::{div, px, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, Styled};
+
+/// A section heading of the staging form: title, count, and the buttons at the right.
+fn list_heading(title: &'static str, buttons: impl IntoElement) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .flex_none()
+        .gap(px(8.))
+        .h(px(40.))
+        .pl(px(16.))
+        .pr(px(12.))
+        .child(
+            div()
+                .text_size(px(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        )
+        .child(count_chip("0"))
+        .child(div().flex_1())
+        .child(buttons)
+}
+
+fn outlined_button(label: &'static str, colour: gpui::Rgba) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .h(px(26.))
+        .px(px(10.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(colour)
+        .text_color(colour)
+        .text_size(px(12.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(label)
+}
+
+fn empty_note(text: &'static str) -> impl IntoElement {
+    div()
+        .px(px(16.))
+        .py(px(6.))
+        .text_size(px(12.))
+        .text_color(theme::muted())
+        .child(text)
+}
+
+fn text_box(placeholder: &'static str, height: f32, size: f32) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .h(px(height))
+        .px(px(10.))
+        .rounded(px(7.))
+        .border_1()
+        .border_color(theme::input_border())
+        .bg(theme::input())
+        .text_size(px(size))
+        .text_color(theme::muted())
+        .child(placeholder)
+}
+
+/// The staging form: counts, the two file lists, and the commit message form. Dimmed as a whole.
+fn staging_form() -> impl IntoElement {
+    dimmed(
+        div()
+            .debug_selector(|| "staging-form".into())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .flex_none()
+                    .h(px(44.))
+                    .pl(px(16.))
+                    .pr(px(12.))
+                    .border_b_1()
+                    .border_color(theme::border())
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(theme::muted())
+                            .child("0 changes"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(2.))
+                            .p(px(2.))
+                            .rounded(px(7.))
+                            .border_1()
+                            .border_color(theme::border())
+                            .bg(theme::left_panel())
+                            .text_size(px(11.))
+                            .child(
+                                div()
+                                    .px(px(8.))
+                                    .py(px(3.))
+                                    .rounded(px(5.))
+                                    .bg(theme::chip())
+                                    .child("Path"),
+                            )
+                            .child(div().px(px(8.)).py(px(3.)).rounded(px(5.)).child("Tree")),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .border_b_1()
+                    .border_color(theme::border())
+                    .child(list_heading(
+                        "Unstaged files",
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(theme::danger())
+                                    .child("Discard all"),
+                            )
+                            .child(outlined_button("Stage all", theme::accent())),
+                    ))
+                    .child(empty_note("No unstaged changes")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .child(list_heading(
+                        "Staged files",
+                        outlined_button("Unstage all", theme::border()),
+                    ))
+                    .child(empty_note("No staged changes")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .gap(px(8.))
+                    .px(px(16.))
+                    .pt(px(12.))
+                    .pb(px(16.))
+                    .bg(theme::form())
+                    .border_t_1()
+                    .border_color(theme::border())
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child("Commit message"),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .text_size(px(12.))
+                                    .child(
+                                        div()
+                                            .w(px(14.))
+                                            .h(px(14.))
+                                            .rounded(px(3.))
+                                            .border_1()
+                                            .border_color(theme::input_border()),
+                                    )
+                                    .child("Amend"),
+                            ),
+                    )
+                    .child(text_box("Summary", 34., 13.))
+                    .child(text_box("Description", 72., 12.5).items_start().pt(px(8.)))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .h(px(38.))
+                            .rounded(px(8.))
+                            .bg(theme::chip())
+                            .text_color(theme::muted())
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Commit"),
+                    ),
+            ),
+    )
+}
+
+/// The right panel, `width` wide.
+pub fn right_panel(width: Pixels) -> impl IntoElement {
+    div()
+        .debug_selector(|| "right-panel".into())
+        .flex()
+        .flex_col()
+        .flex_none()
+        .min_h_0()
+        .w(width)
+        .bg(theme::right_panel())
+        .border_l_1()
+        .border_color(theme::border())
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .h(px(44.))
+                        .px(px(16.))
+                        .border_b_1()
+                        .border_color(theme::border())
+                        .text_size(px(12.))
+                        .text_color(theme::muted())
+                        .child("Commit details"),
+                )
+                .child(
+                    div()
+                        .px(px(16.))
+                        .py(px(14.))
+                        .text_size(px(12.5))
+                        .text_color(theme::muted())
+                        .child("Select a commit to see its details."),
+                )
+                .border_b_1()
+                .border_color(theme::border()),
+        )
+        .child(staging_form())
+}

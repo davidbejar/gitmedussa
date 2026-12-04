@@ -1,5 +1,11 @@
 //! The side panels: their widths, how far they may be dragged, and the drag handles.
 
+use crate::theme;
+use gpui::{
+    div, px, AppContext, EmptyView, InteractiveElement, IntoElement, Pixels,
+    StatefulInteractiveElement, Styled,
+};
+
 /// The left panel's width when the window opens (the mockup's 240 px).
 pub const LEFT_DEFAULT: f32 = 240.;
 /// The narrowest the left panel may be dragged to.
@@ -30,6 +36,37 @@ pub fn clamp_right(desired: f32, total: f32, left: f32) -> f32 {
 /// `desired` between `min` and the smaller of `max` and `room`, the minimum winning.
 fn clamp(desired: f32, min: f32, max: f32, room: f32) -> f32 {
     desired.min(max.min(room)).max(min)
+}
+
+/// Which edge of the row a drag handle sits on, and how far in (the width of that panel).
+#[derive(Clone, Copy)]
+pub enum Edge {
+    /// The right edge of the left panel.
+    Left(Pixels),
+    /// The left edge of the right panel.
+    Right(Pixels),
+}
+
+/// How wide the area is that grabs a panel edge: wider than the one-pixel line it sits on.
+const HANDLE_WIDTH: f32 = 6.;
+
+/// A drag handle on the edge of a panel: a thin strip over the border, with the resize cursor.
+/// Dragging it starts a drag with `payload`, which the row's `on_drag_move` listener follows.
+pub fn handle<T: 'static>(selector: &'static str, payload: T, edge: Edge) -> impl IntoElement {
+    let strip = div()
+        .id(selector)
+        .debug_selector(move || selector.into())
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .w(px(HANDLE_WIDTH))
+        .cursor_col_resize()
+        .hover(|style| style.bg(theme::border()))
+        .on_drag(payload, |_, _, _, cx| cx.new(|_| EmptyView));
+    match edge {
+        Edge::Left(width) => strip.left(width - px(HANDLE_WIDTH / 2.)),
+        Edge::Right(width) => strip.right(width - px(HANDLE_WIDTH / 2.)),
+    }
 }
 
 #[cfg(test)]

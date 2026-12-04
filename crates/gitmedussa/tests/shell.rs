@@ -594,7 +594,9 @@ fn the_staging_form_is_inside_the_right_panel(cx: &mut TestAppContext) {
     let (_, cx) = open(cx, StartState::Welcome);
     let panel = bounds(cx, "right-panel");
     let form = bounds(cx, "staging-form");
-    assert!(panel.contains(&form.origin) && panel.contains(&form.bottom_right()));
+    assert!(form.left() >= panel.left() && form.right() <= panel.right());
+    assert!(form.top() >= panel.top() && form.bottom() <= panel.bottom());
+    assert!(form.size.height > px(200.), "{form:?}");
 }
 
 // ---- the folder picker --------------------------------------------------------------------------
@@ -630,10 +632,7 @@ fn cancelling_the_picker_does_nothing(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(requests.borrow().is_empty());
     assert!(present(cx, "welcome"));
-    assert_eq!(
-        view.read_with(cx, |v, _| v.repository_path().is_none()),
-        true
-    );
+    assert!(view.read_with(cx, |v, _| v.repository_path().is_none()));
 }
 
 #[gpui::test]

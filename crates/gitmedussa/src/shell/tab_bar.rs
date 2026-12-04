@@ -1,6 +1,73 @@
 //! The tab bar: one tab, titled with the folder name.
 
+use crate::theme;
+use gpui::{
+    div, px, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, Styled,
+};
 use std::path::Path;
+
+/// The tab bar of the mockup, with one tab titled `title`. The tab's close button and the button
+/// for a new tab are drawn dimmed: they do nothing yet.
+pub fn tab_bar(title: SharedString) -> impl IntoElement {
+    div()
+        .debug_selector(|| "tab-bar".into())
+        .flex()
+        .flex_none()
+        .items_end()
+        .gap(px(2.))
+        .h(px(40.))
+        .px(px(8.))
+        .bg(theme::background())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .flex_none()
+                .max_w(px(280.))
+                .h(px(34.))
+                .rounded_t(px(8.))
+                .bg(theme::toolbar())
+                .border_t_1()
+                .border_color(theme::border())
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .pl(px(14.))
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .child(super::dimmed(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .flex_none()
+                        .w(px(22.))
+                        .h(px(22.))
+                        .mx(px(8.))
+                        .rounded(px(6.))
+                        .text_color(theme::muted())
+                        .child("\u{d7}"),
+                )),
+        )
+        .child(super::dimmed(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_none()
+                .w(px(28.))
+                .h(px(28.))
+                .mb(px(3.))
+                .ml(px(4.))
+                .rounded(px(7.))
+                .text_color(theme::muted())
+                .text_size(px(16.))
+                .child("+"),
+        ))
+}
 
 /// The title of the tab for the repository folder `path`: the last part of the path. A path with
 /// no last part (a drive or filesystem root, `.` or `..`) is shown whole.
