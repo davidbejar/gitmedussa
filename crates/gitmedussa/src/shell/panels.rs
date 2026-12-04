@@ -19,14 +19,17 @@ pub const CENTRE_MIN: f32 = 360.;
 /// [`LEFT_MAX`] and at most what leaves the centre [`CENTRE_MIN`] next to a right panel `right`
 /// wide, in a row `total` wide. The minimum wins when the row is too narrow for all three.
 pub fn clamp_left(desired: f32, total: f32, right: f32) -> f32 {
-    let _ = (desired, total, right);
-    0.
+    clamp(desired, LEFT_MIN, LEFT_MAX, total - right - CENTRE_MIN)
 }
 
 /// The right panel width for a drag that asks for `desired`; see [`clamp_left`].
 pub fn clamp_right(desired: f32, total: f32, left: f32) -> f32 {
-    let _ = (desired, total, left);
-    0.
+    clamp(desired, RIGHT_MIN, RIGHT_MAX, total - left - CENTRE_MIN)
+}
+
+/// `desired` between `min` and the smaller of `max` and `room`, the minimum winning.
+fn clamp(desired: f32, min: f32, max: f32, room: f32) -> f32 {
+    desired.min(max.min(room)).max(min)
 }
 
 #[cfg(test)]
