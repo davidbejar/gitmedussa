@@ -4,6 +4,7 @@
 
 pub mod changes;
 pub mod commit;
+pub mod commit_object;
 pub mod diff;
 pub mod error;
 pub mod event;
@@ -21,6 +22,7 @@ pub use changes::{
     ChangesCancel, LineCounts,
 };
 pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
+pub use commit_object::{CommitObject, MessageEncoding, Signature, MAX_COMMIT_READ, MAX_MESSAGE_BYTES};
 pub use diff::{
     AlignedSplitLayout, DiffError, DiffOptions, FileDiff, InlineLayout, SizeLimit, WordDiff,
 };
