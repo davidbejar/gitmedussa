@@ -19,8 +19,8 @@ pub use graph::{
     real_loader, GraphEvent, GraphView, LoadStatus, PaintedRows, Selection, Session, StartLoad,
 };
 pub use main_window::{
-    main_window_options, on_first_frame_presented, open_main_window, MainView, OpenRequested,
-    StartState,
+    bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
+    open_main_window, CloseRepository, MainView, OpenRepository, OpenRequested, Quit, StartState,
 };
 
 /// Runs the application for the command line `args` (without the program name) and returns the
@@ -72,6 +72,8 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             bind_graph_keys(cx);
+            bind_main_keys(cx);
+            install_app_menus(cx);
             // A bench run pins the window and lifts the frame-rate cap of an inactive one; a normal
             // run opens the window exactly as before.
             let window = open_main_window_with_options(

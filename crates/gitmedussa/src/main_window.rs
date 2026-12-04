@@ -1,6 +1,6 @@
 //! The main window.
 
-use crate::graph::GraphView;
+use crate::graph::{GraphView, RepositoryScope};
 use crate::shell::panels::Edge;
 use crate::shell::{
     left_panel, notices, panels, right_panel, status_bar, tab_bar, toolbar, welcome,
@@ -9,10 +9,55 @@ use crate::theme;
 use gitmedussa_core::{Error, PRODUCT_NAME};
 use gpui::PathPromptOptions;
 use gpui::{
-    div, prelude::*, px, size, AnyView, App, Bounds, Context, DragMoveEvent, Entity, EventEmitter,
-    Pixels, SharedString, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
+    actions, div, prelude::*, px, size, AnyView, App, Bounds, Context, DragMoveEvent, Entity,
+    EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, SharedString,
+    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
 };
 use std::path::{Path, PathBuf};
+
+actions!(
+    main_window,
+    [
+        /// File > Open Repository: choose a folder with the system picker and open it in this
+        /// window, replacing the repository that is open.
+        OpenRepository,
+        /// File > Close Repository: close the open repository and return to the welcome screen.
+        CloseRepository,
+        /// Quit the application.
+        Quit
+    ]
+);
+
+/// The key that opens a repository: Cmd+O on macOS, Ctrl+O elsewhere.
+const OPEN_KEY: &str = if cfg!(target_os = "macos") {
+    "cmd-o"
+} else {
+    "ctrl-o"
+};
+
+/// Binds the keys of the main window. Call once at start-up (and in tests), before
+/// [`install_app_menus`], which shows the keys next to the menu items.
+pub fn bind_main_keys(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new(OPEN_KEY, OpenRepository, None)]);
+    if cfg!(target_os = "macos") {
+        cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+    }
+}
+
+/// Sets the application menu bar: the application menu (with Quit) and File (Open Repository,
+/// Close Repository), and handles Quit. On macOS this is the native menu bar. On Windows GPUI
+/// keeps the menus but draws no native menu bar, so there the shortcut and the "+" button on
+/// the tab open a repository.
+pub fn install_app_menus(cx: &mut App) {
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.set_menus([
+        Menu::new(PRODUCT_NAME).items([MenuItem::action(format!("Quit {PRODUCT_NAME}"), Quit)]),
+        Menu::new("File").items([
+            MenuItem::action("Open Repository\u{2026}", OpenRepository),
+            MenuItem::action("Close Repository", CloseRepository),
+        ]),
+    ]);
+}
 
 /// What runs at the end of a frame, once.
 type FrameCallback = Box<dyn FnOnce(&mut App)>;
@@ -92,13 +137,30 @@ pub struct MainView {
     right_width: f32,
     /// A folder picker is open: another click does not open a second one.
     picker_open: bool,
+    /// Keeps the window's actions (open, close) reachable when nothing inside has the focus, as on
+    /// the welcome screen: the root element tracks it.
+    focus: FocusHandle,
+    /// The root takes the focus at the next frame (at start on the welcome screen, and after a
+    /// repository goes away with the view that had it).
+    refocus: bool,
+    /// What belongs to the open repository; closed when the repository is replaced or closed.
+    scope: Option<RepositoryScope>,
 }
 
 impl EventEmitter<OpenRequested> for MainView {}
 
+impl Focusable for MainView {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
 impl MainView {
     /// A view that shows `start`. Cheap: it is on the start-up path.
-    pub(crate) fn new(start: StartState) -> Self {
+    pub(crate) fn new(start: StartState, cx: &mut Context<Self>) -> Self {
+        // A repository given at start hands the focus to the graph view; the welcome screen has
+        // nothing to focus, so the root takes it.
+        let refocus = start == StartState::Welcome;
         let mut view = MainView {
             on_frame: Vec::new(),
             repository: None,
@@ -116,6 +178,9 @@ impl MainView {
             left_width: panels::LEFT_DEFAULT,
             right_width: panels::RIGHT_DEFAULT,
             picker_open: false,
+            focus: cx.focus_handle(),
+            refocus,
+            scope: None,
         };
         if let StartState::Repository(path) = start {
             view.enter_repository(path);
@@ -230,6 +295,7 @@ impl MainView {
     /// state (clearing the error, the count, the hint and the centre view of the repository
     /// before) and emits [`OpenRequested`], which whoever starts the load listens for.
     pub fn open_repository(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.close_scope(cx);
         self.enter_repository(path.clone());
         cx.emit(OpenRequested(path));
         cx.notify();
@@ -279,8 +345,32 @@ impl MainView {
         }
     }
 
-    /// Goes back to the welcome screen, forgetting the repository.
+    /// Closes the open repository and returns to the welcome screen. Does nothing on the welcome
+    /// screen. The same as [`MainView::show_welcome`].
+    pub fn close_repository(&mut self, cx: &mut Context<Self>) {
+        if self.repository.is_some() {
+            self.show_welcome(cx);
+        }
+    }
+
+    /// Hands the window the owner of the repository just opened (see [`RepositoryScope`]).
+    pub(crate) fn set_scope(&mut self, scope: RepositoryScope) {
+        debug_assert_eq!(Some(scope.path()), self.repository.as_deref());
+        self.scope = Some(scope);
+    }
+
+    /// Stops everything of the repository that is going away.
+    fn close_scope(&mut self, cx: &mut Context<Self>) {
+        if let Some(scope) = self.scope.take() {
+            scope.close(cx);
+        }
+    }
+
+    /// Goes back to the welcome screen, forgetting the repository and stopping everything of it.
     pub fn show_welcome(&mut self, cx: &mut Context<Self>) {
+        self.close_scope(cx);
+        self.refocus = true;
+        self.branch = SharedString::new_static(NO_BRANCH);
         self.repository = None;
         self.tab_title = SharedString::new_static(WELCOME_TITLE);
         self.repository_label = SharedString::new_static(NO_REPOSITORY);
@@ -385,6 +475,9 @@ impl Render for MainView {
             f32::from(window.viewport_size().width),
         );
         let (left, right) = (px(left), px(right));
+        if std::mem::take(&mut self.refocus) {
+            window.focus(&self.focus, cx);
+        }
         for callback in self.on_frame.drain(..) {
             cx.defer(callback);
         }
@@ -457,10 +550,24 @@ impl Render for MainView {
             .size_full()
             .flex()
             .flex_col()
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &OpenRepository, _window, cx| this.choose_folder(cx)))
+            .on_action(
+                cx.listener(|this, _: &CloseRepository, _window, cx| this.close_repository(cx)),
+            )
             .bg(theme::background())
             .text_color(theme::text())
             .text_size(px(13.))
-            .child(tab_bar::tab_bar(self.tab_title.clone()))
+            .child(tab_bar::tab_bar(
+                self.tab_title.clone(),
+                self.repository.is_some(),
+                cx.listener(|_, _, window, cx| {
+                    window.dispatch_action(Box::new(OpenRepository), cx)
+                }),
+                cx.listener(|_, _, window, cx| {
+                    window.dispatch_action(Box::new(CloseRepository), cx)
+                }),
+            ))
             .child(toolbar::toolbar(
                 if self.repository.is_some() {
                     self.tab_title.clone()
@@ -496,7 +603,7 @@ pub fn main_window_options(cx: &App) -> WindowOptions {
 /// Opens the main window showing `start`.
 pub fn open_main_window(start: StartState, cx: &mut App) -> WindowHandle<MainView> {
     cx.open_window(main_window_options(cx), |_window, cx| {
-        cx.new(|_| MainView::new(start))
+        cx.new(|cx| MainView::new(start, cx))
     })
     .expect("the main window can be opened")
 }

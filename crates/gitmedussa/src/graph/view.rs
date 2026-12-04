@@ -132,13 +132,7 @@ impl GraphView {
     /// What is already queued is applied at once, without waiting, so that a load started before
     /// the window existed has its first rows in the first frame.
     pub fn start(&mut self, mut session: Session, cx: &mut Context<Self>) {
-        // Cancel the old task before the old session goes: it must not run against the new one.
-        self.drain_task = None;
-        self.session = None;
-        self.scroll = UniformListScrollHandle::new();
-        self.scrollbar = Rc::default();
-        self.texts.clear();
-        self.selected = None;
+        self.clear();
         session.drain_now();
         self.refs_seen = session.refs_version();
         let still_open = session.is_open();
@@ -156,6 +150,28 @@ impl GraphView {
         }
         cx.emit(GraphEvent);
         cx.notify();
+    }
+
+    /// Stops showing a repository: the session's loader is stopped (its `git` process is killed
+    /// and the channel closed, so a late event is dropped) and the session, the task, the scroll
+    /// position, the selection and the cached texts are gone. Emits nothing: the owner that calls
+    /// it resets what it shows itself.
+    pub fn stop(&mut self, cx: &mut Context<Self>) {
+        self.clear();
+        cx.notify();
+    }
+
+    /// Cancels the drain task first (it must not run against what comes next), then stops and
+    /// drops the session.
+    fn clear(&mut self) {
+        self.drain_task = None;
+        if let Some(mut session) = self.session.take() {
+            session.stop();
+        }
+        self.scroll = UniformListScrollHandle::new();
+        self.scrollbar = Rc::default();
+        self.texts.clear();
+        self.selected = None;
     }
 
     /// Applies what is queued and registers the task's waker for the next event. `Ready` when
