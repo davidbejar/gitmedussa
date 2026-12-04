@@ -14,18 +14,33 @@
 //!   list). [`GitCommand::run`] returns the whole output; [`GitCommand::stream`] hands back a
 //!   [`GitStream`] to read a large output (the history) as it arrives.
 //!
+//! - [`ObjectReader`] serves object contents over long-lived `git cat-file` processes, from
+//!   requests typed as [`ObjectId`](crate::ObjectId): kind and size, a streamed read, or a whole
+//!   object under a size cap. It can be cancelled from another thread and restarts after any
+//!   failure.
+//! - [`Repository::diff_command`] is the only way to start `diff`, `diff-tree`, `show` and `log`
+//!   (the other subcommands that print patches are refused until they have a builder): it adds
+//!   `--no-ext-diff --no-textconv --submodule=short` so a repository's config or `.gitattributes` (or a submodule's config)
+//!   can never start an external diff program or a textconv filter, and [`GitCommand::stream`]
+//!   refuses to start those subcommands any other way (see [`DiffSubcommand`]).
+//!
 //! The commit loader calls this on its own thread. Nothing here touches the UI.
 
+mod batch;
 mod command;
 mod locate;
+mod object;
+mod object_reader;
 mod repo;
 mod stream;
 mod tree;
 
 use std::path::{Path, PathBuf};
 
-pub use command::GitCommand;
+pub use command::{DiffSubcommand, GitCommand};
 pub use locate::find_git;
+pub use object::{ObjectInfo, ObjectKind};
+pub use object_reader::{ObjectCancel, ObjectRead, ObjectReader, ObjectStream, DRAIN_LIMIT};
 pub use repo::{CommitGraph, Repository};
 pub use stream::{GitCancel, GitStream};
 
@@ -95,6 +110,12 @@ impl Git {
     /// commands inside a repository use [`Repository::command`].
     pub fn command(&self) -> GitCommand {
         GitCommand::new(&self.program)
+    }
+
+    /// A run of a diff-producing subcommand outside any repository, with the same protection as
+    /// [`Repository::diff_command`]. Mostly for tests; commands in a repository use that.
+    pub fn diff_command(&self, subcommand: DiffSubcommand) -> GitCommand {
+        subcommand.apply(self.command())
     }
 
     /// Opens the repository that contains `folder`. See [`Repository`].

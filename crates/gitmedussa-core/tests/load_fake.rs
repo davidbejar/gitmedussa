@@ -76,7 +76,7 @@ fn the_log_command_line_is_the_documented_one() {
     let log: Vec<_> = all.iter().filter(|l| l.contains(" log ")).collect();
     assert_eq!(log.len(), 1, "{all:?}");
     assert!(log[0].ends_with(
-        " log --date-order --date=raw -z --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s --branches --remotes --tags HEAD --"
+        " log --no-ext-diff --no-textconv --submodule=short --date-order --date=raw -z --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s --branches --remotes --tags HEAD --"
     ), "{}", log[0]);
     assert!(!log[0].contains("--all"));
     let refs: Vec<_> = all.iter().filter(|l| l.contains("for-each-ref")).collect();
