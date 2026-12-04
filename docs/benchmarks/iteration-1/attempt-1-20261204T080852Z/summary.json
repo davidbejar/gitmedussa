@@ -1,0 +1,248 @@
+{
+  "schema_version": 1,
+  "id": "iteration-1/attempt-1-20261204T080852Z",
+  "label": "iteration-1",
+  "attempt": 1,
+  "dataset": {
+    "name": "synthetic-100k",
+    "commits": 100000,
+    "head": "8542cb6c07617ff2992d57d6dcbdb2ea58f98612",
+    "commit_graph": true
+  },
+  "start_utc": "2026-12-04T08:08:52Z",
+  "quick": false,
+  "forced": false,
+  "official": true,
+  "problems": [],
+  "machine": {
+    "model_identifier": "MacBookPro18,3",
+    "model": "MacBook Pro",
+    "chip": "Apple M1 Pro",
+    "memory_bytes": 17179869184,
+    "macos_version": "27.2.1 (26B131)",
+    "display_mode": "3024 x 1964 Retina"
+  },
+  "conditions": {
+    "power": "Now drawing from 'AC Power'",
+    "load_average_start": "{ 12.66 8.67 5.69 }",
+    "load_average_end": "{ 4.78 5.80 5.58 }",
+    "git_commit": "5e81bbf872577481bb13b409d4b66be63dc64f2b",
+    "tree_clean": true,
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "memory_tool": "footprint",
+    "waited_s": 0
+  },
+  "gates": [
+    {
+      "id": "first_rows",
+      "title": "First rows drawn, warm start",
+      "limit": "under 300 ms from launch",
+      "status": "PASS",
+      "value": "max 238 ms, median 213 ms, of 10 runs",
+      "reason": "every warm run must be under 300 ms (ms since launch, first rows presented)"
+    },
+    {
+      "id": "idle_memory",
+      "title": "Idle memory",
+      "limit": "under 100 MB (100,000,000 bytes)",
+      "status": "PASS",
+      "value": "max 74.9 MB, median 74.4 MB, of 3 runs",
+      "reason": "every idle run must be under 100,000,000 bytes of physical footprint"
+    },
+    {
+      "id": "memory_growth",
+      "title": "Memory growth after five minutes of scrolling",
+      "limit": "under 10%",
+      "status": "PASS",
+      "value": "-0.8 % (105.6 MB to 104.7 MB)",
+      "reason": "(footprint at the end - footprint at the start) / at the start must be under 10%"
+    }
+  ],
+  "verdict": "PASS",
+  "frame_timing": {
+    "status": "RECORDED",
+    "reason": "recorded and compared with the previous result, never gated. The comparison table shows a drop from the previous iteration; nothing flags it automatically, and it does not fail an iteration.",
+    "figures": {
+      "scroll@synthetic-100k": {
+        "n": 34044,
+        "median": 8.337,
+        "p95": 13.687,
+        "p99": 18.537,
+        "max": 129.418,
+        "over_8_33": 18796,
+        "over_8_33_pct": 55.210903536599695,
+        "over_16_67": 640,
+        "over_16_67_pct": 1.8799201033956057
+      }
+    }
+  },
+  "figures": {
+    "startup": {
+      "n": 10,
+      "first_frame_ms": {
+        "n": 10,
+        "median": 172.215,
+        "min": 150.114,
+        "max": 186.357
+      },
+      "since_launch_ms": {
+        "n": 10,
+        "median": 180.35750000000002,
+        "min": 155.756,
+        "max": 194.014
+      },
+      "main_start_after_launch_ms": {
+        "n": 10,
+        "median": 6.7135,
+        "min": 5.643,
+        "max": 12.396
+      },
+      "first_rows_since_launch_ms": null,
+      "refresh_hz": 120.0
+    },
+    "idle": {
+      "n": 3,
+      "sample_t_s": 25,
+      "idle_seconds": 30,
+      "footprint_bytes": {
+        "n": 3,
+        "median": 59638624,
+        "min": 59605832,
+        "max": 59704160
+      },
+      "rss_bytes": {
+        "n": 3,
+        "median": 81281024,
+        "min": 81199104,
+        "max": 83116032
+      }
+    },
+    "first-rows@synthetic-100k": {
+      "n": 10,
+      "first_frame_ms": {
+        "n": 10,
+        "median": 202.69,
+        "min": 166.127,
+        "max": 213.919
+      },
+      "since_launch_ms": {
+        "n": 10,
+        "median": 209.1615,
+        "min": 172.881,
+        "max": 220.127
+      },
+      "main_start_after_launch_ms": {
+        "n": 10,
+        "median": 6.726,
+        "min": 5.988,
+        "max": 11.282
+      },
+      "first_rows_since_launch_ms": {
+        "n": 10,
+        "median": 213.036,
+        "min": 196.736,
+        "max": 238.386
+      },
+      "refresh_hz": 120.0
+    },
+    "idle@synthetic-100k": {
+      "n": 3,
+      "sample_t_s": 25,
+      "idle_seconds": 30,
+      "footprint_bytes": {
+        "n": 3,
+        "median": 74449784,
+        "min": 74433400,
+        "max": 74859384
+      },
+      "rss_bytes": {
+        "n": 3,
+        "median": 107462656,
+        "min": 95289344,
+        "max": 107577344
+      }
+    },
+    "scroll@synthetic-100k": {
+      "n": 1,
+      "first_frame_ms": {
+        "n": 1,
+        "median": 209.215,
+        "min": 209.215,
+        "max": 209.215
+      },
+      "since_launch_ms": {
+        "n": 1,
+        "median": 215.741,
+        "min": 215.741,
+        "max": 215.741
+      },
+      "main_start_after_launch_ms": {
+        "n": 1,
+        "median": 6.526,
+        "min": 6.526,
+        "max": 6.526
+      },
+      "first_rows_since_launch_ms": {
+        "n": 1,
+        "median": 215.743,
+        "min": 215.743,
+        "max": 215.743
+      },
+      "refresh_hz": 120.0,
+      "frame_ms": {
+        "n": 34044,
+        "median": 8.337,
+        "p95": 13.687,
+        "p99": 18.537,
+        "max": 129.418,
+        "over_8_33": 18796,
+        "over_8_33_pct": 55.210903536599695,
+        "over_16_67": 640,
+        "over_16_67_pct": 1.8799201033956057
+      }
+    }
+  },
+  "discarded": [],
+  "comparison": {
+    "previous": {
+      "id": "iteration-0/attempt-1-20261203T113806Z",
+      "label": "iteration-0",
+      "attempt": 1,
+      "start_utc": "2026-12-03T11:38:06Z"
+    },
+    "figures": [
+      {
+        "name": "idle footprint_bytes (median)",
+        "unit": "bytes",
+        "previous": 59442112,
+        "current": 59638624,
+        "delta": 196512,
+        "delta_pct": 0.33059390621921375
+      },
+      {
+        "name": "idle rss_bytes (median)",
+        "unit": "bytes",
+        "previous": 93962240,
+        "current": 81281024,
+        "delta": -12681216,
+        "delta_pct": -13.496076721883174
+      },
+      {
+        "name": "startup first_frame_ms (median)",
+        "unit": "ms",
+        "previous": 179.9245,
+        "current": 172.215,
+        "delta": -7.709499999999991,
+        "delta_pct": -4.284852813263337
+      },
+      {
+        "name": "startup since_launch_ms (median)",
+        "unit": "ms",
+        "previous": 186.05149999999998,
+        "current": 180.35750000000002,
+        "delta": -5.69399999999996,
+        "delta_pct": -3.0604429418736
+      }
+    ]
+  }
+}

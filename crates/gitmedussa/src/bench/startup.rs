@@ -1,18 +1,19 @@
 //! Scenario `startup`: time from the first statement of `main` to the first presented frame.
 
-use super::{when_first_frame_presented, Run, ScenarioDef};
+use super::{when_first_frame_presented, RepoUse, Run, ScenarioDef};
 use crate::MainView;
 use gpui::{App, WindowHandle};
 
 pub const DEF: ScenarioDef = ScenarioDef {
     name: "startup",
     takes_seconds: false,
+    repo: RepoUse::Never,
     run,
 };
 
 fn run(run: Run, window: WindowHandle<MainView>, cx: &mut App) {
     when_first_frame_presented(run, window, cx, |run, first_frame, cx| {
-        run.finish(&run.report("ok", None, Some(&first_frame)), cx);
+        run.finish(&run.report("ok", Some(&first_frame)), cx);
     });
 }
 
@@ -20,7 +21,7 @@ fn run(run: Run, window: WindowHandle<MainView>, cx: &mut App) {
 mod tests {
     use super::*;
     use crate::bench::test_support::{field, temp_path};
-    use crate::open_main_window;
+    use crate::{open_main_window, StartState};
     use gpui::TestAppContext;
     use std::time::Instant;
 
@@ -38,9 +39,11 @@ mod tests {
             out: out.clone(),
             seconds: None,
             launch_epoch_ms: Some(launch),
+            repo: None,
+            dataset: None,
         };
         cx.update(|cx| {
-            let window = open_main_window(cx);
+            let window = open_main_window(StartState::Welcome, cx);
             (DEF.run)(run, window, cx);
         });
         cx.run_until_parked();

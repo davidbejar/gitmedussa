@@ -1,0 +1,147 @@
+//! A stand-in `git` for the Git engine's tests. Standard library only, so it builds and runs the
+//! same on macOS and Windows (a shell script cannot be a `git.exe`).
+//!
+//! The tests copy this program into a temporary folder as `git` (`git.exe` on Windows) and write
+//! a `mode.txt` beside it. The first line of `mode.txt` picks the behaviour; the second line, if
+//! any, is its parameter. The engine controls the command line and clears `GIT_*` variables, so
+//! the mode cannot travel through either.
+//!
+//! Modes:
+//! - `version` + text: print the text for `--version`.
+//! - `garbage`: print `hello`.
+//! - `fail`: print `fatal: boom` on stderr and exit 3, `--version` included.
+//! - `xcrun`: what Apple's `/usr/bin/git` prints without the command line tools; exit 1.
+//!
+//! Every mode below answers `--version` with `git version 2.99.0`, so the start-up check passes,
+//! and does its thing for any other command line:
+//!
+//! - `fail-run`: print `fatal: boom` on stderr and exit 3.
+//! - `report`: print every argument on its own line, then `--env--`, then every `GIT_*`,
+//!   `LC_ALL` and `LANGUAGE` variable as `NAME=value`, sorted.
+//! - `flood` + exit code: write 8 MiB to stderr, then `ok` to stdout, and exit with the code.
+//! - `lines` + count: print that many lines.
+//! - `hang`: create a `heartbeat` file beside the program, print `started`, then beat the file
+//!   forever.
+//! - `silent-hang`: beat the `heartbeat` file forever without printing.
+//! - `wrapper`: start a copy of itself as a grandchild (like Git for Windows' `cmd\git.exe`),
+//!   which prints `started` and beats `grandchild-heartbeat`; wait for it.
+//! - `marker`: create a `marker` file beside the program (to show it was run) and exit 0.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{exit, Command};
+use std::time::Duration;
+
+fn beside(name: &str) -> PathBuf {
+    let exe = std::env::current_exe().expect("current_exe");
+    exe.with_file_name(name)
+}
+
+fn beat_forever(file: &Path) -> ! {
+    let mut n: u64 = 0;
+    loop {
+        n += 1;
+        let _ = std::fs::write(file, n.to_string());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--fake-grandchild") {
+        let _ = std::fs::write(beside("grandchild-heartbeat"), "0");
+        println!("started");
+        let _ = std::io::stdout().flush();
+        beat_forever(&beside("grandchild-heartbeat"));
+    }
+
+    let mode_text = std::fs::read_to_string(beside("mode.txt")).unwrap_or_default();
+    let mut lines = mode_text.lines();
+    let mode = lines.next().unwrap_or("").trim().to_string();
+    let param = lines.next().unwrap_or("").trim().to_string();
+
+    let mut out = std::io::stdout().lock();
+    let start_up_modes = ["version", "garbage", "fail", "xcrun"];
+    if !start_up_modes.contains(&mode.as_str()) && args.iter().any(|a| a == "--version") {
+        writeln!(out, "git version 2.99.0").unwrap();
+        return;
+    }
+    match mode.as_str() {
+        "version" => {
+            if args.iter().any(|a| a == "--version") {
+                writeln!(out, "{param}").unwrap();
+            }
+        }
+        "garbage" => writeln!(out, "hello").unwrap(),
+        "fail" | "fail-run" => {
+            eprintln!("fatal: boom");
+            exit(3);
+        }
+        "xcrun" => {
+            eprintln!(
+                "xcrun: error: invalid active developer path (/Library/Developer/CommandLineTools), \
+                 missing xcrun at: /Library/Developer/CommandLineTools/usr/bin/xcrun"
+            );
+            exit(1);
+        }
+        "report" => {
+            for a in &args {
+                writeln!(out, "{a}").unwrap();
+            }
+            writeln!(out, "--env--").unwrap();
+            let mut vars: Vec<(String, String)> = std::env::vars()
+                .filter(|(k, _)| {
+                    let k = k.to_ascii_uppercase();
+                    k.starts_with("GIT_") || k == "LC_ALL" || k == "LANGUAGE"
+                })
+                .collect();
+            vars.sort();
+            for (k, v) in vars {
+                writeln!(out, "{k}={v}").unwrap();
+            }
+        }
+        "flood" => {
+            let code: i32 = param.parse().unwrap_or(0);
+            let mut err = std::io::stderr().lock();
+            let line = [b'x'; 1023];
+            for _ in 0..8 * 1024 {
+                err.write_all(&line).unwrap();
+                err.write_all(b"\n").unwrap();
+            }
+            drop(err);
+            writeln!(out, "ok").unwrap();
+            out.flush().unwrap();
+            exit(code);
+        }
+        "lines" => {
+            let n: u64 = param.parse().unwrap_or(0);
+            for i in 0..n {
+                if writeln!(out, "line {i}").is_err() {
+                    exit(141);
+                }
+            }
+        }
+        "hang" => {
+            let _ = std::fs::write(beside("heartbeat"), "0");
+            writeln!(out, "started").unwrap();
+            out.flush().unwrap();
+            beat_forever(&beside("heartbeat"));
+        }
+        "silent-hang" => beat_forever(&beside("heartbeat")),
+        "wrapper" => {
+            let exe = std::env::current_exe().unwrap();
+            let status = Command::new(exe)
+                .arg("--fake-grandchild")
+                .status()
+                .expect("start the grandchild");
+            exit(status.code().unwrap_or(1));
+        }
+        "marker" => {
+            std::fs::write(beside("marker"), b"run").unwrap();
+        }
+        other => {
+            eprintln!("fake git: unknown mode {other:?}");
+            exit(99);
+        }
+    }
+}

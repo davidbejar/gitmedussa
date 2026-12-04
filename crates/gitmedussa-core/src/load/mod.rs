@@ -1,0 +1,427 @@
+//! The commit loader: starts `git log` on a background thread and sends compact batches.
+//!
+//! [`start_load`] returns at once with a [`LoadHandle`]. The thread it starts finds and checks
+//! `git`, opens the repository, then streams the history and sends [`LoadEvent`]s to the sink
+//! callback the caller gave. It needs no window and no application: it can be started at the very
+//! top of the program.
+//!
+//! # What runs, and in what order
+//!
+//! 1. `git --version` is checked and the repository is opened (one `git rev-parse`); then
+//!    `Opened` is sent. Nothing else runs on the folder before both have passed: an unchecked
+//!    `git` never runs there, and a folder Git refuses is never read.
+//! 2. `git log` is started through [`Repository::command`], so it reads the repository that was
+//!    opened and no other, whatever that repository's config says.
+//! 3. On a second thread, in parallel with the log, `git for-each-ref` lists the refs (and, only
+//!    when HEAD is on no branch, `git rev-parse --verify --quiet HEAD` finds the detached head),
+//!    also through [`Repository::command`]. The result is sent as `RefsKnown` when it is ready.
+//! 4. The history is read from the `git log` stream and sent in batches: the first as soon as it
+//!    is parsed, the rest every few thousand commits.
+//! 5. `Finished { total }` goes out after the refs have been sent.
+//!
+//! # The log
+//!
+//! ```text
+//! git log --date-order --date=raw -z --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s
+//!         --branches --remotes --tags HEAD --
+//! ```
+//!
+//! With `GIT_FLUSH=0`. Six NUL-terminated fields per commit: id, parent ids, author date (seconds
+//! and offset), author name, author email, subject. No field can hold a NUL, so the record
+//! boundaries are certain whatever a commit contains. `--date-order` puts parents below their
+//! children. `--all` is not used: it would add `refs/stash` and `refs/notes`. `HEAD` is there so a
+//! detached head shows; when it is unborn (an empty repository, or `checkout --orphan`) Git
+//! refuses it (the error names `HEAD`) and the run is repeated once without it.
+//!
+//! # Stopping
+//!
+//! [`LoadHandle::cancel`], dropping the handle, or the sink returning `false` stops the load: every
+//! `git` run is killed, the thread ends, and no further event is sent (a stopped load has no
+//! final event: nobody is listening). Every other end is exactly one `Finished` or `Failed`, and
+//! every failure is a `Failed`, never a panic.
+
+mod control;
+mod fields;
+mod record;
+mod refs;
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use control::{Control, Sink};
+use fields::FieldReader;
+pub(crate) use record::RawCommit;
+use record::{RecordError, RecordReader, LOG_FORMAT};
+use refs::{parse_for_each_ref, parse_head, FOR_EACH_REF_ARGS};
+
+use crate::commit::RowIndex;
+use crate::error::Error;
+use crate::event::{LoadEvent, RepositoryInfo};
+use crate::git::{find_git, Git, GitCommand, GitStream, Repository};
+use crate::refs::GitRef;
+use crate::store::{CommitBatch, CommitBatchBuilder};
+
+/// What to load and how to cut it into batches.
+#[derive(Clone, Debug)]
+pub struct LoadOptions {
+    /// The `git` program to use instead of the one on `PATH`.
+    pub git: Option<PathBuf>,
+    /// The most commits in the first batch, which is also sent as soon as Git's output so far
+    /// has been parsed, even if it holds fewer.
+    pub first_batch: usize,
+    /// The most commits in each later batch.
+    pub batch: usize,
+}
+
+impl Default for LoadOptions {
+    fn default() -> Self {
+        LoadOptions {
+            git: None,
+            first_batch: 64,
+            batch: 4096,
+        }
+    }
+}
+
+/// How much of Git's output is read at a time.
+const READ_BLOCK: usize = 256 * 1024;
+
+/// After the first batch, a batch that is not full is sent when Git's output so far has been
+/// parsed and this long has passed since the last one.
+const PARTIAL_BATCH_AFTER: Duration = Duration::from_millis(30);
+
+/// A load in progress. Dropping it cancels the load.
+#[derive(Debug)]
+pub struct LoadHandle {
+    control: Arc<Control>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl LoadHandle {
+    /// Stops the load: `git` is killed and the thread ends promptly. No further event is sent,
+    /// not even a final one. Calling it again, or after the load ended, does nothing.
+    pub fn cancel(&self) {
+        self.control.cancel();
+    }
+
+    /// True when the loader thread has ended.
+    pub fn is_finished(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
+    /// Waits for the loader thread to end (it ends by itself, or after [`LoadHandle::cancel`]).
+    pub fn join(mut self) {
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for LoadHandle {
+    fn drop(&mut self) {
+        self.control.cancel();
+    }
+}
+
+/// Starts loading the history of the repository around `folder` on a new thread, and returns at
+/// once.
+///
+/// The thread calls `sink` with each [`LoadEvent`], in order: `Opened`, then batches and one
+/// `RefsKnown` (in either order), then one `Finished` or `Failed`. `sink` runs on the loader
+/// threads, so it should only hand the event over (send it on a channel and wake the view): it
+/// returns `false` to stop the load. The error is only for a thread that could not be started.
+///
+/// Callable before any window or application exists.
+pub fn start_load<F>(
+    folder: impl Into<PathBuf>,
+    options: LoadOptions,
+    sink: F,
+) -> io::Result<LoadHandle>
+where
+    F: FnMut(LoadEvent<CommitBatch>) -> bool + Send + 'static,
+{
+    let control = Control::new();
+    let job = Job {
+        folder: folder.into(),
+        options,
+        sink: Sink::new(Box::new(sink), Arc::clone(&control)),
+        control: Arc::clone(&control),
+    };
+    let thread = std::thread::Builder::new()
+        .name("gitmedussa-loader".into())
+        .spawn(move || run(&job))?;
+    Ok(LoadHandle {
+        control,
+        thread: Some(thread),
+    })
+}
+
+/// Everything the loader's threads share.
+struct Job {
+    folder: PathBuf,
+    options: LoadOptions,
+    sink: Sink,
+    control: Arc<Control>,
+}
+
+/// The loader thread: does the load and sends its last event.
+fn run(job: &Job) {
+    let last = match load(job) {
+        Ok(Some(total)) => LoadEvent::Finished { total },
+        Ok(None) => return, // stopped: nobody is listening
+        Err(error) => LoadEvent::Failed(error),
+    };
+    job.sink.send(last);
+}
+
+/// The whole load. `Some(total)` when it finished, `None` when it was stopped.
+fn load(job: &Job) -> Result<Option<RowIndex>, Error> {
+    let git = Git::at(find_git(job.options.git.as_deref())?)?;
+    let repo = git.open(&job.folder)?;
+    let info = RepositoryInfo {
+        work_tree: repo.work_tree().map(Path::to_path_buf),
+        git_dir: repo.git_dir().to_path_buf(),
+        is_bare: repo.is_bare(),
+        commit_graph: repo.commit_graph(),
+    };
+    if !job.sink.send_opened(info) {
+        return Ok(None);
+    }
+    // The log first, so its start is not behind the refs thread's.
+    let log = log_command(&repo, true).stream()?;
+    std::thread::scope(|scope| {
+        let refs = match std::thread::Builder::new()
+            .name("gitmedussa-refs".into())
+            .spawn_scoped(scope, || list_refs(job, &repo))
+        {
+            Ok(refs) => refs,
+            Err(e) => {
+                job.control.halt(); // `log` is dropped below: Git is killed
+                return Err(Error::git_io("git for-each-ref", &e));
+            }
+        };
+        let history = read_history(job, &repo, log);
+        if !matches!(history, Ok(Some(_))) {
+            job.control.halt(); // the refs run is no longer wanted
+        }
+        let refs = refs.join().unwrap_or_else(|_| {
+            Err(Error::malformed_output(
+                "git for-each-ref",
+                "the refs thread failed",
+            ))
+        });
+        match (history, refs) {
+            // A failing ref listing halts the log, so it is the better explanation.
+            (_, Err(refs_error)) => Err(refs_error),
+            (history, Ok(())) => history,
+        }
+    })
+}
+
+/// The arguments of `git log` (see the module documentation).
+fn log_command(repo: &Repository, with_head: bool) -> GitCommand {
+    let mut cmd = repo
+        .command()
+        .env("GIT_FLUSH", "0")
+        .args(["log", "--date-order", "--date=raw", "-z", LOG_FORMAT])
+        .args(["--branches", "--remotes", "--tags"]);
+    if with_head {
+        cmd = cmd.arg("HEAD");
+    }
+    // The `--` says everything before it is a revision: a file called `HEAD` in the folder
+    // cannot make Git ask which one is meant.
+    cmd.arg("--")
+}
+
+/// Reads the log from `first` (a run with `HEAD`), and once more without `HEAD` if Git refused an
+/// unborn one.
+fn read_history(job: &Job, repo: &Repository, first: GitStream) -> Result<Option<RowIndex>, Error> {
+    let mut progress = Progress::new();
+    let mut next = Some(first);
+    let mut with_head = true;
+    loop {
+        let stream = match next.take() {
+            Some(stream) => stream,
+            None => log_command(repo, with_head).stream()?,
+        };
+        match read_log(job, stream, &mut progress) {
+            LogEnd::Done => {
+                return RowIndex::try_from(progress.total).map(Some).map_err(|_| {
+                    Error::malformed_output("git log", "more than 4 billion commits")
+                });
+            }
+            LogEnd::Stopped => return Ok(None),
+            // Git refuses `HEAD` when it is unborn; try again without it. Any other failure
+            // is reported as it is.
+            LogEnd::Failed(Error::GitFailed { ref stderr, .. })
+                if with_head && progress.total == 0 && stderr.contains("HEAD") =>
+            {
+                with_head = false;
+            }
+            LogEnd::Failed(error) => return Err(error),
+        }
+    }
+}
+
+/// The batch being built and what has been sent.
+struct Progress {
+    builder: CommitBatchBuilder,
+    total: u64,
+    first_sent: bool,
+    last_sent: Instant,
+}
+
+impl Progress {
+    fn new() -> Progress {
+        Progress {
+            builder: CommitBatchBuilder::new(),
+            total: 0,
+            first_sent: false,
+            last_sent: Instant::now(),
+        }
+    }
+
+    /// Sends what has been built. False when the load was stopped.
+    fn send(&mut self, job: &Job) -> bool {
+        if self.builder.is_empty() {
+            return true;
+        }
+        let batch = self.builder.take_batch();
+        self.total += batch.len() as u64;
+        self.first_sent = true;
+        self.last_sent = Instant::now();
+        job.sink.send(LoadEvent::Commits(batch))
+    }
+}
+
+/// How one run of `git log` ended.
+enum LogEnd {
+    /// Read to the end, and Git exited cleanly.
+    Done,
+    /// Cancelled, or the sink said stop, or the load is being halted for another reason.
+    Stopped,
+    Failed(Error),
+}
+
+fn read_log(job: &Job, stream: GitStream, progress: &mut Progress) -> LogEnd {
+    let run = job.control.register(stream.canceller());
+    let mut fields = FieldReader::new(stream, READ_BLOCK);
+    let mut record = RecordReader::default();
+    let ended = loop {
+        if job.control.is_cancelled() {
+            break Ok(());
+        }
+        match record.read(&mut fields) {
+            Ok(true) => {}
+            Ok(false) => break Ok(()),
+            Err(e) => break Err(e),
+        }
+        let Some(commit) = record.commit() else {
+            break Err(RecordError::Fatal(Error::malformed_output(
+                "git log",
+                "a record without commit data",
+            )));
+        };
+        progress.builder.push_raw(&commit);
+        let limit = if progress.first_sent {
+            job.options.batch
+        } else {
+            job.options.first_batch
+        };
+        let output_parsed = fields.is_drained()
+            && (!progress.first_sent || progress.last_sent.elapsed() >= PARTIAL_BATCH_AFTER);
+        if (progress.builder.len() >= limit.max(1) || output_parsed) && !progress.send(job) {
+            break Ok(());
+        }
+    };
+    job.control.release(run);
+    let stream = fields.into_inner();
+    if job.control.is_cancelled() {
+        return LogEnd::Stopped; // dropping the stream kills and reaps Git
+    }
+    // Rows already parsed are good whatever came after them.
+    if !progress.send(job) {
+        return LogEnd::Stopped;
+    }
+    let exit = |stream: GitStream| stream.finish().err();
+    match ended {
+        Err(RecordError::Fatal(e)) => LogEnd::Failed(e),
+        Err(RecordError::Truncated) => match exit(stream) {
+            // Git's own failure says why the output stopped.
+            Some(_) if job.control.is_halted() => LogEnd::Stopped,
+            Some(e) => LogEnd::Failed(e),
+            None => LogEnd::Failed(Error::malformed_output(
+                "git log",
+                "the output ended inside a record",
+            )),
+        },
+        Ok(()) => match exit(stream) {
+            None => LogEnd::Done,
+            Some(_) if job.control.is_halted() => LogEnd::Stopped,
+            Some(e) => LogEnd::Failed(e),
+        },
+    }
+}
+
+/// How a run to the end ended, when it did not give output.
+enum RunEnd {
+    /// The load is being stopped; the run was killed.
+    Halted,
+    Failed(Error),
+}
+
+/// Runs `cmd` to the end and returns its output, stoppable from outside.
+fn run_to_end(job: &Job, cmd: GitCommand) -> Result<Vec<u8>, RunEnd> {
+    let mut stream = cmd.stream().map_err(RunEnd::Failed)?;
+    let run = job.control.register(stream.canceller());
+    let mut out = Vec::new();
+    let read = io::Read::read_to_end(&mut stream, &mut out);
+    job.control.release(run);
+    if job.control.is_halted() {
+        return Err(RunEnd::Halted);
+    }
+    if let Err(e) = read {
+        return Err(RunEnd::Failed(Error::git_io(stream.label(), &e)));
+    }
+    stream.finish().map_err(RunEnd::Failed)?;
+    Ok(out)
+}
+
+/// The refs thread: lists the refs and sends them. An error stops the log too.
+fn list_refs(job: &Job, repo: &Repository) -> Result<(), Error> {
+    let fail = |error: Error| {
+        job.control.halt();
+        Err(error)
+    };
+    let cmd = repo.command().args(FOR_EACH_REF_ARGS);
+    let output = match run_to_end(job, cmd) {
+        Ok(output) => output,
+        Err(RunEnd::Halted) => return Ok(()),
+        Err(RunEnd::Failed(e)) => return fail(e),
+    };
+    let parsed = match parse_for_each_ref(&output) {
+        Ok(parsed) => parsed,
+        Err(e) => return fail(e),
+    };
+    let mut refs: Vec<GitRef> = parsed.refs;
+    if !parsed.head_on_branch {
+        let cmd = repo
+            .command()
+            .args(["rev-parse", "--verify", "--quiet", "HEAD"]);
+        match run_to_end(job, cmd) {
+            Ok(output) => match parse_head(&output) {
+                Ok(head) => refs.extend(head),
+                Err(e) => return fail(e),
+            },
+            Err(RunEnd::Halted) => return Ok(()),
+            // An unborn HEAD: nothing to label.
+            Err(RunEnd::Failed(Error::GitFailed { .. })) => {}
+            Err(RunEnd::Failed(e)) => return fail(e),
+        }
+    }
+    job.sink.send_refs(refs);
+    Ok(())
+}

@@ -1,6 +1,6 @@
 //! Scenario `idle`: open the window, then draw nothing for a number of seconds.
 
-use super::{when_first_frame_presented, Run, ScenarioDef};
+use super::{when_first_frame_presented, RepoUse, Run, ScenarioDef};
 use crate::MainView;
 use gpui::{App, WindowHandle};
 use std::time::Duration;
@@ -8,11 +8,16 @@ use std::time::Duration;
 pub const DEF: ScenarioDef = ScenarioDef {
     name: "idle",
     takes_seconds: true,
+    repo: RepoUse::Optional,
     run,
 };
 
-/// The idle time starts when the first frame has been presented.
+/// The idle time starts when the first frame has been presented; with a repository, when the
+/// repository's rows have been presented and its load has finished.
 fn run(run: Run, window: WindowHandle<MainView>, cx: &mut App) {
+    if run.repo.is_some() {
+        return super::repo::idle(run, window, cx, super::real_exit());
+    }
     when_first_frame_presented(run, window, cx, |run, first_frame, cx| {
         let run = run.clone();
         let seconds = run.seconds.expect("the idle scenario takes --seconds");
@@ -21,7 +26,7 @@ fn run(run: Run, window: WindowHandle<MainView>, cx: &mut App) {
                 .timer(Duration::from_secs(seconds))
                 .await;
             let report = run
-                .report("ok", None, Some(&first_frame))
+                .report("ok", Some(&first_frame))
                 .with("idle_seconds", seconds);
             cx.update(|cx| run.finish(&report, cx));
         })
@@ -33,7 +38,7 @@ fn run(run: Run, window: WindowHandle<MainView>, cx: &mut App) {
 mod tests {
     use super::*;
     use crate::bench::test_support::{field, temp_path};
-    use crate::open_main_window;
+    use crate::{open_main_window, StartState};
     use gpui::TestAppContext;
     use std::time::{Duration, Instant};
 
@@ -46,9 +51,11 @@ mod tests {
             out: out.clone(),
             seconds: Some(30),
             launch_epoch_ms: None,
+            repo: None,
+            dataset: None,
         };
         cx.update(|cx| {
-            let window = open_main_window(cx);
+            let window = open_main_window(StartState::Welcome, cx);
             (DEF.run)(run, window, cx);
         });
         cx.run_until_parked();

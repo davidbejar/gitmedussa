@@ -32,21 +32,92 @@ Design decisions are in [docs/design/decisions.md](../design/decisions.md).
 | Agent tooling | Anthropic's rust-analyzer plugin; a copy of the Zed team's GPUI test skill in this repository's skills folder, if its licence allows; a project GPUI rules skill of our own, each rule checked against GPUI's source. Rust workflow commands are not added to CLAUDE.md: they belong in subagent briefs and CI. | 2026-12-03 |
 | Benchmark results | Results are recorded in the repository under `docs/benchmarks/`, one folder per iteration attempt, with an index in its README. See [docs/benchmarks/README.md](../benchmarks/README.md). | 2026-12-03 |
 | Parallel work | Parallel subagents work in separate git worktrees under `.worktrees/`, each with its own build folder, at most two builds at once. See [parallel-work.md](../development/parallel-work.md). | 2026-12-03 |
+| UI parts | UI parts are built by us on Zed's GPUI. `gpui-component` is not adopted: the trial put it outside all three limits (start-up, idle memory, binary size), see `spikes/trial-gpui-component/NOTES.md`. | 2026-12-04 |
+| GPUI pin | The GPUI pin stays on the Zed commit in use, `7ac54b354902618be46dccf90c06edffdf0b87dd`, the same as the probe. | 2026-12-04 |
+| Milestone 1 never writes into a repository | When the commit-graph file is missing, the history loads slower and the application shows a hint with the Git command that creates it. It does not create the file itself. Measured on the Mac, first commit after about 65 to 95 ms with the file and 520 to 630 ms without it (`spikes/git-cost/README.md`). | 2026-12-04 |
+| When the long-lived `git` process is built | The long-lived `git` process for single-object reads is built in iteration 2, together with its first user (commit details and diffs). Iteration 1 reads the history with one streaming `git` run per load. This refines the "Git read path" row above, which stays as decided. | 2026-12-04 |
+| Test-first exception | Code that GPUI's test platform cannot observe (pixel painting, window size and placement, the program entry point, quit behaviour) may be written without a test. Everything else stays test-first, and each end-of-iteration report lists exactly which code used this exception. This is a standing exception to test-driven development, approved by the maintainer; it is also in `CLAUDE.md`. | 2026-12-04 |
 
 ## Open
 
 Waiting for the maintainer's confirmation:
 
-- The component library (`gpui-component`): adopt it or build our own parts. The trial evidence is
-  in `spikes/trial-gpui-component/NOTES.md`.
 - The crate layout (`gitmedussa-core`, `gitmedussa`): proposed and in use.
 - The macOS bundle identifier `io.github.davidbejar.gitmedussa` and the minimum macOS 12.0:
   proposed and in use.
 - Windows installer technology: Inno Setup 6, chosen by package d and in use, awaiting the
   maintainer's confirmation.
-- The GPUI pin, Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd` (the same as the probe): in
-  use, pending the component-library decision, which it follows from. The component library
-  `gpui-component` is not a dependency.
 - `panic = "abort"` in the release profile: in use, and a panic in our own background code ends
   the app.
-- The minimum Git version, to be proposed in iteration 1.
+- The minimum Git version: Git 2.31.0, proposed by iteration 1's package 4 (Git engine) and in
+  use (`MINIMUM_GIT_VERSION`), awaiting the maintainer's confirmation. Evidence below.
+
+## PROPOSAL, in use: minimum Git version 2.31.0
+
+Proposed 2026-12-04 by the Git engine package of iteration 1. gitMedussa refuses an older Git at
+start-up with "Git X is installed, but gitMedussa needs Git 2.31.0 or newer".
+
+**What the engine and the loader use, and since when.** Hard requirements fail on an older Git;
+soft ones are ignored by an older Git, which then simply lacks that protection. Versions were
+checked against Git's release notes (`Documentation/RelNotes`) or, where the notes are silent, by
+finding the release tag that first contains the commit (GitHub compare of the merge commit
+against the tags).
+
+| Feature | Used for | Since | Kind | Evidence |
+|---|---|---|---|---|
+| `git rev-parse --path-format=absolute` | Opening: absolute git dir, common dir and `objects/info` in one run | 2.31.0 | hard | RelNotes 2.31.0: "git rev-parse can be explicitly told to give output as absolute or relative path with the `--path-format=(absolute\|relative)` option" |
+| `git rev-parse --show-object-format` | Refusing SHA-256 repositories | 2.25.0 | hard | Commit 2eabd38313 "rev-parse: add a --show-object-format option", merged by 28014c1084, first in v2.25.0 (not in v2.24.0) |
+| Incremental `--topo-order` / `--date-order` walk with a commit-graph | First rows before the walk ends (`--date-order` sets `topo_order` in `revision.c`) | 2.20.0 | soft (slower before) | Commit b45424181e "revision.c: generation-based topo-order algorithm", merge 62ca33e02a, first in v2.20.0 |
+| Split commit-graph (`commit-graph-chain`) | Reporting a chain as present | 2.23.0 | soft | Merge 92b1ea66b9 `ds/commit-graph-incremental`, first in v2.23.0 |
+| Generation numbers v2 (corrected commit dates) | Faster ordered walks with clock skew | 2.31.0 | soft | RelNotes 2.31.0: "The commit-graph learned to use corrected commit dates instead of the generation number" |
+| `--no-optional-locks` / `GIT_OPTIONAL_LOCKS` | Reads take no locks | 2.15.0 | soft | RelNotes 2.15.0 |
+| `core.fsmonitor` as a boolean | Neutralised with an empty value, which means "off" in every version (a hook path before 2.36, a boolean since) | 2.36.0 | none | `config.c` at v2.31.0 treats an empty value as no hook; merge 439c1e6d5d `jh/builtin-fsmonitor-part2`, first in v2.36.0, made it a boolean |
+| `safe.directory` (refusal of a repository owned by someone else) | Recognised and explained (`Error::DubiousOwnership`) | 2.35.2, backported to 2.30.3, 2.31.2, 2.32.1, 2.33.2, 2.34.2; reworked in 2.30.4 to 2.35.3; worded "detected dubious ownership" from 2.38.0 ("unsafe repository" before) | soft | RelNotes 2.35.2 ("merges up the fixes that appear in v2.30.3, v2.31.2, v2.32.1, v2.33.2 and v2.34.2 to address ... CVE-2022-24765"), RelNotes 2.36.0 (the fixes "common with versions of Git 2.30.4, 2.31.3, 2.32.2, 2.33.3, 2.34.3, and 2.35.3"); `setup.c` at v2.35.2, v2.36.0, v2.37.0 and v2.38.0 for the wording |
+| `GIT_NO_LAZY_FETCH` | A partial clone never fetches during a read | 2.45.0 | soft (`GIT_ALLOW_PROTOCOL=none` covers older Git; `-c protocol.allow=never` alone does not, because a repository's `protocol.<name>.allow` beats it) | RelNotes 2.45.0: "git --no-lazy-fetch cmd" ...; merge 2c206fc82a `jc/no-lazy-fetch`, first in v2.45.0 |
+| `protocol.allow` | No transport at all during reads | 2.12.0 | soft | Commit f1762d772e "transport: add protocol policy config option", merge 9d540e9726, first in v2.12.0 |
+| `GIT_ALLOW_PROTOCOL` | No transport during reads, whatever the repository's `protocol.<name>.allow` says | 2.3.10, 2.4.10, 2.5.4, 2.6.1 | soft | RelNotes 2.6.1 (same text in 2.3.10, 2.4.10, 2.5.4): "Restrict the allowed protocols to well known and safe ones" (CVE-2015-7545); `git help git` documents that it overrides any existing configuration |
+| `for-each-ref --format` with `%(HEAD)`, `log -z --format=%H %P %an %ae %at %s` | The loader's ref list and walk | 1.9 and older | hard | RelNotes 1.9.0 (`%(HEAD)`) |
+
+**What users have.**
+
+| Source | Git |
+|---|---|
+| This Mac (macOS 27, current command line tools) | 2.54.0 (Apple Git-157) |
+| Apple's open-source Git releases (`apple-oss-distributions/Git` tags, `GIT-VERSION-GEN`) | Git-130: 2.30.1; Git-132: 2.32.0; Git-133: 2.32.1; Git-136: 2.37.0; Git-137.1: 2.37.1; Git-143: 2.39.2; Git-145 and Git-146: 2.39.3; Git-154: 2.39.5; Git-155: 2.50.1 |
+| Apple, "About the security content of Xcode 14.1" (for macOS Monterey 12.5 and later) | "updating to git version 2.32.3" |
+| Last Xcode for macOS 12 Monterey (Apple developer forum) | Xcode 14.2 |
+| Git for Windows, latest release (GitHub, 2026-11-30) | v2.56.1.windows.2 |
+| GitHub-hosted CI runners (`spikes/git-cost`, 2026-12-01) | 2.56.1 on macOS, 2.56.1.windows.1 on Windows |
+
+**Reading.** The binding requirement is `--path-format=absolute` (2.31.0); without it the engine
+would join relative paths itself and could go as low as 2.25.0 (`--show-object-format`). Every
+Apple Git from Git-132 (2.32.0) on passes, and so does any Git for Windows of the last five years.
+The one group refused is a Mac on macOS 12.0 to 12.4 whose command line tools were never updated,
+if those shipped Git-130 (2.30.1); which Xcode shipped which Apple Git tag is not documented, so
+this is a likely reading, not a fact. Updating the command line tools fixes it.
+
+**Not covered by a version number.** Git's security fixes are backported to older release lines
+(for example the `safe.directory` check reached 2.30.3 and 2.31.2), so a version triple cannot say whether
+an installed Git has a given fix; Apple also patches its own builds. gitMedussa does not try to
+judge that; the engine's own protections (see `GitCommand` in `crates/gitmedussa-core`) do not
+depend on it.
+
+**For the maintainer to decide.** Keep 2.31.0, or raise it for security (for example to the
+newest Git Apple ships for macOS 12, at the cost of refusing older command line tools), or lower
+it to 2.25.0 by dropping `--path-format`.
+
+## PROPOSAL, in use: graph layout and benchmark window rules
+
+Built in iteration 1 (packages 8 and 9), in use, awaiting the maintainer's confirmation.
+
+- **Graph layout.** The graph view switches to the mockup's compact layout (no header, and one
+  relative-date column on the right) when the centre is narrower than 734 px, and shows six columns
+  with a header (branch and tag labels, graph, message, author, date, SHA) when it is wider
+  (`columns::budget` in `crates/gitmedussa/src/graph/columns.rs`; see `crates/README.md`).
+- **Benchmark window.** Benchmark runs pin the window to 1280 by 800 logical points and lift the
+  frame cap of an inactive window (`PINNED_WINDOW` and `inactive_frame_interval = None` in
+  `crates/gitmedussa/src/bench/mod.rs`).
+- **When a benchmark run is not official.** A run with a frame interval of 1 s or more (the window
+  stopped drawing), with a window that is not the pinned size, or (scroll) with a window that is
+  not the active one at the end, is reported as a problem of the result
+  (`tools/bench/analyze.py`; see `docs/benchmarks/README.md`, "Window").

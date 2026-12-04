@@ -53,6 +53,18 @@ The maintainer's brief, verbatim:
 > typicaly decipted, and as oposed as going downwards in the kraken of gitkraken, but the idea is
 > to resemble the branches graphically, like in gitkraken
 
+## Iteration 1: opening a repository
+
+Decided in the interview before iteration 1. The roadmap puts these parts into iterations in
+[docs/roadmap.md](../roadmap.md).
+
+| Topic | Decision | Date |
+|---|---|---|
+| Commit order | By date, newest first, like GitKraken. | 2026-12-04 |
+| Avatars | An initial or two in a coloured circle, for now. Fetching pictures is decided in a later iteration, and would be off by default. | 2026-12-04 |
+| Opening a repository | With the system folder picker, from a welcome screen, or by a path on the command line. No drag and drop yet. | 2026-12-04 |
+| Iteration 1 window | It draws every part of the Main mockup. A part that does not work yet is shown disabled. | 2026-12-04 |
+
 ## Open
 
 - Language, frameworks and architecture: see

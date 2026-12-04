@@ -44,6 +44,8 @@ Classes (a rule can have several):
 | S4 | A, B |
 | S5 | A, B |
 | S6 | B |
+| S7 | A, B, E |
+| S8 | A, C, E |
 | E1 | A |
 | E2 | A |
 | E3 | A |
@@ -67,6 +69,12 @@ Classes (a rule can have several):
 | L5 | A, B |
 | L6 | A, B |
 | L7 | A, C |
+| L8 | A |
+| L9 | A, E |
+| L10 | A, D, E |
+| L11 | A, E |
+| L12 | A, D, E |
+| L13 | A, E |
 | P1 | A, B |
 | P2 | A, B |
 | P3 | A, B |
@@ -75,6 +83,10 @@ Classes (a rule can have several):
 | P6 | A, B |
 | P7 | A |
 | P8 | C |
+| P9 | A, E |
+| P10 | A, C, D, E |
+| P11 | A, E |
+| P12 | A, E |
 | Y1 | B |
 | Y2 | A, B |
 | Y3 | A, B |
@@ -95,6 +107,7 @@ Classes (a rule can have several):
 | M7 | A, B |
 | M8 | A, C |
 | M9 | A, E |
+| M10 | A, B |
 | A1 | A |
 | A2 | A, B |
 | A3 | A, B, E |
@@ -104,6 +117,9 @@ Classes (a rule can have several):
 | A7 | A |
 | A8 | A, C |
 | A9 | A, B |
+| A10 | A, B, E |
+| A11 | A, B, C, D |
+| A12 | A, B, D |
 | I1 | A, B |
 | I2 | A, B |
 | I3 | B |
@@ -128,6 +144,11 @@ Classes (a rule can have several):
 | X5 | A, B |
 | X6 | A, D |
 | X7 | D |
+| X8 | A |
+| O1 | A, E |
+| O2 | A |
+| O3 | A, E |
+| O4 | A, E |
 
 ## Corrections to the probe's notes, found by reading the source
 
@@ -158,8 +179,8 @@ Classes (a rule can have several):
   work is a long-lived `git` process). Dropped.
 - "Animations with `with_animation`": in `gpui:src/elements/animation.rs`, not read through; the
   product's idle rule (F2) argues for few animations. Dropped.
-- "Application menus (`cx.set_menus`) and the macOS menu bar": `examples/set_menus.rs` exists;
-  nothing in the probe. Dropped; read the example when needed.
+- "Application menus (`cx.set_menus`) and the macOS menu bar": dropped on 2026-12-03 because nothing in
+  the probe used them; read through and written as O3 and O4 on 2026-12-04.
 - "Scrollbars and popup menus have ready-made GPUI parts": false at the pin (they live in Zed's
   `ui` crate); recorded as L7 and T6 instead. Tooltips are different: `gpui` has the mechanism
   (`.tooltip(..)`, show delay, hover), you supply the view; recorded as M9. (Reviewer's correction:
@@ -170,3 +191,54 @@ Classes (a rule can have several):
   attempt it. Dropped.
 - "Memory and CPU cost of `deferred`, `anchored`, `occlude`": not measured. Dropped.
 - Per-frame cost numbers other than the probe's own. Dropped.
+
+## Added on 2026-12-04 (iteration 1, package 3)
+
+Rules S7, S8, L8 to L13, P9 to P12, M10, A10 to A12, X8 and O1 to O4, written while the pinned source
+was open, with `check-citations.py` run afterwards. The same method as above, with these differences:
+
+- **No build, no run.** Nothing was compiled or run for these rules, and the probe has no code for
+  most of the topics. They are mostly classes A and E: read in the source, never run by anyone. Where a
+  rule says "not run", "read, not run" or "our plan", that is the limit of what was shown.
+- **P10 contains a computation.** The widths quoted there come from reproducing `round_half_toward_zero`,
+  `round_to_device_pixel` and `snap_bounds` in a short script in f32 (one pixel and two pixel quads at
+  every quarter pixel position from 0 to 100, scales 1, 1.25, 1.5, 1.75 and 2), and from checking that
+  `n / s` positions give a width of exactly `m` for scales 1 to 3 over 5,000 device pixels. The script
+  is not kept in the repository. No fractional-scale screen was looked at.
+- **Zed's `ui` scrollbar is evidence for L9 to L11 as reading only.** It compiles against this pin
+  (it is in the same checkout) but the product does not use it (T6).
+- **Not verified, left out of the rules**:
+  - Whether the executors of `Application` can run work before `Application::run` (S7 says to use a
+    thread instead).
+  - How long a job may block the background executor's threads (GCD queue, Windows pool; A10).
+  - Where the Windows and macOS folder dialogs open, and whether they block the window (O1).
+  - How the macOS menu shows shortcuts and greys out items (O3), and anything about a menu on Windows
+    beyond "the backend draws none" (O4).
+  - That OS delivery of `mouseDragged:` continues outside the window on macOS (L11).
+  - That a canvas after a list sees this frame's scroll values in its prepaint (L9, tree order only).
+  - Whether the one-device-pixel overdraw guard in P10 is needed; it is cheap insurance, not a finding.
+  - **Still missing, left for a later iteration:** the caret that stops blinking when idle.
+- **T6 was reworded** because the decision it pointed at is now recorded in
+  `docs/architecture/decisions.md`; the old citation had also stopped resolving.
+
+## Review of the 2026-12-04 rules (iteration 1, package 3)
+
+An independent reviewer re-read all 21 new rules against the pinned source and the probe, and
+recomputed P10 in f32 from `round_half_toward_zero` (edges at `n / s` plus a canvas origin at `N / s`,
+scales 1 to 3: no failure; logical 1 px and 2 px widths as P10 states, and 2.25 varies too). Changes:
+
+- **X8 was wrong.** It said no test API reads back painted quads. `window.painted_quads()` and
+  `painted_underlines()` exist under `test-support` and Zed's own tests use them. Rewritten; P9 and
+  P10 point to it. Paths still cannot be read back with `test-support` alone.
+- **L9 and L13 were misleading.** In `render`, `offset()` is not just last frame's: the wheel handler
+  adds its delta unclamped and notifies, and the clamp comes in the next prepaint. The rules now say to
+  clamp what is read to `-max_offset()..0`, as Zed's scrollbar does.
+- **L11 overstated `capture_pointer`.** It only makes `is_hovered` true for one hitbox until the next
+  mouse up; it routes nothing.
+- **L10** gained the zero guards (no thumb when `max_offset` is zero or the thumb does not fit).
+- **L12** takes time from `cx.background_executor().now()` so the fake clock works in tests.
+- **P10** said only scales 1 and 2 give a constant width; it is every whole-number scale.
+- **S8** says "first draw" rather than "first frame": the draw inside `open_window` is not a present.
+- **O2** notes `run_until_parked()` before `did_prompt_for_paths()` when the code asks inside a task.
+- "Read, never run" was added to the text of P11, P12, O1, O3 and the executor half of A10 (class E
+  added to A10).

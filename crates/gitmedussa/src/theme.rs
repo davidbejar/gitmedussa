@@ -1,13 +1,125 @@
-//! Colours from the approved design (docs/design/mockup/Main.dc.html), each defined once.
+//! Colours and sizes from the approved design (docs/design/mockup/Main.dc.html), each defined
+//! once. Views take their colours from here and never write a literal.
 
 use gpui::{rgb, Rgba};
 
-/// Main window background: the page and tab-strip colour, `#16181d`.
-pub fn background() -> Rgba {
-    rgb(0x16181d)
+macro_rules! colours {
+    ($($(#[$doc:meta])* $name:ident = $hex:literal;)*) => {
+        $(
+            $(#[$doc])*
+            pub fn $name() -> Rgba {
+                rgb($hex)
+            }
+        )*
+    };
 }
 
-/// Primary text colour, `#e6e8ec`.
-pub fn text() -> Rgba {
-    rgb(0xe6e8ec)
+colours! {
+    /// Main window background: the page and tab-strip colour, `#16181d`.
+    background = 0x16181d;
+    /// Primary text colour, `#e6e8ec`.
+    text = 0xe6e8ec;
+    /// Secondary text, icons and labels, `#9aa3b2`.
+    muted = 0x9aa3b2;
+    /// The toolbar and the selected tab, `#20242b`.
+    toolbar = 0x20242b;
+    /// Lines between regions, `#2e333c`.
+    border = 0x2e333c;
+    /// The thin line between rows inside a panel, `#262a32`.
+    separator = 0x262a32;
+    /// The left panel, `#1e2128`.
+    left_panel = 0x1e2128;
+    /// The centre column (the commit graph's pane), `#1a1d23`.
+    centre = 0x1a1d23;
+    /// The right panel, `#262a32`.
+    right_panel = 0x262a32;
+    /// Small count badges and control backgrounds, `#2c313a`.
+    chip = 0x2c313a;
+    /// The accent colour of the design, `#35d39a`.
+    accent = 0x35d39a;
+    /// Text on an accent-coloured button, `#0f1420`.
+    on_accent = 0x0f1420;
+    /// Text input background, `#16181d` in the toolbar and `#1a1d23` in the commit form.
+    input = 0x1a1d23;
+    /// Text input border in the commit form, `#3a404b`.
+    input_border = 0x3a404b;
+    /// The commit form's background, `#22262d`.
+    form = 0x22262d;
+    /// Destructive text such as "Discard all", `#ff8080`.
+    danger = 0xff8080;
+    /// Text on a chip filled with a lane colour (the checked-out branch), `#11141a`.
+    on_lane = 0x11141a;
+}
+
+/// How dim a control is that does not work yet (the mockup's disabled buttons use 0.42).
+pub const DISABLED_OPACITY: f32 = 0.42;
+
+/// The eight lane colours of the commit graph, from the mockup, by colour index.
+pub const LANE_PALETTE: [u32; 8] = [
+    0x2bc4e0, 0x4c8dff, 0xa56bff, 0xf062b5, 0xff5d5d, 0xff9a3d, 0xf2c94c, 0x4cd964,
+];
+
+/// The colour of lane colour index `index` as the layout gives it: reduced modulo the palette.
+pub fn lane_color(index: u8) -> Rgba {
+    rgb(LANE_PALETTE[usize::from(index) % LANE_PALETTE.len()])
+}
+
+/// The colours of the author avatars, by the number a name hashes to: the mockup's six author
+/// colours and four more of the same depth, all dark enough for white initials.
+pub const AVATAR_PALETTE: [u32; 10] = [
+    0x4f46a8, 0x36639f, 0xa63d5f, 0x2b7566, 0x995317, 0x7a4a9e, 0x2f7a8c, 0x8a3f3f, 0x5f7a2e,
+    0x6b5b95,
+];
+
+/// The monospace family of the system (SHA columns, commands).
+#[cfg(target_os = "macos")]
+pub const MONO: &str = "Menlo";
+/// The monospace family of the system (SHA columns, commands).
+#[cfg(not(target_os = "macos"))]
+pub const MONO: &str = "Consolas";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gitmedussa_core::LANE_COLORS;
+
+    #[test]
+    fn the_palette_has_a_colour_for_every_lane_colour_the_layout_uses() {
+        assert!(LANE_PALETTE.len() >= usize::from(LANE_COLORS));
+    }
+
+    #[test]
+    fn a_lane_colour_index_picks_the_palette_entry_and_wraps_around() {
+        assert_eq!(lane_color(0), rgb(0x2bc4e0));
+        assert_eq!(lane_color(7), rgb(0x4cd964));
+        assert_eq!(lane_color(8), lane_color(0));
+        assert_eq!(lane_color(255), lane_color(255 % 8));
+    }
+
+    #[test]
+    fn the_eight_lane_colours_differ() {
+        let mut seen = std::collections::HashSet::new();
+        for colour in LANE_PALETTE {
+            assert!(seen.insert(colour));
+        }
+    }
+
+    #[test]
+    fn text_on_a_lane_coloured_chip_is_the_dark_background_tone() {
+        assert_eq!(on_lane(), rgb(0x11141a));
+    }
+
+    #[test]
+    fn the_avatar_palette_has_ten_distinct_colours_dark_enough_for_white_initials() {
+        let mut seen = std::collections::HashSet::new();
+        for colour in AVATAR_PALETTE {
+            assert!(seen.insert(colour), "{colour:x} repeats");
+            let (r, g, b) = ((colour >> 16) & 255, (colour >> 8) & 255, colour & 255);
+            assert!(
+                r.max(g).max(b) <= 0xa8,
+                "{colour:x} is too light for white text"
+            );
+            assert!(colour != 0);
+        }
+    }
 }

@@ -22,9 +22,10 @@ records the figures; the gates and the three-attempt rule are in
 
 **Technology.** Decided so far: a Rust core; the Git installed on the machine does the Git work,
 none is bundled; unsigned releases for Apple Silicon Macs and for Windows on x64 and ARM64;
-screen-reader accessibility is not a goal. The UI is built with GPUI. Reads go through a long-lived
-`git` process. `spikes/` is frozen reference code: it may be read, but is not copied into the
-product. The full record is in [docs/architecture/decisions.md](docs/architecture/decisions.md).
+screen-reader accessibility is not a goal. The UI is built with GPUI. From iteration 2, reads go
+through a long-lived `git` process; iteration 1 reads the history with one streaming `git` run per
+load. `spikes/` is frozen reference code: it may be read, but is not copied into the product. The
+full record is in [docs/architecture/decisions.md](docs/architecture/decisions.md).
 Subagents writing GPUI code are pointed to the project skills in `.claude/skills/gpui-rules` and
 `.claude/skills/gpui-test`.
 
@@ -88,10 +89,14 @@ every Claude Code session here.
 - **Test-driven development.** Every behaviour change starts with a failing test, then the
   smallest change that makes it pass, then a refactor with the tests green. No production code
   without a test that needed it.
-- **Probes and spikes are the one exception.** In throwaway code under `spikes/`, shared core
+- **Probes and spikes are one exception.** In throwaway code under `spikes/`, shared core
   code is still test-driven, each probe has one interface behaviour written test-first, and the
-  rest may be untested. Any other exception to test-driven development needs the maintainer's
-  explicit approval, asked for beforehand.
+  rest may be untested. Any exception beyond these two needs the maintainer's explicit approval,
+  asked for beforehand.
+- **Approved standing exception for code the test platform cannot observe (2026-12-04).** Code
+  that GPUI's test platform cannot observe may be written without a test: pixel painting, window
+  size and placement, the program entry point, and quit behaviour. Everything else stays
+  test-first. Each end-of-iteration report lists exactly which code used this exception.
 
 ## Process order
 

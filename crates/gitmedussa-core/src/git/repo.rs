@@ -1,0 +1,370 @@
+//! Opening a repository.
+
+use std::path::{Path, PathBuf};
+
+use crate::error::{Error, Result};
+use crate::git::{Git, GitCommand};
+
+/// Whether the repository has a commit-graph file, which makes the date-ordered history walk
+/// start streaming at once (about 60 to 95 ms to the first commit at 100,000 commits, against
+/// over 500 ms without). gitMedussa never writes one; the window shows a hint when it is missing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommitGraph {
+    /// No commit-graph file: the history loads, but the first rows come later.
+    Missing,
+    /// One `objects/info/commit-graph` file.
+    Single,
+    /// A split commit-graph: `objects/info/commit-graphs/commit-graph-chain`.
+    Chain,
+}
+
+/// An opened repository: where its work tree and git dir are, and whether it has a
+/// commit-graph file. Made by [`Git::open`]; cheap to clone and `Send`, so the loader thread
+/// can have its own copy. Opening reads, it never writes.
+///
+/// - A folder anywhere inside a work tree opens that repository (Git's own discovery, up to the
+///   file-system root; inherited `GIT_CEILING_DIRECTORIES` is ignored like every `GIT_*`).
+/// - A bare repository opens read-only, without a work tree: the history is all milestone 1
+///   needs. So does a folder inside a repository's `.git` folder.
+/// - A folder that is not in a repository, does not exist or is a file:
+///   [`Error::NotARepository`].
+/// - A repository owned by another user and not listed in `safe.directory`:
+///   [`Error::DubiousOwnership`], with the path Git wants in that setting.
+/// - A SHA-256 repository: [`Error::UnsupportedRepository`].
+///
+/// Costs one `git rev-parse` run plus two file checks.
+#[derive(Clone, Debug)]
+pub struct Repository {
+    git: Git,
+    work_tree: Option<PathBuf>,
+    git_dir: PathBuf,
+    common_dir: PathBuf,
+    is_bare: bool,
+    commit_graph: CommitGraph,
+}
+
+impl Repository {
+    /// The `git` this repository was opened with.
+    pub fn git(&self) -> &Git {
+        &self.git
+    }
+
+    /// The top folder of the work tree; `None` for a bare repository or when a folder inside the
+    /// `.git` folder was opened.
+    pub fn work_tree(&self) -> Option<&Path> {
+        self.work_tree.as_deref()
+    }
+
+    /// This checkout's git dir (`.git`, or `.git/worktrees/<name>` for a linked worktree).
+    pub fn git_dir(&self) -> &Path {
+        &self.git_dir
+    }
+
+    /// The git dir shared by all worktrees, which holds the objects and refs.
+    pub fn common_dir(&self) -> &Path {
+        &self.common_dir
+    }
+
+    /// True for a bare repository.
+    pub fn is_bare(&self) -> bool {
+        self.is_bare
+    }
+
+    /// Whether a commit-graph file existed when the repository was opened.
+    pub fn commit_graph(&self) -> CommitGraph {
+        self.commit_graph
+    }
+
+    /// A run of `git` on this repository, and on no other, whatever its config says.
+    ///
+    /// Git is not left to discover the repository again: the git dir that [`Git::open`] found is
+    /// pinned with `--git-dir=<git dir>`. Otherwise a repository whose config sets
+    /// `core.worktree` to a folder inside another repository would send every later run to that
+    /// other repository's history, and one naming a plain folder would make them fail.
+    ///
+    /// - With a work tree, `--work-tree=<work tree>` pins the absolute folder Git reported, so a
+    ///   relative `core.worktree` is not resolved again and the working directory is never
+    ///   taken as the work tree. The run starts in that folder when it exists (so paths a caller
+    ///   gives are relative to its top), else in the git dir.
+    /// - Without one (bare, or the `.git` folder itself was opened), `GIT_IMPLICIT_WORK_TREE=0`,
+    ///   which Git sets itself in that case: with an explicit git dir it would otherwise take the
+    ///   working directory as the work tree. The run starts in the git dir.
+    ///
+    /// **`safe.directory`.** With an explicit git dir Git skips its ownership check (and
+    /// `safe.bareRepository`). That is safe only because [`Git::open`] runs Git's own discovery,
+    /// with both checks active, before any `Repository` exists: a repository Git refuses is
+    /// never opened. Do not build a `Repository` any other way.
+    pub fn command(&self) -> GitCommand {
+        let mut git_dir = std::ffi::OsString::from("--git-dir=");
+        git_dir.push(&self.git_dir);
+        let cmd = self.git.command().arg(git_dir);
+        match self.work_tree.as_deref() {
+            Some(work_tree) => {
+                let mut arg = std::ffi::OsString::from("--work-tree=");
+                arg.push(work_tree);
+                let cwd = if work_tree.is_dir() {
+                    work_tree
+                } else {
+                    &self.git_dir
+                };
+                cmd.arg(arg).current_dir(cwd)
+            }
+            None => cmd
+                .env("GIT_IMPLICIT_WORK_TREE", "0")
+                .current_dir(&self.git_dir),
+        }
+    }
+}
+
+/// The one `rev-parse` run that opens a repository. Its answers come one per line, in this
+/// order; `--show-toplevel` is last because it fails when there is no work tree, after the
+/// others have been printed.
+const REV_PARSE_ARGS: &[&str] = &[
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-dir",
+    "--git-common-dir",
+    "--is-bare-repository",
+    "--show-object-format",
+    "--git-path",
+    "objects/info",
+    "--show-toplevel",
+];
+
+/// Opens the repository containing `folder`; `env` is added to the run (tests use it).
+pub(crate) fn open(git: &Git, folder: &Path, env: &[(&str, &str)]) -> Result<Repository> {
+    let not_a_repository = || Error::NotARepository {
+        path: folder.to_path_buf(),
+    };
+    if !folder.is_dir() {
+        return Err(not_a_repository());
+    }
+    let mut cmd = git.command().current_dir(folder).args(REV_PARSE_ARGS);
+    for (key, value) in env {
+        cmd = cmd.env(key, value);
+    }
+    let label = cmd.label();
+    let mut stream = cmd.stream()?;
+    let mut out = Vec::new();
+    if let Err(e) = std::io::Read::read_to_end(&mut stream, &mut out) {
+        return Err(Error::git_io(label, &e));
+    }
+    let (status, stderr) = stream.finish_with_stderr()?;
+
+    let lines: Vec<&[u8]> = out
+        .split(|&b| b == b'\n')
+        .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
+        .filter(|line| !line.is_empty())
+        .collect();
+    let fail = || {
+        Error::git_failed(
+            label.as_str(),
+            status.code(),
+            &crate::git::stream::stderr_excerpt(&stderr),
+        )
+    };
+    let work_tree = match (lines.len(), status.success()) {
+        (6, true) => Some(native_path(lines[5])),
+        // Older Git prints nothing for --show-toplevel without a work tree; newer Git fails on
+        // it after printing the rest.
+        (5, _) => None,
+        (n, true) => {
+            return Err(Error::malformed_output(
+                label,
+                format_args!("expected 6 lines, found {n}"),
+            ))
+        }
+        (_, false) => {
+            let text = String::from_utf8_lossy(&stderr);
+            return Err(if let Some(path) = dubious_ownership_path(&text) {
+                Error::DubiousOwnership { path }
+            } else if text.contains("not a git repository") {
+                not_a_repository()
+            } else {
+                fail()
+            });
+        }
+    };
+    match lines[3] {
+        b"sha1" => {}
+        b"sha256" => {
+            return Err(Error::UnsupportedRepository(
+                crate::error::UnsupportedReason::Sha256,
+            ))
+        }
+        other => {
+            return Err(Error::malformed_output(
+                label,
+                format_args!(
+                    "unknown object format \"{}\"",
+                    String::from_utf8_lossy(other)
+                ),
+            ))
+        }
+    }
+    let is_bare = match lines[2] {
+        b"true" => true,
+        b"false" => false,
+        other => {
+            return Err(Error::malformed_output(
+                label,
+                format_args!(
+                    "expected true or false for a bare repository, found \"{}\"",
+                    String::from_utf8_lossy(other)
+                ),
+            ))
+        }
+    };
+    let objects_info = native_path(lines[4]);
+    Ok(Repository {
+        git: git.clone(),
+        work_tree,
+        git_dir: native_path(lines[0]),
+        common_dir: native_path(lines[1]),
+        is_bare,
+        commit_graph: commit_graph_in(&objects_info),
+    })
+}
+
+/// What `objects/info` holds: Git reads a single commit-graph file first, then a chain.
+fn commit_graph_in(objects_info: &Path) -> CommitGraph {
+    if objects_info.join("commit-graph").is_file() {
+        CommitGraph::Single
+    } else if objects_info
+        .join("commit-graphs")
+        .join("commit-graph-chain")
+        .is_file()
+    {
+        CommitGraph::Chain
+    } else {
+        CommitGraph::Missing
+    }
+}
+
+/// A path as Git prints it, as this system writes paths: Git for Windows prints UTF-8 with
+/// forward slashes (`C:/Users/me/repo`), which become backslashes; on macOS the bytes are used
+/// as they are.
+fn native_path(bytes: &[u8]) -> PathBuf {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
+    }
+    #[cfg(not(unix))]
+    {
+        PathBuf::from(String::from_utf8_lossy(bytes).replace('/', "\\"))
+    }
+}
+
+/// When `stderr` is Git's refusal to open a repository owned by someone else, the folder it
+/// tells the user to add to `safe.directory`. Recognises both wordings: "unsafe repository" (Git
+/// 2.35.2 to 2.37, and the backports to 2.30.3 to 2.34.x) and "detected dubious ownership" (Git
+/// 2.38 and newer, checked in `setup.c` at those tags); both end with the
+/// `git config --global --add safe.directory <path>` line, the path shell-quoted when needed.
+fn dubious_ownership_path(stderr: &str) -> Option<PathBuf> {
+    if !(stderr.contains("dubious ownership") || stderr.contains("unsafe repository")) {
+        return None;
+    }
+    let marker = "safe.directory ";
+    let line = stderr.lines().rev().find(|l| l.contains(marker))?;
+    let raw = line[line.find(marker)? + marker.len()..].trim();
+    let path = match raw.strip_prefix('\'').and_then(|r| r.strip_suffix('\'')) {
+        Some(inner) => inner.replace("'\\''", "'"),
+        None => raw.to_string(),
+    };
+    (!path.is_empty()).then(|| PathBuf::from(path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_path_comes_from_the_safe_directory_line() {
+        let stderr = "fatal: detected dubious ownership in repository at '/Volumes/usb/my repo'\n\
+                      '/Volumes/usb/my repo' is owned by:\n\t(inconvertible) (S-1-5-32-544)\n\
+                      but the current user is:\n\tme\n\
+                      To add an exception for this directory, call:\n\n\
+                      \tgit config --global --add safe.directory '/Volumes/usb/my repo'\n";
+        assert_eq!(
+            dubious_ownership_path(stderr),
+            Some(PathBuf::from("/Volumes/usb/my repo"))
+        );
+    }
+
+    #[test]
+    fn an_unquoted_path_is_taken_as_it_is() {
+        let stderr = "fatal: detected dubious ownership in repository at '/srv/repo'\n\
+                      To add an exception for this directory, call:\n\n\
+                      \tgit config --global --add safe.directory /srv/repo\n";
+        assert_eq!(
+            dubious_ownership_path(stderr),
+            Some(PathBuf::from("/srv/repo"))
+        );
+    }
+
+    #[test]
+    fn a_quote_inside_the_path_is_unescaped() {
+        let stderr = "fatal: detected dubious ownership in repository at '/srv/it's'\n\
+                      To add an exception for this directory, call:\n\n\
+                      \tgit config --global --add safe.directory '/srv/it'\\''s'\n";
+        assert_eq!(
+            dubious_ownership_path(stderr),
+            Some(PathBuf::from("/srv/it's"))
+        );
+    }
+
+    #[test]
+    fn the_older_wording_is_recognised() {
+        // Git 2.35.2 to 2.37.x (setup.c at v2.35.2, v2.36.0, v2.37.0).
+        let stderr = "fatal: unsafe repository ('/srv/repo' is owned by someone else)\n\
+                      To add an exception for this directory, call:\n\n\
+                      \tgit config --global --add safe.directory /srv/repo\n";
+        assert_eq!(
+            dubious_ownership_path(stderr),
+            Some(PathBuf::from("/srv/repo"))
+        );
+    }
+
+    #[test]
+    fn other_errors_are_not_dubious_ownership() {
+        assert_eq!(
+            dubious_ownership_path(
+                "fatal: not a git repository (or any of the parent directories): .git\n"
+            ),
+            None
+        );
+    }
+
+    /// A real repository that Git is told (through its own test switch) belongs to someone else.
+    #[test]
+    fn a_repository_owned_by_someone_else_is_dubious_ownership_not_not_a_repository() {
+        let git = Git::start(None).expect("tests need git on PATH");
+        let root = std::env::temp_dir().join(format!("gitmedussa-dubious-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let init = git.command().current_dir(&root).args(["init", "-q"]).run();
+        assert!(init.is_ok(), "{init:?}");
+        // Keep the user's and the system's config out: a `safe.directory = *` there would trust
+        // everything.
+        let empty_config = root.join("empty-gitconfig");
+        std::fs::write(&empty_config, "").unwrap();
+        let empty_config = empty_config.to_string_lossy().into_owned();
+        let env = [
+            ("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1"),
+            ("GIT_CONFIG_GLOBAL", empty_config.as_str()),
+            ("GIT_CONFIG_NOSYSTEM", "1"),
+        ];
+        let err = open(&git, &root, &env).unwrap_err();
+        let _ = std::fs::remove_dir_all(&root);
+        let Error::DubiousOwnership { path } = err else {
+            panic!("expected dubious ownership, got {err:?}");
+        };
+        assert!(
+            path.to_string_lossy()
+                .contains(&format!("gitmedussa-dubious-{}", std::process::id())),
+            "{}",
+            path.display()
+        );
+    }
+}

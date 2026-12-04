@@ -15,14 +15,14 @@ fn the_main_window_title_is_the_product_name(cx: &mut TestAppContext) {
 #[gpui::test]
 fn opening_the_main_window_opens_exactly_one_window(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        gitmedussa::open_main_window(cx);
+        gitmedussa::open_main_window(gitmedussa::StartState::Welcome, cx);
     });
     assert_eq!(cx.windows().len(), 1);
 }
 
 /// Opens the main window and lets it draw one frame.
 fn open_and_draw(cx: &mut TestAppContext) -> &mut VisualTestContext {
-    let window = cx.update(gitmedussa::open_main_window);
+    let window = cx.update(|cx| gitmedussa::open_main_window(gitmedussa::StartState::Welcome, cx));
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     cx.run_until_parked();
     cx
@@ -63,16 +63,18 @@ fn the_product_name_element_is_as_wide_as_the_product_name_in_the_view_font(
     let bounds = cx
         .debug_bounds("product-name")
         .expect("the product name element is drawn");
-    // The view sets the text size to 32 px. A different text would give a different width. Layout
-    // rounds to whole pixels, so allow less than one pixel of difference.
+    // The welcome screen sets the word-mark to 32 px, semibold. A different text would give a
+    // different width. The mark is two runs ("git" and "Medussa"), so there is no kerning between
+    // them; layout rounds to whole pixels, so allow less than two pixels of difference.
     let expected = cx.update(|window, _| {
-        let run = window.text_style().to_run(PRODUCT_NAME.len());
+        let mut run = window.text_style().to_run(PRODUCT_NAME.len());
+        run.font.weight = gpui::FontWeight::SEMIBOLD;
         window
             .text_system()
             .shape_line(PRODUCT_NAME.into(), gpui::px(32.), &[run], None)
             .width
     });
-    assert!((bounds.size.width - expected).abs() < gpui::px(1.));
+    assert!((bounds.size.width - expected).abs() < gpui::px(2.));
 }
 
 /// Opens the main window, arms the frame callback after `open_window` returned, and counts how
@@ -88,7 +90,7 @@ fn open_and_arm(cx: &mut TestAppContext) -> Armed {
     let runs = std::rc::Rc::new(std::cell::Cell::new(0));
     let window_free = std::rc::Rc::new(std::cell::Cell::new(false));
     let window = cx.update(|cx| {
-        let window = gitmedussa::open_main_window(cx);
+        let window = gitmedussa::open_main_window(gitmedussa::StartState::Welcome, cx);
         let (runs, window_free) = (runs.clone(), window_free.clone());
         gitmedussa::on_first_frame_presented(window, cx, move |cx| {
             runs.set(runs.get() + 1);
@@ -139,7 +141,7 @@ fn the_frame_callback_runs_after_the_draw_has_finished(cx: &mut TestAppContext) 
 fn two_frame_callbacks_both_run_once(cx: &mut TestAppContext) {
     let runs = std::rc::Rc::new(std::cell::Cell::new(0));
     cx.update(|cx| {
-        let window = gitmedussa::open_main_window(cx);
+        let window = gitmedussa::open_main_window(gitmedussa::StartState::Welcome, cx);
         for _ in 0..2 {
             let runs = runs.clone();
             gitmedussa::on_first_frame_presented(window, cx, move |_| runs.set(runs.get() + 1));

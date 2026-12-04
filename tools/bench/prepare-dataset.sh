@@ -1,0 +1,130 @@
+#!/bin/bash
+# Prepares the benchmark dataset: the synthetic 100,000-commit repository (docs/benchmarks/README.md).
+#
+#   tools/bench/prepare-dataset.sh [--dir DIR] [--name NAME] [--commits N] [--expect-head SHA]
+#                                  [--generator PATH] [--print-default-dir]
+#
+#   --dir DIR          Where the dataset is kept (default: a cache folder outside the repository,
+#                      see --print-default-dir). It is reused when it is there and its head is right.
+#   --name NAME        The dataset name written to the results (default synthetic-100k).
+#   --commits N        A smaller dataset, for testing the script. Without it the generator makes the
+#                      whole synthetic-100k, and the head must be the known one (below).
+#   --expect-head SHA  The head the dataset must have. Default for synthetic-100k:
+#                      8542cb6c07617ff2992d57d6dcbdb2ea58f98612. Without --commits it is always checked.
+#   --generator PATH   A program called as `PATH <new-folder> [--commits N]` that writes the repository
+#                      (default: crates/gitmedussa-testrepo, built here with cargo, about 11 s to run).
+#   --print-default-dir  Print the default folder and exit.
+#
+# stdout: `key=value` lines (dataset_dir, dataset_name, dataset_commits, dataset_head,
+# dataset_commit_graph, dataset_reused). Everything else goes to stderr. dataset_dir is a path under
+# the home folder: it is for the caller to use, never to write into a committed file.
+#
+# The dataset is generated into a fresh sibling folder and moved into place only when it passed the
+# checks (head, commit-graph file), so an interrupted run leaves no half-made dataset. A folder that
+# is there but wrong is never deleted: the script stops and says what to remove.
+#
+# Exit codes: 0 ready; 1 failed or the folder is not usable; 2 bad usage.
+
+set -u
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+REPO=$(cd "$HERE/../.." && pwd)
+KNOWN_HEAD=8542cb6c07617ff2992d57d6dcbdb2ea58f98612
+
+default_dir() {
+  local base
+  if [ -n "${XDG_CACHE_HOME:-}" ]; then base=$XDG_CACHE_HOME
+  elif [ "$(uname -s)" = Darwin ]; then base=$HOME/Library/Caches
+  else base=$HOME/.cache; fi
+  echo "$base/gitmedussa/bench/synthetic-100k"
+}
+
+DIR=""; NAME=synthetic-100k; COMMITS=""; EXPECT=""; GENERATOR=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dir) [ $# -ge 2 ] || { echo "--dir needs a value" >&2; exit 2; }; DIR=$2; shift ;;
+    --name) [ $# -ge 2 ] || { echo "--name needs a value" >&2; exit 2; }; NAME=$2; shift ;;
+    --commits) [ $# -ge 2 ] || { echo "--commits needs a value" >&2; exit 2; }; COMMITS=$2; shift ;;
+    --expect-head) [ $# -ge 2 ] || { echo "--expect-head needs a value" >&2; exit 2; }; EXPECT=$2; shift ;;
+    --generator) [ $# -ge 2 ] || { echo "--generator needs a value" >&2; exit 2; }; GENERATOR=$2; shift ;;
+    --print-default-dir) default_dir; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+    *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
+  esac
+  shift
+done
+case "$COMMITS" in *[!0-9]*) echo "--commits must be a whole number" >&2; exit 2 ;; esac
+[ -n "$DIR" ] || DIR=$(default_dir)
+[ -n "$COMMITS" ] || [ -n "$EXPECT" ] || EXPECT=$KNOWN_HEAD
+
+fail() { echo "STOP: $*" >&2; exit 1; }
+
+# The commit-graph file is what keeps the history load fast; the generator writes it.
+has_commit_graph() {
+  [ -f "$1/.git/objects/info/commit-graph" ] || [ -f "$1/.git/objects/info/commit-graphs/commit-graph-chain" ]
+}
+
+report() {  # $1 folder, $2 reused (true|false)
+  local head count
+  head=$(git -C "$1" rev-parse HEAD 2>/dev/null) || fail "cannot read the head of the dataset"
+  count=$(git -C "$1" rev-list --all --count 2>/dev/null) || fail "cannot count the commits of the dataset"
+  echo "dataset_dir=$DIR"
+  echo "dataset_name=$NAME"
+  echo "dataset_commits=$count"
+  echo "dataset_head=$head"
+  echo "dataset_commit_graph=true"
+  echo "dataset_reused=$2"
+}
+
+check_head() {  # $1 folder
+  local head
+  head=$(git -C "$1" rev-parse HEAD 2>/dev/null) || return 1
+  [ -z "$EXPECT" ] || [ "$head" = "$EXPECT" ]
+}
+
+if [ -e "$DIR" ]; then
+  if [ -d "$DIR" ] && [ -z "$(ls -A "$DIR" 2>/dev/null)" ]; then
+    rmdir "$DIR" || fail "cannot use the empty folder $DIR"
+  elif [ -d "$DIR/.git" ] && git -C "$DIR" rev-parse HEAD >/dev/null 2>&1; then
+    check_head "$DIR" || fail "the dataset in $DIR has head $(git -C "$DIR" rev-parse HEAD), not the expected head ${EXPECT}. It is stale or another dataset: remove it yourself, or give another --dir. Nothing was changed."
+    has_commit_graph "$DIR" || fail "the dataset in $DIR has no commit-graph file. Remove it yourself and run again to make it afresh. Nothing was changed."
+    echo "Reusing the dataset in $DIR" >&2
+    report "$DIR" true
+    exit 0
+  else
+    fail "$DIR exists and is not a Git repository made by the generator. Remove it yourself, or give another --dir. Nothing was changed."
+  fi
+fi
+
+if [ -z "$GENERATOR" ]; then
+  RUSTUP_DIR="${RUSTUP_HOME:-$HOME/.rustup}"
+  for d in "$RUSTUP_DIR"/toolchains/stable-*/bin; do
+    if [ -x "$d/cargo" ]; then PATH="$d:$PATH"; export PATH; break; fi
+  done
+  command -v cargo >/dev/null 2>&1 || [ ! -x "$HOME/.cargo/bin/cargo" ] || PATH="$HOME/.cargo/bin:$PATH"
+  command -v cargo >/dev/null 2>&1 || fail "cargo not found"
+  echo "Building the dataset generator (cargo build --release --locked -p gitmedussa-testrepo)" >&2
+  (cd "$REPO" && cargo build --release --locked -p gitmedussa-testrepo) >&2 || fail "the generator did not build"
+  GENERATOR="$REPO/target/release/gitmedussa-testrepo"
+fi
+[ -x "$GENERATOR" ] || fail "the generator $GENERATOR is not an executable file"
+
+PARENT=$(dirname "$DIR")
+mkdir -p "$PARENT" || fail "cannot create $PARENT"
+NEW="$DIR.new-$$"
+[ ! -e "$NEW" ] || fail "$NEW is in the way"
+discard() { [ -n "$NEW" ] && [ -d "$NEW" ] && rm -rf "$NEW"; }  # only the folder this run made
+trap discard EXIT
+
+echo "Generating the dataset (a few seconds to a minute) into a fresh folder next to $DIR" >&2
+if [ -n "$COMMITS" ]; then
+  "$GENERATOR" "$NEW" --commits "$COMMITS" >&2 || fail "the generator failed"
+else
+  "$GENERATOR" "$NEW" >&2 || fail "the generator failed"
+fi
+check_head "$NEW" || fail "the generated dataset has head $(git -C "$NEW" rev-parse HEAD 2>/dev/null), not the expected head ${EXPECT}: the generator or its seed changed. The dataset was not kept."
+has_commit_graph "$NEW" || fail "the generated dataset has no commit-graph file. The dataset was not kept."
+mv "$NEW" "$DIR" || fail "cannot move the dataset into $DIR"
+NEW=""
+report "$DIR" false
+exit 0

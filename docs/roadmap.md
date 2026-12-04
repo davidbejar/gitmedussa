@@ -166,7 +166,8 @@ Dated 2026-12-03. All six packages are reviewed and merged into `iteration/0-fou
 - **a. Component trial.** The trial is in `spikes/trial-gpui-component/`. Against an empty GPUI
   window, `gpui-component` is outside all three proposed limits: about +177 ms start-up, +11 to
   17 MB idle memory and +12.7 MB stripped binary. The skeleton was built without the library, on
-  Zed's GPUI. Whether to adopt the library is still open for the maintainer.
+  Zed's GPUI. Whether to adopt the library is still open for the maintainer. (Settled on 2026-12-04:
+  not adopted, see the [architecture decisions](architecture/decisions.md).)
 - **b. Parallel work.** [parallel-work.md](development/parallel-work.md): one git worktree per
   actor, separate build folders, at most two builds at once.
 - **c. Skeleton.** The Cargo workspace and its crates (see [crates/README.md](../crates/README.md)),
@@ -201,16 +202,29 @@ old, and read the message.
 
 **Mockup screen.** Main.
 
-**Main work packages (indicative; the detailed table comes when this iteration is explained).**
+**Work packages.** As planned on 2026-12-04. Each package has an author and a separate reviewer;
+the model and effort of each is in the table.
 
-| Package | Model and effort |
-|---|---|
-| Git engine: the long-lived `git` process for reads, and a start-up check of the installed Git that says clearly when it is missing or too old. The minimum version is a PROPOSAL, set here. | Opus, high |
-| Commit loading at 100,000 commits, streamed so that first rows come before the load ends. | Sonnet, high |
-| Graph model and lane layout. The probe's layout was simple and wider than GitKraken's; a better one is product work here. | Opus, high |
-| Main window shell per the Main mockup: tabs, toolbar, panels. | Sonnet, high |
-| Virtualised graph rows with branch and tag labels, authors and avatars. | Sonnet, high |
-| Test data: the generated 100,000-commit repository for tests and the benchmark. | Haiku, medium |
+| Package | What it is for | Author (model, effort) | Reviewer (model, effort) |
+|---|---|---|---|
+| 1. Shared types | The data types that the other packages pass around. | Sonnet, high | Opus, medium |
+| 2. Test repository generator | The generated 100,000-commit repository for tests and the benchmark. | Sonnet, medium | Sonnet, medium |
+| 3. GPUI rules and decision records | New rules in the GPUI rules skill for the graph list, scrollbar, panels and background loading, and the 2026-12-04 decisions written into the docs. | Sonnet, high | Opus, medium |
+| 4. Git engine | Find `git`, check its version (the minimum is a PROPOSAL, set here), run it safely on both systems, and give clear error messages when it is missing or too old. | Opus, high | Opus, medium |
+| 5. Graph lane layout | Incremental lane layout. The probe's layout was simple and wider than GitKraken's; a better one is product work here. | Opus, high | Opus, medium |
+| 6. Commit loading | Streamed, with compact storage, started alongside window start-up, so first rows come before the load ends. | Sonnet, high | Opus, medium |
+| 7. Window shell | The Main mockup (tabs, toolbar, panels), the welcome screen, the folder picker and the messages. | Sonnet, high | Sonnet, medium |
+| 8. Graph rows | Virtualised list, lanes, branch and tag labels, avatars, scrollbar and selection. | Sonnet, high | Opus, medium |
+| 9. Benchmark extension | A repository option, per-frame timing, first rows, the five-minute scroll, and idle with a repository open. | Sonnet, high | Sonnet, high |
+| 10. Wrap-up | Installers, the benchmark run, docs and the pull request. | Sonnet, medium | Sonnet, medium |
+
+Merges of reviewed work into the iteration branch are done by Haiku, low.
+
+**The long-lived `git` process moves to iteration 2.** It is built there together with its first
+user, the commit details and diff reading. Iteration 1 reads the history with one streaming `git`
+run per load, and it never writes into a repository: if the commit-graph file is missing, the
+history loads slower and the application shows a hint with the Git command that creates it (see the
+[architecture decisions](architecture/decisions.md)).
 
 **Risks.** GPUI ships few ready-made parts, so the graph rows and scrolling are built by hand. The
 lane layout is the largest piece of design work in the milestone.
@@ -226,6 +240,62 @@ lane layout is the largest piece of design work in the milestone.
   while dragging, horizontal scroll and column resize in a uniform list, application menus, and a
   caret that stops blinking when idle.
 - A panic in our own background code aborts the app under `panic = "abort"`.
+
+### Iteration 1 outcome
+
+Dated 2026-12-04. All ten packages are built, reviewed and merged into `iteration/1-commit-graph`.
+Package 9 was built in two halves: the groundwork in parallel with the graph view (package 8), and
+the repository scenarios after it.
+
+**Official benchmark, attempt 1** ([summary](benchmarks/iteration-1/attempt-1-20261204T080852Z/summary.md)).
+Commit `5e81bbf`, clean working tree, on the maintainer's Mac (M1 Pro, 120 Hz display, on mains
+power), dataset `synthetic-100k` (100,000 commits). Result: **PASS**, all three gates, in one
+valid pass with no discarded run.
+
+| Gate | Limit | Figure | Result |
+|---|---|---|---|
+| First rows drawn, warm start | under 300 ms | median 213.0 ms, worst of 10 launches 238.4 ms | PASS |
+| Idle memory | under 100 MB | median 74.4 MB, worst of 3 runs 74.9 MB | PASS |
+| Memory growth after five minutes of scrolling | under 10% | -0.8 % (105.6 MB at 15 s, 104.7 MB at 285 s) | PASS |
+
+Frame timing, recorded only: 34,044 frames in the 300 s scroll, median 8.3 ms, p95 13.7 ms, p99
+18.5 ms, maximum 129.4 ms; 55.2 % of frames over 8.33 ms and 1.9 % over 16.67 ms. There is no
+earlier frame timing on a repository to compare with.
+
+Compared with iteration 0 (empty window, no repository):
+
+| Figure | Iteration 0 | Iteration 1 |
+|---|---|---|
+| Empty window to first frame, from launch (median) | 186.1 ms | 180.4 ms |
+| Empty window to first frame, from `main` (median) | 179.9 ms | 172.2 ms |
+| Idle footprint of the empty window (median) | 59.4 MB | 59.6 MB |
+
+The load average was 12.66 at the start and 4.78 at the end. The script checks power, the screen
+lock and running builds, not the load, and the roadmap sets no load limit, so the run met its
+documented conditions. The footprint while scrolling swings
+between roughly 99 and 113 MB, and the two growth samples fall in different phases of the 58 s
+scroll pattern, so a growth figure near the limit would be noise-prone; this one is far from it.
+
+Installers from CI for the same commit (sizes of the CI artefacts, which are zip files; 1 MB =
+1,000,000 bytes): macOS arm64 `.dmg` 2.0 MB, Windows x64 setup 4.1 MB, Windows ARM64 setup 3.8 MB.
+Iteration 0, same measure: 1.9, 4.0 and 3.7 MB.
+
+Results folder: [docs/benchmarks/iteration-1/](benchmarks/iteration-1/attempt-1-20261204T080852Z/summary.md).
+
+Tried by hand by the maintainer (2026-12-04):
+
+- On the Mac, from the dmg: start-up, scrolling, the scrollbar, window resizing, the compact layout
+  and the six-column layout, and the branch and tag chips all work. The maintainer called start-up
+  time, smoothness and speed "fantastic". "This folder is not a Git repository" shows for a plain
+  folder.
+- On Windows ARM64, from the installer: it installs and starts. The welcome screen and the folder
+  picker work. With no Git on the machine, opening a folder shows "Git was not found on this
+  computer". Not tried: opening a real repository on Windows, because the machine had no Git and no
+  repository.
+- Not exercised: the macOS "Open Anyway" path. The dmg was fetched with `gh run download`, which
+  does not mark the file as downloaded from the internet. A browser download would.
+- The findings of this test are in the table "Raised by the maintainer after trying iteration 1"
+  under "Open points and proposals". Nothing is fixed yet.
 
 ### Iteration 2: commit details and the diff views
 
@@ -245,6 +315,7 @@ and switch between unified, split and inline views, with word-level changes high
 | Unified, split and inline layouts. | Sonnet, high |
 | Word-level change detection inside changed lines. | Sonnet, high |
 | Scrolling and memory behaviour on very large diffs. | Opus, medium |
+| Copy button on the commit-graph hint: one click puts the command on the clipboard (asked for by the maintainer after trying iteration 1). | Sonnet, low |
 
 **Risks.** Large diffs are the likeliest cause of a memory-growth gate miss.
 
@@ -358,17 +429,40 @@ Settled in iteration 0:
 | `gpui-component` pins `gpui-pre =0.3.15` | Verified | `spikes/trial-gpui-component/NOTES.md` |
 | Windows ARM64 support of the installer tool | The ARM64 setup installs and uninstalls on a native ARM64 CI runner | [packaging.md](development/packaging.md) |
 
+Settled before iteration 1 (the interview of 2026-12-04):
+
+| Point | Settled as | Where |
+|---|---|---|
+| Adopt the component library or build our own parts | Built by us on Zed's GPUI; `gpui-component` is not adopted | [architecture decisions](architecture/decisions.md) |
+| The GPUI pin | Stays on Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd` | [architecture decisions](architecture/decisions.md) |
+| Writing to a repository in milestone 1 | Never. A missing commit-graph file means a slower load and a hint with the Git command | [architecture decisions](architecture/decisions.md) |
+| When the long-lived `git` process is built | Iteration 2, with its first user | [architecture decisions](architecture/decisions.md) |
+| Exceptions to test-first | Code that GPUI's test platform cannot observe, listed in each end-of-iteration report | [CLAUDE.md](../CLAUDE.md) |
+| Commit order, avatars, how a repository is opened, what the iteration 1 window draws | See the design decisions | [design decisions](design/decisions.md) |
+
 Still open, for the maintainer:
 
 | Point | Where it gets settled |
 |---|---|
-| Adopt the component library or build our own parts (the trial evidence is in) | The maintainer, at the end of iteration 0 |
-| PROPOSAL: minimum Git version | Iteration 1 |
+| PROPOSAL, in use: minimum Git version 2.31.0 (see the [architecture decisions](architecture/decisions.md)) | The maintainer confirms |
 | Syntax colouring in diffs: which later milestone, and whether it fits the memory budget | After milestone 1 |
 | PROPOSAL, in use: crate layout (`gitmedussa-core`, `gitmedussa`) | The maintainer confirms |
 | PROPOSAL, in use: macOS bundle identifier `io.github.davidbejar.gitmedussa` and minimum macOS 12.0 | The maintainer confirms |
 | PROPOSAL, in use: Windows installer technology, Inno Setup 6, chosen by package d | The maintainer confirms |
-| PROPOSAL, in use: the GPUI pin, Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd`, as in the probe. It follows from the component-library decision. | The maintainer, with the component library |
+| PROPOSAL, in use: graph layout switch and benchmark window rules (see the [architecture decisions](architecture/decisions.md)) | The maintainer confirms |
 | The app icon's tile | The maintainer |
 | PROPOSAL: the model, effort and reviewer for each package | Each iteration's explanation |
 | PROPOSAL: command palette with read-only commands in iteration 4 | Iteration 4 explanation |
+
+Raised by the maintainer after trying iteration 1 (2026-12-04):
+
+| Point | State | Where |
+|---|---|---|
+| Copy button on the commit-graph hint | Planned for iteration 2 | Iteration 2 above |
+| Letting gitMedussa run `git commit-graph write --reachable` itself, from a button on the hint | OPEN, the maintainer decides. It writes into the repository, which milestone 1 never does (see the row "Writing to a repository in milestone 1" above), so it either waits for milestone 2 or needs that rule changed. | [architecture decisions](architecture/decisions.md) |
+| The Windows program has no embedded icon: the Start menu, the taskbar and the title bar show a generic icon. The installer file has the icon, the executable does not (there is no Windows resource build step), and the CI smoke test only checks that the shortcut exists. Wrong since iteration 0. | PROPOSAL: fix in iteration 2 (embed `packaging/icons/gitmedussa.ico` in the executable; add a check to the Windows smoke test). The maintainer confirms when iteration 2 is explained. | Iteration 2 above |
+| A repository that is open cannot be swapped for another: the folder picker is reachable only from the welcome screen and from the error messages, so the maintainer had to quit and start again. | PROPOSAL: a small package in iteration 2 that opens another repository in the same window. Tabs stay in iteration 4. The maintainer confirms when iteration 2 is explained. | Iterations 2 and 4 above |
+| The WIP row is always drawn, on a clean repository too, because iteration 1 runs no Git command for it. It is not joined to the `HEAD` commit by a line, and its dashed node can pass for a loading spinner. | PROPOSAL: iteration 3, with the uncommitted changes. The maintainer confirms when iteration 3 is explained. | Iteration 3 above |
+| The left panel counts (local, remote, stashes, tags) show 0. | Already planned: iteration 3 builds the left panel with its counts. | Iteration 3 above |
+| Commit messages are cut short beside empty space, in the compact and in the six-column layout: the graph column is sized for the widest point of the whole history, and the branch and tag column keeps its width when mostly empty. | PROPOSAL: iteration 2, a graph layout package, with the benchmark run again. The maintainer confirms when iteration 2 is explained. | Iteration 2 above |
+| Lanes are wider than needed: a side branch takes a new lane when another lane ends on that same row (no lane compaction). | PROPOSAL: the same iteration 2 package as the row above: reuse a lane that ends on the same row. The maintainer confirms when iteration 2 is explained. | Iteration 2 above |
