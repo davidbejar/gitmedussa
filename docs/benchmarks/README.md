@@ -95,7 +95,7 @@ Every figure says what exactly was timed.
 - **Warm start**: one discarded launch of the same binary runs first, and one discarded `first-rows`
   launch on the dataset runs before the measured ones, so the file cache holds the product and the
   repository. Cold starts (after a reboot) are not measured. The first launch on the dataset after
-  the build is visibly slower (about 0.9 s against 0.22 s in a hand run).
+  the build is visibly slower (one unofficial hand run: 0.92 s against 0.21 to 0.23 s).
 - **Memory, the gate**: the physical footprint from `/usr/bin/footprint -f bytes --noCategories
   <pid>`, taken while the process idles. It is the number the system itself charges to the process
   (dirty, compressed and graphics memory included), which resident size misses. The gate uses
@@ -107,12 +107,12 @@ Every figure says what exactly was timed.
 - **Idle**: after the first frame the product draws nothing and runs one timer. The idle time
   counts from the first presented frame; the sample is taken 25 s after launch. With a repository
   the idle time counts from the moment the first rows have been presented and the load has finished
-  (about 0.7 s after launch).
+  (about 0.7 s after launch in unofficial hand runs).
 - **Scroll**: the `scroll` scenario starts when the load has finished and drives the list for
   `--seconds` seconds, one step per frame, with a fixed pattern of steady scrolling down and up,
   flings and jumps across the history (`crates/README.md`). The growth samples are taken by the
-  script from outside, at 15 s and at 285 s after launch, so both are inside the scroll (it runs from
-  about 0.7 s to about 300.7 s).
+  script from outside, at 15 s and at 285 s after launch, so both are inside the scroll (in unofficial hand runs
+  it runs from about 0.7 s to about 300.7 s; the 15 s sample is valid only while the load ends before it).
 - **Window**: a bench run does not resize the window. It is the product's own window, 1,280 by 800
   logical pixels, and every repository result records `window_width`, `window_height` (the viewport
   GPUI reports, which can differ from 800 by one pixel), `scale_factor` and `window_active`.
@@ -141,7 +141,7 @@ From the repository root, on the Mac, with the work committed (the script record
 working tree was clean):
 
 ```sh
-tools/bench/bench-mac.sh --label iteration-1 --attempt 1        # about 12 minutes after the build
+tools/bench/bench-mac.sh --label iteration-1 --attempt 1        # about 12 minutes after the build (an estimate from the plan, not yet timed)
 tools/bench/bench-mac.sh --label iteration-1 --attempt 1 --wait # unattended
 tools/bench/bench-mac.sh --quick --label validation --out-root /some/scratch/folder --no-index
 ```

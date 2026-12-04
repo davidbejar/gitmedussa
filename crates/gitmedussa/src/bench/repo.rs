@@ -739,6 +739,37 @@ mod tests {
         assert_eq!(exits.codes(), vec![EXIT_LOAD_FAILED]);
     }
 
+    #[gpui::test]
+    fn a_total_that_does_not_match_the_rows_is_a_failed_load(cx: &mut TestAppContext) {
+        let out = temp_path("first-rows-mismatch");
+        let exits = Exits::default();
+        let mut events = load_events(0, 500, 100, 500, false);
+        events.push(LoadEvent::Finished { total: 600 });
+        let (window, _tx) = open_repo_window(cx, events);
+        cx.update(|cx| first_rows(repo_run("first-rows", None, &out), window, cx, exits.exit()));
+        cx.run_until_parked();
+        assert_failed(&read(&out), "load-failed");
+        assert_eq!(exits.codes(), vec![EXIT_LOAD_FAILED]);
+    }
+
+    #[gpui::test]
+    fn an_error_shown_in_the_window_before_the_end_is_not_an_ok_result(cx: &mut TestAppContext) {
+        let out = temp_path("idle-error-shown");
+        let exits = Exits::default();
+        let (window, _tx) = open_repo_window(cx, whole_load(300));
+        cx.update(|cx| idle(repo_run("idle", Some(30), &out), window, cx, exits.exit()));
+        cx.run_until_parked();
+        advance(cx, 10_000);
+        window
+            .update(cx, |main, _, cx| {
+                main.show_error(Error::malformed_output("git log", "odd"), cx)
+            })
+            .unwrap();
+        advance(cx, 21_000);
+        assert_failed(&read(&out), "repository-not-open");
+        assert_eq!(exits.codes(), vec![EXIT_LOAD_FAILED]);
+    }
+
     // ---- idle on a repository ----------------------------------------------------------------
 
     #[gpui::test]

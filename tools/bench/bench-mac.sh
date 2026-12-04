@@ -35,7 +35,8 @@
 # /usr/bin/footprint at 25 s); then, on the dataset, one discarded warm-up first-rows launch, 10
 # first-rows launches, 3 idle launches on the repository (sampled at 25 s) and one 300 s scroll
 # (memory sampled at 15 s and at 285 s after launch); and runs analyze.py on the results folder.
-# A whole pass takes about 12 minutes after the build.
+# A whole pass should take about 12 minutes after the build (an estimate from the plan: a 300 s
+# scroll, 3 idle runs of 34 s twice, and the short launches; not yet timed in full).
 #
 # Adding a scenario later: add one line to `plan_main` below (name, product bench scenario, extra
 # product arguments, number of launches, nominal seconds, memory samples) and its launch count to
