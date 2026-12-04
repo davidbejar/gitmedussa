@@ -333,7 +333,7 @@ def figures_of(valid):
     groups without a dataset, `startup` and `idle`, are always present (None when there is no run)."""
     groups = {}
     for run in valid:
-        groups.setdefault((run["scenario"], run["result"].get("dataset")), []).append(run)
+        groups.setdefault((kind_of(run), run["result"].get("dataset")), []).append(run)
     figures = {"startup": None, "idle": None}
     for (scenario, dataset), runs in sorted(groups.items(), key=lambda item: (item[0][0], item[0][1] or "")):
         fig = idle_figures(runs) if scenario == "idle" else start_figures(runs)
