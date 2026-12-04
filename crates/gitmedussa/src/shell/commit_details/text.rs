@@ -1,7 +1,9 @@
 //! The strings of the panel, made when a commit is selected or its files arrive, never in
 //! `render`.
 
-use super::model::{Counts, Files};
+use super::format;
+use super::model::Files;
+use crate::graph::text::{avatar_color, initials, relative_date};
 use crate::graph::CommitSummary;
 use gpui::SharedString;
 
@@ -29,16 +31,25 @@ pub struct HeaderText {
 impl HeaderText {
     /// The strings for `summary`, as they read at `now` (seconds since 1970).
     pub fn new(summary: &CommitSummary, now: i64) -> HeaderText {
-        let _ = (summary, now);
+        let identity = if summary.author_email.is_empty() {
+            &summary.author_name
+        } else {
+            &summary.author_email
+        };
         HeaderText {
-            kind: "",
-            short_id: SharedString::default(),
-            full_id: SharedString::default(),
-            relative: SharedString::default(),
-            long_date: SharedString::default(),
-            initials: SharedString::default(),
-            avatar: 0,
-            parent_label: "",
+            kind: format::kind_label(summary.parents.len(), summary.is_stash),
+            short_id: summary.id.short_hex(7).to_string().into(),
+            full_id: summary.id.to_hex().to_string().into(),
+            relative: relative_date(now, summary.author_time).into(),
+            long_date: format::long_date(summary.author_time, summary.author_utc_offset_minutes)
+                .into(),
+            initials: initials(&summary.author_name).into(),
+            avatar: avatar_color(identity),
+            parent_label: if summary.parents.len() > 1 {
+                "Parents"
+            } else {
+                "Parent"
+            },
         }
     }
 }
@@ -59,23 +70,40 @@ pub struct CountsText {
 /// The counts line for the files part. While the list is not here the numbers read as an
 /// ellipsis, not as zeros.
 pub fn counts_text(files: &Files) -> CountsText {
-    let _ = files;
+    let Files::Listed { listing, .. } = files else {
+        let ellipsis = |what: &str| SharedString::from(format!("\u{2026} {what}"));
+        return CountsText {
+            added: ellipsis("added"),
+            modified: ellipsis("modified"),
+            deleted: ellipsis("deleted"),
+            renamed: None,
+        };
+    };
+    let summary = listing.files().summary();
     CountsText {
-        added: SharedString::default(),
-        modified: SharedString::default(),
-        deleted: SharedString::default(),
-        renamed: None,
+        added: format!("{} added", summary.added).into(),
+        modified: format!("{} modified", summary.modified + summary.type_changed).into(),
+        deleted: format!("{} deleted", summary.deleted).into(),
+        renamed: (summary.renamed > 0).then(|| format!("{} renamed", summary.renamed).into()),
     }
 }
 
-/// How many files the file list heading names: "12 files", "1 file"; empty before the list.
+/// How many files the file list heading names: "12 files", "1 file", "No files"; empty before
+/// the list.
 pub fn files_heading(files: &Files) -> SharedString {
-    let _ = (files, Counts::Known);
-    SharedString::default()
+    let Files::Listed { listing, .. } = files else {
+        return SharedString::default();
+    };
+    match listing.files().len() {
+        0 => "No files".into(),
+        1 => "1 file".into(),
+        n => format!("{n} files").into(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::model::Counts;
     use super::*;
     use gitmedussa_core::{changed_files_from_output, FileListing, ObjectId};
 
@@ -167,9 +195,12 @@ mod tests {
 
     #[test]
     fn renames_get_their_own_count() {
-        let mut raw = record("100644", "100644", "R090", "x");
-        raw.truncate(raw.len() - 2);
-        raw.extend(b"\0old\0new\0");
+        let raw = format!(
+            ":100644 100644 {} {} R090\0old\0new\0",
+            "1".repeat(40),
+            "2".repeat(40)
+        )
+        .into_bytes();
         let listing = FileListing::new(changed_files_from_output(&raw, None).unwrap());
         let c = counts_text(&Files::Listed {
             listing,
