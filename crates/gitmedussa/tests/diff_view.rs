@@ -500,3 +500,94 @@ fn the_header_names_the_file_and_what_happened_to_it(cx: &mut TestAppContext) {
     let (_view, cx) = open(cx, doc);
     assert!(present(cx, "diff-old-path"));
 }
+
+// ---- Hover and the scrollbars -------------------------------------------------------------------
+
+#[gpui::test]
+fn the_row_under_the_pointer_is_tracked_and_forgotten_when_it_leaves(cx: &mut TestAppContext) {
+    let (old, new) = one_change();
+    let (view, cx) = open(cx, document(&old, &new, hunks()));
+    let body = bounds(cx, "diff-body");
+    // Rows: header (34 px), then three context lines, then the removed line.
+    let removed_row = point(body.left() + px(200.), body.top() + px(34. + 3. * 20. + 10.));
+    cx.simulate_mouse_move(removed_row, None, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.hovered_row()), Some((4, false)));
+    let header = bounds(cx, "diff-header").center();
+    cx.simulate_mouse_move(header, None, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.hovered_row()), None);
+}
+
+#[gpui::test]
+fn in_the_split_layout_the_pointer_tells_the_side(cx: &mut TestAppContext) {
+    let (old, new) = one_change();
+    let choices = DiffChoices {
+        mode: DiffMode::Split,
+        ..DiffChoices::default()
+    };
+    let (view, cx) = open_with(cx, choices, document(&old, &new, hunks()));
+    let body = bounds(cx, "diff-body");
+    let y = body.top() + px(34. + 3. * 20. + 10.);
+    cx.simulate_mouse_move(point(body.left() + px(100.), y), None, gpui::Modifiers::none());
+    assert_eq!(view.read_with(cx, |v, _| v.hovered_row()), Some((4, false)));
+    cx.simulate_mouse_move(point(body.right() - px(100.), y), None, gpui::Modifiers::none());
+    assert_eq!(view.read_with(cx, |v, _| v.hovered_row()), Some((4, true)));
+}
+
+#[gpui::test]
+fn a_click_on_the_scrollbar_track_jumps_there_and_the_thumb_can_be_dragged(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{Modifiers, MouseButton};
+    let huge = huge();
+    let (view, cx) = open(cx, document(&huge.old, &huge.new, whole_file()));
+    view.update(cx, |v, cx| v.scroll_by(0., 1e12, cx));
+    cx.run_until_parked();
+    let end = view.read_with(cx, |v, _| v.scroll_top());
+    view.update(cx, |v, cx| v.scroll_by(0., -1e12, cx));
+    cx.run_until_parked();
+    let track = bounds(cx, "diff-scrollbar-vertical");
+    assert!(end > 1_000_000.);
+
+    // A click near the bottom of the track.
+    cx.simulate_click(point(track.center().x, track.bottom() - px(2.)), Modifiers::none());
+    cx.run_until_parked();
+    let jumped = view.read_with(cx, |v, _| v.scroll_top());
+    assert!(jumped > 0.95 * end, "{jumped} of {end}");
+
+    // Drag the thumb from the top to the middle of the track.
+    view.update(cx, |v, cx| v.scroll_by(0., -1e12, cx));
+    cx.run_until_parked();
+    cx.simulate_mouse_down(point(track.center().x, track.top() + px(4.)), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        point(track.center().x, track.center().y),
+        Some(MouseButton::Left),
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_up(point(track.center().x, track.center().y), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    let dragged = view.read_with(cx, |v, _| v.scroll_top());
+    assert!(
+        dragged > 0.4 * end && dragged < 0.6 * end,
+        "{dragged} of {end}"
+    );
+}
+
+#[gpui::test]
+fn the_horizontal_scrollbar_scrolls_a_wide_diff(cx: &mut TestAppContext) {
+    use gpui::Modifiers;
+    let (view, cx) = open(cx, wide_document());
+    resize(cx, 1000., 700.);
+    view.update(cx, |v, cx| v.scroll_by(1e12, 0., cx));
+    cx.run_until_parked();
+    let max = view.read_with(cx, |v, _| v.scroll_left());
+    assert!(max > 3000.);
+    view.update(cx, |v, cx| v.scroll_by(-1e12, 0., cx));
+    cx.run_until_parked();
+    let track = bounds(cx, "diff-scrollbar-horizontal");
+    cx.simulate_click(point(track.right() - px(2.), track.center().y), Modifiers::none());
+    cx.run_until_parked();
+    let jumped = view.read_with(cx, |v, _| v.scroll_left());
+    assert!(jumped > 0.95 * max, "{jumped} of {max}");
+}
