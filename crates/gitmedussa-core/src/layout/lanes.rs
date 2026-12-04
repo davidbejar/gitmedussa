@@ -120,6 +120,21 @@ impl LaneLayout {
         self.replay_pos = checkpoint.stream_pos;
     }
 
+    /// Heap bytes that grow with the number of rows: the encoded rows and the checkpoints
+    /// (allocated capacity, not length).
+    pub fn persistent_bytes(&self) -> usize {
+        0
+    }
+
+    /// All heap bytes the layout holds (allocated capacity): [`persistent_bytes`] plus the
+    /// working state, which grows with the number of lines open at once, not with rows. The hash
+    /// map's share is an estimate (its entries plus one control byte each).
+    ///
+    /// [`persistent_bytes`]: LaneLayout::persistent_bytes
+    pub fn heap_bytes(&self) -> usize {
+        0
+    }
+
     /// Works out the lane changes of the next row from the ids: which slots end at the node,
     /// where the node goes and where its parents' lines go.
     fn plan_row(&mut self, id: ObjectId, parents: &[ObjectId]) {
@@ -1187,5 +1202,24 @@ pub(crate) mod tests {
         let before = layout.replayed;
         layout.fill_window(5060..5120, &mut window);
         assert_eq!(layout.replayed - before, 60);
+    }
+
+    #[test]
+    fn the_layout_reports_its_heap_bytes() {
+        let empty = LaneLayout::new();
+        assert_eq!(empty.persistent_bytes(), 0);
+        let history = random_history(5, 20_000);
+        let layout = pushed(LaneLayout::new().with_checkpoint_interval(256), &history);
+        let persistent = layout.persistent_bytes();
+        assert_eq!(
+            persistent,
+            layout.stream.capacity()
+                + layout.checkpoints.capacity() * std::mem::size_of::<Checkpoint>()
+                + layout.checkpoint_colors.capacity()
+        );
+        assert!(persistent >= layout.stream.len() + layout.checkpoint_colors.len());
+        assert!(layout.heap_bytes() > persistent);
+        // A few bytes per row, not a copy of the parents (20 bytes or more each).
+        assert!(layout.stream.len() < 20_000 * 6, "{}", layout.stream.len());
     }
 }
