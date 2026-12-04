@@ -1,5 +1,6 @@
 //! The main window.
 
+use crate::diff::{DiffEvent, DiffView, SharedChoices};
 use crate::graph::{GraphView, RepositoryScope};
 use crate::shell::panels::Edge;
 use crate::shell::{
@@ -11,7 +12,7 @@ use gpui::PathPromptOptions;
 use gpui::{
     actions, div, prelude::*, px, size, AnyView, App, Bounds, Context, DragMoveEvent, Entity,
     EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, SharedString,
-    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
+    Subscription, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
 };
 use std::path::{Path, PathBuf};
 
@@ -130,6 +131,13 @@ pub struct MainView {
     /// The user closed the hint: it stays hidden until another repository is opened.
     hint_dismissed: bool,
     centre: Option<AnyView>,
+    /// The diff view shown in the centre in place of the graph, with the subscription that closes
+    /// it. Cleared with the centre view whenever the repository changes.
+    diff: Option<(Entity<DiffView>, Subscription)>,
+    /// The diff view choices of the window (layout, word diff, ignore whitespace, whole file):
+    /// owned here, not by the repository, so they outlive every diff view and every repository.
+    /// Nothing is written to disk.
+    diff_choices: SharedChoices,
     /// The graph view of the window, once the loader is wired in.
     graph: Option<Entity<GraphView>>,
     branch: SharedString,
@@ -173,6 +181,8 @@ impl MainView {
             hint_visible: false,
             hint_dismissed: false,
             centre: None,
+            diff: None,
+            diff_choices: SharedChoices::new(),
             graph: None,
             branch: SharedString::new_static(NO_BRANCH),
             left_width: panels::LEFT_DEFAULT,
@@ -201,6 +211,7 @@ impl MainView {
         self.hint_visible = false;
         self.hint_dismissed = false;
         self.centre = None;
+        self.diff = None;
         self.branch = SharedString::new_static(NO_BRANCH);
         self.rebuild_status();
     }
@@ -382,6 +393,7 @@ impl MainView {
         self.hint_visible = false;
         self.hint_dismissed = false;
         self.centre = None;
+        self.diff = None;
         self.rebuild_status();
         cx.notify();
     }
@@ -393,6 +405,48 @@ impl MainView {
     pub fn set_centre(&mut self, view: impl Into<AnyView>, cx: &mut Context<Self>) {
         self.centre = Some(view.into());
         cx.notify();
+    }
+
+    /// The window's diff view choices: every diff view is made from them and writes into them.
+    pub fn diff_choices(&self) -> SharedChoices {
+        self.diff_choices.clone()
+    }
+
+    /// Shows `view` in the centre in place of the graph and gives it the keyboard. The diff goes
+    /// away again when it asks to be closed, when [`MainView::clear_diff`] is called, and when
+    /// the repository changes. An error and the welcome screen are drawn over it.
+    pub fn set_diff(
+        &mut self,
+        view: Entity<DiffView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let subscription =
+            cx.subscribe_in(&view, window, |this, _, event: &DiffEvent, window, cx| {
+                if *event == DiffEvent::CloseRequested {
+                    this.clear_diff(window, cx);
+                }
+            });
+        window.focus(&view.focus_handle(cx), cx);
+        self.diff = Some((view, subscription));
+        cx.notify();
+    }
+
+    /// Hides the diff and gives the keyboard back to the graph (or to the window).
+    pub fn clear_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.diff.take().is_none() {
+            return;
+        }
+        match &self.graph {
+            Some(graph) => window.focus(&graph.focus_handle(cx), cx),
+            None => window.focus(&self.focus, cx),
+        }
+        cx.notify();
+    }
+
+    /// Whether a diff is shown in the centre.
+    pub fn has_diff(&self) -> bool {
+        self.diff.is_some()
     }
 
     /// Empties the centre slot.
@@ -493,6 +547,8 @@ impl Render for MainView {
         } else if self.repository.is_none() {
             welcome::welcome(cx.listener(|this, _, _window, cx| this.choose_folder(cx)))
                 .into_any_element()
+        } else if let Some((diff, _)) = &self.diff {
+            diff.clone().into_any_element()
         } else if let Some(view) = &self.centre {
             view.clone().into_any_element()
         } else {
