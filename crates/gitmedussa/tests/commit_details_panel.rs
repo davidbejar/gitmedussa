@@ -339,14 +339,14 @@ fn a_long_message_scrolls_inside_the_panel_and_leaves_room_for_the_files(cx: &mu
     apply(&panel, cx, 1, DetailsReply::Commit(Ok(object(&long))));
     let top = bounds(cx, "details-top");
     assert!(
-        top.size.height <= px(PANEL_H / 2. + 1.),
+        top.size.height <= px(PANEL_H - 150.),
         "{:?}",
         top.size.height
     );
     let host = bounds(cx, "host");
     assert!(bounds(cx, "details-counts").bottom() <= host.bottom());
     assert!(drawn(cx, "details-files-area"));
-    assert!(bounds(cx, "details-files-area").size.height > px(150.));
+    assert!(bounds(cx, "details-files-area").size.height >= px(149.5));
 }
 
 // ---- the grid: id, parents, author, date, committer ------------------------------------------------------

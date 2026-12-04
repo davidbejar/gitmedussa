@@ -15,14 +15,17 @@
 
 mod choices;
 pub mod format;
+mod glyph;
 pub mod model;
 pub mod text;
+mod tooltip;
+mod view;
 
 use super::right_panel::idle_content;
 use crate::graph::CommitSummary;
 pub use choices::{DetailsChoices, FileLayout};
 use gitmedussa_core::{ChangeStatus, DetailsEvent, Generation, ObjectId, RowIndex};
-use gpui::{prelude::*, Context, EventEmitter, IntoElement, Render, Window};
+use gpui::{Context, EventEmitter, IntoElement, Render, SharedString, Window};
 use model::Shown;
 use text::HeaderText;
 
@@ -67,6 +70,9 @@ pub struct CommitDetailsPanel {
     shown: Option<Shown>,
     /// The strings of the top of the panel, made when the commit was selected.
     header: Option<HeaderText>,
+    /// "Grace Hopper on Tuesday, Nov 14, 2023 at 14:13", made when the commit object arrives and
+    /// the committer is somebody else than the author; `None` otherwise.
+    committer_text: Option<SharedString>,
     choices: DetailsChoices,
 }
 
@@ -79,6 +85,7 @@ impl CommitDetailsPanel {
         CommitDetailsPanel {
             shown: None,
             header: None,
+            committer_text: None,
             choices: DetailsChoices::default(),
         }
     }
@@ -92,8 +99,8 @@ impl CommitDetailsPanel {
         now: i64,
         cx: &mut Context<Self>,
     ) {
-        let _ = now;
-        self.header = None;
+        self.header = Some(HeaderText::new(&summary, now));
+        self.committer_text = None;
         self.shown = Some(Shown::new(summary, generation));
         cx.notify();
     }
@@ -102,6 +109,14 @@ impl CommitDetailsPanel {
     pub fn apply(&mut self, event: DetailsEvent, cx: &mut Context<Self>) {
         if let Some(shown) = &mut self.shown {
             if shown.apply(event) {
+                self.committer_text = shown.distinct_committer().map(|c| {
+                    format!(
+                        "{} on {}",
+                        c.name,
+                        format::long_date(c.time, c.utc_offset_minutes)
+                    )
+                    .into()
+                });
                 cx.notify();
             }
         }
@@ -124,6 +139,8 @@ impl CommitDetailsPanel {
     /// Shows nothing selected again (the work-tree row, or no selection, or the repository
     /// closed).
     pub fn clear(&mut self, cx: &mut Context<Self>) {
+        self.header = None;
+        self.committer_text = None;
         if self.shown.take().is_some() {
             cx.notify();
         }
@@ -146,7 +163,21 @@ impl CommitDetailsPanel {
 }
 
 impl Render for CommitDetailsPanel {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        idle_content()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The state is taken out for the call and put back: drawing reads it while building
+        // handlers that borrow the panel.
+        match (self.shown.take(), self.header.take()) {
+            (Some(shown), Some(header)) => {
+                let element = self.details_view(&shown, &header, window, cx);
+                self.shown = Some(shown);
+                self.header = Some(header);
+                element
+            }
+            (shown, header) => {
+                self.shown = shown;
+                self.header = header;
+                idle_content().into_any_element()
+            }
+        }
     }
 }

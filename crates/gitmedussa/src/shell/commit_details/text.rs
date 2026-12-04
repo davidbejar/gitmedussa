@@ -5,7 +5,7 @@ use super::format;
 use super::model::{Files, Part};
 use crate::graph::text::{avatar_color, initials, relative_date};
 use crate::graph::CommitSummary;
-use gitmedussa_core::CommitObject;
+use gitmedussa_core::{CommitObject, MessageEncoding};
 use gpui::SharedString;
 
 /// The strings of the top of the panel, from what the store knows.
@@ -105,8 +105,25 @@ pub fn files_heading(files: &Files) -> SharedString {
 /// The small note under the message when it is not exactly what the commit holds: it could not
 /// be read, it was cut, or some of it could not be decoded. `None` when the message is whole.
 pub fn message_note(commit: &Part<Box<CommitObject>>) -> Option<SharedString> {
-    let _ = commit;
-    None
+    match commit {
+        Part::Loading => None,
+        Part::Failed(_) => Some("The message could not be read.".into()),
+        Part::Ready(object) => match &object.encoding {
+            MessageEncoding::Other(name) if object.lossy => Some(
+                format!(
+                    "The message is in {name}, which is shown as UTF-8: some characters are wrong."
+                )
+                .into(),
+            ),
+            _ if object.truncated => {
+                Some("The message is long: only the start is shown (cut).".into())
+            }
+            _ if object.lossy => {
+                Some("Some characters of the message could not be decoded.".into())
+            }
+            _ => None,
+        },
+    }
 }
 
 #[cfg(test)]
