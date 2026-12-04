@@ -1252,4 +1252,27 @@ pub(crate) mod tests {
         // A few bytes per row, not a copy of the parents (20 bytes or more each).
         assert!(memory.encoded_rows < 20_000 * 6, "{memory:?}");
     }
+
+    #[test]
+    fn thousands_of_open_lines_fold_and_still_join_up() {
+        // 3,000 branch tips whose parents arrive only at the end, oldest first.
+        let mut history: Vec<(ObjectId, Vec<ObjectId>)> = (0..3000)
+            .map(|i| (oid(100_000 + i), vec![oid(i)]))
+            .collect();
+        history.extend((0..3000).rev().map(|i| (oid(i), vec![])));
+        for max_lane in [MAX_LANE, 1000] {
+            let mut layout = pushed(LaneLayout::new().with_max_lane(max_lane), &history);
+            assert_eq!(
+                layout.max_width(),
+                3000.min(u32::from(max_lane) + 1),
+                "{max_lane}"
+            );
+            check_layout(&mut layout).expect("the rows keep the contract");
+            let mut window = RowWindow::new();
+            layout.fill_window(2990..3010, &mut window);
+            assert!(window
+                .iter()
+                .all(|row| row.edges.iter().all(|e| e.to_lane <= max_lane)));
+        }
+    }
 }
