@@ -85,7 +85,9 @@ class PrepareDataset(unittest.TestCase):
     def test_the_generator_works_in_a_fresh_sibling_and_nothing_is_left_beside_the_dataset(self):
         self.run_script()
         self.assertEqual(os.listdir(os.path.dirname(self.dir)), ["synthetic-100k"])
-        self.assertNotIn(self.dir, self.calls()[0].split()[0])  # it did not write into the final folder
+        written = self.calls()[0].split()[0]  # the generator did not write into the final folder
+        self.assertNotEqual(written, self.dir)
+        self.assertTrue(written.startswith(self.dir + ".new-"))
 
     def test_a_dataset_with_the_expected_head_is_reused_without_calling_the_generator(self):
         _, first = self.run_script()
