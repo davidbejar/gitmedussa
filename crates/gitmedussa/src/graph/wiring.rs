@@ -3,7 +3,8 @@
 use super::session::{LoadStatus, Session};
 use super::view::{GraphEvent, GraphView};
 use crate::main_window::{main_window_options, MainView, OpenRequested, StartState};
-use gitmedussa_core::LoadOptions;
+use futures::channel::mpsc::UnboundedSender;
+use gitmedussa_core::{DetailsEvent, DetailsWorker, Git, LoadOptions};
 use gpui::{App, AppContext, Context, Entity, Focusable, Window, WindowHandle, WindowOptions};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -11,6 +12,10 @@ use std::rc::Rc;
 /// How a load is started for a folder. The application uses [`real_loader`]; tests inject one
 /// that returns a session fed by hand.
 pub type StartLoad = Rc<dyn Fn(&Path) -> Session>;
+
+/// How the details worker of a folder is made: given the folder and the sender that the worker's
+/// replies go to. The application uses [`real_details`]; tests inject one that sends by hand.
+pub type StartDetails = Rc<dyn Fn(&Path, UnboundedSender<DetailsEvent>) -> DetailsWorker>;
 
 /// Everything that belongs to the one repository the window has open, and nothing else: the
 /// window's single per-repository owner. [`MainView`] holds it from the moment a folder is opened
@@ -46,6 +51,17 @@ pub fn real_loader() -> StartLoad {
     Rc::new(|folder| Session::start(folder, LoadOptions::default()))
 }
 
+/// The details worker that reads the repository with the installed `git`.
+pub fn real_details() -> StartDetails {
+    Rc::new(|folder, replies| {
+        let folder = folder.to_path_buf();
+        DetailsWorker::new(
+            move || Git::start(None)?.open(&folder),
+            move |event| replies.unbounded_send(event).is_ok(),
+        )
+    })
+}
+
 /// Opens the main window showing `start`, with the graph view and the loader wired in.
 ///
 /// `first_load` is a load that was started before the window existed (the folder given on the
@@ -70,6 +86,19 @@ pub fn open_main_window_with_options(
     adjust: impl FnOnce(&mut WindowOptions, &App),
     cx: &mut App,
 ) -> WindowHandle<MainView> {
+    open_main_window_with_details(start, first_load, start_load, real_details(), adjust, cx)
+}
+
+/// [`open_main_window_with_options`], with the way the commit details are read given too.
+pub fn open_main_window_with_details(
+    start: StartState,
+    first_load: Option<Session>,
+    start_load: StartLoad,
+    start_details: StartDetails,
+    adjust: impl FnOnce(&mut WindowOptions, &App),
+    cx: &mut App,
+) -> WindowHandle<MainView> {
+    let _ = start_details;
     let mut options = main_window_options(cx);
     adjust(&mut options, cx);
     cx.open_window(options, |window, cx| {
