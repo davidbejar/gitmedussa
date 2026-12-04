@@ -17,7 +17,8 @@ pub struct ErrorText {
 pub const COMMIT_GRAPH_COMMAND: &str = "git commit-graph write --reachable";
 
 /// The text of the commit-graph hint, before the command.
-pub const COMMIT_GRAPH_HINT: &str = "This repository has no commit-graph file, so its history loads slower. \
+pub const COMMIT_GRAPH_HINT: &str =
+    "This repository has no commit-graph file, so its history loads slower. \
 To speed it up, run this command once in the repository folder:";
 
 /// The text of the message area for `error`. Every variant is matched by name, with no wildcard,
@@ -119,7 +120,11 @@ mod tests {
 
     #[test]
     fn a_failed_git_command_shows_what_git_said() {
-        let text = error_text(&Error::git_failed("git log", Some(128), "fatal: bad object"));
+        let text = error_text(&Error::git_failed(
+            "git log",
+            Some(128),
+            "fatal: bad object",
+        ));
         assert!(text.body.contains("git log"));
         assert!(text.body.contains("128"));
         assert!(text.body.contains("fatal: bad object"));

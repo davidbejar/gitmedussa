@@ -98,6 +98,11 @@ impl MainView {
         let _ = (path, cx);
     }
 
+    /// Removes the error, so the centre content shows again.
+    pub fn clear_error(&mut self, cx: &mut Context<Self>) {
+        let _ = cx;
+    }
+
     /// Shows `error` in place of the centre content.
     pub fn show_error(&mut self, error: Error, cx: &mut Context<Self>) {
         let _ = (error, cx);
