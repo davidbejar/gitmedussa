@@ -84,3 +84,8 @@ pub fn whole_load(total: u32, per_batch: u32, work_tree: bool) -> Vec<LoadEvent<
     events.push(LoadEvent::Finished { total });
     events
 }
+
+/// Leaks a string so that it can be used as a debug selector (`debug_bounds` wants `'static`).
+pub fn leak(text: String) -> &'static str {
+    Box::leak(text.into_boxed_str())
+}
