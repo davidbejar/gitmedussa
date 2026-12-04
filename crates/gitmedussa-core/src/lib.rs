@@ -5,6 +5,7 @@
 pub mod commit;
 pub mod error;
 pub mod event;
+pub mod git;
 pub mod graph;
 pub mod layout;
 pub mod oid;
@@ -14,6 +15,9 @@ pub mod version;
 pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
 pub use error::{Error, Result, UnsupportedReason};
 pub use event::LoadEvent;
+pub use git::{
+    find_git, CommitGraph, Git, GitCancel, GitCommand, GitStream, Repository, MINIMUM_GIT_VERSION,
+};
 pub use graph::{ColorIndex, Edge, EdgeKind, GraphLayout, GraphRow, RowWindow, MAX_LANE};
 pub use layout::{check_layout, check_window, LaneLayout, LayoutViolation, LANE_COLORS};
 pub use oid::{Hex, ObjectId, ParseObjectIdError};

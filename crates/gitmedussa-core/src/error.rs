@@ -33,6 +33,13 @@ pub enum Error {
         /// The folder that was tried.
         path: PathBuf,
     },
+    /// Git refuses to open the repository because it belongs to another user and is not listed
+    /// in the user's `safe.directory` setting (Git's "dubious ownership" check). Built by the Git
+    /// engine when it opens a repository.
+    DubiousOwnership {
+        /// The repository folder as Git names it, ready to be added to `safe.directory`.
+        path: PathBuf,
+    },
     /// A `git` command ran and failed.
     GitFailed {
         /// The command in words, for example `git log`.
@@ -136,6 +143,12 @@ impl fmt::Display for Error {
                 "\"{}\" is not a Git repository. Choose the folder of a Git repository.",
                 path.display()
             ),
+            Error::DubiousOwnership { path } => write!(
+                f,
+                "Git refuses to open \"{p}\" because the folder belongs to another user. If you \
+                 trust it, run: git config --global --add safe.directory \"{p}\"",
+                p = path.display()
+            ),
             Error::GitFailed {
                 command,
                 exit_code,
@@ -199,6 +212,19 @@ mod tests {
         assert_eq!(
             e.to_string(),
             "\"notes\" is not a Git repository. Choose the folder of a Git repository."
+        );
+    }
+
+    #[test]
+    fn dubious_ownership_names_the_folder_and_the_command_that_trusts_it() {
+        let e = Error::DubiousOwnership {
+            path: PathBuf::from("/Volumes/usb/project"),
+        };
+        assert_eq!(
+            e.to_string(),
+            "Git refuses to open \"/Volumes/usb/project\" because the folder belongs to another \
+             user. If you trust it, run: git config --global --add safe.directory \
+             \"/Volumes/usb/project\""
         );
     }
 

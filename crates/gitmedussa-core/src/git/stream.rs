@@ -1,0 +1,337 @@
+//! A running `git` whose stdout is read as it arrives.
+
+use std::io::{self, Read};
+use std::process::{Child, ChildStdout, Command, ExitStatus};
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use crate::error::{Error, Result};
+use crate::git::tree::ProcessTree;
+
+/// How much of stderr is kept for the error message. The rest is read and thrown away, so a
+/// `git` that writes megabytes there neither blocks nor fills memory.
+const STDERR_KEEP_BYTES: usize = 16 * 1024;
+
+/// How long [`GitStream::finish`] waits for the stderr reader after `git` has exited. Only a
+/// process that `git` started and that still holds stderr open can make it wait that long.
+const STDERR_WAIT: Duration = Duration::from_secs(2);
+
+/// Stack of the stderr reader thread: it only copies bytes.
+const STDERR_THREAD_STACK: usize = 64 * 1024;
+
+/// The child and its group, shared by the stream and its cancellers. The lock is never held
+/// while waiting, only for a `try_wait` or a kill, so a cancel never waits behind a reader.
+struct Shared {
+    state: Mutex<State>,
+}
+
+struct State {
+    child: Child,
+    tree: ProcessTree,
+    /// Set once the child has been reaped; after that its pid and group are never signalled.
+    exit: Option<ExitStatus>,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        // A panic while holding this lock leaves nothing half-done worth refusing.
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Kills the whole group if the child has not been reaped yet.
+    fn kill(&self) {
+        let mut state = self.lock();
+        if state.exit.is_none() {
+            state.tree.kill();
+            let _ = state.child.kill();
+        }
+    }
+}
+
+/// A running `git` whose stdout is read through [`Read`], made by
+/// [`GitCommand::stream`](crate::GitCommand::stream).
+///
+/// - **Reading.** Read in large blocks (for example through a 64 KiB `BufReader`) on the
+///   caller's own thread; reads block until `git` writes. Stderr is collected on a small thread
+///   of its own (the first 16 KiB are kept, the rest is drained), so a full stderr pipe never
+///   stalls `git`.
+/// - **Finishing.** After the last byte, call [`GitStream::finish`]: it reaps `git` and turns a
+///   non-zero exit into [`Error::GitFailed`]. Finishing early closes our end of stdout first, so
+///   a `git` still writing stops with a broken pipe instead of blocking.
+/// - **Stopping.** Dropping the stream without finishing kills `git` and everything it started
+///   (see `tree.rs`) and reaps it: no zombie and no orphan. To stop a read that is blocked on
+///   another thread (the loader waits half a second for the first line without a commit-graph),
+///   call [`GitCancel::cancel`] from a [`GitStream::canceller`]: the blocked read then returns
+///   end of file and the stream's owner drops or finishes it.
+///
+/// Git's own output buffering decides when bytes arrive: by default `git log` flushes after every
+/// commit when stdout is a pipe; `GIT_FLUSH=0` (through [`GitCommand::env`](crate::GitCommand::env))
+/// makes it write in larger blocks, as the `git-cost` spike measured.
+pub struct GitStream {
+    label: String,
+    stdout: Option<ChildStdout>,
+    shared: Arc<Shared>,
+    stderr: Option<Receiver<Vec<u8>>>,
+    finished: bool,
+}
+
+/// Stops a [`GitStream`] from any thread. Cheap to clone; `Send` and `Sync`.
+#[derive(Clone)]
+pub struct GitCancel {
+    shared: Arc<Shared>,
+}
+
+impl GitCancel {
+    /// Kills `git` and everything it started, unless it has already been reaped. Returns at once;
+    /// the stream's reads then reach end of file and its owner reaps `git` by finishing or
+    /// dropping the stream. Calling it again, or after the end, does nothing.
+    pub fn cancel(&self) {
+        self.shared.kill();
+    }
+}
+
+impl std::fmt::Debug for GitCancel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("GitCancel")
+    }
+}
+
+impl GitStream {
+    /// Starts `cmd` (already set up with piped stdout and stderr). On failure, the label and the
+    /// system error come back for the caller to map.
+    pub(crate) fn spawn(
+        mut cmd: Command,
+        label: String,
+    ) -> std::result::Result<GitStream, (String, io::Error)> {
+        let mut tree = ProcessTree::prepare(&mut cmd);
+        let mut child = match cmd.spawn() {
+            Ok(child) => child,
+            Err(e) => return Err((label, e)),
+        };
+        tree.adopt(&child);
+        let stdout = child.stdout.take();
+        let stderr_pipe = child.stderr.take();
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State {
+                child,
+                tree,
+                exit: None,
+            }),
+        });
+        let (tx, rx) = mpsc::sync_channel(1);
+        let started = std::thread::Builder::new()
+            .name("git-stderr".into())
+            .stack_size(STDERR_THREAD_STACK)
+            .spawn(move || {
+                let kept = stderr_pipe.map(collect_stderr).unwrap_or_default();
+                let _ = tx.send(kept); // the stream may be gone: nobody to tell
+            });
+        let stream = GitStream {
+            label,
+            stdout,
+            shared,
+            stderr: Some(rx),
+            finished: false,
+        };
+        match started {
+            Ok(_) => Ok(stream),
+            Err(e) => {
+                let label = stream.label.clone();
+                drop(stream); // kills and reaps the child
+                Err((label, e))
+            }
+        }
+    }
+
+    /// The command in words, for example `git log`.
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    /// A handle that stops this run from another thread.
+    pub fn canceller(&self) -> GitCancel {
+        GitCancel {
+            shared: Arc::clone(&self.shared),
+        }
+    }
+
+    /// Ends the run: closes our end of stdout, waits for `git` to exit and reaps it, and reports
+    /// how it ended. `Ok` for exit code 0; otherwise [`Error::GitFailed`] with the exit code
+    /// (`None` on macOS when it was killed by a signal, after [`GitCancel::cancel`] for example;
+    /// on Windows a cancelled run exits with code 1) and a short excerpt of stderr. A cancel
+    /// cannot be told from a failure by the error alone: the caller that cancelled knows it did.
+    pub fn finish(mut self) -> Result<()> {
+        self.finished = true;
+        drop(self.stdout.take());
+        let status = self.wait()?;
+        if status.success() {
+            return Ok(());
+        }
+        let stderr = self.take_stderr();
+        Err(Error::git_failed(
+            self.label.as_str(),
+            status.code(),
+            &stderr_excerpt(&stderr),
+        ))
+    }
+
+    /// Like [`GitStream::finish`], but hands back the exit status and the kept stderr (up to
+    /// 16 KiB) instead of an error, for a caller that recognises particular failures.
+    pub(crate) fn finish_with_stderr(mut self) -> Result<(ExitStatus, Vec<u8>)> {
+        self.finished = true;
+        drop(self.stdout.take());
+        let status = self.wait()?;
+        Ok((status, self.take_stderr()))
+    }
+
+    /// What the stderr thread kept; empty if it does not report in time.
+    fn take_stderr(&mut self) -> Vec<u8> {
+        self.stderr
+            .take()
+            .and_then(|rx| rx.recv_timeout(STDERR_WAIT).ok())
+            .unwrap_or_default()
+    }
+
+    /// Waits for the child and reaps it. While a [`GitCancel`] exists the lock is not held
+    /// during the wait (it polls, so a cancel can still get in); without one, nobody else can
+    /// reach the child, so it blocks in `wait` and returns the moment `git` exits.
+    fn wait(&self) -> Result<ExitStatus> {
+        if Arc::strong_count(&self.shared) == 1 {
+            let mut state = self.shared.lock();
+            if let Some(status) = state.exit {
+                return Ok(status);
+            }
+            let status = state
+                .child
+                .wait()
+                .map_err(|e| Error::git_io(self.label.as_str(), &e))?;
+            state.exit = Some(status);
+            return Ok(status);
+        }
+        let mut pause = Duration::from_millis(1);
+        loop {
+            {
+                let mut state = self.shared.lock();
+                if let Some(status) = state.exit {
+                    return Ok(status);
+                }
+                match state.child.try_wait() {
+                    Ok(Some(status)) => {
+                        state.exit = Some(status);
+                        return Ok(status);
+                    }
+                    Ok(None) => {}
+                    Err(e) => return Err(Error::git_io(self.label.as_str(), &e)),
+                }
+            }
+            std::thread::sleep(pause);
+            pause = (pause * 2).min(Duration::from_millis(20));
+        }
+    }
+}
+
+impl Read for GitStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match &mut self.stdout {
+            Some(stdout) => stdout.read(buf),
+            None => Ok(0),
+        }
+    }
+}
+
+impl Drop for GitStream {
+    fn drop(&mut self) {
+        if self.finished {
+            return;
+        }
+        drop(self.stdout.take());
+        let mut state = self.shared.lock();
+        if state.exit.is_none() {
+            state.tree.kill();
+            let _ = state.child.kill();
+            if let Ok(status) = state.child.wait() {
+                state.exit = Some(status);
+            }
+        }
+        // The stderr thread is not joined: it ends by itself when the last writer is gone.
+    }
+}
+
+impl std::fmt::Debug for GitStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitStream")
+            .field("label", &self.label)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Reads stderr to the end, keeping only the first [`STDERR_KEEP_BYTES`].
+fn collect_stderr(mut pipe: impl Read) -> Vec<u8> {
+    let mut kept = Vec::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        match pipe.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                let room = STDERR_KEEP_BYTES - kept.len();
+                kept.extend_from_slice(&buf[..n.min(room)]);
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    kept
+}
+
+/// The part of stderr worth showing: from Git's first `fatal:` or `error:` line on, when there is
+/// one (warnings and hints come before it), else all of it. [`Error::git_failed`] then trims and
+/// cuts it.
+pub(crate) fn stderr_excerpt(stderr: &[u8]) -> String {
+    let text = String::from_utf8_lossy(stderr);
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        if line.starts_with("fatal: ") || line.starts_with("error: ") {
+            return text[offset..].to_string();
+        }
+        offset += line.len();
+    }
+    text.into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_excerpt_starts_at_the_first_fatal_line() {
+        let stderr = b"warning: a\nhint: b\nfatal: bad object HEAD\nmore\n";
+        assert_eq!(stderr_excerpt(stderr), "fatal: bad object HEAD\nmore\n");
+    }
+
+    #[test]
+    fn the_excerpt_starts_at_the_first_error_line() {
+        assert_eq!(stderr_excerpt(b"hint: x\nerror: y\n"), "error: y\n");
+    }
+
+    #[test]
+    fn without_a_fatal_line_the_excerpt_is_everything() {
+        assert_eq!(stderr_excerpt(b"something odd\n"), "something odd\n");
+    }
+
+    #[test]
+    fn stderr_is_drained_but_only_the_head_is_kept() {
+        let big = vec![b'x'; 5 * 1024 * 1024];
+        let kept = collect_stderr(&big[..]);
+        assert_eq!(kept.len(), STDERR_KEEP_BYTES);
+    }
+
+    #[test]
+    fn streams_and_cancellers_cross_threads() {
+        fn assert_send<T: Send>() {}
+        fn assert_sync<T: Sync>() {}
+        assert_send::<GitStream>();
+        assert_send::<GitCancel>();
+        assert_sync::<GitCancel>();
+    }
+}
