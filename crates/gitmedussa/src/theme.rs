@@ -51,3 +51,47 @@ colours! {
 
 /// How dim a control is that does not work yet (the mockup's disabled buttons use 0.42).
 pub const DISABLED_OPACITY: f32 = 0.42;
+
+/// The eight lane colours of the commit graph, from the mockup, by colour index.
+pub const LANE_PALETTE: [u32; 8] = [
+    0x2bc4e0, 0x4c8dff, 0xa56bff, 0xf062b5, 0xff5d5d, 0xff9a3d, 0xf2c94c, 0x4cd964,
+];
+
+/// The colour of lane colour index `index` as the layout gives it: reduced modulo the palette.
+pub fn lane_color(index: u8) -> Rgba {
+    rgb(LANE_PALETTE[usize::from(index) % LANE_PALETTE.len()])
+}
+
+/// The monospace family of the system (SHA columns, commands).
+#[cfg(target_os = "macos")]
+pub const MONO: &str = "Menlo";
+/// The monospace family of the system (SHA columns, commands).
+#[cfg(not(target_os = "macos"))]
+pub const MONO: &str = "Consolas";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gitmedussa_core::LANE_COLORS;
+
+    #[test]
+    fn the_palette_has_a_colour_for_every_lane_colour_the_layout_uses() {
+        assert!(LANE_PALETTE.len() >= usize::from(LANE_COLORS));
+    }
+
+    #[test]
+    fn a_lane_colour_index_picks_the_palette_entry_and_wraps_around() {
+        assert_eq!(lane_color(0), rgb(0x2bc4e0));
+        assert_eq!(lane_color(7), rgb(0x4cd964));
+        assert_eq!(lane_color(8), lane_color(0));
+        assert_eq!(lane_color(255), lane_color(255 % 8));
+    }
+
+    #[test]
+    fn the_eight_lane_colours_differ() {
+        let mut seen = std::collections::HashSet::new();
+        for i in 0..8 {
+            assert!(seen.insert(LANE_PALETTE[i]));
+        }
+    }
+}
