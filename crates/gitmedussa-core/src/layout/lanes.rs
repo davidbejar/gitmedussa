@@ -607,4 +607,119 @@ pub(crate) mod tests {
         let rendered: Vec<String> = window.iter().map(|r| render(&r)).collect();
         assert_eq!(rendered, ["* ^0 v0"; 3]);
     }
+
+    #[test]
+    fn a_branch_and_its_merge() {
+        // 5 merges feature 3 into main 4; both forked from 1.
+        assert_eq!(
+            lay_out(&[(5, &[4, 3]), (3, &[2]), (4, &[1]), (2, &[1]), (1, &[])]),
+            ["M v0 v1", "|* ^1 v1", "*| ^0 v0", "|* ^1 v1", "* ^0 ^1"]
+        );
+    }
+
+    #[test]
+    fn two_branches_interleaved_by_date_keep_their_lanes() {
+        assert_eq!(
+            lay_out(&[
+                (13, &[12]),
+                (22, &[21]),
+                (12, &[11]),
+                (21, &[11]),
+                (11, &[10]),
+                (10, &[]),
+            ]),
+            [
+                "* v0",
+                "|* v1",
+                "*| ^0 v0",
+                "|* ^1 v1",
+                "* ^0 ^1 v0",
+                "* ^0"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_lane_freed_by_an_ended_branch_is_reused() {
+        assert_eq!(
+            lay_out(&[(30, &[10]), (31, &[10]), (10, &[9]), (32, &[9]), (9, &[])]),
+            ["* v0", "|* v1", "* ^0 ^1 v0", "|* v1", "* ^0 ^1"]
+        );
+    }
+
+    #[test]
+    fn a_lane_freed_at_a_node_is_not_reused_by_a_line_leaving_that_node() {
+        assert_eq!(
+            lay_out(&[(30, &[10]), (31, &[10]), (10, &[9, 8]), (8, &[9]), (9, &[])]),
+            ["* v0", "|* v1", "M ^0 ^1 v0 v2", "| * ^2 v2", "* ^0 ^2"]
+        );
+    }
+
+    #[test]
+    fn an_octopus_merge_opens_one_lane_per_extra_parent() {
+        assert_eq!(
+            lay_out(&[
+                (50, &[40, 41, 42, 43]),
+                (41, &[40]),
+                (42, &[40]),
+                (43, &[40]),
+                (40, &[]),
+            ]),
+            [
+                "M v0 v1 v2 v3",
+                "|*|| ^1 v1",
+                "||*| ^2 v2",
+                "|||* ^3 v3",
+                "* ^0 ^1 ^2 ^3"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_merge_line_joins_a_lane_already_waiting_for_that_parent() {
+        assert_eq!(
+            lay_out(&[(60, &[51]), (61, &[52, 51]), (51, &[52]), (52, &[])]),
+            ["* v0", "|M v1 v0", "*| ^0 v0", "* ^0 ^1"]
+        );
+    }
+
+    #[test]
+    fn the_node_takes_the_lane_of_its_own_branch_rather_than_a_merge_line() {
+        // 61 is reached by 70's merge line (lane 1) and by its own branch tip 62 (lane 2).
+        assert_eq!(
+            lay_out(&[(70, &[60, 61]), (62, &[61]), (61, &[60]), (60, &[])]),
+            ["M v0 v1", "||* v2", "| * ^2 ^1 v2", "* ^0 ^2"]
+        );
+    }
+
+    #[test]
+    fn a_merge_line_opens_in_the_free_lane_it_crosses_fewest_lines_to_reach() {
+        let rows = lay_out(&[
+            (100, &[90]),
+            (101, &[91]),
+            (102, &[92]),
+            (103, &[93]),
+            (104, &[94]),
+            (91, &[]),
+            // From lane 4: the hole in lane 1 is two lines away, a new lane 5 none.
+            (94, &[97, 98]),
+            // From lane 3: lane 1 is one line away, the first free lane on the right (6) two.
+            (93, &[95, 96]),
+        ]);
+        assert_eq!(rows[5], "|*||| ^1");
+        assert_eq!(rows[6], "| ||M ^4 v4 v5");
+        assert_eq!(rows[7], "| |M|| ^3 v3 v1");
+        // On equal distance the line goes left: the holes in lanes 1 and 3 are both next to 2.
+        let rows = lay_out(&[
+            (100, &[90]),
+            (101, &[91]),
+            (102, &[92]),
+            (103, &[93]),
+            (104, &[94]),
+            (91, &[]),
+            (93, &[]),
+            (92, &[95, 96]),
+        ]);
+        assert_eq!(rows[7], "| M | ^2 v2 v1");
+    }
 }
