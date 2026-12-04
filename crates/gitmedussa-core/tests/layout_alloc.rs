@@ -1,48 +1,13 @@
 //! The lane layout allocates nothing per commit in the steady state and nothing per window once
-//! warm. One test only in this binary, so no other test thread allocates while it counts.
-//!
-//! Counting needs a global allocator, and `GlobalAlloc` is an unsafe trait: this file is the one
-//! place with `unsafe` in the crate, test code only, and it only forwards to the system
-//! allocator.
+//! warm. The allocator (`counting/mod.rs`) counts per thread, so the test harness and any other
+//! test cannot add to the count.
 mod common;
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering};
+mod counting;
 
 use common::{generate, push_all, Rng, Shape};
+use counting::allocations;
 use gitmedussa_core::{GraphLayout, LaneLayout, RowWindow};
-
-struct Counting;
-
-static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
-
-// SAFETY: every call is forwarded unchanged to the system allocator, which upholds the
-// `GlobalAlloc` contract; the counter has no effect on the memory handed out.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
-        // SAFETY: same contract as the caller's.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: `ptr` came from `System.alloc` above with this layout.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
-        // SAFETY: `ptr` came from this allocator with `layout`; same contract as the caller's.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
-
-#[global_allocator]
-static GLOBAL: Counting = Counting;
-
-fn allocations() -> usize {
-    ALLOCATIONS.load(Ordering::Relaxed)
-}
 
 #[test]
 fn pushing_and_window_fills_do_not_allocate_per_commit_or_per_frame() {
