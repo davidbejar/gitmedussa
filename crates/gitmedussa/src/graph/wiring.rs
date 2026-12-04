@@ -1,16 +1,26 @@
 //! Puts the graph view into the main window and connects the commit loader to it.
 
 use super::session::{LoadStatus, Session};
-use super::view::{GraphEvent, GraphView};
+use super::summary::CommitSummary;
+use super::view::{unix_now, GraphEvent, GraphView, Selection, SelectionChanged};
 use crate::main_window::{main_window_options, MainView, OpenRequested, StartState};
-use gitmedussa_core::LoadOptions;
-use gpui::{App, AppContext, Context, Entity, Focusable, Window, WindowHandle, WindowOptions};
+use crate::shell::commit_details::{CommitDetailsPanel, PanelPressed, ParentSelected};
+use futures::channel::mpsc::UnboundedSender;
+use futures::StreamExt;
+use gitmedussa_core::{DetailsEvent, DetailsRequest, DetailsWorker, Git, LoadOptions};
+use gpui::{
+    App, AppContext, Context, Entity, Focusable, Task, Window, WindowHandle, WindowOptions,
+};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 /// How a load is started for a folder. The application uses [`real_loader`]; tests inject one
 /// that returns a session fed by hand.
 pub type StartLoad = Rc<dyn Fn(&Path) -> Session>;
+
+/// How the details worker of a folder is made: given the folder and the sender that the worker's
+/// replies go to. The application uses [`real_details`]; tests inject one that sends by hand.
+pub type StartDetails = Rc<dyn Fn(&Path, UnboundedSender<DetailsEvent>) -> DetailsWorker>;
 
 /// Everything that belongs to the one repository the window has open, and nothing else: the
 /// window's single per-repository owner. [`MainView`] holds it from the moment a folder is opened
@@ -26,6 +36,20 @@ pub(crate) struct RepositoryScope {
     path: PathBuf,
     /// The window's graph view, which owns the commit loader's session while the scope lives.
     graph: Entity<GraphView>,
+    /// The commit details worker of the repository and the task that carries its replies to the
+    /// window's details panel.
+    /// `None` when the window was opened without a details worker (the tests of the graph).
+    details: Option<DetailsScope>,
+}
+
+/// The per-repository part of the commit details: the worker (its thread starts with the first
+/// request and ends when it is dropped, without blocking) and the foreground task that applies
+/// its replies to the panel. Dropping the task drops the receiver, so what the worker still sends
+/// goes nowhere and the worker's sink tells it to stop.
+struct DetailsScope {
+    worker: DetailsWorker,
+    panel: Entity<CommitDetailsPanel>,
+    _replies: Task<()>,
 }
 
 impl RepositoryScope {
@@ -38,6 +62,10 @@ impl RepositoryScope {
     /// graph view's state. Nothing the old loader still sends is applied afterwards.
     pub(crate) fn close(self, cx: &mut App) {
         self.graph.update(cx, |graph, cx| graph.stop(cx));
+        if let Some(details) = &self.details {
+            details.panel.update(cx, |panel, cx| panel.clear(cx));
+        }
+        // The worker and the task are dropped with `self`.
     }
 }
 
@@ -46,7 +74,21 @@ pub fn real_loader() -> StartLoad {
     Rc::new(|folder| Session::start(folder, LoadOptions::default()))
 }
 
-/// Opens the main window showing `start`, with the graph view and the loader wired in.
+/// The details worker that reads the repository with the installed `git`.
+pub fn real_details() -> StartDetails {
+    Rc::new(|folder, replies| {
+        let folder = folder.to_path_buf();
+        DetailsWorker::new(
+            move || Git::start(None)?.open(&folder),
+            move |event| replies.unbounded_send(event).is_ok(),
+        )
+    })
+}
+
+/// Opens the main window showing `start`, with the graph view and the loader wired in, and no
+/// commit details worker: selecting a commit leaves the right panel as it is. (The application
+/// opens its window with [`open_main_window_with_options`], which has the real worker; tests that
+/// need details use [`open_main_window_with_details`].)
 ///
 /// `first_load` is a load that was started before the window existed (the folder given on the
 /// command line): the very first frame already shows what it has produced so far. Later folders
@@ -57,7 +99,7 @@ pub fn open_main_window_with_loader(
     start_load: StartLoad,
     cx: &mut App,
 ) -> WindowHandle<MainView> {
-    open_main_window_with_options(start, first_load, start_load, |_, _| {}, cx)
+    open_window(start, first_load, start_load, None, |_, _| {}, cx)
 }
 
 /// [`open_main_window_with_loader`], where `adjust` may change the window options
@@ -70,13 +112,58 @@ pub fn open_main_window_with_options(
     adjust: impl FnOnce(&mut WindowOptions, &App),
     cx: &mut App,
 ) -> WindowHandle<MainView> {
+    open_window(
+        start,
+        first_load,
+        start_load,
+        Some(real_details()),
+        adjust,
+        cx,
+    )
+}
+
+/// [`open_main_window_with_options`], with the way the commit details are read given too.
+pub fn open_main_window_with_details(
+    start: StartState,
+    first_load: Option<Session>,
+    start_load: StartLoad,
+    start_details: StartDetails,
+    adjust: impl FnOnce(&mut WindowOptions, &App),
+    cx: &mut App,
+) -> WindowHandle<MainView> {
+    open_window(
+        start,
+        first_load,
+        start_load,
+        Some(start_details),
+        adjust,
+        cx,
+    )
+}
+
+fn open_window(
+    start: StartState,
+    first_load: Option<Session>,
+    start_load: StartLoad,
+    start_details: Option<StartDetails>,
+    adjust: impl FnOnce(&mut WindowOptions, &App),
+    cx: &mut App,
+) -> WindowHandle<MainView> {
     let mut options = main_window_options(cx);
     adjust(&mut options, cx);
     cx.open_window(options, |window, cx| {
         let main = cx.new(|cx| MainView::new(start, cx));
         let graph = cx.new(GraphView::new);
         main.update(cx, |main, cx| {
-            attach(main, graph, first_load, start_load, window, cx)
+            attach(
+                main,
+                graph,
+                first_load,
+                start_load,
+                start_details,
+                window,
+                cx,
+            )
         });
         main
     })
@@ -90,40 +177,145 @@ fn attach(
     graph: Entity<GraphView>,
     first_load: Option<Session>,
     start_load: StartLoad,
+    start_details: Option<StartDetails>,
     window: &mut Window,
     cx: &mut Context<MainView>,
 ) {
     main.set_graph(graph.clone());
+    connect_details(main, &graph, window, cx);
     let graph_for_scope = graph.clone();
     cx.subscribe(&graph, |main, graph, _: &GraphEvent, cx| {
         sync(main, &graph, cx)
     })
     .detach();
     let graph_for_opens = graph.clone();
+    let start_details_first = start_details.clone();
     cx.subscribe_in(
         &cx.entity(),
         window,
         move |main, _, request: &OpenRequested, window, cx| {
             let session = start_load(&request.0);
-            main.set_scope(open_scope(&request.0, &graph_for_opens));
+            let scope = open_scope(&request.0, &graph_for_opens, &start_details, main, cx);
+            main.set_scope(scope);
             show_load(main, &graph_for_opens, session, window, cx);
         },
     )
     .detach();
     if let Some(session) = first_load {
-        if let Some(path) = main.repository_path() {
-            main.set_scope(open_scope(path, &graph_for_scope));
+        if let Some(path) = main.repository_path().map(Path::to_path_buf) {
+            let scope = open_scope(&path, &graph_for_scope, &start_details_first, main, cx);
+            main.set_scope(scope);
         }
         show_load(main, &graph, session, window, cx);
     }
 }
 
-/// The owner of the repository at `path`, whose loader runs in `graph`.
-fn open_scope(path: &Path, graph: &Entity<GraphView>) -> RepositoryScope {
+/// The owner of the repository at `path`, whose loader runs in `graph`, with a details worker
+/// made by `start_details` whose replies go to the window's details panel.
+fn open_scope(
+    path: &Path,
+    graph: &Entity<GraphView>,
+    start_details: &Option<StartDetails>,
+    main: &MainView,
+    cx: &mut Context<MainView>,
+) -> RepositoryScope {
+    let details = start_details.as_ref().map(|start_details| {
+        let panel = main.details();
+        let (replies, mut inbox) = futures::channel::mpsc::unbounded();
+        let worker = start_details(path, replies);
+        let weak = panel.downgrade();
+        let task = cx.spawn(async move |_, cx| {
+            while let Some(event) = inbox.next().await {
+                if weak.update(cx, |panel, cx| panel.apply(event, cx)).is_err() {
+                    break;
+                }
+            }
+        });
+        DetailsScope {
+            worker,
+            panel,
+            _replies: task,
+        }
+    });
     RepositoryScope {
         path: path.to_path_buf(),
         graph: graph.clone(),
+        details,
     }
+}
+
+/// Connects the graph's selection to the details panel, and what the user does in the panel back
+/// to the graph.
+fn connect_details(
+    main: &mut MainView,
+    graph: &Entity<GraphView>,
+    window: &mut Window,
+    cx: &mut Context<MainView>,
+) {
+    let panel = main.details();
+    cx.subscribe(graph, |main, graph, event: &SelectionChanged, cx| {
+        let Some(details) = main.scope().and_then(|scope| scope.details.as_ref()) else {
+            return;
+        };
+        let summary = match event.0 {
+            Some(Selection::Commit(row)) => graph.update(cx, |graph, _| graph.commit_summary(row)),
+            _ => None,
+        };
+        match summary {
+            Some(summary) => {
+                let generation = details.worker.request(DetailsRequest {
+                    commit: summary.id,
+                    first_parent: summary.parents.first().map(|parent| parent.id),
+                });
+                details.panel.update(cx, |panel, cx| {
+                    panel.show(summary, generation, unix_now(), cx)
+                });
+            }
+            None => {
+                details.worker.supersede();
+                details.panel.update(cx, |panel, cx| panel.clear(cx));
+            }
+        }
+    })
+    .detach();
+    // A parent that was not loaded when the commit was selected may be by now.
+    let watched = graph.clone();
+    cx.subscribe(graph, move |main, _, _: &GraphEvent, cx| {
+        let panel = main.details();
+        let Some(mut summary) = panel
+            .read(cx)
+            .shown()
+            .map(|shown| shown.summary.clone())
+            .filter(CommitSummary::has_unresolved_parent)
+        else {
+            return;
+        };
+        if watched.read(cx).resolve_parents(&mut summary) {
+            panel.update(cx, |panel, cx| {
+                panel.update_parents(|shown| (*shown = summary, true).1, cx)
+            });
+        }
+    })
+    .detach();
+    let jump_graph = graph.clone();
+    cx.subscribe_in(
+        &panel,
+        window,
+        move |_, _, event: &ParentSelected, window, cx| {
+            jump_graph.update(cx, |graph, cx| {
+                graph.select_commit_row(event.row, window, cx)
+            });
+        },
+    )
+    .detach();
+    // A click anywhere in the panel takes the keys from the graph; the arrow keys must go on from
+    // the selected commit, so the graph gets them back.
+    let focus_graph = graph.clone();
+    cx.subscribe_in(&panel, window, move |_, _, _: &PanelPressed, window, cx| {
+        let focus = focus_graph.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+    })
+    .detach();
 }
 
 /// Starts showing `session` in `graph`, puts the graph in the centre slot and brings the status

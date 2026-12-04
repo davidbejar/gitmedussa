@@ -22,12 +22,20 @@ pub use diff::{
     HEADER_H, HUNK_GAP, LINE_H, MAX_LINE_BYTES, NO_NEWLINE_MARKER, TAB_WIDTH,
 };
 pub use graph::{
-    bind_keys as bind_graph_keys, open_main_window_with_loader, open_main_window_with_options,
-    real_loader, GraphEvent, GraphView, LoadStatus, PaintedRows, Selection, Session, StartLoad,
+    bind_keys as bind_graph_keys, open_main_window_with_details, open_main_window_with_loader,
+    open_main_window_with_options, real_details, real_loader, CommitSummary, GraphEvent, GraphView,
+    LoadStatus, PaintedRows, ParentLink, Selection, SelectionChanged, Session, StartDetails,
+    StartLoad,
 };
 pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
     open_main_window, CloseRepository, MainView, OpenRepository, OpenRequested, Quit, StartState,
+};
+pub use shell::commit_details::{
+    format as details_format,
+    model::{Counts, Files, Part, Shown},
+    text::{counts_text, files_heading, CountsText, HeaderText},
+    CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected, PanelPressed, ParentSelected,
 };
 
 /// Runs the application for the command line `args` (without the program name) and returns the

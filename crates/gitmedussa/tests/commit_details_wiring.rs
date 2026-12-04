@@ -1,0 +1,407 @@
+//! The commit details panel in the main window: selecting in the graph fills it through the
+//! per-repository worker, and what the user does in it comes back to the graph. The worker is
+//! replaced by a hand: the test keeps the sender the replies go to.
+
+mod common;
+
+use common::*;
+use futures::channel::mpsc::UnboundedSender;
+use gitmedussa::{
+    open_main_window_with_details, CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected,
+    GraphView, MainView, Selection, Session, StartDetails, StartState,
+};
+use gitmedussa_core::{
+    changed_files_from_output, CommitBatch, CommitBatchBuilder, CommitGraph, CommitObject,
+    DetailsEvent, DetailsReply, DetailsWorker, Error, FileListing, LoadEvent,
+};
+use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+type LoadTx = UnboundedSender<LoadEvent<CommitBatch>>;
+type ReplyTx = UnboundedSender<DetailsEvent>;
+
+struct Rig {
+    main: Entity<MainView>,
+    graph: Entity<GraphView>,
+    panel: Entity<CommitDetailsPanel>,
+    /// The sender of the replies of the worker of the open repository, once it was made.
+    replies: Rc<RefCell<Vec<ReplyTx>>>,
+    loads: LoadTx,
+}
+
+fn open(
+    cx: &mut TestAppContext,
+    events: Vec<LoadEvent<CommitBatch>>,
+) -> (Rig, &mut VisualTestContext) {
+    cx.update(gitmedussa::bind_graph_keys);
+    let (tx, session) = Session::injected();
+    for event in events {
+        tx.unbounded_send(event).unwrap();
+    }
+    let replies: Rc<RefCell<Vec<ReplyTx>>> = Rc::default();
+    let made = Rc::clone(&replies);
+    let start_details: StartDetails = Rc::new(move |_, sender| {
+        made.borrow_mut().push(sender);
+        // A worker that cannot open anything: the test sends the replies itself.
+        DetailsWorker::new(
+            || Err(Error::malformed_output("test", "no repository")),
+            |_| true,
+        )
+    });
+    let window = cx.update(|cx| {
+        open_main_window_with_details(
+            StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
+            Some(session),
+            Rc::new(|_| Session::injected().1),
+            start_details,
+            |_, _| {},
+            cx,
+        )
+    });
+    let main: Entity<MainView> = window.root(cx).expect("the window is open");
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    cx.run_until_parked();
+    let (graph, panel) = main.read_with(cx, |m, _| (m.graph().unwrap(), m.details()));
+    (
+        Rig {
+            main,
+            graph,
+            panel,
+            replies,
+            loads: tx,
+        },
+        cx,
+    )
+}
+
+fn chain(commits: u32, total: u32) -> Vec<LoadEvent<CommitBatch>> {
+    let mut builder = CommitBatchBuilder::new();
+    vec![
+        LoadEvent::Opened(info(true, CommitGraph::Single)),
+        LoadEvent::Commits(chain_batch(&mut builder, 0, commits, total)),
+    ]
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let at = cx.debug_bounds(selector).expect("drawn").center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn drawn(cx: &mut VisualTestContext, selector: &'static str) -> bool {
+    cx.debug_bounds(selector).is_some()
+}
+
+fn shown_id(rig: &Rig, cx: &mut VisualTestContext) -> Option<gitmedussa_core::ObjectId> {
+    rig.panel
+        .read_with(cx, |p, _| p.shown().map(|s| s.summary.id))
+}
+
+fn generation(rig: &Rig, cx: &mut VisualTestContext) -> Option<u64> {
+    rig.panel
+        .read_with(cx, |p, _| p.shown().map(|s| s.generation))
+}
+
+fn reply(rig: &Rig, cx: &mut VisualTestContext, generation: u64, reply: DetailsReply) {
+    let sender = rig
+        .replies
+        .borrow()
+        .last()
+        .cloned()
+        .expect("a worker was made");
+    sender
+        .unbounded_send(DetailsEvent { generation, reply })
+        .unwrap();
+    cx.run_until_parked();
+}
+
+fn files() -> FileListing {
+    let raw = format!(
+        ":100644 100644 {} {} M\0src/lib.rs\0:000000 100644 {} {} A\0src/new.rs\0",
+        "1".repeat(40),
+        "2".repeat(40),
+        "0".repeat(40),
+        "3".repeat(40)
+    );
+    FileListing::new(changed_files_from_output(raw.as_bytes(), None).unwrap())
+}
+
+// ---- selecting fills the panel ---------------------------------------------------------------------
+
+#[gpui::test]
+fn selecting_a_commit_shows_what_the_store_knows_at_once(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    assert!(
+        drawn(cx, "staging-form"),
+        "nothing selected: the panel as it was"
+    );
+    click(cx, "graph-row-3");
+    assert_eq!(shown_id(&rig, cx), Some(oid(3)));
+    assert!(!drawn(cx, "staging-form"));
+    assert!(drawn(cx, "details-summary"));
+    assert_eq!(generation(&rig, cx), Some(1));
+    assert_eq!(
+        rig.replies.borrow().len(),
+        1,
+        "one worker, made lazily at the first selection"
+    );
+}
+
+#[gpui::test]
+fn the_replies_of_the_worker_fill_in_the_rest(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    click(cx, "graph-row-3");
+    let object = CommitObject {
+        subject: "Commit number 3".into(),
+        body: "The body.".into(),
+        ..CommitObject::default()
+    };
+    reply(&rig, cx, 1, DetailsReply::Commit(Ok(object)));
+    assert!(drawn(cx, "details-body"));
+    reply(&rig, cx, 1, DetailsReply::Files(files()));
+    assert!(drawn(cx, "details-row-1"));
+}
+
+#[gpui::test]
+fn a_reply_for_an_earlier_selection_is_dropped(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    click(cx, "graph-row-3");
+    click(cx, "graph-row-4");
+    assert_eq!(shown_id(&rig, cx), Some(oid(4)));
+    assert_eq!(generation(&rig, cx), Some(2));
+    reply(&rig, cx, 1, DetailsReply::Files(files()));
+    assert!(!drawn(cx, "details-row-0"));
+    reply(&rig, cx, 2, DetailsReply::Files(files()));
+    assert!(drawn(cx, "details-row-0"));
+}
+
+#[gpui::test]
+fn the_work_tree_row_brings_the_old_panel_back(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    click(cx, "graph-row-3");
+    click(cx, "wip-row");
+    assert_eq!(shown_id(&rig, cx), None);
+    assert!(drawn(cx, "staging-form"));
+    // What the worker was still sending is dropped.
+    reply(&rig, cx, 1, DetailsReply::Files(files()));
+    assert!(drawn(cx, "staging-form"));
+    // And the next selection is a new generation.
+    click(cx, "graph-row-5");
+    assert!(generation(&rig, cx).unwrap() >= 2);
+}
+
+#[gpui::test]
+fn the_keys_move_the_details_with_the_selection(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    click(cx, "graph-row-3");
+    cx.simulate_keystrokes("down down");
+    assert_eq!(shown_id(&rig, cx), Some(oid(5)));
+    assert_eq!(generation(&rig, cx), Some(3));
+}
+
+#[gpui::test]
+fn the_panel_keeps_the_width_of_the_right_panel_with_a_commit_shown(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    let before = cx.debug_bounds("right-panel").unwrap();
+    click(cx, "graph-row-3");
+    let object = CommitObject {
+        subject: "Commit number 3".into(),
+        body: "word ".repeat(2000),
+        ..CommitObject::default()
+    };
+    reply(&rig, cx, 1, DetailsReply::Commit(Ok(object)));
+    reply(&rig, cx, 1, DetailsReply::Files(files()));
+    assert_eq!(cx.debug_bounds("right-panel").unwrap(), before);
+}
+
+// ---- parents -------------------------------------------------------------------------------------
+
+#[gpui::test]
+fn clicking_a_parent_selects_it_in_the_graph_and_the_keys_go_on_from_there(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    click(cx, "graph-row-3");
+    click(cx, "details-parent-0");
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selection()),
+        Some(Selection::Commit(4))
+    );
+    assert_eq!(shown_id(&rig, cx), Some(oid(4)));
+    assert_eq!(generation(&rig, cx), Some(2));
+    cx.simulate_keystrokes("down");
+    assert_eq!(
+        shown_id(&rig, cx),
+        Some(oid(5)),
+        "the graph has the keys again"
+    );
+}
+
+#[gpui::test]
+fn a_parent_far_below_is_scrolled_to(cx: &mut TestAppContext) {
+    // Commit 0 has a parent 1500 rows down, far off the screen.
+    let table: Vec<Vec<u32>> = (0..2000u32)
+        .map(|k| match k {
+            0 => vec![1500],
+            k if k + 1 < 2000 => vec![k + 1],
+            _ => vec![],
+        })
+        .collect();
+    let slices: Vec<&[u32]> = table.iter().map(Vec::as_slice).collect();
+    let (rig, cx) = open(cx, history_from(&slices, true));
+    click(cx, "graph-row-0");
+    assert!(!drawn(cx, "graph-row-1500"));
+    click(cx, "details-parent-0");
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selection()),
+        Some(Selection::Commit(1500))
+    );
+    assert!(drawn(cx, "graph-row-1500"), "scrolled into view");
+    assert_eq!(shown_id(&rig, cx), Some(oid(1500)));
+}
+
+#[gpui::test]
+fn a_parent_that_arrives_later_becomes_a_link(cx: &mut TestAppContext) {
+    let mut builder = CommitBatchBuilder::new();
+    let events = vec![
+        LoadEvent::Opened(info(true, CommitGraph::Single)),
+        LoadEvent::Commits(chain_batch(&mut builder, 0, 10, 20)),
+    ];
+    let (rig, cx) = open(cx, events);
+    click(cx, "graph-row-9");
+    assert!(
+        !drawn(cx, "details-parent-0"),
+        "its parent is not loaded yet"
+    );
+    assert!(drawn(cx, "details-parent-text-0"));
+    let more = chain_batch(&mut builder, 10, 10, 20);
+    rig.loads.unbounded_send(LoadEvent::Commits(more)).unwrap();
+    cx.run_until_parked();
+    assert!(drawn(cx, "details-parent-0"), "found after the next batch");
+}
+
+// ---- files -------------------------------------------------------------------------------------
+
+#[gpui::test]
+fn clicking_a_file_tells_who_listens_and_leaves_the_keys_with_the_graph(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    click(cx, "graph-row-3");
+    reply(&rig, cx, 1, DetailsReply::Files(files()));
+    let seen: Rc<RefCell<Vec<FileSelected>>> = Rc::default();
+    let sink = Rc::clone(&seen);
+    cx.update(|_, app| {
+        app.subscribe(&rig.panel, move |_, e: &FileSelected, _| {
+            sink.borrow_mut().push(e.clone())
+        })
+        .detach();
+    });
+    click(cx, "details-row-1");
+    assert_eq!(seen.borrow().len(), 1);
+    assert_eq!(seen.borrow()[0].path, b"src/new.rs");
+    cx.simulate_keystrokes("down");
+    assert_eq!(
+        shown_id(&rig, cx),
+        Some(oid(4)),
+        "the graph still has the keys"
+    );
+    // A file of the old commit is not marked in the new one.
+    assert!(!drawn(cx, "details-row-selected"));
+}
+
+// ---- the repository goes away -----------------------------------------------------------------
+
+#[gpui::test]
+fn closing_the_repository_clears_the_panel_and_stops_listening(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    click(cx, "graph-row-3");
+    let sender = rig.replies.borrow().last().cloned().unwrap();
+    assert!(!sender.is_closed());
+    rig.main.update(cx, |m, cx| m.close_repository(cx));
+    cx.run_until_parked();
+    assert_eq!(shown_id(&rig, cx), None);
+    assert!(
+        sender.is_closed(),
+        "nobody drains the replies of the closed repository"
+    );
+}
+
+#[gpui::test]
+fn the_choices_of_the_panel_belong_to_the_window_and_outlive_the_repository(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    click(cx, "graph-row-3");
+    reply(&rig, cx, 1, DetailsReply::Files(files()));
+    click(cx, "details-layout-tree");
+    rig.main.update(cx, |m, cx| m.close_repository(cx));
+    cx.run_until_parked();
+    assert_eq!(
+        rig.panel.read_with(cx, |p, _| p.choices()),
+        DetailsChoices {
+            file_layout: FileLayout::Tree
+        }
+    );
+}
+
+#[gpui::test]
+fn a_second_repository_gets_its_own_worker(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    click(cx, "graph-row-3");
+    let first = rig.replies.borrow().last().cloned().unwrap();
+    rig.main
+        .update(cx, |m, cx| m.open_repository(PathBuf::from("other"), cx));
+    cx.run_until_parked();
+    assert_eq!(
+        shown_id(&rig, cx),
+        None,
+        "the old commit is gone with the old repository"
+    );
+    assert!(first.is_closed());
+    assert!(drawn(cx, "staging-form"));
+}
+
+// ---- the keys stay with the graph whatever is clicked in the panel ---------------------------------
+
+fn keys_stay_with_the_graph_after(cx: &mut TestAppContext, setup: bool, clicked: &'static str) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    click(cx, "graph-row-3");
+    let object = CommitObject {
+        subject: "Commit number 3".into(),
+        body: "A body.".into(),
+        ..CommitObject::default()
+    };
+    reply(&rig, cx, 1, DetailsReply::Commit(Ok(object)));
+    if setup {
+        reply(&rig, cx, 1, DetailsReply::Files(files()));
+        click(cx, "details-layout-tree");
+    }
+    click(cx, clicked);
+    cx.simulate_keystrokes("down");
+    assert_eq!(
+        shown_id(&rig, cx),
+        Some(oid(4)),
+        "the graph has the keys after a click on {clicked}"
+    );
+}
+
+#[gpui::test]
+fn the_keys_stay_with_the_graph_after_the_switch(cx: &mut TestAppContext) {
+    keys_stay_with_the_graph_after(cx, true, "details-layout-path");
+}
+
+#[gpui::test]
+fn the_keys_stay_with_the_graph_after_the_copy_button(cx: &mut TestAppContext) {
+    keys_stay_with_the_graph_after(cx, false, "details-copy-sha");
+}
+
+#[gpui::test]
+fn the_keys_stay_with_the_graph_after_a_directory_row(cx: &mut TestAppContext) {
+    keys_stay_with_the_graph_after(cx, true, "details-folder-0");
+}
+
+#[gpui::test]
+fn the_keys_stay_with_the_graph_after_the_message(cx: &mut TestAppContext) {
+    keys_stay_with_the_graph_after(cx, false, "details-body");
+}

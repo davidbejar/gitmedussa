@@ -1,0 +1,595 @@
+//! A parsed commit object: what the details panel needs beyond the commit store.
+//!
+//! The store keeps the author and the subject of every commit and nothing else. The panel also
+//! shows the whole message (subject and body) and who committed, which only the object itself has.
+//! [`CommitObject::parse`] reads the bytes `git cat-file` gives for a commit.
+//!
+//! # What is tolerated
+//!
+//! The parser never fails and never panics: whatever is wrong is left out or flagged.
+//!
+//! - **Headers** end at the first empty line. A header line that starts with a space continues
+//!   the one before it (`gpgsig`, `mergetag`): it is skipped, and signatures are never verified.
+//! - **Encoding.** A message is UTF-8 unless an `encoding` header says otherwise. `ISO-8859-1`
+//!   and its common spellings are decoded (every byte is the character of the same number). Any
+//!   other encoding is shown as lossy UTF-8 and recorded in [`CommitObject::encoding`], so the
+//!   panel can say so. Invalid UTF-8 is replaced with U+FFFD and sets [`CommitObject::lossy`].
+//! - **Line ends.** `\r\n` in the message reads as `\n`.
+//! - **Missing parts.** No blank line, or nothing after it: an empty message. A message of one
+//!   paragraph: an empty body.
+//! - **Size.** Only the first [`MAX_MESSAGE_BYTES`] bytes of the message are kept, cut on a
+//!   character boundary; [`CommitObject::truncated`] says so. The caller reads at most
+//!   [`MAX_COMMIT_READ`] bytes of the object, so a commit object of 100 MB is never in memory.
+
+use std::borrow::Cow;
+
+use crate::oid::ObjectId;
+
+/// The most bytes of a commit object that are read: the headers (parents, signatures) and the
+/// start of the message. A larger object is read up to here and the message is flagged as
+/// truncated.
+pub const MAX_COMMIT_READ: u64 = 256 * 1024;
+
+/// The most bytes of the message that are kept for display.
+pub const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+
+/// Who did something and when: a Git author or committer line.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Signature {
+    /// The name, decoded as the message is.
+    pub name: String,
+    /// The email address, without the angle brackets.
+    pub email: String,
+    /// Seconds since 1970-01-01 00:00:00 UTC; 0 when the line has no readable time.
+    pub time: i64,
+    /// The UTC offset in minutes, east positive (`+0530` is 330); 0 when unreadable.
+    pub utc_offset_minutes: i16,
+}
+
+/// The encoding a commit says its message is in.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum MessageEncoding {
+    /// UTF-8: no `encoding` header, or one that says so.
+    #[default]
+    Utf8,
+    /// ISO-8859-1 (Latin-1): decoded exactly.
+    Latin1,
+    /// Another encoding, named as the commit names it: the text is shown as lossy UTF-8.
+    Other(String),
+}
+
+/// A commit as its object stores it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CommitObject {
+    /// The tree the commit records.
+    pub tree: Option<ObjectId>,
+    /// The parents, first parent first.
+    pub parents: Vec<ObjectId>,
+    /// The author line.
+    pub author: Option<Signature>,
+    /// The committer line.
+    pub committer: Option<Signature>,
+    /// The encoding the commit declares.
+    pub encoding: MessageEncoding,
+    /// The first paragraph of the message on one line (what `git log --format=%s` prints).
+    pub subject: String,
+    /// The rest of the message, without leading blank lines and trailing whitespace.
+    pub body: String,
+    /// True when the message was cut: it is longer than [`MAX_MESSAGE_BYTES`] or the object was
+    /// not read to its end.
+    pub truncated: bool,
+    /// True when bytes could not be decoded and were replaced (invalid UTF-8, or a message in an
+    /// encoding that is not decoded).
+    pub lossy: bool,
+}
+
+impl CommitObject {
+    /// Parses the bytes of a commit object. `input_truncated` is true when `bytes` is only the
+    /// start of the object (it was larger than [`MAX_COMMIT_READ`]).
+    pub fn parse(bytes: &[u8], input_truncated: bool) -> CommitObject {
+        let mut commit = CommitObject::default();
+        let mut author: Option<&[u8]> = None;
+        let mut committer: Option<&[u8]> = None;
+        let mut encoding: Option<&[u8]> = None;
+        let mut message: &[u8] = &[];
+
+        let mut position = 0;
+        while position < bytes.len() {
+            let end = bytes[position..]
+                .iter()
+                .position(|&b| b == b'\n')
+                .map_or(bytes.len(), |n| position + n);
+            let next = (end + 1).min(bytes.len());
+            let line = strip_cr(&bytes[position..end]);
+            position = next;
+            if line.is_empty() {
+                message = &bytes[next..];
+                break;
+            }
+            if line[0] == b' ' {
+                // A continuation of the header before (a signature, a merge tag): skipped.
+                continue;
+            }
+            let (key, value) = match line.iter().position(|&b| b == b' ') {
+                Some(space) => (&line[..space], &line[space + 1..]),
+                None => (line, &line[line.len()..]),
+            };
+            match key {
+                b"tree" if commit.tree.is_none() => {
+                    commit.tree = ObjectId::from_hex_bytes(value).ok();
+                }
+                b"parent" => {
+                    if let Ok(parent) = ObjectId::from_hex_bytes(value) {
+                        commit.parents.push(parent);
+                    }
+                }
+                b"author" if author.is_none() => author = Some(value),
+                b"committer" if committer.is_none() => committer = Some(value),
+                b"encoding" if encoding.is_none() => encoding = Some(value),
+                _ => {}
+            }
+        }
+
+        commit.encoding = encoding.map_or(MessageEncoding::Utf8, message_encoding);
+        let mut lossy = false;
+        commit.author = author.map(|line| signature(&decode(line, &commit.encoding, &mut lossy)));
+        commit.committer =
+            committer.map(|line| signature(&decode(line, &commit.encoding, &mut lossy)));
+
+        let mut cut = false;
+        if message.len() > MAX_MESSAGE_BYTES {
+            let mut end = MAX_MESSAGE_BYTES;
+            if commit.encoding != MessageEncoding::Latin1 {
+                // Do not cut a character in two.
+                while end > 0 && message[end] & 0xc0 == 0x80 {
+                    end -= 1;
+                }
+            }
+            message = &message[..end];
+            cut = true;
+        }
+        if (cut || input_truncated) && commit.encoding != MessageEncoding::Latin1 {
+            message = without_partial_character(message);
+        }
+        commit.truncated = cut || input_truncated;
+
+        let text = decode(message, &commit.encoding, &mut lossy);
+        commit.lossy = lossy;
+        let text = if text.contains('\r') {
+            Cow::Owned(text.replace("\r\n", "\n"))
+        } else {
+            text
+        };
+        let (subject, body) = split_message(&text);
+        commit.subject = subject;
+        commit.body = body;
+        commit
+    }
+
+    /// The bytes of heap memory this value holds, for a cache that is bounded by size.
+    pub fn heap_bytes(&self) -> usize {
+        let signature = |s: &Option<Signature>| {
+            s.as_ref()
+                .map_or(0, |s| s.name.capacity() + s.email.capacity())
+        };
+        self.parents.capacity() * std::mem::size_of::<ObjectId>()
+            + self.subject.capacity()
+            + self.body.capacity()
+            + signature(&self.author)
+            + signature(&self.committer)
+            + match &self.encoding {
+                MessageEncoding::Other(name) => name.capacity(),
+                _ => 0,
+            }
+    }
+}
+
+fn strip_cr(line: &[u8]) -> &[u8] {
+    line.strip_suffix(b"\r").unwrap_or(line)
+}
+
+/// The encoding an `encoding` header names.
+fn message_encoding(value: &[u8]) -> MessageEncoding {
+    let name = String::from_utf8_lossy(value);
+    let normal: String = name
+        .chars()
+        .filter(|c| !matches!(c, '-' | '_' | ' '))
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    match normal.as_str() {
+        "" | "utf8" => MessageEncoding::Utf8,
+        "iso88591" | "latin1" | "l1" => MessageEncoding::Latin1,
+        _ => MessageEncoding::Other(name.trim().to_string()),
+    }
+}
+
+/// Decodes `bytes` as the commit says; sets `lossy` when characters had to be replaced.
+fn decode<'a>(bytes: &'a [u8], encoding: &MessageEncoding, lossy: &mut bool) -> Cow<'a, str> {
+    if *encoding == MessageEncoding::Latin1 {
+        return match std::str::from_utf8(bytes) {
+            Ok(text) if bytes.is_ascii() => Cow::Borrowed(text),
+            _ => Cow::Owned(bytes.iter().map(|&b| char::from(b)).collect()),
+        };
+    }
+    let text = String::from_utf8_lossy(bytes);
+    if matches!(text, Cow::Owned(_)) {
+        *lossy = true;
+    }
+    text
+}
+
+/// `bytes` without a character that is cut off at its end.
+fn without_partial_character(bytes: &[u8]) -> &[u8] {
+    let n = bytes.len();
+    for back in 1..=n.min(4) {
+        let byte = bytes[n - back];
+        if byte & 0xc0 == 0x80 {
+            continue; // a continuation byte: look further back for its lead
+        }
+        let needed = match byte {
+            0xc0..=0xdf => 2,
+            0xe0..=0xef => 3,
+            0xf0..=0xf7 => 4,
+            _ => 1,
+        };
+        return if needed > back {
+            &bytes[..n - back]
+        } else {
+            bytes
+        };
+    }
+    bytes
+}
+
+/// `Name <email> time offset`, as far as it can be read.
+fn signature(text: &str) -> Signature {
+    let Some(close) = text.rfind('>') else {
+        return Signature {
+            name: text.trim().to_string(),
+            ..Signature::default()
+        };
+    };
+    let open = text[..close].rfind('<').unwrap_or(close);
+    let mut rest = text[close + 1..].split_whitespace();
+    Signature {
+        name: text[..open].trim_end().to_string(),
+        email: text.get(open + 1..close).unwrap_or("").to_string(),
+        time: rest.next().and_then(|t| t.parse().ok()).unwrap_or(0),
+        utc_offset_minutes: rest.next().and_then(utc_offset).unwrap_or(0),
+    }
+}
+
+/// `+0530` as 330 and `-0800` as -480.
+fn utc_offset(text: &str) -> Option<i16> {
+    let (sign, digits) = match text.as_bytes().first()? {
+        b'+' => (1, &text[1..]),
+        b'-' => (-1, &text[1..]),
+        _ => return None,
+    };
+    if digits.len() != 4 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let hours: i16 = digits[..2].parse().ok()?;
+    let minutes: i16 = digits[2..].parse().ok()?;
+    Some(sign * (hours * 60 + minutes))
+}
+
+fn is_blank(line: &str) -> bool {
+    line.trim().is_empty()
+}
+
+/// The subject (the first paragraph on one line, as `git log --format=%s` makes it) and the body.
+fn split_message(text: &str) -> (String, String) {
+    let mut lines = text.split('\n').peekable();
+    while lines.next_if(|line| is_blank(line)).is_some() {}
+    let mut subject = String::new();
+    while let Some(line) = lines.next_if(|line| !is_blank(line)) {
+        if !subject.is_empty() {
+            subject.push(' ');
+        }
+        subject.push_str(line.trim_end());
+    }
+    while lines.next_if(|line| is_blank(line)).is_some() {}
+    let mut body = String::new();
+    for line in lines {
+        if !body.is_empty() {
+            body.push('\n');
+        }
+        body.push_str(line);
+    }
+    body.truncate(body.trim_end().len());
+    (subject, body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+    const P1: &str = "1111111111111111111111111111111111111111";
+    const P2: &str = "2222222222222222222222222222222222222222";
+
+    fn id(hex: &str) -> ObjectId {
+        ObjectId::from_hex(hex).unwrap()
+    }
+
+    fn object(headers: &str, message: &str) -> Vec<u8> {
+        format!("tree {TREE}\n{headers}\n{message}").into_bytes()
+    }
+
+    const IDENTITIES: &str = "author Ada Lovelace <ada@example.org> 1700000000 +0530\n\
+                              committer Grace Hopper <grace@example.org> 1700003600 -0800\n";
+
+    #[test]
+    fn the_tree_parents_author_and_committer_are_read() {
+        let headers = format!("parent {P1}\nparent {P2}\n{IDENTITIES}");
+        let c = CommitObject::parse(&object(&headers, "Subject\n\nBody text\n"), false);
+        assert_eq!(c.tree, Some(id(TREE)));
+        assert_eq!(c.parents, [id(P1), id(P2)]);
+        assert_eq!(
+            c.author,
+            Some(Signature {
+                name: "Ada Lovelace".into(),
+                email: "ada@example.org".into(),
+                time: 1_700_000_000,
+                utc_offset_minutes: 330,
+            })
+        );
+        assert_eq!(
+            c.committer,
+            Some(Signature {
+                name: "Grace Hopper".into(),
+                email: "grace@example.org".into(),
+                time: 1_700_003_600,
+                utc_offset_minutes: -480,
+            })
+        );
+        assert_eq!(c.encoding, MessageEncoding::Utf8);
+        assert!(!c.truncated && !c.lossy);
+    }
+
+    #[test]
+    fn a_root_commit_has_no_parents() {
+        let c = CommitObject::parse(&object(IDENTITIES, "Init\n"), false);
+        assert!(c.parents.is_empty());
+        assert_eq!(c.subject, "Init");
+    }
+
+    #[test]
+    fn the_subject_is_the_first_paragraph_on_one_line_and_the_rest_is_the_body() {
+        let c = CommitObject::parse(
+            &object(
+                IDENTITIES,
+                "Fix the thing\nthat was broken   \n\nFirst body line\n\n  indented\nlast\n\n\n",
+            ),
+            false,
+        );
+        assert_eq!(c.subject, "Fix the thing that was broken");
+        assert_eq!(c.body, "First body line\n\n  indented\nlast");
+    }
+
+    #[test]
+    fn a_message_without_a_body_has_an_empty_body() {
+        let c = CommitObject::parse(&object(IDENTITIES, "Only a subject"), false);
+        assert_eq!(c.subject, "Only a subject");
+        assert_eq!(c.body, "");
+    }
+
+    #[test]
+    fn leading_blank_lines_of_the_message_are_skipped() {
+        let c = CommitObject::parse(&object(IDENTITIES, "\n\nSubject\n\nBody\n"), false);
+        assert_eq!(c.subject, "Subject");
+        assert_eq!(c.body, "Body");
+    }
+
+    #[test]
+    fn crlf_line_ends_read_as_line_feeds() {
+        let c = CommitObject::parse(
+            &object(
+                IDENTITIES,
+                "Subject\r\nsecond\r\n\r\nBody one\r\nBody two\r\n",
+            ),
+            false,
+        );
+        assert_eq!(c.subject, "Subject second");
+        assert_eq!(c.body, "Body one\nBody two");
+    }
+
+    #[test]
+    fn crlf_in_a_header_line_does_not_leak_into_the_values() {
+        let bytes =
+            format!("tree {TREE}\r\nparent {P1}\r\nauthor A <a@b> 5 +0100\r\n\r\nSubject\r\n");
+        let c = CommitObject::parse(bytes.as_bytes(), false);
+        assert_eq!(c.tree, Some(id(TREE)));
+        assert_eq!(c.parents, [id(P1)]);
+        assert_eq!(c.author.unwrap().email, "a@b");
+    }
+
+    #[test]
+    fn a_signature_and_a_mergetag_are_skipped_with_all_their_continuation_lines() {
+        let headers = format!(
+            "parent {P1}\nparent {P2}\n{IDENTITIES}gpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n parent {P2}\n -----END PGP SIGNATURE-----\nmergetag object {P2}\n type commit\n tag v1\n \n tag message\n"
+        );
+        let c = CommitObject::parse(&object(&headers, "Merge it\n\nBody\n"), false);
+        assert_eq!(
+            c.parents,
+            [id(P1), id(P2)],
+            "a continuation line is no header"
+        );
+        assert_eq!(c.subject, "Merge it");
+        assert_eq!(c.body, "Body");
+    }
+
+    #[test]
+    fn a_latin_1_message_is_decoded_exactly() {
+        let mut bytes = object(&format!("{IDENTITIES}encoding ISO-8859-1\n"), "Caf\u{0}\n");
+        let at = bytes.len() - 2;
+        bytes[at] = 0xe9; // e acute in Latin-1
+        let c = CommitObject::parse(&bytes, false);
+        assert_eq!(c.encoding, MessageEncoding::Latin1);
+        assert_eq!(c.subject, "Caf\u{e9}");
+        assert!(!c.lossy);
+    }
+
+    #[test]
+    fn the_common_spellings_of_latin_1_are_recognised() {
+        for name in [
+            "iso-8859-1",
+            "ISO8859-1",
+            "latin1",
+            "Latin-1",
+            "l1",
+            "ISO_8859-1",
+        ] {
+            let c = CommitObject::parse(
+                &object(&format!("{IDENTITIES}encoding {name}\n"), "x\n"),
+                false,
+            );
+            assert_eq!(c.encoding, MessageEncoding::Latin1, "{name}");
+        }
+        for name in ["utf-8", "UTF8", "utf8"] {
+            let c = CommitObject::parse(
+                &object(&format!("{IDENTITIES}encoding {name}\n"), "x\n"),
+                false,
+            );
+            assert_eq!(c.encoding, MessageEncoding::Utf8, "{name}");
+        }
+    }
+
+    #[test]
+    fn another_encoding_is_shown_as_lossy_utf_8_and_named() {
+        let mut bytes = object(&format!("{IDENTITIES}encoding Shift_JIS\n"), "ab\u{0}c\n");
+        let at = bytes.len() - 3;
+        bytes[at] = 0x93; // not valid UTF-8 on its own
+        let c = CommitObject::parse(&bytes, false);
+        assert_eq!(c.encoding, MessageEncoding::Other("Shift_JIS".into()));
+        assert_eq!(c.subject, "ab\u{fffd}c");
+        assert!(c.lossy);
+    }
+
+    #[test]
+    fn another_encoding_with_ascii_only_text_is_not_lossy() {
+        let c = CommitObject::parse(
+            &object(&format!("{IDENTITIES}encoding Shift_JIS\n"), "plain\n"),
+            false,
+        );
+        assert_eq!(c.encoding, MessageEncoding::Other("Shift_JIS".into()));
+        assert!(!c.lossy);
+    }
+
+    #[test]
+    fn invalid_utf_8_is_replaced_and_flagged() {
+        let mut bytes = object(IDENTITIES, "bad\u{0}byte\n");
+        let at = bytes.len() - 6;
+        bytes[at] = 0xff;
+        let c = CommitObject::parse(&bytes, false);
+        assert_eq!(c.subject, "bad\u{fffd}byte");
+        assert!(c.lossy);
+    }
+
+    #[test]
+    fn names_are_decoded_like_the_message() {
+        let mut bytes =
+            format!("tree {TREE}\nauthor Ren\u{0} <r@x> 5 +0000\nencoding latin1\n\nS\n")
+                .into_bytes();
+        let at = bytes.iter().position(|&b| b == 0).unwrap();
+        bytes[at] = 0xe9;
+        let c = CommitObject::parse(&bytes, false);
+        assert_eq!(c.author.unwrap().name, "Ren\u{e9}");
+    }
+
+    #[test]
+    fn a_missing_blank_line_means_no_message() {
+        let bytes = format!("tree {TREE}\nauthor A <a@b> 5 +0100\n");
+        let c = CommitObject::parse(bytes.as_bytes(), false);
+        assert_eq!(c.subject, "");
+        assert_eq!(c.body, "");
+        assert_eq!(c.author.unwrap().name, "A");
+    }
+
+    #[test]
+    fn empty_and_garbage_input_does_not_panic() {
+        for bytes in [
+            &b""[..],
+            b"\n",
+            b"\n\n",
+            b"hello",
+            b"tree",
+            b"parent zz\n\nx",
+            b"\xff\xfe\n\n",
+        ] {
+            let c = CommitObject::parse(bytes, false);
+            assert!(c.parents.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_bad_parent_line_is_skipped_and_the_good_ones_kept() {
+        let headers = format!("parent nothex\nparent {P1}\nparent {}\n", "3".repeat(39));
+        let c = CommitObject::parse(&object(&headers, "x\n"), false);
+        assert_eq!(c.parents, [id(P1)]);
+    }
+
+    #[test]
+    fn a_signature_line_with_odd_parts_still_gives_what_can_be_read() {
+        let bytes = format!("tree {TREE}\nauthor Name <> 12 +0100\ncommitter just a name\n\nS\n");
+        let c = CommitObject::parse(bytes.as_bytes(), false);
+        let author = c.author.unwrap();
+        assert_eq!((author.name.as_str(), author.email.as_str()), ("Name", ""));
+        assert_eq!(author.time, 12);
+        let committer = c.committer.unwrap();
+        assert_eq!(committer.name, "just a name");
+        assert_eq!(committer.time, 0);
+        assert_eq!(committer.utc_offset_minutes, 0);
+    }
+
+    #[test]
+    fn a_name_may_contain_angle_brackets_and_the_email_is_the_last_pair() {
+        let bytes = format!("tree {TREE}\nauthor A <b> C <c@d> 7 -0130\n\nS\n");
+        let a = CommitObject::parse(bytes.as_bytes(), false).author.unwrap();
+        assert_eq!(a.name, "A <b> C");
+        assert_eq!(a.email, "c@d");
+        assert_eq!(a.utc_offset_minutes, -90);
+    }
+
+    #[test]
+    fn a_very_long_message_is_cut_and_flagged_on_a_character_boundary() {
+        let line = "\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\n"; // 8 two-byte letters
+        let mut message = String::from("Subject\n\n");
+        while message.len() < MAX_MESSAGE_BYTES * 2 {
+            message.push_str(line);
+        }
+        let c = CommitObject::parse(&object(IDENTITIES, &message), false);
+        assert!(c.truncated);
+        assert!(
+            !c.lossy,
+            "a cut inside a letter must not leave a replacement character"
+        );
+        assert!(c.body.len() <= MAX_MESSAGE_BYTES);
+        assert!(c.body.len() > MAX_MESSAGE_BYTES - 64);
+        assert!(!c.body.contains('\u{fffd}'));
+    }
+
+    #[test]
+    fn a_message_at_the_limit_is_not_flagged() {
+        let message = format!("S\n\n{}", "x".repeat(MAX_MESSAGE_BYTES - 3));
+        let c = CommitObject::parse(&object(IDENTITIES, &message), false);
+        assert!(!c.truncated);
+        assert_eq!(c.body.len(), MAX_MESSAGE_BYTES - 3);
+    }
+
+    #[test]
+    fn an_object_that_was_not_read_to_its_end_is_flagged_truncated() {
+        let c = CommitObject::parse(&object(IDENTITIES, "Subject\n\nBody"), true);
+        assert!(c.truncated);
+        assert_eq!(c.body, "Body");
+    }
+
+    #[test]
+    fn heap_bytes_counts_the_text_and_the_parents() {
+        let headers = format!("parent {P1}\n{IDENTITIES}");
+        let c = CommitObject::parse(&object(&headers, "Subject\n\nBody\n"), false);
+        assert!(c.heap_bytes() >= "Subject".len() + "Body".len() + 20);
+        assert!(c.heap_bytes() < 1000);
+    }
+}

@@ -15,6 +15,7 @@ use super::paint;
 use super::rowtext::{LabelText, RowText, TextCache};
 use super::scrollbar_view::{scrollbar, ScrollbarState};
 use super::session::{LoadStatus, Session};
+use super::summary::{CommitSummary, ParentLink};
 use crate::theme;
 use gitmedussa_core::{CommitGraph, CommitRows, GraphLayout, RefKind, RowIndex, RowWindow};
 use gpui::{
@@ -45,6 +46,15 @@ const KEY_CONTEXT: &str = "GraphView";
 /// load starts: the owner of the status bar reads the view's counters and status.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GraphEvent;
+
+/// Emitted whenever the selected row changes: by a click, by the keys, or by
+/// [`GraphView::select_commit_row`]. Not emitted when the selection is set to what it was. The
+/// owner of the commit details panel listens to it. A reload or [`GraphView::stop`] drops the
+/// selection without emitting it: whoever does that resets what depends on it itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SelectionChanged(pub Option<Selection>);
+
+impl EventEmitter<SelectionChanged> for GraphView {}
 
 /// The rows of lane geometry the last frame was painted from: one reused buffer, refilled for
 /// the visible range every frame.
@@ -93,6 +103,8 @@ pub struct GraphView {
     painted: Rc<RefCell<PaintedRows>>,
     focus: FocusHandle,
     selected: Option<Selection>,
+    /// A reused buffer for the one-row layout window of a summary.
+    summary_window: RowWindow,
     first_rows_hooks: Vec<Hook>,
 }
 
@@ -120,6 +132,7 @@ impl GraphView {
             painted: Rc::default(),
             focus: cx.focus_handle(),
             selected: None,
+            summary_window: RowWindow::new(),
             first_rows_hooks: Vec::new(),
         }
     }
@@ -248,6 +261,75 @@ impl GraphView {
         self.selected
     }
 
+    /// What the details panel shows at once about the commit at `row`; `None` when `row` is not
+    /// loaded. Looks for the parents among the loaded rows below it (the loader puts parents below
+    /// their children), so it costs a scan of those rows when a parent is far away or not loaded.
+    pub fn commit_summary(&mut self, row: RowIndex) -> Option<CommitSummary> {
+        let session = self.session.as_mut()?;
+        let (store, layout) = session.parts();
+        let commit = store.commit(row)?;
+        let mut summary = CommitSummary {
+            row,
+            id: commit.id,
+            parents: commit
+                .parents
+                .iter()
+                .map(|&id| ParentLink {
+                    id,
+                    row: None,
+                    subject: None,
+                })
+                .collect(),
+            author_name: commit.author_name.to_string().into(),
+            author_email: commit.author_email.to_string().into(),
+            author_time: commit.author_time,
+            author_utc_offset_minutes: commit.author_utc_offset_minutes,
+            subject: commit.subject.to_string().into(),
+            is_stash: store.labels(row).iter().any(|l| l.kind == RefKind::Stash),
+            lane_color: 0,
+            scanned_rows: row + 1,
+        };
+        locate_parents(store, &mut summary);
+        layout.fill_window(row..row + 1, &mut self.summary_window);
+        summary.lane_color = self.summary_window.get(0).map_or(0, |r| r.node_color);
+        Some(summary)
+    }
+
+    /// Looks again for the parents of `summary` that were not found, among the rows loaded since.
+    /// True when one was found.
+    pub fn resolve_parents(&self, summary: &mut CommitSummary) -> bool {
+        let Some(session) = self.session.as_ref() else {
+            return false;
+        };
+        locate_parents(session.store(), summary)
+    }
+
+    /// Selects the commit at `row`, scrolls it into view and gives the graph the keyboard (so
+    /// that the arrow keys go on from there). Does nothing when `row` is not loaded. A row
+    /// that is on screen stays where it is; one that is not is put in the middle.
+    pub fn select_commit_row(
+        &mut self,
+        row: RowIndex,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if row >= self.row_count() {
+            return;
+        }
+        let on_screen = {
+            let painted = self.painted.borrow();
+            row >= painted.first && row - painted.first < painted.window.len() as RowIndex
+        };
+        let strategy = if on_screen {
+            ScrollStrategy::Nearest
+        } else {
+            ScrollStrategy::Center
+        };
+        let index = self.list_map().index_of(row);
+        self.select(Selection::Commit(row), window, cx);
+        self.scroll.scroll_to_item(index, strategy);
+    }
+
     /// The scroll position of the list: how far the first row is above the top, in pixels
     /// (zero at the top).
     pub fn scroll_top(&self) -> f32 {
@@ -333,8 +415,12 @@ impl GraphView {
 
     /// Makes `selection` the selected row and takes the keyboard.
     fn select(&mut self, selection: Selection, window: &mut Window, cx: &mut Context<Self>) {
+        let changed = self.selected != Some(selection);
         self.selected = Some(selection);
         window.focus(&self.focus, cx);
+        if changed {
+            cx.emit(SelectionChanged(self.selected));
+        }
         cx.notify();
     }
 
@@ -354,11 +440,16 @@ impl GraphView {
             None => 0,
             Some(index) => (index as isize + delta).clamp(0, len as isize - 1) as usize,
         };
-        self.selected = Some(match map.item(next) {
+        let selection = match map.item(next) {
             Item::Wip => Selection::Wip,
             Item::Commit(row) => Selection::Commit(row),
-        });
+        };
+        let changed = self.selected != Some(selection);
+        self.selected = Some(selection);
         self.scroll.scroll_to_item(next, ScrollStrategy::Nearest);
+        if changed {
+            cx.emit(SelectionChanged(self.selected));
+        }
         cx.notify();
     }
 
@@ -470,8 +561,32 @@ impl GraphView {
     }
 }
 
+/// Looks for the parents of `summary` that have no row yet among the rows loaded since its last
+/// search, and records how far it looked. True when it found one.
+fn locate_parents(store: &gitmedussa_core::CommitTable, summary: &mut CommitSummary) -> bool {
+    let end = store.row_count();
+    let mut missing = summary.parents.iter().filter(|p| p.row.is_none()).count();
+    let mut found = false;
+    let mut row = summary.scanned_rows;
+    while row < end && missing > 0 {
+        if let Some(commit) = store.commit(row) {
+            for parent in summary.parents.iter_mut().filter(|p| p.row.is_none()) {
+                if parent.id == commit.id {
+                    parent.row = Some(row);
+                    parent.subject = Some(commit.subject.to_string().into());
+                    missing -= 1;
+                    found = true;
+                }
+            }
+        }
+        row += 1;
+    }
+    summary.scanned_rows = summary.scanned_rows.max(end);
+    found
+}
+
 /// Seconds since 1970 now.
-fn unix_now() -> i64 {
+pub(crate) fn unix_now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)

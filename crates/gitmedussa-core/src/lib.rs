@@ -4,9 +4,12 @@
 
 pub mod changes;
 pub mod commit;
+pub mod commit_object;
+pub mod details;
 pub mod diff;
 pub mod error;
 pub mod event;
+pub mod file_list;
 pub mod git;
 pub mod graph;
 pub mod layout;
@@ -17,15 +20,20 @@ pub mod store;
 pub mod version;
 
 pub use changes::{
-    changed_files, ChangeStatus, ChangeSummary, ChangedFile, ChangedFiles, ChangedFilesRun,
-    ChangesCancel, LineCounts,
+    changed_files, changed_files_from_output, ChangeStatus, ChangeSummary, ChangedFile,
+    ChangedFiles, ChangedFilesRun, ChangesCancel, LineCounts,
 };
 pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
+pub use commit_object::{
+    CommitObject, MessageEncoding, Signature, MAX_COMMIT_READ, MAX_MESSAGE_BYTES,
+};
+pub use details::{DetailsEvent, DetailsReply, DetailsRequest, DetailsWorker, Generation};
 pub use diff::{
     AlignedSplitLayout, DiffError, DiffOptions, FileDiff, InlineLayout, SizeLimit, WordDiff,
 };
 pub use error::{Error, Result, UnsupportedReason};
 pub use event::{LoadEvent, RepositoryInfo};
+pub use file_list::{folder_of, split_path, FileListing, TreeIndex, TreeRow};
 pub use git::{
     find_git, CommitGraph, DiffSubcommand, Git, GitCancel, GitCommand, GitStream, ObjectCancel,
     ObjectInfo, ObjectKind, ObjectRead, ObjectReader, ObjectStream, Repository, DRAIN_LIMIT,
