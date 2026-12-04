@@ -1,0 +1,278 @@
+//! What the details panel holds about the commit that is selected, and how the worker's replies
+//! change it. No GPUI: the panel view reads this and draws it.
+
+use crate::graph::CommitSummary;
+use gitmedussa_core::{
+    CommitObject, DetailsEvent, DetailsReply, Error, FileListing, Generation, Signature,
+};
+use gpui::SharedString;
+
+/// A part of the answer that comes from the worker.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Part<T> {
+    /// Asked for, not here yet.
+    Loading,
+    /// Here.
+    Ready(T),
+    /// Could not be read; the text says why, quietly.
+    Failed(SharedString),
+}
+
+/// Whether the line counts of a listed file list are known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Counts {
+    /// Still being computed: the rows show an ellipsis, never a zero.
+    Pending,
+    /// Known.
+    Known,
+    /// They will not come (the run failed); the rows show nothing.
+    Unavailable,
+}
+
+/// The changed files part.
+#[derive(Clone, Debug)]
+pub enum Files {
+    /// Asked for, not here yet.
+    Loading,
+    /// The list is here.
+    Listed {
+        /// The files and the tree index.
+        listing: FileListing,
+        /// Whether their line counts are known.
+        counts: Counts,
+    },
+    /// The list could not be made; the text says why.
+    Failed(SharedString),
+}
+
+/// The selected commit as the panel shows it.
+#[derive(Clone, Debug)]
+pub struct Shown {
+    /// What the store knew at the click.
+    pub summary: CommitSummary,
+    /// The generation of the worker request for it; replies of another generation are stale.
+    pub generation: Generation,
+    /// The commit object: the whole message and the committer.
+    pub commit: Part<Box<CommitObject>>,
+    /// The changed files.
+    pub files: Files,
+    /// The file the user clicked, as an index into the list; it survives the arrival of the
+    /// line counts, which keep the order.
+    pub selected_file: Option<usize>,
+}
+
+fn quiet(error: &Error) -> SharedString {
+    error.to_string().into()
+}
+
+impl Shown {
+    /// A commit just selected, with nothing from the worker yet.
+    pub fn new(summary: CommitSummary, generation: Generation) -> Shown {
+        Shown {
+            summary,
+            generation,
+            commit: Part::Loading,
+            files: Files::Loading,
+            selected_file: None,
+        }
+    }
+
+    /// Takes in one reply of the worker. True when something changed. A reply of another
+    /// generation and a cancellation change nothing.
+    pub fn apply(&mut self, event: DetailsEvent) -> bool {
+        let _ = event;
+        false
+    }
+
+    /// The committer, when it is somebody else than the author or at another time: the panel
+    /// shows a row for it only then.
+    pub fn distinct_committer(&self) -> Option<&Signature> {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gitmedussa_core::{changed_files_from_output, ObjectId};
+
+    fn summary() -> CommitSummary {
+        CommitSummary {
+            row: 3,
+            id: ObjectId::from_bytes([3; 20]),
+            parents: Vec::new(),
+            author_name: "Ada".into(),
+            author_email: "ada@example.org".into(),
+            author_time: 1_700_000_000,
+            author_utc_offset_minutes: 60,
+            subject: "Subject".into(),
+            is_stash: false,
+            lane_color: 0,
+            scanned_rows: 4,
+        }
+    }
+
+    fn event(generation: Generation, reply: DetailsReply) -> DetailsEvent {
+        DetailsEvent { generation, reply }
+    }
+
+    fn raw() -> Vec<u8> {
+        format!(
+            ":100644 100644 {} {} M\0a.txt\0:100644 100644 {} {} M\0b.txt\0",
+            "1".repeat(40),
+            "2".repeat(40),
+            "3".repeat(40),
+            "4".repeat(40)
+        )
+        .into_bytes()
+    }
+
+    fn listing(counts: bool) -> FileListing {
+        let numstat = counts.then_some(&b"1\t0\ta.txt\x002\t1\tb.txt\x00"[..]);
+        FileListing::new(changed_files_from_output(&raw(), numstat).unwrap())
+    }
+
+    fn cancelled() -> Error {
+        Error::cancelled("git diff-tree")
+    }
+
+    fn failure() -> Error {
+        Error::git_failed("git diff-tree", Some(128), "fatal: bad object")
+    }
+
+    #[test]
+    fn a_new_selection_waits_for_everything() {
+        let shown = Shown::new(summary(), 7);
+        assert_eq!(shown.commit, Part::Loading);
+        assert!(matches!(shown.files, Files::Loading));
+        assert_eq!(shown.selected_file, None);
+    }
+
+    #[test]
+    fn the_commit_object_fills_in() {
+        let mut shown = Shown::new(summary(), 7);
+        let object = CommitObject {
+            subject: "Subject".into(),
+            body: "Body".into(),
+            ..CommitObject::default()
+        };
+        assert!(shown.apply(event(7, DetailsReply::Commit(Ok(object.clone())))));
+        assert_eq!(shown.commit, Part::Ready(Box::new(object)));
+    }
+
+    #[test]
+    fn a_reply_of_another_generation_is_dropped() {
+        let mut shown = Shown::new(summary(), 7);
+        assert!(!shown.apply(event(6, DetailsReply::Commit(Ok(CommitObject::default())))));
+        assert!(!shown.apply(event(8, DetailsReply::Files(listing(false)))));
+        assert_eq!(shown.commit, Part::Loading);
+        assert!(matches!(shown.files, Files::Loading));
+    }
+
+    #[test]
+    fn the_list_comes_first_and_the_counts_replace_it_keeping_the_selected_file() {
+        let mut shown = Shown::new(summary(), 7);
+        assert!(shown.apply(event(7, DetailsReply::Files(listing(false)))));
+        let Files::Listed {
+            counts,
+            listing: first,
+        } = &shown.files
+        else {
+            panic!("a list")
+        };
+        assert_eq!(*counts, Counts::Pending);
+        assert!(!first.files().counts_known());
+        shown.selected_file = Some(1);
+        assert!(shown.apply(event(7, DetailsReply::FilesFinal(listing(true)))));
+        let Files::Listed {
+            counts,
+            listing: last,
+        } = &shown.files
+        else {
+            panic!("a list")
+        };
+        assert_eq!(*counts, Counts::Known);
+        assert!(last.files().counts_known());
+        assert_eq!(shown.selected_file, Some(1));
+    }
+
+    #[test]
+    fn failed_counts_keep_the_list_and_say_the_counts_are_unavailable() {
+        let mut shown = Shown::new(summary(), 7);
+        shown.apply(event(7, DetailsReply::Files(listing(false))));
+        assert!(shown.apply(event(7, DetailsReply::CountsFailed(failure()))));
+        let Files::Listed { counts, listing } = &shown.files else {
+            panic!("the list stays")
+        };
+        assert_eq!(*counts, Counts::Unavailable);
+        assert_eq!(listing.files().len(), 2);
+    }
+
+    #[test]
+    fn a_failure_is_kept_as_a_quiet_text() {
+        let mut shown = Shown::new(summary(), 7);
+        assert!(shown.apply(event(7, DetailsReply::Commit(Err(failure())))));
+        assert!(shown.apply(event(7, DetailsReply::FilesFailed(failure()))));
+        let Part::Failed(text) = &shown.commit else {
+            panic!("failed")
+        };
+        assert!(text.contains("fatal: bad object"));
+        assert!(matches!(shown.files, Files::Failed(_)));
+    }
+
+    #[test]
+    fn a_cancellation_is_never_shown() {
+        let mut shown = Shown::new(summary(), 7);
+        assert!(!shown.apply(event(7, DetailsReply::Commit(Err(cancelled())))));
+        assert!(!shown.apply(event(7, DetailsReply::FilesFailed(cancelled()))));
+        shown.apply(event(7, DetailsReply::Files(listing(false))));
+        assert!(!shown.apply(event(7, DetailsReply::CountsFailed(cancelled()))));
+        assert_eq!(shown.commit, Part::Loading);
+        assert!(matches!(
+            shown.files,
+            Files::Listed {
+                counts: Counts::Pending,
+                ..
+            }
+        ));
+    }
+
+    fn with_committer(name: &str, time: i64) -> Shown {
+        let mut shown = Shown::new(summary(), 1);
+        let who = |name: &str, time| Signature {
+            name: name.into(),
+            email: "ada@example.org".into(),
+            time,
+            utc_offset_minutes: 60,
+        };
+        shown.apply(event(
+            1,
+            DetailsReply::Commit(Ok(CommitObject {
+                author: Some(who("Ada", 1_700_000_000)),
+                committer: Some(who(name, time)),
+                ..CommitObject::default()
+            })),
+        ));
+        shown
+    }
+
+    #[test]
+    fn the_committer_has_a_row_only_when_it_differs_from_the_author() {
+        assert!(with_committer("Ada", 1_700_000_000)
+            .distinct_committer()
+            .is_none());
+        assert_eq!(
+            with_committer("Grace", 1_700_000_000)
+                .distinct_committer()
+                .map(|c| c.name.as_str()),
+            Some("Grace")
+        );
+        assert!(
+            with_committer("Ada", 1_700_000_900)
+                .distinct_committer()
+                .is_some(),
+            "the same person, committed later (an amend or a rebase)"
+        );
+        assert!(Shown::new(summary(), 1).distinct_committer().is_none());
+    }
+}
