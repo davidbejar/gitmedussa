@@ -123,6 +123,15 @@ impl WindowFigures {
     }
 }
 
+/// Why the window of a run makes its figures unreliable, or `None`: its size is not the pinned one
+/// (so the memory figures are not comparable), or, for `scroll`, it was not the active window at the
+/// end (so GPUI may have throttled or hidden it and the frame figures mean nothing). The text holds
+/// sizes only, never a folder.
+fn window_problem(figures: &WindowFigures, scenario: &str) -> Option<String> {
+    let _ = (figures, scenario);
+    None
+}
+
 /// What the load has done, as far as the run is concerned.
 enum LoadState {
     Loading,
@@ -768,6 +777,65 @@ mod tests {
         advance(cx, 21_000);
         assert_failed(&read(&out), "repository-not-open");
         assert_eq!(exits.codes(), vec![EXIT_LOAD_FAILED]);
+    }
+
+    fn figures(width: f32, height: f32, active: bool) -> WindowFigures {
+        WindowFigures {
+            width,
+            height,
+            scale_factor: 2.0,
+            active,
+        }
+    }
+
+    #[test]
+    fn a_window_of_the_pinned_size_that_is_active_has_no_problem() {
+        for scenario in ["first-rows", "idle", "scroll"] {
+            assert_eq!(window_problem(&figures(1280., 800., true), scenario), None);
+        }
+    }
+
+    #[test]
+    fn a_window_of_another_size_is_a_problem_for_every_scenario_and_says_which_size() {
+        for scenario in ["first-rows", "idle", "scroll"] {
+            let text = window_problem(&figures(1280., 801., true), scenario).expect("a problem");
+            assert!(
+                text.contains("1280") && text.contains("801") && text.contains("800"),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_inactive_window_is_a_problem_for_scroll_only() {
+        let text = window_problem(&figures(1280., 800., false), "scroll").expect("a problem");
+        assert!(text.contains("not active"), "{text}");
+        assert_eq!(
+            window_problem(&figures(1280., 800., false), "first-rows"),
+            None
+        );
+        assert_eq!(window_problem(&figures(1280., 800., false), "idle"), None);
+    }
+
+    #[test]
+    fn both_problems_are_told() {
+        let text = window_problem(&figures(1000., 600., false), "scroll").expect("a problem");
+        assert!(
+            text.contains("1000") && text.contains("not active"),
+            "{text}"
+        );
+    }
+
+    #[gpui::test]
+    fn a_repository_result_has_a_window_problem_field_that_is_null_for_a_good_window(
+        cx: &mut TestAppContext,
+    ) {
+        let out = temp_path("first-rows-window");
+        let exits = Exits::default();
+        let (window, _tx) = open_repo_window(cx, whole_load(100));
+        cx.update(|cx| first_rows(repo_run("first-rows", None, &out), window, cx, exits.exit()));
+        cx.run_until_parked();
+        assert_eq!(field(&read(&out), "window_problem"), "null");
     }
 
     // ---- idle on a repository ----------------------------------------------------------------

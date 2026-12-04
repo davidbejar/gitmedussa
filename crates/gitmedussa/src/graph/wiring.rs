@@ -4,7 +4,7 @@ use super::session::{LoadStatus, Session};
 use super::view::{GraphEvent, GraphView};
 use crate::main_window::{main_window_options, MainView, OpenRequested, StartState};
 use gitmedussa_core::LoadOptions;
-use gpui::{App, AppContext, Context, Entity, Focusable, Window, WindowHandle};
+use gpui::{App, AppContext, Context, Entity, Focusable, Window, WindowHandle, WindowOptions};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -28,6 +28,20 @@ pub fn open_main_window_with_loader(
     start_load: StartLoad,
     cx: &mut App,
 ) -> WindowHandle<MainView> {
+    open_main_window_with_options(start, first_load, start_load, |_, _| {}, cx)
+}
+
+/// [`open_main_window_with_loader`], where `adjust` may change the window options
+/// ([`main_window_options`]) before the window is opened. The bench runs use it to pin the window
+/// and lift the frame-rate cap of an inactive window; the application passes nothing.
+pub fn open_main_window_with_options(
+    start: StartState,
+    first_load: Option<Session>,
+    start_load: StartLoad,
+    adjust: impl FnOnce(&mut WindowOptions, &App),
+    cx: &mut App,
+) -> WindowHandle<MainView> {
+    let _ = adjust;
     cx.open_window(main_window_options(cx), |window, cx| {
         let main = cx.new(|_| MainView::new(start));
         let graph = cx.new(GraphView::new);

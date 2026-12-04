@@ -14,7 +14,7 @@ mod startup;
 use crate::cli::BenchArgs;
 use crate::{on_first_frame_presented, MainView};
 use gitmedussa_core::VERSION;
-use gpui::{App, WindowHandle};
+use gpui::{App, WindowHandle, WindowOptions};
 use report::Report;
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -32,6 +32,17 @@ pub const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(30);
 pub const EXIT_NO_FRAME: i32 = 3;
 /// Exit code when the result file could not be written.
 pub const EXIT_CANNOT_WRITE: i32 = 4;
+
+/// The size, in logical points, a bench run pins its window to: the product's default, so figures
+/// of the memory gate are comparable from run to run.
+pub const PINNED_WINDOW: (f32, f32) = (1280., 800.);
+
+/// Changes the window options of a bench run: the window is exactly [`PINNED_WINDOW`], at a whole
+/// point position and not resizable, and an inactive window is not capped at about 30 frames per
+/// second (GPUI rules A9). Normal runs never call it.
+pub fn pin_window(options: &mut WindowOptions, cx: &App) {
+    let _ = (options, cx);
+}
 
 /// Exit code when the repository of a run could not be loaded, or the window did not show it.
 pub const EXIT_LOAD_FAILED: i32 = 6;
@@ -397,6 +408,43 @@ mod tests {
                 RepoUse::Required
             ]
         );
+    }
+
+    #[gpui::test]
+    fn pinning_makes_the_window_exact_and_uncapped_and_leaves_the_normal_options_alone(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use gpui::WindowBounds;
+        cx.update(|cx| {
+            let normal = crate::main_window_options(cx);
+            assert!(
+                normal.inactive_frame_interval.is_some(),
+                "the application keeps its cap"
+            );
+            assert!(normal.is_resizable);
+            let mut pinned = crate::main_window_options(cx);
+            pin_window(&mut pinned, cx);
+            assert_eq!(pinned.inactive_frame_interval, None);
+            assert!(!pinned.is_resizable);
+            let Some(WindowBounds::Windowed(bounds)) = pinned.window_bounds else {
+                panic!("a windowed pin");
+            };
+            assert_eq!(
+                (f32::from(bounds.size.width), f32::from(bounds.size.height)),
+                PINNED_WINDOW
+            );
+            let (x, y) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
+            assert!(
+                x == x.round() && y == y.round(),
+                "a whole point position: {x} {y}"
+            );
+            // Nothing else changed.
+            assert_eq!(
+                pinned.titlebar.and_then(|t| t.title),
+                normal.titlebar.and_then(|t| t.title)
+            );
+            assert_eq!(pinned.window_min_size, normal.window_min_size);
+        });
     }
 
     #[test]
