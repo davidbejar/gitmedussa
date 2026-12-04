@@ -5,8 +5,8 @@ mod diff_common;
 
 use diff_common::*;
 use gitmedussa::{
-    bind_diff_keys, bind_graph_keys, open_main_window_with_loader, DiffChoices, DiffMode,
-    DiffView, MainView, Session, StartState,
+    bind_diff_keys, bind_graph_keys, open_main_window_with_loader, DiffChoices, DiffMode, DiffView,
+    MainView, Session, StartState,
 };
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
 use gpui::{AppContext, Entity, Focusable, TestAppContext, VisualTestContext, WindowHandle};
@@ -41,17 +41,16 @@ fn open_window(cx: &mut TestAppContext) -> (WindowHandle<MainView>, &mut VisualT
     (window, visual)
 }
 
-fn show_diff(
-    window: WindowHandle<MainView>,
-    cx: &mut VisualTestContext,
-) -> Entity<DiffView> {
+fn show_diff(window: WindowHandle<MainView>, cx: &mut VisualTestContext) -> Entity<DiffView> {
     let old = numbered(10);
     let new = old.replace("line 5\n", "five\n");
     let view = window
         .update(cx, |main, window, cx| {
             let choices = main.diff_choices();
             let view = cx.new(|cx| DiffView::new(choices, cx));
-            view.update(cx, |view, cx| view.set_document(document(&old, &new, hunks()), cx));
+            view.update(cx, |view, cx| {
+                view.set_document(document(&old, &new, hunks()), cx)
+            });
             main.set_diff(view.clone(), window, cx);
             view
         })
@@ -69,7 +68,11 @@ fn the_diff_takes_the_place_of_the_graph_in_the_centre_slot(cx: &mut TestAppCont
     show_diff(window, cx);
     assert!(present(cx, "diff-view"));
     assert!(!present(cx, "graph-view"));
-    assert_eq!(bounds(cx, "diff-view"), slot, "the diff fills the centre slot");
+    assert_eq!(
+        bounds(cx, "diff-view"),
+        slot,
+        "the diff fills the centre slot"
+    );
     assert!(window.read_with(cx, |main, _| main.has_diff()).unwrap());
 }
 
@@ -83,7 +86,10 @@ fn clearing_the_diff_brings_the_graph_back_with_the_keyboard(cx: &mut TestAppCon
     cx.run_until_parked();
     assert!(present(cx, "graph-view"));
     assert!(!present(cx, "diff-view"));
-    let graph = window.read_with(cx, |main, _| main.graph()).unwrap().unwrap();
+    let graph = window
+        .read_with(cx, |main, _| main.graph())
+        .unwrap()
+        .unwrap();
     let focused = cx.update(|window, cx| graph.focus_handle(cx).is_focused(window));
     assert!(focused, "the graph has the keyboard again");
 }
@@ -121,11 +127,20 @@ fn the_choices_outlive_the_diff_view_and_the_repository(cx: &mut TestAppContext)
         ignore_whitespace: true,
         ..DiffChoices::default()
     };
-    assert_eq!(window.read_with(cx, |main, _| main.diff_choices().get()).unwrap(), wanted);
+    assert_eq!(
+        window
+            .read_with(cx, |main, _| main.diff_choices().get())
+            .unwrap(),
+        wanted
+    );
     drop(view);
     // Close the diff, then the repository, then open the next diff in a new view.
-    window.update(cx, |main, window, cx| main.clear_diff(window, cx)).unwrap();
-    window.update(cx, |main, _, cx| main.show_welcome(cx)).unwrap();
+    window
+        .update(cx, |main, window, cx| main.clear_diff(window, cx))
+        .unwrap();
+    window
+        .update(cx, |main, _, cx| main.show_welcome(cx))
+        .unwrap();
     cx.run_until_parked();
     let next = window
         .update(cx, |main, _, cx| {
@@ -140,18 +155,24 @@ fn the_choices_outlive_the_diff_view_and_the_repository(cx: &mut TestAppContext)
 fn another_repository_or_the_welcome_screen_takes_the_diff_away(cx: &mut TestAppContext) {
     let (window, cx) = open_window(cx);
     show_diff(window, cx);
-    window.update(cx, |main, _, cx| main.show_welcome(cx)).unwrap();
+    window
+        .update(cx, |main, _, cx| main.show_welcome(cx))
+        .unwrap();
     cx.run_until_parked();
     assert!(!present(cx, "diff-view"));
     assert!(!window.read_with(cx, |main, _| main.has_diff()).unwrap());
 
     let (window, cx2) = (window, cx);
     window
-        .update(cx2, |main, _, cx| main.open_repository(PathBuf::from("projects").join("other"), cx))
+        .update(cx2, |main, _, cx| {
+            main.open_repository(PathBuf::from("projects").join("other"), cx)
+        })
         .unwrap();
     show_diff_no_check(window, cx2);
     window
-        .update(cx2, |main, _, cx| main.open_repository(PathBuf::from("projects").join("third"), cx))
+        .update(cx2, |main, _, cx| {
+            main.open_repository(PathBuf::from("projects").join("third"), cx)
+        })
         .unwrap();
     cx2.run_until_parked();
     assert!(!window.read_with(cx2, |main, _| main.has_diff()).unwrap());
@@ -168,7 +189,12 @@ fn an_error_takes_precedence_over_the_diff(cx: &mut TestAppContext) {
     show_diff(window, cx);
     window
         .update(cx, |main, _, cx| {
-            main.show_error(Error::NotARepository { path: PathBuf::from("x") }, cx)
+            main.show_error(
+                Error::NotARepository {
+                    path: PathBuf::from("x"),
+                },
+                cx,
+            )
         })
         .unwrap();
     cx.run_until_parked();

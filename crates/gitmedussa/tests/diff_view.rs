@@ -29,7 +29,9 @@ fn text_of(row: &PaintedRow, side: usize) -> Option<&str> {
 }
 
 #[gpui::test]
-fn the_unified_layout_shows_the_hunk_header_context_removed_and_added_rows(cx: &mut TestAppContext) {
+fn the_unified_layout_shows_the_hunk_header_context_removed_and_added_rows(
+    cx: &mut TestAppContext,
+) {
     use PaintedKind::*;
     let (old, new) = one_change();
     let (view, _cx) = open(cx, document(&old, &new, hunks()));
@@ -112,7 +114,9 @@ fn removed_and_added_lines_have_the_mockups_backgrounds_in_both_layouts(cx: &mut
 #[gpui::test]
 fn a_hunk_header_is_taller_and_the_second_one_has_a_gap_above_it(cx: &mut TestAppContext) {
     let old = numbered(60);
-    let new = old.replace("line 5\n", "five\n").replace("line 50\n", "fifty\n");
+    let new = old
+        .replace("line 5\n", "five\n")
+        .replace("line 50\n", "fifty\n");
     let (view, cx) = open(cx, document(&old, &new, hunks()));
     let painted = view.read_with(cx, |v, _| v.painted().clone());
     let headers: Vec<_> = painted
@@ -129,7 +133,9 @@ fn a_hunk_header_is_taller_and_the_second_one_has_a_gap_above_it(cx: &mut TestAp
 #[gpui::test]
 fn the_whole_file_form_has_no_gap_above_headers(cx: &mut TestAppContext) {
     let old = numbered(60);
-    let new = old.replace("line 5\n", "five\n").replace("line 50\n", "fifty\n");
+    let new = old
+        .replace("line 5\n", "five\n")
+        .replace("line 50\n", "fifty\n");
     let (view, cx) = open(cx, document(&old, &new, whole_file()));
     let painted = view.read_with(cx, |v, _| v.painted().clone());
     assert_eq!(painted.rows[0].height, HEADER_H as f32);
@@ -223,10 +229,16 @@ fn the_shaped_text_cache_stays_near_the_visible_rows_and_goes_with_the_document(
     assert!(view.read_with(cx, |v, _| v.scroll_top()) > 1_000_000.);
     // A new document starts with an empty cache.
     let (old, new) = one_change();
-    view.update(cx, |v, cx| v.set_document(document(&old, &new, hunks()), cx));
+    view.update(cx, |v, cx| {
+        v.set_document(document(&old, &new, hunks()), cx)
+    });
     cx.run_until_parked();
     let after = view.read_with(cx, |v, _| v.painted().clone());
-    assert!(after.cache_len < 60, "{} entries after a new document", after.cache_len);
+    assert!(
+        after.cache_len < 60,
+        "{} entries after a new document",
+        after.cache_len
+    );
     assert_eq!(view.read_with(cx, |v, _| v.scroll_top()), 0.);
 }
 
@@ -248,28 +260,34 @@ fn a_megabyte_line_never_reaches_the_text_system_whole(cx: &mut TestAppContext) 
         .find(|r| text_of(r, 0).is_some_and(|t| t.starts_with("xxx")))
         .expect("the long line is shown");
     let shown = text_of(row, 0).unwrap();
-    assert!(shown.ends_with("more bytes not shown"), "{}", &shown[shown.len() - 40..]);
+    assert!(
+        shown.ends_with("more bytes not shown"),
+        "{}",
+        &shown[shown.len() - 40..]
+    );
     assert!(shown.contains("995,904"));
 }
 
 #[gpui::test]
-fn crlf_tabs_invalid_bytes_and_a_missing_final_newline_are_shown_sensibly(
-    cx: &mut TestAppContext,
-) {
+fn crlf_tabs_invalid_bytes_and_a_missing_final_newline_are_shown_sensibly(cx: &mut TestAppContext) {
     let old = b"keep\r\nold\r\n".as_slice();
     let new = b"keep\r\n\ttabbed\r\nbad \xff byte\r\nlast".as_slice();
     let (view, cx) = open(cx, bytes_document(old, new, hunks()));
     let painted = view.read_with(cx, |v, _| v.painted().clone());
-    let texts: Vec<_> = painted
-        .rows
-        .iter()
-        .filter_map(|r| text_of(r, 0))
-        .collect();
-    assert!(texts.contains(&"keep"), "CRLF leaves no carriage return: {texts:?}");
-    assert!(texts.contains(&"    tabbed"), "a tab is four columns: {texts:?}");
+    let texts: Vec<_> = painted.rows.iter().filter_map(|r| text_of(r, 0)).collect();
+    assert!(
+        texts.contains(&"keep"),
+        "CRLF leaves no carriage return: {texts:?}"
+    );
+    assert!(
+        texts.contains(&"    tabbed"),
+        "a tab is four columns: {texts:?}"
+    );
     assert!(texts.contains(&"bad \u{FFFD} byte"), "{texts:?}");
     assert!(
-        texts.iter().any(|t| t.starts_with("last") && t.ends_with("No newline at end of file")),
+        texts
+            .iter()
+            .any(|t| t.starts_with("last") && t.ends_with("No newline at end of file")),
         "{texts:?}"
     );
     assert!(texts.iter().all(|t| !t.contains('\r') && !t.contains('\t')));
@@ -312,7 +330,10 @@ fn a_short_diff_does_not_scroll(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, document(&old, &new, hunks()));
     view.update(cx, |v, cx| v.scroll_by(500., 500., cx));
     cx.run_until_parked();
-    assert_eq!(view.read_with(cx, |v, _| (v.scroll_top(), v.scroll_left())), (0., 0.));
+    assert_eq!(
+        view.read_with(cx, |v, _| (v.scroll_top(), v.scroll_left())),
+        (0., 0.)
+    );
 }
 
 fn wheel(cx: &mut gpui::VisualTestContext, dx: f32, dy: f32) {
@@ -349,7 +370,10 @@ fn the_keys_scroll_a_line_a_page_and_to_the_ends(cx: &mut TestAppContext) {
     let page = f64::from(f32::from(bounds(cx, "diff-body").size.height));
     cx.simulate_keystrokes("pagedown");
     let moved = view.read_with(cx, |v, _| v.scroll_top());
-    assert!(moved > page - 2. * LINE_H && moved <= page, "{moved} for a page of {page}");
+    assert!(
+        moved > page - 2. * LINE_H && moved <= page,
+        "{moved} for a page of {page}"
+    );
     cx.simulate_keystrokes("end");
     let end = view.read_with(cx, |v, _| v.painted().rows.last().map(|r| r.row));
     assert_eq!(end, Some(view.read_with(cx, |v, _| v.row_count()) - 1));
@@ -380,7 +404,10 @@ fn switching_between_unified_and_split_keeps_the_same_line_at_the_top(cx: &mut T
         click(cx, "diff-mode-split");
         assert_eq!(view.read_with(cx, |v, _| v.choices().mode), DiffMode::Split);
         let after = view.read_with(cx, |v, _| v.painted().rows[0].clone());
-        assert!(same_file_line(&before, &after), "{before:?} became {after:?}");
+        assert!(
+            same_file_line(&before, &after),
+            "{before:?} became {after:?}"
+        );
         click(cx, "diff-mode-unified");
         let back = view.read_with(cx, |v, _| v.painted().rows[0].clone());
         assert!(same_file_line(&after, &back), "{after:?} became {back:?}");
@@ -401,8 +428,14 @@ fn switching_the_layout_needs_no_new_document(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, document(&old, &new, hunks()));
     let before = view.read_with(cx, |v, _| v.document().map(|d| d.header.clone()));
     click(cx, "diff-mode-split");
-    assert_eq!(view.read_with(cx, |v, _| v.painted().layout), Some(Layout::Split));
-    assert_eq!(view.read_with(cx, |v, _| v.document().map(|d| d.header.clone())), before);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.painted().layout),
+        Some(Layout::Split)
+    );
+    assert_eq!(
+        view.read_with(cx, |v, _| v.document().map(|d| d.header.clone())),
+        before
+    );
 }
 
 // ---- The header and its switches ------------------------------------------------------------
@@ -495,7 +528,8 @@ fn the_header_names_the_file_and_what_happened_to_it(cx: &mut TestAppContext) {
     use gitmedussa::{ChangeStatus, DiffDocument, DiffHeader};
     let (old, new) = one_change();
     let mut doc = document(&old, &new, hunks());
-    doc.header = DiffHeader::new("src/new/name.rs", ChangeStatus::Renamed).with_old_path("src/old.rs");
+    doc.header =
+        DiffHeader::new("src/new/name.rs", ChangeStatus::Renamed).with_old_path("src/old.rs");
     let doc = DiffDocument::new(doc.header, doc.body);
     let (_view, cx) = open(cx, doc);
     assert!(present(cx, "diff-old-path"));
@@ -509,7 +543,10 @@ fn the_row_under_the_pointer_is_tracked_and_forgotten_when_it_leaves(cx: &mut Te
     let (view, cx) = open(cx, document(&old, &new, hunks()));
     let body = bounds(cx, "diff-body");
     // Rows: header (34 px), then three context lines, then the removed line.
-    let removed_row = point(body.left() + px(200.), body.top() + px(34. + 3. * 20. + 10.));
+    let removed_row = point(
+        body.left() + px(200.),
+        body.top() + px(34. + 3. * 20. + 10.),
+    );
     cx.simulate_mouse_move(removed_row, None, gpui::Modifiers::none());
     cx.run_until_parked();
     assert_eq!(view.read_with(cx, |v, _| v.hovered_row()), Some((4, false)));
@@ -529,9 +566,17 @@ fn in_the_split_layout_the_pointer_tells_the_side(cx: &mut TestAppContext) {
     let (view, cx) = open_with(cx, choices, document(&old, &new, hunks()));
     let body = bounds(cx, "diff-body");
     let y = body.top() + px(34. + 3. * 20. + 10.);
-    cx.simulate_mouse_move(point(body.left() + px(100.), y), None, gpui::Modifiers::none());
+    cx.simulate_mouse_move(
+        point(body.left() + px(100.), y),
+        None,
+        gpui::Modifiers::none(),
+    );
     assert_eq!(view.read_with(cx, |v, _| v.hovered_row()), Some((4, false)));
-    cx.simulate_mouse_move(point(body.right() - px(100.), y), None, gpui::Modifiers::none());
+    cx.simulate_mouse_move(
+        point(body.right() - px(100.), y),
+        None,
+        gpui::Modifiers::none(),
+    );
     assert_eq!(view.read_with(cx, |v, _| v.hovered_row()), Some((4, true)));
 }
 
@@ -551,7 +596,10 @@ fn a_click_on_the_scrollbar_track_jumps_there_and_the_thumb_can_be_dragged(
     assert!(end > 1_000_000.);
 
     // A click near the bottom of the track.
-    cx.simulate_click(point(track.center().x, track.bottom() - px(2.)), Modifiers::none());
+    cx.simulate_click(
+        point(track.center().x, track.bottom() - px(2.)),
+        Modifiers::none(),
+    );
     cx.run_until_parked();
     let jumped = view.read_with(cx, |v, _| v.scroll_top());
     assert!(jumped > 0.95 * end, "{jumped} of {end}");
@@ -559,13 +607,21 @@ fn a_click_on_the_scrollbar_track_jumps_there_and_the_thumb_can_be_dragged(
     // Drag the thumb from the top to the middle of the track.
     view.update(cx, |v, cx| v.scroll_by(0., -1e12, cx));
     cx.run_until_parked();
-    cx.simulate_mouse_down(point(track.center().x, track.top() + px(4.)), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_down(
+        point(track.center().x, track.top() + px(4.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
     cx.simulate_mouse_move(
         point(track.center().x, track.center().y),
         Some(MouseButton::Left),
         Modifiers::none(),
     );
-    cx.simulate_mouse_up(point(track.center().x, track.center().y), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(
+        point(track.center().x, track.center().y),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
     cx.run_until_parked();
     let dragged = view.read_with(cx, |v, _| v.scroll_top());
     assert!(
@@ -586,7 +642,10 @@ fn the_horizontal_scrollbar_scrolls_a_wide_diff(cx: &mut TestAppContext) {
     view.update(cx, |v, cx| v.scroll_by(-1e12, 0., cx));
     cx.run_until_parked();
     let track = bounds(cx, "diff-scrollbar-horizontal");
-    cx.simulate_click(point(track.right() - px(2.), track.center().y), Modifiers::none());
+    cx.simulate_click(
+        point(track.right() - px(2.), track.center().y),
+        Modifiers::none(),
+    );
     cx.run_until_parked();
     let jumped = view.read_with(cx, |v, _| v.scroll_left());
     assert!(jumped > 0.95 * max, "{jumped} of {max}");

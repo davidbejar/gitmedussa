@@ -369,15 +369,29 @@ mod tests {
             DiffHeader::new("a.txt", ChangeStatus::Modified),
             text_diff("a\nb\n", "a\nc\nd\n"),
         );
-        assert_eq!(doc.header.stats, Some(DiffStats { added: 2, removed: 1 }));
+        assert_eq!(
+            doc.header.stats,
+            Some(DiffStats {
+                added: 2,
+                removed: 1
+            })
+        );
     }
 
     #[test]
     fn a_header_keeps_the_line_counts_it_was_given() {
-        let header = DiffHeader::new("a.txt", ChangeStatus::Modified)
-            .with_stats(DiffStats { added: 9, removed: 9 });
+        let header = DiffHeader::new("a.txt", ChangeStatus::Modified).with_stats(DiffStats {
+            added: 9,
+            removed: 9,
+        });
         let doc = DiffDocument::text(header, text_diff("a\n", "b\n"));
-        assert_eq!(doc.header.stats, Some(DiffStats { added: 9, removed: 9 }));
+        assert_eq!(
+            doc.header.stats,
+            Some(DiffStats {
+                added: 9,
+                removed: 9
+            })
+        );
     }
 
     #[test]

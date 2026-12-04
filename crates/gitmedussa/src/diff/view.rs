@@ -31,8 +31,8 @@ use crate::shell::dimmed;
 use crate::theme;
 use gpui::{
     actions, div, prelude::*, px, App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable,
-    FontWeight, Hsla, KeyBinding, MouseMoveEvent, Pixels, Point, Render, ScrollEvent,
-    SharedString, Window,
+    FontWeight, Hsla, KeyBinding, MouseMoveEvent, Pixels, Point, Render, ScrollEvent, SharedString,
+    Window,
 };
 use std::cell::Ref;
 use std::rc::Rc;
@@ -267,7 +267,8 @@ impl DiffView {
         let (origin_x, origin_y) = self.body.origin();
         let y = f32::from(position.y) - origin_y;
         let x = f32::from(position.x) - origin_x;
-        let right = self.body.layout() == Layout::Split && x >= (self.body.scroll.viewport().0 / 2.).floor();
+        let right = self.body.layout() == Layout::Split
+            && x >= (self.body.scroll.viewport().0 / 2.).floor();
         let hover = self.body.row_at(y).map(|row| (row, right));
         if self.body.set_hover(hover) {
             cx.notify();
@@ -343,7 +344,7 @@ fn segment(
         Some(handler) => base
             .id(selector)
             .cursor_pointer()
-            .hover(|style| style.bg(Hsla::from(gpui::white()).opacity(0.05)))
+            .hover(|style| style.bg(gpui::white().opacity(0.05)))
             .on_click(handler)
             .into_any_element(),
         None => dimmed(base).into_any_element(),
@@ -480,11 +481,16 @@ fn file_header(header: &DiffHeader, cx: &mut Context<DiffView>) -> gpui::Div {
                 .debug_selector(|| "diff-path".into())
                 .min_w_0()
                 .truncate()
-                .child(div().flex().child(
-                    div().text_color(muted()).child(folders.to_string()),
-                ).child(
-                    div().font_weight(FontWeight::SEMIBOLD).child(name.to_string()),
-                )),
+                .child(
+                    div()
+                        .flex()
+                        .child(div().text_color(muted()).child(folders.to_string()))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(name.to_string()),
+                        ),
+                ),
         )
         .when_some(header.stats, |row, stats| {
             row.child(
@@ -698,11 +704,7 @@ fn action_button(
 fn too_large_panel(large: &TooLargeDiff, cx: &mut Context<DiffView>) -> gpui::Div {
     panel("diff-state-too-large")
         .child(title(messages::TOO_LARGE_TITLE))
-        .children(
-            messages::too_large_lines(large)
-                .into_iter()
-                .map(quiet),
-        )
+        .children(messages::too_large_lines(large).into_iter().map(quiet))
         .child(action_button(
             "diff-load-anyway",
             "Load anyway",
@@ -737,15 +739,21 @@ fn mono(text: impl Into<SharedString>) -> gpui::Div {
         .child(text.into())
 }
 
-fn binary_side(
-    binary: &BinaryDiff,
-    side: Side,
-    cx: &mut Context<DiffView>,
-) -> Option<gpui::Div> {
+fn binary_side(binary: &BinaryDiff, side: Side, cx: &mut Context<DiffView>) -> Option<gpui::Div> {
     let found = binary.side(side)?;
     let (hash_copy, md5_copy, md5_button, card) = match side {
-        Side::Old => ("diff-copy-old-hash", "diff-copy-old-md5", "diff-md5-old", "diff-binary-old"),
-        Side::New => ("diff-copy-new-hash", "diff-copy-new-md5", "diff-md5-new", "diff-binary-new"),
+        Side::Old => (
+            "diff-copy-old-hash",
+            "diff-copy-old-md5",
+            "diff-md5-old",
+            "diff-binary-old",
+        ),
+        Side::New => (
+            "diff-copy-new-hash",
+            "diff-copy-new-md5",
+            "diff-md5-new",
+            "diff-binary-new",
+        ),
     };
     let hash = match &found.blob {
         Some(id) => {
@@ -863,9 +871,9 @@ impl Render for DiffView {
                 let page = this.page();
                 this.scroll_by(0., page, cx)
             }))
-            .on_action(cx.listener(|this, _: &ScrollToStart, _, cx| {
-                this.scroll_by(-1e12, -1e12, cx)
-            }))
+            .on_action(
+                cx.listener(|this, _: &ScrollToStart, _, cx| this.scroll_by(-1e12, -1e12, cx)),
+            )
             .on_action(cx.listener(|this, _: &ScrollToEnd, _, cx| this.scroll_by(0., 1e12, cx)));
         let Some(document) = &self.document else {
             return root;
@@ -874,19 +882,27 @@ impl Render for DiffView {
         let (show_options, content) = match &document.body {
             DiffBody::Text(text) => {
                 if self.body.row_count() == 0 {
-                    (true, simple_panel("diff-state-empty", messages::no_rows_line(text)))
+                    (
+                        true,
+                        simple_panel("diff-state-empty", messages::no_rows_line(text)),
+                    )
                 } else {
                     (true, self.text_body(cx))
                 }
             }
-            DiffBody::Loading => (true, simple_panel("diff-state-loading", "Loading the diff\u{2026}")),
+            DiffBody::Loading => (
+                true,
+                simple_panel("diff-state-loading", "Loading the diff\u{2026}"),
+            ),
             DiffBody::Binary(binary) => (false, binary_panel(binary, cx)),
             DiffBody::TooLarge(large) => (false, too_large_panel(large, cx)),
             DiffBody::Submodule(submodule) => (
                 false,
                 panel("diff-state-submodule")
                     .child(title(messages::submodule_line(submodule)))
-                    .child(quiet("The contents of a submodule are in its own repository.")),
+                    .child(quiet(
+                        "The contents of a submodule are in its own repository.",
+                    )),
             ),
             DiffBody::Unchanged(reason) => (
                 false,
@@ -913,7 +929,9 @@ impl DiffView {
                 .flex_1()
                 .min_h_0()
                 .overflow_hidden()
-                .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| this.on_scroll(event, cx)))
+                .on_scroll(
+                    cx.listener(|this, event: &ScrollEvent, _, cx| this.on_scroll(event, cx)),
+                )
                 .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                     this.hover_at(event.position, cx)
                 }))

@@ -18,8 +18,8 @@ use super::scroll::ScrollState;
 use crate::theme;
 use gitmedussa_core::diff::{Line, LineEnding, SplitRow, UnifiedRow};
 use gpui::{
-    canvas, fill, point, px, quad, size, App, Bounds, Styled, ContentMask, Corners, Font, FontWeight,
-    Hsla, Pixels, Rgba, SharedString, ShapedLine, TextAlign, TextRun, Window,
+    canvas, fill, point, px, quad, size, App, Bounds, ContentMask, Corners, Font, FontWeight, Hsla,
+    Pixels, Rgba, ShapedLine, SharedString, Styled, TextAlign, TextRun, Window,
 };
 use std::cell::{Cell, Ref, RefCell};
 use std::collections::HashMap;
@@ -238,10 +238,6 @@ impl BodyState {
         self.hover.set(None);
     }
 
-    pub(super) fn has_text(&self) -> bool {
-        self.inner.borrow().text.is_some()
-    }
-
     pub(super) fn layout(&self) -> Layout {
         self.inner.borrow().layout
     }
@@ -268,7 +264,8 @@ impl BodyState {
         let mut inner = self.inner.borrow_mut();
         let layout = inner.layout;
         if let Some(map) = Self::map(&mut inner, layout) {
-            self.scroll.force_top(map.row_top(row.min(map.row_count().saturating_sub(1))));
+            self.scroll
+                .force_top(map.row_top(row.min(map.row_count().saturating_sub(1))));
         }
     }
 
@@ -350,10 +347,7 @@ fn text_pane(layout: Layout, viewport_w: f32) -> f32 {
 
 fn prepaint(state: &BodyState, bounds: Bounds<Pixels>, window: &mut Window) {
     let mut inner = state.inner.borrow_mut();
-    let viewport = (
-        f32::from(bounds.size.width),
-        f32::from(bounds.size.height),
-    );
+    let viewport = (f32::from(bounds.size.width), f32::from(bounds.size.height));
     state
         .origin
         .set((f32::from(bounds.origin.x), f32::from(bounds.origin.y)));
@@ -434,7 +428,13 @@ impl Frame<'_> {
             window.text_system().shape_line(
                 text.into(),
                 px(SMALL_SIZE),
-                &runs(&metrics.mono, len, colour(theme::muted()), 0, colour(theme::muted())),
+                &runs(
+                    &metrics.mono,
+                    len,
+                    colour(theme::muted()),
+                    0,
+                    colour(theme::muted()),
+                ),
                 None,
             )
         })
@@ -487,7 +487,13 @@ impl Frame<'_> {
             window.text_system().shape_line(
                 label.into(),
                 px(UI_SIZE),
-                &runs(font, label.len(), color.opacity(theme::DISABLED_OPACITY), 0, color),
+                &runs(
+                    font,
+                    label.len(),
+                    color.opacity(theme::DISABLED_OPACITY),
+                    0,
+                    color,
+                ),
                 None,
             )
         })
@@ -546,7 +552,15 @@ impl Frame<'_> {
         self.paint_text_at(&shaped, (x, y), LINE_H as f32, window, cx);
     }
 
-    fn paint_mark(&mut self, mark: char, x: f32, y: f32, tone: Rgba, window: &mut Window, cx: &mut App) {
+    fn paint_mark(
+        &mut self,
+        mark: char,
+        x: f32,
+        y: f32,
+        tone: Rgba,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let metrics = self.metrics;
         let shaped = self.cache.get(Key::Mark(mark), || {
             let text = mark.to_string();
@@ -561,7 +575,15 @@ impl Frame<'_> {
         self.paint_text_at(&shaped, (x, y), LINE_H as f32, window, cx);
     }
 
-    fn rect(&self, x: f32, y: f32, w: f32, h: f32, tone: impl Into<gpui::Background>, window: &mut Window) {
+    fn rect(
+        &self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        tone: impl Into<gpui::Background>,
+        window: &mut Window,
+    ) {
         let left = f32::from(self.bounds.left());
         window.paint_quad(fill(
             Bounds::new(point(px(left + x), px(y)), size(px(w), px(h))),
@@ -615,10 +637,7 @@ fn paint(state: &BodyState, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
     inner.cache.begin_frame();
     let top = state.scroll.top();
     let left = state.scroll.left() as f32;
-    let (vw, vh) = (
-        f32::from(bounds.size.width),
-        f32::from(bounds.size.height),
-    );
+    let (vw, vh) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
     let mut frame = Frame {
         text,
         cache: &mut inner.cache,
@@ -636,7 +655,9 @@ fn paint(state: &BodyState, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
             let y = f32::from(bounds.top()) + row_top;
             let height = map.row_height(row) as f32;
             let painted = match layout {
-                Layout::Unified => paint_unified_row(&mut frame, &map, row, y, height, vw, window, cx),
+                Layout::Unified => {
+                    paint_unified_row(&mut frame, &map, row, y, height, vw, window, cx)
+                }
                 Layout::Split => paint_split_row(&mut frame, &map, row, y, height, vw, window, cx),
             };
             if let Some(mut painted) = painted {
@@ -687,9 +708,23 @@ fn paint_header(
     // The gap above the strip shows the pane.
     let band_y = y + (height - HEADER_H as f32);
     let strip_h = HEADER_H as f32;
-    frame.rect(0., band_y, vw, strip_h, colour(theme::diff_hunk_header()), window);
+    frame.rect(
+        0.,
+        band_y,
+        vw,
+        strip_h,
+        colour(theme::diff_hunk_header()),
+        window,
+    );
     frame.rect(0., band_y, vw, 1., colour(theme::border()), window);
-    frame.rect(0., band_y + strip_h - 1., vw, 1., colour(theme::border()), window);
+    frame.rect(
+        0.,
+        band_y + strip_h - 1.,
+        vw,
+        1.,
+        colour(theme::border()),
+        window,
+    );
     if let Some(h) = frame.text.diff().hunks().get(hunk) {
         let range = frame.shape_small(Key::Range(hunk as u32), h.header().to_string(), window);
         let x = f32::from(frame.bounds.left()) + 14.;
@@ -703,7 +738,10 @@ fn paint_header(
     let accent = colour(theme::accent()).opacity(theme::DISABLED_OPACITY);
     let left = f32::from(frame.bounds.left());
     window.paint_quad(quad(
-        Bounds::new(point(px(left + stage_x), px(band_y + 5.)), size(px(stage_w), px(24.))),
+        Bounds::new(
+            point(px(left + stage_x), px(band_y + 5.)),
+            size(px(stage_w), px(24.)),
+        ),
         Corners::all(px(5.)),
         gpui::transparent_black(),
         px(1.),
@@ -713,7 +751,13 @@ fn paint_header(
     frame.paint_text_at(&stage, (left + stage_x + 10., band_y + 5.), 24., window, cx);
     let discard = frame.shape_label("Discard hunk", window);
     let discard_x = stage_x - 4. - f32::from(discard.width) - 16.;
-    frame.paint_text_at(&discard, (left + discard_x + 8., band_y + 5.), 24., window, cx);
+    frame.paint_text_at(
+        &discard,
+        (left + discard_x + 8., band_y + 5.),
+        24.,
+        window,
+        cx,
+    );
 }
 
 /// The dimmed pick box of the mockup, shown on the row under the pointer; it does nothing.
@@ -766,7 +810,14 @@ fn paint_unified_row(
     let look = look_of(kind, true);
     if let Some(look) = &look {
         frame.rect(0., y, vw, LINE_H as f32, colour(look.background), window);
-        frame.rect(0., y, 2. * NUM_W, LINE_H as f32, colour(look.gutter), window);
+        frame.rect(
+            0.,
+            y,
+            2. * NUM_W,
+            LINE_H as f32,
+            colour(look.gutter),
+            window,
+        );
     }
     if let Some(n) = old {
         frame.paint_number(n + 1, NUM_W, y, window, cx);
@@ -829,14 +880,20 @@ fn paint_split_row(
         (Side::New, new, half, vw - half),
     ]
     .into_iter()
-    .map(|(side, index, x0, width)| (side, index, x0, width))
     .enumerate()
     {
         let removed_side = side == Side::Old;
         let look = look_of(kind, removed_side);
         let Some(index) = index else {
             // The shorter side of a change block: empty.
-            frame.rect(x0, y, width, LINE_H as f32, colour(theme::diff_empty()), window);
+            frame.rect(
+                x0,
+                y,
+                width,
+                LINE_H as f32,
+                colour(theme::diff_empty()),
+                window,
+            );
             if slot == 1 {
                 frame.rect(x0, y, 1., LINE_H as f32, colour(theme::border()), window);
             }
@@ -859,7 +916,14 @@ fn paint_split_row(
         };
         if let Some(line) = line {
             let shaped = frame.shape_line(side, index, line, window);
-            frame.paint_pane_text(&shaped, x0 + SPLIT_TEXT_X, width - SPLIT_TEXT_X, y, window, cx);
+            frame.paint_pane_text(
+                &shaped,
+                x0 + SPLIT_TEXT_X,
+                width - SPLIT_TEXT_X,
+                y,
+                window,
+                cx,
+            );
             painted.texts[slot] = Some(shaped.text.clone());
         }
         if changed_row(kind)

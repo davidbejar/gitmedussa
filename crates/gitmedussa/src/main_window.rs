@@ -11,8 +11,8 @@ use gitmedussa_core::{Error, PRODUCT_NAME};
 use gpui::PathPromptOptions;
 use gpui::{
     actions, div, prelude::*, px, size, AnyView, App, Bounds, Context, DragMoveEvent, Entity,
-    EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, SharedString, Subscription,
-    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
+    EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, SharedString,
+    Subscription, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
 };
 use std::path::{Path, PathBuf};
 
@@ -421,15 +421,12 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let subscription = cx.subscribe_in(
-            &view,
-            window,
-            |this, _, event: &DiffEvent, window, cx| {
+        let subscription =
+            cx.subscribe_in(&view, window, |this, _, event: &DiffEvent, window, cx| {
                 if *event == DiffEvent::CloseRequested {
                     this.clear_diff(window, cx);
                 }
-            },
-        );
+            });
         window.focus(&view.focus_handle(cx), cx);
         self.diff = Some((view, subscription));
         cx.notify();

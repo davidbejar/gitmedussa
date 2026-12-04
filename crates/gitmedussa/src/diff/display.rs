@@ -44,6 +44,7 @@ pub fn display_line(raw: &[u8]) -> DisplayLine {
 /// [`display_line`] makes for the source before it (the characters that start before the offset).
 /// For a line cut at [`MAX_LINE_BYTES`] an offset past the cut gives the length of the whole shown
 /// text. Step two (word-level marks) uses it to move spans from source bytes to display bytes.
+#[allow(dead_code)] // Used by the word-level marks of step two.
 pub fn display_offset(raw: &[u8], source_offset: usize) -> usize {
     let cut = cut_point(raw, MAX_LINE_BYTES);
     let mut text = String::new();
@@ -52,6 +53,7 @@ pub fn display_offset(raw: &[u8], source_offset: usize) -> usize {
 }
 
 /// The display range of the source byte range `range`.
+#[allow(dead_code)] // Used by the word-level marks of step two.
 pub fn display_range(raw: &[u8], range: Range<usize>) -> Range<usize> {
     display_offset(raw, range.start)..display_offset(raw, range.end)
 }

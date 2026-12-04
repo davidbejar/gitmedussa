@@ -117,17 +117,6 @@ impl ScrollState {
         }
     }
 
-    /// Whether a scrollbar thumb is being dragged: the rows do not react meanwhile.
-    pub fn dragging(&self) -> bool {
-        self.grab.iter().any(|g| g.get().is_some())
-    }
-
-    /// The thumb of the scrollbar of `axis` as the last frame drew it: distance from the start of
-    /// the track and length; `None` when nothing scrolls that way.
-    pub fn thumb(&self, axis: Axis) -> Option<(f32, f32)> {
-        self.thumbs[axis.index()].get()
-    }
-
     fn position(&self, axis: Axis) -> f64 {
         match axis {
             Axis::Vertical => self.top(),
@@ -234,7 +223,8 @@ pub fn scrollbar(axis: Axis, scroll: Rc<ScrollState>) -> impl IntoElement {
             move |bounds, (hitbox, thumb), window, _cx| {
                 let view = window.current_view();
                 if let Some(t) = thumb {
-                    let active = scroll.grab[axis.index()].get().is_some() || hitbox.is_hovered(window);
+                    let active =
+                        scroll.grab[axis.index()].get().is_some() || hitbox.is_hovered(window);
                     let tone: Hsla = if active {
                         theme::input_border().into()
                     } else {
@@ -305,13 +295,18 @@ pub fn scrollbar(axis: Axis, scroll: Rc<ScrollState>) -> impl IntoElement {
                             scroll.grab[axis.index()].set(None);
                             return;
                         }
-                        drag_to(&scroll, axis, track_len, grab, pointer_along(event.position));
+                        drag_to(
+                            &scroll,
+                            axis,
+                            track_len,
+                            grab,
+                            pointer_along(event.position),
+                        );
                         cx.notify(view);
                     });
                 }
                 window.on_mouse_event(move |_: &MouseUpEvent, phase, _window, cx| {
-                    if phase == DispatchPhase::Capture
-                        && scroll.grab[axis.index()].take().is_some()
+                    if phase == DispatchPhase::Capture && scroll.grab[axis.index()].take().is_some()
                     {
                         cx.stop_propagation();
                         cx.notify(view);

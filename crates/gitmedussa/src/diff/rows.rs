@@ -109,11 +109,6 @@ impl RowMap {
         }
     }
 
-    /// The layout this map is for.
-    pub fn layout(&self) -> Layout {
-        self.layout
-    }
-
     /// The number of rows.
     pub fn row_count(&self) -> u32 {
         self.row_count
@@ -155,7 +150,7 @@ impl RowMap {
         let Some(last) = self.row_count.checked_sub(1) else {
             return 0;
         };
-        if !(y > 0.) {
+        if y.is_nan() || y <= 0. {
             return 0;
         }
         let after = self.hunks.partition_point(|h| h.top() <= y);
@@ -247,7 +242,10 @@ pub fn anchor_of(diff: &FileDiff, map: &RowMap, row: u32) -> Option<Anchor> {
             SplitRow::Header(i) => Some(Anchor::Header(i)),
             SplitRow::Context { new, .. } => Some(Anchor::Context { new }),
             SplitRow::Change { old: Some(old), .. } => removed(old),
-            SplitRow::Change { old: None, new: Some(new) } => added(new),
+            SplitRow::Change {
+                old: None,
+                new: Some(new),
+            } => added(new),
             SplitRow::Change { .. } => None,
         },
     }
@@ -308,9 +306,7 @@ pub fn row_of(diff: &FileDiff, map: &RowMap, anchor: Anchor) -> u32 {
                         (Layout::Unified, Anchor::Removed { .. }) => {
                             first + line.min(removed.saturating_sub(1))
                         }
-                        (Layout::Unified, _) => {
-                            first + removed + line.min(added.saturating_sub(1))
-                        }
+                        (Layout::Unified, _) => first + removed + line.min(added.saturating_sub(1)),
                         (Layout::Split, _) => {
                             first + line.min(removed.max(added).saturating_sub(1))
                         }
@@ -347,17 +343,21 @@ mod tests {
     /// `old` is `n` numbered lines; `new` has them changed, deleted and inserted at random
     /// places, from a seed (a small generator: no dependency, the same on every run).
     fn edited(seed: u64, n: usize) -> (String, String) {
-        let mut state = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let mut state = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         let mut next = move || {
-            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (state >> 33) as u32
         };
         let old = numbered(n);
         let mut new = String::new();
         for i in 1..=n {
             match next() % 12 {
-                0 => {}                                           // deleted
-                1 => new.push_str(&format!("changed {i}\n")),     // replaced
+                0 => {}                                       // deleted
+                1 => new.push_str(&format!("changed {i}\n")), // replaced
                 2 => {
                     // replaced by several
                     for k in 0..=(next() % 3) {
@@ -394,8 +394,22 @@ mod tests {
         let base = numbered(30);
         out.push((compute("", &base, Context::Lines(3)), true));
         out.push((compute(&base, "", Context::Lines(3)), true));
-        out.push((compute(&base, &base.replacen("line 1\n", "one\n", 1), Context::Lines(3)), true));
-        out.push((compute(&base, &base.replace("line 30\n", "thirty\n"), Context::Lines(3)), true));
+        out.push((
+            compute(
+                &base,
+                &base.replacen("line 1\n", "one\n", 1),
+                Context::Lines(3),
+            ),
+            true,
+        ));
+        out.push((
+            compute(
+                &base,
+                &base.replace("line 30\n", "thirty\n"),
+                Context::Lines(3),
+            ),
+            true,
+        ));
         out
     }
 
@@ -503,7 +517,13 @@ mod tests {
         let (old, new) = edited(9, 400);
         let diff = compute(&old, &new, Context::Lines(3));
         let map = RowMap::new(&diff, Layout::Unified, true);
-        for top in [0., 1., 333.3, map.content_height() / 2., map.content_height() - 400.] {
+        for top in [
+            0.,
+            1.,
+            333.3,
+            map.content_height() / 2.,
+            map.content_height() - 400.,
+        ] {
             let range = map.visible(top, 400.);
             assert!(!range.is_empty());
             assert!(map.row_top(range.start) <= top);
@@ -536,7 +556,11 @@ mod tests {
     }
 
     /// The line numbers a row shows: `(is header, old, new)`.
-    fn shown(diff: &FileDiff, layout: Layout, row: u32) -> (Option<usize>, Option<u32>, Option<u32>) {
+    fn shown(
+        diff: &FileDiff,
+        layout: Layout,
+        row: u32,
+    ) -> (Option<usize>, Option<u32>, Option<u32>) {
         match layout {
             Layout::Unified => match diff.unified_row(row).unwrap() {
                 UnifiedRow::Header(i) => (Some(i), None, None),

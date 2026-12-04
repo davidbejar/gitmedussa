@@ -2,9 +2,7 @@
 //! pure functions of the document so that they can be tested without a window.
 
 use super::format::{group_digits, size_with_bytes};
-use super::model::{
-    BinaryDiff, Side, SubmoduleDiff, TextDiff, TooLargeDiff, UnchangedReason,
-};
+use super::model::{BinaryDiff, Side, SubmoduleDiff, TextDiff, TooLargeDiff, UnchangedReason};
 use gitmedussa_core::diff::Exceeded;
 
 /// The headline of a binary file's panel: `"Binary file added"`, `"Binary file deleted"`, or
@@ -116,9 +114,18 @@ mod tests {
 
     #[test]
     fn a_binary_file_is_added_deleted_or_changed() {
-        let added = BinaryDiff { old: None, new: side(5) };
-        let deleted = BinaryDiff { old: side(5), new: None };
-        let changed = BinaryDiff { old: side(5), new: side(6) };
+        let added = BinaryDiff {
+            old: None,
+            new: side(5),
+        };
+        let deleted = BinaryDiff {
+            old: side(5),
+            new: None,
+        };
+        let changed = BinaryDiff {
+            old: side(5),
+            new: side(6),
+        };
         assert_eq!(binary_title(&added), "Binary file added");
         assert_eq!(binary_title(&deleted), "Binary file deleted");
         assert_eq!(binary_title(&changed), "Binary file changed");
@@ -126,13 +133,19 @@ mod tests {
 
     #[test]
     fn each_side_has_its_size_in_words_and_in_exact_bytes() {
-        let binary = BinaryDiff { old: side(4_404_019), new: side(12) };
+        let binary = BinaryDiff {
+            old: side(4_404_019),
+            new: side(12),
+        };
         assert_eq!(
             binary_side_line(&binary, Side::Old),
             "Old: 4.2 MB (4,404,019 bytes)"
         );
         assert_eq!(binary_side_line(&binary, Side::New), "New: 12 bytes");
-        let added = BinaryDiff { old: None, new: side(12) };
+        let added = BinaryDiff {
+            old: None,
+            new: side(12),
+        };
         assert_eq!(binary_side_line(&added, Side::Old), "Old: does not exist");
     }
 
@@ -190,11 +203,17 @@ mod tests {
         });
         assert_eq!(line, "Submodule a1a1a1a \u{2192} 9f9f9f9");
         assert_eq!(
-            submodule_line(&SubmoduleDiff { old: None, new: Some(id(0x9f)) }),
+            submodule_line(&SubmoduleDiff {
+                old: None,
+                new: Some(id(0x9f))
+            }),
             "Submodule added at 9f9f9f9"
         );
         assert_eq!(
-            submodule_line(&SubmoduleDiff { old: Some(id(0xa1)), new: None }),
+            submodule_line(&SubmoduleDiff {
+                old: Some(id(0xa1)),
+                new: None
+            }),
             "Submodule removed (was at a1a1a1a)"
         );
     }

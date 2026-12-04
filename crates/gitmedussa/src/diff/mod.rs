@@ -3,6 +3,7 @@
 
 mod body;
 mod choices;
+mod demo;
 mod display;
 mod format;
 mod messages;
@@ -13,6 +14,7 @@ mod view;
 
 pub use body::{PaintedBody, PaintedKind, PaintedRow};
 pub use choices::{DiffChoices, DiffMode, SharedChoices};
+pub use demo::{demo_document, demo_name, DEMOS, DEMO_VARIABLE};
 pub use display::{MAX_LINE_BYTES, NO_NEWLINE_MARKER, TAB_WIDTH};
 pub use model::{
     BinaryDiff, BinarySide, ChangeStatus, DiffBody, DiffDocument, DiffHeader, Md5State, Side,

@@ -53,8 +53,6 @@ colours! {
     diff_header = 0x1e2128;
     /// The strip of a hunk header in the diff, `#20242b`.
     diff_hunk_header = 0x20242b;
-    /// The function name and other quiet text in a hunk header, `#c3c8d1`.
-    diff_hunk_text = 0xc3c8d1;
     /// The background of a removed line, `#2b1a1e`.
     diff_removed = 0x2b1a1e;
     /// The line-number gutter of a removed line, `#361e24`.
@@ -63,16 +61,8 @@ colours! {
     diff_added = 0x17281e;
     /// The line-number gutter of an added line, `#1b3123`.
     diff_added_gutter = 0x1b3123;
-    /// The background of a changed line in the inline layout, `#1e2129`.
-    diff_changed = 0x1e2129;
-    /// The line-number gutter of a changed line in the inline layout, `#242833`.
-    diff_changed_gutter = 0x242833;
-    /// The mark of a changed line in the inline layout, `#ff9a3d`.
+    /// The status mark of a modified file and, in the inline layout, of a changed line, `#ff9a3d`.
     diff_changed_mark = 0xff9a3d;
-    /// The marked words of a removed line, `#5a2630`.
-    diff_word_removed = 0x5a2630;
-    /// The marked words of an added line, `#1f4f33`.
-    diff_word_added = 0x1f4f33;
     /// The mark and the line count of added lines, `#4cd964`.
     diff_added_mark = 0x4cd964;
     /// The empty side of a split row: the mockup's hatch, in the average of its two stripes.

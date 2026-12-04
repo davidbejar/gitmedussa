@@ -61,7 +61,10 @@ fn an_added_binary_file_has_no_old_side(cx: &mut TestAppContext) {
     let (_view, cx) = open(cx, with_body(DiffBody::Binary(binary)));
     assert!(!present(cx, "diff-binary-old"));
     assert!(present(cx, "diff-binary-new"));
-    assert!(!present(cx, "diff-copy-new-hash"), "a file with no blob has no hash to copy");
+    assert!(
+        !present(cx, "diff-copy-new-hash"),
+        "a file with no blob has no hash to copy"
+    );
 }
 
 #[gpui::test]
@@ -76,13 +79,18 @@ fn compute_md5_asks_once_shows_computing_and_then_the_digest_with_a_copy_button(
     let (events, _subscription) = record(cx, &view);
     click(cx, "diff-md5-old");
     assert_eq!(*events.borrow(), [DiffEvent::ComputeMd5(Side::Old)]);
-    assert!(!present(cx, "diff-md5-old"), "the button gives way to the computing state");
+    assert!(
+        !present(cx, "diff-md5-old"),
+        "the button gives way to the computing state"
+    );
     assert!(present(cx, "diff-md5-new"), "the other side is untouched");
     // Nothing more to click on the side that is computing.
     assert_eq!(events.borrow().len(), 1);
 
     let digest = md5_of_reader(&b"abc"[..]).unwrap();
-    view.update(cx, |v, cx| v.set_md5(Side::Old, Md5State::Digest(digest), cx));
+    view.update(cx, |v, cx| {
+        v.set_md5(Side::Old, Md5State::Digest(digest), cx)
+    });
     cx.run_until_parked();
     assert!(present(cx, "diff-copy-old-md5"));
     click(cx, "diff-copy-old-md5");
@@ -108,7 +116,10 @@ fn a_failed_md5_says_so_and_can_be_tried_again(cx: &mut TestAppContext) {
     click(cx, "diff-md5-old");
     assert_eq!(
         *events.borrow(),
-        [DiffEvent::ComputeMd5(Side::Old), DiffEvent::ComputeMd5(Side::Old)]
+        [
+            DiffEvent::ComputeMd5(Side::Old),
+            DiffEvent::ComputeMd5(Side::Old)
+        ]
     );
 }
 
@@ -161,7 +172,9 @@ fn a_submodule_an_unchanged_file_loading_and_an_error_each_have_a_plain_panel(
 fn the_layout_switches_show_only_where_they_mean_something(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, with_body(DiffBody::Loading));
     assert!(present(cx, "diff-mode-unified"));
-    view.update(cx, |v, cx| v.set_document(with_body(DiffBody::Unchanged(UnchangedReason::Renamed)), cx));
+    view.update(cx, |v, cx| {
+        v.set_document(with_body(DiffBody::Unchanged(UnchangedReason::Renamed)), cx)
+    });
     cx.run_until_parked();
     assert!(!present(cx, "diff-mode-unified"));
     assert!(!present(cx, "diff-span-whole"));
@@ -188,7 +201,9 @@ fn setting_a_document_for_a_text_diff_after_a_panel_shows_the_rows(cx: &mut Test
     assert!(!present(cx, "diff-body"));
     let old = numbered(5);
     let new = old.replace("line 3\n", "three\n");
-    view.update(cx, |v, cx| v.set_document(document(&old, &new, hunks()), cx));
+    view.update(cx, |v, cx| {
+        v.set_document(document(&old, &new, hunks()), cx)
+    });
     cx.run_until_parked();
     assert!(present(cx, "diff-body"));
     assert!(view.read_with(cx, |v, _| !v.painted().rows.is_empty()));

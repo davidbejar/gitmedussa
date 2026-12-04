@@ -8,8 +8,8 @@ use gitmedussa::{
 };
 use gitmedussa_core::diff::{Context, DiffOptions};
 use gpui::{
-    px, size, App, Bounds, Entity, Focusable, Modifiers, Pixels, Subscription,
-    TestAppContext, VisualTestContext,
+    px, size, App, Bounds, Entity, Focusable, Modifiers, Pixels, Subscription, TestAppContext,
+    VisualTestContext,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -56,7 +56,10 @@ pub fn bytes_document(old: &[u8], new: &[u8], options: DiffOptions) -> DiffDocum
 }
 
 pub fn with_body(body: DiffBody) -> DiffDocument {
-    DiffDocument::new(DiffHeader::new("assets/logo.png", ChangeStatus::Modified), body)
+    DiffDocument::new(
+        DiffHeader::new("assets/logo.png", ChangeStatus::Modified),
+        body,
+    )
 }
 
 /// A window around a diff view starting from `choices`, showing `document`, settled.
