@@ -15,6 +15,7 @@ mod wiring;
 
 pub use session::{LoadStatus, Session};
 pub use view::{bind_keys, GraphEvent, GraphView, PaintedRows, Selection};
+pub(crate) use wiring::RepositoryScope;
 pub use wiring::{
     open_main_window_with_loader, open_main_window_with_options, real_loader, StartLoad,
 };
