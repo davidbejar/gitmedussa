@@ -93,15 +93,15 @@ fn marks_on_a_frame_that_hits_the_caches_cost_no_allocation_in_unified_and_split
             ..DiffChoices::default()
         };
         let (view, cx) = open_with(cx, choices, document(&old, &new, whole_file()));
-        view.update(cx, |v, cx| v.record_painted(false));
+        view.update(cx, |v, _| v.record_painted(false));
         warm(&view, cx);
         let marks: usize = {
-            view.update(cx, |v, cx| v.record_painted(true));
+            view.update(cx, |v, _| v.record_painted(true));
             redraw(&view, cx);
             let n = view.read_with(cx, |v, _| {
                 v.painted().rows.iter().map(|r| r.marks.len()).sum()
             });
-            view.update(cx, |v, cx| v.record_painted(false));
+            view.update(cx, |v, _| v.record_painted(false));
             n
         };
         assert!(marks > 20, "{mode:?}: the visible rows have marks");
@@ -145,7 +145,7 @@ fn a_frame_of_the_inline_layout_does_not_allocate_for_each_merged_row(cx: &mut T
     for step in [2, 5, 11] {
         let (old, new) = every(step);
         let (view, cx) = open_with(cx, inline, document(&old, &new, whole_file()));
-        view.update(cx, |v, cx| v.record_painted(false));
+        view.update(cx, |v, _| v.record_painted(false));
         warm(&view, cx);
         counts.push(allocations(|| redraw(&view, cx)));
     }
