@@ -5,7 +5,8 @@ At the end of an iteration the main agent runs one script on the maintainer's Ma
 are committed here. There are no timing checks in CI.
 
 The tooling is in [`tools/bench/`](../../tools/bench/): `bench-mac.sh` (the one script),
-`analyze.py` (the arithmetic, the gates, the summaries) and `test_analyze.py` (its tests). The
+`prepare-dataset.sh` (makes or reuses the dataset), `analyze.py` (the arithmetic, the gates, the
+summaries) and `test_analyze.py` and `test_prepare_dataset.py` (their tests). The
 product measures itself: the released binary has the bench modes described in
 [`crates/README.md`](../../crates/README.md), and the script runs that binary.
 
@@ -16,28 +17,40 @@ The data is the synthetic 100,000-commit repository, on the maintainer's Mac
 
 | Gate | Limit | How it is decided |
 |---|---|---|
-| First rows drawn, warm start | under 300 ms | Every one of the 10 warm launches is under 300 ms, measured from the launcher's clock to the end of the first frame with rows. |
+| First rows drawn, warm start | under 300 ms | Every one of the 10 warm launches is under 300 ms, measured from the launcher's clock to the end of the first frame with rows (result field `first_rows_since_launch_ms`, scenario `first-rows`). The first frame itself is the empty "loading" frame and is not this figure. |
 | Idle memory | under 100 MB | Every one of the 3 idle launches is under 100,000,000 bytes of physical footprint, sampled 25 s after launch. |
 | Memory growth after five minutes of scrolling | under 10% | (footprint at the end - footprint at the start) / footprint at the start. |
 
 A gate is never passed on part of its runs: with fewer valid runs than planned it stays "NOT
-MEASURABLE YET" (a run already over the limit still fails it).
+MEASURED" (a run already over the limit still fails it).
 
-Frame timing is recorded and reported. A clear drop from the previous iteration is flagged, but it
-does not fail an iteration.
+Frame timing is recorded and reported, and compared with the previous result in a table. It never
+fails an iteration. The roadmap says a clear drop is flagged in the report; the analysis only shows
+the change and does not flag it by itself.
 
-**What is measurable today.** The product is an empty window. So the three gates are reported as
-"NOT MEASURABLE YET", with the reason, and are never reported as passed. What is measured and
+Each gate is evaluated only on results with `"dataset": "synthetic-100k"`, and reads one of three
+verdicts: PASS or FAIL with the figure, or "NOT MEASURED" with the reason when its input is
+absent (no such run, or the run lacks the field or the memory samples). A missing figure is never a
+pass. An iteration passes when no gate fails and all are measured.
+
+**Iteration 0.** The product was an empty window. So the three gates were reported as
+"NOT MEASURED", with the reason, and were never reported as passed (the committed iteration 0 files
+still say "NOT MEASURABLE YET", the label of that time). What is measured and
 recorded is the **empty window to first frame** (not the gate's "first rows") and the idle memory
 of the empty window. These figures are the baseline that later iterations are compared with.
 
 A gate becomes measurable when a result carries `"dataset": "synthetic-100k"` and the scenario
-that the gate reads (see "Adding a scenario").
+that the gate reads (see "Adding a scenario"). The dataset is prepared by the script already, and the
+product takes `--repo` and `--dataset` already (see below); the scenarios that open the repository
+(`first-rows`, `scroll`, and `idle` with a repository) come with the graph view, and until then the
+product refuses a repository run (exit code 2), so no run can carry a dataset name by mistake.
 
 ## Three attempts
 
 If a gate is missed, the iteration is retried. Each attempt is its own results folder
-(`--attempt 1`, `2`, `3`) and its summary records what was tried (the commit, the figures). After
+(`--attempt 1`, `2`, `3`; the script refuses any other number) and its summary records the attempt
+number, the commit and the figures, so the three attempts can be told apart in the index. A summary
+whose machine file holds an attempt outside 1 to 3 is not official. After
 three failed attempts the figures become recorded, not gated, and the maintainer decides. Failed
 attempts are committed too.
 
@@ -60,6 +73,18 @@ Every figure says what exactly was timed.
   replaces itself with the product (`execv`), so process start-up and dynamic linking are included.
   The launcher's clock is truncated to the millisecond: expect a bias of up to 1 ms.
 - **`main_start_after_launch_ms`**: launch to the first statement of `main` (process start-up).
+- **`first_rows_since_launch_ms`**: the same wall-clock moment, taken at the end of the first frame
+  that shows commit rows, minus the launcher's epoch. With a repository the first frame is the empty
+  "loading" frame, so `since_launch_ms` is not the gate's figure; this field is.
+- **`frame_ms`**: a list with the interval in milliseconds between the presented frames of a run.
+  Pooled over a scenario's runs on one dataset, the analysis derives: the count, the median, p95 and
+  p99 (nearest rank: the smallest value with at least that share of frames at or below it, so it is a
+  real frame), the maximum, and the number and share of frames strictly over 8.33 ms and over
+  16.67 ms. The Mac display is 120 Hz, so one frame is 8.33 ms and 16.67 ms is two. Frame timing is
+  recorded and compared with the previous result, and never gated. **Caveat:** the marks are the
+  literal 8.33 and 16.67, and the writer prints three decimals, so a perfect 120 Hz interval of
+  8.333 counts as over 8.33 ms (a test pins this). Read the percentiles and the count over 16.67 ms;
+  the choice of the marks is an open question.
 - **Warm start**: one discarded launch of the same binary runs first, so the file cache is warm.
   Cold starts (after a reboot) are not measured.
 - **Memory, the gate**: the physical footprint from `/usr/bin/footprint -f bytes --noCategories
@@ -102,11 +127,27 @@ tools/bench/bench-mac.sh --label iteration-0 --attempt 1 --wait # unattended
 tools/bench/bench-mac.sh --quick --label validation --out-root /some/scratch/folder --no-index
 ```
 
+Options for the dataset: `--dataset-dir DIR` (where it is kept), `--no-dataset` (the runs use none)
+and `--prepare-dataset-only` (make the dataset, then stop: nothing is measured). Without
+`--dataset-dir` it lives in `~/Library/Caches/gitmedussa/bench/synthetic-100k`, outside the
+repository (`tools/bench/prepare-dataset.sh --print-default-dir`).
+
 `--quick` (2 start-ups, one 8 s idle run sampled at 5 s) tests the script itself; a quick result is
 never official. The script uses the `stable-*` Rust toolchain if one is installed (an older
 toolchain cannot build GPUI), builds with `--locked`, then runs: one discarded warm-up launch, 10
 warm start-up launches and 3 idle launches. A launch that fails or is disturbed (screen locked,
 no frame in 30 s) is discarded, recorded with its reason and tried again, up to three times.
+
+**The dataset** is the synthetic 100,000-commit repository (about 11 s to make, about 45 MB), made by
+`cargo build --release --locked -p gitmedussa-testrepo` and the generator it builds. The script builds
+the generator after the product, before it checks the run conditions the second time, so the
+generation does not overlap a measurement. It generates into a fresh folder next to the cache folder
+and moves it into place only when the head is `8542cb6c07617ff2992d57d6dcbdb2ea58f98612` and
+the commit-graph file (`.git/objects/info/commit-graph`) exists, so an interrupted run leaves nothing
+half made. A cached dataset with that head and a commit-graph is reused. A folder that is there but
+wrong (another head, no commit-graph, not a repository) is never deleted: the script stops and says
+what to remove. The machine file records the dataset's name, commit count, head and whether it has a
+commit-graph, never its folder.
 
 No user name, host name or home folder is written to any file (a home path would be `~`). At the
 end the script searches the results for them and fails with exit code 12 if it finds any.
@@ -118,7 +159,8 @@ Run the analysis tests with `/usr/bin/python3 -m unittest discover -s tools/benc
 ```
 docs/benchmarks/<label>/attempt-<n>-<UTC timestamp>/
     machine.json     the machine and the run conditions (model, chip, memory, macOS, display,
-                     load average at start and end, commit, clean tree, rustc, forced, waited)
+                     load average at start and end, commit, clean tree, rustc, forced, waited,
+                     the attempt number, the dataset: name, commits, head, commit-graph)
     launches.jsonl   one line per launch: file, scenario, warm-up, exit code, lock state before and
                      after, why it was discarded (or null), the memory samples
     runs/*.json      the product's own result of each launch (schema below)
@@ -129,21 +171,33 @@ docs/benchmarks/<label>/attempt-<n>-<UTC timestamp>/
 A result counts as **official** when it is not quick, not forced, complete (every planned launch
 valid) and made with a clean working tree. **Compared with the previous result**: the latest
 earlier official result of the same machine (same model identifier, chip and memory), of any label
-or attempt.
+or attempt. Figures are compared by group: a group is a scenario, and `@dataset` when the runs had a
+dataset (`startup`, `idle`, `first-rows@synthetic-100k`, `scroll@synthetic-100k`). A figure is
+compared only with the same group of the previous result, so a run on a dataset is never compared
+with an empty-window run, and results without a dataset (iteration 0) stay comparable with each
+other. `summary.json` keeps `figures.startup` and `figures.idle` for the runs without a dataset.
 
 ### Result file of the product (`runs/*.json`), schema version 1
 
 | Field | Meaning |
 |---|---|
 | `schema_version` | 1 |
-| `scenario` | `startup`, `idle`, ... |
+| `scenario` | `startup`, `idle`, `first-rows`, `scroll` |
 | `product_version` | the package version |
-| `status` | `ok`, or `timeout` (no frame within 30 s; the product exits with code 3) |
-| `dataset` | the data the scenario ran on, `null` for none; `synthetic-100k` for the gates |
+| `status` | `ok`; `timeout` (no frame within 30 s; the product exits with code 3); `unavailable` (the scenario cannot run yet; exit code 5) |
+| `dataset` | the name given with `--dataset`, `null` for none; `synthetic-100k` for the gates. Never the folder. |
+| `commits` | the number of commits the run loaded; `null` until a repository scenario sets it |
 | `first_frame_ms`, `since_launch_ms`, `main_start_after_launch_ms` | as defined above; `null` without a frame, and the last two `null` without a launcher epoch |
 | `refresh_hz` | the display's refresh rate as GPUI reports it, or `null` |
 | `idle_seconds` | `idle` only |
-| `error` | `timeout` only |
+| `first_rows_since_launch_ms` | `first-rows`: the gate's figure, see the definitions |
+| `frame_ms` | an array of numbers (one line): the frame intervals of the run, see the definitions. Arrays hold numbers only; a value that is not finite is written `null`. |
+| `error` | `timeout` and `unavailable` only |
+
+The schema version stays 1: the fields above were added, and none changed meaning. The `scenario`
+of a result, not the name of the plan entry in the script, decides which gate and which figures a
+launch belongs to, so a plan entry such as `idle-repo` (the product's `idle` scenario on the dataset)
+feeds the idle gate.
 
 ### Launch line (`launches.jsonl`)
 
@@ -154,16 +208,23 @@ rss_bytes}`.
 ## Adding a scenario
 
 1. In the product, add a module in `crates/gitmedussa/src/bench/` with a `ScenarioDef` and add it
-   to `SCENARIOS` (one line). It starts with `when_first_frame_presented` and ends with
-   `run.finish(..)`. For frame timing, record per-frame intervals in the scenario's own fields.
+   to `SCENARIOS` (one line). Say in `repo` whether it takes a repository (`RepoUse::Never`,
+   `Optional` or `Required`). It starts with `when_first_frame_presented` and ends with
+   `run.finish(..)`. `Run::report` already writes `dataset` (from `--dataset`) and `commits`
+   (`null`; fill it with `Report::set`). For frame timing, record the intervals in a `frame_ms`
+   array.
 2. In `tools/bench/bench-mac.sh`, add one line to `plan_main` (name, scenario, extra arguments,
-   launches, nominal seconds, memory samples such as `growth_start:15,growth_end:285`).
+   launches, nominal seconds, memory samples such as `growth_start:15,growth_end:285`). A scenario on
+   the dataset takes `$DATASET_ARGS` as its extra arguments. The commented lines in `plan_main` are
+   the ones the repository scenarios need.
 3. In `analyze.py`, the gates read: `first_rows` the scenario `first-rows` (field
-   `since_launch_ms`), `idle_memory` the scenario `idle` and `memory_growth` the scenario `scroll`
-   (samples `growth_start` and `growth_end`), each only when the result has
+   `first_rows_since_launch_ms`), `idle_memory` the scenario `idle` and `memory_growth` the scenario
+   `scroll` (samples `growth_start` and `growth_end`), each only when the result has
    `"dataset": "synthetic-100k"`. Name the new scenarios accordingly and the gates start to
-   apply. Add frame-timing figures to `summarise` and to the comparison.
+   apply. Frame figures and the comparison come from any scenario that writes `frame_ms`.
 4. Add the planned launch counts to `plan` in `machine.json` (the script's `write_machine`).
+5. Flip `REPO_SCENARIOS_READY` in `bench/mod.rs` when the product can open a repository in a bench
+   run, and update the tests that pin the refusal.
 
 ## Results
 

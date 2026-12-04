@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "scenario": "first-rows",
+  "product_version": "0.0.0",
+  "status": "ok",
+  "dataset": "synthetic-100k",
+  "commits": 100000,
+  "first_frame_ms": 120.0,
+  "since_launch_ms": 130.0,
+  "main_start_after_launch_ms": 10.0,
+  "refresh_hz": 120.0,
+  "first_rows_since_launch_ms": 240.0,
+  "frame_ms": [
+    8.33,
+    8.34,
+    8.4,
+    9.0,
+    16.7
+  ]
+}
