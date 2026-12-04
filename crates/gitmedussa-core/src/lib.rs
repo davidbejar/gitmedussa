@@ -2,9 +2,11 @@
 
 #![warn(missing_docs)]
 
+pub mod error;
 pub mod oid;
 pub mod version;
 
+pub use error::{Error, Result, UnsupportedReason};
 pub use oid::{Hex, ObjectId, ParseObjectIdError};
 pub use version::{GitVersion, ParseVersionError};
 
