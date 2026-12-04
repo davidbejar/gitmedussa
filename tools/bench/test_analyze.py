@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -37,8 +38,13 @@ def make_folder(
     growth=None,
     tree_clean=True,
     planned=None,
+    first_rows=None,
+    frames=None,
+    startup_dataset="same",
+    machine_extra=None,
 ):
     """Writes a results folder in the layout bench-mac.sh writes and returns its path."""
+    startup_dataset = dataset if startup_dataset == "same" else startup_dataset
     startups = startups if startups is not None else [(150.0 + i, 160.0 + i) for i in range(10)]
     idles = idles if idles is not None else [(60e6, 80e6), (61e6, 81e6), (62e6, 82e6)]
     folder = os.path.join(root, label, "attempt-%d-%s" % (attempt, stamp))
@@ -68,23 +74,28 @@ def make_folder(
         "idle_sample_s": 25,
         "plan": planned if planned is not None else {startup_scenario: len(startups), "idle": len(idles)},
     }
+    machine.update(machine_extra or {})
     write_json(os.path.join(folder, "machine.json"), machine)
     lines = []
     for i, (first_frame, since_launch) in enumerate(startups, 1):
         rel = "runs/%s-%02d.json" % (startup_scenario, i)
-        write_json(
-            os.path.join(folder, rel),
-            {
-                "schema_version": 1,
-                "scenario": startup_scenario,
-                "status": "ok",
-                "dataset": dataset,
-                "first_frame_ms": first_frame,
-                "since_launch_ms": since_launch,
-                "main_start_after_launch_ms": since_launch - first_frame,
-                "refresh_hz": 120.0,
-            },
-        )
+        result = {
+            "schema_version": 1,
+            "scenario": startup_scenario,
+            "status": "ok",
+            "dataset": startup_dataset,
+            "first_frame_ms": first_frame,
+            "since_launch_ms": since_launch,
+            "main_start_after_launch_ms": since_launch - first_frame,
+            "refresh_hz": 120.0,
+        }
+        if first_rows is not None:
+            result["first_rows_since_launch_ms"] = first_rows[i - 1]
+        elif startup_scenario == "first-rows":
+            result["first_rows_since_launch_ms"] = since_launch
+        if frames is not None:
+            result["frame_ms"] = frames[(i - 1) % len(frames)]
+        write_json(os.path.join(folder, rel), result)
         lines.append(launch_line(rel, startup_scenario, i))
     for i, (footprint, rss) in enumerate(idles, 1):
         rel = "runs/idle-%02d.json" % i
@@ -159,6 +170,31 @@ class Arithmetic(unittest.TestCase):
 
     def test_stats_of_nothing_is_none(self):
         self.assertIsNone(analyze.stats([]))
+
+
+class FrameFigures(unittest.TestCase):
+    def test_percentiles_are_the_nearest_rank_so_they_are_real_frames(self):
+        values = list(range(100, 0, -1))  # 100 down to 1, unsorted on purpose
+        figures = analyze.frame_figures([float(v) for v in values])
+        self.assertEqual(figures["n"], 100)
+        self.assertEqual(figures["median"], 50.5)
+        self.assertEqual(figures["p95"], 95.0)
+        self.assertEqual(figures["p99"], 99.0)
+        self.assertEqual(figures["max"], 100.0)
+
+    def test_one_frame_is_every_percentile(self):
+        figures = analyze.frame_figures([7.0])
+        self.assertEqual((figures["p95"], figures["p99"], figures["max"]), (7.0, 7.0, 7.0))
+
+    def test_frames_over_the_two_marks_are_counted_strictly(self):
+        figures = analyze.frame_figures([8.33, 8.34, 16.67, 16.68, 4.0])
+        self.assertEqual(figures["over_8_33"], 3)
+        self.assertEqual(figures["over_16_67"], 1)
+        self.assertAlmostEqual(figures["over_8_33_pct"], 60.0)
+        self.assertAlmostEqual(figures["over_16_67_pct"], 20.0)
+
+    def test_no_frames_is_none_and_not_a_crash(self):
+        self.assertIsNone(analyze.frame_figures([]))
 
 
 class IterationZero(unittest.TestCase):
@@ -306,6 +342,33 @@ class Gates(unittest.TestCase):
         folder = make_folder(self.root, dataset=DATASET, startup_scenario="first-rows", startups=startups)
         return gate(summarise(folder, self.root), "first_rows")
 
+    def test_first_rows_are_read_from_their_own_field_not_from_the_first_frame(self):
+        # The first frame (the empty loading frame) is early; the first rows come later.
+        startups = [(90.0, 100.0)] * 10
+        late = make_folder(
+            self.root, dataset=DATASET, startup_scenario="first-rows", startups=startups, first_rows=[350.0] * 10
+        )
+        self.assertEqual(gate(summarise(late, self.root), "first_rows")["status"], "FAIL")
+        early = make_folder(
+            self.root, attempt=2, dataset=DATASET, startup_scenario="first-rows", startups=startups,
+            first_rows=[250.0] * 10,
+        )
+        g = gate(summarise(early, self.root), "first_rows")
+        self.assertEqual(g["status"], "PASS")
+        self.assertIn("250", g["value"])
+
+    def test_first_rows_without_their_field_are_not_measured_even_with_a_first_frame(self):
+        folder = make_folder(self.root, dataset=DATASET, startup_scenario="first-rows")
+        path = os.path.join(folder, "runs")
+        for name in os.listdir(path):
+            with open(os.path.join(path, name)) as f:
+                result = json.load(f)
+            result.pop("first_rows_since_launch_ms", None)
+            write_json(os.path.join(path, name), result)
+        g = gate(summarise(folder, self.root), "first_rows")
+        self.assertEqual(g["status"], NOT_YET)
+        self.assertIn("first_rows_since_launch_ms", g["reason"])
+
     def test_first_rows_pass_when_every_warm_run_is_under_300_ms_since_launch(self):
         g = self.first_rows([250.0] * 9 + [299.9])
         self.assertEqual(g["status"], "PASS")
@@ -320,6 +383,7 @@ class Gates(unittest.TestCase):
             dataset=DATASET,
             startup_scenario="first-rows",
             startups=[(90.0, 100.0)],
+            first_rows=[100.0],
             planned={"first-rows": 10, "idle": 3},
         )
         summary = summarise(folder, self.root)
@@ -334,6 +398,7 @@ class Gates(unittest.TestCase):
             dataset=DATASET,
             startup_scenario="first-rows",
             startups=[(390.0, 400.0)],
+            first_rows=[400.0],
             planned={"first-rows": 10, "idle": 3},
         )
         self.assertEqual(gate(summarise(folder, self.root), "first_rows")["status"], "FAIL")
@@ -422,6 +487,179 @@ class Comparison(unittest.TestCase):
             text = f.read()
         self.assertIn("iteration-0", text)
         self.assertIsNotNone(current["comparison"])
+
+
+class Datasets(unittest.TestCase):
+    """Figures and comparison are keyed by scenario and dataset; no dataset means iteration 0."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def done(self, **kwargs):
+        folder = make_folder(self.root, **kwargs)
+        return analyze.analyze_folder(folder, self.root, write=True)
+
+    def test_figures_of_a_dataset_do_not_mix_with_the_welcome_frame_figures(self):
+        s = summarise(make_folder(self.root, dataset=DATASET, startup_dataset=None), self.root)
+        self.assertEqual(s["figures"]["startup"]["n"], 10)
+        self.assertEqual(s["figures"]["idle@" + DATASET]["n"], 3)
+        self.assertIsNone(s["figures"]["idle"])
+
+    def test_a_result_with_a_dataset_is_compared_only_with_the_same_scenario_and_dataset(self):
+        self.done(label="iteration-0", stamp="20261201T100000Z", dataset=None)
+        self.done(label="iteration-1", stamp="20261202T100000Z", dataset="small", idles=[(10e6, 11e6)] * 3)
+        current = self.done(
+            label="iteration-2", stamp="20261203T100000Z", dataset=DATASET, startup_dataset=None,
+            idles=[(90e6, 91e6)] * 3,
+        )
+        names = [r["name"] for r in current["comparison"]["figures"]]
+        # The previous result is the latest earlier one (small); it has no idle on this dataset.
+        self.assertEqual(current["comparison"]["previous"]["label"], "iteration-1")
+        self.assertNotIn("idle footprint_bytes (median)", names)
+        self.assertFalse([n for n in names if "idle" in n])
+        self.assertIn("startup first_frame_ms (median)", names)
+
+    def test_the_same_dataset_is_compared_with_its_earlier_result(self):
+        self.done(label="iteration-1", stamp="20261202T100000Z", dataset=DATASET, idles=[(80e6, 81e6)] * 3)
+        current = self.done(label="iteration-2", stamp="20261203T100000Z", dataset=DATASET, idles=[(88e6, 89e6)] * 3)
+        rows = dict((r["name"], r) for r in current["comparison"]["figures"])
+        row = rows["idle@%s footprint_bytes (median)" % DATASET]
+        self.assertEqual((row["previous"], row["current"]), (80e6, 88e6))
+        self.assertAlmostEqual(row["delta_pct"], 10.0)
+
+    def test_results_without_a_dataset_stay_comparable_with_each_other(self):
+        self.done(label="iteration-0", stamp="20261201T100000Z", startups=[(100.0, 110.0)] * 10)
+        current = self.done(label="iteration-1", stamp="20261202T100000Z", startups=[(110.0, 121.0)] * 10)
+        names = [r["name"] for r in current["comparison"]["figures"]]
+        self.assertIn("startup first_frame_ms (median)", names)
+        self.assertIn("idle footprint_bytes (median)", names)
+
+    def test_a_dataset_result_has_no_figure_in_common_with_an_older_welcome_result(self):
+        self.done(label="iteration-0", stamp="20261201T100000Z", dataset=None)
+        current = self.done(label="iteration-1", stamp="20261202T100000Z", dataset=DATASET)
+        self.assertEqual(current["comparison"]["figures"], [])
+        with open(os.path.join(self.root, "iteration-1", "attempt-1-20261202T100000Z", "summary.md")) as f:
+            self.assertIn("no figure in common", f.read())
+
+    def test_the_committed_iteration_0_summary_is_still_a_valid_previous_result(self):
+        source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "iteration-0-summary.json")
+        previous = os.path.join(self.root, "iteration-0", "attempt-1-20261203T113806Z")
+        os.makedirs(previous)
+        shutil.copy(source, os.path.join(previous, "summary.json"))
+        with open(source) as f:
+            machine = json.load(f)["machine"]
+        current = self.done(
+            label="iteration-1", stamp="20261204T100000Z", model=machine["model_identifier"], chip=machine["chip"],
+            memory=machine["memory_bytes"],
+        )
+        names = [r["name"] for r in current["comparison"]["figures"]]
+        self.assertEqual(current["comparison"]["previous"]["label"], "iteration-0")
+        self.assertIn("startup first_frame_ms (median)", names)
+        self.assertIn("idle footprint_bytes (median)", names)
+
+    def test_the_dataset_of_the_run_is_recorded_without_a_folder(self):
+        info = {"name": DATASET, "commits": 100000, "head": "8542cb6c07617ff2992d57d6dcbdb2ea58f98612", "commit_graph": True}
+        summary = summarise(make_folder(self.root, machine_extra={"dataset": info}), self.root)
+        self.assertEqual(summary["dataset"], info)
+        self.assertIsNone(summarise(make_folder(self.root, attempt=2), self.root)["dataset"])
+
+
+class Attempts(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_three_attempts_are_told_apart_by_the_attempt_number_and_the_id(self):
+        summaries = [
+            summarise(make_folder(self.root, attempt=n, stamp="2026120%dT100000Z" % n), self.root) for n in (1, 2, 3)
+        ]
+        self.assertEqual([s["attempt"] for s in summaries], [1, 2, 3])
+        self.assertEqual(len(set(s["id"] for s in summaries)), 3)
+        self.assertTrue(all(s["official"] for s in summaries))
+
+    def test_an_attempt_outside_one_to_three_is_a_problem_and_not_official(self):
+        for attempt in (0, 4):
+            summary = summarise(make_folder(self.root, attempt=attempt), self.root)
+            self.assertFalse(summary["official"], attempt)
+            self.assertTrue(any("attempt" in p and "1 to 3" in p for p in summary["problems"]), attempt)
+
+    def test_the_markdown_and_the_index_show_the_attempt(self):
+        folder = make_folder(self.root, attempt=2)
+        analyze.analyze_folder(folder, self.root, write=True)
+        with open(os.path.join(folder, "summary.md")) as f:
+            self.assertIn("attempt 2", f.read())
+        self.assertIn("| 2 |", analyze.index_table(self.root))
+
+
+class FrameTiming(unittest.TestCase):
+    """Frame timing is recorded and compared, and never gates."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def scroll(self, frames, **kwargs):
+        return make_folder(
+            self.root, dataset=DATASET, startup_scenario="scroll", startups=[(100.0, 110.0)], frames=frames, **kwargs
+        )
+
+    def test_the_frames_of_a_scroll_run_are_summarised_by_scenario_and_dataset(self):
+        summary = summarise(self.scroll([[4.0, 8.0, 9.0, 17.0]]), self.root)
+        figures = summary["figures"]["scroll@" + DATASET]["frame_ms"]
+        self.assertEqual((figures["n"], figures["max"]), (4, 17.0))
+        self.assertEqual((figures["over_8_33"], figures["over_16_67"]), (2, 1))
+        self.assertEqual(summary["frame_timing"]["status"], "RECORDED")
+
+    def test_the_frames_of_several_runs_are_pooled(self):
+        folder = make_folder(
+            self.root, dataset=DATASET, startup_scenario="scroll", startups=[(1.0, 2.0)] * 2, frames=[[1.0, 2.0], [3.0]]
+        )
+        figures = summarise(folder, self.root)["figures"]["scroll@" + DATASET]["frame_ms"]
+        self.assertEqual(figures["n"], 3)
+
+    def test_without_frames_frame_timing_is_not_measurable_yet(self):
+        summary = summarise(make_folder(self.root), self.root)
+        self.assertEqual(summary["frame_timing"]["status"], NOT_YET)
+
+    def test_frame_timing_never_changes_a_gate_or_the_verdict(self):
+        slow = summarise(self.scroll([[500.0] * 50], growth=(100e6, 105e6)), self.root)
+        fast = summarise(self.scroll([[1.0] * 50], attempt=2, growth=(100e6, 105e6)), self.root)
+        self.assertEqual([g["status"] for g in slow["gates"]], [g["status"] for g in fast["gates"]])
+        self.assertEqual(slow["verdict"], fast["verdict"])
+
+    def test_a_malformed_frame_list_is_ignored_and_does_not_crash(self):
+        for bad in ("abc", [None, "x"], 5, []):
+            summary = summarise(self.scroll([bad]), self.root)
+            self.assertNotIn("frame_ms", summary["figures"]["scroll@" + DATASET] or {}, bad)
+            self.assertEqual(summary["frame_timing"]["status"], NOT_YET, bad)
+
+    def test_frame_figures_are_compared_with_the_same_scenario_and_dataset(self):
+        analyze.analyze_folder(self.scroll([[4.0] * 100], label="iteration-1", stamp="20261202T100000Z"), self.root, write=True)
+        folder = self.scroll([[6.0] * 100], label="iteration-2", stamp="20261203T100000Z")
+        current = analyze.analyze_folder(folder, self.root, write=True)
+        rows = dict((r["name"], r) for r in current["comparison"]["figures"])
+        row = rows["scroll@%s frame_ms p95" % DATASET]
+        self.assertEqual((row["previous"], row["current"]), (4.0, 6.0))
+        self.assertIn("scroll@%s frame_ms p99" % DATASET, rows)
+
+    def test_the_markdown_has_a_frame_timing_table_that_says_it_is_not_gated(self):
+        folder = self.scroll([[4.0, 20.0]])
+        analyze.analyze_folder(folder, self.root, write=True)
+        with open(os.path.join(folder, "summary.md")) as f:
+            text = f.read()
+        self.assertIn("p95", text)
+        self.assertIn("8.33", text)
+        self.assertIn("never gated", text)
 
 
 class Index(unittest.TestCase):
