@@ -5,12 +5,41 @@ use super::view::{GraphEvent, GraphView};
 use crate::main_window::{main_window_options, MainView, OpenRequested, StartState};
 use gitmedussa_core::LoadOptions;
 use gpui::{App, AppContext, Context, Entity, Focusable, Window, WindowHandle, WindowOptions};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 /// How a load is started for a folder. The application uses [`real_loader`]; tests inject one
 /// that returns a session fed by hand.
 pub type StartLoad = Rc<dyn Fn(&Path) -> Session>;
+
+/// Everything that belongs to the one repository the window has open, and nothing else: the
+/// window's single per-repository owner. [`MainView`] holds it from the moment a folder is opened
+/// until the repository is replaced or closed, and then calls [`RepositoryScope::close`], which
+/// stops everything it holds.
+///
+/// Later packages attach their per-repository resources here: a field for each (the long-lived
+/// `git cat-file` process, the commit details and diff state), created where the scope is made
+/// ([`open_scope`]) and stopped in [`RepositoryScope::close`]. Anything that must not outlive the
+/// repository belongs in this struct and nowhere else.
+pub(crate) struct RepositoryScope {
+    /// The folder of the repository.
+    path: PathBuf,
+    /// The window's graph view, which owns the commit loader's session while the scope lives.
+    graph: Entity<GraphView>,
+}
+
+impl RepositoryScope {
+    /// The repository folder this scope is for.
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Stops everything of the repository: the commit loader (thread and `git` process) and the
+    /// graph view's state. Nothing the old loader still sends is applied afterwards.
+    pub(crate) fn close(self, cx: &mut App) {
+        self.graph.update(cx, |graph, cx| graph.stop(cx));
+    }
+}
 
 /// The loader that runs the installed `git`.
 pub fn real_loader() -> StartLoad {
@@ -44,7 +73,7 @@ pub fn open_main_window_with_options(
     let mut options = main_window_options(cx);
     adjust(&mut options, cx);
     cx.open_window(options, |window, cx| {
-        let main = cx.new(|_| MainView::new(start));
+        let main = cx.new(|cx| MainView::new(start, cx));
         let graph = cx.new(GraphView::new);
         main.update(cx, |main, cx| {
             attach(main, graph, first_load, start_load, window, cx)
@@ -65,6 +94,7 @@ fn attach(
     cx: &mut Context<MainView>,
 ) {
     main.set_graph(graph.clone());
+    let graph_for_scope = graph.clone();
     cx.subscribe(&graph, |main, graph, _: &GraphEvent, cx| {
         sync(main, &graph, cx)
     })
@@ -75,12 +105,24 @@ fn attach(
         window,
         move |main, _, request: &OpenRequested, window, cx| {
             let session = start_load(&request.0);
+            main.set_scope(open_scope(&request.0, &graph_for_opens));
             show_load(main, &graph_for_opens, session, window, cx);
         },
     )
     .detach();
     if let Some(session) = first_load {
+        if let Some(path) = main.repository_path() {
+            main.set_scope(open_scope(path, &graph_for_scope));
+        }
         show_load(main, &graph, session, window, cx);
+    }
+}
+
+/// The owner of the repository at `path`, whose loader runs in `graph`.
+fn open_scope(path: &Path, graph: &Entity<GraphView>) -> RepositoryScope {
+    RepositoryScope {
+        path: path.to_path_buf(),
+        graph: graph.clone(),
     }
 }
 

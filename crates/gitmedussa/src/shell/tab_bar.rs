@@ -2,13 +2,31 @@
 
 use crate::theme;
 use gpui::{
-    div, px, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, Styled,
+    div, px, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, Window,
 };
 use std::path::Path;
 
-/// The tab bar of the mockup, with one tab titled `title`. The tab's close button and the button
-/// for a new tab are drawn dimmed: they do nothing yet.
-pub fn tab_bar(title: SharedString) -> impl IntoElement {
+/// The tab bar of the mockup, with one tab titled `title`. `on_close` runs when the tab's close
+/// button is clicked; with no repository (`closable` false) that button is drawn dimmed and does
+/// nothing. `on_new` runs when the "+" button is clicked.
+pub fn tab_bar(
+    title: SharedString,
+    closable: bool,
+    on_new: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    on_close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let close = div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_none()
+        .w(px(22.))
+        .h(px(22.))
+        .mx(px(8.))
+        .rounded(px(6.))
+        .text_color(theme::muted())
+        .child("\u{d7}");
     div()
         .debug_selector(|| "tab-bar".into())
         .flex()
@@ -38,22 +56,24 @@ pub fn tab_bar(title: SharedString) -> impl IntoElement {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(title),
                 )
-                .child(super::dimmed(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .flex_none()
-                        .w(px(22.))
-                        .h(px(22.))
-                        .mx(px(8.))
-                        .rounded(px(6.))
-                        .text_color(theme::muted())
-                        .child("\u{d7}"),
-                )),
+                .child(if closable {
+                    close
+                        .id("tab-close")
+                        .debug_selector(|| "tab-close".into())
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme::chip()).text_color(theme::text()))
+                        .on_click(on_close)
+                        .into_any_element()
+                } else {
+                    super::dimmed(close)
+                        .debug_selector(|| "tab-close".into())
+                        .into_any_element()
+                }),
         )
-        .child(super::dimmed(
+        .child(
             div()
+                .id("tab-new")
+                .debug_selector(|| "tab-new".into())
                 .flex()
                 .items_center()
                 .justify_center()
@@ -65,8 +85,11 @@ pub fn tab_bar(title: SharedString) -> impl IntoElement {
                 .rounded(px(7.))
                 .text_color(theme::muted())
                 .text_size(px(16.))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme::chip()).text_color(theme::text()))
+                .on_click(on_new)
                 .child("+"),
-        ))
+        )
 }
 
 /// The title of the tab for the repository folder `path`: the last part of the path. A path with
