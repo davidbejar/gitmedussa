@@ -388,6 +388,14 @@ fn measure_forced_bound() {
     ));
     let other: Vec<String> = (0..n).map(|i| format!("    other({i});\n")).collect();
     cases.push(("every line changed", old, other));
+    // Both sides drawn at random from 16 lines: the longest edit script found (see `FileDiff`).
+    let sixteen = |rng: &mut Rng| -> Vec<String> {
+        (0..n)
+            .map(|_| format!("    line {};\n", rng.below(16)))
+            .collect()
+    };
+    let (a, b) = (sixteen(&mut rng), sixteen(&mut rng));
+    cases.push(("random from 16 lines", a, b));
     for (name, old, new) in cases {
         let (old, new) = (old.concat(), new.concat());
         let (time, diff) = best(3, || {

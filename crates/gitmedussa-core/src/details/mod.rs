@@ -100,7 +100,8 @@
 //! forced; a side over [`MAX_SIDE_BYTES`](crate::diff::MAX_SIDE_BYTES) is too large even when
 //! forced. Then the contents: with pending counts the first 8,000 bytes decide binary
 //! ([`is_binary`](crate::diff::is_binary)) before the rest is read; then the line limit (20,000
-//! lines both sides) unless forced; then the diff is computed.
+//! lines both sides) unless forced, and [`MAX_FORCED_LINES`] (500,000)
+//! even when forced; then the diff is computed.
 //!
 //! **Three threads, all lazy.**
 //!
@@ -111,21 +112,25 @@
 //!   never holds up commit details. Measured (release, Apple Silicon Mac): the details of a
 //!   commit not in the cache arrive in 0.15 ms with or without a 50 MB MD5 stream in flight; the
 //!   two extra processes hold about 11.5 MiB resident while a diff is open, nothing after
-//!   release. A newer request of either kind cancels the read in flight on this reader (killing
-//!   the process; the next read restarts it in 14 to 46 ms).
+//!   release. A newer request of either kind cancels a large read (over the drain limit) or an
+//!   MD5 stream in flight on this reader at once, and a small one once it has been in flight for
+//!   [`STALLED_READ_AFTER`] (killing the process; the next read restarts it in 14 to 46 ms): a
+//!   healthy small read, about 0.1 ms, is left to finish.
 //! - `file-diff-compute`, started by the first diff to compute, runs
 //!   [`FileDiff::compute`](crate::FileDiff::compute) and owns no reader. One compute runs at a
-//!   time and **one waits** (a newer loaded file replaces the waiting one, freeing it), so quick
-//!   clicks cannot stack computations that each hold two files. A compute cannot be interrupted:
+//!   time and **one waits** (a newer request takes the waiting one out, and the file thread frees
+//!   it, never the caller's thread), so quick clicks cannot stack computations that each hold two
+//!   files. If the compute thread cannot start or has ended, a diff is answered
+//!   [`DiffOutcome::Failed`] and nothing is held. A compute cannot be interrupted:
 //!   its result, if stale, is dropped (and freed) when it arrives. [`FileDiff`](crate::FileDiff)
 //!   holds no text, so the two contents travel inside the reply ([`TextDiff`]) and the worker
 //!   keeps nothing of a file once it is answered: no cache of contents or diffs.
 //!
 //! **Closing.** Dropping the worker never waits: the file thread ends after its current read
 //! (cancelled) and closes its processes; the compute thread ends when its running compute
-//! returns. That bound is the compute itself: up to about a second for 250,000 lines a side of
-//! the hardest input measured, several seconds at 1,000,000 lines a side (see
-//! [`FileDiff`](crate::FileDiff)). The file sink is dropped by the last of the two threads.
+//! returns. That bound is the compute itself, at most the largest a forced request may ask for:
+//! 1.17 s for the hardest input measured at 249,999 lines a side (see
+//! [`MAX_FORCED_LINES`]). The file sink is dropped by the last of the two threads.
 //!
 //! **Sinks.** Each sink is called on a worker thread, with no lock of the inbox held: it may call
 //! back into the worker. It should only hand the event on (a channel send): the thread waits for
@@ -134,7 +139,8 @@
 mod file;
 
 pub use file::{
-    DiffOutcome, FileEvent, FileReply, FileRequest, TextDiff, UnchangedReason, MODE_SUBMODULE,
+    DiffOutcome, FileEvent, FileReply, FileRequest, TextDiff, UnchangedReason, MAX_FORCED_LINES,
+    MODE_SUBMODULE,
 };
 
 use std::collections::VecDeque;

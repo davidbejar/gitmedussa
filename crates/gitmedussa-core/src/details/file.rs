@@ -45,7 +45,8 @@ pub struct FileRequest {
     pub counts: LineCounts,
     /// Compare lines ignoring whitespace (`git diff -w`).
     pub ignore_whitespace: bool,
-    /// "Load anyway": skip the size and line limits.
+    /// "Load anyway": skip the size and line limits (not [`MAX_FORCED_LINES`], nor what the
+    /// engine cannot hold).
     pub force: bool,
 }
 
@@ -189,10 +190,11 @@ pub(super) fn decide_from_sizes(
 
 /// The most lines of both sides together that "Load anyway" computes: past it the answer is
 /// [`DiffOutcome::TooLarge`] with `forcible: false`. Above 100,000 lines a side the engine uses
-/// Myers, whose time grows with the number of differences: just below this bound (249,999 lines a
-/// side) the worst input measured (`measure_forced_bound` in `tests/diff_bench.rs`: random lines
-/// of a four-line alphabet, a third of them different) took 163 ms in release on an Apple Silicon
-/// Mac; the hardest inputs at 1,000,000 lines a side take seconds and cannot be interrupted.
+/// Myers, whose time grows with the length of the edit script: just below this bound (249,999
+/// lines a side) the worst input measured (`measure_forced_bound` in `tests/diff_bench.rs`: both
+/// sides drawn at random from 16 lines) took 1.17 s in release on an Apple Silicon Mac, the other
+/// hard inputs 12 to 157 ms; the same input takes 9 s at 1,000,000 lines a side, and a running
+/// compute cannot be interrupted.
 pub const MAX_FORCED_LINES: u64 = 500_000;
 
 /// The answer from the line count of both sides, read: `None` when the diff is to be computed.
