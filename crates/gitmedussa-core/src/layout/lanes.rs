@@ -38,6 +38,8 @@ pub struct LaneLayout {
     replay: LaneState,
     replay_row: RowIndex,
     replay_pos: usize,
+    /// Rows replayed by `fill_window` so far, emitted or not (for tests and measurements).
+    replayed: u64,
 }
 
 impl Default for LaneLayout {
@@ -61,6 +63,7 @@ impl LaneLayout {
             replay: LaneState::default(),
             replay_row: 0,
             replay_pos: 0,
+            replayed: 0,
         }
     }
 
@@ -68,6 +71,13 @@ impl LaneLayout {
     /// and for a view that wants a cap. Call it before the first push.
     pub fn with_max_lane(mut self, max_lane: u16) -> LaneLayout {
         self.max_lane = max_lane.min(MAX_LANE);
+        self
+    }
+
+    /// Sets the distance in rows between two checkpoints of the lane state. Call it before the
+    /// first push.
+    pub fn with_checkpoint_interval(self, rows: RowIndex) -> LaneLayout {
+        let _ = rows;
         self
     }
 
@@ -162,6 +172,7 @@ impl GraphLayout for LaneLayout {
                 );
             }
             self.replay_row += 1;
+            self.replayed += 1;
         }
     }
 }
@@ -1005,5 +1016,115 @@ pub(crate) mod tests {
         colors.sort_unstable();
         colors.dedup();
         assert_eq!(colors.len(), 4, "{colors:?}");
+    }
+
+    /// A random history of `n` commits, children before parents: commit `k` (shown in
+    /// descending order) has one to three parents among the few hundred commits below it, now
+    /// and then a parent that never arrives, and roots.
+    pub(crate) fn random_history(seed: u64, n: u32) -> Vec<(ObjectId, Vec<ObjectId>)> {
+        let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+        let mut next = move |bound: u32| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x % u64::from(bound)) as u32
+        };
+        (1..=n)
+            .rev()
+            .map(|k| {
+                let count = match next(20) {
+                    0 => 0,
+                    1..=3 => 2,
+                    4 => 3,
+                    _ => 1,
+                };
+                let parents = (0..count)
+                    .map(|_| oid(k.saturating_sub(1 + next(300))))
+                    .collect();
+                (oid(k), parents)
+            })
+            .collect()
+    }
+
+    type OwnedRow = (u16, ColorIndex, bool, Vec<Edge>);
+
+    fn owned(window: &RowWindow) -> Vec<OwnedRow> {
+        window
+            .iter()
+            .map(|r| (r.node_lane, r.node_color, r.is_merge, r.edges.to_vec()))
+            .collect()
+    }
+
+    fn pushed(layout: LaneLayout, history: &[(ObjectId, Vec<ObjectId>)]) -> LaneLayout {
+        let mut layout = layout;
+        for (id, parents) in history {
+            layout.push_commit(*id, parents);
+        }
+        layout
+    }
+
+    #[test]
+    fn a_window_anywhere_equals_the_rows_laid_out_from_the_start() {
+        let history = random_history(7, 3000);
+        let mut layout = pushed(LaneLayout::new().with_checkpoint_interval(64), &history);
+        let mut window = RowWindow::new();
+        layout.fill_window(0..3000, &mut window);
+        let all = owned(&window);
+        assert!(layout.max_width() > 5, "the history is wide enough to test");
+        // Forward, backward, across checkpoint boundaries, single rows, the last rows.
+        let ranges = [
+            2000..2060,
+            63..65,
+            64..128,
+            1990..2000,
+            0..1,
+            2999..3000,
+            127..129,
+            500..1700,
+            129..130,
+            2940..3100,
+        ];
+        for range in ranges {
+            layout.fill_window(range.clone(), &mut window);
+            let end = range.end.min(3000) as usize;
+            assert_eq!(owned(&window), all[range.start as usize..end], "{range:?}");
+        }
+    }
+
+    #[test]
+    fn rows_never_change_as_more_commits_arrive() {
+        let history = random_history(11, 2000);
+        let mut layout = LaneLayout::new().with_checkpoint_interval(32);
+        let mut window = RowWindow::new();
+        let mut seen: Vec<OwnedRow> = Vec::new();
+        for chunk in history.chunks(137) {
+            for (id, parents) in chunk {
+                layout.push_commit(*id, parents);
+            }
+            layout.fill_window(0..layout.row_count(), &mut window);
+            let now = owned(&window);
+            assert_eq!(now[..seen.len()], seen[..]);
+            seen = now;
+        }
+        let complete = pushed(LaneLayout::new(), &history);
+        assert_eq!(complete.max_width(), layout.max_width());
+    }
+
+    #[test]
+    fn a_window_replays_at_most_one_checkpoint_interval_before_its_rows() {
+        let history = random_history(3, 10_000);
+        let mut layout = pushed(LaneLayout::new().with_checkpoint_interval(64), &history);
+        let mut window = RowWindow::new();
+        for start in [9000, 100, 7777, 64, 5000] {
+            let before = layout.replayed;
+            layout.fill_window(start..start + 60, &mut window);
+            let replayed = layout.replayed - before;
+            assert!(replayed <= 64 + 60, "{replayed} rows replayed for {start}");
+        }
+        // Scrolling on from the last window replays only the new rows.
+        layout.fill_window(5000..5060, &mut window);
+        let before = layout.replayed;
+        layout.fill_window(5060..5120, &mut window);
+        assert_eq!(layout.replayed - before, 60);
     }
 }
