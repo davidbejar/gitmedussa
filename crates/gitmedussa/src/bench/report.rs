@@ -103,7 +103,7 @@ impl Value {
         match self {
             Value::Str(text) => quote(text),
             Value::Uint(n) => n.to_string(),
-            Value::Bool(_) => String::new(),
+            Value::Bool(flag) => flag.to_string(),
             Value::Float(x) if x.is_finite() => format!("{x:.3}"),
             Value::Float(_) | Value::Null => "null".to_owned(),
             Value::Floats(xs) => {
