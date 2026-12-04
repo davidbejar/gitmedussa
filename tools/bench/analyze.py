@@ -8,11 +8,14 @@ docs/benchmarks/README.md. The folder holds machine.json, launches.jsonl (one li
 written by bench-mac.sh) and runs/*.json (one result per launch, written by the product).
 
 Writes summary.md and summary.json into the folder, and the results index in the README of the
-results root. A gate that cannot be measured yet is reported as "NOT MEASURABLE YET" and never as a
-pass.
+results root. A gate that cannot be measured is reported as "NOT MEASURED" and never as a
+pass. Figures and the comparison are keyed by scenario and dataset (`figure_key`): a result is only
+compared with the same scenario on the same dataset, and results without a dataset (iteration 0)
+compare with each other. Frame timing (`frame_ms` arrays) is summarised and compared, never gated.
 """
 import glob
 import json
+import math
 import os
 import sys
 
@@ -21,14 +24,25 @@ SCHEMA_VERSION = 1
 # The gates (docs/roadmap.md, "Speed gates and the benchmark"). They apply only to results measured
 # on this dataset: the synthetic 100,000-commit repository.
 GATE_DATASET = "synthetic-100k"
-FIRST_ROWS_SCENARIO = "first-rows"  # a later iteration adds this scenario
+FIRST_ROWS_SCENARIO = "first-rows"
+# The field the gate reads: launcher's clock to the first frame that shows commit rows. It is not
+# `since_launch_ms`, which with a repository is the empty "loading" frame.
+FIRST_ROWS_FIELD = "first_rows_since_launch_ms"
 FIRST_ROWS_LIMIT_MS = 300.0
 IDLE_LIMIT_BYTES = 100000000  # the strictest reading of "100 MB"
 GROWTH_LIMIT_PCT = 10.0
 
+# At most three attempts at the gates per iteration (docs/roadmap.md, "Three attempts").
+ATTEMPTS = (1, 3)
+
+# Frame timing is recorded and compared, never gated. The Mac display is 120 Hz: one frame is 8.33 ms,
+# and 16.67 ms is two. A frame is "over" a mark when it is strictly longer.
+FRAME_FIELD = "frame_ms"
+FRAME_MARKS = (8.33, 16.67)
+
 PASS = "PASS"
 FAIL = "FAIL"
-NOT_YET = "NOT MEASURABLE YET"
+NOT_YET = "NOT MEASURED"  # the input of a gate or figure is absent: never a pass
 
 INDEX_START = "<!-- results-index:start -->"
 INDEX_END = "<!-- results-index:end -->"
@@ -54,6 +68,41 @@ def stats(values):
     if not values:
         return None
     return {"n": len(values), "median": median(values), "min": min(values), "max": max(values)}
+
+
+def percentile(ordered, p):
+    """The nearest-rank percentile of an ascending list: the smallest value with at least p percent
+    of the values at or below it. It is always one of the values, so it is a real frame."""
+    if not ordered:
+        return None
+    rank = max(1, int(math.ceil(p / 100.0 * len(ordered))))
+    return ordered[min(rank, len(ordered)) - 1]
+
+
+def frame_figures(values):
+    """Count, median, p95, p99, max and the frames over 8.33 ms and over 16.67 ms; None for no frames."""
+    ordered = sorted(values)
+    n = len(ordered)
+    if n == 0:
+        return None
+    figures = {
+        "n": n,
+        "median": median(ordered),
+        "p95": percentile(ordered, 95),
+        "p99": percentile(ordered, 99),
+        "max": ordered[-1],
+    }
+    for mark, key in zip(FRAME_MARKS, ("over_8_33", "over_16_67")):
+        over = len([v for v in ordered if v > mark])
+        figures[key] = over
+        figures[key + "_pct"] = 100.0 * over / n
+    return figures
+
+
+def figure_key(scenario, dataset):
+    """The name of a group of figures: the scenario, and `@dataset` when it ran on one. Results
+    without a dataset (iteration 0) keep the plain scenario name."""
+    return scenario if not dataset else "%s@%s" % (scenario, dataset)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -91,6 +140,13 @@ def sample(launch, label):
     return None
 
 
+def kind_of(launch):
+    """The scenario a launch measured: the product's own `scenario` field. The launch's `scenario` is
+    its name in the plan, which may be more specific (for example idle-repo)."""
+    result = launch.get("result") or {}
+    return result.get("scenario") or launch.get("scenario")
+
+
 def invalid_reason(launch):
     """Why a launch does not count, or None when it counts."""
     if launch.get("discarded"):
@@ -104,7 +160,7 @@ def invalid_reason(launch):
         return "no result file"
     if result.get("status") != "ok":
         return "result status %s" % result.get("status")
-    if launch.get("scenario") == "idle" and sample(launch, "idle") is None:
+    if kind_of(launch) == "idle" and sample(launch, "idle") is None:
         return "no memory sample"
     return None
 
@@ -116,9 +172,14 @@ def values(runs, key):
     return [r["result"][key] for r in runs if r["result"].get(key) is not None]
 
 
+def runs_named(valid, name):
+    """Valid launches of a plan entry, by the name it has in the plan."""
+    return [r for r in valid if r["scenario"] == name]
+
+
 def runs_of(valid, scenario, dataset=False):
-    """Valid launches of a scenario. With `dataset` true, only those run on the gate dataset."""
-    out = [r for r in valid if r["scenario"] == scenario]
+    """Valid launches that measured a scenario. With `dataset` true, only those run on the gate dataset."""
+    out = [r for r in valid if kind_of(r) == scenario]
     if dataset:
         out = [r for r in out if r["result"].get("dataset") == GATE_DATASET]
     return out
@@ -133,8 +194,23 @@ def start_figures(runs):
         "first_frame_ms": stats(values(runs, "first_frame_ms")),
         "since_launch_ms": stats(values(runs, "since_launch_ms")),
         "main_start_after_launch_ms": stats(values(runs, "main_start_after_launch_ms")),
+        FIRST_ROWS_FIELD: stats(values(runs, FIRST_ROWS_FIELD)),
         "refresh_hz": median(hz) if hz else None,
     }
+
+
+def frames_of(runs):
+    """Every frame interval (ms) of the runs: the numbers of each result's `frame_ms` list."""
+    out = []
+    for run in runs:
+        listed = run["result"].get(FRAME_FIELD)
+        if isinstance(listed, list):
+            out.extend(
+                float(v)
+                for v in listed
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+            )
+    return out
 
 
 def idle_figures(runs):
@@ -153,7 +229,7 @@ def idle_figures(runs):
 
 def incomplete(runs, scenario, plan):
     """A reason, when fewer runs are valid than planned: a gate is never passed on part of its runs."""
-    planned = plan.get(scenario, 0)
+    planned = sum(plan.get(name, 0) for name in set(r["scenario"] for r in runs))
     if len(runs) < planned:
         return "only %d of %d planned %s runs are valid" % (len(runs), planned, scenario)
     return None
@@ -166,16 +242,22 @@ def gate_first_rows(valid, plan):
         base.update(
             status=NOT_YET,
             value=None,
-            reason="needs the 100,000-commit repository opened and its first rows drawn; the product "
-            "cannot open a repository yet. The start-up figure is an empty window to first frame.",
+            reason="no first-rows run on the %s dataset (the 100,000-commit repository opened and its "
+            "first rows drawn). The empty-window start-up figure is not this gate." % GATE_DATASET,
         )
         return base
-    since = values(runs, "since_launch_ms")
+    since = values(runs, FIRST_ROWS_FIELD)
     if not since:
-        base.update(status=NOT_YET, value=None, reason="the runs have no launch epoch (since_launch_ms)")
+        base.update(
+            status=NOT_YET,
+            value=None,
+            reason="the runs have no %s (first rows drawn, ms since launch)" % FIRST_ROWS_FIELD,
+        )
         return base
     top = max(since)
     short = incomplete(runs, FIRST_ROWS_SCENARIO, plan)
+    if not short and len(since) < len(runs):
+        short = "only %d of %d first-rows runs have %s" % (len(since), len(runs), FIRST_ROWS_FIELD)
     base.update(
         status=FAIL if top >= FIRST_ROWS_LIMIT_MS else NOT_YET if short else PASS,
         value="max %.0f ms, median %.0f ms, of %d runs" % (top, median(since), len(since)),
@@ -191,8 +273,8 @@ def gate_idle(valid, plan):
         base.update(
             status=NOT_YET,
             value=None,
-            reason="the gate is defined with the 100,000-commit repository open; this iteration's idle "
-            "run is an empty window, recorded only.",
+            reason="no idle run on the %s dataset (the 100,000-commit repository open); an idle run "
+            "without a dataset is an empty window, recorded only." % GATE_DATASET,
         )
         return base
     foot = [sample(r, "idle").get("footprint_bytes") for r in runs]
@@ -202,6 +284,8 @@ def gate_idle(valid, plan):
         return base
     top = max(foot)
     short = incomplete(runs, "idle", plan)
+    if not short and len(foot) < len(runs):
+        short = "only %d of %d idle runs have a footprint sample" % (len(foot), len(runs))
     base.update(
         status=FAIL if top >= IDLE_LIMIT_BYTES else NOT_YET if short else PASS,
         value="max %.1f MB, median %.1f MB, of %d runs" % (top / 1e6, median(foot) / 1e6, len(foot)),
@@ -210,30 +294,36 @@ def gate_idle(valid, plan):
     return base
 
 
-def growth_of(valid):
-    for run in runs_of(valid, "scroll", dataset=True):
-        start, end = sample(run, "growth_start"), sample(run, "growth_end")
-        if start and end and start.get("footprint_bytes") and end.get("footprint_bytes") is not None:
-            a, b = start["footprint_bytes"], end["footprint_bytes"]
-            return a, b, 100.0 * (b - a) / a
+def growth_of(run):
+    """(start, end, percent) of one scroll run from its growth_start and growth_end samples, or None."""
+    start, end = sample(run, "growth_start"), sample(run, "growth_end")
+    if start and end and start.get("footprint_bytes") and end.get("footprint_bytes") is not None:
+        a, b = start["footprint_bytes"], end["footprint_bytes"]
+        return a, b, 100.0 * (b - a) / a
     return None
 
 
-def gate_growth(valid):
+def gate_growth(valid, plan):
     base = {"id": "memory_growth", "title": "Memory growth after five minutes of scrolling", "limit": "under 10%"}
-    found = growth_of(valid)
-    if found is None:
+    runs = runs_of(valid, "scroll", dataset=True)
+    found = [g for g in (growth_of(r) for r in runs) if g is not None]
+    if not found:
         base.update(
             status=NOT_YET,
             value=None,
-            reason="needs the five-minute scroll over the 100,000-commit repository; there is no scroll yet.",
+            reason="no five-minute scroll run on the %s dataset (the 100,000-commit repository) with the "
+            "growth_start and growth_end memory samples." % GATE_DATASET,
         )
         return base
-    a, b, pct = found
+    # Every scroll run counts, and the worst growth decides.
+    a, b, pct = max(found, key=lambda g: g[2])
+    short = incomplete(runs, "scroll", plan)
+    if not short and len(found) < len(runs):
+        short = "only %d of %d scroll runs have the growth samples" % (len(found), len(runs))
     base.update(
-        status=PASS if pct < GROWTH_LIMIT_PCT else FAIL,
+        status=FAIL if pct >= GROWTH_LIMIT_PCT else NOT_YET if short else PASS,
         value="%.1f %% (%.1f MB to %.1f MB)" % (pct, a / 1e6, b / 1e6),
-        reason="(footprint at the end - footprint at the start) / at the start must be under 10%",
+        reason=short or "(footprint at the end - footprint at the start) / at the start must be under 10%",
     )
     return base
 
@@ -246,7 +336,23 @@ def verdict_of(gates):
         return "NOTHING GATED YET"
     if all(s == PASS for s in statuses):
         return "PASS"
-    return "PASS SO FAR (some gates not measurable yet)"
+    return "PASS SO FAR (some gates not measured)"
+
+
+def figures_of(valid):
+    """The figures of the valid runs, one group per scenario and dataset (see `figure_key`). The
+    groups without a dataset, `startup` and `idle`, are always present (None when there is no run)."""
+    groups = {}
+    for run in valid:
+        groups.setdefault((kind_of(run), run["result"].get("dataset")), []).append(run)
+    figures = {"startup": None, "idle": None}
+    for (scenario, dataset), runs in sorted(groups.items(), key=lambda item: (item[0][0], item[0][1] or "")):
+        fig = idle_figures(runs) if scenario == "idle" else start_figures(runs)
+        frames = frame_figures(frames_of(runs))
+        if frames:
+            fig["frame_ms"] = frames
+        figures[figure_key(scenario, dataset)] = fig
+    return figures
 
 
 def machine_key(machine):
@@ -267,7 +373,7 @@ def summarise(folder):
 
     problems = []
     for scenario, planned in sorted((machine.get("plan") or {}).items()):
-        got = len(runs_of(valid, scenario))
+        got = len(runs_named(valid, scenario))
         if got < planned:
             problems.append("%s: only %d of %d planned runs are valid" % (scenario, got, planned))
     if machine.get("quick"):
@@ -276,19 +382,36 @@ def summarise(folder):
         problems.append("forced run: the run conditions were overridden (%s)" % ", ".join(machine.get("overridden") or ["?"]))
     if machine.get("tree_clean") is False:
         problems.append("the working tree was not clean when the run started")
+    attempt = machine.get("attempt")
+    if not (isinstance(attempt, int) and ATTEMPTS[0] <= attempt <= ATTEMPTS[1]):
+        problems.append("attempt %s is outside %d to %d" % (attempt, ATTEMPTS[0], ATTEMPTS[1]))
     official = not problems
 
     plan = machine.get("plan") or {}
-    gates = [gate_first_rows(valid, plan), gate_idle(valid, plan), gate_growth(valid)]
-    figures = {"startup": start_figures(runs_of(valid, "startup")), "idle": idle_figures(runs_of(valid, "idle"))}
-    first_rows = start_figures(runs_of(valid, FIRST_ROWS_SCENARIO))
-    if first_rows:
-        figures["first_rows"] = first_rows
+    gates = [gate_first_rows(valid, plan), gate_idle(valid, plan), gate_growth(valid, plan)]
+    figures = figures_of(valid)
+    frames = dict((k, f["frame_ms"]) for k, f in figures.items() if f and f.get("frame_ms"))
+    if frames:
+        frame_timing = {
+            "status": "RECORDED",
+            "reason": "recorded and compared with the previous result, never gated. The comparison table "
+            "shows a drop from the previous iteration; nothing flags it automatically, and it does not "
+            "fail an iteration.",
+            "figures": frames,
+        }
+    else:
+        frame_timing = {
+            "status": NOT_YET,
+            "reason": "no result has a frame_ms list (the per-frame intervals of a scroll run). When "
+            "one does, frame timing is recorded and compared with the previous result, but it does "
+            "not fail an iteration.",
+        }
     return {
         "schema_version": SCHEMA_VERSION,
         "id": "%s/%s" % (os.path.basename(os.path.dirname(os.path.abspath(folder))), os.path.basename(os.path.abspath(folder))),
         "label": machine.get("label"),
-        "attempt": machine.get("attempt"),
+        "attempt": attempt,
+        "dataset": machine.get("dataset"),
         "start_utc": machine.get("start_utc"),
         "quick": bool(machine.get("quick")),
         "forced": bool(machine.get("forced")),
@@ -314,12 +437,7 @@ def summarise(folder):
         },
         "gates": gates,
         "verdict": verdict_of(gates),
-        "frame_timing": {
-            "status": NOT_YET,
-            "reason": "needs a scroll scenario; the product draws one static frame. When it exists, "
-            "frame timing is recorded and a clear drop from the previous iteration is flagged, but it "
-            "does not fail an iteration.",
-        },
+        "frame_timing": frame_timing,
         "figures": figures,
         "discarded": discarded,
         "comparison": None,
@@ -329,19 +447,25 @@ def summarise(folder):
 # ---------------------------------------------------------------------------------------------
 # Comparison with the previous result.
 # ---------------------------------------------------------------------------------------------
+COMPARED_MS = ("first_frame_ms", "since_launch_ms", FIRST_ROWS_FIELD)
+COMPARED_BYTES = ("footprint_bytes", "rss_bytes")
+
+
 def compared_figures(summary):
-    """(name, unit, value) for the figures that are compared between results."""
+    """(name, unit, value) for the figures that are compared between results. A figure is named
+    after its group (scenario, and `@dataset`), so it is only ever compared with the same scenario
+    on the same dataset; results without a dataset compare with each other."""
     out = []
-    start = summary["figures"].get("startup")
-    if start:
-        for key in ("first_frame_ms", "since_launch_ms"):
-            if start.get(key):
-                out.append(("startup %s (median)" % key, "ms", start[key]["median"]))
-    idle = summary["figures"].get("idle")
-    if idle:
-        for key in ("footprint_bytes", "rss_bytes"):
-            if idle.get(key):
-                out.append(("idle %s (median)" % key, "bytes", idle[key]["median"]))
+    for key, fig in sorted(summary["figures"].items()):
+        if not fig:
+            continue
+        for field, unit in [(f, "ms") for f in COMPARED_MS] + [(f, "bytes") for f in COMPARED_BYTES]:
+            if fig.get(field):
+                out.append(("%s %s (median)" % (key, field), unit, fig[field]["median"]))
+        frames = fig.get("frame_ms")
+        if frames:
+            for name in ("median", "p95", "p99"):
+                out.append(("%s frame_ms %s" % (key, name), "ms", frames[name]))
     return out
 
 
@@ -433,7 +557,7 @@ def render_markdown(s):
     add("### Start-up, empty window to first frame")
     add("")
     add("This is an empty window to first frame, warm: **not the gate's \"first rows\"**, which needs the")
-    add("100,000-commit repository (not measurable yet). Milliseconds; the first frame is the end of the")
+    add("100,000-commit repository (see the gates above). Milliseconds; the first frame is the end of the")
     add("first frame GPUI presented.")
     add("")
     if start:
@@ -450,7 +574,7 @@ def render_markdown(s):
     idle = s["figures"].get("idle")
     add("### Idle memory, empty window")
     add("")
-    add("Empty window, no repository: recorded only, the memory gate is not measurable yet. Megabytes (1 MB = 1,000,000 bytes).")
+    add("Empty window, no repository: recorded only; the memory gate reads the idle run on the dataset. Megabytes (1 MB = 1,000,000 bytes).")
     add("The gate figure is the physical footprint from `/usr/bin/footprint`; resident size from `ps` is recorded, not gated.")
     add("")
     if idle:
@@ -463,9 +587,37 @@ def render_markdown(s):
     else:
         add("No valid idle run.")
     add("")
+    extra = [(k, f) for k, f in sorted(s["figures"].items()) if k not in ("startup", "idle") and f]
+    if extra:
+        add("### Runs on a repository")
+        add("")
+        add("Milliseconds. Each group is a scenario on a dataset; it is compared only with the same group.")
+        add("")
+        add("| Group | Runs | First rows since launch, median | First frame, median | Idle footprint (MB), median |")
+        add("|---|---|---|---|---|")
+        for key, fig in extra:
+            add("| %s | %d | %s | %s | %s |" % (
+                key, fig["n"],
+                ms((fig.get(FIRST_ROWS_FIELD) or {}).get("median")),
+                ms((fig.get("first_frame_ms") or {}).get("median")),
+                mb((fig.get("footprint_bytes") or {}).get("median"))))
+        add("")
     add("## Frame timing")
     add("")
-    add("Not measurable yet: %s" % s["frame_timing"]["reason"])
+    if s["frame_timing"]["status"] == NOT_YET:
+        add("Not measured: %s" % s["frame_timing"]["reason"])
+    else:
+        add("Recorded, never gated. %s" % s["frame_timing"]["reason"])
+        add("")
+        add("Milliseconds per frame; p95 and p99 are nearest-rank (a real frame). The Mac display is 120 Hz,")
+        add("so one frame is 8.33 ms; 'over' means strictly longer than the mark.")
+        add("")
+        add("| Group | Frames | Median | p95 | p99 | Max | Over 8.33 ms | Over 16.67 ms |")
+        add("|---|---|---|---|---|---|---|---|")
+        for key, fr in sorted(s["frame_timing"]["figures"].items()):
+            add("| %s | %d | %s | %s | %s | %s | %d (%.1f %%) | %d (%.1f %%) |" % (
+                key, fr["n"], ms(fr["median"]), ms(fr["p95"]), ms(fr["p99"]), ms(fr["max"]),
+                fr["over_8_33"], fr["over_8_33_pct"], fr["over_16_67"], fr["over_16_67_pct"]))
     add("")
     add("## Compared with the previous result")
     add("")
@@ -477,8 +629,12 @@ def render_markdown(s):
         add("Previous: `%s` (%s, attempt %s, started %s UTC): the latest earlier official result of this machine." % (
             p["id"], p["label"], p["attempt"], p["start_utc"]))
         add("")
-        add("| Figure | Previous | Now | Change | Change % |")
-        add("|---|---|---|---|---|")
+        if not comparison["figures"]:
+            add("The two results have no figure in common (figures are compared only for the same scenario")
+            add("and the same dataset).")
+        else:
+            add("| Figure | Previous | Now | Change | Change % |")
+            add("|---|---|---|---|---|")
         for r in comparison["figures"]:
             fmt = mb if r["unit"] == "bytes" else ms
             add("| %s (%s) | %s | %s | %s | %+.1f %% |" % (
@@ -490,6 +646,12 @@ def render_markdown(s):
     add("- Machine: %s (%s), %s, %.0f GB, macOS %s, display %s." % (
         m.get("model"), m.get("model_identifier"), m.get("chip"), (m.get("memory_bytes") or 0) / 2 ** 30,
         m.get("macos_version"), m.get("display_mode")))
+    d = s.get("dataset")
+    if d:
+        add("- Dataset prepared: %s, %s commits, head `%s`, commit-graph %s." % (
+            d.get("name"), d.get("commits"), (d.get("head") or "?")[:10], "present" if d.get("commit_graph") else "MISSING"))
+    else:
+        add("- Dataset prepared: none (empty-window runs only).")
     add("- Power: %s." % c.get("power"))
     add("- Load average at start %s, at end %s." % (c.get("load_average_start"), c.get("load_average_end")))
     add("- Waited for the conditions: %s s." % (c.get("waited_s") if c.get("waited_s") is not None else "0"))

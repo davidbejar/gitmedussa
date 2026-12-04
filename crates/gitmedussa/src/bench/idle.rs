@@ -1,6 +1,6 @@
 //! Scenario `idle`: open the window, then draw nothing for a number of seconds.
 
-use super::{when_first_frame_presented, Run, ScenarioDef};
+use super::{when_first_frame_presented, RepoUse, Run, ScenarioDef};
 use crate::MainView;
 use gpui::{App, WindowHandle};
 use std::time::Duration;
@@ -8,6 +8,7 @@ use std::time::Duration;
 pub const DEF: ScenarioDef = ScenarioDef {
     name: "idle",
     takes_seconds: true,
+    repo: RepoUse::Optional,
     run,
 };
 
@@ -21,7 +22,7 @@ fn run(run: Run, window: WindowHandle<MainView>, cx: &mut App) {
                 .timer(Duration::from_secs(seconds))
                 .await;
             let report = run
-                .report("ok", None, Some(&first_frame))
+                .report("ok", Some(&first_frame))
                 .with("idle_seconds", seconds);
             cx.update(|cx| run.finish(&report, cx));
         })
@@ -46,6 +47,8 @@ mod tests {
             out: out.clone(),
             seconds: Some(30),
             launch_epoch_ms: None,
+            repo: None,
+            dataset: None,
         };
         cx.update(|cx| {
             let window = open_main_window(StartState::Welcome, cx);

@@ -408,16 +408,36 @@ are in [docs/benchmarks/README.md](../docs/benchmarks/README.md).
   frame has been presented, writes a JSON result to `<file>` and exits 0.
 - `--bench idle --seconds <n> --out <file> [--launch-epoch-ms <n>]` does the same, then stays idle
   for `n` seconds before writing the result and exiting.
+- `--repo <folder> --dataset <name>` may be added to a bench run (they come together, or not at all):
+  the repository the scenario runs on, and the name written to the result as `dataset`, which the
+  benchmark compares by (the folder is never written to a result). The dataset name is letters,
+  digits, `.`, `_` and `-`. `startup` takes neither; `idle` takes them optionally; the scenarios
+  `first-rows --out <file> --repo <folder> --dataset <name>` and `scroll --seconds <n> --out <file>
+  --repo <folder> --dataset <name>` need them. These repository runs are slots until the graph view
+  lands: the parser refuses a run with `--repo` (exit code 2, "not available until the graph view
+  lands"), because an empty window labelled with a dataset name would pass the memory gate. The
+  welcome-frame runs without a folder keep their names and behaviour, so iteration 0 figures stay
+  comparable.
 
 If no frame is presented within 30 s (screen locked), the result has status `timeout` and the exit
-code is 3; exit code 4 means the result file could not be written. A release build on Windows has
+code is 3; exit code 4 means the result file could not be written; exit code 5 means the scenario is
+not available yet (the result has status `unavailable`). A release build on Windows has
 no console, so these messages are not visible there. A new scenario is a module in
 `gitmedussa/src/bench/` plus one line in its `SCENARIOS` table.
+
+The result file is a flat JSON object written by hand (`bench/report.rs`): text, whole numbers,
+numbers with three decimals, `null`, and lists of numbers (`frame_ms`, one line per list, a value that
+is not finite is `null`). Its fields are in
+[docs/benchmarks/README.md](../docs/benchmarks/README.md).
 
 CI also runs `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings`
 on macOS (Apple Silicon), Windows x64 and Windows ARM64. The tip of every branch must pass them.
 
 ### The benchmark dataset
+
+`tools/bench/bench-mac.sh` makes this dataset (or reuses the cached one) with
+`tools/bench/prepare-dataset.sh`, in a cache folder outside the repository, and checks its head and
+its commit-graph file; see [docs/benchmarks/README.md](../docs/benchmarks/README.md). By hand:
 
 ```sh
 cargo run --release -p gitmedussa-testrepo -- /path/to/new-empty-folder   # synthetic-100k, about 11 s

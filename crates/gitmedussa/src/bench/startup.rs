@@ -1,18 +1,19 @@
 //! Scenario `startup`: time from the first statement of `main` to the first presented frame.
 
-use super::{when_first_frame_presented, Run, ScenarioDef};
+use super::{when_first_frame_presented, RepoUse, Run, ScenarioDef};
 use crate::MainView;
 use gpui::{App, WindowHandle};
 
 pub const DEF: ScenarioDef = ScenarioDef {
     name: "startup",
     takes_seconds: false,
+    repo: RepoUse::Never,
     run,
 };
 
 fn run(run: Run, window: WindowHandle<MainView>, cx: &mut App) {
     when_first_frame_presented(run, window, cx, |run, first_frame, cx| {
-        run.finish(&run.report("ok", None, Some(&first_frame)), cx);
+        run.finish(&run.report("ok", Some(&first_frame)), cx);
     });
 }
 
@@ -38,6 +39,8 @@ mod tests {
             out: out.clone(),
             seconds: None,
             launch_epoch_ms: Some(launch),
+            repo: None,
+            dataset: None,
         };
         cx.update(|cx| {
             let window = open_main_window(StartState::Welcome, cx);
