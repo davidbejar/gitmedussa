@@ -517,7 +517,11 @@ impl FileWorker {
         let outcome = match loaded {
             None => return,
             Some(Loaded::Done(outcome)) => outcome,
-            Some(Loaded::Compute(job)) => compute(job),
+            Some(Loaded::Compute(job)) => {
+                #[cfg(test)]
+                self.shared.hooks.before_compute();
+                compute(job)
+            }
         };
         self.send(generation, FileReply::Diff(outcome));
     }

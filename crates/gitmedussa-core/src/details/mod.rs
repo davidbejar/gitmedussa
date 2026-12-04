@@ -229,6 +229,9 @@ impl Inbox {
 }
 
 struct Shared {
+    /// Test hooks around the compute step.
+    #[cfg(test)]
+    hooks: TestHooks,
     inbox: Mutex<Inbox>,
     /// Wakes the details thread.
     wake: Condvar,
@@ -351,6 +354,8 @@ impl DetailsWorker {
                 }),
                 wake: Condvar::new(),
                 file_wake: Condvar::new(),
+                #[cfg(test)]
+                hooks: TestHooks::default(),
             }),
             launch: Mutex::new(Some(Launch {
                 source: Arc::clone(&source),
@@ -805,6 +810,59 @@ impl Cache {
         }
     }
 }
+
+/// Hooks for the tests of the compute step: which threads computed, how many computes started,
+/// and a gate that holds a compute until it opens.
+#[cfg(test)]
+#[derive(Default)]
+struct TestHooks {
+    state: Mutex<HookState>,
+    gate: Condvar,
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct HookState {
+    threads: Vec<String>,
+    closed: bool,
+}
+
+#[cfg(test)]
+impl TestHooks {
+    fn lock(&self) -> MutexGuard<'_, HookState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Called by the compute step before it computes: records the thread, waits at the gate.
+    fn before_compute(&self) {
+        let mut state = self.lock();
+        let name = std::thread::current().name().unwrap_or("").to_string();
+        state.threads.push(name);
+        while state.closed {
+            state = self.gate.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    fn compute_threads(&self) -> Vec<String> {
+        self.lock().threads.clone()
+    }
+
+    fn computes(&self) -> usize {
+        self.lock().threads.len()
+    }
+
+    fn close_gate(&self) {
+        self.lock().closed = true;
+    }
+
+    fn open_gate(&self) {
+        self.lock().closed = false;
+        self.gate.notify_all();
+    }
+}
+
+#[cfg(test)]
+mod compute_tests;
 
 #[cfg(test)]
 mod tests {
