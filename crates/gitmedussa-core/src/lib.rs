@@ -1,5 +1,23 @@
 //! gitMedussa core. It has no UI dependency; the Git engine and the commit graph will live here.
 
+#![warn(missing_docs)]
+
+pub mod commit;
+pub mod error;
+pub mod event;
+pub mod graph;
+pub mod oid;
+pub mod refs;
+pub mod version;
+
+pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
+pub use error::{Error, Result, UnsupportedReason};
+pub use event::LoadEvent;
+pub use graph::{ColorIndex, Edge, EdgeKind, GraphLayout, GraphRow, RowWindow, MAX_LANE};
+pub use oid::{Hex, ObjectId, ParseObjectIdError};
+pub use refs::{GitRef, RefKind};
+pub use version::{GitVersion, ParseVersionError};
+
 /// The product name as shown to people. Note the double s.
 pub const PRODUCT_NAME: &str = "gitMedussa";
 
