@@ -2,7 +2,7 @@
 
 use crate::error::Error;
 use crate::oid::ObjectId;
-use crate::refs::GitRef;
+use crate::refs::{GitRef, RefKind};
 
 /// The arguments of the run that lists the refs. Fields, separated by NUL (a ref name cannot
 /// contain one, nor a newline): the full name, the object type and id, the type and id one level
@@ -33,14 +33,81 @@ pub(crate) struct ParsedRefs {
 ///   a blob has no commit to label and is left out, as is anything else that is not a commit.
 /// - `refs/remotes/<remote>/HEAD` (which only repeats another remote branch) is left out.
 pub(crate) fn parse_for_each_ref(output: &[u8]) -> Result<ParsedRefs, Error> {
-    let _ = output;
-    todo!()
+    let command = "git for-each-ref";
+    let mut parsed = ParsedRefs {
+        refs: Vec::new(),
+        head_on_branch: false,
+    };
+    for line in output.split(|&b| b == b'\n') {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if line.is_empty() {
+            continue;
+        }
+        let mut fields = line.split(|&b| b == 0);
+        let (Some(name), Some(kind), Some(id), Some(peeled_kind), Some(peeled), Some(head), None) = (
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+        ) else {
+            return Err(Error::malformed_output(
+                command,
+                "a ref line without its six fields",
+            ));
+        };
+        let name = String::from_utf8_lossy(name);
+        let (kind_of_ref, short) = if let Some(short) = name.strip_prefix("refs/heads/") {
+            (RefKind::LocalBranch, short)
+        } else if let Some(short) = name.strip_prefix("refs/remotes/") {
+            if is_remote_head(short) {
+                continue;
+            }
+            (RefKind::RemoteBranch, short)
+        } else if let Some(short) = name.strip_prefix("refs/tags/") {
+            (RefKind::Tag, short)
+        } else {
+            continue;
+        };
+        let target = match (kind, peeled_kind) {
+            (b"commit", _) => id,
+            (b"tag", b"commit") => peeled,
+            _ => continue,
+        };
+        let target = ObjectId::from_hex_bytes(target).map_err(|e| Error::object_id(command, e))?;
+        let is_checked_out = kind_of_ref == RefKind::LocalBranch && head.first() == Some(&b'*');
+        parsed.head_on_branch |= is_checked_out;
+        parsed.refs.push(GitRef {
+            kind: kind_of_ref,
+            name: short.to_string(),
+            target,
+            is_checked_out,
+        });
+    }
+    Ok(parsed)
+}
+
+/// `origin/HEAD`: the remote's own pointer to its default branch.
+fn is_remote_head(short: &str) -> bool {
+    short.matches('/').count() == 1 && short.ends_with("/HEAD")
 }
 
 /// Parses the output of `git rev-parse --verify --quiet HEAD`: a detached `HEAD` as a label.
 pub(crate) fn parse_head(output: &[u8]) -> Result<Option<GitRef>, Error> {
-    let _ = output;
-    todo!()
+    let text = output.trim_ascii();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let target =
+        ObjectId::from_hex_bytes(text).map_err(|e| Error::object_id("git rev-parse", e))?;
+    Ok(Some(GitRef {
+        kind: RefKind::Head,
+        name: "HEAD".to_string(),
+        target,
+        is_checked_out: false,
+    }))
 }
 
 #[cfg(test)]
