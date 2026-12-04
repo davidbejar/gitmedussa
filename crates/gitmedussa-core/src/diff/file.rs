@@ -30,6 +30,19 @@ pub enum Context {
     WholeFileWithHeaders,
 }
 
+/// Above this many lines, old and new together, [`FileDiff::compute`] uses the Myers algorithm
+/// instead of histogram (see [`DiffAlgorithm`]). At or below it nothing changes.
+pub const HISTOGRAM_MAX_LINES: u64 = 100_000;
+
+/// The line diff algorithm a [`FileDiff`] was computed with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiffAlgorithm {
+    /// Histogram (`git diff --histogram`): the default.
+    Histogram,
+    /// Myers with the crate's heuristics, used above [`HISTOGRAM_MAX_LINES`].
+    Myers,
+}
+
 /// Options of a diff.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DiffOptions {
@@ -380,6 +393,11 @@ impl FileDiff {
     /// The row table, for layouts built on top of this one.
     pub(super) fn segments(&self) -> &[Segment] {
         &self.segments
+    }
+
+    /// The algorithm the change blocks were computed with.
+    pub fn algorithm(&self) -> DiffAlgorithm {
+        DiffAlgorithm::Histogram
     }
 
     /// Whether the diff compares lines ignoring whitespace ([`DiffOptions::ignore_whitespace`]).

@@ -782,3 +782,86 @@ fn both_sides_are_rebuilt_from_the_unified_and_the_split_rows() {
         }
     }
 }
+
+// ---- The algorithm above the threshold -----------------------------------------------------
+
+/// `lines` unique lines on each side, every 40th changed: the input on which histogram is
+/// quadratic (`tests/diff_scaling.rs`, case a).
+fn evenly_changed(lines: u32) -> (Vec<u8>, Vec<u8>) {
+    let (mut old, mut new) = (String::new(), String::new());
+    for i in 0..lines {
+        let line = format!("line {i}\n");
+        old.push_str(&line);
+        if i % 40 == 20 {
+            new.push_str(&format!("changed {i}\n"));
+        } else {
+            new.push_str(&line);
+        }
+    }
+    (old.into_bytes(), new.into_bytes())
+}
+
+#[test]
+fn histogram_is_used_up_to_the_threshold_and_myers_above_it() {
+    let half = (HISTOGRAM_MAX_LINES / 2) as u32;
+    let (old, new) = evenly_changed(half);
+    let at = FileDiff::compute(Some(&old), Some(&new), opts()).unwrap();
+    assert_eq!(u64::from(at.old_line_count() + at.new_line_count()), HISTOGRAM_MAX_LINES);
+    assert_eq!(at.algorithm(), DiffAlgorithm::Histogram);
+
+    let mut longer = new.clone();
+    longer.extend_from_slice(b"one more\n");
+    let above = FileDiff::compute(Some(&old), Some(&longer), opts()).unwrap();
+    assert_eq!(u64::from(above.old_line_count() + above.new_line_count()), HISTOGRAM_MAX_LINES + 1);
+    assert_eq!(above.algorithm(), DiffAlgorithm::Myers);
+    // The algorithm is chosen from the lines, not from what ignore-whitespace makes of them.
+    let above_ws = FileDiff::compute(
+        Some(&old),
+        Some(&longer),
+        DiffOptions { ignore_whitespace: true, ..opts() },
+    )
+    .unwrap();
+    assert_eq!(above_ws.algorithm(), DiffAlgorithm::Myers);
+}
+
+#[test]
+fn the_worst_histogram_input_above_the_threshold_finishes_in_bounded_time() {
+    // 400,000 lines in all. Histogram takes about 0.75 s on it in release and many seconds in a
+    // debug build; Myers a few milliseconds in release. The bound is wide for slow CI runners.
+    let (old, new) = evenly_changed(200_000);
+    let start = std::time::Instant::now();
+    let d = FileDiff::compute(Some(&old), Some(&new), opts()).unwrap();
+    let took = start.elapsed();
+    assert_eq!(d.change_blocks().len(), 5_000);
+    assert!(took < std::time::Duration::from_secs(3), "took {took:?}");
+}
+
+/// The change blocks of one algorithm, post-processed as `compute` does.
+fn blocks_of(algorithm: Algorithm, old: &[u8], new: &[u8]) -> Vec<(Range<u32>, Range<u32>)> {
+    let input = InternedInput::new(old, new);
+    let mut diff = Diff::compute(algorithm, &input);
+    diff.postprocess_lines(&input);
+    diff.hunks().map(|h| (h.before, h.after)).collect()
+}
+
+#[test]
+fn below_the_threshold_the_blocks_are_the_histogram_ones_where_myers_differs() {
+    // Inputs on which the two algorithms disagree, found by a fixed search: below the threshold
+    // `compute` must keep giving the histogram answer.
+    let mut rng = Rng(777);
+    let mut differing = 0;
+    for _ in 0..400 {
+        let old = random_text(&mut rng, 40, 4);
+        let new = random_text(&mut rng, 40, 4);
+        let histogram = blocks_of(Algorithm::Histogram, &old, &new);
+        if histogram == blocks_of(Algorithm::Myers, &old, &new) {
+            continue;
+        }
+        differing += 1;
+        let d = FileDiff::compute(Some(&old), Some(&new), opts()).unwrap();
+        let got: Vec<_> = d.change_blocks().iter().map(|b| (b.removed(), b.added())).collect();
+        assert_eq!(got, histogram);
+        assert_eq!(d.algorithm(), DiffAlgorithm::Histogram);
+    }
+    assert!(differing > 10, "the search found only {differing} differing inputs");
+}
