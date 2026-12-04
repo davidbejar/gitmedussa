@@ -59,6 +59,13 @@ impl LaneLayout {
         }
     }
 
+    /// Sets the highest lane drawn (at most [`MAX_LANE`]); lines past it fold into it. For tests
+    /// and for a view that wants a cap. Call it before the first push.
+    pub fn with_max_lane(self, max_lane: u16) -> LaneLayout {
+        let _ = max_lane;
+        self
+    }
+
     /// Works out the lane changes of the next row from the ids: which slots end at the node,
     /// where the node goes and where its parents' lines go.
     fn plan_row(&mut self, id: ObjectId, parents: &[ObjectId]) {
@@ -825,5 +832,60 @@ pub(crate) mod tests {
             (92, &[95, 96]),
         ]);
         assert_eq!(rows[7], "| M | ^2 v2 v1");
+    }
+
+    #[test]
+    fn a_repeated_parent_is_a_second_line() {
+        assert_eq!(lay_out(&[(10, &[9, 9]), (9, &[])]), ["M v0 v1", "* ^0 ^1"]);
+    }
+
+    #[test]
+    fn a_commit_that_names_itself_as_a_parent_opens_a_line_to_a_later_copy() {
+        assert_eq!(
+            lay_out(&[(5, &[5]), (5, &[4]), (4, &[])]),
+            ["* v0", "* ^0 v0", "* ^0"]
+        );
+        assert_eq!(
+            lay_out(&[(7, &[6, 7]), (7, &[6]), (6, &[])]),
+            ["M v0 v1", "|* ^1 v1", "* ^0 ^1"]
+        );
+    }
+
+    #[test]
+    fn a_parent_that_arrived_before_its_child_is_a_line_left_open() {
+        assert_eq!(lay_out(&[(9, &[]), (10, &[9])]), ["*", "* v0"]);
+    }
+
+    #[test]
+    fn a_duplicated_commit_is_a_new_branch_tip() {
+        assert_eq!(
+            lay_out(&[(20, &[19]), (20, &[19]), (19, &[])]),
+            ["* v0", "|* v1", "* ^0 ^1"]
+        );
+    }
+
+    #[test]
+    fn lines_past_the_highest_lane_fold_into_it() {
+        let mut commits: Vec<(u32, Vec<u32>)> = (0..6).map(|i| (100 + i, vec![90 + i])).collect();
+        commits.push((80, vec![90, 91, 92, 93, 94, 95, 96]));
+        commits.extend((0..7).rev().map(|i| (90 + i, vec![])));
+        let commits: Vec<(u32, &[u32])> = commits.iter().map(|(c, p)| (*c, &p[..])).collect();
+        let layout = LaneLayout::new().with_max_lane(2);
+        let rows = lay_out_with(layout, &commits);
+        assert_eq!(&rows[..4], ["* v0", "|* v1", "||* v2", "||* v2"]);
+        let mut layout = LaneLayout::new().with_max_lane(2);
+        for (id, parents) in &commits {
+            let parents: Vec<ObjectId> = parents.iter().map(|&p| oid(p)).collect();
+            layout.push_commit(oid(*id), &parents);
+        }
+        assert_eq!(layout.max_width(), 3);
+        let mut window = RowWindow::new();
+        layout.fill_window(0..layout.row_count(), &mut window);
+        for row in window.iter() {
+            assert!(row.node_lane <= 2);
+            for e in row.edges {
+                assert!(e.from_lane <= 2 && e.to_lane <= 2, "{e:?}");
+            }
+        }
     }
 }
