@@ -18,11 +18,12 @@
 //! state: `text` (the default), `huge`, `binary`, `large`, `submodule`, `unchanged`, `loading`,
 //! `error`.
 
-use super::body::{body_canvas, BodyState, PaintedBody, Position, Request};
+use super::body::{body_canvas, is_large, BodyState, PaintedBody, Position, Request};
 use super::choices::{DiffChoices, DiffMode, SharedChoices};
 use super::messages;
 use super::model::{
-    BinaryDiff, ChangeStatus, DiffBody, DiffDocument, DiffHeader, Md5State, Side, TooLargeDiff,
+    BinaryDiff, ChangeStatus, DiffBody, DiffDocument, DiffHeader, Md5State, Side, TextDiff,
+    TooLargeDiff,
 };
 use super::rows::{Layout, LINE_H};
 use super::scroll::{scrollbar, Axis};
@@ -113,6 +114,9 @@ pub struct DiffView {
     focus: FocusHandle,
     /// A layout being built in the background.
     build: Option<gpui::Task<()>>,
+    /// The text being brought to the context the "whole file" choice asks for in the background
+    /// (a copy of the line tables of a large diff is not for the UI thread).
+    convert: Option<gpui::Task<()>>,
     /// The last place of the pointer in the window, to find the row under it again after a
     /// scroll.
     pointer: Option<Point<Pixels>>,
@@ -139,6 +143,7 @@ impl DiffView {
             body: Rc::new(BodyState::new(layout_of(now.mode), now.word_diff)),
             focus: cx.focus_handle(),
             build: None,
+            convert: None,
             pointer: None,
             kept: None,
         }
@@ -156,13 +161,8 @@ impl DiffView {
     /// there; a document of another file starts at the top.
     pub fn set_document(&mut self, document: DiffDocument, cx: &mut Context<Self>) {
         let mut document = document;
-        if let DiffBody::Text(text) = &mut document.body {
-            let context = text.options().context;
-            let wanted = self.wanted_context(context);
-            if wanted != context {
-                *text = text.with_context(wanted);
-            }
-        }
+        // A pending conversion belongs to the document before.
+        self.convert = None;
         let path = document.header.path.clone();
         let same_file = self
             .document
@@ -178,10 +178,23 @@ impl DiffView {
         } else {
             None
         };
-        match &document.body {
+        let mut waiting = false;
+        match &mut document.body {
             DiffBody::Text(text) => {
-                self.kept = None;
-                self.body.set_text(Some(text.clone()), position);
+                let context = text.options().context;
+                let wanted = self.wanted_context(context);
+                if wanted != context && is_large(text) {
+                    // Brought to the right form away from the UI thread, below.
+                    waiting = true;
+                    self.kept = position.map(|position| (path, position));
+                    self.body.set_text(None, None);
+                } else {
+                    if wanted != context {
+                        *text = text.with_context(wanted);
+                    }
+                    self.kept = None;
+                    self.body.set_text(Some(text.clone()), position);
+                }
             }
             _ => {
                 self.kept = position.map(|position| (path, position));
@@ -189,6 +202,67 @@ impl DiffView {
             }
         }
         self.document = Some(document);
+        if waiting {
+            self.retarget(cx);
+        } else {
+            self.apply_layout(cx);
+        }
+        cx.notify();
+    }
+
+    /// Brings the text of the document to the context the "whole file" choice asks for. A small
+    /// diff is done at once; for a large one the copy of the line tables is made in the
+    /// background, the rows painted so far stay meanwhile, and the answer is dropped if the
+    /// document or the choice changed in the meantime.
+    fn retarget(&mut self, cx: &mut Context<Self>) {
+        self.convert = None;
+        let Some(DiffDocument {
+            body: DiffBody::Text(text),
+            ..
+        }) = &self.document
+        else {
+            return;
+        };
+        let text = text.clone();
+        let current = text.options().context;
+        let wanted = self.wanted_context(current);
+        if wanted == current {
+            if !self.body.has_text() {
+                self.use_text(text, cx);
+            }
+        } else if is_large(&text) {
+            let job = cx.background_spawn(async move { text.with_context(wanted) });
+            self.convert = Some(cx.spawn(async move |this, cx| {
+                let converted = job.await;
+                this.update(cx, |this, cx| {
+                    this.convert = None;
+                    this.use_text(converted, cx);
+                })
+                .ok();
+            }));
+        } else {
+            self.use_text(text.with_context(wanted), cx);
+        }
+    }
+
+    /// Shows `text` (the text of the document in another context) from now on: in place when
+    /// rows are painted, as the first rows of the document when they are not.
+    fn use_text(&mut self, text: TextDiff, cx: &mut Context<Self>) {
+        let Some(document) = &mut self.document else {
+            return;
+        };
+        document.body = DiffBody::Text(text.clone());
+        if self.body.has_text() {
+            self.body.set_context(text);
+        } else {
+            let path = document.header.path.clone();
+            let position = self
+                .kept
+                .take()
+                .filter(|(kept_path, _)| *kept_path == path)
+                .map(|(_, position)| position);
+            self.body.set_text(Some(text), position);
+        }
         self.apply_layout(cx);
         cx.notify();
     }
@@ -299,27 +373,7 @@ impl DiffView {
         }
         choices.whole_file = on;
         self.choices.set(choices);
-        let current = match &self.document {
-            Some(DiffDocument {
-                body: DiffBody::Text(text),
-                ..
-            }) => Some(text.options().context),
-            _ => None,
-        };
-        if let Some(current) = current {
-            let wanted = self.wanted_context(current);
-            if wanted != current {
-                if let Some(DiffDocument {
-                    body: DiffBody::Text(text),
-                    ..
-                }) = &mut self.document
-                {
-                    *text = text.with_context(wanted);
-                    self.body.set_context(text.clone());
-                }
-                self.apply_layout(cx);
-            }
-        }
+        self.retarget(cx);
         cx.emit(DiffEvent::WholeFileChanged(on));
         cx.notify();
     }
@@ -1048,7 +1102,12 @@ impl Render for DiffView {
         let header = file_header(&document.header, cx);
         let (show_options, content) = match &document.body {
             DiffBody::Text(text) => {
-                if self.body.has_rows() && self.body.row_count() == 0 {
+                if !self.body.has_rows() && (self.convert.is_some() || self.body.is_building()) {
+                    (
+                        true,
+                        simple_panel("diff-state-preparing", "Preparing the diff\u{2026}"),
+                    )
+                } else if self.body.has_rows() && self.body.row_count() == 0 {
                     (
                         true,
                         simple_panel("diff-state-empty", messages::no_rows_line(text)),

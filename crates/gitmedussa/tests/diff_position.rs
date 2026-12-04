@@ -601,3 +601,148 @@ fn the_unified_rows_of_a_large_diff_need_no_build_but_the_others_do(cx: &mut Tes
     assert!(view.read_with(cx, |v, _| v.is_building()));
     cx.run_until_parked();
 }
+
+// ---- A new document that is not ready yet, and an idle view ---------------------------------------------
+
+#[gpui::test]
+fn while_the_first_layout_of_a_large_document_is_built_the_view_says_it_is_preparing(
+    cx: &mut TestAppContext,
+) {
+    let (old, new) = large();
+    let choices = DiffChoices {
+        mode: DiffMode::Split,
+        ..DiffChoices::default()
+    };
+    let shared = SharedChoices::new();
+    shared.set(choices);
+    let (view, cx) = cx.add_window_view(|_, cx| DiffView::new(shared, cx));
+    view.update(cx, |v, cx| {
+        v.set_document(document(&old, &new, whole_file()), cx)
+    });
+    assert!(view.read_with(cx, |v, _| v.is_building()));
+    assert!(
+        present(cx, "diff-state-preparing"),
+        "the build is under way"
+    );
+    assert!(!present(cx, "diff-body"));
+    cx.run_until_parked();
+    assert!(!present(cx, "diff-state-preparing"));
+    assert!(present(cx, "diff-body"));
+    // A layout switch of the same document keeps the rows: no panel.
+    view.update(cx, |v, cx| v.set_mode(DiffMode::Inline, cx));
+    assert!(view.read_with(cx, |v, _| v.is_building()));
+    assert!(!present(cx, "diff-state-preparing"));
+    assert!(present(cx, "diff-body"));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_view_that_has_finished_its_work_asks_for_no_more_frames(cx: &mut TestAppContext) {
+    // 100,000 lines: the width scan takes several frames, then it is done.
+    let (old, new) = code(100_000);
+    let (view, cx) = open(cx, document(&old, &new, whole_file()));
+    settle(cx);
+    for _ in 0..3 {
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        let asked = cx.update(|window, app| window.simulate_next_frame(app));
+        assert_eq!(asked, 0, "an idle view asked for another frame");
+    }
+    // A scroll to the very end draws lines nobody has seen, and then it is quiet again.
+    view.update(cx, |v, cx| v.scroll_by(0., 1e12, cx));
+    settle(cx);
+    view.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!(cx.update(|window, app| window.simulate_next_frame(app)), 0);
+}
+
+#[gpui::test]
+fn a_whole_file_toggle_on_a_large_diff_is_prepared_away_from_the_ui_thread(
+    cx: &mut TestAppContext,
+) {
+    let (old, new) = large();
+    let (view, cx) = open(cx, document(&old, &new, hunks()));
+    view.update(cx, |v, cx| v.scroll_to_row(300, cx));
+    cx.run_until_parked();
+    let before_rows = view.read_with(cx, |v, _| v.row_count());
+    let first = rows(&view, cx)[0].clone();
+    let line = first.new.or(first.old).expect("a line at the top");
+    view.update(cx, |v, cx| v.set_whole_file(true, cx));
+    // Nothing was computed on the UI thread: the rows painted are still the old ones.
+    assert_eq!(view.read_with(cx, |v, _| v.row_count()), before_rows);
+    assert!(present(cx, "diff-body"));
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.row_count()) > before_rows + 1000);
+    let after = rows(&view, cx)[0].clone();
+    assert!(
+        after.new == Some(line) || after.old == Some(line),
+        "{first:?} -> {after:?}"
+    );
+    // Back, and then forth again before the first answer: the last choice wins.
+    view.update(cx, |v, cx| {
+        v.set_whole_file(false, cx);
+        v.set_whole_file(true, cx);
+    });
+    cx.run_until_parked();
+    let context = view.read_with(cx, |v, _| match &v.document().unwrap().body {
+        DiffBody::Text(t) => t.options().context,
+        _ => unreachable!(),
+    });
+    assert_eq!(context, Context::WholeFileWithHeaders);
+    view.update(cx, |v, cx| {
+        v.set_whole_file(false, cx);
+        v.set_whole_file(true, cx);
+        v.set_whole_file(false, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.row_count()), before_rows);
+}
+
+#[gpui::test]
+fn a_large_document_that_arrives_with_whole_file_chosen_is_prepared_away_from_the_ui_thread(
+    cx: &mut TestAppContext,
+) {
+    let (old, new) = large();
+    let choices = DiffChoices {
+        whole_file: true,
+        ..DiffChoices::default()
+    };
+    let shared = SharedChoices::new();
+    shared.set(choices);
+    let (view, cx) = cx.add_window_view(|_, cx| DiffView::new(shared, cx));
+    view.update(cx, |v, cx| {
+        v.set_document(document(&old, &new, hunks()), cx)
+    });
+    assert!(present(cx, "diff-state-preparing"));
+    assert_eq!(view.read_with(cx, |v, _| v.row_count()), 0);
+    cx.run_until_parked();
+    assert!(present(cx, "diff-body"));
+    assert!(view.read_with(cx, |v, _| v.row_count()) > 40_000);
+}
+
+#[gpui::test]
+fn a_layout_that_was_building_for_the_old_context_never_shows_up_for_the_new_one(
+    cx: &mut TestAppContext,
+) {
+    let (old, new) = large();
+    let whole = DiffChoices {
+        mode: DiffMode::Split,
+        whole_file: true,
+        ..DiffChoices::default()
+    };
+    let (reference, cx) = open_with(cx, whole, document(&old, &new, hunks()));
+    let expected = reference.read_with(cx, |v, _| v.row_count());
+    let (view, cx) = open(cx, document(&old, &new, hunks()));
+    // The split layout of the hunks is asked for, then left for the unified one, and "whole file"
+    // is toggled before the split build is back.
+    view.update(cx, |v, cx| v.set_mode(DiffMode::Split, cx));
+    assert!(view.read_with(cx, |v, _| v.is_building()));
+    view.update(cx, |v, cx| {
+        v.set_mode(DiffMode::Unified, cx);
+        v.set_whole_file(true, cx);
+    });
+    cx.run_until_parked();
+    view.update(cx, |v, cx| v.set_mode(DiffMode::Split, cx));
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.row_count()), expected);
+}

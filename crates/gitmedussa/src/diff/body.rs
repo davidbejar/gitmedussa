@@ -268,6 +268,27 @@ struct InlineText {
     marks: Vec<(Range<usize>, MarkKind)>,
 }
 
+/// The marks of one text, to paint and to record, borrowed from what the cache holds: nothing is
+/// built for a frame that finds its marks in the cache.
+#[derive(Clone, Copy)]
+enum Marks<'a> {
+    None,
+    /// All of one kind (a half of a pair).
+    Same(&'a [Range<usize>], MarkKind),
+    /// Of both kinds (the merged line of the inline layout).
+    Mixed(&'a [(Range<usize>, MarkKind)]),
+}
+
+impl Marks<'_> {
+    fn each(self, mut f: impl FnMut(&Range<usize>, MarkKind)) {
+        match self {
+            Marks::None => {}
+            Marks::Same(ranges, kind) => ranges.iter().for_each(|r| f(r, kind)),
+            Marks::Mixed(marks) => marks.iter().for_each(|(r, kind)| f(r, *kind)),
+        }
+    }
+}
+
 /// The caches of one document.
 #[derive(Default)]
 struct Caches {
@@ -375,8 +396,8 @@ struct Inner {
     /// to read it from then).
     kept: Option<Position>,
     generation: u64,
-    /// The layout being built in the background and the generation that asked for it.
-    building: Option<(Layout, u64)>,
+    /// The layouts being built in the background for the text as it is now, by layout.
+    building: [bool; 3],
     caches: Caches,
     metrics: Option<Metrics>,
     widths: WidthScan,
@@ -406,6 +427,14 @@ fn changed_row(kind: PaintedKind) -> bool {
     !matches!(kind, PaintedKind::Header | PaintedKind::Context)
 }
 
+/// Whether the layouts of `text` are too much work for the UI thread (and so is a copy of its
+/// line tables): at least [`FOREGROUND_BUILD_LINES`] lines in the two files, or
+/// [`FOREGROUND_BUILD_HUNKS`] hunks.
+pub(super) fn is_large(text: &TextDiff) -> bool {
+    let lines = text.diff().old_line_count() + text.diff().new_line_count();
+    lines >= FOREGROUND_BUILD_LINES || text.diff().hunks().len() >= FOREGROUND_BUILD_HUNKS
+}
+
 fn hunk_gap(text: &TextDiff) -> bool {
     !matches!(
         text.options().context,
@@ -428,7 +457,7 @@ impl BodyState {
                 spare: [None, None, None],
                 kept: None,
                 generation: 0,
-                building: None,
+                building: [false; 3],
                 caches: Caches::default(),
                 metrics: None,
                 widths: WidthScan::default(),
@@ -459,7 +488,7 @@ impl BodyState {
         inner.spare = [None, None, None];
         inner.kept = keep;
         inner.generation += 1;
-        inner.building = None;
+        inner.building = [false; 3];
         inner.caches.clear();
         inner.widths = WidthScan::default();
         inner.observed = 0.;
@@ -477,7 +506,12 @@ impl BodyState {
         inner.text = Some(text);
         inner.spare = [None, None, None];
         inner.generation += 1;
-        inner.building = None;
+        inner.building = [false; 3];
+    }
+
+    /// Whether the body has a text (rows or not).
+    pub(super) fn has_text(&self) -> bool {
+        self.inner.borrow().text.is_some()
     }
 
     /// Whether rows are being painted.
@@ -487,7 +521,7 @@ impl BodyState {
 
     /// Whether a layout is being built in the background.
     pub(super) fn is_building(&self) -> bool {
-        self.inner.borrow().building.is_some()
+        self.inner.borrow().building.contains(&true)
     }
 
     /// The reading position now, from the rows that are painted.
@@ -516,8 +550,7 @@ impl BodyState {
             return Request::Ready;
         }
         let lines = text.diff().old_line_count() + text.diff().new_line_count();
-        let large =
-            lines >= FOREGROUND_BUILD_LINES || text.diff().hunks().len() >= FOREGROUND_BUILD_HUNKS;
+        let large = is_large(&text);
         if !large || layout == Layout::Unified && lines < 8 * FOREGROUND_BUILD_LINES {
             let map = Rc::new(RowMap::build(
                 text.diff_shared(),
@@ -530,14 +563,11 @@ impl BodyState {
             self.install_map(&mut inner, map);
             return Request::Ready;
         }
-        if inner
-            .building
-            .is_some_and(|(l, g)| l == layout && g == inner.generation)
-        {
+        if inner.building[slot] {
             return Request::Waiting;
         }
         let generation = inner.generation;
-        inner.building = Some((layout, generation));
+        inner.building[slot] = true;
         Request::Build(BuildJob {
             generation,
             diff: text.diff_shared(),
@@ -555,8 +585,8 @@ impl BodyState {
         if generation != inner.generation {
             return false;
         }
-        inner.building = None;
         let layout = map.layout();
+        inner.building[map_index(layout)] = false;
         let map = Rc::new(map);
         inner.spare[map_index(layout)] = Some(map.clone());
         if layout == inner.wanted {
@@ -1006,7 +1036,7 @@ impl Frame<'_> {
     fn paint_pane_text(
         &mut self,
         shaped: &ShapedLine,
-        marks: &[(Range<usize>, MarkKind)],
+        marks: Marks<'_>,
         x0: f32,
         pane_w: f32,
         y: f32,
@@ -1026,7 +1056,7 @@ impl Frame<'_> {
         };
         let origin = (left + x0 - self.left, y);
         window.with_content_mask(Some(mask), |window| {
-            for (range, kind) in marks {
+            marks.each(|range, kind| {
                 let from = origin.0 + f32::from(shaped.x_for_index(range.start));
                 let to = origin.0 + f32::from(shaped.x_for_index(range.end));
                 let tone = match kind {
@@ -1044,7 +1074,7 @@ impl Frame<'_> {
                     gpui::transparent_black(),
                     gpui::BorderStyle::default(),
                 ));
-            }
+            });
             self.paint_text_at(shaped, origin, LINE_H as f32, window, cx)
         });
     }
@@ -1237,20 +1267,15 @@ impl Frame<'_> {
         }
     }
 
-    fn note_marks(
-        &self,
-        painted: &mut PaintedRow,
-        text: usize,
-        marks: &[(Range<usize>, MarkKind)],
-    ) {
+    fn note_marks(&self, painted: &mut PaintedRow, text: usize, marks: Marks<'_>) {
         if self.record {
-            painted
-                .marks
-                .extend(marks.iter().map(|(range, kind)| PaintedMark {
+            marks.each(|range, kind| {
+                painted.marks.push(PaintedMark {
                     text,
                     range: range.clone(),
-                    kind: *kind,
-                }));
+                    kind,
+                })
+            });
         }
     }
 }
@@ -1446,9 +1471,10 @@ fn paint_single_row(
             let pair = LinePair { old, new };
             if let Some(inline) = frame.inline_text(pair) {
                 let shaped = frame.shape_inline(pair, &inline, window);
-                frame.paint_pane_text(&shaped, &inline.marks, UNIFIED_TEXT_X, pane, y, window, cx);
+                let marks = Marks::Mixed(&inline.marks);
+                frame.paint_pane_text(&shaped, marks, UNIFIED_TEXT_X, pane, y, window, cx);
                 frame.note_text(&mut painted, 0, &shaped);
-                frame.note_marks(&mut painted, 0, &inline.marks);
+                frame.note_marks(&mut painted, 0, marks);
             }
         }
         content => {
@@ -1457,25 +1483,20 @@ fn paint_single_row(
                 Row::Added { new } | Row::Context { new, .. } => (Side::New, new),
                 _ => (Side::New, 0),
             };
-            let marks = if frame.words {
-                frame
-                    .pair_of(content)
-                    .and_then(|pair| frame.marks_of(pair))
-                    .map(|m| {
-                        let (ranges, kind) = match side {
-                            Side::Old => (&m.old, MarkKind::Removed),
-                            Side::New => (&m.new, MarkKind::Added),
-                        };
-                        ranges.iter().map(|r| (r.clone(), kind)).collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default()
+            let pair_marks = if frame.words {
+                frame.pair_of(content).and_then(|pair| frame.marks_of(pair))
             } else {
-                Vec::new()
+                None
+            };
+            let marks = match (&pair_marks, side) {
+                (Some(m), Side::Old) => Marks::Same(&m.old, MarkKind::Removed),
+                (Some(m), Side::New) => Marks::Same(&m.new, MarkKind::Added),
+                (None, _) => Marks::None,
             };
             if let Some(shaped) = frame.shape_line(side, index, window) {
-                frame.paint_pane_text(&shaped, &marks, UNIFIED_TEXT_X, pane, y, window, cx);
+                frame.paint_pane_text(&shaped, marks, UNIFIED_TEXT_X, pane, y, window, cx);
                 frame.note_text(&mut painted, 0, &shaped);
-                frame.note_marks(&mut painted, 0, &marks);
+                frame.note_marks(&mut painted, 0, marks);
             }
         }
     }
@@ -1542,19 +1563,15 @@ fn paint_split_row(
         if let Some(look) = &look {
             frame.paint_mark(look.mark.0, x0 + NUM_W, y, look.mark.1, window, cx);
         }
-        let marks: Vec<(Range<usize>, MarkKind)> = match (&pair_marks, side) {
-            (Some(m), Side::Old) => m
-                .old
-                .iter()
-                .map(|r| (r.clone(), MarkKind::Removed))
-                .collect(),
-            (Some(m), Side::New) => m.new.iter().map(|r| (r.clone(), MarkKind::Added)).collect(),
-            (None, _) => Vec::new(),
+        let marks = match (&pair_marks, side) {
+            (Some(m), Side::Old) => Marks::Same(&m.old, MarkKind::Removed),
+            (Some(m), Side::New) => Marks::Same(&m.new, MarkKind::Added),
+            (None, _) => Marks::None,
         };
         if let Some(shaped) = frame.shape_line(side, index, window) {
             frame.paint_pane_text(
                 &shaped,
-                &marks,
+                marks,
                 x0 + SPLIT_TEXT_X,
                 width - SPLIT_TEXT_X,
                 y,
@@ -1562,7 +1579,7 @@ fn paint_split_row(
                 cx,
             );
             frame.note_text(&mut painted, slot, &shaped);
-            frame.note_marks(&mut painted, slot, &marks);
+            frame.note_marks(&mut painted, slot, marks);
         }
         if changed_row(kind)
             && frame
@@ -1573,4 +1590,86 @@ fn paint_split_row(
         }
     }
     painted
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gitmedussa_core::diff::DiffOptions;
+
+    /// A diff with as many hunks as the body builds in the background: one change in every
+    /// other line, no context.
+    fn many_hunks() -> TextDiff {
+        let old: String = (0..2 * FOREGROUND_BUILD_HUNKS)
+            .map(|i| format!("line {i}\n"))
+            .collect();
+        let new: String = (0..2 * FOREGROUND_BUILD_HUNKS)
+            .map(|i| {
+                if i % 2 == 0 {
+                    format!("changed {i}\n")
+                } else {
+                    format!("line {i}\n")
+                }
+            })
+            .collect();
+        TextDiff::compute(
+            Some(old.into_bytes()),
+            Some(new.into_bytes()),
+            DiffOptions {
+                context: Context::Lines(0),
+                ignore_whitespace: false,
+            },
+        )
+        .unwrap()
+    }
+
+    fn state(text: &TextDiff) -> BodyState {
+        let state = BodyState::new(Layout::Unified, false);
+        state.set_text(Some(text.clone()), None);
+        state
+    }
+
+    fn job(request: Request) -> BuildJob {
+        match request {
+            Request::Build(job) => job,
+            Request::Ready => panic!("expected a build, the layout was ready"),
+            Request::Waiting => panic!("expected a build, one was under way"),
+        }
+    }
+
+    #[test]
+    fn a_layout_built_for_the_old_context_is_dropped_when_the_context_changes() {
+        let text = many_hunks();
+        let state = state(&text);
+        let stale = job(state.request(Layout::Split));
+        // The context changes while the build is under way.
+        state.set_context(text.with_context(Context::Lines(0)));
+        assert!(!state.is_building());
+        let (generation, map) = stale.run();
+        assert!(!state.install(generation, map), "the old result is dropped");
+        assert_eq!(state.shown_layout(), None);
+        // The layout is asked for again, for the new context.
+        assert!(matches!(state.request(Layout::Split), Request::Build(_)));
+    }
+
+    #[test]
+    fn a_build_that_is_under_way_is_not_started_twice_whatever_was_asked_meanwhile() {
+        let text = many_hunks();
+        let state = state(&text);
+        let split = job(state.request(Layout::Split));
+        let inline = job(state.request(Layout::Inline));
+        // Back to the first: it is still being built.
+        assert!(matches!(state.request(Layout::Split), Request::Waiting));
+        assert!(matches!(state.request(Layout::Inline), Request::Waiting));
+        // The inline layout arrives: the split one is still being built.
+        let (generation, map) = inline.run();
+        assert!(state.install(generation, map));
+        assert!(state.is_building());
+        assert!(matches!(state.request(Layout::Split), Request::Waiting));
+        let (generation, map) = split.run();
+        assert!(state.install(generation, map));
+        assert!(!state.is_building());
+        // Both are kept: asking again installs at once.
+        assert!(matches!(state.request(Layout::Split), Request::Ready));
+    }
 }
