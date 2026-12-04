@@ -1,0 +1,24 @@
+//! The diff view: one file's diff in unified and split layouts, with the file header and its
+//! switches, as in the approved mockup (docs/design/mockup/Diff.dc.html).
+
+mod body;
+mod choices;
+mod demo;
+mod display;
+mod format;
+mod messages;
+mod model;
+mod rows;
+mod scroll;
+mod view;
+
+pub use body::{PaintedBody, PaintedKind, PaintedRow};
+pub use choices::{DiffChoices, DiffMode, SharedChoices};
+pub use demo::{demo_document, demo_name, DEMOS, DEMO_VARIABLE};
+pub use display::{MAX_LINE_BYTES, NO_NEWLINE_MARKER, TAB_WIDTH};
+pub use model::{
+    BinaryDiff, BinarySide, ChangeStatus, DiffBody, DiffDocument, DiffHeader, Md5State, Side,
+    SubmoduleDiff, TextDiff, TooLargeDiff, UnchangedReason,
+};
+pub use rows::{Layout, HEADER_H, HUNK_GAP, LINE_H};
+pub use view::{bind_diff_keys, DiffEvent, DiffView};

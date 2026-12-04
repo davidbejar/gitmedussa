@@ -2,6 +2,7 @@
 
 mod bench;
 mod cli;
+mod diff;
 mod graph;
 mod main_window;
 mod shell;
@@ -9,11 +10,17 @@ mod theme;
 
 use cli::Command;
 use gitmedussa_core::LoadOptions;
-use gpui::{App, QuitMode};
+use gpui::{App, AppContext as _, QuitMode};
 use std::ffi::OsString;
 use std::process::ExitCode;
 use std::time::Instant;
 
+pub use diff::{
+    bind_diff_keys, BinaryDiff, BinarySide, ChangeStatus, DiffBody, DiffChoices, DiffDocument,
+    DiffEvent, DiffHeader, DiffMode, DiffView, Layout, Md5State, PaintedBody, PaintedKind,
+    PaintedRow, SharedChoices, Side, SubmoduleDiff, TextDiff, TooLargeDiff, UnchangedReason,
+    HEADER_H, HUNK_GAP, LINE_H, MAX_LINE_BYTES, NO_NEWLINE_MARKER, TAB_WIDTH,
+};
 pub use graph::{
     bind_keys as bind_graph_keys, open_main_window_with_details, open_main_window_with_loader,
     open_main_window_with_options, real_details, real_loader, CommitSummary, GraphEvent, GraphView,
@@ -80,6 +87,7 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             bind_graph_keys(cx);
+            bind_diff_keys(cx);
             bind_main_keys(cx);
             install_app_menus(cx);
             // A bench run pins the window and lifts the frame-rate cap of an inactive one; a normal
@@ -103,6 +111,33 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
             if let Some(args) = bench {
                 bench::start(args, t0, window, cx);
             }
+            if let Some(value) = std::env::var_os(diff::DEMO_VARIABLE) {
+                show_diff_demo(window, &value.to_string_lossy(), cx);
+            }
             cx.activate(true);
         });
+}
+
+/// The developer's entry to the diff view (see [`diff::DEMO_VARIABLE`] and the docs of
+/// `diff::DiffView`): puts a synthetic document in the centre of the window. It needs a
+/// repository folder on the command line, because the welcome screen is drawn over a diff. Not
+/// covered by a test (program entry); the documents it uses are, in `diff::demo`.
+fn show_diff_demo(window: gpui::WindowHandle<MainView>, value: &str, cx: &mut App) {
+    let name = diff::demo_name(value);
+    let Some(document) = diff::demo_document(name) else {
+        eprintln!(
+            "gitmedussa: {}: no demo called `{name}` (one of: {})",
+            diff::DEMO_VARIABLE,
+            diff::DEMOS.join(", ")
+        );
+        return;
+    };
+    window
+        .update(cx, |main, window, cx| {
+            let choices = main.diff_choices();
+            let view = cx.new(|cx| DiffView::new(choices, cx));
+            view.update(cx, |view, cx| view.set_document(document, cx));
+            main.set_diff(view, window, cx);
+        })
+        .ok();
 }

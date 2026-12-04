@@ -1,0 +1,953 @@
+//! The diff view entity: the file header with its switches, the body, and the panels for the
+//! states that have no lines (loading, binary, too large, submodule, unchanged, error).
+//!
+//! The view is a pure view over the [`DiffDocument`] it is given. It runs no `git`, reads no file
+//! and computes no diff: what the user asks for that needs a new document (ignore whitespace, the
+//! whole file, loading a large file, an MD5) leaves as a [`DiffEvent`], and the owner answers by
+//! setting a document. Only what needs no new document happens here (the layout, scrolling).
+//!
+//! Controls that write to the repository (Stage, Discard, the hunk and line controls) are drawn
+//! dimmed and are built without an id, a handler, a hover or a cursor (see
+//! [`crate::shell::dimmed`]): they cannot react. So are the two switches that wait for the
+//! word-level changes: the inline layout and "Word diff".
+//!
+//! # A developer's way to see it
+//!
+//! `GITMEDUSSA_DIFF_DEMO=1 cargo run -p gitmedussa -- <repository>` opens the window with a
+//! synthetic diff in the centre (see [`super::demo`]); `GITMEDUSSA_DIFF_DEMO` may also name a
+//! state: `text` (the default), `huge`, `binary`, `large`, `submodule`, `unchanged`, `loading`,
+//! `error`.
+
+use super::body::{body_canvas, BodyState, PaintedBody};
+use super::choices::{DiffChoices, DiffMode, SharedChoices};
+use super::messages;
+use super::model::{
+    BinaryDiff, ChangeStatus, DiffBody, DiffDocument, DiffHeader, Md5State, Side, TooLargeDiff,
+};
+use super::rows::{Layout, LINE_H};
+use super::scroll::{scrollbar, Axis};
+use crate::shell::copy_button::copy_button;
+use crate::shell::dimmed;
+use crate::theme;
+use gpui::{
+    actions, div, prelude::*, px, App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable,
+    FontWeight, Hsla, KeyBinding, MouseMoveEvent, Pixels, Point, Render, ScrollEvent, SharedString,
+    Window,
+};
+use std::cell::Ref;
+use std::rc::Rc;
+
+actions!(
+    diff_view,
+    [
+        /// Close the diff and go back to the commit graph.
+        CloseDiff,
+        /// Scroll one line up.
+        ScrollUp,
+        /// Scroll one line down.
+        ScrollDown,
+        /// Scroll one page up.
+        PageUp,
+        /// Scroll one page down.
+        PageDown,
+        /// Scroll to the first row.
+        ScrollToStart,
+        /// Scroll to the last row.
+        ScrollToEnd
+    ]
+);
+
+/// The key context of the diff view.
+pub const KEY_CONTEXT: &str = "DiffView";
+
+/// Binds the keys of the diff view: Escape closes it; the arrows, Page Up and Down, Home and End
+/// scroll. Call once at start-up (and in tests).
+pub fn bind_diff_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("escape", CloseDiff, Some(KEY_CONTEXT)),
+        KeyBinding::new("up", ScrollUp, Some(KEY_CONTEXT)),
+        KeyBinding::new("down", ScrollDown, Some(KEY_CONTEXT)),
+        KeyBinding::new("pageup", PageUp, Some(KEY_CONTEXT)),
+        KeyBinding::new("pagedown", PageDown, Some(KEY_CONTEXT)),
+        KeyBinding::new("home", ScrollToStart, Some(KEY_CONTEXT)),
+        KeyBinding::new("end", ScrollToEnd, Some(KEY_CONTEXT)),
+    ]);
+}
+
+/// What the view tells whoever owns it. The view recomputes nothing: the owner answers a request
+/// by setting a new document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DiffEvent {
+    /// The layout changed (already applied: unified and split need no new document).
+    ModeChanged(DiffMode),
+    /// "Word diff" was switched.
+    WordDiffChanged(bool),
+    /// "Ignore whitespace" was switched: the diff must be computed again.
+    IgnoreWhitespaceChanged(bool),
+    /// "Whole file" was switched: the diff must be computed again.
+    WholeFileChanged(bool),
+    /// "Load anyway" was pressed on a too-large file.
+    LoadAnyway,
+    /// "Compute MD5" was pressed for a side of a binary file; the view shows the side as
+    /// computing until the owner calls [`DiffView::set_md5`].
+    ComputeMd5(Side),
+    /// The user wants the diff closed (the close button, or Escape).
+    CloseRequested,
+}
+
+/// The layout a mode is drawn in. The inline layout waits for the word-level changes; until then
+/// it is drawn as unified (it cannot be chosen: its switch is disabled).
+fn layout_of(mode: DiffMode) -> Layout {
+    match mode {
+        DiffMode::Unified | DiffMode::Inline => Layout::Unified,
+        DiffMode::Split => Layout::Split,
+    }
+}
+
+/// The diff view of one file. A pure view over the [`DiffDocument`] it is given.
+pub struct DiffView {
+    choices: SharedChoices,
+    document: Option<DiffDocument>,
+    body: Rc<BodyState>,
+    focus: FocusHandle,
+}
+
+impl EventEmitter<DiffEvent> for DiffView {}
+
+impl Focusable for DiffView {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl DiffView {
+    /// A view with no document, starting from the window's `choices`.
+    pub fn new(choices: SharedChoices, cx: &mut Context<Self>) -> DiffView {
+        let layout = layout_of(choices.get().mode);
+        DiffView {
+            choices,
+            document: None,
+            body: Rc::new(BodyState::new(layout)),
+            focus: cx.focus_handle(),
+        }
+    }
+
+    /// Shows `document`, replacing the one before: the scroll position starts at the top, and
+    /// the shaped text of the old one is dropped.
+    pub fn set_document(&mut self, document: DiffDocument, cx: &mut Context<Self>) {
+        let text = match &document.body {
+            DiffBody::Text(text) => Some(text.clone()),
+            _ => None,
+        };
+        self.body.set_text(text);
+        self.document = Some(document);
+        cx.notify();
+    }
+
+    /// The document shown.
+    pub fn document(&self) -> Option<&DiffDocument> {
+        self.document.as_ref()
+    }
+
+    /// The view choices now.
+    pub fn choices(&self) -> DiffChoices {
+        self.choices.get()
+    }
+
+    /// Whether `mode` can be chosen. The inline layout waits for the word-level changes.
+    pub fn mode_available(&self, mode: DiffMode) -> bool {
+        mode != DiffMode::Inline
+    }
+
+    /// Switches the layout, keeping the line at the top of the view at the top. A mode that is
+    /// not [available](DiffView::mode_available) cannot be set. Emits [`DiffEvent::ModeChanged`].
+    pub fn set_mode(&mut self, mode: DiffMode, cx: &mut Context<Self>) {
+        let mut choices = self.choices.get();
+        if !self.mode_available(mode) || choices.mode == mode {
+            return;
+        }
+        choices.mode = mode;
+        self.choices.set(choices);
+        self.body.switch_layout(layout_of(mode));
+        cx.emit(DiffEvent::ModeChanged(mode));
+        cx.notify();
+    }
+
+    /// Switches "ignore whitespace". Emits [`DiffEvent::IgnoreWhitespaceChanged`]; the owner
+    /// computes the diff again.
+    pub fn set_ignore_whitespace(&mut self, on: bool, cx: &mut Context<Self>) {
+        let mut choices = self.choices.get();
+        if choices.ignore_whitespace == on {
+            return;
+        }
+        choices.ignore_whitespace = on;
+        self.choices.set(choices);
+        cx.emit(DiffEvent::IgnoreWhitespaceChanged(on));
+        cx.notify();
+    }
+
+    /// Switches "whole file" against "hunks". Emits [`DiffEvent::WholeFileChanged`]; the owner
+    /// computes the diff again.
+    pub fn set_whole_file(&mut self, on: bool, cx: &mut Context<Self>) {
+        let mut choices = self.choices.get();
+        if choices.whole_file == on {
+            return;
+        }
+        choices.whole_file = on;
+        self.choices.set(choices);
+        cx.emit(DiffEvent::WholeFileChanged(on));
+        cx.notify();
+    }
+
+    /// Sets the MD5 of a side of the binary file shown (nothing happens for another document).
+    pub fn set_md5(&mut self, side: Side, state: Md5State, cx: &mut Context<Self>) {
+        if let Some(DiffDocument {
+            body: DiffBody::Binary(binary),
+            ..
+        }) = &mut self.document
+        {
+            if binary.set_md5(side, state) {
+                cx.notify();
+            }
+        }
+    }
+
+    /// The number of rows in the layout shown (0 with no text diff).
+    pub fn row_count(&self) -> u32 {
+        self.body.row_count()
+    }
+
+    /// Pixels scrolled down.
+    pub fn scroll_top(&self) -> f64 {
+        self.body.scroll.top()
+    }
+
+    /// Pixels scrolled right.
+    pub fn scroll_left(&self) -> f64 {
+        self.body.scroll.left()
+    }
+
+    /// Scrolls so that `row` is the first row shown (as far as the end of the diff allows).
+    pub fn scroll_to_row(&mut self, row: u32, cx: &mut Context<Self>) {
+        self.body.scroll_to_row(row);
+        cx.notify();
+    }
+
+    /// Scrolls by `(right, down)` pixels, inside the content.
+    pub fn scroll_by(&mut self, right: f64, down: f64, cx: &mut Context<Self>) {
+        if self.body.scroll.scroll_by(right, down) {
+            cx.notify();
+        }
+    }
+
+    /// What the last frame painted.
+    pub fn painted(&self) -> Ref<'_, PaintedBody> {
+        self.body.painted()
+    }
+
+    /// The row under the pointer and whether the pointer is in the right half of a split row.
+    pub fn hovered_row(&self) -> Option<(u32, bool)> {
+        self.body.hover()
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        cx.emit(DiffEvent::CloseRequested);
+    }
+
+    fn page(&self) -> f64 {
+        f64::from(self.body.scroll.viewport().1).max(2. * LINE_H) - LINE_H
+    }
+
+    fn on_scroll(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
+        let delta = event.delta.pixel_delta(px(LINE_H as f32));
+        let (mut dx, mut dy) = (f64::from(f32::from(delta.x)), f64::from(f32::from(delta.y)));
+        if event.modifiers.shift && dx == 0. {
+            (dx, dy) = (dy, 0.);
+        }
+        // The wheel reports how far the content moved: scrolling down is a negative delta.
+        self.scroll_by(-dx, -dy, cx);
+    }
+
+    fn hover_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let (origin_x, origin_y) = self.body.origin();
+        let y = f32::from(position.y) - origin_y;
+        let x = f32::from(position.x) - origin_x;
+        let right = self.body.layout() == Layout::Split
+            && x >= (self.body.scroll.viewport().0 / 2.).floor();
+        let hover = self.body.row_at(y).map(|row| (row, right));
+        if self.body.set_hover(hover) {
+            cx.notify();
+        }
+    }
+
+    fn compute_md5(&mut self, side: Side, cx: &mut Context<Self>) {
+        let Some(DiffDocument {
+            body: DiffBody::Binary(binary),
+            ..
+        }) = &mut self.document
+        else {
+            return;
+        };
+        if matches!(
+            binary.side(side).map(|s| &s.md5),
+            Some(Md5State::NotComputed | Md5State::Failed(_))
+        ) {
+            binary.set_md5(side, Md5State::Computing);
+            cx.emit(DiffEvent::ComputeMd5(side));
+            cx.notify();
+        }
+    }
+}
+
+// ---- Building blocks ------------------------------------------------------------------------
+
+fn muted() -> Hsla {
+    theme::muted().into()
+}
+
+/// A text button of the header or of a panel, without behaviour: the caller makes it clickable
+/// (an id, a cursor and a handler) or dims it.
+fn button_shell(selector: &'static str) -> gpui::Div {
+    div()
+        .debug_selector(move || selector.into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .whitespace_nowrap()
+        .text_size(px(12.))
+}
+
+/// One button of a segmented control. `None` for the handler draws it disabled.
+fn segment(
+    selector: &'static str,
+    label: &'static str,
+    selected: bool,
+    on_click: Option<impl Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
+) -> gpui::AnyElement {
+    let base = button_shell(selector)
+        .h(px(26.))
+        .px(px(12.))
+        .rounded(px(5.))
+        .bg(if selected {
+            Hsla::from(theme::chip())
+        } else {
+            gpui::transparent_black()
+        })
+        .text_color(if selected {
+            Hsla::from(theme::text())
+        } else {
+            muted()
+        })
+        .font_weight(if selected {
+            FontWeight::SEMIBOLD
+        } else {
+            FontWeight::MEDIUM
+        })
+        .child(label);
+    match on_click {
+        Some(handler) => base
+            .id(selector)
+            .cursor_pointer()
+            .hover(|style| style.bg(gpui::white().opacity(0.05)))
+            .on_click(handler)
+            .into_any_element(),
+        None => dimmed(base).into_any_element(),
+    }
+}
+
+fn segmented(children: Vec<gpui::AnyElement>) -> gpui::Div {
+    div()
+        .flex()
+        .flex_none()
+        .gap(px(2.))
+        .p(px(2.))
+        .rounded(px(7.))
+        .bg(theme::background())
+        .border_1()
+        .border_color(theme::border())
+        .children(children)
+}
+
+/// A labelled check box. `None` for the handler draws it disabled.
+fn checkbox(
+    selector: &'static str,
+    label: &'static str,
+    checked: bool,
+    on_click: Option<impl Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
+) -> gpui::AnyElement {
+    let tick = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(14.))
+        .rounded(px(3.))
+        .border_1()
+        .border_color(if checked {
+            theme::accent()
+        } else {
+            theme::input_border()
+        })
+        .bg(if checked {
+            Hsla::from(theme::accent())
+        } else {
+            Hsla::from(theme::background())
+        })
+        .text_color(theme::on_accent())
+        .text_size(px(10.))
+        .font_weight(FontWeight::BOLD)
+        .child(if checked { "\u{2713}" } else { "" });
+    let base = div()
+        .debug_selector(move || selector.into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.))
+        .text_size(px(12.))
+        .child(tick)
+        .child(label);
+    match on_click {
+        Some(handler) => base
+            .id(selector)
+            .cursor_pointer()
+            .on_click(handler)
+            .into_any_element(),
+        None => dimmed(base).into_any_element(),
+    }
+}
+
+fn status_colour(status: ChangeStatus) -> gpui::Rgba {
+    match status {
+        ChangeStatus::Added => theme::diff_added_mark(),
+        ChangeStatus::Modified => theme::diff_changed_mark(),
+        ChangeStatus::Deleted => theme::lane_color(4),
+        ChangeStatus::Renamed => theme::lane_color(1),
+        ChangeStatus::Copied => theme::lane_color(0),
+        ChangeStatus::TypeChanged => theme::lane_color(6),
+    }
+}
+
+fn status_glyph(status: ChangeStatus) -> &'static str {
+    match status {
+        ChangeStatus::Added => "+",
+        ChangeStatus::Modified => "\u{2022}",
+        ChangeStatus::Deleted => "\u{2212}",
+        ChangeStatus::Renamed => "\u{2192}",
+        ChangeStatus::Copied => "=",
+        ChangeStatus::TypeChanged => "~",
+    }
+}
+
+/// The path split at its last slash: the folders (quiet) and the file name (bold).
+fn split_path(path: &str) -> (&str, &str) {
+    match path.rfind('/') {
+        Some(at) => path.split_at(at + 1),
+        None => ("", path),
+    }
+}
+
+fn file_header(header: &DiffHeader, cx: &mut Context<DiffView>) -> gpui::Div {
+    let tone = status_colour(header.status);
+    let (folders, name) = split_path(&header.path);
+    let identity = div()
+        .flex()
+        .flex_1()
+        .items_center()
+        .gap(px(8.))
+        .min_w_0()
+        .child(
+            div()
+                .debug_selector(|| "diff-status".into())
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(14.))
+                .rounded(px(3.))
+                .border_1()
+                .border_color(tone)
+                .text_color(tone)
+                .text_size(px(10.))
+                .font_weight(FontWeight::BOLD)
+                .child(status_glyph(header.status)),
+        )
+        .when_some(header.old_path.clone(), |row, old| {
+            row.child(
+                div()
+                    .debug_selector(|| "diff-old-path".into())
+                    .flex_none()
+                    .text_color(muted())
+                    .child(format!("{old} \u{2192}")),
+            )
+        })
+        .child(
+            div()
+                .debug_selector(|| "diff-path".into())
+                .min_w_0()
+                .truncate()
+                .child(
+                    div()
+                        .flex()
+                        .child(div().text_color(muted()).child(folders.to_string()))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(name.to_string()),
+                        ),
+                ),
+        )
+        .when_some(header.stats, |row, stats| {
+            row.child(
+                div()
+                    .debug_selector(|| "diff-stats".into())
+                    .flex()
+                    .flex_none()
+                    .gap(px(8.))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(
+                        div()
+                            .text_color(theme::diff_added_mark())
+                            .child(format!("+{}", stats.added)),
+                    )
+                    .child(
+                        div()
+                            .text_color(theme::danger())
+                            .child(format!("\u{2212}{}", stats.removed)),
+                    ),
+            )
+        })
+        .child(
+            div()
+                .debug_selector(|| "diff-status-label".into())
+                .flex_none()
+                .h(px(20.))
+                .px(px(7.))
+                .rounded(px(5.))
+                .bg(theme::chip())
+                .text_size(px(11.5))
+                .font_weight(FontWeight::MEDIUM)
+                .line_height(px(20.))
+                .child(header.status.label()),
+        );
+    let controls = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.))
+        .child(dimmed(
+            button_shell("diff-discard")
+                .h(px(28.))
+                .px(px(9.))
+                .rounded(px(6.))
+                .text_color(theme::danger())
+                .font_weight(FontWeight::MEDIUM)
+                .child("Discard"),
+        ))
+        .child(dimmed(
+            button_shell("diff-stage")
+                .h(px(28.))
+                .px(px(11.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(theme::accent())
+                .text_color(theme::accent())
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("Stage file"),
+        ))
+        .child(div().w(px(1.)).h(px(22.)).mx(px(4.)).bg(theme::border()))
+        .child(
+            div()
+                .id("diff-close")
+                .debug_selector(|| "diff-close".into())
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(30.))
+                .rounded(px(7.))
+                .text_size(px(15.))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme::chip()))
+                .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
+                .child("\u{2715}"),
+        );
+    div()
+        .debug_selector(|| "diff-header".into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(12.))
+        .min_h(px(46.))
+        .pl(px(14.))
+        .pr(px(8.))
+        .bg(theme::diff_header())
+        .border_b_1()
+        .border_color(theme::border())
+        .text_size(px(13.))
+        .child(identity)
+        .child(controls)
+}
+
+fn option_bar(choices: DiffChoices, cx: &mut Context<DiffView>) -> gpui::Div {
+    let modes = segmented(vec![
+        segment(
+            "diff-mode-unified",
+            "Unified",
+            choices.mode == DiffMode::Unified,
+            Some(cx.listener(|this, _, _, cx| this.set_mode(DiffMode::Unified, cx))),
+        ),
+        segment(
+            "diff-mode-split",
+            "Split",
+            choices.mode == DiffMode::Split,
+            Some(cx.listener(|this, _, _, cx| this.set_mode(DiffMode::Split, cx))),
+        ),
+        segment(
+            "diff-mode-inline",
+            "Inline",
+            choices.mode == DiffMode::Inline,
+            None::<fn(&ClickEvent, &mut Window, &mut App)>,
+        ),
+    ]);
+    let spans = segmented(vec![
+        segment(
+            "diff-span-hunks",
+            "Hunks",
+            !choices.whole_file,
+            Some(cx.listener(|this, _, _, cx| this.set_whole_file(false, cx))),
+        ),
+        segment(
+            "diff-span-whole",
+            "Whole file",
+            choices.whole_file,
+            Some(cx.listener(|this, _, _, cx| this.set_whole_file(true, cx))),
+        ),
+    ]);
+    let ignore = !choices.ignore_whitespace;
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(18.))
+        .min_h(px(42.))
+        .px(px(14.))
+        .bg(theme::diff_header())
+        .border_b_1()
+        .border_color(theme::border())
+        .child(modes)
+        .child(checkbox(
+            "diff-word-diff",
+            "Word diff",
+            choices.word_diff,
+            None::<fn(&ClickEvent, &mut Window, &mut App)>,
+        ))
+        .child(checkbox(
+            "diff-ignore-whitespace",
+            "Ignore whitespace",
+            choices.ignore_whitespace,
+            Some(cx.listener(move |this, _, _, cx| this.set_ignore_whitespace(ignore, cx))),
+        ))
+        .child(spans)
+}
+
+// ---- The panels of the states without lines ---------------------------------------------------
+
+fn panel(selector: &'static str) -> gpui::Div {
+    div()
+        .debug_selector(move || selector.into())
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .items_center()
+        .justify_center()
+        .gap(px(12.))
+        .p(px(24.))
+        .text_size(px(13.))
+}
+
+fn title(text: impl Into<SharedString>) -> gpui::Div {
+    div()
+        .text_size(px(14.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(text.into())
+}
+
+fn quiet(text: impl Into<SharedString>) -> gpui::Div {
+    div()
+        .text_size(px(12.5))
+        .text_color(muted())
+        .child(text.into())
+}
+
+fn simple_panel(selector: &'static str, text: impl Into<SharedString>) -> gpui::Div {
+    panel(selector).child(quiet(text))
+}
+
+/// A button of a panel that does something.
+fn action_button(
+    selector: &'static str,
+    label: &'static str,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> gpui::Stateful<gpui::Div> {
+    button_shell(selector)
+        .id(selector)
+        .h(px(28.))
+        .px(px(12.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(theme::accent())
+        .text_color(theme::accent())
+        .font_weight(FontWeight::SEMIBOLD)
+        .cursor_pointer()
+        .hover(|style| style.bg(Hsla::from(theme::accent()).opacity(0.12)))
+        .on_click(on_click)
+        .child(label)
+}
+
+fn too_large_panel(large: &TooLargeDiff, cx: &mut Context<DiffView>) -> gpui::Div {
+    panel("diff-state-too-large")
+        .child(title(messages::TOO_LARGE_TITLE))
+        .children(messages::too_large_lines(large).into_iter().map(quiet))
+        .child(action_button(
+            "diff-load-anyway",
+            "Load anyway",
+            cx.listener(|_, _, _, cx| cx.emit(DiffEvent::LoadAnyway)),
+        ))
+}
+
+/// The row of one fact about one side of a binary file.
+fn fact(label: &'static str, value: impl IntoElement) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .min_h(px(24.))
+        .child(
+            div()
+                .flex_none()
+                .w(px(64.))
+                .text_size(px(12.))
+                .text_color(muted())
+                .child(label),
+        )
+        .child(value)
+}
+
+fn mono(text: impl Into<SharedString>) -> gpui::Div {
+    div()
+        .min_w_0()
+        .truncate()
+        .font_family(theme::MONO)
+        .text_size(px(12.))
+        .child(text.into())
+}
+
+fn binary_side(binary: &BinaryDiff, side: Side, cx: &mut Context<DiffView>) -> Option<gpui::Div> {
+    let found = binary.side(side)?;
+    let (hash_copy, md5_copy, md5_button, card) = match side {
+        Side::Old => (
+            "diff-copy-old-hash",
+            "diff-copy-old-md5",
+            "diff-md5-old",
+            "diff-binary-old",
+        ),
+        Side::New => (
+            "diff-copy-new-hash",
+            "diff-copy-new-md5",
+            "diff-md5-new",
+            "diff-binary-new",
+        ),
+    };
+    let hash = match &found.blob {
+        Some(id) => {
+            let hex = id.to_hex().as_str().to_string();
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .min_w_0()
+                .child(mono(hex.clone()))
+                .child(copy_button(hash_copy, hex))
+                .into_any_element()
+        }
+        None => quiet("none yet: the file is not in Git").into_any_element(),
+    };
+    let md5 = match &found.md5 {
+        Md5State::NotComputed => action_button(md5_button, "Compute MD5", {
+            cx.listener(move |this, _, _, cx| this.compute_md5(side, cx))
+        })
+        .into_any_element(),
+        Md5State::Computing => quiet("Computing\u{2026}").into_any_element(),
+        Md5State::Digest(digest) => {
+            let hex = digest.to_hex();
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .min_w_0()
+                .child(mono(hex.clone()))
+                .child(copy_button(md5_copy, hex))
+                .into_any_element()
+        }
+        Md5State::Failed(why) => div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(theme::danger())
+                    .child(why.clone()),
+            )
+            .child(action_button(md5_button, "Try again", {
+                cx.listener(move |this, _, _, cx| this.compute_md5(side, cx))
+            }))
+            .into_any_element(),
+    };
+    Some(
+        div()
+            .debug_selector(move || card.into())
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .w_full()
+            .max_w(px(640.))
+            .p(px(14.))
+            .rounded(px(8.))
+            .bg(theme::form())
+            .border_1()
+            .border_color(theme::border())
+            .child(
+                div()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(messages::binary_side_line(binary, side)),
+            )
+            .child(fact("Git hash", hash))
+            .child(fact("MD5", md5)),
+    )
+}
+
+fn binary_panel(binary: &BinaryDiff, cx: &mut Context<DiffView>) -> gpui::Div {
+    panel("diff-state-binary")
+        .child(title(messages::binary_title(binary)))
+        .child(quiet("A binary file cannot be shown as lines."))
+        .children(binary_side(binary, Side::Old, cx))
+        .children(binary_side(binary, Side::New, cx))
+}
+
+fn error_panel(message: &SharedString) -> gpui::Div {
+    panel("diff-state-error")
+        .child(title("This diff could not be shown"))
+        .child(
+            div()
+                .max_w(px(640.))
+                .p(px(12.))
+                .rounded(px(8.))
+                .bg(theme::diff_removed())
+                .border_1()
+                .border_color(theme::error_border())
+                .text_size(px(12.5))
+                .child(message.clone()),
+        )
+}
+
+impl Render for DiffView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let choices = self.choices.get();
+        let root = div()
+            .debug_selector(|| "diff-view".into())
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(theme::centre())
+            .text_color(theme::text())
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &CloseDiff, _, cx| this.close(cx)))
+            .on_action(cx.listener(|this, _: &ScrollUp, _, cx| this.scroll_by(0., -LINE_H, cx)))
+            .on_action(cx.listener(|this, _: &ScrollDown, _, cx| this.scroll_by(0., LINE_H, cx)))
+            .on_action(cx.listener(|this, _: &PageUp, _, cx| {
+                let page = this.page();
+                this.scroll_by(0., -page, cx)
+            }))
+            .on_action(cx.listener(|this, _: &PageDown, _, cx| {
+                let page = this.page();
+                this.scroll_by(0., page, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &ScrollToStart, _, cx| this.scroll_by(-1e12, -1e12, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ScrollToEnd, _, cx| this.scroll_by(0., 1e12, cx)));
+        let Some(document) = &self.document else {
+            return root;
+        };
+        let header = file_header(&document.header, cx);
+        let (show_options, content) = match &document.body {
+            DiffBody::Text(text) => {
+                if self.body.row_count() == 0 {
+                    (
+                        true,
+                        simple_panel("diff-state-empty", messages::no_rows_line(text)),
+                    )
+                } else {
+                    (true, self.text_body(cx))
+                }
+            }
+            DiffBody::Loading => (
+                true,
+                simple_panel("diff-state-loading", "Loading the diff\u{2026}"),
+            ),
+            DiffBody::Binary(binary) => (false, binary_panel(binary, cx)),
+            DiffBody::TooLarge(large) => (false, too_large_panel(large, cx)),
+            DiffBody::Submodule(submodule) => (
+                false,
+                panel("diff-state-submodule")
+                    .child(title(messages::submodule_line(submodule)))
+                    .child(quiet(
+                        "The contents of a submodule are in its own repository.",
+                    )),
+            ),
+            DiffBody::Unchanged(reason) => (
+                false,
+                simple_panel("diff-state-unchanged", messages::unchanged_line(reason)),
+            ),
+            DiffBody::Error(message) => (false, error_panel(message)),
+        };
+        root.child(header)
+            .when(show_options, |root| root.child(option_bar(choices, cx)))
+            .child(content)
+    }
+}
+
+impl DiffView {
+    /// The body of a text diff: the rows, painted by one canvas, with the wheel, the hover of
+    /// the row under the pointer and the two scrollbars.
+    fn text_body(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let scroll = Rc::clone(&self.body.scroll);
+        div().flex().flex_col().flex_1().min_h_0().child(
+            div()
+                .id("diff-body")
+                .debug_selector(|| "diff-body".into())
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .on_scroll(
+                    cx.listener(|this, event: &ScrollEvent, _, cx| this.on_scroll(event, cx)),
+                )
+                .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                    this.hover_at(event.position, cx)
+                }))
+                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                    if !hovered && this.body.set_hover(None) {
+                        cx.notify();
+                    }
+                }))
+                .child(body_canvas(Rc::clone(&self.body)))
+                .child(scrollbar(Axis::Vertical, Rc::clone(&scroll)))
+                .child(scrollbar(Axis::Horizontal, scroll)),
+        )
+    }
+}

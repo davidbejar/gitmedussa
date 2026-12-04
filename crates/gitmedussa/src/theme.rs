@@ -61,6 +61,26 @@ colours! {
     body = 0xc3c8d1;
     /// Text on a chip filled with a lane colour (the checked-out branch), `#11141a`.
     on_lane = 0x11141a;
+    /// The diff view's file header and its option bar, `#1e2128` (docs/design/mockup/Diff.dc.html).
+    diff_header = 0x1e2128;
+    /// The strip of a hunk header in the diff, `#20242b`.
+    diff_hunk_header = 0x20242b;
+    /// The background of a removed line, `#2b1a1e`.
+    diff_removed = 0x2b1a1e;
+    /// The line-number gutter of a removed line, `#361e24`.
+    diff_removed_gutter = 0x361e24;
+    /// The background of an added line, `#17281e`.
+    diff_added = 0x17281e;
+    /// The line-number gutter of an added line, `#1b3123`.
+    diff_added_gutter = 0x1b3123;
+    /// The status mark of a modified file and, in the inline layout, of a changed line, `#ff9a3d`.
+    diff_changed_mark = 0xff9a3d;
+    /// The mark and the line count of added lines, `#4cd964`.
+    diff_added_mark = 0x4cd964;
+    /// The empty side of a split row: the mockup's hatch, in the average of its two stripes.
+    diff_empty = 0x1c1f25;
+    /// The border of an error box, `#5a2630`.
+    error_border = 0x5a2630;
 }
 
 /// How dim a control is that does not work yet (the mockup's disabled buttons use 0.42).
