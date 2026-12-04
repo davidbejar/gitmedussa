@@ -2,6 +2,7 @@
 
 mod bench;
 mod cli;
+mod diff;
 mod graph;
 mod main_window;
 mod shell;
