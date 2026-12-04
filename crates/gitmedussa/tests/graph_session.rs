@@ -96,6 +96,69 @@ fn every_refs_event_bumps_the_refs_version_so_cached_labels_can_be_dropped() {
     assert_eq!(session.refs_version(), 2);
 }
 
+fn head_ref(n: u32) -> gitmedussa_core::GitRef {
+    gitmedussa_core::GitRef {
+        kind: gitmedussa_core::RefKind::Head,
+        name: "HEAD".to_string(),
+        target: oid(n),
+        is_checked_out: false,
+    }
+}
+
+#[test]
+fn the_head_label_is_the_checked_out_branch() {
+    let (tx, mut session) = Session::injected();
+    assert_eq!(
+        session.head_label(),
+        None,
+        "nothing is known before the refs"
+    );
+    tx.unbounded_send(LoadEvent::RefsKnown(vec![
+        branch("develop", 1, false),
+        branch("feature/x", 2, true),
+    ]))
+    .unwrap();
+    session.drain_now();
+    assert_eq!(session.head_label(), Some("feature/x"));
+}
+
+#[test]
+fn a_detached_head_is_labelled_with_its_short_id() {
+    let (tx, mut session) = Session::injected();
+    tx.unbounded_send(LoadEvent::RefsKnown(vec![
+        branch("main", 1, false),
+        head_ref(0x0123_4567),
+    ]))
+    .unwrap();
+    session.drain_now();
+    assert_eq!(session.head_label(), Some("HEAD detached at 0123456"));
+}
+
+#[test]
+fn refs_with_no_checked_out_branch_and_no_head_give_no_label() {
+    let (tx, mut session) = Session::injected();
+    tx.unbounded_send(LoadEvent::RefsKnown(vec![branch("main", 1, false)]))
+        .unwrap();
+    session.drain_now();
+    assert_eq!(session.head_label(), None);
+}
+
+#[test]
+fn a_later_refs_event_replaces_the_head_label() {
+    let (tx, mut session) = Session::injected();
+    tx.unbounded_send(LoadEvent::RefsKnown(vec![branch("main", 1, true)]))
+        .unwrap();
+    session.drain_now();
+    assert_eq!(session.head_label(), Some("main"));
+    tx.unbounded_send(LoadEvent::RefsKnown(vec![branch("topic", 1, true)]))
+        .unwrap();
+    session.drain_now();
+    assert_eq!(session.head_label(), Some("topic"));
+    tx.unbounded_send(LoadEvent::RefsKnown(vec![])).unwrap();
+    session.drain_now();
+    assert_eq!(session.head_label(), None);
+}
+
 #[test]
 fn failed_ends_the_load_with_its_error() {
     let (tx, mut session) = Session::injected();

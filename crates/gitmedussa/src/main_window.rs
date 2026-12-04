@@ -160,6 +160,18 @@ impl MainView {
         &self.status
     }
 
+    /// What the toolbar and the status bar say the repository is on: a branch name, "HEAD
+    /// detached at" and a short id, or "No branch" while that is not known.
+    pub fn branch_text(&self) -> &str {
+        NO_BRANCH
+    }
+
+    /// Sets the branch text (`None` for "No branch"). Cheap to call after every drain: it redraws
+    /// only when the text changes. Opening another repository forgets it.
+    pub fn set_branch(&mut self, branch: Option<&str>, cx: &mut Context<Self>) {
+        let _ = (branch, cx);
+    }
+
     /// The error shown in place of the centre content, if any.
     pub fn error(&self) -> Option<&Error> {
         self.error.as_ref()
@@ -350,6 +362,8 @@ impl MainView {
     }
 }
 
+/// The branch text when none is known.
+const NO_BRANCH: &str = "No branch";
 /// The tab title with no repository.
 const WELCOME_TITLE: &str = "Welcome";
 /// The status bar's repository text with no repository.

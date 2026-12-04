@@ -155,6 +155,13 @@ impl Session {
         self.refs_version
     }
 
+    /// What the toolbar and status bar say the repository is on: the checked-out branch, or
+    /// "HEAD detached at" and the short id for a detached HEAD. `None` while no refs are known,
+    /// or when HEAD is on a branch with no commit yet.
+    pub fn head_label(&self) -> Option<&str> {
+        None
+    }
+
     /// Where the load stands.
     pub fn status(&self) -> &LoadStatus {
         &self.status

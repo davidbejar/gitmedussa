@@ -208,6 +208,11 @@ impl GraphView {
             .is_some_and(|info| info.commit_graph == CommitGraph::Missing)
     }
 
+    /// What the repository is on, for the toolbar and status bar; see [`Session::head_label`].
+    pub fn head_label(&self) -> Option<&str> {
+        self.session.as_ref().and_then(|s| s.head_label())
+    }
+
     /// Whether the placeholder work-tree row is shown: the repository has a work tree.
     pub fn has_wip_row(&self) -> bool {
         self.session
