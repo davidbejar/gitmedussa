@@ -1,5 +1,7 @@
 //! The text of a row, as pure functions: no GPUI, no clock (the caller passes "now").
 
+use crate::theme;
+
 /// How long ago `then` was, seen from `now` (both seconds since 1970): "just now", "5 minutes
 /// ago", "3 hours ago", "yesterday", "4 days ago", "last week", "2 weeks ago", "3 months ago",
 /// "2 years ago". A time after `now` (clock skew in the history) reads as "just now".
@@ -81,18 +83,11 @@ pub fn avatar_color(identity: &str) -> u32 {
     }
     // Mix the high bits down: the low bits of FNV-1a are the weakest.
     hash ^= hash >> 15;
-    AVATAR_PALETTE[hash as usize % AVATAR_COLORS]
+    theme::AVATAR_PALETTE[hash as usize % AVATAR_COLORS]
 }
 
-/// The avatar palette: the mockup's six author colours and four more of the same depth, all
-/// dark enough for white initials.
-const AVATAR_PALETTE: [u32; AVATAR_COLORS] = [
-    0x4f46a8, 0x36639f, 0xa63d5f, 0x2b7566, 0x995317, 0x7a4a9e, 0x2f7a8c, 0x8a3f3f, 0x5f7a2e,
-    0x6b5b95,
-];
-
 /// How many colours the avatar palette has.
-pub const AVATAR_COLORS: usize = 10;
+pub const AVATAR_COLORS: usize = theme::AVATAR_PALETTE.len();
 
 #[cfg(test)]
 mod tests {

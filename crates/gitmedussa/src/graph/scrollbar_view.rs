@@ -30,6 +30,11 @@ pub struct ScrollbarState {
 }
 
 impl ScrollbarState {
+    /// Whether the thumb is being dragged (or was just clicked): rows do not react meanwhile.
+    pub fn dragging(&self) -> bool {
+        self.grab.get().is_some()
+    }
+
     /// The thumb as the last frame drew it.
     pub fn thumb(&self) -> Option<(f32, f32)> {
         self.last_thumb.get()
@@ -147,7 +152,12 @@ fn paint_listeners(
     }
     {
         let (handle, state) = (handle.clone(), Rc::clone(&state));
-        window.on_mouse_event(move |event: &MouseMoveEvent, _phase, _window, cx| {
+        // A drag listens in the capture phase only and stops the event there, so that nothing
+        // under the pointer reacts (rule L11).
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _window, cx| {
+            if phase != DispatchPhase::Capture {
+                return;
+            }
             let Some(grab) = state.grab.get() else {
                 return;
             };
@@ -164,8 +174,9 @@ fn paint_listeners(
             cx.notify(view);
         });
     }
-    window.on_mouse_event(move |_: &MouseUpEvent, _phase, _window, cx| {
-        if state.grab.take().is_some() {
+    window.on_mouse_event(move |_: &MouseUpEvent, phase, _window, cx| {
+        if phase == DispatchPhase::Capture && state.grab.take().is_some() {
+            cx.stop_propagation();
             cx.notify(view);
         }
     });

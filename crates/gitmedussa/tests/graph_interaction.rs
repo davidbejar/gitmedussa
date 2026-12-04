@@ -440,7 +440,7 @@ fn the_graph_column_stays_within_its_limits(cx: &mut TestAppContext) {
     assert!(width <= 720., "{width}");
     let message = bounds(cx, "graph-header-message");
     assert!(
-        f(message.size.width) >= 99.5,
+        f(message.size.width) >= 160.,
         "the message column keeps its minimum: {message:?}"
     );
 }
@@ -477,6 +477,9 @@ fn a_merge_commit_has_a_dot_and_no_avatar(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_author_column_has_a_small_avatar(cx: &mut TestAppContext) {
     let (_view, cx, _tx) = open(cx, history(50, true));
+    // The author column exists only in the wide layout.
+    cx.simulate_resize(gpui::size(px(1800.), px(900.)));
+    cx.run_until_parked();
     let small = bounds(cx, "graph-row-3-author-avatar");
     assert_eq!(f(small.size.width), 18.);
 }
@@ -661,4 +664,51 @@ fn arming_in_the_same_update_that_opened_the_window_runs_the_hook_once_after_the
     cx.run_until_parked();
     assert_eq!(runs.get(), 1, "later frames do not run it again");
     drop(tx);
+}
+
+// ---- the scrollbar while it is dragged ---------------------------------------------------------
+
+/// How many quads of the row hover tint (the text colour at 4 %) are painted.
+fn hover_tints(cx: &mut VisualTestContext) -> usize {
+    let tint = Hsla::from(gpui::rgb(0xe6e8ec)).opacity(0.04);
+    cx.update(|window, _| {
+        window
+            .painted_quads()
+            .into_iter()
+            .filter(|q| q.background.as_solid() == Some(tint))
+            .count()
+    })
+}
+
+#[gpui::test]
+fn rows_under_the_pointer_do_not_react_while_the_thumb_is_dragged(cx: &mut TestAppContext) {
+    let (view, cx, _tx) = open(cx, history(20_000, true));
+    let graph = graph(&view, cx);
+    let track = bounds(cx, "graph-scrollbar");
+    let (top, len) = graph
+        .read_with(cx, |g, _| g.scrollbar_thumb())
+        .expect("a thumb");
+    let none = Modifiers::none();
+    let list = bounds(cx, "graph-list");
+    let over_rows = point(list.left() + px(300.), list.top() + px(100.));
+    // Without a drag the row under the pointer takes its hover tint.
+    cx.simulate_mouse_move(over_rows, None, none);
+    cx.run_until_parked();
+    assert!(hover_tints(cx) > 0, "the control: a hovered row is tinted");
+    // Holding the thumb, the pointer leaves the track over the rows: they stay as they were.
+    let x = track.left() + track.size.width / 2.;
+    let grab = point(x, track.top() + px(top + len / 2.));
+    cx.simulate_mouse_move(grab, None, none);
+    cx.simulate_mouse_down(grab, MouseButton::Left, none);
+    cx.simulate_mouse_move(over_rows, MouseButton::Left, none);
+    cx.simulate_mouse_move(over_rows + point(px(0.), px(2.)), MouseButton::Left, none);
+    cx.run_until_parked();
+    assert_eq!(hover_tints(cx), 0, "no row is hovered during the drag");
+    cx.simulate_mouse_up(over_rows, MouseButton::Left, none);
+    cx.simulate_mouse_move(over_rows + point(px(0.), px(40.)), None, none);
+    cx.run_until_parked();
+    assert!(
+        hover_tints(cx) > 0,
+        "rows react again after the button is up"
+    );
 }

@@ -47,6 +47,8 @@ pub fn paint_row(
             ));
         }
     }
+    // The arcs of the row, one path for each colour (rule P3), painted after the quads.
+    let mut arcs: [Option<PathBuilder>; 8] = Default::default();
     row_ops(&graph_row, scale, width, |op| match op {
         Op::Line { rect, color } => {
             window.paint_quad(fill(
@@ -59,8 +61,17 @@ pub fn paint_row(
             from_x,
             to_x,
             color,
-        } => paint_curve(window, origin, kind, from_x, to_x, color),
+        } => {
+            let path =
+                arcs[usize::from(color) % 8].get_or_insert_with(|| PathBuilder::stroke(px(LINE_W)));
+            add_arc(path, origin, kind, from_x, to_x);
+        }
     });
+    for (color, path) in arcs.into_iter().enumerate() {
+        if let Some(Ok(path)) = path.map(PathBuilder::build) {
+            window.paint_path(path, Hsla::from(theme::lane_color(color as u8)));
+        }
+    }
     if graph_row.is_merge && lane_center(graph_row.node_lane) - DOT / 2. < width {
         let ring = node_square(graph_row.node_lane, DOT + 2. * DOT_RING, scale);
         let dot = node_square(graph_row.node_lane, DOT, scale);
@@ -84,39 +95,31 @@ fn round(bounds: Bounds<Pixels>, colour: Hsla) -> gpui::PaintQuad {
     )
 }
 
-/// One elbow, as a stroked path. Not covered by a test: GPUI's test platform cannot read paths
-/// back, so the look is checked by eye.
-fn paint_curve(
-    window: &mut Window,
+/// Adds the arc of one elbow to `path`: the part that is not a straight run (those are quads, see
+/// [`super::geometry::row_ops`]). A slant is a single straight stroke. Not covered by a test:
+/// GPUI's test platform cannot read paths back, so the look is checked by eye.
+fn add_arc(
+    path: &mut PathBuilder,
     origin: gpui::Point<Pixels>,
     kind: CurveKind,
     from_x: f32,
     to_x: f32,
-    color: u8,
 ) {
     let at = |x: f32, y: f32| point(origin.x + px(x), origin.y + px(y));
     let mid = ROW_H / 2.;
     let dir = if to_x >= from_x { 1. } else { -1. };
-    let mut path = PathBuilder::stroke(px(LINE_W));
     match kind {
         CurveKind::Into => {
-            path.move_to(at(from_x, 0.));
-            path.line_to(at(from_x, mid - ELBOW));
+            path.move_to(at(from_x, mid - ELBOW));
             path.curve_to(at(from_x + dir * ELBOW, mid), at(from_x, mid));
-            path.line_to(at(to_x, mid));
         }
         CurveKind::Out => {
-            path.move_to(at(from_x, mid));
-            path.line_to(at(to_x - dir * ELBOW, mid));
+            path.move_to(at(to_x - dir * ELBOW, mid));
             path.curve_to(at(to_x, mid + ELBOW), at(to_x, mid));
-            path.line_to(at(to_x, ROW_H));
         }
         CurveKind::Slant => {
             path.move_to(at(from_x, 0.));
             path.line_to(at(to_x, ROW_H));
         }
-    }
-    if let Ok(path) = path.build() {
-        window.paint_path(path, Hsla::from(theme::lane_color(color)));
     }
 }

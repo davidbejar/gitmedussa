@@ -253,3 +253,52 @@ fn a_window_without_a_first_load_still_loads_folders_the_user_opens(cx: &mut Tes
     cx.run_until_parked();
     assert_eq!(rows(&view, cx), 12);
 }
+
+#[gpui::test]
+fn the_checked_out_branch_reaches_the_toolbar_and_the_status_bar(cx: &mut TestAppContext) {
+    let starts = Starts::default();
+    let (view, cx, tx) = open_with_first_load(cx, &starts);
+    cx.run_until_parked();
+    view.read_with(cx, |main, _| assert_eq!(main.branch_text(), "No branch"));
+    // `whole_load` sends refs of its own (main checked out): replace them.
+    let mut events = whole_load(20, 20, true);
+    events.retain(|e| !matches!(e, LoadEvent::RefsKnown(_)));
+    events.insert(2, LoadEvent::RefsKnown(vec![branch("release/2", 3, true)]));
+    send_all(&tx, events);
+    cx.run_until_parked();
+    view.read_with(cx, |main, _| assert_eq!(main.branch_text(), "release/2"));
+    assert!(cx.debug_bounds("toolbar-branch-name").is_some());
+    assert!(cx.debug_bounds("status-branch").is_some());
+}
+
+#[gpui::test]
+fn opening_another_repository_forgets_the_branch_until_its_refs_arrive(cx: &mut TestAppContext) {
+    let starts = Starts::default();
+    let (view, cx, tx) = open_with_first_load(cx, &starts);
+    let mut events = whole_load(5, 5, true);
+    events.insert(2, LoadEvent::RefsKnown(vec![branch("main", 1, true)]));
+    send_all(&tx, events);
+    cx.run_until_parked();
+    view.read_with(cx, |main, _| assert_eq!(main.branch_text(), "main"));
+    view.update(cx, |main, cx| {
+        main.open_repository(PathBuf::from("projects").join("other"), cx)
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |main, _| assert_eq!(main.branch_text(), "No branch"));
+    send_all(
+        &starts.tx(0),
+        vec![LoadEvent::RefsKnown(vec![branch("trunk", 1, true)])],
+    );
+    cx.run_until_parked();
+    view.read_with(cx, |main, _| assert_eq!(main.branch_text(), "trunk"));
+}
+
+#[gpui::test]
+fn the_branch_text_can_be_set_and_cleared_directly(cx: &mut TestAppContext) {
+    let starts = Starts::default();
+    let (view, cx, _tx) = open_with_first_load(cx, &starts);
+    view.update(cx, |main, cx| main.set_branch(Some("feature/x"), cx));
+    view.read_with(cx, |main, _| assert_eq!(main.branch_text(), "feature/x"));
+    view.update(cx, |main, cx| main.set_branch(None, cx));
+    view.read_with(cx, |main, _| assert_eq!(main.branch_text(), "No branch"));
+}

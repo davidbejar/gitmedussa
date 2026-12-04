@@ -47,6 +47,8 @@ colours! {
     form = 0x22262d;
     /// Destructive text such as "Discard all", `#ff8080`.
     danger = 0xff8080;
+    /// Text on a chip filled with a lane colour (the checked-out branch), `#11141a`.
+    on_lane = 0x11141a;
 }
 
 /// How dim a control is that does not work yet (the mockup's disabled buttons use 0.42).
@@ -61,6 +63,13 @@ pub const LANE_PALETTE: [u32; 8] = [
 pub fn lane_color(index: u8) -> Rgba {
     rgb(LANE_PALETTE[usize::from(index) % LANE_PALETTE.len()])
 }
+
+/// The colours of the author avatars, by the number a name hashes to: the mockup's six author
+/// colours and four more of the same depth, all dark enough for white initials.
+pub const AVATAR_PALETTE: [u32; 10] = [
+    0x4f46a8, 0x36639f, 0xa63d5f, 0x2b7566, 0x995317, 0x7a4a9e, 0x2f7a8c, 0x8a3f3f, 0x5f7a2e,
+    0x6b5b95,
+];
 
 /// The monospace family of the system (SHA columns, commands).
 #[cfg(target_os = "macos")]
@@ -92,6 +101,25 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for colour in LANE_PALETTE {
             assert!(seen.insert(colour));
+        }
+    }
+
+    #[test]
+    fn text_on_a_lane_coloured_chip_is_the_dark_background_tone() {
+        assert_eq!(on_lane(), rgb(0x11141a));
+    }
+
+    #[test]
+    fn the_avatar_palette_has_ten_distinct_colours_dark_enough_for_white_initials() {
+        let mut seen = std::collections::HashSet::new();
+        for colour in AVATAR_PALETTE {
+            assert!(seen.insert(colour), "{colour:x} repeats");
+            let (r, g, b) = ((colour >> 16) & 255, (colour >> 8) & 255, colour & 255);
+            assert!(
+                r.max(g).max(b) <= 0xa8,
+                "{colour:x} is too light for white text"
+            );
+            assert!(colour != 0);
         }
     }
 }

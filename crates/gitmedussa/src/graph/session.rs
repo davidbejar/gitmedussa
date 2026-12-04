@@ -4,8 +4,8 @@
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use futures::StreamExt;
 use gitmedussa_core::{
-    start_load, CommitBatch, CommitRows, CommitStore, CommitTable, Error, GraphLayout, LaneLayout,
-    LoadEvent, LoadHandle, LoadOptions, RepositoryInfo,
+    start_load, CommitBatch, CommitRows, CommitStore, CommitTable, Error, GitRef, GraphLayout,
+    LaneLayout, LoadEvent, LoadHandle, LoadOptions, RefKind, RepositoryInfo,
 };
 use std::path::Path;
 use std::task::{Context as TaskContext, Poll, Waker};
@@ -26,6 +26,19 @@ pub enum LoadStatus {
     Stopped,
 }
 
+/// What the repository is on, from its refs: the checked-out branch, or for a detached HEAD
+/// "HEAD detached at" and the short id. `None` when neither is among the refs.
+fn head_text(refs: &[GitRef]) -> Option<String> {
+    refs.iter().find_map(|r| match r.kind {
+        RefKind::LocalBranch if r.is_checked_out => Some(r.name.clone()),
+        RefKind::Head => Some(format!(
+            "HEAD detached at {}",
+            r.target.short_hex(7).as_str()
+        )),
+        _ => None,
+    })
+}
+
 /// Everything of one load. See the module documentation.
 pub struct Session {
     handle: Option<LoadHandle>,
@@ -33,6 +46,7 @@ pub struct Session {
     store: CommitTable,
     layout: LaneLayout,
     info: Option<RepositoryInfo>,
+    head: Option<String>,
     status: LoadStatus,
     refs_version: u32,
 }
@@ -64,6 +78,7 @@ impl Session {
                 store: CommitTable::new(),
                 layout: LaneLayout::new(),
                 info: None,
+                head: None,
                 status: LoadStatus::Loading,
                 refs_version: 0,
             },
@@ -116,6 +131,7 @@ impl Session {
                 }
             }
             LoadEvent::RefsKnown(refs) => {
+                self.head = head_text(&refs);
                 self.store.set_refs(refs);
                 self.refs_version += 1;
             }
@@ -153,6 +169,13 @@ impl Session {
     /// How many times refs were set so far: when it changes, labels drawn before are stale.
     pub fn refs_version(&self) -> u32 {
         self.refs_version
+    }
+
+    /// What the toolbar and status bar say the repository is on: the checked-out branch, or
+    /// "HEAD detached at" and the short id for a detached HEAD. `None` while no refs are known,
+    /// or when HEAD is on a branch with no commit yet.
+    pub fn head_label(&self) -> Option<&str> {
+        self.head.as_deref()
     }
 
     /// Where the load stands.

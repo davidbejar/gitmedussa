@@ -87,6 +87,7 @@ pub struct MainView {
     centre: Option<AnyView>,
     /// The graph view of the window, once the loader is wired in.
     graph: Option<Entity<GraphView>>,
+    branch: SharedString,
     left_width: f32,
     right_width: f32,
     /// A folder picker is open: another click does not open a second one.
@@ -111,6 +112,7 @@ impl MainView {
             hint_dismissed: false,
             centre: None,
             graph: None,
+            branch: SharedString::new_static(NO_BRANCH),
             left_width: panels::LEFT_DEFAULT,
             right_width: panels::RIGHT_DEFAULT,
             picker_open: false,
@@ -134,6 +136,7 @@ impl MainView {
         self.hint_visible = false;
         self.hint_dismissed = false;
         self.centre = None;
+        self.branch = SharedString::new_static(NO_BRANCH);
         self.rebuild_status();
     }
 
@@ -158,6 +161,22 @@ impl MainView {
     /// "No repository open" on the welcome screen.
     pub fn status_text(&self) -> &str {
         &self.status
+    }
+
+    /// What the toolbar and the status bar say the repository is on: a branch name, "HEAD
+    /// detached at" and a short id, or "No branch" while that is not known.
+    pub fn branch_text(&self) -> &str {
+        &self.branch
+    }
+
+    /// Sets the branch text (`None` for "No branch"). Cheap to call after every drain: it redraws
+    /// only when the text changes. Opening another repository forgets it.
+    pub fn set_branch(&mut self, branch: Option<&str>, cx: &mut Context<Self>) {
+        let text = branch.unwrap_or(NO_BRANCH);
+        if self.branch != text {
+            self.branch = text.to_string().into();
+            cx.notify();
+        }
     }
 
     /// The error shown in place of the centre content, if any.
@@ -350,6 +369,8 @@ impl MainView {
     }
 }
 
+/// The branch text when none is known.
+const NO_BRANCH: &str = "No branch";
 /// The tab title with no repository.
 const WELCOME_TITLE: &str = "Welcome";
 /// The status bar's repository text with no repository.
@@ -440,14 +461,18 @@ impl Render for MainView {
             .text_color(theme::text())
             .text_size(px(13.))
             .child(tab_bar::tab_bar(self.tab_title.clone()))
-            .child(toolbar::toolbar(if self.repository.is_some() {
-                self.tab_title.clone()
-            } else {
-                SharedString::new_static(NO_REPOSITORY)
-            }))
+            .child(toolbar::toolbar(
+                if self.repository.is_some() {
+                    self.tab_title.clone()
+                } else {
+                    SharedString::new_static(NO_REPOSITORY)
+                },
+                self.branch.clone(),
+            ))
             .child(main_row)
             .child(status_bar::status_bar(
                 self.repository_label.clone(),
+                self.branch.clone(),
                 self.status.clone(),
             ))
     }

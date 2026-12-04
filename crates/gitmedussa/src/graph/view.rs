@@ -7,10 +7,10 @@
 //! commits.
 
 use super::columns::{
-    auto_graph_width, clamp_graph_width, fit_labels, AUTHOR_W, DATE_W, LABEL_W, MORE_W, RIGHT_PAD,
-    SHA_W,
+    budget, clamp_graph_width, fit_labels, Budget, Mode, AUTHOR_W, DATE_W, LABEL_W, META_W, MORE_W,
+    RIGHT_PAD, SHA_W,
 };
-use super::geometry::{lane_center, node_square, Item, ListMap, DOT, NODE, ROW_H};
+use super::geometry::{lane_center, node_square, Item, ListMap, NODE, ROW_H};
 use super::paint;
 use super::rowtext::{LabelText, RowText, TextCache};
 use super::scrollbar_view::{scrollbar, ScrollbarState};
@@ -22,7 +22,7 @@ use gpui::{
     EmptyView, EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, KeyBinding, MouseButton,
     Pixels, Render, ScrollStrategy, SharedString, Task, UniformListScrollHandle, Window,
 };
-use std::cell::{Ref, RefCell};
+use std::cell::{Cell, Ref, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
 use std::task::Poll;
@@ -85,6 +85,10 @@ pub struct GraphView {
     texts: TextCache,
     /// The graph column width the user chose by dragging; `None` until then.
     graph_width: Option<f32>,
+    /// How the centre's width is shared out, worked out at the start of every frame.
+    budget: Budget,
+    /// The width of the view as the last frame measured it; 0 until the first frame has.
+    measured_width: Rc<Cell<f32>>,
     /// What the row canvases paint from; see [`PaintedRows`].
     painted: Rc<RefCell<PaintedRows>>,
     focus: FocusHandle,
@@ -111,6 +115,8 @@ impl GraphView {
             scrollbar: Rc::default(),
             texts: TextCache::default(),
             graph_width: None,
+            budget: budget(0., 0, None),
+            measured_width: Rc::default(),
             painted: Rc::default(),
             focus: cx.focus_handle(),
             selected: None,
@@ -202,6 +208,11 @@ impl GraphView {
             .is_some_and(|info| info.commit_graph == CommitGraph::Missing)
     }
 
+    /// What the repository is on, for the toolbar and status bar; see [`Session::head_label`].
+    pub fn head_label(&self) -> Option<&str> {
+        self.session.as_ref().and_then(|s| s.head_label())
+    }
+
     /// Whether the placeholder work-tree row is shown: the repository has a work tree.
     pub fn has_wip_row(&self) -> bool {
         self.session
@@ -274,11 +285,34 @@ impl GraphView {
         }
     }
 
-    /// The width of the graph column: what the user dragged it to, else what the lanes loaded
-    /// so far need, capped.
+    /// The width of the graph column as the last frame drew it: what the user dragged it to,
+    /// else what the lanes loaded so far need, capped and cut to the room the centre has.
     pub fn graph_column_width(&self) -> f32 {
-        self.graph_width
-            .unwrap_or_else(|| auto_graph_width(self.session.as_ref().map_or(0, |s| s.max_width())))
+        self.budget.graph
+    }
+
+    /// How the centre was shared out in the last frame.
+    pub fn column_budget(&self) -> Budget {
+        self.budget
+    }
+
+    /// Works out the budget for this frame: from the width the last frame measured, or, before
+    /// there is one, from the window less the panels at their default widths.
+    fn plan(&mut self, window: &Window) {
+        let measured = self.measured_width.get();
+        let centre = if measured > 0. {
+            measured
+        } else {
+            let guess = f32::from(window.viewport_size().width)
+                - crate::shell::panels::LEFT_DEFAULT
+                - crate::shell::panels::RIGHT_DEFAULT;
+            // Taken as measured: the frame's measuring canvas asks for another draw only when
+            // the real width differs from the guess.
+            self.measured_width.set(guess);
+            guess
+        };
+        let lanes = self.session.as_ref().map_or(0, |s| s.max_width());
+        self.budget = budget(centre, lanes, self.graph_width);
     }
 
     /// Makes `selection` the selected row and takes the keyboard.
@@ -349,7 +383,7 @@ impl GraphView {
         scale: f32,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let graph_w = self.graph_column_width();
+        let plan = self.budget;
         let map = self.list_map();
         let Some(session) = self.session.as_mut() else {
             return Vec::new();
@@ -364,12 +398,13 @@ impl GraphView {
             session.layout().fill_window(rows, &mut painted.window);
         }
         let store = session.store();
+        let hoverable = !self.scrollbar.dragging();
         let mut elements = Vec::with_capacity(range.len());
         for index in range {
             let element = match map.item(index) {
                 Item::Wip => {
                     let selected = self.selected == Some(Selection::Wip);
-                    wip_row(graph_w, selected, scale)
+                    wip_row(&plan, selected, scale)
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, window, cx| {
@@ -395,10 +430,11 @@ impl GraphView {
                         commit_row(&CommitRow {
                             row,
                             text: &text,
-                            graph_w,
+                            plan,
                             painted: &self.painted,
                             node,
                             selected,
+                            hoverable,
                             scale,
                         })
                         .on_mouse_down(
@@ -426,10 +462,12 @@ fn unix_now() -> i64 {
 }
 
 impl Render for GraphView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.plan(window);
+        let plan = self.budget;
+        let measured = Rc::clone(&self.measured_width);
         let map = self.list_map();
         let len = map.len(self.row_count());
-        let graph_w = self.graph_column_width();
         if self.row_count() > 0 && !self.first_rows_hooks.is_empty() {
             // Deferred effects run after the frame has been presented (GPUI rules A6).
             for hook in self.first_rows_hooks.drain(..) {
@@ -459,7 +497,23 @@ impl Render for GraphView {
                     this.drag_graph_edge(event.event.position.x, event.bounds, cx)
                 },
             ))
-            .child(header(graph_w))
+            .child(
+                // Measures the view: a change of width makes the next frame share it out again.
+                canvas(
+                    move |bounds, window, cx| {
+                        let width = f32::from(bounds.size.width);
+                        if (measured.get() - width).abs() > 0.5 {
+                            measured.set(width);
+                            let view = window.current_view();
+                            cx.defer(move |cx| cx.notify(view));
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
+            .when(plan.mode == Mode::Wide, |view| view.child(header(&plan)))
             .child(
                 div()
                     .debug_selector(|| "graph-list".into())
@@ -497,7 +551,8 @@ fn header_cell(
 /// The width of the strip that grabs the graph column's edge.
 const HANDLE_W: f32 = 6.;
 
-fn header(graph_w: f32) -> impl IntoElement {
+fn header(plan: &Budget) -> impl IntoElement {
+    let graph_w = plan.graph;
     div()
         .debug_selector(|| "graph-header".into())
         .relative()
@@ -574,12 +629,13 @@ fn blank_row(row: RowIndex) -> impl IntoElement {
     row_shell().debug_selector(move || format!("graph-row-{row}"))
 }
 
-fn wip_row(graph_w: f32, selected: bool, scale: f32) -> gpui::Div {
+fn wip_row(plan: &Budget, selected: bool, scale: f32) -> gpui::Div {
+    let graph_w = plan.graph;
     let node = node_square(0, NODE - 6., scale);
     row_shell()
         .debug_selector(|| "wip-row".into())
         .when(selected, |row| row.bg(selected_background()))
-        .child(div().flex_none().w(px(LABEL_W)))
+        .child(div().flex_none().w(px(plan.labels)))
         .child(
             div()
                 .relative()
@@ -642,17 +698,19 @@ struct Node {
 struct CommitRow<'a> {
     row: RowIndex,
     text: &'a Rc<RowText>,
-    graph_w: f32,
+    plan: Budget,
     painted: &'a Rc<RefCell<PaintedRows>>,
     node: Option<Node>,
     selected: bool,
+    /// Whether the row tints under the pointer: not while the scrollbar thumb is held.
+    hoverable: bool,
     scale: f32,
 }
 
 fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
     let row = p.row;
     let text = p.text;
-    let graph_w = p.graph_w;
+    let graph_w = p.plan.graph;
     let painted = Rc::clone(p.painted);
     let labelled = !text.labels.is_empty();
     let lane_color: Hsla = p
@@ -663,18 +721,17 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
     let node_x = p.node.as_ref().map_or(0., |n| lane_center(n.lane));
     // The wash from the node to the right edge, in the lane colour (clipped to the graph column
     // when the node lies beyond it).
-    let wash_left = LABEL_W + node_x.min(graph_w);
+    let wash_left = p.plan.labels + node_x.min(graph_w);
     let avatar = p
         .node
         .as_ref()
         .filter(|n| !n.merge && lane_center(n.lane) - NODE / 2. < graph_w)
         .map(|n| node_square(n.lane, NODE, p.scale));
-    let _ = DOT;
     row_shell()
         .id(("graph-row", row as usize))
         .debug_selector(move || format!("graph-row-{row}"))
         .when(p.selected, |r| r.bg(selected_background()))
-        .when(!p.selected, |r| {
+        .when(!p.selected && p.hoverable, |r| {
             r.hover(|style| style.bg(Hsla::from(theme::text()).opacity(0.04)))
         })
         .child(
@@ -686,7 +743,7 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                 .right_0()
                 .bg(lane_color.opacity(0.075)),
         )
-        .child(labels_cell(row, text, lane_color))
+        .child(labels_cell(row, text, lane_color, p.plan.labels))
         .child(
             div()
                 .debug_selector(move || format!("graph-row-{row}-graph"))
@@ -748,12 +805,30 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                 })
                 .child(text.subject.clone()),
         )
+        .children(match p.plan.mode {
+            Mode::Wide => Some(wide_cells(row, text)),
+            Mode::Compact => None,
+        })
+        .when(p.plan.mode == Mode::Compact, |r| {
+            r.child(meta_cell(row, text))
+        })
+        .child(div().flex_none().w(px(RIGHT_PAD)))
+}
+
+/// The author, date and SHA cells of the wide layout, one after the other.
+fn wide_cells(row: RowIndex, text: &RowText) -> gpui::Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .w(px(AUTHOR_W + DATE_W + SHA_W))
         .child(
             div()
                 .flex()
                 .flex_none()
                 .items_center()
                 .gap(px(7.))
+                .debug_selector(move || format!("graph-row-{row}-author"))
                 .w(px(AUTHOR_W))
                 .pl(px(8.))
                 .text_color(theme::muted())
@@ -767,6 +842,7 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
         .child(
             div()
                 .flex_none()
+                .debug_selector(move || format!("graph-row-{row}-date"))
                 .w(px(DATE_W))
                 .pl(px(8.))
                 .truncate()
@@ -777,6 +853,7 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
         .child(
             div()
                 .flex_none()
+                .debug_selector(move || format!("graph-row-{row}-sha"))
                 .w(px(SHA_W))
                 .pl(px(8.))
                 .font_family(theme::MONO)
@@ -784,7 +861,20 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                 .text_color(theme::muted())
                 .child(text.sha.clone()),
         )
-        .child(div().flex_none().w(px(RIGHT_PAD)))
+}
+
+/// The one column that author, date and SHA collapse into in the compact layout: the relative
+/// date, right-aligned, as the mockup draws it.
+fn meta_cell(row: RowIndex, text: &RowText) -> gpui::Div {
+    div()
+        .debug_selector(move || format!("graph-row-{row}-meta"))
+        .flex_none()
+        .w(px(META_W))
+        .truncate()
+        .text_align(gpui::TextAlign::Right)
+        .text_color(theme::muted())
+        .text_size(px(12.))
+        .child(text.date.clone())
 }
 
 /// A round disc of `size` pixels in `colour` with the initials on it.
@@ -805,9 +895,9 @@ fn initials_disc(initials: &SharedString, colour: u32, size: f32, font: f32) -> 
 }
 
 /// The label column of a row: the chips that fit and, when some do not, a "+N" chip.
-fn labels_cell(row: RowIndex, text: &RowText, lane_color: Hsla) -> gpui::Div {
+fn labels_cell(row: RowIndex, text: &RowText, lane_color: Hsla, width: f32) -> gpui::Div {
     const PAD: f32 = 8.;
-    let fit = fit_labels(&text.label_widths, LABEL_W - 2. * PAD);
+    let fit = fit_labels(&text.label_widths, width - 2. * PAD);
     let last = fit.shown.saturating_sub(1);
     div()
         .debug_selector(move || format!("graph-row-{row}-labels"))
@@ -815,7 +905,7 @@ fn labels_cell(row: RowIndex, text: &RowText, lane_color: Hsla) -> gpui::Div {
         .flex_none()
         .items_center()
         .gap(px(4.))
-        .w(px(LABEL_W))
+        .w(px(width))
         .px(px(PAD))
         .overflow_hidden()
         .children(
@@ -860,7 +950,7 @@ fn label_chip(
     let filled = label.checked_out || label.kind == RefKind::Head;
     let tag = label.kind == RefKind::Tag;
     let (background, border, text): (Hsla, Hsla, Hsla) = if filled {
-        (lane_color, lane_color, gpui::rgb(0x11141a).into())
+        (lane_color, lane_color, theme::on_lane().into())
     } else if tag {
         (
             theme::chip().into(),
