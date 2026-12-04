@@ -24,7 +24,8 @@ To speed it up, run this command once in the repository folder:";
 /// The text of the message area for `error`. Every variant is matched by name, with no wildcard,
 /// so a variant added to the core crate fails to compile here until it has a text.
 ///
-/// The body is the error's own `Display` text, written in the core crate for the user.
+/// The body is the error's own `Display` text, written in the core crate for the user, except
+/// where that text starts by saying again what the heading says: then the body is written here.
 pub fn error_text(error: &Error) -> ErrorText {
     let heading = match error {
         Error::GitNotFound => "Git was not found on this computer",
@@ -32,15 +33,27 @@ pub fn error_text(error: &Error) -> ErrorText {
         Error::NotARepository { .. } => "This folder is not a Git repository",
         Error::GitFailed { .. } => "Git stopped with an error",
         Error::UnsupportedRepository(reason) => match reason {
-            UnsupportedReason::Sha256 => "This repository is not supported yet",
+            UnsupportedReason::Sha256 => "This repository format is not supported yet",
         },
         Error::GitIo { .. } => "Git could not be run",
-        Error::MalformedOutput { .. } => "Git's answer could not be read",
+        Error::MalformedOutput { .. } => "gitMedussa could not understand Git",
     };
-    ErrorText {
-        heading,
-        body: error.to_string(),
-    }
+    let body = match error {
+        Error::GitNotFound => "gitMedussa uses the Git program installed on this computer, and \
+            could not find one. Install Git, then open gitMedussa again."
+            .to_string(),
+        Error::NotARepository { path } => format!(
+            "\"{}\" is not inside a Git repository. Choose the main folder of a repository, \
+            the one that contains a .git folder.",
+            path.display()
+        ),
+        Error::GitIo { command, detail } => format!(
+            "gitMedussa tried to run `{command}` and the system answered: {detail}. Check that \
+            Git is installed properly and that you are allowed to run it."
+        ),
+        _ => error.to_string(),
+    };
+    ErrorText { heading, body }
 }
 
 #[cfg(test)]
@@ -93,11 +106,24 @@ mod tests {
     }
 
     #[test]
+    fn the_body_does_not_repeat_the_heading() {
+        for error in every_error() {
+            let text = error_text(&error);
+            let heading = text.heading.trim_end_matches('.').to_lowercase();
+            assert!(
+                !text.body.to_lowercase().starts_with(&heading),
+                "the body of {error:?} starts with its heading"
+            );
+        }
+    }
+
+    #[test]
     fn a_folder_that_is_not_a_repository_is_named() {
         let path = PathBuf::from("projects").join("notes");
         let text = error_text(&Error::NotARepository { path: path.clone() });
         assert!(text.heading.contains("not a Git repository"));
         assert!(text.body.contains(&path.display().to_string()));
+        assert!(text.body.contains(".git"), "it says what to look for");
     }
 
     #[test]
@@ -105,6 +131,7 @@ mod tests {
         let text = error_text(&Error::GitNotFound);
         assert!(text.heading.contains("Git was not found"));
         assert!(text.body.contains("Install Git"));
+        assert!(text.body.contains("open gitMedussa again"));
     }
 
     #[test]
