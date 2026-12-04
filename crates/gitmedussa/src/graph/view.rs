@@ -33,6 +33,15 @@ pub struct PaintedRows {
     pub window: RowWindow,
 }
 
+/// The selected row of the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selection {
+    /// The work-tree placeholder row.
+    Wip,
+    /// The commit at this row.
+    Commit(RowIndex),
+}
+
 /// The commit graph view.
 pub struct GraphView {
     session: Option<Session>,
@@ -149,6 +158,44 @@ impl GraphView {
     /// tests and for debugging.
     pub fn painted_rows(&self) -> Ref<'_, PaintedRows> {
         self.painted.borrow()
+    }
+
+    /// The selected row, if any.
+    pub fn selection(&self) -> Option<Selection> {
+        None
+    }
+
+    /// The scroll position of the list: how far the first row is above the top, in pixels
+    /// (zero at the top).
+    pub fn scroll_top(&self) -> f32 {
+        -1.
+    }
+
+    /// Scrolls so that commit `row` is the first row of the list (as far as the end of the list
+    /// allows).
+    pub fn scroll_to_row(&mut self, row: RowIndex, cx: &mut Context<Self>) {
+        let _ = (row, cx);
+    }
+
+    /// Scrolls by `pixels` (positive is down), within the list.
+    pub fn scroll_by(&mut self, pixels: f32, cx: &mut Context<Self>) {
+        let _ = (pixels, cx);
+    }
+
+    /// The scrollbar thumb as the next frame will draw it: distance from the top of the track
+    /// and length, in pixels; `None` when nothing scrolls.
+    pub fn scrollbar_thumb(&self) -> Option<(f32, f32)> {
+        None
+    }
+
+    /// Runs `callback` once, after the first frame that has at least one commit row has been
+    /// presented. Works before rows exist and across reloads.
+    pub fn on_first_rows_presented(
+        &mut self,
+        cx: &mut Context<Self>,
+        callback: impl FnOnce(&mut gpui::App) + 'static,
+    ) {
+        let _ = (cx, callback);
     }
 
     fn list_map(&self) -> ListMap {
@@ -402,4 +449,9 @@ fn commit_row(
                 .child(sha),
         )
         .child(div().flex_none().w(px(RIGHT_PAD)))
+}
+
+/// Binds the keys of the graph view. Call once at start-up (and in tests).
+pub fn bind_keys(cx: &mut gpui::App) {
+    let _ = cx;
 }

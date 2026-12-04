@@ -145,6 +145,11 @@ impl Session {
         self.info.as_ref()
     }
 
+    /// How many times refs were set so far: when it changes, labels drawn before are stale.
+    pub fn refs_version(&self) -> u32 {
+        0
+    }
+
     /// Where the load stands.
     pub fn status(&self) -> &LoadStatus {
         &self.status

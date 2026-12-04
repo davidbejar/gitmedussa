@@ -86,6 +86,16 @@ fn opened_is_kept_and_refs_label_the_rows() {
 }
 
 #[test]
+fn every_refs_event_bumps_the_refs_version_so_cached_labels_can_be_dropped() {
+    let (tx, mut session) = Session::injected();
+    assert_eq!(session.refs_version(), 0);
+    tx.unbounded_send(LoadEvent::RefsKnown(vec![branch("main", 0, true)])).unwrap();
+    tx.unbounded_send(LoadEvent::RefsKnown(vec![])).unwrap();
+    session.drain_now();
+    assert_eq!(session.refs_version(), 2);
+}
+
+#[test]
 fn failed_ends_the_load_with_its_error() {
     let (tx, mut session) = Session::injected();
     tx.unbounded_send(LoadEvent::Failed(Error::GitNotFound))

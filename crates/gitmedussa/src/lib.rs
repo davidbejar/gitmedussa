@@ -15,7 +15,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 pub use graph::{
-    open_main_window_with_loader, real_loader, GraphEvent, GraphView, LoadStatus, PaintedRows,
+    bind_keys as bind_graph_keys, open_main_window_with_loader, Selection, real_loader, GraphEvent, GraphView, LoadStatus, PaintedRows,
     Session, StartLoad,
 };
 pub use main_window::{
