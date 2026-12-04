@@ -742,13 +742,8 @@ fn release_closes_the_file_reader_drops_the_slot_and_a_later_request_works_again
 fn release_cancels_a_large_read_in_flight() {
     let f = fake("fd-release-hang", "cat-hang-mid-body");
     let w = f.harness();
-    let request = FileRequest {
-        force: true,
-        ..modified(made_up(0xff), made_up(0xfe), text_counts())
-    };
-    // The sizes come from a first process that hangs once it is asked for content: `cat-hang-
-    // mid-body` hangs the first process on its first found object, so ask for sizes elsewhere.
-    let _ = request;
+    // A same-blob request opens no reader; the MD5 then starts the content process, the first
+    // `cat-file`, which hangs half way through the 4 MiB blob.
     let md5_file = w
         .worker
         .request_file(modified(made_up(0x01), made_up(0x01), text_counts()));

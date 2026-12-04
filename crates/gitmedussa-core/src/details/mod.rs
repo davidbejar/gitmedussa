@@ -181,6 +181,8 @@ struct Inbox {
     file_open: bool,
     /// Stops the read in flight on the file thread's reader.
     file_cancel: Option<ObjectCancel>,
+    /// The diff was closed: the file thread drops its reader (closes its processes).
+    close_file_reader: bool,
     /// The loaded file waiting for the compute thread: at most one (the newest); a newer one
     /// replaces it and its contents are freed.
     compute_pending: Option<(Generation, file::ComputeJob)>,
@@ -354,6 +356,7 @@ impl DetailsWorker {
                     md5_queue: VecDeque::new(),
                     file_open: false,
                     file_cancel: None,
+                    close_file_reader: false,
                     compute_pending: None,
                     shutdown: false,
                     run_cancel: None,
@@ -447,9 +450,22 @@ impl DetailsWorker {
         generation
     }
 
-    /// The diff is closed. Stub.
+    /// The diff is closed: supersedes the file slot (nothing of it is delivered any more), cancels
+    /// the read in flight on the file reader, drops a loaded file waiting for the compute thread,
+    /// and closes the file reader's `cat-file` processes (on the file thread; up to 200 ms there,
+    /// never here). A compute already running finishes on its own thread and its result is
+    /// dropped. The next [`DetailsWorker::request_file`] starts the processes again. Returns the
+    /// new file generation, at once.
     pub fn release_file(&self) -> Generation {
-        self.shared.lock().file_latest
+        let generation = {
+            let mut inbox = self.shared.lock();
+            let generation = inbox.next_generation();
+            inbox.supersede_file(generation);
+            inbox.close_file_reader = true;
+            generation
+        };
+        self.shared.file_wake.notify_one();
+        generation
     }
 
     /// The generation of the latest file request (0 before the first).

@@ -428,14 +428,18 @@ pub(super) fn serve_files(shared: Arc<Shared>, source: Arc<RepoSource>, sink: Sh
         compute_started: false,
     };
     while worker.alive {
-        let next = {
+        let (next, close) = {
             let mut inbox = worker.shared.lock();
             loop {
                 if inbox.shutdown {
-                    break None;
+                    break (None, false);
+                }
+                if std::mem::take(&mut inbox.close_file_reader) {
+                    inbox.file_cancel = None;
+                    break (None, true);
                 }
                 if let Some(next) = inbox.take_file_job() {
-                    break Some(next);
+                    break (Some(next), false);
                 }
                 inbox = worker
                     .shared
@@ -444,6 +448,11 @@ pub(super) fn serve_files(shared: Arc<Shared>, source: Arc<RepoSource>, sink: Sh
                     .unwrap_or_else(|e| e.into_inner());
             }
         };
+        if close {
+            // Closes both `cat-file` processes; the next file request starts them again.
+            worker.reader = None;
+            continue;
+        }
         let Some((generation, job)) = next else {
             break;
         };
