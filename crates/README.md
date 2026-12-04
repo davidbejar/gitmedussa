@@ -342,7 +342,8 @@ needs no window or GPUI app, so `launch` starts the load for a folder on the com
 applies it and notifies once. For each batch it calls `store.append(batch)` and then `push_commit`
 for the rows that returned (so the store and layout always have the same row count). `Opened` with
 `commit_graph == Missing` shows the hint in the status bar; `RefsKnown` calls `set_refs` and drops
-the cached label text; `Finished` marks the load finished; `Failed` shows the error. A channel that
+the cached label text; `Finished` marks the load finished; `Failed` shows the error. The checked-out branch (or "HEAD
+detached at" and the short id) is taken from the refs and shown in the toolbar and the status bar. A channel that
 closes with no final event is a failure, unless the view stopped the load itself. After each drain
 `GraphView` emits `GraphEvent`; `wiring.rs` listens and updates the window (status count, hint,
 error). The row count shown in the status bar changes once per drain, not once per batch.
@@ -350,25 +351,37 @@ error). The row count shown in the status bar changes once per drain, not once p
 **Painting.** `uniform_list` asks for the visible rows only. `rows()` fills a single reused
 `RowWindow` with `fill_window` for the visible commit range, then builds the row elements, taking
 text from `TextCache` (at most 512 rows, cleared when full, rebuilt when refs change or the minute
-changes). Straight lane segments and nodes are painted as quads, merge dots as two round quads, and
-elbows as paths. The edges of a row are painted in the order the layout gives them (Through and
+changes). Straight lane segments, the straight runs of elbows and nodes are painted as quads, merge dots as
+two round quads, and only the arcs of elbows as paths (one path per colour per row). The edges of a row are painted in the order the layout gives them (Through and
 FromNode edges are cut to whole device pixels; later edges paint over earlier ones). The lane
 column is clipped to its width, since a history can be 85 lanes wide. Nothing per frame is
 proportional to the number of commits.
+
+**Layouts.** The centre's width (measured by a canvas in the view, with the window less the default
+panels as the guess for the first frame) is shared out by `columns::budget`, a pure function. The
+message column always keeps at least 160 px; `labels + graph + message + meta + 14` is the centre's
+width. With at least 734 px (184 branch/tag, 72 graph, 160 message, 132 + 104 + 68 author, date and
+SHA, 14 for the scrollbar) the layout is *wide*: a header row and six columns. Below that it is
+*compact*, the mockup's default: no header, and one 108 px column on the right with the relative
+date (author, SHA and the resize handle are not drawn). In compact the label column shrinks first,
+from 184 down to 40 px, then the graph column, from its automatic width (72 to 240) down to 36 px
+(one lane); the graph column's automatic width is capped by the room. The default 1280 px window
+(centre 660) is compact; at the 1000 px minimum (centre 380) the message still has 160 px; a
+dragged graph column is cut to the room in the same way.
 
 **List index to row.** With a work tree, list index 0 is the WIP row (drawn only, no Git command);
 a bare repository has none. `ListMap` maps list indices to commit rows and back.
 
 **Selectors** (`debug_selector`, debug builds): `graph-view`, `graph-header`,
 `graph-header-{branch-tag,graph,message,author,date,sha}`, `graph-column-resize`, `graph-list`,
-`graph-scrollbar`, `wip-row`, `graph-row-N`, `graph-row-N-{graph,message,avatar,author-avatar,labels,more}`,
+`graph-scrollbar`, `wip-row`, `graph-row-N`, `graph-row-N-{graph,message,avatar,labels,more}` (wide: `-author`, `-author-avatar`, `-date`, `-sha`; compact: `-meta`),
 `graph-row-N-label-I`.
 
 **Interaction.** A click selects a single row (accent wash at 17 % alpha). `up` and `down` move the
 selection (key context `GraphView`, bound by `bind_graph_keys`), with the first press selecting the
 first list row, and keep it in view. The graph column is dragged by its header edge between 72 px and
 720 px (and so that the message column keeps its minimum). The scrollbar is the view's own: a thumb
-(at least 28 px) drawn 4 px inside the right edge, dragged with the mouse; a click on the track centres
+(at least 28 px) drawn 4 px inside the right edge, holding the rows still (no hover) while it is dragged, dragged with the mouse; a click on the track centres
 the thumb there. A new load takes the keyboard.
 
 **Hooks for the benchmark.** `GraphView::on_first_rows_presented(cx, callback)` runs `callback`
