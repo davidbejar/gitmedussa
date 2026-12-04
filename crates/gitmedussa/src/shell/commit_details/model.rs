@@ -80,15 +80,65 @@ impl Shown {
     /// Takes in one reply of the worker. True when something changed. A reply of another
     /// generation and a cancellation change nothing.
     pub fn apply(&mut self, event: DetailsEvent) -> bool {
-        let _ = event;
-        false
+        if event.generation != self.generation {
+            return false;
+        }
+        match event.reply {
+            DetailsReply::Commit(Ok(object)) => self.commit = Part::Ready(Box::new(object)),
+            DetailsReply::Commit(Err(error)) => {
+                if is_cancel(&error) {
+                    return false;
+                }
+                self.commit = Part::Failed(quiet(&error));
+            }
+            DetailsReply::Files(listing) => {
+                self.files = Files::Listed {
+                    listing,
+                    counts: Counts::Pending,
+                }
+            }
+            DetailsReply::FilesFinal(listing) => {
+                self.files = Files::Listed {
+                    listing,
+                    counts: Counts::Known,
+                }
+            }
+            DetailsReply::CountsFailed(error) => {
+                if is_cancel(&error) {
+                    return false;
+                }
+                match &mut self.files {
+                    Files::Listed { counts, .. } => *counts = Counts::Unavailable,
+                    _ => return false,
+                }
+            }
+            DetailsReply::FilesFailed(error) => {
+                if is_cancel(&error) {
+                    return false;
+                }
+                self.files = Files::Failed(quiet(&error));
+            }
+        }
+        true
     }
 
     /// The committer, when it is somebody else than the author or at another time: the panel
     /// shows a row for it only then.
     pub fn distinct_committer(&self) -> Option<&Signature> {
-        None
+        let Part::Ready(object) = &self.commit else {
+            return None;
+        };
+        let committer = object.committer.as_ref()?;
+        match &object.author {
+            Some(author) if author == committer => None,
+            _ => Some(committer),
+        }
     }
+}
+
+/// A cancelled request is the user moving on, not a failure: it is never shown.
+fn is_cancel(error: &Error) -> bool {
+    matches!(error, Error::Cancelled { .. })
 }
 
 #[cfg(test)]
