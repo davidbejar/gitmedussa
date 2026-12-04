@@ -18,8 +18,19 @@ pub struct Thumb {
 /// than the viewport, scrolled to `offset` (zero or negative; a value out of range is clamped).
 /// `None` when there is nothing to scroll or the thumb would not fit the track.
 pub fn thumb(track: f32, viewport: f32, max_offset: f32, offset: f32) -> Option<Thumb> {
-    let _ = (track, viewport, max_offset, offset);
-    None
+    if !(track.is_finite() && viewport.is_finite() && max_offset.is_finite() && offset.is_finite())
+        || track <= 0.
+        || viewport <= 0.
+        || max_offset <= 0.
+    {
+        return None;
+    }
+    let len = (track * viewport / (viewport + max_offset)).max(MIN_THUMB);
+    if len >= track {
+        return None;
+    }
+    let scrolled = (-offset).clamp(0., max_offset);
+    Some(Thumb { top: (track - len) * scrolled / max_offset, len })
 }
 
 /// The scroll offset (zero or negative) for a pointer at `pointer` along the track (from its
@@ -27,8 +38,12 @@ pub fn thumb(track: f32, viewport: f32, max_offset: f32, offset: f32) -> Option<
 /// ends. A click on the track outside the thumb uses `grab = thumb.len / 2`: the thumb centres
 /// on the pointer.
 pub fn offset_for_pointer(pointer: f32, grab: f32, track: f32, thumb_len: f32, max_offset: f32) -> f32 {
-    let _ = (pointer, grab, track, thumb_len, max_offset);
-    1.
+    let range = track - thumb_len;
+    if !(range > 0. && range.is_finite() && max_offset.is_finite() && pointer.is_finite()) {
+        return 0.;
+    }
+    let top = (pointer - grab).clamp(0., range);
+    -max_offset * top / range
 }
 
 #[cfg(test)]

@@ -24,16 +24,15 @@ pub const RIGHT_PAD: f32 = 18.;
 /// The width of the graph column before the user drags it: the width the lanes loaded so far
 /// need, between [`GRAPH_MIN`] and [`GRAPH_AUTO_MAX`].
 pub fn auto_graph_width(lanes: u32) -> f32 {
-    let _ = (lanes, natural_width(0));
-    0.
+    natural_width(lanes).clamp(GRAPH_MIN, GRAPH_AUTO_MAX)
 }
 
 /// The graph column width for a drag that asks for `desired`, in a centre `centre_width` wide:
 /// between [`GRAPH_MIN`] and [`GRAPH_MAX`], and leaving the message column [`MESSAGE_MIN`]. The
 /// minimum wins when the centre is too narrow for all of it.
 pub fn clamp_graph_width(desired: f32, centre_width: f32) -> f32 {
-    let _ = (desired, centre_width);
-    0.
+    let room = centre_width - LABEL_W - MESSAGE_MIN - AUTHOR_W - DATE_W - SHA_W - RIGHT_PAD;
+    desired.min(GRAPH_MAX).min(room).max(GRAPH_MIN)
 }
 
 /// The widest a label chip is.
@@ -43,11 +42,17 @@ pub const CHIP_GAP: f32 = 4.;
 /// The width reserved for the "+N" chip.
 pub const MORE_W: f32 = 30.;
 
+/// The average width of a character of a chip's text (11.5 px type), estimated.
+const CHAR_W: f32 = 6.4;
+/// A chip's padding and border.
+const CHIP_CHROME: f32 = 18.;
+/// A drawn label is never narrower than this: something of it stays visible.
+const CHIP_MIN: f32 = 20.;
+
 /// The width a chip for `name` takes: a text width estimated from the number of characters (no
 /// text is shaped for this) plus its padding, at most [`CHIP_MAX`].
 pub fn label_width(name: &str) -> f32 {
-    let _ = name;
-    0.
+    (name.chars().count() as f32 * CHAR_W + CHIP_CHROME).min(CHIP_MAX)
 }
 
 /// Which of a row's labels are drawn.
@@ -65,8 +70,26 @@ pub struct LabelFit {
 /// label is always drawn (cut short if it must be). A later one is drawn only whole, and only if
 /// the "+N" chip still fits after it when labels remain.
 pub fn fit_labels(widths: &[f32], available: f32) -> LabelFit {
-    let _ = (widths, available);
-    LabelFit { shown: 0, hidden: 0, last_max: 0. }
+    let Some(&first) = widths.first() else {
+        return LabelFit { shown: 0, hidden: 0, last_max: available };
+    };
+    let more = CHIP_GAP + MORE_W;
+    let mut used = first;
+    let mut shown = 1;
+    for (i, &width) in widths.iter().enumerate().skip(1) {
+        let needed = used + CHIP_GAP + width;
+        let reserve = if i + 1 < widths.len() { more } else { 0. };
+        if needed + reserve > available {
+            break;
+        }
+        used = needed;
+        shown += 1;
+    }
+    let hidden = widths.len() - shown;
+    let before: f32 =
+        widths[..shown - 1].iter().sum::<f32>() + CHIP_GAP * (shown - 1) as f32;
+    let reserve = if hidden > 0 { more } else { 0. };
+    LabelFit { shown, hidden, last_max: (available - reserve - before).max(CHIP_MIN) }
 }
 
 #[cfg(test)]
