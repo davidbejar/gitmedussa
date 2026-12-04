@@ -18,11 +18,29 @@ pub enum CommitGraph {
     Chain,
 }
 
-/// An opened repository. Not yet built.
+/// An opened repository: where its work tree and git dir are, and whether it has a
+/// commit-graph file. Made by [`Git::open`]; cheap to clone and `Send`, so the loader thread
+/// can have its own copy. Opening reads, it never writes.
+///
+/// - A folder anywhere inside a work tree opens that repository (Git's own discovery, up to the
+///   file-system root; inherited `GIT_CEILING_DIRECTORIES` is ignored like every `GIT_*`).
+/// - A bare repository opens read-only, without a work tree: the history is all milestone 1
+///   needs. So does a folder inside a repository's `.git` folder.
+/// - A folder that is not in a repository, does not exist or is a file:
+///   [`Error::NotARepository`].
+/// - A repository owned by another user and not listed in `safe.directory`:
+///   [`Error::DubiousOwnership`], with the path Git wants in that setting.
+/// - A SHA-256 repository: [`Error::UnsupportedRepository`].
+///
+/// Costs one `git rev-parse` run plus two file checks.
 #[derive(Clone, Debug)]
 pub struct Repository {
     git: Git,
+    work_tree: Option<PathBuf>,
     git_dir: PathBuf,
+    common_dir: PathBuf,
+    is_bare: bool,
+    commit_graph: CommitGraph,
 }
 
 impl Repository {
@@ -31,46 +49,196 @@ impl Repository {
         &self.git
     }
 
-    /// Not yet built.
+    /// The top folder of the work tree; `None` for a bare repository or when a folder inside the
+    /// `.git` folder was opened.
     pub fn work_tree(&self) -> Option<&Path> {
-        None
+        self.work_tree.as_deref()
     }
 
-    /// Not yet built.
+    /// This checkout's git dir (`.git`, or `.git/worktrees/<name>` for a linked worktree).
     pub fn git_dir(&self) -> &Path {
         &self.git_dir
     }
 
-    /// Not yet built.
+    /// The git dir shared by all worktrees, which holds the objects and refs.
     pub fn common_dir(&self) -> &Path {
-        &self.git_dir
+        &self.common_dir
     }
 
-    /// Not yet built.
+    /// True for a bare repository.
     pub fn is_bare(&self) -> bool {
-        false
+        self.is_bare
     }
 
-    /// Not yet built.
+    /// Whether a commit-graph file existed when the repository was opened.
     pub fn commit_graph(&self) -> CommitGraph {
-        CommitGraph::Missing
+        self.commit_graph
     }
 
-    /// A run of `git` inside the repository.
+    /// A run of `git` inside the repository: in the work tree's top folder, or in the git dir
+    /// when there is no work tree.
     pub fn command(&self) -> GitCommand {
-        self.git.command().current_dir(&self.git_dir)
+        let dir = self.work_tree.as_deref().unwrap_or(&self.git_dir);
+        self.git.command().current_dir(dir)
     }
 }
 
-pub(crate) fn open(_git: &Git, folder: &Path, _env: &[(&str, &str)]) -> Result<Repository> {
-    Err(Error::NotARepository {
+/// The one `rev-parse` run that opens a repository. Its answers come one per line, in this
+/// order; `--show-toplevel` is last because it fails when there is no work tree, after the
+/// others have been printed.
+const REV_PARSE_ARGS: &[&str] = &[
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-dir",
+    "--git-common-dir",
+    "--is-bare-repository",
+    "--show-object-format",
+    "--git-path",
+    "objects/info",
+    "--show-toplevel",
+];
+
+/// Opens the repository containing `folder`; `env` is added to the run (tests use it).
+pub(crate) fn open(git: &Git, folder: &Path, env: &[(&str, &str)]) -> Result<Repository> {
+    let not_a_repository = || Error::NotARepository {
         path: folder.to_path_buf(),
+    };
+    if !folder.is_dir() {
+        return Err(not_a_repository());
+    }
+    let mut cmd = git.command().current_dir(folder).args(REV_PARSE_ARGS);
+    for (key, value) in env {
+        cmd = cmd.env(key, value);
+    }
+    let label = cmd.label();
+    let mut stream = cmd.stream()?;
+    let mut out = Vec::new();
+    if let Err(e) = std::io::Read::read_to_end(&mut stream, &mut out) {
+        return Err(Error::git_io(label, &e));
+    }
+    let (status, stderr) = stream.finish_with_stderr()?;
+
+    let lines: Vec<&[u8]> = out
+        .split(|&b| b == b'\n')
+        .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
+        .filter(|line| !line.is_empty())
+        .collect();
+    let fail = || {
+        Error::git_failed(
+            label.as_str(),
+            status.code(),
+            &crate::git::stream::stderr_excerpt(&stderr),
+        )
+    };
+    let work_tree = match (lines.len(), status.success()) {
+        (6, true) => Some(native_path(lines[5])),
+        // Older Git prints nothing for --show-toplevel without a work tree; newer Git fails on
+        // it after printing the rest.
+        (5, _) => None,
+        (n, true) => {
+            return Err(Error::malformed_output(
+                label,
+                format_args!("expected 6 lines, found {n}"),
+            ))
+        }
+        (_, false) => {
+            let text = String::from_utf8_lossy(&stderr);
+            return Err(if let Some(path) = dubious_ownership_path(&text) {
+                Error::DubiousOwnership { path }
+            } else if text.contains("not a git repository") {
+                not_a_repository()
+            } else {
+                fail()
+            });
+        }
+    };
+    match lines[3] {
+        b"sha1" => {}
+        b"sha256" => {
+            return Err(Error::UnsupportedRepository(
+                crate::error::UnsupportedReason::Sha256,
+            ))
+        }
+        other => {
+            return Err(Error::malformed_output(
+                label,
+                format_args!(
+                    "unknown object format \"{}\"",
+                    String::from_utf8_lossy(other)
+                ),
+            ))
+        }
+    }
+    let is_bare = match lines[2] {
+        b"true" => true,
+        b"false" => false,
+        other => {
+            return Err(Error::malformed_output(
+                label,
+                format_args!(
+                    "expected true or false for a bare repository, found \"{}\"",
+                    String::from_utf8_lossy(other)
+                ),
+            ))
+        }
+    };
+    let objects_info = native_path(lines[4]);
+    Ok(Repository {
+        git: git.clone(),
+        work_tree,
+        git_dir: native_path(lines[0]),
+        common_dir: native_path(lines[1]),
+        is_bare,
+        commit_graph: commit_graph_in(&objects_info),
     })
 }
 
-/// The folder Git names in a "dubious ownership" refusal. Not yet built.
-fn dubious_ownership_path(_stderr: &str) -> Option<PathBuf> {
-    None
+/// What `objects/info` holds: Git reads a single commit-graph file first, then a chain.
+fn commit_graph_in(objects_info: &Path) -> CommitGraph {
+    if objects_info.join("commit-graph").is_file() {
+        CommitGraph::Single
+    } else if objects_info
+        .join("commit-graphs")
+        .join("commit-graph-chain")
+        .is_file()
+    {
+        CommitGraph::Chain
+    } else {
+        CommitGraph::Missing
+    }
+}
+
+/// A path as Git prints it, as this system writes paths: Git for Windows prints UTF-8 with
+/// forward slashes (`C:/Users/me/repo`), which become backslashes; on macOS the bytes are used
+/// as they are.
+fn native_path(bytes: &[u8]) -> PathBuf {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
+    }
+    #[cfg(not(unix))]
+    {
+        PathBuf::from(String::from_utf8_lossy(bytes).replace('/', "\\"))
+    }
+}
+
+/// When `stderr` is Git's refusal to open a repository owned by someone else, the folder it
+/// tells the user to add to `safe.directory`. Recognises the wording since Git 2.35.2 ("unsafe
+/// repository") and since 2.36 ("detected dubious ownership"); both end with the
+/// `git config --global --add safe.directory <path>` line, the path shell-quoted when needed.
+fn dubious_ownership_path(stderr: &str) -> Option<PathBuf> {
+    if !(stderr.contains("dubious ownership") || stderr.contains("unsafe repository")) {
+        return None;
+    }
+    let marker = "safe.directory ";
+    let line = stderr.lines().rev().find(|l| l.contains(marker))?;
+    let raw = line[line.find(marker)? + marker.len()..].trim();
+    let path = match raw.strip_prefix('\'').and_then(|r| r.strip_suffix('\'')) {
+        Some(inner) => inner.replace("'\\''", "'"),
+        None => raw.to_string(),
+    };
+    (!path.is_empty()).then(|| PathBuf::from(path))
 }
 
 #[cfg(test)]

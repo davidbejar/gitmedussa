@@ -167,16 +167,29 @@ impl GitStream {
         if status.success() {
             return Ok(());
         }
-        let stderr = self
-            .stderr
-            .take()
-            .and_then(|rx| rx.recv_timeout(STDERR_WAIT).ok())
-            .unwrap_or_default();
+        let stderr = self.take_stderr();
         Err(Error::git_failed(
             self.label.as_str(),
             status.code(),
             &stderr_excerpt(&stderr),
         ))
+    }
+
+    /// Like [`GitStream::finish`], but hands back the exit status and the kept stderr (up to
+    /// 16 KiB) instead of an error, for a caller that recognises particular failures.
+    pub(crate) fn finish_with_stderr(mut self) -> Result<(ExitStatus, Vec<u8>)> {
+        self.finished = true;
+        drop(self.stdout.take());
+        let status = self.wait()?;
+        Ok((status, self.take_stderr()))
+    }
+
+    /// What the stderr thread kept; empty if it does not report in time.
+    fn take_stderr(&mut self) -> Vec<u8> {
+        self.stderr
+            .take()
+            .and_then(|rx| rx.recv_timeout(STDERR_WAIT).ok())
+            .unwrap_or_default()
     }
 
     /// Waits for the child without holding the lock, so a cancel can still get in.
@@ -259,7 +272,7 @@ fn collect_stderr(mut pipe: impl Read) -> Vec<u8> {
 /// The part of stderr worth showing: from Git's first `fatal:` or `error:` line on, when there is
 /// one (warnings and hints come before it), else all of it. [`Error::git_failed`] then trims and
 /// cuts it.
-fn stderr_excerpt(stderr: &[u8]) -> String {
+pub(crate) fn stderr_excerpt(stderr: &[u8]) -> String {
     let text = String::from_utf8_lossy(stderr);
     let mut offset = 0;
     for line in text.split_inclusive('\n') {
