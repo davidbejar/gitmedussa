@@ -300,6 +300,7 @@ and switch between unified, split and inline views, with word-level changes high
 | Unified, split and inline layouts. | Sonnet, high |
 | Word-level change detection inside changed lines. | Sonnet, high |
 | Scrolling and memory behaviour on very large diffs. | Opus, medium |
+| Copy button on the commit-graph hint: one click puts the command on the clipboard (asked for by the maintainer after trying iteration 1). | Sonnet, low |
 
 **Risks.** Large diffs are the likeliest cause of a memory-growth gate miss.
 
@@ -437,3 +438,10 @@ Still open, for the maintainer:
 | The app icon's tile | The maintainer |
 | PROPOSAL: the model, effort and reviewer for each package | Each iteration's explanation |
 | PROPOSAL: command palette with read-only commands in iteration 4 | Iteration 4 explanation |
+
+Raised by the maintainer after trying iteration 1 (2026-12-04):
+
+| Point | State | Where |
+|---|---|---|
+| Copy button on the commit-graph hint | Planned for iteration 2 | Iteration 2 above |
+| Letting gitMedussa run `git commit-graph write --reachable` itself, from a button on the hint | OPEN, the maintainer decides. It writes into the repository, which milestone 1 never does (see the row "Writing to a repository in milestone 1" above), so it either waits for milestone 2 or needs that rule changed. | [architecture decisions](architecture/decisions.md) |
