@@ -761,7 +761,7 @@ class RepoRunFixture(unittest.TestCase):
     def test_every_repository_result_has_the_fields_the_product_writes(self):
         common = {"schema_version", "scenario", "status", "dataset", "commits", "first_frame_ms",
                   "since_launch_ms", "first_rows_since_launch_ms", "first_rows_ms", "load_finished_ms",
-                  "window_width", "window_height", "scale_factor", "window_active"}
+                  "window_width", "window_height", "scale_factor", "window_active", "window_problem"}
         extra = {"first-rows": set(), "idle": {"idle_seconds"},
                  "scroll": {"scroll_seconds", "scroll_frames", "frames_dropped", "frame_ms"}}
         runs = os.path.join(self.folder, "runs")
@@ -921,6 +921,65 @@ class RepoRunFixture(unittest.TestCase):
                 text = f.read()
             self.assertNotIn(home, text)
             self.assertIn(DATASET, text)
+
+
+class WindowProblems(unittest.TestCase):
+    """A run whose window was not the pinned size, or (scroll) was not active at the end, says so in
+    `window_problem`. Its figures are not comparable, so the result is not official and says which run;
+    the frames of such a run are left out of the frame figures."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "repo-run")
+        self.folder = os.path.join(self.root, "iteration-1", "attempt-2-20261204T120000Z")
+        shutil.copytree(source, self.folder)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def summary(self):
+        return analyze.analyze_folder(self.folder, self.root, write=True)
+
+    def edit_result(self, name, edit):
+        path = os.path.join(self.folder, "runs", name)
+        with open(path) as f:
+            result = json.load(f)
+        edit(result)
+        write_json(path, result)
+
+    def test_a_clean_run_has_no_window_problem(self):
+        s = self.summary()
+        self.assertTrue(s["official"], s["problems"])
+        self.assertFalse(any("window" in p for p in s["problems"]))
+
+    def test_a_run_with_a_window_problem_makes_the_result_unofficial_and_names_the_run(self):
+        text = "the window was not active at the end of the scroll"
+        self.edit_result("scroll-01.json", lambda r: r.update(window_problem=text))
+        s = self.summary()
+        self.assertFalse(s["official"])
+        found = [p for p in s["problems"] if "scroll-01" in p]
+        self.assertEqual(len(found), 1, s["problems"])
+        self.assertIn(text, found[0])
+        with open(os.path.join(self.folder, "summary.md")) as f:
+            self.assertIn(text, f.read())
+
+    def test_a_window_problem_of_a_first_rows_run_counts_too(self):
+        self.edit_result("first-rows-02.json", lambda r: r.update(window_problem="the window is 1280.0 by 801.0 points"))
+        s = self.summary()
+        self.assertFalse(s["official"])
+        self.assertTrue(any("first-rows-02" in p for p in s["problems"]))
+
+    def test_the_frames_of_a_run_with_a_window_problem_are_not_in_the_frame_figures(self):
+        self.edit_result("scroll-01.json", lambda r: r.update(window_problem="the window was not active at the end of the scroll"))
+        s = self.summary()
+        self.assertNotIn("scroll@" + DATASET, s["frame_timing"].get("figures", {}))
+        self.assertEqual(gate(s, "memory_growth")["status"], "PASS")
+
+    def test_a_discarded_run_does_not_count_for_the_problem(self):
+        self.edit_result("scroll-01.json", lambda r: r.update(window_problem="x", status="timeout"))
+        s = self.summary()
+        self.assertFalse(any("scroll-01" in p and "window" in p for p in s["problems"]))
 
 
 class CommitCounts(unittest.TestCase):
