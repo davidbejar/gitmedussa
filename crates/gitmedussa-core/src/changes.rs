@@ -1001,27 +1001,18 @@ fn parse_number(text: &[u8]) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    fn raw_record(status: &str, path: &str) -> Vec<u8> {
-        format!(
-            ":100644 100644 {} {} {status}\0{path}\0",
-            "a".repeat(40),
-            "b".repeat(40)
-        )
-        .into_bytes()
-    }
-
     #[test]
     fn a_list_can_be_made_from_the_bytes_of_the_two_runs() {
-        let mut raw = raw_record("M", "src/a.rs");
-        raw.extend(raw_record("A", "b.txt"));
-        let first = changed_files_from_output(&raw, None).unwrap();
+        let mut bytes = raw("100644", "100644", "M", &["src/a.rs"]);
+        bytes.extend(raw("000000", "100644", "A", &["b.txt"]));
+        let first = changed_files_from_output(&bytes, None).unwrap();
         assert_eq!(first.len(), 2);
         assert!(!first.counts_known());
         assert_eq!(first.get(0).unwrap().path(), b"src/a.rs");
         assert_eq!(first.get(0).unwrap().line_counts(), LineCounts::Pending);
 
         let last =
-            changed_files_from_output(&raw, Some(b"3\t1\tsrc/a.rs\x00-\t-\tb.txt\x00")).unwrap();
+            changed_files_from_output(&bytes, Some(b"3\t1\tsrc/a.rs\x00-\t-\tb.txt\x00")).unwrap();
         assert!(last.counts_known());
         assert_eq!(
             last.get(0).unwrap().line_counts(),
