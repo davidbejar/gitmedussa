@@ -283,3 +283,42 @@ fn full_synthetic_100k() {
     assert_eq!(count(&t.0, &["rev-list", "--all", "--count"]), 100_000);
     assert!(s.branches >= 380 && s.branches <= 400);
 }
+
+/// The ids must not depend on the caller's environment: Git's own variables for identity, dates,
+/// directories and configuration are all ignored.
+#[test]
+fn environment_of_the_caller_does_not_change_the_history() {
+    let plain = Temp::new("env-plain");
+    let hostile = Temp::new("env-hostile");
+    let bin = env!("CARGO_BIN_EXE_gitmedussa-testrepo");
+    let run = |dir: &Path, hostile: bool| {
+        let mut c = Command::new(bin);
+        c.args(["--commits", "300", "--seed", "3"]).arg(dir);
+        if hostile {
+            c.env("GIT_COMMITTER_DATE", "not a date")
+                .env("GIT_AUTHOR_DATE", "not a date")
+                .env("GIT_AUTHOR_NAME", "Somebody Else")
+                .env("GIT_COMMITTER_EMAIL", "else@example.com")
+                .env("GIT_DIR", dir.join("elsewhere"))
+                .env("GIT_OBJECT_DIRECTORY", dir.join("elsewhere-objects"))
+                .env("GIT_NAMESPACE", "ns")
+                .env("GIT_INDEX_FILE", dir.join("elsewhere-index"))
+                .env("GIT_COMMON_DIR", dir.join("elsewhere-common"))
+                .env("GIT_CEILING_DIRECTORIES", "/")
+                .env("GIT_DEFAULT_HASH", "sha256")
+                .env("LC_ALL", "tr_TR.UTF-8")
+                .env("TZ", "Asia/Tokyo");
+        }
+        let out = c.output().expect("run the binary");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .find_map(|l| l.strip_prefix("head: ").map(str::to_owned))
+            .expect("a head line")
+    };
+    assert_eq!(run(&plain.0, false), run(&hostile.0, true));
+}
