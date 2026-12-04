@@ -36,6 +36,18 @@ pub const EXIT_CANNOT_WRITE: i32 = 4;
 /// Exit code when a scenario is not available yet.
 pub const EXIT_NOT_AVAILABLE: i32 = 5;
 
+/// Exit code when the repository of a run could not be loaded, or the window did not show it.
+pub const EXIT_LOAD_FAILED: i32 = 6;
+
+/// How a scenario ends the process when it gives up. The product exits for real; a test records
+/// the code.
+pub type Exit = Rc<dyn Fn(i32)>;
+
+/// The exit of the product: ends the process with the code.
+pub fn real_exit() -> Exit {
+    Rc::new(|code| std::process::exit(code))
+}
+
 /// Whether a bench run on a repository (`--repo`) can be done. False until the graph view can open
 /// a repository: until then the command-line parser refuses a repository run, because a "repository"
 /// run on the empty welcome window would carry a dataset name and pass or fail a gate on nothing.
@@ -478,7 +490,129 @@ mod tests {
 /// Helpers for the tests of the scenarios.
 #[cfg(test)]
 pub(crate) mod test_support {
+    use crate::{open_main_window_with_loader, MainView, Session, StartState};
+    use futures::channel::mpsc::UnboundedSender;
+    use gitmedussa_core::{
+        CommitBatch, CommitBatchBuilder, CommitGraph, CommitView, GitRef, LoadEvent, ObjectId,
+        RefKind, RepositoryInfo,
+    };
+    use gpui::{TestAppContext, WindowHandle};
+    use std::cell::RefCell;
     use std::path::PathBuf;
+    use std::rc::Rc;
+
+    pub type Tx = UnboundedSender<LoadEvent<CommitBatch>>;
+
+    /// The folder every test window is "opened" on: nothing is read from it.
+    pub fn fake_repo() -> PathBuf {
+        PathBuf::from("projects").join("lumen-notes")
+    }
+
+    pub fn oid(n: u32) -> ObjectId {
+        let mut bytes = [0u8; 20];
+        bytes[..4].copy_from_slice(&n.to_be_bytes());
+        bytes[19] = 1;
+        ObjectId::from_bytes(bytes)
+    }
+
+    /// The events of a straight history of `total` commits in batches of `per_batch`, from commit
+    /// `from` on: `Opened` first when `from` is zero, and `Finished` last when `finish`.
+    pub fn load_events(
+        from: u32,
+        upto: u32,
+        per_batch: u32,
+        total: u32,
+        finish: bool,
+    ) -> Vec<LoadEvent<CommitBatch>> {
+        let mut builder = CommitBatchBuilder::new();
+        let mut events = Vec::new();
+        if from == 0 {
+            events.push(LoadEvent::Opened(RepositoryInfo {
+                work_tree: Some(PathBuf::from("/work/repo")),
+                git_dir: PathBuf::from("/work/repo/.git"),
+                is_bare: false,
+                commit_graph: CommitGraph::Single,
+            }));
+        }
+        let mut first = from;
+        while first < upto {
+            let count = per_batch.min(upto - first);
+            for k in first..first + count {
+                let parents = if k + 1 < total {
+                    vec![oid(k + 1)]
+                } else {
+                    vec![]
+                };
+                let subject = format!("Commit number {k}");
+                builder.push(CommitView {
+                    id: oid(k),
+                    parents: &parents,
+                    author_name: "Ada Lovelace",
+                    author_email: "someone@example.org",
+                    author_time: 1_700_000_000 - i64::from(k) * 3600,
+                    author_utc_offset_minutes: 60,
+                    subject: &subject,
+                });
+            }
+            events.push(LoadEvent::Commits(builder.take_batch()));
+            first += count;
+        }
+        if finish {
+            events.push(LoadEvent::RefsKnown(vec![GitRef {
+                kind: RefKind::LocalBranch,
+                name: "main".to_string(),
+                target: oid(0),
+                is_checked_out: true,
+            }]));
+            events.push(LoadEvent::Finished { total });
+        }
+        events
+    }
+
+    /// A whole load of `total` commits.
+    pub fn whole_load(total: u32) -> Vec<LoadEvent<CommitBatch>> {
+        load_events(0, total, 1000, total, true)
+    }
+
+    pub fn send_all(tx: &Tx, events: Vec<LoadEvent<CommitBatch>>) {
+        for event in events {
+            tx.unbounded_send(event).unwrap();
+        }
+    }
+
+    /// Opens the main window on [`fake_repo`] as the product does for a folder on the command
+    /// line: with a load that was started before the window. `first` is sent before it opens.
+    pub fn open_repo_window(
+        cx: &mut TestAppContext,
+        first: Vec<LoadEvent<CommitBatch>>,
+    ) -> (WindowHandle<MainView>, Tx) {
+        cx.update(crate::bind_graph_keys);
+        let (tx, session) = Session::injected();
+        send_all(&tx, first);
+        let window = cx.update(|cx| {
+            open_main_window_with_loader(
+                StartState::Repository(fake_repo()),
+                Some(session),
+                Rc::new(|_| Session::injected().1),
+                cx,
+            )
+        });
+        (window, tx)
+    }
+
+    /// What a test exit recorded.
+    #[derive(Clone, Default)]
+    pub struct Exits(pub Rc<RefCell<Vec<i32>>>);
+
+    impl Exits {
+        pub fn exit(&self) -> super::Exit {
+            let codes = self.0.clone();
+            Rc::new(move |code| codes.borrow_mut().push(code))
+        }
+        pub fn codes(&self) -> Vec<i32> {
+            self.0.borrow().clone()
+        }
+    }
 
     /// A result path no other test uses.
     pub fn temp_path(name: &str) -> PathBuf {

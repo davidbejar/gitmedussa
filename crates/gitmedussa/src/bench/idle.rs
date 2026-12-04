@@ -12,8 +12,12 @@ pub const DEF: ScenarioDef = ScenarioDef {
     run,
 };
 
-/// The idle time starts when the first frame has been presented.
+/// The idle time starts when the first frame has been presented; with a repository, when the
+/// repository's rows have been presented and its load has finished.
 fn run(run: Run, window: WindowHandle<MainView>, cx: &mut App) {
+    if run.repo.is_some() {
+        return super::repo::idle(run, window, cx, super::real_exit());
+    }
     when_first_frame_presented(run, window, cx, |run, first_frame, cx| {
         let run = run.clone();
         let seconds = run.seconds.expect("the idle scenario takes --seconds");
