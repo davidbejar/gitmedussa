@@ -704,7 +704,7 @@ fn prepaint(state: &BodyState, bounds: Bounds<Pixels>, window: &mut Window, cx: 
             .widths
             .advance(map.diff(), text.old(), text.new_bytes(), SLICE_LINES);
         if !inner.widths.done() {
-            cx.notify(window.current_view());
+            window.request_animation_frame();
         }
     }
     let cell = inner.metrics.as_ref().map_or(7.5, |m| m.cell);
@@ -1384,7 +1384,7 @@ fn paint(state: &BodyState, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
     if seen > *observed + 0.5 {
         *observed = seen;
         // The horizontal scroll needs this width: draw once more.
-        cx.notify(window.current_view());
+        window.request_animation_frame();
     }
 }
 

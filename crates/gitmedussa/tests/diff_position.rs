@@ -7,7 +7,8 @@ mod diff_common;
 use diff_common::*;
 use gitmedussa::{
     ChangeStatus, DiffBody, DiffChoices, DiffDocument, DiffEvent, DiffHeader, DiffMode, DiffView,
-    Layout, PaintedKind, PaintedRow, SharedChoices, CACHES, CACHE_SLACK, FOREGROUND_BUILD_LINES,
+    Layout, PaintedKind, PaintedRow, SharedChoices, CACHES, CACHE_SLACK, FOREGROUND_BUILD_HUNKS,
+    FOREGROUND_BUILD_LINES,
 };
 use gitmedussa_core::diff::{Context, DiffOptions};
 use gpui::{point, px, Entity, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext};
@@ -49,6 +50,7 @@ fn whole_file_shows_every_line_with_the_hunk_headers_where_they_are_and_needs_no
     let (old, new) = code(200);
     let (view, cx) = open(cx, document(&old, &new, hunks()));
     let (events, _subscription) = record(cx, &view);
+    let rows_before_toggle = view.read_with(cx, |v, _| v.row_count());
     let diff_before = view.read_with(cx, |v, _| match &v.document().unwrap().body {
         DiffBody::Text(t) => t.old_shared(),
         _ => unreachable!(),
@@ -58,6 +60,10 @@ fn whole_file_shows_every_line_with_the_hunk_headers_where_they_are_and_needs_no
     assert_eq!(*events.borrow(), [DiffEvent::WholeFileChanged(true)]);
     let whole_rows = view.read_with(cx, |v, _| v.row_count());
     assert!(whole_rows > hunks_rows);
+    assert!(
+        whole_rows > rows_before_toggle + 100,
+        "{rows_before_toggle} -> {whole_rows}"
+    );
     // Every line of the file: 200 context or changed lines, and a header for each hunk.
     let headers = (1..=200).filter(|i| i % 40 == 0).count() as u32;
     assert!(whole_rows >= 200 + headers);
@@ -113,7 +119,12 @@ fn whole_file_and_back_keep_the_line_at_the_top(cx: &mut TestAppContext) {
         let before = rows(&view, cx)[0].clone();
         let line = before.new.or(before.old).expect("a line at the top");
         assert_eq!(before.top, -7.);
+        let rows_before = view.read_with(cx, |v, _| v.row_count());
         click(cx, "diff-span-whole");
+        assert!(
+            view.read_with(cx, |v, _| v.row_count()) > rows_before + 100,
+            "{mode:?}"
+        );
         let after = rows(&view, cx)[0].clone();
         assert!(
             after.new == Some(line) || after.old == Some(line),
@@ -427,4 +438,166 @@ fn what_was_painted_is_recorded_only_when_asked(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert!(view.read_with(cx, |v, _| v.painted().rows.is_empty()));
+}
+
+// ---- A document that arrives takes the choice of the view -----------------------------------------------
+
+#[gpui::test]
+fn a_document_that_arrives_is_shown_in_the_form_the_whole_file_choice_asks_for(
+    cx: &mut TestAppContext,
+) {
+    let (old, new) = code(200);
+    let choices = DiffChoices {
+        whole_file: true,
+        ..DiffChoices::default()
+    };
+    // The owner computed it with the usual context: the view brings it to the chosen form.
+    let (view, cx) = open_with(cx, choices, document(&old, &new, hunks()));
+    let whole_rows = view.read_with(cx, |v, _| v.row_count());
+    assert!(whole_rows >= 200);
+    // A document of another file, still with the usual context.
+    let mut other = document(&old, &new, hunks());
+    other.header = DiffHeader::new("other.rs", ChangeStatus::Modified);
+    view.update(cx, |v, cx| v.set_document(other, cx));
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.row_count()), whole_rows);
+    // Whole file was switched off while "loading" was shown: the document that arrives is hunks.
+    view.update(cx, |v, cx| {
+        v.set_document(
+            DiffDocument::loading(DiffHeader::new("other.rs", ChangeStatus::Modified)),
+            cx,
+        )
+    });
+    view.update(cx, |v, cx| v.set_whole_file(false, cx));
+    let mut again = DiffDocument::text(
+        DiffHeader::new("other.rs", ChangeStatus::Modified),
+        gitmedussa::TextDiff::compute(
+            Some(old.as_bytes().to_vec()),
+            Some(new.as_bytes().to_vec()),
+            options(Context::WholeFileWithHeaders, false),
+        )
+        .unwrap(),
+    );
+    again.header = DiffHeader::new("other.rs", ChangeStatus::Modified);
+    view.update(cx, |v, cx| v.set_document(again, cx));
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.row_count()) < whole_rows);
+    let context = view.read_with(cx, |v, _| match &v.document().unwrap().body {
+        DiffBody::Text(t) => t.options().context,
+        _ => unreachable!(),
+    });
+    assert_eq!(context, Context::Lines(3));
+}
+
+/// Delivers the frames the view asked for, until it asks for no more.
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..400 {
+        cx.run_until_parked();
+        let asked = cx.update(|window, app| window.simulate_next_frame(app));
+        if asked == 0 {
+            return;
+        }
+    }
+    panic!("the view keeps asking for frames");
+}
+
+fn with_wide_line(n: usize, at: usize) -> (String, String) {
+    let (old, new) = code(n);
+    let wide = format!("let wide = \"{}\";\n", "w".repeat(3000));
+    let put = |text: &str| {
+        let mut lines: Vec<&str> = text.split_inclusive('\n').collect();
+        lines[at - 1] = &wide;
+        lines.concat()
+    };
+    (put(&old), put(&new).replace("compute(1,", "compute(2,"))
+}
+
+#[gpui::test]
+fn the_horizontal_extent_counts_the_wide_lines_the_scan_reaches_and_not_those_past_its_cap(
+    cx: &mut TestAppContext,
+) {
+    // 100,000 lines a side; the scan reads at most 50,000, old side first.
+    let (old, new) = with_wide_line(100_000, 30_000);
+    let (view, cx) = open(cx, document(&old, &new, whole_file()));
+    resize(cx, 1000., 700.);
+    settle(cx);
+    view.update(cx, |v, cx| v.scroll_by(1e12, 0., cx));
+    cx.run_until_parked();
+    assert!(
+        view.read_with(cx, |v, _| v.scroll_left()) > 3000.,
+        "a wide line the scan reaches"
+    );
+    let (old, new) = with_wide_line(100_000, 70_000);
+    let (view, cx) = open(cx, document(&old, &new, whole_file()));
+    resize(cx, 1000., 700.);
+    settle(cx);
+    view.update(cx, |v, cx| v.scroll_by(1e12, 0., cx));
+    cx.run_until_parked();
+    assert!(
+        view.read_with(cx, |v, _| v.scroll_left()) < 1000.,
+        "a wide line past the cap"
+    );
+    // It widens the content when it is shown.
+    view.update(cx, |v, cx| v.scroll_to_row(71_740, cx));
+    settle(cx);
+    view.update(cx, |v, cx| v.scroll_by(1e12, 0., cx));
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.scroll_left()) > 3000.);
+}
+
+// ---- Where a layout is built ----------------------------------------------------------------------------
+
+fn many_hunks(count: usize) -> DiffDocument {
+    // One change in every other line, no context: `count` hunks in `4 * count` lines.
+    let old: String = (0..2 * count).map(|i| format!("line {i}\n")).collect();
+    let new: String = (0..2 * count)
+        .map(|i| {
+            if i % 2 == 0 {
+                format!("changed {i}\n")
+            } else {
+                format!("line {i}\n")
+            }
+        })
+        .collect();
+    DiffDocument::text(
+        DiffHeader::new("many.txt", ChangeStatus::Modified),
+        gitmedussa::TextDiff::compute(
+            Some(old.into_bytes()),
+            Some(new.into_bytes()),
+            options(Context::Lines(0), false),
+        )
+        .unwrap(),
+    )
+}
+
+#[gpui::test]
+fn a_diff_with_many_hunks_builds_its_layouts_in_the_background_and_one_with_fewer_does_not(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = open(cx, many_hunks(FOREGROUND_BUILD_HUNKS));
+    view.update(cx, |v, cx| v.set_mode(DiffMode::Split, cx));
+    assert!(view.read_with(cx, |v, _| v.is_building()));
+    cx.run_until_parked();
+    let (view, cx) = open(cx, many_hunks(FOREGROUND_BUILD_HUNKS - 1));
+    view.update(cx, |v, cx| v.set_mode(DiffMode::Split, cx));
+    assert!(!view.read_with(cx, |v, _| v.is_building()));
+    assert_eq!(
+        view.read_with(cx, |v, _| v.painted().layout),
+        Some(Layout::Split)
+    );
+}
+
+#[gpui::test]
+fn the_unified_rows_of_a_large_diff_need_no_build_but_the_others_do(cx: &mut TestAppContext) {
+    let (old, new) = large();
+    let shared = SharedChoices::new();
+    let (view, cx) = cx.add_window_view(|_, cx| DiffView::new(shared, cx));
+    view.update(cx, |v, cx| {
+        v.set_document(document(&old, &new, whole_file()), cx)
+    });
+    assert!(!view.read_with(cx, |v, _| v.is_building()));
+    assert!(view.read_with(cx, |v, _| v.row_count()) > 0, "rows at once");
+    view.update(cx, |v, cx| v.set_mode(DiffMode::Inline, cx));
+    assert!(view.read_with(cx, |v, _| v.is_building()));
+    cx.run_until_parked();
 }

@@ -105,12 +105,6 @@ fn layout_of(mode: DiffMode) -> Layout {
     }
 }
 
-/// Whether word-level marks are drawn: when the user wants them, and always in the inline layout
-/// (as in the mockup, where its checkbox is locked on).
-fn marks_on(choices: DiffChoices) -> bool {
-    choices.word_diff || choices.mode == DiffMode::Inline
-}
-
 /// The diff view of one file. A pure view over the [`DiffDocument`] it is given.
 pub struct DiffView {
     choices: SharedChoices,
@@ -142,7 +136,7 @@ impl DiffView {
         DiffView {
             choices,
             document: None,
-            body: Rc::new(BodyState::new(layout_of(now.mode), marks_on(now))),
+            body: Rc::new(BodyState::new(layout_of(now.mode), now.word_diff)),
             focus: cx.focus_handle(),
             build: None,
             pointer: None,
@@ -161,6 +155,14 @@ impl DiffView {
     /// reload, a state like "loading" in between), the line that was at the top of the view stays
     /// there; a document of another file starts at the top.
     pub fn set_document(&mut self, document: DiffDocument, cx: &mut Context<Self>) {
+        let mut document = document;
+        if let DiffBody::Text(text) = &mut document.body {
+            let context = text.options().context;
+            let wanted = self.wanted_context(context);
+            if wanted != context {
+                *text = text.with_context(wanted);
+            }
+        }
         let path = document.header.path.clone();
         let same_file = self
             .document
@@ -189,6 +191,20 @@ impl DiffView {
         self.document = Some(document);
         self.apply_layout(cx);
         cx.notify();
+    }
+
+    /// The context a text diff with `current` is shown with, given the "whole file" choice: with
+    /// the choice on, every line with the hunk headers; with it off, the form the choice made
+    /// (whole file with headers) goes back to the usual context, and any other context the owner
+    /// computed is kept.
+    fn wanted_context(&self, current: DiffContext) -> DiffContext {
+        if self.choices.get().whole_file {
+            DiffContext::WholeFileWithHeaders
+        } else if current == DiffContext::WholeFileWithHeaders {
+            DiffContext::Lines(DEFAULT_CONTEXT_LINES)
+        } else {
+            current
+        }
     }
 
     /// Asks the body for the layout of the current mode: it is installed at once, or built in the
@@ -237,7 +253,6 @@ impl DiffView {
         }
         choices.mode = mode;
         self.choices.set(choices);
-        self.body.set_words(marks_on(choices));
         self.apply_layout(cx);
         cx.emit(DiffEvent::ModeChanged(mode));
         cx.notify();
@@ -253,7 +268,7 @@ impl DiffView {
         }
         choices.word_diff = on;
         self.choices.set(choices);
-        self.body.set_words(marks_on(choices));
+        self.body.set_words(choices.word_diff);
         cx.emit(DiffEvent::WordDiffChanged(on));
         cx.notify();
     }
@@ -284,19 +299,24 @@ impl DiffView {
         }
         choices.whole_file = on;
         self.choices.set(choices);
-        if let Some(DiffDocument {
-            body: DiffBody::Text(text),
-            ..
-        }) = &mut self.document
-        {
-            let context = if on {
-                DiffContext::WholeFileWithHeaders
-            } else {
-                DiffContext::Lines(DEFAULT_CONTEXT_LINES)
-            };
-            if text.options().context != context {
-                *text = text.with_context(context);
-                self.body.set_context(text.clone());
+        let current = match &self.document {
+            Some(DiffDocument {
+                body: DiffBody::Text(text),
+                ..
+            }) => Some(text.options().context),
+            _ => None,
+        };
+        if let Some(current) = current {
+            let wanted = self.wanted_context(current);
+            if wanted != current {
+                if let Some(DiffDocument {
+                    body: DiffBody::Text(text),
+                    ..
+                }) = &mut self.document
+                {
+                    *text = text.with_context(wanted);
+                    self.body.set_context(text.clone());
+                }
                 self.apply_layout(cx);
             }
         }
