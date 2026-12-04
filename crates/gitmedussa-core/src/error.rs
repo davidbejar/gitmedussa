@@ -60,19 +60,54 @@ impl Error {
     /// [`STDERR_EXCERPT_MAX_CHARS`] characters (on a character boundary, with `...` added when
     /// cut), so a huge error output does not travel through the program.
     pub fn git_failed(command: impl Into<String>, exit_code: Option<i32>, stderr: &str) -> Error {
-        let _ = (exit_code, stderr);
+        let trimmed = stderr.trim();
+        let stderr = match trimmed.char_indices().nth(STDERR_EXCERPT_MAX_CHARS) {
+            Some((cut, _)) => format!("{}...", &trimmed[..cut]),
+            None => trimmed.to_string(),
+        };
         Error::GitFailed {
             command: command.into(),
             exit_code,
-            stderr: String::new(),
+            stderr,
         }
     }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let _ = f;
-        todo!()
+        match self {
+            Error::GitNotFound => f.write_str(
+                "Git was not found on this computer. Install Git and open gitMedussa again.",
+            ),
+            Error::GitTooOld { found, minimum } => write!(
+                f,
+                "Git {found} is installed, but gitMedussa needs Git {minimum} or newer. \
+                 Update Git and try again."
+            ),
+            Error::NotARepository { path } => write!(
+                f,
+                "\"{}\" is not a Git repository. Choose the folder of a Git repository.",
+                path.display()
+            ),
+            Error::GitFailed {
+                command,
+                exit_code,
+                stderr,
+            } => {
+                match exit_code {
+                    Some(code) => write!(f, "Git failed: `{command}` exited with code {code}.")?,
+                    None => write!(f, "Git failed: `{command}` was stopped before it finished.")?,
+                }
+                if !stderr.is_empty() {
+                    write!(f, " {stderr}")?;
+                }
+                Ok(())
+            }
+            Error::UnsupportedRepository(UnsupportedReason::Sha256) => f.write_str(
+                "This repository uses the SHA-256 object format, which gitMedussa does not \
+                 support yet.",
+            ),
+        }
     }
 }
 
