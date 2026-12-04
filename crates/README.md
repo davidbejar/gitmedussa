@@ -22,10 +22,12 @@ it. Names are re-exported at the crate root.
 **Ownership and threads.** The loader thread only runs `git` and parses its output into owned,
 compact batches (the loader's own batch type), which it sends to the main thread as
 `LoadEvent::Commits(batch)`. The main thread owns everything painting reads: the graph view's model
-holds the commit store (the loader's type, read through `CommitRows`) and the layout (a
-`GraphLayout`). A foreground task drains the channel; for each batch the model moves it into the
-store and calls `push_commit` once per commit, then notifies. Painting reads the store and calls
-`fill_window` on the same thread: no lock, no waiting for the loader, no per-frame allocation. The
+holds the commit store (the loader's type, implementing `CommitStore` and `CommitRows`) and the
+layout (a `GraphLayout`). A foreground task drains the channel; for each batch the model calls
+`store.append(batch)` (by move) and `push_commit` once per row it returns, and passes `RefsKnown`
+to `store.set_refs`, then notifies. Painting reads the store and calls `fill_window` on the same
+thread: no lock and no waiting for the loader. Core reads allocate nothing; the graph view copies
+the text it shows into its own small cache of the visible rows (GPUI text is a `SharedString`). The
 first batch is small and sent at once so the first rows appear before the load ends; later batches
 hold thousands of commits. Ref labels are resolved to rows by the store as batches arrive; there is
 no map from every commit id to its row.
@@ -35,6 +37,7 @@ no map from every commit id to its row.
 | `ObjectId` | 20-byte SHA-1 object id, `Copy`. `from_hex` / `from_hex_bytes` (any case), `to_hex()` and `short_hex(len)` into a stack `Hex` (no allocation; short length clamped to 7..=40). A 64-digit SHA-256 id fails with `ParseObjectIdError::Sha256Unsupported`: SHA-256 repositories are a documented limit. | 20 bytes |
 | `CommitView<'a>` | One commit, **borrowed**: id, `parents: &[ObjectId]`, author name and email, author time (seconds) and UTC offset (minutes), subject. The loader builds it from its parse buffer; the store hands it out per row. Never stored. | 96 bytes, on the stack only |
 | `CommitRows` | The store's read side, for the graph view: `row_count()`, `commit(row) -> Option<CommitView>`, `labels(row) -> &[GitRef]` (sorted by kind, then name). Reads allocate nothing. Implemented by the loader's store. | none |
+| `CommitStore` | The store's write side, for the graph view's model: `type Batch`, `append(batch) -> Range<RowIndex>` (rows added, by move), `set_refs(refs)`. Implemented by the loader's store. | none |
 | `GitRef`, `RefKind` | A label: kind (`Head` for a detached HEAD, `LocalBranch`, `RemoteBranch`, `Tag`, `Stash`), short name, target commit (a tag's peeled commit), `is_checked_out` for the branch HEAD is on. `RefKind` sorts in display order. | owned, a few hundred per repository |
 | `Edge`, `EdgeKind`, `GraphRow<'a>`, `RowWindow` | The row geometry the layout emits and the view paints: node lane, colour index, merge flag and edges `Through` / `ToNode` / `FromNode`, each with explicit from and to lanes (`u16`, at most `MAX_LANE`) and a colour index the view reduces modulo its palette. Rows join up: the lanes leaving the bottom of a row are the lanes entering the top of the next, so each row paints in isolation. `RowWindow` is the reusable buffer for the visible rows. | `Edge` 6 bytes; `RowWindow` 8 bytes per row plus 6 per edge |
 | `GraphLayout` | The incremental layout trait, on the main thread: `push_commit(id, parents)` in display order (children before parents, while commits still stream in), `fill_window(range, &mut RowWindow)` (both `&mut self`). Rows never change once emitted. Keeps a few bytes per row (no parent ids) plus checkpoints, and replays a window from the nearest checkpoint. | about 4 to 10 bytes per row |

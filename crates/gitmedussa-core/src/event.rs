@@ -5,13 +5,15 @@
 //! The loader thread only runs `git` and parses its output. It packs commits into owned batches
 //! and sends them, as [`LoadEvent::Commits`], over a channel to the main thread. The main thread
 //! owns everything that is read when painting: the graph view's model holds the commit store
-//! (which implements [`CommitRows`](crate::CommitRows)) and the layout
-//! ([`GraphLayout`](crate::GraphLayout)). A foreground task drains the channel; for each batch the
-//! model moves the batch into the store (no copy of the commit text) and calls
-//! [`GraphLayout::push_commit`](crate::GraphLayout::push_commit) once per commit in it, then
+//! (which implements [`CommitStore`](crate::CommitStore) and [`CommitRows`](crate::CommitRows))
+//! and the layout ([`GraphLayout`](crate::GraphLayout)). A foreground task drains the channel:
+//! it appends each batch to the store by move (no copy of the commit text) and calls
+//! [`GraphLayout::push_commit`](crate::GraphLayout::push_commit) once per row the append returns;
+//! it hands `RefsKnown` to the store; then it
 //! notifies the view. Painting reads the store and calls
-//! [`GraphLayout::fill_window`](crate::GraphLayout::fill_window) on the same thread: no lock, no
-//! waiting for the loader, no per-frame allocation once the buffers are warm.
+//! [`GraphLayout::fill_window`](crate::GraphLayout::fill_window) on the same thread: no lock and
+//! no waiting for the loader. The core reads allocate nothing; the view keeps its own small cache
+//! of the strings it shows for the visible rows (GPUI text is a `SharedString`).
 //!
 //! # Batches
 //!

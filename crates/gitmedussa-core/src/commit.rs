@@ -11,6 +11,8 @@
 //! Most commits have one parent, merges two, octopus merges more; a slice covers all of them with
 //! no heap allocation per commit and no extra crate.
 
+use std::ops::Range;
+
 use crate::oid::ObjectId;
 use crate::refs::GitRef;
 
@@ -66,7 +68,9 @@ impl CommitView<'_> {
 /// # Contract for implementors
 ///
 /// * Reads allocate nothing and cost O(1) or O(log batches) per row; the view calls them for the
-///   30 to 80 visible rows every frame.
+///   30 to 80 visible rows every frame. (GPUI text is a `SharedString`, so the view copies the
+///   `&str` it shows into its own small cache of the visible rows; that copy is the view's, not
+///   the store's.)
 /// * [`commit`](CommitRows::commit) returns `None` for a row that is not loaded (yet).
 /// * [`labels`](CommitRows::labels) returns the refs pointing at that row's commit, sorted by
 ///   [`RefKind`](crate::RefKind) and then by name, or an empty slice. The store resolves ref
@@ -84,6 +88,30 @@ pub trait CommitRows {
     /// The ref labels of the commit at `row`, in display order; empty when it has none or the row
     /// is not loaded.
     fn labels(&self, row: RowIndex) -> &[GitRef];
+}
+
+/// The write side of the commit store, used on the main thread by the graph view's model.
+///
+/// Implemented by the commit loader's store. The model drains the loader's channel and, for each
+/// [`LoadEvent`](crate::LoadEvent):
+///
+/// * `Commits(batch)`: `let rows = store.append(batch);` then, for each row in `rows`,
+///   `layout.push_commit(c.id, c.parents)` with `c = store.commit(row)`; then notify the view.
+/// * `RefsKnown(refs)`: `store.set_refs(refs);` then notify.
+///
+/// The iteration 0 probe's whole lane layout took 3 to 5 ms for 100,000 commits
+/// (`spikes/NOTES.md`), so this per-batch work on the main thread is small.
+pub trait CommitStore: CommitRows {
+    /// The owned batch the loader thread builds and sends in `LoadEvent::Commits`.
+    type Batch: Send + 'static;
+
+    /// Appends a batch below the loaded rows, by move (the commit text is not copied), and
+    /// resolves the labels of known refs whose commits are in it. Returns the rows it added.
+    fn append(&mut self, batch: Self::Batch) -> Range<RowIndex>;
+
+    /// Replaces all refs. Labels of loaded rows are resolved at once; refs whose commits have not
+    /// arrived yet are resolved by later `append` calls.
+    fn set_refs(&mut self, refs: Vec<GitRef>);
 }
 
 #[cfg(test)]
@@ -178,6 +206,125 @@ mod tests {
         assert!(rows.commit(2).is_none());
         assert_eq!(rows.labels(0)[0].name, "main");
         assert!(rows.labels(1).is_empty());
+    }
+
+    /// A naive store for the write-side contract test: a batch is a list of (id, parent) pairs.
+    #[derive(Default)]
+    struct NaiveStore {
+        ids: Vec<ObjectId>,
+        parents: Vec<Vec<ObjectId>>,
+        refs: Vec<GitRef>,
+        labels: Vec<Vec<GitRef>>,
+    }
+
+    impl NaiveStore {
+        fn resolve(&mut self) {
+            self.labels = self
+                .ids
+                .iter()
+                .map(|id| {
+                    let mut l: Vec<GitRef> = self
+                        .refs
+                        .iter()
+                        .filter(|r| r.target == *id)
+                        .cloned()
+                        .collect();
+                    l.sort_by(|a, b| (a.kind, &a.name).cmp(&(b.kind, &b.name)));
+                    l
+                })
+                .collect();
+        }
+    }
+
+    impl CommitRows for NaiveStore {
+        fn row_count(&self) -> RowIndex {
+            self.ids.len() as RowIndex
+        }
+        fn commit(&self, row: RowIndex) -> Option<CommitView<'_>> {
+            let i = row as usize;
+            Some(CommitView {
+                id: *self.ids.get(i)?,
+                parents: &self.parents[i],
+                ..commit(&[])
+            })
+        }
+        fn labels(&self, row: RowIndex) -> &[GitRef] {
+            self.labels.get(row as usize).map_or(&[], |l| &l[..])
+        }
+    }
+
+    impl CommitStore for NaiveStore {
+        type Batch = Vec<(ObjectId, Vec<ObjectId>)>;
+        fn append(&mut self, batch: Self::Batch) -> Range<RowIndex> {
+            let start = self.row_count();
+            for (id, parents) in batch {
+                self.ids.push(id);
+                self.parents.push(parents);
+            }
+            self.resolve();
+            start..self.row_count()
+        }
+        fn set_refs(&mut self, refs: Vec<GitRef>) {
+            self.refs = refs;
+            self.resolve();
+        }
+    }
+
+    fn label(kind: crate::refs::RefKind, name: &str, target: ObjectId) -> GitRef {
+        GitRef {
+            kind,
+            name: name.into(),
+            target,
+            is_checked_out: false,
+        }
+    }
+
+    #[test]
+    fn the_model_drains_batches_into_the_store_and_the_layout() {
+        use crate::graph::{GraphLayout, RowWindow};
+        use crate::refs::RefKind;
+
+        /// Records what it was given; one row per commit.
+        #[derive(Default)]
+        struct Recorder(Vec<(ObjectId, usize)>);
+        impl GraphLayout for Recorder {
+            fn push_commit(&mut self, id: ObjectId, parents: &[ObjectId]) -> RowIndex {
+                self.0.push((id, parents.len()));
+                self.0.len() as RowIndex - 1
+            }
+            fn row_count(&self) -> RowIndex {
+                self.0.len() as RowIndex
+            }
+            fn max_width(&self) -> u32 {
+                1
+            }
+            fn fill_window(&mut self, _: Range<RowIndex>, out: &mut RowWindow) {
+                out.clear();
+            }
+        }
+
+        let mut store = NaiveStore::default();
+        let mut layout = Recorder::default();
+        let mut drain = |store: &mut NaiveStore, batch| {
+            for row in store.append(batch) {
+                let c = store.commit(row).unwrap();
+                assert_eq!(layout.push_commit(c.id, c.parents), row);
+            }
+        };
+        // A tag arrives before its commit, a branch after.
+        store.set_refs(vec![label(RefKind::Tag, "v1", oid(2))]);
+        drain(&mut store, vec![(oid(3), vec![oid(2)])]);
+        drain(&mut store, vec![(oid(2), vec![oid(1)]), (oid(1), vec![])]);
+        assert_eq!(store.row_count(), 3);
+        assert_eq!(layout.0, vec![(oid(3), 1), (oid(2), 1), (oid(1), 0)]);
+        assert_eq!(store.labels(1)[0].name, "v1");
+        store.set_refs(vec![
+            label(RefKind::Tag, "v1", oid(2)),
+            label(RefKind::LocalBranch, "main", oid(2)),
+        ]);
+        let names: Vec<_> = store.labels(1).iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["main", "v1"]);
+        assert!(store.labels(0).is_empty());
     }
 
     #[test]
