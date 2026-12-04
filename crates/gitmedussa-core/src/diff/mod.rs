@@ -3,13 +3,12 @@
 //!
 //! - [`FileDiff`]: the line diff of one file (histogram algorithm), as hunks, change blocks and
 //!   addressable display rows, without copying the text. Options in [`DiffOptions`]: context lines
-//!   or whole file (with or without the hunk headers), and ignore whitespace (`git diff -w` semantics; see [`FileDiff`] for the
-//!   assumption).
+//!   or whole file (with or without the hunk headers), and ignore whitespace (`git diff -w`
+//!   semantics; see [`FileDiff`] for the assumption).
 //! - [`is_binary`]: Git's binary rule (a NUL byte in the first 8,000 bytes), on a prefix.
 //! - [`SizeLimit`]: the "too large" limits (20,000 lines or 5 MiB, both sides together) and the
 //!   cheap checks, from sizes alone first.
 //! - [`md5_of_reader`]: a streamed MD5 of any `Read`, in 64 KiB chunks.
-//!
 //! - [`word_diff`]: the word-level changes inside one pair of changed lines (byte ranges, plus the
 //!   segment sequence the inline layout shows), with caps; [`FileDiff::pair_block`] says which
 //!   removed line is compared with which added line; [`InlineLayout`] is the inline row layout.

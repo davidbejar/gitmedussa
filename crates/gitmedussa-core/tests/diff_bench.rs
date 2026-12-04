@@ -210,3 +210,113 @@ fn measure() {
     let (time, _) = best(1, || md5_of_reader(&big[..]).unwrap());
     eprintln!("md5 of 256 MiB: {time:?}");
 }
+
+#[test]
+#[ignore = "benchmark: run in release mode on a quiet machine"]
+fn measure_words() {
+    use gitmedussa_core::diff::{word_diff, InlineLayout, LinePair};
+
+    let typical: [(&[u8], &[u8]); 4] = [
+        (
+            b"    let value = compute(argument, \"some text\");",
+            b"    let value = calculate(argument, \"other text\");",
+        ),
+        (
+            b"import { RECONNECT_DELAY_MS } from './constants';",
+            b"import { nextDelay } from './backoff';",
+        ),
+        (
+            b"    const delay = RECONNECT_DELAY_MS * (this.retries + 1);",
+            b"    const delay = nextDelay(this.retries++, this.backoff);",
+        ),
+        (b"    return a;", b"    return b;"),
+    ];
+    for (i, (a, b)) in typical.iter().enumerate() {
+        for ws in [false, true] {
+            let (time, _) = best(7, || {
+                for _ in 0..10_000 {
+                    std::hint::black_box(word_diff(a, b, ws));
+                }
+            });
+            eprintln!(
+                "word_diff, typical pair {i} ({} + {} bytes, ws {ws}): {:?} per pair",
+                a.len(),
+                b.len(),
+                time / 10_000
+            );
+        }
+    }
+    // A pair near the caps (about 1,000 tokens a side), one word different in the middle.
+    let line = |tag: &str| {
+        let mut s: String = (0..480).map(|i| format!("w{i} ")).collect();
+        s.insert_str(s.len() / 2, tag);
+        s.truncate(4000);
+        s
+    };
+    let (a, b) = (line("aaa "), line("bbb "));
+    let (time, d) = best(7, || word_diff(a.as_bytes(), b.as_bytes(), false));
+    eprintln!(
+        "word_diff at the caps ({} + {} bytes): {time:?} (marks: {})",
+        a.len(),
+        b.len(),
+        d.is_some_and(|d| d.has_changes())
+    );
+
+    // 20,000 lines, a change in every 7th line, a rewrite in every 50th.
+    let (mut old, mut new) = (String::new(), String::new());
+    for i in 0..20_000u32 {
+        let l = format!("    let value_{i} = compute(argument_{i}, \"text {i}\");\n");
+        old.push_str(&l);
+        if i % 50 == 3 {
+            new.push_str(&format!("    // rewritten {i}\n    other.call({i} * 2);\n"));
+        } else if i % 7 == 0 {
+            new.push_str(&l.replace("compute", "calculate"));
+        } else {
+            new.push_str(&l);
+        }
+    }
+    let mut diff = run(
+        old.as_bytes(),
+        new.as_bytes(),
+        DiffOptions {
+            context: Context::Lines(3),
+            ..DiffOptions::default()
+        },
+    );
+    eprintln!("20,000 lines: {} blocks", diff.change_blocks().len());
+    let (time, layout) = best(7, || {
+        InlineLayout::new(&diff, old.as_bytes(), new.as_bytes())
+    });
+    eprintln!(
+        "InlineLayout::new (pairs every block): {time:?}, {} rows",
+        layout.row_count()
+    );
+    let (time, _) = best(7, || {
+        for b in diff.change_blocks() {
+            std::hint::black_box(diff.pair_block(old.as_bytes(), new.as_bytes(), b));
+        }
+    });
+    eprintln!("pair_block over all blocks: {time:?}");
+    let (time, _) = best(7, || {
+        for n in 0..diff.unified_row_count().min(60) {
+            if let Some(gitmedussa_core::diff::UnifiedRow::Removed { old: o }) = diff.unified_row(n)
+            {
+                let _ = std::hint::black_box(diff.word_diff(
+                    old.as_bytes(),
+                    new.as_bytes(),
+                    LinePair { old: o, new: o },
+                ));
+            }
+        }
+    });
+    eprintln!("word_diff for the removed lines of the first 60 rows: {time:?}");
+    let (time, _) = best(7, || {
+        diff.set_context(Context::WholeFileWithHeaders);
+        diff.set_context(Context::Lines(3));
+    });
+    eprintln!("set_context twice (whole file with headers, then hunks): {time:?}");
+    let (time, _) = best(7, || {
+        run(old.as_bytes(), new.as_bytes(), DiffOptions::default())
+    });
+    eprintln!("(a fresh compute for comparison: {time:?})");
+}

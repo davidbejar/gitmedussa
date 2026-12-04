@@ -25,8 +25,11 @@ pub enum InlineRow {
         /// Index in the new file.
         new: u32,
     },
-    /// A removed line and its partner on one row; [`FileDiff::word_diff`] with this
-    /// pair gives the segments to show.
+    /// A removed line and its partner on one row; [`FileDiff::word_diff`] with this pair gives
+    /// the segments to show, in order: unchanged text (take it from the new line, whose ranges the
+    /// segment carries; it differs from the old only in whitespace when whitespace is ignored),
+    /// removed text (from the old line), added text (from the new line). The mockup shows the
+    /// inline layout with word marks always on.
     Changed {
         /// Index in the old file.
         old: u32,
