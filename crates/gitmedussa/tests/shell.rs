@@ -830,3 +830,22 @@ fn the_window_has_a_minimum_size_that_keeps_the_layout_readable(cx: &mut TestApp
     // The default panels and the centre's minimum fit in it.
     assert!(min.width >= px(240. + 380. + 360.));
 }
+
+#[gpui::test]
+fn the_copy_button_on_the_hint_copies_exactly_the_command_and_keeps_the_hint(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = open(cx, StartState::Repository(repo()));
+    view.update(cx, |view, cx| view.set_commit_graph_hint_visible(true, cx));
+    cx.run_until_parked();
+    assert!(present(cx, "commit-graph-hint-copy"));
+    click(cx, "commit-graph-hint-copy");
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(
+        copied.as_deref(),
+        Some("git commit-graph write --reachable")
+    );
+    assert!(present(cx, "commit-graph-hint"));
+    click(cx, "commit-graph-hint-dismiss");
+    assert!(!present(cx, "commit-graph-hint"));
+}
