@@ -15,8 +15,8 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 pub use graph::{
-    bind_keys as bind_graph_keys, open_main_window_with_loader, Selection, real_loader, GraphEvent, GraphView, LoadStatus, PaintedRows,
-    Session, StartLoad,
+    bind_keys as bind_graph_keys, open_main_window_with_loader, real_loader, GraphEvent, GraphView,
+    LoadStatus, PaintedRows, Selection, Session, StartLoad,
 };
 pub use main_window::{
     main_window_options, on_first_frame_presented, open_main_window, MainView, OpenRequested,
@@ -69,6 +69,7 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
+            bind_graph_keys(cx);
             let window = open_main_window_with_loader(start, first_load, real_loader(), cx);
             if std::env::var_os("GITMEDUSSA_DEBUG").is_some() {
                 on_first_frame_presented(window, cx, |_| {

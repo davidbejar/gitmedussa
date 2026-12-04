@@ -292,11 +292,22 @@ fn a_row_with_labels_runs_a_line_from_the_column_edge_to_its_node(cx: &mut TestA
     let plain = cell(cx, "graph-row-0-graph");
     let (all, _) = quads(cx);
     let connector = |c: Bounds<Pixels>| {
-        lane_quads(&all, c).into_iter().find(|q| q.w > 3. && q.h < 3. && near(q.x, f32::from(c.left())))
+        lane_quads(&all, c)
+            .into_iter()
+            .find(|q| q.w > 3. && q.h < 3. && near(q.x, f32::from(c.left())))
     };
     let line = connector(labelled).expect("a horizontal line from the left edge of the cell");
     // From the edge to the left of the 26 px avatar (lane 0 centre 21, radius 13, minus a gap).
-    assert!(line.w > 5. && line.x + line.w < f32::from(labelled.left()) + 21., "{line:?}");
-    assert!(near(line.y + line.h / 2., f32::from(labelled.top()) + 17.), "{line:?}");
-    assert!(connector(plain).is_none(), "a row without labels has no connector");
+    assert!(
+        line.w > 5. && line.x + line.w < f32::from(labelled.left()) + 21.,
+        "{line:?}"
+    );
+    assert!(
+        near(line.y + line.h / 2., f32::from(labelled.top()) + 17.),
+        "{line:?}"
+    );
+    assert!(
+        connector(plain).is_none(),
+        "a row without labels has no connector"
+    );
 }

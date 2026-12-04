@@ -4,7 +4,7 @@ use super::session::{LoadStatus, Session};
 use super::view::{GraphEvent, GraphView};
 use crate::main_window::{main_window_options, MainView, OpenRequested, StartState};
 use gitmedussa_core::LoadOptions;
-use gpui::{App, AppContext, Context, Entity, Window, WindowHandle};
+use gpui::{App, AppContext, Context, Entity, Focusable, Window, WindowHandle};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -80,7 +80,8 @@ fn show_load(
 ) {
     graph.update(cx, |graph, cx| graph.start(session, cx));
     main.set_centre(graph.clone(), cx);
-    let _ = window;
+    let focus = graph.read(cx).focus_handle(cx);
+    window.focus(&focus, cx);
     sync(main, graph, cx);
 }
 

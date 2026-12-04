@@ -7,6 +7,7 @@ mod geometry;
 mod paint;
 mod rowtext;
 mod scrollbar;
+mod scrollbar_view;
 mod session;
 mod text;
 mod view;

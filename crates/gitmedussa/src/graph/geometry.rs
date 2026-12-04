@@ -156,6 +156,31 @@ pub fn node_square(lane: u16, size: f32, scale: f32) -> Rect {
     }
 }
 
+/// The line that joins a row's labels to its node: from the left edge of the graph cell to just
+/// before the node's avatar (or merge dot and its ring), as thick as a lane line, on the middle
+/// of the row. `None` when the node is too near the left edge to leave a line, or the line would
+/// start outside the cell. `width` is the cell's width: the line is cut there.
+pub fn connector(lane: u16, is_merge: bool, width: f32, scale: f32) -> Option<Rect> {
+    let reach = if is_merge {
+        DOT / 2. + DOT_RING
+    } else {
+        NODE / 2.
+    };
+    let end = (lane_center(lane) - reach - 1.).min(width);
+    let thickness = device(LINE_W, scale).max(1);
+    let end_device = device(end, scale);
+    if end_device <= 0 {
+        return None;
+    }
+    let top = (ROW_H / 2. * scale - thickness as f32 / 2.).round() as i32;
+    Some(Rect {
+        x: 0.,
+        y: top as f32 / scale,
+        w: end_device as f32 / scale,
+        h: thickness as f32 / scale,
+    })
+}
+
 /// What the list shows at a list index: the placeholder work-tree row, or a commit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {

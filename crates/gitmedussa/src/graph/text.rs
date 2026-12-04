@@ -9,16 +9,24 @@ pub fn relative_date(now: i64, then: i64) -> String {
     const DAY: i64 = 24 * HOUR;
     let seconds = now.saturating_sub(then);
     let days = seconds / DAY;
-    let (count, unit) = match seconds {
-        ..MINUTE => return "just now".to_string(),
-        ..HOUR => (seconds / MINUTE, "minute"),
-        ..DAY => (seconds / HOUR, "hour"),
-        _ if days == 1 => return "yesterday".to_string(),
-        _ if days < 7 => (days, "day"),
-        _ if days < 14 => return "last week".to_string(),
-        _ if days < 30 => (days / 7, "week"),
-        _ if days < 365 => ((days / 30).min(11), "month"),
-        _ => (days / 365, "year"),
+    let (count, unit) = if seconds < MINUTE {
+        return "just now".to_string();
+    } else if seconds < HOUR {
+        (seconds / MINUTE, "minute")
+    } else if seconds < DAY {
+        (seconds / HOUR, "hour")
+    } else if days == 1 {
+        return "yesterday".to_string();
+    } else if days < 7 {
+        (days, "day")
+    } else if days < 14 {
+        return "last week".to_string();
+    } else if days < 30 {
+        (days / 7, "week")
+    } else if days < 365 {
+        ((days / 30).min(11), "month")
+    } else {
+        (days / 365, "year")
     };
     if count == 1 {
         format!("1 {unit} ago")

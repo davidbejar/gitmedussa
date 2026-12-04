@@ -34,6 +34,7 @@ pub struct Session {
     layout: LaneLayout,
     info: Option<RepositoryInfo>,
     status: LoadStatus,
+    refs_version: u32,
 }
 
 impl Session {
@@ -64,6 +65,7 @@ impl Session {
                 layout: LaneLayout::new(),
                 info: None,
                 status: LoadStatus::Loading,
+                refs_version: 0,
             },
         )
     }
@@ -113,7 +115,10 @@ impl Session {
                     }
                 }
             }
-            LoadEvent::RefsKnown(refs) => self.store.set_refs(refs),
+            LoadEvent::RefsKnown(refs) => {
+                self.store.set_refs(refs);
+                self.refs_version += 1;
+            }
             LoadEvent::Finished { total } => self.status = LoadStatus::Finished { total },
             LoadEvent::Failed(error) => self.status = LoadStatus::Failed(error),
         }
@@ -147,7 +152,7 @@ impl Session {
 
     /// How many times refs were set so far: when it changes, labels drawn before are stale.
     pub fn refs_version(&self) -> u32 {
-        0
+        self.refs_version
     }
 
     /// Where the load stands.

@@ -4,18 +4,16 @@
 mod common;
 
 use common::*;
+use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
     open_main_window_with_loader, GraphView, MainView, Selection, Session, StartState,
 };
-use gitmedussa_core::{
-    CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind,
-};
+use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
 use gpui::{
     point, px, Bounds, Entity, Hsla, Modifiers, MouseButton, Pixels, TestAppContext,
     VisualTestContext,
 };
-use futures::channel::mpsc::UnboundedSender;
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -25,7 +23,7 @@ fn open(
     cx: &mut TestAppContext,
     events: Vec<LoadEvent<CommitBatch>>,
 ) -> (Entity<MainView>, &mut VisualTestContext, Tx) {
-    cx.update(|cx| gitmedussa::bind_graph_keys(cx));
+    cx.update(gitmedussa::bind_graph_keys);
     let (tx, session) = Session::injected();
     for event in events {
         tx.unbounded_send(event).unwrap();
@@ -80,7 +78,8 @@ fn graph(view: &Entity<MainView>, cx: &mut VisualTestContext) -> Entity<GraphVie
 }
 
 fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
-    cx.debug_bounds(selector).unwrap_or_else(|| panic!("`{selector}` is not drawn"))
+    cx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("`{selector}` is not drawn"))
 }
 
 fn row(n: u32) -> &'static str {
@@ -227,7 +226,10 @@ fn the_selection_is_kept_in_view_by_the_keys(cx: &mut TestAppContext) {
     assert_eq!(selection(&view, cx), Some(Selection::Commit(60)));
     let list = bounds(cx, "graph-list");
     let selected = bounds(cx, row(60));
-    assert!(selected.top() >= list.top() && selected.bottom() <= list.bottom(), "{selected:?} {list:?}");
+    assert!(
+        selected.top() >= list.top() && selected.bottom() <= list.bottom(),
+        "{selected:?} {list:?}"
+    );
     assert!(scroll_top(&view, cx) > 0.);
 }
 
@@ -240,14 +242,8 @@ fn rows_appended_while_scrolled_do_not_move_the_list_or_the_selection(cx: &mut T
     click(cx, row(102));
     let before = scroll_top(&view, cx);
     assert!(before > 3000., "{before}");
-    let mut builder = CommitBatchBuilder::new();
-    // A second batch of the same load: the builder must continue the first one's authors, so use
-    // one made for the purpose.
-    let more = {
-        let _ = &mut builder;
-        let events = history_batches(300, 300);
-        events
-    };
+    // A second batch of the same load, from a builder that has made the first one.
+    let more = history_batches(300, 300);
     for event in more {
         tx.unbounded_send(event).unwrap();
     }
@@ -262,7 +258,12 @@ fn rows_appended_while_scrolled_do_not_move_the_list_or_the_selection(cx: &mut T
 fn history_batches(first: u32, count: u32) -> Vec<LoadEvent<CommitBatch>> {
     let mut builder = CommitBatchBuilder::new();
     let _ = chain_batch(&mut builder, 0, first, first + count);
-    vec![LoadEvent::Commits(chain_batch(&mut builder, first, count, first + count))]
+    vec![LoadEvent::Commits(chain_batch(
+        &mut builder,
+        first,
+        count,
+        first + count,
+    ))]
 }
 
 // ---- scrolling entry points --------------------------------------------------------------------
@@ -318,13 +319,20 @@ fn the_scrollbar_sits_inside_the_list_and_off_its_right_edge(cx: &mut TestAppCon
 fn the_thumb_follows_the_scroll_position(cx: &mut TestAppContext) {
     let (view, cx, _tx) = open(cx, history(20_000, true));
     let graph = graph(&view, cx);
-    let at_top = graph.read_with(cx, |g, _| g.scrollbar_thumb()).expect("a thumb");
+    let at_top = graph
+        .read_with(cx, |g, _| g.scrollbar_thumb())
+        .expect("a thumb");
     assert_eq!(at_top.0, 0.);
     cx.update(|_, cx| graph.update(cx, |g, cx| g.scroll_by(1.0e9, cx)));
     cx.run_until_parked();
     let track = bounds(cx, "graph-scrollbar");
-    let at_end = graph.read_with(cx, |g, _| g.scrollbar_thumb()).expect("a thumb");
-    assert!((at_end.0 + at_end.1 - f(track.size.height)).abs() < 1., "{at_end:?} {track:?}");
+    let at_end = graph
+        .read_with(cx, |g, _| g.scrollbar_thumb())
+        .expect("a thumb");
+    assert!(
+        (at_end.0 + at_end.1 - f(track.size.height)).abs() < 1.,
+        "{at_end:?} {track:?}"
+    );
 }
 
 #[gpui::test]
@@ -332,7 +340,9 @@ fn dragging_the_thumb_scrolls_the_list(cx: &mut TestAppContext) {
     let (view, cx, _tx) = open(cx, history(20_000, true));
     let graph = graph(&view, cx);
     let track = bounds(cx, "graph-scrollbar");
-    let (top, len) = graph.read_with(cx, |g, _| g.scrollbar_thumb()).expect("a thumb");
+    let (top, len) = graph
+        .read_with(cx, |g, _| g.scrollbar_thumb())
+        .expect("a thumb");
     let x = track.left() + track.size.width / 2.;
     let grab = track.top() + px(top + len / 2.);
     let none = Modifiers::none();
@@ -357,15 +367,22 @@ fn clicking_the_track_below_the_thumb_centres_the_thumb_there(cx: &mut TestAppCo
     let (view, cx, _tx) = open(cx, history(20_000, true));
     let graph = graph(&view, cx);
     let track = bounds(cx, "graph-scrollbar");
-    let (_, len) = graph.read_with(cx, |g, _| g.scrollbar_thumb()).expect("a thumb");
+    let (_, len) = graph
+        .read_with(cx, |g, _| g.scrollbar_thumb())
+        .expect("a thumb");
     let x = track.left() + track.size.width / 2.;
     let y = track.top() + track.size.height * 0.5;
     cx.simulate_click(point(x, y), Modifiers::none());
     cx.run_until_parked();
-    let (top, len_now) = graph.read_with(cx, |g, _| g.scrollbar_thumb()).expect("a thumb");
+    let (top, len_now) = graph
+        .read_with(cx, |g, _| g.scrollbar_thumb())
+        .expect("a thumb");
     assert_eq!(len, len_now);
     let centre = top + len / 2.;
-    assert!((centre - f(track.size.height) * 0.5).abs() < 1.0, "{centre}");
+    assert!(
+        (centre - f(track.size.height) * 0.5).abs() < 1.0,
+        "{centre}"
+    );
     // The click did not select the row under the pointer.
     assert_eq!(selection(&view, cx), None);
 }
@@ -375,10 +392,16 @@ fn clicking_the_track_below_the_thumb_centres_the_thumb_there(cx: &mut TestAppCo
 #[gpui::test]
 fn dragging_the_edge_of_the_graph_header_resizes_the_column(cx: &mut TestAppContext) {
     let (view, cx, _tx) = open(cx, history(50, true));
+    // The default window leaves the centre 660 px, too little for six columns and a wide graph.
+    cx.simulate_resize(gpui::size(px(1800.), px(900.)));
+    cx.run_until_parked();
     let graph = graph(&view, cx);
     let handle = bounds(cx, "graph-column-resize");
     let header = bounds(cx, "graph-header-graph");
-    assert!(handle.center().x >= header.right() - px(6.) && handle.center().x <= header.right() + px(3.));
+    assert!(
+        handle.center().x >= header.right() - px(6.)
+            && handle.center().x <= header.right() + px(3.)
+    );
     let slot = bounds(cx, "centre-slot");
     let none = Modifiers::none();
     let from = handle.center();
@@ -396,6 +419,8 @@ fn dragging_the_edge_of_the_graph_header_resizes_the_column(cx: &mut TestAppCont
 #[gpui::test]
 fn the_graph_column_stays_within_its_limits(cx: &mut TestAppContext) {
     let (view, cx, _tx) = open(cx, history(50, true));
+    cx.simulate_resize(gpui::size(px(1800.), px(900.)));
+    cx.run_until_parked();
     let graph = graph(&view, cx);
     let slot = bounds(cx, "centre-slot");
     let none = Modifiers::none();
@@ -414,13 +439,21 @@ fn the_graph_column_stays_within_its_limits(cx: &mut TestAppContext) {
     let width = graph.read_with(cx, |g, _| g.graph_column_width());
     assert!(width <= 720., "{width}");
     let message = bounds(cx, "graph-header-message");
-    assert!(f(message.size.width) >= 160., "the message column keeps its minimum: {message:?}");
+    assert!(
+        f(message.size.width) >= 99.5,
+        "the message column keeps its minimum: {message:?}"
+    );
 }
 
 // ---- labels and avatars --------------------------------------------------------------------------
 
 fn branch_at(name: &str, row: u32, checked_out: bool, kind: RefKind) -> GitRef {
-    GitRef { kind, name: name.into(), target: oid(row), is_checked_out: checked_out }
+    GitRef {
+        kind,
+        name: name.into(),
+        target: oid(row),
+        is_checked_out: checked_out,
+    }
 }
 
 #[gpui::test]
@@ -452,7 +485,7 @@ fn the_author_column_has_a_small_avatar(cx: &mut TestAppContext) {
 fn labels_are_drawn_in_the_label_column_with_the_checked_out_branch_first(cx: &mut TestAppContext) {
     let mut events = history(50, true);
     events.push(LoadEvent::RefsKnown(vec![
-        branch_at("feature/x", 3, false, RefKind::LocalBranch),
+        branch_at("fix/a", 3, false, RefKind::LocalBranch),
         branch_at("main", 3, true, RefKind::LocalBranch),
         branch_at("v1.0", 3, false, RefKind::Tag),
     ]));
@@ -465,9 +498,11 @@ fn labels_are_drawn_in_the_label_column_with_the_checked_out_branch_first(cx: &m
     assert!(first.right() <= second.left() && second.right() <= third.left());
     assert!(third.right() <= column.right());
     assert!(cx.debug_bounds("graph-row-3-more").is_none());
-    assert!(cx.debug_bounds("graph-row-4-label-0").is_none(), "a row without refs has no labels");
-    // The checked-out branch is first: it is the filled chip. Its name is main, so it is narrower
-    // than "feature/x" would be; the order is the store's, so check the width ordering.
+    assert!(
+        cx.debug_bounds("graph-row-4-label-0").is_none(),
+        "a row without refs has no labels"
+    );
+    // The checked-out branch is first (the store's order): "main" is narrower than "fix/a".
     assert!(first.size.width < second.size.width);
 }
 
@@ -475,14 +510,27 @@ fn labels_are_drawn_in_the_label_column_with_the_checked_out_branch_first(cx: &m
 fn labels_that_arrive_after_their_rows_appear_on_rows_already_drawn(cx: &mut TestAppContext) {
     let (_view, cx, tx) = open(cx, history(50, true));
     assert!(cx.debug_bounds("graph-row-3-label-0").is_none());
-    tx.unbounded_send(LoadEvent::RefsKnown(vec![branch_at("main", 3, true, RefKind::LocalBranch)]))
-        .unwrap();
+    tx.unbounded_send(LoadEvent::RefsKnown(vec![branch_at(
+        "main",
+        3,
+        true,
+        RefKind::LocalBranch,
+    )]))
+    .unwrap();
     cx.run_until_parked();
     assert!(cx.debug_bounds("graph-row-3-label-0").is_some());
-    tx.unbounded_send(LoadEvent::RefsKnown(vec![branch_at("other", 4, false, RefKind::LocalBranch)]))
-        .unwrap();
+    tx.unbounded_send(LoadEvent::RefsKnown(vec![branch_at(
+        "other",
+        4,
+        false,
+        RefKind::LocalBranch,
+    )]))
+    .unwrap();
     cx.run_until_parked();
-    assert!(cx.debug_bounds("graph-row-3-label-0").is_none(), "a later RefsKnown replaces the earlier");
+    assert!(
+        cx.debug_bounds("graph-row-3-label-0").is_none(),
+        "a later RefsKnown replaces the earlier"
+    );
     assert!(cx.debug_bounds("graph-row-4-label-0").is_some());
 }
 
@@ -490,22 +538,35 @@ fn labels_that_arrive_after_their_rows_appear_on_rows_already_drawn(cx: &mut Tes
 fn labels_that_do_not_fit_are_counted_in_a_more_chip(cx: &mut TestAppContext) {
     let mut events = history(50, true);
     let refs: Vec<GitRef> = (0..6)
-        .map(|n| branch_at(&format!("feature/branch-number-{n}"), 3, n == 0, RefKind::LocalBranch))
+        .map(|n| {
+            branch_at(
+                &format!("feature/branch-number-{n}"),
+                3,
+                n == 0,
+                RefKind::LocalBranch,
+            )
+        })
         .collect();
     events.push(LoadEvent::RefsKnown(refs));
     let (_view, cx, _tx) = open(cx, events);
     let column = bounds(cx, "graph-row-3-labels");
     let more = bounds(cx, "graph-row-3-more");
-    assert!(more.right() <= column.right() + px(0.5), "{more:?} {column:?}");
+    assert!(
+        more.right() <= column.right() + px(0.5),
+        "{more:?} {column:?}"
+    );
     assert!(cx.debug_bounds("graph-row-3-label-0").is_some());
     assert!(cx.debug_bounds("graph-row-3-label-5").is_none());
     let mut shown = 0;
     for n in 0..6 {
-        if cx.debug_bounds(leak(format!("graph-row-3-label-{n}"))).is_some() {
+        if cx
+            .debug_bounds(leak(format!("graph-row-3-label-{n}")))
+            .is_some()
+        {
             shown += 1;
         }
     }
-    assert!(shown >= 1 && shown < 6, "{shown}");
+    assert!((1..6).contains(&shown), "{shown}");
 }
 
 // ---- the hooks ---------------------------------------------------------------------------------
@@ -540,35 +601,64 @@ fn the_first_rows_hook_waits_for_the_first_commit_row(cx: &mut TestAppContext) {
     let (view, cx, tx) = open(cx, vec![LoadEvent::Opened(info(true, CommitGraph::Single))]);
     let fired = arm(cx, &view);
     cx.run_until_parked();
-    assert_eq!(fired.get(), 0, "the work-tree row alone is not a commit row");
+    assert_eq!(
+        fired.get(),
+        0,
+        "the work-tree row alone is not a commit row"
+    );
     let mut builder = CommitBatchBuilder::new();
-    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 20, 20))).unwrap();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 20, 20)))
+        .unwrap();
     cx.run_until_parked();
     assert_eq!(fired.get(), 1);
 }
 
+// GPUI's test platform draws a dirty window at the end of every update and never presents (the
+// same limit as the tests of `on_first_frame_presented`): these tests prove the order, that arming
+// after `open_window` makes the window draw again and runs the callback once, after that draw has
+// finished. That the frame was really presented can only be seen on a real screen.
 #[gpui::test]
-fn the_first_rows_hook_does_not_fire_from_the_draw_inside_open_window(cx: &mut TestAppContext) {
-    // Rows are in the very first draw, which is never presented: arming right after
-    // `open_window` and not yet running anything must not have fired the hook.
-    cx.update(|cx| gitmedussa::bind_graph_keys(cx));
+fn arming_in_the_same_update_that_opened_the_window_runs_the_hook_once_after_the_draw(
+    cx: &mut TestAppContext,
+) {
+    cx.update(gitmedussa::bind_graph_keys);
     let (tx, session) = Session::injected();
     for event in history(10, true) {
         tx.unbounded_send(event).unwrap();
     }
+    let runs = Rc::new(Cell::new(0));
+    let window_free = Rc::new(Cell::new(false));
+    let (counter, free) = (runs.clone(), window_free.clone());
     let window = cx.update(|cx| {
-        open_main_window_with_loader(
+        let window = open_main_window_with_loader(
             StartState::Repository(PathBuf::from("x")),
             Some(session),
             Rc::new(|_| Session::injected().1),
             cx,
-        )
+        );
+        let graph = window
+            .update(cx, |main, _, _| main.graph().unwrap())
+            .unwrap();
+        graph.update(cx, |graph, cx| {
+            graph.on_first_rows_presented(cx, move |cx| {
+                counter.set(counter.get() + 1);
+                free.set(window.update(cx, |_, _, _| ()).is_ok());
+            })
+        });
+        window
     });
-    let view = window.root(cx).expect("the window is open");
+    assert_eq!(
+        runs.get(),
+        1,
+        "the rows were already there: one more draw runs it"
+    );
+    assert!(
+        window_free.get(),
+        "it ran after the draw, when the window can be updated again"
+    );
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
-    let fired = arm(cx, &view);
-    assert_eq!(fired.get(), 0);
+    cx.update(|window, _| window.refresh());
     cx.run_until_parked();
-    assert_eq!(fired.get(), 1);
-    let _ = (RefCell::new(0), tx);
+    assert_eq!(runs.get(), 1, "later frames do not run it again");
+    drop(tx);
 }

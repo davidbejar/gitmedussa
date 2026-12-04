@@ -2,8 +2,8 @@
 //! lines that change lane as paths. What to paint comes from [`super::geometry`].
 
 use super::geometry::{
-    lane_center, node_square, row_ops, CurveKind, Op, Rect, DOT, DOT_RING, ELBOW, LINE_W, NODE,
-    ROW_H,
+    connector, lane_center, node_square, row_ops, CurveKind, Op, Rect, DOT, DOT_RING, ELBOW,
+    LINE_W, ROW_H,
 };
 use super::view::PaintedRows;
 use crate::theme;
@@ -27,6 +27,7 @@ pub fn paint_row(
     painted: &PaintedRows,
     row: RowIndex,
     width: f32,
+    labelled: bool,
     cell: Bounds<Pixels>,
     window: &mut Window,
 ) {
@@ -38,6 +39,14 @@ pub fn paint_row(
     };
     let scale = window.scale_factor();
     let origin = cell.origin;
+    if labelled {
+        if let Some(rect) = connector(graph_row.node_lane, graph_row.is_merge, width, scale) {
+            window.paint_quad(fill(
+                bounds_of(origin, rect),
+                Hsla::from(theme::lane_color(graph_row.node_color)),
+            ));
+        }
+    }
     row_ops(&graph_row, scale, width, |op| match op {
         Op::Line { rect, color } => {
             window.paint_quad(fill(
@@ -73,11 +82,6 @@ fn round(bounds: Bounds<Pixels>, colour: Hsla) -> gpui::PaintQuad {
         gpui::transparent_black(),
         BorderStyle::default(),
     )
-}
-
-/// The avatar's outer square for a node in `lane`, for the element that is drawn over the lanes.
-pub fn avatar_square(lane: u16, scale: f32) -> Rect {
-    node_square(lane, NODE, scale)
 }
 
 /// One elbow, as a stroked path. Not covered by a test: GPUI's test platform cannot read paths

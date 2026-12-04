@@ -90,8 +90,8 @@ mod tests {
     #[test]
     fn the_eight_lane_colours_differ() {
         let mut seen = std::collections::HashSet::new();
-        for i in 0..8 {
-            assert!(seen.insert(LANE_PALETTE[i]));
+        for colour in LANE_PALETTE {
+            assert!(seen.insert(colour));
         }
     }
 }

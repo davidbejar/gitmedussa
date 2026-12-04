@@ -17,7 +17,7 @@ pub const DATE_W: f32 = 104.;
 /// The width of the SHA column.
 pub const SHA_W: f32 = 68.;
 /// The least the message column keeps when the graph column is dragged wide.
-pub const MESSAGE_MIN: f32 = 160.;
+pub const MESSAGE_MIN: f32 = 100.;
 /// Space kept at the right of every row: the scrollbar lives in it.
 pub const RIGHT_PAD: f32 = 18.;
 
@@ -172,7 +172,6 @@ mod tests {
         // 60 + 4 + 60 = 124; a third of 60 would need 188 and the "+N" chip must fit too.
         let fit = fit_labels(&[60., 60., 60.], 168.);
         assert_eq!((fit.shown, fit.hidden), (2, 1));
-        assert!(60. + CHIP_GAP + 60. + CHIP_GAP + MORE_W <= 168.);
     }
 
     #[test]

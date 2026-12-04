@@ -119,11 +119,13 @@ impl TextCache {
     }
 
     /// How many rows are kept.
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.rows.len()
     }
 
     /// True when no row is kept.
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
