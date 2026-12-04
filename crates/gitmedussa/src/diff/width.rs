@@ -175,6 +175,29 @@ mod tests {
     }
 
     #[test]
+    fn the_last_line_the_scan_looks_at_counts_and_the_next_one_does_not() {
+        let new: String = (0..60_000).map(|i| format!("line {i}\n")).collect();
+        let long = format!("{}\n", "z".repeat(500));
+        for (index, counted) in [(MAX_SCANNED_LINES - 1, true), (MAX_SCANNED_LINES, false)] {
+            // The long line is in the old file only: the old side is scanned first.
+            let old = new.replace(&format!("line {index}\n"), &long);
+            let d = FileDiff::compute(
+                Some(old.as_bytes()),
+                Some(new.as_bytes()),
+                DiffOptions {
+                    context: Context::WholeFile,
+                    ignore_whitespace: false,
+                },
+            )
+            .unwrap();
+            let mut scan = WidthScan::default();
+            scan.advance(&d, old.as_bytes(), new.as_bytes(), u32::MAX);
+            assert!(scan.done());
+            assert_eq!(scan.widest() == 500, counted, "line {index}");
+        }
+    }
+
+    #[test]
     fn a_diff_without_hunks_is_done_at_once() {
         let d = diff("a\n", "a\n");
         let mut scan = WidthScan::default();

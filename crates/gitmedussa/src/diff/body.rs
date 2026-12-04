@@ -670,7 +670,7 @@ fn text_pane(layout: Layout, viewport_w: f32) -> f32 {
     }
 }
 
-fn prepaint(state: &BodyState, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+fn prepaint(state: &BodyState, bounds: Bounds<Pixels>, window: &mut Window, _cx: &mut App) {
     let mut guard = state.inner.borrow_mut();
     let inner = &mut *guard;
     let viewport = (f32::from(bounds.size.width), f32::from(bounds.size.height));

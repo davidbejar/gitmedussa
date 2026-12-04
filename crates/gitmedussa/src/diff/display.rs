@@ -48,10 +48,8 @@ pub fn display_ranges(raw: &[u8], spans: &[Range<usize>]) -> (DisplayLine, Vec<R
     bounds.dedup();
     let mut text = String::with_capacity(cut + 16);
     let mapped = render(&raw[..cut], &bounds, &mut text);
-    let at = |offset: usize| match bounds.binary_search(&offset) {
-        Ok(i) => mapped[i],
-        Err(_) => text.len(),
-    };
+    // Every span edge is in `bounds`: its place there is the one that was mapped.
+    let at = |offset: usize| mapped[bounds.partition_point(|&b| b < offset)];
     let ranges = spans.iter().map(|s| at(s.start)..at(s.end)).collect();
     (
         DisplayLine {
