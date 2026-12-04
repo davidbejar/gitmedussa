@@ -77,16 +77,21 @@ impl LaneLayout {
     }
 
     /// Sets the highest lane drawn (at most [`MAX_LANE`]); lines past it fold into it. For tests
-    /// and for a view that wants a cap. Call it before the first push.
+    /// and for a view that wants a cap. Ignored once a commit has been pushed (rows never
+    /// change).
     pub fn with_max_lane(mut self, max_lane: u16) -> LaneLayout {
-        self.max_lane = max_lane.min(MAX_LANE);
+        if self.rows == 0 {
+            self.max_lane = max_lane.min(MAX_LANE);
+        }
         self
     }
 
-    /// Sets the distance in rows between two checkpoints of the lane state. Call it before the
-    /// first push.
+    /// Sets the distance in rows between two checkpoints of the lane state (at least 1). Ignored
+    /// once a commit has been pushed.
     pub fn with_checkpoint_interval(mut self, rows: RowIndex) -> LaneLayout {
-        self.interval = rows.max(1);
+        if self.rows == 0 {
+            self.interval = rows.max(1);
+        }
         self
     }
 
