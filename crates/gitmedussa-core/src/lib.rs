@@ -3,8 +3,10 @@
 #![warn(missing_docs)]
 
 pub mod oid;
+pub mod version;
 
 pub use oid::{Hex, ObjectId, ParseObjectIdError};
+pub use version::{GitVersion, ParseVersionError};
 
 /// The product name as shown to people. Note the double s.
 pub const PRODUCT_NAME: &str = "gitMedussa";
