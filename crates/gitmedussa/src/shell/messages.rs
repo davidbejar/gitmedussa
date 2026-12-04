@@ -31,6 +31,7 @@ pub fn error_text(error: &Error) -> ErrorText {
         Error::GitNotFound => "Git was not found on this computer",
         Error::GitTooOld { .. } => "Git is too old",
         Error::NotARepository { .. } => "This folder is not a Git repository",
+        Error::DubiousOwnership { .. } => "Git does not trust this folder",
         Error::GitFailed { .. } => "Git stopped with an error",
         Error::UnsupportedRepository(reason) => match reason {
             UnsupportedReason::Sha256 => "This repository format is not supported yet",
@@ -46,6 +47,12 @@ pub fn error_text(error: &Error) -> ErrorText {
             "\"{}\" is not inside a Git repository. Choose the main folder of a repository, \
             the one that contains a .git folder.",
             path.display()
+        ),
+        Error::DubiousOwnership { path } => format!(
+            "Git refuses to open \"{p}\" because the folder belongs to another user. If you \
+            trust this folder, run this command once in a terminal, then open the folder again:\n\
+            git config --global --add safe.directory \"{p}\"",
+            p = path.display()
         ),
         Error::GitIo { command, detail } => format!(
             "gitMedussa tried to run `{command}` and the system answered: {detail}. Check that \
@@ -71,6 +78,9 @@ mod tests {
                 minimum: GitVersion::new(2, 30, 0),
             },
             Error::NotARepository {
+                path: PathBuf::from("projects").join("notes"),
+            },
+            Error::DubiousOwnership {
                 path: PathBuf::from("projects").join("notes"),
             },
             Error::git_failed("git log", Some(128), "fatal: bad object HEAD"),
@@ -132,6 +142,27 @@ mod tests {
         assert!(text.heading.contains("Git was not found"));
         assert!(text.body.contains("Install Git"));
         assert!(text.body.contains("open gitMedussa again"));
+    }
+
+    #[test]
+    fn a_folder_owned_by_another_user_is_named_with_the_command_that_trusts_it() {
+        let path = PathBuf::from("projects").join("notes");
+        let shown = path.display().to_string();
+        let text = error_text(&Error::DubiousOwnership { path });
+        assert!(text.body.contains(&shown));
+        assert!(text.body.contains("another user"));
+        assert!(
+            text.body.contains("If you trust this folder"),
+            "{}",
+            text.body
+        );
+        assert!(
+            text.body.contains(&format!(
+                "git config --global --add safe.directory \"{shown}\""
+            )),
+            "{}",
+            text.body
+        );
     }
 
     #[test]
