@@ -416,21 +416,18 @@ fn the_panels_start_at_the_mockup_widths(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_resize_handles_sit_on_the_inner_edges_of_the_panels(cx: &mut TestAppContext) {
+fn the_resize_handles_lie_wholly_on_their_panels_and_never_on_the_centre(cx: &mut TestAppContext) {
     let (_, cx) = open(cx, StartState::Welcome);
+    let centre = bounds(cx, "centre-slot");
     let left = bounds(cx, "left-panel");
     let handle = bounds(cx, "left-panel-resize");
-    assert!(
-        (handle.center().x - left.right()).abs() <= px(1.5),
-        "{handle:?} {left:?}"
-    );
+    assert_eq!(handle.right(), left.right(), "{handle:?} {left:?}");
     assert_eq!(handle.size.height, left.size.height);
+    assert!(!handle.intersects(&centre), "{handle:?} {centre:?}");
     let right = bounds(cx, "right-panel");
     let handle = bounds(cx, "right-panel-resize");
-    assert!(
-        (handle.center().x - right.left()).abs() <= px(1.5),
-        "{handle:?} {right:?}"
-    );
+    assert_eq!(handle.left(), right.left(), "{handle:?} {right:?}");
+    assert!(!handle.intersects(&centre), "{handle:?} {centre:?}");
     assert!(handle.size.width >= px(4.) && handle.size.width <= px(12.));
 }
 
@@ -495,6 +492,33 @@ fn the_centre_keeps_its_minimum_when_both_panels_are_dragged_wide(cx: &mut TestA
         "{left:?} {right:?} of {total:?}"
     );
     assert!(bounds(cx, "centre-slot").size.width >= px(360.) - px(0.5));
+}
+
+#[gpui::test]
+fn shrinking_the_window_after_a_resize_keeps_the_panels_inside_it(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, StartState::Welcome);
+    // Both panels as wide as the 1280 px window allows: 480 and 440.
+    let handle = bounds(cx, "right-panel-resize").center();
+    drag(cx, handle, point(px(0.), handle.y));
+    let handle = bounds(cx, "left-panel-resize").center();
+    drag(cx, handle, point(px(1280.), handle.y));
+    let stored = view.read_with(cx, |v, _| (v.left_panel_width(), v.right_panel_width()));
+    cx.simulate_resize(gpui::size(px(1000.), px(700.)));
+    cx.run_until_parked();
+    let right = bounds(cx, "right-panel");
+    assert!(right.right() <= px(1000.), "{right:?}");
+    assert!(bounds(cx, "centre-slot").size.width >= px(360.) - px(0.5));
+    assert!(bounds(cx, "left-panel").size.width >= px(180.));
+    assert!(right.size.width >= px(280.));
+    // What the user chose is kept: a wide window gives it back.
+    assert_eq!(
+        view.read_with(cx, |v, _| (v.left_panel_width(), v.right_panel_width())),
+        stored
+    );
+    cx.simulate_resize(gpui::size(px(1280.), px(800.)));
+    cx.run_until_parked();
+    assert_eq!(bounds(cx, "left-panel").size.width, stored.0);
+    assert_eq!(bounds(cx, "right-panel").size.width, stored.1);
 }
 
 #[gpui::test]
@@ -597,6 +621,43 @@ fn the_staging_form_is_inside_the_right_panel(cx: &mut TestAppContext) {
     assert!(form.left() >= panel.left() && form.right() <= panel.right());
     assert!(form.top() >= panel.top() && form.bottom() <= panel.bottom());
     assert!(form.size.height > px(200.), "{form:?}");
+}
+
+/// Whether the last frame painted a quad of `colour` inside `selector`, with this alpha.
+fn quad_with_alpha(
+    cx: &mut VisualTestContext,
+    selector: &'static str,
+    colour: u32,
+    alpha: f32,
+) -> bool {
+    let region = bounds(cx, selector);
+    let colour = Hsla::from(rgb(colour));
+    cx.update(|window, _| {
+        let region = region.scale(window.scale_factor());
+        window.painted_quads().iter().any(|quad| {
+            let Some(fill) = quad.background.as_solid() else {
+                return false;
+            };
+            (fill.h - colour.h).abs() < 0.001
+                && (fill.s - colour.s).abs() < 0.001
+                && (fill.l - colour.l).abs() < 0.001
+                && (fill.a - alpha).abs() < 0.01
+                && quad.bounds.origin.x >= region.origin.x
+                && quad.bounds.right() <= region.right()
+                && quad.bounds.origin.y >= region.origin.y
+                && quad.bounds.bottom() <= region.bottom()
+        })
+    })
+}
+
+#[gpui::test]
+fn the_staging_form_is_painted_dimmed_and_a_working_part_is_not(cx: &mut TestAppContext) {
+    let (_, cx) = open(cx, StartState::Welcome);
+    // The disabled Commit button: the chip colour at the disabled opacity.
+    assert!(quad_with_alpha(cx, "staging-form", 0x2c313a, 0.42));
+    assert!(!quad_with_alpha(cx, "staging-form", 0x2c313a, 1.0));
+    // The Open repository button is the accent colour at full strength.
+    assert!(quad_with_alpha(cx, "open-repository", 0x35d39a, 1.0));
 }
 
 // ---- the folder picker --------------------------------------------------------------------------

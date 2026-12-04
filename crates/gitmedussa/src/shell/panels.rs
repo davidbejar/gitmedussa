@@ -33,6 +33,14 @@ pub fn clamp_right(desired: f32, total: f32, left: f32) -> f32 {
     clamp(desired, RIGHT_MIN, RIGHT_MAX, total - left - CENTRE_MIN)
 }
 
+/// The widths to draw for the stored `left` and `right` widths in a row `total` wide: unchanged
+/// when the centre keeps [`CENTRE_MIN`], otherwise the right panel gives way first, down to
+/// [`RIGHT_MIN`], then the left panel down to [`LEFT_MIN`]. The stored widths are the user's
+/// choice and stay as they are, so a window made wide again gets them back.
+pub fn fit_to_window(left: f32, right: f32, total: f32) -> (f32, f32) {
+    (left, right)
+}
+
 /// `desired` between `min` and the smaller of `max` and `room`, the minimum winning.
 fn clamp(desired: f32, min: f32, max: f32, room: f32) -> f32 {
     desired.min(max.min(room)).max(min)
@@ -117,6 +125,38 @@ mod tests {
     fn a_row_too_narrow_for_everything_keeps_the_minimums() {
         assert_eq!(clamp_left(5000., 500., RIGHT_DEFAULT), LEFT_MIN);
         assert_eq!(clamp_right(5000., 500., LEFT_DEFAULT), RIGHT_MIN);
+    }
+
+    #[test]
+    fn widths_that_leave_the_centre_its_minimum_are_drawn_as_they_are() {
+        assert_eq!(fit_to_window(240., 380., 1280.), (240., 380.));
+        assert_eq!(fit_to_window(240., 380., 980.), (240., 380.));
+    }
+
+    #[test]
+    fn a_narrow_window_takes_from_the_right_panel_first() {
+        // 240 + 380 + 360 = 980; 900 leaves 80 to take.
+        assert_eq!(fit_to_window(240., 380., 900.), (240., 300.));
+        assert_eq!(fit_to_window(240., 380., 860.), (240., 280.));
+    }
+
+    #[test]
+    fn then_it_takes_from_the_left_panel() {
+        // 480 + 440 + 360 = 1280; in 1000 the right gives 160 down to 280, the left gives 120.
+        assert_eq!(fit_to_window(480., 440., 1000.), (360., 280.));
+    }
+
+    #[test]
+    fn a_window_too_narrow_for_everything_keeps_the_minimums() {
+        assert_eq!(fit_to_window(240., 380., 500.), (LEFT_MIN, RIGHT_MIN));
+    }
+
+    #[test]
+    fn fitting_never_widens_a_panel() {
+        for total in [400., 700., 1000., 1400., 3000.] {
+            let (left, right) = fit_to_window(300., 350., total);
+            assert!(left <= 300. && right <= 350., "{total}: {left} {right}");
+        }
     }
 
     #[test]
