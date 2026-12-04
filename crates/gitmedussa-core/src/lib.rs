@@ -1,5 +1,11 @@
 //! gitMedussa core. It has no UI dependency; the Git engine and the commit graph will live here.
 
+#![warn(missing_docs)]
+
+pub mod oid;
+
+pub use oid::{Hex, ObjectId, ParseObjectIdError};
+
 /// The product name as shown to people. Note the double s.
 pub const PRODUCT_NAME: &str = "gitMedussa";
 
