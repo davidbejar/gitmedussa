@@ -1,50 +1,9 @@
-//! The diff does not copy the text. One test only in this binary, so no other test thread
-//! allocates while it counts.
-//!
-//! Counting needs a global allocator, and `GlobalAlloc` is an unsafe trait: test code only, and it
-//! only forwards to the system allocator.
+//! The diff does not copy the text. The allocator (`counting/mod.rs`) counts per thread, so the
+//! test harness and any other test cannot add to the count.
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering};
+mod counting;
 
 use gitmedussa_core::diff::{DiffOptions, FileDiff};
-
-struct Counting;
-
-/// Bytes currently allocated, and the highest value seen since the last reset.
-static LIVE: AtomicUsize = AtomicUsize::new(0);
-static PEAK: AtomicUsize = AtomicUsize::new(0);
-
-fn grew(by: usize) {
-    let now = LIVE.fetch_add(by, Ordering::Relaxed) + by;
-    PEAK.fetch_max(now, Ordering::Relaxed);
-}
-
-// SAFETY: every call is forwarded unchanged to the system allocator, which upholds the
-// `GlobalAlloc` contract; the counters have no effect on the memory handed out.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        grew(layout.size());
-        // SAFETY: same contract as the caller's.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        LIVE.fetch_sub(layout.size(), Ordering::Relaxed);
-        // SAFETY: `ptr` came from `System.alloc` above with this layout.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        LIVE.fetch_sub(layout.size(), Ordering::Relaxed);
-        grew(new_size);
-        // SAFETY: `ptr` came from this allocator with `layout`; same contract as the caller's.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
-
-#[global_allocator]
-static GLOBAL: Counting = Counting;
 
 /// 100,000 lines of `width` padding bytes plus a numbered part, and the same with one line in 50
 /// changed.
@@ -67,11 +26,11 @@ fn files(width: usize) -> (Vec<u8>, Vec<u8>) {
 /// Computes the diff and returns the extra bytes allocated at the peak and the bytes kept.
 fn measure(old: &[u8], new: &[u8]) -> (usize, usize) {
     let input = old.len() + new.len();
-    let before = LIVE.load(Ordering::Relaxed);
-    PEAK.store(before, Ordering::Relaxed);
+    let before = counting::live();
+    counting::reset_peak();
     let diff = FileDiff::compute(Some(old), Some(new), DiffOptions::default()).unwrap();
-    let peak = PEAK.load(Ordering::Relaxed) - before;
-    let kept = LIVE.load(Ordering::Relaxed) - before;
+    let peak = (counting::peak() - before) as usize;
+    let kept = (counting::live() - before) as usize;
     eprintln!(
         "input {input} bytes: peak extra {peak} bytes ({:.1}%), kept {kept} bytes ({:.1}%), \
          {} change blocks, {} unified rows",
