@@ -42,11 +42,11 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `probe:Cargo.toml#[patch.crates-io]`.
 - **T5. `test-support` is a dev-dependency only.** Reason: it must not reach the release graph.
   Proof: `probe:Cargo.toml#features = ["test-support"]`, `probe:NOTES.md#Toolkit`.
-- **T6. Do not use Zed's `ui`/`editor` crates, and do not add `gpui-component` on your own.**
+- **T6. Do not use Zed's `ui`/`editor` crates, and do not add `gpui-component`.**
   Reason: Zed's crates need Zed's theme and settings globals (`probe:NOTES.md#What was used`).
-  Whether to adopt `gpui-component` is the maintainer's open decision
-  (`repo:docs/architecture/decisions.md#settled by the trial in iteration 0`); these rules cover
-  plain `gpui` only.
+  The maintainer decided on 2026-12-04 that UI parts are built by us on plain `gpui`
+  (`repo:docs/architecture/decisions.md#UI parts are built by us on Zed's GPUI`); these rules cover
+  plain `gpui` only. Reading Zed's `ui` crate to learn how a part works (L10, L11) is fine.
 
 ## 2. Start-up and windows
 
@@ -68,6 +68,24 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `gpui:src/geometry.rs#pub fn centered(display_id`.
 - **S6. Release builds on Windows need `windows_subsystem = "windows"`** or a console window opens.
   Proof: `probe:src/main.rs#windows_subsystem`.
+- **S7. Start background work before GPUI starts with a plain `std::thread`, and hand its result over
+  through a channel.** `main` runs before `Application::run`, which blocks until the app ends, and the
+  `run` closure is `'static + FnOnce` and need not be `Send`, so the receiving end can be moved into
+  it. The API also offers `Application::background_executor()` and `foreground_executor()` before
+  `run`; nobody here has run work on them that early, so do not rely on them. The probe did its
+  blocking load in `main`, before `run`. Proof: `gpui:src/app.rs#pub fn run<F>(self, on_finish_launching: F)`,
+  `gpui:src/app.rs#blocks for the lifetime of the app`, `gpui:src/app.rs#pub fn background_executor(&self) -> BackgroundExecutor`,
+  `probe:src/main.rs#Snapshot::load(&args.snapshot)`.
+- **S8. A view created later takes what the early work produced without waiting; the first frame
+  cannot wait for a task.** The `open_window` build closure and the first draw run inside
+  `open_window` (S3), before any foreground task can run: what the constructor takes from a channel
+  with a non-blocking read is in the first frame, anything else costs at least one more frame (the
+  probe's streamed first rows came after a first frame with zero rows). Shared state can be an entity
+  made in the `run` closure before any window exists (`cx.new` is on `App`); one `cx.spawn` task
+  drains the channel into it (A11) and the view `cx.observe`s it (E5). Never read a channel in
+  `render` (R1). Each part is read in the source; the whole was not run. Proof:
+  `gpui:src/app.rs#allow a window to draw at least once before returning`, `probe:NOTES.md#after a first frame with zero`,
+  `gpui:src/gpui.rs#fn new<T: 'static>(&mut self, build_entity`, `gpui:src/app/context.rs#pub fn observe<W>(`.
 
 ## 3. Entities, contexts, ownership
 
@@ -151,8 +169,67 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   offset on `handle.0.borrow().base_handle` with `set_offset(point(px(0.), px(-y)))` (offsets are
   negative). Proof: `gpui:src/elements/uniform_list.rs#pub fn scroll_to_item(&self, ix: usize`,
   `gpui:src/elements/div.rs#pub fn set_offset(&self, position`, `probe:src/app.rs#.track_scroll(&self.graph_scroll)`.
-- **L7. There is no scrollbar element in `gpui`.** Draw your own if needed. Proof:
+- **L7. There is no scrollbar element in `gpui`.** Draw your own if needed (L9 to L12). Proof:
   `probe:NOTES.md#What a real application would have to build itself`.
+- **L8. The row closure runs more than once per frame, and not only for the visible range.**
+  `uniform_list` calls it for one item (index 0, or `with_width_from_item`) to measure, in
+  `request_layout` and again in `prepaint`, then for the visible range. It must accept any
+  one-item range and stay cheap, and a buffer it fills (L4) is refilled by every call, so the last
+  call is the one that counts. The measured item gives the height of every row and, with L13, the
+  content width. Proof: `gpui:src/elements/uniform_list.rs#let item_size = self.measure_item(None, window, cx);`,
+  `gpui:src/elements/uniform_list.rs#let longest_item_size = self.measure_item(None, window, cx);`,
+  `gpui:src/elements/uniform_list.rs#(self.render_items)(item_ix..item_ix + 1`.
+- **L9. Scroll state is read from the handle, and until the list has prepainted it is last
+  frame's.** On `handle.0.borrow().base_handle`: `offset()` (zero or negative), `max_offset()` (content
+  minus viewport, never negative) and `bounds()` (the viewport). The list writes them in `prepaint`
+  and clamps the offset to `-max_offset..0` on both axes every frame; before the first prepaint
+  `max_offset` and `bounds` are zero. In `render` you read last frame's values; a canvas that comes
+  after the list in the same parent should see this frame's in its own prepaint (tree order; Zed's
+  scrollbar reads them there; not run by us). `set_offset` stores its value unclamped and does not
+  notify: call `cx.notify()` after it (the wheel handler notifies by itself). Proof:
+  `gpui:src/elements/div.rs#scroll_handle_state.max_offset = scroll_max;`,
+  `gpui:src/elements/div.rs#scroll_offset.y = scroll_offset.y.clamp(-scroll_max.y, px(0.));`,
+  `gpui:src/elements/div.rs#cx.notify(current_view);`, `zed:crates/ui/src/components/scrollbar.rs#offset: scroll_handle.offset(),`.
+- **L10. A hand-built scrollbar is one `canvas` after the list; thumb and drag come from L9's
+  numbers.** Thumb length is `track * viewport / (viewport + max_offset.y)` with a minimum; thumb top is
+  `(track - thumb) * -offset.y / max_offset.y`. While dragging, each move sets `offset.y` to
+  `-max_offset.y * (pointer - track top - grab) / (track - thumb)`, with the pointer term clamped to the
+  track, then notifies; `grab` is where inside the thumb the press landed. At 100,000 rows the thumb
+  sits at its minimum length, so map to pixels, not to row numbers. Zed's `ui` crate has this
+  (`compute_click_offset`): read it, do not depend on it (T6). The formulas are our reading of that
+  function, not run. Proof: `zed:crates/ui/src/components/scrollbar.rs#fn compute_click_offset`,
+  `gpui:src/elements/uniform_list.rs#pub struct UniformListScrollHandle`.
+- **L11. A drag keeps its listener for the whole drag, listens in the capture phase, and ends on any
+  mouse up.** Listeners registered in paint last one frame and see every mouse event of their type in
+  both phases (P11). Zed's scrollbar switches to `DispatchPhase::Capture` while dragging and calls
+  `cx.stop_propagation()` so the rows underneath do not react. Move events keep coming when the pointer
+  leaves the window with the button held: on Windows the backend calls `SetCapture` on button down
+  and `ReleaseCapture` on button up; macOS handles `mouseDragged:` (that the OS keeps delivering
+  them was not read). `window.capture_pointer(hitbox.id)` exists, routes moves and the mouse up to
+  that hitbox and releases itself on mouse up, but nothing in the checkout uses it: E. Proof:
+  `zed:crates/ui/src/components/scrollbar.rs#capture_phase = DispatchPhase::Capture;`,
+  `windows:src/events.rs#unsafe { SetCapture(handle) };`, `macos:src/window.rs#sel!(mouseDragged:)`,
+  `gpui:src/window.rs#pub fn capture_pointer`.
+- **L12. `uniform_list` has no autoscroll while dragging; build it from frames.** `request_autoscroll`
+  is consumed only by `List`, and moves stop arriving when the pointer rests outside the list, so a move
+  handler alone cannot keep scrolling. Our plan, not run: each move during the drag stores a speed
+  from how far the pointer is above or below the viewport; while the speed is not zero `render`
+  adds `speed * elapsed` (from `Instant`, not a fixed step) to the offset (L9) and calls
+  `window.request_animation_frame()` (A7); mouse up sets the speed to zero, so idle stays idle. Proof:
+  `gpui:src/window.rs#pub fn request_autoscroll`, `gpui:src/elements/list.rs#window.take_autoscroll();`,
+  `gpui:src/window.rs#pub fn request_animation_frame`.
+- **L13. Horizontal scroll next to a `uniform_list` uses `Unconstrained`, and the content width is
+  the width of one measured item.** `.with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)`
+  turns x scrolling on. The content is as wide as the item picked by `with_width_from_item` (default 0;
+  L8), and a row is offered only the list width plus the current x offset, so give rows an explicit
+  width (`.w(px(content))`) rather than relying on stretching. The x offset is clamped to
+  `-max_offset.x..0` and reset to 0 when the content fits. Anything outside the list, such as a column
+  header, must be shifted by `offset().x` in `render`, which is last frame's value (L9), so at the end
+  stops it may lag the rows by one frame (read, not run). Neither the probe nor any test I found
+  exercises this. Proof: `gpui:src/elements/uniform_list.rs#pub fn with_horizontal_sizing_behavior`,
+  `gpui:src/elements/uniform_list.rs#padded_bounds.size.width.max(longest_item_size.width)`,
+  `gpui:src/elements/uniform_list.rs#padded_bounds.size.width + scroll_offset.x.abs()`,
+  `gpui:src/elements/uniform_list.rs#shared_scroll_offset.borrow_mut().x = Pixels::ZERO;`.
 
 ## 6. Custom painting (the commit graph is painted, not built from elements)
 
@@ -181,6 +258,56 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   did not change frame times; preliminary and noisy runs, not repeated with the final harness); do
   not optimise the painting before profiling the row layout. Proof:
   `probe:NOTES.md#The lanes are not the cost`.
+- **P9. Layout and quads are snapped to whole device pixels; paths are not.** Layout rounds authored
+  lengths and then every element's edges in device space (ties toward zero), and a list row's
+  fractional offset is snapped too, so the `Bounds` a `canvas` gets start and end on whole device
+  pixels. `paint_quad` then rounds each of its four edges again, one by one: the device width is
+  `round(right) - round(left)`, a fill thinner than one device pixel can round to nothing, and only
+  border and underline widths have a one-pixel minimum. `paint_path` has no snapping step, so
+  curves are anti-aliased wherever they fall. Traced by reading, never seen on a screen. Proof:
+  `gpui:src/taffy.rs#Post-layout edge snapping`, `gpui:src/taffy.rs#absolute_outer_origin.map(round_half_toward_zero)`,
+  `gpui:src/window.rs#let snapped_offset = self.pixel_snap_point(self.element_offset());`,
+  `gpui:src/window.rs#fn snap_bounds`, `gpui:src/util.rs#pub(crate) fn round_stroke_to_device_pixel`,
+  `gpui:src/scene.rs#let mut tiles = path.bin(scale_factor);`.
+- **P10. For crisp one- and two-pixel lines, do the geometry in whole device pixels.** With
+  `s = window.scale_factor()`, write every lane x, line width and row edge as `px(n as f32 / s)` for a whole
+  `n`. Such an edge rounds back to exactly `n`, so a line of `m` device pixels is `m` wide wherever it
+  stands (the formulas, computed by hand in f32 for scales 1, 1.25, 1.5, 1.75, 2, 2.25 and 3 over 5,000
+  positions, and no case failed). Logical widths do not hold: a 1 px fill came out 1 or 2 device
+  pixels wide at 1.25, 1.5 and 1.75, and a 2 px fill 2 or 3 at 1.25, always 3 at 1.5, 3 or 4 at 1.75;
+  only scales 1 and 2 give a constant width. So lanes of one graph can differ at Windows scales. Authored
+  lengths are rounded to device pixels before layout, so read back the row height the list measured
+  (L8). Rows meet without gaps when the row height is a whole number of device pixels, because every row
+  edge is then moved by the same rounding; at a scroll fraction of exactly half a device pixel f32
+  noise could still split two shared edges by one pixel (not excluded). Cheap guard: paint each row's
+  fill and lane lines one device pixel (`1/s`) longer at the bottom; the next row paints over it. At
+  scale 2 the probe's 2 px lane quads were sharp in a screenshot; no fractional scale was ever looked
+  at. Proof: `gpui:src/util.rs#pub(crate) fn round_to_device_pixel`, `gpui:src/window.rs#pub fn scale_factor(&self) -> f32`,
+  `gpui:src/taffy.rs#round_to_device_pixel(size.width.0, scale_factor)`,
+  `probe:NOTES.md#the 2 px vertical lanes drawn as quads`.
+- **P11. Hit-test a painted cell with one hitbox for the cell, then work out the rest inside it.**
+  In the `canvas` prepaint closure call `window.insert_hitbox(bounds, HitboxBehavior::Normal)` and return
+  it; paint gets it back. Mouse listeners are registered in paint with `window.on_mouse_event(move |ev: &MouseDownEvent, phase, window, cx| ..)`,
+  are dropped after one frame, and are called for every event of that type in both phases, so test
+  `phase == DispatchPhase::Bubble && hitbox.is_hovered(window)` first, as `div` does. Find which lane, node or
+  chip was hit with a pure function of `ev.position - bounds.origin` and the layout data the painting
+  used (X7): a hit test walks every hitbox of the frame, so do not insert one per lane or chip. The
+  hitbox is clipped by the content mask in force (the list's). If a whole row reacts, put `on_click` or
+  `on_mouse_down` on the row `div` (R2) and use the canvas only for the position. Proof:
+  `gpui:src/window.rs#pub fn insert_hitbox`, `gpui:src/window.rs#pub fn on_mouse_event<Event: MouseEvent>`,
+  `gpui:src/elements/div.rs#&& hitbox.is_hovered(window)`, `gpui:src/window.rs#for hitbox in self.hitboxes.iter().rev()`,
+  `gpui:src/window.rs#let bounds = hitbox.bounds.intersect(&hitbox.content_mask.bounds);`.
+- **P12. Hover and cursor of a painted cell are yours to wire.** `hitbox.is_hovered(window)` in paint is
+  this frame's answer (the hit test is redone after every prepaint, so rows moving under a still pointer
+  update), but it is false while the last input was the keyboard and when an `.occlude()` hitbox is in
+  front. Nothing redraws when hover changes: keep the hovered cell in the view, set it from a
+  `MouseMoveEvent` listener through a `WeakEntity` (E7), and `cx.notify(view_id)` only when it
+  changed (E4); `div` does the same with `window.current_view()`, which you take in paint. Cursor:
+  `window.set_cursor_style(CursorStyle::PointingHand, &hitbox)` in paint; the last request whose hitbox is
+  hovered wins. Proof: `gpui:src/window.rs#self.mouse_hit_test = self.next_frame.hit_test(self.mouse_position);`,
+  `gpui:src/window.rs#if window.last_input_was_keyboard() {`, `gpui:src/elements/div.rs#hover_state.borrow_mut().element = hovered;`,
+  `gpui:src/window.rs#pub fn set_cursor_style(&mut self, style: CursorStyle, hitbox: &Hitbox)`,
+  `gpui:src/window.rs#pub fn current_view(&self) -> EntityId`, `gpui:src/platform.rs#PointingHand`.
 
 ## 7. Styling, fonts, icons
 
@@ -261,6 +388,19 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   it). It shows after 500 ms by default (`tooltip_show_delay(d)` changes it), so a test must
   advance the clock (X6). Not used by the probe. Proof: `gpui:src/elements/div.rs#fn tooltip(mut self, build_tooltip`,
   `gpui:src/elements/div.rs#const DEFAULT_TOOLTIP_SHOW_DELAY: Duration = Duration::from_millis(500)`.
+- **M10. Resizable columns and panels: widths live in the view, one drag payload per handle.**
+  Extends M5. Keep each width in a field. The handle is a thin `.id(..)` element with
+  `.cursor_col_resize()` and `.on_drag(Handle::Graph, |_, _, _, cx| cx.new(|_| gpui::EmptyView))`; the
+  parent has `.on_drag_move(cx.listener(|this, ev: &DragMoveEvent<Handle>, ..| ..))`, called for every
+  mouse move of that drag type, inside the parent or not. Compute the new width from the pointer
+  (`ev.event.position.x - ev.bounds.left()`, as the probe does), not from summed deltas, clamp it to a
+  minimum, a maximum and what the neighbours need, then `cx.notify()`; `ev.drag(cx)` tells which handle
+  when the payload is an enum. The dragged panel is `flex_none()` with a fixed width, the one that gives
+  way is `flex_1().min_w_0()` (R6). A column header sitting above a horizontally scrolled list follows
+  L13. The probe has a headless test that drags a divider; saving widths between launches and
+  double-click to reset were not tried. Proof: `gpui:src/elements/div.rs#Useful for implementing draggable`,
+  `gpui:src/elements/div.rs#pub fn drag<'b>(&self, cx: &'b App) -> &'b T`,
+  `probe:src/app.rs#on_drag_move(`, `probe:tests/interactions.rs#fn dragging_the_divider_resizes_the_graph_column`.
 
 ## 10. Async work, threads, timers, frames
 
@@ -275,7 +415,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 - **A3. Background work: start a thread (or `cx.background_spawn(async move {..})`) and send results
   back through a channel that a foreground task drains.** The probe streams 100,000 rows as batches
   over `futures::channel::mpsc`; it sends counts, not row data, and the view reads rows lazily.
-  `background_spawn` exists but the probe did not use it. Proof: `probe:src/app.rs#futures::channel::mpsc::unbounded`,
+  `background_spawn` exists but the probe did not use it. Details and limits: A10 to A12. Proof: `probe:src/app.rs#futures::channel::mpsc::unbounded`,
   `gpui:src/app.rs#fn background_spawn<R>`.
 - **A4. A `Task` that is dropped is cancelled.** Keep it in a field or call `.detach()`;
   `Task<Result<..>>` has `detach_and_log_err(cx)`. Proof: `scheduler:src/executor.rs#If you drop a task it will be cancelled`,
@@ -302,6 +442,42 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 - **A9. An unfocused window is capped at about 30 fps** by `WindowOptions::inactive_frame_interval`;
   set it to `None` for benchmark runs. Proof: `gpui:src/platform.rs#pub inactive_frame_interval`,
   `probe:src/main.rs#inactive_frame_interval = None`.
+- **A10. Blocking work never runs on the foreground. A short one-shot job goes to the background
+  executor; a long blocking read gets a thread of its own.** `cx.background_executor().spawn(async move { .. })`
+  runs a `Send + 'static` future "to completion on a background thread" (macOS: a Grand Central
+  Dispatch global queue; Windows: the system thread pool) and returns a `Task<R>` that a foreground
+  `cx.spawn` task awaits before it updates the entity. The source says nothing about how long a job may
+  block a pool thread, so the long read of a `git` pipe uses what the probe used: a named `std::thread`
+  that sends batches over a channel (A3). With `panic = "abort"` a panic on any thread ends the
+  app, so that thread returns errors as values and sends them as a message. Proof:
+  `gpui:src/executor.rs#Enqueues the given future to be run to completion on a background thread.`,
+  `zed:crates/gpui_apple/src/dispatcher.rs#DispatchQueue::global_queue`, `windows:src/dispatcher.rs#TrySubmitThreadpoolCallback`,
+  `probe:src/app.rs#.name("row-stream".into())`, `repo:Cargo.toml#panic = "abort"`.
+- **A11. Send batches, not items; the foreground task appends a batch and notifies once.** A channel
+  of batches (the probe: `futures::channel::mpsc::unbounded`, `unbounded_send` from the thread, `rx.next().await`
+  in a `cx.spawn` task, `futures = "0.3"` in its manifest; the product has no `futures` dependency yet)
+  is the model: the first batch at once so first rows can be drawn, the rest every few milliseconds. An
+  unbounded channel has no back pressure, so batch size and interval are the throttle (the probe sent
+  1,000 rows every 10 ms during scrolling and kept 94.3 % of frames within 1.5 refresh intervals against 95.5 %
+  for plain scrolling; preliminary, loaded machine). `notify` does not draw: it marks the view and the
+  window dirty, repeated notifies of one entity inside one effect cycle are deduplicated, and the window
+  is drawn when the platform asks for a frame, once per request. Many batches between two frames cost
+  as many appends and one draw. Which channel crate the product uses is an open point for the
+  loading package. Proof: `probe:src/app.rs#futures::channel::mpsc::unbounded::<u32>()`,
+  `probe:src/app.rs#while let Some(n) = rx.next().await`, `probe:Cargo.toml#futures = "0.3"`,
+  `gpui:src/app.rs#if !self.pending_notifications.insert(*emitter)`,
+  `gpui:src/window.rs#let should_draw = invalidator.is_dirty() || force_render;`,
+  `probe:NOTES.md#| scroll-stream | 254 |`.
+- **A12. Handle the view or the window being gone, and tell the producer to stop.** `WeakEntity::update`
+  returns `Err` ("entity released") once the entity is gone, and `update` through a window handle
+  returns `Err` ("window not found") for a closed window: leave the drain loop on `Err` (E7) and never
+  `unwrap` these. Leaving drops the receiver, so the producer's next send fails and it should stop and
+  kill its child process (the probe's thread returns when `unbounded_send` fails); a producer that waits
+  long for output also checks a shared cancel flag (our suggestion). The window-taking `AsyncApp`
+  methods return `Err` once the app is quitting; `AsyncApp::update_entity` does not check. Proof:
+  `gpui:src/app/entity_map.rs#let entity = self.upgrade().context("entity released")?;`,
+  `gpui:src/app.rs#result.context("window not found")`, `gpui:src/app/async_context.rs#bail!("app is quitting");`,
+  `probe:src/app.rs#if tx.unbounded_send(n).is_err() || go_rx.recv().is_err() {`.
 
 ## 11. Text input (GPUI has none)
 
@@ -411,3 +587,43 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 - **X7. Pure logic (graph layout, parsing, git output) is tested without GPUI at all;** only code that
   needs elements, focus or input goes through `TestAppContext`. Keep views thin so most code is the first kind. Proof: the probe's data layer is its own crate,
   `probe:Cargo.toml#probe-core`.
+- **X8. Scale factor and the folder picker are testable; painted pixels are not.** The test window
+  starts at scale 2.0 and `cx.simulate_scale_factor_change(1.5)` (on `VisualTestContext`) changes it and
+  keeps the logical bounds, so test the pure geometry (P10) at 1, 1.25, 1.5, 1.75 and 2. No test API
+  reads back painted quads or paths; what a line looks like on a screen is looked at by a person.
+  The picker is O2. Proof: `gpui:src/platform/test/window.rs#scale_factor: 2.0,`,
+  `gpui:src/app/test_context.rs#pub fn simulate_scale_factor_change`.
+
+## 16. Operating-system dialogs and menus
+
+- **O1. The folder picker is `cx.prompt_for_paths(PathPromptOptions { files: false, directories: true,
+  multiple: false, prompt: None })`, which returns at once with a oneshot receiver.** Await it in a
+  `cx.spawn` task. The value is `Result<Result<Option<Vec<PathBuf>>>, Canceled>`: the outer error is a
+  dropped sender, the inner error a platform failure, `None` the user cancelling, `Some(paths)` the
+  choice. Handle all four and never `unwrap`. macOS shows an `NSOpenPanel` with `canChooseDirectories`;
+  Windows an `IFileOpenDialog` with `FOS_PICKFOLDERS` when `directories` is set, and it cannot mix files
+  and folders. The result is a folder, not yet a repository: ask the Git layer. Modal behaviour and
+  where the dialog opens were not read. Proof: `gpui:src/app.rs#pub fn prompt_for_paths(`,
+  `gpui:src/platform.rs#pub struct PathPromptOptions`, `macos:src/platform.rs#panel.setCanChooseDirectories(options.directories);`,
+  `windows:src/platform.rs#dialog_options |= FOS_PICKFOLDERS;`.
+- **O2. Test the picker without a dialog.** After the code asked, `cx.did_prompt_for_paths()` is true;
+  `cx.simulate_path_prompt_response(|options| Some(vec![path]))` answers it (`None` is cancel; more
+  than one path for a non-multiple prompt panics), then `cx.run_until_parked()` lets the awaiting task
+  run (X6). Proof: `gpui:src/app/test_context.rs#pub fn simulate_path_prompt_response`,
+  `gpui:src/app/test_context.rs#async fn test_simulate_path_prompt_response`.
+- **O3. macOS menu bar: `cx.set_menus([Menu::new("gitMedussa").items([MenuItem::action("Open...", Open), ..])])`.**
+  Each `Menu` is a top-level menu; items are `MenuItem::action`, `separator()`, `submenu(..)`,
+  `os_action(.., OsAction::Copy)`; `.checked(b)` and `.disabled(b)` are plain flags, so call `set_menus`
+  again when they change (the example does). A menu named "Window" becomes the system window menu. A
+  chosen item runs `cx.dispatch_action`: through the active window's focus tree, or, with no active
+  window, straight to the global handlers registered with `cx.on_action(|a: &A, cx| ..)` (the
+  example's Quit; they run at the end of the bubble phase). Bind keys before
+  `set_menus`, which passes the keymap to the backend (how it shows shortcuts was not read). Proof:
+  `gpui:src/app.rs#pub fn set_menus(`, `macos:src/platform.rs#fn create_menu_bar`, `macos:src/platform.rs#if menu_config.name == "Window"`,
+  `gpui:src/platform/app_menu.rs#cx.dispatch_action(action)`, `gpui:examples/set_menus.rs#set_app_menus(cx);`.
+- **O4. On Windows `set_menus` draws no menu bar.** The Windows backend stores the list and returns it
+  from `cx.get_menus()`; no code in `gpui_windows` builds a native menu, and the menu-action callback
+  is called only for jump-list (dock) entries. A menu bar on Windows is ours to draw with elements,
+  from the same action list, so keep the menu data in one place both backends read. Nothing here was run
+  on Windows. Proof: `windows:src/platform.rs#*self.inner.state.menus.borrow_mut() = menus.into_iter().map(|menu| menu.owned()).collect();`,
+  `windows:src/platform.rs#fn handle_dock_action_event`, `gpui:src/app.rs#pub fn get_menus(&self)`.

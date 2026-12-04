@@ -32,21 +32,21 @@ Design decisions are in [docs/design/decisions.md](../design/decisions.md).
 | Agent tooling | Anthropic's rust-analyzer plugin; a copy of the Zed team's GPUI test skill in this repository's skills folder, if its licence allows; a project GPUI rules skill of our own, each rule checked against GPUI's source. Rust workflow commands are not added to CLAUDE.md: they belong in subagent briefs and CI. | 2026-12-03 |
 | Benchmark results | Results are recorded in the repository under `docs/benchmarks/`, one folder per iteration attempt, with an index in its README. See [docs/benchmarks/README.md](../benchmarks/README.md). | 2026-12-03 |
 | Parallel work | Parallel subagents work in separate git worktrees under `.worktrees/`, each with its own build folder, at most two builds at once. See [parallel-work.md](../development/parallel-work.md). | 2026-12-03 |
+| UI parts | UI parts are built by us on Zed's GPUI. `gpui-component` is not adopted: the trial put it outside all three limits (start-up, idle memory, binary size), see `spikes/trial-gpui-component/NOTES.md`. | 2026-12-04 |
+| GPUI pin | The GPUI pin stays on the Zed commit in use, `7ac54b354902618be46dccf90c06edffdf0b87dd`, the same as the probe. | 2026-12-04 |
+| Milestone 1 never writes into a repository | When the commit-graph file is missing, the history loads slower and the application shows a hint with the Git command that creates it. It does not create the file itself. Measured on the Mac, first commit after about 65 to 95 ms with the file and 520 to 630 ms without it (`spikes/git-cost/README.md`). | 2026-12-04 |
+| When the long-lived `git` process is built | The long-lived `git` process for single-object reads is built in iteration 2, together with its first user (commit details and diffs). Iteration 1 reads the history with one streaming `git` run per load. This refines the "Git read path" row above, which stays as decided. | 2026-12-04 |
+| Test-first exception | Code that GPUI's test platform cannot observe (pixel painting, window size and placement, the program entry point, quit behaviour) may be written without a test. Everything else stays test-first, and each end-of-iteration report lists exactly which code used this exception. This is a standing exception to test-driven development, approved by the maintainer; it is also in `CLAUDE.md`. | 2026-12-04 |
 
 ## Open
 
 Waiting for the maintainer's confirmation:
 
-- The component library (`gpui-component`): adopt it or build our own parts. The trial evidence is
-  in `spikes/trial-gpui-component/NOTES.md`.
 - The crate layout (`gitmedussa-core`, `gitmedussa`): proposed and in use.
 - The macOS bundle identifier `io.github.davidbejar.gitmedussa` and the minimum macOS 12.0:
   proposed and in use.
 - Windows installer technology: Inno Setup 6, chosen by package d and in use, awaiting the
   maintainer's confirmation.
-- The GPUI pin, Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd` (the same as the probe): in
-  use, pending the component-library decision, which it follows from. The component library
-  `gpui-component` is not a dependency.
 - `panic = "abort"` in the release profile: in use, and a panic in our own background code ends
   the app.
 - The minimum Git version, to be proposed in iteration 1.

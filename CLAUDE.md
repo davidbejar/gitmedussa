@@ -92,6 +92,10 @@ every Claude Code session here.
   code is still test-driven, each probe has one interface behaviour written test-first, and the
   rest may be untested. Any other exception to test-driven development needs the maintainer's
   explicit approval, asked for beforehand.
+- **Approved standing exception for code the test platform cannot observe (2026-12-04).** Code
+  that GPUI's test platform cannot observe may be written without a test: pixel painting, window
+  size and placement, the program entry point, and quit behaviour. Everything else stays
+  test-first. Each end-of-iteration report lists exactly which code used this exception.
 
 ## Process order
 

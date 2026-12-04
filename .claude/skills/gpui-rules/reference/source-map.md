@@ -43,6 +43,11 @@ ideas, not files: the examples are Apache-2.0 (see I1).
 | lists | `gpui:src/elements/uniform_list.rs`, `gpui:src/elements/list.rs` |
 | painting | `gpui:src/elements/canvas.rs`, `gpui:src/path_builder.rs`, `gpui:src/window.rs` (`paint_quad`, `paint_path`, `with_content_mask`), `gpui:src/scene.rs` |
 | floating layers | `gpui:src/elements/deferred.rs`, `gpui:src/elements/anchored.rs` |
+| pixel snapping | the comment block "Pixel snapping" in `gpui:src/taffy.rs`, `layout_bounds` and `snap_bounds` in `gpui:src/window.rs`, the rounding helpers in `gpui:src/util.rs` |
+| hit-testing, hover, cursor, pointer capture | `Hitbox`, `insert_hitbox`, `on_mouse_event`, `set_cursor_style`, `dispatch_mouse_event` in `gpui:src/window.rs`; `paint_mouse_listeners` in `gpui:src/elements/div.rs` |
+| scrolling and scroll handles | `ScrollHandle` and `clamp_scroll_position` in `gpui:src/elements/div.rs`, `UniformListScrollHandle` in `gpui:src/elements/uniform_list.rs`; Zed's own scrollbar at `zed:crates/ui/src/components/scrollbar.rs` (read, do not depend on it) |
+| background executor per platform | `crates/gpui_apple/src/dispatcher.rs`, `crates/gpui_windows/src/dispatcher.rs` |
+| folder picker, application menus | `prompt_for_paths` and `set_menus` in `gpui:src/app.rs`, `gpui:src/platform/app_menu.rs`, `prompt_for_paths` and `set_menus` in `macos:src/platform.rs` and `windows:src/platform.rs`, `gpui:examples/set_menus.rs` |
 | text | `gpui:src/text_system.rs`, `gpui:src/elements/text.rs`, `gpui:src/input.rs` |
 | keys and focus | `gpui:src/action.rs`, `gpui:src/keymap/`, `gpui:src/key_dispatch.rs`, `gpui:src/platform/keystroke.rs` |
 | async | `gpui:src/executor.rs`, `scheduler:src/executor.rs` (`Task`) |
