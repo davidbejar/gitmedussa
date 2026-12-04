@@ -1,0 +1,289 @@
+//! Tests run the real `git` on repositories of a few hundred to a few thousand commits.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use gitmedussa_testrepo::{generate, make_small_repo, Error, Options};
+
+/// A folder under the system temp folder, removed when dropped. Only the folder it made.
+struct Temp(PathBuf);
+
+impl Temp {
+    fn new(tag: &str) -> Temp {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let p = std::env::temp_dir().join(format!(
+            "gm-testrepo-{}-{}-{tag}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        Temp(p)
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .expect("run git");
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn count(dir: &Path, args: &[&str]) -> u32 {
+    git(dir, args).trim().parse().expect("a number")
+}
+
+fn lines(dir: &Path, args: &[&str]) -> Vec<String> {
+    git(dir, args).lines().map(str::to_owned).collect()
+}
+
+#[test]
+fn counts_match_git() {
+    let t = Temp::new("counts");
+    let s = make_small_repo(&t.0, 300, 7).unwrap();
+    assert_eq!(s.commits, 300);
+    assert_eq!(count(&t.0, &["rev-list", "--all", "--count"]), 300);
+    assert_eq!(
+        count(&t.0, &["rev-list", "--all", "--merges", "--count"]),
+        s.merges
+    );
+    assert!(s.merges > 0);
+    assert_eq!(git(&t.0, &["rev-parse", "HEAD"]).trim(), s.head);
+    assert_eq!(
+        git(&t.0, &["symbolic-ref", "--short", "HEAD"]).trim(),
+        "main"
+    );
+}
+
+#[test]
+fn history_is_sound_and_working_tree_clean() {
+    let t = Temp::new("sound");
+    make_small_repo(&t.0, 400, 3).unwrap();
+    git(&t.0, &["fsck", "--no-dangling", "--strict"]);
+    assert_eq!(git(&t.0, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn same_seed_same_history_other_seed_other_history() {
+    let a = Temp::new("det-a");
+    let b = Temp::new("det-b");
+    let c = Temp::new("det-c");
+    let sa = make_small_repo(&a.0, 500, 11).unwrap();
+    let sb = make_small_repo(&b.0, 500, 11).unwrap();
+    let sc = make_small_repo(&c.0, 500, 12).unwrap();
+    assert_eq!(sa.head, sb.head);
+    assert_ne!(sa.head, sc.head);
+    let refs = |d: &Path| git(d, &["for-each-ref", "--format=%(refname) %(objectname)"]);
+    assert_eq!(refs(&a.0), refs(&b.0));
+}
+
+#[test]
+fn branches_remotes_and_tags_exist() {
+    let t = Temp::new("refs");
+    let o = Options {
+        commits: 1000,
+        branches: 40,
+        tags: 6,
+        ..Options::default()
+    };
+    let s = generate(&t.0, &o).unwrap();
+    assert_eq!(s.branches, 40);
+    assert_eq!(
+        lines(&t.0, &["for-each-ref", "refs/heads"]).len() as u32,
+        s.branches
+    );
+    assert!(s.remote_branches > 0);
+    assert_eq!(
+        lines(&t.0, &["for-each-ref", "refs/remotes/origin"]).len() as u32,
+        s.remote_branches
+    );
+    assert_eq!(s.tags, 6);
+    let kinds = lines(
+        &t.0,
+        &["for-each-ref", "--format=%(objecttype)", "refs/tags"],
+    );
+    assert_eq!(kinds.len(), 6);
+    assert_eq!(
+        kinds.iter().filter(|k| *k == "tag").count() as u32,
+        s.annotated_tags
+    );
+    assert!(s.annotated_tags > 0 && s.annotated_tags < 6);
+}
+
+#[test]
+fn merges_octopus_and_unmerged_branches() {
+    let t = Temp::new("shape");
+    let o = Options {
+        commits: 2000,
+        branches: 60,
+        tags: 5,
+        ..Options::default()
+    };
+    let s = generate(&t.0, &o).unwrap();
+    assert!(
+        s.merges * 20 > s.commits,
+        "at least 5% merges, got {}",
+        s.merges
+    );
+    assert!(s.octopus_merges >= 1);
+    assert_eq!(
+        count(&t.0, &["rev-list", "--all", "--min-parents=3", "--count"]),
+        s.octopus_merges
+    );
+    assert!(s.unmerged_branches >= 1);
+    let unmerged = lines(
+        &t.0,
+        &["branch", "--no-merged", "main", "--format=%(refname:short)"],
+    );
+    assert_eq!(unmerged.len() as u32, s.unmerged_branches);
+}
+
+#[test]
+fn authors_vary_and_include_non_ascii() {
+    let t = Temp::new("authors");
+    let s = make_small_repo(&t.0, 1000, 5).unwrap();
+    let names: BTreeSet<String> = lines(&t.0, &["log", "--all", "--format=%an"])
+        .into_iter()
+        .collect();
+    assert!(names.len() >= 12, "{} authors", names.len());
+    assert_eq!(names.len() as u32, s.authors);
+    assert!(names.iter().any(|n| !n.is_ascii()));
+}
+
+#[test]
+fn subjects_vary_in_length() {
+    let t = Temp::new("subjects");
+    make_small_repo(&t.0, 1000, 5).unwrap();
+    let lens: Vec<usize> = lines(&t.0, &["log", "--all", "--format=%s"])
+        .iter()
+        .map(|s| s.chars().count())
+        .collect();
+    assert!(lens.iter().min().unwrap() < &15);
+    assert!(lens.iter().max().unwrap() > &80);
+}
+
+#[test]
+fn dates_interleave_and_include_clock_skew() {
+    let t = Temp::new("dates");
+    make_small_repo(&t.0, 2000, 5).unwrap();
+    // `git log` lists parents after children; a parent dated after its child is skew.
+    let rows = lines(&t.0, &["log", "--all", "--format=%ct %P"]);
+    let by_id: Vec<(i64, usize)> = rows
+        .iter()
+        .map(|r| {
+            let mut p = r.split(' ');
+            (p.next().unwrap().parse().unwrap(), p.count())
+        })
+        .collect();
+    assert_eq!(by_id.len(), 2000);
+    let times: Vec<i64> = lines(&t.0, &["log", "--all", "--date-order", "--format=%ct"])
+        .iter()
+        .map(|s| s.parse().unwrap())
+        .collect();
+    assert!(
+        times.windows(2).any(|w| w[0] < w[1]),
+        "some commit is older than its parent"
+    );
+}
+
+#[test]
+fn commit_graph_written_or_not_as_asked() {
+    let with = Temp::new("cg-on");
+    let without = Temp::new("cg-off");
+    let mut o = Options::small(200);
+    let s = generate(&with.0, &o).unwrap();
+    assert!(s.commit_graph && s.commit_graph_time.is_some());
+    git(&with.0, &["commit-graph", "verify"]);
+    assert!(with.0.join(".git/objects/info/commit-graph").exists());
+    o.commit_graph = false;
+    let s = generate(&without.0, &o).unwrap();
+    assert!(!s.commit_graph && s.commit_graph_time.is_none());
+    assert!(!without.0.join(".git/objects/info/commit-graph").exists());
+    assert!(!without.0.join(".git/objects/info/commit-graphs").exists());
+}
+
+#[test]
+fn same_history_with_and_without_commit_graph() {
+    let a = Temp::new("cg-same-a");
+    let b = Temp::new("cg-same-b");
+    let mut o = Options::small(200);
+    let sa = generate(&a.0, &o).unwrap();
+    o.commit_graph = false;
+    let sb = generate(&b.0, &o).unwrap();
+    assert_eq!(sa.head, sb.head);
+}
+
+#[test]
+fn refuses_a_folder_that_is_not_empty() {
+    let t = Temp::new("busy");
+    std::fs::create_dir_all(&t.0).unwrap();
+    let keep = t.0.join("keep.txt");
+    std::fs::write(&keep, "mine").unwrap();
+    let err = make_small_repo(&t.0, 50, 1).unwrap_err();
+    assert!(matches!(err, Error::NotEmpty(_)), "{err}");
+    assert_eq!(std::fs::read_to_string(&keep).unwrap(), "mine");
+    assert_eq!(std::fs::read_dir(&t.0).unwrap().count(), 1);
+}
+
+#[test]
+fn accepts_an_existing_empty_folder_and_a_missing_one() {
+    let t = Temp::new("empty");
+    std::fs::create_dir_all(&t.0).unwrap();
+    make_small_repo(&t.0, 30, 1).unwrap();
+    let u = Temp::new("missing");
+    make_small_repo(&u.0.join("deep/er"), 30, 1).unwrap();
+}
+
+#[test]
+fn tiny_and_degenerate_sizes_work() {
+    for (commits, branches, tags) in [(1, 1, 0), (2, 1, 1), (5, 3, 2), (40, 400, 100)] {
+        let t = Temp::new("tiny");
+        let o = Options {
+            commits,
+            branches,
+            tags,
+            ..Options::default()
+        };
+        let s = generate(&t.0, &o).unwrap();
+        assert_eq!(s.commits, commits);
+        assert_eq!(count(&t.0, &["rev-list", "--all", "--count"]), commits);
+        assert!(s.branches <= branches.max(1));
+        assert!(s.tags <= tags);
+    }
+    let t = Temp::new("zero");
+    let o = Options {
+        commits: 0,
+        ..Options::default()
+    };
+    assert!(matches!(generate(&t.0, &o), Err(Error::BadOptions(_))));
+}
+
+/// The benchmark dataset. Run with:
+/// `cargo test --release -p gitmedussa-testrepo -- --ignored --nocapture full_synthetic_100k`
+#[test]
+#[ignore = "generates 100,000 commits; takes seconds and tens of megabytes"]
+fn full_synthetic_100k() {
+    let t = Temp::new("full");
+    let start = std::time::Instant::now();
+    let s = generate(&t.0, &Options::default()).unwrap();
+    let elapsed = start.elapsed();
+    let size = gitmedussa_testrepo::disk_bytes(&t.0).unwrap();
+    println!("100k: {elapsed:?}, {size} bytes on disk, {s:#?}");
+    assert_eq!(s.commits, 100_000);
+    assert_eq!(count(&t.0, &["rev-list", "--all", "--count"]), 100_000);
+    assert!(s.branches >= 380 && s.branches <= 400);
+}

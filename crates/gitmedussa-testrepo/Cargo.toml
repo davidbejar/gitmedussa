@@ -1,0 +1,19 @@
+[package]
+name = "gitmedussa-testrepo"
+description = "Generator of real Git repositories with deterministic synthetic history, for tests and the speed benchmark. Not shipped."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "gitmedussa_testrepo"
+path = "src/lib.rs"
+
+[[bin]]
+name = "gitmedussa-testrepo"
+path = "src/main.rs"
+
+# No dependencies on purpose: a small SplitMix64 generator, `std::process` for Git, and the
+# standard library for everything else.
+[dependencies]
