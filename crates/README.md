@@ -100,6 +100,17 @@ reach it, and `finish()` after the last byte. `GIT_FLUSH=0` (`.env("GIT_FLUSH", 
 write in blocks instead of flushing after every commit; the `git-cost` spike measured with it.
 `log.mailmap` is off, so `%an`/`%ae` are the recorded names and `%aN`/`%aE` the mailmapped ones.
 
+- **Cancelling.** After `cancel()` a read returns end of file, which looks like the end of the
+  output, and `finish()` returns `GitFailed` (no exit code on macOS, code 1 on Windows). The loader
+  records that it cancelled, ignores a half-read last record, and sends no `Failed` for its own
+  cancel. Drop the `GitCancel` with the load: a kept one keeps the finished process's handle and
+  job open.
+- **Names from the repository.** A ref name or path that came from the repository or the user
+  goes after `--end-of-options` (revisions, Git 2.24 and newer) or `--` (paths), so a name such
+  as `--output=x` is never read as an option. Iteration 1's commands use fixed arguments only.
+- **No signature formats.** `%G?`, `%GS` and the other `%G` placeholders, `--show-signature` and
+  `for-each-ref`'s `%(signature)` start `gpg.program` whatever `log.showSignature` says.
+
 **Tests.** Integration tests in `gitmedussa-core/tests/git_*.rs` use the real `git` in temporary
 repositories and a fake `git` (`tests/support/fake_git.rs`, built as the example `fake-git`, standard
 library only so it also runs on Windows) for the cases real Git cannot produce on demand.

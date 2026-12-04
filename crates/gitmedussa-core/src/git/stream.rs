@@ -158,8 +158,9 @@ impl GitStream {
 
     /// Ends the run: closes our end of stdout, waits for `git` to exit and reaps it, and reports
     /// how it ended. `Ok` for exit code 0; otherwise [`Error::GitFailed`] with the exit code
-    /// (`None` when it was killed by a signal, after [`GitCancel::cancel`] for example) and a
-    /// short excerpt of stderr.
+    /// (`None` on macOS when it was killed by a signal, after [`GitCancel::cancel`] for example;
+    /// on Windows a cancelled run exits with code 1) and a short excerpt of stderr. A cancel
+    /// cannot be told from a failure by the error alone: the caller that cancelled knows it did.
     pub fn finish(mut self) -> Result<()> {
         self.finished = true;
         drop(self.stdout.take());
