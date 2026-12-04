@@ -12,6 +12,23 @@ frozen reference code outside the workspace.
   core crate. For now it opens one window, with the native title bar, that shows the product name.
   Closing the last window quits the application on both systems.
 
+## Shared types
+
+The packages of iteration 1 pass these types between each other; they live in `gitmedussa-core`
+(no UI dependency, no third-party crate) and each has rustdoc saying who produces and who reads
+it. Names are re-exported at the crate root.
+
+| Type | What it is | Size |
+|---|---|---|
+| `ObjectId` | 20-byte SHA-1 object id, `Copy`. `from_hex` / `from_hex_bytes` (any case), `to_hex()` and `short_hex(len)` into a stack `Hex` (no allocation; short length clamped to 7..=40). A 64-digit SHA-256 id fails with `ParseObjectIdError::Sha256Unsupported`: SHA-256 repositories are a documented limit. | 20 bytes |
+| `CommitView<'a>` | One commit as the loader parses it, **borrowed**: id, `parents: &[ObjectId]`, author name and email, author time (seconds) and UTC offset (minutes), subject. Never stored: the loader's string arena holds the compact form. | 96 bytes, on the stack only |
+| `GitRef`, `RefKind` | A label: kind (`Head` for a detached HEAD, `LocalBranch`, `RemoteBranch`, `Tag`, `Stash`), short name, target commit (a tag's peeled commit), `is_checked_out` for the branch HEAD is on. `RefKind` sorts in display order. | owned, a few hundred per repository |
+| `Edge`, `EdgeKind`, `GraphRow<'a>`, `RowWindow` | The row geometry the layout emits and the view paints: node lane, colour index, merge flag and edges `Through` / `ToNode` / `FromNode`, each with explicit from and to lanes (`u16`, at most `MAX_LANE`) and a colour index the view reduces modulo its palette. `RowWindow` is the reusable buffer for the visible rows. | `Edge` 6 bytes; `RowWindow` 8 bytes per row plus 6 per edge |
+| `GraphLayout` | The incremental layout trait: `push_commit(id, parents)` in display order (children before parents, while commits still stream in), `fill_window(range, &mut RowWindow)`. Rows never change once emitted. | none |
+| `LoadEvent` | Loader to view, `Send`: `CommitsAppended { first_row, count }` (a notification; the commits are read from the loader's store), `RefsKnown`, `Finished { total }`, `Failed(Error)`. | small |
+| `Error`, `UnsupportedReason` | What the user must be told: Git not found, Git too old, not a repository, Git failed, unsupported repository. `Display` is plain English. | |
+| `GitVersion` | Parsed `git --version` (Apple and Windows suffixes dropped), ordered by major, minor, patch. | 12 bytes |
+
 ## Build, test and run
 
 Run these from the repository root. You need the Rust toolchain pinned in

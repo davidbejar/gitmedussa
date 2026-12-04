@@ -86,12 +86,13 @@ impl ObjectId {
             return Err(ParseObjectIdError::BadLength(text.len()));
         }
         let mut bytes = [0u8; OBJECT_ID_LEN];
-        for (i, pair) in text.chunks_exact(2).enumerate() {
-            let high = digit(pair[0]).ok_or(ParseObjectIdError::BadDigit { position: 2 * i })?;
-            let low = digit(pair[1]).ok_or(ParseObjectIdError::BadDigit {
+        for (i, out) in bytes.iter_mut().enumerate() {
+            let high =
+                digit(text[2 * i]).ok_or(ParseObjectIdError::BadDigit { position: 2 * i })?;
+            let low = digit(text[2 * i + 1]).ok_or(ParseObjectIdError::BadDigit {
                 position: 2 * i + 1,
             })?;
-            bytes[i] = (high << 4) | low;
+            *out = (high << 4) | low;
         }
         Ok(ObjectId(bytes))
     }
