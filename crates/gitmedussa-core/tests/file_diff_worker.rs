@@ -808,3 +808,34 @@ fn a_burst_of_file_requests_over_small_healthy_reads_starts_no_new_cat_file() {
         "no healthy read was killed and restarted"
     );
 }
+
+#[test]
+fn closing_stops_a_hung_file_read_and_every_thread_ends() {
+    let f = fake("fd-drop-hang", "cat-hang-once");
+    let (tx, _details) = mpsc::channel();
+    let (ftx, files) = mpsc::channel::<FileEvent>();
+    let (program, root) = (f.program.clone(), f.r.root.clone());
+    let worker = DetailsWorker::with_file_sink(
+        move || Git::at(&program).unwrap().open(&root),
+        move |event| tx.send(event).is_ok(),
+        move |event| ftx.send(event).is_ok(),
+    );
+    worker.request_file(binary_request(&f.r));
+    wait_for_file(&f.heartbeat());
+    let start = std::time::Instant::now();
+    drop(worker);
+    assert!(start.elapsed() < Duration::from_millis(50));
+    let deadline = std::time::Instant::now() + WAIT;
+    loop {
+        match files.recv_timeout(Duration::from_millis(50)) {
+            Err(RecvTimeoutError::Disconnected) => break,
+            Ok(event) => panic!("nothing is sent after closing: {event:?}"),
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the file thread did not end"
+        );
+    }
+    assert!(heartbeat_stops(&f.heartbeat()), "no git is left");
+}
