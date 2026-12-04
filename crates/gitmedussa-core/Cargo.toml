@@ -8,6 +8,9 @@ publish.workspace = true
 
 [dependencies]
 
+[dev-dependencies]
+gitmedussa-testrepo = { path = "../gitmedussa-testrepo" }
+
 # A stand-in `git` for the Git engine's tests (missing, too old, garbage, failing, flooding stderr,
 # never exiting, a wrapper with a grandchild). It is an example, not a binary, so that it never
 # ships and `cargo run` in the workspace still has one program to run; `cargo test` builds
@@ -15,4 +18,11 @@ publish.workspace = true
 [[example]]
 name = "fake-git"
 path = "tests/support/fake_git.rs"
+test = false
+
+# A stand-in `git` for the commit loader's tests: real Git for everything except what a test
+# scripts (a log that dies, hangs or is cut short; a failing `rev-parse` or `for-each-ref`).
+[[example]]
+name = "fake-log-git"
+path = "tests/support/fake_log_git.rs"
 test = false
