@@ -6,11 +6,12 @@ use super::geometry::{Item, ListMap, ROW_H};
 use super::rowtext::{RowText, TextCache};
 use super::session::{LoadStatus, Session};
 use crate::theme;
-use gitmedussa_core::{CommitGraph, CommitRows, RowIndex};
+use gitmedussa_core::{CommitGraph, CommitRows, RowIndex, RowWindow};
 use gpui::{
     div, prelude::*, px, uniform_list, AnyElement, Context, EventEmitter, FontWeight, Render,
     SharedString, Task, UniformListScrollHandle, Window,
 };
+use std::cell::{Ref, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
 use std::task::Poll;
@@ -20,6 +21,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// load starts: the owner of the status bar reads the view's counters and status.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GraphEvent;
+
+/// The rows of lane geometry the last frame was painted from: one reused buffer, refilled for
+/// the visible range every frame.
+#[derive(Debug, Default)]
+pub struct PaintedRows {
+    /// The row of the commit list that is the first row of `window`.
+    pub first: RowIndex,
+    /// The geometry of the visible commit rows.
+    pub window: RowWindow,
+}
 
 /// The commit graph view.
 pub struct GraphView {
@@ -31,6 +42,8 @@ pub struct GraphView {
     texts: TextCache,
     /// The graph column width the user chose by dragging; `None` until then.
     graph_width: Option<f32>,
+    /// What the row canvases paint from; see [`PaintedRows`].
+    painted: Rc<RefCell<PaintedRows>>,
 }
 
 impl EventEmitter<GraphEvent> for GraphView {}
@@ -44,6 +57,7 @@ impl GraphView {
             scroll: UniformListScrollHandle::new(),
             texts: TextCache::default(),
             graph_width: None,
+            painted: Rc::default(),
         }
     }
 
@@ -128,6 +142,12 @@ impl GraphView {
             .as_ref()
             .and_then(|s| s.info())
             .is_some_and(|info| info.work_tree.is_some())
+    }
+
+    /// The lane geometry the last frame was painted from, for checking it (`check_window`) in
+    /// tests and for debugging.
+    pub fn painted_rows(&self) -> Ref<'_, PaintedRows> {
+        self.painted.borrow()
     }
 
     fn list_map(&self) -> ListMap {

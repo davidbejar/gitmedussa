@@ -12,5 +12,5 @@ mod view;
 mod wiring;
 
 pub use session::{LoadStatus, Session};
-pub use view::{GraphEvent, GraphView};
+pub use view::{GraphEvent, GraphView, PaintedRows};
 pub use wiring::{open_main_window_with_loader, real_loader, StartLoad};

@@ -89,3 +89,27 @@ pub fn whole_load(total: u32, per_batch: u32, work_tree: bool) -> Vec<LoadEvent<
 pub fn leak(text: String) -> &'static str {
     Box::leak(text.into_boxed_str())
 }
+
+/// A history given as a table: `parents[k]` are the parents (by commit number) of commit `k`;
+/// commits are listed newest first and every parent must have a larger number than its child.
+/// All commits go in one batch.
+pub fn history_from(parents: &[&[u32]], work_tree: bool) -> Vec<LoadEvent<CommitBatch>> {
+    let mut builder = CommitBatchBuilder::new();
+    for (k, ps) in parents.iter().enumerate() {
+        let ids: Vec<ObjectId> = ps.iter().map(|&p| oid(p)).collect();
+        let subject = format!("Commit number {k}");
+        builder.push(CommitView {
+            id: oid(k as u32),
+            parents: &ids,
+            author_name: "Ada Lovelace",
+            author_email: "ada@example.org",
+            author_time: 1_700_000_000 - k as i64 * 3600,
+            author_utc_offset_minutes: 0,
+            subject: &subject,
+        });
+    }
+    vec![
+        LoadEvent::Opened(info(work_tree, CommitGraph::Single)),
+        LoadEvent::Commits(builder.take_batch()),
+    ]
+}
