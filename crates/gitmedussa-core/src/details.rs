@@ -1,14 +1,87 @@
 //! The details worker: one background thread per open repository that answers "what is in this
 //! commit" for the commit details panel.
 //!
-//! (Documentation follows with the implementation.)
+//! # What it does
+//!
+//! [`DetailsWorker::request`] asks for the details of one commit. The worker answers with up to
+//! three replies, each in a [`DetailsEvent`] tagged with the request's [`Generation`]:
+//!
+//! 1. [`DetailsReply::Commit`]: the commit object, parsed ([`CommitObject`]): the whole message
+//!    and the committer, which the commit store does not hold. Read through the long-lived
+//!    `git cat-file` ([`ObjectReader`]): well under a millisecond once it runs.
+//! 2. [`DetailsReply::Files`]: the changed files (phase one of [`ChangedFilesRun`]), line counts
+//!    still pending, with the index of the tree view already built ([`FileListing`]).
+//! 3. [`DetailsReply::FilesFinal`]: the same files with their line counts; or
+//!    [`DetailsReply::CountsFailed`] when the counts will not come, or
+//!    [`DetailsReply::FilesFailed`] when there is no list at all.
+//!
+//! A merge commit is compared with its first parent and a root commit with the empty tree: the
+//! caller passes `first_parent`, the worker never looks at the commit's other parents.
+//!
+//! # Supersession: the generation rule
+//!
+//! Every request gets the next generation number. A newer request **supersedes** the current
+//! one:
+//!
+//! - an older request that has not started is dropped (the slot holds one request, the newest);
+//! - the running changed-files run is cancelled through its [`ChangesCancel`], which kills the
+//!   `git diff-tree` processes; the cancellation is swallowed ([`Error::Cancelled`] is never
+//!   delivered);
+//! - a small object read is allowed to finish (cancelling it would kill the `cat-file` process,
+//!   and restarting it costs 14 to 46 ms), but its reply is not sent when a newer request has
+//!   come by then. A reply that still slips out in the instant between the check and the send is
+//!   stale, and the receiver drops it by its generation.
+//!
+//! The object is read and sent **before** the two `git diff-tree` processes are started, so a key
+//! held down through commits starts a run only for the commit it rests on, not for every commit
+//! it passes.
+//!
+//! Whoever holds the generation (the panel) accepts only the latest. [`DetailsWorker::supersede`]
+//! cancels without a new request (nothing is selected any more).
+//!
+//! # Threads and shutdown
+//!
+//! - **Lazy.** No thread, no `git` process and no repository handle exist until the first
+//!   request: opening a repository costs nothing here. The thread opens the repository itself
+//!   (`open` is called on it), so the caller needs no `Repository` on the UI thread.
+//! - **One thread owns the [`ObjectReader`]** (it is `Send`, not `Sync`) and makes every request.
+//!   The only things other threads touch are the cancel handles and the mutex of the inbox.
+//! - **The sink.** Replies go to a closure, like the commit loader's events; the application
+//!   puts them on a channel that a foreground task drains. The worker never touches the UI. A
+//!   sink that returns `false` (the receiver is gone) ends the worker.
+//! - **Closing.** Dropping the [`DetailsWorker`] only sets a flag, cancels what runs and wakes
+//!   the thread: it never waits. The thread then drops its reader (which closes its `cat-file`
+//!   processes and may take up to 200 ms) and, last, the sink: a receiver whose channel
+//!   disconnects knows that the thread and its processes are gone.
+//!
+//! # Recent results
+//!
+//! The worker keeps the last few finished answers (see [`CACHE_MAX_ENTRIES`] and
+//! [`CACHE_MAX_BYTES`]) so that going back and forth between a few commits, or stepping
+//! down and up with the keys, answers at once without running `git` again: one cached answer
+//! is the commit and the final list, delivered as two replies. Only complete, successful answers
+//! are kept; a commit's answer never changes, so the cache never needs invalidating. It lives
+//! on the worker thread and goes with it.
+//!
+//! # For the next package: file contents
+//!
+//! The pipeline package adds requests that read file contents through the same reader (the
+//! blobs named by [`ChangedFile::old_blob`](crate::ChangedFile::old_blob) and `new_blob`). The
+//! place for it: add a variant to the private `Job` enum, a [`DetailsRequest`]-like type and
+//! reply variant here, and handle the job in `Worker::run`, where the generation rule above
+//! (`Shared::is_current`) already applies to every job. [`DetailsReply`] is the only enum the
+//! receiver matches on.
 
-use std::sync::Arc;
+use std::collections::VecDeque;
+use std::io::Read;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
-use crate::commit_object::CommitObject;
+use crate::changes::{ChangedFilesRun, ChangesCancel};
+use crate::commit_object::{CommitObject, MAX_COMMIT_READ};
 use crate::error::{Error, Result};
 use crate::file_list::FileListing;
 use crate::git::Repository;
+use crate::git::{ObjectCancel, ObjectKind, ObjectReader};
 use crate::oid::ObjectId;
 
 /// Tells replies of different requests apart. It grows with every request; a reply whose
@@ -49,42 +122,517 @@ pub struct DetailsEvent {
     pub reply: DetailsReply,
 }
 
-/// The handle of the details worker.
+/// How many finished answers the worker keeps for going back to a commit.
+pub const CACHE_MAX_ENTRIES: usize = 8;
+
+/// The most heap bytes the kept answers may hold together (their paths, file records, line
+/// counts, tree index and message text). An answer larger than half of it is not kept.
+pub const CACHE_MAX_BYTES: usize = 2 * 1024 * 1024;
+
+/// What the worker can be asked to do. The extension point for the pipeline package.
+#[derive(Clone, Copy, Debug)]
+enum Job {
+    /// The details of a commit.
+    Details(DetailsRequest),
+}
+
+/// Where a request is handed from the UI thread to the worker thread.
+struct Inbox {
+    /// The generation of the latest request.
+    latest: Generation,
+    /// The latest request, if the worker has not taken it yet.
+    pending: Option<(Generation, Job)>,
+    /// The handle is gone: the thread ends.
+    shutdown: bool,
+    /// Stops the changed-files run in progress.
+    run_cancel: Option<ChangesCancel>,
+    /// Stops an object read in progress; used on shutdown only.
+    object_cancel: Option<ObjectCancel>,
+}
+
+struct Shared {
+    inbox: Mutex<Inbox>,
+    wake: Condvar,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, Inbox> {
+        self.inbox.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// True while `generation` is the latest request and the worker has not been shut down.
+    fn is_current(&self, generation: Generation) -> bool {
+        let inbox = self.lock();
+        inbox.latest == generation && !inbox.shutdown
+    }
+}
+
+type Opener = Box<dyn FnMut() -> Result<Repository> + Send>;
+type Sink = Box<dyn FnMut(DetailsEvent) -> bool + Send>;
+
+/// What the thread is started with, until it is started.
+struct Launch {
+    open: Opener,
+    sink: Sink,
+}
+
+/// The handle of the details worker. See the module documentation.
 pub struct DetailsWorker {
-    _shared: Arc<()>,
+    shared: Arc<Shared>,
+    launch: Mutex<Option<Launch>>,
 }
 
 impl DetailsWorker {
-    /// A worker that opens its repository with `open` on its own thread and sends every reply to
-    /// `sink`. Starts nothing.
+    /// A worker that opens its repository with `open` on its own thread (called again by the next
+    /// request if it failed) and sends every reply to `sink`, which returns `false` when nobody
+    /// listens any more. Starts nothing: the thread starts with the first request.
     pub fn new(
         open: impl FnMut() -> Result<Repository> + Send + 'static,
         sink: impl FnMut(DetailsEvent) -> bool + Send + 'static,
     ) -> DetailsWorker {
-        let _ = (open, sink);
         DetailsWorker {
-            _shared: Arc::new(()),
+            shared: Arc::new(Shared {
+                inbox: Mutex::new(Inbox {
+                    latest: 0,
+                    pending: None,
+                    shutdown: false,
+                    run_cancel: None,
+                    object_cancel: None,
+                }),
+                wake: Condvar::new(),
+            }),
+            launch: Mutex::new(Some(Launch {
+                open: Box::new(open),
+                sink: Box::new(sink),
+            })),
         }
     }
 
-    /// Asks for the details of a commit.
+    /// Asks for the details of a commit; returns its generation. Supersedes the request before
+    /// (see the module documentation). Returns at once.
     pub fn request(&self, request: DetailsRequest) -> Generation {
-        let _ = request;
-        0
+        let (generation, cancel) = {
+            let mut inbox = self.shared.lock();
+            inbox.latest += 1;
+            let generation = inbox.latest;
+            inbox.pending = Some((generation, Job::Details(request)));
+            (generation, inbox.run_cancel.take())
+        };
+        self.start_thread();
+        self.shared.wake.notify_one();
+        if let Some(cancel) = cancel {
+            cancel.cancel();
+        }
+        generation
     }
 
-    /// Supersedes the current request without a new one.
+    /// Supersedes the current request without making a new one (nothing is selected any more):
+    /// the work in progress is stopped and none of it is delivered. Returns the new generation.
     pub fn supersede(&self) -> Generation {
-        0
+        let (generation, cancel) = {
+            let mut inbox = self.shared.lock();
+            inbox.latest += 1;
+            inbox.pending = None;
+            (inbox.latest, inbox.run_cancel.take())
+        };
+        if let Some(cancel) = cancel {
+            cancel.cancel();
+        }
+        generation
     }
 
-    /// The generation of the latest request.
+    /// The generation of the latest request (0 before the first).
     pub fn generation(&self) -> Generation {
-        0
+        self.shared.lock().latest
     }
 
-    /// True once the thread has been started.
+    /// True once the thread has been started (by the first request).
     pub fn is_started(&self) -> bool {
-        false
+        self.launch
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_none()
+    }
+
+    fn start_thread(&self) {
+        let mut launch = self.launch.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(Launch { open, sink }) = launch.take() else {
+            return;
+        };
+        let shared = Arc::clone(&self.shared);
+        let spawned = std::thread::Builder::new()
+            .name("commit-details".into())
+            .spawn(move || serve(shared, open, sink));
+        if let Err(error) = spawned {
+            // The closures went with the failed spawn; nothing can be reported through them.
+            // The panel shows nothing for this request, which is the quiet failure.
+            let _ = error;
+        }
+    }
+}
+
+impl Drop for DetailsWorker {
+    /// Tells the thread to end and stops what it is doing. Never waits.
+    fn drop(&mut self) {
+        let (run, object) = {
+            let mut inbox = self.shared.lock();
+            inbox.shutdown = true;
+            inbox.pending = None;
+            (inbox.run_cancel.take(), inbox.object_cancel.take())
+        };
+        self.shared.wake.notify_all();
+        if let Some(run) = run {
+            run.cancel();
+        }
+        if let Some(object) = object {
+            object.cancel();
+        }
+    }
+}
+
+/// The thread: waits for requests and serves them until it is shut down or the sink refuses.
+fn serve(shared: Arc<Shared>, open: Opener, sink: Sink) {
+    let mut worker = Worker {
+        shared,
+        open,
+        repo: None,
+        reader: None,
+        sink,
+        alive: true,
+        cache: Cache::default(),
+    };
+    while worker.alive {
+        let next = {
+            let mut inbox = worker.shared.lock();
+            loop {
+                if inbox.shutdown {
+                    break None;
+                }
+                if let Some(next) = inbox.pending.take() {
+                    break Some(next);
+                }
+                inbox = worker
+                    .shared
+                    .wake
+                    .wait(inbox)
+                    .unwrap_or_else(|e| e.into_inner());
+            }
+        };
+        let Some((generation, job)) = next else {
+            break;
+        };
+        worker.run(generation, job);
+    }
+    // The reader goes first (its `git` processes are closed and, if need be, killed), the sink
+    // last: a receiver that sees the channel close knows that nothing of this worker runs.
+    let Worker { reader, sink, .. } = worker;
+    drop(reader);
+    drop(sink);
+}
+
+struct Worker {
+    shared: Arc<Shared>,
+    open: Opener,
+    repo: Option<Repository>,
+    reader: Option<ObjectReader>,
+    sink: Sink,
+    /// False once the sink refused an event.
+    alive: bool,
+    cache: Cache,
+}
+
+impl Worker {
+    fn run(&mut self, generation: Generation, job: Job) {
+        if !self.shared.is_current(generation) {
+            return;
+        }
+        match job {
+            Job::Details(request) => self.details(generation, request),
+        }
+    }
+
+    fn send(&mut self, generation: Generation, reply: DetailsReply) {
+        if !(self.sink)(DetailsEvent { generation, reply }) {
+            self.alive = false;
+        }
+    }
+
+    /// Opens the repository, once it opens, and starts the reader.
+    fn repository(&mut self) -> Result<Repository> {
+        if let Some(repo) = &self.repo {
+            return Ok(repo.clone());
+        }
+        let repo = (self.open)()?;
+        let reader = ObjectReader::new(&repo);
+        self.shared.lock().object_cancel = Some(reader.canceller());
+        self.reader = Some(reader);
+        self.repo = Some(repo.clone());
+        Ok(repo)
+    }
+
+    fn details(&mut self, generation: Generation, request: DetailsRequest) {
+        if let Some((commit, listing)) = self.cache.get(&request) {
+            self.send(generation, DetailsReply::Commit(Ok(commit)));
+            if self.shared.is_current(generation) {
+                self.send(generation, DetailsReply::FilesFinal(listing));
+            }
+            return;
+        }
+        let repo = match self.repository() {
+            Ok(repo) => repo,
+            Err(error) => {
+                self.fail_both(generation, error);
+                return;
+            }
+        };
+
+        // 1. The commit object, before any `git diff-tree` is started.
+        let commit = match self.reader.as_mut() {
+            Some(reader) => read_commit(reader, request.commit),
+            None => return,
+        };
+        if matches!(commit, Err(Error::Cancelled { .. })) || !self.shared.is_current(generation) {
+            return;
+        }
+        let commit_for_cache = commit.as_ref().ok().cloned();
+        self.send(generation, DetailsReply::Commit(commit));
+        if !self.alive {
+            return;
+        }
+
+        // 2. The changed files.
+        let run = match ChangedFilesRun::start(&repo, request.commit, request.first_parent) {
+            Ok(run) => run,
+            Err(error) => {
+                if self.shared.is_current(generation) {
+                    self.send(generation, DetailsReply::FilesFailed(error));
+                }
+                return;
+            }
+        };
+        {
+            // Registered under the lock that `request` takes: either the request came before
+            // (and this run is not started) or it will find the canceller.
+            let mut inbox = self.shared.lock();
+            if inbox.latest != generation || inbox.shutdown {
+                return; // dropping `run` kills its processes
+            }
+            inbox.run_cancel = Some(run.canceller());
+        }
+        let mut listed: Option<FileListing> = None;
+        let result = {
+            let (shared, sink, alive) = (&self.shared, &mut self.sink, &mut self.alive);
+            run.collect_with(|files| {
+                if shared.is_current(generation) {
+                    let listing = FileListing::new(files);
+                    if !sink(DetailsEvent {
+                        generation,
+                        reply: DetailsReply::Files(listing.clone()),
+                    }) {
+                        *alive = false;
+                    }
+                    listed = Some(listing);
+                }
+            })
+        };
+        self.shared.lock().run_cancel = None;
+        if !self.shared.is_current(generation) {
+            return;
+        }
+        match result {
+            Ok(files) => {
+                let listing = match &listed {
+                    Some(first) => first.with_files(files),
+                    None => FileListing::new(files),
+                };
+                if let Some(commit) = commit_for_cache {
+                    self.cache.put(request, commit, listing.clone());
+                }
+                self.send(generation, DetailsReply::FilesFinal(listing));
+            }
+            // A cancel is the user moving on: nothing to show.
+            Err(Error::Cancelled { .. }) => {}
+            Err(error) if listed.is_some() => {
+                self.send(generation, DetailsReply::CountsFailed(error));
+            }
+            Err(error) => self.send(generation, DetailsReply::FilesFailed(error)),
+        }
+    }
+
+    /// Both parts failed for the same reason (the repository did not open).
+    fn fail_both(&mut self, generation: Generation, error: Error) {
+        if matches!(error, Error::Cancelled { .. }) || !self.shared.is_current(generation) {
+            return;
+        }
+        self.send(generation, DetailsReply::Commit(Err(error.clone())));
+        self.send(generation, DetailsReply::FilesFailed(error));
+    }
+}
+
+/// Reads and parses a commit object, at most [`MAX_COMMIT_READ`] bytes of it.
+fn read_commit(reader: &mut ObjectReader, id: ObjectId) -> Result<CommitObject> {
+    const COMMAND: &str = "git cat-file --batch";
+    let Some(mut stream) = reader.open(id)? else {
+        return Err(Error::malformed_output(
+            COMMAND,
+            format!("the repository has no object {}", id.short_hex(7)),
+        ));
+    };
+    if stream.kind() != ObjectKind::Commit {
+        return Err(Error::malformed_output(
+            COMMAND,
+            format!("{} is a {}, not a commit", id.short_hex(7), stream.kind()),
+        ));
+    }
+    let size = stream.size();
+    let wanted = size.min(MAX_COMMIT_READ);
+    let mut data = Vec::with_capacity(wanted as usize);
+    (&mut stream)
+        .take(wanted)
+        .read_to_end(&mut data)
+        .map_err(
+            |e| match e.get_ref().and_then(|i| i.downcast_ref::<Error>()) {
+                Some(error) => error.clone(),
+                None => Error::git_io(COMMAND, &e),
+            },
+        )?;
+    Ok(CommitObject::parse(&data, size > wanted))
+}
+
+/// One kept answer.
+struct Entry {
+    request: DetailsRequest,
+    commit: CommitObject,
+    listing: FileListing,
+    bytes: usize,
+}
+
+/// The last few finished answers, newest first, bounded by count and by bytes.
+#[derive(Default)]
+struct Cache {
+    entries: VecDeque<Entry>,
+    bytes: usize,
+}
+
+impl Cache {
+    fn get(&mut self, request: &DetailsRequest) -> Option<(CommitObject, FileListing)> {
+        let at = self.entries.iter().position(|e| e.request == *request)?;
+        let entry = self.entries.remove(at)?;
+        let answer = (entry.commit.clone(), entry.listing.clone());
+        self.entries.push_front(entry);
+        Some(answer)
+    }
+
+    fn put(&mut self, request: DetailsRequest, commit: CommitObject, listing: FileListing) {
+        let bytes = commit.heap_bytes() + listing.heap_bytes();
+        if bytes > CACHE_MAX_BYTES / 2 {
+            return;
+        }
+        if let Some(at) = self.entries.iter().position(|e| e.request == request) {
+            if let Some(old) = self.entries.remove(at) {
+                self.bytes -= old.bytes;
+            }
+        }
+        self.entries.push_front(Entry {
+            request,
+            commit,
+            listing,
+            bytes,
+        });
+        self.bytes += bytes;
+        while self.entries.len() > CACHE_MAX_ENTRIES || self.bytes > CACHE_MAX_BYTES {
+            match self.entries.pop_back() {
+                Some(old) => self.bytes -= old.bytes,
+                None => break,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(n: u8) -> DetailsRequest {
+        DetailsRequest {
+            commit: ObjectId::from_bytes([n; 20]),
+            first_parent: None,
+        }
+    }
+
+    fn commit_of(text: &str) -> CommitObject {
+        CommitObject {
+            subject: text.to_string(),
+            ..CommitObject::default()
+        }
+    }
+
+    #[test]
+    fn the_cache_returns_what_was_put_and_nothing_for_another_request() {
+        let mut cache = Cache::default();
+        cache.put(request(1), commit_of("one"), FileListing::default());
+        assert_eq!(cache.get(&request(1)).unwrap().0.subject, "one");
+        assert!(cache.get(&request(2)).is_none());
+    }
+
+    #[test]
+    fn the_cache_keeps_at_most_a_fixed_number_of_answers_and_drops_the_oldest() {
+        let mut cache = Cache::default();
+        for n in 0..(CACHE_MAX_ENTRIES as u8 + 3) {
+            cache.put(request(n), commit_of("x"), FileListing::default());
+        }
+        assert_eq!(cache.entries.len(), CACHE_MAX_ENTRIES);
+        assert!(cache.get(&request(0)).is_none());
+        assert!(cache.get(&request(CACHE_MAX_ENTRIES as u8 + 2)).is_some());
+    }
+
+    #[test]
+    fn using_an_answer_makes_it_the_newest() {
+        let mut cache = Cache::default();
+        for n in 0..CACHE_MAX_ENTRIES as u8 {
+            cache.put(request(n), commit_of("x"), FileListing::default());
+        }
+        assert!(cache.get(&request(0)).is_some()); // the oldest, used again
+        cache.put(request(100), commit_of("x"), FileListing::default());
+        assert!(
+            cache.get(&request(0)).is_some(),
+            "it was used last, so it stays"
+        );
+        assert!(cache.get(&request(1)).is_none(), "the next oldest went");
+    }
+
+    #[test]
+    fn the_cache_is_bounded_by_bytes_not_only_by_count() {
+        let mut cache = Cache::default();
+        let text = "m".repeat(CACHE_MAX_BYTES / 3);
+        for n in 0..5 {
+            cache.put(request(n), commit_of(&text), FileListing::default());
+        }
+        assert!(cache.bytes <= CACHE_MAX_BYTES, "{} bytes", cache.bytes);
+        assert!(cache.entries.len() <= 3);
+        assert_eq!(
+            cache.bytes,
+            cache.entries.iter().map(|e| e.bytes).sum::<usize>()
+        );
+    }
+
+    #[test]
+    fn an_answer_larger_than_half_the_budget_is_not_kept() {
+        let mut cache = Cache::default();
+        let text = "m".repeat(CACHE_MAX_BYTES / 2 + 1);
+        cache.put(request(1), commit_of(&text), FileListing::default());
+        assert!(cache.entries.is_empty());
+        assert_eq!(cache.bytes, 0);
+    }
+
+    #[test]
+    fn putting_the_same_request_again_replaces_it_without_double_counting() {
+        let mut cache = Cache::default();
+        cache.put(request(1), commit_of("first"), FileListing::default());
+        let one = cache.bytes;
+        cache.put(request(1), commit_of("second"), FileListing::default());
+        assert_eq!(cache.entries.len(), 1);
+        assert_eq!(cache.bytes, one + "second".len() - "first".len());
+        assert_eq!(cache.get(&request(1)).unwrap().0.subject, "second");
     }
 }
