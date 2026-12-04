@@ -2,9 +2,15 @@
 //!
 //! See the module documentation of [`crate::details`] for the threads and the generation rule.
 
+use std::io::{self, Read};
+
 use crate::changes::{ChangeStatus, ChangedFile, LineCounts};
-use crate::diff::{FileDiff, Md5Digest};
+use crate::diff::{
+    count_lines, is_binary, md5_of_reader, DiffOptions, FileDiff, Md5Digest, SizeCheck, SizeLimit,
+    BINARY_SNIFF_LEN, MAX_SIDE_BYTES,
+};
 use crate::error::{Error, Result};
+use crate::git::{ObjectKind, ObjectReader};
 use crate::oid::ObjectId;
 
 use super::Generation;
@@ -143,15 +149,269 @@ pub struct FileEvent {
     pub reply: FileReply,
 }
 
+/// The words for errors of the content reads.
+const COMMAND: &str = "git cat-file --batch";
+
 /// The decision from the sizes alone (`None` for an absent side), before any content is read:
-/// `Some` answers the request, `None` means read the contents. Stub.
+/// `Some` answers the request, `None` means read the contents.
+///
+/// In order: a final binary count answers [`DiffOutcome::Binary`] (forced or not, whatever the
+/// size); a side larger than the engine can address ([`MAX_SIDE_BYTES`]) is too large even when
+/// forced; over the byte limit is too large unless forced.
 pub(super) fn decide_from_sizes(
     request: &FileRequest,
     old_size: Option<u64>,
     new_size: Option<u64>,
 ) -> Option<DiffOutcome> {
-    let _ = (request, old_size, new_size);
-    None
+    if request.counts == LineCounts::Binary {
+        return Some(DiffOutcome::Binary { old_size, new_size });
+    }
+    let engine_max = MAX_SIDE_BYTES as u64;
+    let beyond_engine = old_size.unwrap_or(0) > engine_max || new_size.unwrap_or(0) > engine_max;
+    let over_limit = !request.force
+        && matches!(
+            SizeLimit::default().check_sizes(old_size.unwrap_or(0), new_size.unwrap_or(0)),
+            SizeCheck::TooLarge(_)
+        );
+    (beyond_engine || over_limit).then_some(DiffOutcome::TooLarge {
+        old_size,
+        new_size,
+        lines: None,
+        forcible: !beyond_engine,
+    })
+}
+
+/// The answers that need no `git` at all: a submodule entry, and the same blob on both sides.
+pub(super) fn answer_without_git(request: &FileRequest) -> Option<DiffOutcome> {
+    if request.old_mode == MODE_SUBMODULE
+        || request.new_mode == MODE_SUBMODULE
+        || request.counts == LineCounts::Submodule
+    {
+        return Some(DiffOutcome::Submodule {
+            old: request.old_blob,
+            new: request.new_blob,
+        });
+    }
+    match sides(request) {
+        (Some(old), Some(new)) if old == new => {
+            Some(DiffOutcome::Unchanged(UnchangedReason::SameBlob))
+        }
+        _ => None,
+    }
+}
+
+/// The blobs to read. An added file has no old side and a deleted file no new side, whatever the
+/// ids say: the all-zero id is never asked for.
+pub(super) fn sides(request: &FileRequest) -> (Option<ObjectId>, Option<ObjectId>) {
+    let real =
+        |id: Option<ObjectId>, mode: u32| id.filter(|id| mode != 0 && id.as_bytes() != &[0; 20]);
+    let old = match request.status {
+        ChangeStatus::Added => None,
+        _ => real(request.old_blob, request.old_mode),
+    };
+    let new = match request.status {
+        ChangeStatus::Deleted => None,
+        _ => real(request.new_blob, request.new_mode),
+    };
+    (old, new)
+}
+
+/// The two contents of a text diff, read and within the limits: what the compute step takes.
+#[derive(Debug)]
+pub(super) struct ComputeJob {
+    pub(super) old: Option<Vec<u8>>,
+    pub(super) new: Option<Vec<u8>>,
+    pub(super) ignore_whitespace: bool,
+}
+
+/// What loading a file ended with.
+#[derive(Debug)]
+pub(super) enum Loaded {
+    /// The answer, without a diff to compute.
+    Done(DiffOutcome),
+    /// Both contents are read: compute the diff.
+    Compute(ComputeJob),
+}
+
+/// Loads a file through `reader`, cheapest step first (see [`decide_from_sizes`]): the sizes from
+/// the object headers, then the contents. `current` is asked between the steps: `None` when it
+/// says no or a read was cancelled (nothing is to be sent).
+pub(super) fn load(
+    reader: &mut ObjectReader,
+    request: &FileRequest,
+    current: &dyn Fn() -> bool,
+) -> Option<Loaded> {
+    match load_inner(reader, request, current) {
+        Ok(loaded) => loaded,
+        Err(Error::Cancelled { .. }) => None,
+        Err(error) => Some(Loaded::Done(DiffOutcome::Failed(error))),
+    }
+}
+
+fn load_inner(
+    reader: &mut ObjectReader,
+    request: &FileRequest,
+    current: &dyn Fn() -> bool,
+) -> Result<Option<Loaded>> {
+    let (old, new) = sides(request);
+    let mut sizes = [None, None];
+    for (slot, id) in sizes.iter_mut().zip([old, new]) {
+        let Some(id) = id else { continue };
+        if !current() {
+            return Ok(None);
+        }
+        let Some(info) = reader.info(id)? else {
+            return Ok(Some(Loaded::Done(DiffOutcome::Missing)));
+        };
+        if info.kind != ObjectKind::Blob {
+            return Err(not_a_blob(id, info.kind));
+        }
+        *slot = Some(info.size);
+    }
+    let [old_size, new_size] = sizes;
+    if let Some(outcome) = decide_from_sizes(request, old_size, new_size) {
+        return Ok(Some(Loaded::Done(outcome)));
+    }
+    let sniff = request.counts == LineCounts::Pending;
+    let mut contents = [None, None];
+    for (slot, (id, size)) in contents.iter_mut().zip([(old, old_size), (new, new_size)]) {
+        let (Some(id), Some(size)) = (id, size) else {
+            continue;
+        };
+        if !current() {
+            return Ok(None);
+        }
+        match read_side(reader, id, size, sniff)? {
+            Side::Missing => return Ok(Some(Loaded::Done(DiffOutcome::Missing))),
+            Side::Binary => {
+                return Ok(Some(Loaded::Done(DiffOutcome::Binary {
+                    old_size,
+                    new_size,
+                })))
+            }
+            Side::Data(data) => *slot = Some(data),
+        }
+    }
+    let [old_data, new_data] = contents;
+    if !request.force {
+        let lines =
+            old_data.as_deref().map_or(0, count_lines) + new_data.as_deref().map_or(0, count_lines);
+        if SizeLimit::default().check_lines(lines, 0) != SizeCheck::Fits {
+            return Ok(Some(Loaded::Done(DiffOutcome::TooLarge {
+                old_size,
+                new_size,
+                lines: Some(lines),
+                forcible: true,
+            })));
+        }
+    }
+    Ok(Some(Loaded::Compute(ComputeJob {
+        old: old_data,
+        new: new_data,
+        ignore_whitespace: request.ignore_whitespace,
+    })))
+}
+
+fn not_a_blob(id: ObjectId, kind: ObjectKind) -> Error {
+    Error::malformed_output(
+        COMMAND,
+        format!("{} is a {kind}, not a blob", id.short_hex(7)),
+    )
+}
+
+/// One side read.
+enum Side {
+    Missing,
+    Binary,
+    Data(Vec<u8>),
+}
+
+/// Reads one blob of `size` bytes; with `sniff`, its first [`BINARY_SNIFF_LEN`] bytes are looked
+/// at first and a binary blob is not read further.
+fn read_side(reader: &mut ObjectReader, id: ObjectId, size: u64, sniff: bool) -> Result<Side> {
+    let Some(mut stream) = reader.open(id)? else {
+        return Ok(Side::Missing);
+    };
+    if stream.kind() != ObjectKind::Blob {
+        return Err(not_a_blob(id, stream.kind()));
+    }
+    let size = stream.size().max(size);
+    let mut data = Vec::new();
+    data.try_reserve_exact(size as usize).map_err(|_| {
+        Error::git_io(
+            COMMAND,
+            &io::Error::new(
+                io::ErrorKind::OutOfMemory,
+                "the file does not fit in memory",
+            ),
+        )
+    })?;
+    if sniff {
+        (&mut stream)
+            .take(BINARY_SNIFF_LEN as u64)
+            .read_to_end(&mut data)
+            .map_err(engine_error)?;
+        if is_binary(&data) {
+            return Ok(Side::Binary);
+        }
+    }
+    stream.read_to_end(&mut data).map_err(engine_error)?;
+    Ok(Side::Data(data))
+}
+
+/// The engine's [`Error`] inside an I/O error of an object stream, or a plain I/O error as one.
+fn engine_error(e: io::Error) -> Error {
+    match e.get_ref().and_then(|i| i.downcast_ref::<Error>()) {
+        Some(error) => error.clone(),
+        None => Error::git_io(COMMAND, &e),
+    }
+}
+
+/// Computes the diff of a loaded file. Runs on the compute thread.
+pub(super) fn compute(job: ComputeJob) -> DiffOutcome {
+    let ComputeJob {
+        old,
+        new,
+        ignore_whitespace,
+    } = job;
+    let options = DiffOptions {
+        ignore_whitespace,
+        ..DiffOptions::default()
+    };
+    let diff = match FileDiff::compute(old.as_deref(), new.as_deref(), options) {
+        Ok(diff) => diff,
+        Err(_) => {
+            // Ruled out by the size check before the read; kept as an answer, not a panic.
+            let size = |side: &Option<Vec<u8>>| side.as_ref().map(|d| d.len() as u64);
+            return DiffOutcome::TooLarge {
+                old_size: size(&old),
+                new_size: size(&new),
+                lines: None,
+                forcible: false,
+            };
+        }
+    };
+    if ignore_whitespace && diff.is_unchanged() && old != new {
+        return DiffOutcome::Unchanged(UnchangedReason::Whitespace);
+    }
+    DiffOutcome::Text(Box::new(TextDiff {
+        diff,
+        old: old.unwrap_or_default(),
+        new: new.unwrap_or_default(),
+    }))
+}
+
+/// The MD5 of a blob, streamed: one chunk in memory at a time. `None` when cancelled.
+pub(super) fn md5(reader: &mut ObjectReader, blob: ObjectId) -> Option<Result<Option<Md5Digest>>> {
+    let result = match reader.open(blob) {
+        Ok(None) => Ok(None),
+        Ok(Some(stream)) => md5_of_reader(stream).map(Some).map_err(engine_error),
+        Err(error) => Err(error),
+    };
+    match result {
+        Err(Error::Cancelled { .. }) => None,
+        other => Some(other),
+    }
 }
 
 #[cfg(test)]
