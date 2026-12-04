@@ -72,7 +72,8 @@ iteration 2.
 **What every run gets.** The absolute program path (no `PATH` search per run); stdin from
 nothing; every inherited `GIT_*` variable removed (so `GIT_DIR`, `GIT_WORK_TREE`,
 `GIT_CONFIG_PARAMETERS` and the like cannot redirect it), `LANGUAGE` removed, and
-`GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_LAZY_FETCH=1`, `LC_ALL=C` set; the global
+`GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_LAZY_FETCH=1`, `GIT_ALLOW_PROTOCOL=none`
+(no transport, overriding a repository's own `protocol.<name>.allow`), `LC_ALL=C` set; the global
 options `--no-pager -c core.quotePath=false -c color.ui=false` (and `=false` for `color.diff`,
 `color.branch`, `color.status`, `color.grep`, `color.showBranch`, since `color.ui` is only their
 default) `-c log.showSignature=false -c log.mailmap=false -c i18n.logOutputEncoding=UTF-8

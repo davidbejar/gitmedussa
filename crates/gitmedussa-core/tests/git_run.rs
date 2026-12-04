@@ -61,6 +61,7 @@ fn every_run_sets_a_quiet_english_environment() {
         "GIT_TERMINAL_PROMPT=0",
         "GIT_OPTIONAL_LOCKS=0",
         "GIT_NO_LAZY_FETCH=1",
+        "GIT_ALLOW_PROTOCOL=none",
         "LC_ALL=C",
     ] {
         assert!(env.iter().any(|e| e == var), "{var} missing from {env:?}");

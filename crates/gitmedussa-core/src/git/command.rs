@@ -24,9 +24,11 @@ use crate::git::stream::GitStream;
 /// - `core.fsmonitor=` (empty): no file-system monitor hook or daemon when the index is read.
 ///   Empty rather than `false`: before Git 2.36 the value is a hook path, and an empty one means
 ///   none in every version.
-/// - `protocol.allow=never`: no transport at all, so nothing can reach the network or start a
-///   remote helper or `core.sshCommand` (for example a lazy fetch in a partial clone). Network
-///   commands, from milestone 2, need their own builder.
+/// - `protocol.allow=never`: no transport by default, so nothing can reach the network or start
+///   a remote helper or `core.sshCommand` (for example a lazy fetch in a partial clone). Only a
+///   default: a repository's `protocol.<name>.allow` beats it, which is why `GIT_ALLOW_PROTOCOL`
+///   is set as well (see the environment). Network commands, from milestone 2, need their own
+///   builder.
 const GLOBAL_ARGS: &[&str] = &[
     "--no-pager",
     "-c",
@@ -60,13 +62,18 @@ const GLOBAL_ARGS: &[&str] = &[
 /// - `GIT_TERMINAL_PROMPT=0`: never ask for a user name or password on a terminal.
 /// - `GIT_OPTIONAL_LOCKS=0`: read commands do not take locks to refresh the index in passing.
 /// - `GIT_NO_LAZY_FETCH=1`: a partial clone does not fetch missing objects (Git 2.45 and newer;
-///   older ones ignore it, and `protocol.allow=never` stops the fetch there).
+///   older ones ignore it, and `GIT_ALLOW_PROTOCOL` stops the fetch there).
+/// - `GIT_ALLOW_PROTOCOL=none`: the allowed transports are only those listed, and no transport
+///   is called `none`. Unlike `-c protocol.allow=never`, which is only the default, it overrides
+///   a repository's own `protocol.<name>.allow`, so a partial clone cannot fetch lazily on a Git
+///   older than 2.45 either.
 /// - `LC_ALL=C`: Git's messages are in English, so errors can be recognised; the output bytes
 ///   themselves do not depend on the locale. `LANGUAGE` is removed for the same reason.
 const ENV: &[(&str, &str)] = &[
     ("GIT_TERMINAL_PROMPT", "0"),
     ("GIT_OPTIONAL_LOCKS", "0"),
     ("GIT_NO_LAZY_FETCH", "1"),
+    ("GIT_ALLOW_PROTOCOL", "none"),
     ("LC_ALL", "C"),
 ];
 
@@ -97,7 +104,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// `-c core.fsmonitor=`, `-c protocol.allow=never`.
 ///
 /// Environment: `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_LAZY_FETCH=1`,
-/// `LC_ALL=C`; `LANGUAGE` removed.
+/// `GIT_ALLOW_PROTOCOL=none`, `LC_ALL=C`; `LANGUAGE` removed.
 ///
 /// The user's own system and global config still apply (`safe.directory`, `core.commitGraph`,
 /// replace refs and so on): gitMedussa shows the repository as the user's Git sees it.
@@ -217,10 +224,11 @@ impl GitCommand {
 }
 
 /// `GIT_*`, in any case (Windows variable names are case-insensitive).
+/// Compares bytes, not text, so a name with non-ASCII letters cannot panic.
 fn is_git_variable(name: &OsStr) -> bool {
     name.to_str()
-        .map(|n| n.len() >= 4 && n[..4].eq_ignore_ascii_case("GIT_"))
-        .unwrap_or(false)
+        .and_then(|n| n.as_bytes().get(..4))
+        .is_some_and(|head| head.eq_ignore_ascii_case(b"GIT_"))
 }
 
 #[cfg(test)]
