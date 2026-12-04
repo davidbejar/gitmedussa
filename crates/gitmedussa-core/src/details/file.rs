@@ -647,6 +647,45 @@ mod tests {
     };
 
     #[test]
+    fn an_added_file_has_no_old_side_whatever_its_old_id_and_mode() {
+        let added = FileRequest {
+            status: ChangeStatus::Added,
+            ..request(TEXT, false)
+        };
+        assert_eq!(sides(&added), (None, added.new_blob));
+    }
+
+    #[test]
+    fn a_deleted_file_has_no_new_side_whatever_its_new_id_and_mode() {
+        let deleted = FileRequest {
+            status: ChangeStatus::Deleted,
+            ..request(TEXT, false)
+        };
+        assert_eq!(sides(&deleted), (deleted.old_blob, None));
+    }
+
+    #[test]
+    fn the_all_zero_id_is_no_side_whatever_the_status_and_mode() {
+        let zero = ObjectId::from_bytes([0; 20]);
+        let odd = FileRequest {
+            old_blob: Some(zero),
+            new_blob: Some(zero),
+            ..request(TEXT, false)
+        };
+        assert_eq!(sides(&odd), (None, None));
+    }
+
+    #[test]
+    fn a_mode_of_zero_is_no_side_whatever_the_status_and_id() {
+        let odd = FileRequest {
+            old_mode: 0,
+            new_mode: 0,
+            ..request(TEXT, false)
+        };
+        assert_eq!(sides(&odd), (None, None));
+    }
+
+    #[test]
     fn within_the_byte_limit_the_contents_are_read() {
         let half = DEFAULT_MAX_BYTES / 2;
         assert!(decide_from_sizes(&request(TEXT, false), Some(half), Some(half)).is_none());
