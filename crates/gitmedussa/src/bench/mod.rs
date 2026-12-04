@@ -4,7 +4,9 @@
 //! scenario (open the 100,000-commit repository, scroll for five minutes) by adding a module and
 //! one line to that table. The command-line parser and the dispatch both read the table.
 
+mod frames;
 mod idle;
+mod pattern;
 mod repo;
 mod report;
 mod startup;
