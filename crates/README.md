@@ -465,11 +465,13 @@ never copied, because it can name the folder.
   samples of the growth gate are the script's, from outside; the product does not read its own
   footprint.
 
-The window is the one the product opens: 1,280 by 800 logical pixels, which is also the size the
-result records (`window_width`, `window_height`, `scale_factor`). A bench run does not resize it. The
-bench cannot pass its own window options: GPUI caps an inactive window at about 30 frames per second
-(`inactive_frame_interval`, GPUI rules A9), and the result records `window_active` so that a run
-measured while the window was not the active one can be told.
+A bench run opens the window through `open_main_window_with_options`, whose `adjust` closure
+changes the window options before the window opens (`open_main_window_with_loader` is the same with
+no change, and a normal run passes nothing). `bench::pin_window` sets the size to exactly 1,280 by
+800 logical points at a whole-point position, makes the window not resizable and lifts the 30 frames
+per second cap of an inactive window (GPUI rules A9). The result records `window_width`,
+`window_height`, `scale_factor`, `window_active` and `window_problem` (null, or a text when the size
+differs from the pin or a `scroll` run ended with an inactive window).
 
 If no frame is presented within 30 s (screen locked), the result has status `timeout` and the exit
 code is 3; exit code 4 means the result file could not be written; exit code 6 means the repository

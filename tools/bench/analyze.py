@@ -199,10 +199,20 @@ def start_figures(runs):
     }
 
 
+def window_problem_of(run):
+    """The text of a run's `window_problem` (its window was not the pinned size, or a scroll ended
+    with an inactive window), or None."""
+    text = run["result"].get("window_problem")
+    return text if isinstance(text, str) and text else None
+
+
 def frames_of(runs):
-    """Every frame interval (ms) of the runs: the numbers of each result's `frame_ms` list."""
+    """Every frame interval (ms) of the runs: the numbers of each result's `frame_ms` list. The frames of
+    a run with a window problem are left out: a throttled or resized window makes them mean nothing."""
     out = []
     for run in runs:
+        if window_problem_of(run):
+            continue
         listed = run["result"].get(FRAME_FIELD)
         if isinstance(listed, list):
             out.extend(
@@ -408,6 +418,10 @@ def summarise(folder):
         got = len(runs_named(valid, scenario))
         if got < planned:
             problems.append("%s: only %d of %d planned runs are valid" % (scenario, got, planned))
+    for run in valid:
+        text = window_problem_of(run)
+        if text:
+            problems.append("%s: %s" % (run.get("file"), text))
     if machine.get("quick"):
         problems.append("quick run: it tests the script, its figures are not results")
     if machine.get("forced"):

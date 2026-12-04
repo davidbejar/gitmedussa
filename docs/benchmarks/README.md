@@ -113,9 +113,14 @@ Every figure says what exactly was timed.
   flings and jumps across the history (`crates/README.md`). The growth samples are taken by the
   script from outside, at 15 s and at 285 s after launch, so both are inside the scroll (in unofficial hand runs
   it runs from about 0.7 s to about 300.7 s; the 15 s sample is valid only while the load ends before it).
-- **Window**: a bench run does not resize the window. It is the product's own window, 1,280 by 800
-  logical pixels, and every repository result records `window_width`, `window_height` (the viewport
-  GPUI reports, which can differ from 800 by one pixel), `scale_factor` and `window_active`.
+- **Window**: a bench run opens the window through a hook of the product's window options
+  (`open_main_window_with_options`, used only by bench runs): exactly 1,280 by 800 logical points,
+  at a whole-point position, not resizable, and with the frame-rate cap of an inactive window lifted
+  (`inactive_frame_interval = None`, GPUI rules A9). Every repository result records `window_width`,
+  `window_height` (the viewport GPUI reports), `scale_factor` and `window_active`, and a
+  `window_problem` text when the size is not the pinned one or, for `scroll`, the window was not the
+  active one at the end. The analysis reports a run with a window problem as a problem of the result
+  (not official), names the run, and leaves its frames out of the frame figures.
 
 ## Run conditions
 
@@ -218,7 +223,8 @@ other. `summary.json` keeps `figures.startup` and `figures.idle` for the runs wi
 | `first_rows_since_launch_ms` | the gate's figure, see the definitions; every repository scenario writes it (`null` without a launcher epoch) |
 | `first_rows_ms`, `load_finished_ms` | repository scenarios: the end of the first frame with commit rows, and the moment the load was seen finished, in milliseconds on the process clock from the first statement of `main` |
 | `window_width`, `window_height`, `scale_factor` | repository scenarios: the window's viewport in logical pixels and its scale factor |
-| `window_active` | repository scenarios: `true` or `false`, whether the window was the active one at the end. GPUI caps an inactive window at about 30 frames per second and the product cannot lift the cap in a bench run, so read `frame_ms` of a run with `false` with care. |
+| `window_active` | repository scenarios: `true` or `false`, whether the window was the active one at the end |
+| `window_problem` | repository scenarios: `null`, or a text when the window was not the pinned size, or (`scroll`) was not active at the end; see "Window" in the definitions |
 | `scroll_seconds`, `scroll_frames`, `frames_dropped` | `scroll`: the asked seconds, the number of frame intervals stored, and how many did not fit the preallocated log (it holds 240 frames per second) |
 | `frame_ms` | an array of numbers (one line): the frame intervals of the run, see the definitions. Arrays hold numbers only; a value that is not finite is written `null`. |
 | `error` | non-ok results only: a fixed message, never the text of a Git error (it can name the folder) |
