@@ -13,7 +13,7 @@ pub mod version;
 
 pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
 pub use error::{Error, Result, UnsupportedReason};
-pub use event::LoadEvent;
+pub use event::{LoadEvent, RepositoryInfo};
 pub use git::{
     find_git, CommitGraph, Git, GitCancel, GitCommand, GitStream, Repository, MINIMUM_GIT_VERSION,
 };

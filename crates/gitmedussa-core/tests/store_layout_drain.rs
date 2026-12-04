@@ -166,6 +166,7 @@ impl<S: CommitStore> Model<S> {
                         assert_eq!(self.layout.push_commit(c.id, c.parents), row);
                     }
                 }
+                LoadEvent::Opened(_) => {}
                 LoadEvent::RefsKnown(r) => self.store.set_refs(r),
                 LoadEvent::Finished { total } => self.finished = Some(total),
                 LoadEvent::Failed(e) => self.failed = Some(e),
