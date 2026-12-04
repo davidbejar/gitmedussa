@@ -56,7 +56,11 @@ fn add_all(root: &Path) {
                 cmd.env_remove(k);
             }
         }
-        let done = cmd.current_dir(root).args(["add", "-A"]).output().unwrap();
+        let done = cmd
+            .current_dir(root)
+            .args(["-c", "core.autocrlf=false", "add", "-A"])
+            .output()
+            .unwrap();
         if done.status.success() {
             return;
         }
