@@ -225,8 +225,10 @@ fn a_detached_head_shows_as_a_head_label_even_off_every_branch() {
     assert_eq!(h.len(), 1);
     assert_eq!(h[0].name, "HEAD");
     assert_eq!(h[0].target.to_hex().as_str(), head);
-    assert_eq!(l.store.commit(0).unwrap().subject, "detached work");
-    assert_eq!(l.store.labels(0)[0].name, "HEAD");
+    let row = (0..l.store.row_count())
+        .find(|&r| l.store.commit(r).unwrap().subject == "detached work")
+        .expect("the detached commit is loaded");
+    assert_eq!(l.store.labels(row)[0].name, "HEAD");
 }
 
 #[test]

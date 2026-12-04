@@ -35,6 +35,11 @@ impl<R: Read> FieldReader<R> {
         }
     }
 
+    /// Gives the source back, dropping what was read but not handed out.
+    pub(crate) fn into_inner(self) -> R {
+        self.src
+    }
+
     /// True when every byte read so far has been handed out: the next field needs a new read,
     /// which may block.
     pub(crate) fn is_drained(&self) -> bool {

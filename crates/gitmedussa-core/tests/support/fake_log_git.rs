@@ -75,7 +75,8 @@ fn main() {
             .append(true)
             .open(beside("runs.txt"))
         {
-            let _ = writeln!(f, "{}", args.join(" "));
+            // One write, so runs that start together do not mix their lines.
+            let _ = f.write_all(format!("{}\n", args.join(" ")).as_bytes());
         }
     }
     match (command.as_str(), mode.as_str()) {

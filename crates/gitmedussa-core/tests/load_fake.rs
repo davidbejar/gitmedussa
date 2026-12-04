@@ -326,20 +326,19 @@ fn a_sink_that_says_stop_stops_the_load_and_kills_git() {
     let (tx, rx) = mpsc::channel();
     let handle = start_load(&repo, options_with(&fake), move |ev| {
         let stop = matches!(ev, LoadEvent::Commits(_));
-        let _ = tx.send(());
+        let _ = tx.send(stop);
         !stop
     })
     .unwrap();
-    rx.recv_timeout(WAIT).unwrap();
+    while !rx.recv_timeout(WAIT).unwrap() {}
     within(
         20,
         "the loader thread ends when the sink says stop",
         move || handle.join(),
     );
     assert!(heartbeat_stops(&heartbeat(&fake)));
-    // After the false, nothing more was handed to the sink except what was in flight.
-    let extra = rx.try_iter().count();
-    assert!(extra <= 1, "{extra} events after the stop");
+    // After the false, the sink was not called again.
+    assert_eq!(rx.try_iter().count(), 0);
 }
 
 #[test]
