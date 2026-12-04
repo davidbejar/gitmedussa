@@ -141,16 +141,24 @@ pub const CACHE_MAX_ENTRIES: usize = 8;
 /// counts, tree index and message text). An answer larger than half of it is not kept.
 pub const CACHE_MAX_BYTES: usize = 2 * 1024 * 1024;
 
+/// The most MD5 requests waiting at a time (a binary file view asks for two); more are dropped.
+const MD5_QUEUE_MAX: usize = 4;
+
 /// The words for a request cancelled while the repository was being opened.
 const OPEN_COMMAND: &str = "git rev-parse";
 
-/// What the worker can be asked to do.
-#[derive(Clone, Debug)]
+/// What the details thread can be asked to do.
+#[derive(Clone, Copy, Debug)]
 enum Job {
     /// The details of a commit.
     Details(DetailsRequest),
+}
+
+/// What the file thread can be asked to do.
+#[derive(Clone, Debug)]
+enum FileJob {
     /// The diff of a file.
-    File(FileRequest),
+    Diff(FileRequest),
     /// The MD5 of a blob.
     Md5(ObjectId),
 }
@@ -169,6 +177,10 @@ struct Inbox {
     file_pending: Option<(Generation, FileRequest)>,
     /// MD5 requests of the current file, oldest first.
     md5_queue: VecDeque<(Generation, ObjectId)>,
+    /// A file request is current (not superseded by a commit selection): MD5 requests are taken.
+    file_open: bool,
+    /// Stops the read in flight on the file thread's reader.
+    file_cancel: Option<ObjectCancel>,
     /// The handle is gone: the thread ends.
     shutdown: bool,
     /// Stops the changed-files run in progress.
@@ -184,17 +196,28 @@ impl Inbox {
         self.counter
     }
 
-    /// The next job: a commit's details first, then a file, then an MD5.
-    fn take_job(&mut self) -> Option<(Generation, Job)> {
-        if let Some(next) = self.pending.take() {
-            return Some(next);
-        }
+    /// The next job of the file thread: a file first, then an MD5.
+    fn take_file_job(&mut self) -> Option<(Generation, FileJob)> {
         if let Some((generation, request)) = self.file_pending.take() {
-            return Some((generation, Job::File(request)));
+            return Some((generation, FileJob::Diff(request)));
         }
         let (generation, blob) = self.md5_queue.pop_front()?;
-        Some((generation, Job::Md5(blob)))
+        Some((generation, FileJob::Md5(blob)))
     }
+
+    /// Makes `generation` the file slot's: whatever the file thread was asked before is dropped,
+    /// and the read in flight on its reader is cancelled (under the lock, so it can only be an
+    /// older one, as for [`Inbox::cancel_object_read`]).
+    fn supersede_file(&mut self, generation: Generation) {
+        self.file_latest = generation;
+        self.file_pending = None;
+        self.md5_queue.clear();
+        self.file_open = false;
+        if let Some(cancel) = &self.file_cancel {
+            cancel.cancel();
+        }
+    }
+
     /// Stops the commit read in flight, if any. Called under the lock by whoever makes a newer
     /// generation: the worker takes the newer job only after the lock is released, so the read
     /// this can hit is always an older one.
@@ -207,7 +230,10 @@ impl Inbox {
 
 struct Shared {
     inbox: Mutex<Inbox>,
+    /// Wakes the details thread.
     wake: Condvar,
+    /// Wakes the file thread.
+    file_wake: Condvar,
 }
 
 impl Shared {
@@ -226,23 +252,63 @@ impl Shared {
         let inbox = self.lock();
         inbox.file_latest == generation && !inbox.shutdown
     }
+
+    /// Sends a file reply if its generation is current, deciding and sending under the inbox lock:
+    /// a reply superseded before this call is never delivered. False if the sink refused.
+    fn send_file(&self, sink: &SharedFileSink, generation: Generation, reply: FileReply) -> bool {
+        let inbox = self.lock();
+        if inbox.file_latest != generation || inbox.shutdown {
+            return true;
+        }
+        let mut sink = sink.lock().unwrap_or_else(|e| e.into_inner());
+        sink(FileEvent { generation, reply })
+    }
+}
+
+/// Opens the repository once, for whichever thread needs it first.
+struct RepoSource {
+    open: Mutex<Opener>,
+    repo: Mutex<Option<Repository>>,
+}
+
+impl RepoSource {
+    /// The repository, opened by this call if no call opened it yet (a failed open is tried again
+    /// by the next call).
+    fn get(&self) -> Result<Repository> {
+        let mut repo = self.repo.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(repo) = &*repo {
+            return Ok(repo.clone());
+        }
+        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let opened = (open)()?;
+        *repo = Some(opened.clone());
+        Ok(opened)
+    }
 }
 
 type Opener = Box<dyn FnMut() -> Result<Repository> + Send>;
 type Sink = Box<dyn FnMut(DetailsEvent) -> bool + Send>;
 type FileSink = Box<dyn FnMut(FileEvent) -> bool + Send>;
+/// The file sink, shared by the threads that send file replies.
+type SharedFileSink = Arc<Mutex<FileSink>>;
 
-/// What the thread is started with, until it is started.
+/// What the details thread is started with, until it is started.
 struct Launch {
-    open: Opener,
+    source: Arc<RepoSource>,
     sink: Sink,
-    file_sink: FileSink,
+}
+
+/// What the file thread is started with, until it is started.
+struct FileLaunch {
+    source: Arc<RepoSource>,
+    sink: SharedFileSink,
 }
 
 /// The handle of the details worker. See the module documentation.
 pub struct DetailsWorker {
     shared: Arc<Shared>,
     launch: Mutex<Option<Launch>>,
+    file_launch: Mutex<Option<FileLaunch>>,
 }
 
 impl DetailsWorker {
@@ -263,6 +329,11 @@ impl DetailsWorker {
         sink: impl FnMut(DetailsEvent) -> bool + Send + 'static,
         file_sink: impl FnMut(FileEvent) -> bool + Send + 'static,
     ) -> DetailsWorker {
+        let source = Arc::new(RepoSource {
+            open: Mutex::new(Box::new(open)),
+            repo: Mutex::new(None),
+        });
+        let file_sink: FileSink = Box::new(file_sink);
         DetailsWorker {
             shared: Arc::new(Shared {
                 inbox: Mutex::new(Inbox {
@@ -272,16 +343,22 @@ impl DetailsWorker {
                     file_latest: 0,
                     file_pending: None,
                     md5_queue: VecDeque::new(),
+                    file_open: false,
+                    file_cancel: None,
                     shutdown: false,
                     run_cancel: None,
                     object_cancel: None,
                 }),
                 wake: Condvar::new(),
+                file_wake: Condvar::new(),
             }),
             launch: Mutex::new(Some(Launch {
-                open: Box::new(open),
+                source: Arc::clone(&source),
                 sink: Box::new(sink),
-                file_sink: Box::new(file_sink),
+            })),
+            file_launch: Mutex::new(Some(FileLaunch {
+                source,
+                sink: Arc::new(Mutex::new(file_sink)),
             })),
         }
     }
@@ -295,6 +372,7 @@ impl DetailsWorker {
             inbox.latest = generation;
             inbox.pending = Some((generation, Job::Details(request)));
             inbox.cancel_object_read();
+            inbox.supersede_file(generation);
             (generation, inbox.run_cancel.take())
         };
         self.start_thread();
@@ -313,6 +391,8 @@ impl DetailsWorker {
             inbox.latest = inbox.next_generation();
             inbox.pending = None;
             inbox.cancel_object_read();
+            let generation = inbox.latest;
+            inbox.supersede_file(generation);
             (inbox.latest, inbox.run_cancel.take())
         };
         if let Some(cancel) = cancel {
@@ -322,30 +402,35 @@ impl DetailsWorker {
     }
 
     /// Asks for the diff of one changed file; returns its generation. The answer is one
-    /// [`FileReply::Diff`]. Returns at once.
+    /// [`FileReply::Diff`]. Supersedes the file request before, not the commit's details.
+    /// Returns at once.
     pub fn request_file(&self, request: FileRequest) -> Generation {
         let generation = {
             let mut inbox = self.shared.lock();
             let generation = inbox.next_generation();
-            inbox.file_latest = generation;
+            inbox.supersede_file(generation);
             inbox.file_pending = Some((generation, request));
+            inbox.file_open = true;
             generation
         };
-        self.start_thread();
-        self.shared.wake.notify_one();
+        self.start_file_thread();
+        self.shared.file_wake.notify_one();
         generation
     }
 
     /// Asks for the MD5 of a blob of the current file; the answer is one [`FileReply::Md5`]
-    /// tagged with the generation returned, which is the current file request's. Returns at once.
+    /// tagged with the generation returned, which is the current file request's. Nothing is done
+    /// when no file request is current. Returns at once.
     pub fn request_md5(&self, blob: ObjectId) -> Generation {
         let generation = {
             let mut inbox = self.shared.lock();
             let generation = inbox.file_latest;
-            inbox.md5_queue.push_back((generation, blob));
+            if inbox.file_open && inbox.md5_queue.len() < MD5_QUEUE_MAX {
+                inbox.md5_queue.push_back((generation, blob));
+            }
             generation
         };
-        self.shared.wake.notify_one();
+        self.shared.file_wake.notify_one();
         generation
     }
 
@@ -374,36 +459,54 @@ impl DetailsWorker {
 
     fn start_thread(&self) {
         let mut launch = self.launch.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(Launch {
-            open,
-            sink,
-            file_sink,
-        }) = launch.take()
-        else {
+        let Some(Launch { source, sink }) = launch.take() else {
             return;
         };
         let shared = Arc::clone(&self.shared);
         let spawned = std::thread::Builder::new()
             .name("commit-details".into())
-            .spawn(move || serve(shared, open, sink, file_sink));
+            .spawn(move || serve(shared, source, sink));
         if let Err(error) = spawned {
             // The closures went with the failed spawn; nothing can be reported through them.
             // The panel shows nothing for this request, which is the quiet failure.
             let _ = error;
         }
     }
+
+    fn start_file_thread(&self) {
+        let mut launch = self.file_launch.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(FileLaunch { source, sink }) = launch.take() else {
+            return;
+        };
+        let shared = Arc::clone(&self.shared);
+        let spawned = std::thread::Builder::new()
+            .name("file-content".into())
+            .spawn(move || file::serve_files(shared, source, sink));
+        // A failed spawn is quiet, as for the details thread.
+        let _ = spawned;
+    }
 }
 
 impl Drop for DetailsWorker {
     /// Tells the thread to end and stops what it is doing. Never waits.
     fn drop(&mut self) {
-        let (run, object) = {
+        let (run, object, file_read) = {
             let mut inbox = self.shared.lock();
             inbox.shutdown = true;
             inbox.pending = None;
-            (inbox.run_cancel.take(), inbox.object_cancel.take())
+            inbox.file_pending = None;
+            inbox.md5_queue.clear();
+            (
+                inbox.run_cancel.take(),
+                inbox.object_cancel.take(),
+                inbox.file_cancel.take(),
+            )
         };
         self.shared.wake.notify_all();
+        self.shared.file_wake.notify_all();
+        if let Some(file_read) = file_read {
+            file_read.cancel();
+        }
         if let Some(run) = run {
             run.cancel();
         }
@@ -414,14 +517,13 @@ impl Drop for DetailsWorker {
 }
 
 /// The thread: waits for requests and serves them until it is shut down or the sink refuses.
-fn serve(shared: Arc<Shared>, open: Opener, sink: Sink, file_sink: FileSink) {
+fn serve(shared: Arc<Shared>, source: Arc<RepoSource>, sink: Sink) {
     let mut worker = Worker {
         shared,
-        open,
+        source,
         repo: None,
         reader: None,
         sink,
-        file_sink,
         alive: true,
         cache: Cache::default(),
     };
@@ -432,7 +534,7 @@ fn serve(shared: Arc<Shared>, open: Opener, sink: Sink, file_sink: FileSink) {
                 if inbox.shutdown {
                     break None;
                 }
-                if let Some(next) = inbox.take_job() {
+                if let Some(next) = inbox.pending.take() {
                     break Some(next);
                 }
                 inbox = worker
@@ -455,24 +557,17 @@ fn serve(shared: Arc<Shared>, open: Opener, sink: Sink, file_sink: FileSink) {
     }
     // The reader goes first (its `git` processes are closed and, if need be, killed), the sink
     // last: a receiver that sees the channel close knows that nothing of this worker runs.
-    let Worker {
-        reader,
-        sink,
-        file_sink,
-        ..
-    } = worker;
+    let Worker { reader, sink, .. } = worker;
     drop(reader);
     drop(sink);
-    drop(file_sink);
 }
 
 struct Worker {
     shared: Arc<Shared>,
-    open: Opener,
+    source: Arc<RepoSource>,
     repo: Option<Repository>,
     reader: Option<ObjectReader>,
     sink: Sink,
-    file_sink: FileSink,
     /// False once the sink refused an event.
     alive: bool,
     cache: Cache,
@@ -480,59 +575,11 @@ struct Worker {
 
 impl Worker {
     fn run(&mut self, generation: Generation, job: Job) {
+        if !self.shared.is_current(generation) {
+            return;
+        }
         match job {
-            Job::Details(request) => {
-                if self.shared.is_current(generation) {
-                    self.details(generation, request);
-                }
-            }
-            Job::File(request) => self.file(generation, &request),
-            Job::Md5(blob) => self.md5(generation, blob),
-        }
-    }
-
-    fn send_file(&mut self, generation: Generation, reply: FileReply) {
-        if self.shared.is_file_current(generation) {
-            let _ = (self.file_sink)(FileEvent { generation, reply });
-        }
-    }
-
-    fn file(&mut self, generation: Generation, request: &FileRequest) {
-        if !self.shared.is_file_current(generation) {
-            return;
-        }
-        if let Some(outcome) = file::answer_without_git(request) {
-            self.send_file(generation, FileReply::Diff(outcome));
-            return;
-        }
-        if let Err(error) = self.repository() {
-            if !matches!(error, Error::Cancelled { .. }) {
-                self.send_file(generation, FileReply::Diff(DiffOutcome::Failed(error)));
-            }
-            return;
-        }
-        let Some(reader) = self.reader.as_mut() else {
-            return;
-        };
-        let shared = Arc::clone(&self.shared);
-        let loaded = file::load(reader, request, &|| shared.is_file_current(generation));
-        let outcome = match loaded {
-            None => return,
-            Some(file::Loaded::Done(outcome)) => outcome,
-            Some(file::Loaded::Compute(job)) => file::compute(job),
-        };
-        self.send_file(generation, FileReply::Diff(outcome));
-    }
-
-    fn md5(&mut self, generation: Generation, blob: ObjectId) {
-        if !self.shared.is_file_current(generation) || self.repository().is_err() {
-            return;
-        }
-        let Some(reader) = self.reader.as_mut() else {
-            return;
-        };
-        if let Some(digest) = file::md5(reader, blob) {
-            self.send_file(generation, FileReply::Md5 { blob, digest });
+            Job::Details(request) => self.details(generation, request),
         }
     }
 
@@ -547,7 +594,7 @@ impl Worker {
         if let Some(repo) = &self.repo {
             return Ok(repo.clone());
         }
-        let repo = (self.open)()?;
+        let repo = self.source.get()?;
         let reader = ObjectReader::new(&repo);
         {
             let mut inbox = self.shared.lock();

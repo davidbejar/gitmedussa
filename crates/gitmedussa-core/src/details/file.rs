@@ -13,7 +13,10 @@ use crate::error::{Error, Result};
 use crate::git::{ObjectKind, ObjectReader};
 use crate::oid::ObjectId;
 
-use super::Generation;
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::Arc;
+
+use super::{FileJob, Generation, RepoSource, Shared, SharedFileSink, OPEN_COMMAND};
 
 /// The mode of a submodule entry (a "gitlink").
 pub const MODE_SUBMODULE: u32 = 0o160000;
@@ -411,6 +414,123 @@ pub(super) fn md5(reader: &mut ObjectReader, blob: ObjectId) -> Option<Result<Op
     match result {
         Err(Error::Cancelled { .. }) => None,
         other => Some(other),
+    }
+}
+
+/// The file thread: serves file and MD5 requests through a reader of its own until shutdown.
+pub(super) fn serve_files(shared: Arc<Shared>, source: Arc<RepoSource>, sink: SharedFileSink) {
+    let mut worker = FileWorker {
+        shared,
+        source,
+        reader: None,
+        sink,
+        alive: true,
+    };
+    while worker.alive {
+        let next = {
+            let mut inbox = worker.shared.lock();
+            loop {
+                if inbox.shutdown {
+                    break None;
+                }
+                if let Some(next) = inbox.take_file_job() {
+                    break Some(next);
+                }
+                inbox = worker
+                    .shared
+                    .file_wake
+                    .wait(inbox)
+                    .unwrap_or_else(|e| e.into_inner());
+            }
+        };
+        let Some((generation, job)) = next else {
+            break;
+        };
+        let ran = panic::catch_unwind(AssertUnwindSafe(|| worker.run(generation, job)));
+        if ran.is_err() {
+            // As on the details thread: the job answers nothing, the reader starts afresh.
+            worker.shared.lock().file_cancel = None;
+            worker.reader = None;
+        }
+    }
+    let FileWorker { reader, sink, .. } = worker;
+    drop(reader);
+    drop(sink);
+}
+
+struct FileWorker {
+    shared: Arc<Shared>,
+    source: Arc<RepoSource>,
+    reader: Option<ObjectReader>,
+    sink: SharedFileSink,
+    /// False once the sink refused an event.
+    alive: bool,
+}
+
+impl FileWorker {
+    fn run(&mut self, generation: Generation, job: FileJob) {
+        if !self.shared.is_file_current(generation) {
+            return;
+        }
+        match job {
+            FileJob::Diff(request) => self.diff(generation, &request),
+            FileJob::Md5(blob) => self.md5(generation, blob),
+        }
+    }
+
+    fn send(&mut self, generation: Generation, reply: FileReply) {
+        if !self.shared.send_file(&self.sink, generation, reply) {
+            self.alive = false;
+        }
+    }
+
+    /// The reader of this thread, started once the repository opens.
+    fn reader(&mut self) -> Result<&mut ObjectReader> {
+        if self.reader.is_none() {
+            let repo = self.source.get()?;
+            let reader = ObjectReader::new(&repo);
+            let mut inbox = self.shared.lock();
+            inbox.file_cancel = Some(reader.canceller());
+            if inbox.shutdown {
+                return Err(Error::cancelled(OPEN_COMMAND));
+            }
+            drop(inbox);
+            self.reader = Some(reader);
+        }
+        match self.reader.as_mut() {
+            Some(reader) => Ok(reader),
+            None => Err(Error::cancelled(OPEN_COMMAND)),
+        }
+    }
+
+    fn diff(&mut self, generation: Generation, request: &FileRequest) {
+        if let Some(outcome) = answer_without_git(request) {
+            self.send(generation, FileReply::Diff(outcome));
+            return;
+        }
+        let shared = Arc::clone(&self.shared);
+        let loaded = match self.reader() {
+            Ok(reader) => load(reader, request, &|| shared.is_file_current(generation)),
+            Err(Error::Cancelled { .. }) => None,
+            Err(error) => Some(Loaded::Done(DiffOutcome::Failed(error))),
+        };
+        let outcome = match loaded {
+            None => return,
+            Some(Loaded::Done(outcome)) => outcome,
+            Some(Loaded::Compute(job)) => compute(job),
+        };
+        self.send(generation, FileReply::Diff(outcome));
+    }
+
+    fn md5(&mut self, generation: Generation, blob: ObjectId) {
+        let digest = match self.reader() {
+            Ok(reader) => md5(reader, blob),
+            Err(Error::Cancelled { .. }) => None,
+            Err(error) => Some(Err(error)),
+        };
+        if let Some(digest) = digest {
+            self.send(generation, FileReply::Md5 { blob, digest });
+        }
     }
 }
 
