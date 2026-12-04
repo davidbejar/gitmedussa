@@ -27,8 +27,10 @@
 //! - the running changed-files run is cancelled through its [`ChangesCancel`], which kills the
 //!   `git diff-tree` processes; the cancellation is swallowed ([`Error::Cancelled`] is never
 //!   delivered);
-//! - a small object read is allowed to finish (cancelling it would kill the `cat-file` process,
-//!   and restarting it costs 14 to 46 ms), but its reply is not sent when a newer request has
+//! - the commit read in flight is cancelled through its [`ObjectCancel`], which kills the
+//!   `cat-file` process; the next read starts a fresh one (14 to 46 ms). A healthy commit read
+//!   takes well under a millisecond, so a request rarely lands on one, and a `cat-file` that hangs
+//!   no longer holds the worker. A read that finishes anyway is not sent when a newer request has
 //!   come by then. A reply that still slips out in the instant between the check and the send is
 //!   stale, and the receiver drops it by its generation.
 //!
@@ -49,6 +51,9 @@
 //! - **The sink.** Replies go to a closure, like the commit loader's events; the application
 //!   puts them on a channel that a foreground task drains. The worker never touches the UI. A
 //!   sink that returns `false` (the receiver is gone) ends the worker.
+//! - **A panic** (a bug) inside a job ends that job only: it answers nothing, the reader and the
+//!   repository handle are dropped, and the thread goes on to the next request. Release builds
+//!   abort on a panic (`panic = "abort"`), so this matters for debug builds and tests.
 //! - **Closing.** Dropping the [`DetailsWorker`] only sets a flag, cancels what runs and wakes
 //!   the thread: it never waits. The thread then drops its reader (which closes its `cat-file`
 //!   processes and may take up to 200 ms) and, last, the sink: a receiver whose channel
@@ -74,6 +79,7 @@
 
 use std::collections::VecDeque;
 use std::io::Read;
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use crate::changes::{ChangedFilesRun, ChangesCancel};
@@ -129,6 +135,9 @@ pub const CACHE_MAX_ENTRIES: usize = 8;
 /// counts, tree index and message text). An answer larger than half of it is not kept.
 pub const CACHE_MAX_BYTES: usize = 2 * 1024 * 1024;
 
+/// The words for a request cancelled while the repository was being opened.
+const OPEN_COMMAND: &str = "git rev-parse";
+
 /// What the worker can be asked to do. The extension point for the pipeline package.
 #[derive(Clone, Copy, Debug)]
 enum Job {
@@ -146,8 +155,19 @@ struct Inbox {
     shutdown: bool,
     /// Stops the changed-files run in progress.
     run_cancel: Option<ChangesCancel>,
-    /// Stops an object read in progress; used on shutdown only.
+    /// Stops an object read in progress: on shutdown, and when a newer request comes.
     object_cancel: Option<ObjectCancel>,
+}
+
+impl Inbox {
+    /// Stops the commit read in flight, if any. Called under the lock by whoever makes a newer
+    /// generation: the worker takes the newer job only after the lock is released, so the read
+    /// this can hit is always an older one.
+    fn cancel_object_read(&self) {
+        if let Some(cancel) = &self.object_cancel {
+            cancel.cancel();
+        }
+    }
 }
 
 struct Shared {
@@ -216,6 +236,7 @@ impl DetailsWorker {
             inbox.latest += 1;
             let generation = inbox.latest;
             inbox.pending = Some((generation, Job::Details(request)));
+            inbox.cancel_object_read();
             (generation, inbox.run_cancel.take())
         };
         self.start_thread();
@@ -233,6 +254,7 @@ impl DetailsWorker {
             let mut inbox = self.shared.lock();
             inbox.latest += 1;
             inbox.pending = None;
+            inbox.cancel_object_read();
             (inbox.latest, inbox.run_cancel.take())
         };
         if let Some(cancel) = cancel {
@@ -321,7 +343,13 @@ fn serve(shared: Arc<Shared>, open: Opener, sink: Sink) {
         let Some((generation, job)) = next else {
             break;
         };
-        worker.run(generation, job);
+        let ran = panic::catch_unwind(AssertUnwindSafe(|| worker.run(generation, job)));
+        if ran.is_err() {
+            // A bug ended the job half way: nothing of it is trusted. The reader and the
+            // repository are dropped (the next request opens them afresh) and the thread goes on
+            // serving, so later requests are answered. (Release builds abort on a panic.)
+            worker.reset_after_panic();
+        }
     }
     // The reader goes first (its `git` processes are closed and, if need be, killed), the sink
     // last: a receiver that sees the channel close knows that nothing of this worker runs.
@@ -364,10 +392,30 @@ impl Worker {
         }
         let repo = (self.open)()?;
         let reader = ObjectReader::new(&repo);
-        self.shared.lock().object_cancel = Some(reader.canceller());
+        {
+            let mut inbox = self.shared.lock();
+            inbox.object_cancel = Some(reader.canceller());
+            // A drop during `open` found no canceller to call: it is seen here instead.
+            if inbox.shutdown {
+                return Err(Error::cancelled(OPEN_COMMAND));
+            }
+        }
         self.reader = Some(reader);
         self.repo = Some(repo.clone());
         Ok(repo)
+    }
+
+    /// Forgets everything a panicking job may have left half done.
+    fn reset_after_panic(&mut self) {
+        {
+            let mut inbox = self.shared.lock();
+            inbox.object_cancel = None;
+            if let Some(run) = inbox.run_cancel.take() {
+                run.cancel();
+            }
+        }
+        self.reader = None;
+        self.repo = None;
     }
 
     fn details(&mut self, generation: Generation, request: DetailsRequest) {
@@ -386,7 +434,12 @@ impl Worker {
             }
         };
 
-        // 1. The commit object, before any `git diff-tree` is started.
+        // 1. The commit object, before any `git diff-tree` is started. A newer request (or a drop)
+        // that came while the repository opened is seen here; one that comes during the read
+        // cancels it.
+        if !self.shared.is_current(generation) {
+            return;
+        }
         let commit = match self.reader.as_mut() {
             Some(reader) => read_commit(reader, request.commit),
             None => return,
