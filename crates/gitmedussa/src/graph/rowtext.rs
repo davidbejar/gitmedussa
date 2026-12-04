@@ -1,0 +1,215 @@
+//! The strings of a visible row, built once and kept for a few hundred rows, so that drawing a
+//! frame again (a hover, a batch that arrived) builds no `String` for rows it has drawn before.
+//!
+//! A row never changes (GPUI rule L4, the store's contract), so an entry is valid for the whole
+//! load, except for its date ("3 hours ago" ages) and its labels (a later `RefsKnown` replaces
+//! them). The date is rebuilt when the minute changes; the labels are dropped with
+//! [`TextCache::clear`] when refs are set again.
+
+use super::columns::label_width;
+use super::text::{avatar_color, initials, relative_date};
+use gitmedussa_core::{CommitView, GitRef, ObjectId, RefKind, RowIndex};
+use gpui::SharedString;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+/// One label (branch, tag, ...) of a row, ready to draw.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LabelText {
+    /// The name as shown.
+    pub name: SharedString,
+    /// What kind of ref it is.
+    pub kind: RefKind,
+    /// Whether it is the branch that is checked out.
+    pub checked_out: bool,
+    /// The width its chip takes, estimated when the label was made.
+    pub width: f32,
+}
+
+/// The text of one commit row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RowText {
+    /// The first line of the message.
+    pub subject: SharedString,
+    /// The author's name.
+    pub author: SharedString,
+    /// The author's initials, for the avatars.
+    pub initials: SharedString,
+    /// The author's avatar colour, `0xRRGGBB`.
+    pub avatar: u32,
+    /// "3 days ago".
+    pub date: SharedString,
+    /// The minute `date` was made for (seconds since 1970 divided by 60).
+    pub date_minute: i64,
+    /// The first seven hexadecimal digits of the id.
+    pub sha: SharedString,
+    /// The labels, the checked-out branch first.
+    pub labels: Box<[LabelText]>,
+    /// The widths of the labels, for fitting them in the label column.
+    pub label_widths: Box<[f32]>,
+}
+
+impl RowText {
+    /// Builds the text of `commit`, with `labels`, as it reads at `now` (seconds since 1970).
+    pub fn build(commit: &CommitView<'_>, labels: &[GitRef], now: i64) -> RowText {
+        let _ = (commit, labels, now);
+        RowText {
+            subject: SharedString::default(),
+            author: SharedString::default(),
+            initials: SharedString::default(),
+            avatar: 0,
+            date: SharedString::default(),
+            date_minute: 0,
+            sha: SharedString::default(),
+            labels: Box::new([]),
+            label_widths: Box::new([]),
+        }
+    }
+}
+
+/// How many rows the cache keeps before it starts over.
+pub const CACHE_ROWS: usize = 512;
+
+/// The recently drawn rows' text.
+#[derive(Default)]
+pub struct TextCache {
+    rows: HashMap<RowIndex, Rc<RowText>>,
+}
+
+impl TextCache {
+    /// The text of `row`, built from `commit` and `labels` unless it is cached and its date is
+    /// still right for `now`.
+    pub fn get(
+        &mut self,
+        row: RowIndex,
+        commit: &CommitView<'_>,
+        labels: &[GitRef],
+        now: i64,
+    ) -> Rc<RowText> {
+        let _ = (row, commit, labels, now, &mut self.rows);
+        Rc::new(RowText::build(commit, labels, now))
+    }
+
+    /// Forgets everything (the refs changed, or another repository was opened).
+    pub fn clear(&mut self) {
+        self.rows.clear();
+    }
+
+    /// How many rows are kept.
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    /// True when no row is kept.
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: i64 = 1_800_000_000;
+
+    fn id(n: u8) -> ObjectId {
+        ObjectId::from_bytes([n; 20])
+    }
+
+    fn commit<'a>(parents: &'a [ObjectId], subject: &'a str) -> CommitView<'a> {
+        CommitView {
+            id: id(0xab),
+            parents,
+            author_name: "Ada Lovelace",
+            author_email: "ada@example.org",
+            author_time: NOW - 3 * 86_400,
+            author_utc_offset_minutes: 0,
+            subject,
+        }
+    }
+
+    fn branch(name: &str, checked_out: bool) -> GitRef {
+        GitRef {
+            kind: RefKind::LocalBranch,
+            name: name.into(),
+            target: id(0xab),
+            is_checked_out: checked_out,
+        }
+    }
+
+    #[test]
+    fn a_row_has_its_subject_author_initials_sha_and_a_relative_date() {
+        let text = RowText::build(&commit(&[], "Fix the thing"), &[], NOW);
+        assert_eq!(&*text.subject, "Fix the thing");
+        assert_eq!(&*text.author, "Ada Lovelace");
+        assert_eq!(&*text.initials, "AL");
+        assert_eq!(&*text.sha, "abababa");
+        assert_eq!(&*text.date, "3 days ago");
+        assert_eq!(text.date_minute, NOW / 60);
+        assert_eq!(text.avatar, avatar_color("ada@example.org"));
+    }
+
+    #[test]
+    fn an_author_without_an_email_gets_a_colour_from_the_name() {
+        let mut c = commit(&[], "x");
+        c.author_email = "";
+        assert_eq!(RowText::build(&c, &[], NOW).avatar, avatar_color("Ada Lovelace"));
+    }
+
+    #[test]
+    fn labels_keep_their_order_kind_and_checked_out_flag() {
+        let labels = [branch("main", true), branch("feature/x", false)];
+        let text = RowText::build(&commit(&[], "x"), &labels, NOW);
+        assert_eq!(text.labels.len(), 2);
+        assert_eq!(&*text.labels[0].name, "main");
+        assert!(text.labels[0].checked_out);
+        assert_eq!(&*text.labels[1].name, "feature/x");
+        assert_eq!(text.labels[1].kind, RefKind::LocalBranch);
+        assert_eq!(text.label_widths.len(), 2);
+        assert_eq!(text.label_widths[0], label_width("main"));
+        assert_eq!(text.labels[1].width, label_width("feature/x"));
+    }
+
+    #[test]
+    fn a_cached_row_is_the_same_allocation_the_second_time() {
+        let mut cache = TextCache::default();
+        let c = commit(&[], "x");
+        let first = cache.get(7, &c, &[], NOW);
+        let second = cache.get(7, &c, &[], NOW + 30);
+        assert!(Rc::ptr_eq(&first, &second));
+        assert_eq!(cache.len(), 1);
+    }
+
+    #[test]
+    fn the_date_is_rebuilt_when_the_minute_changes() {
+        let mut cache = TextCache::default();
+        let mut c = commit(&[], "x");
+        c.author_time = NOW - 59 * 60;
+        let first = cache.get(7, &c, &[], NOW);
+        assert_eq!(&*first.date, "59 minutes ago");
+        let later = cache.get(7, &c, &[], NOW + 120);
+        assert_eq!(&*later.date, "1 hour ago");
+        assert!(!Rc::ptr_eq(&first, &later));
+        assert_eq!(cache.len(), 1);
+    }
+
+    #[test]
+    fn the_cache_starts_over_when_it_is_full() {
+        let mut cache = TextCache::default();
+        let c = commit(&[], "x");
+        for row in 0..CACHE_ROWS as u32 {
+            cache.get(row, &c, &[], NOW);
+        }
+        assert_eq!(cache.len(), CACHE_ROWS);
+        cache.get(CACHE_ROWS as u32, &c, &[], NOW);
+        assert_eq!(cache.len(), 1, "it starts over with the row just asked for");
+    }
+
+    #[test]
+    fn clearing_forgets_every_row() {
+        let mut cache = TextCache::default();
+        cache.get(1, &commit(&[], "x"), &[], NOW);
+        cache.clear();
+        assert!(cache.is_empty());
+    }
+}

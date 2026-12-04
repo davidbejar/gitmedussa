@@ -4,6 +4,7 @@
 
 mod columns;
 mod geometry;
+mod rowtext;
 mod scrollbar;
 mod session;
 mod text;
