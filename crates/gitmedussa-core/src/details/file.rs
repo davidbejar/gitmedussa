@@ -187,6 +187,27 @@ pub(super) fn decide_from_sizes(
     })
 }
 
+/// The most lines of both sides together that "Load anyway" computes. Stub.
+pub const MAX_FORCED_LINES: u64 = 500_000;
+
+/// The answer from the line count of both sides, read: `None` when the diff is to be computed.
+/// Stub: only the default line limit, only when not forced.
+pub(super) fn decide_from_lines(
+    request: &FileRequest,
+    old_size: Option<u64>,
+    new_size: Option<u64>,
+    lines: u64,
+) -> Option<DiffOutcome> {
+    (!request.force && SizeLimit::default().check_lines(lines, 0) != SizeCheck::Fits).then_some(
+        DiffOutcome::TooLarge {
+            old_size,
+            new_size,
+            lines: Some(lines),
+            forcible: true,
+        },
+    )
+}
+
 /// The answers that need no `git` at all: a submodule entry, and the same blob on both sides.
 pub(super) fn answer_without_git(request: &FileRequest) -> Option<DiffOutcome> {
     if request.old_mode == MODE_SUBMODULE
@@ -308,13 +329,8 @@ fn load_inner(
     if !request.force {
         let lines =
             old_data.as_deref().map_or(0, count_lines) + new_data.as_deref().map_or(0, count_lines);
-        if SizeLimit::default().check_lines(lines, 0) != SizeCheck::Fits {
-            return Ok(Some(Loaded::Done(DiffOutcome::TooLarge {
-                old_size,
-                new_size,
-                lines: Some(lines),
-                forcible: true,
-            })));
+        if let Some(outcome) = decide_from_lines(request, old_size, new_size, lines) {
+            return Ok(Some(Loaded::Done(outcome)));
         }
     }
     Ok(Some(Loaded::Compute(ComputeJob {
@@ -812,6 +828,37 @@ mod tests {
                 ),
                 "{outcome:?}"
             );
+        }
+    }
+
+    fn forcible(outcome: Option<DiffOutcome>) -> Option<bool> {
+        match outcome {
+            None => None,
+            Some(DiffOutcome::TooLarge {
+                forcible,
+                lines: Some(_),
+                ..
+            }) => Some(forcible),
+            Some(other) => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn over_the_line_limit_is_too_large_unless_forced() {
+        let over = SizeLimit::default().max_lines + 1;
+        let decide = |force| forcible(decide_from_lines(&request(TEXT, force), None, None, over));
+        assert_eq!(decide(false), Some(true));
+        assert_eq!(decide(true), None);
+    }
+
+    #[test]
+    fn over_the_forced_line_bound_is_too_large_even_when_forced() {
+        for force in [false, true] {
+            let decide =
+                |lines| forcible(decide_from_lines(&request(TEXT, force), None, None, lines));
+            assert_eq!(decide(MAX_FORCED_LINES + 1), Some(false), "force {force}");
+            let at = decide(MAX_FORCED_LINES);
+            assert_eq!(at, (!force).then_some(true), "force {force}");
         }
     }
 

@@ -384,3 +384,52 @@ fn after_the_compute_thread_ended_a_diff_fails_and_nothing_is_held() {
     }
     assert!(w.shared.lock().compute_pending.is_none(), "nothing is held");
 }
+
+#[test]
+fn load_anyway_is_refused_past_the_forced_line_bound() {
+    let b = blobs("forced-bound");
+    let git = Git::start(None).unwrap();
+    let half = file::MAX_FORCED_LINES as usize / 2 + 1;
+    let hash = |name: &str, line: &str| {
+        std::fs::write(b.path.join(name), line.repeat(half)).unwrap();
+        let out = git
+            .command()
+            .current_dir(&b.path)
+            .args(["hash-object", "-w", name])
+            .run()
+            .unwrap();
+        ObjectId::from_hex(String::from_utf8(out).unwrap().trim()).unwrap()
+    };
+    let (xs, ys) = (hash("xs.txt", "x\n"), hash("ys.txt", "y\n"));
+    let (w, rx) = worker(&b);
+    let mut forced = |old, new| {
+        let file = w.request_file(FileRequest {
+            old_blob: Some(old),
+            new_blob: Some(new),
+            force: true,
+            ..request(&b, LineCounts::Pending)
+        });
+        let event = rx.recv_timeout(WAIT).expect("an answer");
+        assert_eq!(event.generation, file);
+        event.reply
+    };
+    // Half the bound and one line, and three lines: computed.
+    let reply = forced(xs, b.new);
+    assert!(
+        matches!(reply, FileReply::Diff(DiffOutcome::Text(_))),
+        "{reply:?}"
+    );
+    // Two lines past the bound: refused even when forced, and not offered again.
+    let reply = forced(xs, ys);
+    assert!(
+        matches!(
+            reply,
+            FileReply::Diff(DiffOutcome::TooLarge {
+                lines: Some(n),
+                forcible: false,
+                ..
+            }) if n == file::MAX_FORCED_LINES + 2
+        ),
+        "{reply:?}"
+    );
+}
