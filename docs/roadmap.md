@@ -306,16 +306,58 @@ and switch between unified, split and inline views, with word-level changes high
 
 **Mockup screens.** Main (right panel) and Diff.
 
-**Main work packages (indicative; the detailed table comes when this iteration is explained).**
+**Work packages.** As planned on 2026-12-04. Each package is written by one subagent and reviewed
+by a second, independent subagent, which also merges it into the iteration branch.
 
-| Package | Model and effort |
-|---|---|
-| Diff data: reading and parsing a diff through the open `git` process, large files and binary files included. | Sonnet, high |
-| Commit details panel. | Sonnet, medium |
-| Unified, split and inline layouts. | Sonnet, high |
-| Word-level change detection inside changed lines. | Sonnet, high |
-| Scrolling and memory behaviour on very large diffs. | Opus, medium |
-| Copy button on the commit-graph hint: one click puts the command on the clipboard (asked for by the maintainer after trying iteration 1). | Sonnet, low |
+| # | Package | Author | Reviewer |
+|---|---|---|---|
+| 1 | Record the decisions | Haiku, low | Sonnet, low |
+| 2 | Open `git` process: a long-lived `git cat-file --batch` per repository, and a safe command builder for diff-related runs | Sonnet, high | Opus, high |
+| 3 | Changed files of a commit: status, renames, lines added and removed per file; first parent for merges; root commit | Sonnet, medium | Sonnet, medium |
+| 4 | Diff engine (core): line diff with `imara-diff`, hunks with context, ignore whitespace, binary detection, size limit, streamed MD5 | Sonnet, high | Sonnet, medium |
+| 5 | Word-level changes | Sonnet, high | Sonnet, medium |
+| 6 | Copy button, used on the commit-graph hint and on the commit hash | Sonnet, low | Sonnet, medium |
+| 7 | Commit details panel | Sonnet, high | Sonnet, medium |
+| 8 | Diff view: unified, split, inline | Sonnet, high | Sonnet, medium |
+| 9 | Very large diffs | Opus, medium | Opus, medium |
+| 10 | Open and close a repository | Sonnet, medium | Sonnet, medium |
+| 11 | Windows program icon | Sonnet, low | Sonnet, medium |
+| 12 | Diff benchmark (recorded, not gated) | Sonnet, medium | Sonnet, medium |
+| 13 | Close-out: benchmark, roadmap outcome, pull request | Sonnet, low | Sonnet, medium |
+
+**Decisions for this iteration (2026-12-04).**
+
+- Also in this iteration: the Windows program icon (with a smoke-test check) and opening another
+  repository in the same window.
+- Opening another repository: File > Open Repository menu, Cmd+O / Ctrl+O, the "+" beside the tab,
+  and "Close repository", which returns to the welcome screen. Tabs stay in iteration 4.
+- Graph layout tuning (messages cut short, lanes wider than needed) is not in iteration 2: it comes
+  after milestone 1.
+- Commit-graph hint: a copy button only. gitMedussa does not run the command; milestone 1 stays
+  read-only.
+- Stage, Discard, hunk and line controls on a commit's diff are drawn disabled.
+- "Ignore whitespace" is in iteration 2.
+- A merge commit is compared with its first parent.
+- The file list has both Path and Tree views, with the switch.
+- Binary files and images: a message with the old and new size and the Git hash of each side; MD5
+  is computed on a click ("Compute MD5"). No image preview yet.
+- Very large diffs are not loaded until the user chooses "Load anyway".
+- Panel extras: click a parent to jump to it; copy the hash; lines added and removed per file.
+  Keyboard up/down in the file list was not chosen.
+- View choices (diff mode, word diff, ignore whitespace, Path/Tree) are remembered until the program
+  quits. Remembering across restarts comes in a later iteration.
+- The diff benchmark is measured and recorded only, not gated.
+
+**Assumptions, proposals the maintainer can change.**
+
+- Large diff limit: 20,000 lines or 5 MB.
+- The changed-file list uses one short `git` run per selected commit (about 9 ms on the Mac, 34 to
+  46 ms on Windows in the spike), because the long-lived form has no end-of-reply mark. File
+  contents go through the long-lived process. The diff benchmark measures this.
+- Escape or a close button closes the diff.
+- New dependencies: `imara-diff`, an MD5 crate, and a build-time Windows resource crate.
+- Left for iteration 3 (uncommitted changes): the check that the work tree is the opened folder or
+  an ancestor of it, and replacing the undocumented `GIT_IMPLICIT_WORK_TREE` with `--bare`.
 
 **Risks.** Large diffs are the likeliest cause of a memory-growth gate miss.
 
@@ -458,11 +500,11 @@ Raised by the maintainer after trying iteration 1 (2026-12-04):
 
 | Point | State | Where |
 |---|---|---|
-| Copy button on the commit-graph hint | Planned for iteration 2 | Iteration 2 above |
-| Letting gitMedussa run `git commit-graph write --reachable` itself, from a button on the hint | OPEN, the maintainer decides. It writes into the repository, which milestone 1 never does (see the row "Writing to a repository in milestone 1" above), so it either waits for milestone 2 or needs that rule changed. | [architecture decisions](architecture/decisions.md) |
-| The Windows program has no embedded icon: the Start menu, the taskbar and the title bar show a generic icon. The installer file has the icon, the executable does not (there is no Windows resource build step), and the CI smoke test only checks that the shortcut exists. Wrong since iteration 0. | PROPOSAL: fix in iteration 2 (embed `packaging/icons/gitmedussa.ico` in the executable; add a check to the Windows smoke test). The maintainer confirms when iteration 2 is explained. | Iteration 2 above |
-| A repository that is open cannot be swapped for another: the folder picker is reachable only from the welcome screen and from the error messages, so the maintainer had to quit and start again. | PROPOSAL: a small package in iteration 2 that opens another repository in the same window. Tabs stay in iteration 4. The maintainer confirms when iteration 2 is explained. | Iterations 2 and 4 above |
+| Copy button on the commit-graph hint | In iteration 2 (decided 2026-12-04) | Iteration 2 above |
+| Letting gitMedussa run `git commit-graph write --reachable` itself, from a button on the hint | DECIDED 2026-12-04: no. Copy button only; milestone 1 stays read-only. | [architecture decisions](architecture/decisions.md) |
+| The Windows program has no embedded icon: the Start menu, the taskbar and the title bar show a generic icon. The installer file has the icon, the executable does not (there is no Windows resource build step), and the CI smoke test only checks that the shortcut exists. Wrong since iteration 0. | DECIDED 2026-12-04: fix in iteration 2 (embed `packaging/icons/gitmedussa.ico` in the executable; add a check to the Windows smoke test). | Iteration 2 above |
+| A repository that is open cannot be swapped for another: the folder picker is reachable only from the welcome screen and from the error messages, so the maintainer had to quit and start again. | DECIDED 2026-12-04: iteration 2, with File > Open Repository, Cmd+O / Ctrl+O, the "+" beside the tab and Close repository. Tabs stay in iteration 4. | Iterations 2 and 4 above |
 | The WIP row is always drawn, on a clean repository too, because iteration 1 runs no Git command for it. It is not joined to the `HEAD` commit by a line, and its dashed node can pass for a loading spinner. | PROPOSAL: iteration 3, with the uncommitted changes. The maintainer confirms when iteration 3 is explained. | Iteration 3 above |
 | The left panel counts (local, remote, stashes, tags) show 0. | Already planned: iteration 3 builds the left panel with its counts. | Iteration 3 above |
-| Commit messages are cut short beside empty space, in the compact and in the six-column layout: the graph column is sized for the widest point of the whole history, and the branch and tag column keeps its width when mostly empty. | PROPOSAL: iteration 2, a graph layout package, with the benchmark run again. The maintainer confirms when iteration 2 is explained. | Iteration 2 above |
-| Lanes are wider than needed: a side branch takes a new lane when another lane ends on that same row (no lane compaction). | PROPOSAL: the same iteration 2 package as the row above: reuse a lane that ends on the same row. The maintainer confirms when iteration 2 is explained. | Iteration 2 above |
+| Commit messages are cut short beside empty space, in the compact and in the six-column layout: the graph column is sized for the widest point of the whole history, and the branch and tag column keeps its width when mostly empty. | DECIDED 2026-12-04: after milestone 1, not iteration 2. | After milestone 1 |
+| Lanes are wider than needed: a side branch takes a new lane when another lane ends on that same row (no lane compaction). | DECIDED 2026-12-04: after milestone 1, not iteration 2 (reuse a lane that ends on the same row). | After milestone 1 |

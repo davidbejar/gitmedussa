@@ -65,6 +65,23 @@ Decided in the interview before iteration 1. The roadmap puts these parts into i
 | Opening a repository | With the system folder picker, from a welcome screen, or by a path on the command line. No drag and drop yet. | 2026-12-04 |
 | Iteration 1 window | It draws every part of the Main mockup. A part that does not work yet is shown disabled. | 2026-12-04 |
 
+## Iteration 2: commit details and the diff views
+
+Decided in the interview before iteration 2. The roadmap puts these parts into iterations in
+[docs/roadmap.md](../roadmap.md).
+
+| Topic | Decision | Date |
+|---|---|---|
+| Write controls on a commit's diff | Stage, Discard, hunk and line controls are drawn disabled. | 2026-12-04 |
+| File list | Both Path and Tree views, with a switch between them. | 2026-12-04 |
+| Binary files and images | A message with the old and new size and the Git hash of each side. MD5 is computed on a click ("Compute MD5"). No image preview yet. | 2026-12-04 |
+| Very large diffs | Not loaded until the user chooses "Load anyway". | 2026-12-04 |
+| Commit details extras | Click a parent to jump to it; copy the hash; lines added and removed per file. Keyboard up/down in the file list was not chosen. | 2026-12-04 |
+| View choices | Diff mode, word diff, ignore whitespace and Path/Tree are remembered until the program quits. Remembering across restarts comes in a later iteration. | 2026-12-04 |
+| Copy button on the commit-graph hint | A copy button only. gitMedussa does not run the command. | 2026-12-04 |
+| Opening another repository | File > Open Repository, Cmd+O / Ctrl+O, the "+" beside the tab, and "Close repository", which returns to the welcome screen. Tabs stay in iteration 4. | 2026-12-04 |
+| Graph layout tuning | Messages cut short and lanes wider than needed come after milestone 1, not in iteration 2. | 2026-12-04 |
+
 ## Open
 
 - Language, frameworks and architecture: see

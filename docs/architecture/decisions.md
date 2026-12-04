@@ -37,6 +37,12 @@ Design decisions are in [docs/design/decisions.md](../design/decisions.md).
 | Milestone 1 never writes into a repository | When the commit-graph file is missing, the history loads slower and the application shows a hint with the Git command that creates it. It does not create the file itself. Measured on the Mac, first commit after about 65 to 95 ms with the file and 520 to 630 ms without it (`spikes/git-cost/README.md`). | 2026-12-04 |
 | When the long-lived `git` process is built | The long-lived `git` process for single-object reads is built in iteration 2, together with its first user (commit details and diffs). Iteration 1 reads the history with one streaming `git` run per load. This refines the "Git read path" row above, which stays as decided. | 2026-12-04 |
 | Test-first exception | Code that GPUI's test platform cannot observe (pixel painting, window size and placement, the program entry point, quit behaviour) may be written without a test. Everything else stays test-first, and each end-of-iteration report lists exactly which code used this exception. This is a standing exception to test-driven development, approved by the maintainer; it is also in `CLAUDE.md`. | 2026-12-04 |
+| Diff engine | Git lists the changed files and hands over file contents. Rust computes the line diff with `imara-diff` (the library gitoxide uses), plus word-level changes and ignore-whitespace in Rust. | 2026-12-04 |
+| Diff safety | External diff programs and textconv filters are never run. Every diff-related `git` run passes `--no-ext-diff --no-textconv`. | 2026-12-04 |
+| Long-lived `git` process | One `git cat-file --batch` per open repository serves file contents (measured 0.01 to 0.07 ms per request in `spikes/git-cost/README.md`). It is shut down when the repository is closed. The changed-file list uses one short run per commit (PROPOSAL, see the [roadmap](../roadmap.md)). | 2026-12-04 |
+| Merge commits | A merge commit is compared with its first parent. | 2026-12-04 |
+| Large diffs | Not loaded above 20,000 lines or 5 MB until the user asks (PROPOSAL, see the [roadmap](../roadmap.md)). | 2026-12-04 |
+| Binary file hashes | The MD5 of a binary file is computed only on request, and streamed. | 2026-12-04 |
 
 ## Open
 
