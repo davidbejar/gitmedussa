@@ -116,8 +116,8 @@
 //! window without drawing, and draws the window's rows. When the window starts at or after the
 //! end of the last one (and no further than the next checkpoint), it goes on from there instead.
 //! A window that overlaps the last one (scrolling by a row) replays from the checkpoint; that
-//! costs the same as a jump, because replay is about 3 µs of a fill's 24 µs. Both use the same routine to apply a row, so a replayed row is the row that
-//! was pushed.
+//! costs the same as a jump, because replay is about 3 µs of a fill's 24 µs. Both use the same
+//! routine to apply a row, so a replayed row is the row that was pushed.
 //!
 //! # Measured figures
 //!
@@ -147,6 +147,13 @@
 //! 46 KB; 256 is the default. Checkpoints grow with the width: one byte per lane each. Pushing
 //! 20,000 commits in the steady state made 3 allocations (the stream, the checkpoints and the
 //! index growing); a warm window fill makes none (`tests/layout_alloc.rs`).
+//!
+//! On the project's benchmark repository (`gitmedussa-testrepo`, 100,000 commits, 400 branches;
+//! its `git log --all --date-order`), measured by the package review the same way: all pushes
+//! 4.5 ms; a 60-row window 6.5 µs on average (worst of 3,000: 24 µs), 8 µs just before a
+//! checkpoint; 2.2 bytes per row, 310 KB persistent; widest row 85 lanes for 84 lines open, mean
+//! 69 against 62.4 (11 % above the bound; 8.8 % of rows more than a quarter wider). On a real
+//! repository with 41,000 commits: widest row 15 lanes for 14 lines open, 1.35 bytes per row.
 
 mod check;
 mod lanes;
