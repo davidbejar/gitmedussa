@@ -7,6 +7,7 @@ pub mod error;
 pub mod event;
 pub mod git;
 pub mod graph;
+pub mod load;
 pub mod oid;
 pub mod refs;
 pub mod version;
