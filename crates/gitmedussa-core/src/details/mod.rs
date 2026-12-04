@@ -86,10 +86,10 @@
 //! - [`DetailsWorker::release_file`]: the diff is closed (see there).
 //! - A new commit selection ([`DetailsWorker::request`], [`DetailsWorker::supersede`])
 //!   supersedes the file slot as well.
-//! - A superseded file reply is **never delivered**: the check and the send happen under the
-//!   inbox lock. (A reply already in the receiver's channel when the UI makes a newer request is
-//!   still there: the receiver compares generations as for details.) [`Error::Cancelled`] is
-//!   never delivered.
+//! - A file reply found superseded is **never sent**: the generation is checked under the inbox
+//!   lock just before the sink is called (outside the lock). A newer request made between the
+//!   check and the call, or already in the receiver's channel, leaves a reply one generation old:
+//!   the receiver compares generations as for details. [`Error::Cancelled`] is never delivered.
 //!
 //! **Order of work, cheapest first.** A submodule entry, and the same blob on both sides, are
 //! answered without `git`. The absent side of an added or deleted file is empty and never read
@@ -127,9 +127,9 @@
 //! the hardest input measured, several seconds at 1,000,000 lines a side (see
 //! [`FileDiff`](crate::FileDiff)). The file sink is dropped by the last of the two threads.
 //!
-//! **Sinks.** Each sink is called on a worker thread and must not call back into the worker; the
-//! file sink is called with the inbox lock held, so it must only hand the event on (a channel
-//! send).
+//! **Sinks.** Each sink is called on a worker thread, with no lock of the inbox held: it may call
+//! back into the worker. It should only hand the event on (a channel send): the thread waits for
+//! it.
 
 mod file;
 
@@ -397,11 +397,14 @@ impl Shared {
         self.lock().file_read = None;
     }
 
-    /// Sends a file reply if its generation is current, deciding and sending under the inbox lock:
-    /// a reply superseded before this call is never delivered. False if the sink refused.
+    /// Sends a file reply if its generation is current. False if the sink refused.
+    ///
+    /// The check is made under the inbox lock, the sink is called after it is released, so a sink
+    /// may call back into the worker. A newer request or a drop can come between the two: the
+    /// event is then one generation old, and the receiver drops it by its generation, as it does
+    /// for every event. A result the check shows stale is never sent.
     fn send_file(&self, sink: &SharedFileSink, generation: Generation, reply: FileReply) -> bool {
-        let inbox = self.lock();
-        if inbox.file_latest != generation || inbox.shutdown {
+        if !self.is_file_current(generation) {
             return true;
         }
         let mut sink = sink.lock().unwrap_or_else(|e| e.into_inner());
