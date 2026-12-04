@@ -311,3 +311,84 @@ fn a_row_with_labels_runs_a_line_from_the_column_edge_to_its_node(cx: &mut TestA
         "a row without labels has no connector"
     );
 }
+
+/// The edges of the painted row `index` of the window that change lane, with their kind.
+fn elbows(
+    graph: &Entity<GraphView>,
+    cx: &mut VisualTestContext,
+    index: usize,
+) -> Vec<(gitmedussa_core::EdgeKind, u16, u16, u8)> {
+    graph.read_with(cx, |g, _| {
+        let painted = g.painted_rows();
+        let row = painted.window.get(index).expect("the row is painted");
+        row.edges
+            .iter()
+            .filter(|e| e.from_lane != e.to_lane)
+            .map(|e| (e.kind, e.from_lane, e.to_lane, e.color))
+            .collect()
+    })
+}
+
+fn centre_of(lane: u16) -> f32 {
+    6. + f32::from(lane) * 30. + 15.
+}
+
+#[gpui::test]
+fn the_straight_runs_of_an_elbow_are_quads_and_only_the_arc_is_a_path(cx: &mut TestAppContext) {
+    use gitmedussa_core::EdgeKind;
+    // Commit 0 merges 1 and 2: its second parent's line leaves sideways (an "out" elbow); commit 3
+    // is reached by both lanes, so one line bends into it (an "in" elbow).
+    let (view, cx) = open_graph(cx, history_from(&[&[1, 2], &[3], &[3], &[]], true));
+    let graph = graph_of(&view, cx);
+    let (all, _) = quads(cx);
+
+    let out = elbows(&graph, cx, 0);
+    let &(kind, from, to, colour) = out.first().expect("row 0 has an elbow");
+    assert_eq!(kind, EdgeKind::FromNode);
+    let cell0 = cell(cx, "graph-row-0-graph");
+    let mine = lane_quads(&all, cell0);
+    let (x, y) = (f32::from(cell0.left()), f32::from(cell0.top()));
+    let along = mine
+        .iter()
+        .find(|q| {
+            near(q.y, y + 16.) && near(q.h, 2.) && q.w > 5. && q.colour == Some(lane_colour(colour))
+        })
+        .unwrap_or_else(|| panic!("the run along the middle of the row: {mine:?}"));
+    assert!(near(along.x, x + centre_of(from)), "{along:?}");
+    assert!(
+        near(along.w, centre_of(to) - 8. - centre_of(from)),
+        "{along:?}"
+    );
+    let down = mine
+        .iter()
+        .find(|q| near(q.x, x + centre_of(to) - 1.) && near(q.y, y + 25.))
+        .unwrap_or_else(|| panic!("the run down the new lane: {mine:?}"));
+    assert!(
+        near(down.w, 2.) && down.h >= 9. && down.h <= 9.51,
+        "{down:?}"
+    );
+    assert_eq!(down.colour, Some(lane_colour(colour)));
+
+    let into = elbows(&graph, cx, 3);
+    let &(kind, from, to, colour) = into.first().expect("row 3 has an elbow");
+    assert_eq!(kind, EdgeKind::ToNode);
+    let cell3 = cell(cx, "graph-row-3-graph");
+    let mine = lane_quads(&all, cell3);
+    let (x, y) = (f32::from(cell3.left()), f32::from(cell3.top()));
+    let up = mine
+        .iter()
+        .find(|q| near(q.x, x + centre_of(from) - 1.) && near(q.y, y) && near(q.h, 9.))
+        .unwrap_or_else(|| panic!("the run down the old lane: {mine:?}"));
+    assert_eq!(up.colour, Some(lane_colour(colour)));
+    let along = mine
+        .iter()
+        .find(|q| {
+            near(q.y, y + 16.) && near(q.h, 2.) && q.w > 5. && q.colour == Some(lane_colour(colour))
+        })
+        .unwrap_or_else(|| panic!("the run along to the node: {mine:?}"));
+    assert!(near(along.x, x + centre_of(to)), "{along:?}");
+    assert!(
+        near(along.w, centre_of(from) - 8. - centre_of(to)),
+        "{along:?}"
+    );
+}

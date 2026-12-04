@@ -143,6 +143,19 @@ pub fn vertical_line(lane: u16, top: f32, bottom: f32, overlap: bool, scale: f32
     }
 }
 
+/// The rectangle of a horizontal run of a line between the x positions `a` and `b` (either way
+/// round) at the middle of the row, made of whole device pixels at `scale`.
+pub fn horizontal_line(a: f32, b: f32, scale: f32) -> Rect {
+    // Stub: the real rectangle comes with its tests passing.
+    let _ = (a, b, scale);
+    Rect {
+        x: 0.,
+        y: 0.,
+        w: 0.,
+        h: 0.,
+    }
+}
+
 /// The square of side `size` (a dot, a ring, an avatar) centred on the node of `lane`.
 pub fn node_square(lane: u16, size: f32, scale: f32) -> Rect {
     let side = device(size, scale).max(1);
@@ -366,7 +379,8 @@ mod tests {
     }
 
     #[test]
-    fn a_line_that_changes_lane_is_a_curve() {
+    fn a_line_that_changes_lane_is_an_arc_between_two_straight_runs() {
+        let mid = ROW_H / 2.;
         let edges = [
             Edge::to_node(3, 1, 2),
             Edge::from_node(1, 4, 6),
@@ -376,11 +390,25 @@ mod tests {
         assert_eq!(
             ops,
             vec![
+                // Into: down the old lane, the arc, then along to the node's lane.
+                Op::Line {
+                    rect: vertical_line(3, 0., mid - ELBOW, false, 1.),
+                    color: 2
+                },
                 Op::Curve {
                     kind: CurveKind::Into,
                     from_x: lane_center(3),
                     to_x: lane_center(1),
                     color: 2
+                },
+                Op::Line {
+                    rect: horizontal_line(lane_center(1), lane_center(3) - ELBOW, 1.),
+                    color: 2
+                },
+                // Out: along from the node, the arc, then down the new lane.
+                Op::Line {
+                    rect: horizontal_line(lane_center(1), lane_center(4) - ELBOW, 1.),
+                    color: 6
                 },
                 Op::Curve {
                     kind: CurveKind::Out,
@@ -388,6 +416,11 @@ mod tests {
                     to_x: lane_center(4),
                     color: 6
                 },
+                Op::Line {
+                    rect: vertical_line(4, mid + ELBOW, ROW_H, true, 1.),
+                    color: 6
+                },
+                // A slant has no straight run.
                 Op::Curve {
                     kind: CurveKind::Slant,
                     from_x: lane_center(2),
@@ -395,6 +428,29 @@ mod tests {
                     color: 0
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn a_horizontal_run_is_whole_device_pixels_in_the_middle_of_the_row() {
+        assert_eq!(
+            horizontal_line(21., 43., 1.),
+            Rect {
+                x: 21.,
+                y: 16.,
+                w: 22.,
+                h: 2.
+            }
+        );
+        assert_eq!(
+            horizontal_line(43., 21., 2.),
+            Rect {
+                x: 21.,
+                y: 16.,
+                w: 22.,
+                h: 2.
+            },
+            "the order of the two ends does not matter"
         );
     }
 
