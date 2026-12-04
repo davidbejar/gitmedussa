@@ -194,6 +194,26 @@ fn dates_interleave_and_include_clock_skew() {
         times.windows(2).any(|w| w[0] < w[1]),
         "some commit is older than its parent"
     );
+    // Clock skew proper: a commit whose author date is over an hour before its first parent's.
+    let rows = lines(&t.0, &["log", "--all", "--format=%H %at %P"]);
+    let at: std::collections::HashMap<&str, i64> = rows
+        .iter()
+        .map(|r| {
+            let mut f = r.split(' ');
+            (f.next().unwrap(), f.next().unwrap().parse().unwrap())
+        })
+        .collect();
+    let skewed = rows
+        .iter()
+        .filter(|r| {
+            let f: Vec<&str> = r.split(' ').collect();
+            !f[2].is_empty() && at[f[2]] - f[1].parse::<i64>().unwrap() > 3_600
+        })
+        .count();
+    assert!(
+        skewed >= 10,
+        "only {skewed} commits are dated before their parent"
+    );
 }
 
 #[test]
@@ -280,6 +300,7 @@ fn full_synthetic_100k() {
     let size = gitmedussa_testrepo::disk_bytes(&t.0).unwrap();
     println!("100k: {elapsed:?}, {size} bytes on disk, {s:#?}");
     assert_eq!(s.commits, 100_000);
+    assert_eq!(s.head, "2943c97463942daa64ad32527c1208cd13171da8");
     assert_eq!(count(&t.0, &["rev-list", "--all", "--count"]), 100_000);
     assert!(s.branches >= 380 && s.branches <= 400);
 }
@@ -321,4 +342,14 @@ fn environment_of_the_caller_does_not_change_the_history() {
             .expect("a head line")
     };
     assert_eq!(run(&plain.0, false), run(&hostile.0, true));
+}
+
+/// Fixed ids, so that a change in the generator, or a platform that computes other ids (line
+/// endings, configuration), fails loudly on every CI target. Update them only on purpose: the
+/// benchmark datasets change with them.
+#[test]
+fn small_repository_has_the_same_ids_on_every_platform() {
+    let t = Temp::new("golden");
+    let s = make_small_repo(&t.0, 500, 11).unwrap();
+    assert_eq!(s.head, "db35a1bda11797fe78a9b05404099d453a57e907");
 }

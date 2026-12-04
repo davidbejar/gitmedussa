@@ -216,10 +216,23 @@ fn git_command(dir: &Path, options: &Options) -> Command {
             if cfg!(windows) { "NUL" } else { "/dev/null" },
         )
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("LC_ALL", "C")
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE");
+        .env("LC_ALL", "C");
+    // Every other variable that names a repository, an identity, a date or a configuration of
+    // the caller is dropped, so the commit ids depend on the options only.
+    let inherited: Vec<_> = std::env::vars_os()
+        .map(|(k, _)| k)
+        .filter(|k| {
+            let k = k.to_string_lossy().to_ascii_uppercase();
+            k.starts_with("GIT_")
+                && !matches!(
+                    k.as_str(),
+                    "GIT_CONFIG_NOSYSTEM" | "GIT_CONFIG_GLOBAL" | "GIT_TERMINAL_PROMPT"
+                )
+        })
+        .collect();
+    for k in inherited {
+        c.env_remove(k);
+    }
     c
 }
 
