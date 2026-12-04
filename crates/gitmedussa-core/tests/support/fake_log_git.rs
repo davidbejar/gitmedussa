@@ -18,6 +18,28 @@
 //! - anything else (for example `pass`): everything goes to the real `git`.
 //!
 //! Every `log` and `for-each-ref` run appends its arguments, joined by spaces, to `runs.txt`.
+//!
+//! `cat-file` (the object reader's long-lived process) also appends to `runs.txt`, as
+//! `cat-file <pid> <arguments>`, and in the `cat-*` modes below it is answered by this program
+//! itself, speaking the `--batch` and `--batch-check` protocol. The object for a requested id is
+//! made up from the id: its first byte `b` decides, `0xee` is missing, anything else is a blob of
+//! `b * 16384` bytes whose byte `i` is `(i + b) % 251`. A mode's parameter is on the second line;
+//! a parameter containing `beat` makes the process beat a `heartbeat` file for as long as it
+//! lives.
+//!
+//! - `cat-serve`: answer every request; on the end of stdin write `clean-exit` and exit 0.
+//! - `cat-die-start`: print `fatal: no repository` on stderr and exit 128 before reading.
+//! - `cat-die-after` + `N [beat]`: answer N requests, then print `fatal: boom` and exit 128.
+//! - `cat-truncate`: send a header and half the content, then exit 0.
+//! - `cat-garbage`: answer with `hello world`.
+//! - `cat-wrong-id`: answer with the header of another object.
+//! - `cat-bad-trailer`: send the content followed by `X` instead of a line feed.
+//! - `cat-long-header`: answer with a header line of 1000 bytes.
+//! - `cat-hang-once`: the first process (no `hung-once` file yet) reads a request and then beats
+//!   `heartbeat` forever without answering; later processes answer.
+//! - `cat-hang-mid-body`: like `cat-hang-once`, but hangs after the header and half the content.
+//! - `cat-ignore-eof` + `beat`: answers requests; when stdin ends, beats `heartbeat` forever.
+//! - `cat-flood`: writes 8 MiB on stderr while answering requests.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -61,6 +83,136 @@ fn pass_through(args: &[String]) -> ! {
     exit(status.code().unwrap_or(1));
 }
 
+fn lines_param_first(param: &str) -> String {
+    param.lines().next().unwrap_or("").trim().to_string()
+}
+
+fn start_beating() {
+    std::thread::spawn(|| beat_forever(&beside("heartbeat")));
+}
+
+/// The made-up object for a requested id: `None` when it is missing.
+fn made_up(request: &str) -> Option<Vec<u8>> {
+    let b = u8::from_str_radix(request.get(..2)?, 16).ok()?;
+    if b == 0xee {
+        return None;
+    }
+    Some(
+        (0..usize::from(b) * 16384)
+            .map(|i| ((i + usize::from(b)) % 251) as u8)
+            .collect(),
+    )
+}
+
+/// Speaks `cat-file --batch` / `--batch-check` as the mode says. Never returns.
+fn cat_file(mode: &str, param: &str, args: &[String]) -> ! {
+    let check = args.iter().any(|a| a == "--batch-check");
+    let beat = param.contains("beat");
+    if beat {
+        start_beating();
+    }
+    if mode == "cat-die-start" {
+        eprintln!("fatal: no repository");
+        exit(128);
+    }
+    if mode == "cat-flood" {
+        std::thread::spawn(|| {
+            let mut err = std::io::stderr().lock();
+            let line = [b'x'; 1023];
+            for _ in 0..8 * 1024 {
+                if err.write_all(&line).is_err() || err.write_all(b"\n").is_err() {
+                    return;
+                }
+            }
+        });
+    }
+    let hang_first = mode == "cat-hang-once" || mode == "cat-hang-mid-body";
+    let hangs = hang_first && !beside("hung-once").exists();
+    let die_after: Option<u64> = (mode == "cat-die-after")
+        .then(|| param.split_whitespace().next().and_then(|n| n.parse().ok()))
+        .flatten();
+    let stdin = std::io::stdin();
+    let mut out = std::io::stdout().lock();
+    let mut served = 0u64;
+    let mut request = String::new();
+    loop {
+        request.clear();
+        match stdin.read_line(&mut request) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let request = request.trim_end_matches('\n');
+        if die_after == Some(served) {
+            eprintln!("fatal: boom");
+            exit(128);
+        }
+        served += 1;
+        let object = made_up(request);
+        let header = match &object {
+            None => format!("{request} missing\n"),
+            Some(data) => format!("{request} blob {}\n", data.len()),
+        };
+        let content = if check {
+            &[][..]
+        } else {
+            object.as_deref().unwrap_or(&[])
+        };
+        match mode {
+            "cat-garbage" => {
+                out.write_all(b"hello world\n").unwrap();
+            }
+            "cat-wrong-id" => {
+                out.write_all(format!("{} blob 1\n", "ab".repeat(20)).as_bytes())
+                    .unwrap();
+            }
+            "cat-long-header" => {
+                out.write_all("x".repeat(1000).as_bytes()).unwrap();
+                out.write_all(b"\n").unwrap();
+            }
+            "cat-truncate" if object.is_some() => {
+                out.write_all(header.as_bytes()).unwrap();
+                out.write_all(&content[..content.len() / 2]).unwrap();
+                out.flush().unwrap();
+                exit(0);
+            }
+            _ if hangs && mode == "cat-hang-once" => {
+                let _ = std::fs::write(beside("hung-once"), "1");
+                beat_forever(&beside("heartbeat"));
+            }
+            _ if hangs && object.is_some() => {
+                let _ = std::fs::write(beside("hung-once"), "1");
+                out.write_all(header.as_bytes()).unwrap();
+                out.write_all(&content[..content.len() / 2]).unwrap();
+                out.flush().unwrap();
+                beat_forever(&beside("heartbeat"));
+            }
+            _ => {
+                out.write_all(header.as_bytes()).unwrap();
+                if object.is_some() && !check {
+                    out.write_all(content).unwrap();
+                    out.write_all(if mode == "cat-bad-trailer" {
+                        b"X"
+                    } else {
+                        b"\n"
+                    })
+                    .unwrap();
+                }
+            }
+        }
+        if out.flush().is_err() {
+            exit(141);
+        }
+    }
+    if mode == "cat-ignore-eof" {
+        beat_forever(&beside("heartbeat"));
+    }
+    if mode == "cat-serve" {
+        // Left only by a process that saw the end of its stdin and exited by itself.
+        let _ = std::fs::write(beside("clean-exit"), "1");
+    }
+    exit(0);
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut out = std::io::stdout().lock();
@@ -78,6 +230,21 @@ fn main() {
     }
     let param = lines.collect::<Vec<_>>().join("\n").trim().to_string();
     let command = subcommand(&args).to_string();
+    if command == "cat-file" {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(beside("runs.txt"))
+        {
+            let _ = f.write_all(
+                format!("cat-file {} {}\n", std::process::id(), args.join(" ")).as_bytes(),
+            );
+        }
+        if mode.starts_with("cat-") {
+            let first = lines_param_first(&param);
+            cat_file(&mode, &first, &args);
+        }
+    }
     if command == "log" || command == "for-each-ref" {
         if let Ok(mut f) = std::fs::OpenOptions::new()
             .create(true)

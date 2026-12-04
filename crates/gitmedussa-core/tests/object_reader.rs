@@ -251,3 +251,34 @@ fn a_reader_made_on_one_thread_serves_on_another() {
     });
     assert_eq!(data, TEXT);
 }
+
+#[test]
+fn a_replace_ref_with_another_size_keeps_the_framing_in_step() {
+    let f = fixture();
+    std::fs::write(
+        f.root.join("long.txt"),
+        "a much longer replacement\n".repeat(50),
+    )
+    .unwrap();
+    git(&f.root, ["add", "long.txt"]);
+    git(&f.root, ["commit", "-q", "-m", "two"]);
+    let short = id(&f.root, "HEAD:a.txt");
+    let long = id(&f.root, "HEAD:long.txt");
+    let (short_hex, long_hex) = (short.to_hex().to_string(), long.to_hex().to_string());
+    git(&f.root, ["replace", short_hex.as_str(), long_hex.as_str()]);
+    let mut reader = ObjectReader::new(&open(&f.root));
+    // Whatever Git answers for the replaced object, the reply is self-consistent and the
+    // next request is not thrown off by it.
+    let first = reader.read(short, u64::MAX).unwrap();
+    assert!(matches!(first, ObjectRead::Found { .. }), "{first:?}");
+    let ObjectRead::Found { data, .. } = first else {
+        unreachable!()
+    };
+    let info = reader.info(short).unwrap().unwrap();
+    assert_eq!(info.size, data.len() as u64);
+    assert_eq!(
+        read_all(&mut reader, id(&f.root, "HEAD:bin.dat")),
+        binary_bytes()
+    );
+    assert_eq!(read_all(&mut reader, long).len(), 26 * 50);
+}

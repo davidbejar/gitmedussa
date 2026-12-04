@@ -2,10 +2,12 @@
 
 use std::io::{self, Read};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use crate::error::{Error, Result};
 use crate::git::batch::{BatchProcess, FrameError, Mode};
 use crate::git::object::{Header, ObjectInfo, ObjectKind};
+use crate::git::stream::stderr_excerpt;
 use crate::git::{GitCancel, Repository};
 use crate::oid::ObjectId;
 
@@ -19,6 +21,11 @@ use crate::oid::ObjectId;
 /// drained and the process lives on. Callers that only want to look at the start of a large
 /// object should ask [`ObjectReader::info`] first and not open what they will not read.
 pub const DRAIN_LIMIT: u64 = 1024 * 1024;
+
+/// How long dropping an [`ObjectReader`] waits for its processes to leave by themselves after
+/// their stdin is closed (a healthy `cat-file` takes a millisecond or two). Whatever is still
+/// running then is killed. The wait is shared by both processes.
+const SHUTDOWN_WAIT: Duration = Duration::from_millis(200);
 
 /// What [`ObjectReader::read`] found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -204,21 +211,35 @@ impl ObjectReader {
         }
     }
 
-    /// The request failed: the process is of no more use. Kills it, reaps it and says why.
+    /// The request failed: the process is of no more use. Kills it, reaps it and says why: a
+    /// cancel from another thread is [`Error::Cancelled`]; a process that ended is
+    /// [`Error::GitFailed`] with its exit code and the head of its stderr; a reply that breaks
+    /// the framing is [`Error::MalformedOutput`]; anything else is [`Error::GitIo`].
     fn fail(&mut self, mode: Mode, error: FrameError) -> Error {
-        let _cancelled = self.control.end();
+        let cancelled = self.control.end();
         let label = mode.label();
         let Some(process) = self.slot(mode).take() else {
             return Error::malformed_output(label, "the process is gone");
         };
-        let (_status, _stderr) = process.kill_and_report();
+        let (status, stderr) = process.kill_and_report();
+        if cancelled {
+            return Error::cancelled(label);
+        }
+        let excerpt = stderr_excerpt(&stderr);
+        let died = status
+            .and_then(|s| s.code())
+            .filter(|&code| code != 0)
+            .or(None);
         match error {
+            FrameError::Malformed(m) => Error::malformed_output(label, m),
+            FrameError::Eof | FrameError::Io(_) if died.is_some() || !excerpt.trim().is_empty() => {
+                Error::git_failed(label, status.and_then(|s| s.code()), &excerpt)
+            }
             FrameError::Io(e) => Error::git_io(label, &e),
             FrameError::Eof => Error::git_io(
                 label,
                 &io::Error::new(io::ErrorKind::UnexpectedEof, "ended without a full reply"),
             ),
-            FrameError::Malformed(m) => Error::malformed_output(label, m),
         }
     }
 }
@@ -346,5 +367,25 @@ impl Drop for ObjectStream<'_> {
             reader.control.end();
             reader.batch = None;
         }
+    }
+}
+
+impl Drop for ObjectReader {
+    /// Closes the stdin of both processes, which ends a healthy `cat-file`, waits up to
+    /// [`SHUTDOWN_WAIT`] in all, then kills what remains (with everything it started) and reaps
+    /// it: no zombie and no process left behind.
+    fn drop(&mut self) {
+        let mut processes: Vec<BatchProcess> = [self.batch.take(), self.check.take()]
+            .into_iter()
+            .flatten()
+            .collect();
+        for process in &mut processes {
+            process.close_stdin();
+        }
+        let deadline = Instant::now() + SHUTDOWN_WAIT;
+        for process in &processes {
+            process.exited_within(deadline.saturating_duration_since(Instant::now()));
+        }
+        // Dropping a process that has not exited kills its group and reaps it.
     }
 }

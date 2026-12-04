@@ -91,7 +91,6 @@ impl From<io::Error> for FrameError {
 /// A running `cat-file` with its stdin and its buffered stdout. Stderr is drained and kept (the
 /// first 16 KiB) by the [`GitStream`] behind it.
 pub(crate) struct BatchProcess {
-    mode: Mode,
     stdin: Option<ChildStdin>,
     out: BufReader<GitStream>,
 }
@@ -107,14 +106,9 @@ impl BatchProcess {
             .stream()?;
         let stdin = stream.take_stdin();
         Ok(BatchProcess {
-            mode,
             stdin,
             out: BufReader::with_capacity(mode.buffer_len(), stream),
         })
-    }
-
-    pub(crate) fn mode(&self) -> Mode {
-        self.mode
     }
 
     /// A handle that kills the process (and anything it started) from another thread.
@@ -228,7 +222,7 @@ impl BatchProcess {
     /// head of what it wrote on stderr. A process that had already exited keeps its real exit
     /// status. The exit status is `None` if it could not be read.
     pub(crate) fn kill_and_report(self) -> (Option<ExitStatus>, Vec<u8>) {
-        let BatchProcess { stdin, out, .. } = self;
+        let BatchProcess { stdin, out } = self;
         drop(stdin);
         let stream = out.into_inner();
         stream.kill();
