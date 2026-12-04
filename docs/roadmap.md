@@ -270,12 +270,15 @@ Compared with iteration 0 (empty window, no repository):
 | Empty window to first frame, from `main` (median) | 179.9 ms | 172.2 ms |
 | Idle footprint of the empty window (median) | 59.4 MB | 59.6 MB |
 
-The load average was 12.66 at the start and 4.78 at the end. The footprint while scrolling swings
+The load average was 12.66 at the start and 4.78 at the end. The script checks power, the screen
+lock and running builds, not the load, and the roadmap sets no load limit, so the run met its
+documented conditions. The first launches ran while the load was still high. The footprint while scrolling swings
 between roughly 99 and 113 MB, and the two growth samples fall in different phases of the 58 s
 scroll pattern, so a growth figure near the limit would be noise-prone; this one is far from it.
 
-Installers from CI for the same commit: macOS arm64 `.dmg` 2.0 MB, Windows x64 setup 4.1 MB,
-Windows ARM64 setup 3.8 MB (iteration 0: 1.8, 4.2 and 4.0 MB).
+Installers from CI for the same commit (sizes of the CI artefacts, which are zip files; 1 MB =
+1,000,000 bytes): macOS arm64 `.dmg` 2.0 MB, Windows x64 setup 4.1 MB, Windows ARM64 setup 3.8 MB.
+Iteration 0, same measure: 1.9, 4.0 and 3.7 MB.
 
 Results folder: [docs/benchmarks/iteration-1/](benchmarks/iteration-1/attempt-1-20261204T080852Z/summary.md).
 
@@ -430,6 +433,7 @@ Still open, for the maintainer:
 | PROPOSAL, in use: crate layout (`gitmedussa-core`, `gitmedussa`) | The maintainer confirms |
 | PROPOSAL, in use: macOS bundle identifier `io.github.davidbejar.gitmedussa` and minimum macOS 12.0 | The maintainer confirms |
 | PROPOSAL, in use: Windows installer technology, Inno Setup 6, chosen by package d | The maintainer confirms |
+| PROPOSAL, in use: graph layout switch and benchmark window rules (see the [architecture decisions](architecture/decisions.md)) | The maintainer confirms |
 | The app icon's tile | The maintainer |
 | PROPOSAL: the model, effort and reviewer for each package | Each iteration's explanation |
 | PROPOSAL: command palette with read-only commands in iteration 4 | Iteration 4 explanation |
