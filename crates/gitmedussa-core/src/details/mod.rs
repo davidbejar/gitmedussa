@@ -77,6 +77,12 @@
 //! (`Shared::is_current`) already applies to every job. [`DetailsReply`] is the only enum the
 //! receiver matches on.
 
+mod file;
+
+pub use file::{
+    DiffOutcome, FileEvent, FileReply, FileRequest, TextDiff, UnchangedReason, MODE_SUBMODULE,
+};
+
 use std::collections::VecDeque;
 use std::io::Read;
 use std::panic::{self, AssertUnwindSafe};
@@ -210,6 +216,17 @@ impl DetailsWorker {
         open: impl FnMut() -> Result<Repository> + Send + 'static,
         sink: impl FnMut(DetailsEvent) -> bool + Send + 'static,
     ) -> DetailsWorker {
+        DetailsWorker::with_file_sink(open, sink, |_event| true)
+    }
+
+    /// Like [`DetailsWorker::new`], with the replies about file contents
+    /// ([`DetailsWorker::request_file`], [`DetailsWorker::request_md5`]) sent to `file_sink`.
+    pub fn with_file_sink(
+        open: impl FnMut() -> Result<Repository> + Send + 'static,
+        sink: impl FnMut(DetailsEvent) -> bool + Send + 'static,
+        file_sink: impl FnMut(FileEvent) -> bool + Send + 'static,
+    ) -> DetailsWorker {
+        let _ = file_sink;
         DetailsWorker {
             shared: Arc::new(Shared {
                 inbox: Mutex::new(Inbox {
@@ -261,6 +278,30 @@ impl DetailsWorker {
             cancel.cancel();
         }
         generation
+    }
+
+    /// Asks for the diff of one changed file; returns its generation. Stub.
+    pub fn request_file(&self, request: FileRequest) -> Generation {
+        let _ = request;
+        let mut inbox = self.shared.lock();
+        inbox.latest += 1;
+        inbox.latest
+    }
+
+    /// Asks for the MD5 of a blob. Stub.
+    pub fn request_md5(&self, blob: ObjectId) -> Generation {
+        let _ = blob;
+        self.shared.lock().latest
+    }
+
+    /// The diff is closed. Stub.
+    pub fn release_file(&self) -> Generation {
+        self.shared.lock().latest
+    }
+
+    /// The generation of the latest file request. Stub.
+    pub fn file_generation(&self) -> Generation {
+        0
     }
 
     /// The generation of the latest request (0 before the first).

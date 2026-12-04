@@ -1,0 +1,513 @@
+//! File requests of the details worker: "diff this file" and "MD5 of this blob", against real
+//! `git` and the scripted fake (made-up blobs, hangs).
+mod load_support;
+mod support;
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::Arc;
+use std::time::Duration;
+
+use gitmedussa_core::diff::{md5_of_reader, FileStatus};
+use gitmedussa_core::{
+    ChangeStatus, DetailsEvent, DetailsWorker, DiffOutcome, Error, FileEvent, FileReply,
+    FileRequest, Generation, Git, LineCounts, ObjectId, Repository, UnchangedReason,
+};
+use support::*;
+
+const WAIT: Duration = Duration::from_secs(20);
+
+// ---- fixtures ------------------------------------------------------------------------------
+
+fn write(root: &Path, name: &str, data: &[u8]) {
+    let path = root.join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, data).unwrap();
+}
+
+fn rev(root: &Path, revision: &str) -> ObjectId {
+    ObjectId::from_hex(&git(root, ["rev-parse", revision])).unwrap()
+}
+
+fn lines(n: u32, tag: &str) -> Vec<u8> {
+    (0..n)
+        .map(|i| {
+            if i % 100 == 50 {
+                format!("{tag} {i}\n")
+            } else {
+                format!("line {i}\n")
+            }
+        })
+        .collect::<String>()
+        .into_bytes()
+}
+
+struct Repo {
+    _dir: TempDir,
+    root: PathBuf,
+    c1: ObjectId,
+    c2: ObjectId,
+}
+
+impl Repo {
+    fn blob(&self, commit: ObjectId, path: &str) -> ObjectId {
+        rev(&self.root, &format!("{}:{path}", commit.to_hex()))
+    }
+
+    fn content(&self, commit: ObjectId, path: &str) -> Vec<u8> {
+        let out = std::process::Command::new(system_git())
+            .current_dir(&self.root)
+            .args(["cat-file", "blob", &format!("{}:{path}", commit.to_hex())])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        out.stdout
+    }
+}
+
+/// c1 -> c2. c2 changes `a.txt`, adds `new.txt`, deletes `gone.txt`, changes only whitespace in
+/// `ws.txt`, changes `big.txt` (15,000 lines a side) and makes `run.sh` executable.
+fn repo(label: &str) -> Repo {
+    let dir = TempDir::new(label);
+    let root = dir.path().join("repo");
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, ["init", "-q"]);
+    write(&root, "a.txt", b"one\ntwo\nthree\n");
+    write(&root, "gone.txt", b"bye\n");
+    write(&root, "ws.txt", b"a b\nc\n");
+    write(&root, "big.txt", &lines(15_000, "old"));
+    write(&root, "run.sh", b"echo hi\n");
+    git(&root, ["add", "-A"]);
+    git(&root, ["commit", "-q", "-m", "one"]);
+    let c1 = rev(&root, "HEAD");
+    write(&root, "a.txt", b"one\nTWO\nthree\nfour\n");
+    write(&root, "new.txt", b"fresh\n");
+    std::fs::remove_file(root.join("gone.txt")).unwrap();
+    write(&root, "ws.txt", b"a   b\nc\n");
+    write(&root, "big.txt", &lines(15_000, "new"));
+    git(&root, ["add", "-A"]);
+    git(&root, ["update-index", "--chmod=+x", "run.sh"]);
+    git(&root, ["commit", "-q", "-m", "two"]);
+    let c2 = rev(&root, "HEAD");
+    Repo {
+        _dir: dir,
+        root,
+        c1,
+        c2,
+    }
+}
+
+fn repository(root: &Path) -> Repository {
+    Git::start(None)
+        .expect("tests need git on PATH")
+        .open(root)
+        .unwrap()
+}
+
+struct Harness {
+    worker: DetailsWorker,
+    files: Receiver<FileEvent>,
+    _details: Receiver<DetailsEvent>,
+}
+
+fn harness_with(open: impl FnMut() -> Result<Repository, Error> + Send + 'static) -> Harness {
+    let (tx, details) = mpsc::channel();
+    let (ftx, files) = mpsc::channel();
+    let worker = DetailsWorker::with_file_sink(
+        open,
+        move |event| tx.send(event).is_ok(),
+        move |event| ftx.send(event).is_ok(),
+    );
+    Harness {
+        worker,
+        files,
+        _details: details,
+    }
+}
+
+fn harness(root: &Path) -> Harness {
+    let root = root.to_path_buf();
+    harness_with(move || Ok(repository(&root)))
+}
+
+impl Harness {
+    /// The next file event of `generation`; events of other generations fail the test.
+    fn reply(&self, generation: Generation) -> FileReply {
+        let event = self.files.recv_timeout(WAIT).expect("a file reply arrives");
+        assert_eq!(event.generation, generation, "{event:?}");
+        event.reply
+    }
+
+    fn outcome(&self, generation: Generation) -> DiffOutcome {
+        match self.reply(generation) {
+            FileReply::Diff(outcome) => outcome,
+            other => panic!("not a diff: {other:?}"),
+        }
+    }
+
+    fn diff(&self, request: FileRequest) -> DiffOutcome {
+        let generation = self.worker.request_file(request);
+        let outcome = self.outcome(generation);
+        assert!(self.quiet_for(200), "exactly one reply per request");
+        outcome
+    }
+
+    fn quiet_for(&self, ms: u64) -> bool {
+        matches!(
+            self.files.recv_timeout(Duration::from_millis(ms)),
+            Err(RecvTimeoutError::Timeout)
+        )
+    }
+}
+
+fn text_counts() -> LineCounts {
+    LineCounts::Text {
+        added: 1,
+        removed: 1,
+    }
+}
+
+fn modified(old: ObjectId, new: ObjectId, counts: LineCounts) -> FileRequest {
+    FileRequest {
+        commit: ObjectId::from_bytes([9; 20]),
+        path: b"file".as_slice().into(),
+        status: ChangeStatus::Modified,
+        old_blob: Some(old),
+        new_blob: Some(new),
+        old_mode: 0o100644,
+        new_mode: 0o100644,
+        counts,
+        ignore_whitespace: false,
+        force: false,
+    }
+}
+
+// ---- real git --------------------------------------------------------------------------------
+
+#[test]
+fn a_changed_text_file_is_diffed_and_comes_with_both_contents() {
+    let r = repo("fd-text");
+    let w = harness(&r.root);
+    let request = modified(
+        r.blob(r.c1, "a.txt"),
+        r.blob(r.c2, "a.txt"),
+        LineCounts::Pending,
+    );
+    let DiffOutcome::Text(text) = w.diff(request) else {
+        panic!("not text")
+    };
+    assert_eq!(text.old, r.content(r.c1, "a.txt"));
+    assert_eq!(text.new, r.content(r.c2, "a.txt"));
+    assert_eq!(text.diff.status(), FileStatus::Modified);
+    assert_eq!(text.diff.stats().added, 2);
+    assert_eq!(text.diff.stats().removed, 1);
+}
+
+#[test]
+fn an_added_file_has_an_empty_old_side_and_the_zero_id_is_never_asked_for() {
+    let r = repo("fd-added");
+    let w = harness(&r.root);
+    let request = FileRequest {
+        status: ChangeStatus::Added,
+        old_blob: Some(ObjectId::from_bytes([0; 20])),
+        old_mode: 0,
+        ..modified(
+            ObjectId::from_bytes([0; 20]),
+            r.blob(r.c2, "new.txt"),
+            text_counts(),
+        )
+    };
+    // Asking `cat-file` for the all-zero id would answer "missing".
+    let DiffOutcome::Text(text) = w.diff(request) else {
+        panic!("not text")
+    };
+    assert_eq!(text.diff.status(), FileStatus::Added);
+    assert!(text.old.is_empty());
+    assert_eq!(text.new, b"fresh\n");
+}
+
+#[test]
+fn a_deleted_file_has_an_empty_new_side() {
+    let r = repo("fd-deleted");
+    let w = harness(&r.root);
+    let request = FileRequest {
+        status: ChangeStatus::Deleted,
+        new_blob: None,
+        new_mode: 0,
+        ..modified(
+            r.blob(r.c1, "gone.txt"),
+            ObjectId::from_bytes([0; 20]),
+            text_counts(),
+        )
+    };
+    let DiffOutcome::Text(text) = w.diff(request) else {
+        panic!("not text")
+    };
+    assert_eq!(text.diff.status(), FileStatus::Deleted);
+    assert_eq!(text.old, b"bye\n");
+    assert!(text.new.is_empty());
+}
+
+/// An opener that counts its calls and fails: a request answered without it never opened the
+/// repository, so never ran `git`.
+fn counting_opener() -> (
+    Arc<AtomicUsize>,
+    impl FnMut() -> Result<Repository, Error> + Send,
+) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&calls);
+    (calls, move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+        Err(Error::GitNotFound)
+    })
+}
+
+#[test]
+fn the_same_blob_on_both_sides_is_unchanged_without_running_git() {
+    let (calls, open) = counting_opener();
+    let w = harness_with(open);
+    let blob = ObjectId::from_bytes([7; 20]);
+    let request = FileRequest {
+        new_mode: 0o100755,
+        ..modified(
+            blob,
+            blob,
+            LineCounts::Text {
+                added: 0,
+                removed: 0,
+            },
+        )
+    };
+    assert!(matches!(
+        w.diff(request),
+        DiffOutcome::Unchanged(UnchangedReason::SameBlob)
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_submodule_is_answered_without_running_git() {
+    let (calls, open) = counting_opener();
+    let w = harness_with(open);
+    let (old, new) = (ObjectId::from_bytes([1; 20]), ObjectId::from_bytes([2; 20]));
+    let request = FileRequest {
+        old_mode: 0o160000,
+        new_mode: 0o160000,
+        ..modified(old, new, LineCounts::Submodule)
+    };
+    let outcome = w.diff(request);
+    assert!(
+        matches!(outcome, DiffOutcome::Submodule { old: Some(o), new: Some(n) } if o == old && n == new),
+        "{outcome:?}"
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn over_the_line_limit_is_too_large_and_load_anyway_computes_it() {
+    let r = repo("fd-lines");
+    let w = harness(&r.root);
+    let request = modified(
+        r.blob(r.c1, "big.txt"),
+        r.blob(r.c2, "big.txt"),
+        LineCounts::Pending,
+    );
+    let outcome = w.diff(request.clone());
+    assert!(
+        matches!(
+            outcome,
+            DiffOutcome::TooLarge {
+                lines: Some(30_000),
+                forcible: true,
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+    let forced = FileRequest {
+        force: true,
+        ..request
+    };
+    let DiffOutcome::Text(text) = w.diff(forced) else {
+        panic!("not text")
+    };
+    assert_eq!(text.diff.old_line_count(), 15_000);
+    assert_eq!(text.diff.stats().added, 150);
+}
+
+#[test]
+fn a_whitespace_only_change_is_unchanged_when_whitespace_is_ignored() {
+    let r = repo("fd-ws");
+    let w = harness(&r.root);
+    let request = modified(
+        r.blob(r.c1, "ws.txt"),
+        r.blob(r.c2, "ws.txt"),
+        text_counts(),
+    );
+    assert!(matches!(w.diff(request.clone()), DiffOutcome::Text(_)));
+    let ignoring = FileRequest {
+        ignore_whitespace: true,
+        ..request
+    };
+    let outcome = w.diff(ignoring);
+    assert!(
+        matches!(outcome, DiffOutcome::Unchanged(UnchangedReason::Whitespace)),
+        "{outcome:?}"
+    );
+}
+
+#[test]
+fn the_md5_of_a_blob_is_its_digest_and_a_missing_blob_has_none() {
+    let r = repo("fd-md5");
+    let w = harness(&r.root);
+    let blob = r.blob(r.c2, "big.txt");
+    let generation =
+        w.worker
+            .request_file(modified(r.blob(r.c1, "big.txt"), blob, LineCounts::Binary));
+    assert!(matches!(w.outcome(generation), DiffOutcome::Binary { .. }));
+    assert_eq!(w.worker.request_md5(blob), generation);
+    let FileReply::Md5 { blob: got, digest } = w.reply(generation) else {
+        panic!("not an md5")
+    };
+    assert_eq!(got, blob);
+    let expected = md5_of_reader(&r.content(r.c2, "big.txt")[..]).unwrap();
+    assert_eq!(digest.unwrap(), Some(expected));
+
+    let nowhere = ObjectId::from_bytes([0xee; 20]);
+    w.worker.request_md5(nowhere);
+    let FileReply::Md5 { digest, .. } = w.reply(generation) else {
+        panic!("not an md5")
+    };
+    assert_eq!(digest.unwrap(), None);
+}
+
+// ---- the scripted fake: made-up blobs --------------------------------------------------------
+
+/// A repository whose `cat-file` is the fake: a requested id whose first byte is `b` is a blob of
+/// `b * 16384` bytes (with NUL bytes in it), `0xee` is missing.
+struct Fake {
+    r: Repo,
+    bin: PathBuf,
+    program: PathBuf,
+}
+
+fn fake(label: &str, mode: &str) -> Fake {
+    let r = repo(label);
+    let bin = r._dir.path().join("bin");
+    let program = load_support::install_fake(&bin, mode, b"");
+    Fake { r, bin, program }
+}
+
+impl Fake {
+    fn harness(&self) -> Harness {
+        let (program, root) = (self.program.clone(), self.r.root.clone());
+        harness_with(move || Git::at(&program).unwrap().open(&root))
+    }
+
+    /// The arguments of every `cat-file` process started so far.
+    fn cat_file_runs(&self) -> Vec<String> {
+        std::fs::read_to_string(self.bin.join("runs.txt"))
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.starts_with("cat-file "))
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// True if a content process (`cat-file --batch`, not `--batch-check`) was started.
+    fn content_read(&self) -> bool {
+        self.cat_file_runs()
+            .iter()
+            .any(|l| l.split_whitespace().any(|a| a == "--batch"))
+    }
+}
+
+fn made_up(first: u8) -> ObjectId {
+    let mut bytes = [0x11; 20];
+    bytes[0] = first;
+    ObjectId::from_bytes(bytes)
+}
+
+fn size(first: u8) -> u64 {
+    u64::from(first) * 16384
+}
+
+#[test]
+fn over_the_byte_limit_is_too_large_from_the_sizes_without_reading_the_content() {
+    let f = fake("fd-bytes", "cat-serve");
+    let w = f.harness();
+    let outcome = w.diff(modified(made_up(0xff), made_up(0xfe), text_counts()));
+    assert!(
+        matches!(
+            outcome,
+            DiffOutcome::TooLarge {
+                old_size: Some(o),
+                new_size: Some(n),
+                lines: None,
+                forcible: true,
+            } if o == size(0xff) && n == size(0xfe)
+        ),
+        "{outcome:?}"
+    );
+    assert!(!f.cat_file_runs().is_empty(), "the sizes were asked for");
+    assert!(!f.content_read(), "no content was read");
+}
+
+#[test]
+fn a_final_binary_count_answers_binary_from_the_sizes_without_reading_even_when_forced() {
+    let f = fake("fd-binary-hint", "cat-serve");
+    let w = f.harness();
+    let request = FileRequest {
+        force: true,
+        ..modified(made_up(0xff), made_up(0x02), LineCounts::Binary)
+    };
+    let outcome = w.diff(request);
+    assert!(
+        matches!(
+            outcome,
+            DiffOutcome::Binary { old_size: Some(o), new_size: Some(n) }
+                if o == size(0xff) && n == size(0x02)
+        ),
+        "{outcome:?}"
+    );
+    assert!(!f.content_read(), "no content was read");
+}
+
+#[test]
+fn pending_counts_look_at_the_content_to_tell_binary() {
+    let f = fake("fd-binary-sniff", "cat-serve");
+    let w = f.harness();
+    let outcome = w.diff(modified(made_up(0x01), made_up(0x02), LineCounts::Pending));
+    assert!(
+        matches!(
+            outcome,
+            DiffOutcome::Binary { old_size: Some(o), new_size: Some(n) }
+                if o == size(1) && n == size(2)
+        ),
+        "{outcome:?}"
+    );
+}
+
+#[test]
+fn load_anyway_reads_past_the_byte_limit() {
+    let f = fake("fd-forced", "cat-serve");
+    let w = f.harness();
+    let request = FileRequest {
+        force: true,
+        ..modified(made_up(0xff), made_up(0xfe), text_counts())
+    };
+    let DiffOutcome::Text(text) = w.diff(request) else {
+        panic!("not text")
+    };
+    assert_eq!(text.old.len() as u64, size(0xff));
+    assert_eq!(text.new.len() as u64, size(0xfe));
+}
+
+#[test]
+fn a_blob_missing_from_the_repository_is_missing() {
+    let f = fake("fd-missing", "cat-serve");
+    let w = f.harness();
+    let outcome = w.diff(modified(made_up(0x01), made_up(0xee), text_counts()));
+    assert!(matches!(outcome, DiffOutcome::Missing), "{outcome:?}");
+}
