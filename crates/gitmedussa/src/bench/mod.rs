@@ -5,6 +5,7 @@
 //! one line to that table. The command-line parser and the dispatch both read the table.
 
 mod idle;
+mod repo;
 mod report;
 mod startup;
 
@@ -30,6 +31,27 @@ pub const EXIT_NO_FRAME: i32 = 3;
 /// Exit code when the result file could not be written.
 pub const EXIT_CANNOT_WRITE: i32 = 4;
 
+/// Exit code when a scenario is not available yet.
+pub const EXIT_NOT_AVAILABLE: i32 = 5;
+
+/// Whether a bench run on a repository (`--repo`) can be done. False until the graph view can open
+/// a repository: until then the command-line parser refuses a repository run, because a "repository"
+/// run on the empty welcome window would carry a dataset name and pass or fail a gate on nothing.
+/// FOLLOW-UP: the package that wires the view in replaces the slots in `repo.rs`, makes `idle` open
+/// the repository when `--repo` is given, and sets this to true.
+pub const REPO_SCENARIOS_READY: bool = false;
+
+/// Whether a scenario takes a repository.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepoUse {
+    /// `--repo` is an error: the scenario measures the welcome window.
+    Never,
+    /// `--repo` may be given; without it the scenario measures the welcome window.
+    Optional,
+    /// `--repo` and `--dataset` are required.
+    Required,
+}
+
 /// One bench scenario.
 #[derive(Debug)]
 pub struct ScenarioDef {
@@ -38,12 +60,14 @@ pub struct ScenarioDef {
     /// Whether the scenario takes `--seconds`. If it does, the option is required; if it does
     /// not, the option is an error.
     pub takes_seconds: bool,
+    /// Whether the scenario takes `--repo <folder> --dataset <name>`.
+    pub repo: RepoUse,
     /// Starts the scenario once the main window is open.
     pub run: fn(Run, WindowHandle<MainView>, &mut App),
 }
 
 /// Every scenario the binary knows.
-pub const SCENARIOS: &[ScenarioDef] = &[startup::DEF, idle::DEF];
+pub const SCENARIOS: &[ScenarioDef] = &[startup::DEF, idle::DEF, repo::FIRST_ROWS, repo::SCROLL];
 
 /// What one bench launch was asked to do, and when the process started.
 #[derive(Debug, Clone)]
@@ -55,6 +79,12 @@ pub struct Run {
     pub out: PathBuf,
     pub seconds: Option<u64>,
     pub launch_epoch_ms: Option<u64>,
+    /// The repository folder. Never written to a result: a result names the dataset instead.
+    // FOLLOW-UP: read by the repository scenarios; remove this allow when they land.
+    #[allow(dead_code)]
+    pub repo: Option<PathBuf>,
+    /// The name of the dataset the scenario runs on, written to every result of the run.
+    pub dataset: Option<String>,
 }
 
 /// Starts the scenario the command line asked for, once the main window is open.
@@ -65,6 +95,8 @@ pub fn start(args: BenchArgs, t0: Instant, window: WindowHandle<MainView>, cx: &
         out: args.out,
         seconds: args.seconds,
         launch_epoch_ms: args.launch_epoch_ms,
+        repo: args.repo,
+        dataset: args.dataset,
     };
     (args.scenario.run)(run, window, cx);
 }
@@ -104,20 +136,17 @@ pub fn first_frame_figures(
 }
 
 impl Run {
-    /// The fields every result has. `dataset` names the data the scenario ran on; `null` when it
-    /// used none. The first-frame fields are `null` when `first_frame` is `None`.
-    pub fn report(
-        &self,
-        status: &str,
-        dataset: Option<&str>,
-        first_frame: Option<&FirstFrame>,
-    ) -> Report {
+    /// The fields every result has. `dataset` is the name given with `--dataset`, `null` when the
+    /// run used none; `commits` is `null` until the scenario sets it (`Report::set`) once the load
+    /// has counted them. The first-frame fields are `null` when `first_frame` is `None`.
+    pub fn report(&self, status: &str, first_frame: Option<&FirstFrame>) -> Report {
         Report::new()
             .with("schema_version", SCHEMA_VERSION)
             .with("scenario", self.scenario)
             .with("product_version", VERSION)
             .with("status", status)
-            .with("dataset", dataset)
+            .with("dataset", self.dataset.as_deref())
+            .with("commits", None::<u64>)
             .with("first_frame_ms", first_frame.map(|f| f.first_frame_ms))
             .with(
                 "since_launch_ms",
@@ -148,6 +177,25 @@ impl Run {
     }
 }
 
+/// The result of a scenario that cannot run yet.
+fn unavailable_report(run: &Run) -> Report {
+    run.report("unavailable", None).with(
+        "error",
+        format!(
+            "the {} scenario is not available until the graph view lands",
+            run.scenario
+        ),
+    )
+}
+
+/// Writes the "unavailable" result and ends the process with [`EXIT_NOT_AVAILABLE`].
+pub fn refuse_unavailable(run: &Run, _cx: &mut App) {
+    if let Err(error) = run.write(&unavailable_report(run)) {
+        eprintln!("gitmedussa: cannot write {}: {error}", run.out.display());
+    }
+    std::process::exit(EXIT_NOT_AVAILABLE);
+}
+
 /// Milliseconds since the Unix epoch on the wall clock.
 fn epoch_ms_now() -> f64 {
     std::time::SystemTime::now()
@@ -174,7 +222,7 @@ pub fn watchdog(
             "no frame was presented within {} s (is the screen locked, or the window not visible?)",
             timeout.as_secs()
         );
-        let report = run.report("timeout", None, None).with("error", error);
+        let report = run.report("timeout", None).with("error", error);
         if let Err(error) = run.write(&report) {
             eprintln!("gitmedussa: cannot write {}: {error}", run.out.display());
         }
@@ -311,9 +359,15 @@ mod tests {
             ..run()
         };
         let json = run.report("ok", None).to_json();
-        assert!(!json.contains("someone") && !json.contains("cache"), "{json}");
+        assert!(
+            !json.contains("someone") && !json.contains("cache"),
+            "{json}"
+        );
         let json = unavailable_report(&run).to_json();
-        assert!(!json.contains("someone") && !json.contains("cache"), "{json}");
+        assert!(
+            !json.contains("someone") && !json.contains("cache"),
+            "{json}"
+        );
     }
 
     #[test]
@@ -327,10 +381,7 @@ mod tests {
         let json = unavailable_report(&run).to_json();
         assert_eq!(test_support::field(&json, "status"), "\"unavailable\"");
         assert_eq!(test_support::field(&json, "scenario"), "\"first-rows\"");
-        assert_eq!(
-            test_support::field(&json, "dataset"),
-            "\"synthetic-100k\""
-        );
+        assert_eq!(test_support::field(&json, "dataset"), "\"synthetic-100k\"");
         assert!(test_support::field(&json, "error").contains("graph view"));
         assert_eq!(EXIT_NOT_AVAILABLE, 5);
     }

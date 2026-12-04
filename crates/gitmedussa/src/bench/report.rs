@@ -7,6 +7,8 @@ pub enum Value {
     Str(String),
     Uint(u64),
     Float(f64),
+    /// A list of numbers, for example the time of every frame. Written on one line.
+    Floats(Vec<f64>),
     Null,
 }
 
@@ -34,6 +36,12 @@ impl From<f64> for Value {
     }
 }
 
+impl From<Vec<f64>> for Value {
+    fn from(xs: Vec<f64>) -> Value {
+        Value::Floats(xs)
+    }
+}
+
 impl<T: Into<Value>> From<Option<T>> for Value {
     fn from(value: Option<T>) -> Value {
         value.map_or(Value::Null, Into::into)
@@ -54,6 +62,19 @@ impl Report {
     /// Adds a field.
     pub fn with(mut self, key: &'static str, value: impl Into<Value>) -> Report {
         self.fields.push((key, value.into()));
+        self
+    }
+
+    // FOLLOW-UP: used by the repository scenarios to fill `commits`; remove this allow then.
+    #[allow(dead_code)]
+    /// Replaces the value of a field that is already there, keeping its place, or adds the field
+    /// at the end.
+    pub fn set(mut self, key: &'static str, value: impl Into<Value>) -> Report {
+        let value = value.into();
+        match self.fields.iter_mut().find(|(k, _)| *k == key) {
+            Some(field) => field.1 = value,
+            None => self.fields.push((key, value)),
+        }
         self
     }
 
@@ -78,6 +99,10 @@ impl Value {
             Value::Uint(n) => n.to_string(),
             Value::Float(x) if x.is_finite() => format!("{x:.3}"),
             Value::Float(_) | Value::Null => "null".to_owned(),
+            Value::Floats(xs) => {
+                let items: Vec<String> = xs.iter().map(|x| Value::Float(*x).to_json()).collect();
+                format!("[{}]", items.join(", "))
+            }
         }
     }
 }

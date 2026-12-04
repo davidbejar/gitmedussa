@@ -1,6 +1,6 @@
 //! The command line: `--version` and the bench modes. Pure, so it is tested without GPUI.
 
-use crate::bench::{ScenarioDef, SCENARIOS};
+use crate::bench::{RepoUse, ScenarioDef, REPO_SCENARIOS_READY, SCENARIOS};
 use gitmedussa_core::{PRODUCT_NAME, VERSION};
 use std::ffi::OsString;
 use std::fmt;
@@ -27,6 +27,11 @@ pub struct BenchArgs {
     pub out: PathBuf,
     pub seconds: Option<u64>,
     pub launch_epoch_ms: Option<u64>,
+    /// The repository folder the scenario runs on, as given. Always together with `dataset`.
+    pub repo: Option<PathBuf>,
+    /// The name of the dataset in `repo`, written to the result: results are compared only with
+    /// results of the same dataset. Always together with `repo`.
+    pub dataset: Option<String>,
 }
 
 /// Why the command line was refused.
@@ -42,6 +47,12 @@ pub enum CliError {
     WithoutBench(&'static str),
     Repeated(&'static str),
     VersionAlone,
+    RepoNeedsDataset,
+    DatasetNeedsRepo,
+    BadDataset(String),
+    RepoNotAllowed(&'static str),
+    RepoRequired(&'static str),
+    RepoScenariosNotReady,
 }
 
 impl fmt::Display for CliError {
@@ -75,12 +86,40 @@ impl fmt::Display for CliError {
             CliError::VersionAlone => {
                 write!(f, "`--version` cannot be combined with other arguments")
             }
+            CliError::RepoNeedsDataset => {
+                write!(
+                    f,
+                    "`--repo` needs `--dataset <name>`: results are compared by dataset"
+                )
+            }
+            CliError::DatasetNeedsRepo => write!(f, "`--dataset` needs `--repo <folder>`"),
+            CliError::BadDataset(name) => write!(
+                f,
+                "bad dataset name `{name}`: use letters, digits, `.`, `_` and `-` (not `.` or `..`)"
+            ),
+            CliError::RepoNotAllowed(name) => {
+                write!(
+                    f,
+                    "the {name} scenario does not take `--repo` or `--dataset`"
+                )
+            }
+            CliError::RepoRequired(name) => {
+                write!(
+                    f,
+                    "the {name} scenario needs `--repo <folder> --dataset <name>`"
+                )
+            }
+            CliError::RepoScenariosNotReady => write!(
+                f,
+                "a bench run on a repository is not available until the graph view lands: \
+                 the product cannot open a repository in a bench run yet"
+            ),
         }
     }
 }
 
 /// The usage text, printed after an error.
-pub const USAGE: &str = "usage: gitmedussa [<folder> | --version | --bench <scenario> --out <file> [--seconds <n>] [--launch-epoch-ms <n>]]";
+pub const USAGE: &str = "usage: gitmedussa [<folder> | --version | --bench <scenario> --out <file> [--seconds <n>] [--launch-epoch-ms <n>] [--repo <folder> --dataset <name>]]";
 
 /// The line `--version` prints.
 pub fn version_line() -> String {
@@ -89,6 +128,14 @@ pub fn version_line() -> String {
 
 /// Parses the arguments after the program name.
 pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, CliError> {
+    parse_inner(args, REPO_SCENARIOS_READY)
+}
+
+/// [`parse`], with whether a bench run on a repository is available given by the caller.
+fn parse_inner<I: IntoIterator<Item = OsString>>(
+    args: I,
+    repo_ready: bool,
+) -> Result<Command, CliError> {
     let args: Vec<OsString> = args.into_iter().collect();
     if args.is_empty() {
         return Ok(Command::Run { path: None });
@@ -114,6 +161,8 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, CliEr
     let mut out: Option<PathBuf> = None;
     let mut seconds: Option<u64> = None;
     let mut launch_epoch_ms: Option<u64> = None;
+    let mut repo: Option<PathBuf> = None;
+    let mut dataset: Option<OsString> = None;
     let mut rest = args.into_iter();
     while let Some(arg) = rest.next() {
         let flag = match arg.to_str() {
@@ -121,6 +170,8 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, CliEr
             Some("--out") => "--out",
             Some("--seconds") => "--seconds",
             Some("--launch-epoch-ms") => "--launch-epoch-ms",
+            Some("--repo") => "--repo",
+            Some("--dataset") => "--dataset",
             _ => {
                 return Err(CliError::UnknownArgument(
                     arg.to_string_lossy().into_owned(),
@@ -132,6 +183,8 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, CliEr
             "--bench" => scenario.replace(value).is_some(),
             "--out" => out.replace(PathBuf::from(value)).is_some(),
             "--seconds" => seconds.replace(number(flag, &value, 1)?).is_some(),
+            "--repo" => repo.replace(PathBuf::from(value)).is_some(),
+            "--dataset" => dataset.replace(value).is_some(),
             _ => launch_epoch_ms.replace(number(flag, &value, 0)?).is_some(),
         };
         if repeated {
@@ -144,6 +197,8 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, CliEr
             ("--out", out.is_some()),
             ("--seconds", seconds.is_some()),
             ("--launch-epoch-ms", launch_epoch_ms.is_some()),
+            ("--repo", repo.is_some()),
+            ("--dataset", dataset.is_some()),
         ];
         let (flag, _) = stray
             .iter()
@@ -157,17 +212,49 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, CliEr
         .find(|def| def.name == name)
         .ok_or(CliError::UnknownScenario(name))?;
     let out = out.ok_or(CliError::MissingOut)?;
+    let dataset = match (&repo, dataset) {
+        (Some(_), None) => return Err(CliError::RepoNeedsDataset),
+        (None, Some(_)) => return Err(CliError::DatasetNeedsRepo),
+        (_, dataset) => dataset.map(dataset_name).transpose()?,
+    };
     match (scenario.takes_seconds, seconds) {
         (true, None) => return Err(CliError::MissingSeconds(scenario.name)),
         (false, Some(_)) => return Err(CliError::SecondsNotAllowed(scenario.name)),
         _ => {}
+    }
+    match (scenario.repo, repo.is_some()) {
+        (RepoUse::Never, true) => return Err(CliError::RepoNotAllowed(scenario.name)),
+        (RepoUse::Required, false) => return Err(CliError::RepoRequired(scenario.name)),
+        _ => {}
+    }
+    if repo.is_some() && !repo_ready {
+        return Err(CliError::RepoScenariosNotReady);
     }
     Ok(Command::Bench(BenchArgs {
         scenario,
         out,
         seconds,
         launch_epoch_ms,
+        repo,
+        dataset,
     }))
+}
+
+/// A dataset name: it is a comparison key and goes into file names, so it is a plain name.
+fn dataset_name(value: OsString) -> Result<String, CliError> {
+    match value.to_str() {
+        Some(name)
+            if !name.is_empty()
+                && name != "."
+                && name != ".."
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) =>
+        {
+            Ok(name.to_owned())
+        }
+        _ => Err(CliError::BadDataset(value.to_string_lossy().into_owned())),
+    }
 }
 
 /// A whole number of at least `min`.
@@ -510,7 +597,16 @@ mod tests {
         ]);
         assert_eq!((b.scenario.name, b.seconds), ("scroll", Some(300)));
         assert_eq!(
-            ready_error(&["--bench", "scroll", "--out", "r", "--repo", "x", "--dataset", "d"]),
+            ready_error(&[
+                "--bench",
+                "scroll",
+                "--out",
+                "r",
+                "--repo",
+                "x",
+                "--dataset",
+                "d"
+            ]),
             CliError::MissingSeconds("scroll")
         );
     }
@@ -522,7 +618,16 @@ mod tests {
             CliError::RepoNeedsDataset
         );
         assert_eq!(
-            ready_error(&["--bench", "idle", "--seconds", "3", "--out", "r", "--dataset", "d"]),
+            ready_error(&[
+                "--bench",
+                "idle",
+                "--seconds",
+                "3",
+                "--out",
+                "r",
+                "--dataset",
+                "d"
+            ]),
             CliError::DatasetNeedsRepo
         );
     }
@@ -530,7 +635,16 @@ mod tests {
     #[test]
     fn the_start_up_scenario_does_not_take_a_repository() {
         assert_eq!(
-            ready_error(&["--bench", "startup", "--out", "r", "--repo", "x", "--dataset", "d"]),
+            ready_error(&[
+                "--bench",
+                "startup",
+                "--out",
+                "r",
+                "--repo",
+                "x",
+                "--dataset",
+                "d"
+            ]),
             CliError::RepoNotAllowed("startup")
         );
     }
@@ -575,7 +689,16 @@ mod tests {
             CliError::WithoutBench("--dataset")
         );
         assert_eq!(
-            ready_error(&["--bench", "first-rows", "--out", "r", "--repo", "x", "--repo", "y"]),
+            ready_error(&[
+                "--bench",
+                "first-rows",
+                "--out",
+                "r",
+                "--repo",
+                "x",
+                "--repo",
+                "y"
+            ]),
             CliError::Repeated("--repo")
         );
         assert_eq!(
@@ -594,7 +717,16 @@ mod tests {
         // An idle run on a repository would measure an empty window under the dataset's name.
         assert_eq!(
             error(&[
-                "--bench", "idle", "--seconds", "3", "--out", "r", "--repo", "x", "--dataset", "d"
+                "--bench",
+                "idle",
+                "--seconds",
+                "3",
+                "--out",
+                "r",
+                "--repo",
+                "x",
+                "--dataset",
+                "d"
             ]),
             CliError::RepoScenariosNotReady
         );
