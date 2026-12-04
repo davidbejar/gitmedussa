@@ -7,6 +7,14 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# The line diff (histogram algorithm): gitoxide's maintained copy of `imara-diff`. It is used
+# instead of `imara-diff` 0.2.0 because 0.2.0 takes quadratic time on a long run of repeated lines
+# (its `should_prune_common_line` starts its window at 100 instead of `pos - 100`; fixed in this
+# copy). Its `unified_diff` printer is not needed: the diff module builds its own hunks and rows.
+gix-imara-diff = { version = "0.3.4", default-features = false }
+# The streamed MD5 of a file. 0.10 is the version already in the lock file, so no new crates
+# come with it; 0.11 would add digest 0.11 and its dependency tree.
+md-5 = { version = "0.10.6", default-features = false }
 
 [dev-dependencies]
 gitmedussa-testrepo = { path = "../gitmedussa-testrepo" }
