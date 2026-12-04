@@ -7,8 +7,9 @@ frozen reference code outside the workspace.
 
 - `gitmedussa-core` is the library with no UI dependency. It holds the product identity (the
   display name `gitMedussa` and the version), the small shared types the iteration 1 packages
-  pass between each other (see "Shared types" below) and the Git engine (see "Git engine"
-  below); the commit graph comes next.
+  pass between each other (see "Shared types" below), the Git engine (see "Git engine" below)
+  the commit loader with its compact commit store (see "Commit loader and store" below) and the
+  graph lane layout (see "Graph layout" below).
 - `gitmedussa` is the application. It builds the `gitmedussa` program with GPUI and depends on the
   core crate. It opens one window, with the native title bar, that draws the Main mockup: tab bar,
   toolbar, a left and a right panel you can drag wider or narrower, a centre slot, and a status
@@ -48,24 +49,27 @@ first batch is small and sent at once so the first rows appear before the load e
 hold thousands of commits. Ref labels are resolved to rows by the store as batches arrive; there is
 no map from every commit id to its row.
 
-Rules that hold for every piece: row indices are stable (row `n` is the `n`th commit of the load
-and never changes; only its labels can, when refs are set again); after the model has handled the
-queued events the store and the layout have the same row count; an empty batch is allowed and adds
-nothing; `Finished` or `Failed` is the last event of a load (refs never come after `Finished`), and
-a sender dropped without either means failed; one load has one sender, one receiver, one store and
-one layout, and a reload starts all four afresh. The channel is created by the model's owner, and
-its type is not fixed in core: the briefs of the loader and the view must name it.
+Rules that hold for every piece: events come in order, `Opened` first; row indices are stable
+(row `n` is the `n`th commit of the load and never changes; only its labels can, when refs are set
+again); after the model has handled the queued events the store and the layout have the same row
+count; an empty batch is allowed and adds nothing; `Finished` or `Failed` is the last event of a
+load (refs never come after `Finished`), a sender dropped without either means failed, and a load
+that is stopped (the sink returned `false`, or the loader's handle was cancelled or dropped) ends
+with no final event at all; one load has one sender, one receiver, one store and one layout, and a
+reload starts all four afresh. The channel is created by the model's owner, and its type is not
+fixed in core: the briefs of the loader and the view must name it.
 
 | Type | What it is | Size |
 |---|---|---|
 | `ObjectId` | 20-byte SHA-1 object id, `Copy`. `from_hex` / `from_hex_bytes` (any case), `to_hex()` and `short_hex(len)` into a stack `Hex` (no allocation; short length clamped to 7..=40). A 64-digit SHA-256 id fails with `ParseObjectIdError::Sha256Unsupported`: SHA-256 repositories are a documented limit. | 20 bytes |
 | `CommitView<'a>` | One commit, **borrowed**: id, `parents: &[ObjectId]`, author name and email, author time (seconds) and UTC offset (minutes), subject. The loader builds it from its parse buffer; the store hands it out per row. Never stored. | 96 bytes, on the stack only |
-| `CommitRows` | The store's read side, for the graph view: `row_count()`, `commit(row) -> Option<CommitView>`, `labels(row) -> &[GitRef]` (sorted by kind, then name). Reads allocate nothing. Implemented by the loader's store. | none |
+| `CommitRows` | The store's read side, for the graph view: `row_count()`, `commit(row) -> Option<CommitView>`, `labels(row) -> &[GitRef]` (the checked-out branch first, then by kind, then name). Reads allocate nothing. Implemented by the loader's store. | none |
 | `CommitStore` | The store's write side, for the graph view's model: `type Batch`, `append(batch) -> Range<RowIndex>` (rows added, by move), `set_refs(refs)`. Implemented by the loader's store. | none |
 | `GitRef`, `RefKind` | A label: kind (`Head` for a detached HEAD, `LocalBranch`, `RemoteBranch`, `Tag`, `Stash`), short name, target commit (a tag's peeled commit), `is_checked_out` for the branch HEAD is on. `RefKind` sorts in display order. | owned, a few hundred per repository |
 | `Edge`, `EdgeKind`, `GraphRow<'a>`, `RowWindow` | The row geometry the layout emits and the view paints: node lane, colour index, merge flag and edges `Through` / `ToNode` / `FromNode`, each with explicit from and to lanes (`u16`, at most `MAX_LANE`) and a colour index the view reduces modulo its palette. Rows join up: the lanes leaving the bottom of a row are the lanes entering the top of the next, so each row paints in isolation. `RowWindow` is the reusable buffer for the visible rows. | `Edge` 6 bytes; `RowWindow` 8 bytes per row plus 6 per edge |
 | `GraphLayout` | The incremental layout trait, on the main thread: `push_commit(id, parents)` in display order (children before parents, while commits still stream in), `fill_window(range, &mut RowWindow)` (both `&mut self`). Rows never change once emitted. Keeps a few bytes per row (no parent ids) plus checkpoints, and replays a window from the nearest checkpoint. | about 4 to 10 bytes per row |
-| `LoadEvent<B>` | Loader to main thread, `Send` when the batch type `B` is: `Commits(B)`, `RefsKnown(Vec<GitRef>)` (any time; a later one replaces an earlier one), `Finished { total }`, `Failed(Error)`. | small, plus the batch |
+| `LoadEvent<B>` | Loader to main thread, `Send` when the batch type `B` is: `Opened(RepositoryInfo)` (once, first), `Commits(B)`, `RefsKnown(Vec<GitRef>)` (any time after `Opened`; a later one replaces an earlier one), `Finished { total }`, `Failed(Error)`. | small, plus the batch |
+| `RepositoryInfo` | What the window wants before the first row, sent in `Opened`: work tree (none for a bare repository), git dir, `is_bare`, and `commit_graph: CommitGraph` (`Missing` means the first rows come late and the window shows its hint). | small |
 | `Error`, `UnsupportedReason` | What the user must be told: Git not found, Git too old, not a repository, a repository Git refuses because another user owns it (`DubiousOwnership`, with the path for `safe.directory`), Git failed (exit code and stderr excerpt), Git could not be run (`git_io`), unreadable output (`malformed_output`), unsupported repository. `Error::object_id` maps a SHA-256 id to the unsupported repository and any other bad id to unreadable output. `Display` is plain English. | |
 | `GitVersion` | Parsed `git --version` (Apple and Windows suffixes dropped), ordered by major, minor, patch. | 12 bytes |
 
@@ -164,6 +168,125 @@ repositories and a fake `git` (`tests/support/fake_git.rs`, built as the example
 library only so it also runs on Windows) for the cases real Git cannot produce on demand.
 `cargo test --test <file>` alone does not rebuild that example; run `cargo test -p gitmedussa-core`
 after changing it.
+
+## Commit loader and store
+
+`gitmedussa_core::load` runs the history load; `gitmedussa_core::store` holds what it loads. The
+graph view's model owns the channel and the store; the loader knows neither.
+
+| Item | What it does |
+|---|---|
+| `start_load(folder, LoadOptions, sink) -> io::Result<LoadHandle>` | Starts the load on a new thread (`gitmedussa-loader`) and returns at once. Callable before any window or GPUI application exists. `sink` is `FnMut(LoadEvent<CommitBatch>) -> bool + Send + 'static`: it runs on the loader's threads and should only hand the event over (send it on a channel, wake the view); returning `false` stops the load. The error is only for a thread that could not be started. |
+| `LoadOptions { git, first_batch, batch }` | `git`: explicit path, else `PATH`. `first_batch` (default 64): rows in the first batch. `batch` (default 4096): rows in later batches. |
+| `LoadHandle` | `cancel()` (kills `git`, the thread ends promptly, no further event), `is_finished()`, `join()` (waits for the thread). Dropping it cancels. |
+| `CommitBatch` | The owned, `Send`, compact chunk in `LoadEvent::Commits`: `len()`, `id(i)`, `heap_bytes()`. Not `Clone`; it moves into the store. |
+| `CommitBatchBuilder` | Builds batches: `push(CommitView)`, `len()`, `take_batch()`. It interns authors across the batches it makes, so one builder serves one load. The loader uses it; tests and the view's own tests can too. |
+| `CommitTable` | The store: implements `CommitRows` and `CommitStore<Batch = CommitBatch>`. Also `new()`, `author_count()`, `heap_bytes()`. |
+
+**Events, in order.** `Opened(RepositoryInfo)`; then commit batches and one `RefsKnown` (either
+may come first, and `RefsKnown` goes out the moment it is ready after `Opened`); then one
+`Finished { total }` or one `Failed(error)`. Every failure is a `Failed`: Git missing or too old,
+not a repository, dubious ownership, SHA-256, Git dying mid-stream (the rows sent before stay
+valid), unreadable output. A load that is stopped sends no final event.
+
+**Commands.** All three run through `Repository::command()` (see "Git engine" and "Which
+repository a run acts on"): the engine's safe options and environment, and the git dir and work
+tree that `Git::open` found, pinned.
+
+```text
+git log --date-order --date=raw -z --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s --branches --remotes --tags HEAD --     (GIT_FLUSH=0)
+git for-each-ref --format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(HEAD) refs/heads refs/remotes refs/tags
+git rev-parse --verify --quiet HEAD      (only when HEAD is on no branch: a detached head)
+```
+
+- **Log record.** Six NUL-terminated fields: id, parent ids (space separated), author date as
+  `<seconds> <+hhmm>`, author name, author email, subject. No field can hold a NUL, so the record
+  boundaries hold whatever a commit contains. Names and subject are converted lossily from invalid
+  UTF-8; longer than 1 KiB (names, emails) or 2 KiB (subjects) they are cut; an absurd UTC offset is
+  clamped to under a day. `--date-order` puts parents below children. `--all` is not used (it would
+  add `refs/stash` and `refs/notes`; stashes are out of iteration 1). `HEAD` is in the list so a
+  detached head shows; the closing `--` keeps a file called `HEAD` in the folder from being
+  taken for the revision. When `HEAD` is unborn (an empty repository, `checkout --orphan`) Git
+  refuses it with an error that names `HEAD`, and the run is repeated once without it; any other
+  failure is reported at once.
+- **Refs.** Names lose `refs/heads/` and the like. An annotated tag is peeled one level to its
+  commit (current Git peels a tag of a tag all the way, 2.54 does; an older Git that does not
+  leaves it out, as it does a tag of a tree or a blob, which has no commit to label).
+  `refs/remotes/<remote>/HEAD` is left out (it repeats another branch). A detached head is a
+  `RefKind::Head` ref named `HEAD`; otherwise the branch HEAD is on has `is_checked_out`.
+- **Order of runs.** The version check and the open (`Git::at` and `Git::open`, about 25 ms
+  together on a Mac) come first, and nothing else runs on the folder until both have passed: a
+  `git` older than the minimum never runs there, and a folder Git refuses (dubious ownership,
+  not a repository, SHA-256) is never read. Then `Opened`; then `git log` is started, and
+  `for-each-ref` on a second thread in parallel with it (the two were measured: see below).
+  `Finished` waits for the refs. The package first started the log and the refs before the
+  checks, in the folder given, to overlap their start-up (first rows about 17 ms earlier on a
+  Mac, measured in the review; on Windows the two checks are two process starts, unmeasured); the
+  review went back to this order, because those runs were neither checked nor pinned
+  and the loader is not the critical path at start-up (the window takes about 190 ms).
+  Without a commit-graph file Git prints nothing until it has walked the whole history (about
+  500 ms at 100,000 commits), so the refs always arrive first then.
+- **Batches.** The first is sent when it has `first_batch` rows, or as soon as everything Git has
+  written so far has been parsed, whichever is first. Later ones at `batch` rows, or when Git's
+  output so far has been parsed and 30 ms have passed since the last batch. A batch that is
+  neither full nor followed by more output waits for the next read (Git does not pause in the
+  middle of a history walk in practice).
+- **Stopping.** `cancel()`, dropping the handle, or a sink that returns `false` kills every
+  `git` run (a read blocked on a slow repository ends) and ends the thread. Cancelling is
+  checked between records and at each end of stream, so a cancel is never reported as a failure.
+
+**The store.** A `CommitBatch` holds, for its commits: the 20-byte ids; one 24-byte record each
+(author time `i64`, UTC offset `i16`, subject start, parent start, author number); one shared
+array of parent ids (a commit with one parent costs its 20 bytes there, a root none); one text
+buffer for the subjects. Authors are interned by the loader: each distinct name and email pair is
+numbered once for the whole load, a batch carries only the pairs new since the batch before, and
+the store copies those few into its own author table. Batches of one load must be appended in
+the order they were made (a batch that does not follow is refused: empty range). `append` moves
+the batch in and copies nothing else (a few authors, a hash lookup per row when refs are set);
+a row is found by a binary search over the batches; reading a row allocates nothing. The buffers
+of a batch are trimmed to size on the loader thread. Labels: the refs are kept sorted by target
+(and, for one target, checked-out branch first, then kind, then name), only the ref targets
+(hundreds) are hashed, each loaded row is looked up once as it arrives, or once for every loaded
+row when `set_refs` is called, and a row's labels are one slice. A ref whose commit has not
+arrived is simply still waiting in the table. There is no map from every commit to its row.
+
+**Measured** (Apple M1 Pro, release build, `synthetic-100k`: 100,000 commits, 440 refs; the
+machine was running other builds, load average about 10, so read these as rough). Medians of 15
+runs, milliseconds from the call to `start_load`:
+
+| Dataset | `Opened` | `RefsKnown` | First batch (64 rows) | `Finished` |
+|---|---|---|---|---|
+| With a commit-graph file | 26 to 31 | 26 to 31 | 62 to 67 | 650 to 660 |
+| Without | 27 | 27 | 529 to 531 | 665 to 669 |
+
+Git's own time to the 64th record of the same log was 70 to 88 ms with the file and 576 to 636 ms
+without, in the same session. Placing the refs run (medians of 9, first batch, two rounds, with the
+file): in parallel with the log, as built, 83 and 59 ms; no refs at all, 78 and 67 ms (so the
+parallel run costs nothing measurable); the log started only after the version check and the open,
+91 and 95 ms; refs listed before the log, 104 and 119 ms. Starting the log before the checks was
+worth about 25 ms (not kept, see "Order of runs"); listing the refs first costs about 40 ms. The
+table above was measured with the log started before the checks. Rerun in the review, load
+average about 3.5, medians of 15, with the file: in the order kept, `Opened` 20 to 22 ms,
+`RefsKnown` 37 to 40, first batch 68 to 72, `Finished` 597 to 601; the log started before the
+checks, in the same session, first batch 52.5 and `Finished` 584.
+
+Memory, 100,000 commits: the store holds 10.99 MB allocated, 110 bytes a commit, in 26 batches:
+subjects 4.2 MB (42 bytes a commit on average), ids 2.0 MB, the 24-byte records 2.4 MB, parent ids
+2.3 MB (112,846 of them), authors and labels a few KB (34 authors, 440 refs).
+
+**Timing a repository.** `cargo run --release -p gitmedussa-core --example load-timing --
+<repository folder> [runs]` starts the loader the way the window will, and prints, per run, the
+milliseconds to `Opened`, the first batch (and its row count), `RefsKnown` and `Finished`, then the
+commit count, batch count, the store's allocated bytes and bytes a commit; with several runs it
+ends with the median. For the with and without comparison make two datasets
+(`cargo run --release -p gitmedussa-testrepo -- <folder>` and the same with `--no-commit-graph`).
+
+**Tests.** `tests/load_real.rs` loads real repositories (the generator's and ones made by plain
+Git commands) and compares every row with `git log` itself; `tests/load_fake.rs` uses a scripted
+`git` (`tests/support/fake_log_git.rs`, the example `fake-log-git`: real Git for everything except
+what a test scripts) for a log that is cut short, dies, hangs or garbles, a failing ref listing,
+dubious ownership, the retry without `HEAD`, and every way to stop. Unit tests cover the field
+reader, the record parser (hostile bytes included), the ref parser, the batch and the store.
 
 ## Graph layout
 

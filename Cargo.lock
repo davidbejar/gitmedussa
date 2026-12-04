@@ -1702,6 +1702,9 @@ dependencies = [
 [[package]]
 name = "gitmedussa-core"
 version = "0.0.0"
+dependencies = [
+ "gitmedussa-testrepo",
+]
 
 [[package]]
 name = "gitmedussa-testrepo"
