@@ -75,11 +75,44 @@ impl Repository {
         self.commit_graph
     }
 
-    /// A run of `git` inside the repository: in the work tree's top folder, or in the git dir
-    /// when there is no work tree.
+    /// A run of `git` on this repository, and on no other, whatever its config says.
+    ///
+    /// Git is not left to discover the repository again: the git dir that [`Git::open`] found is
+    /// pinned with `--git-dir=<git dir>`. Otherwise a repository whose config sets
+    /// `core.worktree` to a folder inside another repository would send every later run to that
+    /// other repository's history, and one naming a plain folder would make them fail.
+    ///
+    /// - With a work tree, `--work-tree=<work tree>` pins the absolute folder Git reported, so a
+    ///   relative `core.worktree` is not resolved again and the working directory is never
+    ///   taken as the work tree. The run starts in that folder when it exists (so paths a caller
+    ///   gives are relative to its top), else in the git dir.
+    /// - Without one (bare, or the `.git` folder itself was opened), `GIT_IMPLICIT_WORK_TREE=0`,
+    ///   which Git sets itself in that case: with an explicit git dir it would otherwise take the
+    ///   working directory as the work tree. The run starts in the git dir.
+    ///
+    /// **`safe.directory`.** With an explicit git dir Git skips its ownership check (and
+    /// `safe.bareRepository`). That is safe only because [`Git::open`] runs Git's own discovery,
+    /// with both checks active, before any `Repository` exists: a repository Git refuses is
+    /// never opened. Do not build a `Repository` any other way.
     pub fn command(&self) -> GitCommand {
-        let dir = self.work_tree.as_deref().unwrap_or(&self.git_dir);
-        self.git.command().current_dir(dir)
+        let mut git_dir = std::ffi::OsString::from("--git-dir=");
+        git_dir.push(&self.git_dir);
+        let cmd = self.git.command().arg(git_dir);
+        match self.work_tree.as_deref() {
+            Some(work_tree) => {
+                let mut arg = std::ffi::OsString::from("--work-tree=");
+                arg.push(work_tree);
+                let cwd = if work_tree.is_dir() {
+                    work_tree
+                } else {
+                    &self.git_dir
+                };
+                cmd.arg(arg).current_dir(cwd)
+            }
+            None => cmd
+                .env("GIT_IMPLICIT_WORK_TREE", "0")
+                .current_dir(&self.git_dir),
+        }
     }
 }
 
