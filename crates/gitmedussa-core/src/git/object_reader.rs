@@ -14,12 +14,14 @@ use crate::oid::ObjectId;
 /// How much of an abandoned reply is still read and thrown away; above it the process is killed
 /// instead and a fresh one starts on the next request.
 ///
-/// Draining costs what it costs `git` to produce and us to read the bytes: a few hundred
-/// microseconds per MiB for a stored blob, a few milliseconds for a well-compressed one. A fresh
-/// process costs 15 to 45 ms to start (`spikes/git-cost`), more on Windows. One MiB is far below
-/// the break-even on every platform measured, so a reply that is nearly done, or small, is
-/// drained and the process lives on. Callers that only want to look at the start of a large
-/// object should ask [`ObjectReader::info`] first and not open what they will not read.
+/// Draining costs what it costs `git` to produce and us to read the bytes: an estimate of a few
+/// hundred microseconds per MiB for a stored blob and a few milliseconds for a well-compressed
+/// one (only the start-up cost was measured: 15 to 45 ms, `spikes/git-cost`, more on Windows).
+/// One MiB is well below the break-even by that estimate, so a reply that is nearly done, or
+/// small, is drained and the process lives on. The reviewer's estimate is that up to 4 to 8 MiB
+/// would still beat a restart, so the iteration's benchmark may tune this value. Callers that
+/// only want to look at the start of a large object should ask [`ObjectReader::info`] first and
+/// not open what they will not read.
 pub const DRAIN_LIMIT: u64 = 1024 * 1024;
 
 /// How long dropping an [`ObjectReader`] waits for its processes to leave by themselves after
@@ -79,6 +81,12 @@ pub struct ObjectReader {
     batch: Option<BatchProcess>,
     check: Option<BatchProcess>,
     control: Arc<Control>,
+    /// A reply's content is still being read (or was abandoned without its `Drop` running, by
+    /// `mem::forget`): the content process may hold bytes of it.
+    batch_open: bool,
+    /// Runs after a process was started for a request and before the request is written.
+    #[cfg(test)]
+    start_hook: Option<Box<dyn Fn() + Send>>,
 }
 
 /// Stops the request an [`ObjectReader`] is serving, from any thread. Cheap to clone; `Send` and
@@ -117,7 +125,13 @@ struct Control {
 }
 
 struct ControlInner {
+    /// The process serving the request in flight, once it is running and the request is about to
+    /// be written.
     active: Option<GitCancel>,
+    /// A new process is being started for the request: there is nothing to kill yet, so a cancel
+    /// is only recorded.
+    starting: bool,
+    /// A cancel landed on the request in flight.
     hit: bool,
 }
 
@@ -126,16 +140,39 @@ impl Control {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// A request on a running process begins.
     fn begin(&self, killer: GitCancel) {
         let mut inner = self.lock();
         inner.active = Some(killer);
+        inner.starting = false;
         inner.hit = false;
+    }
+
+    /// A request begins by starting its process.
+    fn starting(&self) {
+        let mut inner = self.lock();
+        inner.active = None;
+        inner.starting = true;
+        inner.hit = false;
+    }
+
+    /// The process started for the request is running. False if a cancel landed while it was
+    /// starting: the request is over (the control is idle again) and must not be sent.
+    fn activate(&self, killer: GitCancel) -> bool {
+        let mut inner = self.lock();
+        inner.starting = false;
+        if std::mem::take(&mut inner.hit) {
+            return false;
+        }
+        inner.active = Some(killer);
+        true
     }
 
     /// Ends the request in flight; true if a cancel hit it (and so killed its process).
     fn end(&self) -> bool {
         let mut inner = self.lock();
         inner.active = None;
+        inner.starting = false;
         std::mem::take(&mut inner.hit)
     }
 
@@ -143,6 +180,8 @@ impl Control {
         let mut inner = self.lock();
         if let Some(killer) = &inner.active {
             killer.cancel();
+            inner.hit = true;
+        } else if inner.starting {
             inner.hit = true;
         }
     }
@@ -159,9 +198,13 @@ impl ObjectReader {
             control: Arc::new(Control {
                 inner: Mutex::new(ControlInner {
                     active: None,
+                    starting: false,
                     hit: false,
                 }),
             }),
+            batch_open: false,
+            #[cfg(test)]
+            start_hook: None,
         }
     }
 
@@ -174,6 +217,10 @@ impl ObjectReader {
 
     /// The kind and size of an object, without its content. `None` if the repository has no such
     /// object.
+    ///
+    /// Blocks until `git` answers. A `git` that stays alive and silent blocks it for good (there
+    /// is no timeout): only the [`ObjectCancel`] from [`ObjectReader::canceller`] ends it, with
+    /// [`Error::Cancelled`]. A `git` that dies is an error at once.
     pub fn info(&mut self, id: ObjectId) -> Result<Option<ObjectInfo>> {
         match self.request(Mode::Check, id)? {
             Header::Missing => Ok(None),
@@ -183,6 +230,11 @@ impl ObjectReader {
 
     /// Starts reading an object: the kind and size at once, the bytes through [`Read`]. `None`
     /// if the repository has no such object.
+    ///
+    /// Blocks until `git` has answered with the header, and each read of the stream blocks until
+    /// `git` sends more. A `git` that stays alive and silent blocks them for good (there is no
+    /// timeout): only the [`ObjectCancel`] from [`ObjectReader::canceller`] ends it, with
+    /// [`Error::Cancelled`]. A `git` that dies is an error at once.
     pub fn open(&mut self, id: ObjectId) -> Result<Option<ObjectStream<'_>>> {
         match self.request(Mode::Batch, id)? {
             Header::Missing => Ok(None),
@@ -200,6 +252,11 @@ impl ObjectReader {
     /// reply is dropped unread, so if the object is above [`DRAIN_LIMIT`] the content process is
     /// killed and the next read pays its start-up: ask [`ObjectReader::info`] first when the
     /// size is likely to be over the cap.
+    ///
+    /// Blocks until the whole object has arrived. A `git` that stays alive and silent blocks it
+    /// for good (there is no timeout): only the [`ObjectCancel`] from
+    /// [`ObjectReader::canceller`] ends it, with [`Error::Cancelled`]. A `git` that dies is an
+    /// error at once.
     pub fn read(&mut self, id: ObjectId, cap: u64) -> Result<ObjectRead> {
         let Some(mut stream) = self.open(id)? else {
             return Ok(ObjectRead::Missing);
@@ -216,15 +273,44 @@ impl ObjectReader {
     /// `Mode::Check` the request is over when this returns; for `Mode::Batch` a found object's
     /// content follows and the control stays active until it has been read.
     fn request(&mut self, mode: Mode, id: ObjectId) -> Result<Header> {
+        if self.batch_open {
+            // The stream of the last reply was never dropped (`mem::forget`): its unread bytes
+            // may be in the pipe, where they would be taken for a header. Start afresh.
+            self.batch = None;
+            self.batch_open = false;
+            self.control.end();
+        }
         let slot = match mode {
             Mode::Batch => &mut self.batch,
             Mode::Check => &mut self.check,
         };
+        let fresh = slot.is_none();
         let process = match slot {
             Some(process) => process,
-            None => slot.insert(BatchProcess::start(&self.repo, mode)?),
+            None => {
+                self.control.starting();
+                match BatchProcess::start(&self.repo, mode) {
+                    Ok(process) => slot.insert(process),
+                    Err(e) => {
+                        self.control.end();
+                        return Err(e);
+                    }
+                }
+            }
         };
-        self.control.begin(process.canceller());
+        #[cfg(test)]
+        if let Some(hook) = &self.start_hook {
+            hook();
+        }
+        if fresh {
+            // A cancel that came while the process was starting could not kill anything: it
+            // cancels the request here, before it is written, and the process is kept.
+            if !self.control.activate(process.canceller()) {
+                return Err(Error::cancelled(mode.label()));
+            }
+        } else {
+            self.control.begin(process.canceller());
+        }
         let header = process
             .send(&id)
             .map_err(FrameError::Io)
@@ -233,6 +319,8 @@ impl ObjectReader {
             Ok(header) => {
                 if mode == Mode::Check || header == Header::Missing {
                     self.end_request(mode);
+                } else {
+                    self.batch_open = true;
                 }
                 Ok(header)
             }
@@ -251,6 +339,9 @@ impl ObjectReader {
     /// was complete has still killed the process: it is dropped so the next request starts a
     /// fresh one.
     fn end_request(&mut self, mode: Mode) {
+        if mode == Mode::Batch {
+            self.batch_open = false;
+        }
         if self.control.end() {
             *self.slot(mode) = None;
         }
@@ -261,6 +352,9 @@ impl ObjectReader {
     /// [`Error::GitFailed`] with its exit code and the head of its stderr; a reply that breaks
     /// the framing is [`Error::MalformedOutput`]; anything else is [`Error::GitIo`].
     fn fail(&mut self, mode: Mode, error: FrameError) -> Error {
+        if mode == Mode::Batch {
+            self.batch_open = false;
+        }
         let cancelled = self.control.end();
         let label = mode.label();
         let Some(process) = self.slot(mode).take() else {
@@ -375,11 +469,10 @@ impl Read for ObjectStream<'_> {
         let mut n = 0;
         if self.remaining > 0 {
             let want = (buf.len() as u64).min(self.remaining) as usize;
-            let process = self
-                .reader
-                .batch
-                .as_mut()
-                .expect("a stream owns its process");
+            let Some(process) = self.reader.batch.as_mut() else {
+                self.state = StreamState::Failed;
+                return Err(io::ErrorKind::BrokenPipe.into());
+            };
             match process.read_content(&mut buf[..want]) {
                 Ok(got) => n = got,
                 Err(e) => return Err(self.fail(e)),
@@ -387,11 +480,10 @@ impl Read for ObjectStream<'_> {
             self.remaining -= n as u64;
         }
         if self.remaining == 0 {
-            let process = self
-                .reader
-                .batch
-                .as_mut()
-                .expect("a stream owns its process");
+            let Some(process) = self.reader.batch.as_mut() else {
+                self.state = StreamState::Failed;
+                return Err(io::ErrorKind::BrokenPipe.into());
+            };
             if let Err(e) = process.read_trailer() {
                 return Err(self.fail(e));
             }
@@ -423,6 +515,7 @@ impl Drop for ObjectStream<'_> {
         } else {
             reader.control.end();
             reader.batch = None;
+            reader.batch_open = false;
         }
     }
 }
@@ -464,6 +557,7 @@ mod tests {
         Control {
             inner: Mutex::new(ControlInner {
                 active: None,
+                starting: false,
                 hit: false,
             }),
         }
@@ -492,6 +586,59 @@ mod tests {
         let (_stream2, killer2) = a_killer();
         control.begin(killer2);
         assert!(!control.end(), "a request after a cancel is not hit");
+    }
+
+    /// A real repository (empty) in a folder of its own, removed when dropped.
+    struct Folder(std::path::PathBuf);
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn empty_repository(label: &str) -> (Folder, Repository) {
+        let git = Git::start(None).expect("tests need git on PATH");
+        let path =
+            std::env::temp_dir().join(format!("gitmedussa-reader-{}-{label}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        git.command()
+            .current_dir(&path)
+            .args(["init", "-q"])
+            .run()
+            .unwrap();
+        let repo = git.open(&path).unwrap();
+        (Folder(path), repo)
+    }
+
+    #[test]
+    fn a_cancel_while_the_process_is_starting_cancels_the_request_and_keeps_the_process() {
+        let (_folder, repo) = empty_repository("starting");
+        let mut reader = ObjectReader::new(&repo);
+        let cancel = reader.canceller();
+        // Between the process being started and the request being written: the window in which
+        // nothing could be killed yet.
+        reader.start_hook = Some(Box::new(move || cancel.cancel()));
+        let nowhere = ObjectId::from_bytes([0x5a; 20]);
+        let err = reader.info(nowhere).unwrap_err();
+        assert_eq!(err, Error::cancelled("git cat-file --batch-check"));
+        assert!(reader.check.is_some(), "the fresh process is kept");
+        reader.start_hook = None;
+        assert_eq!(reader.info(nowhere).unwrap(), None);
+    }
+
+    #[test]
+    fn a_cancel_during_start_up_is_not_remembered_for_the_next_request() {
+        let control = control();
+        control.starting();
+        control.cancel();
+        let (_stream, killer) = a_killer();
+        assert!(!control.activate(killer), "the request was cancelled");
+        let (_stream2, killer2) = a_killer();
+        control.starting();
+        assert!(control.activate(killer2), "the next one is not");
+        assert!(!control.end());
     }
 
     #[test]

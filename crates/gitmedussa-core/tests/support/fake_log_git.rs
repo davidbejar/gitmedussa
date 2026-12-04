@@ -39,6 +39,8 @@
 //!   `heartbeat` forever without answering; later processes answer.
 //! - `cat-hang-mid-body`: like `cat-hang-once`, but hangs after the header and half the content.
 //! - `cat-ignore-eof` + `beat`: answers requests; when stdin ends, beats `heartbeat` forever.
+//! - `cat-reply-marker`: objects are `b` bytes (not `b * 16384`), so a whole reply fits one pipe
+//!   write; after each reply the process writes a `replied` file.
 //! - `cat-flood`: writes 8 MiB on stderr while answering requests.
 
 use std::io::Write;
@@ -92,13 +94,13 @@ fn start_beating() {
 }
 
 /// The made-up object for a requested id: `None` when it is missing.
-fn made_up(request: &str) -> Option<Vec<u8>> {
+fn made_up(request: &str, unit: usize) -> Option<Vec<u8>> {
     let b = u8::from_str_radix(request.get(..2)?, 16).ok()?;
     if b == 0xee {
         return None;
     }
     Some(
-        (0..usize::from(b) * 16384)
+        (0..usize::from(b) * unit)
             .map(|i| ((i + usize::from(b)) % 251) as u8)
             .collect(),
     )
@@ -147,7 +149,7 @@ fn cat_file(mode: &str, param: &str, args: &[String]) -> ! {
             exit(128);
         }
         served += 1;
-        let object = made_up(request);
+        let object = made_up(request, if mode == "cat-reply-marker" { 1 } else { 16384 });
         let header = match &object {
             None => format!("{request} missing\n"),
             Some(data) => format!("{request} blob {}\n", data.len()),
@@ -201,6 +203,9 @@ fn cat_file(mode: &str, param: &str, args: &[String]) -> ! {
         }
         if out.flush().is_err() {
             exit(141);
+        }
+        if mode == "cat-reply-marker" {
+            let _ = std::fs::write(beside("replied"), "1");
         }
     }
     if mode == "cat-ignore-eof" {

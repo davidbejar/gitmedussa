@@ -386,6 +386,59 @@ fn cancel_ends_a_read_that_is_blocked_in_the_middle_of_a_body() {
 }
 
 #[test]
+fn a_stream_that_was_forgotten_cannot_make_the_next_reply_unreadable() {
+    // `mem::forget` runs no `Drop`: the unread bytes of the reply stay in the pipe. The reader
+    // notices the open request at the next one and starts afresh instead of reading those bytes
+    // (repository content) as a header.
+    let s = setup("forget", "cat-serve");
+    let mut reader = ObjectReader::new(&s.repo);
+    std::mem::forget(reader.open(oid(2)).unwrap().unwrap());
+    assert_eq!(read_all(&mut reader, oid(3)), made_up(3));
+    assert_eq!(
+        starts_of(&s, "--batch"),
+        2,
+        "the process with the stray bytes was replaced"
+    );
+    std::mem::forget(reader.open(oid(4)).unwrap().unwrap());
+    assert_eq!(
+        reader.info(oid(4)).unwrap().unwrap().size,
+        made_up(4).len() as u64
+    );
+    assert_eq!(read_all(&mut reader, oid(5)), made_up(5));
+}
+
+#[test]
+fn a_cancel_that_lands_on_a_complete_reply_still_delivers_it_and_the_next_request_works() {
+    // The whole reply is in the pipe (the fake writes it in one go and then a marker file) when
+    // the cancel kills the process: reading it must still succeed, and because the process is
+    // dead the reader must start a fresh one for the next request instead of failing it.
+    let s = setup("late-cancel", "cat-reply-marker");
+    let mut reader = ObjectReader::new(&s.repo);
+    let cancel = reader.canceller();
+    let mut stream = reader.open(oid(5)).unwrap().unwrap();
+    wait_for_file(&s.bin.join("replied"));
+    cancel.cancel();
+    let mut data = Vec::new();
+    stream.read_to_end(&mut data).unwrap();
+    assert_eq!(
+        data,
+        (0..5usize)
+            .map(|i| ((i + 5) % 251) as u8)
+            .collect::<Vec<u8>>()
+    );
+    drop(stream);
+    let ObjectRead::Found { data, .. } = reader.read(oid(6), u64::MAX).unwrap() else {
+        panic!("expected the object");
+    };
+    assert_eq!(data.len(), 6);
+    assert_eq!(
+        starts_of(&s, "--batch"),
+        2,
+        "the killed process was replaced"
+    );
+}
+
+#[test]
 fn cancel_while_nothing_is_in_flight_does_nothing() {
     let s = setup("cancel-idle", "cat-serve");
     let mut reader = ObjectReader::new(&s.repo);
