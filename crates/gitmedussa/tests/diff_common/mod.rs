@@ -72,7 +72,10 @@ pub fn open_with(
     let shared = SharedChoices::new();
     shared.set(choices);
     let (view, cx) = cx.add_window_view(|_, cx| DiffView::new(shared, cx));
-    view.update(cx, |view, cx| view.set_document(document, cx));
+    view.update(cx, |view, cx| {
+        view.record_painted(true);
+        view.set_document(document, cx)
+    });
     cx.run_until_parked();
     (view, cx)
 }

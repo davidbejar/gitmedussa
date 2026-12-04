@@ -1,9 +1,8 @@
 //! What the pipeline hands to the diff view: one [`DiffDocument`] for one file, in whichever state
 //! it is in. Plain data: the view runs no `git`, reads no file and computes no diff.
 
-use super::display::MAX_LINE_BYTES;
 use gitmedussa_core::diff::{
-    DiffError, DiffOptions, DiffStats, Exceeded, FileDiff, Md5Digest, SizeLimit,
+    Context, DiffError, DiffOptions, DiffStats, Exceeded, FileDiff, Md5Digest, SizeLimit,
 };
 use gitmedussa_core::ObjectId;
 use gpui::SharedString;
@@ -99,7 +98,6 @@ pub struct TextDiff {
     new: Arc<Vec<u8>>,
     diff: Arc<FileDiff>,
     options: DiffOptions,
-    widest: u32,
 }
 
 impl TextDiff {
@@ -111,21 +109,11 @@ impl TextDiff {
         diff: Arc<FileDiff>,
         options: DiffOptions,
     ) -> TextDiff {
-        let mut widest = 0;
-        for hunk in diff.hunks() {
-            for line in diff.old_lines(&old, hunk.old_range()) {
-                widest = widest.max(line.text.len());
-            }
-            for line in diff.new_lines(&new, hunk.new_range()) {
-                widest = widest.max(line.text.len());
-            }
-        }
         TextDiff {
             old,
             new,
             diff,
             options,
-            widest: widest.min(MAX_LINE_BYTES) as u32,
         }
     }
 
@@ -166,10 +154,36 @@ impl TextDiff {
         self.options
     }
 
-    /// The longest line of the hunks, in bytes, capped at [`MAX_LINE_BYTES`]: the width of the
-    /// content before any line has been shaped.
-    pub fn widest_line_bytes(&self) -> u32 {
-        self.widest
+    /// The same text with another amount of context: no new diff is computed, only the row
+    /// table ([`FileDiff::set_context`], a few microseconds) and a copy of the line tables.
+    /// Layouts built on the old context are stale: build them again.
+    pub fn with_context(&self, context: Context) -> TextDiff {
+        let mut diff = (*self.diff).clone();
+        diff.set_context(context);
+        TextDiff {
+            old: Arc::clone(&self.old),
+            new: Arc::clone(&self.new),
+            diff: Arc::new(diff),
+            options: DiffOptions {
+                context,
+                ..self.options
+            },
+        }
+    }
+
+    /// The old file's buffer, shared.
+    pub fn old_shared(&self) -> Arc<Vec<u8>> {
+        Arc::clone(&self.old)
+    }
+
+    /// The new file's buffer, shared.
+    pub fn new_shared(&self) -> Arc<Vec<u8>> {
+        Arc::clone(&self.new)
+    }
+
+    /// The line diff, shared.
+    pub fn diff_shared(&self) -> Arc<FileDiff> {
+        Arc::clone(&self.diff)
     }
 }
 
@@ -325,7 +339,6 @@ impl DiffDocument {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gitmedussa_core::diff::Context;
 
     fn text_diff(old: &str, new: &str) -> TextDiff {
         let options = DiffOptions {
@@ -342,25 +355,24 @@ mod tests {
     }
 
     #[test]
-    fn the_widest_line_is_found_in_both_sides_of_the_hunks() {
-        let text = text_diff("short\na much longer old line\n", "short\nnew\n");
-        assert_eq!(text.widest_line_bytes(), 22);
-    }
-
-    #[test]
-    fn the_widest_line_is_capped_at_what_is_shaped() {
-        let long = "x".repeat(1_000_000);
-        let text = text_diff("a\n", &format!("a\n{long}\n"));
-        assert_eq!(text.widest_line_bytes() as usize, MAX_LINE_BYTES);
-    }
-
-    #[test]
-    fn lines_outside_every_hunk_are_not_measured() {
-        let mut old = String::from("a very long line that is far from any change........\n");
-        old.push_str(&"filler\n".repeat(50));
-        old.push_str("changed\n");
-        let new = old.replace("changed", "CHANGED");
-        assert!(text_diff(&old, &new).widest_line_bytes() < 20);
+    fn another_context_is_a_new_row_table_over_the_same_text() {
+        let old: String = (1..=40).map(|i| format!("line {i}\n")).collect();
+        let new = old.replace("line 20\n", "twenty\n");
+        let text = text_diff(&old, &new);
+        let whole = text.with_context(Context::WholeFileWithHeaders);
+        assert_eq!(whole.options().context, Context::WholeFileWithHeaders);
+        assert_eq!(text.options().context, Context::Lines(3));
+        assert!(whole.diff().unified_row_count() > text.diff().unified_row_count());
+        assert_eq!(whole.diff().unified_row_count(), 40 + 1 + 1 + 1 - 1);
+        // The text is shared, not copied.
+        assert!(Arc::ptr_eq(&text.old_shared(), &whole.old_shared()));
+        assert!(Arc::ptr_eq(&text.new_shared(), &whole.new_shared()));
+        // And back.
+        let back = whole.with_context(Context::Lines(3));
+        assert_eq!(
+            back.diff().unified_row_count(),
+            text.diff().unified_row_count()
+        );
     }
 
     #[test]

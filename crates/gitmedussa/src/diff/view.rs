@@ -18,17 +18,19 @@
 //! state: `text` (the default), `huge`, `binary`, `large`, `submodule`, `unchanged`, `loading`,
 //! `error`.
 
-use super::body::{body_canvas, BodyState, PaintedBody};
+use super::body::{body_canvas, is_large, BodyState, PaintedBody, Position, Request};
 use super::choices::{DiffChoices, DiffMode, SharedChoices};
 use super::messages;
 use super::model::{
-    BinaryDiff, ChangeStatus, DiffBody, DiffDocument, DiffHeader, Md5State, Side, TooLargeDiff,
+    BinaryDiff, ChangeStatus, DiffBody, DiffDocument, DiffHeader, Md5State, Side, TextDiff,
+    TooLargeDiff,
 };
 use super::rows::{Layout, LINE_H};
 use super::scroll::{scrollbar, Axis};
 use crate::shell::copy_button::copy_button;
 use crate::shell::dimmed;
 use crate::theme;
+use gitmedussa_core::diff::{Context as DiffContext, DEFAULT_CONTEXT_LINES};
 use gpui::{
     actions, div, prelude::*, px, App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable,
     FontWeight, Hsla, KeyBinding, MouseMoveEvent, Pixels, Point, Render, ScrollEvent, SharedString,
@@ -95,12 +97,12 @@ pub enum DiffEvent {
     CloseRequested,
 }
 
-/// The layout a mode is drawn in. The inline layout waits for the word-level changes; until then
-/// it is drawn as unified (it cannot be chosen: its switch is disabled).
+/// The layout a mode is drawn in.
 fn layout_of(mode: DiffMode) -> Layout {
     match mode {
-        DiffMode::Unified | DiffMode::Inline => Layout::Unified,
+        DiffMode::Unified => Layout::Unified,
         DiffMode::Split => Layout::Split,
+        DiffMode::Inline => Layout::Inline,
     }
 }
 
@@ -110,6 +112,17 @@ pub struct DiffView {
     document: Option<DiffDocument>,
     body: Rc<BodyState>,
     focus: FocusHandle,
+    /// A layout being built in the background.
+    build: Option<gpui::Task<()>>,
+    /// The text being brought to the context the "whole file" choice asks for in the background
+    /// (a copy of the line tables of a large diff is not for the UI thread).
+    convert: Option<gpui::Task<()>>,
+    /// The last place of the pointer in the window, to find the row under it again after a
+    /// scroll.
+    pointer: Option<Point<Pixels>>,
+    /// The reading position of the file whose document was replaced by a state without rows
+    /// (loading, for example): returned to when its lines come back.
+    kept: Option<(SharedString, Position)>,
 }
 
 impl EventEmitter<DiffEvent> for DiffView {}
@@ -123,25 +136,176 @@ impl Focusable for DiffView {
 impl DiffView {
     /// A view with no document, starting from the window's `choices`.
     pub fn new(choices: SharedChoices, cx: &mut Context<Self>) -> DiffView {
-        let layout = layout_of(choices.get().mode);
+        let now = choices.get();
         DiffView {
             choices,
             document: None,
-            body: Rc::new(BodyState::new(layout)),
+            body: Rc::new(BodyState::new(layout_of(now.mode), now.word_diff)),
             focus: cx.focus_handle(),
+            build: None,
+            convert: None,
+            pointer: None,
+            kept: None,
         }
     }
 
-    /// Shows `document`, replacing the one before: the scroll position starts at the top, and
-    /// the shaped text of the old one is dropped.
+    /// Fills [`DiffView::painted`] every frame (off by default: it costs a little per frame).
+    /// For tests and for debugging.
+    pub fn record_painted(&mut self, on: bool) {
+        self.body.set_recording(on);
+    }
+
+    /// Shows `document`, replacing the one before. The shaped text and the marks of the old one
+    /// are dropped. When the new document is of the same file (another whitespace option, a
+    /// reload, a state like "loading" in between), the line that was at the top of the view stays
+    /// there; a document of another file starts at the top.
     pub fn set_document(&mut self, document: DiffDocument, cx: &mut Context<Self>) {
-        let text = match &document.body {
-            DiffBody::Text(text) => Some(text.clone()),
-            _ => None,
+        let mut document = document;
+        // A pending conversion belongs to the document before.
+        self.convert = None;
+        let path = document.header.path.clone();
+        let same_file = self
+            .document
+            .as_ref()
+            .is_some_and(|d| d.header.path == path);
+        let position = if same_file {
+            self.body.position().or_else(|| {
+                self.kept
+                    .as_ref()
+                    .filter(|(kept_path, _)| *kept_path == path)
+                    .map(|(_, position)| *position)
+            })
+        } else {
+            None
         };
-        self.body.set_text(text);
+        let mut waiting = false;
+        match &mut document.body {
+            DiffBody::Text(text) => {
+                let context = text.options().context;
+                let wanted = self.wanted_context(context);
+                if wanted != context && is_large(text) {
+                    // Brought to the right form away from the UI thread, below.
+                    waiting = true;
+                    self.kept = position.map(|position| (path, position));
+                    self.body.set_text(None, None);
+                } else {
+                    if wanted != context {
+                        *text = text.with_context(wanted);
+                    }
+                    self.kept = None;
+                    self.body.set_text(Some(text.clone()), position);
+                }
+            }
+            _ => {
+                self.kept = position.map(|position| (path, position));
+                self.body.set_text(None, None);
+            }
+        }
         self.document = Some(document);
+        if waiting {
+            self.retarget(cx);
+        } else {
+            self.apply_layout(cx);
+        }
         cx.notify();
+    }
+
+    /// Brings the text of the document to the context the "whole file" choice asks for. A small
+    /// diff is done at once; for a large one the copy of the line tables is made in the
+    /// background, the rows painted so far stay meanwhile, and the answer is dropped if the
+    /// document or the choice changed in the meantime.
+    fn retarget(&mut self, cx: &mut Context<Self>) {
+        self.convert = None;
+        let Some(DiffDocument {
+            body: DiffBody::Text(text),
+            ..
+        }) = &self.document
+        else {
+            return;
+        };
+        let text = text.clone();
+        let current = text.options().context;
+        let wanted = self.wanted_context(current);
+        if wanted == current {
+            if !self.body.has_text() {
+                self.use_text(text, cx);
+            }
+        } else if is_large(&text) {
+            let job = cx.background_spawn(async move { text.with_context(wanted) });
+            self.convert = Some(cx.spawn(async move |this, cx| {
+                let converted = job.await;
+                this.update(cx, |this, cx| {
+                    this.convert = None;
+                    this.use_text(converted, cx);
+                })
+                .ok();
+            }));
+        } else {
+            self.use_text(text.with_context(wanted), cx);
+        }
+    }
+
+    /// Shows `text` (the text of the document in another context) from now on: in place when
+    /// rows are painted, as the first rows of the document when they are not.
+    fn use_text(&mut self, text: TextDiff, cx: &mut Context<Self>) {
+        let Some(document) = &mut self.document else {
+            return;
+        };
+        document.body = DiffBody::Text(text.clone());
+        if self.body.has_text() {
+            self.body.set_context(text);
+        } else {
+            let path = document.header.path.clone();
+            let position = self
+                .kept
+                .take()
+                .filter(|(kept_path, _)| *kept_path == path)
+                .map(|(_, position)| position);
+            self.body.set_text(Some(text), position);
+        }
+        self.apply_layout(cx);
+        cx.notify();
+    }
+
+    /// The context a text diff with `current` is shown with, given the "whole file" choice: with
+    /// the choice on, every line with the hunk headers; with it off, the form the choice made
+    /// (whole file with headers) goes back to the usual context, and any other context the owner
+    /// computed is kept.
+    fn wanted_context(&self, current: DiffContext) -> DiffContext {
+        if self.choices.get().whole_file {
+            DiffContext::WholeFileWithHeaders
+        } else if current == DiffContext::WholeFileWithHeaders {
+            DiffContext::Lines(DEFAULT_CONTEXT_LINES)
+        } else {
+            current
+        }
+    }
+
+    /// Asks the body for the layout of the current mode: it is installed at once, or built in the
+    /// background for a large diff and installed when it is ready (the rows painted so far stay
+    /// meanwhile, and the reading position is carried over).
+    fn apply_layout(&mut self, cx: &mut Context<Self>) {
+        match self.body.request(layout_of(self.choices.get().mode)) {
+            Request::Ready | Request::Waiting => {}
+            Request::Build(job) => {
+                let built = cx.background_spawn(async move { job.run() });
+                self.build = Some(cx.spawn(async move |this, cx| {
+                    let (generation, map) = built.await;
+                    this.update(cx, |this, cx| {
+                        this.body.install(generation, map);
+                        this.build = None;
+                        cx.notify();
+                    })
+                    .ok();
+                }));
+            }
+        }
+        cx.notify();
+    }
+
+    /// Whether the layout of the current mode is being built in the background.
+    pub fn is_building(&self) -> bool {
+        self.body.is_building()
     }
 
     /// The document shown.
@@ -154,22 +318,32 @@ impl DiffView {
         self.choices.get()
     }
 
-    /// Whether `mode` can be chosen. The inline layout waits for the word-level changes.
-    pub fn mode_available(&self, mode: DiffMode) -> bool {
-        mode != DiffMode::Inline
-    }
-
-    /// Switches the layout, keeping the line at the top of the view at the top. A mode that is
-    /// not [available](DiffView::mode_available) cannot be set. Emits [`DiffEvent::ModeChanged`].
+    /// Switches the layout, keeping the line at the top of the view at the top: unified, split
+    /// and inline need no new document. Emits [`DiffEvent::ModeChanged`].
     pub fn set_mode(&mut self, mode: DiffMode, cx: &mut Context<Self>) {
         let mut choices = self.choices.get();
-        if !self.mode_available(mode) || choices.mode == mode {
+        if choices.mode == mode {
             return;
         }
         choices.mode = mode;
         self.choices.set(choices);
-        self.body.switch_layout(layout_of(mode));
+        self.apply_layout(cx);
         cx.emit(DiffEvent::ModeChanged(mode));
+        cx.notify();
+    }
+
+    /// Switches "word diff": the word-level marks are drawn or not (in the inline layout they
+    /// always are). The rows do not move and nothing is shaped again. Emits
+    /// [`DiffEvent::WordDiffChanged`].
+    pub fn set_word_diff(&mut self, on: bool, cx: &mut Context<Self>) {
+        let mut choices = self.choices.get();
+        if choices.word_diff == on {
+            return;
+        }
+        choices.word_diff = on;
+        self.choices.set(choices);
+        self.body.set_words(choices.word_diff);
+        cx.emit(DiffEvent::WordDiffChanged(on));
         cx.notify();
     }
 
@@ -186,8 +360,12 @@ impl DiffView {
         cx.notify();
     }
 
-    /// Switches "whole file" against "hunks". Emits [`DiffEvent::WholeFileChanged`]; the owner
-    /// computes the diff again.
+    /// Switches "whole file" against "hunks": every line of the file, with the hunk headers
+    /// where the changes are, or the hunks with 3 lines of context. No new diff is computed: the
+    /// row table of the diff is changed in place (a few microseconds), the layouts are built
+    /// again (at once for a small diff, in the background for a large one) and the line at the
+    /// top of the view stays at the top. Emits [`DiffEvent::WholeFileChanged`] so that the owner
+    /// knows; it has nothing to answer.
     pub fn set_whole_file(&mut self, on: bool, cx: &mut Context<Self>) {
         let mut choices = self.choices.get();
         if choices.whole_file == on {
@@ -195,6 +373,7 @@ impl DiffView {
         }
         choices.whole_file = on;
         self.choices.set(choices);
+        self.retarget(cx);
         cx.emit(DiffEvent::WholeFileChanged(on));
         cx.notify();
     }
@@ -230,13 +409,22 @@ impl DiffView {
     /// Scrolls so that `row` is the first row shown (as far as the end of the diff allows).
     pub fn scroll_to_row(&mut self, row: u32, cx: &mut Context<Self>) {
         self.body.scroll_to_row(row);
+        self.refresh_hover(cx);
         cx.notify();
     }
 
     /// Scrolls by `(right, down)` pixels, inside the content.
     pub fn scroll_by(&mut self, right: f64, down: f64, cx: &mut Context<Self>) {
         if self.body.scroll.scroll_by(right, down) {
+            self.refresh_hover(cx);
             cx.notify();
+        }
+    }
+
+    /// The row under the pointer, again: rows moved under it.
+    fn refresh_hover(&mut self, cx: &mut Context<Self>) {
+        if let Some(position) = self.pointer {
+            self.hover_at(position, cx);
         }
     }
 
@@ -269,10 +457,11 @@ impl DiffView {
     }
 
     fn hover_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        self.pointer = Some(position);
         let (origin_x, origin_y) = self.body.origin();
         let y = f32::from(position.y) - origin_y;
         let x = f32::from(position.x) - origin_x;
-        let right = self.body.layout() == Layout::Split
+        let right = self.body.shown_layout() == Some(Layout::Split)
             && x >= (self.body.scroll.viewport().0 / 2.).floor();
         let hover = self.body.row_at(y).map(|row| (row, right));
         if self.body.set_hover(hover) {
@@ -450,12 +639,15 @@ fn split_path(path: &str) -> (&str, &str) {
 fn file_header(header: &DiffHeader, cx: &mut Context<DiffView>) -> gpui::Div {
     let tone = status_colour(header.status);
     let (folders, name) = split_path(&header.path);
+    // The identity takes what the buttons leave, never less than 240 px (the buttons wrap to the
+    // next line first), and clips what does not fit: a long path cannot run under the buttons.
     let identity = div()
         .flex()
         .flex_1()
         .items_center()
         .gap(px(8.))
-        .min_w_0()
+        .min_w(px(240.))
+        .overflow_hidden()
         .child(
             div()
                 .debug_selector(|| "diff-status".into())
@@ -476,7 +668,9 @@ fn file_header(header: &DiffHeader, cx: &mut Context<DiffView>) -> gpui::Div {
             row.child(
                 div()
                     .debug_selector(|| "diff-old-path".into())
-                    .flex_none()
+                    .min_w_0()
+                    .flex_shrink(1.)
+                    .truncate()
                     .text_color(muted())
                     .child(format!("{old} \u{2192}")),
             )
@@ -484,17 +678,21 @@ fn file_header(header: &DiffHeader, cx: &mut Context<DiffView>) -> gpui::Div {
         .child(
             div()
                 .debug_selector(|| "diff-path".into())
+                .flex()
                 .min_w_0()
-                .truncate()
+                .overflow_hidden()
                 .child(
                     div()
-                        .flex()
-                        .child(div().text_color(muted()).child(folders.to_string()))
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(name.to_string()),
-                        ),
+                        .min_w_0()
+                        .truncate()
+                        .text_color(muted())
+                        .child(folders.to_string()),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(name.to_string()),
                 ),
         )
         .when_some(header.stats, |row, stats| {
@@ -575,9 +773,12 @@ fn file_header(header: &DiffHeader, cx: &mut Context<DiffView>) -> gpui::Div {
     div()
         .debug_selector(|| "diff-header".into())
         .flex()
+        .flex_wrap()
         .flex_none()
         .items_center()
-        .gap(px(12.))
+        .gap_x(px(12.))
+        .gap_y(px(6.))
+        .py(px(4.))
         .min_h(px(46.))
         .pl(px(14.))
         .pr(px(8.))
@@ -607,7 +808,7 @@ fn option_bar(choices: DiffChoices, cx: &mut Context<DiffView>) -> gpui::Div {
             "diff-mode-inline",
             "Inline",
             choices.mode == DiffMode::Inline,
-            None::<fn(&ClickEvent, &mut Window, &mut App)>,
+            Some(cx.listener(|this, _, _, cx| this.set_mode(DiffMode::Inline, cx))),
         ),
     ]);
     let spans = segmented(vec![
@@ -625,23 +826,38 @@ fn option_bar(choices: DiffChoices, cx: &mut Context<DiffView>) -> gpui::Div {
         ),
     ]);
     let ignore = !choices.ignore_whitespace;
+    let word = choices.word_diff;
     div()
         .flex()
+        .flex_wrap()
         .flex_none()
         .items_center()
-        .gap(px(18.))
+        .gap_x(px(18.))
+        .gap_y(px(6.))
+        .py(px(4.))
         .min_h(px(42.))
         .px(px(14.))
         .bg(theme::diff_header())
         .border_b_1()
         .border_color(theme::border())
         .child(modes)
-        .child(checkbox(
-            "diff-word-diff",
-            "Word diff",
-            choices.word_diff,
-            None::<fn(&ClickEvent, &mut Window, &mut App)>,
-        ))
+        // In the inline layout the marks are always on: the box is checked and locked, as in the
+        // mockup.
+        .child(if choices.mode == DiffMode::Inline {
+            checkbox(
+                "diff-word-diff",
+                "Word diff",
+                true,
+                None::<fn(&ClickEvent, &mut Window, &mut App)>,
+            )
+        } else {
+            checkbox(
+                "diff-word-diff",
+                "Word diff",
+                choices.word_diff,
+                Some(cx.listener(move |this, _, _, cx| this.set_word_diff(!word, cx))),
+            )
+        })
         .child(checkbox(
             "diff-ignore-whitespace",
             "Ignore whitespace",
@@ -886,7 +1102,12 @@ impl Render for DiffView {
         let header = file_header(&document.header, cx);
         let (show_options, content) = match &document.body {
             DiffBody::Text(text) => {
-                if self.body.row_count() == 0 {
+                if !self.body.has_rows() && (self.convert.is_some() || self.body.is_building()) {
+                    (
+                        true,
+                        simple_panel("diff-state-preparing", "Preparing the diff\u{2026}"),
+                    )
+                } else if self.body.has_rows() && self.body.row_count() == 0 {
                     (
                         true,
                         simple_panel("diff-state-empty", messages::no_rows_line(text)),
@@ -941,8 +1162,11 @@ impl DiffView {
                     this.hover_at(event.position, cx)
                 }))
                 .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                    if !hovered && this.body.set_hover(None) {
-                        cx.notify();
+                    if !hovered {
+                        this.pointer = None;
+                        if this.body.set_hover(None) {
+                            cx.notify();
+                        }
                     }
                 }))
                 .child(body_canvas(Rc::clone(&self.body)))
