@@ -8,7 +8,7 @@ use gix_imara_diff::TokenSource;
 /// Git's whitespace for `-w`: space, `\t`, `\n` and `\r` only. Vertical tab and form feed are
 /// *not* whitespace to `git diff -w` (checked against Git 2.54 in the tests).
 #[inline]
-fn is_space(byte: u8) -> bool {
+pub(super) fn is_space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | b'\r')
 }
 
@@ -16,7 +16,14 @@ fn is_space(byte: u8) -> bool {
 /// bytes are; otherwise when all their bytes are, so a CRLF line differs from the same line
 /// ending in LF, and a last line without a terminator differs from the same line with one.
 #[derive(Clone, Copy)]
-pub(super) struct LineKey<'a, const IGNORE_WS: bool>(&'a [u8]);
+pub(super) struct LineKey<'a, const IGNORE_WS: bool>(pub(super) &'a [u8]);
+
+impl<const IGNORE_WS: bool> LineKey<'_, IGNORE_WS> {
+    /// The key of `bytes`, to compare it with another.
+    pub(super) fn key(bytes: &[u8]) -> LineKey<'_, IGNORE_WS> {
+        LineKey(bytes)
+    }
+}
 
 impl<const IGNORE_WS: bool> AsRef<[u8]> for LineKey<'_, IGNORE_WS> {
     fn as_ref(&self) -> &[u8] {

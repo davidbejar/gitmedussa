@@ -18,10 +18,15 @@ mod limit;
 mod lines;
 mod md5;
 mod tokens;
+mod words;
 
 pub use binary::{is_binary, BINARY_SNIFF_LEN};
 pub use limit::{Exceeded, SizeCheck, SizeLimit, DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES};
 pub use md5::{md5_of_reader, Md5Digest, MD5_CHUNK_BYTES};
+
+pub use words::{
+    word_diff, SegmentKind, WordDiff, WordSegment, MAX_WORD_LINE_BYTES, MAX_WORD_TOKENS,
+};
 
 pub use lines::{count_lines, Line, LineEnding, LineIndex, MAX_SIDE_BYTES};
 
