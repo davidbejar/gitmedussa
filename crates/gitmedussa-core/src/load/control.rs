@@ -138,6 +138,9 @@ impl Sink {
     /// `RefsKnown`, or kept until `Opened` has gone out.
     pub(super) fn send_refs(&self, refs: Vec<GitRef>) -> bool {
         let mut state = lock(&self.state);
+        if self.control.is_cancelled() || state.ended {
+            return false;
+        }
         if !state.opened {
             state.pending_refs = Some(refs);
             return true;
