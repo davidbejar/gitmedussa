@@ -2,52 +2,18 @@
 //! `word_diff` and the inline layout on files of 20,000 lines and on a 1 MB single line. Bounds
 //! are generous (CI builds in debug mode); they exist to catch quadratic behaviour.
 //!
-//! The test binary has a counting allocator; the test that reads the counter takes a lock that the
-//! others take too, so that no other test allocates while it counts.
+//! The test binary has a counting allocator (see `counting/mod.rs`); its counts are per thread, so
+//! what the other tests and the test harness allocate meanwhile is not counted.
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+mod counting;
+
 use std::time::{Duration, Instant};
 
+use counting::allocations;
 use gitmedussa_core::diff::{
     word_diff, AlignedSplitLayout, AlignedSplitRow, Context, DiffOptions, FileDiff, InlineLayout,
     InlineRow, LinePair,
 };
-
-struct Counting;
-
-static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
-/// Tests that count allocations or time something hold this, so that none runs beside another.
-static ALONE: Mutex<()> = Mutex::new(());
-
-// SAFETY: every call is forwarded unchanged to the system allocator, which upholds the
-// `GlobalAlloc` contract; the counter has no effect on the memory handed out.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
-        // SAFETY: same contract as the caller's.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: `ptr` came from `System.alloc` above with this layout.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
-        // SAFETY: `ptr` came from this allocator with `layout`; same contract as the caller's.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
-
-#[global_allocator]
-static GLOBAL: Counting = Counting;
-
-fn alone() -> std::sync::MutexGuard<'static, ()> {
-    ALONE.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// `n` lines of code-like text; every 7th line is changed in one word, every 50th is rewritten.
 fn files(n: u32) -> (String, String) {
@@ -68,7 +34,6 @@ fn files(n: u32) -> (String, String) {
 
 #[test]
 fn the_inline_layout_of_a_20000_line_file_is_built_quickly() {
-    let _alone = alone();
     let (old, new) = files(20_000);
     let diff = FileDiff::compute(
         Some(old.as_bytes()),
@@ -114,7 +79,6 @@ fn the_inline_layout_of_a_20000_line_file_is_built_quickly() {
 
 #[test]
 fn a_megabyte_on_one_line_goes_through_every_step_quickly() {
-    let _alone = alone();
     let big = "x ".repeat(512 * 1024);
     let old = format!("first\n{big}\nlast\n");
     let new = format!("first\n{big}changed\nlast\n");
@@ -149,7 +113,6 @@ fn a_megabyte_on_one_line_goes_through_every_step_quickly() {
 
 #[test]
 fn pairs_at_the_caps_stay_fast_whatever_the_tokens() {
-    let _alone = alone();
     // Lines of 4,000 bytes: nothing shared, one repeated token, alternating tokens.
     let unique = |tag: &str| (0..400).map(|i| format!("{tag}{i} ")).collect::<String>();
     let repeated = |n: usize| "x ".repeat(n);
@@ -185,14 +148,13 @@ fn pairs_at_the_caps_stay_fast_whatever_the_tokens() {
 
 #[test]
 fn a_typical_pair_allocates_a_handful_of_times() {
-    let _alone = alone();
     let old = b"    let value = compute(argument, \"some text\");";
     let new = b"    let value = calculate(argument, \"other text\");";
     // Warm up, then count.
     let _ = word_diff(old, new, false);
-    let before = ALLOCATIONS.load(Ordering::Relaxed);
+    let before = allocations();
     let diff = word_diff(old, new, false).unwrap();
-    let used = ALLOCATIONS.load(Ordering::Relaxed) - before;
+    let used = allocations() - before;
     eprintln!(
         "allocations for one typical pair: {used} ({} segments)",
         diff.segments().len()
@@ -202,8 +164,15 @@ fn a_typical_pair_allocates_a_handful_of_times() {
     // scratch space). A guard against it growing with the line, not a target.
     assert!(used <= 40, "{used} allocations");
     // Identical lines: the result is the only allocation, and a tiny one.
-    let before = ALLOCATIONS.load(Ordering::Relaxed);
+    let before = allocations();
     let same = word_diff(old, old, false).unwrap();
-    assert_eq!(ALLOCATIONS.load(Ordering::Relaxed) - before, 1);
+    assert_eq!(allocations() - before, 1);
     drop(same);
+}
+
+#[test]
+fn allocations_on_other_threads_are_not_counted() {
+    // The counter of a thread sees that thread's allocations only: another thread allocating
+    // while this one counts changes nothing (a process-wide counter saw all 50 of them).
+    assert_eq!(counting::count_other_threads_for_the_self_test(), 0);
 }
