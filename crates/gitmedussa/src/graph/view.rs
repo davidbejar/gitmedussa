@@ -586,7 +586,7 @@ fn locate_parents(store: &gitmedussa_core::CommitTable, summary: &mut CommitSumm
 }
 
 /// Seconds since 1970 now.
-fn unix_now() -> i64 {
+pub(crate) fn unix_now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
