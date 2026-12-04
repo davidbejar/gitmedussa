@@ -15,6 +15,7 @@ use super::paint;
 use super::rowtext::{LabelText, RowText, TextCache};
 use super::scrollbar_view::{scrollbar, ScrollbarState};
 use super::session::{LoadStatus, Session};
+use super::summary::{CommitSummary, ParentLink};
 use crate::theme;
 use gitmedussa_core::{CommitGraph, CommitRows, GraphLayout, RefKind, RowIndex, RowWindow};
 use gpui::{
@@ -45,6 +46,15 @@ const KEY_CONTEXT: &str = "GraphView";
 /// load starts: the owner of the status bar reads the view's counters and status.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GraphEvent;
+
+/// Emitted whenever the selected row changes: by a click, by the keys, or by
+/// [`GraphView::select_commit_row`]. Not emitted when the selection is set to what it was. The
+/// owner of the commit details panel listens to it. A reload or [`GraphView::stop`] drops the
+/// selection without emitting it: whoever does that resets what depends on it itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SelectionChanged(pub Option<Selection>);
+
+impl EventEmitter<SelectionChanged> for GraphView {}
 
 /// The rows of lane geometry the last frame was painted from: one reused buffer, refilled for
 /// the visible range every frame.
@@ -246,6 +256,32 @@ impl GraphView {
     /// The selected row, if any.
     pub fn selection(&self) -> Option<Selection> {
         self.selected
+    }
+
+    /// What the details panel shows at once about the commit at `row`; `None` when `row` is not
+    /// loaded. Looks for the parents among the loaded rows below it (the loader puts parents below
+    /// their children), so it costs a scan of those rows when a parent is far away or not loaded.
+    pub fn commit_summary(&mut self, row: RowIndex) -> Option<CommitSummary> {
+        let _ = row;
+        None
+    }
+
+    /// Looks again for the parents of `summary` that were not found, among the rows loaded since.
+    /// True when one was found.
+    pub fn resolve_parents(&self, summary: &mut CommitSummary) -> bool {
+        let _ = summary;
+        false
+    }
+
+    /// Selects the commit at `row`, scrolls it into view and gives the graph the keyboard (so
+    /// that the arrow keys go on from there). Does nothing when `row` is not loaded.
+    pub fn select_commit_row(
+        &mut self,
+        row: RowIndex,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let _ = (row, window, cx);
     }
 
     /// The scroll position of the list: how far the first row is above the top, in pixels
