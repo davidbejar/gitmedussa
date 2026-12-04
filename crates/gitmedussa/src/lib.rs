@@ -3,6 +3,7 @@
 mod bench;
 mod cli;
 mod main_window;
+mod shell;
 mod theme;
 
 use cli::Command;

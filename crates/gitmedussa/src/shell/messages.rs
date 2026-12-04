@@ -1,0 +1,119 @@
+//! The texts of the messages the shell shows: one per [`Error`] variant, and the commit-graph hint.
+//!
+//! Pure functions, tested without GPUI.
+
+use gitmedussa_core::{Error, UnsupportedReason};
+
+/// What the message area shows for an error: a short heading and the explanation under it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ErrorText {
+    /// The heading, in a few words.
+    pub heading: &'static str,
+    /// The explanation: what happened and what to do.
+    pub body: String,
+}
+
+/// The command that writes a commit-graph file. The application only shows it; it never runs it.
+pub const COMMIT_GRAPH_COMMAND: &str = "git commit-graph write --reachable";
+
+/// The text of the commit-graph hint, before the command.
+pub const COMMIT_GRAPH_HINT: &str = "";
+
+/// The text of the message area for `error`.
+pub fn error_text(error: &Error) -> ErrorText {
+    ErrorText {
+        heading: "",
+        body: String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gitmedussa_core::GitVersion;
+    use std::path::PathBuf;
+
+    /// One value of every variant of [`Error`] (and of [`UnsupportedReason`]).
+    fn every_error() -> Vec<Error> {
+        vec![
+            Error::GitNotFound,
+            Error::GitTooOld {
+                found: GitVersion::new(2, 17, 1),
+                minimum: GitVersion::new(2, 30, 0),
+            },
+            Error::NotARepository {
+                path: PathBuf::from("projects").join("notes"),
+            },
+            Error::git_failed("git log", Some(128), "fatal: bad object HEAD"),
+            Error::UnsupportedRepository(UnsupportedReason::Sha256),
+            Error::git_io(
+                "git log",
+                &std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied"),
+            ),
+            Error::malformed_output("git log", "a record has 3 fields"),
+        ]
+    }
+
+    #[test]
+    fn every_error_has_a_heading_and_an_explanation() {
+        for error in every_error() {
+            let text = error_text(&error);
+            assert!(!text.heading.is_empty(), "heading of {error:?}");
+            assert!(text.body.len() > 20, "body of {error:?}");
+        }
+    }
+
+    #[test]
+    fn the_headings_differ_between_kinds_of_error() {
+        let headings: Vec<&str> = every_error()
+            .iter()
+            .map(|error| error_text(error).heading)
+            .collect();
+        for (i, a) in headings.iter().enumerate() {
+            for b in &headings[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
+    }
+
+    #[test]
+    fn a_folder_that_is_not_a_repository_is_named() {
+        let path = PathBuf::from("projects").join("notes");
+        let text = error_text(&Error::NotARepository { path: path.clone() });
+        assert!(text.heading.contains("not a Git repository"));
+        assert!(text.body.contains(&path.display().to_string()));
+    }
+
+    #[test]
+    fn a_missing_git_is_explained_and_says_what_to_do() {
+        let text = error_text(&Error::GitNotFound);
+        assert!(text.heading.contains("Git was not found"));
+        assert!(text.body.contains("Install Git"));
+    }
+
+    #[test]
+    fn an_old_git_names_both_versions() {
+        let text = error_text(&Error::GitTooOld {
+            found: GitVersion::new(2, 17, 1),
+            minimum: GitVersion::new(2, 30, 0),
+        });
+        assert!(text.heading.contains("too old"));
+        assert!(text.body.contains("2.17.1"));
+        assert!(text.body.contains("2.30.0"));
+    }
+
+    #[test]
+    fn a_failed_git_command_shows_what_git_said() {
+        let text = error_text(&Error::git_failed("git log", Some(128), "fatal: bad object"));
+        assert!(text.body.contains("git log"));
+        assert!(text.body.contains("128"));
+        assert!(text.body.contains("fatal: bad object"));
+    }
+
+    #[test]
+    fn the_hint_shows_the_command_and_says_why() {
+        assert_eq!(COMMIT_GRAPH_COMMAND, "git commit-graph write --reachable");
+        assert!(COMMIT_GRAPH_HINT.contains("commit-graph"));
+        assert!(COMMIT_GRAPH_HINT.contains("slower"));
+    }
+}
