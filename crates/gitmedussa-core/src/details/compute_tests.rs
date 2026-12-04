@@ -505,3 +505,20 @@ fn when_the_file_sink_refuses_the_file_thread_ends() {
         "nothing is served after a refusal"
     );
 }
+
+#[test]
+fn a_file_superseded_while_it_was_loaded_is_never_computed() {
+    let b = blobs("stale-handoff");
+    let (w, rx) = worker(&b);
+    w.shared.hooks.close_handoff_gate();
+    w.request_file(request(&b, LineCounts::Pending));
+    wait_until("the file is loaded", || w.shared.hooks.handoffs() == 1);
+    w.supersede();
+    w.shared.hooks.open_handoff_gate();
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_millis(300)),
+        Err(RecvTimeoutError::Timeout)
+    ));
+    assert_eq!(w.shared.hooks.computes(), 0, "never computed");
+    assert!(w.shared.lock().compute_pending.is_none(), "nothing is held");
+}

@@ -1011,6 +1011,10 @@ struct HookState {
     panic_compute: bool,
     /// The next file read panics.
     panic_read: bool,
+    /// Holds the file thread when it hands a loaded file to the compute thread.
+    handoff_gate_closed: bool,
+    /// Loaded files that reached the hand-off.
+    handoffs: usize,
 }
 
 /// Records, when dropped, the name of the thread that dropped it (tests only).
@@ -1043,6 +1047,28 @@ impl TestHooks {
         let panics = std::mem::take(&mut state.panic_compute);
         drop(state);
         assert!(!panics, "a compute panics (test hook)");
+    }
+
+    /// Called by the file thread when it hands a loaded file on, before its check.
+    fn at_handoff(&self) {
+        let mut state = self.lock();
+        state.handoffs += 1;
+        while state.handoff_gate_closed {
+            state = self.gate.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    fn handoffs(&self) -> usize {
+        self.lock().handoffs
+    }
+
+    fn close_handoff_gate(&self) {
+        self.lock().handoff_gate_closed = true;
+    }
+
+    fn open_handoff_gate(&self) {
+        self.lock().handoff_gate_closed = false;
+        self.gate.notify_all();
     }
 
     fn panic_next_compute(&self) {

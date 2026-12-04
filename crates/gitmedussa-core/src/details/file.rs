@@ -656,6 +656,8 @@ impl FileWorker {
     /// yet. If the thread cannot start, or has ended, the diff is answered `Failed` and the file
     /// is freed: nothing is left waiting for a thread that will never take it.
     fn hand_to_compute(&mut self, generation: Generation, job: ComputeJob) {
+        #[cfg(test)]
+        self.shared.hooks.at_handoff();
         if !self.compute_started {
             if let Err(error) = self.start_compute() {
                 drop(job);
