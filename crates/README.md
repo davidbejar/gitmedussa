@@ -5,10 +5,10 @@ frozen reference code outside the workspace.
 
 ## What each crate is for
 
-- `gitmedussa-core` is the library with no UI dependency. It will hold the Git engine and the
-  commit graph. For now it holds the product identity (the display name `gitMedussa` and the
-  version) and the small shared types the iteration 1 packages pass between each other (see
-  "Shared types" below).
+- `gitmedussa-core` is the library with no UI dependency. It holds the product identity (the
+  display name `gitMedussa` and the version), the small shared types the iteration 1 packages
+  pass between each other (see "Shared types" below) and the Git engine (see "Git engine"
+  below); the commit graph comes next.
 - `gitmedussa` is the application. It builds the `gitmedussa` program with GPUI and depends on the
   core crate. For now it opens one window, with the native title bar, that shows the product name.
   Closing the last window quits the application on both systems.
@@ -61,8 +61,72 @@ its type is not fixed in core: the briefs of the loader and the view must name i
 | `Edge`, `EdgeKind`, `GraphRow<'a>`, `RowWindow` | The row geometry the layout emits and the view paints: node lane, colour index, merge flag and edges `Through` / `ToNode` / `FromNode`, each with explicit from and to lanes (`u16`, at most `MAX_LANE`) and a colour index the view reduces modulo its palette. Rows join up: the lanes leaving the bottom of a row are the lanes entering the top of the next, so each row paints in isolation. `RowWindow` is the reusable buffer for the visible rows. | `Edge` 6 bytes; `RowWindow` 8 bytes per row plus 6 per edge |
 | `GraphLayout` | The incremental layout trait, on the main thread: `push_commit(id, parents)` in display order (children before parents, while commits still stream in), `fill_window(range, &mut RowWindow)` (both `&mut self`). Rows never change once emitted. Keeps a few bytes per row (no parent ids) plus checkpoints, and replays a window from the nearest checkpoint. | about 4 to 10 bytes per row |
 | `LoadEvent<B>` | Loader to main thread, `Send` when the batch type `B` is: `Commits(B)`, `RefsKnown(Vec<GitRef>)` (any time; a later one replaces an earlier one), `Finished { total }`, `Failed(Error)`. | small, plus the batch |
-| `Error`, `UnsupportedReason` | What the user must be told: Git not found, Git too old, not a repository, Git failed (exit code and stderr excerpt), Git could not be run (`git_io`), unreadable output (`malformed_output`), unsupported repository. `Error::object_id` maps a SHA-256 id to the unsupported repository and any other bad id to unreadable output. `Display` is plain English. | |
+| `Error`, `UnsupportedReason` | What the user must be told: Git not found, Git too old, not a repository, a repository Git refuses because another user owns it (`DubiousOwnership`, with the path for `safe.directory`), Git failed (exit code and stderr excerpt), Git could not be run (`git_io`), unreadable output (`malformed_output`), unsupported repository. `Error::object_id` maps a SHA-256 id to the unsupported repository and any other bad id to unreadable output. `Display` is plain English. | |
 | `GitVersion` | Parsed `git --version` (Apple and Windows suffixes dropped), ordered by major, minor, patch. | 12 bytes |
+
+## Git engine
+
+`gitmedussa_core::git` is the only code that starts `git`. Every Git operation is a run of the
+`git` installed on the machine; there is no Git library inside. Iteration 1 reads the history
+with one streamed run per load; the long-lived process for single-object reads comes in
+iteration 2.
+
+| Item | What it does |
+|---|---|
+| `find_git(explicit)` | The absolute path of `git`: the explicit path if given, else the first in the absolute `PATH` folders (relative and empty entries skipped), else, on Windows, `Git\cmd\git.exe` under `%ProgramW6432%`, `%ProgramFiles%`, `%ProgramFiles(x86)%` or `%LOCALAPPDATA%\Programs`. `Error::GitNotFound` otherwise. |
+| `Git::start(explicit)`, `Git::at(path)` | The start-up check: `git --version` against `MINIMUM_GIT_VERSION` (2.31.0, a PROPOSAL, see the [architecture decisions](../docs/architecture/decisions.md)). `GitNotFound` (also for Apple's `/usr/bin/git` stand-in without the command line tools), `GitTooOld`, `GitFailed`, `MalformedOutput`. One run, about 10 ms on a Mac and 35 to 45 ms on Windows. |
+| `Git::open(folder) -> Repository` | One `git rev-parse` run: work tree (none for a bare repository or the `.git` folder), git dir, common dir, and `CommitGraph::{Missing, Single, Chain}`. `NotARepository`, `DubiousOwnership` (Git's `safe.directory` refusal, with the path to add), `UnsupportedRepository(Sha256)`. Never writes. |
+| `Git::command()`, `Repository::command()` | A `GitCommand`: `.arg`, `.args`, `.env`, then `.run()` (whole stdout; non-zero exit is `GitFailed` with a stderr excerpt) or `.stream()`. |
+| `GitStream` | `Read` over stdout, read on the caller's thread in large blocks; stderr drained on a small thread (16 KiB kept). `finish()` reaps `git` and reports its exit. Dropping it early kills `git` and everything it started and reaps it. |
+| `GitCancel` | From `GitStream::canceller()`: `cancel()` from any thread kills the run, so a read blocked on another thread returns end of file. |
+
+**What every run gets.** The absolute program path (no `PATH` search per run); stdin from
+nothing; every inherited `GIT_*` variable removed (so `GIT_DIR`, `GIT_WORK_TREE`,
+`GIT_CONFIG_PARAMETERS` and the like cannot redirect it), `LANGUAGE` removed, and
+`GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_LAZY_FETCH=1`, `GIT_ALLOW_PROTOCOL=none`
+(no transport, overriding a repository's own `protocol.<name>.allow`), `LC_ALL=C` set; the global
+options `--no-pager -c core.quotePath=false -c color.ui=false` (and `=false` for `color.diff`,
+`color.branch`, `color.status`, `color.grep`, `color.showBranch`, since `color.ui` is only their
+default) `-c log.showSignature=false -c log.mailmap=false -c i18n.logOutputEncoding=UTF-8
+-c core.fsmonitor= -c protocol.allow=never` before the caller's arguments (command-line settings beat every config file, so a repository
+cannot turn them back on); on Windows no console window (`CREATE_NO_WINDOW`); its own process
+group (macOS) or kill-on-close job object (Windows, where `cmd\git.exe` is a wrapper around the
+real `git.exe`), so stopping it stops everything it started. The user's own system and global
+config still apply.
+
+**Untrusted repositories.** A repository's config can name programs. For the commands iteration 1
+runs (`--version`, `rev-parse`, `log`, `for-each-ref`) the ones that could start are a pager,
+`gpg.program` through `log.showSignature`, the fsmonitor hook, and a transport (lazy fetch in a
+partial clone, `core.sshCommand`); all are switched off above, and the tests show that plain `git`
+starts `gpg.program` and the fsmonitor hook and lazily fetches in a partial clone, where the
+engine's runs do not. Not neutralised, because
+those commands do not reach them: `diff.external`, `diff.<driver>.textconv` and `.command` (diffs,
+iteration 2: pass `--no-ext-diff --no-textconv`), `filter.<driver>.*` (work-tree conversions,
+status and diff), hooks (write commands), `core.editor`, `sequence.editor`, credential helpers.
+Each new command must be checked against this list.
+
+**For the loader.** Run `git log` (or `rev-list`) through `Repository::command().stream()` on the
+loader thread, wrap the stream in a large `BufReader`, keep a `GitCancel` where the window can
+reach it, and `finish()` after the last byte. `GIT_FLUSH=0` (`.env("GIT_FLUSH", "0")`) makes Git
+write in blocks instead of flushing after every commit; the `git-cost` spike measured with it.
+`log.mailmap` is off, so `%an`/`%ae` are the recorded names and `%aN`/`%aE` the mailmapped ones.
+
+- **Cancelling.** After `cancel()` a read returns end of file, which looks like the end of the
+  output, and `finish()` returns `GitFailed` (no exit code on macOS, code 1 on Windows). The loader
+  records that it cancelled, ignores a half-read last record, and sends no `Failed` for its own
+  cancel. Drop the `GitCancel` with the load: a kept one keeps the finished process's handle and
+  job open.
+- **Names from the repository.** A ref name or path that came from the repository or the user
+  goes after `--end-of-options` (revisions, Git 2.24 and newer) or `--` (paths), so a name such
+  as `--output=x` is never read as an option. Iteration 1's commands use fixed arguments only.
+- **No signature formats.** `%G?`, `%GS` and the other `%G` placeholders, `--show-signature` and
+  `for-each-ref`'s `%(signature)` start `gpg.program` whatever `log.showSignature` says.
+
+**Tests.** Integration tests in `gitmedussa-core/tests/git_*.rs` use the real `git` in temporary
+repositories and a fake `git` (`tests/support/fake_git.rs`, built as the example `fake-git`, standard
+library only so it also runs on Windows) for the cases real Git cannot produce on demand.
+`cargo test --test <file>` alone does not rebuild that example; run `cargo test -p gitmedussa-core`
+after changing it.
 
 ## Build, test and run
 

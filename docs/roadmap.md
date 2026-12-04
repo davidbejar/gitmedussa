@@ -387,7 +387,7 @@ Still open, for the maintainer:
 
 | Point | Where it gets settled |
 |---|---|
-| PROPOSAL: minimum Git version | Iteration 1 |
+| PROPOSAL, in use: minimum Git version 2.31.0 (see the [architecture decisions](architecture/decisions.md)) | The maintainer confirms |
 | Syntax colouring in diffs: which later milestone, and whether it fits the memory budget | After milestone 1 |
 | PROPOSAL, in use: crate layout (`gitmedussa-core`, `gitmedussa`) | The maintainer confirms |
 | PROPOSAL, in use: macOS bundle identifier `io.github.davidbejar.gitmedussa` and minimum macOS 12.0 | The maintainer confirms |
