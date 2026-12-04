@@ -552,12 +552,10 @@ fn serve_computes(shared: Arc<Shared>, sink: SharedFileSink) {
                     .unwrap_or_else(|e| e.into_inner());
             }
         };
+        // Current when taken: a newer request empties the slot under the lock.
         let Some((generation, job)) = next else {
             break;
         };
-        if !shared.is_file_current(generation) {
-            continue; // dropped unrun: its contents are freed here
-        }
         #[cfg(test)]
         shared.hooks.before_compute();
         // A stale result is dropped on arrival by `send_file`, which frees it.
@@ -610,12 +608,8 @@ impl FileWorker {
         if self.reader.is_none() {
             let repo = self.source.get()?;
             let reader = ObjectReader::new(&repo);
-            let mut inbox = self.shared.lock();
-            inbox.file_cancel = Some(reader.canceller());
-            if inbox.shutdown {
-                return Err(Error::cancelled(OPEN_COMMAND));
-            }
-            drop(inbox);
+            // A drop meanwhile is seen by the check before each read (`begin_file_read`).
+            self.shared.lock().file_cancel = Some(reader.canceller());
             self.reader = Some(reader);
         }
         match self.reader.as_mut() {

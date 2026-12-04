@@ -286,8 +286,8 @@ impl Inbox {
     }
 
     /// Makes `generation` the file slot's: whatever the file thread was asked before is dropped,
-    /// and the read in flight on its reader is cancelled (under the lock, so it can only be an
-    /// older one, as for [`Inbox::cancel_object_read`]).
+    /// and the read in flight on its reader is cancelled if it is large or stalled (under the
+    /// lock, so it can only be an older one, as for [`Inbox::cancel_stalled_object_read`]).
     fn supersede_file(&mut self, generation: Generation) {
         self.file_latest = generation;
         self.file_pending = None;
@@ -755,10 +755,9 @@ struct Worker {
 }
 
 impl Worker {
+    /// The job was current when taken: the slot holds only the latest request, and it is taken
+    /// under the lock. Each step of `details` checks again.
     fn run(&mut self, generation: Generation, job: Job) {
-        if !self.shared.is_current(generation) {
-            return;
-        }
         match job {
             Job::Details(request) => self.details(generation, request),
         }
@@ -777,14 +776,9 @@ impl Worker {
         }
         let repo = self.source.get()?;
         let reader = ObjectReader::new(&repo);
-        {
-            let mut inbox = self.shared.lock();
-            inbox.object_cancel = Some(reader.canceller());
-            // A drop during `open` found no canceller to call: it is seen here instead.
-            if inbox.shutdown {
-                return Err(Error::cancelled(OPEN_COMMAND));
-            }
-        }
+        // A drop during `open` found no canceller to call: the check before the read
+        // (`begin_object_read`) sees the shutdown instead.
+        self.shared.lock().object_cancel = Some(reader.canceller());
         self.reader = Some(reader);
         self.repo = Some(repo.clone());
         Ok(repo)
