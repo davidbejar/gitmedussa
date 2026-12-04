@@ -209,9 +209,9 @@ pub const CACHE_MAX_BYTES: usize = 2 * 1024 * 1024;
 /// to 46 ms on macOS, `spikes/git-cost`; more on Windows) never counts. A healthy commit or small
 /// blob read then takes about 0.1 ms. Cancelling it only makes the next read restart the process:
 /// with 200 selections and no gap between them, the commit reply took 20.6 ms (median) instead of
-/// 0.23 ms. The value is well above any healthy answer measured, including the first answer of a
-/// fresh process, which reads the pack indexes, and leaves room for slower Windows machines,
-/// which are not measured. A read that hangs is passed by the first request made at least this
+/// 0.23 ms. The value is far above a healthy answer and leaves room for the first answer of a
+/// fresh process, which reads the pack indexes, on a large repository and a slow Windows machine
+/// (neither measured). A read that hangs is passed by the first request made at least this
 /// long after its process took it; one made earlier leaves it to the next request.
 pub const STALLED_READ_AFTER: Duration = Duration::from_millis(100);
 
