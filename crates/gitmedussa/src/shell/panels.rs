@@ -1,0 +1,87 @@
+//! The side panels: their widths, how far they may be dragged, and the drag handles.
+
+/// The left panel's width when the window opens (the mockup's 240 px).
+pub const LEFT_DEFAULT: f32 = 240.;
+/// The narrowest the left panel may be dragged to.
+pub const LEFT_MIN: f32 = 180.;
+/// The widest the left panel may be dragged to.
+pub const LEFT_MAX: f32 = 480.;
+/// The right panel's width when the window opens (the mockup's 380 px).
+pub const RIGHT_DEFAULT: f32 = 380.;
+/// The narrowest the right panel may be dragged to.
+pub const RIGHT_MIN: f32 = 280.;
+/// The widest the right panel may be dragged to.
+pub const RIGHT_MAX: f32 = 640.;
+/// The centre always keeps at least this much, when the window is wide enough for it.
+pub const CENTRE_MIN: f32 = 360.;
+
+/// The left panel width for a drag that asks for `desired`: at least [`LEFT_MIN`], at most
+/// [`LEFT_MAX`] and at most what leaves the centre [`CENTRE_MIN`] next to a right panel `right`
+/// wide, in a row `total` wide. The minimum wins when the row is too narrow for all three.
+pub fn clamp_left(desired: f32, total: f32, right: f32) -> f32 {
+    let _ = (desired, total, right);
+    0.
+}
+
+/// The right panel width for a drag that asks for `desired`; see [`clamp_left`].
+pub fn clamp_right(desired: f32, total: f32, left: f32) -> f32 {
+    let _ = (desired, total, left);
+    0.
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_width_inside_the_limits_is_kept() {
+        assert_eq!(clamp_left(300., 1280., RIGHT_DEFAULT), 300.);
+        assert_eq!(clamp_right(400., 1280., LEFT_DEFAULT), 400.);
+    }
+
+    #[test]
+    fn a_width_below_the_minimum_becomes_the_minimum() {
+        assert_eq!(clamp_left(10., 1280., RIGHT_DEFAULT), LEFT_MIN);
+        assert_eq!(clamp_left(-50., 1280., RIGHT_DEFAULT), LEFT_MIN);
+        assert_eq!(clamp_right(10., 1280., LEFT_DEFAULT), RIGHT_MIN);
+    }
+
+    #[test]
+    fn a_width_above_the_maximum_becomes_the_maximum() {
+        assert_eq!(clamp_left(5000., 3000., RIGHT_DEFAULT), LEFT_MAX);
+        assert_eq!(clamp_right(5000., 3000., LEFT_DEFAULT), RIGHT_MAX);
+    }
+
+    #[test]
+    fn the_centre_keeps_its_minimum() {
+        // 1280 - 380 (right) - 360 (centre) leaves 540 for the left panel: its maximum applies.
+        assert_eq!(clamp_left(5000., 1280., RIGHT_DEFAULT), LEFT_MAX);
+        // 1000 - 380 - 360 leaves 260.
+        assert_eq!(clamp_left(5000., 1000., RIGHT_DEFAULT), 260.);
+        // 1000 - 240 - 360 leaves 400.
+        assert_eq!(clamp_right(5000., 1000., LEFT_DEFAULT), 400.);
+    }
+
+    #[test]
+    fn both_panels_at_their_widest_still_leave_the_centre_its_minimum() {
+        let total = 1280.;
+        let left = clamp_left(f32::MAX, total, RIGHT_DEFAULT);
+        let right = clamp_right(f32::MAX, total, left);
+        assert!(total - left - right >= CENTRE_MIN, "{left} {right}");
+        let right = clamp_right(f32::MAX, total, LEFT_DEFAULT);
+        let left = clamp_left(f32::MAX, total, right);
+        assert!(total - left - right >= CENTRE_MIN, "{left} {right}");
+    }
+
+    #[test]
+    fn a_row_too_narrow_for_everything_keeps_the_minimums() {
+        assert_eq!(clamp_left(5000., 500., RIGHT_DEFAULT), LEFT_MIN);
+        assert_eq!(clamp_right(5000., 500., LEFT_DEFAULT), RIGHT_MIN);
+    }
+
+    #[test]
+    fn the_defaults_are_inside_the_limits() {
+        assert!((LEFT_MIN..=LEFT_MAX).contains(&LEFT_DEFAULT));
+        assert!((RIGHT_MIN..=RIGHT_MAX).contains(&RIGHT_DEFAULT));
+    }
+}
