@@ -18,8 +18,8 @@ subagent, and makes it checkable.
 | Tool | Where | What it is for | Who keeps it true |
 |---|---|---|---|
 | `gpui-test` skill | `.claude/skills/gpui-test/` | Zed's own skill for `#[gpui::test]`: seeds, iterations, parking failures, reproducing flaky tests. Vendored unmodified. | Nobody edits `SKILL.md`; our corrections are in `PINNED-VERSION-NOTES.md` beside it |
-| `gpui-rules` skill | `.claude/skills/gpui-rules/` | 96 rules for writing GPUI code in this product, each with a pointer to its proof and a per-rule evidence class, plus a test-first pattern, a source map and a verification log | The agent that changes the GPUI pin (below) |
-| `check-citations.py` | `.claude/skills/gpui-rules/` | Re-checks every `path#symbol` citation in the rules against the pinned source and the probe. 183 citations at the time of writing, all passing. | Run it after any change to the rules or the pin |
+| `gpui-rules` skill | `.claude/skills/gpui-rules/` | 117 rules for writing GPUI code in this product, each with a pointer to its proof and a per-rule evidence class, plus a test-first pattern, a source map and a verification log | The agent that changes the GPUI pin (below) |
+| `check-citations.py` | `.claude/skills/gpui-rules/` | Re-checks every `path#symbol` citation in the rules against the pinned source and the probe. 274 citations after iteration 1, package 3 (2026-12-04), all passing. | Run it after any change to the rules or the pin |
 | rust-analyzer plugin | maintainer's Claude Code install, not in the repository | Diagnostics and code navigation for `.rs` files | The maintainer (steps below) |
 | Worktree convention | [parallel-work.md](parallel-work.md) | Several subagents at once without trampling each other | Already in place (package b) |
 
@@ -40,7 +40,7 @@ Read in Claude Code's documentation (code.claude.com/docs/en/skills, on 2026-12-
   the directory name, and unknown fields are ignored without an error. Both of ours have `name` and
   `description`.
 - A skill directory may hold more files (`reference.md`, `scripts/`); `SKILL.md` should link them
-  and stay under 500 lines. `gpui-rules/SKILL.md` is about 410 lines, with `reference/` and a script beside it.
+  and stay under 500 lines. `gpui-rules/SKILL.md` is about 650 lines after iteration 1, package 3 (over that advice; if loading it costs too much, split the newest sections into `reference/`), with `reference/` and a script beside it.
 - Subagents: the sub-agents documentation says a subagent's `skills:` field preloads skills into its
   context, and that without it "the subagent can still discover and invoke project, user, and plugin
   skills through the Skill tool". Built-in agents do not preload skills. Subagents inherit
@@ -72,8 +72,9 @@ are injected at start.
 
 The pin is Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd` (git `rev` for `gpui` and
 `gpui_platform`). It was taken from the iteration 0 brief and equals the probe's pin; package a's
-trial report recommends options for the library question but the maintainer's decision is not yet
-recorded in `docs/architecture/decisions.md`. **If the product ends up on any other GPUI snapshot,
+trial report recommends options for the library question and the maintainer's decision of
+2026-12-04 (build our own parts on Zed's GPUI, keep this pin) is recorded in
+`docs/architecture/decisions.md`. **If the product ends up on any other GPUI snapshot,
 redo everything below before UI work starts.** When the pin changes:
 
 1. Make sure the new commit is in cargo's git cache (any build of it does that), then update the

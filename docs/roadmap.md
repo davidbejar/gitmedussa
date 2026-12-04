@@ -166,7 +166,8 @@ Dated 2026-12-03. All six packages are reviewed and merged into `iteration/0-fou
 - **a. Component trial.** The trial is in `spikes/trial-gpui-component/`. Against an empty GPUI
   window, `gpui-component` is outside all three proposed limits: about +177 ms start-up, +11 to
   17 MB idle memory and +12.7 MB stripped binary. The skeleton was built without the library, on
-  Zed's GPUI. Whether to adopt the library is still open for the maintainer.
+  Zed's GPUI. Whether to adopt the library is still open for the maintainer. (Settled on 2026-12-04:
+  not adopted, see the [architecture decisions](architecture/decisions.md).)
 - **b. Parallel work.** [parallel-work.md](development/parallel-work.md): one git worktree per
   actor, separate build folders, at most two builds at once.
 - **c. Skeleton.** The Cargo workspace and its crates (see [crates/README.md](../crates/README.md)),
@@ -201,16 +202,29 @@ old, and read the message.
 
 **Mockup screen.** Main.
 
-**Main work packages (indicative; the detailed table comes when this iteration is explained).**
+**Work packages.** As planned on 2026-12-04. Each package has an author and a separate reviewer;
+the model and effort of each is in the table.
 
-| Package | Model and effort |
-|---|---|
-| Git engine: the long-lived `git` process for reads, and a start-up check of the installed Git that says clearly when it is missing or too old. The minimum version is a PROPOSAL, set here. | Opus, high |
-| Commit loading at 100,000 commits, streamed so that first rows come before the load ends. | Sonnet, high |
-| Graph model and lane layout. The probe's layout was simple and wider than GitKraken's; a better one is product work here. | Opus, high |
-| Main window shell per the Main mockup: tabs, toolbar, panels. | Sonnet, high |
-| Virtualised graph rows with branch and tag labels, authors and avatars. | Sonnet, high |
-| Test data: the generated 100,000-commit repository for tests and the benchmark. | Haiku, medium |
+| Package | What it is for | Author (model, effort) | Reviewer (model, effort) |
+|---|---|---|---|
+| 1. Shared types | The data types that the other packages pass around. | Sonnet, high | Opus, medium |
+| 2. Test repository generator | The generated 100,000-commit repository for tests and the benchmark. | Sonnet, medium | Sonnet, medium |
+| 3. GPUI rules and decision records | New rules in the GPUI rules skill for the graph list, scrollbar, panels and background loading, and the 2026-12-04 decisions written into the docs. | Sonnet, high | Opus, medium |
+| 4. Git engine | Find `git`, check its version (the minimum is a PROPOSAL, set here), run it safely on both systems, and give clear error messages when it is missing or too old. | Opus, high | Opus, medium |
+| 5. Graph lane layout | Incremental lane layout. The probe's layout was simple and wider than GitKraken's; a better one is product work here. | Opus, high | Opus, medium |
+| 6. Commit loading | Streamed, with compact storage, started alongside window start-up, so first rows come before the load ends. | Sonnet, high | Opus, medium |
+| 7. Window shell | The Main mockup (tabs, toolbar, panels), the welcome screen, the folder picker and the messages. | Sonnet, high | Sonnet, medium |
+| 8. Graph rows | Virtualised list, lanes, branch and tag labels, avatars, scrollbar and selection. | Sonnet, high | Opus, medium |
+| 9. Benchmark extension | A repository option, per-frame timing, first rows, the five-minute scroll, and idle with a repository open. | Sonnet, high | Sonnet, high |
+| 10. Wrap-up | Installers, the benchmark run, docs and the pull request. | Sonnet, medium | Sonnet, medium |
+
+Merges of reviewed work into the iteration branch are done by Haiku, low.
+
+**The long-lived `git` process moves to iteration 2.** It is built there together with its first
+user, the commit details and diff reading. Iteration 1 reads the history with one streaming `git`
+run per load, and it never writes into a repository: if the commit-graph file is missing, the
+history loads slower and the application shows a hint with the Git command that creates it (see the
+[architecture decisions](architecture/decisions.md)).
 
 **Risks.** GPUI ships few ready-made parts, so the graph rows and scrolling are built by hand. The
 lane layout is the largest piece of design work in the milestone.
@@ -358,17 +372,26 @@ Settled in iteration 0:
 | `gpui-component` pins `gpui-pre =0.3.15` | Verified | `spikes/trial-gpui-component/NOTES.md` |
 | Windows ARM64 support of the installer tool | The ARM64 setup installs and uninstalls on a native ARM64 CI runner | [packaging.md](development/packaging.md) |
 
+Settled before iteration 1 (the interview of 2026-12-04):
+
+| Point | Settled as | Where |
+|---|---|---|
+| Adopt the component library or build our own parts | Built by us on Zed's GPUI; `gpui-component` is not adopted | [architecture decisions](architecture/decisions.md) |
+| The GPUI pin | Stays on Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd` | [architecture decisions](architecture/decisions.md) |
+| Writing to a repository in milestone 1 | Never. A missing commit-graph file means a slower load and a hint with the Git command | [architecture decisions](architecture/decisions.md) |
+| When the long-lived `git` process is built | Iteration 2, with its first user | [architecture decisions](architecture/decisions.md) |
+| Exceptions to test-first | Code that GPUI's test platform cannot observe, listed in each end-of-iteration report | [CLAUDE.md](../CLAUDE.md) |
+| Commit order, avatars, how a repository is opened, what the iteration 1 window draws | See the design decisions | [design decisions](design/decisions.md) |
+
 Still open, for the maintainer:
 
 | Point | Where it gets settled |
 |---|---|
-| Adopt the component library or build our own parts (the trial evidence is in) | The maintainer, at the end of iteration 0 |
 | PROPOSAL: minimum Git version | Iteration 1 |
 | Syntax colouring in diffs: which later milestone, and whether it fits the memory budget | After milestone 1 |
 | PROPOSAL, in use: crate layout (`gitmedussa-core`, `gitmedussa`) | The maintainer confirms |
 | PROPOSAL, in use: macOS bundle identifier `io.github.davidbejar.gitmedussa` and minimum macOS 12.0 | The maintainer confirms |
 | PROPOSAL, in use: Windows installer technology, Inno Setup 6, chosen by package d | The maintainer confirms |
-| PROPOSAL, in use: the GPUI pin, Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd`, as in the probe. It follows from the component-library decision. | The maintainer, with the component library |
 | The app icon's tile | The maintainer |
 | PROPOSAL: the model, effort and reviewer for each package | Each iteration's explanation |
 | PROPOSAL: command palette with read-only commands in iteration 4 | Iteration 4 explanation |
