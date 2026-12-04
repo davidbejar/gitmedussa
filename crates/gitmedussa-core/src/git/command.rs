@@ -77,32 +77,54 @@ const ENV: &[(&str, &str)] = &[
     ("LC_ALL", "C"),
 ];
 
-/// The `git` subcommands that produce a diff, for [`Git::diff_command`](crate::Git::diff_command)
-/// and [`Repository::diff_command`](crate::Repository::diff_command): the one way the product
-/// starts them.
+/// The `git` subcommands that print patches, for
+/// [`Git::diff_command`](crate::Git::diff_command) and
+/// [`Repository::diff_command`](crate::Repository::diff_command): the only way the product
+/// starts them. A plain [`GitCommand`] for any of them (these and `whatchanged`, `annotate`,
+/// `range-diff`, `reflog`, `stash`, which have no safe builder yet) is refused when it is started
+/// (see [`GitCommand::stream`]), as is a safe one that adds an option listed below.
 ///
 /// A repository's own files can name programs for `git` to run while it makes a diff:
 /// `diff.external` (or `GIT_EXTERNAL_DIFF`, which the builder removes) replaces the whole diff
 /// with another program's output, and a `.gitattributes` line such as `*.txt diff=driver` with
 /// `diff.driver.command` or `diff.driver.textconv` set does the same per file. Opening someone's
 /// repository must never run their programs, so every run of these subcommands starts with
-/// `--no-ext-diff --no-textconv` right after the subcommand name. Both are command-line options,
-/// so they beat every config and attribute setting. A caller must not add `--ext-diff` or
-/// `--textconv` afterwards: the later option would win.
+/// `--no-ext-diff --no-textconv --submodule=short` right after the subcommand name. All three
+/// are command-line options, so they beat every config and attribute setting.
 ///
-/// Working-tree diffs (`git diff` without commits) read the working files through the clean
-/// filters of `.gitattributes` (`filter.<name>.clean`), which are programs too; those runs are
-/// not built here yet and need their own protection when they are.
+/// `--submodule=short` is needed because of submodules: with `diff.submodule=diff` (or
+/// `--submodule=diff`) Git shows a changed submodule by running a child `git diff` inside it,
+/// which reads the *submodule's own* config and does not inherit `--no-ext-diff`, so a
+/// `diff.external` there would run. `short` only prints the two commit ids.
+///
+/// A caller must not add `--ext-diff`, `--textconv` or `--submodule` (any value) afterwards: a
+/// later option would win. Starting such a run fails with an error (also for the option written
+/// as an abbreviation Git would accept, such as `--ext-d`; a bare `--text` is another option and
+/// is allowed). Arguments after `--` are paths and are not examined. Setting `GIT_EXTERNAL_DIFF`
+/// with [`GitCommand::env`] is refused as well.
+///
+/// Working-tree diffs (`diff`, `diff-files`, `diff-index` against the working files) read the
+/// files through the clean filters of `.gitattributes` (`filter.<name>.clean`), which are
+/// programs too; the builder does not cover that, and the run that reads working files needs
+/// its own protection when the product adds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffSubcommand {
     /// `git diff`.
     Diff,
     /// `git diff-tree`.
     DiffTree,
+    /// `git diff-index`.
+    DiffIndex,
+    /// `git diff-files`.
+    DiffFiles,
     /// `git show`.
     Show,
-    /// `git log`, for `-p` and other runs that print patches.
+    /// `git log`: the history walk and `-p` runs.
     Log,
+    /// `git format-patch`.
+    FormatPatch,
+    /// `git blame`.
+    Blame,
 }
 
 impl DiffSubcommand {
@@ -111,19 +133,55 @@ impl DiffSubcommand {
         match self {
             DiffSubcommand::Diff => "diff",
             DiffSubcommand::DiffTree => "diff-tree",
+            DiffSubcommand::DiffIndex => "diff-index",
+            DiffSubcommand::DiffFiles => "diff-files",
             DiffSubcommand::Show => "show",
             DiffSubcommand::Log => "log",
+            DiffSubcommand::FormatPatch => "format-patch",
+            DiffSubcommand::Blame => "blame",
         }
     }
 
-    /// `cmd` with the subcommand and the options that keep it from running other programs.
+    /// `cmd` (which must have no subcommand yet) with the subcommand and the options that keep it
+    /// from running other programs, marked as safe.
     pub(crate) fn apply(self, cmd: GitCommand) -> GitCommand {
-        cmd.arg(self.name()).args(DIFF_SAFE_ARGS)
+        let mut cmd = cmd.arg(self.name()).args(DIFF_SAFE_ARGS);
+        cmd.diff_safe = true;
+        cmd
     }
 }
 
 /// Placed right after a diff subcommand; see [`DiffSubcommand`].
 const DIFF_SAFE_ARGS: [&str; 3] = ["--no-ext-diff", "--no-textconv", "--submodule=short"];
+
+/// Subcommands that can print a patch and so run an external diff or a textconv filter. A plain
+/// run of any of them is refused.
+const PATCH_SUBCOMMANDS: &[&str] = &[
+    "diff",
+    "diff-tree",
+    "diff-index",
+    "diff-files",
+    "show",
+    "log",
+    "whatchanged",
+    "format-patch",
+    "range-diff",
+    "blame",
+    "annotate",
+    "reflog",
+    "stash",
+];
+
+/// Git's global options that take their value as the next argument.
+const GLOBAL_OPTIONS_WITH_VALUE: &[&str] = &[
+    "-c",
+    "-C",
+    "--git-dir",
+    "--work-tree",
+    "--namespace",
+    "--super-prefix",
+    "--config-env",
+];
 
 /// Windows: start `git` without a console window (`CREATE_NO_WINDOW`), so none flashes up.
 #[cfg(windows)]
@@ -165,6 +223,7 @@ pub struct GitCommand {
     args: Vec<OsString>,
     env: Vec<(OsString, OsString)>,
     piped_stdin: bool,
+    diff_safe: bool,
 }
 
 impl GitCommand {
@@ -175,6 +234,7 @@ impl GitCommand {
             args: Vec::new(),
             env: Vec::new(),
             piped_stdin: false,
+            diff_safe: false,
         }
     }
 
@@ -216,21 +276,75 @@ impl GitCommand {
         self
     }
 
-    /// The command in words for error messages: `git` and its subcommand, for example `git log`.
-    pub fn label(&self) -> String {
-        let mut args = self.args.iter();
-        while let Some(arg) = args.next() {
-            let text = arg.to_string_lossy();
-            if text == "-c" || text == "-C" {
-                args.next();
-            } else if !text.starts_with('-') {
-                return format!("git {text}");
+    /// The position of the subcommand among the arguments: the first one that is not an option,
+    /// skipping the values of `-c`, `-C` and the global options that take one.
+    fn subcommand_index(&self) -> Option<usize> {
+        let mut i = 0;
+        while i < self.args.len() {
+            let text = self.args[i].to_string_lossy();
+            if GLOBAL_OPTIONS_WITH_VALUE.contains(&text.as_ref()) {
+                i += 2;
+            } else if text.starts_with('-') {
+                i += 1;
+            } else {
+                return Some(i);
             }
         }
-        match self.args.first() {
-            Some(first) => format!("git {}", first.to_string_lossy()),
-            None => "git".to_string(),
+        None
+    }
+
+    /// The command in words for error messages: `git` and its subcommand, for example `git log`.
+    pub fn label(&self) -> String {
+        match self.subcommand_index() {
+            Some(i) => format!("git {}", self.args[i].to_string_lossy()),
+            None => match self.args.first() {
+                Some(first) => format!("git {}", first.to_string_lossy()),
+                None => "git".to_string(),
+            },
         }
+    }
+
+    /// Refuses a run of a patch-printing subcommand that was not built by the safe builder, and a
+    /// safe one that adds an option which undoes it. See [`DiffSubcommand`].
+    fn check_patch_safety(&self) -> Result<()> {
+        let Some(at) = self.subcommand_index() else {
+            return Ok(());
+        };
+        let name = self.args[at].to_string_lossy();
+        if !PATCH_SUBCOMMANDS.contains(&name.as_ref()) {
+            return Ok(());
+        }
+        let refuse = |detail: String| Error::GitIo {
+            command: self.label(),
+            detail,
+        };
+        if !self.diff_safe {
+            return Err(refuse(format!(
+                "gitMedussa runs `{name}` only through `diff_command`, which keeps a repository's                  config from starting an external diff or textconv program"
+            )));
+        }
+        // The builder's own options sit right after the subcommand; the caller's come after them.
+        let own = (at + 1 + DIFF_SAFE_ARGS.len()).min(self.args.len());
+        for arg in self.args[own..].iter().map(|a| a.to_string_lossy()) {
+            if arg == "--" {
+                break;
+            }
+            if undoes_safe_diff_options(&arg) {
+                return Err(refuse(format!(
+                    "the option `{arg}` would undo the safe options of `diff_command`"
+                )));
+            }
+        }
+        if let Some((key, _)) = self.env.iter().find(|(key, _)| {
+            key.to_string_lossy()
+                .eq_ignore_ascii_case("GIT_EXTERNAL_DIFF")
+        }) {
+            return Err(refuse(format!(
+                "the variable `{}` would undo the safe options of `diff_command`",
+                key.to_string_lossy()
+            )));
+        }
+        Ok(())
     }
 
     /// Runs `git` to the end and returns its stdout. For small outputs (a version, `rev-parse`,
@@ -249,7 +363,14 @@ impl GitCommand {
 
     /// Starts `git` and hands back a [`GitStream`] to read its stdout as it arrives. See
     /// [`GitStream`] for reading, finishing and stopping it.
+    ///
+    /// A run of a subcommand that can print patches (`diff`, `show`, `log`, ...) is refused with
+    /// [`Error::GitIo`], without starting anything, unless it was built by
+    /// [`Repository::diff_command`](crate::Repository::diff_command) or
+    /// [`Git::diff_command`](crate::Git::diff_command) (see [`DiffSubcommand`]). The check is
+    /// made here, and in [`GitCommand::run`], which goes through it, in release builds too.
     pub fn stream(self) -> Result<GitStream> {
+        self.check_patch_safety()?;
         let label = self.label();
         let mut cmd = Command::new(&self.program);
         for (key, _) in std::env::vars_os() {
@@ -293,6 +414,21 @@ fn is_git_variable(name: &OsStr) -> bool {
     name.to_str()
         .and_then(|n| n.as_bytes().get(..4))
         .is_some_and(|head| head.eq_ignore_ascii_case(b"GIT_"))
+}
+
+/// An option, as written by a caller, that would let a patch-printing run start an external
+/// program again: `--ext-diff`, `--textconv` or `--submodule[=...]`, or an abbreviation of one
+/// (Git accepts unambiguous prefixes). Too short to be an abbreviation, or `--text` (a different
+/// option, which Git matches exactly): not.
+fn undoes_safe_diff_options(arg: &str) -> bool {
+    let name = arg.split('=').next().unwrap_or(arg);
+    if !name.starts_with("--") || name.len() < 5 || name == "--text" {
+        return false;
+    }
+    "--ext-diff".starts_with(name)
+        || "--textconv".starts_with(name)
+        || "--submodule".starts_with(name)
+        || name.starts_with("--submodule")
 }
 
 #[cfg(test)]

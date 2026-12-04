@@ -51,6 +51,15 @@ fn trap() -> Trap {
     }
 }
 
+/// The same run through plain `git`, outside the engine (which refuses to start these
+/// subcommands except through `diff_command`): the control that shows the trap is armed.
+fn unprotected(root: &Path, subcommand: &str, args: &[String]) -> String {
+    git(
+        root,
+        std::iter::once(subcommand.to_string()).chain(args.iter().cloned()),
+    )
+}
+
 fn repository(root: &Path) -> Repository {
     Git::start(None)
         .expect("tests need git on PATH")
@@ -66,16 +75,12 @@ fn arguments(sub: DiffSubcommand, t: &Trap) -> Vec<String> {
         DiffSubcommand::DiffTree => vec!["-p".into(), a, b],
         DiffSubcommand::Show => vec![b],
         DiffSubcommand::Log => vec!["-p".into(), "-1".into(), b],
+        other => panic!("not part of this test: {other:?}"),
     }
 }
 
 fn subcommand_name(sub: DiffSubcommand) -> &'static str {
-    match sub {
-        DiffSubcommand::Diff => "diff",
-        DiffSubcommand::DiffTree => "diff-tree",
-        DiffSubcommand::Show => "show",
-        DiffSubcommand::Log => "log",
-    }
+    sub.name()
 }
 
 const ALL: [DiffSubcommand; 4] = [
@@ -94,13 +99,7 @@ fn is_plain_diff(out: &[u8]) -> bool {
 fn the_trap_is_armed_the_plain_builder_runs_the_external_program() {
     // Without this, the tests below could pass because the config was never honoured.
     let t = trap();
-    let repo = repository(&t.root);
-    let out = repo
-        .command()
-        .arg("diff")
-        .args(arguments(DiffSubcommand::Diff, &t))
-        .run()
-        .unwrap();
+    let out = unprotected(&t.root, "diff", &arguments(DiffSubcommand::Diff, &t)).into_bytes();
     assert!(t.marker.exists(), "git did not run diff.external");
     assert!(
         !is_plain_diff(&out),
@@ -113,19 +112,13 @@ fn the_trap_is_armed_the_plain_builder_runs_textconv_for_diff_show_and_log() {
     let t = trap();
     // Only textconv and the attribute driver: no diff.external.
     git(&t.root, ["config", "--unset", "diff.external"]);
-    let repo = repository(&t.root);
     for sub in [
         DiffSubcommand::Diff,
         DiffSubcommand::Show,
         DiffSubcommand::Log,
     ] {
         let _ = std::fs::remove_file(&t.marker);
-        let out = repo
-            .command()
-            .arg(subcommand_name(sub))
-            .args(arguments(sub, &t))
-            .run()
-            .unwrap();
+        let out = unprotected(&t.root, subcommand_name(sub), &arguments(sub, &t)).into_bytes();
         assert!(
             t.marker.exists(),
             "git did not run the textconv or driver program for {}",
@@ -311,20 +304,16 @@ const SUBMODULE_RUNS: [DiffSubcommand; 4] = [
 #[test]
 fn the_submodule_trap_is_armed_the_plain_builder_runs_the_submodules_external_diff() {
     let t = submodule_trap();
-    let repo = repository(&t.root);
     for sub in [
         DiffSubcommand::Diff,
         DiffSubcommand::Show,
         DiffSubcommand::Log,
     ] {
         let _ = std::fs::remove_file(&t.marker);
-        repo.command()
-            .arg(subcommand_name(sub))
-            .args(submodule_arguments(sub, &t))
-            .arg("--no-ext-diff") // what the builder used to add: not enough for a submodule
-            .arg("--no-textconv")
-            .run()
-            .unwrap();
+        // What the builder used to add: not enough for a submodule.
+        let mut args = submodule_arguments(sub, &t);
+        args.extend(["--no-ext-diff".to_string(), "--no-textconv".to_string()]);
+        unprotected(&t.root, subcommand_name(sub), &args);
         assert!(
             t.marker.exists(),
             "{}: the submodule's diff.external did not run, so this test proves nothing",

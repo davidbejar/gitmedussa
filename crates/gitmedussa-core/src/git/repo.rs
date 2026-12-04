@@ -117,11 +117,12 @@ impl Repository {
 }
 
 impl Repository {
-    /// A run of `git diff`, `diff-tree`, `show` or `log` on this repository (see
-    /// [`Repository::command`]) that can never start an external diff program or a textconv
-    /// filter named by the repository's config or `.gitattributes`: `--no-ext-diff
-    /// --no-textconv` come right after the subcommand. This is the only way the product starts
-    /// these subcommands; see [`DiffSubcommand`]. Add the arguments with
+    /// A run of a subcommand that can print patches (`diff`, `show`, `log`, ...; see
+    /// [`DiffSubcommand`]) on this repository (see [`Repository::command`]) that can never start
+    /// an external diff program or a textconv filter named by the repository's config or
+    /// `.gitattributes`, nor a submodule's: `--no-ext-diff --no-textconv --submodule=short` come
+    /// right after the subcommand. This is the only way the product starts these subcommands: a
+    /// plain [`Repository::command`] for one of them is refused when it is started. Add the arguments with
     /// [`GitCommand::arg`] and [`GitCommand::args`] as usual.
     pub fn diff_command(&self, subcommand: DiffSubcommand) -> GitCommand {
         subcommand.apply(self.command())
