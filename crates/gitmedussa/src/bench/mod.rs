@@ -354,18 +354,18 @@ mod tests {
     #[test]
     fn a_report_never_holds_the_repository_folder() {
         let run = Run {
-            repo: Some(PathBuf::from("/Users/someone/cache/synthetic-100k")),
+            repo: Some(PathBuf::from("/home/tester/stash/synthetic-100k")),
             dataset: Some("synthetic-100k".to_owned()),
             ..run()
         };
         let json = run.report("ok", None).to_json();
         assert!(
-            !json.contains("someone") && !json.contains("cache"),
+            !json.contains("tester") && !json.contains("stash"),
             "{json}"
         );
         let json = unavailable_report(&run).to_json();
         assert!(
-            !json.contains("someone") && !json.contains("cache"),
+            !json.contains("tester") && !json.contains("stash"),
             "{json}"
         );
     }
