@@ -52,17 +52,30 @@ pub struct RowText {
 impl RowText {
     /// Builds the text of `commit`, with `labels`, as it reads at `now` (seconds since 1970).
     pub fn build(commit: &CommitView<'_>, labels: &[GitRef], now: i64) -> RowText {
-        let _ = (commit, labels, now);
+        let identity = if commit.author_email.is_empty() {
+            commit.author_name
+        } else {
+            commit.author_email
+        };
+        let labels: Box<[LabelText]> = labels
+            .iter()
+            .map(|label| LabelText {
+                name: SharedString::from(label.name.clone()),
+                kind: label.kind,
+                checked_out: label.is_checked_out,
+                width: label_width(&label.name),
+            })
+            .collect();
         RowText {
-            subject: SharedString::default(),
-            author: SharedString::default(),
-            initials: SharedString::default(),
-            avatar: 0,
-            date: SharedString::default(),
-            date_minute: 0,
-            sha: SharedString::default(),
-            labels: Box::new([]),
-            label_widths: Box::new([]),
+            subject: commit.subject.to_string().into(),
+            author: commit.author_name.to_string().into(),
+            initials: initials(commit.author_name).into(),
+            avatar: avatar_color(identity),
+            date: relative_date(now, commit.author_time).into(),
+            date_minute: now.div_euclid(60),
+            sha: commit.id.short_hex(7).to_string().into(),
+            label_widths: labels.iter().map(|l| l.width).collect(),
+            labels,
         }
     }
 }
@@ -86,8 +99,18 @@ impl TextCache {
         labels: &[GitRef],
         now: i64,
     ) -> Rc<RowText> {
-        let _ = (row, commit, labels, now, &mut self.rows);
-        Rc::new(RowText::build(commit, labels, now))
+        let minute = now.div_euclid(60);
+        if let Some(text) = self.rows.get(&row) {
+            if text.date_minute == minute {
+                return Rc::clone(text);
+            }
+        }
+        if self.rows.len() >= CACHE_ROWS {
+            self.rows.clear();
+        }
+        let text = Rc::new(RowText::build(commit, labels, now));
+        self.rows.insert(row, Rc::clone(&text));
+        text
     }
 
     /// Forgets everything (the refs changed, or another repository was opened).
