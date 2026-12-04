@@ -2,6 +2,7 @@
 //!
 //! See "Graph view and loader wiring" in `crates/README.md`.
 
+mod geometry;
 mod session;
 mod text;
 mod view;
