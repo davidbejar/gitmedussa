@@ -65,11 +65,48 @@ fn child_git_kib() -> Vec<(u32, u64)> {
         .collect()
 }
 
+/// The physical footprint of this process from macOS `footprint` (what Activity Monitor shows;
+/// unlike `ps` resident memory it does not count pages the allocator freed), else `n/a`.
+fn footprint_text() -> String {
+    let Ok(out) = Command::new("footprint")
+        .args(["-p", &std::process::id().to_string()])
+        .output()
+    else {
+        return "n/a".into();
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let Some(rest) = text.split("Footprint:").nth(1) else {
+        return "n/a".into();
+    };
+    let mut words = rest.split_whitespace();
+    match (words.next(), words.next()) {
+        (Some(n), Some(unit)) => format!("{n} {unit}"),
+        _ => "n/a".into(),
+    }
+}
+
+/// Asks the macOS allocator to return the free pages it keeps for reuse, so that a figure taken
+/// after it shows what is still allocated rather than what the allocator kept.
+#[cfg(target_os = "macos")]
+fn relieve_allocator() {
+    extern "C" {
+        fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
+    }
+    // SAFETY: a null zone means all zones; a goal of 0 means as much as possible.
+    unsafe {
+        malloc_zone_pressure_relief(std::ptr::null_mut(), 0);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn relieve_allocator() {}
+
 fn rss_text() -> String {
-    match rss_kib(std::process::id()) {
+    let rss = match rss_kib(std::process::id()) {
         Some(k) => format!("{:.1} MiB", k as f64 / 1024.0),
         None => "n/a".into(),
-    }
+    };
+    format!("resident {rss:>10}, footprint {:>8}", footprint_text())
 }
 
 fn text_lines(n: u32, tag: &str) -> Vec<u8> {
@@ -85,16 +122,25 @@ fn text_lines(n: u32, tag: &str) -> Vec<u8> {
         .into_bytes()
 }
 
-fn binary(bytes: usize, seed: u64) -> Vec<u8> {
+/// Writes `bytes` pseudo-random bytes to `path`, 64 KiB at a time (so the fixture does not raise
+/// the memory figures).
+fn write_binary(path: &Path, bytes: usize, seed: u64) {
+    use std::io::Write;
+    let mut file = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
     let mut x = seed;
-    (0..bytes)
-        .map(|_| {
+    let mut chunk = vec![0u8; 64 * 1024];
+    let mut left = bytes;
+    while left > 0 {
+        let n = left.min(chunk.len());
+        for byte in &mut chunk[..n] {
             x ^= x << 13;
             x ^= x >> 7;
             x ^= x << 17;
-            x as u8
-        })
-        .collect()
+            *byte = x as u8;
+        }
+        file.write_all(&chunk[..n]).unwrap();
+        left -= n;
+    }
 }
 
 struct Fixture {
@@ -123,14 +169,14 @@ fn fixture() -> Fixture {
     for (name, n) in files {
         std::fs::write(root.join(name), text_lines(n, "old")).unwrap();
     }
-    std::fs::write(root.join("blob.bin"), binary(50 * 1024 * 1024, 1)).unwrap();
+    write_binary(&root.join("blob.bin"), 50 * 1024 * 1024, 1);
     git(&root, ["add", "-A"]);
     git(&root, ["commit", "-q", "-m", "one"]);
     let c1 = rev(&root, "HEAD");
     for (name, n) in files {
         std::fs::write(root.join(name), text_lines(n, "new")).unwrap();
     }
-    std::fs::write(root.join("blob.bin"), binary(50 * 1024 * 1024, 2)).unwrap();
+    write_binary(&root.join("blob.bin"), 50 * 1024 * 1024, 2);
     git(&root, ["add", "-A"]);
     git(&root, ["commit", "-q", "-m", "two"]);
     let c2 = rev(&root, "HEAD");
@@ -283,6 +329,23 @@ fn file_diff_loading_figures() {
     }
     let git_open = child_git_kib();
 
+    // The cost of closing the file reader on release: the first file after a release starts the
+    // two `cat-file` processes again.
+    let mut reopen = Vec::new();
+    for _ in 0..RUNS {
+        b.worker.release_file();
+        std::thread::sleep(Duration::from_millis(300));
+        let start = Instant::now();
+        let g = b.worker.request_file(cases[0].1.clone());
+        b.file_reply(g);
+        reopen.push(start.elapsed());
+    }
+    eprintln!(
+        "{:<44} {:>10.2}",
+        "small, first file after a release",
+        ms(median(reopen))
+    );
+
     // The MD5 of the 50 MB blob.
     let bin = f.request("blob.bin", LineCounts::Binary, false);
     let mut md5_times = Vec::new();
@@ -304,6 +367,10 @@ fn file_diff_loading_figures() {
     );
 
     // Memory with the forced 200,000-line diff held, then after release.
+    b.worker.release_file();
+    std::thread::sleep(Duration::from_millis(300));
+    relieve_allocator();
+    let rss_idle = rss_text();
     let g = b.worker.request_file(cases[2].1.clone());
     let held = b.file_reply(g);
     std::thread::sleep(Duration::from_millis(200));
@@ -312,6 +379,8 @@ fn file_diff_loading_figures() {
     b.worker.release_file();
     std::thread::sleep(Duration::from_millis(500));
     let rss_after = rss_text();
+    relieve_allocator();
+    let rss_relieved = rss_text();
     let git_after = child_git_kib();
     // The same cycle again: a leak would grow, the allocator keeping freed pages would not.
     let mut cycles = Vec::new();
@@ -323,11 +392,15 @@ fn file_diff_loading_figures() {
         cycles.push(rss_text());
     }
 
-    eprintln!("\n== resident memory of this process");
+    eprintln!("\n== memory of this process");
     eprintln!("before any file request        {rss_before}");
+    eprintln!("after the timings, released    {rss_idle}");
     eprintln!("with the forced diff held      {rss_held}");
     eprintln!("after drop and release         {rss_after}");
-    eprintln!("after 5 more open/close cycles {}", cycles.join(", "));
+    eprintln!("the same, allocator relieved   {rss_relieved}");
+    for (n, cycle) in cycles.iter().enumerate() {
+        eprintln!("after open/close cycle {}       {cycle}", n + 1);
+    }
     let sum = |v: &[(u32, u64)]| v.iter().map(|(_, k)| k).sum::<u64>() as f64 / 1024.0;
     eprintln!("\n== git child processes (count, resident MiB)");
     eprintln!(
