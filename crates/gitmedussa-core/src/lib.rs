@@ -8,6 +8,7 @@ pub mod commit_object;
 pub mod diff;
 pub mod error;
 pub mod event;
+pub mod file_list;
 pub mod git;
 pub mod graph;
 pub mod layout;
@@ -30,6 +31,7 @@ pub use diff::{
 };
 pub use error::{Error, Result, UnsupportedReason};
 pub use event::{LoadEvent, RepositoryInfo};
+pub use file_list::{folder_of, split_path, FileListing, TreeIndex, TreeRow};
 pub use git::{
     find_git, CommitGraph, DiffSubcommand, Git, GitCancel, GitCommand, GitStream, ObjectCancel,
     ObjectInfo, ObjectKind, ObjectRead, ObjectReader, ObjectStream, Repository, DRAIN_LIMIT,
