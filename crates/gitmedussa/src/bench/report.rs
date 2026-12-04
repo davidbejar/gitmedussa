@@ -155,4 +155,39 @@ mod tests {
             "{\n  \"s\": \"a \\\"b\\\" \\\\ c\\nd\\te\\u0001\"\n}\n"
         );
     }
+
+    #[test]
+    fn a_list_of_numbers_is_a_json_array_on_one_line() {
+        let json = Report::new()
+            .with("frame_ms", vec![8.0, 8.3333, 16.5])
+            .to_json();
+        assert_eq!(json, "{\n  \"frame_ms\": [8.000, 8.333, 16.500]\n}\n");
+    }
+
+    #[test]
+    fn an_empty_list_is_an_empty_array_and_a_number_that_is_not_finite_in_it_is_null() {
+        let json = Report::new()
+            .with("none", Vec::<f64>::new())
+            .with("odd", vec![1.0, f64::NAN, f64::INFINITY])
+            .to_json();
+        assert_eq!(
+            json,
+            "{\n  \"none\": [],\n  \"odd\": [1.000, null, null]\n}\n"
+        );
+    }
+
+    #[test]
+    fn set_replaces_a_field_in_place_and_adds_a_missing_one_at_the_end() {
+        let json = Report::new()
+            .with("a", 1u64)
+            .with("commits", Value::Null)
+            .with("b", 2u64)
+            .set("commits", 100_000u64)
+            .set("c", 3u64)
+            .to_json();
+        assert_eq!(
+            json,
+            "{\n  \"a\": 1,\n  \"commits\": 100000,\n  \"b\": 2,\n  \"c\": 3\n}\n"
+        );
+    }
 }

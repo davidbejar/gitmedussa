@@ -38,6 +38,8 @@ mod tests {
             out: out.clone(),
             seconds: None,
             launch_epoch_ms: Some(launch),
+            repo: None,
+            dataset: None,
         };
         cx.update(|cx| {
             let window = open_main_window(StartState::Welcome, cx);

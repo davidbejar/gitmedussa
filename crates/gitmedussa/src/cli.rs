@@ -190,6 +190,22 @@ mod tests {
         parse(args.iter().map(OsString::from))
     }
 
+    /// Parses as if the repository scenarios were available.
+    fn ready(args: &[&str]) -> Result<Command, CliError> {
+        parse_inner(args.iter().map(OsString::from), true)
+    }
+
+    fn ready_bench(args: &[&str]) -> BenchArgs {
+        match ready(args) {
+            Ok(Command::Bench(b)) => b,
+            other => panic!("expected a bench command, got {other:?}"),
+        }
+    }
+
+    fn ready_error(args: &[&str]) -> CliError {
+        ready(args).expect_err("the arguments are refused")
+    }
+
     fn bench(args: &[&str]) -> BenchArgs {
         match parse_strs(args) {
             Ok(Command::Bench(b)) => b,
@@ -320,8 +336,8 @@ mod tests {
     #[test]
     fn an_unknown_scenario_is_refused() {
         assert_eq!(
-            error(&["--bench", "scroll", "--out", "r.json"]),
-            CliError::UnknownScenario("scroll".into())
+            error(&["--bench", "teleport", "--out", "r.json"]),
+            CliError::UnknownScenario("teleport".into())
         );
     }
 
@@ -412,9 +428,9 @@ mod tests {
     fn every_error_has_a_message_that_names_the_problem() {
         let message = |args: &[&str]| error(args).to_string();
         assert!(message(&["--frobnicate"]).contains("--frobnicate"));
-        let unknown = message(&["--bench", "scroll", "--out", "r"]);
+        let unknown = message(&["--bench", "teleport", "--out", "r"]);
         assert!(
-            unknown.contains("scroll") && unknown.contains("startup") && unknown.contains("idle")
+            unknown.contains("teleport") && unknown.contains("startup") && unknown.contains("idle")
         );
         assert!(message(&["--bench", "startup"]).contains("--out"));
         assert!(message(&["--bench", "idle", "--out", "r"]).contains("--seconds"));
@@ -423,5 +439,171 @@ mod tests {
         );
         assert!(message(&["--bench", "idle", "--out", "r", "--seconds", "x"]).contains("`x`"));
         assert!(message(&["--version", "x"]).contains("--version"));
+    }
+
+    const FIRST_ROWS: &[&str] = &[
+        "--bench",
+        "first-rows",
+        "--out",
+        "r.json",
+        "--repo",
+        "some/folder",
+        "--dataset",
+        "synthetic-100k",
+    ];
+
+    #[test]
+    fn the_welcome_frame_scenarios_carry_no_repository() {
+        let b = bench(&["--bench", "startup", "--out", "r.json"]);
+        assert_eq!((b.repo, b.dataset), (None, None));
+        let b = bench(&["--bench", "idle", "--seconds", "30", "--out", "r.json"]);
+        assert_eq!((b.repo, b.dataset), (None, None));
+    }
+
+    #[test]
+    fn a_repository_and_its_dataset_name_are_carried_to_the_scenario() {
+        let b = ready_bench(FIRST_ROWS);
+        assert_eq!(b.scenario.name, "first-rows");
+        assert_eq!(b.repo, Some(PathBuf::from("some/folder")));
+        assert_eq!(b.dataset.as_deref(), Some("synthetic-100k"));
+        // The order of the options does not matter.
+        let b = ready_bench(&[
+            "--dataset",
+            "small",
+            "--repo",
+            "r",
+            "--out",
+            "o.json",
+            "--bench",
+            "first-rows",
+        ]);
+        assert_eq!(b.repo, Some(PathBuf::from("r")));
+        assert_eq!(b.dataset.as_deref(), Some("small"));
+    }
+
+    #[test]
+    fn idle_may_take_a_repository_and_scroll_needs_one_and_seconds() {
+        let b = ready_bench(&[
+            "--bench",
+            "idle",
+            "--seconds",
+            "30",
+            "--out",
+            "r.json",
+            "--repo",
+            "x",
+            "--dataset",
+            "d",
+        ]);
+        assert_eq!(b.repo, Some(PathBuf::from("x")));
+        let b = ready_bench(&[
+            "--bench",
+            "scroll",
+            "--seconds",
+            "300",
+            "--out",
+            "r.json",
+            "--repo",
+            "x",
+            "--dataset",
+            "d",
+        ]);
+        assert_eq!((b.scenario.name, b.seconds), ("scroll", Some(300)));
+        assert_eq!(
+            ready_error(&["--bench", "scroll", "--out", "r", "--repo", "x", "--dataset", "d"]),
+            CliError::MissingSeconds("scroll")
+        );
+    }
+
+    #[test]
+    fn a_repository_and_a_dataset_name_come_together_or_not_at_all() {
+        assert_eq!(
+            ready_error(&["--bench", "first-rows", "--out", "r", "--repo", "x"]),
+            CliError::RepoNeedsDataset
+        );
+        assert_eq!(
+            ready_error(&["--bench", "idle", "--seconds", "3", "--out", "r", "--dataset", "d"]),
+            CliError::DatasetNeedsRepo
+        );
+    }
+
+    #[test]
+    fn the_start_up_scenario_does_not_take_a_repository() {
+        assert_eq!(
+            ready_error(&["--bench", "startup", "--out", "r", "--repo", "x", "--dataset", "d"]),
+            CliError::RepoNotAllowed("startup")
+        );
+    }
+
+    #[test]
+    fn the_repository_scenarios_need_a_repository() {
+        assert_eq!(
+            ready_error(&["--bench", "first-rows", "--out", "r"]),
+            CliError::RepoRequired("first-rows")
+        );
+        assert_eq!(
+            ready_error(&["--bench", "scroll", "--seconds", "300", "--out", "r"]),
+            CliError::RepoRequired("scroll")
+        );
+    }
+
+    #[test]
+    fn a_dataset_name_is_a_plain_name() {
+        for name in ["", "a b", "a/b", "..", "x\"y"] {
+            assert_eq!(
+                ready_error(&[
+                    "--bench",
+                    "first-rows",
+                    "--out",
+                    "r",
+                    "--repo",
+                    "x",
+                    "--dataset",
+                    name
+                ]),
+                CliError::BadDataset(name.into()),
+                "name {name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn repository_options_without_bench_or_twice_or_without_a_value_are_refused() {
+        assert_eq!(error(&["--repo", "x"]), CliError::WithoutBench("--repo"));
+        assert_eq!(
+            error(&["--dataset", "d"]),
+            CliError::WithoutBench("--dataset")
+        );
+        assert_eq!(
+            ready_error(&["--bench", "first-rows", "--out", "r", "--repo", "x", "--repo", "y"]),
+            CliError::Repeated("--repo")
+        );
+        assert_eq!(
+            ready_error(&["--bench", "first-rows", "--out", "r", "--dataset"]),
+            CliError::MissingValue("--dataset")
+        );
+    }
+
+    #[test]
+    fn until_the_graph_view_lands_a_repository_run_is_refused_without_naming_the_folder() {
+        let refused = error(FIRST_ROWS);
+        assert_eq!(refused, CliError::RepoScenariosNotReady);
+        let message = refused.to_string();
+        assert!(message.contains("graph view"), "{message}");
+        assert!(!message.contains("some/folder"), "{message}");
+        // An idle run on a repository would measure an empty window under the dataset's name.
+        assert_eq!(
+            error(&[
+                "--bench", "idle", "--seconds", "3", "--out", "r", "--repo", "x", "--dataset", "d"
+            ]),
+            CliError::RepoScenariosNotReady
+        );
+        // The welcome-frame runs are not affected.
+        assert!(parse_strs(&["--bench", "startup", "--out", "r.json"]).is_ok());
+    }
+
+    #[test]
+    fn the_usage_text_names_the_repository_options() {
+        assert!(USAGE.contains("--repo <folder>") && USAGE.contains("--dataset <name>"));
     }
 }

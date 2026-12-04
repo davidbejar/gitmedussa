@@ -267,6 +267,8 @@ mod tests {
             out: PathBuf::from("unused.json"),
             seconds: None,
             launch_epoch_ms: None,
+            repo: None,
+            dataset: None,
         }
     }
 
@@ -278,24 +280,75 @@ mod tests {
             main_start_after_launch_ms: Some(20.0),
             refresh_hz: Some(120.0),
         };
-        let json = run().report("ok", None, Some(&ff)).to_json();
+        let json = run().report("ok", Some(&ff)).to_json();
         assert_eq!(
             json,
             format!(
-                "{{\n  \"schema_version\": 1,\n  \"scenario\": \"startup\",\n  \"product_version\": \"{VERSION}\",\n  \"status\": \"ok\",\n  \"dataset\": null,\n  \"first_frame_ms\": 250.000,\n  \"since_launch_ms\": 270.000,\n  \"main_start_after_launch_ms\": 20.000,\n  \"refresh_hz\": 120.000\n}}\n"
+                "{{\n  \"schema_version\": 1,\n  \"scenario\": \"startup\",\n  \"product_version\": \"{VERSION}\",\n  \"status\": \"ok\",\n  \"dataset\": null,\n  \"commits\": null,\n  \"first_frame_ms\": 250.000,\n  \"since_launch_ms\": 270.000,\n  \"main_start_after_launch_ms\": 20.000,\n  \"refresh_hz\": 120.000\n}}\n"
             )
         );
     }
 
     #[test]
-    fn a_report_without_a_frame_has_null_figures_and_can_name_a_dataset() {
-        let json = run()
-            .report("timeout", Some("synthetic-100k"), None)
-            .to_json();
+    fn a_report_without_a_frame_has_null_figures_and_names_the_dataset_of_the_run() {
+        let run = Run {
+            repo: Some(PathBuf::from("some/folder")),
+            dataset: Some("synthetic-100k".to_owned()),
+            ..run()
+        };
+        let json = run.report("timeout", None).to_json();
         assert!(json.contains("\"dataset\": \"synthetic-100k\""));
         assert!(json.contains("\"status\": \"timeout\""));
         assert!(json.contains("\"first_frame_ms\": null"));
         assert!(json.contains("\"refresh_hz\": null"));
+    }
+
+    #[test]
+    fn a_report_never_holds_the_repository_folder() {
+        let run = Run {
+            repo: Some(PathBuf::from("/Users/someone/cache/synthetic-100k")),
+            dataset: Some("synthetic-100k".to_owned()),
+            ..run()
+        };
+        let json = run.report("ok", None).to_json();
+        assert!(!json.contains("someone") && !json.contains("cache"), "{json}");
+        let json = unavailable_report(&run).to_json();
+        assert!(!json.contains("someone") && !json.contains("cache"), "{json}");
+    }
+
+    #[test]
+    fn an_unavailable_scenario_writes_a_result_that_says_so_and_names_the_dataset() {
+        let run = Run {
+            scenario: "first-rows",
+            repo: Some(PathBuf::from("some/folder")),
+            dataset: Some("synthetic-100k".to_owned()),
+            ..run()
+        };
+        let json = unavailable_report(&run).to_json();
+        assert_eq!(test_support::field(&json, "status"), "\"unavailable\"");
+        assert_eq!(test_support::field(&json, "scenario"), "\"first-rows\"");
+        assert_eq!(
+            test_support::field(&json, "dataset"),
+            "\"synthetic-100k\""
+        );
+        assert!(test_support::field(&json, "error").contains("graph view"));
+        assert_eq!(EXIT_NOT_AVAILABLE, 5);
+    }
+
+    #[test]
+    fn the_table_holds_the_welcome_scenarios_and_the_repository_slots() {
+        let names: Vec<&str> = SCENARIOS.iter().map(|s| s.name).collect();
+        assert_eq!(names, ["startup", "idle", "first-rows", "scroll"]);
+        let uses: Vec<RepoUse> = SCENARIOS.iter().map(|s| s.repo).collect();
+        assert_eq!(
+            uses,
+            [
+                RepoUse::Never,
+                RepoUse::Optional,
+                RepoUse::Required,
+                RepoUse::Required
+            ]
+        );
     }
 
     #[test]
