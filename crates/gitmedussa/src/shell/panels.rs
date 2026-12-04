@@ -38,7 +38,13 @@ pub fn clamp_right(desired: f32, total: f32, left: f32) -> f32 {
 /// [`RIGHT_MIN`], then the left panel down to [`LEFT_MIN`]. The stored widths are the user's
 /// choice and stay as they are, so a window made wide again gets them back.
 pub fn fit_to_window(left: f32, right: f32, total: f32) -> (f32, f32) {
-    (left, right)
+    let excess = left + right + CENTRE_MIN - total;
+    if excess <= 0. {
+        return (left, right);
+    }
+    let from_right = excess.min(right - RIGHT_MIN).max(0.);
+    let from_left = (excess - from_right).min(left - LEFT_MIN).max(0.);
+    (left - from_left, right - from_right)
 }
 
 /// `desired` between `min` and the smaller of `max` and `room`, the minimum winning.
@@ -58,7 +64,8 @@ pub enum Edge {
 /// How wide the area is that grabs a panel edge: wider than the one-pixel line it sits on.
 const HANDLE_WIDTH: f32 = 6.;
 
-/// A drag handle on the edge of a panel: a thin strip over the border, with the resize cursor.
+/// A drag handle on the edge of a panel: a thin strip inside the panel along its inner border,
+/// with the resize cursor. It never lies on the centre, which belongs to the graph view.
 /// Dragging it starts a drag with `payload`, which the row's `on_drag_move` listener follows.
 pub fn handle<T: 'static>(selector: &'static str, payload: T, edge: Edge) -> impl IntoElement {
     let strip = div()
@@ -72,8 +79,8 @@ pub fn handle<T: 'static>(selector: &'static str, payload: T, edge: Edge) -> imp
         .hover(|style| style.bg(theme::border()))
         .on_drag(payload, |_, _, _, cx| cx.new(|_| EmptyView));
     match edge {
-        Edge::Left(width) => strip.left(width - px(HANDLE_WIDTH / 2.)),
-        Edge::Right(width) => strip.right(width - px(HANDLE_WIDTH / 2.)),
+        Edge::Left(width) => strip.left(width - px(HANDLE_WIDTH)),
+        Edge::Right(width) => strip.right(width - px(HANDLE_WIDTH)),
     }
 }
 
@@ -137,7 +144,9 @@ mod tests {
     fn a_narrow_window_takes_from_the_right_panel_first() {
         // 240 + 380 + 360 = 980; 900 leaves 80 to take.
         assert_eq!(fit_to_window(240., 380., 900.), (240., 300.));
-        assert_eq!(fit_to_window(240., 380., 860.), (240., 280.));
+        // 840 leaves 140 to take: the right gives its 100, the left the other 40.
+        assert_eq!(fit_to_window(240., 380., 840.), (200., 280.));
+        assert_eq!(fit_to_window(240., 380., 880.), (240., 280.));
     }
 
     #[test]

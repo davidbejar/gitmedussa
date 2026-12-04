@@ -176,12 +176,13 @@ impl MainView {
         self.hint_visible
     }
 
-    /// The width of the left panel.
+    /// The width of the left panel as the user set it (the default until a drag). It is drawn
+    /// narrower when the window is too small for it and the centre's minimum.
     pub fn left_panel_width(&self) -> Pixels {
         px(self.left_width)
     }
 
-    /// The width of the right panel.
+    /// The width of the right panel as the user set it; see [`MainView::left_panel_width`].
     pub fn right_panel_width(&self) -> Pixels {
         px(self.right_width)
     }
@@ -260,7 +261,8 @@ impl MainView {
     }
 
     /// Puts `view` in the centre slot (the graph view). It is drawn at the size of the slot, and
-    /// hidden while an error is shown. [`MainView::open_repository`] empties the slot: set the
+    /// hidden while an error is shown and on the welcome screen (it shows once there is a
+    /// repository and no error). [`MainView::open_repository`] empties the slot: set the
     /// view of the new load again after it.
     pub fn set_centre(&mut self, view: impl Into<AnyView>, cx: &mut Context<Self>) {
         self.centre = Some(view.into());
@@ -339,7 +341,14 @@ const WELCOME_TITLE: &str = "Welcome";
 const NO_REPOSITORY: &str = "No repository";
 
 impl Render for MainView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The panels as drawn: the stored widths, cut when the window is too small for them.
+        let (left, right) = panels::fit_to_window(
+            self.left_width,
+            self.right_width,
+            f32::from(window.viewport_size().width),
+        );
+        let (left, right) = (px(left), px(right));
         for callback in self.on_frame.drain(..) {
             cx.defer(callback);
         }
@@ -394,18 +403,18 @@ impl Render for MainView {
                     this.drag_panel(handle, event.event.position.x, event.bounds, cx);
                 }),
             )
-            .child(left_panel::left_panel(self.left_panel_width()))
+            .child(left_panel::left_panel(left))
             .child(centre)
-            .child(right_panel::right_panel(self.right_panel_width()))
+            .child(right_panel::right_panel(right))
             .child(panels::handle(
                 "left-panel-resize",
                 PanelHandle::Left,
-                Edge::Left(self.left_panel_width()),
+                Edge::Left(left),
             ))
             .child(panels::handle(
                 "right-panel-resize",
                 PanelHandle::Right,
-                Edge::Right(self.right_panel_width()),
+                Edge::Right(right),
             ));
 
         div()
