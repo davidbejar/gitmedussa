@@ -4,12 +4,14 @@
 
 pub mod commit;
 pub mod error;
+pub mod graph;
 pub mod oid;
 pub mod refs;
 pub mod version;
 
 pub use commit::{CommitView, RowIndex};
 pub use error::{Error, Result, UnsupportedReason};
+pub use graph::{ColorIndex, Edge, EdgeKind, GraphLayout, GraphRow, RowWindow, MAX_LANE};
 pub use oid::{Hex, ObjectId, ParseObjectIdError};
 pub use refs::{GitRef, RefKind};
 pub use version::{GitVersion, ParseVersionError};
