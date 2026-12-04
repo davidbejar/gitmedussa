@@ -71,7 +71,11 @@ pub struct LabelFit {
 /// the "+N" chip still fits after it when labels remain.
 pub fn fit_labels(widths: &[f32], available: f32) -> LabelFit {
     let Some(&first) = widths.first() else {
-        return LabelFit { shown: 0, hidden: 0, last_max: available };
+        return LabelFit {
+            shown: 0,
+            hidden: 0,
+            last_max: available,
+        };
     };
     let more = CHIP_GAP + MORE_W;
     let mut used = first;
@@ -86,10 +90,13 @@ pub fn fit_labels(widths: &[f32], available: f32) -> LabelFit {
         shown += 1;
     }
     let hidden = widths.len() - shown;
-    let before: f32 =
-        widths[..shown - 1].iter().sum::<f32>() + CHIP_GAP * (shown - 1) as f32;
+    let before: f32 = widths[..shown - 1].iter().sum::<f32>() + CHIP_GAP * (shown - 1) as f32;
     let reserve = if hidden > 0 { more } else { 0. };
-    LabelFit { shown, hidden, last_max: (available - reserve - before).max(CHIP_MIN) }
+    LabelFit {
+        shown,
+        hidden,
+        last_max: (available - reserve - before).max(CHIP_MIN),
+    }
 }
 
 #[cfg(test)]
@@ -98,7 +105,11 @@ mod tests {
 
     #[test]
     fn the_graph_column_grows_with_the_lanes_up_to_its_cap() {
-        assert_eq!(auto_graph_width(1), GRAPH_MIN, "one lane is narrower than the minimum");
+        assert_eq!(
+            auto_graph_width(1),
+            GRAPH_MIN,
+            "one lane is narrower than the minimum"
+        );
         assert_eq!(auto_graph_width(5), 2. * 6. + 5. * 30.);
         assert_eq!(auto_graph_width(85), GRAPH_AUTO_MAX);
         assert_eq!(auto_graph_width(u32::MAX), GRAPH_AUTO_MAX);
@@ -118,7 +129,11 @@ mod tests {
         let centre = 1000.;
         let room = centre - LABEL_W - MESSAGE_MIN - AUTHOR_W - DATE_W - SHA_W - RIGHT_PAD;
         assert_eq!(clamp_graph_width(5000., centre), room);
-        assert_eq!(clamp_graph_width(5000., 300.), GRAPH_MIN, "the minimum wins in a narrow centre");
+        assert_eq!(
+            clamp_graph_width(5000., 300.),
+            GRAPH_MIN,
+            "the minimum wins in a narrow centre"
+        );
     }
 
     #[test]
@@ -136,7 +151,14 @@ mod tests {
 
     #[test]
     fn no_labels_show_nothing() {
-        assert_eq!(fit_labels(&[], 168.), LabelFit { shown: 0, hidden: 0, last_max: 168. });
+        assert_eq!(
+            fit_labels(&[], 168.),
+            LabelFit {
+                shown: 0,
+                hidden: 0,
+                last_max: 168.
+            }
+        );
     }
 
     #[test]

@@ -38,7 +38,9 @@ pub fn initials(name: &str) -> String {
             .find(|c| c.is_alphanumeric())
             .and_then(|c| c.to_uppercase().next())
     }
-    let mut words = name.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric));
+    let mut words = name
+        .split_whitespace()
+        .filter(|w| w.chars().any(char::is_alphanumeric));
     let Some(first) = words.next() else {
         return "?".to_string();
     };
@@ -108,7 +110,10 @@ mod tests {
         assert_eq!(ago(-5), "just now");
         assert_eq!(ago(-10 * DAY), "just now");
         assert_eq!(relative_date(i64::MIN, i64::MAX), "just now");
-        assert!(relative_date(i64::MAX, i64::MIN).ends_with(" years ago"), "no overflow");
+        assert!(
+            relative_date(i64::MAX, i64::MIN).ends_with(" years ago"),
+            "no overflow"
+        );
     }
 
     #[test]
@@ -189,11 +194,18 @@ mod tests {
 
     #[test]
     fn avatar_colour_is_deterministic_and_comes_from_the_palette() {
-        assert_eq!(avatar_color("ada@example.org"), avatar_color("ada@example.org"));
+        assert_eq!(
+            avatar_color("ada@example.org"),
+            avatar_color("ada@example.org")
+        );
         let colours: std::collections::HashSet<u32> = (0..500)
             .map(|n| avatar_color(&format!("person{n}@example.org")))
             .collect();
-        assert_eq!(colours.len(), AVATAR_COLORS, "all of the palette gets used, nothing else");
+        assert_eq!(
+            colours.len(),
+            AVATAR_COLORS,
+            "all of the palette gets used, nothing else"
+        );
         assert!(!colours.contains(&0));
     }
 

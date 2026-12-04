@@ -130,6 +130,11 @@ impl Session {
         &mut self.layout
     }
 
+    /// The widest row of the layout so far, in lanes.
+    pub fn max_width(&self) -> u32 {
+        self.layout.max_width()
+    }
+
     /// The store and the layout together, for reading both at once.
     pub fn parts(&mut self) -> (&CommitTable, &mut LaneLayout) {
         (&self.store, &mut self.layout)

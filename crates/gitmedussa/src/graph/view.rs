@@ -1,10 +1,20 @@
 //! The graph view: the long-lived entity in the centre slot. It owns the [`Session`] of the
 //! current load and replaces it as a whole when another repository is opened.
 
+use super::columns::{auto_graph_width, AUTHOR_W, DATE_W, LABEL_W, RIGHT_PAD, SHA_W};
+use super::geometry::{Item, ListMap, ROW_H};
+use super::rowtext::{RowText, TextCache};
 use super::session::{LoadStatus, Session};
-use gitmedussa_core::{CommitGraph, CommitRows};
-use gpui::{div, prelude::*, Context, EventEmitter, Render, Task, Window};
+use crate::theme;
+use gitmedussa_core::{CommitGraph, CommitRows, RowIndex};
+use gpui::{
+    div, prelude::*, px, uniform_list, AnyElement, Context, EventEmitter, FontWeight, Render,
+    SharedString, Task, UniformListScrollHandle, Window,
+};
+use std::ops::Range;
+use std::rc::Rc;
 use std::task::Poll;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Emitted once for every drain of the loader's channel that changed something, and when a new
 /// load starts: the owner of the status bar reads the view's counters and status.
@@ -17,6 +27,10 @@ pub struct GraphView {
     /// The foreground task that drains the session's channel. Dropped (cancelled) with the
     /// session it belongs to: both are replaced in one assignment.
     drain_task: Option<Task<()>>,
+    scroll: UniformListScrollHandle,
+    texts: TextCache,
+    /// The graph column width the user chose by dragging; `None` until then.
+    graph_width: Option<f32>,
 }
 
 impl EventEmitter<GraphEvent> for GraphView {}
@@ -27,6 +41,9 @@ impl GraphView {
         GraphView {
             session: None,
             drain_task: None,
+            scroll: UniformListScrollHandle::new(),
+            texts: TextCache::default(),
+            graph_width: None,
         }
     }
 
@@ -39,6 +56,8 @@ impl GraphView {
         // Cancel the old task before the old session goes: it must not run against the new one.
         self.drain_task = None;
         self.session = None;
+        self.scroll = UniformListScrollHandle::new();
+        self.texts.clear();
         session.drain_now();
         let still_open = session.is_open();
         self.session = Some(session);
@@ -102,10 +121,235 @@ impl GraphView {
             .and_then(|s| s.info())
             .is_some_and(|info| info.commit_graph == CommitGraph::Missing)
     }
+
+    /// Whether the placeholder work-tree row is shown: the repository has a work tree.
+    pub fn has_wip_row(&self) -> bool {
+        self.session
+            .as_ref()
+            .and_then(|s| s.info())
+            .is_some_and(|info| info.work_tree.is_some())
+    }
+
+    fn list_map(&self) -> ListMap {
+        ListMap {
+            has_wip: self.has_wip_row(),
+        }
+    }
+
+    /// The width of the graph column: what the user dragged it to, else what the lanes loaded
+    /// so far need, capped.
+    pub fn graph_column_width(&self) -> f32 {
+        self.graph_width
+            .unwrap_or_else(|| auto_graph_width(self.session.as_ref().map_or(0, |s| s.max_width())))
+    }
+
+    /// The rows of the list for `range` (list indices).
+    fn rows(&mut self, range: Range<usize>, now: i64, graph_w: f32) -> Vec<AnyElement> {
+        let map = self.list_map();
+        let Some(session) = self.session.as_ref() else {
+            return Vec::new();
+        };
+        let store = session.store();
+        range
+            .map(|index| match map.item(index) {
+                Item::Wip => wip_row(graph_w).into_any_element(),
+                Item::Commit(row) => match store.commit(row) {
+                    Some(commit) => {
+                        let text = self.texts.get(row, &commit, store.labels(row), now);
+                        commit_row(row, &text, graph_w).into_any_element()
+                    }
+                    None => blank_row(row).into_any_element(),
+                },
+            })
+            .collect()
+    }
+}
+
+/// Seconds since 1970 now.
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 impl Render for GraphView {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().debug_selector(|| "graph-view".into())
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let map = self.list_map();
+        let len = map.len(self.row_count());
+        let graph_w = self.graph_column_width();
+        let list = uniform_list(
+            "graph-rows",
+            len,
+            cx.processor(move |this, range: Range<usize>, _window, _cx| {
+                this.rows(range, unix_now(), graph_w)
+            }),
+        )
+        .track_scroll(&self.scroll)
+        .size_full();
+        div()
+            .debug_selector(|| "graph-view".into())
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(header(graph_w))
+            .child(
+                div()
+                    .debug_selector(|| "graph-list".into())
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(list),
+            )
     }
+}
+
+/// A header cell of the given width.
+fn header_cell(
+    selector: &'static str,
+    label: &'static str,
+    width: Option<f32>,
+    pad_left: f32,
+) -> gpui::Div {
+    let cell = div()
+        .debug_selector(move || selector.into())
+        .flex()
+        .items_center()
+        .h_full()
+        .pl(px(pad_left))
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .child(label);
+    match width {
+        Some(width) => cell.flex_none().w(px(width)),
+        None => cell.flex_1().min_w_0(),
+    }
+}
+
+fn header(graph_w: f32) -> impl IntoElement {
+    div()
+        .debug_selector(|| "graph-header".into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(30.))
+        .bg(theme::centre())
+        .border_b_1()
+        .border_color(theme::border())
+        .text_color(theme::muted())
+        .text_size(px(11.5))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(header_cell(
+            "graph-header-branch-tag",
+            "Branch / tag",
+            Some(LABEL_W),
+            12.,
+        ))
+        .child(header_cell(
+            "graph-header-graph",
+            "Graph",
+            Some(graph_w),
+            8.,
+        ))
+        .child(header_cell(
+            "graph-header-message",
+            "Commit message",
+            None,
+            12.,
+        ))
+        .child(header_cell(
+            "graph-header-author",
+            "Author",
+            Some(AUTHOR_W),
+            8.,
+        ))
+        .child(header_cell("graph-header-date", "Date", Some(DATE_W), 8.))
+        .child(header_cell("graph-header-sha", "SHA", Some(SHA_W), 8.))
+        .child(div().flex_none().w(px(RIGHT_PAD)))
+}
+
+/// The empty shell of a row of the list: the height and the colour of the centre.
+fn row_shell() -> gpui::Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .w_full()
+        .h(px(ROW_H))
+        .text_size(px(12.5))
+}
+
+fn blank_row(row: RowIndex) -> impl IntoElement {
+    row_shell().debug_selector(move || format!("graph-row-{row}"))
+}
+
+fn wip_row(graph_w: f32) -> impl IntoElement {
+    row_shell()
+        .debug_selector(|| "wip-row".into())
+        .child(div().flex_none().w(px(LABEL_W)))
+        .child(div().flex_none().w(px(graph_w)).h(px(ROW_H)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .pl(px(12.))
+                .truncate()
+                .italic()
+                .text_color(theme::muted())
+                .child("Uncommitted changes"),
+        )
+}
+
+fn commit_row(row: RowIndex, text: &Rc<RowText>, graph_w: f32) -> impl IntoElement {
+    let subject: SharedString = text.subject.clone();
+    let author: SharedString = text.author.clone();
+    let date: SharedString = text.date.clone();
+    let sha: SharedString = text.sha.clone();
+    row_shell()
+        .debug_selector(move || format!("graph-row-{row}"))
+        .child(div().flex_none().w(px(LABEL_W)))
+        .child(
+            div()
+                .debug_selector(move || format!("graph-row-{row}-graph"))
+                .flex_none()
+                .w(px(graph_w))
+                .h(px(ROW_H)),
+        )
+        .child(
+            div()
+                .debug_selector(move || format!("graph-row-{row}-message"))
+                .flex_1()
+                .min_w_0()
+                .pl(px(12.))
+                .truncate()
+                .text_color(theme::text())
+                .child(subject),
+        )
+        .child(
+            div()
+                .flex_none()
+                .w(px(AUTHOR_W))
+                .pl(px(8.))
+                .truncate()
+                .text_color(theme::muted())
+                .child(author),
+        )
+        .child(
+            div()
+                .flex_none()
+                .w(px(DATE_W))
+                .pl(px(8.))
+                .truncate()
+                .text_color(theme::muted())
+                .child(date),
+        )
+        .child(
+            div()
+                .flex_none()
+                .w(px(SHA_W))
+                .pl(px(8.))
+                .font_family(theme::MONO)
+                .text_color(theme::muted())
+                .child(sha),
+        )
+        .child(div().flex_none().w(px(RIGHT_PAD)))
 }

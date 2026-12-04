@@ -62,7 +62,9 @@ fn row_selector(row: u32) -> &'static str {
 }
 
 fn drawn_rows(cx: &mut VisualTestContext, up_to: u32) -> Vec<u32> {
-    (0..up_to).filter(|&n| cx.debug_bounds(row_selector(n)).is_some()).collect()
+    (0..up_to)
+        .filter(|&n| cx.debug_bounds(row_selector(n)).is_some())
+        .collect()
 }
 
 fn px_of(value: Pixels) -> f32 {
@@ -90,7 +92,10 @@ fn the_header_names_the_six_columns_left_to_right(cx: &mut TestAppContext) {
     ];
     let cells: Vec<Bounds<Pixels>> = names.iter().map(|n| bounds(cx, n)).collect();
     for pair in cells.windows(2) {
-        assert!(pair[0].right() <= pair[1].left() + gpui::px(0.5), "{pair:?}");
+        assert!(
+            pair[0].right() <= pair[1].left() + gpui::px(0.5),
+            "{pair:?}"
+        );
     }
     let header = bounds(cx, "graph-header");
     assert_eq!(px_of(header.size.height), 30.);
@@ -142,7 +147,12 @@ fn only_the_visible_rows_are_built(cx: &mut TestAppContext) {
     assert_eq!(drawn[0], 0);
     let list = bounds(cx, "graph-list");
     let visible = (px_of(list.size.height) / ROW_H).ceil() as usize;
-    assert!(drawn.len() <= visible + 1, "{} rows for {} visible", drawn.len(), visible);
+    assert!(
+        drawn.len() <= visible + 1,
+        "{} rows for {} visible",
+        drawn.len(),
+        visible
+    );
     assert!(drawn.len() >= visible - 2);
 }
 

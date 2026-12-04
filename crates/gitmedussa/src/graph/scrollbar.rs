@@ -30,14 +30,23 @@ pub fn thumb(track: f32, viewport: f32, max_offset: f32, offset: f32) -> Option<
         return None;
     }
     let scrolled = (-offset).clamp(0., max_offset);
-    Some(Thumb { top: (track - len) * scrolled / max_offset, len })
+    Some(Thumb {
+        top: (track - len) * scrolled / max_offset,
+        len,
+    })
 }
 
 /// The scroll offset (zero or negative) for a pointer at `pointer` along the track (from its
 /// top) while the thumb is held `grab` pixels from its own top. Out-of-range pointers give the
 /// ends. A click on the track outside the thumb uses `grab = thumb.len / 2`: the thumb centres
 /// on the pointer.
-pub fn offset_for_pointer(pointer: f32, grab: f32, track: f32, thumb_len: f32, max_offset: f32) -> f32 {
+pub fn offset_for_pointer(
+    pointer: f32,
+    grab: f32,
+    track: f32,
+    thumb_len: f32,
+    max_offset: f32,
+) -> f32 {
     let range = track - thumb_len;
     if !(range > 0. && range.is_finite() && max_offset.is_finite() && pointer.is_finite()) {
         return 0.;

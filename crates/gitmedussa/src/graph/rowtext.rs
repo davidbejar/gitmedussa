@@ -8,7 +8,7 @@
 
 use super::columns::label_width;
 use super::text::{avatar_color, initials, relative_date};
-use gitmedussa_core::{CommitView, GitRef, ObjectId, RefKind, RowIndex};
+use gitmedussa_core::{CommitView, GitRef, RefKind, RowIndex};
 use gpui::SharedString;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -132,6 +132,7 @@ impl TextCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gitmedussa_core::ObjectId;
 
     const NOW: i64 = 1_800_000_000;
 
@@ -176,7 +177,10 @@ mod tests {
     fn an_author_without_an_email_gets_a_colour_from_the_name() {
         let mut c = commit(&[], "x");
         c.author_email = "";
-        assert_eq!(RowText::build(&c, &[], NOW).avatar, avatar_color("Ada Lovelace"));
+        assert_eq!(
+            RowText::build(&c, &[], NOW).avatar,
+            avatar_color("Ada Lovelace")
+        );
     }
 
     #[test]

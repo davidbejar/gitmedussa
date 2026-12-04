@@ -101,7 +101,10 @@ pub fn row_ops(row: &GraphRow<'_>, scale: f32, width: f32, mut emit: impl FnMut(
             };
             let rect = vertical_line(edge.from_lane, top, bottom, overlap, scale);
             if rect.x < width {
-                emit(Op::Line { rect, color: edge.color });
+                emit(Op::Line {
+                    rect,
+                    color: edge.color,
+                });
             }
         } else {
             let (from_x, to_x) = (lane_center(edge.from_lane), lane_center(edge.to_lane));
@@ -112,7 +115,12 @@ pub fn row_ops(row: &GraphRow<'_>, scale: f32, width: f32, mut emit: impl FnMut(
                     EdgeKind::ToNode => CurveKind::Into,
                     EdgeKind::FromNode => CurveKind::Out,
                 };
-                emit(Op::Curve { kind, from_x, to_x, color: edge.color });
+                emit(Op::Curve {
+                    kind,
+                    from_x,
+                    to_x,
+                    color: edge.color,
+                });
             }
         }
     }
@@ -207,7 +215,12 @@ mod tests {
     }
 
     fn row<'a>(node_lane: u16, edges: &'a [Edge]) -> GraphRow<'a> {
-        GraphRow { node_lane, node_color: 0, is_merge: false, edges }
+        GraphRow {
+            node_lane,
+            node_color: 0,
+            is_merge: false,
+            edges,
+        }
     }
 
     #[test]
@@ -220,13 +233,29 @@ mod tests {
     #[test]
     fn a_vertical_line_at_scale_one_is_two_pixels_wide_around_the_lane_centre() {
         let line = vertical_line(0, 0., 34., false, 1.);
-        assert_eq!(line, Rect { x: 20., y: 0., w: 2., h: 34. });
+        assert_eq!(
+            line,
+            Rect {
+                x: 20.,
+                y: 0.,
+                w: 2.,
+                h: 34.
+            }
+        );
     }
 
     #[test]
     fn the_overlap_adds_one_device_pixel_at_the_bottom() {
         let line = vertical_line(0, 0., 34., true, 2.);
-        assert_eq!(line, Rect { x: 20., y: 0., w: 2., h: 34.5 });
+        assert_eq!(
+            line,
+            Rect {
+                x: 20.,
+                y: 0.,
+                w: 2.,
+                h: 34.5
+            }
+        );
     }
 
     #[test]
@@ -236,12 +265,22 @@ mod tests {
                 for overlap in [false, true] {
                     let r = vertical_line(lane, 0., ROW_H, overlap, scale);
                     for (name, v) in [("x", r.x), ("y", r.y), ("w", r.w), ("h", r.h)] {
-                        assert!(whole_device_pixels(v, scale), "{name}={v} at {scale}, lane {lane}");
+                        assert!(
+                            whole_device_pixels(v, scale),
+                            "{name}={v} at {scale}, lane {lane}"
+                        );
                     }
                     let thickness = (r.w * scale).round() as i32;
-                    assert_eq!(thickness, ((LINE_W * scale).round() as i32).max(1), "{scale}");
+                    assert_eq!(
+                        thickness,
+                        ((LINE_W * scale).round() as i32).max(1),
+                        "{scale}"
+                    );
                     let centre = r.x + r.w / 2.;
-                    assert!((centre - lane_center(lane)).abs() <= 0.5 / scale + 0.01, "{scale}");
+                    assert!(
+                        (centre - lane_center(lane)).abs() <= 0.5 / scale + 0.01,
+                        "{scale}"
+                    );
                 }
             }
         }
@@ -263,7 +302,13 @@ mod tests {
     fn a_pass_through_line_is_one_full_height_line() {
         let edges = [Edge::through(2, 2, 5)];
         let ops = ops_of(&row(0, &edges), 1., 500.);
-        assert_eq!(ops, vec![Op::Line { rect: vertical_line(2, 0., ROW_H, true, 1.), color: 5 }]);
+        assert_eq!(
+            ops,
+            vec![Op::Line {
+                rect: vertical_line(2, 0., ROW_H, true, 1.),
+                color: 5
+            }]
+        );
     }
 
     #[test]
@@ -273,22 +318,47 @@ mod tests {
         assert_eq!(
             ops,
             vec![
-                Op::Line { rect: vertical_line(1, 0., ROW_H / 2., false, 1.), color: 3 },
-                Op::Line { rect: vertical_line(1, ROW_H / 2., ROW_H, true, 1.), color: 3 },
+                Op::Line {
+                    rect: vertical_line(1, 0., ROW_H / 2., false, 1.),
+                    color: 3
+                },
+                Op::Line {
+                    rect: vertical_line(1, ROW_H / 2., ROW_H, true, 1.),
+                    color: 3
+                },
             ]
         );
     }
 
     #[test]
     fn a_line_that_changes_lane_is_a_curve() {
-        let edges = [Edge::to_node(3, 1, 2), Edge::from_node(1, 4, 6), Edge::through(2, 5, 0)];
+        let edges = [
+            Edge::to_node(3, 1, 2),
+            Edge::from_node(1, 4, 6),
+            Edge::through(2, 5, 0),
+        ];
         let ops = ops_of(&row(1, &edges), 1., 500.);
         assert_eq!(
             ops,
             vec![
-                Op::Curve { kind: CurveKind::Into, from_x: lane_center(3), to_x: lane_center(1), color: 2 },
-                Op::Curve { kind: CurveKind::Out, from_x: lane_center(1), to_x: lane_center(4), color: 6 },
-                Op::Curve { kind: CurveKind::Slant, from_x: lane_center(2), to_x: lane_center(5), color: 0 },
+                Op::Curve {
+                    kind: CurveKind::Into,
+                    from_x: lane_center(3),
+                    to_x: lane_center(1),
+                    color: 2
+                },
+                Op::Curve {
+                    kind: CurveKind::Out,
+                    from_x: lane_center(1),
+                    to_x: lane_center(4),
+                    color: 6
+                },
+                Op::Curve {
+                    kind: CurveKind::Slant,
+                    from_x: lane_center(2),
+                    to_x: lane_center(5),
+                    color: 0
+                },
             ]
         );
     }
