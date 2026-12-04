@@ -48,17 +48,17 @@ colours! {
     /// Destructive text such as "Discard all", `#ff8080`.
     danger = 0xff8080;
     /// An added file or line, `#4cd964`.
-    added = 0x000000;
+    added = 0x4cd964;
     /// A modified file, `#ff9a3d`.
-    modified = 0x000000;
+    modified = 0xff9a3d;
     /// A deleted file or removed line, `#ff5d5d`.
-    deleted = 0x000000;
+    deleted = 0xff5d5d;
     /// A renamed file, `#4c8dff`.
-    renamed = 0x000000;
+    renamed = 0x4c8dff;
     /// A parent id that can be clicked, `#8fb3ff`.
-    link = 0x000000;
+    link = 0x8fb3ff;
     /// The body of a commit message, `#c3c8d1`.
-    body = 0x000000;
+    body = 0xc3c8d1;
     /// Text on a chip filled with a lane colour (the checked-out branch), `#11141a`.
     on_lane = 0x11141a;
 }
