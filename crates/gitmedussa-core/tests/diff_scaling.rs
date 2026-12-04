@@ -6,7 +6,8 @@
 //! cargo test --release -p gitmedussa-core --test diff_scaling -- --ignored --nocapture
 //! ```
 //!
-//! `SCALING_SIZES=100000,250000` and `SCALING_CASES=a,c` narrow the run. Each phase is timed on its
+//! `SCALING_SIZES=100000,250000` and `SCALING_CASES=a,c` narrow the run; `SCALING_MYERS=1` also
+//! times the Myers algorithm (which `FileDiff::compute` uses above `HISTOGRAM_MAX_LINES`). Each phase is timed on its
 //! own with the calls `FileDiff::compute` makes (the crate's token source is private, so the
 //! interning here uses the same `byte_lines` tokens, which hash and compare the same bytes).
 
@@ -70,6 +71,15 @@ fn build(case: char, n: u32) -> (Vec<u8>, Vec<u8>) {
                 for k in 0..1000 {
                     new.push_str(&format!("inserted {k}\n"));
                 }
+            }
+            // Every line different (all unique: the crate's preprocessing removes them at once).
+            'f' => new.push_str(&format!("other {i}\n")),
+            // Both sides drawn independently from 16 repeated lines: a long edit script that
+            // no preprocessing removes, the hard case for Myers.
+            'g' => {
+                old.truncate(old.len() - l.len());
+                old.push_str(&format!("token {}\n", rng.next() % 16));
+                new.push_str(&format!("token {}\n", rng.next() % 16));
             }
             // About one change in 40 lines, but at random distances (1..=79).
             'e' if i == next_random_change => {
@@ -176,7 +186,7 @@ fn scaling_series() {
                 .map(|c| c.trim().chars().next().unwrap())
                 .collect()
         })
-        .unwrap_or_else(|_| vec!['a', 'b', 'c', 'd', 'e']);
+        .unwrap_or_else(|_| vec!['a', 'b', 'c', 'd', 'e', 'f', 'g']);
     let with_myers = std::env::var("SCALING_MYERS").is_ok();
     for case in cases {
         let name = match case {
@@ -185,6 +195,8 @@ fn scaling_series() {
             'c' => "c: one changed line",
             'd' => "d: 1,000 inserted lines in the middle",
             'e' => "e: unique lines, a change every 1..79 lines at random",
+            'f' => "f: every line different",
+            'g' => "g: both sides random over 16 repeated lines (hard for Myers)",
             _ => panic!("unknown case {case}"),
         };
         eprintln!("\n== {name}");
