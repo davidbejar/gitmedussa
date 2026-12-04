@@ -93,6 +93,15 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, CliEr
     if args.is_empty() {
         return Ok(Command::Run { path: None });
     }
+    // A single argument that is not an option is the folder to open. Anything else keeps the
+    // option logic below (a stray word next to options is an unknown argument).
+    if let [only] = args.as_slice() {
+        if !only.as_encoded_bytes().starts_with(b"-") {
+            return Ok(Command::Run {
+                path: Some(PathBuf::from(only)),
+            });
+        }
+    }
     if args.iter().any(|arg| arg == "--version") {
         return if args.len() == 1 {
             Ok(Command::Version)
