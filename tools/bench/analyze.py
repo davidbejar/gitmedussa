@@ -8,8 +8,10 @@ docs/benchmarks/README.md. The folder holds machine.json, launches.jsonl (one li
 written by bench-mac.sh) and runs/*.json (one result per launch, written by the product).
 
 Writes summary.md and summary.json into the folder, and the results index in the README of the
-results root. A gate that cannot be measured yet is reported as "NOT MEASURABLE YET" and never as a
-pass.
+results root. A gate that cannot be measured is reported as "NOT MEASURABLE YET" and never as a
+pass. Figures and the comparison are keyed by scenario and dataset (`figure_key`): a result is only
+compared with the same scenario on the same dataset, and results without a dataset (iteration 0)
+compare with each other. Frame timing (`frame_ms` arrays) is summarised and compared, never gated.
 """
 import glob
 import json
@@ -545,7 +547,7 @@ def render_markdown(s):
     add("### Start-up, empty window to first frame")
     add("")
     add("This is an empty window to first frame, warm: **not the gate's \"first rows\"**, which needs the")
-    add("100,000-commit repository (not measurable yet). Milliseconds; the first frame is the end of the")
+    add("100,000-commit repository (see the gates above). Milliseconds; the first frame is the end of the")
     add("first frame GPUI presented.")
     add("")
     if start:
@@ -562,7 +564,7 @@ def render_markdown(s):
     idle = s["figures"].get("idle")
     add("### Idle memory, empty window")
     add("")
-    add("Empty window, no repository: recorded only, the memory gate is not measurable yet. Megabytes (1 MB = 1,000,000 bytes).")
+    add("Empty window, no repository: recorded only; the memory gate reads the idle run on the dataset. Megabytes (1 MB = 1,000,000 bytes).")
     add("The gate figure is the physical footprint from `/usr/bin/footprint`; resident size from `ps` is recorded, not gated.")
     add("")
     if idle:
@@ -636,10 +638,10 @@ def render_markdown(s):
         m.get("macos_version"), m.get("display_mode")))
     d = s.get("dataset")
     if d:
-        add("- Dataset: %s, %s commits, head `%s`, commit-graph %s." % (
+        add("- Dataset prepared: %s, %s commits, head `%s`, commit-graph %s." % (
             d.get("name"), d.get("commits"), (d.get("head") or "?")[:10], "present" if d.get("commit_graph") else "MISSING"))
     else:
-        add("- Dataset: none (empty-window runs only).")
+        add("- Dataset prepared: none (empty-window runs only).")
     add("- Power: %s." % c.get("power"))
     add("- Load average at start %s, at end %s." % (c.get("load_average_start"), c.get("load_average_end")))
     add("- Waited for the conditions: %s s." % (c.get("waited_s") if c.get("waited_s") is not None else "0"))
