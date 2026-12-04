@@ -303,9 +303,13 @@ impl GraphView {
         let centre = if measured > 0. {
             measured
         } else {
-            f32::from(window.viewport_size().width)
+            let guess = f32::from(window.viewport_size().width)
                 - crate::shell::panels::LEFT_DEFAULT
-                - crate::shell::panels::RIGHT_DEFAULT
+                - crate::shell::panels::RIGHT_DEFAULT;
+            // Taken as measured: the frame's measuring canvas asks for another draw only when
+            // the real width differs from the guess.
+            self.measured_width.set(guess);
+            guess
         };
         let lanes = self.session.as_ref().map_or(0, |s| s.max_width());
         self.budget = budget(centre, lanes, self.graph_width);
