@@ -9,8 +9,11 @@ use std::path::PathBuf;
 /// What was asked for on the command line.
 #[derive(Debug)]
 pub enum Command {
-    /// No arguments: the normal application.
-    Run,
+    /// The normal application: no arguments, or one folder path to open.
+    Run {
+        /// The folder to open at start-up, as given (not yet made absolute).
+        path: Option<PathBuf>,
+    },
     /// `--version`: print the version and exit, without a window.
     Version,
     /// `--bench <scenario> ...`: the normal application, measured.
@@ -77,7 +80,7 @@ impl fmt::Display for CliError {
 }
 
 /// The usage text, printed after an error.
-pub const USAGE: &str = "usage: gitmedussa [--version | --bench <scenario> --out <file> [--seconds <n>] [--launch-epoch-ms <n>]]";
+pub const USAGE: &str = "usage: gitmedussa [<folder> | --version | --bench <scenario> --out <file> [--seconds <n>] [--launch-epoch-ms <n>]]";
 
 /// The line `--version` prints.
 pub fn version_line() -> String {
@@ -88,7 +91,16 @@ pub fn version_line() -> String {
 pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, CliError> {
     let args: Vec<OsString> = args.into_iter().collect();
     if args.is_empty() {
-        return Ok(Command::Run);
+        return Ok(Command::Run { path: None });
+    }
+    // A single argument that is not an option is the folder to open. Anything else keeps the
+    // option logic below (a stray word next to options is an unknown argument).
+    if let [only] = args.as_slice() {
+        if !only.as_encoded_bytes().starts_with(b"-") {
+            return Ok(Command::Run {
+                path: Some(PathBuf::from(only)),
+            });
+        }
     }
     if args.iter().any(|arg| arg == "--version") {
         return if args.len() == 1 {
@@ -191,7 +203,7 @@ mod tests {
 
     #[test]
     fn no_arguments_run_the_normal_application() {
-        assert!(matches!(parse_strs(&[]), Ok(Command::Run)));
+        assert!(matches!(parse_strs(&[]), Ok(Command::Run { path: None })));
     }
 
     #[test]
@@ -255,13 +267,54 @@ mod tests {
             CliError::UnknownArgument("--frobnicate".into())
         );
         assert_eq!(
-            error(&["somefile"]),
-            CliError::UnknownArgument("somefile".into())
-        );
-        assert_eq!(
             error(&["--bench", "startup", "--out", "r.json", "--extra"]),
             CliError::UnknownArgument("--extra".into())
         );
+    }
+
+    #[test]
+    fn a_single_word_is_the_folder_to_open() {
+        match parse_strs(&["some/folder"]) {
+            Ok(Command::Run { path }) => assert_eq!(path, Some(PathBuf::from("some/folder"))),
+            other => panic!("expected a run command, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_folder_may_be_a_dot_or_have_spaces() {
+        for folder in [".", "..", "my repo", "/"] {
+            match parse_strs(&[folder]) {
+                Ok(Command::Run { path }) => assert_eq!(path, Some(PathBuf::from(folder))),
+                other => panic!("{folder:?}: expected a run command, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_word_next_to_other_arguments_is_still_refused() {
+        assert_eq!(
+            error(&["somefile", "other"]),
+            CliError::UnknownArgument("somefile".into())
+        );
+        assert_eq!(
+            error(&["--bench", "startup", "--out", "r.json", "folder"]),
+            CliError::UnknownArgument("folder".into())
+        );
+        assert_eq!(error(&["--version", "folder"]), CliError::VersionAlone);
+    }
+
+    #[test]
+    fn a_lone_option_is_never_taken_for_a_folder() {
+        assert_eq!(
+            error(&["--frobnicate"]),
+            CliError::UnknownArgument("--frobnicate".into())
+        );
+        assert_eq!(error(&["-x"]), CliError::UnknownArgument("-x".into()));
+    }
+
+    #[test]
+    fn the_usage_text_names_the_folder() {
+        assert!(USAGE.contains("<folder>"));
     }
 
     #[test]

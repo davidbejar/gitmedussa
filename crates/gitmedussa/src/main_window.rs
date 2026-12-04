@@ -1,40 +1,440 @@
 //! The main window.
 
-use crate::theme;
-use gitmedussa_core::PRODUCT_NAME;
-use gpui::{
-    div, px, size, App, AppContext, Bounds, Context, InteractiveElement, IntoElement,
-    ParentElement, Render, Styled, TitlebarOptions, Window, WindowBounds, WindowHandle,
-    WindowOptions,
+use crate::shell::panels::Edge;
+use crate::shell::{
+    left_panel, notices, panels, right_panel, status_bar, tab_bar, toolbar, welcome,
 };
+use crate::theme;
+use gitmedussa_core::{Error, PRODUCT_NAME};
+use gpui::PathPromptOptions;
+use gpui::{
+    div, prelude::*, px, size, AnyView, App, Bounds, Context, DragMoveEvent, EventEmitter, Pixels,
+    SharedString, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
+};
+use std::path::{Path, PathBuf};
 
 /// What runs at the end of a frame, once.
 type FrameCallback = Box<dyn FnOnce(&mut App)>;
 
-/// The window's root view: the product name on the design background.
+/// What the window shows when it opens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StartState {
+    /// No repository: the welcome screen.
+    Welcome,
+    /// A repository folder, given on the command line: the first frame is already the repository
+    /// frame, in the loading state.
+    Repository(PathBuf),
+}
+
+impl StartState {
+    /// The start state for the folder given on the command line, if any. A relative folder is made
+    /// absolute against the current directory, without touching the file system, so that `.`
+    /// names a folder.
+    pub fn from_command_line(path: Option<PathBuf>) -> StartState {
+        match path {
+            None => StartState::Welcome,
+            Some(path) => StartState::Repository(std::path::absolute(&path).unwrap_or(path)),
+        }
+    }
+}
+
+/// Emitted by [`MainView`] when the user chose a folder to open (with the folder picker).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenRequested(pub PathBuf);
+
+/// Which panel handle is being dragged. The payload of the drag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PanelHandle {
+    Left,
+    Right,
+}
+
+/// The window's root view: the Main window of the mockup (tab bar, toolbar, left panel, centre,
+/// right panel, status bar) and, in the centre, the welcome screen or a message.
+///
+/// It is the only view of the shell. The parts in [`crate::shell`] are element functions it
+/// calls, so the frame costs no entities. Other packages plug in through the public methods:
+///
+/// - **start state**: [`open_main_window`] takes a [`StartState`], so a folder given on the
+///   command line is in the very first drawn frame;
+/// - **open requests**: the folder picker ends in [`MainView::open_repository`], which switches the
+///   view to the repository frame in the loading state and emits [`OpenRequested`];
+/// - **setters** for what the load reports: [`MainView::show_error`],
+///   [`MainView::set_commits_loaded`], [`MainView::set_load_finished`],
+///   [`MainView::set_commit_graph_hint_visible`], and [`MainView::show_welcome`];
+/// - **centre slot**: [`MainView::set_centre`] puts the graph view in the slot.
+///
+/// All of them are called on the main thread, from the view's own context.
 pub struct MainView {
     /// Armed by [`on_first_frame_presented`]; each runs once, at the end of the next frame.
     on_frame: Vec<FrameCallback>,
+    /// The open repository folder; `None` shows the welcome screen.
+    repository: Option<PathBuf>,
+    /// The tab title and the repository folder as the status bar shows it, built when the
+    /// repository changes and not in `render`.
+    tab_title: SharedString,
+    repository_label: SharedString,
+    /// The error shown in place of the centre content.
+    error: Option<Error>,
+    commits_loaded: usize,
+    load_finished: bool,
+    /// The status bar text for the commit count, rebuilt when its inputs change.
+    status: SharedString,
+    hint_visible: bool,
+    /// The user closed the hint: it stays hidden until another repository is opened.
+    hint_dismissed: bool,
+    centre: Option<AnyView>,
+    left_width: f32,
+    right_width: f32,
+    /// A folder picker is open: another click does not open a second one.
+    picker_open: bool,
 }
 
+impl EventEmitter<OpenRequested> for MainView {}
+
+impl MainView {
+    /// A view that shows `start`. Cheap: it is on the start-up path.
+    fn new(start: StartState) -> Self {
+        let mut view = MainView {
+            on_frame: Vec::new(),
+            repository: None,
+            tab_title: SharedString::new_static(WELCOME_TITLE),
+            repository_label: SharedString::new_static(NO_REPOSITORY),
+            error: None,
+            commits_loaded: 0,
+            load_finished: false,
+            status: SharedString::default(),
+            hint_visible: false,
+            hint_dismissed: false,
+            centre: None,
+            left_width: panels::LEFT_DEFAULT,
+            right_width: panels::RIGHT_DEFAULT,
+            picker_open: false,
+        };
+        if let StartState::Repository(path) = start {
+            view.enter_repository(path);
+        }
+        view.rebuild_status();
+        view
+    }
+
+    /// Switches to the repository frame in the loading state, forgetting everything of the
+    /// repository before: error, count, finished flag, hint and centre view.
+    fn enter_repository(&mut self, path: PathBuf) {
+        self.tab_title = tab_bar::folder_title(&path).into();
+        self.repository_label = path.display().to_string().into();
+        self.repository = Some(path);
+        self.error = None;
+        self.commits_loaded = 0;
+        self.load_finished = false;
+        self.hint_visible = false;
+        self.hint_dismissed = false;
+        self.centre = None;
+        self.rebuild_status();
+    }
+
+    fn rebuild_status(&mut self) {
+        let loading = !self.load_finished && self.error.is_none();
+        self.status =
+            status_bar::status_text(self.repository.is_some(), self.commits_loaded, loading).into();
+    }
+
+    /// The folder of the open repository, if any.
+    pub fn repository_path(&self) -> Option<&Path> {
+        self.repository.as_deref()
+    }
+
+    /// The title of the tab: the folder name, or "Welcome" with no repository.
+    pub fn tab_title(&self) -> &str {
+        &self.tab_title
+    }
+
+    /// The text the status bar shows about the commits: "Loading commits…", "N commits loaded…"
+    /// while loading, "N commits loaded" when the load is finished or stopped by an error, and
+    /// "No repository open" on the welcome screen.
+    pub fn status_text(&self) -> &str {
+        &self.status
+    }
+
+    /// The error shown in place of the centre content, if any.
+    pub fn error(&self) -> Option<&Error> {
+        self.error.as_ref()
+    }
+
+    /// How many commits the status bar says are loaded.
+    pub fn commits_loaded(&self) -> usize {
+        self.commits_loaded
+    }
+
+    /// Whether the load is finished.
+    pub fn load_finished(&self) -> bool {
+        self.load_finished
+    }
+
+    /// Whether the commit-graph hint is shown.
+    pub fn commit_graph_hint_visible(&self) -> bool {
+        self.hint_visible
+    }
+
+    /// The width of the left panel as the user set it (the default until a drag). It is drawn
+    /// narrower when the window is too small for it and the centre's minimum.
+    pub fn left_panel_width(&self) -> Pixels {
+        px(self.left_width)
+    }
+
+    /// The width of the right panel as the user set it; see [`MainView::left_panel_width`].
+    pub fn right_panel_width(&self) -> Pixels {
+        px(self.right_width)
+    }
+
+    /// Whether a view is in the centre slot.
+    pub fn has_centre(&self) -> bool {
+        self.centre.is_some()
+    }
+
+    /// Opens `path` as if the user had chosen it: switches to the repository frame in the loading
+    /// state (clearing the error, the count, the hint and the centre view of the repository
+    /// before) and emits [`OpenRequested`], which whoever starts the load listens for.
+    pub fn open_repository(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.enter_repository(path.clone());
+        cx.emit(OpenRequested(path));
+        cx.notify();
+    }
+
+    /// Shows `error` in place of the centre content. The status bar stops saying "loading".
+    pub fn show_error(&mut self, error: Error, cx: &mut Context<Self>) {
+        self.error = Some(error);
+        self.rebuild_status();
+        cx.notify();
+    }
+
+    /// Removes the error: the centre content shows again.
+    pub fn clear_error(&mut self, cx: &mut Context<Self>) {
+        if self.error.take().is_some() {
+            self.rebuild_status();
+            cx.notify();
+        }
+    }
+
+    /// Sets the number of commits the status bar says are loaded. Cheap to call for every batch:
+    /// it redraws only when the number changes.
+    pub fn set_commits_loaded(&mut self, count: usize, cx: &mut Context<Self>) {
+        if self.commits_loaded != count {
+            self.commits_loaded = count;
+            self.rebuild_status();
+            cx.notify();
+        }
+    }
+
+    /// Sets whether the load is finished (the status bar then drops its "loading" wording).
+    pub fn set_load_finished(&mut self, finished: bool, cx: &mut Context<Self>) {
+        if self.load_finished != finished {
+            self.load_finished = finished;
+            self.rebuild_status();
+            cx.notify();
+        }
+    }
+
+    /// Shows or hides the commit-graph hint. The user can close it too; after that it stays hidden
+    /// (a later `true` does nothing) until another repository is opened.
+    pub fn set_commit_graph_hint_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        let visible = visible && !self.hint_dismissed;
+        if self.hint_visible != visible {
+            self.hint_visible = visible;
+            cx.notify();
+        }
+    }
+
+    /// Goes back to the welcome screen, forgetting the repository.
+    pub fn show_welcome(&mut self, cx: &mut Context<Self>) {
+        self.repository = None;
+        self.tab_title = SharedString::new_static(WELCOME_TITLE);
+        self.repository_label = SharedString::new_static(NO_REPOSITORY);
+        self.error = None;
+        self.commits_loaded = 0;
+        self.load_finished = false;
+        self.hint_visible = false;
+        self.hint_dismissed = false;
+        self.centre = None;
+        self.rebuild_status();
+        cx.notify();
+    }
+
+    /// Puts `view` in the centre slot (the graph view). It is drawn at the size of the slot, and
+    /// hidden while an error is shown and on the welcome screen (it shows once there is a
+    /// repository and no error). [`MainView::open_repository`] empties the slot: set the
+    /// view of the new load again after it.
+    pub fn set_centre(&mut self, view: impl Into<AnyView>, cx: &mut Context<Self>) {
+        self.centre = Some(view.into());
+        cx.notify();
+    }
+
+    /// Empties the centre slot.
+    pub fn clear_centre(&mut self, cx: &mut Context<Self>) {
+        if self.centre.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Opens the system folder picker (one folder). A choice goes to
+    /// [`MainView::open_repository`]; cancelling, or the platform failing to show the dialog, does
+    /// nothing. While a picker is open another request is ignored.
+    fn choose_folder(&mut self, cx: &mut Context<Self>) {
+        if self.picker_open {
+            return;
+        }
+        self.picker_open = true;
+        let answer = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            // The outer error is a dropped sender, the inner one a platform failure, `None` the
+            // user cancelling: none of the three opens anything.
+            let chosen = match answer.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                Ok(Ok(None)) | Ok(Err(_)) | Err(_) => None,
+            };
+            this.update(cx, |this, cx| {
+                this.picker_open = false;
+                if let Some(path) = chosen {
+                    this.open_repository(path, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Resizes the panel being dragged so that its edge follows the pointer at `pointer_x`, in a
+    /// row with these `row` bounds.
+    fn drag_panel(
+        &mut self,
+        handle: PanelHandle,
+        pointer_x: Pixels,
+        row: Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let total = f32::from(row.size.width);
+        let (width, slot) = match handle {
+            PanelHandle::Left => (
+                panels::clamp_left(f32::from(pointer_x - row.left()), total, self.right_width),
+                &mut self.left_width,
+            ),
+            PanelHandle::Right => (
+                panels::clamp_right(f32::from(row.right() - pointer_x), total, self.left_width),
+                &mut self.right_width,
+            ),
+        };
+        if *slot != width {
+            *slot = width;
+            cx.notify();
+        }
+    }
+}
+
+/// The tab title with no repository.
+const WELCOME_TITLE: &str = "Welcome";
+/// The status bar's repository text with no repository.
+const NO_REPOSITORY: &str = "No repository";
+
 impl Render for MainView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The panels as drawn: the stored widths, cut when the window is too small for them.
+        let (left, right) = panels::fit_to_window(
+            self.left_width,
+            self.right_width,
+            f32::from(window.viewport_size().width),
+        );
+        let (left, right) = (px(left), px(right));
         for callback in self.on_frame.drain(..) {
             cx.defer(callback);
         }
+
+        let content = if let Some(error) = &self.error {
+            notices::error_view(
+                error,
+                cx.listener(|this, _, _window, cx| this.choose_folder(cx)),
+            )
+            .into_any_element()
+        } else if self.repository.is_none() {
+            welcome::welcome(cx.listener(|this, _, _window, cx| this.choose_folder(cx)))
+                .into_any_element()
+        } else if let Some(view) = &self.centre {
+            view.clone().into_any_element()
+        } else {
+            div().into_any_element()
+        };
+
+        let centre = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .when(self.hint_visible, |column| {
+                column.child(notices::commit_graph_hint(cx.listener(
+                    |this, _, _window, cx| {
+                        this.hint_dismissed = true;
+                        this.hint_visible = false;
+                        cx.notify();
+                    },
+                )))
+            })
+            .child(
+                div()
+                    .debug_selector(|| "centre-slot".into())
+                    .flex_1()
+                    .min_h_0()
+                    .bg(theme::centre())
+                    .child(content),
+            );
+
+        let main_row = div()
+            .relative()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .on_drag_move(
+                cx.listener(|this, event: &DragMoveEvent<PanelHandle>, _window, cx| {
+                    let handle = *event.drag(cx);
+                    this.drag_panel(handle, event.event.position.x, event.bounds, cx);
+                }),
+            )
+            .child(left_panel::left_panel(left))
+            .child(centre)
+            .child(right_panel::right_panel(right))
+            .child(panels::handle(
+                "left-panel-resize",
+                PanelHandle::Left,
+                Edge::Left(left),
+            ))
+            .child(panels::handle(
+                "right-panel-resize",
+                PanelHandle::Right,
+                Edge::Right(right),
+            ));
+
         div()
             .size_full()
             .flex()
-            .items_center()
-            .justify_center()
+            .flex_col()
             .bg(theme::background())
             .text_color(theme::text())
-            .text_size(px(32.))
-            .child(
-                div()
-                    .debug_selector(|| "product-name".into())
-                    .child(PRODUCT_NAME),
-            )
+            .text_size(px(13.))
+            .child(tab_bar::tab_bar(self.tab_title.clone()))
+            .child(toolbar::toolbar(if self.repository.is_some() {
+                self.tab_title.clone()
+            } else {
+                SharedString::new_static(NO_REPOSITORY)
+            }))
+            .child(main_row)
+            .child(status_bar::status_bar(
+                self.repository_label.clone(),
+                self.status.clone(),
+            ))
     }
 }
 
@@ -47,16 +447,16 @@ pub fn main_window_options(cx: &App) -> WindowOptions {
             title: Some(PRODUCT_NAME.into()),
             ..Default::default()
         }),
+        // The default panels and the centre's minimum width (960 px) fit with room to spare.
+        window_min_size: Some(size(px(1000.), px(600.))),
         ..Default::default()
     }
 }
 
-/// Opens the main window.
-pub fn open_main_window(cx: &mut App) -> WindowHandle<MainView> {
+/// Opens the main window showing `start`.
+pub fn open_main_window(start: StartState, cx: &mut App) -> WindowHandle<MainView> {
     cx.open_window(main_window_options(cx), |_window, cx| {
-        cx.new(|_| MainView {
-            on_frame: Vec::new(),
-        })
+        cx.new(|_| MainView::new(start))
     })
     .expect("the main window can be opened")
 }
@@ -83,4 +483,44 @@ pub fn on_first_frame_presented(
             cx.notify();
         })
         .expect("the window is open");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_folder_on_the_command_line_starts_at_the_welcome_screen() {
+        assert_eq!(StartState::from_command_line(None), StartState::Welcome);
+    }
+
+    #[test]
+    fn a_relative_folder_is_made_absolute_against_the_current_directory() {
+        let StartState::Repository(path) =
+            StartState::from_command_line(Some(PathBuf::from("some").join("folder")))
+        else {
+            panic!("expected a repository");
+        };
+        assert!(path.is_absolute(), "{path:?}");
+        assert!(path.ends_with(Path::new("some").join("folder")));
+        assert!(path.starts_with(std::env::current_dir().unwrap()));
+    }
+
+    #[test]
+    fn a_dot_becomes_a_folder_that_has_a_name() {
+        let StartState::Repository(path) = StartState::from_command_line(Some(".".into())) else {
+            panic!("expected a repository");
+        };
+        assert!(path.is_absolute());
+        assert!(path.file_name().is_some(), "{path:?}");
+    }
+
+    #[test]
+    fn an_absolute_folder_is_kept_as_it_is() {
+        let absolute = std::env::current_dir().unwrap().join("repo");
+        assert_eq!(
+            StartState::from_command_line(Some(absolute.clone())),
+            StartState::Repository(absolute)
+        );
+    }
 }
