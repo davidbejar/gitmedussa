@@ -1,0 +1,214 @@
+//! The strings of the panel, made when a commit is selected or its files arrive, never in
+//! `render`.
+
+use super::model::{Counts, Files};
+use crate::graph::CommitSummary;
+use gpui::SharedString;
+
+/// The strings of the top of the panel, from what the store knows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeaderText {
+    /// "Commit", "Merge commit" or "Stash".
+    pub kind: &'static str,
+    /// The first seven digits of the id.
+    pub short_id: SharedString,
+    /// The whole id.
+    pub full_id: SharedString,
+    /// "2 hours ago", as of the moment the commit was selected.
+    pub relative: SharedString,
+    /// "Monday, Nov 30, 2026 at 09:12", in the author's time zone.
+    pub long_date: SharedString,
+    /// Up to two capital letters.
+    pub initials: SharedString,
+    /// The avatar colour, `0xRRGGBB`.
+    pub avatar: u32,
+    /// "Parent" or "Parents".
+    pub parent_label: &'static str,
+}
+
+impl HeaderText {
+    /// The strings for `summary`, as they read at `now` (seconds since 1970).
+    pub fn new(summary: &CommitSummary, now: i64) -> HeaderText {
+        let _ = (summary, now);
+        HeaderText {
+            kind: "",
+            short_id: SharedString::default(),
+            full_id: SharedString::default(),
+            relative: SharedString::default(),
+            long_date: SharedString::default(),
+            initials: SharedString::default(),
+            avatar: 0,
+            parent_label: "",
+        }
+    }
+}
+
+/// The counts line: "3 added", "1 modified", "0 deleted" and, only when there is one, "2 renamed".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CountsText {
+    /// "N added".
+    pub added: SharedString,
+    /// "N modified" (a change of kind counts as modified).
+    pub modified: SharedString,
+    /// "N deleted".
+    pub deleted: SharedString,
+    /// "N renamed"; `None` when no file was renamed, as in the mockup.
+    pub renamed: Option<SharedString>,
+}
+
+/// The counts line for the files part. While the list is not here the numbers read as an
+/// ellipsis, not as zeros.
+pub fn counts_text(files: &Files) -> CountsText {
+    let _ = files;
+    CountsText {
+        added: SharedString::default(),
+        modified: SharedString::default(),
+        deleted: SharedString::default(),
+        renamed: None,
+    }
+}
+
+/// How many files the file list heading names: "12 files", "1 file"; empty before the list.
+pub fn files_heading(files: &Files) -> SharedString {
+    let _ = (files, Counts::Known);
+    SharedString::default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gitmedussa_core::{changed_files_from_output, FileListing, ObjectId};
+
+    fn summary(parents: usize, is_stash: bool) -> CommitSummary {
+        CommitSummary {
+            row: 0,
+            id: ObjectId::from_hex("0123456789abcdef0123456789abcdef01234567").unwrap(),
+            parents: (0..parents)
+                .map(|n| crate::graph::ParentLink {
+                    id: ObjectId::from_bytes([n as u8; 20]),
+                    row: None,
+                    subject: None,
+                })
+                .collect(),
+            author_name: "Maya Okafor".into(),
+            author_email: "maya.okafor@example.org".into(),
+            author_time: 1_700_000_000,
+            author_utc_offset_minutes: 330,
+            subject: "S".into(),
+            is_stash,
+            lane_color: 0,
+            scanned_rows: 1,
+        }
+    }
+
+    #[test]
+    fn the_header_strings_of_a_commit() {
+        let now = 1_700_000_000 + 2 * 3600 + 5;
+        let h = HeaderText::new(&summary(1, false), now);
+        assert_eq!(h.kind, "Commit");
+        assert_eq!(h.short_id, "0123456");
+        assert_eq!(h.full_id, "0123456789abcdef0123456789abcdef01234567");
+        assert_eq!(h.relative, "2 hours ago");
+        assert_eq!(h.long_date, "Wednesday, Nov 15, 2023 at 03:43");
+        assert_eq!(h.initials, "MO");
+        assert_eq!(h.parent_label, "Parent");
+        assert_eq!(
+            h.avatar,
+            crate::graph::text::avatar_color("maya.okafor@example.org")
+        );
+    }
+
+    #[test]
+    fn a_merge_and_a_stash_and_a_root_have_their_labels() {
+        assert_eq!(HeaderText::new(&summary(2, false), 0).kind, "Merge commit");
+        assert_eq!(
+            HeaderText::new(&summary(2, false), 0).parent_label,
+            "Parents"
+        );
+        assert_eq!(HeaderText::new(&summary(3, true), 0).kind, "Stash");
+        assert_eq!(HeaderText::new(&summary(0, false), 0).kind, "Commit");
+        assert_eq!(
+            HeaderText::new(&summary(0, false), 0).parent_label,
+            "Parent"
+        );
+    }
+
+    fn record(old: &str, new: &str, status: &str, path: &str) -> Vec<u8> {
+        format!(
+            ":{old} {new} {} {} {status}\0{path}\0",
+            "1".repeat(40),
+            "2".repeat(40)
+        )
+        .into_bytes()
+    }
+
+    fn files(counts: Counts) -> Files {
+        let mut raw = Vec::new();
+        raw.extend(record("000000", "100644", "A", "a1"));
+        raw.extend(record("000000", "100644", "A", "a2"));
+        raw.extend(record("100644", "100644", "M", "m"));
+        raw.extend(record("100644", "120000", "T", "t"));
+        raw.extend(record("100644", "000000", "D", "d"));
+        let listing = FileListing::new(changed_files_from_output(&raw, None).unwrap());
+        Files::Listed { listing, counts }
+    }
+
+    #[test]
+    fn the_counts_line_counts_each_status_and_hides_renames_when_there_are_none() {
+        let c = counts_text(&files(Counts::Pending));
+        assert_eq!(c.added, "2 added");
+        assert_eq!(
+            c.modified, "2 modified",
+            "a change of kind is a modification"
+        );
+        assert_eq!(c.deleted, "1 deleted");
+        assert_eq!(c.renamed, None);
+    }
+
+    #[test]
+    fn renames_get_their_own_count() {
+        let mut raw = record("100644", "100644", "R090", "x");
+        raw.truncate(raw.len() - 2);
+        raw.extend(b"\0old\0new\0");
+        let listing = FileListing::new(changed_files_from_output(&raw, None).unwrap());
+        let c = counts_text(&Files::Listed {
+            listing,
+            counts: Counts::Pending,
+        });
+        assert_eq!(c.renamed.as_deref(), Some("1 renamed"));
+    }
+
+    #[test]
+    fn before_the_list_arrives_the_numbers_are_ellipses_not_zeros() {
+        for files in [Files::Loading, Files::Failed("x".into())] {
+            let c = counts_text(&files);
+            assert_eq!(c.added, "\u{2026} added");
+            assert_eq!(c.modified, "\u{2026} modified");
+            assert_eq!(c.deleted, "\u{2026} deleted");
+            assert_eq!(c.renamed, None);
+        }
+    }
+
+    #[test]
+    fn the_files_heading_names_how_many() {
+        assert_eq!(files_heading(&Files::Loading), "");
+        assert_eq!(files_heading(&files(Counts::Pending)), "5 files");
+        let one = changed_files_from_output(&record("000000", "100644", "A", "a"), None).unwrap();
+        let listing = FileListing::new(one);
+        assert_eq!(
+            files_heading(&Files::Listed {
+                listing,
+                counts: Counts::Known
+            }),
+            "1 file"
+        );
+        let none = FileListing::new(changed_files_from_output(b"", None).unwrap());
+        assert_eq!(
+            files_heading(&Files::Listed {
+                listing: none,
+                counts: Counts::Known
+            }),
+            "No files"
+        );
+    }
+}

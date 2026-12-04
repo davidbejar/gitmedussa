@@ -10,7 +10,7 @@ mod scrollbar;
 mod scrollbar_view;
 mod session;
 mod summary;
-mod text;
+pub(crate) mod text;
 mod view;
 mod wiring;
 

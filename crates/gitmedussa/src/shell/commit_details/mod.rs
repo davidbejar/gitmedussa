@@ -16,6 +16,7 @@
 mod choices;
 pub mod format;
 pub mod model;
+pub mod text;
 
 use super::right_panel::idle_content;
 use crate::graph::CommitSummary;
