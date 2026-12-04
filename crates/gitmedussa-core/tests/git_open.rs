@@ -186,6 +186,9 @@ fn a_repository_config_cannot_undo_the_neutralised_settings() {
     let root = make_repo(&dir.path().join("repo"), 1);
     for (key, value) in [
         ("color.ui", "always"),
+        ("color.diff", "always"),
+        ("color.branch", "always"),
+        ("color.status", "always"),
         ("log.showSignature", "true"),
         ("log.mailmap", "true"),
         ("core.quotePath", "true"),
@@ -197,6 +200,9 @@ fn a_repository_config_cannot_undo_the_neutralised_settings() {
     let repo = engine().open(&root).unwrap();
     for (key, expected) in [
         ("color.ui", "false"),
+        ("color.diff", "false"),
+        ("color.branch", "false"),
+        ("color.status", "false"),
         ("log.showSignature", "false"),
         ("log.mailmap", "false"),
         ("core.quotePath", "false"),
@@ -206,6 +212,69 @@ fn a_repository_config_cannot_undo_the_neutralised_settings() {
         let out = repo.command().args(["config", "--get", key]).run().unwrap();
         assert_eq!(String::from_utf8(out).unwrap().trim(), expected, "{key}");
     }
+}
+
+#[test]
+fn no_colour_codes_even_when_the_repository_asks_for_them() {
+    // `color.ui` is only the default: `color.diff` (which `%C(auto)` and `log -p` follow) and
+    // `color.branch` override it, so each family is switched off.
+    let dir = TempDir::new("colour");
+    let root = make_repo(&dir.path().join("repo"), 1);
+    git(&root, ["config", "color.diff", "always"]);
+    git(&root, ["config", "color.branch", "always"]);
+    let repo = engine().open(&root).unwrap();
+    for args in [
+        &["log", "-1", "--format=%C(auto)%d %h"][..],
+        &["branch"][..],
+    ] {
+        let out = repo.command().args(args).run().unwrap();
+        assert!(
+            !out.contains(&0x1b),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out)
+        );
+    }
+}
+
+#[test]
+fn a_partial_clone_does_not_fetch_missing_objects() {
+    let dir = TempDir::new("partial");
+    let source = make_repo(&dir.path().join("source"), 0);
+    std::fs::write(source.join("file.txt"), "content").unwrap();
+    git(&source, ["add", "file.txt"]);
+    git(&source, ["commit", "-q", "-m", "file"]);
+    git(&source, ["config", "uploadpack.allowFilter", "true"]);
+    let source_path = source.to_string_lossy().replace('\\', "/");
+    let url = if source_path.starts_with('/') {
+        format!("file://{source_path}")
+    } else {
+        format!("file:///{source_path}")
+    };
+    git(
+        dir.path(),
+        [
+            "clone",
+            "-q",
+            "--no-checkout",
+            "--filter=blob:none",
+            &url,
+            "partial",
+        ],
+    );
+    let partial = dir.path().join("partial");
+
+    let repo = engine().open(&partial).unwrap();
+    let engine_read = repo
+        .command()
+        .args(["cat-file", "-p", "HEAD:file.txt"])
+        .run();
+    assert!(engine_read.is_err(), "the engine fetched: {engine_read:?}");
+
+    // Control: plain git fetches the missing blob from the promisor remote.
+    assert_eq!(
+        git(&partial, ["cat-file", "-p", "HEAD:file.txt"]),
+        "content"
+    );
 }
 
 #[test]

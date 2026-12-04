@@ -1,5 +1,4 @@
-//! gitMedussa core. It has no UI dependency: the Git engine (`git`), the shared types, and the
-//! commit graph.
+//! gitMedussa core. It has no UI dependency; the Git engine and the commit graph will live here.
 
 #![warn(missing_docs)]
 

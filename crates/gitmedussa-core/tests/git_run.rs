@@ -33,6 +33,11 @@ fn every_run_neutralises_config_before_the_callers_arguments() {
     for setting in [
         "core.quotePath=false",
         "color.ui=false",
+        "color.diff=false",
+        "color.branch=false",
+        "color.status=false",
+        "color.grep=false",
+        "color.showBranch=false",
         "log.showSignature=false",
         "log.mailmap=false",
         "i18n.logOutputEncoding=UTF-8",
@@ -190,7 +195,11 @@ fn dropping_a_stream_kills_and_reaps_git() {
         drop(stream);
     });
     wait_for_file(&heartbeat);
-    assert!(heartbeat_stops(&heartbeat), "git still runs after the drop");
+    assert!(
+        heartbeat_stops(&heartbeat),
+        "git still runs after the drop: {:?}",
+        std::fs::read(&heartbeat)
+    );
 }
 
 #[test]

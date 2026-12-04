@@ -101,14 +101,16 @@ pub fn within<T: Send + 'static>(
 }
 
 /// True when the number in a heartbeat file stops changing: the process that beats it is gone.
+/// Only two successful, equal reads count (on Windows a read can fail while the file is being
+/// written). The content may be empty: a kill can land between the truncate and the write.
 pub fn heartbeat_stops(file: &Path) -> bool {
-    let read = || std::fs::read_to_string(file).unwrap_or_default();
+    let read = || std::fs::read_to_string(file).ok();
     // Allow a moment for the kill to land, then the beat must stand still for 400 ms.
     for _ in 0..25 {
         std::thread::sleep(Duration::from_millis(200));
-        let a = read();
+        let first = read();
         std::thread::sleep(Duration::from_millis(400));
-        if read() == a {
+        if first.is_some() && read() == first {
             return true;
         }
     }
