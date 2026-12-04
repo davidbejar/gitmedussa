@@ -1,27 +1,94 @@
 //! [`LaneLayout`], the incremental lane layout. See the [module documentation](super).
 
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::ops::Range;
 
 use crate::commit::RowIndex;
-use crate::graph::{GraphLayout, RowWindow};
+use crate::graph::{ColorIndex, Edge, GraphLayout, RowWindow, MAX_LANE};
 use crate::oid::ObjectId;
 
 /// The incremental lane layout of the commit graph. See the [module documentation](super) for
 /// the lane rules and the memory and time figures.
-#[derive(Debug, Default)]
+///
+/// Internally a line lives in a *slot*; the lane drawn is the slot number, folded into the
+/// highest lane allowed ([`MAX_LANE`] unless set lower) when there are more slots than lanes.
+#[derive(Debug)]
 pub struct LaneLayout {
     rows: RowIndex,
+    max_width: u32,
+    max_lane: u16,
+    /// Which slots wait for which commit: the push side only (replay never sees ids).
+    waiting: Waiting,
+    /// The lane state after the last pushed row.
+    state: LaneState,
+    /// The encoded lane changes of every row, in order: the layout's persistent memory.
+    stream: Vec<u8>,
+    /// Scratch: the lane changes of the row being pushed or replayed.
+    ops: RowOps,
+    /// Scratch: the edges of the row being emitted.
+    edges: Vec<Edge>,
+    /// The replay cursor of `fill_window`: the lane state before row `replay_row`, whose lane
+    /// changes start at `replay_pos` in `stream`.
+    replay: LaneState,
+    replay_row: RowIndex,
+    replay_pos: usize,
+}
+
+impl Default for LaneLayout {
+    fn default() -> LaneLayout {
+        LaneLayout::new()
+    }
 }
 
 impl LaneLayout {
     /// An empty layout.
     pub fn new() -> LaneLayout {
-        LaneLayout::default()
+        LaneLayout {
+            rows: 0,
+            max_width: 0,
+            max_lane: MAX_LANE,
+            waiting: Waiting::default(),
+            state: LaneState::default(),
+            stream: Vec::new(),
+            ops: RowOps::default(),
+            edges: Vec::new(),
+            replay: LaneState::default(),
+            replay_row: 0,
+            replay_pos: 0,
+        }
+    }
+
+    /// Works out the lane changes of the next row from the ids: which slots end at the node,
+    /// where the node goes and where its parents' lines go.
+    fn plan_row(&mut self, id: ObjectId, parents: &[ObjectId]) {
+        let ops = &mut self.ops;
+        ops.clear();
+        // Every line waiting for this commit ends at its node; this happens before the parents
+        // are registered, so a commit that names itself as a parent does not swallow its line.
+        match self.waiting.take(id, &mut ops.ends) {
+            Some(node) => {
+                ops.node = node;
+                ops.node_waited = true;
+                ops.ends.retain(|&slot| slot != node);
+                ops.ends.sort_unstable();
+            }
+            // A branch tip: the leftmost free slot.
+            None => ops.node = self.state.leftmost_free(),
+        }
+        if let Some(&first) = parents.first() {
+            ops.continues = true;
+            self.waiting.add(first, ops.node, true);
+        }
     }
 }
 
 impl GraphLayout for LaneLayout {
-    fn push_commit(&mut self, _id: ObjectId, _parents: &[ObjectId]) -> RowIndex {
+    fn push_commit(&mut self, id: ObjectId, parents: &[ObjectId]) -> RowIndex {
+        self.plan_row(id, parents);
+        self.ops.encode(self.state.prev_node, &mut self.stream);
+        let (_, width) = apply(&mut self.state, &self.ops, self.max_lane, None);
+        self.max_width = self.max_width.max(width);
         self.rows += 1;
         self.rows - 1
     }
@@ -31,11 +98,380 @@ impl GraphLayout for LaneLayout {
     }
 
     fn max_width(&self) -> u32 {
-        0
+        self.max_width
     }
 
-    fn fill_window(&mut self, _range: Range<RowIndex>, out: &mut RowWindow) {
+    fn fill_window(&mut self, range: Range<RowIndex>, out: &mut RowWindow) {
         out.clear();
+        let end = range.end.min(self.rows);
+        let start = range.start;
+        if start >= end {
+            return;
+        }
+        if self.replay_row > start {
+            self.replay.reset();
+            self.replay_row = 0;
+            self.replay_pos = 0;
+        }
+        while self.replay_row < end {
+            self.ops
+                .decode(&self.stream, &mut self.replay_pos, self.replay.prev_node);
+            if self.replay_row < start {
+                apply(&mut self.replay, &self.ops, self.max_lane, None);
+            } else {
+                self.edges.clear();
+                let (color, _) = apply(
+                    &mut self.replay,
+                    &self.ops,
+                    self.max_lane,
+                    Some(&mut self.edges),
+                );
+                out.push_row(
+                    fold(self.ops.node, self.max_lane),
+                    color,
+                    !self.ops.extras.is_empty(),
+                    &self.edges,
+                );
+            }
+            self.replay_row += 1;
+        }
+    }
+}
+
+/// The lane drawn for a slot: slots past the highest lane fold into it.
+fn fold(slot: u32, max_lane: u16) -> u16 {
+    slot.min(u32::from(max_lane)) as u16
+}
+
+/// Applies one row's lane changes to `state`, and appends the row's edges to `emit` when given.
+/// Returns the node's colour and the row's width in lanes.
+///
+/// This is the only code that changes lane state, for both `push_commit` and the replay of
+/// `fill_window`, so a replayed row is the row that was pushed. It reads nothing but `state` and
+/// `ops`; everything it reads is in a checkpoint.
+fn apply(
+    state: &mut LaneState,
+    ops: &RowOps,
+    max_lane: u16,
+    mut emit: Option<&mut Vec<Edge>>,
+) -> (ColorIndex, u32) {
+    let node = ops.node;
+    let lane = |slot: u32| fold(slot, max_lane);
+    let width_before = state.len();
+    if let Some(edges) = emit.as_deref_mut() {
+        for slot in 0..width_before {
+            if !state.is_free(slot)
+                && !(ops.node_waited && slot == node)
+                && !ops.ends.contains(&slot)
+            {
+                let color = state.color(slot);
+                edges.push(Edge::through(lane(slot), lane(slot), color));
+            }
+        }
+        if ops.node_waited {
+            edges.push(Edge::to_node(lane(node), lane(node), state.color(node)));
+        }
+        for &slot in &ops.ends {
+            edges.push(Edge::to_node(lane(slot), lane(node), state.color(slot)));
+        }
+    }
+    let color = if ops.node_waited {
+        state.color(node)
+    } else {
+        0
+    };
+    if ops.node_waited {
+        state.release(node);
+    }
+    for &slot in &ops.ends {
+        state.release(slot);
+    }
+    if ops.continues {
+        state.occupy(node, color);
+        if let Some(edges) = emit {
+            edges.push(Edge::from_node(lane(node), lane(node), color));
+        }
+    }
+    state.trim();
+    state.prev_node = node;
+    let width = width_before.max(state.len()).max(node + 1);
+    (color, width.min(u32::from(max_lane) + 1))
+}
+
+/// Set on the colour byte of a free slot; the low bits keep the colour of its last line.
+const FREE: u8 = 0x80;
+/// The colour byte of a slot that never had a line (free, and no colour matches it).
+const NEVER: u8 = 0xFF;
+
+/// The lane state between two rows: one colour byte per slot up to the highest occupied one.
+/// Everything [`apply`] reads, so it is what a checkpoint stores.
+#[derive(Clone, Debug, Default)]
+struct LaneState {
+    /// Per slot: the colour of its line, or `FREE` plus the colour of its last line.
+    colors: Vec<u8>,
+    /// One bit per slot below `colors.len()`, set when the slot is free.
+    free: Vec<u64>,
+    /// The node slot of the last row (the next row's node is encoded relative to it).
+    prev_node: u32,
+}
+
+impl LaneState {
+    fn reset(&mut self) {
+        self.colors.clear();
+        self.free.clear();
+        self.prev_node = 0;
+    }
+
+    /// Slots up to the highest occupied one, plus one.
+    fn len(&self) -> u32 {
+        self.colors.len() as u32
+    }
+
+    fn is_free(&self, slot: u32) -> bool {
+        self.colors
+            .get(slot as usize)
+            .is_none_or(|&c| c & FREE != 0)
+    }
+
+    fn color(&self, slot: u32) -> ColorIndex {
+        self.colors[slot as usize] & !FREE
+    }
+
+    fn set_free_bit(&mut self, slot: u32, free: bool) {
+        let (word, bit) = ((slot / 64) as usize, slot % 64);
+        if word >= self.free.len() {
+            self.free.resize(word + 1, 0);
+        }
+        if free {
+            self.free[word] |= 1 << bit;
+        } else {
+            self.free[word] &= !(1 << bit);
+        }
+    }
+
+    fn occupy(&mut self, slot: u32, color: ColorIndex) {
+        while self.len() <= slot {
+            let new = self.len();
+            self.colors.push(NEVER);
+            self.set_free_bit(new, true);
+        }
+        self.colors[slot as usize] = color;
+        self.set_free_bit(slot, false);
+    }
+
+    fn release(&mut self, slot: u32) {
+        self.colors[slot as usize] |= FREE;
+        self.set_free_bit(slot, true);
+    }
+
+    /// Drops the free slots above the highest occupied one.
+    fn trim(&mut self) {
+        while self.colors.last().is_some_and(|&c| c & FREE != 0) {
+            let last = self.len() - 1;
+            self.set_free_bit(last, false);
+            self.colors.pop();
+        }
+        self.free.truncate(self.colors.len().div_ceil(64));
+    }
+
+    /// The leftmost free slot (the first one past the end when none is free).
+    fn leftmost_free(&self) -> u32 {
+        self.free
+            .iter()
+            .position(|&w| w != 0)
+            .map_or(self.len(), |word| {
+                word as u32 * 64 + self.free[word].trailing_zeros()
+            })
+    }
+}
+
+/// The lane changes one row makes: the per-row input that replay needs (no ids).
+#[derive(Clone, Debug, Default)]
+struct RowOps {
+    /// The node's slot.
+    node: u32,
+    /// True when a line waited in the node's slot (it ends at the node).
+    node_waited: bool,
+    /// True when the first parent's line starts at the node, in its slot.
+    continues: bool,
+    /// The other slots whose lines end at the node, ascending.
+    ends: Vec<u32>,
+    /// The slots of the lines to the second and later parents, in parent order.
+    extras: Vec<u32>,
+}
+
+impl RowOps {
+    fn clear(&mut self) {
+        self.node = 0;
+        self.node_waited = false;
+        self.continues = false;
+        self.ends.clear();
+        self.extras.clear();
+    }
+
+    /// Appends the row to `out`: a flag byte, then varints. A row in the same slot as the row
+    /// above with one line in and one out (most rows) is the flag byte alone.
+    ///
+    /// Flag bits: 0 the node waited; 1 the first parent continues; 2-3 the number of other ends
+    /// (3: a count follows); 4-5 the number of extra parents (3: a count follows); 6 the node is
+    /// in the previous node's slot (else its offset follows).
+    fn encode(&self, prev_node: u32, out: &mut Vec<u8>) {
+        let same = self.node == prev_node;
+        let flags = u8::from(self.node_waited)
+            | u8::from(self.continues) << 1
+            | (self.ends.len().min(3) as u8) << 2
+            | (self.extras.len().min(3) as u8) << 4
+            | u8::from(same) << 6;
+        out.push(flags);
+        if !same {
+            put_varint(out, zigzag(self.node, prev_node));
+        }
+        for list in [&self.ends, &self.extras] {
+            if list.len() >= 3 {
+                put_varint(out, list.len() as u64);
+            }
+            for &slot in list {
+                put_varint(out, zigzag(slot, self.node));
+            }
+        }
+    }
+
+    /// Reads one row written by [`RowOps::encode`] at `pos`, and moves `pos` past it.
+    fn decode(&mut self, stream: &[u8], pos: &mut usize, prev_node: u32) {
+        self.clear();
+        let flags = stream[*pos];
+        *pos += 1;
+        self.node_waited = flags & 1 != 0;
+        self.continues = flags & 2 != 0;
+        self.node = if flags & 64 != 0 {
+            prev_node
+        } else {
+            unzigzag(get_varint(stream, pos), prev_node)
+        };
+        let node = self.node;
+        for (list, count) in [
+            (&mut self.ends, (flags >> 2) & 3),
+            (&mut self.extras, (flags >> 4) & 3),
+        ] {
+            let count = if count == 3 {
+                get_varint(stream, pos)
+            } else {
+                u64::from(count)
+            };
+            for _ in 0..count {
+                list.push(unzigzag(get_varint(stream, pos), node));
+            }
+        }
+    }
+}
+
+/// `slot - base` as a zigzag number (small offsets either way are small numbers).
+fn zigzag(slot: u32, base: u32) -> u64 {
+    let d = i64::from(slot) - i64::from(base);
+    ((d << 1) ^ (d >> 63)) as u64
+}
+
+fn unzigzag(z: u64, base: u32) -> u32 {
+    let d = (z >> 1) as i64 ^ -((z & 1) as i64);
+    (i64::from(base) + d) as u32
+}
+
+fn put_varint(out: &mut Vec<u8>, mut v: u64) {
+    while v >= 0x80 {
+        out.push(v as u8 | 0x80);
+        v >>= 7;
+    }
+    out.push(v as u8);
+}
+
+fn get_varint(stream: &[u8], pos: &mut usize) -> u64 {
+    let mut v = 0u64;
+    let mut shift = 0;
+    loop {
+        let b = stream[*pos];
+        *pos += 1;
+        v |= u64::from(b & 0x7f) << shift;
+        if b & 0x80 == 0 {
+            return v;
+        }
+        shift += 7;
+    }
+}
+
+/// The push side's index from a parent id to the slots whose lines wait for it.
+#[derive(Debug, Default)]
+struct Waiting {
+    /// The first slot waiting for each id.
+    heads: HashMap<IdKey, u32, BuildHasherDefault<IdHasher>>,
+    /// Per slot: the next slot waiting for the same id, or `NO_SLOT`.
+    next: Vec<u32>,
+    /// Per slot: true when its line came from a child's first parent (its branch continues).
+    first_parent: Vec<bool>,
+}
+
+const NO_SLOT: u32 = u32::MAX;
+
+impl Waiting {
+    /// Registers that the line in `slot` waits for `id`.
+    fn add(&mut self, id: ObjectId, slot: u32, first_parent: bool) {
+        let i = slot as usize;
+        if self.next.len() <= i {
+            self.next.resize(i + 1, NO_SLOT);
+            self.first_parent.resize(i + 1, false);
+        }
+        self.first_parent[i] = first_parent;
+        self.next[i] = self.heads.insert(IdKey(id), slot).unwrap_or(NO_SLOT);
+    }
+
+    /// Removes every slot waiting for `id` into `slots`, and returns the one the node takes: the
+    /// leftmost that came from a first parent, else the leftmost.
+    fn take(&mut self, id: ObjectId, slots: &mut Vec<u32>) -> Option<u32> {
+        let mut slot = self.heads.remove(&IdKey(id))?;
+        let mut best: Option<(bool, u32)> = None;
+        while slot != NO_SLOT {
+            slots.push(slot);
+            let key = (!self.first_parent[slot as usize], slot);
+            if best.is_none_or(|b| key < b) {
+                best = Some(key);
+            }
+            slot = self.next[slot as usize];
+        }
+        best.map(|(_, slot)| slot)
+    }
+}
+
+/// An object id as a hash key, hashed by its first eight bytes (an object id is already a
+/// uniform hash, so nothing more is needed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct IdKey(ObjectId);
+
+impl Hash for IdKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let bytes = self.0.as_bytes();
+        let mut word = [0u8; 8];
+        word.copy_from_slice(&bytes[..8]);
+        state.write_u64(u64::from_le_bytes(word));
+    }
+}
+
+/// Mixes the one `u64` an [`IdKey`] writes (a multiply spreads ids that differ in few bits).
+#[derive(Debug, Default)]
+struct IdHasher(u64);
+
+impl Hasher for IdHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+
+    fn write_u64(&mut self, n: u64) {
+        let x = (self.0 ^ n).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        self.0 = x ^ (x >> 29);
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
     }
 }
 
@@ -165,7 +601,7 @@ pub(crate) mod tests {
         assert_eq!(window.len(), 2);
         layout.fill_window(5..9, &mut window);
         assert!(window.is_empty());
-        layout.fill_window(4..2, &mut window);
+        layout.fill_window(Range { start: 4, end: 2 }, &mut window);
         assert!(window.is_empty());
         layout.fill_window(1..4, &mut window);
         let rendered: Vec<String> = window.iter().map(|r| render(&r)).collect();
