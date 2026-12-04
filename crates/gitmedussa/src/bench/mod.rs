@@ -33,9 +33,6 @@ pub const EXIT_NO_FRAME: i32 = 3;
 /// Exit code when the result file could not be written.
 pub const EXIT_CANNOT_WRITE: i32 = 4;
 
-/// Exit code when a scenario is not available yet.
-pub const EXIT_NOT_AVAILABLE: i32 = 5;
-
 /// Exit code when the repository of a run could not be loaded, or the window did not show it.
 pub const EXIT_LOAD_FAILED: i32 = 6;
 
@@ -48,12 +45,11 @@ pub fn real_exit() -> Exit {
     Rc::new(|code| std::process::exit(code))
 }
 
-/// Whether a bench run on a repository (`--repo`) can be done. False until the graph view can open
-/// a repository: until then the command-line parser refuses a repository run, because a "repository"
-/// run on the empty welcome window would carry a dataset name and pass or fail a gate on nothing.
-/// FOLLOW-UP: the package that wires the view in replaces the slots in `repo.rs`, makes `idle` open
-/// the repository when `--repo` is given, and sets this to true.
-pub const REPO_SCENARIOS_READY: bool = false;
+/// Whether a bench run on a repository (`--repo`) can be done: the repository scenarios open the
+/// repository like a folder on the command line, and a run whose load fails or whose window does
+/// not show it ends with a non-ok status (`repo.rs`). Kept as a switch: with it false the
+/// command-line parser refuses a repository run again.
+pub const REPO_SCENARIOS_READY: bool = true;
 
 /// Whether a scenario takes a repository.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,8 +90,6 @@ pub struct Run {
     pub seconds: Option<u64>,
     pub launch_epoch_ms: Option<u64>,
     /// The repository folder. Never written to a result: a result names the dataset instead.
-    // FOLLOW-UP: read by the repository scenarios; remove this allow when they land.
-    #[allow(dead_code)]
     pub repo: Option<PathBuf>,
     /// The name of the dataset the scenario runs on, written to every result of the run.
     pub dataset: Option<String>,
@@ -189,25 +183,6 @@ impl Run {
             }
         }
     }
-}
-
-/// The result of a scenario that cannot run yet.
-fn unavailable_report(run: &Run) -> Report {
-    run.report("unavailable", None).with(
-        "error",
-        format!(
-            "the {} scenario is not available until the graph view lands",
-            run.scenario
-        ),
-    )
-}
-
-/// Writes the "unavailable" result and ends the process with [`EXIT_NOT_AVAILABLE`].
-pub fn refuse_unavailable(run: &Run, _cx: &mut App) {
-    if let Err(error) = run.write(&unavailable_report(run)) {
-        eprintln!("gitmedussa: cannot write {}: {error}", run.out.display());
-    }
-    std::process::exit(EXIT_NOT_AVAILABLE);
 }
 
 /// Milliseconds since the Unix epoch on the wall clock.
@@ -406,31 +381,10 @@ mod tests {
             !json.contains("tester") && !json.contains("stash"),
             "{json}"
         );
-        let json = unavailable_report(&run).to_json();
-        assert!(
-            !json.contains("tester") && !json.contains("stash"),
-            "{json}"
-        );
     }
 
     #[test]
-    fn an_unavailable_scenario_writes_a_result_that_says_so_and_names_the_dataset() {
-        let run = Run {
-            scenario: "first-rows",
-            repo: Some(PathBuf::from("some/folder")),
-            dataset: Some("synthetic-100k".to_owned()),
-            ..run()
-        };
-        let json = unavailable_report(&run).to_json();
-        assert_eq!(test_support::field(&json, "status"), "\"unavailable\"");
-        assert_eq!(test_support::field(&json, "scenario"), "\"first-rows\"");
-        assert_eq!(test_support::field(&json, "dataset"), "\"synthetic-100k\"");
-        assert!(test_support::field(&json, "error").contains("graph view"));
-        assert_eq!(EXIT_NOT_AVAILABLE, 5);
-    }
-
-    #[test]
-    fn the_table_holds_the_welcome_scenarios_and_the_repository_slots() {
+    fn the_table_holds_the_welcome_scenarios_and_the_repository_scenarios() {
         let names: Vec<&str> = SCENARIOS.iter().map(|s| s.name).collect();
         assert_eq!(names, ["startup", "idle", "first-rows", "scroll"]);
         let uses: Vec<RepoUse> = SCENARIOS.iter().map(|s| s.repo).collect();

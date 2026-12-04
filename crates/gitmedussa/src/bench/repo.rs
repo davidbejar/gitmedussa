@@ -239,16 +239,16 @@ fn gateway(
 
     // The first presented frame.
     {
-        let (progress, exit) = (progress.clone(), exit.clone());
+        let progress = progress.clone();
         let (rows_done, load_done) = (rows_done.clone(), load_done.clone());
         when_first_frame_presented(run.clone(), window, cx, move |run, first_frame, cx| {
             progress.borrow_mut().first_frame = Some(first_frame);
-            try_ready(run, window, &progress, &exit, (&rows_done, &load_done), cx);
+            try_ready(run, window, &progress, (&rows_done, &load_done), cx);
         });
     }
     // The first frame with commit rows.
     {
-        let (progress, exit, run) = (progress.clone(), exit.clone(), run.clone());
+        let (progress, run) = (progress.clone(), run.clone());
         let (rows_done, load_done) = (rows_done.clone(), load_done.clone());
         graph.update(cx, |graph, cx| {
             graph.on_first_rows_presented(cx, move |cx| {
@@ -261,7 +261,7 @@ fn gateway(
                     .map(|launch| now_epoch_ms - launch as f64);
                 progress.borrow_mut().first_rows =
                     Some((since_main.as_secs_f64() * 1000.0, since_launch));
-                try_ready(&run, window, &progress, &exit, (&rows_done, &load_done), cx);
+                try_ready(&run, window, &progress, (&rows_done, &load_done), cx);
             });
         });
     }
@@ -284,11 +284,11 @@ fn gateway(
                     progress.borrow_mut().load_finished_ms =
                         Some(since_main.as_secs_f64() * 1000.0);
                     held.borrow_mut().take();
-                    let (run, progress, exit) = (run.clone(), progress.clone(), exit.clone());
+                    let (run, progress) = (run.clone(), progress.clone());
                     let (rows_done, load_done) = (rows_done.clone(), load_done.clone());
                     // Not inside the view's own update: the window may be drawing.
                     cx.defer(move |cx| {
-                        try_ready(&run, window, &progress, &exit, (&rows_done, &load_done), cx)
+                        try_ready(&run, window, &progress, (&rows_done, &load_done), cx)
                     });
                 }
                 LoadState::Failed(failure) => {
@@ -319,7 +319,6 @@ fn try_ready(
     run: &Run,
     window: WindowHandle<MainView>,
     progress: &Rc<RefCell<Progress>>,
-    exit: &Exit,
     flags: (&Rc<Cell<bool>>, &Rc<Cell<bool>>),
     cx: &mut App,
 ) {
@@ -348,7 +347,6 @@ fn try_ready(
         (ready, then)
     };
     let (ready, then) = ready;
-    let _ = exit;
     if let Some(then) = then {
         then(ready, cx);
     }
@@ -525,6 +523,7 @@ fn end_scroll(driver: &Rc<RefCell<Driver>>, cx: &mut App) {
     let d = driver.borrow();
     let report = ready_report(&d.ready)
         .with("scroll_seconds", d.seconds)
+        .with("scroll_frames", d.log.len() as u64)
         .with("frames_dropped", d.log.dropped())
         .with("frame_ms", d.log.to_ms());
     finish_ok(&d.ready, report, &d.exit, cx);
