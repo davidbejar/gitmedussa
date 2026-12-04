@@ -123,7 +123,7 @@ impl DiffSubcommand {
 }
 
 /// Placed right after a diff subcommand; see [`DiffSubcommand`].
-const DIFF_SAFE_ARGS: [&str; 2] = ["--no-ext-diff", "--no-textconv"];
+const DIFF_SAFE_ARGS: [&str; 3] = ["--no-ext-diff", "--no-textconv", "--submodule=short"];
 
 /// Windows: start `git` without a console window (`CREATE_NO_WINDOW`), so none flashes up.
 #[cfg(windows)]

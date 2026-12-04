@@ -203,6 +203,7 @@ fn the_safe_options_come_right_after_the_subcommand() {
                 subcommand_name(sub),
                 "--no-ext-diff",
                 "--no-textconv",
+                "--submodule=short",
                 "HEAD"
             ],
             "{args:?}"
@@ -225,4 +226,127 @@ fn diff_command_keeps_the_rest_of_the_safe_setup() {
         .run()
         .unwrap();
     assert!(!out.contains(&0x1b), "no colour codes");
+}
+
+/// A superproject whose only change between two commits is a new commit inside a submodule. With
+/// `diff.submodule=diff` Git shows that change by running a child `git diff` inside the
+/// submodule, which reads the *submodule's* config (`.git/modules/sub/config`): there, `diff.external`
+/// names the trap program. The child does not inherit `--no-ext-diff`.
+struct SubmoduleTrap {
+    _dir: TempDir,
+    root: PathBuf,
+    marker: PathBuf,
+    first: String,
+    second: String,
+}
+
+fn submodule_trap() -> SubmoduleTrap {
+    let dir = TempDir::new("diff-submodule-trap");
+    let inner = dir.path().join("inner");
+    std::fs::create_dir_all(&inner).unwrap();
+    git(&inner, ["init", "-q"]);
+    std::fs::write(inner.join("x.txt"), "old inner\n").unwrap();
+    git(&inner, ["add", "."]);
+    git(&inner, ["commit", "-q", "-m", "inner one"]);
+
+    let root = dir.path().join("super");
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, ["init", "-q"]);
+    let inner_url = inner.to_string_lossy().replace('\\', "/");
+    git(
+        &root,
+        [
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            inner_url.as_str(),
+            "sub",
+        ],
+    );
+    git(&root, ["commit", "-q", "-m", "super one"]);
+    let first = git(&root, ["rev-parse", "HEAD"]);
+
+    let sub = root.join("sub");
+    std::fs::write(sub.join("x.txt"), "new inner\n").unwrap();
+    git(&sub, ["commit", "-q", "-am", "inner two"]);
+    git(&root, ["add", "sub"]);
+    git(&root, ["commit", "-q", "-m", "super two"]);
+    let second = git(&root, ["rev-parse", "HEAD"]);
+
+    let program = install_fake_git(&dir.path().join("trap"), "marker");
+    let marker = dir.path().join("trap").join("marker");
+    let program = program.to_string_lossy().replace('\\', "/");
+    git(&root, ["config", "diff.submodule", "diff"]);
+    // Written to the submodule's own config, not the superproject's.
+    git(&sub, ["config", "diff.external", &program]);
+    SubmoduleTrap {
+        _dir: dir,
+        root,
+        marker,
+        first,
+        second,
+    }
+}
+
+fn submodule_arguments(sub: DiffSubcommand, t: &SubmoduleTrap) -> Vec<String> {
+    let (a, b) = (t.first.clone(), t.second.clone());
+    match sub {
+        DiffSubcommand::Diff => vec![a, b],
+        DiffSubcommand::DiffTree => vec!["-p".into(), a, b],
+        DiffSubcommand::Show => vec![b],
+        DiffSubcommand::Log => vec!["-p".into(), "-1".into(), b],
+        other => panic!("not part of this test: {other:?}"),
+    }
+}
+
+const SUBMODULE_RUNS: [DiffSubcommand; 4] = [
+    DiffSubcommand::Diff,
+    DiffSubcommand::DiffTree,
+    DiffSubcommand::Show,
+    DiffSubcommand::Log,
+];
+
+#[test]
+fn the_submodule_trap_is_armed_the_plain_builder_runs_the_submodules_external_diff() {
+    let t = submodule_trap();
+    let repo = repository(&t.root);
+    for sub in [
+        DiffSubcommand::Diff,
+        DiffSubcommand::Show,
+        DiffSubcommand::Log,
+    ] {
+        let _ = std::fs::remove_file(&t.marker);
+        repo.command()
+            .arg(subcommand_name(sub))
+            .args(submodule_arguments(sub, &t))
+            .arg("--no-ext-diff") // what the builder used to add: not enough for a submodule
+            .arg("--no-textconv")
+            .run()
+            .unwrap();
+        assert!(
+            t.marker.exists(),
+            "{}: the submodule's diff.external did not run, so this test proves nothing",
+            subcommand_name(sub)
+        );
+    }
+}
+
+#[test]
+fn diff_command_never_lets_a_submodule_run_its_external_diff() {
+    let t = submodule_trap();
+    let repo = repository(&t.root);
+    for sub in SUBMODULE_RUNS {
+        let _ = std::fs::remove_file(&t.marker);
+        repo.diff_command(sub)
+            .args(submodule_arguments(sub, &t))
+            .run()
+            .unwrap();
+        assert!(
+            !t.marker.exists(),
+            "{}: a submodule's external diff ran",
+            subcommand_name(sub)
+        );
+    }
 }
