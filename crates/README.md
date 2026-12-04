@@ -10,8 +10,13 @@ frozen reference code outside the workspace.
   version) and the small shared types the iteration 1 packages pass between each other (see
   "Shared types" below).
 - `gitmedussa` is the application. It builds the `gitmedussa` program with GPUI and depends on the
-  core crate. For now it opens one window, with the native title bar, that shows the product name.
-  Closing the last window quits the application on both systems.
+  core crate. It opens one window, with the native title bar, that draws the Main mockup: tab bar,
+  toolbar, a left and a right panel you can drag wider or narrower, a centre slot, and a status
+  bar. A part that does not work yet is drawn dimmed. With no repository the centre shows the
+  welcome screen (product name and an "Open repository" button that opens the system folder
+  picker); errors and the commit-graph hint are shown in the centre too. The window shell lives
+  in `crates/gitmedussa/src/shell/`; the view other packages plug into is `MainView` (see its
+  rustdoc). Closing the last window quits the application on both systems.
 
 ## Shared types
 
@@ -74,6 +79,10 @@ The program takes these arguments; anything else is an error on stderr with exit
 window. The bench modes are what `tools/bench/bench-mac.sh` runs; the definitions of the figures
 are in [docs/benchmarks/README.md](../docs/benchmarks/README.md).
 
+- `gitmedussa <folder>` opens the window already showing that folder (a relative folder is made
+  absolute first; it is not checked here: whether it is a Git repository is for the loader to
+  say). With no argument the window opens at the welcome screen. The folder cannot be combined
+  with other arguments.
 - `--version` prints `gitMedussa <version>` and exits 0 without a window.
 - `--bench startup --out <file> [--launch-epoch-ms <n>]` opens the main window and, when the first
   frame has been presented, writes a JSON result to `<file>` and exits 0.
