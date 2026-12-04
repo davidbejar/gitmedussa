@@ -20,6 +20,14 @@ pub enum Context {
     Lines(u32),
     /// The whole file as one hunk.
     WholeFile,
+    /// Every line of the file, with the hunk headers of the default 3-line context
+    /// ([`DEFAULT_CONTEXT_LINES`]) kept where those hunks begin and the gaps between them
+    /// filled with context rows. The rows are, in order: the context lines before a hunk, its
+    /// header, the hunk, and after the last hunk the rest of the file. This is the "Whole file"
+    /// view of the design mockup; the view should use it. Unlike [`Context::WholeFile`] (the
+    /// whole file as a single hunk with a single header) the headers still say where the changes
+    /// are. A file without changes has no header and is all context.
+    WholeFileWithHeaders,
 }
 
 /// Options of a diff.
@@ -264,6 +272,15 @@ pub struct FileDiff {
     unified_rows: u32,
     split_rows: u32,
     stats: DiffStats,
+    ignore_whitespace: bool,
+}
+
+/// The hunks and the row table of one layout of a diff.
+struct Layout {
+    hunks: Vec<Hunk>,
+    segments: Vec<Segment>,
+    unified_rows: u32,
+    split_rows: u32,
 }
 
 impl FileDiff {
@@ -292,11 +309,7 @@ impl FileDiff {
             _ => FileStatus::Modified,
         };
         Ok(FileDiff::assemble(
-            status,
-            old_index,
-            new_index,
-            blocks,
-            options.context,
+            status, old_index, new_index, blocks, options,
         ))
     }
 
@@ -310,136 +323,47 @@ impl FileDiff {
         old: LineIndex,
         new: LineIndex,
         blocks: Vec<ChangeBlock>,
-        context: Context,
+        options: DiffOptions,
     ) -> FileDiff {
-        let (old_total, new_total) = (old.line_count(), new.line_count());
         let stats = DiffStats {
             removed: blocks.iter().map(|b| b.old.len() as u32).sum(),
             added: blocks.iter().map(|b| b.new.len() as u32).sum(),
         };
-
-        // Group the blocks into hunks: Git starts a new hunk when more than twice the context
-        // lies between two changes.
-        let mut groups: Vec<Range<usize>> = Vec::new();
-        match context {
-            Context::WholeFile => {
-                if old_total > 0 || new_total > 0 {
-                    groups.push(0..blocks.len());
-                }
-            }
-            Context::Lines(lines) => {
-                let mut start = 0;
-                for i in 1..blocks.len() {
-                    let gap = blocks[i].old.start - blocks[i - 1].old.end;
-                    if u64::from(gap) > 2 * u64::from(lines) {
-                        groups.push(start..i);
-                        start = i;
-                    }
-                }
-                if !blocks.is_empty() {
-                    groups.push(start..blocks.len());
-                }
-            }
-        }
-        let cap = match context {
-            Context::WholeFile => u32::MAX,
-            Context::Lines(lines) => lines,
-        };
-
-        let mut hunks = Vec::with_capacity(groups.len());
-        let mut segments = Vec::with_capacity(blocks.len() * 2 + groups.len() * 2);
-        let (mut unified, mut split) = (0u32, 0u32);
-        let mut push = |segments: &mut Vec<Segment>, kind, old, new, old_len, new_len| {
-            segments.push(Segment {
-                kind,
-                old,
-                new,
-                old_len,
-                new_len,
-                unified,
-                split,
-            });
-            let (u, s) = match kind {
-                Kind::Header => (1, 1),
-                Kind::Context => (old_len, old_len),
-                Kind::Change => (old_len + new_len, old_len.max(new_len)),
-            };
-            unified += u;
-            split += s;
-        };
-
-        for (index, group) in groups.into_iter().enumerate() {
-            let group_blocks = &blocks[group.clone()];
-            let (before, after) = match (group_blocks.first(), group_blocks.last()) {
-                (Some(first), Some(last)) => (
-                    first.old.start.min(cap),
-                    (old_total - last.old.end).min(cap),
-                ),
-                // Whole file, nothing changed: all context.
-                _ => (0, old_total),
-            };
-            let (old_from, new_from) = match group_blocks.first() {
-                Some(first) => (first.old.start - before, first.new.start - before),
-                None => (0, 0),
-            };
-            let (old_to, new_to) = match group_blocks.last() {
-                Some(last) => (last.old.end + after, last.new.end + after),
-                None => (old_total, new_total),
-            };
-            let header = HunkHeader {
-                old_start: if old_to == old_from {
-                    old_from
-                } else {
-                    old_from + 1
-                },
-                old_count: old_to - old_from,
-                new_start: if new_to == new_from {
-                    new_from
-                } else {
-                    new_from + 1
-                },
-                new_count: new_to - new_from,
-            };
-            hunks.push(Hunk {
-                header,
-                old: old_from..old_to,
-                new: new_from..new_to,
-                blocks: group.start as u32..group.end as u32,
-            });
-            push(&mut segments, Kind::Header, index as u32, 0, 0, 0);
-            let (mut old_at, mut new_at) = (old_from, new_from);
-            for block in group_blocks {
-                if block.old.start > old_at {
-                    let len = block.old.start - old_at;
-                    push(&mut segments, Kind::Context, old_at, new_at, len, len);
-                }
-                push(
-                    &mut segments,
-                    Kind::Change,
-                    block.old.start,
-                    block.new.start,
-                    block.old.len() as u32,
-                    block.new.len() as u32,
-                );
-                (old_at, new_at) = (block.old.end, block.new.end);
-            }
-            if old_to > old_at {
-                let len = old_to - old_at;
-                push(&mut segments, Kind::Context, old_at, new_at, len, len);
-            }
-        }
-
+        let layout = layout(&blocks, old.line_count(), new.line_count(), options.context);
         FileDiff {
             status,
             old,
             new,
             blocks,
-            hunks,
-            segments,
-            unified_rows: unified,
-            split_rows: split,
+            hunks: layout.hunks,
+            segments: layout.segments,
+            unified_rows: layout.unified_rows,
+            split_rows: layout.split_rows,
             stats,
+            ignore_whitespace: options.ignore_whitespace,
         }
+    }
+
+    /// Lays the diff out again with another [`Context`], from the change blocks it already has:
+    /// the files are not compared again and the line tables are kept. The view uses this for
+    /// its Hunks / Whole file toggle. The result is the same as a fresh [`FileDiff::compute`]
+    /// with that context.
+    pub fn set_context(&mut self, context: Context) {
+        let layout = layout(
+            &self.blocks,
+            self.old.line_count(),
+            self.new.line_count(),
+            context,
+        );
+        self.hunks = layout.hunks;
+        self.segments = layout.segments;
+        self.unified_rows = layout.unified_rows;
+        self.split_rows = layout.split_rows;
+    }
+
+    /// Whether the diff compares lines ignoring whitespace ([`DiffOptions::ignore_whitespace`]).
+    pub fn ignore_whitespace(&self) -> bool {
+        self.ignore_whitespace
     }
 
     /// Added, deleted or modified.
@@ -592,6 +516,163 @@ impl FileDiff {
         let after = self.segments.partition_point(|s| start(s) <= row);
         let seg = self.segments.get(after.checked_sub(1)?)?;
         Some((seg, row - start(seg)))
+    }
+}
+
+/// The context lines of a layout that has hunks around its changes.
+fn hunk_context(context: Context) -> u32 {
+    match context {
+        Context::Lines(lines) => lines,
+        Context::WholeFile | Context::WholeFileWithHeaders => DEFAULT_CONTEXT_LINES,
+    }
+}
+
+/// Groups the change blocks into hunks and builds the table of row ranges for `context`.
+fn layout(blocks: &[ChangeBlock], old_total: u32, new_total: u32, context: Context) -> Layout {
+    // Group the blocks into hunks: Git starts a new hunk when more than twice the context
+    // lies between two changes.
+    let mut groups: Vec<Range<usize>> = Vec::new();
+    match context {
+        Context::WholeFile => {
+            if old_total > 0 || new_total > 0 {
+                groups.push(0..blocks.len());
+            }
+        }
+        Context::Lines(_) | Context::WholeFileWithHeaders => {
+            let lines = hunk_context(context);
+            let mut start = 0;
+            for i in 1..blocks.len() {
+                let gap = blocks[i].old.start - blocks[i - 1].old.end;
+                if u64::from(gap) > 2 * u64::from(lines) {
+                    groups.push(start..i);
+                    start = i;
+                }
+            }
+            if !blocks.is_empty() {
+                groups.push(start..blocks.len());
+            }
+        }
+    }
+    let cap = match context {
+        Context::WholeFile => u32::MAX,
+        _ => hunk_context(context),
+    };
+    let fill = context == Context::WholeFileWithHeaders;
+
+    let mut hunks = Vec::with_capacity(groups.len());
+    let (mut old_cursor, mut new_cursor) = (0u32, 0u32);
+    let mut segments = Vec::with_capacity(blocks.len() * 2 + groups.len() * 2);
+    let (mut unified, mut split) = (0u32, 0u32);
+    let mut push = |segments: &mut Vec<Segment>, kind, old, new, old_len, new_len| {
+        segments.push(Segment {
+            kind,
+            old,
+            new,
+            old_len,
+            new_len,
+            unified,
+            split,
+        });
+        let (u, s) = match kind {
+            Kind::Header => (1, 1),
+            Kind::Context => (old_len, old_len),
+            Kind::Change => (old_len + new_len, old_len.max(new_len)),
+        };
+        unified += u;
+        split += s;
+    };
+
+    for (index, group) in groups.into_iter().enumerate() {
+        let group_blocks = &blocks[group.clone()];
+        let (before, after) = match (group_blocks.first(), group_blocks.last()) {
+            (Some(first), Some(last)) => (
+                first.old.start.min(cap),
+                (old_total - last.old.end).min(cap),
+            ),
+            // Whole file, nothing changed: all context.
+            _ => (0, old_total),
+        };
+        let (old_from, new_from) = match group_blocks.first() {
+            Some(first) => (first.old.start - before, first.new.start - before),
+            None => (0, 0),
+        };
+        let (old_to, new_to) = match group_blocks.last() {
+            Some(last) => (last.old.end + after, last.new.end + after),
+            None => (old_total, new_total),
+        };
+        let header = HunkHeader {
+            old_start: if old_to == old_from {
+                old_from
+            } else {
+                old_from + 1
+            },
+            old_count: old_to - old_from,
+            new_start: if new_to == new_from {
+                new_from
+            } else {
+                new_from + 1
+            },
+            new_count: new_to - new_from,
+        };
+        hunks.push(Hunk {
+            header,
+            old: old_from..old_to,
+            new: new_from..new_to,
+            blocks: group.start as u32..group.end as u32,
+        });
+        if fill && old_from > old_cursor {
+            let len = old_from - old_cursor;
+            push(
+                &mut segments,
+                Kind::Context,
+                old_cursor,
+                new_cursor,
+                len,
+                len,
+            );
+        }
+        push(&mut segments, Kind::Header, index as u32, 0, 0, 0);
+        let (mut old_at, mut new_at) = (old_from, new_from);
+        for block in group_blocks {
+            if block.old.start > old_at {
+                let len = block.old.start - old_at;
+                push(&mut segments, Kind::Context, old_at, new_at, len, len);
+            }
+            push(
+                &mut segments,
+                Kind::Change,
+                block.old.start,
+                block.new.start,
+                block.old.len() as u32,
+                block.new.len() as u32,
+            );
+            (old_at, new_at) = (block.old.end, block.new.end);
+        }
+        if old_to > old_at {
+            let len = old_to - old_at;
+            push(&mut segments, Kind::Context, old_at, new_at, len, len);
+        }
+        (old_cursor, new_cursor) = (old_to, new_to);
+    }
+    // `WholeFileWithHeaders`: the rest of the file after the last hunk, or all of a file
+    // without changes.
+    if fill && old_cursor < old_total {
+        let len = old_total - old_cursor;
+        push(
+            &mut segments,
+            Kind::Context,
+            old_cursor,
+            new_cursor,
+            len,
+            len,
+        );
+    }
+
+    Layout {
+        hunks,
+        segments,
+        unified_rows: unified,
+        split_rows: split,
     }
 }
 

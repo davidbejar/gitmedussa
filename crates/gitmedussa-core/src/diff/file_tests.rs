@@ -501,3 +501,284 @@ fn applying_the_hunks_to_the_old_file_gives_the_new_file() {
         }
     }
 }
+
+// ---- Whole file with hunk headers, and re-layout ------------------------------------------
+
+fn with_context(old: &str, new: &str, context: Context) -> FileDiff {
+    FileDiff::compute(
+        Some(old.as_bytes()),
+        Some(new.as_bytes()),
+        DiffOptions {
+            context,
+            ..opts()
+        },
+    )
+    .unwrap()
+}
+
+/// Two changes 24 lines apart in a 30-line file: two default hunks with a gap between.
+fn two_hunks() -> (String, String) {
+    let old = numbered(30);
+    let new = old.replacen("line 3\n", "x\n", 1).replacen("line 28\n", "y\n", 1);
+    (old, new)
+}
+
+#[test]
+fn whole_file_with_headers_keeps_the_default_hunks_and_fills_the_gaps() {
+    let (old, new) = two_hunks();
+    let d = with_context(&old, &new, Context::WholeFileWithHeaders);
+    // The headers are those of the 3-line-context hunks.
+    assert_eq!(d.hunks().len(), 2);
+    assert_eq!(d.hunks()[0].header().to_string(), "@@ -1,6 +1,6 @@");
+    assert_eq!(d.hunks()[1].header().to_string(), "@@ -25,6 +25,6 @@");
+    // Every line of the file once, plus the two headers and the two extra rows of the changes.
+    assert_eq!(d.unified_row_count(), 30 + 2 + 2);
+    let rows = unified(&d, &old, &new);
+    assert_eq!(rows[0], "@@ -1,6 +1,6 @@");
+    assert_eq!(rows[1], " line 1");
+    assert_eq!(rows[3], "-line 3");
+    assert_eq!(rows[4], "+x");
+    // The gap (lines 7 to 24) follows the first hunk and comes before the second header.
+    assert_eq!(rows[8], " line 7");
+    assert_eq!(rows[25], " line 24");
+    assert_eq!(rows[26], "@@ -25,6 +25,6 @@");
+    assert_eq!(rows[27], " line 25");
+    assert_eq!(rows[33], " line 30");
+    assert_eq!(rows.len(), 34);
+    assert_eq!(d.split_row_count(), 30 + 2);
+    assert_eq!(d.split_row(0), Some(SplitRow::Header(0)));
+    assert_eq!(d.split_row(7), Some(SplitRow::Context { old: 6, new: 6 }));
+    assert_eq!(d.split_row(25), Some(SplitRow::Header(1)));
+}
+
+#[test]
+fn whole_file_with_headers_shows_a_gap_before_the_first_header_and_after_the_last() {
+    let old = numbered(40);
+    let new = old.replacen("line 20\n", "x\n", 1);
+    let d = with_context(&old, &new, Context::WholeFileWithHeaders);
+    assert_eq!(d.hunks().len(), 1);
+    // 16 lines of gap, the header, the hunk (3 + 2 + 3), then 17 lines of gap.
+    assert_eq!(d.unified_row(0), Some(UnifiedRow::Context { old: 0, new: 0 }));
+    assert_eq!(d.unified_row(16), Some(UnifiedRow::Header(0)));
+    assert_eq!(d.unified_row_count(), 40 + 1 + 1);
+    assert_eq!(
+        d.unified_row(d.unified_row_count() - 1),
+        Some(UnifiedRow::Context { old: 39, new: 39 })
+    );
+}
+
+#[test]
+fn whole_file_with_headers_keeps_the_line_offset_after_changes_that_add_lines() {
+    let old = numbered(30);
+    let new = old.replacen("line 3\n", "x\nxx\nxxx\n", 1);
+    let d = with_context(&old, &new, Context::WholeFileWithHeaders);
+    let last = d.unified_row_count() - 1;
+    assert_eq!(d.unified_row(last), Some(UnifiedRow::Context { old: 29, new: 31 }));
+}
+
+#[test]
+fn whole_file_with_headers_of_identical_files_is_all_context_without_a_header() {
+    let d = with_context("a\nb\n", "a\nb\n", Context::WholeFileWithHeaders);
+    assert!(d.hunks().is_empty());
+    assert_eq!(d.unified_row_count(), 2);
+    assert_eq!(d.unified_row(1), Some(UnifiedRow::Context { old: 1, new: 1 }));
+    let d = with_context("", "", Context::WholeFileWithHeaders);
+    assert_eq!(d.unified_row_count(), 0);
+}
+
+#[test]
+fn set_context_gives_the_rows_of_a_fresh_diff_without_recomputing() {
+    let (old, new) = two_hunks();
+    let contexts = [
+        Context::Lines(3),
+        Context::WholeFileWithHeaders,
+        Context::WholeFile,
+        Context::Lines(0),
+        Context::Lines(3),
+    ];
+    let mut d = with_context(&old, &new, Context::Lines(3));
+    for context in contexts {
+        d.set_context(context);
+        let fresh = with_context(&old, &new, context);
+        assert_eq!(d.hunks(), fresh.hunks(), "{context:?}");
+        assert_eq!(d.unified_row_count(), fresh.unified_row_count(), "{context:?}");
+        assert_eq!(d.split_row_count(), fresh.split_row_count(), "{context:?}");
+        for n in 0..fresh.unified_row_count() {
+            assert_eq!(d.unified_row(n), fresh.unified_row(n), "{context:?} row {n}");
+        }
+        for n in 0..fresh.split_row_count() {
+            assert_eq!(d.split_row(n), fresh.split_row(n), "{context:?} row {n}");
+        }
+        assert_eq!(d.stats(), fresh.stats());
+    }
+}
+
+// ---- Both sides from the rows: unified and split, with and without ignoring whitespace ------
+
+/// Lines of random words with random spaces and tabs around them and CRLF endings, so that
+/// ignore-whitespace has lines that are equal only after removing whitespace.
+fn spaced_text(rng: &mut Rng, lines: u32, alphabet: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    for _ in 0..lines {
+        let words = 1 + rng.next() % 3;
+        for w in 0..words {
+            if w > 0 || rng.next().is_multiple_of(4) {
+                out.extend_from_slice([&b" "[..], b"  ", b"\t"][(rng.next() % 3) as usize]);
+            }
+            out.extend_from_slice(format!("w{}", rng.next() % alphabet).as_bytes());
+        }
+        if rng.next().is_multiple_of(4) {
+            out.push(b' ');
+        }
+        out.extend_from_slice(if rng.next().is_multiple_of(7) {
+            b"\r\n"
+        } else {
+            b"\n"
+        });
+    }
+    if rng.next().is_multiple_of(6) {
+        out.pop();
+    }
+    out
+}
+
+/// What a viewer that shows only the rows (and, between hunks of a layout that has gaps, the
+/// untouched lines the hunk headers skip) would show on each side.
+#[derive(Default)]
+struct Replay {
+    old: Vec<u8>,
+    new: Vec<u8>,
+    old_at: u32,
+    new_at: u32,
+}
+
+impl Replay {
+    fn skip_to(&mut self, d: &FileDiff, old: &[u8], new: &[u8], old_to: u32, new_to: u32) {
+        self.old.extend_from_slice(d.old_raw(old, self.old_at..old_to).unwrap());
+        self.new.extend_from_slice(d.new_raw(new, self.new_at..new_to).unwrap());
+        (self.old_at, self.new_at) = (old_to, new_to);
+    }
+
+    fn old_line(&mut self, d: &FileDiff, old: &[u8], i: u32) {
+        assert_eq!(i, self.old_at, "old lines must come in order, none twice or missed");
+        self.old.extend_from_slice(d.old_raw(old, i..i + 1).unwrap());
+        self.old_at += 1;
+    }
+
+    fn new_line(&mut self, d: &FileDiff, new: &[u8], i: u32) {
+        assert_eq!(i, self.new_at, "new lines must come in order, none twice or missed");
+        self.new.extend_from_slice(d.new_raw(new, i..i + 1).unwrap());
+        self.new_at += 1;
+    }
+
+    fn finish(mut self, d: &FileDiff, old: &[u8], new: &[u8]) -> (Vec<u8>, Vec<u8>) {
+        self.skip_to(d, old, new, d.old_line_count(), d.new_line_count());
+        (self.old, self.new)
+    }
+}
+
+fn replay_unified(d: &FileDiff, old: &[u8], new: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let mut r = Replay::default();
+    for n in 0..d.unified_row_count() {
+        match d.unified_row(n).unwrap() {
+            UnifiedRow::Header(h) => {
+                let hunk = &d.hunks()[h];
+                r.skip_to(d, old, new, hunk.old_range().start, hunk.new_range().start);
+            }
+            UnifiedRow::Context { old: o, new: n } => {
+                r.old_line(d, old, o);
+                r.new_line(d, new, n);
+            }
+            UnifiedRow::Removed { old: o } => r.old_line(d, old, o),
+            UnifiedRow::Added { new: n } => r.new_line(d, new, n),
+        }
+    }
+    r.finish(d, old, new)
+}
+
+fn replay_split(d: &FileDiff, old: &[u8], new: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let mut r = Replay::default();
+    for n in 0..d.split_row_count() {
+        match d.split_row(n).unwrap() {
+            SplitRow::Header(h) => {
+                let hunk = &d.hunks()[h];
+                r.skip_to(d, old, new, hunk.old_range().start, hunk.new_range().start);
+            }
+            SplitRow::Context { old: o, new: n } => {
+                r.old_line(d, old, o);
+                r.new_line(d, new, n);
+            }
+            SplitRow::Change { old: o, new: n } => {
+                if let Some(o) = o {
+                    r.old_line(d, old, o);
+                }
+                if let Some(n) = n {
+                    r.new_line(d, new, n);
+                }
+            }
+        }
+    }
+    r.finish(d, old, new)
+}
+
+#[test]
+fn both_sides_are_rebuilt_from_the_unified_and_the_split_rows() {
+    // The invariant, with or without ignoring whitespace: the left column of the rows (context
+    // and removed lines) is the old file and the right column (context and added lines) is the
+    // new file, each line once and in order, byte for byte. Under `-w` a context row's two lines
+    // may differ in whitespace, which is why each side is rebuilt from its own line.
+    let mut rng = Rng(777);
+    for case in 0..300 {
+        let alphabet = [2, 5, 30][case % 3];
+        let (old_lines, new_lines) = (rng.next() % 40, rng.next() % 40);
+        let old = spaced_text(&mut rng, old_lines, alphabet);
+        let new = if case % 2 == 0 {
+            spaced_text(&mut rng, new_lines, alphabet)
+        } else {
+            // An edit of the old text: change the spacing of some lines, replace a few.
+            let text = String::from_utf8_lossy(&old).into_owned();
+            let mut out = Vec::new();
+            for line in text.split_inclusive('\n') {
+                match rng.next() % 6 {
+                    0 => out.extend_from_slice(format!("  {line}").as_bytes()),
+                    1 => out.extend_from_slice(b"replaced\n"),
+                    2 => {}
+                    _ => out.extend_from_slice(line.as_bytes()),
+                }
+            }
+            out
+        };
+        for ignore_whitespace in [false, true] {
+            for context in [
+                Context::Lines(0),
+                Context::Lines(3),
+                Context::WholeFile,
+                Context::WholeFileWithHeaders,
+            ] {
+                let d = FileDiff::compute(
+                    Some(&old),
+                    Some(&new),
+                    DiffOptions {
+                        context,
+                        ignore_whitespace,
+                    },
+                )
+                .unwrap();
+                let what = format!("case {case} ws {ignore_whitespace} {context:?}");
+                assert!(replay_unified(&d, &old, &new) == (old.clone(), new.clone()), "unified {what}");
+                assert!(replay_split(&d, &old, &new) == (old.clone(), new.clone()), "split {what}");
+                if context == Context::WholeFileWithHeaders {
+                    // No line is skipped: the gaps are rows.
+                    let lines = d.unified_row_count() as usize - d.hunks().len();
+                    let changed = (d.stats().added + d.stats().removed) as usize;
+                    let context_rows = (0..d.unified_row_count())
+                        .filter(|&n| matches!(d.unified_row(n), Some(UnifiedRow::Context { .. })))
+                        .count();
+                    assert_eq!(lines, context_rows + changed, "{what}");
+                    assert_eq!(context_rows as u32 + d.stats().removed, d.old_line_count(), "{what}");
+                    assert_eq!(context_rows as u32 + d.stats().added, d.new_line_count(), "{what}");
+                }
+            }
+        }
+    }
+}
