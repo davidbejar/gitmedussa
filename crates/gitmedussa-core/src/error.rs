@@ -93,22 +93,30 @@ impl Error {
     /// Builds [`Error::GitIo`] from the I/O error met while starting or reading `git`. (A `git`
     /// that is not found at all is [`Error::GitNotFound`]; deciding that is the Git engine's job.)
     pub fn git_io(command: impl Into<String>, err: &std::io::Error) -> Error {
-        let _ = (command.into(), err);
-        todo!()
+        Error::GitIo {
+            command: command.into(),
+            detail: err.to_string(),
+        }
     }
 
     /// Builds [`Error::MalformedOutput`].
     pub fn malformed_output(command: impl Into<String>, detail: impl fmt::Display) -> Error {
-        let _ = (command.into(), detail.to_string());
-        todo!()
+        Error::MalformedOutput {
+            command: command.into(),
+            detail: detail.to_string(),
+        }
     }
 
     /// Maps an object id that could not be parsed from `command`'s output: a SHA-256 id means the
     /// repository is unsupported ([`UnsupportedReason::Sha256`]); anything else is
     /// [`Error::MalformedOutput`].
     pub fn object_id(command: impl Into<String>, err: ParseObjectIdError) -> Error {
-        let _ = (command.into(), err);
-        todo!()
+        match err {
+            ParseObjectIdError::Sha256Unsupported => {
+                Error::UnsupportedRepository(UnsupportedReason::Sha256)
+            }
+            other => Error::malformed_output(command, other),
+        }
     }
 }
 
@@ -146,7 +154,13 @@ impl fmt::Display for Error {
                 "This repository uses the SHA-256 object format, which gitMedussa does not \
                  support yet.",
             ),
-            Error::GitIo { .. } | Error::MalformedOutput { .. } => todo!(),
+            Error::GitIo { command, detail } => {
+                write!(f, "Git could not be run: `{command}`: {detail}.")
+            }
+            Error::MalformedOutput { command, detail } => write!(
+                f,
+                "gitMedussa could not read the output of `{command}`: {detail}."
+            ),
         }
     }
 }
