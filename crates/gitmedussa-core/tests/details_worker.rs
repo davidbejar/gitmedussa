@@ -646,3 +646,115 @@ fn asking_again_for_a_recent_commit_runs_no_git_and_answers_at_once() {
     };
     assert_eq!(paths(a), paths(b));
 }
+
+// ---- review findings: a hung commit read, a drop during open, a panic --------------------------
+
+/// Waits for the next event of `generation`, dropping others, for at most `limit`.
+fn next_of(w: &Harness, generation: Generation, limit: Duration) -> Option<DetailsEvent> {
+    let deadline = Instant::now() + limit;
+    loop {
+        let left = deadline.checked_duration_since(Instant::now())?;
+        match w.rx.recv_timeout(left) {
+            Ok(event) if event.generation == generation => return Some(event),
+            Ok(_) => {}
+            Err(_) => return None,
+        }
+    }
+}
+
+#[test]
+fn a_newer_request_gets_past_a_hung_commit_read() {
+    let (s, h) = scripted("cat-hang-once", b"");
+    let w = s.harness();
+    w.worker.request(DetailsRequest {
+        commit: h.c2,
+        first_parent: Some(h.c1),
+    });
+    // The first `cat-file` has read the request and will never answer.
+    wait_for_file(&s.bin.join("heartbeat"));
+    s.set_mode("pass");
+    let start = Instant::now();
+    let new = w.worker.request(DetailsRequest {
+        commit: h.c4,
+        first_parent: Some(h.c2),
+    });
+    let event = next_of(&w, new, Duration::from_secs(5))
+        .expect("the newer request is answered although the older read hangs");
+    assert!(
+        matches!(event.reply, DetailsReply::Commit(Ok(_))),
+        "{event:?}"
+    );
+    eprintln!("answered {:?} after the newer request", start.elapsed());
+    assert!(
+        heartbeat_stops(&s.bin.join("heartbeat")),
+        "the hung cat-file was killed"
+    );
+}
+
+#[test]
+fn a_drop_while_the_repository_opens_still_stops_the_read_that_follows() {
+    let (s, h) = scripted("cat-hang-once", b"");
+    let (entered_tx, entered_rx) = mpsc::channel::<()>();
+    let (go_tx, go_rx) = mpsc::channel::<()>();
+    let (program, repo_dir) = (s.program.clone(), s.repo_dir.clone());
+    let go_rx = std::sync::Mutex::new(go_rx);
+    let (tx, rx) = mpsc::channel::<DetailsEvent>();
+    let worker = DetailsWorker::new(
+        move || {
+            let _ = entered_tx.send(());
+            let _ = go_rx.lock().unwrap().recv();
+            Git::at(&program).unwrap().open(&repo_dir)
+        },
+        move |event| tx.send(event).is_ok(),
+    );
+    worker.request(DetailsRequest {
+        commit: h.c2,
+        first_parent: Some(h.c1),
+    });
+    entered_rx.recv_timeout(WAIT).expect("open was called");
+    drop(worker);
+    go_tx.send(()).unwrap();
+    // The thread must end: the sink is dropped last, so the channel disconnects.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Timeout) | Ok(_) => {}
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the worker thread did not end after a drop during open"
+        );
+    }
+    if s.bin.join("heartbeat").exists() {
+        assert!(heartbeat_stops(&s.bin.join("heartbeat")), "no git is left");
+    }
+}
+
+#[test]
+fn a_panic_in_the_worker_does_not_leave_later_requests_waiting_forever() {
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = Arc::clone(&calls);
+    let w = harness_with(move || {
+        if counter.fetch_add(1, Ordering::SeqCst) == 0 {
+            panic!("a bug in the worker (test)");
+        }
+        Err(Error::GitNotFound)
+    });
+    let request = DetailsRequest {
+        commit: ObjectId::from_hex(&"a".repeat(40)).unwrap(),
+        first_parent: None,
+    };
+    w.worker.request(request);
+    assert!(
+        w.quiet_for(300),
+        "the request that panicked answers nothing"
+    );
+    let later = w.worker.request(request);
+    let event =
+        next_of(&w, later, Duration::from_secs(5)).expect("a request after the panic is answered");
+    assert!(
+        matches!(event.reply, DetailsReply::Commit(Err(Error::GitNotFound))),
+        "{event:?}"
+    );
+}
