@@ -6,7 +6,7 @@
 //! the row. Every rectangle is made of whole device pixels at the scale it is asked for (GPUI
 //! rule P10), so a two-pixel line is as thick at 1.25 or 1.5 as at 2.
 
-use gitmedussa_core::{GraphRow, RowIndex};
+use gitmedussa_core::{EdgeKind, GraphRow, RowIndex};
 
 /// The height of every row.
 pub const ROW_H: f32 = 34.;
@@ -90,21 +90,61 @@ fn device(value: f32, scale: f32) -> i32 {
 /// Calls `emit` for everything `row` needs, in the layout's paint order (its edges in order).
 /// Lanes that start at or beyond `width` are skipped: the cell clips them anyway.
 pub fn row_ops(row: &GraphRow<'_>, scale: f32, width: f32, mut emit: impl FnMut(Op)) {
-    let _ = (row, scale, width, &mut emit);
+    let mid = ROW_H / 2.;
+    for edge in row.edges {
+        let straight = edge.from_lane == edge.to_lane;
+        if straight {
+            let (top, bottom, overlap) = match edge.kind {
+                EdgeKind::Through => (0., ROW_H, true),
+                EdgeKind::ToNode => (0., mid, false),
+                EdgeKind::FromNode => (mid, ROW_H, true),
+            };
+            let rect = vertical_line(edge.from_lane, top, bottom, overlap, scale);
+            if rect.x < width {
+                emit(Op::Line { rect, color: edge.color });
+            }
+        } else {
+            let (from_x, to_x) = (lane_center(edge.from_lane), lane_center(edge.to_lane));
+            // The curve reaches half a line left of its leftmost lane.
+            if from_x.min(to_x) - LINE_W / 2. < width {
+                let kind = match edge.kind {
+                    EdgeKind::Through => CurveKind::Slant,
+                    EdgeKind::ToNode => CurveKind::Into,
+                    EdgeKind::FromNode => CurveKind::Out,
+                };
+                emit(Op::Curve { kind, from_x, to_x, color: edge.color });
+            }
+        }
+    }
 }
 
 /// The rectangle of a vertical line of `lane`, from `top` to `bottom` (row-local), made of whole
 /// device pixels at `scale`. `overlap` adds one device pixel at the bottom, so rows meet without
 /// a seam.
 pub fn vertical_line(lane: u16, top: f32, bottom: f32, overlap: bool, scale: f32) -> Rect {
-    let _ = (lane, top, bottom, overlap, scale);
-    Rect { x: 0., y: 0., w: 0., h: 0. }
+    let thickness = device(LINE_W, scale).max(1);
+    let left = (lane_center(lane) * scale - thickness as f32 / 2.).round() as i32;
+    let top = device(top, scale);
+    let bottom = device(bottom, scale) + i32::from(overlap);
+    Rect {
+        x: left as f32 / scale,
+        y: top as f32 / scale,
+        w: thickness as f32 / scale,
+        h: (bottom - top) as f32 / scale,
+    }
 }
 
 /// The square of side `size` (a dot, a ring, an avatar) centred on the node of `lane`.
 pub fn node_square(lane: u16, size: f32, scale: f32) -> Rect {
-    let _ = (lane, size, scale);
-    Rect { x: 0., y: 0., w: 0., h: 0. }
+    let side = device(size, scale).max(1);
+    let left = (lane_center(lane) * scale - side as f32 / 2.).round() as i32;
+    let top = (ROW_H / 2. * scale - side as f32 / 2.).round() as i32;
+    Rect {
+        x: left as f32 / scale,
+        y: top as f32 / scale,
+        w: side as f32 / scale,
+        h: side as f32 / scale,
+    }
 }
 
 /// What the list shows at a list index: the placeholder work-tree row, or a commit.
@@ -127,20 +167,24 @@ pub struct ListMap {
 impl ListMap {
     /// The number of list rows for `commits` commits.
     pub fn len(&self, commits: RowIndex) -> usize {
-        let _ = commits;
-        0
+        commits as usize + usize::from(self.has_wip)
     }
 
     /// What is at list index `index`.
     pub fn item(&self, index: usize) -> Item {
-        let _ = index;
-        Item::Wip
+        if self.has_wip {
+            match index.checked_sub(1) {
+                None => Item::Wip,
+                Some(row) => Item::Commit(row as RowIndex),
+            }
+        } else {
+            Item::Commit(index as RowIndex)
+        }
     }
 
     /// The list index of the commit at `row`.
     pub fn index_of(&self, row: RowIndex) -> usize {
-        let _ = row;
-        usize::MAX
+        row as usize + usize::from(self.has_wip)
     }
 }
 
