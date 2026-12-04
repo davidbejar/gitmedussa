@@ -29,6 +29,12 @@ pub struct LaneLayout {
     state: LaneState,
     /// The encoded lane changes of every row, in order: the layout's persistent memory.
     stream: Vec<u8>,
+    /// Rows between two checkpoints.
+    interval: RowIndex,
+    /// The lane state before every `interval`th row, starting with row 0.
+    checkpoints: Vec<Checkpoint>,
+    /// The checkpoints' slot colours, one after the other.
+    checkpoint_colors: Vec<u8>,
     /// Scratch: the lane changes of the row being pushed or replayed.
     ops: RowOps,
     /// Scratch: the edges of the row being emitted.
@@ -58,6 +64,9 @@ impl LaneLayout {
             waiting: Waiting::default(),
             state: LaneState::default(),
             stream: Vec::new(),
+            interval: DEFAULT_CHECKPOINT_INTERVAL,
+            checkpoints: Vec::new(),
+            checkpoint_colors: Vec::new(),
             ops: RowOps::default(),
             edges: Vec::new(),
             replay: LaneState::default(),
@@ -76,9 +85,39 @@ impl LaneLayout {
 
     /// Sets the distance in rows between two checkpoints of the lane state. Call it before the
     /// first push.
-    pub fn with_checkpoint_interval(self, rows: RowIndex) -> LaneLayout {
-        let _ = rows;
+    pub fn with_checkpoint_interval(mut self, rows: RowIndex) -> LaneLayout {
+        self.interval = rows.max(1);
         self
+    }
+
+    /// Keeps the lane state before the next row, when that row starts an interval.
+    fn checkpoint(&mut self) {
+        if !self.rows.is_multiple_of(self.interval) {
+            return;
+        }
+        self.checkpoints.push(Checkpoint {
+            stream_pos: self.stream.len(),
+            colors_start: self.checkpoint_colors.len(),
+            prev_node: self.state.prev_node,
+            next_color: self.state.next_color,
+        });
+        self.checkpoint_colors.extend_from_slice(&self.state.colors);
+    }
+
+    /// Moves the replay cursor to the checkpoint at or before `row`.
+    fn restore(&mut self, row: RowIndex) {
+        let index = (row / self.interval) as usize;
+        let checkpoint = &self.checkpoints[index];
+        let colors_end = self
+            .checkpoints
+            .get(index + 1)
+            .map_or(self.checkpoint_colors.len(), |next| next.colors_start);
+        self.replay
+            .restore(&self.checkpoint_colors[checkpoint.colors_start..colors_end]);
+        self.replay.prev_node = checkpoint.prev_node;
+        self.replay.next_color = checkpoint.next_color;
+        self.replay_row = index as RowIndex * self.interval;
+        self.replay_pos = checkpoint.stream_pos;
     }
 
     /// Works out the lane changes of the next row from the ids: which slots end at the node,
@@ -123,6 +162,7 @@ impl LaneLayout {
 
 impl GraphLayout for LaneLayout {
     fn push_commit(&mut self, id: ObjectId, parents: &[ObjectId]) -> RowIndex {
+        self.checkpoint();
         self.plan_row(id, parents);
         self.ops.encode(self.state.prev_node, &mut self.stream);
         let (_, width) = apply(&mut self.state, &self.ops, self.max_lane, None);
@@ -146,10 +186,10 @@ impl GraphLayout for LaneLayout {
         if start >= end {
             return;
         }
-        if self.replay_row > start {
-            self.replay.reset();
-            self.replay_row = 0;
-            self.replay_pos = 0;
+        // Go on from the last window when that is no further back than the checkpoint.
+        let checkpoint_row = start - start % self.interval;
+        if self.replay_row > start || self.replay_row < checkpoint_row {
+            self.restore(start);
         }
         while self.replay_row < end {
             self.ops
@@ -175,6 +215,21 @@ impl GraphLayout for LaneLayout {
             self.replayed += 1;
         }
     }
+}
+
+/// The default distance in rows between two checkpoints. See the module documentation for the
+/// measurements behind it.
+pub const DEFAULT_CHECKPOINT_INTERVAL: RowIndex = 256;
+
+/// The lane state before a row that starts a checkpoint interval.
+#[derive(Clone, Copy, Debug)]
+struct Checkpoint {
+    /// Where the interval's first row starts in the stream.
+    stream_pos: usize,
+    /// Where its slot colours start in the colour arena (they end where the next ones start).
+    colors_start: usize,
+    prev_node: u32,
+    next_color: ColorIndex,
 }
 
 /// The lane drawn for a slot: slots past the highest lane fold into it.
@@ -271,11 +326,17 @@ struct LaneState {
 }
 
 impl LaneState {
-    fn reset(&mut self) {
+    /// Takes the slot colours of a checkpoint and rebuilds the free bits from them.
+    fn restore(&mut self, colors: &[u8]) {
         self.colors.clear();
+        self.colors.extend_from_slice(colors);
         self.free.clear();
-        self.prev_node = 0;
-        self.next_color = 0;
+        self.free.resize(colors.len().div_ceil(64), 0);
+        for (slot, &c) in colors.iter().enumerate() {
+            if c & FREE != 0 {
+                self.free[slot / 64] |= 1 << (slot % 64);
+            }
+        }
     }
 
     /// Slots up to the highest occupied one, plus one.
