@@ -304,6 +304,8 @@ impl MainView {
     /// Shows `error` in place of the centre content. The status bar stops saying "loading".
     pub fn show_error(&mut self, error: Error, cx: &mut Context<Self>) {
         self.error = Some(error);
+        // The graph view, which may have held the focus, is not drawn while the error shows.
+        self.refocus = true;
         self.rebuild_status();
         cx.notify();
     }

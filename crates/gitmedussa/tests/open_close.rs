@@ -50,6 +50,7 @@ fn open<'a>(
     let loader = starts.loader();
     let window = cx.update(|cx| {
         gitmedussa::bind_main_keys(cx);
+        gitmedussa::bind_graph_keys(cx);
         let first = match &start {
             StartState::Repository(_) => Some(Session::injected()),
             StartState::Welcome => None,
@@ -392,4 +393,82 @@ fn the_file_menu_has_open_and_close_repository(cx: &mut TestAppContext) {
             .collect();
         assert_eq!(names, ["Open Repository\u{2026}", "Close Repository"]);
     });
+}
+
+// ---- the open key, pressed for real ---------------------------------------------------------
+
+const KEY: &str = if cfg!(target_os = "macos") {
+    "cmd-o"
+} else {
+    "ctrl-o"
+};
+
+fn selection(view: &Entity<MainView>, cx: &mut VisualTestContext) -> Option<gitmedussa::Selection> {
+    graph(view, cx).read_with(cx, |graph, _| graph.selection())
+}
+
+#[gpui::test]
+fn the_open_key_works_while_the_graph_has_the_focus_and_cancelling_keeps_the_keyboard(
+    cx: &mut TestAppContext,
+) {
+    let starts = Starts::default();
+    let (view, cx) = open(cx, StartState::Repository(repo("old")), &starts);
+    send_rows(&starts.tx(0), 20);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down");
+    let before = selection(&view, cx);
+    assert!(before.is_some(), "control: down works before the key");
+    cx.simulate_keystrokes(KEY);
+    assert!(cx.did_prompt_for_paths(), "the key opened the picker");
+    cx.simulate_path_prompt_response(|_| None);
+    cx.run_until_parked();
+    assert_eq!(selection(&view, cx), before, "cancelling changes nothing");
+    cx.simulate_keystrokes("down");
+    let second = selection(&view, cx);
+    assert_ne!(second, before, "the graph still has the keys");
+    cx.simulate_keystrokes("up");
+    assert_eq!(selection(&view, cx), before);
+    view.read_with(cx, |main, _| {
+        assert_eq!(main.repository_path(), Some(repo("old").as_path()))
+    });
+}
+
+#[gpui::test]
+fn the_open_key_works_after_a_failed_open(cx: &mut TestAppContext) {
+    let starts = Starts::default();
+    let (view, cx) = open(cx, StartState::Welcome, &starts);
+    cx.simulate_keystrokes(KEY);
+    choose(cx, repo("bad"));
+    starts
+        .tx(0)
+        .unbounded_send(LoadEvent::Failed(Error::NotARepository {
+            path: repo("bad"),
+        }))
+        .unwrap();
+    cx.run_until_parked();
+    assert!(present(cx, "error-message"));
+    cx.simulate_keystrokes(KEY);
+    choose(cx, repo("good"));
+    view.read_with(cx, |main, _| {
+        assert_eq!(main.repository_path(), Some(repo("good").as_path()));
+        assert!(main.error().is_none());
+    });
+}
+
+#[gpui::test]
+fn the_open_key_works_after_closing_the_repository(cx: &mut TestAppContext) {
+    let starts = Starts::default();
+    let (view, cx) = open(cx, StartState::Repository(repo("old")), &starts);
+    cx.dispatch_action(CloseRepository);
+    cx.run_until_parked();
+    assert!(present(cx, "welcome"));
+    cx.simulate_keystrokes(KEY);
+    choose(cx, repo("next"));
+    view.read_with(cx, |main, _| {
+        assert_eq!(main.repository_path(), Some(repo("next").as_path()))
+    });
+    send_rows(&starts.tx(1), 5);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down");
+    assert!(selection(&view, cx).is_some());
 }
