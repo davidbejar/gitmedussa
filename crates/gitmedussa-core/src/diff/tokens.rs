@@ -114,8 +114,10 @@ mod tests {
     fn ignoring_whitespace_compares_the_other_bytes() {
         assert!(key::<true>(b"a b\n") == key::<true>(b" ab"));
         assert!(key::<true>(b"\t\r\n") == key::<true>(b""));
-        // Git's -w does not treat \v and \f as whitespace.
-        assert!(key::<true>(b"a\x0bb\x0c") != key::<true>(b"ab"));
+        // Git's -w does not treat \v and \f as whitespace: each is checked on its own, so adding
+        // either byte to `is_space` turns one of these two lines red.
+        assert!(key::<true>(b"a\x0bb") != key::<true>(b"ab"));
+        assert!(key::<true>(b"ab\x0c") != key::<true>(b"ab"));
         assert!(key::<true>(b"ab") != key::<true>(b"ac"));
         assert!(key::<true>(b"ab") != key::<true>(b"abc"));
     }
