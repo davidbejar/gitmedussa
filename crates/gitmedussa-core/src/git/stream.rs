@@ -158,6 +158,40 @@ impl GitStream {
         self.stdin.take()
     }
 
+    /// Kills `git` and everything it started, unless it has already been reaped. The stream stays
+    /// to be finished or dropped (which reaps).
+    pub(crate) fn kill(&self) {
+        self.shared.kill();
+    }
+
+    /// Waits up to `limit` for `git` to exit by itself and reaps it if it does. True when it has
+    /// exited (and been reaped). Polls, without holding the lock between polls.
+    pub(crate) fn exited_within(&self, limit: Duration) -> bool {
+        let start = std::time::Instant::now();
+        let mut pause = Duration::from_millis(1);
+        loop {
+            {
+                let mut state = self.shared.lock();
+                if state.exit.is_some() {
+                    return true;
+                }
+                match state.child.try_wait() {
+                    Ok(Some(status)) => {
+                        state.exit = Some(status);
+                        return true;
+                    }
+                    Ok(None) => {}
+                    Err(_) => return false,
+                }
+            }
+            if start.elapsed() >= limit {
+                return false;
+            }
+            std::thread::sleep(pause);
+            pause = (pause * 2).min(Duration::from_millis(10));
+        }
+    }
+
     /// A handle that stops this run from another thread.
     pub fn canceller(&self) -> GitCancel {
         GitCancel {

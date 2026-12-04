@@ -16,8 +16,11 @@
 //!
 //! The commit loader calls this on its own thread. Nothing here touches the UI.
 
+mod batch;
 mod command;
 mod locate;
+mod object;
+mod object_reader;
 mod repo;
 mod stream;
 mod tree;
@@ -26,6 +29,8 @@ use std::path::{Path, PathBuf};
 
 pub use command::GitCommand;
 pub use locate::find_git;
+pub use object::{ObjectInfo, ObjectKind};
+pub use object_reader::{ObjectCancel, ObjectRead, ObjectReader, ObjectStream, DRAIN_LIMIT};
 pub use repo::{CommitGraph, Repository};
 pub use stream::{GitCancel, GitStream};
 
