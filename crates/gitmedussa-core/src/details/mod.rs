@@ -147,7 +147,7 @@ use std::collections::VecDeque;
 use std::io::Read;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::changes::{ChangedFilesRun, ChangesCancel};
 use crate::commit_object::{CommitObject, MAX_COMMIT_READ};
@@ -202,14 +202,17 @@ pub const CACHE_MAX_ENTRIES: usize = 8;
 /// counts, tree index and message text). An answer larger than half of it is not kept.
 pub const CACHE_MAX_BYTES: usize = 2 * 1024 * 1024;
 
-/// How long a read must have been in flight before a newer request cancels it as stalled.
+/// How long a process must have been answering a read before a newer request cancels it as
+/// stalled.
 ///
-/// A healthy commit or small blob read takes about 0.1 ms; the first read of a reader also starts
-/// its `cat-file`, 14 to 46 ms on macOS (`spikes/git-cost`) and more on Windows. Cancelling a
-/// healthy read only makes the next read restart the process: measured with 200 selections and
-/// no gap between them, the commit reply took 10 to 20 ms instead of well under one. Above this
-/// value a read is taken for hung. A read that hangs is therefore passed by the first request
-/// made at least this long after it started; one made earlier leaves it to the next.
+/// The clock starts when the request is handed to a running process, so starting `cat-file` (14
+/// to 46 ms on macOS, `spikes/git-cost`; more on Windows) never counts. A healthy commit or small
+/// blob read then takes about 0.1 ms. Cancelling it only makes the next read restart the process:
+/// with 200 selections and no gap between them, the commit reply took 20.6 ms (median) instead of
+/// 0.23 ms. The value is well above any healthy answer measured, including the first answer of a
+/// fresh process, which reads the pack indexes, and leaves room for slower Windows machines,
+/// which are not measured. A read that hangs is passed by the first request made at least this
+/// long after its process took it; one made earlier leaves it to the next request.
 pub const STALLED_READ_AFTER: Duration = Duration::from_millis(100);
 
 /// The most MD5 requests waiting at a time (a binary file view asks for two); more are refused.
@@ -269,10 +272,8 @@ struct Inbox {
     /// Stops an object read in progress: on shutdown, and when a newer request comes while the
     /// read is stalled.
     object_cancel: Option<ObjectCancel>,
-    /// When the commit read in flight started, if one is in flight.
-    object_read_since: Option<Instant>,
-    /// When the read in flight on the file reader started, and whether it is large.
-    file_read: Option<(Instant, bool)>,
+    /// Whether the read in flight on the file reader, if any, is large.
+    file_read: Option<bool>,
 }
 
 impl Inbox {
@@ -305,11 +306,10 @@ impl Inbox {
             self.discard = Some(job);
         }
         self.file_open = false;
-        let wasted = self
-            .file_read
-            .is_some_and(|(since, large)| large || since.elapsed() >= STALLED_READ_AFTER);
-        if wasted {
+        if self.file_read == Some(true) {
             self.cancel_file_read();
+        } else if let Some(cancel) = &self.file_cancel {
+            cancel.cancel_if_stalled(STALLED_READ_AFTER);
         }
     }
 
@@ -320,19 +320,15 @@ impl Inbox {
         }
     }
 
-    /// Stops the commit read in flight if it is stalled: in flight for [`STALLED_READ_AFTER`] or
-    /// longer. A healthy read (well under a millisecond) is left to finish: killing it would make
-    /// the next read restart `cat-file`. Called under the lock by whoever makes a newer generation:
-    /// the worker takes the newer job only after the lock is released, so the read this can hit is
-    /// always an older one.
+    /// Stops the commit read in flight if it is stalled: answered by its process for
+    /// [`STALLED_READ_AFTER`] or longer ([`ObjectCancel::cancel_if_stalled`]; a process still
+    /// starting is not stalled). A healthy read (well under a millisecond) is left to finish:
+    /// killing it would make the next read restart `cat-file`. Called under the lock by whoever
+    /// makes a newer generation: the worker takes the newer job only after the lock is released,
+    /// so the read this can hit is always an older one.
     fn cancel_stalled_object_read(&self) {
-        let stalled = self
-            .object_read_since
-            .is_some_and(|since| since.elapsed() >= STALLED_READ_AFTER);
-        if stalled {
-            if let Some(cancel) = &self.object_cancel {
-                cancel.cancel();
-            }
+        if let Some(cancel) = &self.object_cancel {
+            cancel.cancel_if_stalled(STALLED_READ_AFTER);
         }
     }
 }
@@ -368,22 +364,14 @@ impl Shared {
     }
 
     /// A commit read of `generation` is about to start: `None` if the request is no longer
-    /// current. Records the start, under the lock, for [`Inbox::cancel_stalled_object_read`], and
-    /// returns the reader's cancel ticket taken under the same lock: a cancel made after this
-    /// check makes the read refused instead of being lost.
+    /// current. Else the reader's cancel ticket, taken under the same lock: a cancel made after
+    /// this check makes the read refused instead of being lost.
     fn begin_object_read(&self, generation: Generation) -> Option<CancelTicket> {
-        let mut inbox = self.lock();
+        let inbox = self.lock();
         let current = inbox.latest == generation && !inbox.shutdown;
-        let ticket = current
+        current
             .then(|| inbox.object_cancel.as_ref().map(ObjectCancel::ticket))
-            .flatten();
-        inbox.object_read_since = ticket.map(|_| Instant::now());
-        ticket
-    }
-
-    /// The commit read is over.
-    fn end_object_read(&self) {
-        self.lock().object_read_since = None;
+            .flatten()
     }
 
     /// A read of `size` bytes (0 for a header) on the file reader is about to start for the file
@@ -396,7 +384,7 @@ impl Shared {
         let ticket = current
             .then(|| inbox.file_cancel.as_ref().map(ObjectCancel::ticket))
             .flatten();
-        inbox.file_read = ticket.map(|_| (Instant::now(), size > DRAIN_LIMIT));
+        inbox.file_read = ticket.map(|_| size > DRAIN_LIMIT);
         ticket
     }
 
@@ -507,7 +495,6 @@ impl DetailsWorker {
                     shutdown: false,
                     run_cancel: None,
                     object_cancel: None,
-                    object_read_since: None,
                     file_read: None,
                 }),
                 wake: Condvar::new(),
@@ -832,7 +819,6 @@ impl Worker {
             }
             None => return,
         };
-        self.shared.end_object_read();
         if matches!(commit, Err(Error::Cancelled { .. })) || !self.shared.is_current(generation) {
             return;
         }
