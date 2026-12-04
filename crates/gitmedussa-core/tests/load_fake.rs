@@ -84,6 +84,47 @@ fn the_log_command_line_is_the_documented_one() {
     assert!(refs[0].ends_with(" refs/heads refs/remotes refs/tags"));
 }
 
+/// Every run on the repository goes through `Repository::command()`, after the checks: it names
+/// the git dir that opening found, so the repository's own config cannot send it elsewhere.
+#[test]
+fn every_run_on_the_repository_pins_the_opened_git_dir() {
+    let (_d, repo, fake) = setup("pinned", "pass", b"");
+    let l = load(&repo, options_with(&fake));
+    assert_eq!(l.total(), Some(1));
+    let git_dir = l.opened().expect("opened").git_dir.clone();
+    let pin = format!("--git-dir={}", git_dir.display());
+    let all = runs(&fake);
+    assert_eq!(all.len(), 2, "one log and one ref listing: {all:?}");
+    for run in &all {
+        assert!(run.contains(&pin), "{run}");
+    }
+}
+
+#[test]
+fn nothing_runs_on_a_folder_that_fails_to_open() {
+    let (_d, repo, fake) = setup(
+        "nothingrun",
+        "open-fail\nfatal: detected dubious ownership in repository at '/srv/repo'",
+        b"",
+    );
+    let l = load(&repo, options_with(&fake));
+    assert_eq!(l.shape(), ["failed"]);
+    assert_eq!(runs(&fake), Vec::<String>::new(), "no log, no ref listing");
+}
+
+#[test]
+fn nothing_runs_on_the_folder_with_a_git_that_is_too_old() {
+    let (_d, repo, fake) = setup("tooold", "too-old", b"");
+    let l = load(&repo, options_with(&fake));
+    assert!(
+        matches!(l.failure(), Some(Error::GitTooOld { .. })),
+        "{:?}",
+        l.failure()
+    );
+    assert_eq!(l.shape(), ["failed"]);
+    assert_eq!(runs(&fake), Vec::<String>::new(), "no log, no ref listing");
+}
+
 // ---- the log goes wrong ----------------------------------------------------------------------
 
 #[test]

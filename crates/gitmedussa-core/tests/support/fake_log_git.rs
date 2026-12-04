@@ -1,6 +1,6 @@
 //! A stand-in `git` for the commit loader's tests. Standard library only.
 //!
-//! `--version` answers `git version 2.99.0`. Every other command is handed to the real `git` named
+//! `--version` answers `git version 2.99.0` (`2.20.0` in the mode `too-old`). Every other command is handed to the real `git` named
 //! in `real-git.txt` beside this program, with the same arguments, except where `mode.txt`
 //! (first line: the mode, the other lines: its parameter) says otherwise:
 //!
@@ -14,6 +14,7 @@
 //!   branch (an error, exit 128); without it, pass through.
 //!
 //! - `log-fail-always`: for `log`, the same refusal of `HEAD`, whatever the arguments.
+//! - `too-old`: `--version` answers a Git older than the minimum; everything else passes through.
 //! - anything else (for example `pass`): everything goes to the real `git`.
 //!
 //! Every `log` and `for-each-ref` run appends its arguments, joined by spaces, to `runs.txt`.
@@ -63,13 +64,18 @@ fn pass_through(args: &[String]) -> ! {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut out = std::io::stdout().lock();
-    if args.iter().any(|a| a == "--version") {
-        writeln!(out, "git version 2.99.0").unwrap();
-        return;
-    }
     let mode_text = std::fs::read_to_string(beside("mode.txt")).unwrap_or_default();
     let mut lines = mode_text.lines();
     let mode = lines.next().unwrap_or("").trim().to_string();
+    if args.iter().any(|a| a == "--version") {
+        let version = if mode == "too-old" {
+            "2.20.0"
+        } else {
+            "2.99.0"
+        };
+        writeln!(out, "git version {version}").unwrap();
+        return;
+    }
     let param = lines.collect::<Vec<_>>().join("\n").trim().to_string();
     let command = subcommand(&args).to_string();
     if command == "log" || command == "for-each-ref" {
