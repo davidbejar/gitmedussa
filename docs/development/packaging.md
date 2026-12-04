@@ -105,6 +105,16 @@ from 128 px, the 64 px and 32 px versions below) on the `#20242b` tile. macOS ic
 standard margin; Windows icons fill the canvas. The tile and mark placement is my choice, not part
 of the approved logo: the designer should look at it.
 
+### The icon inside the Windows executable
+
+`crates/gitmedussa/build.rs` embeds `packaging/icons/gitmedussa.ico` and basic version information
+(product name, file version) into `gitmedussa.exe`, only when the build target is Windows. The icon
+has resource id 1, which is the id GPUI's Windows platform loads for the window and taskbar. The
+Start menu, the taskbar and the title bar therefore show the logo, not the generic icon. The smoke
+test opens the installed executable as a data file and fails if it has no icon resource with id 1,
+so the generic default icon cannot pass. Nobody has yet looked at the result on a real Windows
+machine.
+
 ## Where artifacts appear and how to get them
 
 Each run uploads three artifacts, `gitmedussa-installer-macos-arm64`,
