@@ -78,25 +78,37 @@ pub struct Edge {
 impl Edge {
     /// A pass-through line from `from_lane` (top) to `to_lane` (bottom).
     pub fn through(from_lane: u16, to_lane: u16, color: ColorIndex) -> Edge {
-        let _ = (from_lane, to_lane, color);
-        todo!()
+        Edge {
+            from_lane,
+            to_lane,
+            kind: EdgeKind::Through,
+            color,
+        }
     }
 
     /// A line from `from_lane` (top) ending at the node in `node_lane`.
     pub fn to_node(from_lane: u16, node_lane: u16, color: ColorIndex) -> Edge {
-        let _ = (from_lane, node_lane, color);
-        todo!()
+        Edge {
+            from_lane,
+            to_lane: node_lane,
+            kind: EdgeKind::ToNode,
+            color,
+        }
     }
 
     /// A line starting at the node in `node_lane` and reaching `to_lane` (bottom).
     pub fn from_node(node_lane: u16, to_lane: u16, color: ColorIndex) -> Edge {
-        let _ = (node_lane, to_lane, color);
-        todo!()
+        Edge {
+            from_lane: node_lane,
+            to_lane,
+            kind: EdgeKind::FromNode,
+            color,
+        }
     }
 
     /// True when the segment stays in one lane (no elbow).
     pub fn is_straight(&self) -> bool {
-        todo!()
+        self.from_lane == self.to_lane
     }
 }
 
@@ -116,7 +128,12 @@ pub struct GraphRow<'a> {
 impl GraphRow<'_> {
     /// The number of lanes this row uses: the highest lane touched, plus one.
     pub fn width(&self) -> u32 {
-        todo!()
+        let highest = self
+            .edges
+            .iter()
+            .flat_map(|e| [e.from_lane, e.to_lane])
+            .fold(self.node_lane, u16::max);
+        u32::from(highest) + 1
     }
 }
 
@@ -148,7 +165,8 @@ impl RowWindow {
 
     /// Removes all rows, keeping the allocations.
     pub fn clear(&mut self) {
-        todo!()
+        self.headers.clear();
+        self.edges.clear();
     }
 
     /// Appends one row (the layout side).
@@ -159,24 +177,39 @@ impl RowWindow {
         is_merge: bool,
         edges: &[Edge],
     ) {
-        let _ = (node_lane, node_color, is_merge, edges);
-        todo!()
+        self.headers.push(RowHeader {
+            node_lane,
+            node_color,
+            is_merge,
+            edge_start: self.edges.len() as u32,
+        });
+        self.edges.extend_from_slice(edges);
     }
 
     /// Number of rows in the window.
     pub fn len(&self) -> usize {
-        todo!()
+        self.headers.len()
     }
 
     /// True when the window has no rows.
     pub fn is_empty(&self) -> bool {
-        todo!()
+        self.headers.is_empty()
     }
 
     /// The `index`th row of the window, or `None` past the end.
     pub fn get(&self, index: usize) -> Option<GraphRow<'_>> {
-        let _ = index;
-        todo!()
+        let header = self.headers.get(index)?;
+        let start = header.edge_start as usize;
+        let end = self
+            .headers
+            .get(index + 1)
+            .map_or(self.edges.len(), |next| next.edge_start as usize);
+        Some(GraphRow {
+            node_lane: header.node_lane,
+            node_color: header.node_color,
+            is_merge: header.is_merge,
+            edges: &self.edges[start..end],
+        })
     }
 
     /// The rows in order.
@@ -186,7 +219,7 @@ impl RowWindow {
 
     /// The widest row of the window, in lanes (0 when empty).
     pub fn max_width(&self) -> u32 {
-        todo!()
+        self.iter().map(|row| row.width()).max().unwrap_or(0)
     }
 }
 
