@@ -1,7 +1,7 @@
 //! A running `git` whose stdout is read as it arrives.
 
 use std::io::{self, Read};
-use std::process::{Child, ChildStdout, Command, ExitStatus};
+use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -70,6 +70,7 @@ impl Shared {
 /// makes it write in larger blocks, as the `git-cost` spike measured.
 pub struct GitStream {
     label: String,
+    stdin: Option<ChildStdin>,
     stdout: Option<ChildStdout>,
     shared: Arc<Shared>,
     stderr: Option<Receiver<Vec<u8>>>,
@@ -110,6 +111,7 @@ impl GitStream {
             Err(e) => return Err((label, e)),
         };
         tree.adopt(&child);
+        let stdin = child.stdin.take();
         let stdout = child.stdout.take();
         let stderr_pipe = child.stderr.take();
         let shared = Arc::new(Shared {
@@ -129,6 +131,7 @@ impl GitStream {
             });
         let stream = GitStream {
             label,
+            stdin,
             stdout,
             shared,
             stderr: Some(rx),
@@ -147,6 +150,46 @@ impl GitStream {
     /// The command in words, for example `git log`.
     pub fn label(&self) -> &str {
         &self.label
+    }
+
+    /// The pipe to `git`'s stdin, once, if the run was built with a piped stdin (see
+    /// `GitCommand::piped_stdin`); `None` otherwise. Dropping it closes `git`'s stdin.
+    pub(crate) fn take_stdin(&mut self) -> Option<ChildStdin> {
+        self.stdin.take()
+    }
+
+    /// Kills `git` and everything it started, unless it has already been reaped. The stream stays
+    /// to be finished or dropped (which reaps).
+    pub(crate) fn kill(&self) {
+        self.shared.kill();
+    }
+
+    /// Waits up to `limit` for `git` to exit by itself and reaps it if it does. True when it has
+    /// exited (and been reaped). Polls, without holding the lock between polls.
+    pub(crate) fn exited_within(&self, limit: Duration) -> bool {
+        let start = std::time::Instant::now();
+        let mut pause = Duration::from_millis(1);
+        loop {
+            {
+                let mut state = self.shared.lock();
+                if state.exit.is_some() {
+                    return true;
+                }
+                match state.child.try_wait() {
+                    Ok(Some(status)) => {
+                        state.exit = Some(status);
+                        return true;
+                    }
+                    Ok(None) => {}
+                    Err(_) => return false,
+                }
+            }
+            if start.elapsed() >= limit {
+                return false;
+            }
+            std::thread::sleep(pause);
+            pause = (pause * 2).min(Duration::from_millis(10));
+        }
     }
 
     /// A handle that stops this run from another thread.

@@ -10,8 +10,10 @@
 //! 1. `git --version` is checked and the repository is opened (one `git rev-parse`); then
 //!    `Opened` is sent. Nothing else runs on the folder before both have passed: an unchecked
 //!    `git` never runs there, and a folder Git refuses is never read.
-//! 2. `git log` is started through [`Repository::command`], so it reads the repository that was
-//!    opened and no other, whatever that repository's config says.
+//! 2. `git log` is started through [`Repository::diff_command`], so it reads the repository that
+//!    was opened and no other, whatever that repository's config says, and so it can never start
+//!    an external diff or textconv program (the history prints no patches, but `log` is one of the
+//!    subcommands that only the safe builder may start).
 //! 3. On a second thread, in parallel with the log, `git for-each-ref` lists the refs (and, only
 //!    when HEAD is on no branch, `git rev-parse --verify --quiet HEAD` finds the detached head),
 //!    also through [`Repository::command`]. The result is sent as `RefsKnown` when it is ready.
@@ -22,8 +24,8 @@
 //! # The log
 //!
 //! ```text
-//! git log --date-order --date=raw -z --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s
-//!         --branches --remotes --tags HEAD --
+//! git log --no-ext-diff --no-textconv --submodule=short --date-order --date=raw -z
+//!         --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s --branches --remotes --tags HEAD --
 //! ```
 //!
 //! With `GIT_FLUSH=0`. Six NUL-terminated fields per commit: id, parent ids, author date (seconds
@@ -60,7 +62,7 @@ use refs::{parse_for_each_ref, parse_head, FOR_EACH_REF_ARGS};
 use crate::commit::RowIndex;
 use crate::error::Error;
 use crate::event::{LoadEvent, RepositoryInfo};
-use crate::git::{find_git, Git, GitCommand, GitStream, Repository};
+use crate::git::{find_git, DiffSubcommand, Git, GitCommand, GitStream, Repository};
 use crate::refs::GitRef;
 use crate::store::{CommitBatch, CommitBatchBuilder};
 
@@ -224,9 +226,9 @@ fn load(job: &Job) -> Result<Option<RowIndex>, Error> {
 /// The arguments of `git log` (see the module documentation).
 fn log_command(repo: &Repository, with_head: bool) -> GitCommand {
     let mut cmd = repo
-        .command()
+        .diff_command(DiffSubcommand::Log)
         .env("GIT_FLUSH", "0")
-        .args(["log", "--date-order", "--date=raw", "-z", LOG_FORMAT])
+        .args(["--date-order", "--date=raw", "-z", LOG_FORMAT])
         .args(["--branches", "--remotes", "--tags"]);
     if with_head {
         cmd = cmd.arg("HEAD");

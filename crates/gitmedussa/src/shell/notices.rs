@@ -1,5 +1,6 @@
 //! The message area (an error in place of the centre content) and the commit-graph hint.
 
+use super::copy_button::copy_button;
 use super::messages::{error_text, COMMIT_GRAPH_COMMAND, COMMIT_GRAPH_HINT};
 use crate::theme;
 use gitmedussa_core::Error;
@@ -113,6 +114,7 @@ pub fn commit_graph_hint(
                 .text_size(px(12.))
                 .child(COMMIT_GRAPH_COMMAND),
         )
+        .child(copy_button("commit-graph-hint-copy", COMMIT_GRAPH_COMMAND))
         .child(
             div()
                 .id("commit-graph-hint-dismiss")
