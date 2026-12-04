@@ -235,7 +235,27 @@ def incomplete(runs, scenario, plan):
     return None
 
 
-def gate_first_rows(valid, plan):
+def commit_count_problem(runs, expected):
+    """Why these runs cannot be measured against the dataset, or None. A gate reads a run only when
+    its `commits` is exactly the dataset's commit count from machine.json: a run that loaded another
+    repository, or a truncated load, measures nothing. This outranks the figures."""
+    if type(expected) is not int:
+        return (
+            "machine.json does not say how many commits the dataset has (dataset.commits), so the "
+            "commits of the runs cannot be checked"
+        )
+    wrong = [r["result"].get("commits") for r in runs if type(r["result"].get("commits")) is not int or r["result"]["commits"] != expected]
+    if wrong:
+        return "%d of %d runs did not report the dataset's %d commits (commits in the results: %s)" % (
+            len(wrong),
+            len(runs),
+            expected,
+            ", ".join(sorted(set("none" if w is None else str(w) for w in wrong))),
+        )
+    return None
+
+
+def gate_first_rows(valid, plan, expected_commits=None):
     base = {"id": "first_rows", "title": "First rows drawn, warm start", "limit": "under 300 ms from launch"}
     runs = runs_of(valid, FIRST_ROWS_SCENARIO, dataset=True)
     if not runs:
@@ -245,6 +265,10 @@ def gate_first_rows(valid, plan):
             reason="no first-rows run on the %s dataset (the 100,000-commit repository opened and its "
             "first rows drawn). The empty-window start-up figure is not this gate." % GATE_DATASET,
         )
+        return base
+    problem = commit_count_problem(runs, expected_commits)
+    if problem:
+        base.update(status=NOT_YET, value=None, reason=problem)
         return base
     since = values(runs, FIRST_ROWS_FIELD)
     if not since:
@@ -266,7 +290,7 @@ def gate_first_rows(valid, plan):
     return base
 
 
-def gate_idle(valid, plan):
+def gate_idle(valid, plan, expected_commits=None):
     base = {"id": "idle_memory", "title": "Idle memory", "limit": "under 100 MB (100,000,000 bytes)"}
     runs = runs_of(valid, "idle", dataset=True)
     if not runs:
@@ -276,6 +300,10 @@ def gate_idle(valid, plan):
             reason="no idle run on the %s dataset (the 100,000-commit repository open); an idle run "
             "without a dataset is an empty window, recorded only." % GATE_DATASET,
         )
+        return base
+    problem = commit_count_problem(runs, expected_commits)
+    if problem:
+        base.update(status=NOT_YET, value=None, reason=problem)
         return base
     foot = [sample(r, "idle").get("footprint_bytes") for r in runs]
     foot = [v for v in foot if v is not None]
@@ -303,9 +331,13 @@ def growth_of(run):
     return None
 
 
-def gate_growth(valid, plan):
+def gate_growth(valid, plan, expected_commits=None):
     base = {"id": "memory_growth", "title": "Memory growth after five minutes of scrolling", "limit": "under 10%"}
     runs = runs_of(valid, "scroll", dataset=True)
+    problem = commit_count_problem(runs, expected_commits) if runs else None
+    if problem:
+        base.update(status=NOT_YET, value=None, reason=problem)
+        return base
     found = [g for g in (growth_of(r) for r in runs) if g is not None]
     if not found:
         base.update(
@@ -388,7 +420,12 @@ def summarise(folder):
     official = not problems
 
     plan = machine.get("plan") or {}
-    gates = [gate_first_rows(valid, plan), gate_idle(valid, plan), gate_growth(valid, plan)]
+    expected = (machine.get("dataset") or {}).get("commits")
+    gates = [
+        gate_first_rows(valid, plan, expected),
+        gate_idle(valid, plan, expected),
+        gate_growth(valid, plan, expected),
+    ]
     figures = figures_of(valid)
     frames = dict((k, f["frame_ms"]) for k, f in figures.items() if f and f.get("frame_ms"))
     if frames:
