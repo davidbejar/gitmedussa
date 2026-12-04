@@ -196,3 +196,37 @@ fn the_layout_switches_at_the_width_where_six_columns_fit(cx: &mut TestAppContex
     assert_eq!(w(bounds(cx, "centre-slot")), 740.);
     assert!(cx.debug_bounds("graph-header").is_some());
 }
+
+// The first frame shares out the window less the default panels. At the default window size that
+// guess is exact, so measuring the centre must not ask for a second draw before the first frame is
+// presented (it would cost a whole frame on the first-rows path).
+#[gpui::test]
+fn at_the_default_window_size_the_first_frame_needs_no_second_draw(cx: &mut TestAppContext) {
+    let (tx, session) = Session::injected();
+    let mut builder = CommitBatchBuilder::new();
+    tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Single)))
+        .unwrap();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 50, 50)))
+        .unwrap();
+    tx.unbounded_send(LoadEvent::Finished { total: 50 }).unwrap();
+    let notified = Rc::new(std::cell::Cell::new(0));
+    let counter = notified.clone();
+    let (window, _subscription) = cx.update(|cx| {
+        let window = open_main_window_with_loader(
+            StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
+            Some(session),
+            Rc::new(|_| Session::injected().1),
+            cx,
+        );
+        let graph = window
+            .update(cx, |main, _, _| main.graph().expect("the graph view"))
+            .expect("the window is open");
+        let subscription = cx.observe(&graph, move |_, _| counter.set(counter.get() + 1));
+        (window, subscription)
+    });
+    cx.run_until_parked();
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    assert_eq!(w(bounds(cx, "centre-slot")), 660., "the default window");
+    assert_eq!(notified.get(), 0, "the graph view asked for another draw");
+    assert!(cx.debug_bounds("graph-row-3-meta").is_some(), "compact");
+}
