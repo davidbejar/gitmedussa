@@ -32,6 +32,14 @@ first batch is small and sent at once so the first rows appear before the load e
 hold thousands of commits. Ref labels are resolved to rows by the store as batches arrive; there is
 no map from every commit id to its row.
 
+Rules that hold for every piece: row indices are stable (row `n` is the `n`th commit of the load
+and never changes; only its labels can, when refs are set again); after the model has handled the
+queued events the store and the layout have the same row count; an empty batch is allowed and adds
+nothing; `Finished` or `Failed` is the last event of a load (refs never come after `Finished`), and
+a sender dropped without either means failed; one load has one sender, one receiver, one store and
+one layout, and a reload starts all four afresh. The channel is created by the model's owner, and
+its type is not fixed in core: the briefs of the loader and the view must name it.
+
 | Type | What it is | Size |
 |---|---|---|
 | `ObjectId` | 20-byte SHA-1 object id, `Copy`. `from_hex` / `from_hex_bytes` (any case), `to_hex()` and `short_hex(len)` into a stack `Hex` (no allocation; short length clamped to 7..=40). A 64-digit SHA-256 id fails with `ParseObjectIdError::Sha256Unsupported`: SHA-256 repositories are a documented limit. | 20 bytes |

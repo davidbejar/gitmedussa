@@ -3,10 +3,12 @@
 //! # Borrowed, not owned
 //!
 //! [`CommitView`] borrows everything: the parent ids as a slice and the four text fields as
-//! `&str`. The commit loader parses one `git log` record into a reused scratch buffer, hands the
-//! view to its store (a string arena plus flat arrays), and parses the next record. Nothing is
-//! allocated per commit on the way, and the type never forces 100,000 times several `String`s.
-//! The view is 96 bytes on the stack and is never stored; the store owns the compact form.
+//! `&str`. On the loader thread, the commit loader parses one `git log` record into a reused
+//! scratch buffer and appends it to the batch it is building (a string arena plus flat arrays;
+//! it may use a `CommitView` for that step, or not: the batch type is the loader's). On the main
+//! thread, the store hands out a `CommitView` borrowed from its own compact form for each row it
+//! is asked about. Nothing is allocated per commit on the way, and the type never forces 100,000
+//! times several `String`s. The view is 96 bytes on the stack and is never stored.
 //!
 //! Most commits have one parent, merges two, octopus merges more; a slice covers all of them with
 //! no heap allocation per commit and no extra crate.
@@ -96,8 +98,16 @@ pub trait CommitRows {
 /// [`LoadEvent`](crate::LoadEvent):
 ///
 /// * `Commits(batch)`: `let rows = store.append(batch);` then, for each row in `rows`,
-///   `layout.push_commit(c.id, c.parents)` with `c = store.commit(row)`; then notify the view.
-/// * `RefsKnown(refs)`: `store.set_refs(refs);` then notify.
+///   `layout.push_commit(c.id, c.parents)` with `c = store.commit(row)`.
+/// * `RefsKnown(refs)`: `store.set_refs(refs);`.
+///
+/// After the queue is empty the model notifies the view once. When the model has handled every
+/// event queued so far, `store.row_count()` equals `layout.row_count()`; each `push_commit`
+/// returns the row `append` assigned (the model may `debug_assert` it).
+///
+/// Row indices are stable: row `n` is the `n`th commit of the load, its commit never changes and
+/// it is never moved or removed. (Its labels can change when refs are set again.) Store and
+/// layout are for one load; a reload builds a new store and a new layout.
 ///
 /// The iteration 0 probe's whole lane layout took 3 to 5 ms for 100,000 commits
 /// (`spikes/NOTES.md`), so this per-batch work on the main thread is small.
@@ -106,7 +116,9 @@ pub trait CommitStore: CommitRows {
     type Batch: Send + 'static;
 
     /// Appends a batch below the loaded rows, by move (the commit text is not copied), and
-    /// resolves the labels of known refs whose commits are in it. Returns the rows it added.
+    /// resolves the labels of known refs whose commits are in it. Returns the rows it added, which
+    /// start at the previous `row_count()`. An empty batch is allowed: it adds nothing and returns
+    /// an empty range (`n..n`). The loader should not send one, but the model must not break on it.
     fn append(&mut self, batch: Self::Batch) -> Range<RowIndex>;
 
     /// Replaces all refs. Labels of loaded rows are resolved at once; refs whose commits have not
@@ -314,6 +326,8 @@ mod tests {
         // A tag arrives before its commit, a branch after.
         store.set_refs(vec![label(RefKind::Tag, "v1", oid(2))]);
         drain(&mut store, vec![(oid(3), vec![oid(2)])]);
+        // An empty batch adds nothing and returns an empty range at the end.
+        assert_eq!(store.append(vec![]), 1..1);
         drain(&mut store, vec![(oid(2), vec![oid(1)]), (oid(1), vec![])]);
         assert_eq!(store.row_count(), 3);
         assert_eq!(layout.0, vec![(oid(3), 1), (oid(2), 1), (oid(1), 0)]);

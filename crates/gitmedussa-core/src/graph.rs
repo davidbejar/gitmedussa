@@ -259,7 +259,11 @@ impl RowWindow {
 ///   lines enter the top of row `r + 1` (the `from_lane` of its `Through` and
 ///   [`EdgeKind::ToNode`] edges). Two segments may meet in one lane at a row boundary (a merge
 ///   line joining a lane that already waits for the same parent). This is what lets the view
-///   paint each row in isolation.
+///   paint each row in isolation. Row 0 has no edge entering at its top. The last row may leave
+///   lines open at its bottom (parents that have not arrived).
+/// * **Same rows as the store.** The model pushes every row the store appended, so after it has
+///   handled the queued events `row_count()` equals the store's. A view that paints between two
+///   events asks for no row at or past `row_count()` (a `fill_window` range is clamped anyway).
 /// * **A parent that never arrives** (a shallow clone, or a parent outside the walk) leaves its
 ///   line open down to the last row. Nothing is retracted and nothing fails.
 /// * **Bad input never panics.** A parent that arrived before its child, a duplicated id, or

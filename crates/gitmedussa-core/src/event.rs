@@ -13,7 +13,9 @@
 //! notifies the view. Painting reads the store and calls
 //! [`GraphLayout::fill_window`](crate::GraphLayout::fill_window) on the same thread: no lock and
 //! no waiting for the loader. The core reads allocate nothing; the view keeps its own small cache
-//! of the strings it shows for the visible rows (GPUI text is a `SharedString`).
+//! of the strings it shows for the visible rows (GPUI text is a `SharedString`). A loaded
+//! commit never changes, so its cached text stays valid; the labels of a row can change when
+//! `RefsKnown` is handled, so the view drops cached labels then.
 //!
 //! # Batches
 //!
@@ -31,7 +33,12 @@ use crate::refs::GitRef;
 /// One message from the loading thread to the main thread. Owned data; `Send` when `B` is.
 ///
 /// Produced by the commit loader; consumed by the graph view's model. For one load the events
-/// come in order, and the last one is either [`LoadEvent::Finished`] or [`LoadEvent::Failed`].
+/// come in order, and the last one is either [`LoadEvent::Finished`] or [`LoadEvent::Failed`];
+/// nothing follows it. If the sender is dropped without one of them (the loader thread ended
+/// abnormally), the receiving side must treat the load as failed, not as finished. One load is
+/// one sender, one receiver, one store and one layout; a reload starts all four afresh. The
+/// channel is created by the owner of the model, which hands the sender to the loader; its type
+/// is not fixed here (the briefs of the loader and the view must name it).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoadEvent<B> {
     /// The next commits in display order, in a batch of the loader's store type. Their rows
@@ -40,9 +47,11 @@ pub enum LoadEvent<B> {
     /// The refs of the repository, all of them. A later `RefsKnown` replaces an earlier one. It
     /// may come before, between or after commit batches; the store resolves labels either way.
     RefsKnown(Vec<GitRef>),
-    /// The history is complete.
+    /// The history is complete. Every batch has been sent before it (refs may have been sent
+    /// before or between batches, never after this).
     Finished {
-        /// The total number of commits (rows).
+        /// The total number of commits (rows): the sum of the sizes of all batches, which the
+        /// store's `row_count()` equals once this event is handled.
         total: RowIndex,
     },
     /// Loading stopped. Rows received before stay valid.
