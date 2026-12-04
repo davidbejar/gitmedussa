@@ -4,12 +4,19 @@
 #   tools/bench/bench-mac.sh --label <iteration-name> [--attempt <n>] [options]
 #
 #   --label NAME       Required. The iteration, for example iteration-0 (letters, digits, . _ -).
-#   --attempt N        Which attempt at the gates this is (default 1; at most three per iteration).
+#   --attempt N        Which attempt at the gates this is: 1, 2 or 3 (default 1; at most three per
+#                      iteration). It is recorded in machine.json and in the summary.
 #   --quick            Testing the script itself: 2 start-ups and 1 idle run of 8 s. Not a result.
 #   --wait             Wait until the run conditions hold instead of refusing (for unattended use).
 #   --wait-limit MIN   With --wait: give up after MIN minutes (default 60). Exit code 11.
 #   --force            Run although a condition is not met. Recorded in the results; the run is then
 #                      not official.
+#   --dataset-dir DIR  Where the synthetic-100k dataset is kept (default: a cache folder outside the
+#                      repository, `tools/bench/prepare-dataset.sh --print-default-dir`). It is made
+#                      once (about 11 s, 45 MB) and reused while its head is the known one.
+#   --no-dataset       Do not prepare the dataset (the runs use none).
+#   --prepare-dataset-only
+#                      Prepare the dataset and exit; nothing is measured, no conditions are checked.
 #   --out-root DIR     Where results go (default docs/benchmarks in this repository).
 #   --no-index         Do not update the results index in the README of the output root.
 #   -h, --help         This text.
@@ -21,13 +28,15 @@
 #             11 gave up waiting for the conditions; 12 a result file holds personal data;
 #             130 interrupted.
 #
-# What it does: builds the release binary with --locked, records the machine, then runs one
+# What it does: builds the release binary with --locked, builds and generates the dataset (or reuses
+# the cached one) and checks it has a commit-graph file, records the machine, then runs one
 # discarded warm-up start-up, 10 warm start-up launches and 3 idle launches (memory sampled with
 # /usr/bin/footprint at 25 s), and runs analyze.py on the results folder.
 #
 # Adding a scenario later: add one line to `plan_main` below (name, product bench scenario, extra
-# product arguments, number of launches, nominal seconds, memory samples). Nothing else here
-# changes; analyze.py reads the per-launch lines and result files.
+# product arguments, number of launches, nominal seconds, memory samples) and its launch count to
+# `plan` in write_machine. A scenario on the dataset takes $DATASET_ARGS as its extra arguments.
+# analyze.py reads the per-launch lines and result files.
 
 set -u
 
@@ -39,6 +48,7 @@ EXIT_WAIT_LIMIT=11
 EXIT_PRIVACY=12
 
 LABEL=""; ATTEMPT=1; QUICK=0; WAIT=0; WAIT_LIMIT_MIN=60; FORCE=0; NO_INDEX=0
+NO_DATASET=0; PREPARE_ONLY=0; DATASET_DIR=""
 OUT_ROOT="$REPO/docs/benchmarks"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -50,14 +60,18 @@ while [ $# -gt 0 ]; do
     --force) FORCE=1 ;;
     --out-root) [ $# -ge 2 ] || { echo "--out-root needs a value" >&2; exit 2; }; OUT_ROOT="$2"; shift ;;
     --no-index) NO_INDEX=1 ;;
-    -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
+    --dataset-dir) [ $# -ge 2 ] || { echo "--dataset-dir needs a value" >&2; exit 2; }; DATASET_DIR="$2"; shift ;;
+    --no-dataset) NO_DATASET=1 ;;
+    --prepare-dataset-only) PREPARE_ONLY=1 ;;
+    -h|--help) sed -n '2,39p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac
   shift
 done
 [ -n "$LABEL" ] || { echo "--label is required (for example --label iteration-0)" >&2; exit 2; }
 case "$LABEL" in *[!A-Za-z0-9._-]*|"") echo "--label may only hold letters, digits, . _ -" >&2; exit 2 ;; esac
-case "$ATTEMPT" in *[!0-9]*|"") echo "--attempt must be a whole number" >&2; exit 2 ;; esac
+case "$ATTEMPT" in 1|2|3) ;; *) echo "--attempt must be 1, 2 or 3 (three attempts at most per iteration)" >&2; exit 2 ;; esac
+[ $NO_DATASET -eq 1 ] && [ $PREPARE_ONLY -eq 1 ] && { echo "--no-dataset and --prepare-dataset-only cannot go together" >&2; exit 2; }
 case "$WAIT_LIMIT_MIN" in *[!0-9]*|"") echo "--wait-limit must be a whole number of minutes" >&2; exit 2 ;; esac
 [ "$(uname -s)" = Darwin ] || { echo "this script is for macOS" >&2; exit 2; }
 
@@ -78,6 +92,37 @@ fi
 command -v cargo >/dev/null 2>&1 || die "cargo not found (not on PATH, no stable toolchain in $RUSTUP_DIR/toolchains)"
 PY=/usr/bin/python3
 [ -x "$PY" ] || PY=$(command -v python3) || die "python3 not found"
+
+# ------------------------------------------------------------------------------------------
+# The dataset: the synthetic 100,000-commit repository, made by crates/gitmedussa-testrepo and kept
+# in a cache folder outside the repository. prepare-dataset.sh builds the generator, generates into a
+# fresh folder, checks the head and the commit-graph file, and reuses a good one.
+# ------------------------------------------------------------------------------------------
+DATASET_NAME=synthetic-100k
+DATASET_ARGS=""
+DS_COMMITS=""; DS_HEAD=""; DS_GRAPH=""
+prepare_dataset() {
+  local out want
+  # The product gets the folder as a plain word in its argument list, and the plan is split on |:
+  # refuse a folder that would break that before a dataset is made in it.
+  want=${DATASET_DIR:-$("$HERE/prepare-dataset.sh" --print-default-dir)}
+  case "$want" in *[[:space:]\|]*) die "the dataset folder must not hold spaces or |: $want (use --dataset-dir)" ;; esac
+  if [ -n "$DATASET_DIR" ]; then
+    out=$("$HERE/prepare-dataset.sh" --dir "$DATASET_DIR" --name "$DATASET_NAME")
+  else
+    out=$("$HERE/prepare-dataset.sh" --name "$DATASET_NAME")
+  fi || die "the dataset could not be prepared (see above)"
+  ds_get() { printf '%s\n' "$out" | sed -n "s/^$1=//p" | head -1; }
+  DATASET_DIR=$(ds_get dataset_dir); DS_COMMITS=$(ds_get dataset_commits)
+  DS_HEAD=$(ds_get dataset_head); DS_GRAPH=$(ds_get dataset_commit_graph)
+  [ -n "$DATASET_DIR" ] && [ -n "$DS_HEAD" ] || die "prepare-dataset.sh gave no dataset"
+  DATASET_ARGS="--repo $DATASET_DIR --dataset $DATASET_NAME"
+  echo "  dataset         : $DATASET_NAME, $DS_COMMITS commits, head ${DS_HEAD:0:10}, commit-graph $DS_GRAPH, in ${DATASET_DIR/#"$HOME"/\~}"
+}
+if [ $PREPARE_ONLY -eq 1 ]; then
+  prepare_dataset
+  exit 0
+fi
 
 # ------------------------------------------------------------------------------------------
 # Clean-up and keeping the Mac awake come first, so that waiting for the conditions is covered too.
@@ -183,6 +228,19 @@ if [ $QUICK -eq 1 ]; then IDLE_SECONDS=8; IDLE_SAMPLE=5; STARTUPS=2; IDLES=1; el
 plan_main() {
   echo "startup|startup||$STARTUPS|3|"
   echo "idle|idle|--seconds $IDLE_SECONDS|$IDLES|$((IDLE_SECONDS + 4))|idle:$IDLE_SAMPLE"
+  # ------------------------------------------------------------------------------------------
+  # FOLLOW-UP (package 9, second half). The repository scenarios are not planned yet: the product
+  # refuses a repository run until the graph view can open one (REPO_SCENARIOS_READY in
+  # crates/gitmedussa/src/bench/mod.rs), and a failing launch would make every run unofficial.
+  # When it can, add the lines below (only when $DATASET_ARGS is not empty), and add their launch
+  # counts to `plan` in write_machine. The names `first-rows` and `scroll` are the ones analyze.py
+  # reads for the gates; the idle run on the dataset is the product's `idle` scenario with
+  # $DATASET_ARGS, planned under its own name so its result files do not clash with the empty
+  # window idle (analyze.py takes the scenario from the result, not from this name).
+  #   echo "first-rows|first-rows|$DATASET_ARGS|10|8|"
+  #   echo "idle-repo|idle|--seconds $IDLE_SECONDS $DATASET_ARGS|3|$((IDLE_SECONDS + 4))|idle:$IDLE_SAMPLE"
+  #   echo "scroll|scroll|--seconds 300 $DATASET_ARGS|1|364|growth_start:15,growth_end:285"
+  # ------------------------------------------------------------------------------------------
 }
 PAUSE=3
 
@@ -227,6 +285,15 @@ BIN="$REPO/target/release/gitmedussa"
 VERSION_LINE=$("$BIN" --version 2>/dev/null) || die "the binary does not answer --version"
 echo "  built: $VERSION_LINE"
 
+# The dataset is made here, before the conditions are checked again: generating it is a build and a
+# burst of work that must not overlap a measurement.
+if [ $NO_DATASET -eq 0 ]; then
+  echo "Preparing the dataset"
+  prepare_dataset
+else
+  echo "No dataset (--no-dataset): the runs use none."
+fi
+
 # Another build may have started during ours: check again right before measuring.
 ensure_conditions again
 
@@ -255,7 +322,8 @@ write_machine() {  # $1 = start | end
   QUICKF=$QUICK FORCEF=$FORCE OVERRIDDEN="$OVERRIDDEN" WAITED="$WAITED_S" START_UTC="$START_UTC" \
   GIT_COMMIT="$GIT_COMMIT" TREE_CLEAN="$TREE_CLEAN" BATT="$BATT" MEM_TOOL="$MEM_TOOL" \
   IDLE_SAMPLE="$IDLE_SAMPLE" STARTUPS="$STARTUPS" IDLES="$IDLES" IDLE_SECONDS="$IDLE_SECONDS" \
-  BIN="$BIN" VERSION_LINE="$VERSION_LINE" REPO="$REPO" "$PY" - <<'PYEOF'
+  BIN="$BIN" VERSION_LINE="$VERSION_LINE" REPO="$REPO" DS_NAME="$([ -n "$DS_HEAD" ] && echo "$DATASET_NAME")" \
+  DS_COMMITS="$DS_COMMITS" DS_HEAD="$DS_HEAD" DS_GRAPH="$DS_GRAPH" "$PY" - <<'PYEOF'
 import datetime, json, os, re, subprocess
 
 def sh(*cmd):
@@ -319,6 +387,13 @@ else:
         "idle_sample_s": int(os.environ["IDLE_SAMPLE"]),
         "idle_seconds": int(os.environ["IDLE_SECONDS"]),
         "plan": {"startup": int(os.environ["STARTUPS"]), "idle": int(os.environ["IDLES"])},
+        # The dataset that was prepared, by name, size and head: never its folder.
+        "dataset": {
+            "name": os.environ["DS_NAME"],
+            "commits": int(os.environ["DS_COMMITS"]),
+            "head": os.environ["DS_HEAD"],
+            "commit_graph": os.environ["DS_GRAPH"] == "true",
+        } if os.environ.get("DS_NAME") else None,
     })
 with open(path, "w") as f:
     json.dump(scrub(m), f, indent=2)
