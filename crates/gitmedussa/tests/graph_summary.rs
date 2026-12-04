@@ -127,7 +127,7 @@ fn the_summary_holds_what_the_store_knows(cx: &mut TestAppContext) {
     let s = summary(cx, &graph, 3).expect("row 3 is loaded");
     assert_eq!((s.row, s.id), (3, oid(3)));
     assert_eq!(s.subject.as_ref(), "Commit number 3");
-    assert_eq!(s.author_name.as_ref(), "Linus Torvalds");
+    assert_eq!(s.author_name.as_ref(), "Ada Lovelace");
     assert_eq!(s.author_email.as_ref(), "someone@example.org");
     assert_eq!(s.author_time, 1_700_000_000 - 3 * 3600);
     assert_eq!(s.author_utc_offset_minutes, 60);
