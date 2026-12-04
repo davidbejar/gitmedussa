@@ -61,8 +61,8 @@ impl LaneLayout {
 
     /// Sets the highest lane drawn (at most [`MAX_LANE`]); lines past it fold into it. For tests
     /// and for a view that wants a cap. Call it before the first push.
-    pub fn with_max_lane(self, max_lane: u16) -> LaneLayout {
-        let _ = max_lane;
+    pub fn with_max_lane(mut self, max_lane: u16) -> LaneLayout {
+        self.max_lane = max_lane.min(MAX_LANE);
         self
     }
 
