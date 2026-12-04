@@ -2,6 +2,7 @@
 
 #![warn(missing_docs)]
 
+pub mod changes;
 pub mod commit;
 pub mod diff;
 pub mod error;
@@ -15,6 +16,10 @@ pub mod refs;
 pub mod store;
 pub mod version;
 
+pub use changes::{
+    changed_files, ChangeStatus, ChangeSummary, ChangedFile, ChangedFiles, ChangedFilesRun,
+    ChangesCancel, LineCounts,
+};
 pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
 pub use diff::{
     AlignedSplitLayout, DiffError, DiffOptions, FileDiff, InlineLayout, SizeLimit, WordDiff,
