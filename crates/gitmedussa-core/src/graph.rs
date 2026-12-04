@@ -261,7 +261,13 @@ pub trait GraphLayout: Send {
 
     /// Clears `out`, then fills it with the rows of `range`, clamped to `0..row_count()`. An
     /// empty or inverted range, or one past the end, leaves `out` empty.
-    fn fill_window(&self, range: Range<RowIndex>, out: &mut RowWindow);
+    ///
+    /// Takes `&mut self` on purpose: replaying from a checkpoint needs scratch lane state, and
+    /// the layout can keep that in itself and reuse it every frame, with no per-frame allocation
+    /// and no interior mutability. The price is that the owner shares the layout between the
+    /// loading side (`push_commit`) and the view (`fill_window`) behind one lock or on one
+    /// thread; who does that is for the window shell to decide.
+    fn fill_window(&mut self, range: Range<RowIndex>, out: &mut RowWindow);
 }
 
 #[cfg(test)]
@@ -385,7 +391,7 @@ mod tests {
         fn max_width(&self) -> u32 {
             u32::from(self.rows > 0)
         }
-        fn fill_window(&self, range: Range<RowIndex>, out: &mut RowWindow) {
+        fn fill_window(&mut self, range: Range<RowIndex>, out: &mut RowWindow) {
             out.clear();
             for _ in range.start..range.end.min(self.rows) {
                 out.push_row(0, 0, false, &[Edge::through(0, 0, 0)]);

@@ -162,6 +162,11 @@ mod tests {
     }
 
     #[test]
+    fn a_version_is_twelve_bytes() {
+        assert_eq!(std::mem::size_of::<GitVersion>(), 12);
+    }
+
+    #[test]
     fn displays_as_dotted_numbers() {
         assert_eq!(v(2, 39, 5).to_string(), "2.39.5");
     }
