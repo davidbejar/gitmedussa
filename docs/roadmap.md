@@ -282,6 +282,21 @@ Iteration 0, same measure: 1.9, 4.0 and 3.7 MB.
 
 Results folder: [docs/benchmarks/iteration-1/](benchmarks/iteration-1/attempt-1-20261204T080852Z/summary.md).
 
+Tried by hand by the maintainer (2026-12-04):
+
+- On the Mac, from the dmg: start-up, scrolling, the scrollbar, window resizing, the compact layout
+  and the six-column layout, and the branch and tag chips all work. The maintainer called start-up
+  time, smoothness and speed "fantastic". "This folder is not a Git repository" shows for a plain
+  folder.
+- On Windows ARM64, from the installer: it installs and starts. The welcome screen and the folder
+  picker work. With no Git on the machine, opening a folder shows "Git was not found on this
+  computer". Not tried: opening a real repository on Windows, because the machine had no Git and no
+  repository.
+- Not exercised: the macOS "Open Anyway" path. The dmg was fetched with `gh run download`, which
+  does not mark the file as downloaded from the internet. A browser download would.
+- The findings of this test are in the table "Raised by the maintainer after trying iteration 1"
+  under "Open points and proposals". Nothing is fixed yet.
+
 ### Iteration 2: commit details and the diff views
 
 **Goal.** Select a commit and see exactly what it changed.
@@ -445,3 +460,9 @@ Raised by the maintainer after trying iteration 1 (2026-12-04):
 |---|---|---|
 | Copy button on the commit-graph hint | Planned for iteration 2 | Iteration 2 above |
 | Letting gitMedussa run `git commit-graph write --reachable` itself, from a button on the hint | OPEN, the maintainer decides. It writes into the repository, which milestone 1 never does (see the row "Writing to a repository in milestone 1" above), so it either waits for milestone 2 or needs that rule changed. | [architecture decisions](architecture/decisions.md) |
+| The Windows program has no embedded icon: the Start menu, the taskbar and the title bar show a generic icon. The installer file has the icon, the executable does not (there is no Windows resource build step), and the CI smoke test only checks that the shortcut exists. Wrong since iteration 0. | PROPOSAL: fix in iteration 2 (embed `packaging/icons/gitmedussa.ico` in the executable; add a check to the Windows smoke test). The maintainer confirms when iteration 2 is explained. | Iteration 2 above |
+| A repository that is open cannot be swapped for another: the folder picker is reachable only from the welcome screen and from the error messages, so the maintainer had to quit and start again. | PROPOSAL: a small package in iteration 2 that opens another repository in the same window. Tabs stay in iteration 4. The maintainer confirms when iteration 2 is explained. | Iterations 2 and 4 above |
+| The WIP row is always drawn, on a clean repository too, because iteration 1 runs no Git command for it. It is not joined to the `HEAD` commit by a line, and its dashed node can pass for a loading spinner. | PROPOSAL: iteration 3, with the uncommitted changes. The maintainer confirms when iteration 3 is explained. | Iteration 3 above |
+| The left panel counts (local, remote, stashes, tags) show 0. | Already planned: iteration 3 builds the left panel with its counts. | Iteration 3 above |
+| Commit messages are cut short beside empty space, in the compact and in the six-column layout: the graph column is sized for the widest point of the whole history, and the branch and tag column keeps its width when mostly empty. | PROPOSAL: iteration 2, a graph layout package, with the benchmark run again. The maintainer confirms when iteration 2 is explained. | Iteration 2 above |
+| Lanes are wider than needed: a side branch takes a new lane when another lane ends on that same row (no lane compaction). | PROPOSAL: the same iteration 2 package as the row above: reuse a lane that ends on the same row. The maintainer confirms when iteration 2 is explained. | Iteration 2 above |
