@@ -1,0 +1,178 @@
+//! Helpers shared by the Git engine's integration tests: temporary folders, the fake `git`, tiny
+//! real repositories made with plain `git` commands, and a timeout so a hang fails instead of
+//! blocking the test run.
+#![allow(dead_code)] // each test file uses a different part of this module
+
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc;
+use std::time::Duration;
+
+/// A folder under the system temporary folder, removed when dropped.
+pub struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    pub fn new(label: &str) -> TempDir {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "gitmedussa-test-{}-{}-{label}",
+            std::process::id(),
+            n
+        ));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("create a temporary folder");
+        TempDir { path }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+/// The file name of `git` on this system.
+pub fn git_file_name() -> &'static str {
+    if cfg!(windows) {
+        "git.exe"
+    } else {
+        "git"
+    }
+}
+
+/// The fake `git` built from `tests/support/fake_git.rs` (an example target, which `cargo test`
+/// builds before running the tests). Test executables live in `<target>/debug/deps`, examples in
+/// `<target>/debug/examples`.
+pub fn fake_git_build() -> PathBuf {
+    let exe = std::env::current_exe().expect("current_exe");
+    let profile_dir = exe.parent().and_then(Path::parent).expect("target folder");
+    let name = if cfg!(windows) {
+        "fake-git.exe"
+    } else {
+        "fake-git"
+    };
+    let path = profile_dir.join("examples").join(name);
+    assert!(
+        path.is_file(),
+        "{} is missing: run the tests with `cargo test -p gitmedussa-core`, which builds examples",
+        path.display()
+    );
+    path
+}
+
+/// Copies the fake `git` into `dir` as `git` (`git.exe`) with the given `mode.txt` text and
+/// returns its path.
+pub fn install_fake_git(dir: &Path, mode: &str) -> PathBuf {
+    std::fs::create_dir_all(dir).unwrap();
+    let target = dir.join(git_file_name());
+    std::fs::copy(fake_git_build(), &target).expect("copy the fake git");
+    std::fs::write(dir.join("mode.txt"), mode).unwrap();
+    target
+}
+
+/// Runs `f` on another thread and fails the test if it takes longer than `secs` seconds.
+pub fn within<T: Send + 'static>(secs: u64, what: &str, f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    match rx.recv_timeout(Duration::from_secs(secs)) {
+        Ok(v) => v,
+        Err(_) => panic!("{what} did not finish within {secs} s"),
+    }
+}
+
+/// True when the number in a heartbeat file stops changing: the process that beats it is gone.
+pub fn heartbeat_stops(file: &Path) -> bool {
+    let read = || std::fs::read_to_string(file).unwrap_or_default();
+    // Allow a moment for the kill to land, then the beat must stand still for 400 ms.
+    for _ in 0..25 {
+        std::thread::sleep(Duration::from_millis(200));
+        let a = read();
+        std::thread::sleep(Duration::from_millis(400));
+        if read() == a {
+            return true;
+        }
+    }
+    false
+}
+
+/// Waits until a heartbeat file exists (the process has started beating).
+pub fn wait_for_file(file: &Path) {
+    for _ in 0..250 {
+        if file.exists() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("{} never appeared", file.display());
+}
+
+/// The real `git` on PATH, for making fixture repositories.
+pub fn system_git() -> PathBuf {
+    gitmedussa_core::find_git(None).expect("tests need git on PATH")
+}
+
+/// Runs the real `git` with a clean `GIT_*` environment and a fixed identity, and returns its
+/// trimmed stdout. Panics with stderr if it fails.
+pub fn git<I, S>(cwd: &Path, args: I) -> String
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    let mut cmd = Command::new(system_git());
+    for (k, _) in std::env::vars_os() {
+        if k.to_string_lossy().to_ascii_uppercase().starts_with("GIT_") {
+            cmd.env_remove(k);
+        }
+    }
+    cmd.current_dir(cwd)
+        .args([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "init.defaultBranch=main",
+            "-c",
+            "core.autocrlf=false",
+        ])
+        .args(args);
+    let out = cmd.output().expect("run git");
+    assert!(
+        out.status.success(),
+        "git failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+/// A new repository at `dir` with `commits` empty commits; returns `dir`.
+pub fn make_repo(dir: &Path, commits: usize) -> PathBuf {
+    std::fs::create_dir_all(dir).unwrap();
+    git(dir, ["init", "-q"]);
+    for i in 0..commits {
+        git(dir, ["commit", "-q", "--allow-empty", "-m", &format!("commit {i}")]);
+    }
+    dir.to_path_buf()
+}
+
+/// Two paths name the same folder (Git prints real paths with forward slashes; Windows temp
+/// folders may use 8.3 short names; macOS temp folders sit behind a symlink).
+pub fn same_folder(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
