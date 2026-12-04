@@ -7,6 +7,8 @@
 //! `GITMEDUSSA_BENCH_REPO=<folder>` reuses a repository made by `gitmedussa-testrepo`; without
 //! it one is generated in the temporary folder (a few minutes).
 
+mod common;
+
 use gitmedussa::{
     open_main_window_with_options, real_loader, Counts, Files, GraphView, LoadStatus, MainView,
     Part, Session, StartState,
@@ -214,4 +216,58 @@ fn selecting_commits_of_the_large_repository(cx: &mut TestAppContext) {
     main.update(cx, |m, cx| m.close_repository(cx));
     cx.run_until_parked();
     eprintln!("rss after closing the repository: {:.0} MiB", rss_mib());
+}
+
+/// The worst case of finding the parents of a selected commit: the parent is not loaded, so the
+/// scan goes through every row below.
+#[gpui::test]
+#[ignore = "a measurement, run on purpose"]
+fn the_parent_scan_when_the_parent_is_not_loaded(cx: &mut TestAppContext) {
+    use gitmedussa::GraphView;
+    cx.update(gitmedussa::bind_graph_keys);
+    let table: Vec<Vec<u32>> = (0..100_000u32)
+        .map(|k| match k {
+            0 => vec![500_000],
+            k if k + 1 < 100_000 => vec![k + 1],
+            _ => vec![],
+        })
+        .collect();
+    let slices: Vec<&[u32]> = table.iter().map(Vec::as_slice).collect();
+    let (tx, session) = Session::injected();
+    for event in common::history_from(&slices, true) {
+        tx.unbounded_send(event).unwrap();
+    }
+    let window = cx.update(|cx| {
+        gitmedussa::open_main_window_with_loader(
+            StartState::Repository(PathBuf::from("projects").join("big")),
+            Some(session),
+            std::rc::Rc::new(|_| Session::injected().1),
+            cx,
+        )
+    });
+    let main = window.root(cx).expect("open");
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    cx.run_until_parked();
+    let graph = main.read_with(cx, |m: &MainView, _| m.graph().unwrap());
+    let mut samples = Vec::new();
+    for _ in 0..20 {
+        let t = Instant::now();
+        let summary = graph
+            .update(cx, |g: &mut GraphView, _| g.commit_summary(0))
+            .unwrap();
+        samples.push(ms(t.elapsed()));
+        assert!(summary.has_unresolved_parent());
+    }
+    report(
+        "commit_summary of a commit whose parent is absent from 100,000 rows",
+        samples,
+    );
+    // The same, as the load goes on: a later look only scans the new rows.
+    let mut summary = graph.update(cx, |g, _| g.commit_summary(0)).unwrap();
+    let t = Instant::now();
+    graph.update(cx, |g, _| g.resolve_parents(&mut summary));
+    eprintln!(
+        "resolve_parents again, nothing new: {:.4} ms",
+        ms(t.elapsed())
+    );
 }

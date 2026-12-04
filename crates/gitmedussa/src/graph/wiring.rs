@@ -4,7 +4,7 @@ use super::session::{LoadStatus, Session};
 use super::summary::CommitSummary;
 use super::view::{unix_now, GraphEvent, GraphView, Selection, SelectionChanged};
 use crate::main_window::{main_window_options, MainView, OpenRequested, StartState};
-use crate::shell::commit_details::{CommitDetailsPanel, FileSelected, ParentSelected};
+use crate::shell::commit_details::{CommitDetailsPanel, PanelPressed, ParentSelected};
 use futures::channel::mpsc::UnboundedSender;
 use futures::StreamExt;
 use gitmedussa_core::{DetailsEvent, DetailsRequest, DetailsWorker, Git, LoadOptions};
@@ -308,10 +308,10 @@ fn connect_details(
         },
     )
     .detach();
-    // A click in the panel takes the keys from the graph (the clicked row is focusable);
-    // the arrow keys must go on from the selected commit, so the graph gets them back.
+    // A click anywhere in the panel takes the keys from the graph; the arrow keys must go on from
+    // the selected commit, so the graph gets them back.
     let focus_graph = graph.clone();
-    cx.subscribe_in(&panel, window, move |_, _, _: &FileSelected, window, cx| {
+    cx.subscribe_in(&panel, window, move |_, _, _: &PanelPressed, window, cx| {
         let focus = focus_graph.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
     })

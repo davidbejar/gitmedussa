@@ -31,7 +31,7 @@ use gpui::{
     UniformListScrollHandle, Window,
 };
 use model::{Files, Shown};
-use text::HeaderText;
+use text::{Derived, HeaderText};
 
 /// The user clicked a parent that is in the graph: select it there and scroll to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,11 +69,19 @@ pub struct FileSelected {
     pub generation: Generation,
 }
 
+/// The user pressed the mouse in the panel, on anything. A click on a part that cannot take the
+/// keyboard still takes it from the graph, so the owner gives it back: the arrow keys go on from
+/// the selected commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PanelPressed;
+
 /// The right panel's content. See the module documentation.
 pub struct CommitDetailsPanel {
     shown: Option<Shown>,
     /// The strings of the top of the panel, made when the commit was selected.
     header: Option<HeaderText>,
+    /// The strings that follow the worker's answers.
+    derived: Option<Derived>,
     /// "Grace Hopper on Tuesday, Nov 14, 2023 at 14:13", made when the commit object arrives and
     /// the committer is somebody else than the author; `None` otherwise.
     committer_text: Option<SharedString>,
@@ -84,6 +92,7 @@ pub struct CommitDetailsPanel {
 
 impl EventEmitter<ParentSelected> for CommitDetailsPanel {}
 impl EventEmitter<FileSelected> for CommitDetailsPanel {}
+impl EventEmitter<PanelPressed> for CommitDetailsPanel {}
 
 impl CommitDetailsPanel {
     /// A panel with nothing selected. Cheap: it is made when the window is.
@@ -91,6 +100,7 @@ impl CommitDetailsPanel {
         CommitDetailsPanel {
             shown: None,
             header: None,
+            derived: None,
             committer_text: None,
             choices: DetailsChoices::default(),
             files_scroll: UniformListScrollHandle::new(),
@@ -110,7 +120,9 @@ impl CommitDetailsPanel {
         self.committer_text = None;
         self.files_scroll
             .scroll_to_item_strict(0, ScrollStrategy::Top);
-        self.shown = Some(Shown::new(summary, generation));
+        let shown = Shown::new(summary, generation);
+        self.derived = Some(Derived::new(&shown));
+        self.shown = Some(shown);
         cx.notify();
     }
 
@@ -126,6 +138,7 @@ impl CommitDetailsPanel {
                     )
                     .into()
                 });
+                self.derived = Some(Derived::new(shown));
                 cx.notify();
             }
         }
@@ -149,6 +162,7 @@ impl CommitDetailsPanel {
     /// closed).
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         self.header = None;
+        self.derived = None;
         self.committer_text = None;
         if self.shown.take().is_some() {
             cx.notify();
@@ -221,16 +235,18 @@ impl Render for CommitDetailsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The state is taken out for the call and put back: drawing reads it while building
         // handlers that borrow the panel.
-        match (self.shown.take(), self.header.take()) {
-            (Some(shown), Some(header)) => {
-                let element = self.details_view(&shown, &header, window, cx);
+        match (self.shown.take(), self.header.take(), self.derived.take()) {
+            (Some(shown), Some(header), Some(derived)) => {
+                let element = self.details_view(&shown, &header, &derived, window, cx);
                 self.shown = Some(shown);
                 self.header = Some(header);
+                self.derived = Some(derived);
                 element
             }
-            (shown, header) => {
+            (shown, header, derived) => {
                 self.shown = shown;
                 self.header = header;
+                self.derived = derived;
                 idle_content().into_any_element()
             }
         }

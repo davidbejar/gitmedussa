@@ -7,19 +7,19 @@
 //! column cannot hold 20,000 file rows without drawing them all.)
 
 use super::glyph::{folder_icon, status_glyph};
-use super::model::{Files, Part, Shown};
+use super::model::{Files, Shown};
 use super::rows::{self, BadgeText, FileRowText, RowText};
-use super::text::{counts_text, files_heading, message_note, HeaderText};
+use super::text::{CountsText, Derived, HeaderText};
 use super::tooltip::text_tip;
 use super::FileLayout;
-use super::{CommitDetailsPanel, ParentSelected};
+use super::{CommitDetailsPanel, PanelPressed, ParentSelected};
 use crate::shell::copy_button::copy_button;
 use crate::theme;
 use gitmedussa_core::ChangeStatus;
 use gpui::{
     div, prelude::FluentBuilder, px, relative, uniform_list, AnyElement, Context, FontWeight,
-    InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement,
-    Styled, Window,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, Window,
 };
 use std::ops::Range;
 
@@ -44,12 +44,17 @@ impl CommitDetailsPanel {
         &mut self,
         shown: &Shown,
         header: &HeaderText,
+        derived: &Derived,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let top_max = f32::from(window.viewport_size().height) * TOP_SHARE;
         div()
             .debug_selector(|| "commit-details".into())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_, _, _, cx| cx.emit(PanelPressed)),
+            )
             .flex()
             .flex_col()
             .flex_1()
@@ -65,11 +70,11 @@ impl CommitDetailsPanel {
                     .max_h(px(top_max))
                     .overflow_y_scroll()
                     .child(author_row(shown, header))
-                    .child(message_card(shown))
+                    .child(message_card(shown, derived))
                     .child(self.grid(shown, header, cx)),
             )
-            .child(counts_bar(shown))
-            .child(self.files_area(shown, cx))
+            .child(counts_bar(&derived.counts))
+            .child(self.files_area(shown, derived, cx))
             .into_any_element()
     }
 
@@ -112,7 +117,7 @@ impl CommitDetailsPanel {
             );
         }
         for (i, parent) in parents.iter().enumerate() {
-            let short: SharedString = parent.id.short_hex(7).to_string().into();
+            let short = header.parent_ids[i].clone();
             links = links.child(match parent.row {
                 Some(row) => {
                     let id = parent.id;
@@ -176,7 +181,12 @@ impl CommitDetailsPanel {
 
     /// The heading of the file list, with the Path and Tree switch, and the list or what stands
     /// in its place.
-    fn files_area(&self, shown: &Shown, cx: &mut Context<Self>) -> impl IntoElement {
+    fn files_area(
+        &self,
+        shown: &Shown,
+        derived: &Derived,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let layout = self.choices.file_layout;
         let body = match &shown.files {
             Files::Loading => note("details-files-loading", "Reading the changed files\u{2026}"),
@@ -217,7 +227,7 @@ impl CommitDetailsPanel {
                     .px(px(PAD))
                     .text_size(px(12.))
                     .text_color(theme::muted())
-                    .child(files_heading(&shown.files))
+                    .child(derived.heading.clone())
                     .child(self.layout_switch(layout, cx)),
             )
             .child(div().flex_1().min_h_0().child(body))
@@ -315,15 +325,27 @@ impl CommitDetailsPanel {
                 .child(status_glyph(file.status)),
         )
         .child(
-            div().flex_1().min_w_0().truncate().child(
-                div()
-                    .flex()
-                    .child(
-                        // The directory is the part that gives way when the row is too narrow.
-                        div().text_color(theme::muted()).child(file.dir),
-                    )
-                    .child(file.name),
-            ),
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .child(
+                    // The directory is the part that gives way when the row is too narrow.
+                    div()
+                        .debug_selector(move || format!("details-file-dir-{row}"))
+                        .min_w_0()
+                        .truncate()
+                        .text_color(theme::muted())
+                        .child(file.dir),
+                )
+                .child(
+                    div()
+                        .debug_selector(move || format!("details-file-name-{row}"))
+                        .flex_none()
+                        .child(file.name),
+                ),
         )
         .children(file.note.map(|note| {
             div()
@@ -515,12 +537,8 @@ fn author_row(shown: &Shown, header: &HeaderText) -> impl IntoElement {
 }
 
 /// The summary and, once the commit object is read, the body, in the mockup's card.
-fn message_card(shown: &Shown) -> impl IntoElement {
-    let body = match &shown.commit {
-        Part::Ready(object) if !object.body.is_empty() => Some(object.body.clone()),
-        _ => None,
-    };
-    let note = message_note(&shown.commit);
+fn message_card(shown: &Shown, derived: &Derived) -> impl IntoElement {
+    let (body, note) = (derived.body.clone(), derived.note.clone());
     div()
         .debug_selector(|| "details-message".into())
         .flex()
@@ -548,7 +566,7 @@ fn message_card(shown: &Shown) -> impl IntoElement {
                 .text_size(px(12.5))
                 .line_height(relative(1.55))
                 .text_color(theme::body())
-                .child(SharedString::from(body))
+                .child(body)
         }))
         .children(note.map(|note| {
             div()
@@ -578,8 +596,8 @@ fn grid_row(label: &'static str, value: impl IntoElement) -> impl IntoElement {
 }
 
 /// The line "N added / N modified / N deleted / N renamed" between the top and the files.
-fn counts_bar(shown: &Shown) -> impl IntoElement {
-    let counts = counts_text(&shown.files);
+fn counts_bar(counts: &CountsText) -> impl IntoElement {
+    let counts = counts.clone();
     let item = |selector: &'static str, status: ChangeStatus, text: SharedString| {
         div()
             .debug_selector(move || selector.into())
@@ -592,9 +610,11 @@ fn counts_bar(shown: &Shown) -> impl IntoElement {
     div()
         .debug_selector(|| "details-counts".into())
         .flex()
+        .flex_wrap()
         .items_center()
         .flex_none()
-        .gap(px(14.))
+        .gap_x(px(14.))
+        .gap_y(px(4.))
         .px(px(PAD))
         .py(px(10.))
         .border_t_1()

@@ -27,6 +27,8 @@ pub struct HeaderText {
     pub avatar: u32,
     /// "Parent" or "Parents".
     pub parent_label: &'static str,
+    /// The first seven digits of each parent's id, in order.
+    pub parent_ids: Vec<SharedString>,
 }
 
 impl HeaderText {
@@ -51,6 +53,40 @@ impl HeaderText {
             } else {
                 "Parent"
             },
+            parent_ids: summary
+                .parents
+                .iter()
+                .map(|parent| parent.id.short_hex(7).to_string().into())
+                .collect(),
+        }
+    }
+}
+
+/// The strings that depend on what the worker has answered, made when an answer arrives so that
+/// drawing a frame (every frame of a scroll of the file list) only clones them.
+#[derive(Clone, Debug)]
+pub struct Derived {
+    /// The body of the message; `None` while it is not here and when there is none.
+    pub body: Option<SharedString>,
+    /// The note under the message, see [`message_note`].
+    pub note: Option<SharedString>,
+    /// The counts line.
+    pub counts: CountsText,
+    /// The heading of the file list.
+    pub heading: SharedString,
+}
+
+impl Derived {
+    /// The strings for what `shown` holds now.
+    pub fn new(shown: &super::model::Shown) -> Derived {
+        Derived {
+            body: match &shown.commit {
+                Part::Ready(object) if !object.body.is_empty() => Some(object.body.clone().into()),
+                _ => None,
+            },
+            note: message_note(&shown.commit),
+            counts: counts_text(&shown.files),
+            heading: files_heading(&shown.files),
         }
     }
 }
@@ -310,5 +346,35 @@ mod tests {
         }))
         .unwrap();
         assert!(other.contains("Shift_JIS"), "{other}");
+    }
+
+    #[test]
+    fn the_short_ids_of_the_parents_are_made_with_the_header() {
+        let h = HeaderText::new(&summary(2, false), 0);
+        assert_eq!(h.parent_ids, ["0000000", "0101010"]);
+    }
+
+    #[test]
+    fn the_derived_strings_follow_what_the_worker_answered() {
+        use super::super::model::Shown;
+        let mut shown = Shown::new(summary(1, false), 1);
+        let loading = Derived::new(&shown);
+        assert_eq!(loading.body, None);
+        assert_eq!(loading.note, None);
+        assert_eq!(loading.heading, "");
+        assert_eq!(loading.counts.added, "\u{2026} added");
+        shown.commit = Part::Ready(Box::new(CommitObject {
+            body: "Body".into(),
+            truncated: true,
+            ..CommitObject::default()
+        }));
+        shown.files = files(Counts::Known);
+        let ready = Derived::new(&shown);
+        assert_eq!(ready.body.as_deref(), Some("Body"));
+        assert!(ready.note.is_some());
+        assert_eq!(ready.heading, "5 files");
+        assert_eq!(ready.counts.added, "2 added");
+        shown.commit = Part::Ready(Box::new(CommitObject::default()));
+        assert_eq!(Derived::new(&shown).body, None, "an empty body is none");
     }
 }

@@ -28,7 +28,7 @@ pub use shell::commit_details::{
     format as details_format,
     model::{Counts, Files, Part, Shown},
     text::{counts_text, files_heading, CountsText, HeaderText},
-    CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected, ParentSelected,
+    CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected, PanelPressed, ParentSelected,
 };
 
 /// Runs the application for the command line `args` (without the program name) and returns the
