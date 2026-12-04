@@ -76,9 +76,25 @@ impl LaneLayout {
             // A branch tip: the leftmost free slot.
             None => ops.node = self.state.leftmost_free(),
         }
-        if let Some(&first) = parents.first() {
-            ops.continues = true;
-            self.waiting.add(first, ops.node, true);
+        let Some((&first, extra)) = parents.split_first() else {
+            return;
+        };
+        ops.continues = true;
+        self.waiting.add(first, ops.node, true);
+        for &parent in extra {
+            // A line opened in this row is never joined: a repeated parent is a new line.
+            let node = ops.node;
+            let opened = |slot: u32| slot == node || ops.extras.contains(&slot);
+            let slot = match self.waiting.nearest(parent, node, opened) {
+                // The line to this parent joins a line that already waits for it.
+                Some(slot) => slot,
+                None => {
+                    let slot = self.state.nearest_free(node, opened);
+                    self.waiting.add(parent, slot, false);
+                    slot
+                }
+            };
+            ops.extras.push(slot);
         }
     }
 }
@@ -188,8 +204,20 @@ fn apply(
     }
     if ops.continues {
         state.occupy(node, color);
-        if let Some(edges) = emit {
+        if let Some(edges) = emit.as_deref_mut() {
             edges.push(Edge::from_node(lane(node), lane(node), color));
+        }
+    }
+    for &slot in &ops.extras {
+        // A line to an extra parent joins the line already in its slot, or opens one there.
+        let line = if state.is_free(slot) {
+            state.occupy(slot, 0);
+            0
+        } else {
+            state.color(slot)
+        };
+        if let Some(edges) = emit.as_deref_mut() {
+            edges.push(Edge::from_node(lane(node), lane(slot), line));
         }
     }
     state.trim();
@@ -272,6 +300,67 @@ impl LaneState {
             self.colors.pop();
         }
         self.free.truncate(self.colors.len().div_ceil(64));
+    }
+
+    /// The highest free slot below `slot`, if any.
+    fn free_below(&self, slot: u32) -> Option<u32> {
+        let slot = slot.min(self.len());
+        if slot == 0 {
+            return None;
+        }
+        let last = slot - 1;
+        let mut word = (last / 64) as usize;
+        let mut mask = u64::MAX >> (63 - last % 64);
+        loop {
+            let bits = self.free[word] & mask;
+            if bits != 0 {
+                return Some(word as u32 * 64 + 63 - bits.leading_zeros());
+            }
+            if word == 0 {
+                return None;
+            }
+            word -= 1;
+            mask = u64::MAX;
+        }
+    }
+
+    /// The lowest free slot above `slot` (past the end when none is free below it).
+    fn free_above(&self, slot: u32) -> u32 {
+        let first = slot + 1;
+        if first >= self.len() {
+            return first;
+        }
+        let mut word = (first / 64) as usize;
+        let mut mask = u64::MAX << (first % 64);
+        while word < self.free.len() {
+            let bits = self.free[word] & mask;
+            if bits != 0 {
+                return word as u32 * 64 + bits.trailing_zeros();
+            }
+            word += 1;
+            mask = u64::MAX;
+        }
+        self.len()
+    }
+
+    /// The free slot that a line leaving the node in `node` reaches by crossing the fewest
+    /// occupied slots: the nearest free slot on the left, or on the right (possibly a new slot
+    /// past the end), the left one on a tie. Slots for which `taken` is true are skipped.
+    fn nearest_free(&self, node: u32, taken: impl Fn(u32) -> bool) -> u32 {
+        let mut left = self.free_below(node);
+        while let Some(slot) = left.filter(|&s| taken(s)) {
+            left = self.free_below(slot);
+        }
+        let mut right = self.free_above(node);
+        while taken(right) {
+            right = self.free_above(right);
+        }
+        match left {
+            // Every slot between a nearest free slot and the node is occupied (or taken in this
+            // row), so the distance measures the lines crossed.
+            Some(left) if node - left <= right - node => left,
+            _ => right,
+        }
     }
 
     /// The leftmost free slot (the first one past the end when none is free).
@@ -421,6 +510,21 @@ impl Waiting {
         }
         self.first_parent[i] = first_parent;
         self.next[i] = self.heads.insert(IdKey(id), slot).unwrap_or(NO_SLOT);
+    }
+
+    /// The slot waiting for `id` that is nearest to `node`, skipping slots for which `skip` is
+    /// true; the left one on a tie.
+    fn nearest(&self, id: ObjectId, node: u32, skip: impl Fn(u32) -> bool) -> Option<u32> {
+        let mut slot = *self.heads.get(&IdKey(id))?;
+        let mut best: Option<(u32, u32)> = None;
+        while slot != NO_SLOT {
+            let key = (slot.abs_diff(node), slot);
+            if !skip(slot) && best.is_none_or(|b| key < b) {
+                best = Some(key);
+            }
+            slot = self.next[slot as usize];
+        }
+        best.map(|(_, slot)| slot)
     }
 
     /// Removes every slot waiting for `id` into `slots`, and returns the one the node takes: the
