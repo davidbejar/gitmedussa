@@ -74,12 +74,15 @@
 //! ```
 //!
 //! Measured on the generated histories (figures below), fixed lanes are already close to the
-//! narrowest possible: the widest row is within one lane of the number of lines open in it, and
-//! the mean width is 7 % (steady history) to 13 % (history narrowing with depth) above the lines
-//! open. The gaps are where the history narrows going down. Shifting would not narrow the widest
-//! row at all; it would only fill gaps in narrowing stretches, at the price of wandering lines and
-//! diagonal rows. So lanes stay fixed. The contract still allows a `Through` edge to change lane
-//! if this is revisited.
+//! narrowest possible: the widest row is one lane wider than the most lines open in any row
+//! (418 against 417, and 384 against 384), and the mean width is 7 % (steady history) to 13 %
+//! (history narrowing with depth) above the lines open in each row. The gaps are where the history
+//! narrows going down, and there they can be large: in the worst row 355 lanes above the lines
+//! open (steady history, near its oldest end), and 3.8 % (steady) and 6.8 % (narrowing) of rows
+//! are more than a quarter wider than their lines open. Shifting would not narrow the widest row
+//! at all; it would fill those gaps at the price of wandering lines and diagonal rows. So lanes
+//! stay fixed, the conservative choice, and the question is open for the maintainer. The contract
+//! still allows a `Through` edge to change lane if this is revisited.
 //!
 //! # Edge order in a row
 //!
@@ -109,9 +112,11 @@
 //!
 //! `push_commit` turns the ids into the row's lane changes (an id-to-lane hash map finds the
 //! lines waiting for a commit), appends them to the stream and applies them to its lane state.
-//! `fill_window` restores the checkpoint at or before the window (or goes on from the last window
-//! when that is nearer), replays the rows before the window without drawing, and draws the
-//! window's rows. Both use the same routine to apply a row, so a replayed row is the row that
+//! `fill_window` restores the checkpoint at or before the window, replays the rows before the
+//! window without drawing, and draws the window's rows. When the window starts at or after the
+//! end of the last one (and no further than the next checkpoint), it goes on from there instead.
+//! A window that overlaps the last one (scrolling by a row) replays from the checkpoint; that
+//! costs the same as a jump, because replay is about 3 µs of a fill's 24 µs. Both use the same routine to apply a row, so a replayed row is the row that
 //! was pushed.
 //!
 //! # Measured figures
@@ -126,7 +131,8 @@
 //! |---|---|---|
 //! | `push_commit`, all 100,000 | 4.8 ms (48 ns each) | 4.4 ms |
 //! | `fill_window`, 60 rows anywhere: mean (worst of 3,000) | 24 µs (43 to 92) | 14 µs (28 to 40) |
-//! | `fill_window`, next page when scrolling | 21 µs | 9 µs |
+//! | `fill_window`, next page when scrolling (no replay) | 21 µs | 9 µs |
+//! | `fill_window`, scrolling by one row (replays from the checkpoint) | 24 µs | 17 µs |
 //! | encoded rows | 288 KB (2.95 B per row) | 254 KB (2.6 B per row) |
 //! | checkpoints (allocated) | 189 KB | 105 KB |
 //! | persistent memory (allocated: rows plus checkpoints) | 701 KB | 361 KB |
