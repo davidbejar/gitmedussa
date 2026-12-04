@@ -2,11 +2,13 @@
 //! store and the lane layout. A new load is a new `Session`; the old one is dropped as a whole.
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
+use futures::StreamExt;
 use gitmedussa_core::{
-    CommitBatch, CommitTable, Error, LaneLayout, LoadEvent, LoadHandle, LoadOptions, RepositoryInfo,
+    start_load, CommitBatch, CommitRows, CommitStore, CommitTable, Error, GraphLayout, LaneLayout,
+    LoadEvent, LoadHandle, LoadOptions, RepositoryInfo,
 };
 use std::path::Path;
-use std::task::Context as TaskContext;
+use std::task::{Context as TaskContext, Poll, Waker};
 
 /// How far a load has got.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,10 +37,17 @@ pub struct Session {
 }
 
 impl Session {
-    /// Starts the loader on `folder`; returns at once.
+    /// Starts the loader on `folder`; returns at once. Safe to call before any window or GPUI
+    /// application exists. Each call makes a fresh channel: the sink hands events to it and
+    /// returns `false` when the receiving end is gone, which stops the load.
     pub fn start(folder: &Path, options: LoadOptions) -> Session {
-        let _ = (folder, options);
-        let (_tx, session) = Session::injected();
+        let (tx, mut session) = Session::injected();
+        match start_load(folder, options, move |event| {
+            tx.unbounded_send(event).is_ok()
+        }) {
+            Ok(handle) => session.handle = Some(handle),
+            Err(error) => session.status = LoadStatus::Failed(Error::git_io("git log", &error)),
+        }
         session
     }
 
@@ -61,14 +70,54 @@ impl Session {
 
     /// Applies every event that is queued, without waiting. True when anything changed.
     pub fn drain_now(&mut self) -> bool {
-        let _ = (&self.handle, &self.rx, &mut self.layout, &mut self.store);
-        false
+        self.drain(&mut TaskContext::from_waker(Waker::noop()))
     }
 
-    /// Applies every event that is queued, registering `cx`'s waker for the next one.
+    /// Applies every event that is queued, registering `cx`'s waker for the next one. True when
+    /// anything changed: the caller notifies once for the whole drain, not once per event.
     pub fn drain(&mut self, cx: &mut TaskContext<'_>) -> bool {
-        let _ = cx;
-        false
+        let mut changed = false;
+        while self.is_open() {
+            match self.rx.poll_next_unpin(cx) {
+                Poll::Ready(Some(event)) => changed |= self.apply(event),
+                Poll::Ready(None) => {
+                    self.status = LoadStatus::Failed(Error::GitIo {
+                        command: "git log".to_string(),
+                        detail: "the loader ended without saying it had finished".to_string(),
+                    });
+                    changed = true;
+                }
+                Poll::Pending => break,
+            }
+        }
+        changed
+    }
+
+    /// True while events can still change the session: no final event yet, not stopped.
+    pub fn is_open(&self) -> bool {
+        self.status == LoadStatus::Loading
+    }
+
+    fn apply(&mut self, event: LoadEvent<CommitBatch>) -> bool {
+        match event {
+            LoadEvent::Opened(info) => self.info = Some(info),
+            LoadEvent::Commits(batch) => {
+                let rows = self.store.append(batch);
+                if rows.is_empty() {
+                    return false;
+                }
+                for row in rows {
+                    if let Some(commit) = self.store.commit(row) {
+                        let pushed = self.layout.push_commit(commit.id, commit.parents);
+                        debug_assert_eq!(pushed, row, "the layout and the store agree on the row");
+                    }
+                }
+            }
+            LoadEvent::RefsKnown(refs) => self.store.set_refs(refs),
+            LoadEvent::Finished { total } => self.status = LoadStatus::Finished { total },
+            LoadEvent::Failed(error) => self.status = LoadStatus::Failed(error),
+        }
+        true
     }
 
     /// The commits loaded so far.
@@ -76,9 +125,14 @@ impl Session {
         &self.store
     }
 
-    /// The layout of the rows loaded so far.
+    /// The layout of the rows loaded so far (filling a window needs `&mut`).
     pub fn layout(&mut self) -> &mut LaneLayout {
         &mut self.layout
+    }
+
+    /// The store and the layout together, for reading both at once.
+    pub fn parts(&mut self) -> (&CommitTable, &mut LaneLayout) {
+        (&self.store, &mut self.layout)
     }
 
     /// What the loader said about the repository, once it has.
@@ -91,6 +145,15 @@ impl Session {
         &self.status
     }
 
-    /// Stops the load: the loader is cancelled and later events are ignored.
-    pub fn stop(&mut self) {}
+    /// Stops the load: the loader is cancelled, the channel closed, later events are ignored. The
+    /// status becomes `Stopped` unless the load had already ended.
+    pub fn stop(&mut self) {
+        if let Some(handle) = &self.handle {
+            handle.cancel();
+        }
+        self.rx.close();
+        if self.status == LoadStatus::Loading {
+            self.status = LoadStatus::Stopped;
+        }
+    }
 }

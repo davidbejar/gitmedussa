@@ -1,11 +1,11 @@
 //! Helpers shared by the integration tests: histories built in memory, as the loader's batches.
 #![allow(dead_code)]
 
+use gitmedussa_core::CommitGraph;
 use gitmedussa_core::{
     CommitBatch, CommitBatchBuilder, CommitView, GitRef, LoadEvent, ObjectId, RefKind,
     RepositoryInfo,
 };
-use gitmedussa_core::CommitGraph;
 use std::path::PathBuf;
 
 /// The object id of commit number `n` of a test history.
@@ -27,7 +27,11 @@ pub fn chain_batch(
 ) -> CommitBatch {
     let author = ["Ada Lovelace", "Grace Hopper", "Linus Torvalds"];
     for k in first..first + count {
-        let parents = if k + 1 < total { vec![oid(k + 1)] } else { vec![] };
+        let parents = if k + 1 < total {
+            vec![oid(k + 1)]
+        } else {
+            vec![]
+        };
         let subject = format!("Commit number {k}");
         let name = author[k as usize % author.len()];
         builder.push(CommitView {
@@ -68,7 +72,12 @@ pub fn whole_load(total: u32, per_batch: u32, work_tree: bool) -> Vec<LoadEvent<
     let mut first = 0;
     while first < total {
         let count = per_batch.min(total - first);
-        events.push(LoadEvent::Commits(chain_batch(&mut builder, first, count, total)));
+        events.push(LoadEvent::Commits(chain_batch(
+            &mut builder,
+            first,
+            count,
+            total,
+        )));
         first += count;
     }
     events.push(LoadEvent::RefsKnown(vec![branch("main", 0, true)]));

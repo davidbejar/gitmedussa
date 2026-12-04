@@ -41,8 +41,13 @@ fn store_and_layout_have_the_same_row_count_after_each_drain() {
     let mut builder = CommitBatchBuilder::new();
     let total = 300;
     for (first, count) in [(0, 64), (64, 100), (164, 136)] {
-        tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, first, count, total)))
-            .unwrap();
+        tx.unbounded_send(LoadEvent::Commits(chain_batch(
+            &mut builder,
+            first,
+            count,
+            total,
+        )))
+        .unwrap();
         assert!(session.drain_now());
         assert_eq!(session.store().row_count(), session.layout().row_count());
     }
@@ -53,8 +58,10 @@ fn store_and_layout_have_the_same_row_count_after_each_drain() {
 fn an_empty_batch_adds_nothing_and_does_not_break_the_drain() {
     let (tx, mut session) = Session::injected();
     let mut builder = CommitBatchBuilder::new();
-    tx.unbounded_send(LoadEvent::Commits(builder.take_batch())).unwrap();
-    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 5, 5))).unwrap();
+    tx.unbounded_send(LoadEvent::Commits(builder.take_batch()))
+        .unwrap();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 5, 5)))
+        .unwrap();
     session.drain_now();
     assert_eq!(session.layout().row_count(), 5);
     assert_eq!(session.store().row_count(), 5);
@@ -64,9 +71,12 @@ fn an_empty_batch_adds_nothing_and_does_not_break_the_drain() {
 fn opened_is_kept_and_refs_label_the_rows() {
     let (tx, mut session) = Session::injected();
     let mut builder = CommitBatchBuilder::new();
-    tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Missing))).unwrap();
-    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 5, 5))).unwrap();
-    tx.unbounded_send(LoadEvent::RefsKnown(vec![branch("main", 2, true)])).unwrap();
+    tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Missing)))
+        .unwrap();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 5, 5)))
+        .unwrap();
+    tx.unbounded_send(LoadEvent::RefsKnown(vec![branch("main", 2, true)]))
+        .unwrap();
     session.drain_now();
     let info = session.info().expect("opened");
     assert_eq!(info.commit_graph, CommitGraph::Missing);
@@ -78,7 +88,8 @@ fn opened_is_kept_and_refs_label_the_rows() {
 #[test]
 fn failed_ends_the_load_with_its_error() {
     let (tx, mut session) = Session::injected();
-    tx.unbounded_send(LoadEvent::Failed(Error::GitNotFound)).unwrap();
+    tx.unbounded_send(LoadEvent::Failed(Error::GitNotFound))
+        .unwrap();
     session.drain_now();
     assert_eq!(session.status(), &LoadStatus::Failed(Error::GitNotFound));
 }
@@ -87,11 +98,20 @@ fn failed_ends_the_load_with_its_error() {
 fn a_closed_channel_without_a_final_event_is_a_failure() {
     let (tx, mut session) = Session::injected();
     let mut builder = CommitBatchBuilder::new();
-    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 3, 10))).unwrap();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 3, 10)))
+        .unwrap();
     drop(tx);
     assert!(session.drain_now());
-    assert!(matches!(session.status(), LoadStatus::Failed(_)), "{:?}", session.status());
-    assert_eq!(session.store().row_count(), 3, "rows received before stay valid");
+    assert!(
+        matches!(session.status(), LoadStatus::Failed(_)),
+        "{:?}",
+        session.status()
+    );
+    assert_eq!(
+        session.store().row_count(),
+        3,
+        "rows received before stay valid"
+    );
 }
 
 #[test]
@@ -119,7 +139,8 @@ fn events_after_the_final_one_are_ignored() {
     let (tx, mut session) = Session::injected();
     tx.unbounded_send(LoadEvent::Finished { total: 0 }).unwrap();
     let mut builder = CommitBatchBuilder::new();
-    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 3, 3))).unwrap();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 3, 3)))
+        .unwrap();
     session.drain_now();
     assert_eq!(session.store().row_count(), 0);
 }
@@ -139,10 +160,17 @@ fn a_real_small_repository_loads_through_the_session() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while *session.status() == LoadStatus::Loading {
         session.drain_now();
-        assert!(std::time::Instant::now() < deadline, "the load did not finish");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the load did not finish"
+        );
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    assert!(matches!(session.status(), LoadStatus::Finished { .. }), "{:?}", session.status());
+    assert!(
+        matches!(session.status(), LoadStatus::Finished { .. }),
+        "{:?}",
+        session.status()
+    );
     assert_eq!(session.store().row_count(), summary.commits);
     assert_eq!(session.layout().row_count(), summary.commits);
     assert!(session.info().expect("opened").work_tree.is_some());
@@ -159,7 +187,11 @@ fn a_folder_that_is_not_a_repository_fails_the_session() {
         assert!(std::time::Instant::now() < deadline);
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    assert!(matches!(session.status(), LoadStatus::Failed(_)), "{:?}", session.status());
+    assert!(
+        matches!(session.status(), LoadStatus::Failed(_)),
+        "{:?}",
+        session.status()
+    );
 }
 
 #[test]
