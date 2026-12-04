@@ -39,6 +39,9 @@ ATTEMPTS = (1, 3)
 # and 16.67 ms is two. A frame is "over" a mark when it is strictly longer.
 FRAME_FIELD = "frame_ms"
 FRAME_MARKS = (8.33, 16.67)
+# A frame interval this long is not a slow frame: the window stopped drawing (hidden, covered, another
+# app in front). The memory samples of the run may have been taken in it, so the result is not official.
+STALL_MS = 1000.0
 
 PASS = "PASS"
 FAIL = "FAIL"
@@ -204,6 +207,20 @@ def window_problem_of(run):
     with an inactive window), or None."""
     text = run["result"].get("window_problem")
     return text if isinstance(text, str) and text else None
+
+
+def stall_problem_of(run):
+    """The text of a stall in a run's `frame_ms` (its longest interval is a second or more), or None."""
+    listed = run["result"].get(FRAME_FIELD)
+    if not isinstance(listed, list):
+        return None
+    longest = max(
+        (v for v in listed if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)),
+        default=0.0,
+    )
+    if longest < STALL_MS:
+        return None
+    return "the window stopped drawing for %.1f s during the run (the memory samples may fall in it)" % (longest / 1000.0)
 
 
 def frames_of(runs):
@@ -419,9 +436,9 @@ def summarise(folder):
         if got < planned:
             problems.append("%s: only %d of %d planned runs are valid" % (scenario, got, planned))
     for run in valid:
-        text = window_problem_of(run)
-        if text:
-            problems.append("%s: %s" % (run.get("file"), text))
+        for text in (window_problem_of(run), stall_problem_of(run)):
+            if text:
+                problems.append("%s: %s" % (run.get("file"), text))
     if machine.get("quick"):
         problems.append("quick run: it tests the script, its figures are not results")
     if machine.get("forced"):

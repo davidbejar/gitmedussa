@@ -934,6 +934,11 @@ mod tests {
             .map(|v| v.parse().unwrap())
             .collect();
         assert!((370..=380).contains(&ms.len()), "{} frames", ms.len());
+        assert_eq!(
+            field(&json, "scroll_frames"),
+            ms.len().to_string(),
+            "scroll_frames counts the stored intervals"
+        );
         assert!(ms.iter().all(|v| (7.9..8.1).contains(v)), "{ms:?}");
         assert!(exits.codes().is_empty());
     }

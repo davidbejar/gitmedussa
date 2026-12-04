@@ -120,7 +120,10 @@ Every figure says what exactly was timed.
   `window_height` (the viewport GPUI reports), `scale_factor` and `window_active`, and a
   `window_problem` text when the size is not the pinned one or, for `scroll`, the window was not the
   active one at the end. The analysis reports a run with a window problem as a problem of the result
-  (not official), names the run, and leaves its frames out of the frame figures.
+  (not official), names the run, and leaves its frames out of the frame figures. A run whose longest
+  frame interval is a second or more (the window stopped drawing in the middle of the run: hidden,
+  covered, another app in front; seen in an unofficial hand run as a 16.6 s gap, with the footprint at
+  99 MB against 106 to 113 MB while drawing) is a problem of the result as well, though its figures stay.
 
 ## Run conditions
 

@@ -454,7 +454,7 @@ never copied, because it can name the folder.
   load has finished; the script's footprint sample is taken from outside, at 25 s after launch.
 - `scroll --seconds n` starts when the load has finished and drives the list for `n` seconds with
   a fixed pattern (`bench/pattern.rs`, a function of the time and the row count, so it does not depend
-  on the display's frame rate): a cycle of 57 s with steady scrolling down (900 to 2,400 px/s) and up
+  on the display's frame rate): a cycle of 58 s with steady scrolling down (900 to 2,400 px/s) and up
   (2,400 px/s), three flings of 36,000 to 48,000 px/s that slow down
   with a time constant of 0.2 s, two jumps (`scroll_to_row`) to other places in the history (the
   middle, near the end, the top, ... in turn) and a pause. One step is made per frame, by re-arming
