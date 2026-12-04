@@ -511,3 +511,203 @@ fn a_blob_missing_from_the_repository_is_missing() {
     let outcome = w.diff(modified(made_up(0x01), made_up(0xee), text_counts()));
     assert!(matches!(outcome, DiffOutcome::Missing), "{outcome:?}");
 }
+
+// ---- own slot: file work never holds up or cancels commit details ------------------------------
+
+impl Fake {
+    fn set_mode(&self, mode: &str) {
+        std::fs::write(self.bin.join("mode.txt"), mode).unwrap();
+    }
+
+    fn heartbeat(&self) -> PathBuf {
+        self.bin.join("heartbeat")
+    }
+}
+
+impl Harness {
+    /// The next details event of `generation` within `limit`, dropping others.
+    fn details_of(
+        &self,
+        generation: Generation,
+        limit: Duration,
+    ) -> Option<gitmedussa_core::DetailsReply> {
+        let deadline = std::time::Instant::now() + limit;
+        loop {
+            let left = deadline.checked_duration_since(std::time::Instant::now())?;
+            match self._details.recv_timeout(left) {
+                Ok(event) if event.generation == generation => return Some(event.reply),
+                Ok(_) => {}
+                Err(_) => return None,
+            }
+        }
+    }
+
+    /// The next file event within `limit`.
+    fn file_within(&self, limit: Duration) -> Option<FileEvent> {
+        self.files.recv_timeout(limit).ok()
+    }
+}
+
+/// Whether a heartbeat file is still being written.
+fn still_beating(file: &Path) -> bool {
+    let first = std::fs::read_to_string(file).ok();
+    std::thread::sleep(Duration::from_millis(300));
+    let second = std::fs::read_to_string(file).ok();
+    first.is_some() && second.is_some() && first != second
+}
+
+const PROMPT: Duration = Duration::from_secs(3);
+
+fn binary_request(r: &Repo) -> FileRequest {
+    modified(
+        r.blob(r.c1, "a.txt"),
+        r.blob(r.c2, "a.txt"),
+        LineCounts::Binary,
+    )
+}
+
+#[test]
+fn a_file_request_is_answered_while_the_counts_run_and_does_not_stop_them() {
+    let f = fake("fd-counts", "counts-hang");
+    std::fs::write(
+        f.bin.join("log.bin"),
+        format!(
+            ":100644 100644 {} {} M\0a.txt\0",
+            "a".repeat(40),
+            "b".repeat(40)
+        ),
+    )
+    .unwrap();
+    let w = f.harness();
+    let details = w.worker.request(gitmedussa_core::DetailsRequest {
+        commit: f.r.c2,
+        first_parent: Some(f.r.c1),
+    });
+    // The list arrives; the counts run hangs.
+    loop {
+        let reply = w
+            .details_of(details, WAIT)
+            .expect("the list arrives before the counts");
+        if matches!(reply, gitmedussa_core::DetailsReply::Files(_)) {
+            break;
+        }
+    }
+    wait_for_file(&f.heartbeat());
+    let request = modified(
+        f.r.blob(f.r.c1, "a.txt"),
+        f.r.blob(f.r.c2, "a.txt"),
+        LineCounts::Pending,
+    );
+    let generation = w.worker.request_file(request);
+    let event = w
+        .file_within(PROMPT)
+        .expect("the file is answered while the counts are pending");
+    assert_eq!(event.generation, generation);
+    assert!(matches!(event.reply, FileReply::Diff(DiffOutcome::Text(_))));
+    assert!(
+        still_beating(&f.heartbeat()),
+        "the counts run was not cancelled"
+    );
+    assert_eq!(
+        w.worker.generation(),
+        details,
+        "the details were not superseded"
+    );
+}
+
+#[test]
+fn a_newer_file_request_gets_past_an_older_one_that_hangs() {
+    let f = fake("fd-file-hang", "cat-hang-once");
+    let w = f.harness();
+    let older = w.worker.request_file(binary_request(&f.r));
+    wait_for_file(&f.heartbeat());
+    f.set_mode("pass");
+    let newer = w.worker.request_file(binary_request(&f.r));
+    let event = w
+        .file_within(PROMPT)
+        .expect("the newer file request is answered");
+    assert_eq!(
+        event.generation, newer,
+        "nothing of the older one: {event:?}"
+    );
+    assert!(older < newer);
+    assert!(w.quiet_for(300));
+    assert!(heartbeat_stops(&f.heartbeat()), "the hung read was stopped");
+}
+
+#[test]
+fn a_new_commit_selection_gets_its_details_past_a_hung_file_read_and_supersedes_it() {
+    let f = fake("fd-select-hang", "cat-hang-once");
+    let w = f.harness();
+    let file = w.worker.request_file(binary_request(&f.r));
+    wait_for_file(&f.heartbeat());
+    f.set_mode("pass");
+    let start = std::time::Instant::now();
+    let details = w.worker.request(gitmedussa_core::DetailsRequest {
+        commit: f.r.c2,
+        first_parent: Some(f.r.c1),
+    });
+    let reply = w
+        .details_of(details, PROMPT)
+        .expect("the details arrive while the file read hangs");
+    assert!(
+        matches!(reply, gitmedussa_core::DetailsReply::Commit(Ok(_))),
+        "{reply:?}"
+    );
+    eprintln!("details after {:?} with a hung file read", start.elapsed());
+    assert!(w.worker.file_generation() > file, "the file slot moved on");
+    assert!(w.quiet_for(300), "no reply of the superseded file request");
+    assert!(heartbeat_stops(&f.heartbeat()), "the hung read was stopped");
+}
+
+#[test]
+fn an_md5_stream_in_flight_does_not_hold_up_commit_details_and_is_dropped_with_its_file() {
+    let f = fake("fd-md5-hang", "pass");
+    let w = f.harness();
+    let file = w.worker.request_file(binary_request(&f.r));
+    assert!(matches!(w.outcome(file), DiffOutcome::Binary { .. }));
+    // The content process starts now, for the MD5, and hangs half way through the blob.
+    f.set_mode("cat-hang-mid-body");
+    w.worker.request_md5(f.r.blob(f.r.c2, "big.txt"));
+    wait_for_file(&f.heartbeat());
+    f.set_mode("pass");
+    let details = w.worker.request(gitmedussa_core::DetailsRequest {
+        commit: f.r.c2,
+        first_parent: Some(f.r.c1),
+    });
+    let reply = w
+        .details_of(details, PROMPT)
+        .expect("the details arrive while the MD5 stream hangs");
+    assert!(
+        matches!(reply, gitmedussa_core::DetailsReply::Commit(Ok(_))),
+        "{reply:?}"
+    );
+    assert!(
+        w.quiet_for(300),
+        "the MD5 of the superseded file never arrives"
+    );
+    assert!(
+        heartbeat_stops(&f.heartbeat()),
+        "the hung stream was stopped"
+    );
+}
+
+#[test]
+fn an_md5_belongs_to_its_file_request_and_a_newer_file_drops_it() {
+    let f = fake("fd-md5-newer", "pass");
+    let w = f.harness();
+    let file = w.worker.request_file(binary_request(&f.r));
+    assert!(matches!(w.outcome(file), DiffOutcome::Binary { .. }));
+    f.set_mode("cat-hang-mid-body");
+    assert_eq!(w.worker.request_md5(f.r.blob(f.r.c2, "big.txt")), file);
+    wait_for_file(&f.heartbeat());
+    f.set_mode("pass");
+    let newer = w.worker.request_file(binary_request(&f.r));
+    let event = w.file_within(PROMPT).expect("the newer file is answered");
+    assert_eq!(event.generation, newer, "{event:?}");
+    assert!(w.quiet_for(300), "the older file's MD5 never arrives");
+    assert!(
+        heartbeat_stops(&f.heartbeat()),
+        "the hung stream was stopped"
+    );
+}
