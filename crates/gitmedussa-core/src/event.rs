@@ -70,6 +70,18 @@ mod tests {
     }
 
     #[test]
+    fn the_opened_event_carries_what_the_window_needs_to_know_early() {
+        let info = RepositoryInfo {
+            work_tree: Some(std::path::PathBuf::from("/work/repo")),
+            git_dir: std::path::PathBuf::from("/work/repo/.git"),
+            is_bare: false,
+            commit_graph: CommitGraph::Missing,
+        };
+        let event: LoadEvent<Batch> = LoadEvent::Opened(info.clone());
+        assert_eq!(event.clone(), LoadEvent::Opened(info));
+    }
+
+    #[test]
     fn events_can_be_sent_to_another_thread() {
         fn assert_send<T: Send + 'static>() {}
         assert_send::<LoadEvent<Batch>>();
