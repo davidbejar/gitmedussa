@@ -89,7 +89,9 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 ///
 /// - the absolute program path found at start-up (no PATH search per run, so a `git` in the
 ///   working folder or the repository is never picked up);
-/// - stdin from nothing, so `git` can never wait for input;
+/// - stdin from nothing, so `git` can never wait for input (the one exception is the long-lived
+///   object reader of [`ObjectReader`](crate::ObjectReader), which pipes it: the engine's own
+///   `piped_stdin`, not available to callers);
 /// - every inherited `GIT_*` variable removed (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`,
 ///   `GIT_CONFIG_PARAMETERS`, `GIT_EXEC_PATH`, `GIT_PAGER`, `GIT_SSH_COMMAND`, `GIT_TRACE*`, Git
 ///   for Windows' `GIT_REDIRECT_STDOUT`, ...), so the parent's environment cannot redirect or
@@ -114,6 +116,7 @@ pub struct GitCommand {
     cwd: Option<PathBuf>,
     args: Vec<OsString>,
     env: Vec<(OsString, OsString)>,
+    piped_stdin: bool,
 }
 
 impl GitCommand {
@@ -123,7 +126,16 @@ impl GitCommand {
             cwd: None,
             args: Vec::new(),
             env: Vec::new(),
+            piped_stdin: false,
         }
+    }
+
+    /// Gives the run a piped stdin, which [`GitStream::take_stdin`] hands over, instead of
+    /// nothing. Only for the long-lived readers inside the engine; every other run keeps
+    /// "stdin from nothing" so `git` can never wait for input.
+    pub(crate) fn piped_stdin(mut self) -> GitCommand {
+        self.piped_stdin = true;
+        self
     }
 
     pub(crate) fn current_dir(mut self, dir: &Path) -> GitCommand {
@@ -205,7 +217,11 @@ impl GitCommand {
         }
         cmd.args(GLOBAL_ARGS)
             .args(&self.args)
-            .stdin(Stdio::null())
+            .stdin(if self.piped_stdin {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         #[cfg(windows)]
@@ -234,6 +250,7 @@ fn is_git_variable(name: &OsStr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
 
     fn cmd(args: &[&str]) -> GitCommand {
         GitCommand::new(Path::new("git")).args(args)
@@ -265,5 +282,32 @@ mod tests {
         assert!(!is_git_variable(OsStr::new("GIT\u{e9}X")));
         assert!(!is_git_variable(OsStr::new("a\u{c4}\u{d6}")));
         assert!(is_git_variable(OsStr::new("GIT_\u{e9}")));
+    }
+
+    #[test]
+    fn a_run_can_have_a_piped_stdin() {
+        let git = crate::Git::start(None).expect("tests need git on PATH");
+        let mut stream = git
+            .command()
+            .args(["hash-object", "--stdin"])
+            .piped_stdin()
+            .stream()
+            .unwrap();
+        let mut stdin = stream.take_stdin().expect("stdin was piped");
+        stdin.write_all(b"hello\n").unwrap();
+        drop(stdin);
+        let mut out = String::new();
+        stream.read_to_string(&mut out).unwrap();
+        stream.finish().unwrap();
+        assert_eq!(out.trim(), "ce013625030ba8dba906f756967f9e9ca394464a");
+    }
+
+    #[test]
+    fn a_run_without_a_piped_stdin_has_none() {
+        let git = crate::Git::start(None).expect("tests need git on PATH");
+        let mut stream = git.command().arg("--version").stream().unwrap();
+        assert!(stream.take_stdin().is_none());
+        std::io::copy(&mut stream, &mut std::io::sink()).unwrap();
+        stream.finish().unwrap();
     }
 }

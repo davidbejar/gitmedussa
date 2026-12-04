@@ -1,7 +1,7 @@
 //! A running `git` whose stdout is read as it arrives.
 
 use std::io::{self, Read};
-use std::process::{Child, ChildStdout, Command, ExitStatus};
+use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -70,6 +70,7 @@ impl Shared {
 /// makes it write in larger blocks, as the `git-cost` spike measured.
 pub struct GitStream {
     label: String,
+    stdin: Option<ChildStdin>,
     stdout: Option<ChildStdout>,
     shared: Arc<Shared>,
     stderr: Option<Receiver<Vec<u8>>>,
@@ -110,6 +111,7 @@ impl GitStream {
             Err(e) => return Err((label, e)),
         };
         tree.adopt(&child);
+        let stdin = child.stdin.take();
         let stdout = child.stdout.take();
         let stderr_pipe = child.stderr.take();
         let shared = Arc::new(Shared {
@@ -129,6 +131,7 @@ impl GitStream {
             });
         let stream = GitStream {
             label,
+            stdin,
             stdout,
             shared,
             stderr: Some(rx),
@@ -147,6 +150,12 @@ impl GitStream {
     /// The command in words, for example `git log`.
     pub fn label(&self) -> &str {
         &self.label
+    }
+
+    /// The pipe to `git`'s stdin, once, if the run was built with a piped stdin (see
+    /// `GitCommand::piped_stdin`); `None` otherwise. Dropping it closes `git`'s stdin.
+    pub(crate) fn take_stdin(&mut self) -> Option<ChildStdin> {
+        self.stdin.take()
     }
 
     /// A handle that stops this run from another thread.
