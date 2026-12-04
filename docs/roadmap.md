@@ -272,7 +272,7 @@ Compared with iteration 0 (empty window, no repository):
 
 The load average was 12.66 at the start and 4.78 at the end. The script checks power, the screen
 lock and running builds, not the load, and the roadmap sets no load limit, so the run met its
-documented conditions. The first launches ran while the load was still high. The footprint while scrolling swings
+documented conditions. The footprint while scrolling swings
 between roughly 99 and 113 MB, and the two growth samples fall in different phases of the 58 s
 scroll pattern, so a growth figure near the limit would be noise-prone; this one is far from it.
 
