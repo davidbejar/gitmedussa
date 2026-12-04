@@ -225,6 +225,9 @@ pub(super) struct ComputeJob {
     pub(super) old: Option<Vec<u8>>,
     pub(super) new: Option<Vec<u8>>,
     pub(super) ignore_whitespace: bool,
+    /// Records the thread that frees the job (tests only).
+    #[cfg(test)]
+    pub(super) probe: Option<super::DropProbe>,
 }
 
 /// What loading a file ended with.
@@ -314,6 +317,8 @@ fn load_inner(
         old: old_data,
         new: new_data,
         ignore_whitespace: request.ignore_whitespace,
+        #[cfg(test)]
+        probe: None,
     })))
 }
 
@@ -378,6 +383,7 @@ pub(super) fn compute(job: ComputeJob) -> DiffOutcome {
         old,
         new,
         ignore_whitespace,
+        ..
     } = job;
     let options = DiffOptions {
         ignore_whitespace,
@@ -574,7 +580,14 @@ impl FileWorker {
         match loaded {
             None => {}
             Some(Loaded::Done(outcome)) => self.send(generation, FileReply::Diff(outcome)),
-            Some(Loaded::Compute(job)) => self.hand_to_compute(generation, job),
+            Some(Loaded::Compute(job)) => {
+                #[cfg(test)]
+                let job = ComputeJob {
+                    probe: Some(self.shared.hooks.probe()),
+                    ..job
+                };
+                self.hand_to_compute(generation, job)
+            }
         }
     }
 

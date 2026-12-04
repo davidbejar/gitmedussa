@@ -976,6 +976,8 @@ impl Cache {
 struct TestHooks {
     state: Mutex<HookState>,
     gate: Condvar,
+    /// The threads that freed loaded files, in order.
+    freed_on: Arc<Mutex<Vec<String>>>,
 }
 
 #[cfg(test)]
@@ -987,6 +989,19 @@ struct HookState {
     read_gate_closed: bool,
     /// File reads that passed their generation check.
     reads_begun: usize,
+}
+
+/// Records, when dropped, the name of the thread that dropped it (tests only).
+#[cfg(test)]
+#[derive(Debug)]
+struct DropProbe(Arc<Mutex<Vec<String>>>);
+
+#[cfg(test)]
+impl Drop for DropProbe {
+    fn drop(&mut self) {
+        let name = std::thread::current().name().unwrap_or("").to_string();
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).push(name);
+    }
 }
 
 #[cfg(test)]
@@ -1012,6 +1027,18 @@ impl TestHooks {
         while state.read_gate_closed {
             state = self.gate.wait(state).unwrap_or_else(|e| e.into_inner());
         }
+    }
+
+    /// A probe for a loaded file.
+    fn probe(&self) -> DropProbe {
+        DropProbe(Arc::clone(&self.freed_on))
+    }
+
+    fn freed_on(&self) -> Vec<String> {
+        self.freed_on
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     fn reads_begun(&self) -> usize {

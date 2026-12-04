@@ -245,3 +245,45 @@ fn a_drop_between_the_check_and_the_read_stops_the_read() {
         "the hanging cat-file was never asked"
     );
 }
+
+#[test]
+fn a_waiting_file_dropped_by_a_new_selection_is_freed_off_the_callers_thread() {
+    let b = blobs("free");
+    let (w, rx) = worker(&b);
+    w.shared.hooks.close_gate();
+    w.request_file(request(&b, LineCounts::Pending));
+    wait_until("the first compute started", || {
+        w.shared.hooks.computes() == 1
+    });
+    let waiting = w.request_file(request(&b, LineCounts::Pending));
+    wait_until("the second waits", || {
+        w.shared.lock().compute_pending.as_ref().map(|(g, _)| *g) == Some(waiting)
+    });
+    let freed_before = w.shared.hooks.freed_on().len();
+    w.request(DetailsRequest {
+        commit: ObjectId::from_bytes([1; 20]),
+        first_parent: None,
+    });
+    assert!(
+        w.shared.lock().compute_pending.is_none(),
+        "the waiting file left the slot at once"
+    );
+    wait_until("the waiting file was freed", || {
+        w.shared.hooks.freed_on().len() > freed_before
+    });
+    let freed = w.shared.hooks.freed_on();
+    assert_eq!(
+        freed[freed_before], "file-content",
+        "freed on the file thread, not on the caller's"
+    );
+    w.shared.hooks.open_gate();
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_millis(300)),
+        Err(RecvTimeoutError::Timeout)
+    ));
+    assert_eq!(
+        w.shared.hooks.computes(),
+        1,
+        "the dropped file never computed"
+    );
+}
