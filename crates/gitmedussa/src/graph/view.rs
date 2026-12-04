@@ -10,7 +10,7 @@ use super::columns::{
     budget, clamp_graph_width, fit_labels, Budget, Mode, AUTHOR_W, DATE_W, LABEL_W, META_W, MORE_W,
     RIGHT_PAD, SHA_W,
 };
-use super::geometry::{lane_center, node_square, Item, ListMap, DOT, NODE, ROW_H};
+use super::geometry::{lane_center, node_square, Item, ListMap, NODE, ROW_H};
 use super::paint;
 use super::rowtext::{LabelText, RowText, TextCache};
 use super::scrollbar_view::{scrollbar, ScrollbarState};
@@ -394,6 +394,7 @@ impl GraphView {
             session.layout().fill_window(rows, &mut painted.window);
         }
         let store = session.store();
+        let hoverable = !self.scrollbar.dragging();
         let mut elements = Vec::with_capacity(range.len());
         for index in range {
             let element = match map.item(index) {
@@ -429,6 +430,7 @@ impl GraphView {
                             painted: &self.painted,
                             node,
                             selected,
+                            hoverable,
                             scale,
                         })
                         .on_mouse_down(
@@ -696,6 +698,8 @@ struct CommitRow<'a> {
     painted: &'a Rc<RefCell<PaintedRows>>,
     node: Option<Node>,
     selected: bool,
+    /// Whether the row tints under the pointer: not while the scrollbar thumb is held.
+    hoverable: bool,
     scale: f32,
 }
 
@@ -719,12 +723,11 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
         .as_ref()
         .filter(|n| !n.merge && lane_center(n.lane) - NODE / 2. < graph_w)
         .map(|n| node_square(n.lane, NODE, p.scale));
-    let _ = DOT;
     row_shell()
         .id(("graph-row", row as usize))
         .debug_selector(move || format!("graph-row-{row}"))
         .when(p.selected, |r| r.bg(selected_background()))
-        .when(!p.selected, |r| {
+        .when(!p.selected && p.hoverable, |r| {
             r.hover(|style| style.bg(Hsla::from(theme::text()).opacity(0.04)))
         })
         .child(
@@ -943,7 +946,7 @@ fn label_chip(
     let filled = label.checked_out || label.kind == RefKind::Head;
     let tag = label.kind == RefKind::Tag;
     let (background, border, text): (Hsla, Hsla, Hsla) = if filled {
-        (lane_color, lane_color, gpui::rgb(0x11141a).into())
+        (lane_color, lane_color, theme::on_lane().into())
     } else if tag {
         (
             theme::chip().into(),

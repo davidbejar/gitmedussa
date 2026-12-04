@@ -48,7 +48,7 @@ colours! {
     /// Destructive text such as "Discard all", `#ff8080`.
     danger = 0xff8080;
     /// Text on a chip filled with a lane colour (the checked-out branch), `#11141a`.
-    on_lane = 0xffffff;
+    on_lane = 0x11141a;
 }
 
 /// How dim a control is that does not work yet (the mockup's disabled buttons use 0.42).
@@ -66,7 +66,10 @@ pub fn lane_color(index: u8) -> Rgba {
 
 /// The colours of the author avatars, by the number a name hashes to: the mockup's six author
 /// colours and four more of the same depth, all dark enough for white initials.
-pub const AVATAR_PALETTE: [u32; 10] = [0; 10];
+pub const AVATAR_PALETTE: [u32; 10] = [
+    0x4f46a8, 0x36639f, 0xa63d5f, 0x2b7566, 0x995317, 0x7a4a9e, 0x2f7a8c, 0x8a3f3f, 0x5f7a2e,
+    0x6b5b95,
+];
 
 /// The monospace family of the system (SHA columns, commands).
 #[cfg(target_os = "macos")]
