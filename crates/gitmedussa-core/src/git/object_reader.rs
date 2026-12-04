@@ -126,11 +126,14 @@ pub struct CancelTicket(u64);
 impl ObjectCancel {
     /// Cancels the request in flight only if its process has been answering it for `after` or
     /// longer: a request whose process is still starting, or nothing in flight, is left alone
-    /// (and later requests are not refused). True if it cancelled. Stub: always cancels.
+    /// (and later requests are not refused). True if it cancelled.
     pub fn cancel_if_stalled(&self, after: Duration) -> bool {
-        let _ = after;
-        self.control.cancel();
-        true
+        let mut inner = self.control.lock();
+        let stalled = inner.active.is_some() && inner.since.is_some_and(|t| t.elapsed() >= after);
+        if stalled {
+            Control::cancel_locked(&mut inner);
+        }
+        stalled
     }
 
     /// The mark for [`ObjectReader::set_ticket`].
@@ -161,6 +164,8 @@ struct ControlInner {
     hit: bool,
     /// Every cancel so far, whether it found a request or not (see [`CancelTicket`]).
     cancels: u64,
+    /// When the request in flight was handed to a running process.
+    since: Option<Instant>,
 }
 
 impl Control {
@@ -176,6 +181,7 @@ impl Control {
             return false;
         }
         inner.active = Some(killer);
+        inner.since = Some(Instant::now());
         inner.starting = false;
         inner.hit = false;
         true
@@ -202,6 +208,7 @@ impl Control {
             return false;
         }
         inner.active = Some(killer);
+        inner.since = Some(Instant::now());
         true
     }
 
@@ -209,12 +216,16 @@ impl Control {
     fn end(&self) -> bool {
         let mut inner = self.lock();
         inner.active = None;
+        inner.since = None;
         inner.starting = false;
         std::mem::take(&mut inner.hit)
     }
 
     fn cancel(&self) {
-        let mut inner = self.lock();
+        Self::cancel_locked(&mut self.lock());
+    }
+
+    fn cancel_locked(inner: &mut ControlInner) {
         inner.cancels += 1;
         if let Some(killer) = &inner.active {
             killer.cancel();
@@ -239,6 +250,7 @@ impl ObjectReader {
                     starting: false,
                     hit: false,
                     cancels: 0,
+                    since: None,
                 }),
             }),
             batch_open: false,
@@ -609,6 +621,7 @@ mod tests {
                 starting: false,
                 hit: false,
                 cancels: 0,
+                since: None,
             }),
         }
     }
