@@ -813,6 +813,72 @@ class RepoRunFixture(unittest.TestCase):
         self.edit_launches(drop)
         self.assertEqual(gate(self.summary(), "memory_growth")["status"], NOT_YET)
 
+    def test_a_gate_is_not_passed_when_only_some_of_its_runs_have_the_figure(self):
+        # Two of three first-rows runs have the field: the gate must not pass on two of three.
+        self.edit_result("first-rows-03.json", lambda r: r.pop("first_rows_since_launch_ms"))
+        g = gate(self.summary(), "first_rows")
+        self.assertEqual(g["status"], NOT_YET)
+        self.assertIn("2 of 3", g["reason"])
+
+        def drop(lines):
+            for line in lines:
+                if line["scenario"] == "idle-repo" and line["index"] == 3:
+                    line["mem"][0]["footprint_bytes"] = None
+
+        self.edit_launches(drop)
+        g = gate(self.summary(), "idle_memory")
+        self.assertEqual(g["status"], NOT_YET)
+        self.assertIn("2 of 3", g["reason"])
+
+    def test_a_partial_figure_that_already_fails_still_fails(self):
+        self.edit_result("first-rows-01.json", lambda r: r.update(first_rows_since_launch_ms=400.0))
+        self.edit_result("first-rows-03.json", lambda r: r.pop("first_rows_since_launch_ms"))
+        self.assertEqual(gate(self.summary(), "first_rows")["status"], "FAIL")
+
+    def add_scroll_run(self, start, end, plan=None):
+        """A second scroll launch, with its own growth samples (None: no samples)."""
+        source = os.path.join(self.folder, "runs", "scroll-01.json")
+        shutil.copy(source, os.path.join(self.folder, "runs", "scroll-02.json"))
+
+        def edit(lines):
+            line = dict(next(l for l in lines if l["scenario"] == "scroll"))
+            line["file"], line["index"] = "runs/scroll-02.json", 2
+            line["mem"] = [] if start is None else [
+                {"t_s": 15, "label": "growth_start", "footprint_bytes": start, "rss_bytes": start},
+                {"t_s": 285, "label": "growth_end", "footprint_bytes": end, "rss_bytes": end},
+            ]
+            lines.append(line)
+
+        self.edit_launches(edit)
+        if plan:
+            path = os.path.join(self.folder, "machine.json")
+            with open(path) as f:
+                machine = json.load(f)
+            machine["plan"]["scroll"] = plan
+            write_json(path, machine)
+
+    def test_every_scroll_run_counts_for_the_growth_gate_not_only_the_first(self):
+        self.add_scroll_run(80000000, 90000000, plan=2)  # 12.5 % after a first run at 5 %
+        g = gate(self.summary(), "memory_growth")
+        self.assertEqual(g["status"], "FAIL")
+        self.assertIn("12.5", g["value"])
+
+    def test_growth_is_not_passed_when_a_scroll_run_has_no_samples_or_is_missing(self):
+        self.add_scroll_run(None, None, plan=2)
+        g = gate(self.summary(), "memory_growth")
+        self.assertEqual(g["status"], NOT_YET)
+        self.assertIn("1 of 2", g["reason"])
+
+    def test_growth_is_not_passed_on_fewer_scroll_runs_than_planned(self):
+        path = os.path.join(self.folder, "machine.json")
+        with open(path) as f:
+            machine = json.load(f)
+        machine["plan"]["scroll"] = 2
+        write_json(path, machine)
+        g = gate(self.summary(), "memory_growth")
+        self.assertEqual(g["status"], NOT_YET)
+        self.assertIn("1 of 2", g["reason"])
+
     def test_a_missing_idle_run_is_not_measured_and_a_run_with_the_wrong_dataset_does_not_count(self):
         self.edit_result("idle-repo-01.json", lambda r: r.update(dataset="small"))
         self.edit_result("idle-repo-02.json", lambda r: r.update(dataset="small"))

@@ -256,6 +256,8 @@ def gate_first_rows(valid, plan):
         return base
     top = max(since)
     short = incomplete(runs, FIRST_ROWS_SCENARIO, plan)
+    if not short and len(since) < len(runs):
+        short = "only %d of %d first-rows runs have %s" % (len(since), len(runs), FIRST_ROWS_FIELD)
     base.update(
         status=FAIL if top >= FIRST_ROWS_LIMIT_MS else NOT_YET if short else PASS,
         value="max %.0f ms, median %.0f ms, of %d runs" % (top, median(since), len(since)),
@@ -282,6 +284,8 @@ def gate_idle(valid, plan):
         return base
     top = max(foot)
     short = incomplete(runs, "idle", plan)
+    if not short and len(foot) < len(runs):
+        short = "only %d of %d idle runs have a footprint sample" % (len(foot), len(runs))
     base.update(
         status=FAIL if top >= IDLE_LIMIT_BYTES else NOT_YET if short else PASS,
         value="max %.1f MB, median %.1f MB, of %d runs" % (top / 1e6, median(foot) / 1e6, len(foot)),
@@ -290,19 +294,20 @@ def gate_idle(valid, plan):
     return base
 
 
-def growth_of(valid):
-    for run in runs_of(valid, "scroll", dataset=True):
-        start, end = sample(run, "growth_start"), sample(run, "growth_end")
-        if start and end and start.get("footprint_bytes") and end.get("footprint_bytes") is not None:
-            a, b = start["footprint_bytes"], end["footprint_bytes"]
-            return a, b, 100.0 * (b - a) / a
+def growth_of(run):
+    """(start, end, percent) of one scroll run from its growth_start and growth_end samples, or None."""
+    start, end = sample(run, "growth_start"), sample(run, "growth_end")
+    if start and end and start.get("footprint_bytes") and end.get("footprint_bytes") is not None:
+        a, b = start["footprint_bytes"], end["footprint_bytes"]
+        return a, b, 100.0 * (b - a) / a
     return None
 
 
-def gate_growth(valid):
+def gate_growth(valid, plan):
     base = {"id": "memory_growth", "title": "Memory growth after five minutes of scrolling", "limit": "under 10%"}
-    found = growth_of(valid)
-    if found is None:
+    runs = runs_of(valid, "scroll", dataset=True)
+    found = [g for g in (growth_of(r) for r in runs) if g is not None]
+    if not found:
         base.update(
             status=NOT_YET,
             value=None,
@@ -310,11 +315,15 @@ def gate_growth(valid):
             "growth_start and growth_end memory samples." % GATE_DATASET,
         )
         return base
-    a, b, pct = found
+    # Every scroll run counts, and the worst growth decides.
+    a, b, pct = max(found, key=lambda g: g[2])
+    short = incomplete(runs, "scroll", plan)
+    if not short and len(found) < len(runs):
+        short = "only %d of %d scroll runs have the growth samples" % (len(found), len(runs))
     base.update(
-        status=PASS if pct < GROWTH_LIMIT_PCT else FAIL,
+        status=FAIL if pct >= GROWTH_LIMIT_PCT else NOT_YET if short else PASS,
         value="%.1f %% (%.1f MB to %.1f MB)" % (pct, a / 1e6, b / 1e6),
-        reason="(footprint at the end - footprint at the start) / at the start must be under 10%",
+        reason=short or "(footprint at the end - footprint at the start) / at the start must be under 10%",
     )
     return base
 
@@ -379,7 +388,7 @@ def summarise(folder):
     official = not problems
 
     plan = machine.get("plan") or {}
-    gates = [gate_first_rows(valid, plan), gate_idle(valid, plan), gate_growth(valid)]
+    gates = [gate_first_rows(valid, plan), gate_idle(valid, plan), gate_growth(valid, plan)]
     figures = figures_of(valid)
     frames = dict((k, f["frame_ms"]) for k, f in figures.items() if f and f.get("frame_ms"))
     if frames:
