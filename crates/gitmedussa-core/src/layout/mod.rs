@@ -117,14 +117,15 @@
 //! # Measured figures
 //!
 //! Release build, Apple M1 Pro, 2026-12-04, `tests/layout_bench.rs` (best of 7 for push, mean
-//! and worst of 3,000 random 60-row windows), on two seeded 100,000-commit histories: *steady*
+//! and worst of 3,000 random 60-row windows; the worst varies between runs, so its range over
+//! runs is given), on two seeded 100,000-commit histories: *steady*
 //! (about 400 branches alive at once; 9,094 merges, 137 of them octopus; 11 roots) and
 //! *narrowing* (from 1 live branch at the oldest commit to 400 at the newest).
 //!
 //! | | steady | narrowing |
 //! |---|---|---|
 //! | `push_commit`, all 100,000 | 4.8 ms (48 ns each) | 4.4 ms |
-//! | `fill_window`, 60 rows anywhere (mean / worst) | 24 / 57 µs | 14 / 28 µs |
+//! | `fill_window`, 60 rows anywhere: mean (worst of 3,000) | 24 µs (43 to 92) | 14 µs (28 to 40) |
 //! | `fill_window`, next page when scrolling | 21 µs | 9 µs |
 //! | encoded rows | 288 KB (2.95 B per row) | 254 KB (2.6 B per row) |
 //! | checkpoints (allocated) | 189 KB | 105 KB |
