@@ -3,7 +3,8 @@
 
 use super::choices::FileLayout;
 use super::format::{self, Badge};
-use gitmedussa_core::{ChangeStatus, FileListing, TreeRow};
+use super::model::Counts;
+use gitmedussa_core::{folder_of, split_path, ChangeStatus, FileListing, TreeRow};
 use gpui::SharedString;
 
 /// What the end of a row shows.
@@ -55,37 +56,76 @@ pub enum RowText {
 
 /// How many rows the list has in `layout`.
 pub fn row_count(layout: FileLayout, listing: &FileListing) -> usize {
-    let _ = (layout, listing);
-    0
+    match layout {
+        FileLayout::Path => listing.files().len(),
+        FileLayout::Tree => listing.tree().len(),
+    }
 }
 
-/// The strings of row `row`; `known` says whether the line counts are known (an unknown count
+/// The strings of row `row`; `counts` says whether the line counts are known (an unknown count
 /// is an ellipsis, a count that will not come is nothing).
 pub fn row_text(
     layout: FileLayout,
     listing: &FileListing,
     row: usize,
-    counts: super::model::Counts,
+    counts: Counts,
 ) -> Option<RowText> {
-    let _ = (
-        layout,
-        listing,
-        row,
-        counts,
-        TreeRow::File(0),
-        format::badge,
-    );
-    None
+    let files = listing.files();
+    let (index, in_tree) = match layout {
+        FileLayout::Path => (row, false),
+        FileLayout::Tree => match listing.tree().get(row)? {
+            TreeRow::Folder { first_file } => {
+                let path = files.get(first_file)?.path();
+                return Some(RowText::Folder(
+                    format::lossy(folder_of(path)).into_owned().into(),
+                ));
+            }
+            TreeRow::File(index) => (index, true),
+        },
+    };
+    let file = files.get(index)?;
+    let (dir, name) = split_path(file.path());
+    Some(RowText::File(FileRowText {
+        index,
+        status: file.status(),
+        dir: if in_tree {
+            SharedString::default()
+        } else {
+            format::lossy(dir).into_owned().into()
+        },
+        name: format::lossy(name).into_owned().into(),
+        title: format::file_title(&file).into(),
+        note: format::file_note(&file),
+        badge: match format::badge(file.line_counts()) {
+            Badge::Pending => match counts {
+                Counts::Unavailable => BadgeText::None,
+                _ => BadgeText::Ellipsis,
+            },
+            Badge::Lines { added, removed } => BadgeText::Lines {
+                added: format!("+{added}").into(),
+                removed: format!("\u{2212}{removed}").into(),
+            },
+            Badge::Binary => BadgeText::Word("binary"),
+            Badge::Submodule => BadgeText::Word("submodule"),
+        },
+    }))
 }
 
 /// The row that shows file `index`.
 pub fn row_of_file(layout: FileLayout, listing: &FileListing, index: usize) -> Option<usize> {
-    let _ = (layout, listing, index);
-    None
+    if index >= listing.files().len() {
+        return None;
+    }
+    match layout {
+        FileLayout::Path => Some(index),
+        FileLayout::Tree => {
+            let tree = listing.tree();
+            // The tree keeps files of one directory in list order, so a binary search by
+            // linear probing would do; the list is short enough to scan only on a click.
+            (0..tree.len()).find(|&row| tree.get(row) == Some(TreeRow::File(index)))
+        }
+    }
 }
-
-#[allow(dead_code)]
-fn _uses(_: Badge) {}
 
 #[cfg(test)]
 mod tests {
