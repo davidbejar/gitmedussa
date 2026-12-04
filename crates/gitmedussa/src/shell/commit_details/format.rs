@@ -6,16 +6,58 @@ use std::borrow::Cow;
 /// The kind label above the short id: "Stash" for a stash entry, "Merge commit" for two or more
 /// parents, otherwise "Commit".
 pub fn kind_label(parent_count: usize, is_stash: bool) -> &'static str {
-    let _ = (parent_count, is_stash);
-    ""
+    if is_stash {
+        "Stash"
+    } else if parent_count >= 2 {
+        "Merge commit"
+    } else {
+        "Commit"
+    }
 }
 
 /// "Monday, Nov 30, 2026 at 09:12": the date as the mockup's Date row shows it, in the author's
 /// own time zone (`utc_offset_minutes`, east positive), because that is the zone the commit
 /// records and the standard library knows no local zone.
 pub fn long_date(time: i64, utc_offset_minutes: i16) -> String {
-    let _ = (time, utc_offset_minutes);
-    String::new()
+    const WEEKDAYS: [&str; 7] = [
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+    ];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let local = time.saturating_add(i64::from(utc_offset_minutes) * 60);
+    let days = local.div_euclid(86_400);
+    let seconds = local.rem_euclid(86_400);
+    // Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let day_of_era = z.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    let month = if shifted_month < 10 {
+        shifted_month + 3
+    } else {
+        shifted_month - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!(
+        "{}, {} {}, {} at {:02}:{:02}",
+        WEEKDAYS[days.rem_euclid(7) as usize],
+        MONTHS[(month - 1) as usize],
+        day,
+        year,
+        seconds / 3600,
+        seconds % 3600 / 60
+    )
 }
 
 /// A path's bytes as text; invalid UTF-8 shows as U+FFFD, never an error.
@@ -43,27 +85,48 @@ pub enum Badge {
 
 /// The badge of a file, from its line counts.
 pub fn badge(counts: LineCounts) -> Badge {
-    let _ = counts;
-    Badge::Pending
+    match counts {
+        LineCounts::Pending => Badge::Pending,
+        LineCounts::Text { added, removed } => Badge::Lines { added, removed },
+        LineCounts::Binary => Badge::Binary,
+        LineCounts::Submodule => Badge::Submodule,
+    }
 }
 
 /// A short note for files that are not plain content changes: "symlink", "submodule", "mode"
 /// (only the mode changed), "type" (the kind of entry changed). `None` for an ordinary file.
 pub fn file_note(file: &ChangedFile<'_>) -> Option<&'static str> {
-    let _ = file;
-    None
+    if file.is_submodule() {
+        Some("submodule")
+    } else if file.status() == ChangeStatus::TypeChanged {
+        Some("type")
+    } else if file.is_symlink() {
+        Some("symlink")
+    } else if file.is_mode_only_change() {
+        Some("mode")
+    } else {
+        None
+    }
 }
 
 /// The tooltip of a file row: the path, and for a rename "old to new".
 pub fn file_title(file: &ChangedFile<'_>) -> String {
-    let _ = file;
-    String::new()
+    let path = lossy(file.path());
+    match file.old_path() {
+        Some(old) => format!("{} to {path}", lossy(old)),
+        None => path.into_owned(),
+    }
 }
 
 /// The label of a status for the glyph.
 pub fn status_label(status: ChangeStatus) -> &'static str {
-    let _ = status;
-    ""
+    match status {
+        ChangeStatus::Added => "Added",
+        ChangeStatus::Modified => "Modified",
+        ChangeStatus::Deleted => "Deleted",
+        ChangeStatus::Renamed => "Renamed",
+        ChangeStatus::TypeChanged => "Type changed",
+    }
 }
 
 #[cfg(test)]
