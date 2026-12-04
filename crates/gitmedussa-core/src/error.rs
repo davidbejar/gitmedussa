@@ -143,7 +143,12 @@ impl fmt::Display for Error {
                 "\"{}\" is not a Git repository. Choose the folder of a Git repository.",
                 path.display()
             ),
-            Error::DubiousOwnership { .. } => Ok(()),
+            Error::DubiousOwnership { path } => write!(
+                f,
+                "Git refuses to open \"{p}\" because the folder belongs to another user. If you \
+                 trust it, run: git config --global --add safe.directory \"{p}\"",
+                p = path.display()
+            ),
             Error::GitFailed {
                 command,
                 exit_code,
