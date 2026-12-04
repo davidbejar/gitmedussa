@@ -4,6 +4,7 @@
 
 pub mod changes;
 pub mod commit;
+pub mod diff;
 pub mod error;
 pub mod event;
 pub mod git;
@@ -20,6 +21,7 @@ pub use changes::{
     ChangesCancel, LineCounts,
 };
 pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
+pub use diff::{DiffError, DiffOptions, FileDiff, SizeLimit};
 pub use error::{Error, Result, UnsupportedReason};
 pub use event::{LoadEvent, RepositoryInfo};
 pub use git::{
