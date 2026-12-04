@@ -351,8 +351,9 @@ by a second, independent subagent, which also merges it into the iteration branc
 **Assumptions, proposals the maintainer can change.**
 
 - Large diff limit: 20,000 lines or 5 MB.
-- The changed-file list uses one short `git` run per selected commit (about 9 ms on the Mac, 34 to
-  46 ms on Windows in the spike), because the long-lived form has no end-of-reply mark. File
+- The changed-file list uses one short `git` run per selected commit (about 9 ms on the macOS CI
+  runner, about 16 ms on the loaded Mac, 34 to 46 ms on Windows, per `spikes/git-cost/README.md`),
+  because the long-lived form has no end-of-reply mark. File
   contents go through the long-lived process. The diff benchmark measures this.
 - Escape or a close button closes the diff.
 - New dependencies: `imara-diff`, an MD5 crate, and a build-time Windows resource crate.
