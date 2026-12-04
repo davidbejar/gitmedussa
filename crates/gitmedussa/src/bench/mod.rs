@@ -4,7 +4,9 @@
 //! scenario (open the 100,000-commit repository, scroll for five minutes) by adding a module and
 //! one line to that table. The command-line parser and the dispatch both read the table.
 
+mod frames;
 mod idle;
+mod pattern;
 mod repo;
 mod report;
 mod startup;
@@ -12,7 +14,7 @@ mod startup;
 use crate::cli::BenchArgs;
 use crate::{on_first_frame_presented, MainView};
 use gitmedussa_core::VERSION;
-use gpui::{App, WindowHandle};
+use gpui::{point, px, size, App, Bounds, WindowBounds, WindowHandle, WindowOptions};
 use report::Report;
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -31,15 +33,44 @@ pub const EXIT_NO_FRAME: i32 = 3;
 /// Exit code when the result file could not be written.
 pub const EXIT_CANNOT_WRITE: i32 = 4;
 
-/// Exit code when a scenario is not available yet.
-pub const EXIT_NOT_AVAILABLE: i32 = 5;
+/// The size, in logical points, a bench run pins its window to: the product's default, so figures
+/// of the memory gate are comparable from run to run.
+pub const PINNED_WINDOW: (f32, f32) = (1280., 800.);
 
-/// Whether a bench run on a repository (`--repo`) can be done. False until the graph view can open
-/// a repository: until then the command-line parser refuses a repository run, because a "repository"
-/// run on the empty welcome window would carry a dataset name and pass or fail a gate on nothing.
-/// FOLLOW-UP: the package that wires the view in replaces the slots in `repo.rs`, makes `idle` open
-/// the repository when `--repo` is given, and sets this to true.
-pub const REPO_SCENARIOS_READY: bool = false;
+/// Changes the window options of a bench run: the window is exactly [`PINNED_WINDOW`], at a whole
+/// point position and not resizable, and an inactive window is not capped at about 30 frames per
+/// second (GPUI rules A9). Normal runs never call it.
+pub fn pin_window(options: &mut WindowOptions, cx: &App) {
+    let (width, height) = PINNED_WINDOW;
+    let pinned = size(px(width), px(height));
+    // Centred, but on whole points, so that no fractional position changes how the window is laid out.
+    let centred = Bounds::centered(None, pinned, cx);
+    let origin = point(
+        px(f32::from(centred.origin.x).round()),
+        px(f32::from(centred.origin.y).round()),
+    );
+    options.window_bounds = Some(WindowBounds::Windowed(Bounds::new(origin, pinned)));
+    options.is_resizable = false;
+    options.inactive_frame_interval = None;
+}
+
+/// Exit code when the repository of a run could not be loaded, or the window did not show it.
+pub const EXIT_LOAD_FAILED: i32 = 6;
+
+/// How a scenario ends the process when it gives up. The product exits for real; a test records
+/// the code.
+pub type Exit = Rc<dyn Fn(i32)>;
+
+/// The exit of the product: ends the process with the code.
+pub fn real_exit() -> Exit {
+    Rc::new(|code| std::process::exit(code))
+}
+
+/// Whether a bench run on a repository (`--repo`) can be done: the repository scenarios open the
+/// repository like a folder on the command line, and a run whose load fails or whose window does
+/// not show it ends with a non-ok status (`repo.rs`). Kept as a switch: with it false the
+/// command-line parser refuses a repository run again.
+pub const REPO_SCENARIOS_READY: bool = true;
 
 /// Whether a scenario takes a repository.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,8 +111,6 @@ pub struct Run {
     pub seconds: Option<u64>,
     pub launch_epoch_ms: Option<u64>,
     /// The repository folder. Never written to a result: a result names the dataset instead.
-    // FOLLOW-UP: read by the repository scenarios; remove this allow when they land.
-    #[allow(dead_code)]
     pub repo: Option<PathBuf>,
     /// The name of the dataset the scenario runs on, written to every result of the run.
     pub dataset: Option<String>,
@@ -177,27 +206,8 @@ impl Run {
     }
 }
 
-/// The result of a scenario that cannot run yet.
-fn unavailable_report(run: &Run) -> Report {
-    run.report("unavailable", None).with(
-        "error",
-        format!(
-            "the {} scenario is not available until the graph view lands",
-            run.scenario
-        ),
-    )
-}
-
-/// Writes the "unavailable" result and ends the process with [`EXIT_NOT_AVAILABLE`].
-pub fn refuse_unavailable(run: &Run, _cx: &mut App) {
-    if let Err(error) = run.write(&unavailable_report(run)) {
-        eprintln!("gitmedussa: cannot write {}: {error}", run.out.display());
-    }
-    std::process::exit(EXIT_NOT_AVAILABLE);
-}
-
 /// Milliseconds since the Unix epoch on the wall clock.
-fn epoch_ms_now() -> f64 {
+pub(crate) fn epoch_ms_now() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0.0, |since| since.as_secs_f64() * 1000.0)
@@ -227,6 +237,35 @@ pub fn watchdog(
             eprintln!("gitmedussa: cannot write {}: {error}", run.out.display());
         }
         exit(EXIT_NO_FRAME);
+    })
+    .detach();
+}
+
+/// Starts a wall-clock deadline. After `timeout`, unless `done` has been set, it writes a result
+/// with `status` and `error`, and calls `exit(code)`. [`watchdog`] is the first-frame case of it.
+#[allow(clippy::too_many_arguments)]
+pub fn deadline(
+    run: &Run,
+    timeout: Duration,
+    done: Rc<Cell<bool>>,
+    status: &'static str,
+    error: String,
+    code: i32,
+    exit: Exit,
+    cx: &mut App,
+) {
+    let run = run.clone();
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(timeout).await;
+        if done.get() {
+            return;
+        }
+        done.set(true);
+        let report = run.report(status, None).with("error", error);
+        if let Err(error) = run.write(&report) {
+            eprintln!("gitmedussa: cannot write {}: {error}", run.out.display());
+        }
+        exit(code);
     })
     .detach();
 }
@@ -363,31 +402,10 @@ mod tests {
             !json.contains("tester") && !json.contains("stash"),
             "{json}"
         );
-        let json = unavailable_report(&run).to_json();
-        assert!(
-            !json.contains("tester") && !json.contains("stash"),
-            "{json}"
-        );
     }
 
     #[test]
-    fn an_unavailable_scenario_writes_a_result_that_says_so_and_names_the_dataset() {
-        let run = Run {
-            scenario: "first-rows",
-            repo: Some(PathBuf::from("some/folder")),
-            dataset: Some("synthetic-100k".to_owned()),
-            ..run()
-        };
-        let json = unavailable_report(&run).to_json();
-        assert_eq!(test_support::field(&json, "status"), "\"unavailable\"");
-        assert_eq!(test_support::field(&json, "scenario"), "\"first-rows\"");
-        assert_eq!(test_support::field(&json, "dataset"), "\"synthetic-100k\"");
-        assert!(test_support::field(&json, "error").contains("graph view"));
-        assert_eq!(EXIT_NOT_AVAILABLE, 5);
-    }
-
-    #[test]
-    fn the_table_holds_the_welcome_scenarios_and_the_repository_slots() {
+    fn the_table_holds_the_welcome_scenarios_and_the_repository_scenarios() {
         let names: Vec<&str> = SCENARIOS.iter().map(|s| s.name).collect();
         assert_eq!(names, ["startup", "idle", "first-rows", "scroll"]);
         let uses: Vec<RepoUse> = SCENARIOS.iter().map(|s| s.repo).collect();
@@ -400,6 +418,43 @@ mod tests {
                 RepoUse::Required
             ]
         );
+    }
+
+    #[gpui::test]
+    fn pinning_makes_the_window_exact_and_uncapped_and_leaves_the_normal_options_alone(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use gpui::WindowBounds;
+        cx.update(|cx| {
+            let normal = crate::main_window_options(cx);
+            assert!(
+                normal.inactive_frame_interval.is_some(),
+                "the application keeps its cap"
+            );
+            assert!(normal.is_resizable);
+            let mut pinned = crate::main_window_options(cx);
+            pin_window(&mut pinned, cx);
+            assert_eq!(pinned.inactive_frame_interval, None);
+            assert!(!pinned.is_resizable);
+            let Some(WindowBounds::Windowed(bounds)) = pinned.window_bounds else {
+                panic!("a windowed pin");
+            };
+            assert_eq!(
+                (f32::from(bounds.size.width), f32::from(bounds.size.height)),
+                PINNED_WINDOW
+            );
+            let (x, y) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
+            assert!(
+                x == x.round() && y == y.round(),
+                "a whole point position: {x} {y}"
+            );
+            // Nothing else changed.
+            assert_eq!(
+                pinned.titlebar.and_then(|t| t.title),
+                normal.titlebar.and_then(|t| t.title)
+            );
+            assert_eq!(pinned.window_min_size, normal.window_min_size);
+        });
     }
 
     #[test]
@@ -476,7 +531,136 @@ mod tests {
 /// Helpers for the tests of the scenarios.
 #[cfg(test)]
 pub(crate) mod test_support {
+    use crate::{open_main_window_with_loader, MainView, Session, StartState};
+    use futures::channel::mpsc::UnboundedSender;
+    use gitmedussa_core::{
+        CommitBatch, CommitBatchBuilder, CommitGraph, CommitView, GitRef, LoadEvent, ObjectId,
+        RefKind, RepositoryInfo,
+    };
+    use gpui::{TestAppContext, WindowHandle};
+    use std::cell::RefCell;
     use std::path::PathBuf;
+    use std::rc::Rc;
+
+    pub type Tx = UnboundedSender<LoadEvent<CommitBatch>>;
+
+    /// The folder every test window is "opened" on: nothing is read from it.
+    pub fn fake_repo() -> PathBuf {
+        PathBuf::from("projects").join("lumen-notes")
+    }
+
+    pub fn oid(n: u32) -> ObjectId {
+        let mut bytes = [0u8; 20];
+        bytes[..4].copy_from_slice(&n.to_be_bytes());
+        bytes[19] = 1;
+        ObjectId::from_bytes(bytes)
+    }
+
+    /// The events of a straight history of `total` commits, from commit `from` up to `upto`, in
+    /// batches of at most `per_batch`: `Opened` first when `from` is zero, and the refs and
+    /// `Finished` last when `finish`. A load sent in several parts uses the same `per_batch` and
+    /// ends each part where the next begins: the batches before `from` are made again (one
+    /// builder serves one load) and not returned.
+    pub fn load_events(
+        from: u32,
+        upto: u32,
+        per_batch: u32,
+        total: u32,
+        finish: bool,
+    ) -> Vec<LoadEvent<CommitBatch>> {
+        let mut builder = CommitBatchBuilder::new();
+        let mut events = Vec::new();
+        if from == 0 {
+            events.push(LoadEvent::Opened(RepositoryInfo {
+                work_tree: Some(PathBuf::from("/work/repo")),
+                git_dir: PathBuf::from("/work/repo/.git"),
+                is_bare: false,
+                commit_graph: CommitGraph::Single,
+            }));
+        }
+        let mut first = 0;
+        while first < upto {
+            let limit = if first < from { from } else { upto };
+            let count = per_batch.min(limit - first);
+            for k in first..first + count {
+                let parents = if k + 1 < total {
+                    vec![oid(k + 1)]
+                } else {
+                    vec![]
+                };
+                let subject = format!("Commit number {k}");
+                builder.push(CommitView {
+                    id: oid(k),
+                    parents: &parents,
+                    author_name: "Ada Lovelace",
+                    author_email: "someone@example.org",
+                    author_time: 1_700_000_000 - i64::from(k) * 3600,
+                    author_utc_offset_minutes: 60,
+                    subject: &subject,
+                });
+            }
+            let batch = builder.take_batch();
+            if first >= from {
+                events.push(LoadEvent::Commits(batch));
+            }
+            first += count;
+        }
+        if finish {
+            events.push(LoadEvent::RefsKnown(vec![GitRef {
+                kind: RefKind::LocalBranch,
+                name: "main".to_string(),
+                target: oid(0),
+                is_checked_out: true,
+            }]));
+            events.push(LoadEvent::Finished { total });
+        }
+        events
+    }
+
+    /// A whole load of `total` commits.
+    pub fn whole_load(total: u32) -> Vec<LoadEvent<CommitBatch>> {
+        load_events(0, total, 1000, total, true)
+    }
+
+    pub fn send_all(tx: &Tx, events: Vec<LoadEvent<CommitBatch>>) {
+        for event in events {
+            tx.unbounded_send(event).unwrap();
+        }
+    }
+
+    /// Opens the main window on [`fake_repo`] as the product does for a folder on the command
+    /// line: with a load that was started before the window. `first` is sent before it opens.
+    pub fn open_repo_window(
+        cx: &mut TestAppContext,
+        first: Vec<LoadEvent<CommitBatch>>,
+    ) -> (WindowHandle<MainView>, Tx) {
+        cx.update(crate::bind_graph_keys);
+        let (tx, session) = Session::injected();
+        send_all(&tx, first);
+        let window = cx.update(|cx| {
+            open_main_window_with_loader(
+                StartState::from_command_line(Some(fake_repo())),
+                Some(session),
+                Rc::new(|_| Session::injected().1),
+                cx,
+            )
+        });
+        (window, tx)
+    }
+
+    /// What a test exit recorded.
+    #[derive(Clone, Default)]
+    pub struct Exits(pub Rc<RefCell<Vec<i32>>>);
+
+    impl Exits {
+        pub fn exit(&self) -> super::Exit {
+            let codes = self.0.clone();
+            Rc::new(move |code| codes.borrow_mut().push(code))
+        }
+        pub fn codes(&self) -> Vec<i32> {
+            self.0.borrow().clone()
+        }
+    }
 
     /// A result path no other test uses.
     pub fn temp_path(name: &str) -> PathBuf {

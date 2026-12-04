@@ -6,7 +6,8 @@
 #   --label NAME       Required. The iteration, for example iteration-0 (letters, digits, . _ -).
 #   --attempt N        Which attempt at the gates this is: 1, 2 or 3 (default 1; at most three per
 #                      iteration). It is recorded in machine.json and in the summary.
-#   --quick            Testing the script itself: 2 start-ups and 1 idle run of 8 s. Not a result.
+#   --quick            Testing the script itself: 2 start-ups, 1 idle run of 8 s and, with the dataset,
+#                      2 first-rows launches, 1 idle run on the dataset and a 20 s scroll. Not a result.
 #   --wait             Wait until the run conditions hold instead of refusing (for unattended use).
 #   --wait-limit MIN   With --wait: give up after MIN minutes (default 60). Exit code 11.
 #   --force            Run although a condition is not met. Recorded in the results; the run is then
@@ -31,7 +32,11 @@
 # What it does: builds the release binary with --locked, builds and generates the dataset (or reuses
 # the cached one) and checks it has a commit-graph file, records the machine, then runs one
 # discarded warm-up start-up, 10 warm start-up launches and 3 idle launches (memory sampled with
-# /usr/bin/footprint at 25 s), and runs analyze.py on the results folder.
+# /usr/bin/footprint at 25 s); then, on the dataset, one discarded warm-up first-rows launch, 10
+# first-rows launches, 3 idle launches on the repository (sampled at 25 s) and one 300 s scroll
+# (memory sampled at 15 s and at 285 s after launch); and runs analyze.py on the results folder.
+# A whole pass should take about 12 minutes after the build (an estimate from the plan: a 300 s
+# scroll, 3 idle runs of 34 s twice, and the short launches; not yet timed in full).
 #
 # Adding a scenario later: add one line to `plan_main` below (name, product bench scenario, extra
 # product arguments, number of launches, nominal seconds, memory samples) and its launch count to
@@ -63,7 +68,7 @@ while [ $# -gt 0 ]; do
     --dataset-dir) [ $# -ge 2 ] || { echo "--dataset-dir needs a value" >&2; exit 2; }; DATASET_DIR="$2"; shift ;;
     --no-dataset) NO_DATASET=1 ;;
     --prepare-dataset-only) PREPARE_ONLY=1 ;;
-    -h|--help) sed -n '2,39p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,44p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac
   shift
@@ -117,6 +122,7 @@ prepare_dataset() {
   DS_HEAD=$(ds_get dataset_head); DS_GRAPH=$(ds_get dataset_commit_graph)
   [ -n "$DATASET_DIR" ] && [ -n "$DS_HEAD" ] || die "prepare-dataset.sh gave no dataset"
   DATASET_ARGS="--repo $DATASET_DIR --dataset $DATASET_NAME"
+  HAVE_DATASET=1
   echo "  dataset         : $DATASET_NAME, $DS_COMMITS commits, head ${DS_HEAD:0:10}, commit-graph $DS_GRAPH, in ${DATASET_DIR/#"$HOME"/\~}"
 }
 if [ $PREPARE_ONLY -eq 1 ]; then
@@ -224,23 +230,30 @@ ensure_conditions() {
 #   name | product scenario | extra product arguments | launches | nominal seconds | samples
 # samples: label:seconds-after-launch, comma separated (taken with footprint and ps).
 # ------------------------------------------------------------------------------------------
-if [ $QUICK -eq 1 ]; then IDLE_SECONDS=8; IDLE_SAMPLE=5; STARTUPS=2; IDLES=1; else IDLE_SECONDS=30; IDLE_SAMPLE=25; STARTUPS=10; IDLES=3; fi
+if [ $QUICK -eq 1 ]; then
+  IDLE_SECONDS=8; IDLE_SAMPLE=5; STARTUPS=2; IDLES=1
+  FIRST_ROWS_RUNS=2; IDLE_REPO_RUNS=1; SCROLL_RUNS=1; SCROLL_SECONDS=20; GROWTH_START=5; GROWTH_END=15
+else
+  IDLE_SECONDS=30; IDLE_SAMPLE=25; STARTUPS=10; IDLES=3
+  FIRST_ROWS_RUNS=10; IDLE_REPO_RUNS=3; SCROLL_RUNS=1; SCROLL_SECONDS=300; GROWTH_START=15; GROWTH_END=285
+fi
+# The repository scenarios run only when there is a dataset: the product refuses one without a
+# repository, and the gates need the dataset's name in the results.
+HAVE_DATASET=0
 plan_main() {
   echo "startup|startup||$STARTUPS|3|"
   echo "idle|idle|--seconds $IDLE_SECONDS|$IDLES|$((IDLE_SECONDS + 4))|idle:$IDLE_SAMPLE"
-  # ------------------------------------------------------------------------------------------
-  # FOLLOW-UP (package 9, second half). The repository scenarios are not planned yet: the product
-  # refuses a repository run until the graph view can open one (REPO_SCENARIOS_READY in
-  # crates/gitmedussa/src/bench/mod.rs), and a failing launch would make every run unofficial.
-  # When it can, add the lines below (only when $DATASET_ARGS is not empty), and add their launch
-  # counts to `plan` in write_machine. The names `first-rows` and `scroll` are the ones analyze.py
-  # reads for the gates; the idle run on the dataset is the product's `idle` scenario with
-  # $DATASET_ARGS, planned under its own name so its result files do not clash with the empty
-  # window idle (analyze.py takes the scenario from the result, not from this name).
-  #   echo "first-rows|first-rows|$DATASET_ARGS|10|8|"
-  #   echo "idle-repo|idle|--seconds $IDLE_SECONDS $DATASET_ARGS|3|$((IDLE_SECONDS + 4))|idle:$IDLE_SAMPLE"
-  #   echo "scroll|scroll|--seconds 300 $DATASET_ARGS|1|364|growth_start:15,growth_end:285"
-  # ------------------------------------------------------------------------------------------
+  if [ $HAVE_DATASET -eq 1 ]; then
+    # The names `first-rows` and `scroll` are the ones analyze.py reads for the gates; the idle run
+    # on the dataset is the product's `idle` scenario with $DATASET_ARGS, planned under its own name
+    # so its result files do not clash with the empty window idle (analyze.py takes the scenario
+    # from the result, not from this name). The product starts counting idle time and scrolling when
+    # the repository is loaded (about 2 s after launch), so the samples at 25 s (idle) and at 15 s and
+    # 285 s (scroll) are inside the run.
+    echo "first-rows|first-rows|$DATASET_ARGS|$FIRST_ROWS_RUNS|8|"
+    echo "idle-repo|idle|--seconds $IDLE_SECONDS $DATASET_ARGS|$IDLE_REPO_RUNS|$((IDLE_SECONDS + 4))|idle:$IDLE_SAMPLE"
+    echo "scroll|scroll|--seconds $SCROLL_SECONDS $DATASET_ARGS|$SCROLL_RUNS|$((SCROLL_SECONDS + 10))|growth_start:$GROWTH_START,growth_end:$GROWTH_END"
+  fi
 }
 PAUSE=3
 
@@ -322,6 +335,8 @@ write_machine() {  # $1 = start | end
   QUICKF=$QUICK FORCEF=$FORCE OVERRIDDEN="$OVERRIDDEN" WAITED="$WAITED_S" START_UTC="$START_UTC" \
   GIT_COMMIT="$GIT_COMMIT" TREE_CLEAN="$TREE_CLEAN" BATT="$BATT" MEM_TOOL="$MEM_TOOL" \
   IDLE_SAMPLE="$IDLE_SAMPLE" STARTUPS="$STARTUPS" IDLES="$IDLES" IDLE_SECONDS="$IDLE_SECONDS" \
+  FIRST_ROWS_RUNS="$FIRST_ROWS_RUNS" IDLE_REPO_RUNS="$IDLE_REPO_RUNS" SCROLL_RUNS="$SCROLL_RUNS" \
+  SCROLL_SECONDS="$SCROLL_SECONDS" GROWTH_START="$GROWTH_START" GROWTH_END="$GROWTH_END" HAVE_DATASET="$HAVE_DATASET" \
   BIN="$BIN" VERSION_LINE="$VERSION_LINE" REPO="$REPO" DS_NAME="$([ -n "$DS_HEAD" ] && echo "$DATASET_NAME")" \
   DS_COMMITS="$DS_COMMITS" DS_HEAD="$DS_HEAD" DS_GRAPH="$DS_GRAPH" "$PY" - <<'PYEOF'
 import datetime, json, os, re, subprocess
@@ -359,6 +374,15 @@ else:
         mt = re.search(r"^\s*" + re.escape(key) + r":\s*(.+)$", text, re.M)
         return mt.group(1).strip() if mt else None
     forced = os.environ["FORCEF"] == "1"
+    # The launches planned, by their name in the plan (plan_main); the analysis counts the valid
+    # launches of each name against these.
+    plan = {"startup": int(os.environ["STARTUPS"]), "idle": int(os.environ["IDLES"])}
+    if os.environ["HAVE_DATASET"] == "1":
+        plan.update({
+            "first-rows": int(os.environ["FIRST_ROWS_RUNS"]),
+            "idle-repo": int(os.environ["IDLE_REPO_RUNS"]),
+            "scroll": int(os.environ["SCROLL_RUNS"]),
+        })
     m.update({
         "schema_version": 1,
         "label": os.environ["LABEL"],
@@ -386,7 +410,9 @@ else:
         "memory_tool": os.environ["MEM_TOOL"],
         "idle_sample_s": int(os.environ["IDLE_SAMPLE"]),
         "idle_seconds": int(os.environ["IDLE_SECONDS"]),
-        "plan": {"startup": int(os.environ["STARTUPS"]), "idle": int(os.environ["IDLES"])},
+        "plan": plan,
+        "scroll_seconds": int(os.environ["SCROLL_SECONDS"]) if os.environ["HAVE_DATASET"] == "1" else None,
+        "growth_sample_s": [int(os.environ["GROWTH_START"]), int(os.environ["GROWTH_END"])] if os.environ["HAVE_DATASET"] == "1" else None,
         # The dataset that was prepared, by name, size and head: never its folder.
         "dataset": {
             "name": os.environ["DS_NAME"],
@@ -493,6 +519,15 @@ echo "Warm-up launch (not part of the statistics)"
 run_launch startup startup "" "" 3 0 1 1
 echo "  warm-up: ${LAST_REASON:-ok}"
 sleep $PAUSE
+if [ $HAVE_DATASET -eq 1 ]; then
+  # A discarded launch on the dataset, so that the first measured first-rows launch is as warm as
+  # the others (the repository's files are in the file cache). Not part of the statistics.
+  echo "Warm-up launch on the dataset (not part of the statistics)"
+  # shellcheck disable=SC2086
+  run_launch first-rows first-rows "$DATASET_ARGS" "" 8 0 1 1
+  echo "  warm-up: ${LAST_REASON:-ok}"
+  sleep $PAUSE
+fi
 
 while IFS='|' read -r name bench extra reps nominal samples; do
   [ -n "$name" ] || continue

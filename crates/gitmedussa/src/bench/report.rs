@@ -7,6 +7,8 @@ pub enum Value {
     Str(String),
     Uint(u64),
     Float(f64),
+    /// `true` or `false`.
+    Bool(bool),
     /// A list of numbers, for example the time of every frame. Written on one line.
     Floats(Vec<f64>),
     Null,
@@ -27,6 +29,12 @@ impl From<String> for Value {
 impl From<u64> for Value {
     fn from(n: u64) -> Value {
         Value::Uint(n)
+    }
+}
+
+impl From<bool> for Value {
+    fn from(flag: bool) -> Value {
+        Value::Bool(flag)
     }
 }
 
@@ -65,8 +73,6 @@ impl Report {
         self
     }
 
-    // FOLLOW-UP: used by the repository scenarios to fill `commits`; remove this allow then.
-    #[allow(dead_code)]
     /// Replaces the value of a field that is already there, keeping its place, or adds the field
     /// at the end.
     pub fn set(mut self, key: &'static str, value: impl Into<Value>) -> Report {
@@ -97,6 +103,7 @@ impl Value {
         match self {
             Value::Str(text) => quote(text),
             Value::Uint(n) => n.to_string(),
+            Value::Bool(flag) => flag.to_string(),
             Value::Float(x) if x.is_finite() => format!("{x:.3}"),
             Value::Float(_) | Value::Null => "null".to_owned(),
             Value::Floats(xs) => {
@@ -199,6 +206,12 @@ mod tests {
             json,
             "{\n  \"none\": [],\n  \"odd\": [1.000, null, null]\n}\n"
         );
+    }
+
+    #[test]
+    fn a_flag_is_true_or_false() {
+        let json = Report::new().with("a", true).with("b", false).to_json();
+        assert_eq!(json, "{\n  \"a\": true,\n  \"b\": false\n}\n");
     }
 
     #[test]

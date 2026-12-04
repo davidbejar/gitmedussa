@@ -39,6 +39,9 @@ ATTEMPTS = (1, 3)
 # and 16.67 ms is two. A frame is "over" a mark when it is strictly longer.
 FRAME_FIELD = "frame_ms"
 FRAME_MARKS = (8.33, 16.67)
+# A frame interval this long is not a slow frame: the window stopped drawing (hidden, covered, another
+# app in front). The memory samples of the run may have been taken in it, so the result is not official.
+STALL_MS = 1000.0
 
 PASS = "PASS"
 FAIL = "FAIL"
@@ -199,10 +202,34 @@ def start_figures(runs):
     }
 
 
+def window_problem_of(run):
+    """The text of a run's `window_problem` (its window was not the pinned size, or a scroll ended
+    with an inactive window), or None."""
+    text = run["result"].get("window_problem")
+    return text if isinstance(text, str) and text else None
+
+
+def stall_problem_of(run):
+    """The text of a stall in a run's `frame_ms` (its longest interval is a second or more), or None."""
+    listed = run["result"].get(FRAME_FIELD)
+    if not isinstance(listed, list):
+        return None
+    longest = max(
+        (v for v in listed if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)),
+        default=0.0,
+    )
+    if longest < STALL_MS:
+        return None
+    return "the window stopped drawing for %.1f s during the run (the memory samples may fall in it)" % (longest / 1000.0)
+
+
 def frames_of(runs):
-    """Every frame interval (ms) of the runs: the numbers of each result's `frame_ms` list."""
+    """Every frame interval (ms) of the runs: the numbers of each result's `frame_ms` list. The frames of
+    a run with a window problem are left out: a throttled or resized window makes them mean nothing."""
     out = []
     for run in runs:
+        if window_problem_of(run):
+            continue
         listed = run["result"].get(FRAME_FIELD)
         if isinstance(listed, list):
             out.extend(
@@ -235,7 +262,27 @@ def incomplete(runs, scenario, plan):
     return None
 
 
-def gate_first_rows(valid, plan):
+def commit_count_problem(runs, expected):
+    """Why these runs cannot be measured against the dataset, or None. A gate reads a run only when
+    its `commits` is exactly the dataset's commit count from machine.json: a run that loaded another
+    repository, or a truncated load, measures nothing. This outranks the figures."""
+    if type(expected) is not int:
+        return (
+            "machine.json does not say how many commits the dataset has (dataset.commits), so the "
+            "commits of the runs cannot be checked"
+        )
+    wrong = [r["result"].get("commits") for r in runs if type(r["result"].get("commits")) is not int or r["result"]["commits"] != expected]
+    if wrong:
+        return "%d of %d runs did not report the dataset's %d commits (commits in the results: %s)" % (
+            len(wrong),
+            len(runs),
+            expected,
+            ", ".join(sorted(set("none" if w is None else str(w) for w in wrong))),
+        )
+    return None
+
+
+def gate_first_rows(valid, plan, expected_commits=None):
     base = {"id": "first_rows", "title": "First rows drawn, warm start", "limit": "under 300 ms from launch"}
     runs = runs_of(valid, FIRST_ROWS_SCENARIO, dataset=True)
     if not runs:
@@ -245,6 +292,10 @@ def gate_first_rows(valid, plan):
             reason="no first-rows run on the %s dataset (the 100,000-commit repository opened and its "
             "first rows drawn). The empty-window start-up figure is not this gate." % GATE_DATASET,
         )
+        return base
+    problem = commit_count_problem(runs, expected_commits)
+    if problem:
+        base.update(status=NOT_YET, value=None, reason=problem)
         return base
     since = values(runs, FIRST_ROWS_FIELD)
     if not since:
@@ -266,7 +317,7 @@ def gate_first_rows(valid, plan):
     return base
 
 
-def gate_idle(valid, plan):
+def gate_idle(valid, plan, expected_commits=None):
     base = {"id": "idle_memory", "title": "Idle memory", "limit": "under 100 MB (100,000,000 bytes)"}
     runs = runs_of(valid, "idle", dataset=True)
     if not runs:
@@ -276,6 +327,10 @@ def gate_idle(valid, plan):
             reason="no idle run on the %s dataset (the 100,000-commit repository open); an idle run "
             "without a dataset is an empty window, recorded only." % GATE_DATASET,
         )
+        return base
+    problem = commit_count_problem(runs, expected_commits)
+    if problem:
+        base.update(status=NOT_YET, value=None, reason=problem)
         return base
     foot = [sample(r, "idle").get("footprint_bytes") for r in runs]
     foot = [v for v in foot if v is not None]
@@ -303,9 +358,13 @@ def growth_of(run):
     return None
 
 
-def gate_growth(valid, plan):
+def gate_growth(valid, plan, expected_commits=None):
     base = {"id": "memory_growth", "title": "Memory growth after five minutes of scrolling", "limit": "under 10%"}
     runs = runs_of(valid, "scroll", dataset=True)
+    problem = commit_count_problem(runs, expected_commits) if runs else None
+    if problem:
+        base.update(status=NOT_YET, value=None, reason=problem)
+        return base
     found = [g for g in (growth_of(r) for r in runs) if g is not None]
     if not found:
         base.update(
@@ -376,6 +435,10 @@ def summarise(folder):
         got = len(runs_named(valid, scenario))
         if got < planned:
             problems.append("%s: only %d of %d planned runs are valid" % (scenario, got, planned))
+    for run in valid:
+        for text in (window_problem_of(run), stall_problem_of(run)):
+            if text:
+                problems.append("%s: %s" % (run.get("file"), text))
     if machine.get("quick"):
         problems.append("quick run: it tests the script, its figures are not results")
     if machine.get("forced"):
@@ -388,7 +451,12 @@ def summarise(folder):
     official = not problems
 
     plan = machine.get("plan") or {}
-    gates = [gate_first_rows(valid, plan), gate_idle(valid, plan), gate_growth(valid, plan)]
+    expected = (machine.get("dataset") or {}).get("commits")
+    gates = [
+        gate_first_rows(valid, plan, expected),
+        gate_idle(valid, plan, expected),
+        gate_growth(valid, plan, expected),
+    ]
     figures = figures_of(valid)
     frames = dict((k, f["frame_ms"]) for k, f in figures.items() if f and f.get("frame_ms"))
     if frames:

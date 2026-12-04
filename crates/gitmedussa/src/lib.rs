@@ -15,8 +15,8 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 pub use graph::{
-    bind_keys as bind_graph_keys, open_main_window_with_loader, real_loader, GraphEvent, GraphView,
-    LoadStatus, PaintedRows, Selection, Session, StartLoad,
+    bind_keys as bind_graph_keys, open_main_window_with_loader, open_main_window_with_options,
+    real_loader, GraphEvent, GraphView, LoadStatus, PaintedRows, Selection, Session, StartLoad,
 };
 pub use main_window::{
     main_window_options, on_first_frame_presented, open_main_window, MainView, OpenRequested,
@@ -34,7 +34,8 @@ pub use main_window::{
 ///   then.
 /// - `--version`: prints the version and returns, without a window.
 /// - `--bench ...`: the same window, measured; see [`cli`] and [`bench`]. The process ends when
-///   the scenario is done.
+///   the scenario is done. With `--repo <folder>` the window opens that folder exactly like a
+///   folder on the command line (the load starts before GPUI does).
 /// - Anything else: an error on stderr and exit code 2, without a window.
 ///
 /// With `GITMEDUSSA_DEBUG` set, a line is printed to stderr when the first frame is presented.
@@ -47,7 +48,7 @@ pub fn run(t0: Instant, args: impl IntoIterator<Item = OsString>) -> ExitCode {
             println!("{}", cli::version_line());
         }
         Ok(Command::Run { path }) => launch(StartState::from_command_line(path), None, t0),
-        Ok(Command::Bench(args)) => launch(StartState::Welcome, Some(args), t0),
+        Ok(Command::Bench(args)) => launch(args.start_state(), Some(args), t0),
         Err(error) => {
             eprintln!("gitmedussa: {error}\n{}", cli::USAGE);
             return ExitCode::from(2);
@@ -64,13 +65,26 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
         StartState::Repository(path) => Some(Session::start(path, LoadOptions::default())),
         StartState::Welcome => None,
     };
+    let is_bench = bench.is_some();
     // GPUI's default keeps a macOS application alive with no windows. The first window is the whole
     // application for now, so closing it quits on both systems.
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             bind_graph_keys(cx);
-            let window = open_main_window_with_loader(start, first_load, real_loader(), cx);
+            // A bench run pins the window and lifts the frame-rate cap of an inactive one; a normal
+            // run opens the window exactly as before.
+            let window = open_main_window_with_options(
+                start,
+                first_load,
+                real_loader(),
+                |options, cx| {
+                    if is_bench {
+                        bench::pin_window(options, cx);
+                    }
+                },
+                cx,
+            );
             if std::env::var_os("GITMEDUSSA_DEBUG").is_some() {
                 on_first_frame_presented(window, cx, |_| {
                     eprintln!("gitmedussa: first frame presented")

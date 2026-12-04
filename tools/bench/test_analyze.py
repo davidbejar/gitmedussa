@@ -13,6 +13,7 @@ import analyze  # noqa: E402
 
 NOT_YET = "NOT MEASURED"
 DATASET = "synthetic-100k"
+DATASET_COMMITS = 100000
 
 
 def write_json(path, value):
@@ -74,6 +75,8 @@ def make_folder(
         "idle_sample_s": 25,
         "plan": planned if planned is not None else {startup_scenario: len(startups), "idle": len(idles)},
     }
+    if dataset is not None or startup_dataset is not None:
+        machine["dataset"] = {"name": DATASET, "commits": DATASET_COMMITS, "head": "8542cb6c", "commit_graph": True}
     machine.update(machine_extra or {})
     write_json(os.path.join(folder, "machine.json"), machine)
     lines = []
@@ -84,6 +87,7 @@ def make_folder(
             "scenario": startup_scenario,
             "status": "ok",
             "dataset": startup_dataset,
+            "commits": DATASET_COMMITS if startup_dataset else None,
             "first_frame_ms": first_frame,
             "since_launch_ms": since_launch,
             "main_start_after_launch_ms": since_launch - first_frame,
@@ -106,6 +110,7 @@ def make_folder(
                 "scenario": "idle",
                 "status": "ok",
                 "dataset": dataset,
+                "commits": DATASET_COMMITS if dataset else None,
                 "first_frame_ms": 150.0,
                 "since_launch_ms": 160.0,
                 "idle_seconds": 30,
@@ -118,7 +123,13 @@ def make_folder(
         rel = "runs/scroll-01.json"
         write_json(
             os.path.join(folder, rel),
-            {"schema_version": 1, "scenario": "scroll", "status": "ok", "dataset": dataset},
+            {
+                "schema_version": 1,
+                "scenario": "scroll",
+                "status": "ok",
+                "dataset": dataset,
+                "commits": DATASET_COMMITS if dataset else None,
+            },
         )
         line = launch_line(rel, "scroll", 1)
         line["mem"] = [
@@ -713,9 +724,10 @@ class FrameMarks(unittest.TestCase):
 
 class RepoRunFixture(unittest.TestCase):
     """testdata/repo-run: a committed results folder of a run on the dataset, in the layout that
-    bench-mac.sh and the product write. It is also the contract for the repository scenarios: the
-    follow-up's product output has to read the same way (scenarios first-rows, idle, scroll; fields
-    first_rows_since_launch_ms, frame_ms, dataset, commits; samples growth_start and growth_end)."""
+    bench-mac.sh and the product write. It is also the contract for the repository scenarios, which
+    the product now writes this way (scenarios first-rows, idle, scroll; fields
+    first_rows_since_launch_ms, frame_ms, dataset, commits and the window figures; samples
+    growth_start and growth_end)."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -745,6 +757,22 @@ class RepoRunFixture(unittest.TestCase):
         with open(path, "w") as f:
             for line in lines:
                 f.write(json.dumps(line) + "\n")
+
+    def test_every_repository_result_has_the_fields_the_product_writes(self):
+        common = {"schema_version", "scenario", "status", "dataset", "commits", "first_frame_ms",
+                  "since_launch_ms", "first_rows_since_launch_ms", "first_rows_ms", "load_finished_ms",
+                  "window_width", "window_height", "scale_factor", "window_active", "window_problem"}
+        extra = {"first-rows": set(), "idle": {"idle_seconds"},
+                 "scroll": {"scroll_seconds", "scroll_frames", "frames_dropped", "frame_ms"}}
+        runs = os.path.join(self.folder, "runs")
+        for name in sorted(os.listdir(runs)):
+            with open(os.path.join(runs, name)) as f:
+                result = json.load(f)
+            if result["scenario"] == "startup":
+                continue
+            missing = (common | extra[result["scenario"]]) - set(result)
+            self.assertEqual(missing, set(), name)
+            self.assertIs(type(result["window_active"]), bool, name)
 
     def test_the_run_passes_the_three_gates_and_is_official_attempt_2(self):
         s = self.summary()
@@ -893,6 +921,187 @@ class RepoRunFixture(unittest.TestCase):
                 text = f.read()
             self.assertNotIn(home, text)
             self.assertIn(DATASET, text)
+
+
+class WindowProblems(unittest.TestCase):
+    """A run whose window was not the pinned size, or (scroll) was not active at the end, says so in
+    `window_problem`. Its figures are not comparable, so the result is not official and says which run;
+    the frames of such a run are left out of the frame figures."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "repo-run")
+        self.folder = os.path.join(self.root, "iteration-1", "attempt-2-20261204T120000Z")
+        shutil.copytree(source, self.folder)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def summary(self):
+        return analyze.analyze_folder(self.folder, self.root, write=True)
+
+    def edit_result(self, name, edit):
+        path = os.path.join(self.folder, "runs", name)
+        with open(path) as f:
+            result = json.load(f)
+        edit(result)
+        write_json(path, result)
+
+    def test_a_clean_run_has_no_window_problem(self):
+        s = self.summary()
+        self.assertTrue(s["official"], s["problems"])
+        self.assertFalse(any("window" in p for p in s["problems"]))
+
+    def test_a_run_with_a_window_problem_makes_the_result_unofficial_and_names_the_run(self):
+        text = "the window was not active at the end of the scroll"
+        self.edit_result("scroll-01.json", lambda r: r.update(window_problem=text))
+        s = self.summary()
+        self.assertFalse(s["official"])
+        found = [p for p in s["problems"] if "scroll-01" in p]
+        self.assertEqual(len(found), 1, s["problems"])
+        self.assertIn(text, found[0])
+        with open(os.path.join(self.folder, "summary.md")) as f:
+            self.assertIn(text, f.read())
+
+    def test_a_window_problem_of_a_first_rows_run_counts_too(self):
+        self.edit_result("first-rows-02.json", lambda r: r.update(window_problem="the window is 1280.0 by 801.0 points"))
+        s = self.summary()
+        self.assertFalse(s["official"])
+        self.assertTrue(any("first-rows-02" in p for p in s["problems"]))
+
+    def test_the_frames_of_a_run_with_a_window_problem_are_not_in_the_frame_figures(self):
+        self.edit_result("scroll-01.json", lambda r: r.update(window_problem="the window was not active at the end of the scroll"))
+        s = self.summary()
+        self.assertNotIn("scroll@" + DATASET, s["frame_timing"].get("figures", {}))
+        self.assertEqual(gate(s, "memory_growth")["status"], "PASS")
+
+    def test_a_discarded_run_does_not_count_for_the_problem(self):
+        self.edit_result("scroll-01.json", lambda r: r.update(window_problem="x", status="timeout"))
+        s = self.summary()
+        self.assertFalse(any("scroll-01" in p and "window" in p for p in s["problems"]))
+
+
+class FrameStalls(unittest.TestCase):
+    """A scroll run whose window stopped drawing for a second or more in the middle of the run (hidden,
+    covered, another app in front) is active again at the end, so `window_problem` is null, yet its
+    memory samples may have been taken in the stall: the footprint falls while nothing is drawn. The
+    analysis reads the longest frame interval and makes such a result unofficial, naming the run."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "repo-run")
+        self.folder = os.path.join(self.root, "iteration-1", "attempt-2-20261204T120000Z")
+        shutil.copytree(source, self.folder)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def summary(self):
+        return analyze.analyze_folder(self.folder, self.root, write=False)
+
+    def add_frame(self, name, interval):
+        path = os.path.join(self.folder, "runs", name)
+        with open(path) as f:
+            result = json.load(f)
+        result["frame_ms"].append(interval)
+        write_json(path, result)
+
+    def test_a_stall_of_a_second_makes_the_result_unofficial_and_names_the_run_and_the_stall(self):
+        self.add_frame("scroll-01.json", 16599.6)
+        s = self.summary()
+        self.assertFalse(s["official"])
+        found = [p for p in s["problems"] if "scroll-01" in p]
+        self.assertEqual(len(found), 1, s["problems"])
+        self.assertIn("16.6 s", found[0])
+
+    def test_a_frame_under_a_second_is_not_a_stall(self):
+        self.add_frame("scroll-01.json", 999.0)
+        s = self.summary()
+        self.assertTrue(s["official"], s["problems"])
+
+    def test_a_stall_does_not_change_the_gates_it_only_unofficialises(self):
+        self.add_frame("scroll-01.json", 5000.0)
+        self.assertEqual(gate(self.summary(), "memory_growth")["status"], "PASS")
+
+
+class CommitCounts(unittest.TestCase):
+    """A gate reads a run only when the run loaded as many commits as the dataset has (machine.json,
+    dataset.commits): a result that opened a different repository, or a truncated load, measures
+    nothing. The check outranks the figures: a run with the wrong count never fails a gate either."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "repo-run")
+        self.folder = os.path.join(self.root, "iteration-1", "attempt-2-20261204T120000Z")
+        shutil.copytree(source, self.folder)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def summary(self):
+        return analyze.analyze_folder(self.folder, self.root, write=False)
+
+    def edit_result(self, name, edit):
+        path = os.path.join(self.folder, "runs", name)
+        with open(path) as f:
+            result = json.load(f)
+        edit(result)
+        write_json(path, result)
+
+    def edit_machine(self, edit):
+        path = os.path.join(self.folder, "machine.json")
+        with open(path) as f:
+            machine = json.load(f)
+        edit(machine)
+        write_json(path, machine)
+
+    def test_matching_counts_pass_as_before(self):
+        self.assertEqual([g["status"] for g in self.summary()["gates"]], ["PASS", "PASS", "PASS"])
+
+    def test_a_run_with_another_commit_count_is_not_measured_and_says_why(self):
+        self.edit_result("first-rows-02.json", lambda r: r.update(commits=99999))
+        self.edit_result("idle-repo-01.json", lambda r: r.update(commits=1000))
+        self.edit_result("scroll-01.json", lambda r: r.update(commits=100001))
+        for gate_id in ("first_rows", "idle_memory", "memory_growth"):
+            g = gate(self.summary(), gate_id)
+            self.assertEqual(g["status"], NOT_YET, gate_id)
+            self.assertIn("commits", g["reason"], gate_id)
+            self.assertIn("100000", g["reason"], gate_id)
+
+    def test_a_run_without_a_commit_count_is_not_measured(self):
+        for name in ("first-rows-01.json", "idle-repo-02.json", "scroll-01.json"):
+            self.edit_result(name, lambda r: r.pop("commits"))
+        for gate_id in ("first_rows", "idle_memory", "memory_growth"):
+            self.assertEqual(gate(self.summary(), gate_id)["status"], NOT_YET, gate_id)
+        self.edit_result("first-rows-01.json", lambda r: r.update(commits=None))
+        self.assertEqual(gate(self.summary(), "first_rows")["status"], NOT_YET)
+
+    def test_a_machine_file_without_the_dataset_commit_count_measures_nothing(self):
+        self.edit_machine(lambda m: m["dataset"].pop("commits"))
+        for gate_id in ("first_rows", "idle_memory", "memory_growth"):
+            g = gate(self.summary(), gate_id)
+            self.assertEqual(g["status"], NOT_YET, gate_id)
+            self.assertIn("machine", g["reason"], gate_id)
+        self.edit_machine(lambda m: m.update(dataset=None))
+        self.assertEqual(gate(self.summary(), "first_rows")["status"], NOT_YET)
+
+    def test_a_wrong_count_outranks_a_figure_that_already_fails(self):
+        self.edit_result("first-rows-01.json", lambda r: r.update(first_rows_since_launch_ms=900.0))
+        self.edit_result("first-rows-03.json", lambda r: r.update(commits=5))
+        self.assertEqual(gate(self.summary(), "first_rows")["status"], NOT_YET)
+
+    def test_a_failing_figure_with_the_right_count_still_fails(self):
+        self.edit_result("first-rows-01.json", lambda r: r.update(first_rows_since_launch_ms=900.0))
+        self.assertEqual(gate(self.summary(), "first_rows")["status"], "FAIL")
+
+    def test_the_count_must_be_a_whole_number_equal_to_the_dataset_not_a_string_or_a_float(self):
+        self.edit_result("first-rows-01.json", lambda r: r.update(commits="100000"))
+        self.assertEqual(gate(self.summary(), "first_rows")["status"], NOT_YET)
+        self.edit_result("first-rows-01.json", lambda r: r.update(commits=100000.5))
+        self.assertEqual(gate(self.summary(), "first_rows")["status"], NOT_YET)
 
 
 class Index(unittest.TestCase):

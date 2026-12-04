@@ -1,6 +1,7 @@
 //! The command line: `--version` and the bench modes. Pure, so it is tested without GPUI.
 
 use crate::bench::{RepoUse, ScenarioDef, REPO_SCENARIOS_READY, SCENARIOS};
+use crate::StartState;
 use gitmedussa_core::{PRODUCT_NAME, VERSION};
 use std::ffi::OsString;
 use std::fmt;
@@ -32,6 +33,18 @@ pub struct BenchArgs {
     /// The name of the dataset in `repo`, written to the result: results are compared only with
     /// results of the same dataset. Always together with `repo`.
     pub dataset: Option<String>,
+}
+
+impl BenchArgs {
+    /// What the window shows when the bench run opens it: the repository folder when `--repo` was
+    /// given (opened the way a folder on the command line is, so the load starts before GPUI does),
+    /// otherwise the welcome screen.
+    pub fn start_state(&self) -> StartState {
+        match &self.repo {
+            Some(path) => StartState::from_command_line(Some(path.clone())),
+            None => StartState::Welcome,
+        }
+    }
 }
 
 /// Why the command line was refused.
@@ -708,30 +721,62 @@ mod tests {
     }
 
     #[test]
-    fn until_the_graph_view_lands_a_repository_run_is_refused_without_naming_the_folder() {
-        let refused = error(FIRST_ROWS);
+    fn a_repository_run_is_accepted_by_the_real_parser() {
+        match parse_strs(FIRST_ROWS) {
+            Ok(Command::Bench(b)) => {
+                assert_eq!(b.scenario.name, "first-rows");
+                assert_eq!(b.dataset.as_deref(), Some("synthetic-100k"));
+            }
+            other => panic!("expected a bench command, got {other:?}"),
+        }
+        let idle = [
+            "--bench",
+            "idle",
+            "--seconds",
+            "3",
+            "--out",
+            "r",
+            "--repo",
+            "x",
+            "--dataset",
+            "d",
+        ];
+        assert!(matches!(parse_strs(&idle), Ok(Command::Bench(_))));
+    }
+
+    #[test]
+    fn the_switch_can_refuse_a_repository_run_again_without_naming_the_folder() {
+        let args = FIRST_ROWS.iter().map(OsString::from);
+        let refused = parse_inner(args, false).expect_err("refused while the switch is off");
         assert_eq!(refused, CliError::RepoScenariosNotReady);
         let message = refused.to_string();
-        assert!(message.contains("graph view"), "{message}");
         assert!(!message.contains("some/folder"), "{message}");
-        // An idle run on a repository would measure an empty window under the dataset's name.
-        assert_eq!(
-            error(&[
-                "--bench",
-                "idle",
-                "--seconds",
-                "3",
-                "--out",
-                "r",
-                "--repo",
-                "x",
-                "--dataset",
-                "d"
-            ]),
-            CliError::RepoScenariosNotReady
-        );
         // The welcome-frame runs are not affected.
-        assert!(parse_strs(&["--bench", "startup", "--out", "r.json"]).is_ok());
+        assert!(parse_inner(
+            ["--bench", "startup", "--out", "r.json"]
+                .iter()
+                .map(OsString::from),
+            false
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn a_bench_run_with_a_repository_starts_on_that_repository_made_absolute() {
+        let b = ready_bench(FIRST_ROWS);
+        let StartState::Repository(path) = b.start_state() else {
+            panic!("a repository run starts on the repository, not the welcome screen");
+        };
+        assert!(path.is_absolute(), "{path:?}");
+        assert!(path.ends_with("some/folder"), "{path:?}");
+    }
+
+    #[test]
+    fn a_bench_run_without_a_repository_starts_on_the_welcome_screen() {
+        let b = bench(&["--bench", "startup", "--out", "r.json"]);
+        assert_eq!(b.start_state(), StartState::Welcome);
+        let b = bench(&["--bench", "idle", "--seconds", "3", "--out", "r.json"]);
+        assert_eq!(b.start_state(), StartState::Welcome);
     }
 
     #[test]
