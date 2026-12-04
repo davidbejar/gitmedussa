@@ -2,9 +2,10 @@
 //! `render`.
 
 use super::format;
-use super::model::Files;
+use super::model::{Files, Part};
 use crate::graph::text::{avatar_color, initials, relative_date};
 use crate::graph::CommitSummary;
+use gitmedussa_core::CommitObject;
 use gpui::SharedString;
 
 /// The strings of the top of the panel, from what the store knows.
@@ -99,6 +100,13 @@ pub fn files_heading(files: &Files) -> SharedString {
         1 => "1 file".into(),
         n => format!("{n} files").into(),
     }
+}
+
+/// The small note under the message when it is not exactly what the commit holds: it could not
+/// be read, it was cut, or some of it could not be decoded. `None` when the message is whole.
+pub fn message_note(commit: &Part<Box<CommitObject>>) -> Option<SharedString> {
+    let _ = commit;
+    None
 }
 
 #[cfg(test)]
@@ -241,5 +249,49 @@ mod tests {
             }),
             "No files"
         );
+    }
+
+    fn ready(object: CommitObject) -> Part<Box<CommitObject>> {
+        Part::Ready(Box::new(object))
+    }
+
+    #[test]
+    fn a_whole_message_has_no_note() {
+        assert_eq!(message_note(&Part::Loading), None);
+        assert_eq!(message_note(&ready(CommitObject::default())), None);
+        let latin = CommitObject {
+            encoding: gitmedussa_core::MessageEncoding::Latin1,
+            ..CommitObject::default()
+        };
+        assert_eq!(
+            message_note(&ready(latin)),
+            None,
+            "Latin-1 is decoded exactly"
+        );
+    }
+
+    #[test]
+    fn a_message_that_could_not_be_read_a_cut_one_and_a_lossy_one_say_so() {
+        let failed = message_note(&Part::Failed("gone".into())).unwrap();
+        assert!(failed.contains("could not be read"), "{failed}");
+        let cut = message_note(&ready(CommitObject {
+            truncated: true,
+            ..CommitObject::default()
+        }))
+        .unwrap();
+        assert!(cut.contains("cut"), "{cut}");
+        let lossy = message_note(&ready(CommitObject {
+            lossy: true,
+            ..CommitObject::default()
+        }))
+        .unwrap();
+        assert!(lossy.contains("decoded"), "{lossy}");
+        let other = message_note(&ready(CommitObject {
+            encoding: gitmedussa_core::MessageEncoding::Other("Shift_JIS".into()),
+            lossy: true,
+            ..CommitObject::default()
+        }))
+        .unwrap();
+        assert!(other.contains("Shift_JIS"), "{other}");
     }
 }

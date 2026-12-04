@@ -24,6 +24,7 @@ pub use choices::{DetailsChoices, FileLayout};
 use gitmedussa_core::{ChangeStatus, DetailsEvent, Generation, ObjectId, RowIndex};
 use gpui::{prelude::*, Context, EventEmitter, IntoElement, Render, Window};
 use model::Shown;
+use text::HeaderText;
 
 /// The user clicked a parent that is in the graph: select it there and scroll to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +65,8 @@ pub struct FileSelected {
 /// The right panel's content. See the module documentation.
 pub struct CommitDetailsPanel {
     shown: Option<Shown>,
+    /// The strings of the top of the panel, made when the commit was selected.
+    header: Option<HeaderText>,
     choices: DetailsChoices,
 }
 
@@ -75,6 +78,7 @@ impl CommitDetailsPanel {
     pub fn new(_cx: &mut Context<Self>) -> CommitDetailsPanel {
         CommitDetailsPanel {
             shown: None,
+            header: None,
             choices: DetailsChoices::default(),
         }
     }
@@ -89,6 +93,7 @@ impl CommitDetailsPanel {
         cx: &mut Context<Self>,
     ) {
         let _ = now;
+        self.header = None;
         self.shown = Some(Shown::new(summary, generation));
         cx.notify();
     }
@@ -97,6 +102,20 @@ impl CommitDetailsPanel {
     pub fn apply(&mut self, event: DetailsEvent, cx: &mut Context<Self>) {
         if let Some(shown) = &mut self.shown {
             if shown.apply(event) {
+                cx.notify();
+            }
+        }
+    }
+
+    /// Lets `change` update the summary of the commit that is shown (the owner found a parent
+    /// that was not loaded before); redraws when it says it changed something.
+    pub fn update_parents(
+        &mut self,
+        change: impl FnOnce(&mut CommitSummary) -> bool,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(shown) = &mut self.shown {
+            if change(&mut shown.summary) {
                 cx.notify();
             }
         }
@@ -113,6 +132,11 @@ impl CommitDetailsPanel {
     /// The commit that is shown, with the worker's replies so far.
     pub fn shown(&self) -> Option<&Shown> {
         self.shown.as_ref()
+    }
+
+    /// The strings of the top of the panel; `None` with no commit selected.
+    pub fn texts(&self) -> Option<&HeaderText> {
+        self.header.as_ref()
     }
 
     /// The remembered choices.

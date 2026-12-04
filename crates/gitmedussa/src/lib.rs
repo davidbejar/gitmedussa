@@ -23,6 +23,12 @@ pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
     open_main_window, CloseRepository, MainView, OpenRepository, OpenRequested, Quit, StartState,
 };
+pub use shell::commit_details::{
+    format as details_format,
+    model::{Counts, Files, Part, Shown},
+    text::{counts_text, files_heading, CountsText, HeaderText},
+    CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected, ParentSelected,
+};
 
 /// Runs the application for the command line `args` (without the program name) and returns the
 /// process exit code. `t0` is taken by `main` as its first statement: the bench modes time from it.
