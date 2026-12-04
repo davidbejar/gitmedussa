@@ -206,8 +206,8 @@ pub const CACHE_MAX_BYTES: usize = 2 * 1024 * 1024;
 /// made at least this long after it started; one made earlier leaves it to the next.
 pub const STALLED_READ_AFTER: Duration = Duration::from_millis(100);
 
-/// The most MD5 requests waiting at a time (a binary file view asks for two); more are dropped.
-const MD5_QUEUE_MAX: usize = 4;
+/// The most MD5 requests waiting at a time (a binary file view asks for two); more are refused.
+pub const MD5_QUEUE_MAX: usize = 4;
 
 /// The words for a request cancelled while the repository was being opened.
 const OPEN_COMMAND: &str = "git rev-parse";
@@ -573,15 +573,18 @@ impl DetailsWorker {
     }
 
     /// Asks for the MD5 of a blob of the current file; the answer is one [`FileReply::Md5`]
-    /// tagged with the generation returned, which is the current file request's. Nothing is done
-    /// when no file request is current. Returns at once. Stub: always `Some`.
+    /// tagged with the generation returned, which is the current file request's. `None`, and
+    /// nothing is done, when no file request is current (none yet, or closed by a commit
+    /// selection or [`DetailsWorker::release_file`]) or [`MD5_QUEUE_MAX`] are already waiting.
+    /// Returns at once.
     pub fn request_md5(&self, blob: ObjectId) -> Option<Generation> {
         let generation = {
             let mut inbox = self.shared.lock();
-            let generation = inbox.file_latest;
-            if inbox.file_open && inbox.md5_queue.len() < MD5_QUEUE_MAX {
-                inbox.md5_queue.push_back((generation, blob));
+            if !inbox.file_open || inbox.md5_queue.len() >= MD5_QUEUE_MAX {
+                return None;
             }
+            let generation = inbox.file_latest;
+            inbox.md5_queue.push_back((generation, blob));
             generation
         };
         self.shared.file_wake.notify_one();
