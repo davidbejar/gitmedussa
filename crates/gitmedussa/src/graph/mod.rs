@@ -2,7 +2,9 @@
 //!
 //! See "Graph view and loader wiring" in `crates/README.md`.
 
+mod columns;
 mod geometry;
+mod scrollbar;
 mod session;
 mod text;
 mod view;
