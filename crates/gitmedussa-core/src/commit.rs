@@ -41,17 +41,17 @@ pub struct CommitView<'a> {
 impl CommitView<'_> {
     /// True when the commit has two or more parents (the view draws a merge dot).
     pub fn is_merge(&self) -> bool {
-        todo!()
+        self.parents.len() >= 2
     }
 
     /// True when the commit has no parent.
     pub fn is_root(&self) -> bool {
-        todo!()
+        self.parents.is_empty()
     }
 
     /// The first parent, if any: the line the layout keeps in the commit's own lane.
     pub fn first_parent(&self) -> Option<ObjectId> {
-        todo!()
+        self.parents.first().copied()
     }
 }
 
