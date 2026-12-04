@@ -6,18 +6,22 @@
 //! panel and draws only the rows in view. (The mockup scrolls everything as one column; one
 //! column cannot hold 20,000 file rows without drawing them all.)
 
-use super::glyph::status_glyph;
-use super::model::{Part, Shown};
+use super::glyph::{folder_icon, status_glyph};
+use super::model::{Files, Part, Shown};
+use super::rows::{self, BadgeText, FileRowText, RowText};
 use super::text::{counts_text, files_heading, message_note, HeaderText};
 use super::tooltip::text_tip;
+use super::FileLayout;
 use super::{CommitDetailsPanel, ParentSelected};
 use crate::shell::copy_button::copy_button;
 use crate::theme;
 use gitmedussa_core::ChangeStatus;
 use gpui::{
-    div, px, relative, AnyElement, Context, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, SharedString, StatefulInteractiveElement, Styled, Window,
+    div, prelude::FluentBuilder, px, relative, uniform_list, AnyElement, Context, FontWeight,
+    InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement,
+    Styled, Window,
 };
+use std::ops::Range;
 
 /// The top block never takes more than this share of the window's height: the files below it keep
 /// room.
@@ -26,6 +30,10 @@ const TOP_SHARE: f32 = 0.5;
 /// The file list keeps at least this much height: a long message shrinks the top block, not the
 /// list.
 const FILES_MIN_HEIGHT: f32 = 150.;
+
+/// The height of a row of the list; the Path and the Tree views share it, so a switch keeps the
+/// scroll arithmetic simple.
+const ROW_HEIGHT: f32 = 28.;
 
 /// The left padding of the panel's rows.
 const PAD: f32 = 16.;
@@ -166,9 +174,33 @@ impl CommitDetailsPanel {
         grid
     }
 
-    /// The heading of the file list, the list, or what stands in its place. The next steps of
-    /// the panel fill this in.
-    fn files_area(&self, shown: &Shown, _cx: &mut Context<Self>) -> impl IntoElement {
+    /// The heading of the file list, with the Path and Tree switch, and the list or what stands
+    /// in its place.
+    fn files_area(&self, shown: &Shown, cx: &mut Context<Self>) -> impl IntoElement {
+        let layout = self.choices.file_layout;
+        let body = match &shown.files {
+            Files::Loading => note("details-files-loading", "Reading the changed files\u{2026}"),
+            Files::Failed(_) => note(
+                "details-files-note",
+                "The changed files could not be listed.",
+            ),
+            Files::Listed { listing, .. } if listing.files().is_empty() => {
+                note("details-files-note", "This commit changes no files.")
+            }
+            Files::Listed { listing, .. } => {
+                let count = rows::row_count(layout, listing);
+                uniform_list(
+                    "details-files",
+                    count,
+                    cx.processor(move |this, range: Range<usize>, _window, cx| {
+                        this.file_rows(range, cx)
+                    }),
+                )
+                .track_scroll(&self.files_scroll)
+                .size_full()
+                .into_any_element()
+            }
+        };
         div()
             .debug_selector(|| "details-files-area".into())
             .flex()
@@ -179,13 +211,189 @@ impl CommitDetailsPanel {
                 div()
                     .flex()
                     .items_center()
+                    .justify_between()
                     .flex_none()
                     .h(px(36.))
                     .px(px(PAD))
                     .text_size(px(12.))
                     .text_color(theme::muted())
-                    .child(files_heading(&shown.files)),
+                    .child(files_heading(&shown.files))
+                    .child(self.layout_switch(layout, cx)),
             )
+            .child(div().flex_1().min_h_0().child(body))
+    }
+
+    /// The Path and Tree switch, in the style of the staging form's.
+    fn layout_switch(&self, layout: FileLayout, cx: &mut Context<Self>) -> impl IntoElement {
+        let option = |id: &'static str, label: &'static str, value: FileLayout| {
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .px(px(8.))
+                .py(px(3.))
+                .rounded(px(5.))
+                .cursor_pointer()
+                .when(layout == value, |d| {
+                    d.bg(theme::chip()).text_color(theme::text())
+                })
+                .on_click(cx.listener(move |this, _, _, cx| this.set_layout(value, cx)))
+                .child(label)
+        };
+        div()
+            .flex()
+            .gap(px(2.))
+            .p(px(2.))
+            .rounded(px(7.))
+            .border_1()
+            .border_color(theme::border())
+            .bg(theme::left_panel())
+            .text_size(px(11.))
+            .child(option("details-layout-path", "Path", FileLayout::Path))
+            .child(option("details-layout-tree", "Tree", FileLayout::Tree))
+    }
+
+    /// The rows of the list in `range`: only these are made.
+    fn file_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let layout = self.choices.file_layout;
+        let Some(shown) = &self.shown else {
+            return Vec::new();
+        };
+        let Files::Listed { listing, counts } = &shown.files else {
+            return Vec::new();
+        };
+        range
+            .filter_map(|row| {
+                let text = rows::row_text(layout, listing, row, *counts)?;
+                Some(match text {
+                    RowText::Folder(path) => folder_row(row, path),
+                    RowText::File(file) => {
+                        let selected = shown.selected_file == Some(file.index);
+                        self.file_row(row, file, layout, selected, cx)
+                    }
+                })
+            })
+            .collect()
+    }
+
+    fn file_row(
+        &self,
+        row: usize,
+        file: FileRowText,
+        layout: FileLayout,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let index = file.index;
+        let mut line = div()
+            .id(("details-file", row))
+            .debug_selector(move || format!("details-row-{row}"))
+            .relative()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .w_full()
+            .h(px(ROW_HEIGHT))
+            .px(px(PAD))
+            .when(layout == FileLayout::Tree, |d| d.pl(px(PAD + 16.)))
+            .text_size(px(12.5))
+            .cursor_pointer()
+            .hover(|style| style.bg(theme::chip()))
+            .tooltip(text_tip(file.title.clone()))
+            .on_click(cx.listener(move |this, _, _, cx| this.select_file(index, cx)));
+        if selected {
+            line = line.child(
+                div()
+                    .debug_selector(|| "details-row-selected".into())
+                    .absolute()
+                    .inset_0()
+                    .bg(theme::chip()),
+            );
+        }
+        line.child(
+            div()
+                .debug_selector(move || format!("details-glyph-{row}"))
+                .child(status_glyph(file.status)),
+        )
+        .child(
+            div().flex_1().min_w_0().truncate().child(
+                div()
+                    .flex()
+                    .child(
+                        // The directory is the part that gives way when the row is too narrow.
+                        div().text_color(theme::muted()).child(file.dir),
+                    )
+                    .child(file.name),
+            ),
+        )
+        .children(file.note.map(|note| {
+            div()
+                .flex_none()
+                .px(px(5.))
+                .rounded(px(4.))
+                .bg(theme::chip())
+                .text_size(px(10.5))
+                .text_color(theme::muted())
+                .child(note)
+        }))
+        .child(badge(row, file.badge))
+        .into_any_element()
+    }
+}
+
+/// A line that stands where the list would be.
+fn note(selector: &'static str, text: &'static str) -> AnyElement {
+    div()
+        .debug_selector(move || selector.into())
+        .px(px(PAD))
+        .py(px(12.))
+        .text_size(px(12.))
+        .text_color(theme::muted())
+        .child(text)
+        .into_any_element()
+}
+
+/// A directory row of the Tree view.
+fn folder_row(row: usize, path: SharedString) -> AnyElement {
+    div()
+        .debug_selector(move || format!("details-folder-{row}"))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .w_full()
+        .h(px(ROW_HEIGHT))
+        .px(px(PAD))
+        .text_size(px(12.))
+        .text_color(theme::muted())
+        .child(folder_icon(theme::muted()))
+        .child(div().flex_1().min_w_0().truncate().child(path))
+        .into_any_element()
+}
+
+/// The line counts at the end of a row.
+fn badge(row: usize, badge: BadgeText) -> AnyElement {
+    let base = div()
+        .flex_none()
+        .font_family(theme::MONO)
+        .text_size(px(11.));
+    match badge {
+        BadgeText::Ellipsis => base
+            .debug_selector(move || format!("details-badge-pending-{row}"))
+            .text_color(theme::muted())
+            .child("\u{2026}")
+            .into_any_element(),
+        BadgeText::Lines { added, removed } => base
+            .debug_selector(move || format!("details-badge-lines-{row}"))
+            .flex()
+            .gap(px(6.))
+            .child(div().text_color(theme::added()).child(added))
+            .child(div().text_color(theme::deleted()).child(removed))
+            .into_any_element(),
+        BadgeText::Word(word) => base
+            .debug_selector(move || format!("details-badge-word-{row}"))
+            .text_color(theme::muted())
+            .child(word)
+            .into_any_element(),
+        BadgeText::None => base.into_any_element(),
     }
 }
 

@@ -111,13 +111,12 @@ fn object(body: &str) -> CommitObject {
     }
 }
 
+type Seen<T> = Rc<RefCell<Vec<T>>>;
+
 fn clicks(
     panel: &Entity<CommitDetailsPanel>,
     cx: &mut VisualTestContext,
-) -> (
-    Rc<RefCell<Vec<ParentSelected>>>,
-    Rc<RefCell<Vec<FileSelected>>>,
-) {
+) -> (Seen<ParentSelected>, Seen<FileSelected>) {
     let parents = Rc::new(RefCell::new(Vec::new()));
     let files = Rc::new(RefCell::new(Vec::new()));
     let (p, f) = (Rc::clone(&parents), Rc::clone(&files));
@@ -551,6 +550,11 @@ fn the_files_are_listed_in_28_pixel_rows_in_git_order(cx: &mut TestAppContext) {
     assert!(first.right() <= bounds(cx, "host").right() + px(0.5));
     assert!(!drawn(cx, row(2)));
     assert!(drawn(cx, "details-glyph-0"));
+    assert_eq!(
+        first.size.width,
+        px(PANEL_W),
+        "a row takes the width of the panel"
+    );
 }
 
 #[gpui::test]
@@ -737,4 +741,26 @@ fn a_commit_with_no_files_says_so(cx: &mut TestAppContext) {
     );
     assert!(drawn(cx, "details-files-note"));
     assert!(!drawn(cx, row(0)));
+}
+
+#[gpui::test]
+fn a_very_long_path_stays_inside_its_row(cx: &mut TestAppContext) {
+    let (panel, cx) = open(cx);
+    let path = format!("{}/{}", "directory".repeat(30), "file-name".repeat(20));
+    let raw = format!(
+        ":100644 100644 {} {} R090\0{path}\0{path}-renamed\0",
+        "1".repeat(40),
+        "2".repeat(40)
+    )
+    .into_bytes();
+    let listing = FileListing::new(changed_files_from_output(&raw, None).unwrap());
+    with_files(&panel, cx, listing);
+    let host = bounds(cx, "host");
+    let row = bounds(cx, row(0));
+    assert!(row.right() <= host.right() + px(0.5));
+    assert!(
+        drawn(cx, "details-badge-pending-0"),
+        "the badge is not pushed out of the row"
+    );
+    assert!(bounds(cx, "details-badge-pending-0").right() <= host.right());
 }

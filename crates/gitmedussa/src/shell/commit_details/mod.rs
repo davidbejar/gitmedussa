@@ -26,8 +26,11 @@ use super::right_panel::idle_content;
 use crate::graph::CommitSummary;
 pub use choices::{DetailsChoices, FileLayout};
 use gitmedussa_core::{ChangeStatus, DetailsEvent, Generation, ObjectId, RowIndex};
-use gpui::{Context, EventEmitter, IntoElement, Render, SharedString, Window};
-use model::Shown;
+use gpui::{
+    Context, EventEmitter, IntoElement, Render, ScrollStrategy, SharedString,
+    UniformListScrollHandle, Window,
+};
+use model::{Files, Shown};
 use text::HeaderText;
 
 /// The user clicked a parent that is in the graph: select it there and scroll to it.
@@ -75,6 +78,8 @@ pub struct CommitDetailsPanel {
     /// the committer is somebody else than the author; `None` otherwise.
     committer_text: Option<SharedString>,
     choices: DetailsChoices,
+    /// The scroll position of the file list.
+    files_scroll: UniformListScrollHandle,
 }
 
 impl EventEmitter<ParentSelected> for CommitDetailsPanel {}
@@ -88,6 +93,7 @@ impl CommitDetailsPanel {
             header: None,
             committer_text: None,
             choices: DetailsChoices::default(),
+            files_scroll: UniformListScrollHandle::new(),
         }
     }
 
@@ -102,6 +108,8 @@ impl CommitDetailsPanel {
     ) {
         self.header = Some(HeaderText::new(&summary, now));
         self.committer_text = None;
+        self.files_scroll
+            .scroll_to_item_strict(0, ScrollStrategy::Top);
         self.shown = Some(Shown::new(summary, generation));
         cx.notify();
     }
@@ -150,6 +158,52 @@ impl CommitDetailsPanel {
     /// The commit that is shown, with the worker's replies so far.
     pub fn shown(&self) -> Option<&Shown> {
         self.shown.as_ref()
+    }
+
+    /// Marks file `index` of the list and tells the owner, so the diff opens it.
+    fn select_file(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(shown) = &mut self.shown else {
+            return;
+        };
+        let Files::Listed { listing, .. } = &shown.files else {
+            return;
+        };
+        let Some(file) = listing.files().get(index) else {
+            return;
+        };
+        let event = FileSelected {
+            index,
+            commit: shown.summary.id,
+            first_parent: shown.summary.parents.first().map(|p| p.id),
+            path: file.path().to_vec(),
+            old_path: file.old_path().map(<[u8]>::to_vec),
+            status: file.status(),
+            old_blob: file.old_blob(),
+            new_blob: file.new_blob(),
+            old_mode: file.old_mode(),
+            new_mode: file.new_mode(),
+            generation: shown.generation,
+        };
+        shown.selected_file = Some(index);
+        cx.emit(event);
+        cx.notify();
+    }
+
+    /// Switches the file list between Path and Tree, keeping the marked file in view.
+    fn set_layout(&mut self, layout: FileLayout, cx: &mut Context<Self>) {
+        if self.choices.file_layout == layout {
+            return;
+        }
+        self.choices.file_layout = layout;
+        let row = self.shown.as_ref().and_then(|shown| {
+            let Files::Listed { listing, .. } = &shown.files else {
+                return None;
+            };
+            rows::row_of_file(layout, listing, shown.selected_file?)
+        });
+        self.files_scroll
+            .scroll_to_item_strict(row.unwrap_or(0), ScrollStrategy::Top);
+        cx.notify();
     }
 
     /// The strings of the top of the panel; `None` with no commit selected.
