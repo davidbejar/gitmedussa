@@ -22,7 +22,9 @@ pub use changes::{
     ChangesCancel, LineCounts,
 };
 pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
-pub use commit_object::{CommitObject, MessageEncoding, Signature, MAX_COMMIT_READ, MAX_MESSAGE_BYTES};
+pub use commit_object::{
+    CommitObject, MessageEncoding, Signature, MAX_COMMIT_READ, MAX_MESSAGE_BYTES,
+};
 pub use diff::{
     AlignedSplitLayout, DiffError, DiffOptions, FileDiff, InlineLayout, SizeLimit, WordDiff,
 };
