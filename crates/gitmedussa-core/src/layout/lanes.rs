@@ -1275,4 +1275,23 @@ pub(crate) mod tests {
                 .all(|row| row.edges.iter().all(|e| e.to_lane <= max_lane)));
         }
     }
+
+    #[test]
+    fn options_are_ignored_once_rows_exist() {
+        let history = random_history(9, 1000);
+        let mut layout = pushed(LaneLayout::new(), &history[..500]);
+        layout = layout.with_checkpoint_interval(7).with_max_lane(1);
+        for (id, parents) in &history[500..] {
+            layout.push_commit(*id, parents);
+        }
+        let mut window = RowWindow::new();
+        layout.fill_window(0..1000, &mut window);
+        let mut reference = pushed(LaneLayout::new(), &history);
+        let mut expected = RowWindow::new();
+        reference.fill_window(0..1000, &mut expected);
+        assert_eq!(owned(&window), owned(&expected));
+        layout.fill_window(900..960, &mut window);
+        reference.fill_window(900..960, &mut expected);
+        assert_eq!(owned(&window), owned(&expected));
+    }
 }
