@@ -6,6 +6,13 @@
 //!
 //! - `replay` + exit code: for `log`, write the bytes of `log.bin`, then exit with the code.
 //! - `replay-hang`: for `log`, write `log.bin`, flush, then beat `heartbeat` forever.
+//! - `replay` and `replay-hang` work for `diff-tree` as well (the changed-files tests, which start
+//!   two `diff-tree` runs: the one with `--raw` and the one with `--numstat`): the `--raw` run
+//!   writes `log.bin`, the `--numstat` run writes `numstat.bin` (nothing if it is missing).
+//! - `counts-hang`: for `diff-tree`, the `--raw` run replays `log.bin` and exits 0; the
+//!   `--numstat` run beats `heartbeat` forever without writing.
+//! - `counts-fail` + exit code: the `--raw` run as above; the `--numstat` run prints
+//!   `fatal: counts boom` on stderr and exits with the code.
 //! - `log-hang`: for `log`, beat `heartbeat` forever without writing anything.
 //! - `refs-hang`: for `for-each-ref`, beat `heartbeat` forever.
 //! - `refs-fail`: for `for-each-ref`, print `fatal: refs boom` on stderr and exit 3.
@@ -17,7 +24,7 @@
 //! - `too-old`: `--version` answers a Git older than the minimum; everything else passes through.
 //! - anything else (for example `pass`): everything goes to the real `git`.
 //!
-//! Every `log` and `for-each-ref` run appends its arguments, joined by spaces, to `runs.txt`.
+//! Every `log`, `for-each-ref` and `diff-tree` run appends its arguments, joined by spaces, to `runs.txt`.
 //!
 //! `cat-file` (the object reader's long-lived process) also appends to `runs.txt`, as
 //! `cat-file <pid> <arguments>`, and in the `cat-*` modes below it is answered by this program
@@ -250,7 +257,7 @@ fn main() {
             cat_file(&mode, &first, &args);
         }
     }
-    if command == "log" || command == "for-each-ref" {
+    if command == "log" || command == "for-each-ref" || command == "diff-tree" {
         if let Ok(mut f) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -260,8 +267,38 @@ fn main() {
             let _ = f.write_all(format!("{}\n", args.join(" ")).as_bytes());
         }
     }
+    if command == "diff-tree" {
+        let numstat = args.iter().any(|a| a == "--numstat");
+        match (numstat, mode.as_str()) {
+            (true, "counts-hang") => beat_forever(&beside("heartbeat")),
+            (true, "counts-fail") => {
+                eprintln!("fatal: counts boom");
+                exit(param.parse().unwrap_or(3));
+            }
+            (true, "replay" | "replay-hang") => {
+                let bytes = std::fs::read(beside("numstat.bin")).unwrap_or_default();
+                if out.write_all(&bytes).is_err() {
+                    exit(141);
+                }
+                out.flush().unwrap();
+                if mode == "replay-hang" {
+                    beat_forever(&beside("heartbeat"));
+                }
+                exit(param.parse().unwrap_or(0));
+            }
+            (false, "counts-hang" | "counts-fail") => {
+                let bytes = std::fs::read(beside("log.bin")).unwrap_or_default();
+                if out.write_all(&bytes).is_err() {
+                    exit(141);
+                }
+                out.flush().unwrap();
+                exit(0);
+            }
+            _ => {}
+        }
+    }
     match (command.as_str(), mode.as_str()) {
-        ("log", "replay") | ("log", "replay-hang") => {
+        ("log" | "diff-tree", "replay") | ("log" | "diff-tree", "replay-hang") => {
             let bytes = std::fs::read(beside("log.bin")).unwrap_or_default();
             if out.write_all(&bytes).is_err() {
                 exit(141);

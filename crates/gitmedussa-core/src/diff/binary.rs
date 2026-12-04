@@ -29,18 +29,39 @@ mod tests {
         assert!(is_binary(b"abc\0def"));
     }
 
-    #[test]
-    fn only_the_first_8000_bytes_count() {
-        let mut data = vec![b'a'; BINARY_SNIFF_LEN];
-        data.push(0);
-        assert!(!is_binary(&data), "a NUL at offset 8000 is past the window");
-        data[BINARY_SNIFF_LEN - 1] = 0;
-        assert!(is_binary(&data), "a NUL at offset 7999 is inside it");
+    /// 9,000 text bytes with one NUL at `at`. Literal offsets in the tests below, not the
+    /// constant: a changed constant must turn them red.
+    fn nul_at(at: usize) -> Vec<u8> {
+        let mut data = vec![b'a'; 9000];
+        data[at] = 0;
+        data
     }
 
     #[test]
-    fn matches_git_on_the_boundary() {
-        // Git: "binary" iff memchr(buf, 0, min(len, 8000)). Same window as above.
+    fn only_the_first_8000_bytes_count() {
+        assert!(
+            is_binary(&nul_at(7999)),
+            "a NUL at offset 7999 is inside the window"
+        );
+        assert!(
+            !is_binary(&nul_at(8000)),
+            "a NUL at offset 8000 is past the window"
+        );
+        assert!(is_binary(&nul_at(0)));
+        assert!(!is_binary(&nul_at(8999)));
+    }
+
+    #[test]
+    fn a_prefix_shorter_than_the_window_is_read_whole() {
+        let mut data = vec![b'a'; 7999];
+        data.push(0);
+        assert_eq!(data.len(), 8000);
+        assert!(is_binary(&data));
+    }
+
+    #[test]
+    fn the_window_is_gits_8000_bytes() {
+        // Git: `FIRST_FEW_BYTES` is 8000.
         assert_eq!(BINARY_SNIFF_LEN, 8000);
     }
 }

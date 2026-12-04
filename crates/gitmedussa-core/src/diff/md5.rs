@@ -122,15 +122,21 @@ mod tests {
     }
 
     #[test]
-    fn a_read_error_is_returned() {
-        struct Broken;
-        impl Read for Broken {
+    fn a_read_error_is_returned_after_one_read() {
+        /// Fails the first read. A second read means the error was swallowed and retried: panic
+        /// at once (a clean red) instead of looping for ever.
+        struct Broken<'a>(&'a std::cell::Cell<u32>);
+        impl Read for Broken<'_> {
             fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                self.0.set(self.0.get() + 1);
+                assert!(self.0.get() == 1, "read again after a fatal error");
                 Err(io::Error::other("disk gone"))
             }
         }
-        let err = md5_of_reader(Broken).unwrap_err();
+        let calls = std::cell::Cell::new(0);
+        let err = md5_of_reader(Broken(&calls)).unwrap_err();
         assert_eq!(err.to_string(), "disk gone");
+        assert_eq!(calls.get(), 1);
     }
 
     #[test]
