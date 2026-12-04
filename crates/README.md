@@ -128,6 +128,38 @@ library only so it also runs on Windows) for the cases real Git cannot produce o
 `cargo test --test <file>` alone does not rebuild that example; run `cargo test -p gitmedussa-core`
 after changing it.
 
+## Graph layout
+
+`gitmedussa-core::layout` holds `LaneLayout`, the `GraphLayout` the graph view uses, and
+`check_window` / `check_layout`, which check any layout's rows against the contract (rows join
+up, edges touch their node, nothing enters row 0, no lane above `MAX_LANE`). The module
+documentation has the rules with pictures; in plain words:
+
+- A commit's node sits where the lines waiting for it are, preferring the lane of its own branch
+  (a line from a child's first parent); the other waiting lines bend into it.
+- A new branch tip takes the leftmost free lane, so lanes freed by ended branches are reused.
+- The first parent's line goes straight down in the node's lane: a branch keeps its lane, and its
+  colour, while it lives.
+- A merge line leaves the node sideways in one elbow. It joins a line that already waits for the
+  same parent, or else opens the free lane it reaches by crossing the fewest lines (the left one
+  on a tie). A lane freed at a node is not reused in that same row.
+- Lines never shift sideways between their ends. Measured, the widest row is one lane wider than
+  the most lines open in any row, and rows are 7 to 13 % wider than their open lines on average;
+  where the history narrows going down, gaps can be large in some rows. Compaction would fill
+  them at the price of wandering lines and diagonal rows; it is left out, an open question.
+- New lines take the next of 8 colour indices (`LANE_COLORS`) that differs from both neighbours,
+  from the lane's previous line and, for a merge line, from its node.
+- Bad input (missing parents, a parent before its child, repeated parents or commits) is drawn,
+  never refused; lines beyond the highest lane fold into it.
+
+Measured in release on this Mac (`cargo test -p gitmedussa-core --release --test layout_bench --
+--ignored --nocapture`), on a generated 100,000-commit history with about 400 branches alive at
+once: all pushes 4.8 ms; a 60-row window anywhere 24 µs on average (the worst of 3,000 between 43
+and 92 µs over runs), the next page when scrolling 21 µs (a one-row scroll costs the same as a
+jump); 2.95 bytes per row plus a checkpoint every 256 rows, 0.7 MB persistent in all; widest row 418
+lanes for 417 lines open, against 7,770 for a layout that never reuses a lane. No allocation per
+commit in the steady state and none per window once warm (`tests/layout_alloc.rs`).
+
 ## Build, test and run
 
 Run these from the repository root. You need the Rust toolchain pinned in
