@@ -468,3 +468,26 @@ fn a_tag_of_a_tag_is_labelled_with_its_commit_or_left_out_never_an_error() {
     // never pointed at the wrong commit.
     assert!(tags.iter().all(|t| t.target.to_hex().as_str() == head));
 }
+
+/// A repository whose `core.worktree` names a folder inside another repository still loads its own
+/// history and refs, and `Opened` names its own git dir.
+#[test]
+fn a_core_worktree_inside_another_repository_does_not_change_what_is_loaded() {
+    let dir = TempDir::new("worktreeredirect");
+    let other = make_repo(&dir.path().join("other"), 5);
+    let inside = other.join("inside");
+    std::fs::create_dir_all(&inside).unwrap();
+    let repo = make_repo(&dir.path().join("repo"), 2);
+    git(&repo, ["config", "core.worktree", inside.to_str().unwrap()]);
+    let l = load(&repo, LoadOptions::default());
+    assert_eq!(l.total(), Some(2), "{:?}", l.failure());
+    let info = l.opened().unwrap();
+    assert!(same_folder(&info.git_dir, &repo.join(".git")), "{info:?}");
+    let head = git(&repo, ["rev-parse", "HEAD"]);
+    let first = l.store.commit(0).unwrap().id.to_hex();
+    assert_eq!(first.as_str(), head.trim());
+    assert!(l
+        .refs()
+        .iter()
+        .all(|refs| refs.iter().all(|r| r.name != "inside")));
+}

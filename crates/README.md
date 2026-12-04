@@ -8,8 +8,8 @@ frozen reference code outside the workspace.
 - `gitmedussa-core` is the library with no UI dependency. It holds the product identity (the
   display name `gitMedussa` and the version), the small shared types the iteration 1 packages
   pass between each other (see "Shared types" below), the Git engine (see "Git engine" below)
-  and the commit loader with its compact commit store (see "Commit loader and store" below); the
-  commit graph comes next.
+  the commit loader with its compact commit store (see "Commit loader and store" below) and the
+  graph lane layout (see "Graph layout" below).
 - `gitmedussa` is the application. It builds the `gitmedussa` program with GPUI and depends on the
   core crate. It opens one window, with the native title bar, that draws the Main mockup: tab bar,
   toolbar, a left and a right panel you can drag wider or narrower, a centre slot, and a status
@@ -189,8 +189,9 @@ may come first, and `RefsKnown` goes out the moment it is ready after `Opened`);
 not a repository, dubious ownership, SHA-256, Git dying mid-stream (the rows sent before stay
 valid), unreadable output. A load that is stopped sends no final event.
 
-**Commands.** Both run with the engine's safe options and environment (see "Git engine"), in the
-folder given.
+**Commands.** All three run through `Repository::command()` (see "Git engine" and "Which
+repository a run acts on"): the engine's safe options and environment, and the git dir and work
+tree that `Git::open` found, pinned.
 
 ```text
 git log --date-order --date=raw -z --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s --branches --remotes --tags HEAD --     (GIT_FLUSH=0)
@@ -213,11 +214,15 @@ git rev-parse --verify --quiet HEAD      (only when HEAD is on no branch: a deta
   leaves it out, as it does a tag of a tree or a blob, which has no commit to label).
   `refs/remotes/<remote>/HEAD` is left out (it repeats another branch). A detached head is a
   `RefKind::Head` ref named `HEAD`; otherwise the branch HEAD is on has `is_checked_out`.
-- **Order of runs.** `git log` is started first, at once, in the folder given, before the
-  version check and the open (`Git::start` and `Git::open`, about 25 ms together on a Mac), so
-  its start-up overlaps them; if either fails the log is killed and the error is that of the
-  check. `for-each-ref` runs on a second thread in parallel with the log (the two were measured:
-  see below) and its result waits for `Opened` if it is ready first. `Finished` waits for it.
+- **Order of runs.** The version check and the open (`Git::at` and `Git::open`, about 25 ms
+  together on a Mac) come first, and nothing else runs on the folder until both have passed: a
+  `git` older than the minimum never runs there, and a folder Git refuses (dubious ownership,
+  not a repository, SHA-256) is never read. Then `Opened`; then `git log` is started, and
+  `for-each-ref` on a second thread in parallel with it (the two were measured: see below).
+  `Finished` waits for the refs. The package first started the log and the refs before the
+  checks, in the folder given, to overlap their start-up (about 25 ms earlier first rows on a
+  Mac); the review went back to this order, because those runs were neither checked nor pinned
+  and the loader is not the critical path at start-up (the window takes about 190 ms).
   Without a commit-graph file Git prints nothing until it has walked the whole history (about
   500 ms at 100,000 commits), so the refs always arrive first then.
 - **Batches.** The first is sent when it has `first_batch` rows, or as soon as everything Git has
@@ -257,8 +262,9 @@ Git's own time to the 64th record of the same log was 70 to 88 ms with the file 
 without, in the same session. Placing the refs run (medians of 9, first batch, two rounds, with the
 file): in parallel with the log, as built, 83 and 59 ms; no refs at all, 78 and 67 ms (so the
 parallel run costs nothing measurable); the log started only after the version check and the open,
-91 and 95 ms; refs listed before the log, 104 and 119 ms. Starting the log before the checks is
-worth about 25 ms; listing the refs first costs about 40 ms.
+91 and 95 ms; refs listed before the log, 104 and 119 ms. Starting the log before the checks was
+worth about 25 ms (not kept, see "Order of runs"); listing the refs first costs about 40 ms. The
+table above was measured with the log started before the checks.
 
 Memory, 100,000 commits: the store holds 10.99 MB allocated, 110 bytes a commit, in 26 batches:
 subjects 4.2 MB (42 bytes a commit on average), ids 2.0 MB, the 24-byte records 2.4 MB, parent ids

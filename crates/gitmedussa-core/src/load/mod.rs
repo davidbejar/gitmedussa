@@ -7,13 +7,14 @@
 //!
 //! # What runs, and in what order
 //!
-//! 1. `git log` is started first, at once, in the folder given (it needs no answer from the
-//!    next two steps), so its start-up overlaps theirs.
-//! 2. On a second thread, `git for-each-ref` lists the refs (and, only when HEAD is on no
-//!    branch, `git rev-parse --verify --quiet HEAD` finds the detached head). The result is sent
-//!    as `RefsKnown` as soon as it is ready, after `Opened`.
-//! 3. On the loader thread, `git --version` is checked and the repository is opened (one
-//!    `git rev-parse`); then `Opened` is sent.
+//! 1. `git --version` is checked and the repository is opened (one `git rev-parse`); then
+//!    `Opened` is sent. Nothing else runs on the folder before both have passed: an unchecked
+//!    `git` never runs there, and a folder Git refuses is never read.
+//! 2. `git log` is started through [`Repository::command`], so it reads the repository that was
+//!    opened and no other, whatever that repository's config says.
+//! 3. On a second thread, in parallel with the log, `git for-each-ref` lists the refs (and, only
+//!    when HEAD is on no branch, `git rev-parse --verify --quiet HEAD` finds the detached head),
+//!    also through [`Repository::command`]. The result is sent as `RefsKnown` when it is ready.
 //! 4. The history is read from the `git log` stream and sent in batches: the first as soon as it
 //!    is parsed, the rest every few thousand commits.
 //! 5. `Finished { total }` goes out after the refs have been sent.
@@ -59,7 +60,7 @@ use refs::{parse_for_each_ref, parse_head, FOR_EACH_REF_ARGS};
 use crate::commit::RowIndex;
 use crate::error::Error;
 use crate::event::{LoadEvent, RepositoryInfo};
-use crate::git::{find_git, Git, GitCommand, GitStream};
+use crate::git::{find_git, Git, GitCommand, GitStream, Repository};
 use crate::refs::GitRef;
 use crate::store::{CommitBatch, CommitBatchBuilder};
 
@@ -176,22 +177,33 @@ fn run(job: &Job) {
     job.sink.send(last);
 }
 
-/// Why the history could not be read: opening failed (the more exact error stands), or the log
-/// did (a failing ref listing is the better explanation).
-enum Failure {
-    Open(Error),
-    Log(Error),
-}
-
 /// The whole load. `Some(total)` when it finished, `None` when it was stopped.
 fn load(job: &Job) -> Result<Option<RowIndex>, Error> {
-    let program = find_git(job.options.git.as_deref())?;
+    let git = Git::at(find_git(job.options.git.as_deref())?)?;
+    let repo = git.open(&job.folder)?;
+    let info = RepositoryInfo {
+        work_tree: repo.work_tree().map(Path::to_path_buf),
+        git_dir: repo.git_dir().to_path_buf(),
+        is_bare: repo.is_bare(),
+        commit_graph: repo.commit_graph(),
+    };
+    if !job.sink.send_opened(info) {
+        return Ok(None);
+    }
+    // The log first, so its start is not behind the refs thread's.
+    let log = log_command(&repo, true).stream()?;
     std::thread::scope(|scope| {
-        let refs = std::thread::Builder::new()
+        let refs = match std::thread::Builder::new()
             .name("gitmedussa-refs".into())
-            .spawn_scoped(scope, || list_refs(job, &program))
-            .map_err(|e| Error::git_io("git for-each-ref", &e))?;
-        let history = read_history(job, &program);
+            .spawn_scoped(scope, || list_refs(job, &repo))
+        {
+            Ok(refs) => refs,
+            Err(e) => {
+                job.control.halt(); // `log` is dropped below: Git is killed
+                return Err(Error::git_io("git for-each-ref", &e));
+            }
+        };
+        let history = read_history(job, &repo, log);
         if !matches!(history, Ok(Some(_))) {
             job.control.halt(); // the refs run is no longer wanted
         }
@@ -202,23 +214,17 @@ fn load(job: &Job) -> Result<Option<RowIndex>, Error> {
             ))
         });
         match (history, refs) {
-            (Err(Failure::Open(e)), _) => Err(e),
-            (Err(Failure::Log(_)), Err(refs_error)) => Err(refs_error),
-            (Err(Failure::Log(e)), Ok(())) => Err(e),
-            (Ok(_), Err(refs_error)) => Err(refs_error),
-            (Ok(done), Ok(())) => Ok(done),
+            // A failing ref listing halts the log, so it is the better explanation.
+            (_, Err(refs_error)) => Err(refs_error),
+            (history, Ok(())) => history,
         }
     })
 }
 
-/// A `git` run in the folder to open, outside `Repository` (which exists only after opening).
-fn git_command(job: &Job, program: &Path) -> GitCommand {
-    GitCommand::new(program).current_dir(&job.folder)
-}
-
 /// The arguments of `git log` (see the module documentation).
-fn log_command(job: &Job, program: &Path, with_head: bool) -> GitCommand {
-    let mut cmd = git_command(job, program)
+fn log_command(repo: &Repository, with_head: bool) -> GitCommand {
+    let mut cmd = repo
+        .command()
         .env("GIT_FLUSH", "0")
         .args(["log", "--date-order", "--date=raw", "-z", LOG_FORMAT])
         .args(["--branches", "--remotes", "--tags"]);
@@ -230,40 +236,22 @@ fn log_command(job: &Job, program: &Path, with_head: bool) -> GitCommand {
     cmd.arg("--")
 }
 
-/// Checks Git, opens the repository, sends `Opened`, then reads the log.
-fn read_history(job: &Job, program: &Path) -> Result<Option<RowIndex>, Failure> {
-    // Started before the checks, so Git's own start-up overlaps them. If it cannot even start,
-    // the checks below find the reason.
-    let mut early = log_command(job, program, true).stream().ok();
-    let git = Git::at(program).map_err(Failure::Open)?;
-    let repo = git.open(&job.folder).map_err(Failure::Open)?;
-    let info = RepositoryInfo {
-        work_tree: repo.work_tree().map(Path::to_path_buf),
-        git_dir: repo.git_dir().to_path_buf(),
-        is_bare: repo.is_bare(),
-        commit_graph: repo.commit_graph(),
-    };
-    if !job.sink.send_opened(info) {
-        return Ok(None);
-    }
+/// Reads the log from `first` (a run with `HEAD`), and once more without `HEAD` if Git refused an
+/// unborn one.
+fn read_history(job: &Job, repo: &Repository, first: GitStream) -> Result<Option<RowIndex>, Error> {
     let mut progress = Progress::new();
+    let mut next = Some(first);
     let mut with_head = true;
     loop {
-        let stream = match early.take() {
+        let stream = match next.take() {
             Some(stream) => stream,
-            None => log_command(job, program, with_head)
-                .stream()
-                .map_err(Failure::Log)?,
+            None => log_command(repo, with_head).stream()?,
         };
         match read_log(job, stream, &mut progress) {
             LogEnd::Done => {
-                let total = RowIndex::try_from(progress.total).map_err(|_| {
-                    Failure::Log(Error::malformed_output(
-                        "git log",
-                        "more than 4 billion commits",
-                    ))
-                })?;
-                return Ok(Some(total));
+                return RowIndex::try_from(progress.total).map(Some).map_err(|_| {
+                    Error::malformed_output("git log", "more than 4 billion commits")
+                });
             }
             LogEnd::Stopped => return Ok(None),
             // Git refuses `HEAD` when it is unborn; try again without it. Any other failure
@@ -273,7 +261,7 @@ fn read_history(job: &Job, program: &Path) -> Result<Option<RowIndex>, Failure> 
             {
                 with_head = false;
             }
-            LogEnd::Failed(error) => return Err(Failure::Log(error)),
+            LogEnd::Failed(error) => return Err(error),
         }
     }
 }
@@ -403,12 +391,12 @@ fn run_to_end(job: &Job, cmd: GitCommand) -> Result<Vec<u8>, RunEnd> {
 }
 
 /// The refs thread: lists the refs and sends them. An error stops the log too.
-fn list_refs(job: &Job, program: &Path) -> Result<(), Error> {
+fn list_refs(job: &Job, repo: &Repository) -> Result<(), Error> {
     let fail = |error: Error| {
         job.control.halt();
         Err(error)
     };
-    let cmd = git_command(job, program).args(FOR_EACH_REF_ARGS);
+    let cmd = repo.command().args(FOR_EACH_REF_ARGS);
     let output = match run_to_end(job, cmd) {
         Ok(output) => output,
         Err(RunEnd::Halted) => return Ok(()),
@@ -420,7 +408,9 @@ fn list_refs(job: &Job, program: &Path) -> Result<(), Error> {
     };
     let mut refs: Vec<GitRef> = parsed.refs;
     if !parsed.head_on_branch {
-        let cmd = git_command(job, program).args(["rev-parse", "--verify", "--quiet", "HEAD"]);
+        let cmd = repo
+            .command()
+            .args(["rev-parse", "--verify", "--quiet", "HEAD"]);
         match run_to_end(job, cmd) {
             Ok(output) => match parse_head(&output) {
                 Ok(head) => refs.extend(head),
