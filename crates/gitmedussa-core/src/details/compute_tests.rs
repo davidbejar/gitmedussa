@@ -433,3 +433,75 @@ fn load_anyway_is_refused_past_the_forced_line_bound() {
         "{reply:?}"
     );
 }
+
+// ---- a panic on a file thread -----------------------------------------------------------------
+
+fn diff_of(rx: &Receiver<FileEvent>, file: Generation) -> FileEvent {
+    let event = rx.recv_timeout(WAIT).expect("an answer");
+    assert_eq!(event.generation, file);
+    event
+}
+
+#[test]
+fn a_panicking_compute_answers_nothing_and_the_next_diff_is_computed() {
+    let b = blobs("panic-compute");
+    let (w, rx) = worker(&b);
+    w.shared.hooks.panic_next_compute();
+    w.request_file(request(&b, LineCounts::Pending));
+    wait_until("the compute ran", || w.shared.hooks.computes() == 1);
+    let file = w.request_file(request(&b, LineCounts::Pending));
+    let event = diff_of(&rx, file);
+    assert!(
+        matches!(event.reply, FileReply::Diff(DiffOutcome::Text(_))),
+        "{event:?}"
+    );
+}
+
+#[test]
+fn a_panicking_file_read_answers_nothing_and_the_next_file_is_read() {
+    let b = blobs("panic-read");
+    let (w, rx) = worker(&b);
+    w.shared.hooks.panic_next_read();
+    w.request_file(request(&b, LineCounts::Pending));
+    wait_until("the read began", || w.shared.hooks.reads_begun() == 1);
+    let file = w.request_file(request(&b, LineCounts::Pending));
+    let event = diff_of(&rx, file);
+    assert!(
+        matches!(event.reply, FileReply::Diff(DiffOutcome::Text(_))),
+        "{event:?}"
+    );
+}
+
+// ---- the sink refuses -------------------------------------------------------------------------
+
+#[test]
+fn when_the_file_sink_refuses_the_file_thread_ends() {
+    let b = blobs("file-sink-refuses");
+    let path = b.path.clone();
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let w = DetailsWorker::with_file_sink(
+        move || Git::start(None)?.open(&path),
+        |_event| true,
+        move |_event| {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            false
+        },
+    );
+    // The same blob on both sides: answered on the file thread, without git.
+    let same = FileRequest {
+        new_blob: Some(b.old),
+        ..request(&b, LineCounts::Pending)
+    };
+    w.request_file(same.clone());
+    wait_until("the sink was called", || {
+        calls.load(std::sync::atomic::Ordering::SeqCst) == 1
+    });
+    w.request_file(same);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        calls.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "nothing is served after a refusal"
+    );
+}

@@ -556,10 +556,12 @@ fn serve_computes(shared: Arc<Shared>, sink: SharedFileSink) {
         let Some((generation, job)) = next else {
             break;
         };
-        #[cfg(test)]
-        shared.hooks.before_compute();
         // A stale result is dropped on arrival by `send_file`, which frees it.
-        let computed = panic::catch_unwind(AssertUnwindSafe(|| compute(job)));
+        let computed = panic::catch_unwind(AssertUnwindSafe(|| {
+            #[cfg(test)]
+            shared.hooks.before_compute();
+            compute(job)
+        }));
         if let Ok(outcome) = computed {
             if !shared.send_file(&sink, generation, FileReply::Diff(outcome)) {
                 break;

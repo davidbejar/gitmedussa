@@ -1007,6 +1007,10 @@ struct HookState {
     reads_begun: usize,
     /// Starting the compute thread fails.
     compute_spawn_fails: bool,
+    /// The next compute panics.
+    panic_compute: bool,
+    /// The next file read panics.
+    panic_read: bool,
 }
 
 /// Records, when dropped, the name of the thread that dropped it (tests only).
@@ -1036,6 +1040,17 @@ impl TestHooks {
         while state.closed {
             state = self.gate.wait(state).unwrap_or_else(|e| e.into_inner());
         }
+        let panics = std::mem::take(&mut state.panic_compute);
+        drop(state);
+        assert!(!panics, "a compute panics (test hook)");
+    }
+
+    fn panic_next_compute(&self) {
+        self.lock().panic_compute = true;
+    }
+
+    fn panic_next_read(&self) {
+        self.lock().panic_read = true;
     }
 
     /// Called by the file thread after a read passed its generation check, before the request.
@@ -1045,6 +1060,9 @@ impl TestHooks {
         while state.read_gate_closed {
             state = self.gate.wait(state).unwrap_or_else(|e| e.into_inner());
         }
+        let panics = std::mem::take(&mut state.panic_read);
+        drop(state);
+        assert!(!panics, "a file read panics (test hook)");
     }
 
     /// A probe for a loaded file.
