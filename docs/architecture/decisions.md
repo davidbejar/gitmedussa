@@ -49,4 +49,58 @@ Waiting for the maintainer's confirmation:
   maintainer's confirmation.
 - `panic = "abort"` in the release profile: in use, and a panic in our own background code ends
   the app.
-- The minimum Git version, to be proposed in iteration 1.
+- The minimum Git version: Git 2.31.0, proposed by iteration 1's package 4 (Git engine) and in
+  use (`MINIMUM_GIT_VERSION`), awaiting the maintainer's confirmation. Evidence below.
+
+## PROPOSAL, in use: minimum Git version 2.31.0
+
+Proposed 2026-12-04 by the Git engine package of iteration 1. gitMedussa refuses an older Git at
+start-up with "Git X is installed, but gitMedussa needs Git 2.31.0 or newer".
+
+**What the engine and the loader use, and since when.** Hard requirements fail on an older Git;
+soft ones are ignored by an older Git, which then simply lacks that protection. Versions were
+checked against Git's release notes (`Documentation/RelNotes`) or, where the notes are silent, by
+finding the release tag that first contains the commit (GitHub compare of the merge commit
+against the tags).
+
+| Feature | Used for | Since | Kind | Evidence |
+|---|---|---|---|---|
+| `git rev-parse --path-format=absolute` | Opening: absolute git dir, common dir and `objects/info` in one run | 2.31.0 | hard | RelNotes 2.31.0: "git rev-parse can be explicitly told to give output as absolute or relative path with the `--path-format=(absolute\|relative)` option" |
+| `git rev-parse --show-object-format` | Refusing SHA-256 repositories | 2.25.0 | hard | Commit 2eabd38313 "rev-parse: add a --show-object-format option", merged by 28014c1084, first in v2.25.0 (not in v2.24.0) |
+| Incremental `--topo-order` / `--date-order` walk with a commit-graph | First rows before the walk ends (`--date-order` sets `topo_order` in `revision.c`) | 2.20.0 | soft (slower before) | Commit b45424181e "revision.c: generation-based topo-order algorithm", merge 62ca33e02a, first in v2.20.0 |
+| Split commit-graph (`commit-graph-chain`) | Reporting a chain as present | 2.23.0 | soft | Merge 92b1ea66b9 `ds/commit-graph-incremental`, first in v2.23.0 |
+| Generation numbers v2 (corrected commit dates) | Faster ordered walks with clock skew | 2.31.0 | soft | RelNotes 2.31.0: "The commit-graph learned to use corrected commit dates instead of the generation number" |
+| `--no-optional-locks` / `GIT_OPTIONAL_LOCKS` | Reads take no locks | 2.15.0 | soft | RelNotes 2.15.0 |
+| `core.fsmonitor` as a boolean | Neutralised with an empty value, which means "off" in every version (a hook path before 2.36, a boolean since) | 2.36.0 | none | `config.c` at v2.31.0 treats an empty value as no hook; merge 439c1e6d5d `jh/builtin-fsmonitor-part2`, first in v2.36.0, made it a boolean |
+| `safe.directory` (dubious ownership refusal) | Recognised and explained | 2.35.2, and backported to 2.30.3, 2.31.2, 2.32.1, 2.33.2, 2.34.2 | soft | RelNotes 2.36.0, "Backward compatibility warts": taught "not to recognise repositories owned by other users" in those maintenance releases |
+| `GIT_NO_LAZY_FETCH` | A partial clone never fetches during a read | 2.45.0 | soft (`protocol.allow=never` covers older Git) | RelNotes 2.45.0: "git --no-lazy-fetch cmd" ...; merge 2c206fc82a `jc/no-lazy-fetch`, first in v2.45.0 |
+| `protocol.allow` | No transport at all during reads | 2.12.0 | soft | Commit f1762d772e "transport: add protocol policy config option", merge 9d540e9726, first in v2.12.0 |
+| `for-each-ref --format` with `%(HEAD)`, `log -z --format=%H %P %an %ae %at %s` | The loader's ref list and walk | 1.9 and older | hard | RelNotes 1.9.0 (`%(HEAD)`) |
+
+**What users have.**
+
+| Source | Git |
+|---|---|
+| This Mac (macOS 27, current command line tools) | 2.54.0 (Apple Git-157) |
+| Apple's open-source Git releases (`apple-oss-distributions/Git` tags, `GIT-VERSION-GEN`) | Git-130: 2.30.1; Git-132: 2.32.0; Git-133: 2.32.1; Git-136: 2.37.0; Git-137.1: 2.37.1; Git-143: 2.39.2; Git-145 and Git-146: 2.39.3; Git-154: 2.39.5; Git-155: 2.50.1 |
+| Apple, "About the security content of Xcode 14.1" (for macOS Monterey 12.5 and later) | "updating to git version 2.32.3" |
+| Last Xcode for macOS 12 Monterey (Apple developer forum) | Xcode 14.2 |
+| Git for Windows, latest release (GitHub, 2026-11-30) | v2.56.1.windows.2 |
+| GitHub-hosted CI runners (`spikes/git-cost`, 2026-12-01) | 2.56.1 on macOS, 2.56.1.windows.1 on Windows |
+
+**Reading.** The binding requirement is `--path-format=absolute` (2.31.0); without it the engine
+would join relative paths itself and could go as low as 2.25.0 (`--show-object-format`). Every
+Apple Git from Git-132 (2.32.0) on passes, and so does any Git for Windows of the last five years.
+The one group refused is a Mac on macOS 12.0 to 12.4 whose command line tools were never updated,
+if those shipped Git-130 (2.30.1); which Xcode shipped which Apple Git tag is not documented, so
+this is a likely reading, not a fact. Updating the command line tools fixes it.
+
+**Not covered by a version number.** Git's security fixes are backported to older release lines
+(for example `safe.directory` reached 2.30.3 and 2.31.2), so a version triple cannot say whether
+an installed Git has a given fix; Apple also patches its own builds. gitMedussa does not try to
+judge that; the engine's own protections (see `GitCommand` in `crates/gitmedussa-core`) do not
+depend on it.
+
+**For the maintainer to decide.** Keep 2.31.0, or raise it for security (for example to the
+newest Git Apple ships for macOS 12, at the cost of refusing older command line tools), or lower
+it to 2.25.0 by dropping `--path-format`.
