@@ -5,7 +5,10 @@ use std::path::Path;
 /// The title of the tab for the repository folder `path`: the last part of the path. A path with
 /// no last part (a drive or filesystem root, `.` or `..`) is shown whole.
 pub fn folder_title(path: &Path) -> String {
-    String::new()
+    match path.file_name() {
+        Some(name) => name.to_string_lossy().into_owned(),
+        None => path.display().to_string(),
+    }
 }
 
 #[cfg(test)]

@@ -29,7 +29,7 @@ impl StartState {
     pub fn from_command_line(path: Option<PathBuf>) -> StartState {
         match path {
             None => StartState::Welcome,
-            Some(path) => StartState::Repository(path),
+            Some(path) => StartState::Repository(std::path::absolute(&path).unwrap_or(path)),
         }
     }
 }
