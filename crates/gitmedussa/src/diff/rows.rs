@@ -10,7 +10,7 @@
 //!
 //! Pure: no GPUI.
 
-use gitmedussa_core::diff::FileDiff;
+use gitmedussa_core::diff::{ChangeBlock, FileDiff, SplitRow, UnifiedRow};
 use std::ops::Range;
 
 /// The height of a line row, in logical pixels.
@@ -29,21 +29,83 @@ pub enum Layout {
     Split,
 }
 
+/// One hunk of a [`RowMap`].
+#[derive(Clone, Copy, Debug)]
+struct HunkRows {
+    /// The row of the header.
+    header_row: u32,
+    /// The index of the hunk's first change block in [`FileDiff::change_blocks`].
+    first_block: u32,
+    /// The gap above the header, in pixels.
+    gap: f64,
+    /// How much taller than `row * LINE_H` everything above this header is made by the headers
+    /// before it.
+    extra_before: f64,
+}
+
+impl HunkRows {
+    fn header_height(&self) -> f64 {
+        HEADER_H + self.gap
+    }
+
+    /// The top of the header row, in pixels.
+    fn top(&self) -> f64 {
+        f64::from(self.header_row) * LINE_H + self.extra_before
+    }
+
+    /// The extra height of everything below this header.
+    fn extra_after(&self) -> f64 {
+        self.extra_before + self.header_height() - LINE_H
+    }
+}
+
 /// The rows of one layout of one diff, in pixels.
 #[derive(Clone, Debug)]
 pub struct RowMap {
     layout: Layout,
     row_count: u32,
+    hunks: Vec<HunkRows>,
 }
 
 impl RowMap {
     /// The map of `diff` in `layout`. With `hunk_gap`, every hunk after the first has a
     /// [`HUNK_GAP`] above its header (the hunks mode; the whole-file mode has none).
+    ///
+    /// Costs one pass over the change blocks, once per document and layout; the map itself has one
+    /// entry per hunk.
     pub fn new(diff: &FileDiff, layout: Layout, hunk_gap: bool) -> RowMap {
-        let _ = (diff, hunk_gap);
+        let mut hunks = Vec::with_capacity(diff.hunks().len());
+        let (mut row, mut block, mut extra) = (0u64, 0u32, 0.);
+        for (i, hunk) in diff.hunks().iter().enumerate() {
+            let blocks = diff.hunk_blocks(hunk);
+            let gap = if hunk_gap && i > 0 { HUNK_GAP } else { 0. };
+            let entry = HunkRows {
+                header_row: row as u32,
+                first_block: block,
+                gap,
+                extra_before: extra,
+            };
+            extra = entry.extra_after();
+            hunks.push(entry);
+            let new_len = u64::from(hunk.new_range().len() as u32);
+            let removed: u64 = blocks.iter().map(|b| b.removed().len() as u64).sum();
+            row += 1 + match layout {
+                Layout::Unified => new_len + removed,
+                Layout::Split => {
+                    let added: u64 = blocks.iter().map(|b| b.added().len() as u64).sum();
+                    let widest: u64 = blocks
+                        .iter()
+                        .map(|b| b.removed().len().max(b.added().len()) as u64)
+                        .sum();
+                    new_len - added + widest
+                }
+            };
+            block += blocks.len() as u32;
+        }
         RowMap {
             layout,
-            row_count: 0,
+            row_count: row as u32,
+            hunks,
         }
     }
 
@@ -59,39 +121,72 @@ impl RowMap {
 
     /// The height of everything, in pixels.
     pub fn content_height(&self) -> f64 {
-        -1.
+        let extra = self.hunks.last().map_or(0., HunkRows::extra_after);
+        f64::from(self.row_count) * LINE_H + extra
+    }
+
+    /// The hunk whose header is row `row`, if it is one.
+    fn header_at(&self, row: u32) -> Option<&HunkRows> {
+        let after = self.hunks.partition_point(|h| h.header_row <= row);
+        self.hunks
+            .get(after.checked_sub(1)?)
+            .filter(|h| h.header_row == row)
     }
 
     /// The top of row `row`, in pixels from the top of the content.
     pub fn row_top(&self, row: u32) -> f64 {
-        let _ = row;
-        -1.
+        let after = self.hunks.partition_point(|h| h.header_row <= row);
+        let extra = match after.checked_sub(1).and_then(|i| self.hunks.get(i)) {
+            None => 0.,
+            Some(h) if h.header_row == row => h.extra_before,
+            Some(h) => h.extra_after(),
+        };
+        f64::from(row) * LINE_H + extra
     }
 
     /// The height of row `row`: [`LINE_H`], or the header's height with its gap.
     pub fn row_height(&self, row: u32) -> f64 {
-        let _ = row;
-        -1.
+        self.header_at(row).map_or(LINE_H, HunkRows::header_height)
     }
 
     /// The row at `y` pixels from the top of the content; the last row when `y` is past the end,
     /// the first when it is before the start, 0 when there is no row.
     pub fn row_at(&self, y: f64) -> u32 {
-        let _ = y;
-        u32::MAX
+        let Some(last) = self.row_count.checked_sub(1) else {
+            return 0;
+        };
+        if !(y > 0.) {
+            return 0;
+        }
+        let after = self.hunks.partition_point(|h| h.top() <= y);
+        let row = match after.checked_sub(1).and_then(|i| self.hunks.get(i)) {
+            None => (y / LINE_H) as u64,
+            Some(h) => {
+                let below = y - h.top() - h.header_height();
+                if below < 0. {
+                    u64::from(h.header_row)
+                } else {
+                    u64::from(h.header_row) + 1 + (below / LINE_H) as u64
+                }
+            }
+        };
+        row.min(u64::from(last)) as u32
     }
 
     /// The rows that show in a viewport `height` tall scrolled `top` pixels down: from the row at
     /// `top` to the row at the bottom edge, both included. Empty when there are no rows.
     pub fn visible(&self, top: f64, height: f64) -> Range<u32> {
-        let _ = (top, height);
-        u32::MAX..u32::MAX
+        if self.row_count == 0 {
+            return 0..0;
+        }
+        let first = self.row_at(top);
+        let last = self.row_at(top + height.max(0.));
+        first..last.max(first) + 1
     }
 
     /// The row of the header of hunk `hunk`.
     pub fn header_row(&self, hunk: usize) -> Option<u32> {
-        let _ = hunk;
-        Some(u32::MAX)
+        self.hunks.get(hunk).map(|h| h.header_row)
     }
 }
 
@@ -124,15 +219,108 @@ pub enum Anchor {
 
 /// The anchor of row `row` of `map`'s layout.
 pub fn anchor_of(diff: &FileDiff, map: &RowMap, row: u32) -> Option<Anchor> {
-    let _ = (diff, map, row);
-    None
+    let blocks = diff.change_blocks();
+    let removed = |old: u32| {
+        let block = blocks.partition_point(|b| b.removed().end <= old);
+        let start = blocks.get(block)?.removed().start;
+        Some(Anchor::Removed {
+            block,
+            line: old - start,
+        })
+    };
+    let added = |new: u32| {
+        let block = blocks.partition_point(|b| b.added().end <= new);
+        let start = blocks.get(block)?.added().start;
+        Some(Anchor::Added {
+            block,
+            line: new - start,
+        })
+    };
+    match map.layout {
+        Layout::Unified => match diff.unified_row(row)? {
+            UnifiedRow::Header(i) => Some(Anchor::Header(i)),
+            UnifiedRow::Context { new, .. } => Some(Anchor::Context { new }),
+            UnifiedRow::Removed { old } => removed(old),
+            UnifiedRow::Added { new } => added(new),
+        },
+        Layout::Split => match diff.split_row(row)? {
+            SplitRow::Header(i) => Some(Anchor::Header(i)),
+            SplitRow::Context { new, .. } => Some(Anchor::Context { new }),
+            SplitRow::Change { old: Some(old), .. } => removed(old),
+            SplitRow::Change { old: None, new: Some(new) } => added(new),
+            SplitRow::Change { .. } => None,
+        },
+    }
 }
 
-/// The row of `anchor` in `map`'s layout: the row that shows what the anchor names (for a line
-/// that has no row of its own in this layout, the row it is next to).
+/// The row of `anchor` in `map`'s layout: the row that shows what the anchor names (an anchor that
+/// names nothing in this diff gives the nearest row that exists).
 pub fn row_of(diff: &FileDiff, map: &RowMap, anchor: Anchor) -> u32 {
-    let _ = (diff, map, anchor);
-    u32::MAX
+    let last = map.row_count.saturating_sub(1);
+    // How many rows the change blocks `before` take above the line that follows them, beyond the
+    // lines of the new file they stand for: removed lines in the unified layout, the removed
+    // lines that have no added line beside them in the split layout.
+    let extra_rows = |before: &[ChangeBlock]| -> u32 {
+        before
+            .iter()
+            .map(|b| match map.layout {
+                Layout::Unified => b.removed().len(),
+                Layout::Split => b.removed().len().saturating_sub(b.added().len()),
+            } as u32)
+            .sum()
+    };
+    let row = match anchor {
+        Anchor::Header(i) => map.header_row(i).unwrap_or(last),
+        Anchor::Context { new } => {
+            let hunks = diff.hunks();
+            let at = hunks.partition_point(|h| h.new_range().end <= new);
+            match (hunks.get(at), map.hunks.get(at)) {
+                (Some(hunk), Some(entry)) => {
+                    let blocks = diff.hunk_blocks(hunk);
+                    let before = blocks.partition_point(|b| b.added().end <= new);
+                    entry.header_row
+                        + 1
+                        + (new - hunk.new_range().start)
+                        + extra_rows(&blocks[..before])
+                }
+                _ => last,
+            }
+        }
+        Anchor::Removed { block, line } | Anchor::Added { block, line } => {
+            let hunk_index = map
+                .hunks
+                .partition_point(|h| h.first_block as usize <= block)
+                .saturating_sub(1);
+            match (diff.hunks().get(hunk_index), map.hunks.get(hunk_index)) {
+                (Some(hunk), Some(entry)) => {
+                    let blocks = diff.hunk_blocks(hunk);
+                    if blocks.is_empty() {
+                        return entry.header_row.min(last);
+                    }
+                    let local = (block - entry.first_block as usize).min(blocks.len() - 1);
+                    let this = &blocks[local];
+                    let first = entry.header_row
+                        + 1
+                        + (this.added().start - hunk.new_range().start)
+                        + extra_rows(&blocks[..local]);
+                    let (removed, added) = (this.removed().len() as u32, this.added().len() as u32);
+                    match (map.layout, anchor) {
+                        (Layout::Unified, Anchor::Removed { .. }) => {
+                            first + line.min(removed.saturating_sub(1))
+                        }
+                        (Layout::Unified, _) => {
+                            first + removed + line.min(added.saturating_sub(1))
+                        }
+                        (Layout::Split, _) => {
+                            first + line.min(removed.max(added).saturating_sub(1))
+                        }
+                    }
+                }
+                _ => last,
+            }
+        }
+    };
+    row.min(last)
 }
 
 #[cfg(test)]
