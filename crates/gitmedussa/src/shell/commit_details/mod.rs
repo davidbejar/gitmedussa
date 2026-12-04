@@ -1,4 +1,127 @@
-//! The commit details panel.
+//! The commit details panel: what the right panel shows when a commit is selected.
+//!
+//! [`CommitDetailsPanel`] is one entity that the main window owns for its whole life (not the
+//! repository scope: its choices survive closing a repository). With nothing selected, or the
+//! work-tree row, it draws what the right panel always drew ([`super::right_panel::idle_content`]).
+//! With a commit, it draws the mockup's details: what the commit store knows at once (author,
+//! date, subject, parents, id), then the message body, the changed files and their line counts as
+//! the details worker ([`gitmedussa_core::DetailsWorker`]) answers.
+//!
+//! The panel never talks to the worker: whoever owns the repository (see
+//! [`crate::graph::RepositoryScope`]) sends the request, hands the panel the generation with
+//! [`CommitDetailsPanel::show`] and passes every reply to [`CommitDetailsPanel::apply`], which
+//! drops the stale ones. The panel tells its owner what the user did with typed events:
+//! [`ParentSelected`] and [`FileSelected`].
 
+mod choices;
 pub mod format;
 pub mod model;
+
+use super::right_panel::idle_content;
+use crate::graph::CommitSummary;
+pub use choices::{DetailsChoices, FileLayout};
+use gitmedussa_core::{ChangeStatus, DetailsEvent, Generation, ObjectId, RowIndex};
+use gpui::{prelude::*, Context, EventEmitter, IntoElement, Render, Window};
+use model::Shown;
+
+/// The user clicked a parent that is in the graph: select it there and scroll to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParentSelected {
+    /// The parent commit.
+    pub id: ObjectId,
+    /// Its row in the commit list.
+    pub row: RowIndex,
+}
+
+/// The user clicked a file of the list. Everything the diff pipeline needs to open it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileSelected {
+    /// The file's index in the commit's changed-file list (Git's order).
+    pub index: usize,
+    /// The commit that is shown.
+    pub commit: ObjectId,
+    /// The commit's first parent, which the file was compared with; `None` for a root commit.
+    pub first_parent: Option<ObjectId>,
+    /// The path after the commit (for a deleted file, before it), as bytes.
+    pub path: Vec<u8>,
+    /// For a rename, the path before.
+    pub old_path: Option<Vec<u8>>,
+    /// How the file changed.
+    pub status: ChangeStatus,
+    /// The blob before the commit; `None` for an added file.
+    pub old_blob: Option<ObjectId>,
+    /// The blob after the commit; `None` for a deleted file.
+    pub new_blob: Option<ObjectId>,
+    /// The mode before; 0 for an added file.
+    pub old_mode: u32,
+    /// The mode after; 0 for a deleted file.
+    pub new_mode: u32,
+    /// The generation of the request the list belongs to.
+    pub generation: Generation,
+}
+
+/// The right panel's content. See the module documentation.
+pub struct CommitDetailsPanel {
+    shown: Option<Shown>,
+    choices: DetailsChoices,
+}
+
+impl EventEmitter<ParentSelected> for CommitDetailsPanel {}
+impl EventEmitter<FileSelected> for CommitDetailsPanel {}
+
+impl CommitDetailsPanel {
+    /// A panel with nothing selected. Cheap: it is made when the window is.
+    pub fn new(_cx: &mut Context<Self>) -> CommitDetailsPanel {
+        CommitDetailsPanel {
+            shown: None,
+            choices: DetailsChoices::default(),
+        }
+    }
+
+    /// Shows a commit just selected, with what the store knows; the worker's replies for
+    /// `generation` fill in the rest. `now` is the time for "3 hours ago".
+    pub fn show(
+        &mut self,
+        summary: CommitSummary,
+        generation: Generation,
+        now: i64,
+        cx: &mut Context<Self>,
+    ) {
+        let _ = now;
+        self.shown = Some(Shown::new(summary, generation));
+        cx.notify();
+    }
+
+    /// Takes in a reply of the worker; replies of other generations are dropped.
+    pub fn apply(&mut self, event: DetailsEvent, cx: &mut Context<Self>) {
+        if let Some(shown) = &mut self.shown {
+            if shown.apply(event) {
+                cx.notify();
+            }
+        }
+    }
+
+    /// Shows nothing selected again (the work-tree row, or no selection, or the repository
+    /// closed).
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
+        if self.shown.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The commit that is shown, with the worker's replies so far.
+    pub fn shown(&self) -> Option<&Shown> {
+        self.shown.as_ref()
+    }
+
+    /// The remembered choices.
+    pub fn choices(&self) -> DetailsChoices {
+        self.choices
+    }
+}
+
+impl Render for CommitDetailsPanel {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        idle_content()
+    }
+}

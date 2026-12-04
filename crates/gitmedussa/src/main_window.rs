@@ -1,6 +1,7 @@
 //! The main window.
 
 use crate::graph::{GraphView, RepositoryScope};
+use crate::shell::commit_details::CommitDetailsPanel;
 use crate::shell::panels::Edge;
 use crate::shell::{
     left_panel, notices, panels, right_panel, status_bar, tab_bar, toolbar, welcome,
@@ -145,6 +146,9 @@ pub struct MainView {
     refocus: bool,
     /// What belongs to the open repository; closed when the repository is replaced or closed.
     scope: Option<RepositoryScope>,
+    /// The right panel's content: the commit details. Owned by the window, not by the
+    /// repository, so what the user chose in it outlives a repository.
+    details: Entity<CommitDetailsPanel>,
 }
 
 impl EventEmitter<OpenRequested> for MainView {}
@@ -181,6 +185,7 @@ impl MainView {
             focus: cx.focus_handle(),
             refocus,
             scope: None,
+            details: cx.new(CommitDetailsPanel::new),
         };
         if let StartState::Repository(path) = start {
             view.enter_repository(path);
@@ -280,6 +285,11 @@ impl MainView {
     /// entity for every repository the window opens, also while the centre slot is empty.
     pub fn graph(&self) -> Option<Entity<GraphView>> {
         self.graph.clone()
+    }
+
+    /// The commit details panel of this window.
+    pub fn details(&self) -> Entity<CommitDetailsPanel> {
+        self.details.clone()
     }
 
     pub(crate) fn set_graph(&mut self, graph: Entity<GraphView>) {
@@ -536,7 +546,7 @@ impl Render for MainView {
             )
             .child(left_panel::left_panel(left))
             .child(centre)
-            .child(right_panel::right_panel(right))
+            .child(right_panel::right_panel(right, self.details.clone()))
             .child(panels::handle(
                 "left-panel-resize",
                 PanelHandle::Left,
