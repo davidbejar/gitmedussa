@@ -20,7 +20,8 @@
 //!   `LC_ALL` and `LANGUAGE` variable as `NAME=value`, sorted.
 //! - `flood` + exit code: write 8 MiB to stderr, then `ok` to stdout, and exit with the code.
 //! - `lines` + count: print that many lines.
-//! - `hang`: print `started`, then beat a `heartbeat` file beside the program forever.
+//! - `hang`: create a `heartbeat` file beside the program, print `started`, then beat the file
+//!   forever.
 //! - `silent-hang`: beat the `heartbeat` file forever without printing.
 //! - `wrapper`: start a copy of itself as a grandchild (like Git for Windows' `cmd\git.exe`),
 //!   which prints `started` and beats `grandchild-heartbeat`; wait for it.
@@ -48,6 +49,7 @@ fn beat_forever(file: &Path) -> ! {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--fake-grandchild") {
+        let _ = std::fs::write(beside("grandchild-heartbeat"), "0");
         println!("started");
         let _ = std::io::stdout().flush();
         beat_forever(&beside("grandchild-heartbeat"));
@@ -120,6 +122,7 @@ fn main() {
             }
         }
         "hang" => {
+            let _ = std::fs::write(beside("heartbeat"), "0");
             writeln!(out, "started").unwrap();
             out.flush().unwrap();
             beat_forever(&beside("heartbeat"));

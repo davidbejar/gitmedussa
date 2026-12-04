@@ -50,23 +50,28 @@ pub fn git_file_name() -> &'static str {
 }
 
 /// The fake `git` built from `tests/support/fake_git.rs` (an example target, which `cargo test`
-/// builds before running the tests). Test executables live in `<target>/debug/deps`, examples in
-/// `<target>/debug/examples`.
+/// builds before running the tests). Examples land in `<target>/<profile>/examples`; the test
+/// executable sits somewhere below `<target>/<profile>` (its exact folder depends on the Cargo
+/// version), so the nearest ancestor with that example wins. `cargo test --test <file>` alone does
+/// not rebuild examples: after changing the fake, run `cargo test -p gitmedussa-core` (or
+/// `cargo build -p gitmedussa-core --examples`) once.
 pub fn fake_git_build() -> PathBuf {
     let exe = std::env::current_exe().expect("current_exe");
-    let profile_dir = exe.parent().and_then(Path::parent).expect("target folder");
     let name = if cfg!(windows) {
         "fake-git.exe"
     } else {
         "fake-git"
     };
-    let path = profile_dir.join("examples").join(name);
-    assert!(
-        path.is_file(),
-        "{} is missing: run the tests with `cargo test -p gitmedussa-core`, which builds examples",
-        path.display()
-    );
-    path
+    exe.ancestors()
+        .map(|dir| dir.join("examples").join(name))
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| {
+            panic!(
+                "no examples/{name} above {}: run the tests with `cargo test -p gitmedussa-core`, \
+                 which builds examples",
+                exe.display()
+            )
+        })
 }
 
 /// Copies the fake `git` into `dir` as `git` (`git.exe`) with the given `mode.txt` text and
@@ -80,7 +85,11 @@ pub fn install_fake_git(dir: &Path, mode: &str) -> PathBuf {
 }
 
 /// Runs `f` on another thread and fails the test if it takes longer than `secs` seconds.
-pub fn within<T: Send + 'static>(secs: u64, what: &str, f: impl FnOnce() -> T + Send + 'static) -> T {
+pub fn within<T: Send + 'static>(
+    secs: u64,
+    what: &str,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> T {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let _ = tx.send(f());
@@ -114,7 +123,15 @@ pub fn wait_for_file(file: &Path) {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    panic!("{} never appeared", file.display());
+    let listing: Vec<_> = file
+        .parent()
+        .and_then(|d| std::fs::read_dir(d).ok())
+        .map(|it| it.flatten().map(|e| e.file_name()).collect())
+        .unwrap_or_default();
+    panic!(
+        "{} never appeared; folder holds {listing:?}",
+        file.display()
+    );
 }
 
 /// The real `git` on PATH, for making fixture repositories.
@@ -163,7 +180,16 @@ pub fn make_repo(dir: &Path, commits: usize) -> PathBuf {
     std::fs::create_dir_all(dir).unwrap();
     git(dir, ["init", "-q"]);
     for i in 0..commits {
-        git(dir, ["commit", "-q", "--allow-empty", "-m", &format!("commit {i}")]);
+        git(
+            dir,
+            [
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                &format!("commit {i}"),
+            ],
+        );
     }
     dir.to_path_buf()
 }
