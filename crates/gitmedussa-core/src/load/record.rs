@@ -489,6 +489,28 @@ mod tests {
     }
 
     #[test]
+    fn a_record_split_across_reads_at_any_byte_reads_the_same() {
+        let mut data = record(A, &format!("{B} {C}"), "1 +0100", b"N\xff", b"e", b"s\r\n");
+        data.extend(simple(B, ""));
+        data.extend(record(C, D, "-5 -0230", b"", b"", &vec![b'x'; 300]));
+        let read_all = |block: usize| {
+            let mut fields = FieldReader::new(Cursor::new(data.clone()), block);
+            let mut rec = RecordReader::default();
+            let mut got = Vec::new();
+            while rec.read(&mut fields).unwrap() {
+                let c = rec.commit().unwrap();
+                got.push(format!("{c:?}"));
+            }
+            got
+        };
+        let expected = read_all(data.len());
+        assert_eq!(expected.len(), 3);
+        for block in 1..data.len() {
+            assert_eq!(read_all(block), expected, "block {block}");
+        }
+    }
+
+    #[test]
     fn the_format_has_the_fields_the_parser_reads() {
         assert_eq!(LOG_FORMAT.matches("%x00").count(), FIELD_COUNT - 1);
     }

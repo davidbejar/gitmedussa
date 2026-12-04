@@ -491,3 +491,29 @@ fn a_core_worktree_inside_another_repository_does_not_change_what_is_loaded() {
         .iter()
         .all(|refs| refs.iter().all(|r| r.name != "inside")));
 }
+
+/// A file called `HEAD` in the work tree and a branch called `HEAD` (`refs/heads/HEAD`) change
+/// nothing: every commit loads and the branch is a label like any other.
+#[test]
+fn a_file_and_a_branch_called_head_load_like_any_other() {
+    let dir = TempDir::new("headnames");
+    let repo = make_repo(&dir.path().join("repo"), 0);
+    std::fs::write(repo.join("HEAD"), "a file\n").unwrap();
+    git(&repo, ["add", "HEAD"]);
+    git(&repo, ["commit", "-q", "-m", "one"]);
+    git(&repo, ["commit", "-q", "--allow-empty", "-m", "two"]);
+    git(&repo, ["update-ref", "refs/heads/HEAD", "HEAD~1"]);
+    let l = load(&repo, LoadOptions::default());
+    assert_eq!(l.total(), Some(2), "{:?}", l.failure());
+    let one = git(&repo, ["rev-parse", "HEAD~1"]);
+    let row = (0..2)
+        .find(|&r| l.store.commit(r).unwrap().id.to_hex().as_str() == one)
+        .unwrap();
+    let names: Vec<_> = l
+        .store
+        .labels(row)
+        .iter()
+        .map(|r| (r.kind, r.name.as_str()))
+        .collect();
+    assert_eq!(names, [(RefKind::LocalBranch, "HEAD")]);
+}
