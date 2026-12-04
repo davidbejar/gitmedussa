@@ -156,7 +156,7 @@ valid), unreadable output. A load that is stopped sends no final event.
 folder given.
 
 ```text
-git log --date-order --date=raw -z --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s --branches --remotes --tags HEAD     (GIT_FLUSH=0)
+git log --date-order --date=raw -z --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s --branches --remotes --tags HEAD --     (GIT_FLUSH=0)
 git for-each-ref --format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(HEAD) refs/heads refs/remotes refs/tags
 git rev-parse --verify --quiet HEAD      (only when HEAD is on no branch: a detached head)
 ```
@@ -167,10 +167,13 @@ git rev-parse --verify --quiet HEAD      (only when HEAD is on no branch: a deta
   UTF-8; longer than 1 KiB (names, emails) or 2 KiB (subjects) they are cut; an absurd UTC offset is
   clamped to under a day. `--date-order` puts parents below children. `--all` is not used (it would
   add `refs/stash` and `refs/notes`; stashes are out of iteration 1). `HEAD` is in the list so a
-  detached head shows; when it is unborn (an empty repository, `checkout --orphan`) Git refuses
-  it, and the run is repeated once without it.
+  detached head shows; the closing `--` keeps a file called `HEAD` in the folder from being
+  taken for the revision. When `HEAD` is unborn (an empty repository, `checkout --orphan`) Git
+  refuses it with an error that names `HEAD`, and the run is repeated once without it; any other
+  failure is reported at once.
 - **Refs.** Names lose `refs/heads/` and the like. An annotated tag is peeled one level to its
-  commit; a tag of a tree, a blob or another tag has no commit to label and is left out.
+  commit (current Git peels a tag of a tag all the way, 2.54 does; an older Git that does not
+  leaves it out, as it does a tag of a tree or a blob, which has no commit to label).
   `refs/remotes/<remote>/HEAD` is left out (it repeats another branch). A detached head is a
   `RefKind::Head` ref named `HEAD`; otherwise the branch HEAD is on has `is_checked_out`.
 - **Order of runs.** `git log` is started first, at once, in the folder given, before the

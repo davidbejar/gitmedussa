@@ -184,9 +184,9 @@ fn an_unborn_head_is_retried_once_without_head() {
     let all = runs(&fake);
     let logs: Vec<_> = all.iter().filter(|l| l.contains(" log ")).collect();
     assert_eq!(logs.len(), 2, "{all:?}");
-    assert!(logs[0].ends_with(" HEAD"));
+    assert!(logs[0].ends_with(" HEAD --"));
     assert!(
-        !logs[1].ends_with(" HEAD") && logs[1].ends_with("--tags"),
+        !logs[1].contains("HEAD --") && logs[1].ends_with("--tags --"),
         "{}",
         logs[1]
     );

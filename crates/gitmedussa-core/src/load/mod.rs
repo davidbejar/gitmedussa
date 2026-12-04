@@ -22,7 +22,7 @@
 //!
 //! ```text
 //! git log --date-order --date=raw -z --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s
-//!         --branches --remotes --tags HEAD
+//!         --branches --remotes --tags HEAD --
 //! ```
 //!
 //! With `GIT_FLUSH=0`. Six NUL-terminated fields per commit: id, parent ids, author date (seconds
@@ -30,7 +30,7 @@
 //! boundaries are certain whatever a commit contains. `--date-order` puts parents below their
 //! children. `--all` is not used: it would add `refs/stash` and `refs/notes`. `HEAD` is there so a
 //! detached head shows; when it is unborn (an empty repository, or `checkout --orphan`) Git
-//! refuses it and the run is repeated once without it.
+//! refuses it (the error names `HEAD`) and the run is repeated once without it.
 //!
 //! # Stopping
 //!
@@ -225,7 +225,9 @@ fn log_command(job: &Job, program: &Path, with_head: bool) -> GitCommand {
     if with_head {
         cmd = cmd.arg("HEAD");
     }
-    cmd
+    // The `--` says everything before it is a revision: a file called `HEAD` in the folder
+    // cannot make Git ask which one is meant.
+    cmd.arg("--")
 }
 
 /// Checks Git, opens the repository, sends `Opened`, then reads the log.
@@ -264,8 +266,11 @@ fn read_history(job: &Job, program: &Path) -> Result<Option<RowIndex>, Failure> 
                 return Ok(Some(total));
             }
             LogEnd::Stopped => return Ok(None),
-            // Git refuses `HEAD` when it is unborn; try again without it.
-            LogEnd::Failed(Error::GitFailed { .. }) if with_head && progress.total == 0 => {
+            // Git refuses `HEAD` when it is unborn; try again without it. Any other failure
+            // is reported as it is.
+            LogEnd::Failed(Error::GitFailed { ref stderr, .. })
+                if with_head && progress.total == 0 && stderr.contains("HEAD") =>
+            {
                 with_head = false;
             }
             LogEnd::Failed(error) => return Err(Failure::Log(error)),
