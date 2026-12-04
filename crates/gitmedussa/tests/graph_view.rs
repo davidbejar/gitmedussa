@@ -82,6 +82,9 @@ fn the_graph_view_fills_the_centre_slot(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_header_names_the_six_columns_left_to_right(cx: &mut TestAppContext) {
     let (_view, cx) = open_graph(cx, history(50, true));
+    // The header is drawn only when the centre is wide enough for six columns.
+    cx.simulate_resize(gpui::size(gpui::px(1800.), gpui::px(900.)));
+    cx.run_until_parked();
     let names = [
         "graph-header-branch-tag",
         "graph-header-graph",

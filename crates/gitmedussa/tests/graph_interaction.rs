@@ -440,7 +440,7 @@ fn the_graph_column_stays_within_its_limits(cx: &mut TestAppContext) {
     assert!(width <= 720., "{width}");
     let message = bounds(cx, "graph-header-message");
     assert!(
-        f(message.size.width) >= 99.5,
+        f(message.size.width) >= 160.,
         "the message column keeps its minimum: {message:?}"
     );
 }
@@ -477,6 +477,9 @@ fn a_merge_commit_has_a_dot_and_no_avatar(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_author_column_has_a_small_avatar(cx: &mut TestAppContext) {
     let (_view, cx, _tx) = open(cx, history(50, true));
+    // The author column exists only in the wide layout.
+    cx.simulate_resize(gpui::size(px(1800.), px(900.)));
+    cx.run_until_parked();
     let small = bounds(cx, "graph-row-3-author-avatar");
     assert_eq!(f(small.size.width), 18.);
 }
