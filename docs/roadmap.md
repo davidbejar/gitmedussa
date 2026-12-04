@@ -241,6 +241,47 @@ lane layout is the largest piece of design work in the milestone.
   caret that stops blinking when idle.
 - A panic in our own background code aborts the app under `panic = "abort"`.
 
+### Iteration 1 outcome
+
+Dated 2026-12-04. All ten packages are built, reviewed and merged into `iteration/1-commit-graph`.
+Package 9 was built in two halves: the groundwork in parallel with the graph view (package 8), and
+the repository scenarios after it.
+
+**Official benchmark, attempt 1** ([summary](benchmarks/iteration-1/attempt-1-20261204T080852Z/summary.md)).
+Commit `5e81bbf`, clean working tree, on the maintainer's Mac (M1 Pro, 120 Hz display, on mains
+power), dataset `synthetic-100k` (100,000 commits). Result: **PASS**, all three gates, in one
+valid pass with no discarded run.
+
+| Gate | Limit | Figure | Result |
+|---|---|---|---|
+| First rows drawn, warm start | under 300 ms | median 213.0 ms, worst of 10 launches 238.4 ms | PASS |
+| Idle memory | under 100 MB | median 74.4 MB, worst of 3 runs 74.9 MB | PASS |
+| Memory growth after five minutes of scrolling | under 10% | -0.8 % (105.6 MB at 15 s, 104.7 MB at 285 s) | PASS |
+
+Frame timing, recorded only: 34,044 frames in the 300 s scroll, median 8.3 ms, p95 13.7 ms, p99
+18.5 ms, maximum 129.4 ms; 55.2 % of frames over 8.33 ms and 1.9 % over 16.67 ms. There is no
+earlier frame timing on a repository to compare with.
+
+Compared with iteration 0 (empty window, no repository):
+
+| Figure | Iteration 0 | Iteration 1 |
+|---|---|---|
+| Empty window to first frame, from launch (median) | 186.1 ms | 180.4 ms |
+| Empty window to first frame, from `main` (median) | 179.9 ms | 172.2 ms |
+| Idle footprint of the empty window (median) | 59.4 MB | 59.6 MB |
+
+The load average was 12.66 at the start and 4.78 at the end. The script checks power, the screen
+lock and running builds, not the load, and the roadmap sets no load limit, so the run met its
+documented conditions. The footprint while scrolling swings
+between roughly 99 and 113 MB, and the two growth samples fall in different phases of the 58 s
+scroll pattern, so a growth figure near the limit would be noise-prone; this one is far from it.
+
+Installers from CI for the same commit (sizes of the CI artefacts, which are zip files; 1 MB =
+1,000,000 bytes): macOS arm64 `.dmg` 2.0 MB, Windows x64 setup 4.1 MB, Windows ARM64 setup 3.8 MB.
+Iteration 0, same measure: 1.9, 4.0 and 3.7 MB.
+
+Results folder: [docs/benchmarks/iteration-1/](benchmarks/iteration-1/attempt-1-20261204T080852Z/summary.md).
+
 ### Iteration 2: commit details and the diff views
 
 **Goal.** Select a commit and see exactly what it changed.
@@ -392,6 +433,7 @@ Still open, for the maintainer:
 | PROPOSAL, in use: crate layout (`gitmedussa-core`, `gitmedussa`) | The maintainer confirms |
 | PROPOSAL, in use: macOS bundle identifier `io.github.davidbejar.gitmedussa` and minimum macOS 12.0 | The maintainer confirms |
 | PROPOSAL, in use: Windows installer technology, Inno Setup 6, chosen by package d | The maintainer confirms |
+| PROPOSAL, in use: graph layout switch and benchmark window rules (see the [architecture decisions](architecture/decisions.md)) | The maintainer confirms |
 | The app icon's tile | The maintainer |
 | PROPOSAL: the model, effort and reviewer for each package | Each iteration's explanation |
 | PROPOSAL: command palette with read-only commands in iteration 4 | Iteration 4 explanation |

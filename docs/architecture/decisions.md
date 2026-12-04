@@ -105,3 +105,19 @@ depend on it.
 **For the maintainer to decide.** Keep 2.31.0, or raise it for security (for example to the
 newest Git Apple ships for macOS 12, at the cost of refusing older command line tools), or lower
 it to 2.25.0 by dropping `--path-format`.
+
+## PROPOSAL, in use: graph layout and benchmark window rules
+
+Built in iteration 1 (packages 8 and 9), in use, awaiting the maintainer's confirmation.
+
+- **Graph layout.** The graph view switches to the mockup's compact layout (no header, and one
+  relative-date column on the right) when the centre is narrower than 734 px, and shows six columns
+  with a header (branch and tag labels, graph, message, author, date, SHA) when it is wider
+  (`columns::budget` in `crates/gitmedussa/src/graph/columns.rs`; see `crates/README.md`).
+- **Benchmark window.** Benchmark runs pin the window to 1280 by 800 logical points and lift the
+  frame cap of an inactive window (`PINNED_WINDOW` and `inactive_frame_interval = None` in
+  `crates/gitmedussa/src/bench/mod.rs`).
+- **When a benchmark run is not official.** A run with a frame interval of 1 s or more (the window
+  stopped drawing), with a window that is not the pinned size, or (scroll) with a window that is
+  not the active one at the end, is reported as a problem of the result
+  (`tools/bench/analyze.py`; see `docs/benchmarks/README.md`, "Window").

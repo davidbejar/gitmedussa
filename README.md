@@ -8,11 +8,11 @@
   A light, fast and beautiful Git client for Windows and macOS, built around a visual commit graph.
 </p>
 
-> **Status: iteration 0 (foundations) is done.** The application is an empty window with the
-> product name. What exists: a Cargo workspace, CI on macOS and on Windows x64 and ARM64, unsigned
-> installers (`.dmg` and Windows setup), and a repeatable benchmark. Iteration 1 (open a
-> repository and the commit graph) is next, once the maintainer starts it. See the
-> [roadmap](docs/roadmap.md).
+> **Status: iteration 1 (open a repository and the commit graph) is built and benchmarked; it is
+> waiting for the maintainer's review.** The application opens a repository and draws its history
+> as a graph, and passes all three speed gates on the 100,000-commit test repository. What exists:
+> a Cargo workspace, CI on macOS and on Windows x64 and ARM64, unsigned installers (`.dmg` and
+> Windows setup), and a repeatable benchmark. See the [roadmap](docs/roadmap.md).
 
 ## Where the project stands
 
@@ -30,9 +30,12 @@
 - **Git read path**: a long-lived `git` process, no in-process Git library. See the
   [architecture decisions](docs/architecture/decisions.md).
 - **Roadmap**: written, in four milestones. The first is a read-only viewer, built in iterations 0
-  to 5. Iteration 0 is done; see its outcome in the [roadmap](docs/roadmap.md). Iteration 1 starts
-  when the maintainer gives the go.
+  to 5. Iteration 0 is done and iteration 1 is built; see their outcomes in the
+  [roadmap](docs/roadmap.md). Iteration 2 starts when the maintainer gives the go.
 - **Iteration 0**: an empty window, installers built by CI, and the benchmark, whose results are in
+  [docs/benchmarks/](docs/benchmarks/README.md).
+- **Iteration 1**: open a repository, see its history as a commit graph, and the first official
+  benchmark on 100,000 commits (all three gates passed); results in
   [docs/benchmarks/](docs/benchmarks/README.md).
 
 The code is a Cargo workspace; see [crates/README.md](crates/README.md) for what each crate is for

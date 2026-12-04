@@ -12,7 +12,8 @@ frozen reference code outside the workspace.
   graph lane layout (see "Graph layout" below).
 - `gitmedussa` is the application. It builds the `gitmedussa` program with GPUI and depends on the
   core crate. It opens one window, with the native title bar, that draws the Main mockup: tab bar,
-  toolbar, a left and a right panel you can drag wider or narrower, a centre slot, and a status
+  toolbar, a left and a right panel you can drag wider or narrower, a centre that holds the welcome
+  screen or the commit graph (see "Graph view and loader wiring" below), and a status
   bar. A part that does not work yet is drawn dimmed. With no repository the centre shows the
   welcome screen (product name and an "Open repository" button that opens the system folder
   picker); errors and the commit-graph hint are shown in the centre too. The window shell lives

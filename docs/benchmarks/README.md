@@ -272,4 +272,5 @@ Updated by `analyze.py`; do not edit between the markers.
 | Result | Label | Attempt | Started (UTC) | Kind | Verdict | Empty window to first frame, median (ms) | Idle footprint, median (MB) |
 |---|---|---|---|---|---|---|---|
 | [iteration-0/attempt-1-20261203T113806Z](iteration-0/attempt-1-20261203T113806Z/summary.md) | iteration-0 | 1 | 2026-12-03T11:38:06Z | official | NOTHING GATED YET | 179.9 | 59.4 |
+| [iteration-1/attempt-1-20261204T080852Z](iteration-1/attempt-1-20261204T080852Z/summary.md) | iteration-1 | 1 | 2026-12-04T08:08:52Z | official | PASS | 172.2 | 59.6 |
 <!-- results-index:end -->
