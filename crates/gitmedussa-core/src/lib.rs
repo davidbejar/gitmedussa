@@ -15,7 +15,7 @@ pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
 pub use error::{Error, Result, UnsupportedReason};
 pub use event::LoadEvent;
 pub use graph::{ColorIndex, Edge, EdgeKind, GraphLayout, GraphRow, RowWindow, MAX_LANE};
-pub use layout::{check_layout, check_window, LaneLayout, LayoutViolation};
+pub use layout::{check_layout, check_window, LaneLayout, LayoutViolation, LANE_COLORS};
 pub use oid::{Hex, ObjectId, ParseObjectIdError};
 pub use refs::{GitRef, RefKind};
 pub use version::{GitVersion, ParseVersionError};

@@ -203,10 +203,11 @@ fn apply(
             edges.push(Edge::to_node(lane(slot), lane(node), state.color(slot)));
         }
     }
+    // A node in a waiting line takes the line's colour; a branch tip gets a new one.
     let color = if ops.node_waited {
         state.color(node)
     } else {
-        0
+        state.pick_color(node, None)
     };
     if ops.node_waited {
         state.release(node);
@@ -223,8 +224,9 @@ fn apply(
     for &slot in &ops.extras {
         // A line to an extra parent joins the line already in its slot, or opens one there.
         let line = if state.is_free(slot) {
-            state.occupy(slot, 0);
-            0
+            let new = state.pick_color(slot, Some(color));
+            state.occupy(slot, new);
+            new
         } else {
             state.color(slot)
         };
@@ -253,6 +255,8 @@ struct LaneState {
     free: Vec<u64>,
     /// The node slot of the last row (the next row's node is encoded relative to it).
     prev_node: u32,
+    /// Where the colour rotation goes on (the next new line tries this colour first).
+    next_color: ColorIndex,
 }
 
 impl LaneState {
@@ -260,6 +264,7 @@ impl LaneState {
         self.colors.clear();
         self.free.clear();
         self.prev_node = 0;
+        self.next_color = 0;
     }
 
     /// Slots up to the highest occupied one, plus one.
@@ -312,6 +317,25 @@ impl LaneState {
             self.colors.pop();
         }
         self.free.truncate(self.colors.len().div_ceil(64));
+    }
+
+    /// The colour for a new line in `slot`: the next colour in rotation that differs from the
+    /// lines in the slots on either side, from the line that last used this slot, and from
+    /// `avoid` (a merge line differs from its node).
+    fn pick_color(&mut self, slot: u32, avoid: Option<ColorIndex>) -> ColorIndex {
+        let at = |s: u32| self.colors.get(s as usize).copied();
+        let left = slot.checked_sub(1).and_then(at).filter(|c| c & FREE == 0);
+        let right = at(slot + 1).filter(|c| c & FREE == 0);
+        let last = at(slot).map(|c| c & !FREE);
+        let clashes = |c: ColorIndex| {
+            left == Some(c) || right == Some(c) || last == Some(c) || avoid == Some(c)
+        };
+        let color = (0..LANE_COLORS)
+            .map(|k| (self.next_color + k) % LANE_COLORS)
+            .find(|&c| !clashes(c))
+            .unwrap_or(self.next_color);
+        self.next_color = (color + 1) % LANE_COLORS;
+        color
     }
 
     /// The highest free slot below `slot`, if any.
