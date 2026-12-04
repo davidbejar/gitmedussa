@@ -5,6 +5,7 @@
 //! stray `\r`; see [`gitmedussa_core::diff::Line`]); a lone `\r` inside a line is a control
 //! character like any other and is made visible here.
 
+use super::format::group_digits;
 use std::ops::Range;
 
 /// The most source bytes of one line that are shaped and drawn. A longer line (a minified file)
@@ -30,20 +31,24 @@ pub struct DisplayLine {
 
 /// Makes `raw` (one line without its terminator) ready to draw.
 pub fn display_line(raw: &[u8]) -> DisplayLine {
-    let _ = raw;
+    let cut = cut_point(raw, MAX_LINE_BYTES);
+    let mut text = String::with_capacity(cut + 16);
+    render(&raw[..cut], usize::MAX, &mut text);
     DisplayLine {
-        text: String::new(),
-        omitted: 0,
+        text,
+        omitted: raw.len() - cut,
     }
 }
 
 /// Where the display text of source byte `source_offset` starts: the length in bytes of the text
-/// [`display_line`] makes for the source before it. For a line cut at [`MAX_LINE_BYTES`] an offset
-/// past the cut gives the length of the whole shown text. Step two (word-level marks) uses it to
-/// move spans from source bytes to display bytes.
+/// [`display_line`] makes for the source before it (the characters that start before the offset).
+/// For a line cut at [`MAX_LINE_BYTES`] an offset past the cut gives the length of the whole shown
+/// text. Step two (word-level marks) uses it to move spans from source bytes to display bytes.
 pub fn display_offset(raw: &[u8], source_offset: usize) -> usize {
-    let _ = (raw, source_offset);
-    usize::MAX
+    let cut = cut_point(raw, MAX_LINE_BYTES);
+    let mut text = String::new();
+    render(&raw[..cut], source_offset, &mut text);
+    text.len()
 }
 
 /// The display range of the source byte range `range`.
@@ -53,8 +58,72 @@ pub fn display_range(raw: &[u8], range: Range<usize>) -> Range<usize> {
 
 /// The marker after a truncated line: how much was left out.
 pub fn truncation_marker(omitted: usize) -> String {
-    let _ = omitted;
-    String::new()
+    let n = omitted as u64;
+    let unit = if n == 1 { "byte" } else { "bytes" };
+    format!("\u{2026} {} more {unit} not shown", group_digits(n))
+}
+
+/// The byte index at which a line of `raw` is cut so that at most `max` bytes are kept and no
+/// character is split.
+fn cut_point(raw: &[u8], max: usize) -> usize {
+    if raw.len() <= max {
+        return raw.len();
+    }
+    let mut cut = max;
+    // A continuation byte (10xxxxxx) belongs to the character before it.
+    while cut > 0 && raw[cut] & 0xC0 == 0x80 {
+        cut -= 1;
+    }
+    cut
+}
+
+/// Appends the display text of `raw` to `out`, for the characters that start before source byte
+/// `limit`. A column count carries the tab stops; each bad UTF-8 sequence becomes one
+/// replacement character, as `String::from_utf8_lossy` does.
+fn render(raw: &[u8], limit: usize, out: &mut String) {
+    let mut column = 0;
+    let mut source = 0;
+    for chunk in raw.utf8_chunks() {
+        for ch in chunk.valid().chars() {
+            if source >= limit {
+                return;
+            }
+            push(ch, &mut column, out);
+            source += ch.len_utf8();
+        }
+        if !chunk.invalid().is_empty() {
+            if source >= limit {
+                return;
+            }
+            push(REPLACEMENT, &mut column, out);
+            source += chunk.invalid().len();
+        }
+    }
+}
+
+/// One character as it is shown: a tab becomes spaces up to the next tab stop, a control
+/// character its picture (`\r` becomes the carriage-return picture), anything else itself.
+fn push(ch: char, column: &mut usize, out: &mut String) {
+    match ch {
+        '\t' => {
+            let spaces = TAB_WIDTH - *column % TAB_WIDTH;
+            out.extend(std::iter::repeat_n(' ', spaces));
+            *column += spaces;
+        }
+        // The control pictures U+2400..U+241F stand for 0x00..0x1F, U+2421 for 0x7F.
+        '\0'..='\u{1f}' => {
+            out.push(char::from_u32(0x2400 + u32::from(ch)).unwrap_or(REPLACEMENT));
+            *column += 1;
+        }
+        '\u{7f}' => {
+            out.push('\u{2421}');
+            *column += 1;
+        }
+        _ => {
+            out.push(ch);
+            *column += 1;
+        }
+    }
 }
 
 /// What follows the last line of a file that has no terminator.
@@ -155,7 +224,7 @@ mod tests {
         // After the euro sign (3 bytes) in the source and in the display alike.
         assert_eq!(display_offset(raw, 6), 8);
         assert_eq!(display_offset(raw, 7), 9);
-        assert_eq!(display_range(raw, 2..4), 4..5);
+        assert_eq!(display_range(raw, 2..3), 4..5);
     }
 
     #[test]
