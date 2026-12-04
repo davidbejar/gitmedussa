@@ -14,10 +14,103 @@ pub enum Move {
     ToRow(u32),
 }
 
+/// One stretch of the cycle.
+#[derive(Debug, Clone, Copy)]
+enum Segment {
+    /// A steady scroll, like a wheel or a trackpad drag: pixels per second (negative is up).
+    Steady(f64),
+    /// A fling: it starts at `speed` pixels per second and slows down with time constant `tau`
+    /// seconds.
+    Fling { speed: f64, tau: f64 },
+    /// A jump to another place in the history, made once, on entering the segment; the rest of the
+    /// segment is a pause.
+    Jump,
+    /// A pause.
+    Rest,
+}
+
+/// One cycle of the pattern: the length of each segment in seconds, and what it does. Over the
+/// 300 s of the gate it runs five times and a bit.
+const CYCLE: &[(f64, Segment)] = &[
+    (18.0, Segment::Steady(2400.0)),
+    (
+        1.0,
+        Segment::Fling {
+            speed: 48_000.0,
+            tau: 0.2,
+        },
+    ),
+    (5.0, Segment::Steady(900.0)),
+    (0.5, Segment::Jump),
+    (18.0, Segment::Steady(-2400.0)),
+    (
+        1.0,
+        Segment::Fling {
+            speed: -48_000.0,
+            tau: 0.2,
+        },
+    ),
+    (7.0, Segment::Steady(900.0)),
+    (0.5, Segment::Jump),
+    (3.0, Segment::Rest),
+    (
+        1.0,
+        Segment::Fling {
+            speed: 36_000.0,
+            tau: 0.2,
+        },
+    ),
+    (3.0, Segment::Steady(1500.0)),
+];
+
+/// Where the jumps land, as a share of the history, in turn: the middle, near the end, the very
+/// top, and so on, so that every part of the history is shown during a run.
+const JUMP_TARGETS: [f64; 6] = [0.50, 0.97, 0.02, 0.73, 0.31, 0.88];
+
 /// The pattern. It remembers only how many jumps it has made.
 #[derive(Debug, Default)]
 pub struct ScrollPattern {
-    jumps_done: u32,
+    jumps_done: u64,
+}
+
+fn cycle_seconds() -> f64 {
+    CYCLE.iter().map(|(length, _)| length).sum()
+}
+
+fn jumps_per_cycle() -> u64 {
+    CYCLE
+        .iter()
+        .filter(|(_, segment)| matches!(segment, Segment::Jump))
+        .count() as u64
+}
+
+/// The segment at `offset` seconds into a cycle, and how far into the segment that is.
+fn segment_at(offset: f64) -> (Segment, f64) {
+    let mut start = 0.0;
+    for (length, segment) in CYCLE {
+        if offset < start + length {
+            return (*segment, offset - start);
+        }
+        start += length;
+    }
+    (Segment::Rest, 0.0)
+}
+
+/// How many jumps are due by `elapsed` seconds: the jumps of the whole cycles before, and the
+/// jump segments that have started in this one.
+fn jumps_due(elapsed: f64) -> u64 {
+    let cycle = cycle_seconds();
+    let whole = (elapsed / cycle).floor();
+    let offset = elapsed - whole * cycle;
+    let mut started = 0;
+    let mut start = 0.0;
+    for (length, segment) in CYCLE {
+        if matches!(segment, Segment::Jump) && start <= offset {
+            started += 1;
+        }
+        start += length;
+    }
+    whole as u64 * jumps_per_cycle() + started
 }
 
 impl ScrollPattern {
@@ -27,9 +120,31 @@ impl ScrollPattern {
 
     /// The move for the frame at `elapsed` seconds since the scroll began, `dt` seconds after the
     /// frame before. `rows` is the number of commits in the list.
+    ///
+    /// The distances follow `dt`, so a slow display or a long frame covers the same ground. A jump
+    /// that fell inside a frame that was too long to see it is still made, once.
     pub fn step(&mut self, elapsed: f64, dt: f64, rows: u32) -> Move {
-        let _ = (elapsed, dt, rows);
-        Move::Rest
+        if rows == 0 {
+            return Move::Rest;
+        }
+        let elapsed = elapsed.max(0.0);
+        let due = jumps_due(elapsed);
+        if due > self.jumps_done {
+            self.jumps_done = due;
+            let target = JUMP_TARGETS[((due - 1) % JUMP_TARGETS.len() as u64) as usize];
+            let row = (target * f64::from(rows - 1)) as u32;
+            return Move::ToRow(row.min(rows - 1));
+        }
+        let cycle = cycle_seconds();
+        let (segment, into) = segment_at(elapsed % cycle);
+        match segment {
+            Segment::Steady(speed) => Move::By((speed * dt) as f32),
+            Segment::Fling { speed, tau } => {
+                // The speed in the middle of the frame.
+                Move::By((speed * (-(into + dt / 2.0) / tau).exp() * dt) as f32)
+            }
+            Segment::Jump | Segment::Rest => Move::Rest,
+        }
     }
 }
 

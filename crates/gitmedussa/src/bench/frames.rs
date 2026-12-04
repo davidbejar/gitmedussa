@@ -21,9 +21,8 @@ impl FrameLog {
 
     /// A log that holds `capacity` frames. Every page of it is touched now.
     pub fn with_capacity(capacity: usize) -> FrameLog {
-        let _ = capacity;
         FrameLog {
-            ms: Vec::new(),
+            ms: vec![0.0; capacity],
             len: 0,
             dropped: 0,
         }
@@ -31,7 +30,13 @@ impl FrameLog {
 
     /// Stores the next interval, or counts it as dropped when the log is full.
     pub fn record(&mut self, interval_ms: f32) {
-        let _ = interval_ms;
+        match self.ms.get_mut(self.len) {
+            Some(slot) => {
+                *slot = interval_ms;
+                self.len += 1;
+            }
+            None => self.dropped += 1,
+        }
     }
 
     /// How many intervals are stored.
@@ -46,7 +51,10 @@ impl FrameLog {
 
     /// The stored intervals, for the result file.
     pub fn to_ms(&self) -> Vec<f64> {
-        Vec::new()
+        self.ms[..self.len]
+            .iter()
+            .map(|ms| f64::from(*ms))
+            .collect()
     }
 }
 
