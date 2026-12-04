@@ -181,3 +181,67 @@ fn closing_does_not_wait_for_a_running_compute() {
         assert!(Instant::now() < deadline, "the threads did not end");
     }
 }
+
+// ---- a cancel between the generation check and the request ----------------------------------
+
+/// The fake `git` of the integration tests (`examples/fake-log-git`), copied into `dir` as `git`
+/// with `mode`; everything it does not script goes to the real `git`.
+fn install_fake(dir: &std::path::Path, mode: &str) -> PathBuf {
+    let exe = std::env::current_exe().unwrap();
+    let name = if cfg!(windows) {
+        "fake-log-git.exe"
+    } else {
+        "fake-log-git"
+    };
+    let built = exe
+        .ancestors()
+        .map(|d| d.join("examples").join(name))
+        .find(|p| p.is_file())
+        .expect("run `cargo test -p gitmedussa-core`, which builds the examples");
+    std::fs::create_dir_all(dir).unwrap();
+    let target = dir.join(if cfg!(windows) { "git.exe" } else { "git" });
+    std::fs::copy(built, &target).unwrap();
+    std::fs::write(dir.join("mode.txt"), mode).unwrap();
+    let real = crate::find_git(None).unwrap();
+    std::fs::write(dir.join("real-git.txt"), real.to_string_lossy().as_bytes()).unwrap();
+    target
+}
+
+#[test]
+fn a_drop_between_the_check_and_the_read_stops_the_read() {
+    let b = blobs("window");
+    let bin = b.path.join("bin");
+    let program = install_fake(&bin, "cat-hang-once");
+    let path = b.path.clone();
+    let (tx, rx) = mpsc::channel();
+    let w = DetailsWorker::with_file_sink(
+        move || Git::at(&program)?.open(&path),
+        |_event| true,
+        move |event| tx.send(event).is_ok(),
+    );
+    let shared = Arc::clone(&w.shared);
+    shared.hooks.close_read_gate();
+    w.request_file(request(&b, LineCounts::Pending));
+    wait_until("the first read passed its check", || {
+        shared.hooks.reads_begun() == 1
+    });
+    // The cancel of the drop finds nothing in flight: the request is not written yet.
+    drop(w);
+    shared.hooks.open_read_gate();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Err(RecvTimeoutError::Disconnected) => break,
+            Ok(event) => panic!("nothing is sent after closing: {event:?}"),
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the file thread is stuck in a read the drop should have refused"
+        );
+    }
+    assert!(
+        !bin.join("heartbeat").exists(),
+        "the hanging cat-file was never asked"
+    );
+}

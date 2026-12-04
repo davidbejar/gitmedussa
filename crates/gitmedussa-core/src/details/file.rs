@@ -560,7 +560,10 @@ impl FileWorker {
         let shared = Arc::clone(&self.shared);
         let loaded = match self.reader() {
             Ok(reader) => load(reader, request, &|size| {
-                shared.begin_file_read(generation, size)
+                let current = shared.begin_file_read(generation, size);
+                #[cfg(test)]
+                shared.hooks.after_begin_read();
+                current
             }),
             Err(Error::Cancelled { .. }) => None,
             Err(error) => Some(Loaded::Done(DiffOutcome::Failed(error))),

@@ -113,6 +113,20 @@ impl ObjectCancel {
     }
 }
 
+/// A mark taken from an [`ObjectCancel`] ([`ObjectCancel::ticket`]) and given to the reader
+/// ([`ObjectReader::set_ticket`]): requests made afterwards are refused if a cancel came after the
+/// mark was taken. Closes the window between a caller's own "is this still wanted" check and the
+/// start of the request, in which a cancel finds nothing in flight. Stub.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CancelTicket(u64);
+
+impl ObjectCancel {
+    /// The mark for [`ObjectReader::set_ticket`]. Stub.
+    pub fn ticket(&self) -> CancelTicket {
+        CancelTicket(0)
+    }
+}
+
 impl std::fmt::Debug for ObjectCancel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("ObjectCancel")
@@ -213,6 +227,12 @@ impl ObjectReader {
         ObjectCancel {
             control: Arc::clone(&self.control),
         }
+    }
+
+    /// From now on, refuses every request (with [`Error::Cancelled`], before it is written) if a
+    /// cancel came after `ticket` was taken. Stub.
+    pub fn set_ticket(&mut self, ticket: CancelTicket) {
+        let _ = ticket;
     }
 
     /// The kind and size of an object, without its content. `None` if the repository has no such
@@ -626,6 +646,29 @@ mod tests {
         assert!(reader.check.is_some(), "the fresh process is kept");
         reader.start_hook = None;
         assert_eq!(reader.info(nowhere).unwrap(), None);
+    }
+
+    #[test]
+    fn a_request_after_a_cancel_newer_than_its_ticket_is_refused() {
+        let (_folder, repo) = empty_repository("ticket");
+        let mut reader = ObjectReader::new(&repo);
+        let nowhere = ObjectId::from_bytes([0x5a; 20]);
+        assert_eq!(reader.info(nowhere).unwrap(), None, "the process runs");
+        let cancel = reader.canceller();
+        let ticket = cancel.ticket();
+        // Nothing is in flight: a plain cancel would be lost.
+        cancel.cancel();
+        reader.set_ticket(ticket);
+        let err = reader.info(nowhere).unwrap_err();
+        assert_eq!(err, Error::cancelled("git cat-file --batch-check"));
+        assert!(
+            reader.check.is_some(),
+            "nothing was written: the process is kept"
+        );
+        let err = reader.open(nowhere).map(|_| ()).unwrap_err();
+        assert_eq!(err, Error::cancelled("git cat-file --batch"));
+        reader.set_ticket(cancel.ticket());
+        assert_eq!(reader.info(nowhere).unwrap(), None, "a fresh ticket works");
     }
 
     #[test]

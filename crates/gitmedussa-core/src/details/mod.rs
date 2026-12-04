@@ -971,6 +971,10 @@ struct TestHooks {
 struct HookState {
     threads: Vec<String>,
     closed: bool,
+    /// Holds the file thread right after a read passed its generation check.
+    read_gate_closed: bool,
+    /// File reads that passed their generation check.
+    reads_begun: usize,
 }
 
 #[cfg(test)]
@@ -987,6 +991,28 @@ impl TestHooks {
         while state.closed {
             state = self.gate.wait(state).unwrap_or_else(|e| e.into_inner());
         }
+    }
+
+    /// Called by the file thread after a read passed its generation check, before the request.
+    fn after_begin_read(&self) {
+        let mut state = self.lock();
+        state.reads_begun += 1;
+        while state.read_gate_closed {
+            state = self.gate.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    fn reads_begun(&self) -> usize {
+        self.lock().reads_begun
+    }
+
+    fn close_read_gate(&self) {
+        self.lock().read_gate_closed = true;
+    }
+
+    fn open_read_gate(&self) {
+        self.lock().read_gate_closed = false;
+        self.gate.notify_all();
     }
 
     fn compute_threads(&self) -> Vec<String> {
