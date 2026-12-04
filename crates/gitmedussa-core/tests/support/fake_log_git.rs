@@ -6,6 +6,8 @@
 //!
 //! - `replay` + exit code: for `log`, write the bytes of `log.bin`, then exit with the code.
 //! - `replay-hang`: for `log`, write `log.bin`, flush, then beat `heartbeat` forever.
+//! - `replay` and `replay-hang` work for `diff-tree` as well: its output is `log.bin` (the changed-files
+//!   tests).
 //! - `log-hang`: for `log`, beat `heartbeat` forever without writing anything.
 //! - `refs-hang`: for `for-each-ref`, beat `heartbeat` forever.
 //! - `refs-fail`: for `for-each-ref`, print `fatal: refs boom` on stderr and exit 3.
@@ -17,7 +19,7 @@
 //! - `too-old`: `--version` answers a Git older than the minimum; everything else passes through.
 //! - anything else (for example `pass`): everything goes to the real `git`.
 //!
-//! Every `log` and `for-each-ref` run appends its arguments, joined by spaces, to `runs.txt`.
+//! Every `log`, `for-each-ref` and `diff-tree` run appends its arguments, joined by spaces, to `runs.txt`.
 //!
 //! `cat-file` (the object reader's long-lived process) also appends to `runs.txt`, as
 //! `cat-file <pid> <arguments>`, and in the `cat-*` modes below it is answered by this program
@@ -250,7 +252,7 @@ fn main() {
             cat_file(&mode, &first, &args);
         }
     }
-    if command == "log" || command == "for-each-ref" {
+    if command == "log" || command == "for-each-ref" || command == "diff-tree" {
         if let Ok(mut f) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -261,7 +263,7 @@ fn main() {
         }
     }
     match (command.as_str(), mode.as_str()) {
-        ("log", "replay") | ("log", "replay-hang") => {
+        ("log" | "diff-tree", "replay") | ("log" | "diff-tree", "replay-hang") => {
             let bytes = std::fs::read(beside("log.bin")).unwrap_or_default();
             if out.write_all(&bytes).is_err() {
                 exit(141);

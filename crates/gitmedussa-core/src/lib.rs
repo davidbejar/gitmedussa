@@ -2,6 +2,7 @@
 
 #![warn(missing_docs)]
 
+pub mod changes;
 pub mod commit;
 pub mod error;
 pub mod event;
@@ -14,6 +15,10 @@ pub mod refs;
 pub mod store;
 pub mod version;
 
+pub use changes::{
+    changed_files, ChangeStatus, ChangeSummary, ChangedFile, ChangedFiles, ChangedFilesRun,
+    ChangesCancel, LineCounts,
+};
 pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
 pub use error::{Error, Result, UnsupportedReason};
 pub use event::{LoadEvent, RepositoryInfo};
