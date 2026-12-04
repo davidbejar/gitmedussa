@@ -2,3 +2,4 @@
 //! ([`crate::MainView`]) calls. Nothing here loads anything.
 
 pub mod messages;
+pub mod tab_bar;

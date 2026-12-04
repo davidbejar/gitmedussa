@@ -12,7 +12,10 @@ use std::ffi::OsString;
 use std::process::ExitCode;
 use std::time::Instant;
 
-pub use main_window::{main_window_options, on_first_frame_presented, open_main_window, MainView};
+pub use main_window::{
+    main_window_options, on_first_frame_presented, open_main_window, MainView, OpenRequested,
+    StartState,
+};
 
 /// Runs the application for the command line `args` (without the program name) and returns the
 /// process exit code. `t0` is taken by `main` as its first statement: the bench modes time from it.
@@ -32,8 +35,8 @@ pub fn run(t0: Instant, args: impl IntoIterator<Item = OsString>) -> ExitCode {
         Ok(Command::Version) => {
             println!("{}", cli::version_line());
         }
-        Ok(Command::Run { path: _ }) => launch(None, t0),
-        Ok(Command::Bench(args)) => launch(Some(args), t0),
+        Ok(Command::Run { path }) => launch(StartState::from_command_line(path), None, t0),
+        Ok(Command::Bench(args)) => launch(StartState::Welcome, Some(args), t0),
         Err(error) => {
             eprintln!("gitmedussa: {error}\n{}", cli::USAGE);
             return ExitCode::from(2);
@@ -42,13 +45,13 @@ pub fn run(t0: Instant, args: impl IntoIterator<Item = OsString>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn launch(bench: Option<cli::BenchArgs>, t0: Instant) {
+fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
     // GPUI's default keeps a macOS application alive with no windows. The first window is the whole
     // application for now, so closing it quits on both systems.
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
-            let window = open_main_window(cx);
+            let window = open_main_window(start, cx);
             if std::env::var_os("GITMEDUSSA_DEBUG").is_some() {
                 on_first_frame_presented(window, cx, |_| {
                     eprintln!("gitmedussa: first frame presented")

@@ -15,14 +15,14 @@ fn the_main_window_title_is_the_product_name(cx: &mut TestAppContext) {
 #[gpui::test]
 fn opening_the_main_window_opens_exactly_one_window(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        gitmedussa::open_main_window(cx);
+        gitmedussa::open_main_window(gitmedussa::StartState::Welcome, cx);
     });
     assert_eq!(cx.windows().len(), 1);
 }
 
 /// Opens the main window and lets it draw one frame.
 fn open_and_draw(cx: &mut TestAppContext) -> &mut VisualTestContext {
-    let window = cx.update(gitmedussa::open_main_window);
+    let window = cx.update(|cx| gitmedussa::open_main_window(gitmedussa::StartState::Welcome, cx));
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     cx.run_until_parked();
     cx
@@ -88,7 +88,7 @@ fn open_and_arm(cx: &mut TestAppContext) -> Armed {
     let runs = std::rc::Rc::new(std::cell::Cell::new(0));
     let window_free = std::rc::Rc::new(std::cell::Cell::new(false));
     let window = cx.update(|cx| {
-        let window = gitmedussa::open_main_window(cx);
+        let window = gitmedussa::open_main_window(gitmedussa::StartState::Welcome, cx);
         let (runs, window_free) = (runs.clone(), window_free.clone());
         gitmedussa::on_first_frame_presented(window, cx, move |cx| {
             runs.set(runs.get() + 1);
@@ -139,7 +139,7 @@ fn the_frame_callback_runs_after_the_draw_has_finished(cx: &mut TestAppContext) 
 fn two_frame_callbacks_both_run_once(cx: &mut TestAppContext) {
     let runs = std::rc::Rc::new(std::cell::Cell::new(0));
     cx.update(|cx| {
-        let window = gitmedussa::open_main_window(cx);
+        let window = gitmedussa::open_main_window(gitmedussa::StartState::Welcome, cx);
         for _ in 0..2 {
             let runs = runs.clone();
             gitmedussa::on_first_frame_presented(window, cx, move |_| runs.set(runs.get() + 1));
