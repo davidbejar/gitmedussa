@@ -57,7 +57,7 @@ load (refs never come after `Finished`), a sender dropped without either means f
 that is stopped (the sink returned `false`, or the loader's handle was cancelled or dropped) ends
 with no final event at all; one load has one sender, one receiver, one store and one layout, and a
 reload starts all four afresh. The channel is created by the model's owner, and its type is not
-fixed in core: the briefs of the loader and the view must name it.
+fixed in core; the app uses an unbounded `futures` channel (see "Graph view and loader wiring").
 
 | Type | What it is | Size |
 |---|---|---|
@@ -319,6 +319,64 @@ and 92 µs over runs), the next page when scrolling 21 µs (a one-row scroll cos
 jump); 2.95 bytes per row plus a checkpoint every 256 rows, 0.7 MB persistent in all; widest row 418
 lanes for 417 lines open, against 7,770 for a layout that never reuses a lane. No allocation per
 commit in the steady state and none per window once warm (`tests/layout_alloc.rs`).
+
+## Graph view and loader wiring
+
+The graph view is `gitmedussa::graph` (public names re-exported at the crate root). Its code is
+in `crates/gitmedussa/src/graph/`; tests are `tests/graph_*.rs`.
+
+**Threads.** `git` runs on the loader's own threads (`gitmedussa-loader`). Its sink does one
+thing: `unbounded_send` the event on a `futures` channel, and return `false` when the send fails
+(the view dropped the receiver, so the load stops). Everything else happens on the main thread.
+There is no lock, and the main thread never `join`s the loader.
+
+**One struct per load.** `Session` holds the `LoadHandle`, the receiver, the `CommitTable` (store),
+the `LaneLayout`, the repository info and the `LoadStatus` (`Loading`, `Finished`, `Failed`,
+`Stopped`). `GraphView` owns `Option<Session>` and replaces it as a whole when a repository is
+opened: the old handle is dropped (which stops its load), the old receiver is dropped, and the old
+drain task is cancelled in the same step. A new load starts a fresh channel. `Session::start`
+needs no window or GPUI app, so `launch` starts the load for a folder on the command line before
+`application().run`, and the first frame shows the rows that had arrived.
+
+**Draining.** A foreground task (`poll_fn`, holding only a weak entity) takes everything queued,
+applies it and notifies once. For each batch it calls `store.append(batch)` and then `push_commit`
+for the rows that returned (so the store and layout always have the same row count). `Opened` with
+`commit_graph == Missing` shows the hint in the status bar; `RefsKnown` calls `set_refs` and drops
+the cached label text; `Finished` marks the load finished; `Failed` shows the error. A channel that
+closes with no final event is a failure, unless the view stopped the load itself. After each drain
+`GraphView` emits `GraphEvent`; `wiring.rs` listens and updates the window (status count, hint,
+error). The row count shown in the status bar changes once per drain, not once per batch.
+
+**Painting.** `uniform_list` asks for the visible rows only. `rows()` fills a single reused
+`RowWindow` with `fill_window` for the visible commit range, then builds the row elements, taking
+text from `TextCache` (at most 512 rows, cleared when full, rebuilt when refs change or the minute
+changes). Straight lane segments and nodes are painted as quads, merge dots as two round quads, and
+elbows as paths. The edges of a row are painted in the order the layout gives them (Through and
+FromNode edges are cut to whole device pixels; later edges paint over earlier ones). The lane
+column is clipped to its width, since a history can be 85 lanes wide. Nothing per frame is
+proportional to the number of commits.
+
+**List index to row.** With a work tree, list index 0 is the WIP row (drawn only, no Git command);
+a bare repository has none. `ListMap` maps list indices to commit rows and back.
+
+**Selectors** (`debug_selector`, debug builds): `graph-view`, `graph-header`,
+`graph-header-{branch-tag,graph,message,author,date,sha}`, `graph-column-resize`, `graph-list`,
+`graph-scrollbar`, `wip-row`, `graph-row-N`, `graph-row-N-{graph,message,avatar,author-avatar,labels,more}`,
+`graph-row-N-label-I`.
+
+**Interaction.** A click selects a single row (accent wash at 17 % alpha). `up` and `down` move the
+selection (key context `GraphView`, bound by `bind_graph_keys`), with the first press selecting the
+first list row, and keep it in view. The graph column is dragged by its header edge between 72 px and
+720 px (and so that the message column keeps its minimum). The scrollbar is the view's own: a thumb
+(at least 28 px) drawn 4 px inside the right edge, dragged with the mouse; a click on the track centres
+the thumb there. A new load takes the keyboard.
+
+**Hooks for the benchmark.** `GraphView::on_first_rows_presented(cx, callback)` runs `callback`
+once, after the first frame with at least one commit row has been presented (it defers to after the
+draw, as `on_first_frame_presented` does; arm it after `open_window` returns). `scroll_to_row`,
+`scroll_by(pixels)` and `scroll_top()` drive and read the scroll position; `row_count()` and
+`load_finished()` read the load. The window handle reaches the view with `MainView::graph()`.
+GPUI's test platform draws but never presents, so tests prove the order, not the presentation.
 
 ## Build, test and run
 
