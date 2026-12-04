@@ -123,7 +123,9 @@ impl LaneLayout {
     /// Heap bytes that grow with the number of rows: the encoded rows and the checkpoints
     /// (allocated capacity, not length).
     pub fn persistent_bytes(&self) -> usize {
-        0
+        self.stream.capacity()
+            + self.checkpoints.capacity() * std::mem::size_of::<Checkpoint>()
+            + self.checkpoint_colors.capacity()
     }
 
     /// All heap bytes the layout holds (allocated capacity): [`persistent_bytes`] plus the
@@ -132,7 +134,16 @@ impl LaneLayout {
     ///
     /// [`persistent_bytes`]: LaneLayout::persistent_bytes
     pub fn heap_bytes(&self) -> usize {
-        0
+        let waiting = &self.waiting;
+        let map = waiting.heads.capacity() * (std::mem::size_of::<(IdKey, u32)>() + 1);
+        self.persistent_bytes()
+            + map
+            + waiting.next.capacity() * 4
+            + waiting.first_parent.capacity()
+            + self.state.heap_bytes()
+            + self.replay.heap_bytes()
+            + (self.ops.ends.capacity() + self.ops.extras.capacity()) * 4
+            + self.edges.capacity() * std::mem::size_of::<Edge>()
     }
 
     /// Works out the lane changes of the next row from the ids: which slots end at the node,
@@ -352,6 +363,10 @@ impl LaneState {
                 self.free[slot / 64] |= 1 << (slot % 64);
             }
         }
+    }
+
+    fn heap_bytes(&self) -> usize {
+        self.colors.capacity() + self.free.capacity() * 8
     }
 
     /// Slots up to the highest occupied one, plus one.
