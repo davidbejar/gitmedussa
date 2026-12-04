@@ -764,3 +764,73 @@ fn a_very_long_path_stays_inside_its_row(cx: &mut TestAppContext) {
     );
     assert!(bounds(cx, "details-badge-pending-0").right() <= host.right());
 }
+
+#[gpui::test]
+fn in_a_narrow_row_the_directory_gives_way_and_the_name_stays_whole(cx: &mut TestAppContext) {
+    let (panel, cx) = open(cx);
+    let path = format!("{}/lib.rs", "very-long-directory-name/".repeat(12));
+    let raw = record("100644", "100644", "M", &path);
+    with_files(
+        &panel,
+        cx,
+        FileListing::new(changed_files_from_output(&raw, None).unwrap()),
+    );
+    let row = bounds(cx, row(0));
+    let name = bounds(cx, "details-file-name-0");
+    let badge = bounds(cx, "details-badge-pending-0");
+    assert!(
+        name.right() <= badge.left(),
+        "name {name:?} badge {badge:?}"
+    );
+    assert!(name.left() >= row.left());
+    assert!(
+        name.size.width < px(120.),
+        "the name is `lib.rs`, not the whole path: {name:?}"
+    );
+    let dir = bounds(cx, "details-file-dir-0");
+    assert!(
+        dir.right() <= name.left() + px(0.5),
+        "the directory ends where the name starts"
+    );
+}
+
+#[gpui::test]
+fn the_counts_wrap_instead_of_sticking_out_with_big_numbers_and_renames(cx: &mut TestAppContext) {
+    let (panel, cx) = open(cx);
+    show(&panel, cx, summary(&[(1, Some(6))]), 1);
+    let mut raw = Vec::new();
+    for i in 0..12_345 {
+        raw.extend(record("000000", "100644", "A", &format!("a/{i}")));
+    }
+    for i in 0..23_456 {
+        raw.extend(record("100644", "100644", "M", &format!("m/{i}")));
+    }
+    for i in 0..34_567 {
+        raw.extend(record("100644", "000000", "D", &format!("d/{i}")));
+    }
+    for i in 0..45_678 {
+        raw.extend(
+            format!(
+                ":100644 100644 {} {} R090\0o/{i}\0n/{i}\0",
+                "1".repeat(40),
+                "2".repeat(40)
+            )
+            .into_bytes(),
+        );
+    }
+    let listing = FileListing::new(changed_files_from_output(&raw, None).unwrap());
+    apply(&panel, cx, 1, DetailsReply::Files(listing));
+    let host = bounds(cx, "host");
+    for selector in [
+        "details-counts",
+        "details-count-added",
+        "details-count-modified",
+        "details-count-deleted",
+        "details-count-renamed",
+    ] {
+        let b = bounds(cx, selector);
+        assert!(b.right() <= host.right() + px(0.5), "{selector}: {b:?}");
+    }
+    assert!(drawn(cx, "details-files-area"));
+    assert!(bounds(cx, "details-files-area").size.height >= px(149.5));
+}

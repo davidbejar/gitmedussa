@@ -361,3 +361,47 @@ fn a_second_repository_gets_its_own_worker(cx: &mut TestAppContext) {
     assert!(first.is_closed());
     assert!(drawn(cx, "staging-form"));
 }
+
+// ---- the keys stay with the graph whatever is clicked in the panel ---------------------------------
+
+fn keys_stay_with_the_graph_after(cx: &mut TestAppContext, setup: bool, clicked: &'static str) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    click(cx, "graph-row-3");
+    let object = CommitObject {
+        subject: "Commit number 3".into(),
+        body: "A body.".into(),
+        ..CommitObject::default()
+    };
+    reply(&rig, cx, 1, DetailsReply::Commit(Ok(object)));
+    if setup {
+        reply(&rig, cx, 1, DetailsReply::Files(files()));
+        click(cx, "details-layout-tree");
+    }
+    click(cx, clicked);
+    cx.simulate_keystrokes("down");
+    assert_eq!(
+        shown_id(&rig, cx),
+        Some(oid(4)),
+        "the graph has the keys after a click on {clicked}"
+    );
+}
+
+#[gpui::test]
+fn the_keys_stay_with_the_graph_after_the_switch(cx: &mut TestAppContext) {
+    keys_stay_with_the_graph_after(cx, true, "details-layout-path");
+}
+
+#[gpui::test]
+fn the_keys_stay_with_the_graph_after_the_copy_button(cx: &mut TestAppContext) {
+    keys_stay_with_the_graph_after(cx, false, "details-copy-sha");
+}
+
+#[gpui::test]
+fn the_keys_stay_with_the_graph_after_a_directory_row(cx: &mut TestAppContext) {
+    keys_stay_with_the_graph_after(cx, true, "details-folder-0");
+}
+
+#[gpui::test]
+fn the_keys_stay_with_the_graph_after_the_message(cx: &mut TestAppContext) {
+    keys_stay_with_the_graph_after(cx, false, "details-body");
+}
