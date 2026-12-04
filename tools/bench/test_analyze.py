@@ -13,6 +13,7 @@ import analyze  # noqa: E402
 
 NOT_YET = "NOT MEASURED"
 DATASET = "synthetic-100k"
+DATASET_COMMITS = 100000
 
 
 def write_json(path, value):
@@ -74,6 +75,8 @@ def make_folder(
         "idle_sample_s": 25,
         "plan": planned if planned is not None else {startup_scenario: len(startups), "idle": len(idles)},
     }
+    if dataset is not None or startup_dataset is not None:
+        machine["dataset"] = {"name": DATASET, "commits": DATASET_COMMITS, "head": "8542cb6c", "commit_graph": True}
     machine.update(machine_extra or {})
     write_json(os.path.join(folder, "machine.json"), machine)
     lines = []
@@ -84,6 +87,7 @@ def make_folder(
             "scenario": startup_scenario,
             "status": "ok",
             "dataset": startup_dataset,
+            "commits": DATASET_COMMITS if startup_dataset else None,
             "first_frame_ms": first_frame,
             "since_launch_ms": since_launch,
             "main_start_after_launch_ms": since_launch - first_frame,
@@ -106,6 +110,7 @@ def make_folder(
                 "scenario": "idle",
                 "status": "ok",
                 "dataset": dataset,
+                "commits": DATASET_COMMITS if dataset else None,
                 "first_frame_ms": 150.0,
                 "since_launch_ms": 160.0,
                 "idle_seconds": 30,
@@ -118,7 +123,13 @@ def make_folder(
         rel = "runs/scroll-01.json"
         write_json(
             os.path.join(folder, rel),
-            {"schema_version": 1, "scenario": "scroll", "status": "ok", "dataset": dataset},
+            {
+                "schema_version": 1,
+                "scenario": "scroll",
+                "status": "ok",
+                "dataset": dataset,
+                "commits": DATASET_COMMITS if dataset else None,
+            },
         )
         line = launch_line(rel, "scroll", 1)
         line["mem"] = [
@@ -893,6 +904,84 @@ class RepoRunFixture(unittest.TestCase):
                 text = f.read()
             self.assertNotIn(home, text)
             self.assertIn(DATASET, text)
+
+
+class CommitCounts(unittest.TestCase):
+    """A gate reads a run only when the run loaded as many commits as the dataset has (machine.json,
+    dataset.commits): a result that opened a different repository, or a truncated load, measures
+    nothing. The check outranks the figures: a run with the wrong count never fails a gate either."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "repo-run")
+        self.folder = os.path.join(self.root, "iteration-1", "attempt-2-20261204T120000Z")
+        shutil.copytree(source, self.folder)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def summary(self):
+        return analyze.analyze_folder(self.folder, self.root, write=False)
+
+    def edit_result(self, name, edit):
+        path = os.path.join(self.folder, "runs", name)
+        with open(path) as f:
+            result = json.load(f)
+        edit(result)
+        write_json(path, result)
+
+    def edit_machine(self, edit):
+        path = os.path.join(self.folder, "machine.json")
+        with open(path) as f:
+            machine = json.load(f)
+        edit(machine)
+        write_json(path, machine)
+
+    def test_matching_counts_pass_as_before(self):
+        self.assertEqual([g["status"] for g in self.summary()["gates"]], ["PASS", "PASS", "PASS"])
+
+    def test_a_run_with_another_commit_count_is_not_measured_and_says_why(self):
+        self.edit_result("first-rows-02.json", lambda r: r.update(commits=99999))
+        self.edit_result("idle-repo-01.json", lambda r: r.update(commits=1000))
+        self.edit_result("scroll-01.json", lambda r: r.update(commits=100001))
+        for gate_id in ("first_rows", "idle_memory", "memory_growth"):
+            g = gate(self.summary(), gate_id)
+            self.assertEqual(g["status"], NOT_YET, gate_id)
+            self.assertIn("commits", g["reason"], gate_id)
+            self.assertIn("100000", g["reason"], gate_id)
+
+    def test_a_run_without_a_commit_count_is_not_measured(self):
+        for name in ("first-rows-01.json", "idle-repo-02.json", "scroll-01.json"):
+            self.edit_result(name, lambda r: r.pop("commits"))
+        for gate_id in ("first_rows", "idle_memory", "memory_growth"):
+            self.assertEqual(gate(self.summary(), gate_id)["status"], NOT_YET, gate_id)
+        self.edit_result("first-rows-01.json", lambda r: r.update(commits=None))
+        self.assertEqual(gate(self.summary(), "first_rows")["status"], NOT_YET)
+
+    def test_a_machine_file_without_the_dataset_commit_count_measures_nothing(self):
+        self.edit_machine(lambda m: m["dataset"].pop("commits"))
+        for gate_id in ("first_rows", "idle_memory", "memory_growth"):
+            g = gate(self.summary(), gate_id)
+            self.assertEqual(g["status"], NOT_YET, gate_id)
+            self.assertIn("machine", g["reason"], gate_id)
+        self.edit_machine(lambda m: m.update(dataset=None))
+        self.assertEqual(gate(self.summary(), "first_rows")["status"], NOT_YET)
+
+    def test_a_wrong_count_outranks_a_figure_that_already_fails(self):
+        self.edit_result("first-rows-01.json", lambda r: r.update(first_rows_since_launch_ms=900.0))
+        self.edit_result("first-rows-03.json", lambda r: r.update(commits=5))
+        self.assertEqual(gate(self.summary(), "first_rows")["status"], NOT_YET)
+
+    def test_a_failing_figure_with_the_right_count_still_fails(self):
+        self.edit_result("first-rows-01.json", lambda r: r.update(first_rows_since_launch_ms=900.0))
+        self.assertEqual(gate(self.summary(), "first_rows")["status"], "FAIL")
+
+    def test_the_count_must_be_a_whole_number_equal_to_the_dataset_not_a_string_or_a_float(self):
+        self.edit_result("first-rows-01.json", lambda r: r.update(commits="100000"))
+        self.assertEqual(gate(self.summary(), "first_rows")["status"], NOT_YET)
+        self.edit_result("first-rows-01.json", lambda r: r.update(commits=100000.5))
+        self.assertEqual(gate(self.summary(), "first_rows")["status"], NOT_YET)
 
 
 class Index(unittest.TestCase):
