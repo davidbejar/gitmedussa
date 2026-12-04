@@ -220,8 +220,9 @@ git rev-parse --verify --quiet HEAD      (only when HEAD is on no branch: a deta
   not a repository, SHA-256) is never read. Then `Opened`; then `git log` is started, and
   `for-each-ref` on a second thread in parallel with it (the two were measured: see below).
   `Finished` waits for the refs. The package first started the log and the refs before the
-  checks, in the folder given, to overlap their start-up (about 25 ms earlier first rows on a
-  Mac); the review went back to this order, because those runs were neither checked nor pinned
+  checks, in the folder given, to overlap their start-up (first rows about 17 ms earlier on a
+  Mac, measured in the review; on Windows the two checks are two process starts, unmeasured); the
+  review went back to this order, because those runs were neither checked nor pinned
   and the loader is not the critical path at start-up (the window takes about 190 ms).
   Without a commit-graph file Git prints nothing until it has walked the whole history (about
   500 ms at 100,000 commits), so the refs always arrive first then.

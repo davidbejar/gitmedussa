@@ -478,7 +478,9 @@ fn a_core_worktree_inside_another_repository_does_not_change_what_is_loaded() {
     let inside = other.join("inside");
     std::fs::create_dir_all(&inside).unwrap();
     let repo = make_repo(&dir.path().join("repo"), 2);
-    git(&repo, ["config", "core.worktree", inside.to_str().unwrap()]);
+    // Forward slashes: a backslash in a config value is an escape.
+    let value = inside.to_string_lossy().replace('\\', "/");
+    git(&repo, ["config", "core.worktree", &value]);
     let l = load(&repo, LoadOptions::default());
     assert_eq!(l.total(), Some(2), "{:?}", l.failure());
     let info = l.opened().unwrap();
@@ -516,4 +518,31 @@ fn a_file_and_a_branch_called_head_load_like_any_other() {
         .map(|r| (r.kind, r.name.as_str()))
         .collect();
     assert_eq!(names, [(RefKind::LocalBranch, "HEAD")]);
+}
+
+/// A linked worktree and the `.git` folder itself load through the pinned runs: the same rows as
+/// the main checkout, and in the worktree its own branch is the checked-out one.
+#[test]
+fn a_linked_worktree_and_the_git_folder_load_the_whole_history() {
+    let dir = TempDir::new("linkedload");
+    let root = make_repo(&dir.path().join("main"), 2);
+    git(&root, ["worktree", "add", "-q", "-b", "side", "../linked"]);
+    let linked = dir.path().join("linked");
+    git(&linked, ["commit", "-q", "--allow-empty", "-m", "on side"]);
+    let l = load(&linked, LoadOptions::default());
+    assert_eq!(l.total(), Some(3), "{:?}", l.failure());
+    let head = git(&linked, ["rev-parse", "HEAD"]);
+    assert_eq!(l.store.commit(0).unwrap().id.to_hex().as_str(), head);
+    let first = l.store.labels(0);
+    assert_eq!(
+        (first[0].name.as_str(), first[0].is_checked_out),
+        ("side", true)
+    );
+    assert!(l.refs()[0]
+        .iter()
+        .any(|r| r.name == "main" && !r.is_checked_out));
+
+    let g = load(&root.join(".git"), LoadOptions::default());
+    assert_eq!(g.total(), Some(3), "{:?}", g.failure());
+    assert!(g.opened().unwrap().work_tree.is_none());
 }
