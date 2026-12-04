@@ -10,7 +10,7 @@ use gpui::SharedString;
 use std::sync::Arc;
 
 /// One side of a file's change.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Side {
     /// The file before the change.
     Old,

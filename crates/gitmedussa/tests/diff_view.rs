@@ -290,6 +290,7 @@ fn a_line_wider_than_the_pane_scrolls_sideways_in_both_layouts(cx: &mut TestAppC
             ..DiffChoices::default()
         };
         let (view, cx) = open_with(cx, choices, wide_document());
+        resize(cx, 1000., 700.);
         assert_eq!(view.read_with(cx, |v, _| v.scroll_left()), 0.);
         view.update(cx, |v, cx| v.scroll_by(150., 0., cx));
         cx.run_until_parked();
