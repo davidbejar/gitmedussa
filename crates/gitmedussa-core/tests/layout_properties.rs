@@ -122,3 +122,97 @@ fn rows_never_change_while_commits_stream_in() {
         assert_eq!(owned(&all), seen, "seed {seed}");
     }
 }
+
+#[test]
+fn every_window_start_and_end_around_checkpoints_equals_the_full_layout() {
+    // Every range over a small history with a short interval, in an order that makes each fill
+    // follow a different earlier one: starting at, just before and just after a checkpoint,
+    // spanning several, in the last partial interval, empty, inverted and past the end.
+    for seed in [3, 8, 13] {
+        let history = history(seed);
+        let history = &history[..history.len().min(150)];
+        let mut layout = LaneLayout::new().with_checkpoint_interval(7);
+        push_all(&mut layout, history);
+        let rows = layout.row_count();
+        let mut window = RowWindow::new();
+        layout.fill_window(0..rows, &mut window);
+        let all = owned(&window);
+        let mut ranges = Vec::new();
+        for start in 0..rows + 3 {
+            for end in start.saturating_sub(1)..rows + 3 {
+                ranges.push(start..end);
+            }
+        }
+        let mut rng = Rng::new(seed);
+        for pass in 0..3 {
+            if pass == 1 {
+                ranges.reverse();
+            } else if pass == 2 {
+                for i in (1..ranges.len()).rev() {
+                    ranges.swap(i, rng.below(i + 1));
+                }
+            }
+            for range in &ranges {
+                layout.fill_window(range.clone(), &mut window);
+                let (s, e) = (range.start.min(rows) as usize, range.end.min(rows) as usize);
+                assert_eq!(owned(&window), all[s..e.max(s)], "seed {seed}, {range:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn ids_that_share_their_first_eight_bytes_are_still_different_commits() {
+    // The id index hashes the first eight bytes only; equality must still use the whole id.
+    let id = |tail: u8| {
+        let mut bytes = [7u8; 20];
+        bytes[19] = tail;
+        gitmedussa_core::ObjectId::from_bytes(bytes)
+    };
+    let mut layout = LaneLayout::new();
+    // Two tips waiting for two different parents that collide in the first eight bytes.
+    layout.push_commit(id(10), &[id(1)]);
+    layout.push_commit(id(11), &[id(2)]);
+    layout.push_commit(id(1), &[]);
+    layout.push_commit(id(2), &[]);
+    let history: Vec<Commit> = vec![
+        (id(10), vec![id(1)]),
+        (id(11), vec![id(2)]),
+        (id(1), vec![]),
+        (id(2), vec![]),
+    ];
+    check_layout(&mut layout).unwrap();
+    let mut window = RowWindow::new();
+    layout.fill_window(0..4, &mut window);
+    oracle(&window, &history).unwrap();
+    let lanes: Vec<u16> = window.iter().map(|r| r.node_lane).collect();
+    assert_eq!(lanes, [0, 1, 0, 1]);
+}
+
+#[test]
+fn folded_layouts_keep_the_contract_and_replay_the_same_rows() {
+    for seed in 0..SEEDS / 3 {
+        let history = history(seed);
+        let mut rng = Rng::new(seed ^ 0xf01d);
+        let max_lane = rng.below(12) as u16;
+        let interval = 1 + rng.below(100) as u32;
+        let mut layout = LaneLayout::new()
+            .with_max_lane(max_lane)
+            .with_checkpoint_interval(interval);
+        push_all(&mut layout, &history);
+        check_layout(&mut layout).unwrap_or_else(|v| panic!("seed {seed}: {v}"));
+        assert!(layout.max_width() <= u32::from(max_lane) + 1);
+        let rows = layout.row_count();
+        let mut window = RowWindow::new();
+        layout.fill_window(0..rows, &mut window);
+        let all = owned(&window);
+        assert_eq!(layout.max_width(), window.max_width(), "seed {seed}");
+        for _ in 0..20 {
+            let start = rng.below(rows as usize + 1) as u32;
+            let end = start + rng.below(70) as u32;
+            layout.fill_window(start..end, &mut window);
+            let (s, e) = (start.min(rows) as usize, end.min(rows) as usize);
+            assert_eq!(owned(&window), all[s..e.max(s)], "seed {seed}");
+        }
+    }
+}

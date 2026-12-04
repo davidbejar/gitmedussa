@@ -278,6 +278,24 @@ pub fn oracle(window: &RowWindow, history: &[Commit]) -> Result<(), String> {
                 }
             }
         }
+        // A line passing by never runs in the node's lane (it would read as passing through
+        // the node), and a line leaving the node sideways never takes a lane where a line
+        // entered it in this row (it would read as one line passing the node).
+        let node = row.node_lane;
+        for e in row.edges {
+            if e.kind == EdgeKind::Through && (e.from_lane == node || e.to_lane == node) {
+                return fail(format!("{e:?} passes through the node's lane"));
+            }
+            if e.kind == EdgeKind::FromNode && e.to_lane != node {
+                let reused = row
+                    .edges
+                    .iter()
+                    .any(|i| i.kind == EdgeKind::ToNode && i.from_lane == e.to_lane);
+                if reused {
+                    return fail(format!("{e:?} leaves into a lane that ends here"));
+                }
+            }
+        }
         if from_node != parents.len() {
             return fail(format!(
                 "{from_node} lines leave for {} parents",
