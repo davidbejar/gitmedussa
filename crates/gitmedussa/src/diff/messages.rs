@@ -7,18 +7,30 @@ use super::model::{
 };
 use gitmedussa_core::diff::Exceeded;
 
-/// The headline of a binary file's panel: `"Binary file added"`, `"... deleted"`, or
+/// The headline of a binary file's panel: `"Binary file added"`, `"Binary file deleted"`, or
 /// `"Binary file changed"`.
 pub fn binary_title(binary: &BinaryDiff) -> &'static str {
-    let _ = binary;
-    ""
+    match (&binary.old, &binary.new) {
+        (None, Some(_)) => "Binary file added",
+        (Some(_), None) => "Binary file deleted",
+        _ => "Binary file changed",
+    }
+}
+
+fn side_name(side: Side) -> &'static str {
+    match side {
+        Side::Old => "Old",
+        Side::New => "New",
+    }
 }
 
 /// What is known of one side of a binary file: `"Old: 4.2 MB (4,404,019 bytes)"`, or
 /// `"Old: does not exist"`.
 pub fn binary_side_line(binary: &BinaryDiff, side: Side) -> String {
-    let _ = (binary, side);
-    String::new()
+    match binary.side(side) {
+        Some(found) => format!("{}: {}", side_name(side), size_with_bytes(found.size)),
+        None => format!("{}: does not exist", side_name(side)),
+    }
 }
 
 /// The headline of the too-large panel.
@@ -26,27 +38,64 @@ pub const TOO_LARGE_TITLE: &str = "This file is too large to compare unasked";
 
 /// The sizes and the limit, in one sentence per fact.
 pub fn too_large_lines(large: &TooLargeDiff) -> Vec<String> {
-    let _ = large;
-    Vec::new()
+    let side = |side: Side, size: Option<u64>, lines: Option<u64>| {
+        let name = side_name(side);
+        match (size, lines) {
+            (None, None) => format!("{name}: does not exist"),
+            (Some(size), None) => format!("{name}: {}", size_with_bytes(size)),
+            (None, Some(lines)) => format!("{name}: {} lines", group_digits(lines)),
+            (Some(size), Some(lines)) => format!(
+                "{name}: {}, {} lines",
+                size_with_bytes(size),
+                group_digits(lines)
+            ),
+        }
+    };
+    let limit = match large.exceeded {
+        Exceeded::Bytes => size_with_bytes(large.limit.max_bytes),
+        Exceeded::Lines => format!("{} lines", group_digits(large.limit.max_lines)),
+    };
+    vec![
+        side(Side::Old, large.old_size, large.old_lines),
+        side(Side::New, large.new_size, large.new_lines),
+        format!("Together they pass the limit of {limit} for both sides."),
+    ]
 }
 
 /// The one-line statement for a submodule, as the mockup writes a change: `"Submodule a1b2c3d
 /// \u{2192} 9f8e7d6"`.
 pub fn submodule_line(submodule: &SubmoduleDiff) -> String {
-    let _ = submodule;
-    String::new()
+    match (&submodule.old, &submodule.new) {
+        (Some(old), Some(new)) => format!(
+            "Submodule {} \u{2192} {}",
+            old.short_hex(7).as_str(),
+            new.short_hex(7).as_str()
+        ),
+        (None, Some(new)) => format!("Submodule added at {}", new.short_hex(7).as_str()),
+        (Some(old), None) => format!("Submodule removed (was at {})", old.short_hex(7).as_str()),
+        (None, None) => "Submodule".to_string(),
+    }
 }
 
 /// The statement for a change that has no content to show.
 pub fn unchanged_line(reason: &UnchangedReason) -> String {
-    let _ = reason;
-    String::new()
+    match reason {
+        UnchangedReason::ModeChanged { old, new } => {
+            format!("The file mode changed from {old} to {new}. The content is the same.")
+        }
+        UnchangedReason::Renamed => "The file was renamed. The content is the same.".to_string(),
+    }
 }
 
 /// What to say when a text diff has no rows.
 pub fn no_rows_line(text: &TextDiff) -> &'static str {
-    let _ = text;
-    ""
+    if text.old().is_empty() && text.new_bytes().is_empty() {
+        "The file is empty."
+    } else if text.options().ignore_whitespace {
+        "No differences when whitespace is ignored."
+    } else {
+        "No differences."
+    }
 }
 
 #[cfg(test)]
