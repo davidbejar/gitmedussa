@@ -151,9 +151,11 @@
 //! On the project's benchmark repository (`gitmedussa-testrepo`, 100,000 commits, 400 branches;
 //! its `git log --all --date-order`), measured by the package review the same way: all pushes
 //! 4.5 ms; a 60-row window 6.5 µs on average (worst of 3,000: 24 µs), 8 µs just before a
-//! checkpoint; 2.2 bytes per row, 310 KB persistent; widest row 85 lanes for 84 lines open, mean
-//! 69 against 62.4 (11 % above the bound; 8.8 % of rows more than a quarter wider). On a real
-//! repository with 41,000 commits: widest row 15 lanes for 14 lines open, 1.35 bytes per row.
+//! checkpoint; 2.2 bytes per row, 310 KB persistent. Widest row 85 lanes, mean 69. Against the
+//! lines open as counted above (each child's first-parent line its own): 84, mean 62.4 (8.8 % of
+//! rows more than a quarter wider). Against the distinct parents awaited (lines to one parent
+//! merged, which this layout does not do, by rule 3): 79, mean 59.2. On a real repository with
+//! 41,000 commits: widest row 15 lanes for 14 lines open, 1.35 bytes per row.
 
 mod check;
 mod lanes;
