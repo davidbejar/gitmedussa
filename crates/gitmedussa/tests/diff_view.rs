@@ -718,7 +718,10 @@ fn the_inline_layout_can_be_chosen_like_the_others(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, document(&old, &new, hunks()));
     let (events, _subscription) = record(cx, &view);
     click(cx, "diff-mode-inline");
-    assert_eq!(view.read_with(cx, |v, _| v.choices().mode), DiffMode::Inline);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.choices().mode),
+        DiffMode::Inline
+    );
     assert_eq!(
         view.read_with(cx, |v, _| v.painted().layout),
         Some(Layout::Inline)

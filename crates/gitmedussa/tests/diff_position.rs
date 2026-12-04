@@ -1,0 +1,431 @@
+//! The reading position across a change of context, of whitespace option and of layout, the
+//! layouts built in the background for a large diff, and the smaller review items of the body
+//! (hover after a scroll, the room under the last row, long paths, the cache bound, recording).
+
+mod diff_common;
+
+use diff_common::*;
+use gitmedussa::{
+    BinaryDiff, ChangeStatus, DiffBody, DiffChoices, DiffDocument, DiffEvent, DiffHeader, DiffMode,
+    DiffView, Layout, PaintedKind, PaintedRow, SharedChoices, BOTTOM_PAD, CACHES, CACHE_SLACK,
+    FOREGROUND_BUILD_LINES, LINE_H,
+};
+use gitmedussa_core::diff::{Context, DiffOptions};
+use gpui::{point, px, Entity, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext};
+use std::sync::Arc;
+
+fn rows(view: &Entity<DiffView>, cx: &mut VisualTestContext) -> Vec<PaintedRow> {
+    view.read_with(cx, |v, _| v.painted().rows.clone())
+}
+
+fn top_line(view: &Entity<DiffView>, cx: &mut VisualTestContext) -> (Option<u32>, Option<u32>) {
+    let first = rows(view, cx)[0].clone();
+    (first.old, first.new)
+}
+
+fn code(n: usize) -> (String, String) {
+    let old: String = (1..=n)
+        .map(|i| format!("let value_{i} = compute({i}, 1);\n"))
+        .collect();
+    let new: String = (1..=n)
+        .map(|i| {
+            if i % 40 == 0 {
+                format!("let value_{i} = compute({i}, 2);\n")
+            } else {
+                format!("let value_{i} = compute({i}, 1);\n")
+            }
+        })
+        .collect();
+    (old, new)
+}
+
+fn options(context: Context, ignore_whitespace: bool) -> DiffOptions {
+    DiffOptions {
+        context,
+        ignore_whitespace,
+    }
+}
+
+// ---- Whole file: the mockup's form, without a new diff ------------------------------------------------
+
+#[gpui::test]
+fn whole_file_shows_every_line_with_the_hunk_headers_where_they_are_and_needs_no_new_diff(
+    cx: &mut TestAppContext,
+) {
+    let (old, new) = code(200);
+    let (view, cx) = open(cx, document(&old, &new, hunks()));
+    let (events, _subscription) = record(cx, &view);
+    let diff_before = view.read_with(cx, |v, _| match &v.document().unwrap().body {
+        DiffBody::Text(t) => t.old_shared(),
+        _ => unreachable!(),
+    });
+    let hunks_rows = view.read_with(cx, |v, _| v.row_count());
+    click(cx, "diff-span-whole");
+    assert_eq!(*events.borrow(), [DiffEvent::WholeFileChanged(true)]);
+    let whole_rows = view.read_with(cx, |v, _| v.row_count());
+    assert!(whole_rows > hunks_rows);
+    // Every line of the file: 200 context or changed lines, and a header for each hunk.
+    let headers = (1..=200).filter(|i| i % 40 == 0).count() as u32;
+    assert!(whole_rows >= 200 + headers);
+    // The header that was at the top is still at the top: the position is kept.
+    assert_eq!(rows(&view, cx)[0].kind, PaintedKind::Header);
+    // The first row of the file is its first line, above the first header.
+    view.update(cx, |v, cx| v.scroll_to_row(0, cx));
+    cx.run_until_parked();
+    let first = rows(&view, cx)[0].clone();
+    assert_eq!((first.kind, first.new), (PaintedKind::Context, Some(1)));
+    // The text is the same buffers, not a new computation.
+    let (same, context) = view.read_with(cx, |v, _| match &v.document().unwrap().body {
+        DiffBody::Text(t) => (
+            Arc::ptr_eq(&diff_before, &t.old_shared()),
+            t.options().context,
+        ),
+        _ => unreachable!(),
+    });
+    assert!(same);
+    assert_eq!(context, Context::WholeFileWithHeaders);
+    // No gap above the headers in the whole-file form.
+    view.update(cx, |v, cx| v.scroll_to_row(35, cx));
+    cx.run_until_parked();
+    let shown = rows(&view, cx);
+    let header = shown
+        .iter()
+        .find(|r| r.kind == PaintedKind::Header)
+        .unwrap();
+    assert_eq!(header.height, 34.);
+    click(cx, "diff-span-hunks");
+    assert_eq!(view.read_with(cx, |v, _| v.row_count()), hunks_rows);
+    assert_eq!(
+        events.borrow()[1],
+        DiffEvent::WholeFileChanged(false),
+        "{:?}",
+        events.borrow()
+    );
+}
+
+#[gpui::test]
+fn whole_file_and_back_keep_the_line_at_the_top(cx: &mut TestAppContext) {
+    let (old, new) = code(400);
+    for mode in [DiffMode::Unified, DiffMode::Split, DiffMode::Inline] {
+        let choices = DiffChoices {
+            mode,
+            ..DiffChoices::default()
+        };
+        let (view, cx) = open_with(cx, choices, document(&old, &new, hunks()));
+        // Scroll into the second hunk, to a line that has a number whatever the layout.
+        view.update(cx, |v, cx| v.scroll_to_row(12, cx));
+        view.update(cx, |v, cx| v.scroll_by(0., 7., cx));
+        cx.run_until_parked();
+        let before = rows(&view, cx)[0].clone();
+        let line = before.new.or(before.old).expect("a line at the top");
+        assert_eq!(before.top, -7.);
+        click(cx, "diff-span-whole");
+        let after = rows(&view, cx)[0].clone();
+        assert!(
+            after.new == Some(line) || after.old == Some(line),
+            "{mode:?}: line {line} at the top, then {after:?}"
+        );
+        assert_eq!(after.top, -7., "{mode:?}");
+        click(cx, "diff-span-hunks");
+        let back = rows(&view, cx)[0].clone();
+        assert!(
+            back.new == Some(line) || back.old == Some(line),
+            "{mode:?}: {back:?}"
+        );
+    }
+}
+
+// ---- A new document of the same file keeps the line at the top ---------------------------------------
+
+#[gpui::test]
+fn a_new_document_of_the_same_file_keeps_the_line_at_the_top_and_another_file_starts_over(
+    cx: &mut TestAppContext,
+) {
+    let (old, new) = code(2000);
+    let (view, cx) = open(cx, document(&old, &new, whole_file()));
+    view.update(cx, |v, cx| v.scroll_to_row(900, cx));
+    view.update(cx, |v, cx| v.scroll_by(0., 5., cx));
+    cx.run_until_parked();
+    let before = rows(&view, cx)[0].clone();
+    assert_eq!(before.top, -5.);
+    // "Ignore whitespace" arrives as a new document of the same file.
+    let again = DiffDocument::text(
+        DiffHeader::new("src/sync/socket.ts", ChangeStatus::Modified),
+        gitmedussa::TextDiff::compute(
+            Some(old.as_bytes().to_vec()),
+            Some(new.as_bytes().to_vec()),
+            options(Context::WholeFile, true),
+        )
+        .unwrap(),
+    );
+    view.update(cx, |v, cx| v.set_document(again, cx));
+    cx.run_until_parked();
+    let after = rows(&view, cx)[0].clone();
+    assert_eq!((after.old, after.new), (before.old, before.new));
+    assert_eq!(after.top, -5.);
+    // A "loading" state in between does not lose the place.
+    view.update(cx, |v, cx| {
+        v.set_document(
+            DiffDocument::loading(DiffHeader::new(
+                "src/sync/socket.ts",
+                ChangeStatus::Modified,
+            )),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert!(present(cx, "diff-state-loading"));
+    let third = DiffDocument::text(
+        DiffHeader::new("src/sync/socket.ts", ChangeStatus::Modified),
+        gitmedussa::TextDiff::compute(
+            Some(old.as_bytes().to_vec()),
+            Some(new.as_bytes().to_vec()),
+            options(Context::WholeFile, false),
+        )
+        .unwrap(),
+    );
+    view.update(cx, |v, cx| v.set_document(third, cx));
+    cx.run_until_parked();
+    let resumed = rows(&view, cx)[0].clone();
+    assert_eq!((resumed.old, resumed.new), (before.old, before.new));
+    // Another file starts at the top, also after a loading state.
+    let other = DiffDocument::text(
+        DiffHeader::new("src/other.ts", ChangeStatus::Modified),
+        gitmedussa::TextDiff::compute(
+            Some(old.as_bytes().to_vec()),
+            Some(new.as_bytes().to_vec()),
+            options(Context::WholeFile, false),
+        )
+        .unwrap(),
+    );
+    view.update(cx, |v, cx| v.set_document(other, cx));
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.scroll_top()), 0.);
+    assert_eq!(rows(&view, cx)[0].row, 0);
+}
+
+// ---- Layouts of a large diff are built in the background ----------------------------------------------
+
+fn large() -> (String, String) {
+    let lines = FOREGROUND_BUILD_LINES as usize;
+    code(lines)
+}
+
+#[gpui::test]
+fn a_large_layout_is_built_in_the_background_and_the_position_is_carried_over(
+    cx: &mut TestAppContext,
+) {
+    let (old, new) = large();
+    let (view, cx) = open(cx, document(&old, &new, whole_file()));
+    view.update(cx, |v, cx| v.scroll_to_row(20_001, cx));
+    cx.run_until_parked();
+    let before = rows(&view, cx)[0].clone();
+    // The switch is asked for: the unified rows stay until the split layout arrives.
+    view.update(cx, |v, cx| v.set_mode(DiffMode::Split, cx));
+    assert!(view.read_with(cx, |v, _| v.is_building()));
+    assert_eq!(
+        view.read_with(cx, |v, _| v.painted().layout),
+        Some(Layout::Unified)
+    );
+    cx.run_until_parked();
+    assert!(!view.read_with(cx, |v, _| v.is_building()));
+    assert_eq!(
+        view.read_with(cx, |v, _| v.painted().layout),
+        Some(Layout::Split)
+    );
+    let after = rows(&view, cx)[0].clone();
+    assert!(
+        after.new == before.new || after.old == before.old,
+        "{before:?} -> {after:?}"
+    );
+    // Back to a layout that is kept: at once.
+    view.update(cx, |v, cx| v.set_mode(DiffMode::Unified, cx));
+    assert!(!view.read_with(cx, |v, _| v.is_building()));
+}
+
+#[gpui::test]
+fn a_layout_that_arrives_after_the_document_was_replaced_is_dropped(cx: &mut TestAppContext) {
+    let (old, new) = large();
+    let (view, cx) = open(cx, document(&old, &new, whole_file()));
+    view.update(cx, |v, cx| v.set_mode(DiffMode::Inline, cx));
+    assert!(view.read_with(cx, |v, _| v.is_building()));
+    // Another file is shown before the build is done.
+    let small_old = numbered(30);
+    let small_new = small_old.replace("line 5\n", "five\n");
+    let mut other = document(&small_old, &small_new, hunks());
+    other.header = DiffHeader::new("other.txt", ChangeStatus::Modified);
+    view.update(cx, |v, cx| v.set_document(other, cx));
+    cx.run_until_parked();
+    assert!(!view.read_with(cx, |v, _| v.is_building()));
+    let shown = view.read_with(cx, |v, _| v.painted().clone());
+    assert_eq!(shown.layout, Some(Layout::Inline));
+    assert!(
+        shown.rows.len() < 20,
+        "the rows of the small file: {}",
+        shown.rows.len()
+    );
+    assert!(shown
+        .rows
+        .iter()
+        .any(|r| r.texts[0].as_deref() == Some("line 4")));
+}
+
+// ---- Smaller review items ------------------------------------------------------------------------------
+
+fn wheel(cx: &mut VisualTestContext, dy: f32) {
+    let at = bounds(cx, "diff-body").center();
+    cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(0.), px(-dy))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_row_under_a_still_pointer_is_found_again_after_a_wheel_or_a_key_scroll(
+    cx: &mut TestAppContext,
+) {
+    let (old, new) = code(500);
+    let (view, cx) = open(cx, document(&old, &new, whole_file()));
+    let body = bounds(cx, "diff-body");
+    cx.simulate_mouse_move(
+        point(body.left() + px(300.), body.top() + px(110.)),
+        None,
+        gpui::Modifiers::none(),
+    );
+    cx.run_until_parked();
+    // The whole-file diff of this file has one header (34 px), then lines of 20 px: 110 px down is
+    // row 4 (34 + 3 * 20 = 94 .. 114), and a changed row is one with a "+" box: row 40 has one.
+    wheel(cx, 20. * 38.);
+    let hovered = view.read_with(cx, |v, _| v.hovered_row());
+    assert_eq!(hovered.map(|(row, _)| row), Some(4 + 38));
+    // The wheel on its own moved the rows under the pointer: the same for a key.
+    view.update(cx, |v, cx| v.scroll_by(0., 20., cx));
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |v, _| v.hovered_row())
+            .map(|(row, _)| row),
+        Some(4 + 39)
+    );
+}
+
+#[gpui::test]
+fn there_is_room_under_the_last_row_for_the_horizontal_scrollbar(cx: &mut TestAppContext) {
+    let (old, new) = code(300);
+    let (view, cx) = open(cx, document(&old, &new, whole_file()));
+    view.update(cx, |v, cx| v.scroll_by(0., 1e12, cx));
+    cx.run_until_parked();
+    let body = bounds(cx, "diff-body");
+    let shown = rows(&view, cx);
+    let last = shown.last().unwrap();
+    let room = f32::from(body.size.height) - (last.top + last.height);
+    assert!(
+        (room - BOTTOM_PAD as f32).abs() < 0.5,
+        "{room} px under the last row"
+    );
+}
+
+#[gpui::test]
+fn a_long_path_and_a_long_old_path_never_run_under_the_buttons(cx: &mut TestAppContext) {
+    let long = "very/long/folder/names/".repeat(12);
+    let header = DiffHeader::new(
+        format!("{long}file_with_a_long_name.rs"),
+        ChangeStatus::Renamed,
+    )
+    .with_old_path(format!("{long}old_file_with_a_long_name.rs"));
+    let mut doc = document("a\n", "b\n", hunks());
+    doc.header = header;
+    for width in [1000., 700., 480.] {
+        let (_view, cx) = open(cx, doc.clone());
+        resize(cx, width, 600.);
+        let buttons: Vec<_> = ["diff-discard", "diff-stage", "diff-close"]
+            .into_iter()
+            .map(|s| bounds(cx, s))
+            .collect();
+        for name in ["diff-path", "diff-old-path"] {
+            let text = bounds(cx, name);
+            for button in &buttons {
+                assert!(
+                    !text.intersects(button),
+                    "{name} {text:?} runs under a button {button:?} at {width} px"
+                );
+            }
+            assert!(
+                text.right() <= bounds(cx, "diff-header").right(),
+                "{name} at {width}"
+            );
+        }
+    }
+}
+
+#[gpui::test]
+fn the_cache_stays_within_twice_what_a_frame_uses_plus_its_slack(cx: &mut TestAppContext) {
+    let (old, new) = code(20_000);
+    let (view, cx) = open(cx, document(&old, &new, whole_file()));
+    for mode in [DiffMode::Unified, DiffMode::Split, DiffMode::Inline] {
+        click(
+            cx,
+            match mode {
+                DiffMode::Unified => "diff-mode-unified",
+                DiffMode::Split => "diff-mode-split",
+                DiffMode::Inline => "diff-mode-inline",
+            },
+        );
+        for step in 0..120 {
+            view.update(cx, |v, cx| v.scroll_by(0., 37. * 20. + step as f64, cx));
+            cx.run_until_parked();
+            let painted = view.read_with(cx, |v, _| v.painted().clone());
+            assert!(
+                painted.cache_len <= 2 * painted.cache_used + CACHE_SLACK * CACHES,
+                "{mode:?}: {} entries after a frame that used {}",
+                painted.cache_len,
+                painted.cache_used
+            );
+        }
+        view.update(cx, |v, cx| v.scroll_by(0., -1e12, cx));
+    }
+}
+
+#[gpui::test]
+fn a_frame_that_shows_the_same_rows_again_shapes_nothing(cx: &mut TestAppContext) {
+    let (old, new) = code(500);
+    let (view, cx) = open(cx, document(&old, &new, whole_file()));
+    assert!(view.read_with(cx, |v, _| v.painted().shaped) > 0);
+    view.update(cx, |v, cx| v.scroll_by(0., 0.5, cx));
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.painted().shaped), 0);
+}
+
+#[gpui::test]
+fn what_was_painted_is_recorded_only_when_asked(cx: &mut TestAppContext) {
+    let (old, new) = code(50);
+    let shared = SharedChoices::new();
+    let (view, cx) = cx.add_window_view(|_, cx| DiffView::new(shared, cx));
+    view.update(cx, |v, cx| {
+        v.set_document(document(&old, &new, hunks()), cx)
+    });
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.painted().rows.is_empty()));
+    assert!(
+        view.read_with(cx, |v, _| v.row_count()) > 0,
+        "the rows are painted all the same"
+    );
+    view.update(cx, |v, cx| {
+        v.record_painted(true);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(!view.read_with(cx, |v, _| v.painted().rows.is_empty()));
+    view.update(cx, |v, cx| {
+        v.record_painted(false);
+        v.scroll_by(0., 20., cx);
+    });
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.painted().rows.is_empty()));
+    let _ = LINE_H;
+    let _ = BinaryDiff {
+        old: None,
+        new: None,
+    };
+}

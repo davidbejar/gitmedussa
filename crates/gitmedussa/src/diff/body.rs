@@ -441,6 +441,9 @@ impl BodyState {
 
     pub(super) fn set_recording(&self, on: bool) {
         self.record.set(on);
+        if !on {
+            self.inner.borrow_mut().painted = PaintedBody::default();
+        }
     }
 
     pub(super) fn set_words(&self, on: bool) {
