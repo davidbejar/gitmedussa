@@ -753,3 +753,51 @@ fn a_disabled_control_shows_no_pointer_cursor_and_a_working_one_does(cx: &mut Te
         );
     }
 }
+
+// ---- The write controls belong to uncommitted changes only ---------------------------------------
+
+fn two_hunks() -> (String, String) {
+    let old = numbered(60);
+    let new = old.replace("line 5\n", "five\n").replace("line 50\n", "fifty\n");
+    (old, new)
+}
+
+#[gpui::test]
+fn a_committed_diff_has_no_stage_or_discard_and_no_gap(cx: &mut TestAppContext) {
+    let (old, new) = two_hunks();
+    let (_view, cx) = open(cx, committed_document(&old, &new, hunks()));
+    for selector in ["diff-stage", "diff-discard"] {
+        assert!(cx.debug_bounds(selector).is_none(), "{selector} is drawn");
+    }
+    assert!(cx.debug_bounds("diff-close").is_some());
+}
+
+#[gpui::test]
+fn a_committed_diff_draws_no_hunk_controls(cx: &mut TestAppContext) {
+    let (old, new) = two_hunks();
+    let (view, cx) = open(cx, committed_document(&old, &new, hunks()));
+    assert_eq!(view.read_with(cx, |v, _| v.painted().write_controls), 0);
+    assert!(view.read_with(cx, |v, _| !v.painted().rows.is_empty()));
+}
+
+#[gpui::test]
+fn an_uncommitted_diff_has_all_its_write_controls(cx: &mut TestAppContext) {
+    let (old, new) = two_hunks();
+    let (view, cx) = open(cx, document(&old, &new, hunks()));
+    for selector in ["diff-stage", "diff-discard"] {
+        assert!(cx.debug_bounds(selector).is_some(), "{selector} is missing");
+    }
+    assert!(view.read_with(cx, |v, _| v.painted().write_controls) > 0);
+}
+
+#[gpui::test]
+fn the_controls_follow_the_document_that_is_set(cx: &mut TestAppContext) {
+    let (old, new) = two_hunks();
+    let (view, cx) = open(cx, document(&old, &new, hunks()));
+    view.update(cx, |v, cx| {
+        v.set_document(committed_document(&old, &new, hunks()), cx)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("diff-stage").is_none());
+    assert_eq!(view.read_with(cx, |v, _| v.painted().write_controls), 0);
+}
