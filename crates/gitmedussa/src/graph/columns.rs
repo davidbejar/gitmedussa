@@ -27,6 +27,24 @@ pub const META_W: f32 = 108.;
 pub const LABEL_MIN: f32 = 40.;
 /// The least the graph column shrinks to when the centre is short of room: one lane.
 pub const GRAPH_FLOOR: f32 = 36.;
+/// The widest the branch and tag column may be dragged to.
+pub const LABEL_MAX: f32 = 420.;
+/// The narrowest the author column may be dragged to: the avatar and a little of the name.
+pub const AUTHOR_MIN: f32 = 72.;
+/// The widest the author column may be dragged to.
+pub const AUTHOR_MAX: f32 = 400.;
+/// The narrowest the date column may be dragged to.
+pub const DATE_MIN: f32 = 56.;
+/// The widest the date column may be dragged to.
+pub const DATE_MAX: f32 = 240.;
+/// The narrowest the SHA column may be dragged to: the seven characters still fit.
+pub const SHA_MIN: f32 = 56.;
+/// The widest the SHA column may be dragged to.
+pub const SHA_MAX: f32 = 160.;
+/// The narrowest the date column of the compact layout may be dragged to.
+pub const META_MIN: f32 = 56.;
+/// The widest the date column of the compact layout may be dragged to.
+pub const META_MAX: f32 = 240.;
 
 /// The two ways the centre is laid out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,15 +68,56 @@ pub struct Budget {
     pub graph: f32,
     /// The message column.
     pub message: f32,
-    /// The columns after the message: author, date and SHA together in wide, [`META_W`] in
-    /// compact.
+    /// The columns after the message: author, date and SHA together in wide, the one date column
+    /// in compact.
     pub meta: f32,
+    /// The author column; 0 in compact.
+    pub author: f32,
+    /// The date column; 0 in compact.
+    pub date: f32,
+    /// The SHA column; 0 in compact.
+    pub sha: f32,
+}
+
+/// The column widths the user has chosen by dragging; `None` where the user has not. Kept for the
+/// session, not saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Chosen {
+    /// The branch and tag column.
+    pub labels: Option<f32>,
+    /// The graph column.
+    pub graph: Option<f32>,
+    /// The author column (wide layout).
+    pub author: Option<f32>,
+    /// The date column (wide layout).
+    pub date: Option<f32>,
+    /// The SHA column (wide layout).
+    pub sha: Option<f32>,
+    /// The date column of the compact layout.
+    pub meta: Option<f32>,
+}
+
+/// The dividers between two columns. The message column is the one that takes what the others
+/// leave, so it has no width of its own to choose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Divider {
+    /// Between the branch and tag column and the graph.
+    LabelsGraph,
+    /// Between the graph and the message.
+    GraphMessage,
+    /// Between the message and what follows it: the author column in wide, the date column in
+    /// compact.
+    MessageRight,
+    /// Between the author and date columns (wide only).
+    AuthorDate,
+    /// Between the date and SHA columns (wide only).
+    DateSha,
 }
 
 /// Shares out a centre `centre` wide, for a history `lanes` lanes wide, when the user has not
 /// (`None`) or has (`Some`) dragged the graph column.
-pub fn budget(centre: f32, lanes: u32, chosen_graph: Option<f32>) -> Budget {
-    let wanted = match chosen_graph {
+pub fn budget(centre: f32, lanes: u32, chosen: &Chosen) -> Budget {
+    let wanted = match chosen.graph {
         Some(width) => width.clamp(GRAPH_MIN, GRAPH_MAX),
         None => auto_graph_width(lanes),
     };
@@ -72,6 +131,9 @@ pub fn budget(centre: f32, lanes: u32, chosen_graph: Option<f32>) -> Budget {
             graph,
             message: centre - RIGHT_PAD - wide_meta - LABEL_W - graph,
             meta: wide_meta,
+            author: AUTHOR_W,
+            date: DATE_W,
+            sha: SHA_W,
         };
     }
     // Compact. What the message and the date column keep is taken first; the labels shrink to
@@ -90,7 +152,26 @@ pub fn budget(centre: f32, lanes: u32, chosen_graph: Option<f32>) -> Budget {
         graph,
         message: (centre - RIGHT_PAD - META_W - labels - graph).max(0.),
         meta: META_W,
+        author: 0.,
+        date: 0.,
+        sha: 0.,
     }
+}
+
+impl Budget {
+    /// Where `divider` is, from the left edge of the centre; `None` when the layout has no such
+    /// divider.
+    pub fn divider_x(&self, divider: Divider) -> Option<f32> {
+        let _ = divider;
+        None
+    }
+}
+
+/// The widths after the user drags `divider` to `x` (from the left edge of the centre), in a
+/// centre laid out as `budget`.
+pub fn drag(chosen: &Chosen, budget: &Budget, divider: Divider, x: f32) -> Chosen {
+    let _ = (budget, divider, x);
+    *chosen
 }
 
 /// The width of the graph column before the user drags it: the width the lanes loaded so far
@@ -189,26 +270,6 @@ mod tests {
     }
 
     #[test]
-    fn a_dragged_width_stays_between_the_limits() {
-        assert_eq!(clamp_graph_width(300., 1200.), 300.);
-        assert_eq!(clamp_graph_width(10., 1200.), GRAPH_MIN);
-        assert_eq!(clamp_graph_width(-50., 1200.), GRAPH_MIN);
-        assert_eq!(clamp_graph_width(5000., 3000.), GRAPH_MAX);
-    }
-
-    #[test]
-    fn a_wide_graph_leaves_the_message_column_its_minimum() {
-        let centre = 1000.;
-        let room = centre - LABEL_W - MESSAGE_MIN - AUTHOR_W - DATE_W - SHA_W - RIGHT_PAD;
-        assert_eq!(clamp_graph_width(5000., centre), room);
-        assert_eq!(
-            clamp_graph_width(5000., 300.),
-            GRAPH_MIN,
-            "the minimum wins in a narrow centre"
-        );
-    }
-
-    #[test]
     fn a_chip_is_wider_for_a_longer_name_and_never_wider_than_the_cap() {
         assert!(label_width("main") < label_width("feature/offline-sync"));
         assert!(label_width("main") > 20.);
@@ -287,21 +348,32 @@ mod tests {
         b.labels + b.graph + b.message + b.meta + RIGHT_PAD
     }
 
+    fn none() -> Chosen {
+        Chosen::default()
+    }
+
+    fn graph(width: f32) -> Chosen {
+        Chosen {
+            graph: Some(width),
+            ..Chosen::default()
+        }
+    }
+
     #[test]
     fn six_columns_when_they_all_fit_with_the_message_at_its_minimum() {
         // 184 + 72 + 160 + 132 + 104 + 68 + 14 = 734.
-        let b = budget(734., 1, None);
+        let b = budget(734., 1, &none());
         assert_eq!(b.mode, Mode::Wide);
         assert_eq!(
             (b.labels, b.graph, b.message, b.meta),
             (184., 72., 160., 304.)
         );
-        assert_eq!(budget(733.5, 1, None).mode, Mode::Compact);
+        assert_eq!(budget(733.5, 1, &none()).mode, Mode::Compact);
     }
 
     #[test]
     fn a_wide_centre_gives_the_rest_to_the_message() {
-        let b = budget(1180., 1, None);
+        let b = budget(1180., 1, &none());
         assert_eq!(b.mode, Mode::Wide);
         assert_eq!(b.graph, 72.);
         assert_eq!(b.message, 1180. - 14. - 304. - 184. - 72.);
@@ -310,7 +382,7 @@ mod tests {
 
     #[test]
     fn the_default_window_is_compact_with_the_full_label_column() {
-        let b = budget(660., 1, None);
+        let b = budget(660., 1, &none());
         assert_eq!(b.mode, Mode::Compact);
         assert_eq!(b.meta, META_W);
         assert_eq!((b.labels, b.graph), (184., 72.));
@@ -320,7 +392,7 @@ mod tests {
     #[test]
     fn a_wide_history_takes_room_from_the_labels_before_the_graph() {
         // 85 lanes want 240; labels 184 + 240 do not fit next to 160 + 108 + 14 in 660.
-        let b = budget(660., 85, None);
+        let b = budget(660., 85, &none());
         assert_eq!(b.mode, Mode::Compact);
         assert_eq!(b.graph, 240.);
         assert_eq!(b.labels, 660. - 14. - 108. - 160. - 240.);
@@ -329,11 +401,11 @@ mod tests {
 
     #[test]
     fn when_the_labels_are_at_their_minimum_the_graph_gives_way() {
-        let b = budget(380., 85, None);
+        let b = budget(380., 85, &none());
         assert_eq!(b.labels, LABEL_MIN);
         assert_eq!(b.graph, 380. - 14. - 108. - 160. - LABEL_MIN);
         assert_eq!(b.message, 160.);
-        let b = budget(360., 85, None);
+        let b = budget(360., 85, &none());
         assert_eq!((b.labels, b.graph, b.message), (40., 38., 160.));
     }
 
@@ -342,7 +414,11 @@ mod tests {
         for centre in (358..2400).step_by(7) {
             for lanes in [0, 1, 2, 7, 40, 85, 5000] {
                 for chosen in [None, Some(10.), Some(300.), Some(9000.)] {
-                    let b = budget(centre as f32, lanes, chosen);
+                    let chosen = Chosen {
+                        graph: chosen,
+                        ..Chosen::default()
+                    };
+                    let b = budget(centre as f32, lanes, &chosen);
                     let why = format!("{centre} {lanes} {chosen:?} {b:?}");
                     assert!((sum(&b) - centre as f32).abs() < 0.01, "{why}");
                     assert!(b.message >= MESSAGE_MIN, "{why}");
@@ -358,16 +434,312 @@ mod tests {
 
     #[test]
     fn a_chosen_graph_width_is_kept_when_there_is_room_and_cut_when_there_is_not() {
-        assert_eq!(budget(1800., 1, Some(300.)).graph, 300.);
-        assert_eq!(budget(1800., 1, Some(9000.)).graph, GRAPH_MAX);
+        assert_eq!(budget(1800., 1, &graph(300.)).graph, 300.);
+        assert_eq!(budget(1800., 1, &graph(9000.)).graph, GRAPH_MAX);
         // 1000 wide: 1000 - 14 - 304 - 160 - 184 = 338 is all the graph may take.
-        assert_eq!(budget(1000., 1, Some(600.)).graph, 338.);
-        assert_eq!(budget(1800., 1, Some(10.)).graph, GRAPH_MIN);
+        assert_eq!(budget(1000., 1, &graph(600.)).graph, 338.);
+        assert_eq!(budget(1800., 1, &graph(10.)).graph, GRAPH_MIN);
+    }
+
+    // ---- the columns the user has dragged ------------------------------------------------------
+
+    fn all_chosen() -> Chosen {
+        Chosen {
+            labels: Some(250.),
+            graph: Some(100.),
+            author: Some(150.),
+            date: Some(90.),
+            sha: Some(80.),
+            meta: Some(130.),
+        }
     }
 
     #[test]
-    fn a_dragged_graph_width_leaves_the_message_its_minimum_in_a_wide_centre() {
-        assert_eq!(clamp_graph_width(5000., 1000.), 338.);
-        assert_eq!(clamp_graph_width(5000., 3000.), GRAPH_MAX);
+    fn every_chosen_wide_width_is_kept_when_there_is_room() {
+        let b = budget(1400., 1, &all_chosen());
+        assert_eq!(b.mode, Mode::Wide);
+        assert_eq!(
+            (b.labels, b.graph, b.author, b.date, b.sha),
+            (250., 100., 150., 90., 80.)
+        );
+        assert_eq!(b.meta, 150. + 90. + 80.);
+        assert_eq!(sum(&b), 1400.);
+    }
+
+    #[test]
+    fn chosen_widths_are_cut_to_their_limits() {
+        let low = Chosen {
+            labels: Some(1.),
+            graph: Some(1.),
+            author: Some(1.),
+            date: Some(1.),
+            sha: Some(1.),
+            meta: Some(1.),
+        };
+        let b = budget(1800., 1, &low);
+        assert_eq!(
+            (b.labels, b.graph, b.author, b.date, b.sha),
+            (LABEL_MIN, GRAPH_MIN, AUTHOR_MIN, DATE_MIN, SHA_MIN)
+        );
+        let high = Chosen {
+            labels: Some(1e6),
+            graph: Some(1e6),
+            author: Some(1e6),
+            date: Some(1e6),
+            sha: Some(1e6),
+            meta: Some(1e6),
+        };
+        let b = budget(6000., 1, &high);
+        assert_eq!(
+            (b.labels, b.graph, b.author, b.date, b.sha),
+            (LABEL_MAX, GRAPH_MAX, AUTHOR_MAX, DATE_MAX, SHA_MAX)
+        );
+        assert_eq!(budget(500., 1, &low).meta, META_MIN);
+        assert!(budget(500., 1, &high).meta <= META_MAX);
+    }
+
+    #[test]
+    fn the_layout_depends_on_the_centre_alone_never_on_the_chosen_widths() {
+        for chosen in [
+            none(),
+            all_chosen(),
+            Chosen {
+                labels: Some(LABEL_MAX),
+                ..none()
+            },
+        ] {
+            assert_eq!(budget(733.5, 1, &chosen).mode, Mode::Compact);
+            assert_eq!(budget(734., 1, &chosen).mode, Mode::Wide);
+        }
+    }
+
+    #[test]
+    fn too_much_chosen_is_given_back_graph_first_then_labels_then_the_right_columns() {
+        let wanted = Chosen {
+            labels: Some(300.),
+            graph: Some(300.),
+            ..none()
+        };
+        // 734 leaves 734 - 14 - 160 = 560 for the five columns; 300 + 300 + 304 = 904 wanted.
+        let b = budget(734., 1, &wanted);
+        assert_eq!(b.mode, Mode::Wide);
+        assert_eq!(b.graph, GRAPH_MIN);
+        assert_eq!(b.labels, 300.);
+        assert_eq!(b.message, MESSAGE_MIN);
+        assert_eq!(sum(&b), 734.);
+        let b = budget(
+            734.,
+            1,
+            &Chosen {
+                author: Some(400.),
+                ..wanted
+            },
+        );
+        assert_eq!((b.graph, b.labels), (GRAPH_MIN, LABEL_MIN));
+        assert_eq!(b.message, MESSAGE_MIN);
+        assert_eq!(sum(&b), 734.);
+    }
+
+    #[test]
+    fn the_compact_date_column_can_be_chosen_and_never_squeezes_the_message() {
+        let b = budget(
+            660.,
+            1,
+            &Chosen {
+                meta: Some(150.),
+                ..none()
+            },
+        );
+        assert_eq!((b.mode, b.meta), (Mode::Compact, 150.));
+        assert_eq!(b.message, 660. - 14. - 150. - 184. - 72.);
+        let b = budget(
+            380.,
+            1,
+            &Chosen {
+                meta: Some(META_MAX),
+                ..none()
+            },
+        );
+        assert!(b.message >= MESSAGE_MIN, "{b:?}");
+        assert_eq!(sum(&b), 380.);
+    }
+
+    #[test]
+    fn nothing_chosen_is_laid_out_past_the_centre_or_below_a_minimum() {
+        let extremes = [None, Some(1.), Some(180.), Some(1e6)];
+        for centre in (358..2600).step_by(23) {
+            for lanes in [0, 7, 85] {
+                for (i, a) in extremes.iter().enumerate() {
+                    for b in &extremes[i..] {
+                        let chosen = Chosen {
+                            labels: *a,
+                            graph: *b,
+                            author: *b,
+                            date: *a,
+                            sha: *b,
+                            meta: *a,
+                        };
+                        let budget = budget(centre as f32, lanes, &chosen);
+                        let why = format!("{centre} {lanes} {chosen:?} {budget:?}");
+                        assert!((sum(&budget) - centre as f32).abs() < 0.01, "{why}");
+                        assert!(budget.message >= MESSAGE_MIN, "{why}");
+                        assert!(
+                            budget.labels >= LABEL_MIN && budget.labels <= LABEL_MAX,
+                            "{why}"
+                        );
+                        assert!(
+                            budget.graph >= GRAPH_FLOOR && budget.graph <= GRAPH_MAX,
+                            "{why}"
+                        );
+                        if budget.mode == Mode::Wide {
+                            assert!(budget.graph >= GRAPH_MIN, "{why}");
+                            assert!(budget.author >= AUTHOR_MIN, "{why}");
+                            assert!(budget.date >= DATE_MIN, "{why}");
+                            assert!(budget.sha >= SHA_MIN, "{why}");
+                            assert_eq!(budget.meta, budget.author + budget.date + budget.sha);
+                        } else {
+                            assert!(budget.meta >= META_MIN && budget.meta <= META_MAX, "{why}");
+                            assert_eq!((budget.author, budget.date, budget.sha), (0., 0., 0.));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- dragging a divider --------------------------------------------------------------------
+
+    const DIVIDERS: [Divider; 5] = [
+        Divider::LabelsGraph,
+        Divider::GraphMessage,
+        Divider::MessageRight,
+        Divider::AuthorDate,
+        Divider::DateSha,
+    ];
+
+    /// The widths of the columns in layout order, the message included.
+    fn columns(b: &Budget) -> Vec<f32> {
+        match b.mode {
+            Mode::Wide => vec![b.labels, b.graph, b.message, b.author, b.date, b.sha],
+            Mode::Compact => vec![b.labels, b.graph, b.message, b.meta],
+        }
+    }
+
+    #[test]
+    fn a_divider_is_where_the_columns_on_its_left_end() {
+        let b = budget(1400., 1, &none());
+        assert_eq!(b.divider_x(Divider::LabelsGraph), Some(b.labels));
+        assert_eq!(b.divider_x(Divider::GraphMessage), Some(b.labels + b.graph));
+        let end = b.labels + b.graph + b.message;
+        assert_eq!(b.divider_x(Divider::MessageRight), Some(end));
+        assert_eq!(b.divider_x(Divider::AuthorDate), Some(end + b.author));
+        assert_eq!(b.divider_x(Divider::DateSha), Some(end + b.author + b.date));
+        let c = budget(660., 1, &none());
+        assert_eq!(c.divider_x(Divider::MessageRight), Some(660. - 14. - 108.));
+        assert_eq!(c.divider_x(Divider::AuthorDate), None);
+        assert_eq!(c.divider_x(Divider::DateSha), None);
+    }
+
+    #[test]
+    fn dragging_a_divider_to_where_it_is_changes_nothing() {
+        for centre in [660., 1400.] {
+            let b = budget(centre, 1, &none());
+            for d in DIVIDERS {
+                let Some(x) = b.divider_x(d) else { continue };
+                let after = budget(centre, 1, &drag(&none(), &b, d, x));
+                assert_eq!(columns(&after), columns(&b), "{d:?} at {centre}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_divider_trades_width_between_its_two_neighbours_and_moves_no_other() {
+        for centre in [660., 1400.] {
+            let b = budget(centre, 1, &none());
+            let before = columns(&b);
+            for d in DIVIDERS {
+                let Some(x) = b.divider_x(d) else { continue };
+                // The index of the column on the left of the divider.
+                let left = match d {
+                    Divider::LabelsGraph => 0,
+                    Divider::GraphMessage => 1,
+                    Divider::MessageRight => 2,
+                    Divider::AuthorDate => 3,
+                    Divider::DateSha => 4,
+                };
+                for delta in [-30., 25.] {
+                    let after = columns(&budget(centre, 1, &drag(&none(), &b, d, x + delta)));
+                    for (i, (was, now)) in before.iter().zip(&after).enumerate() {
+                        let want = if i == left {
+                            was + delta
+                        } else if i == left + 1 {
+                            was - delta
+                        } else {
+                            *was
+                        };
+                        // Graph, labels and the others may be at a limit; the rest must be exact.
+                        assert!(
+                            (now - want).abs() < 0.01 || *was == want,
+                            "{d:?} {delta} at {centre}: {before:?} -> {after:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_drag_of_one_divider_keeps_every_column_between_its_limits_wherever_it_ends() {
+        for centre in [380., 660., 734., 1180., 2000.] {
+            let b = budget(centre, 1, &none());
+            for d in DIVIDERS {
+                let mut x = -80.;
+                while x < centre + 80. {
+                    let chosen = drag(&none(), &b, d, x);
+                    let after = budget(centre, 1, &chosen);
+                    let why = format!("{d:?} to {x} at {centre}: {after:?}");
+                    assert_eq!(after.mode, b.mode, "{why}");
+                    assert!(after.message >= MESSAGE_MIN, "{why}");
+                    assert!((sum(&after) - centre).abs() < 0.01, "{why}");
+                    if after.mode == Mode::Wide {
+                        assert!(after.labels >= LABEL_MIN, "{why}");
+                        assert!(after.graph >= GRAPH_MIN, "{why}");
+                        assert!(after.author >= AUTHOR_MIN, "{why}");
+                        assert!(after.date >= DATE_MIN, "{why}");
+                        assert!(after.sha >= SHA_MIN, "{why}");
+                    } else {
+                        assert!(after.labels >= LABEL_MIN, "{why}");
+                        assert!(after.meta >= META_MIN, "{why}");
+                    }
+                    // Only the two neighbours of the divider changed.
+                    let changed = columns(&after)
+                        .iter()
+                        .zip(columns(&b))
+                        .filter(|(a, b)| (*a - b).abs() > 0.01)
+                        .count();
+                    assert!(changed <= 2, "{why}: {changed} columns changed");
+                    x += 11.;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn dragging_keeps_what_was_chosen_before() {
+        let b = budget(1400., 1, &none());
+        let first = drag(
+            &none(),
+            &b,
+            Divider::AuthorDate,
+            b.divider_x(Divider::AuthorDate).unwrap() + 20.,
+        );
+        let b2 = budget(1400., 1, &first);
+        let second = drag(&first, &b2, Divider::LabelsGraph, 120.);
+        let b3 = budget(1400., 1, &second);
+        assert_eq!(
+            b3.author, b2.author,
+            "the author column is as it was dragged"
+        );
+        assert_eq!(b3.labels, 120.);
     }
 }

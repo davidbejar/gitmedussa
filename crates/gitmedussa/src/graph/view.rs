@@ -7,8 +7,8 @@
 //! commits.
 
 use super::columns::{
-    budget, clamp_graph_width, fit_labels, Budget, Mode, AUTHOR_W, DATE_W, LABEL_W, META_W, MORE_W,
-    RIGHT_PAD, SHA_W,
+    budget, clamp_graph_width, fit_labels, Budget, Chosen, Mode, AUTHOR_W, DATE_W, LABEL_W, META_W,
+    MORE_W, RIGHT_PAD, SHA_W,
 };
 use super::geometry::{lane_center, node_square, Item, ListMap, NODE, ROW_H};
 use super::paint;
@@ -93,8 +93,8 @@ pub struct GraphView {
     scroll: UniformListScrollHandle,
     scrollbar: Rc<ScrollbarState>,
     texts: TextCache,
-    /// The graph column width the user chose by dragging; `None` until then.
-    graph_width: Option<f32>,
+    /// The column widths the user chose by dragging.
+    chosen: Chosen,
     /// How the centre's width is shared out, worked out at the start of every frame.
     budget: Budget,
     /// The width of the view as the last frame measured it; 0 until the first frame has.
@@ -126,8 +126,8 @@ impl GraphView {
             scroll: UniformListScrollHandle::new(),
             scrollbar: Rc::default(),
             texts: TextCache::default(),
-            graph_width: None,
-            budget: budget(0., 0, None),
+            chosen: Chosen::default(),
+            budget: budget(0., 0, &Chosen::default()),
             measured_width: Rc::default(),
             painted: Rc::default(),
             focus: cx.focus_handle(),
@@ -410,7 +410,7 @@ impl GraphView {
             guess
         };
         let lanes = self.session.as_ref().map_or(0, |s| s.max_width());
-        self.budget = budget(centre, lanes, self.graph_width);
+        self.budget = budget(centre, lanes, &self.chosen);
     }
 
     /// Makes `selection` the selected row and takes the keyboard.
@@ -476,8 +476,8 @@ impl GraphView {
     ) {
         let wanted = f32::from(pointer_x - view.left()) - LABEL_W;
         let width = clamp_graph_width(wanted, f32::from(view.size.width));
-        if self.graph_width != Some(width) {
-            self.graph_width = Some(width);
+        if self.chosen.graph != Some(width) {
+            self.chosen.graph = Some(width);
             cx.notify();
         }
     }
