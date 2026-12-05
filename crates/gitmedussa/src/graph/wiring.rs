@@ -8,6 +8,7 @@ use crate::main_window::{main_window_options, MainView, OpenRequested, StartStat
 use crate::shell::commit_details::{
     CommitDetailsPanel, FileSelected, PanelPressed, ParentSelected,
 };
+use crate::shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
 use futures::channel::mpsc::UnboundedSender;
 use futures::StreamExt;
 use gitmedussa_core::{
@@ -469,7 +470,11 @@ fn sync(main: &mut MainView, graph: &Entity<GraphView>, cx: &mut Context<MainVie
     };
     main.set_branch(head.as_deref(), cx);
     main.set_commits_loaded(count, cx);
-    main.set_commit_graph_hint_visible(missing, cx);
+    // The count only grows, so once the threshold is passed the hint stays: no flicker.
+    main.set_commit_graph_hint_visible(
+        missing && count >= COMMIT_GRAPH_HINT_MIN_COMMITS as usize,
+        cx,
+    );
     match status {
         LoadStatus::Finished { .. } => main.set_load_finished(true, cx),
         LoadStatus::Failed(error) if main.error() != Some(&error) => main.show_error(error, cx),

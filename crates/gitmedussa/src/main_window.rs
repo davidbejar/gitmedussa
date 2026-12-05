@@ -358,7 +358,8 @@ impl MainView {
         }
     }
 
-    /// Shows or hides the commit-graph hint. The user can close it too; after that it stays hidden
+    /// Shows or hides the commit-graph hint (the caller decides: no commit-graph file and a large
+    /// history). The user can close it too; after that it stays hidden
     /// (a later `true` does nothing) until another repository is opened.
     pub fn set_commit_graph_hint_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
         let visible = visible && !self.hint_dismissed;

@@ -39,6 +39,7 @@ pub use shell::commit_details::{
     text::{counts_text, files_heading, CountsText, HeaderText},
     CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected, PanelPressed, ParentSelected,
 };
+pub use shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
 
 /// Runs the application for the command line `args` (without the program name) and returns the
 /// process exit code. `t0` is taken by `main` as its first statement: the bench modes time from it.

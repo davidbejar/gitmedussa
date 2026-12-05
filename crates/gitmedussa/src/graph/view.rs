@@ -228,8 +228,8 @@ impl GraphView {
         self.session.as_ref().map_or(&LOADING, |s| s.status())
     }
 
-    /// True when the repository has no commit-graph file (the first rows come late and the
-    /// window shows its hint).
+    /// True when the repository has no commit-graph file (the first rows come late). The window
+    /// shows its hint only when the history is also large (`COMMIT_GRAPH_HINT_MIN_COMMITS`).
     pub fn commit_graph_missing(&self) -> bool {
         self.session
             .as_ref()
