@@ -15,7 +15,8 @@
 #   --dataset-dir DIR  Where the synthetic-100k dataset is kept (default: a cache folder outside the
 #                      repository, `tools/bench/prepare-dataset.sh --print-default-dir`). It is made
 #                      once (about 11 s, 45 MB) and reused while its head is the known one.
-#   --no-dataset       Do not prepare the dataset (the runs use none).
+#   --no-dataset       Do not prepare the datasets (the runs use none; the diff run needs the diff dataset
+#                      and is left out too).
 #   --prepare-dataset-only
 #                      Prepare the dataset and exit; nothing is measured, no conditions are checked.
 #   --out-root DIR     Where results go (default docs/benchmarks in this repository).
@@ -68,7 +69,7 @@ while [ $# -gt 0 ]; do
     --dataset-dir) [ $# -ge 2 ] || { echo "--dataset-dir needs a value" >&2; exit 2; }; DATASET_DIR="$2"; shift ;;
     --no-dataset) NO_DATASET=1 ;;
     --prepare-dataset-only) PREPARE_ONLY=1 ;;
-    -h|--help) sed -n '2,44p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,50p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac
   shift
@@ -125,8 +126,26 @@ prepare_dataset() {
   HAVE_DATASET=1
   echo "  dataset         : $DATASET_NAME, $DS_COMMITS commits, head ${DS_HEAD:0:10}, commit-graph $DS_GRAPH, in ${DATASET_DIR/#"$HOME"/\~}"
 }
+# The diff dataset: the same history with the generator's diff fixtures on top, in its own folder
+# (next to the plain dataset when --dataset-dir was given). Only the diff scenario uses it.
+DIFF_NAME=synthetic-100k-diff
+DIFF_ARGS=""; HAVE_DIFF=0
+DD_DIR=""; DD_COMMITS=""; DD_HEAD=""
+prepare_diff_dataset() {
+  local out want
+  if [ -n "$DATASET_DIR" ]; then want="$DATASET_DIR-diff"; else want=$("$HERE/prepare-dataset.sh" --diff-fixtures --print-default-dir); fi
+  case "$want" in *[[:space:]\|]*) die "the diff dataset folder must not hold spaces or |: $want (use --dataset-dir)" ;; esac
+  out=$("$HERE/prepare-dataset.sh" --diff-fixtures --dir "$want") || die "the diff dataset could not be prepared (see above)"
+  dd_get() { printf '%s\n' "$out" | sed -n "s/^$1=//p" | head -1; }
+  DD_DIR=$(dd_get dataset_dir); DD_COMMITS=$(dd_get dataset_commits); DD_HEAD=$(dd_get dataset_head)
+  [ -n "$DD_DIR" ] && [ -n "$DD_HEAD" ] || die "prepare-dataset.sh gave no diff dataset"
+  DIFF_ARGS="--repo $DD_DIR --dataset $DIFF_NAME"
+  HAVE_DIFF=1
+  echo "  diff dataset    : $DIFF_NAME, $DD_COMMITS commits, head ${DD_HEAD:0:10}, in ${DD_DIR/#"$HOME"/\~}"
+}
 if [ $PREPARE_ONLY -eq 1 ]; then
   prepare_dataset
+  prepare_diff_dataset
   exit 0
 fi
 
@@ -240,6 +259,7 @@ fi
 # The repository scenarios run only when there is a dataset: the product refuses one without a
 # repository, and the gates need the dataset's name in the results.
 HAVE_DATASET=0
+DIFF_RUNS=1
 plan_main() {
   echo "startup|startup||$STARTUPS|3|"
   echo "idle|idle|--seconds $IDLE_SECONDS|$IDLES|$((IDLE_SECONDS + 4))|idle:$IDLE_SAMPLE"
@@ -253,6 +273,12 @@ plan_main() {
     echo "first-rows|first-rows|$DATASET_ARGS|$FIRST_ROWS_RUNS|8|"
     echo "idle-repo|idle|--seconds $IDLE_SECONDS $DATASET_ARGS|$IDLE_REPO_RUNS|$((IDLE_SECONDS + 4))|idle:$IDLE_SAMPLE"
     echo "scroll|scroll|--seconds $SCROLL_SECONDS $DATASET_ARGS|$SCROLL_RUNS|$((SCROLL_SECONDS + 10))|growth_start:$GROWTH_START,growth_end:$GROWTH_END"
+  fi
+  if [ $HAVE_DIFF -eq 1 ]; then
+    # Recorded, not gated: the product's diff scenario (5 timed repetitions after 1 discarded, and 5 memory
+    # cycles, read by the product itself). Its own total limit is 240 s, under this nominal time plus the
+    # killer's 60 s (a run takes about 30 s). Planned under `diff_plan` in machine.json, not `plan`.
+    echo "diff|diff|$DIFF_ARGS|$DIFF_RUNS|200|"
   fi
 }
 PAUSE=3
@@ -303,6 +329,7 @@ echo "  built: $VERSION_LINE"
 if [ $NO_DATASET -eq 0 ]; then
   echo "Preparing the dataset"
   prepare_dataset
+  prepare_diff_dataset
 else
   echo "No dataset (--no-dataset): the runs use none."
 fi
@@ -338,7 +365,8 @@ write_machine() {  # $1 = start | end
   FIRST_ROWS_RUNS="$FIRST_ROWS_RUNS" IDLE_REPO_RUNS="$IDLE_REPO_RUNS" SCROLL_RUNS="$SCROLL_RUNS" \
   SCROLL_SECONDS="$SCROLL_SECONDS" GROWTH_START="$GROWTH_START" GROWTH_END="$GROWTH_END" HAVE_DATASET="$HAVE_DATASET" \
   BIN="$BIN" VERSION_LINE="$VERSION_LINE" REPO="$REPO" DS_NAME="$([ -n "$DS_HEAD" ] && echo "$DATASET_NAME")" \
-  DS_COMMITS="$DS_COMMITS" DS_HEAD="$DS_HEAD" DS_GRAPH="$DS_GRAPH" "$PY" - <<'PYEOF'
+  DS_COMMITS="$DS_COMMITS" DS_HEAD="$DS_HEAD" DS_GRAPH="$DS_GRAPH" \
+  HAVE_DIFF="$HAVE_DIFF" DIFF_RUNS="$DIFF_RUNS" DIFF_NAME="$DIFF_NAME" DD_COMMITS="$DD_COMMITS" DD_HEAD="$DD_HEAD" "$PY" - <<'PYEOF'
 import datetime, json, os, re, subprocess
 
 def sh(*cmd):
@@ -411,6 +439,8 @@ else:
         "idle_sample_s": int(os.environ["IDLE_SAMPLE"]),
         "idle_seconds": int(os.environ["IDLE_SECONDS"]),
         "plan": plan,
+        # The diff run is recorded, never gated: planned apart from `plan`, which the gates count.
+        "diff_plan": {"diff": int(os.environ["DIFF_RUNS"])} if os.environ["HAVE_DIFF"] == "1" else None,
         "scroll_seconds": int(os.environ["SCROLL_SECONDS"]) if os.environ["HAVE_DATASET"] == "1" else None,
         "growth_sample_s": [int(os.environ["GROWTH_START"]), int(os.environ["GROWTH_END"])] if os.environ["HAVE_DATASET"] == "1" else None,
         # The dataset that was prepared, by name, size and head: never its folder.
@@ -420,6 +450,12 @@ else:
             "head": os.environ["DS_HEAD"],
             "commit_graph": os.environ["DS_GRAPH"] == "true",
         } if os.environ.get("DS_NAME") else None,
+        "diff_dataset": {
+            "name": os.environ["DIFF_NAME"],
+            "commits": int(os.environ["DD_COMMITS"]),
+            "head": os.environ["DD_HEAD"],
+            "commit_graph": True,
+        } if os.environ["HAVE_DIFF"] == "1" else None,
     })
 with open(path, "w") as f:
     json.dump(scrub(m), f, indent=2)

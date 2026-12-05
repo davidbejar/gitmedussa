@@ -60,10 +60,10 @@ fn run_scroll(run: Run, window: WindowHandle<MainView>, cx: &mut App) {
 /// Why a run ends without a figure: the status and message written to the result, and the exit
 /// code. The messages are fixed text: never the Git error, which can hold the folder.
 #[derive(Debug, Clone, Copy)]
-struct Failure {
-    status: &'static str,
-    error: &'static str,
-    code: i32,
+pub(super) struct Failure {
+    pub(super) status: &'static str,
+    pub(super) error: &'static str,
+    pub(super) code: i32,
 }
 
 const NOT_OPEN: Failure = Failure {
@@ -88,7 +88,7 @@ const NO_COMMITS: Failure = Failure {
 };
 
 /// Writes the non-ok result and ends the process with the failure's code.
-fn fail(run: &Run, exit: &Exit, failure: Failure) {
+pub(super) fn fail(run: &Run, exit: &Exit, failure: Failure) {
     let report = run
         .report(failure.status, None)
         .with("error", failure.error);
@@ -165,7 +165,7 @@ fn load_state(graph: &GraphView) -> LoadState {
 }
 
 /// The graph view of the window, when the window shows the repository of the run.
-fn open_graph(
+pub(super) fn open_graph(
     run: &Run,
     window: WindowHandle<MainView>,
     cx: &App,
@@ -189,9 +189,9 @@ fn shows_graph(window: WindowHandle<MainView>, cx: &App) -> bool {
 
 /// Everything the scenarios know when the repository is open, its first rows have been presented
 /// and its load has finished.
-struct Ready {
-    run: Run,
-    window: WindowHandle<MainView>,
+pub(super) struct Ready {
+    pub(super) run: Run,
+    pub(super) window: WindowHandle<MainView>,
     first_frame: FirstFrame,
     /// Milliseconds from the first statement of `main` to the end of the frame with the first rows.
     first_rows_ms: f64,
@@ -212,7 +212,7 @@ struct Progress {
     then: Option<Then>,
 }
 
-fn gateway(
+pub(super) fn gateway(
     run: Run,
     window: WindowHandle<MainView>,
     cx: &mut App,
@@ -372,7 +372,7 @@ fn try_ready(
 }
 
 /// The fields every repository result has, before the scenario adds its own.
-fn ready_report(ready: &Ready) -> Report {
+pub(super) fn ready_report(ready: &Ready) -> Report {
     ready
         .run
         .report("ok", Some(&ready.first_frame))
@@ -387,7 +387,7 @@ fn ready_report(ready: &Ready) -> Report {
 /// Checks the window and the load once more and writes the `ok` result with the commit count and
 /// the window's size, scale and activity, then ends the run. A check that fails ends it with a
 /// failure instead.
-fn finish_ok(ready: &Ready, report: Report, exit: &Exit, cx: &mut App) {
+pub(super) fn finish_ok(ready: &Ready, report: Report, exit: &Exit, cx: &mut App) {
     let run = &ready.run;
     let graph = match open_graph(run, ready.window, cx) {
         Ok(graph) => graph,

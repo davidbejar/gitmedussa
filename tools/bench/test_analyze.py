@@ -1135,6 +1135,217 @@ class Index(unittest.TestCase):
             self.assertEqual(f.read(), once)
 
 
+DIFF_DATASET = "synthetic-100k-diff"
+DIFF_COMMITS = 100002
+
+
+def diff_result(**over):
+    """What the product's `diff` scenario writes (crates/gitmedussa/src/bench/diff.rs)."""
+    result = {
+        "schema_version": 1,
+        "scenario": "diff",
+        "product_version": "0.0.0",
+        "status": "ok",
+        "dataset": DIFF_DATASET,
+        "commits": DIFF_COMMITS,
+        "first_frame_ms": 120.0,
+        "since_launch_ms": 130.0,
+        "first_rows_since_launch_ms": 250.0,
+        "window_width": 1280.0,
+        "window_height": 800.0,
+        "window_active": True,
+        "window_problem": None,
+        "diff_reps": 5,
+        "diff_warmups": 1,
+        "diff_cycles": 3,
+        "settle_ms": 2000,
+        "fixture_files": 3,
+        "plain_files": 4,
+        "list_ms": [30.0, 20.0, 25.0, 22.0, 90.0],
+        "counts_ms": [60.0, 50.0, 55.0, 52.0, 120.0],
+        "cached_list_ms": [1.0, 1.5, 1.2, 1.1, 1.3],
+        "cached_counts_ms": [2.0, 2.5, 2.2, 2.1, 2.3],
+        "plain_list_ms": [10.0, 11.0, 12.0, 13.0, 14.0],
+        "plain_counts_ms": [20.0, 21.0, 22.0, 23.0, 24.0],
+        "typical_first_lines_ms": [40.0, 41.0, 42.0, 43.0, 44.0],
+        "near_limit_first_lines_ms": [100.0, 110.0, 120.0, 130.0, 200.0],
+        "forced_toolarge_ms": [30.0, 31.0, 32.0, 33.0, 34.0],
+        "forced_first_lines_ms": [900.0, 910.0, 920.0, 930.0, 1500.0],
+        "typical_rows": 400,
+        "near_limit_rows": 20000,
+        "forced_rows": 400000,
+        "footprint_before_bytes": 80000000,
+        "footprint_open_bytes": [200000000, 210000000, 212000000],
+        "footprint_closed_bytes": [190000000, 190000000, 191000000],
+        "rss_before_bytes": 90000000,
+        "rss_open_bytes": [210000000, 220000000, 222000000],
+        "rss_closed_bytes": [200000000, 200000000, 201000000],
+        "git_before": 1,
+        "git_open": [3, 3, 3],
+        "git_closed": [1, 1, 1],
+    }
+    result.update(over)
+    return result
+
+
+class DiffMeasurements(unittest.TestCase):
+    """The diff scenario is recorded beside the gates and never changes them."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "repo-run")
+        self.folder = os.path.join(self.root, "iteration-2", "attempt-1-20261210T120000Z")
+        shutil.copytree(source, self.folder)
+        self.machine_path = os.path.join(self.folder, "machine.json")
+        with open(self.machine_path) as f:
+            machine = json.load(f)
+        machine["diff_dataset"] = {"name": DIFF_DATASET, "commits": DIFF_COMMITS, "head": "ce40372f", "commit_graph": True}
+        write_json(self.machine_path, machine)
+        self.without = analyze.analyze_folder(self.folder, self.root, write=False)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def add_diff(self, result=None, name="diff", **launch_over):
+        rel = "runs/%s-01.json" % name
+        write_json(os.path.join(self.folder, rel), result if result is not None else diff_result())
+        with open(os.path.join(self.folder, "launches.jsonl"), "a") as f:
+            f.write(json.dumps(launch_line(rel, name, 1, **launch_over)) + "\n")
+        return analyze.analyze_folder(self.folder, self.root, write=False)
+
+    def plan_diff(self, count=1):
+        with open(self.machine_path) as f:
+            machine = json.load(f)
+        machine["diff_plan"] = {"diff": count}
+        write_json(self.machine_path, machine)
+
+    GATE_SIDE = ("gates", "verdict", "official", "problems", "figures", "frame_timing", "comparison", "discarded", "dataset")
+
+    def assert_gates_untouched(self, summary):
+        for key in self.GATE_SIDE:
+            self.assertEqual(summary[key], self.without[key], key)
+
+    def test_a_run_without_a_diff_launch_says_the_diff_is_not_measured(self):
+        self.assertEqual(self.without["diff"]["status"], NOT_YET)
+        self.assertTrue(self.without["diff"]["reason"])
+        self.assertTrue(self.without["official"], self.without["problems"])
+
+    def test_the_gates_the_verdict_and_every_other_figure_are_the_same_with_a_diff_launch(self):
+        self.plan_diff()
+        summary = self.add_diff()
+        self.assertEqual(summary["diff"]["status"], "RECORDED")
+        self.assert_gates_untouched(summary)
+        self.assertEqual([g["status"] for g in summary["gates"]], ["PASS", "PASS", "PASS"])
+        self.assertTrue(summary["official"], summary["problems"])
+
+    def test_a_diff_launch_that_failed_or_was_discarded_changes_nothing_but_the_diff_section(self):
+        self.plan_diff()
+        for kwargs in (
+            {"result": diff_result(status="no-fixtures", error="x"), "exit_code": 6},
+            {"discarded": "exit code 6"},
+            {"result": diff_result(status="timeout"), "exit_code": 3},
+        ):
+            with self.subTest(kwargs=kwargs):
+                shutil.rmtree(self.folder)
+                shutil.copytree(os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "repo-run"), self.folder)
+                with open(self.machine_path) as f:
+                    machine = json.load(f)
+                machine["diff_dataset"] = {"name": DIFF_DATASET, "commits": DIFF_COMMITS, "head": "ce40372f", "commit_graph": True}
+                machine["diff_plan"] = {"diff": 1}
+                write_json(self.machine_path, machine)
+                summary = self.add_diff(**kwargs)
+                self.assertEqual(summary["diff"]["status"], NOT_YET)
+                self.assertIn("diff", summary["diff"]["reason"] + " diff")
+                self.assert_gates_untouched(summary)
+
+    def test_a_planned_diff_run_that_is_missing_is_not_a_problem_of_the_run(self):
+        self.plan_diff(3)
+        summary = analyze.analyze_folder(self.folder, self.root, write=False)
+        self.assertEqual(summary["problems"], self.without["problems"])
+        self.assertTrue(summary["official"])
+
+    def test_times_are_summarised_by_median_minimum_and_maximum(self):
+        summary = self.add_diff()
+        times = summary["diff"]["times"]
+        self.assertEqual(times["list_ms"], {"n": 5, "median": 25.0, "min": 20.0, "max": 90.0})
+        self.assertEqual(times["counts_ms"]["median"], 55.0)
+        self.assertEqual(times["near_limit_first_lines_ms"]["max"], 200.0)
+        self.assertEqual(times["forced_first_lines_ms"]["median"], 920.0)
+        self.assertEqual(times["forced_toolarge_ms"]["n"], 5)
+        self.assertEqual(times["plain_list_ms"]["median"], 12.0)
+        self.assertEqual(times["cached_list_ms"]["median"], 1.2)
+        self.assertEqual(times["cached_counts_ms"]["n"], 5)
+        self.assertEqual(summary["diff"]["rows"], {"typical": 400, "near_limit": 20000, "forced": 400000})
+
+    def test_memory_shows_each_cycle_and_whether_it_grows(self):
+        summary = self.add_diff()
+        memory = summary["diff"]["memory"]["footprint"]
+        self.assertEqual(memory["before"], 80000000)
+        self.assertEqual(memory["open"], [200000000, 210000000, 212000000])
+        self.assertEqual(memory["closed"], [190000000, 190000000, 191000000])
+        self.assertAlmostEqual(memory["open_growth_pct"], 6.0)
+        self.assertAlmostEqual(memory["closed_growth_pct"], 100.0 * 1000000 / 190000000)
+        self.assertAlmostEqual(memory["closed_vs_before_pct"], 100.0 * 111000000 / 80000000)
+        self.assertEqual(summary["diff"]["memory"]["rss"]["before"], 90000000)
+
+    def test_git_children_are_listed_before_open_and_closed(self):
+        git = self.add_diff()["diff"]["git"]
+        self.assertEqual((git["before"], git["open"], git["closed"]), (1, [3, 3, 3], [1, 1, 1]))
+
+    def test_memory_the_machine_could_not_read_is_left_out_not_zero(self):
+        summary = self.add_diff(diff_result(footprint_before_bytes=None, footprint_open_bytes=[None, None, None],
+                                            footprint_closed_bytes=[None, None, None], git_before=None,
+                                            git_open=[None, None, None], git_closed=[None, None, None]))
+        self.assertEqual(summary["diff"]["status"], "RECORDED")
+        footprint = summary["diff"]["memory"]["footprint"]
+        self.assertIsNone(footprint["before"])
+        self.assertIsNone(footprint["open_growth_pct"])
+        self.assertIsNone(summary["diff"]["git"]["before"])
+
+    def test_a_run_that_did_not_load_the_diff_dataset_is_not_measured(self):
+        for result in (diff_result(commits=100000), diff_result(dataset="synthetic-100k")):
+            with self.subTest(result=(result["dataset"], result["commits"])):
+                summary = self.add_diff(result, name="diff")
+                self.assertEqual(summary["diff"]["status"], NOT_YET)
+                self.assertIn("commits", summary["diff"]["reason"])
+                os.remove(os.path.join(self.folder, "runs", "diff-01.json"))
+                with open(os.path.join(self.folder, "launches.jsonl")) as f:
+                    kept = [l for l in f if '"diff"' not in l]
+                with open(os.path.join(self.folder, "launches.jsonl"), "w") as f:
+                    f.writelines(kept)
+
+    def test_the_markdown_has_its_own_section_that_says_recorded_not_gated(self):
+        summary = self.add_diff()
+        text = analyze.render_markdown(summary)
+        self.assertIn("## Diff measurements (recorded, not gated)", text)
+        before_section, section = text.split("## Diff measurements (recorded, not gated)")
+        self.assertNotIn("synthetic-100k-diff", before_section.split("## Recorded figures")[0])
+        self.assertIn("never gated", section)
+        for needle in ("Selection to the changed-file list", "from the worker's cache", "Forced", "Footprint", "git"):
+            self.assertIn(needle, section)
+        # Not in the repository table nor the comparison.
+        self.assertNotIn("diff@", text)
+        self.assertNotIn("diff", [g["id"] for g in summary["gates"]])
+        # The gate section is the same text as without the diff run.
+        gates_with = text.split("## Gates")[1].split("## Recorded figures")[0]
+        gates_without = analyze.render_markdown(self.without).split("## Gates")[1].split("## Recorded figures")[0]
+        self.assertEqual(gates_with, gates_without)
+
+    def test_the_markdown_without_a_diff_run_says_so_in_one_line(self):
+        text = analyze.render_markdown(self.without)
+        self.assertIn("## Diff measurements (recorded, not gated)", text)
+        self.assertIn("Not measured", text.split("## Diff measurements (recorded, not gated)")[1])
+
+    def test_the_summary_files_hold_no_home_path(self):
+        self.add_diff()
+        analyze.analyze_folder(self.folder, self.root, write=True)
+        home = os.path.expanduser("~")
+        for name in ("summary.json", "summary.md"):
+            with open(os.path.join(self.folder, name)) as f:
+                self.assertNotIn(home, f.read())
+
+
 class CommandLine(unittest.TestCase):
     def test_main_writes_the_summary_and_updates_the_index_unless_told_not_to(self):
         with tempfile.TemporaryDirectory() as root:

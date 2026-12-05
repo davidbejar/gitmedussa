@@ -2,7 +2,7 @@
 # Prepares the benchmark dataset: the synthetic 100,000-commit repository (docs/benchmarks/README.md).
 #
 #   tools/bench/prepare-dataset.sh [--dir DIR] [--name NAME] [--commits N] [--expect-head SHA]
-#                                  [--generator PATH] [--print-default-dir]
+#                                  [--generator PATH] [--diff-fixtures] [--print-default-dir]
 #
 #   --dir DIR          Where the dataset is kept (default: a cache folder outside the repository,
 #                      see --print-default-dir). It is reused when it is there and its head is right.
@@ -13,7 +13,11 @@
 #                      8542cb6c07617ff2992d57d6dcbdb2ea58f98612. Without --commits it is always checked.
 #   --generator PATH   A program called as `PATH <new-folder> [--commits N]` that writes the repository
 #                      (default: crates/gitmedussa-testrepo, built here with cargo, about 11 s to run).
-#   --print-default-dir  Print the default folder and exit.
+#   --diff-fixtures    The diff benchmark's dataset: the same 100,000 commits with two commits of large
+#                      files on top (the generator's --diff-fixtures). Its name is synthetic-100k-diff
+#                      by default, its folder is next to the plain dataset's, and its known head is
+#                      ce40372fb268ab1410f8afe2cd4542285325c1af. The plain dataset never has them.
+#   --print-default-dir  Print the default folder (of the diff dataset after --diff-fixtures) and exit.
 #
 # stdout: `key=value` lines (dataset_dir, dataset_name, dataset_commits, dataset_head,
 # dataset_commit_graph, dataset_reused). Everything else goes to stderr. dataset_dir is a path under
@@ -30,16 +34,19 @@ set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 KNOWN_HEAD=8542cb6c07617ff2992d57d6dcbdb2ea58f98612
+KNOWN_DIFF_HEAD=ce40372fb268ab1410f8afe2cd4542285325c1af
 
+FIXTURES=0
 default_dir() {
-  local base
+  local base name=synthetic-100k
+  [ $FIXTURES -eq 1 ] && name=synthetic-100k-diff
   if [ -n "${XDG_CACHE_HOME:-}" ]; then base=$XDG_CACHE_HOME
   elif [ "$(uname -s)" = Darwin ]; then base=$HOME/Library/Caches
   else base=$HOME/.cache; fi
-  echo "$base/gitmedussa/bench/synthetic-100k"
+  echo "$base/gitmedussa/bench/$name"
 }
 
-DIR=""; NAME=synthetic-100k; COMMITS=""; EXPECT=""; GENERATOR=""
+DIR=""; NAME=""; COMMITS=""; EXPECT=""; GENERATOR=""; PRINT_DIR=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dir) [ $# -ge 2 ] || { echo "--dir needs a value" >&2; exit 2; }; DIR=$2; shift ;;
@@ -47,15 +54,21 @@ while [ $# -gt 0 ]; do
     --commits) [ $# -ge 2 ] || { echo "--commits needs a value" >&2; exit 2; }; COMMITS=$2; shift ;;
     --expect-head) [ $# -ge 2 ] || { echo "--expect-head needs a value" >&2; exit 2; }; EXPECT=$2; shift ;;
     --generator) [ $# -ge 2 ] || { echo "--generator needs a value" >&2; exit 2; }; GENERATOR=$2; shift ;;
-    --print-default-dir) default_dir; exit 0 ;;
-    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+    --diff-fixtures) FIXTURES=1 ;;
+    --print-default-dir) PRINT_DIR=1 ;;
+    -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac
   shift
 done
+[ $PRINT_DIR -eq 1 ] && { default_dir; exit 0; }
+[ -n "$NAME" ] || { NAME=synthetic-100k; [ $FIXTURES -eq 1 ] && NAME=synthetic-100k-diff; }
 case "$COMMITS" in *[!0-9]*) echo "--commits must be a whole number" >&2; exit 2 ;; esac
 [ -n "$DIR" ] || DIR=$(default_dir)
-[ -n "$COMMITS" ] || [ -n "$EXPECT" ] || EXPECT=$KNOWN_HEAD
+if [ -z "$COMMITS" ] && [ -z "$EXPECT" ]; then
+  EXPECT=$KNOWN_HEAD
+  [ $FIXTURES -eq 1 ] && EXPECT=$KNOWN_DIFF_HEAD
+fi
 
 fail() { echo "STOP: $*" >&2; exit 1; }
 
@@ -117,11 +130,10 @@ discard() { [ -n "$NEW" ] && [ -d "$NEW" ] && rm -rf "$NEW"; }  # only the folde
 trap discard EXIT
 
 echo "Generating the dataset (a few seconds to a minute) into a fresh folder next to $DIR" >&2
-if [ -n "$COMMITS" ]; then
-  "$GENERATOR" "$NEW" --commits "$COMMITS" >&2 || fail "the generator failed"
-else
-  "$GENERATOR" "$NEW" >&2 || fail "the generator failed"
-fi
+GEN_ARGS=()
+[ -n "$COMMITS" ] && GEN_ARGS+=(--commits "$COMMITS")
+[ $FIXTURES -eq 1 ] && GEN_ARGS+=(--diff-fixtures)
+"$GENERATOR" "$NEW" ${GEN_ARGS[@]+"${GEN_ARGS[@]}"} >&2 || fail "the generator failed"
 check_head "$NEW" || fail "the generated dataset has head $(git -C "$NEW" rev-parse HEAD 2>/dev/null), not the expected head ${EXPECT}: the generator or its seed changed. The dataset was not kept."
 has_commit_graph "$NEW" || fail "the generated dataset has no commit-graph file. The dataset was not kept."
 mv "$NEW" "$DIR" || fail "cannot move the dataset into $DIR"
