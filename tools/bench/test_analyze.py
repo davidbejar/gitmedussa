@@ -1322,7 +1322,7 @@ class DiffMeasurements(unittest.TestCase):
         before_section, section = text.split("## Diff measurements (recorded, not gated)")
         self.assertNotIn("synthetic-100k-diff", before_section.split("## Recorded figures")[0])
         self.assertIn("never gated", section)
-        for needle in ("Selection to the changed-file list", "cached", "Forced", "Footprint", "git"):
+        for needle in ("Selection to the changed-file list", "from the worker's cache", "Forced", "Footprint", "git"):
             self.assertIn(needle, section)
         # Not in the repository table nor the comparison.
         self.assertNotIn("diff@", text)
