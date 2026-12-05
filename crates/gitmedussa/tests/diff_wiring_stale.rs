@@ -12,12 +12,15 @@ use gpui::{TestAppContext, VisualTestContext};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// The marked sizes, one per test (the tests run side by side): odd, so nothing else frees them.
+/// The marked sizes, one per test (the tests run side by side): odd, so nothing else frees them
+/// (the small one only in this binary's tests, which free no other block of that size).
 const REPLACED: usize = 3_000_017;
 const CLOSED: usize = 3_000_029;
+const SMALL: usize = 1_009;
 
 static FREED_REPLACED: AtomicUsize = AtomicUsize::new(0);
 static FREED_CLOSED: AtomicUsize = AtomicUsize::new(0);
+static FREED_SMALL: AtomicUsize = AtomicUsize::new(0);
 
 struct Counting;
 
@@ -38,6 +41,7 @@ unsafe impl GlobalAlloc for Counting {
         match layout.size() {
             REPLACED => FREED_REPLACED.fetch_add(1, Ordering::SeqCst),
             CLOSED => FREED_CLOSED.fetch_add(1, Ordering::SeqCst),
+            SMALL => FREED_SMALL.fetch_add(1, Ordering::SeqCst),
             _ => 0,
         };
         unsafe { System.dealloc(ptr, layout) }
@@ -104,4 +108,23 @@ fn a_large_reply_after_the_diff_closed_is_freed_off_the_ui_thread(cx: &mut TestA
     assert_eq!(FREED_CLOSED.load(Ordering::SeqCst), 0);
     cx.run_until_parked();
     assert_eq!(FREED_CLOSED.load(Ordering::SeqCst), 1);
+}
+
+#[gpui::test]
+fn a_small_reply_the_window_does_not_take_is_freed_at_once(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    let (first, _) = rig.log().last_file();
+    click(cx, "details-row-1");
+    let stale = FileEvent {
+        generation: first,
+        reply: marked_text(SMALL),
+    };
+    take_now(&rig, cx, stale);
+    assert_eq!(
+        FREED_SMALL.load(Ordering::SeqCst),
+        1,
+        "no background task for a small text"
+    );
 }

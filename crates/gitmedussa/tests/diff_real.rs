@@ -94,7 +94,10 @@ fn gitmedussa_leak(text: &str) -> &'static str {
 #[cfg(unix)]
 fn git_children() -> Vec<String> {
     let out = std::process::Command::new("ps")
-        .args(["-A", "-o", "pid=,ppid=,args="])
+        // `-ww`: the whole command line, whatever the terminal's width (it is cut to the width
+        // when a terminal is attached, and `cat-file` comes at its end).
+        .args(["-A", "-ww", "-o", "pid=,ppid=,args="])
+        .stdin(std::process::Stdio::null())
         .output()
         .expect("ps runs");
     let me = std::process::id().to_string();
