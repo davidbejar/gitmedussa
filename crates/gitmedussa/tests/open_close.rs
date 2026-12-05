@@ -178,7 +178,8 @@ fn a_late_event_of_the_old_load_is_ignored(cx: &mut TestAppContext) {
     let _ = old.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Missing)));
     let _ = old.unbounded_send(LoadEvent::Failed(Error::GitNotFound));
     let mut builder = CommitBatchBuilder::new();
-    let _ = old.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 99, 99)));
+    let n = gitmedussa::COMMIT_GRAPH_HINT_MIN_COMMITS;
+    let _ = old.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, n, n)));
     cx.run_until_parked();
     assert_eq!(rows(&view, cx), 0);
     view.read_with(cx, |main, _| {
