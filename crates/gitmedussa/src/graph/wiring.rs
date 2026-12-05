@@ -45,6 +45,11 @@ pub trait DetailsPort {
     fn release_file(&self) -> Generation;
     /// [`DetailsWorker::file_generation`].
     fn file_generation(&self) -> Generation;
+    /// Whether file replies reach the window at all. A worker made from a [`StartDetails`] has no
+    /// file sender, so a diff would wait forever: the window opens none.
+    fn serves_files(&self) -> bool {
+        true
+    }
 }
 
 impl DetailsPort for DetailsWorker {
@@ -84,9 +89,42 @@ pub type StartWorker = Rc<
     ) -> Box<dyn DetailsPort>,
 >;
 
-/// A [`StartWorker`] made from a [`StartDetails`]: the file replies go nowhere.
+/// A [`StartWorker`] made from a [`StartDetails`]: commit details only, no diffs.
 fn details_only(start: StartDetails) -> StartWorker {
-    Rc::new(move |folder, replies, _files| Box::new(start(folder, replies)))
+    Rc::new(move |folder, replies, _files| Box::new(DetailsOnly(start(folder, replies))))
+}
+
+/// A worker whose file replies go nowhere: it serves the commit details only.
+struct DetailsOnly(DetailsWorker);
+
+impl DetailsPort for DetailsOnly {
+    fn request(&self, request: DetailsRequest) -> Generation {
+        self.0.request(request)
+    }
+
+    fn supersede(&self) -> Generation {
+        self.0.supersede()
+    }
+
+    fn request_file(&self, request: FileRequest) -> Generation {
+        self.0.request_file(request)
+    }
+
+    fn request_md5(&self, blob: ObjectId) -> Option<Generation> {
+        self.0.request_md5(blob)
+    }
+
+    fn release_file(&self) -> Generation {
+        self.0.release_file()
+    }
+
+    fn file_generation(&self) -> Generation {
+        self.0.file_generation()
+    }
+
+    fn serves_files(&self) -> bool {
+        false
+    }
 }
 
 /// Everything that belongs to the one repository the window has open, and nothing else: the
