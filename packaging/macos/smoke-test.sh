@@ -22,7 +22,7 @@ plutil -lint "$plist"
 get() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist"; }
 [ "$(get CFBundleIdentifier)" = io.github.davidbejar.gitmedussa ] || fail "bundle id"
 [ "$(get CFBundleShortVersionString)" = "$version" ] || fail "version is $(get CFBundleShortVersionString), want $version"
-[ "$(get LSMinimumSystemVersion)" = 12.0 ] || fail "minimum system version"
+[ "$(get LSMinimumSystemVersion)" = 27.0 ] || fail "minimum system version"
 [ "$(get NSHighResolutionCapable)" = true ] || fail "NSHighResolutionCapable"
 [ "$(get CFBundleExecutable)" = gitmedussa ] || fail "CFBundleExecutable"
 codesign --verify --strict --verbose=2 "$app"
