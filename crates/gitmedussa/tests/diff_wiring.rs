@@ -394,3 +394,155 @@ fn a_late_md5_of_another_file_or_another_blob_is_ignored(cx: &mut TestAppContext
         Md5State::NotComputed
     );
 }
+
+// ---- closing -------------------------------------------------------------------------------------
+
+/// The diff is gone, the worker was told, the panel has no file marked and the graph is back with
+/// the keys (the down arrow selects the next commit).
+fn assert_closed_to_the_graph(rig: &Rig, cx: &mut gpui::VisualTestContext, releases: usize) {
+    assert!(!rig.has_diff(cx), "the diff is closed");
+    assert_eq!(
+        rig.log().releases.get(),
+        releases,
+        "release_file was called"
+    );
+    assert_eq!(rig.selected_file(cx), None, "no file is marked");
+    assert!(drawn(cx, "graph-row-3"), "the graph is back in the centre");
+    let shown = |cx: &mut gpui::VisualTestContext| {
+        rig.panel
+            .read_with(cx, |p, _| p.shown().map(|s| s.summary.id))
+    };
+    let before = shown(cx).expect("a commit is shown");
+    cx.simulate_keystrokes("down");
+    let after = shown(cx).expect("a commit is shown");
+    assert_ne!(before, after, "the graph has the keys");
+}
+
+#[gpui::test]
+fn the_close_button_closes_the_diff_and_returns_to_the_graph(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    rig.answer(cx, text("a\n", "b\n"));
+    click(cx, "diff-close");
+    assert_closed_to_the_graph(&rig, cx, 1);
+}
+
+#[gpui::test]
+fn escape_closes_the_diff_and_returns_to_the_graph(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    cx.simulate_keystrokes("escape");
+    assert_closed_to_the_graph(&rig, cx, 1);
+}
+
+#[gpui::test]
+fn escape_still_closes_after_another_click_in_the_panel(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    // The same file again (no reload) and the layout switch: the panel took the mouse.
+    click(cx, "details-row-0");
+    cx.simulate_keystrokes("escape");
+    assert!(
+        !rig.has_diff(cx),
+        "Escape reached the diff after clicking the file again"
+    );
+    click(cx, "details-row-0");
+    click(cx, "details-layout-tree");
+    cx.simulate_keystrokes("escape");
+    assert!(
+        !rig.has_diff(cx),
+        "Escape reached the diff after the layout switch"
+    );
+}
+
+#[gpui::test]
+fn a_reply_after_the_diff_closed_changes_nothing_and_the_file_opens_again(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    let (generation, _) = rig.log().last_file();
+    click(cx, "diff-close");
+    rig.file_reply(cx, generation, FileReply::Diff(text("a\n", "b\n")));
+    assert!(!rig.has_diff(cx));
+    click(cx, "details-row-0");
+    assert!(rig.has_diff(cx));
+    assert_eq!(rig.log().file_count(), 2, "opened again, asked again");
+    assert_eq!(body_kind(&rig, cx), "loading");
+}
+
+#[gpui::test]
+fn selecting_another_commit_closes_the_diff(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    let (generation, _) = rig.log().last_file();
+    click(cx, "details-parent-0");
+    assert_eq!(
+        rig.panel
+            .read_with(cx, |p, _| p.shown().map(|s| s.summary.id)),
+        Some(oid(4))
+    );
+    assert_closed_to_the_graph(&rig, cx, 1);
+    rig.file_reply(cx, generation, FileReply::Diff(text("a\n", "b\n")));
+    assert!(!rig.has_diff(cx));
+}
+
+#[gpui::test]
+fn the_work_tree_row_or_no_selection_leaves_no_diff(cx: &mut TestAppContext) {
+    for selection in [Some(gitmedussa::Selection::Wip), None] {
+        let mut app = cx.clone();
+        let (rig, cx) = open(&mut app);
+        select_commit(&rig, cx);
+        click(cx, "details-row-0");
+        rig.graph
+            .update(cx, |_, cx| cx.emit(gitmedussa::SelectionChanged(selection)));
+        cx.run_until_parked();
+        assert!(!rig.has_diff(cx), "{selection:?}");
+        assert_eq!(rig.log().releases.get(), 1);
+    }
+}
+
+#[gpui::test]
+fn closing_the_repository_closes_the_diff_and_drops_it(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    let (generation, _) = rig.log().last_file();
+    rig.answer(cx, text("a\n", "b\n"));
+    let view = rig.diff(cx).unwrap().downgrade();
+    rig.main.update(cx, |m, cx| m.close_repository(cx));
+    cx.run_until_parked();
+    assert!(!rig.has_diff(cx));
+    assert!(view.upgrade().is_none(), "nothing of the diff is kept");
+    // What the old worker still sends goes nowhere: the receiver is gone with the repository.
+    let sender = rig.files.borrow().last().cloned().unwrap();
+    let sent = sender.unbounded_send(gitmedussa_core::FileEvent {
+        generation,
+        reply: FileReply::Diff(text("a\n", "b\n")),
+    });
+    assert!(sent.is_err(), "the file replies' receiver is dropped");
+    cx.run_until_parked();
+    assert!(!rig.has_diff(cx));
+}
+
+#[gpui::test]
+fn opening_another_repository_closes_the_diff_and_drops_it(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    let view = rig.diff(cx).unwrap().downgrade();
+    rig.main.update(cx, |m, cx| {
+        m.open_repository(std::path::PathBuf::from("projects").join("other"), cx)
+    });
+    cx.run_until_parked();
+    assert!(!rig.has_diff(cx));
+    assert!(view.upgrade().is_none(), "nothing of the diff is kept");
+    assert_eq!(
+        rig.logs.borrow().len(),
+        2,
+        "a new worker for the new repository"
+    );
+}
