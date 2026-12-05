@@ -262,6 +262,12 @@ pub struct TooLargeDiff {
     pub limit: SizeLimit,
     /// Which limit was passed.
     pub exceeded: Exceeded,
+    /// Lines of both sides together, when they were counted and the sides were not (the
+    /// pipeline counts the two files as one).
+    pub lines: Option<u64>,
+    /// Whether "Load anyway" can help: `false` when the file is beyond what can be compared even
+    /// when asked, and the panel has no button then.
+    pub forcible: bool,
 }
 
 /// A change of a submodule: the commit it points at, before and after.
@@ -286,6 +292,22 @@ pub enum UnchangedReason {
     },
     /// A pure rename: same content at another path.
     Renamed,
+    /// The same content on both sides, and nothing else to say about it.
+    Same,
+    /// The contents differ only in whitespace, and whitespace is ignored. `mode` is the mode
+    /// change (before, after) when there is one too.
+    Whitespace {
+        /// The modes before and after, as Git writes them, when they differ.
+        mode: Option<(SharedString, SharedString)>,
+    },
+}
+
+impl UnchangedReason {
+    /// Whether the reason depends on the "ignore whitespace" choice (the switch must stay
+    /// reachable).
+    pub fn is_whitespace(&self) -> bool {
+        false
+    }
 }
 
 /// What the view shows below the header.
@@ -305,6 +327,8 @@ pub enum DiffBody {
     Unchanged(UnchangedReason),
     /// It could not be produced; the text says why.
     Error(SharedString),
+    /// The file's contents are not in the repository (a shallow or partial clone): said quietly.
+    Missing,
 }
 
 /// The diff of one file, in the state it is in. The pipeline builds one and sets it on the view.

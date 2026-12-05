@@ -1131,10 +1131,11 @@ impl Render for DiffView {
                     )),
             ),
             DiffBody::Unchanged(reason) => (
-                false,
+                reason.is_whitespace(),
                 simple_panel("diff-state-unchanged", messages::unchanged_line(reason)),
             ),
             DiffBody::Error(message) => (false, error_panel(message)),
+            DiffBody::Missing => (false, div()),
         };
         root.child(header)
             .when(show_options, |root| root.child(option_bar(choices, cx)))
