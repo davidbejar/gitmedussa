@@ -6,10 +6,7 @@
 //! small cache (see [`super::rowtext`]). Nothing in `render` is proportional to the number of
 //! commits.
 
-use super::columns::{
-    budget, clamp_graph_width, fit_labels, Budget, Chosen, Mode, AUTHOR_W, DATE_W, LABEL_W, META_W,
-    MORE_W, RIGHT_PAD, SHA_W,
-};
+use super::columns::{budget, drag, fit_labels, Budget, Chosen, Divider, Mode, MORE_W, RIGHT_PAD};
 use super::geometry::{lane_center, node_square, Item, ListMap, NODE, ROW_H};
 use super::paint;
 use super::rowtext::{LabelText, RowText, TextCache};
@@ -21,7 +18,7 @@ use gitmedussa_core::{CommitGraph, CommitRows, GraphLayout, RefKind, RowIndex, R
 use gpui::{
     actions, canvas, div, prelude::*, px, uniform_list, AnyElement, App, Context, DragMoveEvent,
     EmptyView, EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, KeyBinding, MouseButton,
-    Pixels, Render, ScrollStrategy, SharedString, Task, UniformListScrollHandle, Window,
+    Render, ScrollStrategy, SharedString, Task, UniformListScrollHandle, Window,
 };
 use std::cell::{Cell, Ref, RefCell};
 use std::ops::Range;
@@ -78,9 +75,9 @@ pub enum Selection {
 /// A callback that runs once, with the app, after a frame.
 type Hook = Box<dyn FnOnce(&mut App)>;
 
-/// The payload of a drag of the graph column's edge.
+/// The payload of a drag of a divider between two columns.
 #[derive(Clone, Copy)]
-struct GraphColumnHandle;
+struct DividerDrag(Divider);
 
 /// The commit graph view.
 pub struct GraphView {
@@ -466,18 +463,13 @@ impl GraphView {
         self.move_selection(-1, cx);
     }
 
-    /// Follows a drag of the graph column's edge: the column ends where the pointer is, within
-    /// its limits, in a view `view` wide.
-    fn drag_graph_edge(
-        &mut self,
-        pointer_x: Pixels,
-        view: gpui::Bounds<Pixels>,
-        cx: &mut Context<Self>,
-    ) {
-        let wanted = f32::from(pointer_x - view.left()) - LABEL_W;
-        let width = clamp_graph_width(wanted, f32::from(view.size.width));
-        if self.chosen.graph != Some(width) {
-            self.chosen.graph = Some(width);
+    /// Follows a drag of `divider`: it moves to `x` from the left edge of the view, within the
+    /// limits of the two columns next to it. Notifies only when a width changed.
+    fn drag_divider(&mut self, divider: Divider, x: f32, cx: &mut Context<Self>) {
+        let lanes = self.session.as_ref().map_or(0, |s| s.max_width());
+        let chosen = drag(&self.chosen, &self.budget, lanes, divider, x);
+        if chosen != self.chosen {
+            self.chosen = chosen;
             cx.notify();
         }
     }
@@ -623,11 +615,13 @@ impl Render for GraphView {
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_previous))
-            .on_drag_move(cx.listener(
-                |this, event: &DragMoveEvent<GraphColumnHandle>, _window, cx| {
-                    this.drag_graph_edge(event.event.position.x, event.bounds, cx)
-                },
-            ))
+            .on_drag_move(
+                cx.listener(|this, event: &DragMoveEvent<DividerDrag>, _window, cx| {
+                    let DividerDrag(divider) = *event.drag(cx);
+                    let x = f32::from(event.event.position.x - event.bounds.left());
+                    this.drag_divider(divider, x, cx)
+                }),
+            )
             .child(
                 // Measures the view: a change of width makes the next frame share it out again.
                 canvas(
@@ -654,6 +648,11 @@ impl Render for GraphView {
                     .child(list)
                     .child(scrollbar(self.scroll.clone(), Rc::clone(&self.scrollbar))),
             )
+            // One strip per divider, over the header and the list: never one per row.
+            .children(ALL_DIVIDERS.into_iter().filter_map(|divider| {
+                plan.divider_x(divider)
+                    .map(|x| divider_strip(divider, plan.mode, x))
+            }))
     }
 }
 
@@ -679,14 +678,47 @@ fn header_cell(
     }
 }
 
-/// The width of the strip that grabs the graph column's edge.
+/// The width of the strip that grabs a divider: a few pixels each side of the line.
 const HANDLE_W: f32 = 6.;
 
+/// Every divider, left to right.
+const ALL_DIVIDERS: [Divider; 5] = [
+    Divider::LabelsGraph,
+    Divider::GraphMessage,
+    Divider::MessageRight,
+    Divider::AuthorDate,
+    Divider::DateSha,
+];
+
+/// The strip that grabs `divider`, which is `x` from the left edge of the view: as high as the
+/// view, so that it is the same line in the header and along every row. It takes the mouse from
+/// the rows under it (a press on the line starts a drag and selects nothing) but not the wheel.
+fn divider_strip(divider: Divider, mode: Mode, x: f32) -> impl IntoElement {
+    let name = match (divider, mode) {
+        (Divider::LabelsGraph, _) => "graph-divider-labels-graph",
+        (Divider::GraphMessage, _) => "graph-column-resize",
+        (Divider::MessageRight, Mode::Wide) => "graph-divider-message-author",
+        (Divider::MessageRight, Mode::Compact) => "graph-divider-message-meta",
+        (Divider::AuthorDate, _) => "graph-divider-author-date",
+        (Divider::DateSha, _) => "graph-divider-date-sha",
+    };
+    div()
+        .id(name)
+        .debug_selector(|| name.into())
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left(px(x - HANDLE_W / 2.))
+        .w(px(HANDLE_W))
+        .cursor_col_resize()
+        .block_mouse_except_scroll()
+        .hover(|style| style.bg(theme::border()))
+        .on_drag(DividerDrag(divider), |_, _, _, cx| cx.new(|_| EmptyView))
+}
+
 fn header(plan: &Budget) -> impl IntoElement {
-    let graph_w = plan.graph;
     div()
         .debug_selector(|| "graph-header".into())
-        .relative()
         .flex()
         .flex_none()
         .items_center()
@@ -700,13 +732,13 @@ fn header(plan: &Budget) -> impl IntoElement {
         .child(header_cell(
             "graph-header-branch-tag",
             "Branch / tag",
-            Some(LABEL_W),
+            Some(plan.labels),
             12.,
         ))
         .child(header_cell(
             "graph-header-graph",
             "Graph",
-            Some(graph_w),
+            Some(plan.graph),
             8.,
         ))
         .child(header_cell(
@@ -718,25 +750,17 @@ fn header(plan: &Budget) -> impl IntoElement {
         .child(header_cell(
             "graph-header-author",
             "Author",
-            Some(AUTHOR_W),
+            Some(plan.author),
             8.,
         ))
-        .child(header_cell("graph-header-date", "Date", Some(DATE_W), 8.))
-        .child(header_cell("graph-header-sha", "SHA", Some(SHA_W), 8.))
+        .child(header_cell(
+            "graph-header-date",
+            "Date",
+            Some(plan.date),
+            8.,
+        ))
+        .child(header_cell("graph-header-sha", "SHA", Some(plan.sha), 8.))
         .child(div().flex_none().w(px(RIGHT_PAD)))
-        .child(
-            div()
-                .id("graph-column-resize")
-                .debug_selector(|| "graph-column-resize".into())
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left(px(LABEL_W + graph_w - HANDLE_W / 2.))
-                .w(px(HANDLE_W))
-                .cursor_col_resize()
-                .hover(|style| style.bg(theme::border()))
-                .on_drag(GraphColumnHandle, |_, _, _, cx| cx.new(|_| EmptyView)),
-        )
 }
 
 /// The empty shell of a row of the list: the height of every row.
@@ -937,22 +961,22 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                 .child(text.subject.clone()),
         )
         .children(match p.plan.mode {
-            Mode::Wide => Some(wide_cells(row, text)),
+            Mode::Wide => Some(wide_cells(row, text, &p.plan)),
             Mode::Compact => None,
         })
         .when(p.plan.mode == Mode::Compact, |r| {
-            r.child(meta_cell(row, text))
+            r.child(meta_cell(row, text, &p.plan))
         })
         .child(div().flex_none().w(px(RIGHT_PAD)))
 }
 
 /// The author, date and SHA cells of the wide layout, one after the other.
-fn wide_cells(row: RowIndex, text: &RowText) -> gpui::Div {
+fn wide_cells(row: RowIndex, text: &RowText, plan: &Budget) -> gpui::Div {
     div()
         .flex()
         .flex_none()
         .items_center()
-        .w(px(AUTHOR_W + DATE_W + SHA_W))
+        .w(px(plan.meta))
         .child(
             div()
                 .flex()
@@ -960,7 +984,7 @@ fn wide_cells(row: RowIndex, text: &RowText) -> gpui::Div {
                 .items_center()
                 .gap(px(7.))
                 .debug_selector(move || format!("graph-row-{row}-author"))
-                .w(px(AUTHOR_W))
+                .w(px(plan.author))
                 .pl(px(8.))
                 .text_color(theme::muted())
                 .text_size(px(12.))
@@ -974,7 +998,7 @@ fn wide_cells(row: RowIndex, text: &RowText) -> gpui::Div {
             div()
                 .flex_none()
                 .debug_selector(move || format!("graph-row-{row}-date"))
-                .w(px(DATE_W))
+                .w(px(plan.date))
                 .pl(px(8.))
                 .truncate()
                 .text_color(theme::muted())
@@ -985,7 +1009,7 @@ fn wide_cells(row: RowIndex, text: &RowText) -> gpui::Div {
             div()
                 .flex_none()
                 .debug_selector(move || format!("graph-row-{row}-sha"))
-                .w(px(SHA_W))
+                .w(px(plan.sha))
                 .pl(px(8.))
                 .font_family(theme::MONO)
                 .text_size(px(11.5))
@@ -996,11 +1020,11 @@ fn wide_cells(row: RowIndex, text: &RowText) -> gpui::Div {
 
 /// The one column that author, date and SHA collapse into in the compact layout: the relative
 /// date, right-aligned, as the mockup draws it.
-fn meta_cell(row: RowIndex, text: &RowText) -> gpui::Div {
+fn meta_cell(row: RowIndex, text: &RowText, plan: &Budget) -> gpui::Div {
     div()
         .debug_selector(move || format!("graph-row-{row}-meta"))
         .flex_none()
-        .w(px(META_W))
+        .w(px(plan.meta))
         .truncate()
         .text_align(gpui::TextAlign::Right)
         .text_color(theme::muted())

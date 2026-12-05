@@ -364,11 +364,26 @@ message column always keeps at least 160 px; `labels + graph + message + meta + 
 width. With at least 734 px (184 branch/tag, 72 graph, 160 message, 132 + 104 + 68 author, date and
 SHA, 14 for the scrollbar) the layout is *wide*: a header row and six columns. Below that it is
 *compact*, the mockup's default: no header, and one 108 px column on the right with the relative
-date (author, SHA and the resize handle are not drawn). In compact the label column shrinks first,
+date (author and SHA are not drawn). In compact the label column shrinks first,
 from 184 down to 40 px, then the graph column, from its automatic width (72 to 240) down to 36 px
 (one lane); the graph column's automatic width is capped by the room. The default 1280 px window
 (centre 660) is compact; at the 1000 px minimum (centre 380) the message still has 160 px; a
 dragged graph column is cut to the room in the same way.
+
+**Column dividers.** Every divider between two columns can be dragged: in wide, branch/tag|graph,
+graph|message, message|author, author|date and date|SHA; in compact, the first two and
+message|date. Each divider is one absolute strip, 6 px wide and as high as the view, so it is the
+same line over the header and over every row (rows get no element for it). The strip takes the
+mouse from the rows under it, so a press on the line starts a drag and selects nothing, but not the
+wheel; a click 3 px or more from the line selects the row as before. Dragging trades width between
+the two columns next to the divider (`columns::drag`, a pure function) and moves no other divider:
+the graph, author, date, SHA and compact date columns trade with their neighbour, the message
+column takes or gives what is left and keeps its 160 px. Limits: branch/tag 40 to 420, graph 72
+to 720, author 72 to 400, date 56 to 240, SHA 56 to 160, compact date 56 to 240. The chosen
+widths (`columns::Chosen`) live in the view for the session and are not saved; a column that was
+not dragged keeps its own width (the graph its automatic one). Which layout is used depends on
+the centre's width alone, never on the chosen widths; if the window shrinks, too much chosen is
+given back graph first, then branch/tag, then author, date and SHA.
 
 **List index to row.** With a work tree, list index 0 is the WIP row (drawn only, no Git command);
 a bare repository has none. `ListMap` maps list indices to commit rows and back.

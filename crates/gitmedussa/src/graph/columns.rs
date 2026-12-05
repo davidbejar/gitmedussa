@@ -114,32 +114,70 @@ pub enum Divider {
     DateSha,
 }
 
-/// Shares out a centre `centre` wide, for a history `lanes` lanes wide, when the user has not
-/// (`None`) or has (`Some`) dragged the graph column.
+/// Shares out a centre `centre` wide, for a history `lanes` lanes wide, with the widths the user
+/// has chosen by dragging (`chosen`; a column the user has not dragged has its own width).
+///
+/// Which layout is used depends on `centre` alone, never on `chosen`, so that a drag cannot flip
+/// the layout under the pointer. Chosen widths are cut to each column's limits, and what does not
+/// fit is taken back from the columns in turn, never below their minimum, so that the message
+/// column keeps [`MESSAGE_MIN`].
 pub fn budget(centre: f32, lanes: u32, chosen: &Chosen) -> Budget {
-    let wanted = match chosen.graph {
-        Some(width) => width.clamp(GRAPH_MIN, GRAPH_MAX),
-        None => auto_graph_width(lanes),
-    };
+    let auto_graph = auto_graph_width(lanes);
+    let labels_wanted = chosen
+        .labels
+        .map_or(LABEL_W, |w| w.clamp(LABEL_MIN, LABEL_MAX));
     let wide_meta = AUTHOR_W + DATE_W + SHA_W;
     if centre >= LABEL_W + GRAPH_MIN + MESSAGE_MIN + wide_meta + RIGHT_PAD {
-        let room = centre - LABEL_W - MESSAGE_MIN - wide_meta - RIGHT_PAD;
-        let graph = wanted.min(room).max(GRAPH_MIN);
+        let graph_wanted = chosen
+            .graph
+            .map_or(auto_graph, |w| w.clamp(GRAPH_MIN, GRAPH_MAX));
+        // Labels, graph, author, date, SHA: the widths wanted and the least each keeps.
+        let mut width = [
+            labels_wanted,
+            graph_wanted,
+            chosen
+                .author
+                .map_or(AUTHOR_W, |w| w.clamp(AUTHOR_MIN, AUTHOR_MAX)),
+            chosen.date.map_or(DATE_W, |w| w.clamp(DATE_MIN, DATE_MAX)),
+            chosen.sha.map_or(SHA_W, |w| w.clamp(SHA_MIN, SHA_MAX)),
+        ];
+        const LEAST: [f32; 5] = [LABEL_MIN, GRAPH_MIN, AUTHOR_MIN, DATE_MIN, SHA_MIN];
+        // The graph gives way first, then the labels, then the columns on the right.
+        const GIVE_WAY: [usize; 5] = [1, 0, 2, 3, 4];
+        let mut excess = width.iter().sum::<f32>() - (centre - RIGHT_PAD - MESSAGE_MIN);
+        for i in GIVE_WAY {
+            if excess <= 0. {
+                break;
+            }
+            let cut = (width[i] - LEAST[i]).min(excess);
+            width[i] -= cut;
+            excess -= cut;
+        }
+        let [labels, graph, author, date, sha] = width;
         return Budget {
             mode: Mode::Wide,
-            labels: LABEL_W,
+            labels,
             graph,
-            message: centre - RIGHT_PAD - wide_meta - LABEL_W - graph,
-            meta: wide_meta,
-            author: AUTHOR_W,
-            date: DATE_W,
-            sha: SHA_W,
+            message: centre - RIGHT_PAD - labels - graph - author - date - sha,
+            meta: author + date + sha,
+            author,
+            date,
+            sha,
         };
     }
     // Compact. What the message and the date column keep is taken first; the labels shrink to
     // their minimum before the graph gives anything up, and the graph never goes below one lane.
-    let room = centre - RIGHT_PAD - META_W - MESSAGE_MIN;
-    let (mut labels, mut graph) = (LABEL_W, wanted);
+    let meta = chosen
+        .meta
+        .map_or(META_W, |w| w.clamp(META_MIN, META_MAX))
+        .min(centre - RIGHT_PAD - MESSAGE_MIN - LABEL_MIN - GRAPH_FLOOR)
+        .max(META_MIN);
+    let room = centre - RIGHT_PAD - meta - MESSAGE_MIN;
+    // A graph column the drag fixed while the centre was short of room may be below GRAPH_MIN.
+    let graph_wanted = chosen
+        .graph
+        .map_or(auto_graph, |w| w.clamp(GRAPH_FLOOR, GRAPH_MAX));
+    let (mut labels, mut graph) = (labels_wanted, graph_wanted);
     if labels + graph > room {
         labels = (room - graph).max(LABEL_MIN);
     }
@@ -150,8 +188,8 @@ pub fn budget(centre: f32, lanes: u32, chosen: &Chosen) -> Budget {
         mode: Mode::Compact,
         labels,
         graph,
-        message: (centre - RIGHT_PAD - META_W - labels - graph).max(0.),
-        meta: META_W,
+        message: (centre - RIGHT_PAD - meta - labels - graph).max(0.),
+        meta,
         author: 0.,
         date: 0.,
         sha: 0.,
@@ -162,30 +200,109 @@ impl Budget {
     /// Where `divider` is, from the left edge of the centre; `None` when the layout has no such
     /// divider.
     pub fn divider_x(&self, divider: Divider) -> Option<f32> {
-        let _ = divider;
-        None
+        let message_end = self.labels + self.graph + self.message;
+        match (divider, self.mode) {
+            (Divider::LabelsGraph, _) => Some(self.labels),
+            (Divider::GraphMessage, _) => Some(self.labels + self.graph),
+            (Divider::MessageRight, _) => Some(message_end),
+            (Divider::AuthorDate, Mode::Wide) => Some(message_end + self.author),
+            (Divider::DateSha, Mode::Wide) => Some(message_end + self.author + self.date),
+            (Divider::AuthorDate | Divider::DateSha, Mode::Compact) => None,
+        }
     }
 }
 
+/// How far a column of `a` and the one next to it may be dragged: the width `a` gets when the two
+/// share `total` and the divider is at `pos` from the start of `a`. Each column keeps its least
+/// and stays within its most; the least wins when the two cannot both be kept.
+fn split(total: f32, pos: f32, a: (f32, f32), b: (f32, f32)) -> f32 {
+    let lo = a.0.max(total - b.1);
+    let hi = a.1.min(total - b.0);
+    pos.min(hi).max(lo)
+}
+
+const GRAPH_LIMITS: (f32, f32) = (GRAPH_MIN, GRAPH_MAX);
+const MESSAGE_LIMITS: (f32, f32) = (MESSAGE_MIN, f32::INFINITY);
+
 /// The widths after the user drags `divider` to `x` (from the left edge of the centre), in a
-/// centre laid out as `budget`.
-pub fn drag(chosen: &Chosen, budget: &Budget, divider: Divider, x: f32) -> Chosen {
-    let _ = (budget, divider, x);
-    *chosen
+/// centre laid out as `budget` for a history `lanes` lanes wide. The two columns next to the
+/// divider trade width between them and no other column moves; each keeps its limits, and the
+/// message column keeps [`MESSAGE_MIN`]. A divider the layout does not have changes nothing.
+///
+/// A column that is narrower than it wants to be, because the centre is short of room, is fixed
+/// at the width it has: it would otherwise grow back as the drag frees room, and move a divider
+/// that is not the one being dragged.
+pub fn drag(chosen: &Chosen, budget: &Budget, lanes: u32, divider: Divider, x: f32) -> Chosen {
+    let Some(at) = budget.divider_x(divider) else {
+        return *chosen;
+    };
+    let mut out = *chosen;
+    let (b, wide) = (budget, budget.mode == Mode::Wide);
+    // What every column would be in a centre with room for all of them.
+    let wanted = self::budget(1.0e6, lanes, chosen);
+    let fix = |chosen: &mut Option<f32>, now: f32, wanted: f32| {
+        if (now - wanted).abs() > 0.01 {
+            *chosen = Some(now);
+        }
+    };
+    fix(&mut out.labels, b.labels, wanted.labels);
+    fix(&mut out.graph, b.graph, wanted.graph);
+    if wide {
+        fix(&mut out.author, b.author, wanted.author);
+        fix(&mut out.date, b.date, wanted.date);
+        fix(&mut out.sha, b.sha, wanted.sha);
+    }
+    // The start of the left column, the widths of the two, and their limits.
+    let (start, left, right, left_limits, right_limits) = match divider {
+        Divider::LabelsGraph => (0., b.labels, b.graph, (LABEL_MIN, LABEL_MAX), GRAPH_LIMITS),
+        Divider::GraphMessage => (b.labels, b.graph, b.message, GRAPH_LIMITS, MESSAGE_LIMITS),
+        Divider::MessageRight if wide => (
+            b.labels + b.graph,
+            b.message,
+            b.author,
+            MESSAGE_LIMITS,
+            (AUTHOR_MIN, AUTHOR_MAX),
+        ),
+        Divider::MessageRight => (
+            b.labels + b.graph,
+            b.message,
+            b.meta,
+            MESSAGE_LIMITS,
+            (META_MIN, META_MAX),
+        ),
+        Divider::AuthorDate => (
+            at - b.author,
+            b.author,
+            b.date,
+            (AUTHOR_MIN, AUTHOR_MAX),
+            (DATE_MIN, DATE_MAX),
+        ),
+        Divider::DateSha => (
+            at - b.date,
+            b.date,
+            b.sha,
+            (DATE_MIN, DATE_MAX),
+            (SHA_MIN, SHA_MAX),
+        ),
+    };
+    let total = left + right;
+    let new_left = split(total, x - start, left_limits, right_limits);
+    let (new_left, new_right) = (Some(new_left), Some(total - new_left));
+    match divider {
+        Divider::LabelsGraph => (out.labels, out.graph) = (new_left, new_right),
+        Divider::GraphMessage => out.graph = new_left,
+        Divider::MessageRight if wide => out.author = new_right,
+        Divider::MessageRight => out.meta = new_right,
+        Divider::AuthorDate => (out.author, out.date) = (new_left, new_right),
+        Divider::DateSha => (out.date, out.sha) = (new_left, new_right),
+    }
+    out
 }
 
 /// The width of the graph column before the user drags it: the width the lanes loaded so far
 /// need, between [`GRAPH_MIN`] and [`GRAPH_AUTO_MAX`].
 pub fn auto_graph_width(lanes: u32) -> f32 {
     natural_width(lanes).clamp(GRAPH_MIN, GRAPH_AUTO_MAX)
-}
-
-/// The graph column width for a drag that asks for `desired`, in a centre `centre_width` wide:
-/// between [`GRAPH_MIN`] and [`GRAPH_MAX`], and leaving the message column [`MESSAGE_MIN`]. The
-/// minimum wins when the centre is too narrow for all of it.
-pub fn clamp_graph_width(desired: f32, centre_width: f32) -> f32 {
-    let room = centre_width - LABEL_W - MESSAGE_MIN - AUTHOR_W - DATE_W - SHA_W - RIGHT_PAD;
-    desired.min(GRAPH_MAX).min(room).max(GRAPH_MIN)
 }
 
 /// The widest a label chip is.
@@ -524,7 +641,8 @@ mod tests {
         let b = budget(734., 1, &wanted);
         assert_eq!(b.mode, Mode::Wide);
         assert_eq!(b.graph, GRAPH_MIN);
-        assert_eq!(b.labels, 300.);
+        // The graph gave up 228, the labels the other 116.
+        assert_eq!(b.labels, 300. - 116.);
         assert_eq!(b.message, MESSAGE_MIN);
         assert_eq!(sum(&b), 734.);
         let b = budget(
@@ -646,7 +764,7 @@ mod tests {
             let b = budget(centre, 1, &none());
             for d in DIVIDERS {
                 let Some(x) = b.divider_x(d) else { continue };
-                let after = budget(centre, 1, &drag(&none(), &b, d, x));
+                let after = budget(centre, 1, &drag(&none(), &b, 1, d, x));
                 assert_eq!(columns(&after), columns(&b), "{d:?} at {centre}");
             }
         }
@@ -667,8 +785,15 @@ mod tests {
                     Divider::AuthorDate => 3,
                     Divider::DateSha => 4,
                 };
-                for delta in [-30., 25.] {
-                    let after = columns(&budget(centre, 1, &drag(&none(), &b, d, x + delta)));
+                // Not the direction in which a column is already at its minimum.
+                let deltas: &[f32] = match d {
+                    Divider::LabelsGraph => &[-30.],
+                    Divider::GraphMessage => &[25.],
+                    Divider::DateSha => &[-30.],
+                    _ => &[-30., 25.],
+                };
+                for &delta in deltas {
+                    let after = columns(&budget(centre, 1, &drag(&none(), &b, 1, d, x + delta)));
                     for (i, (was, now)) in before.iter().zip(&after).enumerate() {
                         let want = if i == left {
                             was + delta
@@ -695,7 +820,7 @@ mod tests {
             for d in DIVIDERS {
                 let mut x = -80.;
                 while x < centre + 80. {
-                    let chosen = drag(&none(), &b, d, x);
+                    let chosen = drag(&none(), &b, 1, d, x);
                     let after = budget(centre, 1, &chosen);
                     let why = format!("{d:?} to {x} at {centre}: {after:?}");
                     assert_eq!(after.mode, b.mode, "{why}");
@@ -730,11 +855,12 @@ mod tests {
         let first = drag(
             &none(),
             &b,
+            1,
             Divider::AuthorDate,
             b.divider_x(Divider::AuthorDate).unwrap() + 20.,
         );
         let b2 = budget(1400., 1, &first);
-        let second = drag(&first, &b2, Divider::LabelsGraph, 120.);
+        let second = drag(&first, &b2, 1, Divider::LabelsGraph, 120.);
         let b3 = budget(1400., 1, &second);
         assert_eq!(
             b3.author, b2.author,
