@@ -5,7 +5,7 @@
 mod diff_wiring_common;
 
 use diff_wiring_common::*;
-use gitmedussa::{DiffBody, DiffChoices};
+use gitmedussa::{DiffBody, DiffChoices, Md5State};
 use gitmedussa_core::{DiffOutcome, FileReply, LineCounts};
 use gpui::TestAppContext;
 
@@ -172,4 +172,225 @@ fn a_reply_after_the_diff_moved_on_to_another_generation_is_dropped(cx: &mut Tes
     assert_eq!(body_kind(&rig, cx), "loading");
     rig.file_reply(cx, generation, FileReply::Diff(DiffOutcome::Missing));
     assert_eq!(body_kind(&rig, cx), "missing");
+}
+
+// ---- controls ------------------------------------------------------------------------------------
+
+fn too_large(forcible: bool) -> DiffOutcome {
+    DiffOutcome::TooLarge {
+        old_size: Some(3_000_000),
+        new_size: Some(4_000_000),
+        lines: None,
+        forcible,
+    }
+}
+
+fn binary() -> DiffOutcome {
+    DiffOutcome::Binary {
+        old_size: Some(10),
+        new_size: Some(12),
+    }
+}
+
+fn md5_of(rig: &Rig, cx: &mut gpui::VisualTestContext, side: gitmedussa::Side) -> Md5State {
+    let view = rig.diff(cx).unwrap();
+    view.read_with(cx, |v, _| match &v.document().unwrap().body {
+        DiffBody::Binary(binary) => binary.side(side).unwrap().md5.clone(),
+        other => panic!("not binary: {other:?}"),
+    })
+}
+
+#[gpui::test]
+fn load_anyway_asks_for_the_same_file_with_force_and_shows_loading(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    rig.answer(cx, too_large(true));
+    assert_eq!(body_kind(&rig, cx), "too large");
+    click(cx, "diff-load-anyway");
+    let log = rig.log();
+    assert_eq!(log.file_count(), 2);
+    let (_, request) = log.last_file();
+    assert!(request.force);
+    assert_eq!(request.path.as_ref(), b"src/lib.rs");
+    assert_eq!(body_kind(&rig, cx), "loading");
+    rig.answer(cx, text("a\n", "b\n"));
+    assert_eq!(body_kind(&rig, cx), "text");
+}
+
+#[gpui::test]
+fn ignore_whitespace_asks_again_and_keeps_load_anyway(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    rig.answer(cx, too_large(true));
+    click(cx, "diff-load-anyway");
+    rig.answer(cx, text("a b\nx\n", "a  b\ny\n"));
+    click(cx, "diff-ignore-whitespace");
+    let log = rig.log();
+    assert_eq!(log.file_count(), 3);
+    let (_, request) = log.last_file();
+    assert!(request.ignore_whitespace);
+    assert!(request.force, "a file loaded anyway stays loaded anyway");
+    rig.answer(cx, text_with("a b\nx\n", "a  b\ny\n", true));
+    let view = rig.diff(cx).unwrap();
+    let ignored = view.read_with(cx, |v, _| match &v.document().unwrap().body {
+        DiffBody::Text(t) => t.options().ignore_whitespace,
+        _ => panic!(),
+    });
+    assert!(ignored);
+    // And back.
+    click(cx, "diff-ignore-whitespace");
+    assert!(!rig.log().last_file().1.ignore_whitespace);
+}
+
+#[gpui::test]
+fn ignore_whitespace_keeps_the_reading_position(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    let old = numbered(400);
+    let new: String = old
+        .lines()
+        .enumerate()
+        .map(|(i, line)| {
+            if i % 5 == 0 {
+                format!("changed {i}\n")
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect();
+    rig.answer(cx, text(&old, &new));
+    let view = rig.diff(cx).unwrap();
+    view.update(cx, |v, cx| v.scroll_to_row(40, cx));
+    cx.run_until_parked();
+    let before = view.read_with(cx, |v, _| v.scroll_top());
+    assert!(before > 0.);
+    click(cx, "diff-ignore-whitespace");
+    assert_eq!(rig.log().file_count(), 2, "asked again");
+    rig.answer(cx, text_with(&old, &new, true));
+    cx.run_until_parked();
+    let after = view.read_with(cx, |v, _| v.scroll_top());
+    assert_eq!(after, before);
+}
+
+#[gpui::test]
+fn whole_file_layout_and_word_diff_ask_the_worker_nothing(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    rig.answer(cx, text("a\nb\nc\n", "a\nB\nc\n"));
+    click(cx, "diff-span-whole");
+    click(cx, "diff-mode-split");
+    click(cx, "diff-word-diff");
+    click(cx, "diff-span-hunks");
+    assert_eq!(rig.log().file_count(), 1);
+    assert_eq!(body_kind(&rig, cx), "text");
+}
+
+#[gpui::test]
+fn compute_md5_asks_for_that_sides_blob_and_shows_the_answer(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    rig.answer(cx, binary());
+    assert!(drawn(cx, "diff-md5-old"));
+    click(cx, "diff-md5-old");
+    let (generation, _) = rig.log().last_file();
+    assert_eq!(
+        rig.log().md5.borrow().last().cloned(),
+        Some((Some(generation), blob('1')))
+    );
+    assert_eq!(md5_of(&rig, cx, gitmedussa::Side::Old), Md5State::Computing);
+    let digest = gitmedussa_core::diff::md5_of_reader(&b"abc"[..]).unwrap();
+    rig.file_reply(
+        cx,
+        generation,
+        FileReply::Md5 {
+            blob: blob('1'),
+            digest: Ok(Some(digest)),
+        },
+    );
+    assert_eq!(
+        md5_of(&rig, cx, gitmedussa::Side::Old),
+        Md5State::Digest(digest)
+    );
+    click(cx, "diff-md5-new");
+    assert_eq!(rig.log().md5.borrow().last().unwrap().1, blob('2'));
+    rig.file_reply(
+        cx,
+        generation,
+        FileReply::Md5 {
+            blob: blob('2'),
+            digest: Ok(None),
+        },
+    );
+    assert!(matches!(
+        md5_of(&rig, cx, gitmedussa::Side::New),
+        Md5State::Failed(_)
+    ));
+    assert_eq!(rig.log().file_count(), 1);
+}
+
+#[gpui::test]
+fn an_md5_the_worker_would_not_take_is_never_left_spinning(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    rig.answer(cx, binary());
+    rig.log().refuse_md5.set(true);
+    click(cx, "diff-md5-old");
+    assert!(matches!(
+        md5_of(&rig, cx, gitmedussa::Side::Old),
+        Md5State::Failed(_)
+    ));
+    // The button is back ("Try again").
+    rig.log().refuse_md5.set(false);
+    click(cx, "diff-md5-old");
+    assert_eq!(md5_of(&rig, cx, gitmedussa::Side::Old), Md5State::Computing);
+}
+
+#[gpui::test]
+fn a_late_md5_of_another_file_or_another_blob_is_ignored(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    rig.answer(cx, binary());
+    click(cx, "diff-md5-old");
+    let (first, _) = rig.log().last_file();
+    let digest = gitmedussa_core::diff::md5_of_reader(&b"abc"[..]).unwrap();
+    // Another blob under the current generation changes nothing.
+    rig.file_reply(
+        cx,
+        first,
+        FileReply::Md5 {
+            blob: blob('9'),
+            digest: Ok(Some(digest)),
+        },
+    );
+    assert_eq!(md5_of(&rig, cx, gitmedussa::Side::Old), Md5State::Computing);
+    // Another file is opened, binary too; the first file's MD5 arrives late.
+    click(cx, "details-row-1");
+    let (second, _) = rig.log().last_file();
+    rig.file_reply(
+        cx,
+        second,
+        FileReply::Diff(DiffOutcome::Binary {
+            old_size: Some(10),
+            new_size: Some(12),
+        }),
+    );
+    rig.file_reply(
+        cx,
+        first,
+        FileReply::Md5 {
+            blob: blob('1'),
+            digest: Ok(Some(digest)),
+        },
+    );
+    assert_eq!(
+        md5_of(&rig, cx, gitmedussa::Side::Old),
+        Md5State::NotComputed
+    );
 }
