@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "scenario": "scroll",
+  "product_version": "0.0.0",
+  "status": "timeout",
+  "dataset": "synthetic-100k",
+  "commits": null,
+  "first_frame_ms": null,
+  "since_launch_ms": null,
+  "main_start_after_launch_ms": null,
+  "refresh_hz": null,
+  "error": "the scroll did not end within 330 s of its start (is the window visible?)"
+}
