@@ -342,7 +342,7 @@ needs no window or GPUI app, so `launch` starts the load for a folder on the com
 **Draining.** A foreground task (`poll_fn`, holding only a weak entity) takes everything queued,
 applies it and notifies once. For each batch it calls `store.append(batch)` and then `push_commit`
 for the rows that returned (so the store and layout always have the same row count). `Opened` with
-`commit_graph == Missing` shows the hint once the history reaches `COMMIT_GRAPH_HINT_MIN_COMMITS` (10,000, provisional) commits, never before; `RefsKnown` calls `set_refs` and drops
+`commit_graph == Missing` shows the hint once the history reaches `COMMIT_GRAPH_HINT_MIN_COMMITS` (10,000, the maintainer's decision of 2026-12-05) commits, never before; `RefsKnown` calls `set_refs` and drops
 the cached label text; `Finished` marks the load finished; `Failed` shows the error. The checked-out branch (or "HEAD
 detached at" and the short id) is taken from the refs and shown in the toolbar and the status bar. A channel that
 closes with no final event is a failure, unless the view stopped the load itself. After each drain
