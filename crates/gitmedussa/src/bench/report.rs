@@ -209,6 +209,18 @@ mod tests {
     }
 
     #[test]
+    fn a_list_of_whole_numbers_has_nulls_for_the_ones_not_taken() {
+        let json = Report::new()
+            .with("bytes", vec![Some(1_234_567_890_123u64), None, Some(0)])
+            .with("none", Vec::<Option<u64>>::new())
+            .to_json();
+        assert_eq!(
+            json,
+            "{\n  \"bytes\": [1234567890123, null, 0],\n  \"none\": []\n}\n"
+        );
+    }
+
+    #[test]
     fn a_flag_is_true_or_false() {
         let json = Report::new().with("a", true).with("b", false).to_json();
         assert_eq!(json, "{\n  \"a\": true,\n  \"b\": false\n}\n");
