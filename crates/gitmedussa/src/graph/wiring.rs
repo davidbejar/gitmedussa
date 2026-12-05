@@ -39,8 +39,6 @@ pub trait DetailsPort {
     fn request_md5(&self, blob: ObjectId) -> Option<Generation>;
     /// [`DetailsWorker::release_file`].
     fn release_file(&self) -> Generation;
-    /// [`DetailsWorker::file_generation`].
-    fn file_generation(&self) -> Generation;
 }
 
 impl DetailsPort for DetailsWorker {
@@ -62,10 +60,6 @@ impl DetailsPort for DetailsWorker {
 
     fn release_file(&self) -> Generation {
         DetailsWorker::release_file(self)
-    }
-
-    fn file_generation(&self) -> Generation {
-        DetailsWorker::file_generation(self)
     }
 }
 

@@ -113,16 +113,15 @@ fn request_for(
 /// One reply of the worker's file slot. Taken only when it answers the request of the file shown;
 /// anything else is dropped (a large text off the UI thread, see [`discard`]).
 pub(crate) fn apply_file_event(main: &mut MainView, event: FileEvent, cx: &mut Context<MainView>) {
+    // The generation of the open file is the only check needed: it is always the worker's file
+    // generation. The window moves that generation only by asking for a file (`open_file` and
+    // `reload` store the new generation in the open file) and by releasing it (`diff_closed`,
+    // which takes the open file away first); with no open file nothing is taken.
     let open = main
         .scope_mut()
         .and_then(|scope| scope.details_mut())
-        .filter(|details| {
-            details.file.as_ref().is_some_and(|open| {
-                event.generation == open.generation
-                    && details.worker.file_generation() == event.generation
-            })
-        })
-        .and_then(|details| details.file.as_ref());
+        .and_then(|details| details.file.as_ref())
+        .filter(|open| open.generation == event.generation);
     let Some(open) = open else {
         discard(event.reply, cx);
         return;
