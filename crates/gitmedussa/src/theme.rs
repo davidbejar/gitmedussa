@@ -47,8 +47,50 @@ colours! {
     form = 0x22262d;
     /// Destructive text such as "Discard all", `#ff8080`.
     danger = 0xff8080;
+    /// An added file or line, `#4cd964`.
+    added = 0x4cd964;
+    /// A modified file, `#ff9a3d`.
+    modified = 0xff9a3d;
+    /// A deleted file or removed line, `#ff5d5d`.
+    deleted = 0xff5d5d;
+    /// A renamed file, `#4c8dff`.
+    renamed = 0x4c8dff;
+    /// A parent id that can be clicked, `#8fb3ff`.
+    link = 0x8fb3ff;
+    /// The body of a commit message, `#c3c8d1`.
+    body = 0xc3c8d1;
     /// Text on a chip filled with a lane colour (the checked-out branch), `#11141a`.
     on_lane = 0x11141a;
+    /// The diff view's file header and its option bar, `#1e2128` (docs/design/mockup/Diff.dc.html).
+    diff_header = 0x1e2128;
+    /// The strip of a hunk header in the diff, `#20242b`.
+    diff_hunk_header = 0x20242b;
+    /// The background of a removed line, `#2b1a1e`.
+    diff_removed = 0x2b1a1e;
+    /// The line-number gutter of a removed line, `#361e24`.
+    diff_removed_gutter = 0x361e24;
+    /// The background of an added line, `#17281e`.
+    diff_added = 0x17281e;
+    /// The line-number gutter of an added line, `#1b3123`.
+    diff_added_gutter = 0x1b3123;
+    /// The background of a changed row of the inline layout, `#1e2129`.
+    diff_changed = 0x1e2129;
+    /// The line-number gutter of a changed row of the inline layout, `#242833`.
+    diff_changed_gutter = 0x242833;
+    /// The marked words of a removed line, `#5a2630`.
+    diff_word_removed = 0x5a2630;
+    /// The marked words of an added line, `#1f4f33`.
+    diff_word_added = 0x1f4f33;
+    /// The status mark of a modified file and, in the inline layout, of a changed line, `#ff9a3d`.
+    diff_changed_mark = 0xff9a3d;
+    /// The mark and the line count of added lines, `#4cd964`.
+    diff_added_mark = 0x4cd964;
+    /// The stripes of the empty side of a split row, `#1e2127` (the mockup's hatch).
+    diff_hatch_stripe = 0x1e2127;
+    /// The ground between the stripes of the empty side of a split row, `#1a1d23`.
+    diff_hatch_ground = 0x1a1d23;
+    /// The border of an error box, `#5a2630`.
+    error_border = 0x5a2630;
 }
 
 /// How dim a control is that does not work yet (the mockup's disabled buttons use 0.42).
@@ -82,6 +124,16 @@ pub const MONO: &str = "Consolas";
 mod tests {
     use super::*;
     use gitmedussa_core::LANE_COLORS;
+
+    #[test]
+    fn the_colours_of_the_commit_details_are_the_mockups() {
+        assert_eq!(added(), rgb(0x4cd964));
+        assert_eq!(modified(), rgb(0xff9a3d));
+        assert_eq!(deleted(), rgb(0xff5d5d));
+        assert_eq!(renamed(), rgb(0x4c8dff));
+        assert_eq!(link(), rgb(0x8fb3ff));
+        assert_eq!(body(), rgb(0xc3c8d1));
+    }
 
     #[test]
     fn the_palette_has_a_colour_for_every_lane_colour_the_layout_uses() {

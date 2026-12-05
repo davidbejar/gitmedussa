@@ -3,11 +3,12 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use gitmedussa_testrepo::{disk_bytes, generate, Options};
+use gitmedussa_testrepo::{disk_bytes, generate, DiffFixtures, Options};
 
-const USAGE: &str = "usage: gitmedussa-testrepo <folder> [--commits N] [--branches N] [--tags N] [--seed N] [--no-commit-graph] [--git PATH]
+const USAGE: &str = "usage: gitmedussa-testrepo <folder> [--commits N] [--branches N] [--tags N] [--seed N] [--no-commit-graph] [--diff-fixtures] [--git PATH]
 With no option the folder gets the synthetic-100k dataset: 100000 commits, 400 branches, 40 tags,
-seed 1, commit-graph written. The folder must be missing or empty.";
+seed 1, commit-graph written. The folder must be missing or empty.
+--diff-fixtures adds two commits on top of main with large files, for the diff benchmark.";
 
 fn parse() -> Result<(PathBuf, Options), String> {
     let mut args = std::env::args().skip(1);
@@ -25,6 +26,7 @@ fn parse() -> Result<(PathBuf, Options), String> {
             "--tags" => o.tags = num(args.next(), &a)?,
             "--seed" => o.seed = num(args.next(), &a)?,
             "--no-commit-graph" => o.commit_graph = false,
+            "--diff-fixtures" => o.diff_fixtures = Some(DiffFixtures::default()),
             "--git" => o.git = args.next().ok_or("--git needs a value")?.into(),
             "-h" | "--help" => return Err(String::new()),
             _ if a.starts_with("--") => return Err(format!("unknown option {a}")),
@@ -61,6 +63,7 @@ fn main() -> ExitCode {
             println!("authors: {}", s.authors);
             println!("commit_graph: {}", s.commit_graph);
             println!("head: {}", s.head);
+            println!("diff_fixtures: {}", s.fixtures.is_some());
             println!("history_seconds: {:.2}", s.history_time.as_secs_f64());
             if let Some(t) = s.commit_graph_time {
                 println!("commit_graph_seconds: {:.2}", t.as_secs_f64());

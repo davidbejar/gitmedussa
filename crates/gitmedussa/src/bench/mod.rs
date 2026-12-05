@@ -4,6 +4,7 @@
 //! scenario (open the 100,000-commit repository, scroll for five minutes) by adding a module and
 //! one line to that table. The command-line parser and the dispatch both read the table.
 
+mod diff;
 mod frames;
 mod idle;
 mod pattern;
@@ -98,7 +99,13 @@ pub struct ScenarioDef {
 }
 
 /// Every scenario the binary knows.
-pub const SCENARIOS: &[ScenarioDef] = &[startup::DEF, idle::DEF, repo::FIRST_ROWS, repo::SCROLL];
+pub const SCENARIOS: &[ScenarioDef] = &[
+    startup::DEF,
+    idle::DEF,
+    repo::FIRST_ROWS,
+    repo::SCROLL,
+    diff::DEF,
+];
 
 /// What one bench launch was asked to do, and when the process started.
 #[derive(Debug, Clone)]
@@ -407,13 +414,14 @@ mod tests {
     #[test]
     fn the_table_holds_the_welcome_scenarios_and_the_repository_scenarios() {
         let names: Vec<&str> = SCENARIOS.iter().map(|s| s.name).collect();
-        assert_eq!(names, ["startup", "idle", "first-rows", "scroll"]);
+        assert_eq!(names, ["startup", "idle", "first-rows", "scroll", "diff"]);
         let uses: Vec<RepoUse> = SCENARIOS.iter().map(|s| s.repo).collect();
         assert_eq!(
             uses,
             [
                 RepoUse::Never,
                 RepoUse::Optional,
+                RepoUse::Required,
                 RepoUse::Required,
                 RepoUse::Required
             ]

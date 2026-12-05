@@ -65,6 +65,43 @@ Decided in the interview before iteration 1. The roadmap puts these parts into i
 | Opening a repository | With the system folder picker, from a welcome screen, or by a path on the command line. No drag and drop yet. | 2026-12-04 |
 | Iteration 1 window | It draws every part of the Main mockup. A part that does not work yet is shown disabled. | 2026-12-04 |
 
+## Iteration 2: commit details and the diff views
+
+Decided in the interview before iteration 2. The roadmap puts these parts into iterations in
+[docs/roadmap.md](../roadmap.md).
+
+| Topic | Decision | Date |
+|---|---|---|
+| Write controls on a commit's diff | Stage, Discard, hunk and line controls are drawn disabled. | 2026-12-04 |
+| File list | Both Path and Tree views, with a switch between them. | 2026-12-04 |
+| Binary files and images | A message with the old and new size and the Git hash of each side. MD5 is computed on a click ("Compute MD5"). No image preview yet. | 2026-12-04 |
+| Very large diffs | Not loaded until the user chooses "Load anyway". | 2026-12-04 |
+| Commit details extras | Click a parent to jump to it; copy the hash; lines added and removed per file. Keyboard up/down in the file list was not chosen. | 2026-12-04 |
+| View choices | Diff mode, word diff, ignore whitespace and Path/Tree are remembered until the program quits. Remembering across restarts comes in a later iteration. | 2026-12-04 |
+| Copy button on the commit-graph hint | A copy button only. gitMedussa does not run the command. | 2026-12-04 |
+| Opening another repository | File > Open Repository, Cmd+O / Ctrl+O, the "+" beside the tab, and "Close repository", which returns to the welcome screen. Tabs stay in iteration 4. | 2026-12-04 |
+| Graph layout tuning | Messages cut short and lanes wider than needed come after milestone 1, not in iteration 2. | 2026-12-04 |
+
+### Built in iteration 2: proposals the maintainer confirms
+
+Choices the authors made where the mockup is silent or the build differed. All are in use.
+
+| Topic | Choice taken | Date |
+|---|---|---|
+| Long lines in the diff | PROPOSAL: horizontal scrolling, where the mockup wraps lines. This came from an error in the main agent's brief and was kept on the reviewer's advice. The maintainer decides. | 2026-12-05 |
+| Diff fonts | PROPOSAL: Menlo (macOS) and Consolas (Windows), not JetBrains Mono. | 2026-12-05 |
+| Hunk header and hatch | PROPOSAL: no function name after `@@`; the hunk header always prints `,1`; the hatch has 7 px stripes at 45 degrees (mockup: 5 px at 135); a glyph instead of the SVG status marker. | 2026-12-05 |
+| Disabled controls | PROPOSAL: no "Stage picked", no trash icon and no pill on the hunk header. | 2026-12-05 |
+| One-column graph beside the diff | Not built. Recommended as a package of its own. | 2026-12-05 |
+| Whole-file switch | PROPOSAL: converts in the background for large files. The reviewer recommends a synchronous conversion (about 1 ms at 1,000,000 lines). | 2026-12-05 |
+| Word marks | PROPOSAL: words inside strings and comments are marked (the mockup treats each as one token). | 2026-12-05 |
+| Details panel layout | PROPOSAL: fixed header, scrolling message block, separately scrolling file list (the mockup scrolls one column). Folder rows are 28 px (mockup 26). | 2026-12-05 |
+| Path/Tree switch | PROPOSAL: the mockup's commit panel has none (only staging has). The Tree view follows the staging tree, flat, one row per folder with its full path. | 2026-12-05 |
+| Added to the details panel | PROPOSAL: a Committer row when it differs from the author, the author's UTC offset in the long date, per-file line counts, notes for symlink, submodule, mode and type changes. "Stash" never shows, because stash refs are not loaded. No "Copied" feedback on the copy button. | 2026-12-05 |
+| Words of the diff states | PROPOSAL: the authors wrote the text of the too-large, unchanged, missing, failed and MD5-failure states, because the mockup draws only the text diff. The failed state is a red box, possibly louder than wanted. The strings are in `crates/gitmedussa/src/diff/messages.rs`. | 2026-12-05 |
+| Keys | PROPOSAL: a click in the panel while a diff is shown gives the keys to the diff, so that Escape closes it. | 2026-12-05 |
+| Opening on Windows | PROPOSAL: no native menu bar in the pinned GPUI; Ctrl+O and the tab "+" open, the tab "×" closes. | 2026-12-05 |
+
 ## Open
 
 - Language, frameworks and architecture: see

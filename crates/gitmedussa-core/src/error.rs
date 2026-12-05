@@ -68,6 +68,13 @@ pub enum Error {
         /// What could not be read.
         detail: String,
     },
+    /// A request that another thread cancelled (for example through
+    /// [`ObjectCancel`](crate::ObjectCancel)). Not a failure of Git: the caller asked for it.
+    /// Built with [`Error::cancelled`].
+    Cancelled {
+        /// The command in words, for example `git cat-file --batch`.
+        command: String,
+    },
 }
 
 /// Why a repository is unsupported.
@@ -111,6 +118,13 @@ impl Error {
         Error::MalformedOutput {
             command: command.into(),
             detail: detail.to_string(),
+        }
+    }
+
+    /// Builds [`Error::Cancelled`].
+    pub fn cancelled(command: impl Into<String>) -> Error {
+        Error::Cancelled {
+            command: command.into(),
         }
     }
 
@@ -174,6 +188,9 @@ impl fmt::Display for Error {
                 f,
                 "gitMedussa could not read the output of `{command}`: {detail}."
             ),
+            Error::Cancelled { command } => {
+                write!(f, "The Git request `{command}` was cancelled.")
+            }
         }
     }
 }
@@ -326,6 +343,16 @@ mod tests {
                 detail: "an object id has 40 hex digits, found 12".into()
             }
         );
+    }
+
+    #[test]
+    fn a_cancelled_request_says_so_and_names_the_command() {
+        let e = Error::cancelled("git cat-file --batch");
+        assert_eq!(
+            e.to_string(),
+            "The Git request `git cat-file --batch` was cancelled."
+        );
+        assert_ne!(e, Error::git_failed("git cat-file --batch", None, ""));
     }
 
     #[test]

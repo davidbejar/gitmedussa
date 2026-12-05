@@ -174,6 +174,32 @@ class PrepareDataset(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(proc.stdout.strip(), os.path.join(self.root, "gitmedussa", "bench", "synthetic-100k"))
 
+    # ---- The diff dataset: the same history with two commits of large files on top -------------
+
+    def test_the_diff_dataset_has_its_own_name_and_folder_and_asks_the_generator_for_the_fixtures(self):
+        proc = subprocess.run(["/bin/bash", SCRIPT, "--diff-fixtures", "--print-default-dir"], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, universal_newlines=True, env=dict(os.environ, XDG_CACHE_HOME=self.root))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), os.path.join(self.root, "gitmedussa", "bench", "synthetic-100k-diff"))
+        _, out = self.run_script("--diff-fixtures")
+        self.assertEqual(out["dataset_name"], "synthetic-100k-diff")
+        self.assertIn("--diff-fixtures", self.calls()[0].split())
+
+    def test_the_plain_dataset_is_never_asked_for_fixtures(self):
+        self.run_script()
+        self.assertNotIn("--diff-fixtures", self.calls()[0].split())
+
+    def test_the_default_diff_dataset_has_its_known_head_which_is_not_the_plain_one(self):
+        full = dict(os.environ, FAKE_LOG=self.log)
+        proc = subprocess.run(
+            ["/bin/bash", SCRIPT, "--dir", self.dir, "--generator", self.fake, "--diff-fixtures"],
+            env=full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("ce40372fb268ab1410f8afe2cd4542285325c1af", proc.stderr)
+        self.assertNotIn("8542cb6c07617ff2992d57d6dcbdb2ea58f98612", proc.stderr)
+        self.assertEqual(self.calls()[0].split()[1:], ["--diff-fixtures"])
+
 
 if __name__ == "__main__":
     unittest.main()

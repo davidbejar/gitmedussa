@@ -5,6 +5,8 @@
 //! Every part of the Main mockup is drawn. A part that does not work yet is drawn dimmed, has no
 //! hover effect, no cursor change and no click handler (see [`dimmed`]).
 
+pub mod commit_details;
+pub mod copy_button;
 pub mod left_panel;
 pub mod messages;
 pub mod notices;

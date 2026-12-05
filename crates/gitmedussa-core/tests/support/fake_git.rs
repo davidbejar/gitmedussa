@@ -30,16 +30,57 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn beside(name: &str) -> PathBuf {
     let exe = std::env::current_exe().expect("current_exe");
     exe.with_file_name(name)
 }
 
+/// How long a hanging fake lives at most. It must outlast every wait of the tests that use it
+/// (the largest is 30 s: the `within(30, ...)` calls in `tests/git_run.rs`, `changed_files.rs`
+/// and `object_reader.rs`, and the 30 s receive in `changed_files.rs`); beyond that it ends by itself, so a hung fake never lingers.
+const MAX_LIFE: Duration = Duration::from_secs(45);
+
+/// What the fake started as: its start time and the parent it watches, if any. A fake whose
+/// parent is gone (the test binary ended, failed or was killed with the fake still running) was
+/// re-parented, and ends at its next beat instead of becoming an orphan.
+///
+/// The parent check is valid only where the fake's parent is the process under test (the test
+/// binary, or the product's own process). A fake whose parent is another fake must not use it:
+/// the `--fake-grandchild` of the `wrapper` mode has to survive its wrapper being killed, so
+/// that the product's kill of the whole process group is what the test measures. Such a fake
+/// is bounded by `MAX_LIFE` only.
+static ORIGIN: std::sync::OnceLock<(Instant, Option<u32>)> = std::sync::OnceLock::new();
+
+fn parent() -> Option<u32> {
+    #[cfg(unix)]
+    {
+        Some(std::os::unix::process::parent_id())
+    }
+    #[cfg(not(unix))]
+    {
+        None // no cheap re-parenting check on Windows: only `MAX_LIFE` bounds the fake
+    }
+}
+
+/// Must run first in `main`; `watch_parent` is false for a fake whose parent is another fake.
+fn remember_origin(watch_parent: bool) {
+    let _ = ORIGIN.set((Instant::now(), if watch_parent { parent() } else { None }));
+}
+
+/// Ends the process when it has outlived `MAX_LIFE` or lost its parent.
+fn exit_if_abandoned() {
+    let (start, first_parent) = *ORIGIN.get_or_init(|| (Instant::now(), parent()));
+    if start.elapsed() > MAX_LIFE || (first_parent.is_some() && parent() != first_parent) {
+        exit(0);
+    }
+}
+
 fn beat_forever(file: &Path) -> ! {
     let mut n: u64 = 0;
     loop {
+        exit_if_abandoned();
         n += 1;
         let _ = std::fs::write(file, n.to_string());
         std::thread::sleep(Duration::from_millis(20));
@@ -48,6 +89,7 @@ fn beat_forever(file: &Path) -> ! {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    remember_origin(args.first().map(String::as_str) != Some("--fake-grandchild"));
     if args.first().map(String::as_str) == Some("--fake-grandchild") {
         let _ = std::fs::write(beside("grandchild-heartbeat"), "0");
         println!("started");

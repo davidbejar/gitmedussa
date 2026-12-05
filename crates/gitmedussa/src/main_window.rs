@@ -1,6 +1,8 @@
 //! The main window.
 
-use crate::graph::GraphView;
+use crate::diff::{DiffEvent, DiffView, SharedChoices};
+use crate::graph::{GraphView, RepositoryScope};
+use crate::shell::commit_details::CommitDetailsPanel;
 use crate::shell::panels::Edge;
 use crate::shell::{
     left_panel, notices, panels, right_panel, status_bar, tab_bar, toolbar, welcome,
@@ -9,10 +11,55 @@ use crate::theme;
 use gitmedussa_core::{Error, PRODUCT_NAME};
 use gpui::PathPromptOptions;
 use gpui::{
-    div, prelude::*, px, size, AnyView, App, Bounds, Context, DragMoveEvent, Entity, EventEmitter,
-    Pixels, SharedString, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
+    actions, div, prelude::*, px, size, AnyView, App, Bounds, Context, DragMoveEvent, Entity,
+    EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, SharedString,
+    Subscription, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
 };
 use std::path::{Path, PathBuf};
+
+actions!(
+    main_window,
+    [
+        /// File > Open Repository: choose a folder with the system picker and open it in this
+        /// window, replacing the repository that is open.
+        OpenRepository,
+        /// File > Close Repository: close the open repository and return to the welcome screen.
+        CloseRepository,
+        /// Quit the application.
+        Quit
+    ]
+);
+
+/// The key that opens a repository: Cmd+O on macOS, Ctrl+O elsewhere.
+const OPEN_KEY: &str = if cfg!(target_os = "macos") {
+    "cmd-o"
+} else {
+    "ctrl-o"
+};
+
+/// Binds the keys of the main window. Call once at start-up (and in tests), before
+/// [`install_app_menus`], which shows the keys next to the menu items.
+pub fn bind_main_keys(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new(OPEN_KEY, OpenRepository, None)]);
+    if cfg!(target_os = "macos") {
+        cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+    }
+}
+
+/// Sets the application menu bar: the application menu (with Quit) and File (Open Repository,
+/// Close Repository), and handles Quit. On macOS this is the native menu bar. On Windows GPUI
+/// keeps the menus but draws no native menu bar, so there the shortcut and the "+" button on
+/// the tab open a repository.
+pub fn install_app_menus(cx: &mut App) {
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.set_menus([
+        Menu::new(PRODUCT_NAME).items([MenuItem::action(format!("Quit {PRODUCT_NAME}"), Quit)]),
+        Menu::new("File").items([
+            MenuItem::action("Open Repository\u{2026}", OpenRepository),
+            MenuItem::action("Close Repository", CloseRepository),
+        ]),
+    ]);
+}
 
 /// What runs at the end of a frame, once.
 type FrameCallback = Box<dyn FnOnce(&mut App)>;
@@ -85,6 +132,13 @@ pub struct MainView {
     /// The user closed the hint: it stays hidden until another repository is opened.
     hint_dismissed: bool,
     centre: Option<AnyView>,
+    /// The diff view shown in the centre in place of the graph, with the subscription that closes
+    /// it. Cleared with the centre view whenever the repository changes.
+    diff: Option<(Entity<DiffView>, Subscription)>,
+    /// The diff view choices of the window (layout, word diff, ignore whitespace, whole file):
+    /// owned here, not by the repository, so they outlive every diff view and every repository.
+    /// Nothing is written to disk.
+    diff_choices: SharedChoices,
     /// The graph view of the window, once the loader is wired in.
     graph: Option<Entity<GraphView>>,
     branch: SharedString,
@@ -92,13 +146,33 @@ pub struct MainView {
     right_width: f32,
     /// A folder picker is open: another click does not open a second one.
     picker_open: bool,
+    /// Keeps the window's actions (open, close) reachable when nothing inside has the focus, as on
+    /// the welcome screen: the root element tracks it.
+    focus: FocusHandle,
+    /// The root takes the focus at the next frame (at start on the welcome screen, and after a
+    /// repository goes away with the view that had it).
+    refocus: bool,
+    /// What belongs to the open repository; closed when the repository is replaced or closed.
+    scope: Option<RepositoryScope>,
+    /// The right panel's content: the commit details. Owned by the window, not by the
+    /// repository, so what the user chose in it outlives a repository.
+    details: Entity<CommitDetailsPanel>,
 }
 
 impl EventEmitter<OpenRequested> for MainView {}
 
+impl Focusable for MainView {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
 impl MainView {
     /// A view that shows `start`. Cheap: it is on the start-up path.
-    pub(crate) fn new(start: StartState) -> Self {
+    pub(crate) fn new(start: StartState, cx: &mut Context<Self>) -> Self {
+        // A repository given at start hands the focus to the graph view; the welcome screen has
+        // nothing to focus, so the root takes it.
+        let refocus = start == StartState::Welcome;
         let mut view = MainView {
             on_frame: Vec::new(),
             repository: None,
@@ -111,11 +185,17 @@ impl MainView {
             hint_visible: false,
             hint_dismissed: false,
             centre: None,
+            diff: None,
+            diff_choices: SharedChoices::new(),
             graph: None,
             branch: SharedString::new_static(NO_BRANCH),
             left_width: panels::LEFT_DEFAULT,
             right_width: panels::RIGHT_DEFAULT,
             picker_open: false,
+            focus: cx.focus_handle(),
+            refocus,
+            scope: None,
+            details: cx.new(CommitDetailsPanel::new),
         };
         if let StartState::Repository(path) = start {
             view.enter_repository(path);
@@ -136,6 +216,7 @@ impl MainView {
         self.hint_visible = false;
         self.hint_dismissed = false;
         self.centre = None;
+        self.diff = None;
         self.branch = SharedString::new_static(NO_BRANCH);
         self.rebuild_status();
     }
@@ -217,6 +298,11 @@ impl MainView {
         self.graph.clone()
     }
 
+    /// The commit details panel of this window.
+    pub fn details(&self) -> Entity<CommitDetailsPanel> {
+        self.details.clone()
+    }
+
     pub(crate) fn set_graph(&mut self, graph: Entity<GraphView>) {
         self.graph = Some(graph);
     }
@@ -230,6 +316,7 @@ impl MainView {
     /// state (clearing the error, the count, the hint and the centre view of the repository
     /// before) and emits [`OpenRequested`], which whoever starts the load listens for.
     pub fn open_repository(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.close_scope(cx);
         self.enter_repository(path.clone());
         cx.emit(OpenRequested(path));
         cx.notify();
@@ -238,6 +325,8 @@ impl MainView {
     /// Shows `error` in place of the centre content. The status bar stops saying "loading".
     pub fn show_error(&mut self, error: Error, cx: &mut Context<Self>) {
         self.error = Some(error);
+        // The graph view, which may have held the focus, is not drawn while the error shows.
+        self.refocus = true;
         self.rebuild_status();
         cx.notify();
     }
@@ -279,8 +368,42 @@ impl MainView {
         }
     }
 
-    /// Goes back to the welcome screen, forgetting the repository.
+    /// Closes the open repository and returns to the welcome screen. Does nothing on the welcome
+    /// screen. The same as [`MainView::show_welcome`].
+    pub fn close_repository(&mut self, cx: &mut Context<Self>) {
+        if self.repository.is_some() {
+            self.show_welcome(cx);
+        }
+    }
+
+    /// Hands the window the owner of the repository just opened (see [`RepositoryScope`]).
+    pub(crate) fn set_scope(&mut self, scope: RepositoryScope) {
+        debug_assert_eq!(Some(scope.path()), self.repository.as_deref());
+        self.scope = Some(scope);
+    }
+
+    /// What belongs to the open repository, if one is open.
+    pub(crate) fn scope(&self) -> Option<&RepositoryScope> {
+        self.scope.as_ref()
+    }
+
+    /// What belongs to the open repository, to change it.
+    pub(crate) fn scope_mut(&mut self) -> Option<&mut RepositoryScope> {
+        self.scope.as_mut()
+    }
+
+    /// Stops everything of the repository that is going away.
+    fn close_scope(&mut self, cx: &mut Context<Self>) {
+        if let Some(scope) = self.scope.take() {
+            scope.close(cx);
+        }
+    }
+
+    /// Goes back to the welcome screen, forgetting the repository and stopping everything of it.
     pub fn show_welcome(&mut self, cx: &mut Context<Self>) {
+        self.close_scope(cx);
+        self.refocus = true;
+        self.branch = SharedString::new_static(NO_BRANCH);
         self.repository = None;
         self.tab_title = SharedString::new_static(WELCOME_TITLE);
         self.repository_label = SharedString::new_static(NO_REPOSITORY);
@@ -290,6 +413,7 @@ impl MainView {
         self.hint_visible = false;
         self.hint_dismissed = false;
         self.centre = None;
+        self.diff = None;
         self.rebuild_status();
         cx.notify();
     }
@@ -301,6 +425,63 @@ impl MainView {
     pub fn set_centre(&mut self, view: impl Into<AnyView>, cx: &mut Context<Self>) {
         self.centre = Some(view.into());
         cx.notify();
+    }
+
+    /// The window's diff view choices: every diff view is made from them and writes into them.
+    pub fn diff_choices(&self) -> SharedChoices {
+        self.diff_choices.clone()
+    }
+
+    /// Shows `view` in the centre in place of the graph and gives it the keyboard. The diff goes
+    /// away again when it asks to be closed, when [`MainView::clear_diff`] is called, and when
+    /// the repository changes. An error and the welcome screen are drawn over it.
+    pub fn set_diff(
+        &mut self,
+        view: Entity<DiffView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let subscription =
+            cx.subscribe_in(&view, window, |this, _, event: &DiffEvent, window, cx| {
+                if *event == DiffEvent::CloseRequested {
+                    this.clear_diff(window, cx);
+                }
+            });
+        window.focus(&view.focus_handle(cx), cx);
+        self.diff = Some((view, subscription));
+        cx.notify();
+    }
+
+    /// Hides the diff and gives the keyboard back to the graph (or to the window).
+    pub fn clear_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.diff.take().is_none() {
+            return;
+        }
+        if let Some(scope) = &mut self.scope {
+            scope.diff_closed(cx);
+        }
+        match &self.graph {
+            Some(graph) => window.focus(&graph.focus_handle(cx), cx),
+            None => window.focus(&self.focus, cx),
+        }
+        cx.notify();
+    }
+
+    /// The diff view shown in the centre, if any.
+    pub fn diff_view(&self) -> Option<Entity<DiffView>> {
+        self.diff.as_ref().map(|(view, _)| view.clone())
+    }
+
+    /// Takes one file reply of the details worker, as the window's reply task does: a reply to
+    /// the request of the file shown becomes its document, anything else is dropped. Public so
+    /// that a measurement can time exactly the UI thread's part of a reply.
+    pub fn take_file_event(&mut self, event: gitmedussa_core::FileEvent, cx: &mut Context<Self>) {
+        crate::graph::file_diff::apply_file_event(self, event, cx);
+    }
+
+    /// Whether a diff is shown in the centre.
+    pub fn has_diff(&self) -> bool {
+        self.diff.is_some()
     }
 
     /// Empties the centre slot.
@@ -385,6 +566,9 @@ impl Render for MainView {
             f32::from(window.viewport_size().width),
         );
         let (left, right) = (px(left), px(right));
+        if std::mem::take(&mut self.refocus) {
+            window.focus(&self.focus, cx);
+        }
         for callback in self.on_frame.drain(..) {
             cx.defer(callback);
         }
@@ -398,6 +582,8 @@ impl Render for MainView {
         } else if self.repository.is_none() {
             welcome::welcome(cx.listener(|this, _, _window, cx| this.choose_folder(cx)))
                 .into_any_element()
+        } else if let Some((diff, _)) = &self.diff {
+            diff.clone().into_any_element()
         } else if let Some(view) = &self.centre {
             view.clone().into_any_element()
         } else {
@@ -441,7 +627,7 @@ impl Render for MainView {
             )
             .child(left_panel::left_panel(left))
             .child(centre)
-            .child(right_panel::right_panel(right))
+            .child(right_panel::right_panel(right, self.details.clone()))
             .child(panels::handle(
                 "left-panel-resize",
                 PanelHandle::Left,
@@ -457,10 +643,24 @@ impl Render for MainView {
             .size_full()
             .flex()
             .flex_col()
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &OpenRepository, _window, cx| this.choose_folder(cx)))
+            .on_action(
+                cx.listener(|this, _: &CloseRepository, _window, cx| this.close_repository(cx)),
+            )
             .bg(theme::background())
             .text_color(theme::text())
             .text_size(px(13.))
-            .child(tab_bar::tab_bar(self.tab_title.clone()))
+            .child(tab_bar::tab_bar(
+                self.tab_title.clone(),
+                self.repository.is_some(),
+                cx.listener(|_, _, window, cx| {
+                    window.dispatch_action(Box::new(OpenRepository), cx)
+                }),
+                cx.listener(|_, _, window, cx| {
+                    window.dispatch_action(Box::new(CloseRepository), cx)
+                }),
+            ))
             .child(toolbar::toolbar(
                 if self.repository.is_some() {
                     self.tab_title.clone()
@@ -496,7 +696,7 @@ pub fn main_window_options(cx: &App) -> WindowOptions {
 /// Opens the main window showing `start`.
 pub fn open_main_window(start: StartState, cx: &mut App) -> WindowHandle<MainView> {
     cx.open_window(main_window_options(cx), |_window, cx| {
-        cx.new(|_| MainView::new(start))
+        cx.new(|cx| MainView::new(start, cx))
     })
     .expect("the main window can be opened")
 }

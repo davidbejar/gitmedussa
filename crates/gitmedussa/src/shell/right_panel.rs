@@ -1,5 +1,5 @@
-//! The right panel: the commit details (empty until a commit can be selected, iteration 2) and the
-//! staging form of the mockup, empty and dimmed.
+//! The right panel's frame, and what it shows when no commit is selected: the staging form of the
+//! mockup, empty and dimmed. The commit details are in [`super::commit_details`].
 
 use super::{count_chip, dimmed};
 use crate::theme;
@@ -207,8 +207,9 @@ fn staging_form() -> impl IntoElement {
     )
 }
 
-/// The right panel, `width` wide.
-pub fn right_panel(width: Pixels) -> impl IntoElement {
+/// The right panel, `width` wide, with `content` inside: the commit details panel, which shows
+/// [`idle_content`] itself while no commit is selected.
+pub fn right_panel(width: Pixels, content: impl IntoElement) -> impl IntoElement {
     div()
         .debug_selector(|| "right-panel".into())
         .flex()
@@ -219,6 +220,18 @@ pub fn right_panel(width: Pixels) -> impl IntoElement {
         .bg(theme::right_panel())
         .border_l_1()
         .border_color(theme::border())
+        .child(content)
+}
+
+/// What the right panel shows with no commit selected, and while the work-tree row is selected:
+/// the "select a commit" note and the staging form of the mockup, dimmed. (Staging comes in
+/// iteration 3.)
+pub fn idle_content() -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
         .child(
             div()
                 .flex()

@@ -504,5 +504,22 @@ With no option the binary builds `synthetic-100k` (100000 commits, 400 branches,
 commit-graph written) and prints the summary as `key: value` lines, ending with `head` and
 `disk_bytes`. Exit code 2 is a usage error, 1 is a failure (for example a folder that is not empty).
 
+`--diff-fixtures` (library: `Options::diff_fixtures`) adds two commits on top of `main` for the diff
+benchmark: the first adds `bench-diff/typical.rs` (300 lines), `near-limit.rs` (10,000 lines) and
+`forced.rs` (200,000 lines), the second changes about one line in fifty of each. They are written by a
+second `git fast-import` after the whole history and dated far in the future (first rows), so with the
+option off the repository and every commit id are exactly what they were (a test pins the head of a
+small repository). With it, `synthetic-100k` becomes the 100,002-commit `synthetic-100k-diff`
+(head `ce40372fb268ab1410f8afe2cd4542285325c1af`; `prepare-dataset.sh --diff-fixtures`).
+
+**The `diff` scenario** (`bench/diff.rs`): `--bench diff --out <file> --repo <folder of the diff dataset>
+--dataset synthetic-100k-diff`. It goes through the same gateway as the repository scenarios, then
+drives the product's own window and worker (commit selected with `GraphView::select_commit_row`, file with
+`CommitDetailsPanel::select_file_at`, "Load anyway" by `DiffEvent::LoadAnyway`, close by
+`MainView::clear_diff`), reads the process with `footprint` and `ps` itself, and writes the arrays of
+times, the memory per cycle and the `git` child counts. It is recorded, never gated; the definitions are
+in [docs/benchmarks/README.md](../docs/benchmarks/README.md). `bench/report.rs` gained a list of whole
+numbers (`null` for a reading that failed).
+
 Tests are written first: a commit that adds a failing test comes before the commit that makes it
 pass.

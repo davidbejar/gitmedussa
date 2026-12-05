@@ -50,7 +50,12 @@ fn inherited_git_variables_do_not_reach_git() {
         .map(|out| String::from_utf8(out).unwrap());
     assert_ne!(name.as_deref().map(str::trim), Ok("Leaked"));
 
-    let reported = Git::at(&fake).unwrap().command().arg("log").run().unwrap();
+    let reported = Git::at(&fake)
+        .unwrap()
+        .command()
+        .arg("status")
+        .run()
+        .unwrap();
     let reported = String::from_utf8(reported).unwrap();
     for (key, _) in &inherited {
         let key = key.to_ascii_uppercase();
