@@ -10,7 +10,9 @@
 
 use std::time::{Duration, Instant};
 
-use gitmedussa_core::diff::{md5_of_reader, Context, DiffOptions, FileDiff, SizeLimit};
+use gitmedussa_core::diff::{
+    md5_of_reader, Context, DiffOptions, FileDiff, SizeLimit, HISTOGRAM_MAX_LINES,
+};
 
 struct Rng(u64);
 
@@ -55,11 +57,9 @@ fn run(old: &[u8], new: &[u8], options: DiffOptions) -> FileDiff {
     FileDiff::compute(Some(old), Some(new), options).unwrap()
 }
 
-#[test]
-fn pathological_inputs_stay_fast() {
-    let mut rng = Rng(7);
-    let n = 100_000u32;
-    let cases: Vec<(&str, Vec<String>, Vec<String>)> = vec![
+/// Hard inputs of `n` lines a side.
+fn pathological(n: u32, rng: &mut Rng) -> Vec<(&'static str, Vec<String>, Vec<String>)> {
+    vec![
         // One repeated line with a few different ones scattered: every line equals most others.
         ("identical lines", vec!["x\n".to_string(); n as usize], {
             let mut v = vec!["x\n".to_string(); n as usize];
@@ -112,8 +112,25 @@ fn pathological_inputs_stay_fast() {
                     .collect()
             },
         ),
-    ];
-    for (name, old, new) in cases {
+    ]
+}
+
+/// Every hard input at 50,000 lines a side (100,000 in all: `HISTOGRAM_MAX_LINES`, the histogram
+/// diff) and at 100,000 a side (the Myers diff).
+#[test]
+fn pathological_inputs_stay_fast() {
+    let mut rng = Rng(7);
+    let histogram = (HISTOGRAM_MAX_LINES / 2) as u32;
+    for n in [histogram, 100_000] {
+        eprintln!("== {n} lines a side");
+        for case in pathological(n, &mut rng) {
+            run_case(case);
+        }
+    }
+}
+
+fn run_case((name, old, new): (&str, Vec<String>, Vec<String>)) {
+    {
         let (old, new) = (old.concat(), new.concat());
         for ignore_whitespace in [false, true] {
             let options = DiffOptions {
@@ -141,6 +158,22 @@ fn pathological_inputs_stay_fast() {
 #[test]
 #[ignore = "benchmark: run in release mode on a quiet machine"]
 fn measure() {
+    // The histogram diff, at its largest input.
+    let mut rng = Rng(1);
+    let half = (HISTOGRAM_MAX_LINES / 2) as u32;
+    let old_lines = code_lines(half);
+    let new_lines = scatter(&old_lines, half / 100, &mut rng);
+    let (old, new) = (old_lines.concat(), new_lines.concat());
+    let (time, diff) = best(7, || {
+        run(old.as_bytes(), new.as_bytes(), DiffOptions::default())
+    });
+    eprintln!(
+        "histogram, {half} lines a side, about {} scattered changes: {time:?} (best of 7); {} blocks",
+        half / 100,
+        diff.change_blocks().len()
+    );
+
+    // From here, 100,000 lines a side: above `HISTOGRAM_MAX_LINES`, the Myers diff.
     let mut rng = Rng(1);
     let old_lines = code_lines(100_000);
     let new_lines = scatter(&old_lines, 1_000, &mut rng);
@@ -337,4 +370,40 @@ fn measure_words() {
         run(old.as_bytes(), new.as_bytes(), DiffOptions::default())
     });
     eprintln!("(a fresh compute for comparison: {time:?})");
+}
+
+/// The worst inputs just below `MAX_FORCED_LINES` (500,000 lines in all), the largest "Load
+/// anyway" computes: 249,999 lines a side, Myers.
+#[test]
+#[ignore = "benchmark: run in release mode on a quiet machine"]
+fn measure_forced_bound() {
+    let n = 249_999u32;
+    let mut rng = Rng(3);
+    let mut cases = pathological(n, &mut rng);
+    let old = code_lines(n);
+    cases.push((
+        "scattered, 1 in 100",
+        old.clone(),
+        scatter(&old, n / 100, &mut rng),
+    ));
+    let other: Vec<String> = (0..n).map(|i| format!("    other({i});\n")).collect();
+    cases.push(("every line changed", old, other));
+    // Both sides drawn at random from 16 lines: the longest edit script found (see `FileDiff`).
+    let sixteen = |rng: &mut Rng| -> Vec<String> {
+        (0..n)
+            .map(|_| format!("    line {};\n", rng.below(16)))
+            .collect()
+    };
+    let (a, b) = (sixteen(&mut rng), sixteen(&mut rng));
+    cases.push(("random from 16 lines", a, b));
+    for (name, old, new) in cases {
+        let (old, new) = (old.concat(), new.concat());
+        let (time, diff) = best(3, || {
+            run(old.as_bytes(), new.as_bytes(), DiffOptions::default())
+        });
+        eprintln!(
+            "{n} lines a side, {name}: {time:?} (best of 3), {} blocks",
+            diff.change_blocks().len()
+        );
+    }
 }

@@ -67,8 +67,8 @@ impl fmt::Display for DiffError {
 impl std::error::Error for DiffError {}
 
 pub use file::{
-    ChangeBlock, Context, DiffOptions, DiffStats, FileDiff, FileStatus, Hunk, HunkHeader, SplitRow,
-    UnifiedRow, DEFAULT_CONTEXT_LINES,
+    ChangeBlock, Context, DiffAlgorithm, DiffOptions, DiffStats, FileDiff, FileStatus, Hunk,
+    HunkHeader, SplitRow, UnifiedRow, DEFAULT_CONTEXT_LINES, HISTOGRAM_MAX_LINES,
 };
 
 #[cfg(test)]

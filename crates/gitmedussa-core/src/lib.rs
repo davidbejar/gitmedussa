@@ -27,9 +27,13 @@ pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
 pub use commit_object::{
     CommitObject, MessageEncoding, Signature, MAX_COMMIT_READ, MAX_MESSAGE_BYTES,
 };
-pub use details::{DetailsEvent, DetailsReply, DetailsRequest, DetailsWorker, Generation};
+pub use details::{
+    DetailsEvent, DetailsReply, DetailsRequest, DetailsWorker, DiffOutcome, FileEvent, FileReply,
+    FileRequest, Generation, TextDiff, UnchangedReason,
+};
 pub use diff::{
-    AlignedSplitLayout, DiffError, DiffOptions, FileDiff, InlineLayout, SizeLimit, WordDiff,
+    AlignedSplitLayout, DiffAlgorithm, DiffError, DiffOptions, FileDiff, InlineLayout, SizeLimit,
+    WordDiff,
 };
 pub use error::{Error, Result, UnsupportedReason};
 pub use event::{LoadEvent, RepositoryInfo};

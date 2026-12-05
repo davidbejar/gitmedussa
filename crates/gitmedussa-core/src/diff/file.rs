@@ -30,6 +30,19 @@ pub enum Context {
     WholeFileWithHeaders,
 }
 
+/// Above this many lines, old and new together, [`FileDiff::compute`] uses the Myers algorithm
+/// instead of histogram (see [`DiffAlgorithm`]). At or below it nothing changes.
+pub const HISTOGRAM_MAX_LINES: u64 = 100_000;
+
+/// The line diff algorithm a [`FileDiff`] was computed with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiffAlgorithm {
+    /// Histogram (`git diff --histogram`): the default.
+    Histogram,
+    /// Myers with the crate's heuristics, used above [`HISTOGRAM_MAX_LINES`].
+    Myers,
+}
+
 /// Options of a diff.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DiffOptions {
@@ -214,11 +227,27 @@ pub(super) struct Segment {
 /// # What it computes
 ///
 /// [`FileDiff::compute`] compares the old and the new content of a file, as bytes, line by line,
-/// with the **histogram** algorithm (what Git users know as `git diff --histogram`; the
+/// with the **histogram** algorithm (what Git users know as `git diff --histogram`; Myers above
+/// [`HISTOGRAM_MAX_LINES`], see below; the
 /// implementation is the `gix-imara-diff` crate's, the copy of `imara-diff` that gitoxide
 /// maintains) followed by its indentation heuristic for where an ambiguous change block sits (the
 /// same idea as Git's `--indent-heuristic`). The output is close to, but not always byte-identical with, what
 /// `git diff --histogram` prints on ambiguous input.
+///
+/// # Very large files: Myers
+///
+/// Histogram is quadratic on some inputs (measured: 22 s for 1,000,000 lines per side with a
+/// change every 40 lines; about 50 ms at 50,000 lines per side in release on an Apple Silicon
+/// Mac), and a running diff cannot be interrupted. Above [`HISTOGRAM_MAX_LINES`] lines, old and
+/// new together, the crate's **Myers** algorithm with its heuristics is used instead (a few
+/// milliseconds on the same inputs); [`FileDiff::algorithm`] says which ran. Myers may place an
+/// ambiguous change differently from histogram; at or below the threshold nothing changes. The
+/// threshold is an assumption recorded for the maintainer.
+///
+/// Myers does not bound every input: both sides drawn at random from 16 repeated lines (a long
+/// edit script) take about 130 ms at 50,000 lines a side, 1.2 s at 250,000 and 9 s at 1,000,000,
+/// and histogram falls back to the same Myers on that input. Such files are over the line limit
+/// unless the user forces them, and the details worker computes on a thread of its own.
 ///
 /// # What it keeps
 ///
@@ -277,6 +306,7 @@ pub struct FileDiff {
     split_rows: u32,
     stats: DiffStats,
     ignore_whitespace: bool,
+    algorithm: DiffAlgorithm,
 }
 
 /// The hunks and the row table of one layout of a diff.
@@ -302,10 +332,16 @@ impl FileDiff {
         FileDiff::check_sides(old_data.len(), new_data.len())?;
         let old_index = LineIndex::new(old_data)?;
         let new_index = LineIndex::new(new_data)?;
-        let blocks = if options.ignore_whitespace {
-            change_blocks::<true>(old_data, &old_index, new_data, &new_index)
+        let lines = u64::from(old_index.line_count()) + u64::from(new_index.line_count());
+        let algorithm = if lines > HISTOGRAM_MAX_LINES {
+            DiffAlgorithm::Myers
         } else {
-            change_blocks::<false>(old_data, &old_index, new_data, &new_index)
+            DiffAlgorithm::Histogram
+        };
+        let blocks = if options.ignore_whitespace {
+            change_blocks::<true>(algorithm, old_data, &old_index, new_data, &new_index)
+        } else {
+            change_blocks::<false>(algorithm, old_data, &old_index, new_data, &new_index)
         };
         let status = match (old, new) {
             (None, Some(_)) => FileStatus::Added,
@@ -313,7 +349,7 @@ impl FileDiff {
             _ => FileStatus::Modified,
         };
         Ok(FileDiff::assemble(
-            status, old_index, new_index, blocks, options,
+            status, old_index, new_index, blocks, options, algorithm,
         ))
     }
 
@@ -328,6 +364,7 @@ impl FileDiff {
         new: LineIndex,
         blocks: Vec<ChangeBlock>,
         options: DiffOptions,
+        algorithm: DiffAlgorithm,
     ) -> FileDiff {
         let stats = DiffStats {
             removed: blocks.iter().map(|b| b.old.len() as u32).sum(),
@@ -345,6 +382,7 @@ impl FileDiff {
             split_rows: layout.split_rows,
             stats,
             ignore_whitespace: options.ignore_whitespace,
+            algorithm,
         }
     }
 
@@ -380,6 +418,11 @@ impl FileDiff {
     /// The row table, for layouts built on top of this one.
     pub(super) fn segments(&self) -> &[Segment] {
         &self.segments
+    }
+
+    /// The algorithm the change blocks were computed with.
+    pub fn algorithm(&self) -> DiffAlgorithm {
+        self.algorithm
     }
 
     /// Whether the diff compares lines ignoring whitespace ([`DiffOptions::ignore_whitespace`]).
@@ -697,8 +740,9 @@ fn layout(blocks: &[ChangeBlock], old_total: u32, new_total: u32, context: Conte
     }
 }
 
-/// Runs the histogram diff and returns its change blocks.
+/// Runs the line diff with `algorithm` and returns its change blocks.
 fn change_blocks<const IGNORE_WS: bool>(
+    algorithm: DiffAlgorithm,
     old: &[u8],
     old_index: &LineIndex,
     new: &[u8],
@@ -708,7 +752,11 @@ fn change_blocks<const IGNORE_WS: bool>(
         Tokens::<IGNORE_WS>::new(old, old_index.starts()),
         Tokens::<IGNORE_WS>::new(new, new_index.starts()),
     );
-    let mut diff = Diff::compute(Algorithm::Histogram, &input);
+    let algorithm = match algorithm {
+        DiffAlgorithm::Histogram => Algorithm::Histogram,
+        DiffAlgorithm::Myers => Algorithm::Myers,
+    };
+    let mut diff = Diff::compute(algorithm, &input);
     diff.postprocess_lines(&input);
     diff.hunks()
         .map(|h| ChangeBlock {

@@ -84,6 +84,8 @@ pub struct ObjectReader {
     /// A reply's content is still being read (or was abandoned without its `Drop` running, by
     /// `mem::forget`): the content process may hold bytes of it.
     batch_open: bool,
+    /// Requests are refused if a cancel came after this mark ([`ObjectReader::set_ticket`]).
+    ticket: Option<CancelTicket>,
     /// Runs after a process was started for a request and before the request is written.
     #[cfg(test)]
     start_hook: Option<Box<dyn Fn() + Send>>,
@@ -113,6 +115,33 @@ impl ObjectCancel {
     }
 }
 
+/// A mark taken from an [`ObjectCancel`] ([`ObjectCancel::ticket`]) and given to the reader
+/// ([`ObjectReader::set_ticket`]): requests made afterwards are refused if a cancel came after the
+/// mark was taken. Closes the window between a caller's own "is this still wanted" check and the
+/// start of the request, in which a cancel finds nothing in flight: the mark counts cancels, and
+/// a request is refused, under the same lock as the cancel, if the count moved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CancelTicket(u64);
+
+impl ObjectCancel {
+    /// Cancels the request in flight only if its process has been answering it for `after` or
+    /// longer: a request whose process is still starting, or nothing in flight, is left alone
+    /// (and later requests are not refused). True if it cancelled.
+    pub fn cancel_if_stalled(&self, after: Duration) -> bool {
+        let mut inner = self.control.lock();
+        let stalled = inner.active.is_some() && inner.since.is_some_and(|t| t.elapsed() >= after);
+        if stalled {
+            Control::cancel_locked(&mut inner);
+        }
+        stalled
+    }
+
+    /// The mark for [`ObjectReader::set_ticket`].
+    pub fn ticket(&self) -> CancelTicket {
+        CancelTicket(self.control.lock().cancels)
+    }
+}
+
 impl std::fmt::Debug for ObjectCancel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("ObjectCancel")
@@ -133,6 +162,10 @@ struct ControlInner {
     starting: bool,
     /// A cancel landed on the request in flight.
     hit: bool,
+    /// Every cancel so far, whether it found a request or not (see [`CancelTicket`]).
+    cancels: u64,
+    /// When the request in flight was handed to a running process.
+    since: Option<Instant>,
 }
 
 impl Control {
@@ -140,20 +173,30 @@ impl Control {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// A request on a running process begins.
-    fn begin(&self, killer: GitCancel) {
+    /// A request on a running process begins. False, and nothing begins, if a cancel came after
+    /// `ticket` was taken.
+    fn begin(&self, killer: GitCancel, ticket: Option<CancelTicket>) -> bool {
         let mut inner = self.lock();
+        if ticket.is_some_and(|t| t.0 != inner.cancels) {
+            return false;
+        }
         inner.active = Some(killer);
+        inner.since = Some(Instant::now());
         inner.starting = false;
         inner.hit = false;
+        true
     }
 
-    /// A request begins by starting its process.
-    fn starting(&self) {
+    /// A request begins by starting its process. False, as for [`Control::begin`].
+    fn starting(&self, ticket: Option<CancelTicket>) -> bool {
         let mut inner = self.lock();
+        if ticket.is_some_and(|t| t.0 != inner.cancels) {
+            return false;
+        }
         inner.active = None;
         inner.starting = true;
         inner.hit = false;
+        true
     }
 
     /// The process started for the request is running. False if a cancel landed while it was
@@ -165,6 +208,7 @@ impl Control {
             return false;
         }
         inner.active = Some(killer);
+        inner.since = Some(Instant::now());
         true
     }
 
@@ -172,12 +216,17 @@ impl Control {
     fn end(&self) -> bool {
         let mut inner = self.lock();
         inner.active = None;
+        inner.since = None;
         inner.starting = false;
         std::mem::take(&mut inner.hit)
     }
 
     fn cancel(&self) {
-        let mut inner = self.lock();
+        Self::cancel_locked(&mut self.lock());
+    }
+
+    fn cancel_locked(inner: &mut ControlInner) {
+        inner.cancels += 1;
         if let Some(killer) = &inner.active {
             killer.cancel();
             inner.hit = true;
@@ -200,9 +249,12 @@ impl ObjectReader {
                     active: None,
                     starting: false,
                     hit: false,
+                    cancels: 0,
+                    since: None,
                 }),
             }),
             batch_open: false,
+            ticket: None,
             #[cfg(test)]
             start_hook: None,
         }
@@ -213,6 +265,13 @@ impl ObjectReader {
         ObjectCancel {
             control: Arc::clone(&self.control),
         }
+    }
+
+    /// From now on, refuses every request (with [`Error::Cancelled`], before it is written) if a
+    /// cancel came after `ticket` was taken. The check is made under the lock a cancel takes,
+    /// so a cancel either finds the request in flight or makes it refused.
+    pub fn set_ticket(&mut self, ticket: CancelTicket) {
+        self.ticket = Some(ticket);
     }
 
     /// The kind and size of an object, without its content. `None` if the repository has no such
@@ -288,7 +347,9 @@ impl ObjectReader {
         let process = match slot {
             Some(process) => process,
             None => {
-                self.control.starting();
+                if !self.control.starting(self.ticket) {
+                    return Err(Error::cancelled(mode.label()));
+                }
                 match BatchProcess::start(&self.repo, mode) {
                     Ok(process) => slot.insert(process),
                     Err(e) => {
@@ -308,8 +369,8 @@ impl ObjectReader {
             if !self.control.activate(process.canceller()) {
                 return Err(Error::cancelled(mode.label()));
             }
-        } else {
-            self.control.begin(process.canceller());
+        } else if !self.control.begin(process.canceller(), self.ticket) {
+            return Err(Error::cancelled(mode.label()));
         }
         let header = process
             .send(&id)
@@ -559,6 +620,8 @@ mod tests {
                 active: None,
                 starting: false,
                 hit: false,
+                cancels: 0,
+                since: None,
             }),
         }
     }
@@ -568,7 +631,7 @@ mod tests {
         let control = control();
         control.cancel();
         let (_stream, killer) = a_killer();
-        control.begin(killer);
+        assert!(control.begin(killer, None));
         assert!(
             !control.end(),
             "a cancel before the request must not hit it"
@@ -579,12 +642,12 @@ mod tests {
     fn a_cancel_during_a_request_is_reported_once_at_its_end() {
         let control = control();
         let (_stream, killer) = a_killer();
-        control.begin(killer);
+        assert!(control.begin(killer, None));
         control.cancel();
         assert!(control.end(), "the request was hit");
         assert!(!control.end(), "and the next end starts clean");
         let (_stream2, killer2) = a_killer();
-        control.begin(killer2);
+        assert!(control.begin(killer2, None));
         assert!(!control.end(), "a request after a cancel is not hit");
     }
 
@@ -629,23 +692,88 @@ mod tests {
     }
 
     #[test]
+    fn a_request_after_a_cancel_newer_than_its_ticket_is_refused() {
+        let (_folder, repo) = empty_repository("ticket");
+        let mut reader = ObjectReader::new(&repo);
+        let nowhere = ObjectId::from_bytes([0x5a; 20]);
+        assert_eq!(reader.info(nowhere).unwrap(), None, "the process runs");
+        let cancel = reader.canceller();
+        let ticket = cancel.ticket();
+        // Nothing is in flight: a plain cancel would be lost.
+        cancel.cancel();
+        reader.set_ticket(ticket);
+        let err = reader.info(nowhere).unwrap_err();
+        assert_eq!(err, Error::cancelled("git cat-file --batch-check"));
+        assert!(
+            reader.check.is_some(),
+            "nothing was written: the process is kept"
+        );
+        let err = reader.open(nowhere).map(|_| ()).unwrap_err();
+        assert_eq!(err, Error::cancelled("git cat-file --batch"));
+        reader.set_ticket(cancel.ticket());
+        assert_eq!(reader.info(nowhere).unwrap(), None, "a fresh ticket works");
+    }
+
+    #[test]
     fn a_cancel_during_start_up_is_not_remembered_for_the_next_request() {
         let control = control();
-        control.starting();
+        assert!(control.starting(None));
         control.cancel();
         let (_stream, killer) = a_killer();
         assert!(!control.activate(killer), "the request was cancelled");
         let (_stream2, killer2) = a_killer();
-        control.starting();
+        assert!(control.starting(None));
         assert!(control.activate(killer2), "the next one is not");
         assert!(!control.end());
+    }
+
+    fn canceller_of(control: &Arc<Control>) -> ObjectCancel {
+        ObjectCancel {
+            control: Arc::clone(control),
+        }
+    }
+
+    #[test]
+    fn a_stalled_cancel_leaves_a_starting_process_and_an_idle_reader_alone() {
+        let control = Arc::new(control());
+        let cancel = canceller_of(&control);
+        let ticket = cancel.ticket();
+        assert!(
+            !cancel.cancel_if_stalled(Duration::ZERO),
+            "nothing in flight"
+        );
+        assert_eq!(cancel.ticket(), ticket, "later requests are not refused");
+        assert!(control.starting(Some(ticket)));
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(
+            !cancel.cancel_if_stalled(Duration::from_millis(10)),
+            "still starting"
+        );
+        let (_stream, killer) = a_killer();
+        assert!(control.activate(killer), "the request goes on");
+        assert!(!control.end());
+    }
+
+    #[test]
+    fn a_stalled_cancel_hits_only_a_request_answered_for_long_enough() {
+        let control = Arc::new(control());
+        let cancel = canceller_of(&control);
+        let (_stream, killer) = a_killer();
+        assert!(control.begin(killer, None));
+        assert!(!cancel.cancel_if_stalled(Duration::from_secs(10)), "young");
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(
+            cancel.cancel_if_stalled(Duration::from_millis(10)),
+            "stalled"
+        );
+        assert!(control.end(), "the request was hit");
     }
 
     #[test]
     fn a_cancel_after_the_end_does_nothing() {
         let control = control();
         let (_stream, killer) = a_killer();
-        control.begin(killer);
+        assert!(control.begin(killer, None));
         assert!(!control.end());
         control.cancel();
         assert!(!control.end());

@@ -40,7 +40,9 @@ use std::path::{Path, PathBuf};
 pub use command::{DiffSubcommand, GitCommand};
 pub use locate::find_git;
 pub use object::{ObjectInfo, ObjectKind};
-pub use object_reader::{ObjectCancel, ObjectRead, ObjectReader, ObjectStream, DRAIN_LIMIT};
+pub use object_reader::{
+    CancelTicket, ObjectCancel, ObjectRead, ObjectReader, ObjectStream, DRAIN_LIMIT,
+};
 pub use repo::{CommitGraph, Repository};
 pub use stream::{GitCancel, GitStream};
 
