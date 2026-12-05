@@ -16,21 +16,22 @@ use std::time::Duration;
 /// How long the "Copied" state shows after a click.
 const COPIED_FOR: Duration = Duration::from_millis(1500);
 
-/// The per-button state: whether it shows "Copied", and the timer that will end that.
+/// The per-button state: the text that was copied while "Copied" shows (`None` otherwise), and the
+/// timer that will end that. The button shows "Copied" only while its current text equals it.
 #[derive(Default)]
 struct CopyState {
-    copied: bool,
+    copied: Option<SharedString>,
     revert: Option<Task<()>>,
 }
 
 impl CopyState {
     /// Show "Copied" and (re)start the one-shot timer; dropping the old task cancels its timer.
-    fn start(&mut self, cx: &mut Context<Self>) {
-        self.copied = true;
+    fn start(&mut self, text: SharedString, cx: &mut Context<Self>) {
+        self.copied = Some(text);
         self.revert = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(COPIED_FOR).await;
             this.update(cx, |state, cx| {
-                state.copied = false;
+                state.copied = None;
                 state.revert = None;
                 cx.notify();
             })
@@ -61,7 +62,7 @@ impl RenderOnce for CopyButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id;
         let state = window.use_keyed_state(ElementId::from(id), cx, |_, _| CopyState::default());
-        let copied = state.read(cx).copied;
+        let copied = state.read(cx).copied.as_ref() == Some(&self.text);
         let text = self.text;
         div()
             .id(ElementId::from(id))
@@ -72,7 +73,7 @@ impl RenderOnce for CopyButton {
             .flex_none()
             .h(px(24.))
             // Wide enough for the tick and "Copied", so the layout does not jump.
-            .min_w(px(72.))
+            .min_w(px(84.))
             .px(px(8.))
             .rounded(px(6.))
             .border_1()
@@ -91,7 +92,7 @@ impl RenderOnce for CopyButton {
             .hover(|style| style.bg(theme::chip()))
             .on_click(move |_, _, cx: &mut App| {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
-                state.update(cx, |state, cx| state.start(cx));
+                state.update(cx, |state, cx| state.start(text.clone(), cx));
             })
             .child(if copied {
                 div()
@@ -218,9 +219,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn copying_the_new_text_after_a_change_shows_copied_for_a_full_period(
-        cx: &mut TestAppContext,
-    ) {
+    fn copying_the_new_text_after_a_change_shows_copied_for_a_full_period(cx: &mut TestAppContext) {
         let (view, cx) = cx.add_window_view(|_, _| Swap("alpha"));
         click(cx, "copy-s");
         wait(cx, 1_000);
