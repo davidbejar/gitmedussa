@@ -1,36 +1,106 @@
-//! A small reusable "Copy" button: one click writes a fixed text to the system clipboard.
-//! Stateless: it shows no "Copied" feedback (a possible later refinement).
+//! A small reusable "Copy" button: one click writes a fixed text to the system clipboard and the
+//! button shows a tick and "Copied" for 1.5 seconds.
+//!
+//! The "copied" state is keyed element state (`Window::use_keyed_state`, keyed by the button's id),
+//! so every user of `copy_button` gets the feedback with no code of its own. The revert is one
+//! one-shot executor timer, held in the state: a second click replaces (and so cancels) the earlier
+//! timer. When it has fired nothing is pending, so an idle button costs nothing.
 
 use crate::theme;
 use gpui::{
-    div, px, App, ClipboardItem, ElementId, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled,
+    div, px, App, ClipboardItem, Context, ElementId, InteractiveElement, IntoElement,
+    ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Task, Window,
 };
+use std::time::Duration;
 
-/// A button labelled "Copy" that copies `text` to the clipboard when clicked. Its debug selector
-/// is the same as `id`.
-pub fn copy_button(id: &'static str, text: impl Into<SharedString>) -> impl IntoElement {
-    let text: SharedString = text.into();
-    div()
-        .id(ElementId::from(id))
-        .debug_selector(|| id.into())
-        .flex()
-        .items_center()
-        .justify_center()
-        .flex_none()
-        .h(px(24.))
-        .px(px(8.))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(theme::border())
-        .text_color(theme::muted())
-        .text_size(px(12.))
-        .cursor_pointer()
-        .hover(|style| style.bg(theme::chip()))
-        .on_click(move |_, _, cx: &mut App| {
-            cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
-        })
-        .child("Copy")
+/// How long the "Copied" state shows after a click.
+const COPIED_FOR: Duration = Duration::from_millis(1500);
+
+/// The per-button state: whether it shows "Copied", and the timer that will end that.
+#[derive(Default)]
+struct CopyState {
+    copied: bool,
+    revert: Option<Task<()>>,
+}
+
+impl CopyState {
+    /// Show "Copied" and (re)start the one-shot timer; dropping the old task cancels its timer.
+    fn start(&mut self, cx: &mut Context<Self>) {
+        self.copied = true;
+        self.revert = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(COPIED_FOR).await;
+            this.update(cx, |state, cx| {
+                state.copied = false;
+                state.revert = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+}
+
+/// A button labelled "Copy" that copies `text` to the clipboard when clicked and then shows a tick
+/// and "Copied" for 1.5 seconds. Its debug selector is the same as `id` (and the tick, while
+/// shown, is `<id>-copied`). `id` must be unique in the window.
+pub fn copy_button(id: &'static str, text: impl Into<SharedString>) -> CopyButton {
+    CopyButton {
+        id,
+        text: text.into(),
+    }
+}
+
+/// The element `copy_button` returns.
+#[derive(IntoElement)]
+pub struct CopyButton {
+    id: &'static str,
+    text: SharedString,
+}
+
+impl RenderOnce for CopyButton {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let id = self.id;
+        let state = window.use_keyed_state(ElementId::from(id), cx, |_, _| CopyState::default());
+        let copied = state.read(cx).copied;
+        let text = self.text;
+        div()
+            .id(ElementId::from(id))
+            .debug_selector(|| id.into())
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_none()
+            .h(px(24.))
+            // Wide enough for the tick and "Copied", so the layout does not jump.
+            .min_w(px(72.))
+            .px(px(8.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(if copied {
+                theme::accent()
+            } else {
+                theme::border()
+            })
+            .text_color(if copied {
+                theme::accent()
+            } else {
+                theme::muted()
+            })
+            .text_size(px(12.))
+            .cursor_pointer()
+            .hover(|style| style.bg(theme::chip()))
+            .on_click(move |_, _, cx: &mut App| {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+                state.update(cx, |state, cx| state.start(cx));
+            })
+            .child(if copied {
+                div()
+                    .debug_selector(|| format!("{id}-copied"))
+                    .child("\u{2713} Copied")
+            } else {
+                div().child("Copy")
+            })
+    }
 }
 
 #[cfg(test)]
