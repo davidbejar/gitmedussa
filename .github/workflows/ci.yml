@@ -34,7 +34,8 @@ jobs:
       matrix:
         include:
           - artifact: gitmedussa-macos-arm64
-            os: macos-latest
+            # macos-latest is still macOS 26; xcode-27 is the arm64 image with macOS 27 and Xcode 27.
+            os: xcode-27
             target: aarch64-apple-darwin
             ext: ""
           - artifact: gitmedussa-windows-x64

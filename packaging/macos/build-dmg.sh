@@ -26,6 +26,6 @@ codesign --verify --strict --verbose=2 "$app"
 ln -s /Applications "$work/stage/Applications"
 mkdir -p "$(dirname "$dmg")"
 rm -f "$dmg"
-# ULMO is LZMA-compressed; it needs macOS 10.15 or newer, and the app needs 12.
+# ULMO is LZMA-compressed; it needs macOS 10.15 or newer, and the app needs macOS 27.
 hdiutil create -volname gitMedussa -srcfolder "$work/stage" -fs HFS+ -format ULMO -ov "$dmg"
 ls -l "$dmg"

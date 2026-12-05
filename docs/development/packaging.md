@@ -24,9 +24,10 @@ The version is the `[workspace.package]` version of the root `Cargo.toml`.
   is signed even though no identity is used.
 - Bundle identifier: `io.github.davidbejar.gitmedussa`. **PROPOSAL, not final.** It is in
   `build-dmg.sh` (`BUNDLE_ID`) and checked in `smoke-test.sh`.
-- Minimum macOS 12.0 (`LSMinimumSystemVersion`, and `MACOSX_DEPLOYMENT_TARGET=12.0` in the
-  workflow). Source: GPUI's own Zed workspace at the pinned commit builds with deployment target
-  12.0 and documents "macOS 12.0 (Monterey) or later". The skeleton's own code does not raise it.
+- Minimum macOS 27.0 (`LSMinimumSystemVersion`, and `MACOSX_DEPLOYMENT_TARGET=27.0` in the
+  workflow). This is the maintainer's decision of 2026-12-05. GPUI itself would allow 12.0: its
+  own Zed workspace at the pinned commit builds with deployment target 12.0. The macOS jobs run
+  on the `xcode-27` runner image (macOS 27, Xcode 27), because `macos-latest` is still macOS 26.
 - `NSHighResolutionCapable` is true.
 
 ### Windows (`packaging/windows/`)

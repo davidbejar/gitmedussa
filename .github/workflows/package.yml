@@ -28,8 +28,9 @@ env:
   CARGO_INCREMENTAL: "0"
   # Same pin as ci.yml.
   RUST_TOOLCHAIN: "1.100.1"
-  # GPUI at the pinned commit supports macOS 12.0 and later; the Info.plist says the same.
-  MACOSX_DEPLOYMENT_TARGET: "12.0"
+  # The minimum macOS is 27.0 (maintainer's decision of 2026-12-05); the Info.plist says the same.
+  # GPUI itself would allow 12.0.
+  MACOSX_DEPLOYMENT_TARGET: "27.0"
 
 jobs:
   gate:
@@ -71,7 +72,8 @@ jobs:
       matrix:
         include:
           - name: macos-arm64
-            os: macos-latest
+            # macos-latest is still macOS 26; xcode-27 is the arm64 image with macOS 27 and Xcode 27.
+            os: xcode-27
             target: aarch64-apple-darwin
           - name: windows-x64
             os: windows-latest

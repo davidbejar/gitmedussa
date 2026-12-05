@@ -58,8 +58,9 @@ Waiting for the maintainer's confirmation:
   assumptions. *As built:* two concurrent `git diff-tree` runs per commit, one for the list and one
   for the counts.
 - The crate layout (`gitmedussa-core`, `gitmedussa`): proposed and in use.
-- The macOS bundle identifier `io.github.davidbejar.gitmedussa` and the minimum macOS 12.0:
-  proposed and in use.
+- The macOS bundle identifier `io.github.davidbejar.gitmedussa`: proposed and in use. (The
+  minimum macOS is no longer part of this proposal: it is decided, see the next entry.)
+- Minimum macOS 27.0: decided by the maintainer on 2026-12-05. GPUI itself would allow 12.0.
 - Windows installer technology: Inno Setup 6, chosen by package d and in use, awaiting the
   maintainer's confirmation.
 - `panic = "abort"` in the release profile: in use, and a panic in our own background code ends
@@ -107,9 +108,10 @@ against the tags).
 **Reading.** The binding requirement is `--path-format=absolute` (2.31.0); without it the engine
 would join relative paths itself and could go as low as 2.25.0 (`--show-object-format`). Every
 Apple Git from Git-132 (2.32.0) on passes, and so does any Git for Windows of the last five years.
-The one group refused is a Mac on macOS 12.0 to 12.4 whose command line tools were never updated,
-if those shipped Git-130 (2.30.1); which Xcode shipped which Apple Git tag is not documented, so
-this is a likely reading, not a fact. Updating the command line tools fixes it.
+Since 2026-12-05 the minimum macOS is 27, so the macOS 12 case that this table once covered (a Mac
+on macOS 12.0 to 12.4 with old command line tools, possibly Git-130, 2.30.1) no longer applies.
+Which Git Apple ships for each macOS 27 release is not checked; the one data point is this Mac
+(2.54.0, Apple Git-157). Whether every Mac on macOS 27 passes 2.31.0 is therefore not checked.
 
 **Not covered by a version number.** Git's security fixes are backported to older release lines
 (for example the `safe.directory` check reached 2.30.3 and 2.31.2), so a version triple cannot say whether
@@ -118,7 +120,8 @@ judge that; the engine's own protections (see `GitCommand` in `crates/gitmedussa
 depend on it.
 
 **For the maintainer to decide.** Keep 2.31.0, or raise it for security (for example to the
-newest Git Apple ships for macOS 12, at the cost of refusing older command line tools), or lower
+Git that Apple ships for macOS 27, which is not checked, at the cost of refusing older command
+line tools), or lower
 it to 2.25.0 by dropping `--path-format`.
 
 ## PROPOSAL, in use: graph layout and benchmark window rules
