@@ -68,6 +68,10 @@ jobs:
       # GPUI records only with debug assertions. They run on GPUI's headless test platform.
       - name: Test
         run: cargo test --workspace --locked --target ${{ matrix.target }}
+      # The tests' fake git programs must end with their test binary (they watch their parent).
+      - name: No test fixture process left
+        if: runner.os != 'Windows'
+        run: tools/check-test-orphans.sh
       - name: Build release
         run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Collect binary
