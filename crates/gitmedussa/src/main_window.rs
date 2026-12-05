@@ -237,6 +237,26 @@ impl MainView {
         &self.tab_title
     }
 
+    /// Names the repository by the top of its work tree (what the loader found, at no extra Git
+    /// run) instead of the folder that was opened, which may be a subfolder. Cheap to call after
+    /// every drain: it redraws only when the name changes.
+    pub fn set_work_tree(&mut self, work_tree: Option<&Path>, cx: &mut Context<Self>) {
+        let Some(top) = work_tree.filter(|_| self.repository.is_some()) else {
+            return;
+        };
+        let label = top.display().to_string();
+        if self.repository_label != label {
+            self.tab_title = tab_bar::folder_title(top).into();
+            self.repository_label = label.into();
+            cx.notify();
+        }
+    }
+
+    /// The repository folder as the status bar shows it, or "No repository".
+    pub fn repository_label(&self) -> &str {
+        &self.repository_label
+    }
+
     /// The text the status bar shows about the commits: "Loading commits…", "N commits loaded…"
     /// while loading, "N commits loaded" when the load is finished or stopped by an error, and
     /// "No repository open" on the welcome screen.

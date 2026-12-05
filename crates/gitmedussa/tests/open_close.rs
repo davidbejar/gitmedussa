@@ -473,3 +473,64 @@ fn the_open_key_works_after_closing_the_repository(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("down");
     assert!(selection(&view, cx).is_some());
 }
+
+fn opened(work_tree: &str) -> LoadEvent<CommitBatch> {
+    let mut info = info(true, CommitGraph::Single);
+    info.work_tree = Some(PathBuf::from(work_tree));
+    LoadEvent::Opened(info)
+}
+
+#[gpui::test]
+fn a_subfolder_shows_the_top_of_the_work_tree(cx: &mut TestAppContext) {
+    let top = std::path::absolute("projects/top").unwrap();
+    let starts = Starts::default();
+    let (view, cx) = open(
+        cx,
+        StartState::Repository(repo("top").join("docs")),
+        &starts,
+    );
+    view.read_with(cx, |main, _| assert_eq!(main.tab_title(), "docs"));
+    starts
+        .tx(0)
+        .unbounded_send(opened(top.to_str().unwrap()))
+        .unwrap();
+    cx.run_until_parked();
+    view.read_with(cx, |main, _| {
+        assert_eq!(main.tab_title(), "top");
+        assert_eq!(main.repository_label(), top.display().to_string());
+    });
+}
+
+#[gpui::test]
+fn the_top_of_the_work_tree_shows_as_it_is(cx: &mut TestAppContext) {
+    let top = std::path::absolute("projects/top").unwrap();
+    let starts = Starts::default();
+    let (view, cx) = open(cx, StartState::Repository(top.clone()), &starts);
+    starts
+        .tx(0)
+        .unbounded_send(opened(top.to_str().unwrap()))
+        .unwrap();
+    cx.run_until_parked();
+    view.read_with(cx, |main, _| {
+        assert_eq!(main.tab_title(), "top");
+        assert_eq!(main.repository_label(), top.display().to_string());
+    });
+}
+
+#[gpui::test]
+fn a_repository_opened_from_a_subfolder_with_the_picker_shows_the_top(cx: &mut TestAppContext) {
+    let top = std::path::absolute("projects/top").unwrap();
+    let starts = Starts::default();
+    let (view, cx) = open(cx, StartState::Repository(repo("old")), &starts);
+    cx.dispatch_action(OpenRepository);
+    choose(cx, repo("top").join("docs"));
+    starts
+        .tx(1)
+        .unbounded_send(opened(top.to_str().unwrap()))
+        .unwrap();
+    cx.run_until_parked();
+    view.read_with(cx, |main, _| {
+        assert_eq!(main.tab_title(), "top");
+        assert_eq!(main.repository_label(), top.display().to_string());
+    });
+}

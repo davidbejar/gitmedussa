@@ -459,15 +459,17 @@ fn show_load(
 
 /// Copies what the load reports to the main view. Idempotent: it may run after every drain.
 fn sync(main: &mut MainView, graph: &Entity<GraphView>, cx: &mut Context<MainView>) {
-    let (count, missing, status, head) = {
+    let (count, missing, status, head, work_tree) = {
         let graph = graph.read(cx);
         (
             graph.row_count() as usize,
             graph.commit_graph_missing(),
             graph.load_status().clone(),
             graph.head_label().map(str::to_string),
+            graph.work_tree().map(Path::to_path_buf),
         )
     };
+    main.set_work_tree(work_tree.as_deref(), cx);
     main.set_branch(head.as_deref(), cx);
     main.set_commits_loaded(count, cx);
     // The count only grows, so once the threshold is passed the hint stays: no flicker.
