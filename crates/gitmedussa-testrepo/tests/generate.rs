@@ -376,3 +376,133 @@ fn small_repository_has_the_same_ids_on_every_platform() {
     let s = make_small_repo(&t.0, 500, 11).unwrap();
     assert_eq!(s.head, "3b2610ec5714ba67bd9651206f720e3b8f9de09f");
 }
+
+// ---- The diff fixtures of the diff benchmark ------------------------------------------------
+
+use gitmedussa_testrepo::DiffFixtures;
+
+/// The head of `Options::small(50)` with seed 1 before the diff fixtures existed: they are opt-in,
+/// so the commit ids of the `synthetic-100k` dataset (and every other repository) stay as they were.
+const HEAD_OF_SMALL_50: &str = "c0f2c99728ea49be5f60fa081d00c1bd433aff58";
+
+fn small_fixtures() -> DiffFixtures {
+    DiffFixtures {
+        typical_lines: 120,
+        near_limit_lines_per_side: 600,
+        forced_lines_per_side: 1500,
+    }
+}
+
+#[test]
+fn without_fixtures_the_commit_ids_are_what_they_always_were() {
+    let t = Temp::new("fixtures-off");
+    let s = generate(
+        &t.0,
+        &Options {
+            seed: 1,
+            ..Options::small(50)
+        },
+    )
+    .unwrap();
+    assert_eq!(s.head, HEAD_OF_SMALL_50);
+    assert_eq!(s.commits, 50);
+    assert!(s.fixtures.is_none());
+}
+
+#[test]
+fn fixtures_add_two_commits_on_top_of_main_and_leave_the_history_below_alone() {
+    let t = Temp::new("fixtures-on");
+    let s = generate(
+        &t.0,
+        &Options {
+            seed: 1,
+            diff_fixtures: Some(small_fixtures()),
+            ..Options::small(50)
+        },
+    )
+    .unwrap();
+    assert_eq!(s.commits, 52, "the history and two fixture commits");
+    assert_eq!(count(&t.0, &["rev-list", "--all", "--count"]), 52);
+    let changed = git(&t.0, &["rev-parse", "HEAD"]).trim().to_owned();
+    assert_eq!(s.head, changed);
+    assert_ne!(s.head, HEAD_OF_SMALL_50);
+    // Two commits above the old head, the second one the head.
+    assert_eq!(
+        git(&t.0, &["rev-parse", "HEAD~2"]).trim(),
+        HEAD_OF_SMALL_50
+    );
+    let fixtures = s.fixtures.expect("the summary names the fixtures");
+    assert_eq!(fixtures.changed, changed);
+    assert_eq!(fixtures.added, git(&t.0, &["rev-parse", "HEAD~1"]).trim());
+    assert_eq!(git(&t.0, &["status", "--porcelain"]), "");
+    git(&t.0, &["fsck", "--no-dangling", "--strict"]);
+}
+
+#[test]
+fn the_changed_commit_changes_three_files_of_the_sizes_asked_for() {
+    let t = Temp::new("fixtures-sizes");
+    generate(
+        &t.0,
+        &Options {
+            diff_fixtures: Some(small_fixtures()),
+            ..Options::small(30)
+        },
+    )
+    .unwrap();
+    let names = lines(&t.0, &["diff", "--name-only", "HEAD~1", "HEAD"]);
+    assert_eq!(
+        names,
+        [
+            "bench-diff/forced.rs",
+            "bench-diff/near-limit.rs",
+            "bench-diff/typical.rs"
+        ]
+    );
+    let lines_of = |rev: &str, path: &str| -> usize {
+        git(&t.0, &["show", &format!("{rev}:{path}")]).lines().count()
+    };
+    for (path, per_side) in [
+        ("bench-diff/typical.rs", 120),
+        ("bench-diff/near-limit.rs", 600),
+        ("bench-diff/forced.rs", 1500),
+    ] {
+        assert_eq!(lines_of("HEAD~1", path), per_side, "{path} before");
+        assert_eq!(lines_of("HEAD", path), per_side, "{path} after");
+    }
+    // Changes are spread over the file: about one line in fifty.
+    let stat = git(&t.0, &["diff", "--numstat", "HEAD~1", "HEAD"]);
+    for line in stat.lines() {
+        let mut f = line.split('\t');
+        let added: usize = f.next().unwrap().parse().unwrap();
+        assert!(added > 0, "{line}");
+    }
+}
+
+#[test]
+fn fixtures_are_the_newest_commits_so_they_are_the_first_rows() {
+    let t = Temp::new("fixtures-newest");
+    generate(
+        &t.0,
+        &Options {
+            diff_fixtures: Some(small_fixtures()),
+            ..Options::small(60)
+        },
+    )
+    .unwrap();
+    let newest = git(&t.0, &["log", "--all", "-1", "--format=%H", "--date-order"]);
+    assert_eq!(newest.trim(), git(&t.0, &["rev-parse", "HEAD"]).trim());
+}
+
+#[test]
+fn the_same_options_give_the_same_fixture_commits() {
+    let a = Temp::new("fixtures-a");
+    let b = Temp::new("fixtures-b");
+    let o = Options {
+        diff_fixtures: Some(small_fixtures()),
+        ..Options::small(40)
+    };
+    assert_eq!(
+        generate(&a.0, &o).unwrap().head,
+        generate(&b.0, &o).unwrap().head
+    );
+}
