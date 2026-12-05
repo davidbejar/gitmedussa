@@ -83,14 +83,17 @@ fn parent() -> Option<u32> {
 }
 
 /// Must run first in `main`.
-fn remember_origin() {
-    let _ = ORIGIN.set((Instant::now(), parent()));
+fn remember_origin(watch_parent: bool) {
+    let _ = ORIGIN.set((Instant::now(), if watch_parent { parent() } else { None }));
 }
 
+/// The parent check is valid only where the fake's parent is the process under test (here it
+/// always is: this fake starts only the real `git`, never another fake).
+///
 /// Ends the process when it has outlived `MAX_LIFE` or lost its parent.
 fn exit_if_abandoned() {
     let (start, first_parent) = *ORIGIN.get_or_init(|| (Instant::now(), parent()));
-    if start.elapsed() > MAX_LIFE || parent() != first_parent {
+    if start.elapsed() > MAX_LIFE || (first_parent.is_some() && parent() != first_parent) {
         exit(0);
     }
 }
@@ -264,7 +267,7 @@ fn cat_file(mode: &str, param: &str, args: &[String]) -> ! {
 }
 
 fn main() {
-    remember_origin();
+    remember_origin(true);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut out = std::io::stdout().lock();
     let mode_text = std::fs::read_to_string(beside("mode.txt")).unwrap_or_default();
