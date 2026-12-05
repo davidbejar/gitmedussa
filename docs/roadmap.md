@@ -373,7 +373,71 @@ Dated 2026-12-05. Packages 1 to 12 are built, reviewed and merged into
 pull request) is on its own branches and is not merged when this was written. Several packages
 were built in more than one step, and some were resumed after review findings.
 
-**Official benchmark.** Not run yet when this was written: the Mac's screen was locked. To be added.
+**Official benchmark, attempt 1**
+([summary](benchmarks/iteration-2/attempt-1-20261205T034411Z/summary.md)). Commit `9a89533`, clean
+working tree, on the maintainer's Mac (M1 Pro, 16 GB, 120 Hz display, on mains power), dataset
+`synthetic-100k` (100,000 commits). Result: **PASS**, all three gates, in one valid pass with no
+discarded run. The script waited 771 s for its conditions (the Mac's screen was locked at first;
+that try wrote no attempt).
+
+| Gate | Limit | Figure | Result |
+|---|---|---|---|
+| First rows drawn, warm start | under 300 ms | median 223 ms, worst of 10 launches 229 ms | PASS |
+| Idle memory | under 100 MB | median 75.8 MB, worst of 3 runs 76.0 MB | PASS |
+| Memory growth after five minutes of scrolling | under 10% | -0.3 % (106.0 MB at 15 s, 105.7 MB at 285 s) | PASS |
+
+Frame timing, recorded only, against iteration 1: 35,411 frames in the 300 s scroll (iteration 1:
+34,044), median 8.3 ms (8.3), p95 9.7 ms (13.7), p99 15.8 ms (18.5), maximum 42.9 ms (129.4);
+53.9 % of frames over 8.33 ms (55.2 %) and 0.7 % over 16.67 ms (1.9 %).
+
+Compared with iteration 1 (medians, same machine):
+
+| Figure | Iteration 1 | Iteration 2 | Change |
+|---|---|---|---|
+| Empty window to first frame, from `main` | 172.2 ms | 194.2 ms | +22.0 ms (+12.8 % slower) |
+| Empty window to first frame, from launch | 180.4 ms | 201.0 ms | +20.6 ms (+11.4 % slower) |
+| First rows on the repository, from launch | 213.0 ms | 223.4 ms | +10.4 ms (+4.9 % slower) |
+| First rows on the repository, scroll run, from launch | 215.7 ms | 234.7 ms | +18.9 ms (+8.8 % slower) |
+| Idle footprint of the empty window | 59.6 MB | 60.8 MB | +1.2 MB (+2.0 %) |
+| Idle footprint on the repository | 74.4 MB | 75.8 MB | +1.3 MB (+1.8 %) |
+| Scroll frame p95 | 13.7 ms | 9.7 ms | -29.4 % |
+| Scroll frame p99 | 18.5 ms | 15.8 ms | -14.9 % |
+
+Start-up and first rows are slower than in iteration 1, by 4.9 to 12.8 %. All stay inside the
+gates. The cause is not investigated. The load average was 24.38 at the start of the run and 4.62
+at the end. That is high at the start, and the script checks power, the screen lock and running
+builds, not the load, so the run met its documented conditions; the figures above may still be
+affected by it. Iteration 1 started at 12.66.
+
+**Diff measurements (recorded, not gated).** From the diff dataset `synthetic-100k-diff` (the
+100,000-commit history with two commits of large files on top): 5 timed repetitions after one
+discarded, and 5 open and close cycles. Times are polled every millisecond, so each is the end of
+its work plus about a millisecond.
+
+| Figure | Median | Max |
+|---|---|---|
+| Selection to the changed-file list, fixture commit, read from Git | 16.0 ms | 17.2 ms |
+| Selection to the final line counts, fixture commit, read from Git | 84.4 ms | 85.5 ms |
+| Same two, from the worker's cache | 2.1 ms | 2.8 ms |
+| Selection to the changed-file list, ordinary commit, read from Git (50 runs) | 17.5 ms | 27.9 ms |
+| File click to first painted rows, typical file (about 300 lines) | 32.3 ms | 35.9 ms |
+| File click to first painted rows, file at the limit (20,000 lines) | 44.2 ms | 52.4 ms |
+| Forced file: click to the "too large" panel | 24.3 ms | 28.0 ms |
+| Forced file: "Load anyway" to first painted rows (200,000 lines a side) | 69.7 ms | 104.7 ms |
+
+Rows painted: typical 54, at the limit 1,800, forced 36,000. Footprint per cycle (`footprint`):
+before any diff 95.4 MB; open 125.7, 122.1, 129.6, 129.3, 129.1 MB; closed 97.5, 122.2, 115.4,
+122.8, 114.0 MB. `git` child processes of the product: 1 before any diff, 3 with a diff open (the
+file reader adds two), 1 after closing, in every cycle.
+
+- The footprint before any diff in the diff run was taken 2 s after a warm-up that selects about 13
+  commits. It is not the idle gate figure and cannot be compared with it.
+- The closed footprint stays above the "before" level (+19.5 % over before; the last closed
+  reading is +16.9 % over the first), because the macOS allocator keeps freed buffers. The live
+  heap, measured with a counting allocator in tests, returns to its baseline. This is an open
+  point for the maintainer (presizing buffers in the core), not a gate.
+
+Results folder: [docs/benchmarks/iteration-2/](benchmarks/iteration-2/attempt-1-20261205T034411Z/summary.md).
 
 What was built, by package:
 
@@ -521,7 +585,8 @@ taskbar, in the title bar and in Properties. The demo checklist in the pull requ
   were no conflicts, and CI was green afterwards on `b40348e` and `50f7f22`.
 - GitHub's API rate limit was hit by polling agents, and macOS CI jobs were often cancelled while
   queued.
-- The official benchmark could not run at first because the Mac's screen was locked.
+- The first benchmark try waited on a locked screen and wrote no attempt.
+- The load average was 24.38 at the start of the official run (the script does not check load).
 
 ### Iteration 3: left panel, uncommitted changes, automatic refresh
 
