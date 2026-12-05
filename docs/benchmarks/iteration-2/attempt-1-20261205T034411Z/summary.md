@@ -120,7 +120,7 @@ Previous: `iteration-1/attempt-1-20261204T080852Z` (iteration-1, attempt 1, star
 
 ## Run conditions
 
-- Machine: None (None), None, 0 GB, macOS None, display None.
+- Machine: MacBook Pro (MacBookPro18,3), Apple M1 Pro, 16 GB, macOS 27.2.1 (26B131), display 3024 x 1964 Retina.
 - Dataset prepared: synthetic-100k, 100000 commits, head `8542cb6c07`, commit-graph present.
 - Power: Now drawing from 'AC Power'.
 - Load average at start { 24.38 17.19 9.53 }, at end { 4.62 6.95 7.87 }.
