@@ -219,11 +219,13 @@ pub(crate) const DROP_OFF_THREAD_BYTES: usize = 1 << 20;
 /// Whether the text of a document is freed on a background thread when it is replaced or closed,
 /// rather than on the UI thread.
 ///
-/// Freeing costs the UI thread little for a small text, but the contents and the line tables of a
-/// large one are big allocations whose release (pages handed back to the system) grows with the
-/// size. Above [`DROP_OFF_THREAD_BYTES`] of content, or [`FOREGROUND_BUILD_LINES`] lines (where
-/// the view also builds its layouts in the background), the last reference is moved to a
-/// background task.
+/// The threshold mirrors the view's own: from [`FOREGROUND_BUILD_LINES`] lines the view builds
+/// its layouts in the background, and from [`DROP_OFF_THREAD_BYTES`] of content (a few long lines)
+/// the text is as large as such a file. Freeing is cheap where it was measured: at most 5 µs for a
+/// 21 MB text with 400,000 lines on an Apple Silicon Mac (`tests/diff_wiring_cost.rs`), because
+/// the contents and the line tables are a handful of large allocations. So this buys little on
+/// macOS; it is a guard for allocators where handing large blocks back costs more (Windows was not
+/// measured), and the background task costs one spawn.
 pub(crate) fn drops_off_thread(text: &TextDiff) -> bool {
     let bytes = text.old().len() + text.new_bytes().len();
     let lines = text.diff().old_line_count() + text.diff().new_line_count();

@@ -65,8 +65,9 @@ fn open_first_file(rig: &Rig, cx: &mut VisualTestContext) {
     assert!(rig.has_diff(cx));
 }
 
-/// Times the UI thread's handling of `outcome` as the answer to the last file request.
-fn time_reply(rig: &Rig, cx: &mut VisualTestContext, outcome: DiffOutcome) -> Duration {
+/// Times the UI thread's handling of `outcome` as the answer to the last file request, and says
+/// whether the view built the layout in that time or handed it to the background.
+fn time_reply(rig: &Rig, cx: &mut VisualTestContext, outcome: DiffOutcome) -> (Duration, bool) {
     let (generation, _): (Generation, _) = rig.log().last_file();
     let event = FileEvent {
         generation,
@@ -75,14 +76,15 @@ fn time_reply(rig: &Rig, cx: &mut VisualTestContext, outcome: DiffOutcome) -> Du
     let started = Instant::now();
     rig.main.update(cx, |m, cx| m.take_file_event(event, cx));
     let spent = started.elapsed();
-    cx.run_until_parked();
     let view = rig.diff(cx).unwrap();
+    let background = view.read_with(cx, |v, _| v.is_building());
+    cx.run_until_parked();
     assert!(view.read_with(cx, |v, _| matches!(
         v.document().map(|d| &d.body),
         Some(DiffBody::Text(_))
     )));
     assert!(view.read_with(cx, |v, _| v.row_count()) > 0);
-    spent
+    (spent, background)
 }
 
 fn report(what: &str, mut samples: Vec<f64>) {
@@ -102,36 +104,66 @@ fn ui_thread_time_of_a_text_reply(cx: &mut TestAppContext) {
     open_first_file(&rig, cx);
     let view = rig.diff(cx).unwrap();
     for (label, lines, forced) in [
-        ("20,000 lines", 20_000, false),
-        ("200,000 lines (forced)", 200_000, true),
+        ("20,000 lines together (the most unforced)", 10_000, false),
+        (
+            "39,998 lines together (forced, largest built at once)",
+            19_999,
+            true,
+        ),
+        (
+            "400,000 lines together (forced, 200,000 a side)",
+            200_000,
+            true,
+        ),
     ] {
         let mut samples = Vec::new();
+        let mut background = false;
         for _ in 0..7 {
             if forced {
                 view.update(cx, |_, cx| cx.emit(DiffEvent::LoadAnyway));
-                cx.run_until_parked();
-                assert!(rig.log().last_file().1.force);
             } else {
                 view.update(cx, |_, cx| {
                     cx.emit(DiffEvent::IgnoreWhitespaceChanged(false))
                 });
-                cx.run_until_parked();
             }
+            cx.run_until_parked();
+            assert_eq!(rig.log().last_file().1.force, forced);
             let (old, new) = contents(lines);
             let bytes = old.len() + new.len();
             let (outcome, computed) = text_outcome(old, new);
-            let spent = time_reply(&rig, cx, outcome);
+            let (spent, in_background) = time_reply(&rig, cx, outcome);
+            background = in_background;
             eprintln!(
-                "{label}: {:.1} MB both sides, diff computed in {:.0} ms (worker's share), \
-                 UI thread {:.3} ms",
+                "{label}: {:.1} MB, diff computed in {:.1} ms (worker's share), UI thread {:.3} ms, \
+                 layout {}",
                 bytes as f64 / 1e6,
                 ms(computed),
-                ms(spent)
+                ms(spent),
+                if in_background { "in the background" } else { "built at once" }
             );
             samples.push(ms(spent));
         }
-        report(&format!("UI thread, text reply of {label}"), samples);
+        report(
+            &format!(
+                "UI thread, text reply of {label}, layout {}",
+                if background {
+                    "in the background"
+                } else {
+                    "at once"
+                }
+            ),
+            samples,
+        );
     }
+    // Closing the largest: what the UI thread spends letting go of it (the view's maps and caches
+    // are freed here; the text itself goes to a background task).
+    let started = Instant::now();
+    let main = rig.main.clone();
+    cx.update(|window, app| main.update(app, |m, cx| m.clear_diff(window, cx)));
+    eprintln!(
+        "closing the 400,000-line diff: UI thread {:.3} ms",
+        ms(started.elapsed())
+    );
 }
 
 #[test]

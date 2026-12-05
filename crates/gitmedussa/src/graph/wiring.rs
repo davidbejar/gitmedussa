@@ -24,8 +24,9 @@ use std::rc::Rc;
 /// that returns a session fed by hand.
 pub type StartLoad = Rc<dyn Fn(&Path) -> Session>;
 
-/// How the details worker of a folder is made: given the folder and the sender that the worker's
-/// replies go to. The application uses [`real_details`]; tests inject one that sends by hand.
+/// How the details worker of a folder is made, for the commit details only: given the folder and
+/// the sender that the worker's replies go to. Tests of the panel inject one that sends by hand
+/// (the application uses [`real_worker`], which serves the diff view's file contents too).
 pub type StartDetails = Rc<dyn Fn(&Path, UnboundedSender<DetailsEvent>) -> DetailsWorker>;
 
 /// What the window asks of the details worker of a repository: the commit details and the file
@@ -211,7 +212,8 @@ pub fn real_loader() -> StartLoad {
     Rc::new(|folder| Session::start(folder, LoadOptions::default()))
 }
 
-/// The details worker that reads the repository with the installed `git`.
+/// The details worker that reads the repository with the installed `git`, for the commit details
+/// only (see [`real_worker`] for the one with the diff view's file contents).
 pub fn real_details() -> StartDetails {
     Rc::new(|folder, replies| {
         let folder = folder.to_path_buf();
@@ -272,7 +274,9 @@ pub fn open_main_window_with_options(
     )
 }
 
-/// [`open_main_window_with_options`], with the way the commit details are read given too.
+/// [`open_main_window_with_options`], with the way the commit details are read given too. Such a
+/// worker has no file sender, so this window opens no diff: a click on a changed file only marks
+/// it (see [`DetailsPort::serves_files`]).
 pub fn open_main_window_with_details(
     start: StartState,
     first_load: Option<Session>,
