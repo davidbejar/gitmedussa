@@ -135,10 +135,18 @@ prepare_diff_dataset() {
   local out want
   if [ -n "$DATASET_DIR" ]; then want="$DATASET_DIR-diff"; else want=$("$HERE/prepare-dataset.sh" --diff-fixtures --print-default-dir); fi
   case "$want" in *[[:space:]\|]*) die "the diff dataset folder must not hold spaces or |: $want (use --dataset-dir)" ;; esac
-  out=$("$HERE/prepare-dataset.sh" --diff-fixtures --dir "$want") || die "the diff dataset could not be prepared (see above)"
+  # The diff run is recorded, never gated: a failure here must not stop the gate runs. Warn, skip the
+  # diff launch (HAVE_DIFF stays 0, so no diff_plan or diff_dataset is recorded) and go on.
+  out=$("$HERE/prepare-dataset.sh" --diff-fixtures --dir "$want") || {
+    echo "  WARNING: the diff dataset could not be prepared (see above); the diff run is skipped and the gate runs go on." >&2
+    return 0
+  }
   dd_get() { printf '%s\n' "$out" | sed -n "s/^$1=//p" | head -1; }
   DD_DIR=$(dd_get dataset_dir); DD_COMMITS=$(dd_get dataset_commits); DD_HEAD=$(dd_get dataset_head)
-  [ -n "$DD_DIR" ] && [ -n "$DD_HEAD" ] || die "prepare-dataset.sh gave no diff dataset"
+  [ -n "$DD_DIR" ] && [ -n "$DD_HEAD" ] || {
+    echo "  WARNING: prepare-dataset.sh gave no diff dataset; the diff run is skipped and the gate runs go on." >&2
+    return 0
+  }
   DIFF_ARGS="--repo $DD_DIR --dataset $DIFF_NAME"
   HAVE_DIFF=1
   echo "  diff dataset    : $DIFF_NAME, $DD_COMMITS commits, head ${DD_HEAD:0:10}, in ${DD_DIR/#"$HOME"/\~}"

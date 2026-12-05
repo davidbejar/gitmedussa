@@ -109,7 +109,7 @@ otherwise it ends with `no-fixtures` (exit code 6).
 - The figures are of **test data**: generated files whose lines are all alike and one in fifty changed.
   Real files differ in line length and in how the changes are spread.
 - Times are taken by polling the model every millisecond on the foreground thread, so each is the end of its
-  work plus up to about a millisecond; "first painted rows" is seen after the frame that painted them, never
+  work plus up to about a millisecond (the painted-rows figures also include up to one frame); "first painted rows" is seen after the frame that painted them, never
   before. It is a **drawn window** that is measured: GPUI stops drawing when the window is hidden, covered
   or the screen is locked. The run then waits on a wall-clock limit (90 s a step, 240 s in all) and ends
   with `timeout` (exit code 3) instead of a figure, which the script discards and tries again. This is why
@@ -361,4 +361,5 @@ Updated by `analyze.py`; do not edit between the markers.
 |---|---|---|---|---|---|---|---|
 | [iteration-0/attempt-1-20261203T113806Z](iteration-0/attempt-1-20261203T113806Z/summary.md) | iteration-0 | 1 | 2026-12-03T11:38:06Z | official | NOTHING GATED YET | 179.9 | 59.4 |
 | [iteration-1/attempt-1-20261204T080852Z](iteration-1/attempt-1-20261204T080852Z/summary.md) | iteration-1 | 1 | 2026-12-04T08:08:52Z | official | PASS | 172.2 | 59.6 |
+| [iteration-2/attempt-1-20261205T034411Z](iteration-2/attempt-1-20261205T034411Z/summary.md) | iteration-2 | 1 | 2026-12-05T03:44:11Z | official | PASS | 194.2 | 60.8 |
 <!-- results-index:end -->

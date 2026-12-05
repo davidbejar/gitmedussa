@@ -1332,6 +1332,14 @@ class DiffMeasurements(unittest.TestCase):
         gates_without = analyze.render_markdown(self.without).split("## Gates")[1].split("## Recorded figures")[0]
         self.assertEqual(gates_with, gates_without)
 
+    def test_the_run_conditions_keep_the_machine_when_the_diff_section_is_drawn(self):
+        summary = self.add_diff()
+        text = analyze.render_markdown(summary)
+        line = [l for l in text.splitlines() if l.startswith("- Machine: ")][0]
+        self.assertIn("MacBook Pro", line)
+        self.assertIn("Apple M1 Pro", line)
+        self.assertNotIn("None", line)
+
     def test_the_markdown_without_a_diff_run_says_so_in_one_line(self):
         text = analyze.render_markdown(self.without)
         self.assertIn("## Diff measurements (recorded, not gated)", text)

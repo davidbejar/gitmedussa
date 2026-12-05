@@ -800,7 +800,8 @@ def render_markdown(s):
         add("Recorded beside the gates, **never gated**: nothing here changes a gate, the verdict or whether the run is")
         add("official. The data is the diff dataset (`%s`: the 100,000-commit history with two commits of large files" % DIFF_DATASET)
         add("on top). %s timed repetitions after one discarded, %s open and close cycles; milliseconds. Times are taken by" % (d["reps"], d["cycles"]))
-        add("polling every millisecond on a window that is drawn, so each is the end of its work plus about a millisecond.")
+        add("polling every millisecond on a window that is drawn, so each is the end of its work plus about a millisecond;")
+        add("the painted-rows figures also include up to one frame.")
         add("")
         add("| Figure | Median | Min | Max | Runs |")
         add("|---|---|---|---|---|")
@@ -817,11 +818,11 @@ def render_markdown(s):
         add("| Reading | Before any diff | Open (each cycle) | Closed (each cycle) | Open, last vs first | Closed, last vs first | Closed vs before |")
         add("|---|---|---|---|---|---|---|")
         for label, key in (("Footprint (`footprint`)", "footprint"), ("Resident size (`ps`)", "rss")):
-            m = d["memory"][key]
+            mem = d["memory"][key]
             pct = lambda v: "-" if v is None else "%+.1f %%" % v
             add("| %s | %s | %s | %s | %s | %s | %s |" % (
-                label, mb(m["before"]), ", ".join(mb(v) for v in m["open"]) or "-", ", ".join(mb(v) for v in m["closed"]) or "-",
-                pct(m["open_growth_pct"]), pct(m["closed_growth_pct"]), pct(m["closed_vs_before_pct"])))
+                label, mb(mem["before"]), ", ".join(mb(v) for v in mem["open"]) or "-", ", ".join(mb(v) for v in mem["closed"]) or "-",
+                pct(mem["open_growth_pct"]), pct(mem["closed_growth_pct"]), pct(mem["closed_vs_before_pct"])))
         add("")
         g = d["git"]
         add("`git` child processes of the product: %s before any diff; with the diff open %s; after closing %s." % (
