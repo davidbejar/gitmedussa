@@ -860,7 +860,7 @@ mod tests {
                 "{key}: {xs:?}"
             );
         }
-        assert!(COLD_RING > gitmedussa_core::details::CACHE_MAX_ENTRIES);
+        const { assert!(COLD_RING > gitmedussa_core::details::CACHE_MAX_ENTRIES) };
         // The list is there before its line counts are.
         for (list, counts) in numbers(&json, "list_ms")
             .iter()
