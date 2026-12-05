@@ -601,6 +601,122 @@ taskbar, in the title bar and in Properties. The demo checklist in the pull requ
 - The first benchmark try waited on a locked screen and wrote no attempt.
 - The load average was 24.38 at the start of the official run (the script does not check load).
 
+### Iteration 2 fix round outcome
+
+Dated 2026-12-05. After iteration 2 was merged into `main`, the maintainer tried the application by
+hand and reported findings. The fix round ran on the branch `iteration/2-fixes`, cut from `main`
+at `463d10f`. Seven packages were written, independently reviewed and merged into it. The close-out
+(the threshold wording, the official benchmark and this outcome) is on `it2/fixes-closeout`. The
+pull request carries the subagent table with each author's and reviewer's model and effort. Every
+commit of the round names Claude Sonnet 5.5 as its model. The finding numbers are the maintainer's
+list; 7 was not a code fault and has no row.
+
+| Finding | What changed | Review faults found |
+|---|---|---|
+| 1. A subfolder of a repository showed its own name in the tab, toolbar and status bar | They show the top of the working tree, from the loader's existing data (no extra Git run). For a few milliseconds after opening, the subfolder name still shows before it switches. A linked worktree shows its own folder. | none recorded |
+| 2. Only the Graph / Commit message divider could be dragged, and only in the header | Every divider drags along its full height: five in the wide layout, three in the compact one. Widths last for the session. | none recorded |
+| 3. Copy buttons gave no feedback | The button reads "✓ Copied" for 1.5 s, only for the text actually copied. | A stale "Copied" fault, fixed before merge |
+| 4. "Stage all" was cut off in the right panel; Stage/Discard, the hunk buttons and the per-line pick box showed on diffs of past commits | "Stage all" fits. The others are hidden for committed diffs. The application cannot open an uncommitted diff yet, so that side is tested at view level only. | A missing test for the pick box, added before merge |
+| 5. The commit-graph hint showed on a 28-commit repository | It shows only when the commit-graph file is missing and at least 10,000 commits have loaded. | none recorded |
+| 6. A commit with a "?" avatar and no author name | Not a parsing fault: that commit has an empty author name and an empty email (a deploy tool with no Git identity), so "?" stays for it. A commit with an email but no name now shows the email's local part and takes its initials from it. | none recorded |
+| 8. The macOS smoke test looked for "first frame drawn"; the application prints "first frame presented" | The script and the packaging document match the application, and the CI smoke test reports the frame. | none recorded |
+
+The threshold of 10,000 commits for the hint is the maintainer's decision of 2026-12-05. The cost
+of a missing commit-graph, first rows, medians of 5, generated repositories, 50 branches:
+
+| Commits | With the file | Without it |
+|---|---|---|
+| 1,000 | 49 ms | 47 ms |
+| 10,000 | 48 ms | 86 ms |
+| 100,000 | 92 ms | 567 ms |
+
+Total load time is nearly equal at every size.
+
+**Checks before the benchmark.** On `iteration/2-fixes` at `dcf285f`, the workflows "CI" (run
+47523283292) and "Package" (run 47523283241) succeeded on macOS arm64, Windows x64 and Windows
+ARM64.
+
+**Official benchmark, attempt 1**
+([summary](benchmarks/iteration-2-fixes/attempt-1-20261205T131906Z/summary.md)). Commit `d95d751`,
+clean working tree, on the maintainer's Mac (M1 Pro, 16 GB, mains power), dataset `synthetic-100k`
+(100,000 commits), release build. Result: **PASS**, all three gates, in one valid pass. The script
+waited 0 s for its conditions. The whole run took about 23.6 minutes.
+
+| Gate | Limit | Figure | Iteration 2 | Result |
+|---|---|---|---|---|
+| First rows drawn, warm start | under 300 ms | median 229 ms, worst of 10 launches 266 ms | median 223 ms, worst 229 ms | PASS |
+| Idle memory | under 100 MB | median 76.9 MB, worst of 3 runs 93.5 MB | median 75.8 MB, worst 76.0 MB | PASS |
+| Memory growth after five minutes of scrolling | under 10% | +5.0 % (101.8 MB at 15 s, 106.9 MB at 285 s) | -0.3 % | PASS |
+
+Three figures are worse than in iteration 2 and are flagged here. The worst first-rows launch is
+266 ms against 229 ms. The worst idle run is 93.5 MB against 76.0 MB; the other two idle runs read
+76.9 and 76.8 MB, and the cause of the one high run is not investigated. Growth is +5.0 % against
+-0.3 %. All stay inside the gates, but the idle worst case has 6.5 MB of room left.
+
+Two attempts at the scroll launch were discarded with exit code 3 ("the scroll did not end within
+330 s of its start (is the window visible?)"), and the third was valid. The script's conditions
+held before and after each (screen not locked, on mains power). The cause is not known. The load
+average was 10.12 at the start of the run and 3.69 at the end.
+
+Frame timing, recorded only, against iteration 2: 35,935 frames in the 300 s scroll (35,411),
+median 8.3 ms (8.3), p95 8.4 ms (9.7), p99 8.8 ms (15.8), maximum 25.9 ms (42.9); 56.3 % of frames
+over 8.33 ms (53.9 %) and 0.1 % over 16.67 ms (0.7 %).
+
+Compared with iteration 2 (medians, same machine):
+
+| Figure | Iteration 2 | Fix round | Change |
+|---|---|---|---|
+| Empty window to first frame, from `main` | 194.2 ms | 184.0 ms | -10.1 ms (-5.2 %) |
+| Empty window to first frame, from launch | 201.0 ms | 191.1 ms | -9.8 ms (-4.9 %) |
+| First rows on the repository, from launch | 223.4 ms | 229.4 ms | +6.0 ms (+2.7 %) |
+| First rows on the repository, scroll run, from launch | 234.7 ms | 244.9 ms | +10.3 ms (+4.4 %) |
+| Idle footprint of the empty window | 60.8 MB | 62.1 MB | +1.3 MB (+2.1 %) |
+| Idle footprint on the repository | 75.8 MB | 76.9 MB | +1.1 MB (+1.5 %) |
+
+The diff measurements are in the summary. The footprint before any diff was 98.5 MB (95.4 MB in
+iteration 2) and the closed footprint stayed above it (+49.9 %), as in iteration 2. The start-up
+slowdown of iteration 2 (4.9 to 12.8 % over iteration 1) was not investigated in this round.
+
+Results folder: `docs/benchmarks/iteration-2-fixes/`.
+
+**Test-first: uses of the approved exception.** No code in this round used the four approved
+categories. One piece of code was left untested that is not one of them: the resize cursor on the
+divider strips (one `.cursor_col_resize()` call in `crates/gitmedussa/src/graph/view.rs`). The
+pinned GPUI's `TestPlatform::cursor_style()` is `pub(crate)`, so tests cannot read it. The
+maintainer is asked to accept this, or to name a way to test it.
+
+**Parked questions and assumptions**, each with the choice taken:
+
+- Both name and email empty: the details panel shows an empty name. A placeholder such as
+  "(unknown)" is the maintainer's call.
+- The tick is the "✓" character in the interface font (the diff view's checkbox already uses it).
+  It was not seen rendered on Windows. If it shows as an empty box there, draw it as a shape like
+  `shell/commit_details/glyph.rs`.
+- Column dividers: after a drag of one of the graph column's own two dividers, the graph column
+  stops widening with the number of lanes for the rest of the session. The hover tint is a 6 px
+  band over the full height. Grabbing up to 3 px off the line makes the divider jump by that much.
+  Drag, cursor and tint are verified on GPUI's test platform only, not on a real screen.
+- Re-opening the same repository through Open resets the hint: it reappears only after 10,000 rows,
+  and a dismissal is forgotten.
+- The status bar shows the path as Git reports it, so a repository opened through a symbolic link
+  shows the real path.
+- "Main folder" was taken to mean the top of the working tree.
+- Still open from before: `hdiutil create` prints a deprecation warning for the options
+  `packaging/macos/build-dmg.sh` uses, and the start-up slowdown of iteration 2.
+
+**Process slips.**
+
+- One author pushed a commit with a failing test (fixed in its next commit) and force-pushed its own
+  work branch after a rebase.
+- One author wrote a fix before its tests, then committed the failing tests first.
+- Two authors polled CI more often than once every five minutes.
+- Two reviewers handed back before CI finished and had to be resumed.
+- Several `Red:` commits fail by not compiling (the new API did not exist yet) rather than on an
+  assertion.
+- Several final merge commits were not re-tested as merge results by their reviewers. The iteration
+  branch's own CI covers its tip.
+- CI runners were backed up that day: runs took 20 to 60 minutes.
+
 ### Iteration 3: left panel, uncommitted changes, automatic refresh
 
 **Goal.** Navigate by branches, tags and stashes, see the uncommitted state, and keep the view
