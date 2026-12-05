@@ -186,6 +186,20 @@ mod tests {
     }
 
     #[test]
+    fn an_author_without_a_name_is_shown_by_the_email() {
+        let mut c = commit(&[], "x");
+        c.author_name = "";
+        c.author_email = "pages-bot@example.invalid";
+        let text = RowText::build(&c, &[], NOW);
+        assert_eq!(&*text.author, "pages-bot");
+        assert_eq!(&*text.initials, "PB");
+        c.author_email = "";
+        let text = RowText::build(&c, &[], NOW);
+        assert_eq!(&*text.author, "");
+        assert_eq!(&*text.initials, "?");
+    }
+
+    #[test]
     fn labels_keep_their_order_kind_and_checked_out_flag() {
         let labels = [branch("main", true), branch("feature/x", false)];
         let text = RowText::build(&commit(&[], "x"), &labels, NOW);

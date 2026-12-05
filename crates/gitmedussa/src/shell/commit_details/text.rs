@@ -23,6 +23,8 @@ pub struct HeaderText {
     pub long_date: SharedString,
     /// Up to two capital letters.
     pub initials: SharedString,
+    /// The author's name, or the email's local part when the name is empty.
+    pub author: SharedString,
     /// The avatar colour, `0xRRGGBB`.
     pub avatar: u32,
     /// "Parent" or "Parents".
@@ -47,6 +49,7 @@ impl HeaderText {
             long_date: format::long_date(summary.author_time, summary.author_utc_offset_minutes)
                 .into(),
             initials: initials(&summary.author_name).into(),
+            author: summary.author_name.clone(),
             avatar: avatar_color(identity),
             parent_label: if summary.parents.len() > 1 {
                 "Parents"
@@ -188,6 +191,20 @@ mod tests {
             lane_color: 0,
             scanned_rows: 1,
         }
+    }
+
+    #[test]
+    fn an_author_without_a_name_is_shown_by_the_email() {
+        let mut s = summary(1, false);
+        s.author_name = "".into();
+        s.author_email = "pages-bot@example.invalid".into();
+        let h = HeaderText::new(&s, 0);
+        assert_eq!(h.author, "pages-bot");
+        assert_eq!(h.initials, "PB");
+        s.author_email = "".into();
+        let h = HeaderText::new(&s, 0);
+        assert_eq!(h.author, "");
+        assert_eq!(h.initials, "?");
     }
 
     #[test]
