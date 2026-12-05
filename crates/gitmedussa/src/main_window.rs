@@ -237,6 +237,11 @@ impl MainView {
         &self.tab_title
     }
 
+    /// The repository folder as the status bar shows it, or "No repository".
+    pub fn repository_label(&self) -> &str {
+        &self.repository_label
+    }
+
     /// The text the status bar shows about the commits: "Loading commits…", "N commits loaded…"
     /// while loading, "N commits loaded" when the load is finished or stopped by an error, and
     /// "No repository open" on the welcome screen.
