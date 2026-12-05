@@ -15,7 +15,8 @@ use crate::diff::{
 use crate::main_window::MainView;
 use crate::shell::commit_details::model::Files;
 use crate::shell::commit_details::FileSelected;
-use gitmedussa_core::{FileEvent, FileReply, FileRequest, Generation, ObjectId};
+use gitmedussa_core::diff::FileDiff;
+use gitmedussa_core::{DiffOutcome, FileEvent, FileReply, FileRequest, Generation, ObjectId};
 use gpui::{App, AppContext, Context, Entity, Subscription, Window};
 
 /// The file whose diff is shown.
@@ -110,17 +111,22 @@ fn request_for(
 }
 
 /// One reply of the worker's file slot. Taken only when it answers the request of the file shown;
-/// anything else is dropped.
+/// anything else is dropped (a large text off the UI thread, see [`discard`]).
 pub(crate) fn apply_file_event(main: &mut MainView, event: FileEvent, cx: &mut Context<MainView>) {
-    let Some(details) = main.scope_mut().and_then(|scope| scope.details_mut()) else {
+    let open = main
+        .scope_mut()
+        .and_then(|scope| scope.details_mut())
+        .filter(|details| {
+            details.file.as_ref().is_some_and(|open| {
+                event.generation == open.generation
+                    && details.worker.file_generation() == event.generation
+            })
+        })
+        .and_then(|details| details.file.as_ref());
+    let Some(open) = open else {
+        discard(event.reply, cx);
         return;
     };
-    let Some(open) = &details.file else {
-        return;
-    };
-    if event.generation != open.generation || details.worker.file_generation() != event.generation {
-        return;
-    }
     match event.reply {
         FileReply::Diff(outcome) => {
             let document = document_for(open.header.clone(), &open.request, outcome);
@@ -224,9 +230,27 @@ pub(crate) const DROP_OFF_THREAD_BYTES: usize = 1 << 20;
 /// macOS; it is a guard for allocators where handing large blocks back costs more (Windows was not
 /// measured), and the background task costs one spawn.
 pub(crate) fn drops_off_thread(text: &TextDiff) -> bool {
-    let bytes = text.old().len() + text.new_bytes().len();
-    let lines = text.diff().old_line_count() + text.diff().new_line_count();
+    is_large(text.old().len() + text.new_bytes().len(), text.diff())
+}
+
+/// [`drops_off_thread`] for a text as the worker sends it.
+fn reply_drops_off_thread(text: &gitmedussa_core::TextDiff) -> bool {
+    is_large(text.old.len() + text.new.len(), &text.diff)
+}
+
+fn is_large(bytes: usize, diff: &FileDiff) -> bool {
+    let lines = diff.old_line_count() + diff.new_line_count();
     bytes >= DROP_OFF_THREAD_BYTES || lines >= FOREGROUND_BUILD_LINES
+}
+
+/// Drops a reply the window does not take: a large text on a background thread, as when a text
+/// that was shown is replaced, anything else here.
+fn discard(reply: FileReply, cx: &App) {
+    if let FileReply::Diff(DiffOutcome::Text(text)) = reply {
+        if reply_drops_off_thread(&text) {
+            cx.background_spawn(async move { drop(text) }).detach();
+        }
+    }
 }
 
 /// A share of the text `view` shows, when it is one to free off the UI thread: hold it while the
