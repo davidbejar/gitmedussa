@@ -459,6 +459,11 @@ impl MainView {
         cx.notify();
     }
 
+    /// The diff view shown in the centre, if any.
+    pub fn diff_view(&self) -> Option<Entity<DiffView>> {
+        self.diff.as_ref().map(|(view, _)| view.clone())
+    }
+
     /// Whether a diff is shown in the centre.
     pub fn has_diff(&self) -> bool {
         self.diff.is_some()

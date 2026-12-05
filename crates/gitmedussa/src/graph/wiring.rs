@@ -7,7 +7,10 @@ use crate::main_window::{main_window_options, MainView, OpenRequested, StartStat
 use crate::shell::commit_details::{CommitDetailsPanel, PanelPressed, ParentSelected};
 use futures::channel::mpsc::UnboundedSender;
 use futures::StreamExt;
-use gitmedussa_core::{DetailsEvent, DetailsRequest, DetailsWorker, Git, LoadOptions};
+use gitmedussa_core::{
+    DetailsEvent, DetailsRequest, DetailsWorker, FileEvent, FileRequest, Generation, Git,
+    LoadOptions, ObjectId,
+};
 use gpui::{
     App, AppContext, Context, Entity, Focusable, Task, Window, WindowHandle, WindowOptions,
 };
@@ -21,6 +24,67 @@ pub type StartLoad = Rc<dyn Fn(&Path) -> Session>;
 /// How the details worker of a folder is made: given the folder and the sender that the worker's
 /// replies go to. The application uses [`real_details`]; tests inject one that sends by hand.
 pub type StartDetails = Rc<dyn Fn(&Path, UnboundedSender<DetailsEvent>) -> DetailsWorker>;
+
+/// What the window asks of the details worker of a repository: the commit details and the file
+/// contents of the diff view. [`DetailsWorker`] is the one the application uses; tests put a hand
+/// in its place to see what was asked and to answer by hand. See [`DetailsWorker`] for what each
+/// call means.
+pub trait DetailsPort {
+    /// [`DetailsWorker::request`].
+    fn request(&self, request: DetailsRequest) -> Generation;
+    /// [`DetailsWorker::supersede`].
+    fn supersede(&self) -> Generation;
+    /// [`DetailsWorker::request_file`].
+    fn request_file(&self, request: FileRequest) -> Generation;
+    /// [`DetailsWorker::request_md5`].
+    fn request_md5(&self, blob: ObjectId) -> Option<Generation>;
+    /// [`DetailsWorker::release_file`].
+    fn release_file(&self) -> Generation;
+    /// [`DetailsWorker::file_generation`].
+    fn file_generation(&self) -> Generation;
+}
+
+impl DetailsPort for DetailsWorker {
+    fn request(&self, request: DetailsRequest) -> Generation {
+        DetailsWorker::request(self, request)
+    }
+
+    fn supersede(&self) -> Generation {
+        DetailsWorker::supersede(self)
+    }
+
+    fn request_file(&self, request: FileRequest) -> Generation {
+        DetailsWorker::request_file(self, request)
+    }
+
+    fn request_md5(&self, blob: ObjectId) -> Option<Generation> {
+        DetailsWorker::request_md5(self, blob)
+    }
+
+    fn release_file(&self) -> Generation {
+        DetailsWorker::release_file(self)
+    }
+
+    fn file_generation(&self) -> Generation {
+        DetailsWorker::file_generation(self)
+    }
+}
+
+/// How the details worker of a folder is made, with the file contents too: given the folder, the
+/// sender of the commit details' replies and the sender of the file replies. The application
+/// uses [`real_worker`]; tests inject a [`DetailsPort`] of their own.
+pub type StartWorker = Rc<
+    dyn Fn(
+        &Path,
+        UnboundedSender<DetailsEvent>,
+        UnboundedSender<FileEvent>,
+    ) -> Box<dyn DetailsPort>,
+>;
+
+/// A [`StartWorker`] made from a [`StartDetails`]: the file replies go nowhere.
+fn details_only(start: StartDetails) -> StartWorker {
+    Rc::new(move |folder, replies, _files| Box::new(start(folder, replies)))
+}
 
 /// Everything that belongs to the one repository the window has open, and nothing else: the
 /// window's single per-repository owner. [`MainView`] holds it from the moment a folder is opened
@@ -47,7 +111,7 @@ pub(crate) struct RepositoryScope {
 /// its replies to the panel. Dropping the task drops the receiver, so what the worker still sends
 /// goes nowhere and the worker's sink tells it to stop.
 struct DetailsScope {
-    worker: DetailsWorker,
+    worker: Box<dyn DetailsPort>,
     panel: Entity<CommitDetailsPanel>,
     _replies: Task<()>,
 }
@@ -116,7 +180,7 @@ pub fn open_main_window_with_options(
         start,
         first_load,
         start_load,
-        Some(real_details()),
+        Some(details_only(real_details())),
         adjust,
         cx,
     )
@@ -135,7 +199,27 @@ pub fn open_main_window_with_details(
         start,
         first_load,
         start_load,
-        Some(start_details),
+        Some(details_only(start_details)),
+        adjust,
+        cx,
+    )
+}
+
+/// [`open_main_window_with_options`], with the way the commit details and the file contents are
+/// read given too: what a test of the diff view in the window uses.
+pub fn open_main_window_with_worker(
+    start: StartState,
+    first_load: Option<Session>,
+    start_load: StartLoad,
+    start_worker: StartWorker,
+    adjust: impl FnOnce(&mut WindowOptions, &App),
+    cx: &mut App,
+) -> WindowHandle<MainView> {
+    open_window(
+        start,
+        first_load,
+        start_load,
+        Some(start_worker),
         adjust,
         cx,
     )
@@ -145,7 +229,7 @@ fn open_window(
     start: StartState,
     first_load: Option<Session>,
     start_load: StartLoad,
-    start_details: Option<StartDetails>,
+    start_details: Option<StartWorker>,
     adjust: impl FnOnce(&mut WindowOptions, &App),
     cx: &mut App,
 ) -> WindowHandle<MainView> {
@@ -177,7 +261,7 @@ fn attach(
     graph: Entity<GraphView>,
     first_load: Option<Session>,
     start_load: StartLoad,
-    start_details: Option<StartDetails>,
+    start_details: Option<StartWorker>,
     window: &mut Window,
     cx: &mut Context<MainView>,
 ) {
@@ -215,14 +299,15 @@ fn attach(
 fn open_scope(
     path: &Path,
     graph: &Entity<GraphView>,
-    start_details: &Option<StartDetails>,
+    start_details: &Option<StartWorker>,
     main: &MainView,
     cx: &mut Context<MainView>,
 ) -> RepositoryScope {
     let details = start_details.as_ref().map(|start_details| {
         let panel = main.details();
         let (replies, mut inbox) = futures::channel::mpsc::unbounded();
-        let worker = start_details(path, replies);
+        let (file_replies, _file_inbox) = futures::channel::mpsc::unbounded();
+        let worker = start_details(path, replies, file_replies);
         let weak = panel.downgrade();
         let task = cx.spawn(async move |_, cx| {
             while let Some(event) = inbox.next().await {

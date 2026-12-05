@@ -20,5 +20,6 @@ pub use view::{bind_keys, GraphEvent, GraphView, PaintedRows, Selection, Selecti
 pub(crate) use wiring::RepositoryScope;
 pub use wiring::{
     open_main_window_with_details, open_main_window_with_loader, open_main_window_with_options,
-    real_details, real_loader, StartDetails, StartLoad,
+    open_main_window_with_worker, real_details, real_loader, DetailsPort, StartDetails, StartLoad,
+    StartWorker,
 };
