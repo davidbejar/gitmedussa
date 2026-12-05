@@ -6,7 +6,6 @@
 #[path = "diff_wiring_common/mod.rs"]
 mod worker;
 
-use worker::{chain_batch, history_from, info, oid};
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
     CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected, GraphView, MainView, Selection,
@@ -19,6 +18,7 @@ use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
+use worker::{chain_batch, history_from, info, oid};
 
 type LoadTx = UnboundedSender<LoadEvent<CommitBatch>>;
 type ReplyTx = UnboundedSender<DetailsEvent>;
