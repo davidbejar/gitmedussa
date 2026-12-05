@@ -195,7 +195,7 @@ fn the_new_repository_forgets_the_old_ones_hint_error_and_status(cx: &mut TestAp
     let old = starts.tx(0);
     old.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Missing)))
         .unwrap();
-    send_rows(&old, 5);
+    send_rows(&old, gitmedussa::COMMIT_GRAPH_HINT_MIN_COMMITS);
     cx.run_until_parked();
     view.read_with(cx, |main, _| assert!(main.commit_graph_hint_visible()));
     cx.dispatch_action(OpenRepository);
