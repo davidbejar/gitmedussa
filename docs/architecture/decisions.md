@@ -49,9 +49,14 @@ Design decisions are in [docs/design/decisions.md](../design/decisions.md).
 Waiting for the maintainer's confirmation:
 
 - PROPOSALS of iteration 2, all in use: see "PROPOSAL, in use: iteration 2 diff and details
-  choices" below. The earlier proposals about the large-diff limit (20,000 lines or 5 MB) and the
-  changed-file list (one `git` run per commit) are replaced by the figures there: 5 MiB, and two
-  concurrent runs.
+  choices" below.
+- PROPOSAL: large diffs are not loaded above 20,000 lines or 5 MB until the user asks. See the
+  [roadmap](../roadmap.md), iteration 2 assumptions. *As built:* 5 MiB (5,242,880 bytes), and
+  "Load anyway" is refused above 500,000 lines in total and above 1 GiB a side.
+- PROPOSAL: the changed-file list uses one short `git` run per selected commit, because the
+  long-lived form has no end-of-reply mark. See the [roadmap](../roadmap.md), iteration 2
+  assumptions. *As built:* two concurrent `git diff-tree` runs per commit, one for the list and one
+  for the counts.
 - The crate layout (`gitmedussa-core`, `gitmedussa`): proposed and in use.
 - The macOS bundle identifier `io.github.davidbejar.gitmedussa` and the minimum macOS 12.0:
   proposed and in use.
@@ -153,7 +158,7 @@ are in the [roadmap](../roadmap.md).
 | Word-level marks | Words inside strings and comments are marked. Lines are paired by similarity above 40% within a window of 16. Blocks over 64 lines, and lines over 4,096 bytes or 1,024 tokens, get no marks. | |
 | Commit details | A fixed header, a scrolling message block and a separately scrolling, virtualised file list. The commit-object parser lives in the details worker, because the store has no message body. | |
 | Menus and shortcuts | Native menu bar on macOS (with Quit and Cmd+Q). None on Windows in the pinned GPUI: Ctrl+O and the tab "+" open, the tab "×" closes. Opening the folder already open reloads it. | |
-| Memory after a large diff (macOS) | The heap is freed (live heap 5.1 MB, 43.6 MB, 5.1 MB over five cycles) but the footprint stays higher (about 27 MB to about 53 MB, then flat). Presizing buffers is an open question. | |
+| Memory after a large diff (macOS) | The heap is freed (live heap 5.1, 43.6 and 5.1 MB over five cycles, with a counting allocator in tests) but the process footprint stays above its starting level. A review with the real worker on a 200,000-line file: 27.1 MB before any diff, then about 15, 22 and 26.5 MB above that after cycles, then flat. The official benchmark (a different run, 100,000-commit repository open): 95.4 MB before, 97.5, 122.2, 115.4, 122.8 and 114.0 MB closed. Both show the macOS allocator keeping freed buffers. Presizing buffers is an open question. | |
 
 Not done, left for iteration 3: protection of working-tree diffs against clean filters; signature
 display would start `gpg.program`; `stash` and `reflog` have no safe builder; the work-tree check

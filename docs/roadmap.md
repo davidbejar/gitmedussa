@@ -369,8 +369,9 @@ by a second, independent subagent, which also merges it into the iteration branc
 ### Iteration 2 outcome
 
 Dated 2026-12-05. Packages 1 to 12 are built, reviewed and merged into
-`iteration/2-commit-details-diff`. Package 13 (this close-out: the benchmark, this outcome and the
-pull request) is on its own branches and is not merged when this was written. Several packages
+`iteration/2-commit-details-diff`. Package 13 (the close-out: the official benchmark, this outcome and the
+decisions documents) is merged too, with the official benchmark attempt. Only a last round of
+documentation corrections follows it. Several packages
 were built in more than one step, and some were resumed after review findings.
 
 **Official benchmark, attempt 1**
@@ -437,7 +438,7 @@ file reader adds two), 1 after closing, in every cycle.
   heap, measured with a counting allocator in tests, returns to its baseline. This is an open
   point for the maintainer (presizing buffers in the core), not a gate.
 
-Results folder: [docs/benchmarks/iteration-2/](benchmarks/iteration-2/attempt-1-20261205T034411Z/summary.md).
+Results folder: `docs/benchmarks/iteration-2/`.
 
 What was built, by package:
 
@@ -488,7 +489,8 @@ same list.
 - Diff library: `gix-imara-diff` 0.3.4, gitoxide's maintained copy of `imara-diff`, because
   `imara-diff` 0.2.0 is quadratic on repeated lines. Also `md-5` 0.10.6, `embed-resource` 3 at
   build time for the Windows icon, and `bstr`.
-- Large-diff limit: 20,000 lines or 5 MiB (not 5 MB). "Ignore whitespace" ignores space, tab, CR
+- Large-diff limit: 20,000 lines or 5 MiB (not 5 MB); the interface prints it as "5.0 MB
+  (5,242,880 bytes)". "Ignore whitespace" ignores space, tab, CR
   and LF, as Git's `-w` does for these.
 - Above 100,000 lines (old plus new) the engine uses Myers instead of histogram
   (`HISTOGRAM_MAX_LINES`). For 1,000,000 lines a side with evenly spaced changes this took the
@@ -535,10 +537,14 @@ same list.
 - Windows has no native menu bar in the pinned GPUI, so Ctrl+O and the tab "+" open a repository
   and the tab "×" closes it. A Quit menu and Cmd+Q were added on macOS. Opening the folder that is
   already open reloads it.
-- Memory on macOS: after a large diff closes, the heap is freed (live heap 5.1 MB, 43.6 MB, 5.1 MB
-  over five cycles), but the process footprint does not drop: about 27 MB, then about 53 MB after
-  cycles of a 200,000-line file, then flat. The allocator keeps buffers that grew by
-  reallocation. Open question: presize the buffers in the core.
+- Memory on macOS: after a large diff closes, the heap is freed (live heap 5.1, 43.6 and 5.1 MB
+  over five cycles, measured with a counting allocator in tests), but the process footprint stays
+  above its starting level. A review with the real worker on a 200,000-line file measured the
+  footprint at 27.1 MB before any diff, and about 15, 22 and then 26.5 MB above that after
+  successive open-and-close cycles, then flat. The official benchmark (a different run, with the
+  100,000-commit repository open) reads 95.4 MB before any diff and 97.5, 122.2, 115.4, 122.8
+  and 114.0 MB closed. They are different measurements. Both show the macOS allocator keeping
+  freed buffers that grew by reallocation. Open question: presize the buffers in the core.
 
 **Test-first: uses of the approved exception** (code the test platform cannot observe):
 
@@ -745,7 +751,7 @@ except the proposals, which the maintainer confirms or changes.
 | PROPOSAL, in use: horizontal scrolling in the diff view, where the mockup wraps lines; fonts Menlo and Consolas | The maintainer decides. The scrolling came from a brief error | Iteration 2 outcome; [design decisions](design/decisions.md) |
 | The one-column graph beside the diff is not built | A package of its own, if wanted | Iteration 2 outcome |
 | The whole-file toggle converts in the background for large files; the reviewer recommends a synchronous conversion (about 1 ms at 1,000,000 lines) | Open | Iteration 2 outcome |
-| After a large diff closes, the process footprint on macOS does not drop (about 27 MB to about 53 MB, then flat) | Open: presize buffers in the core | Iteration 2 outcome |
+| After a large diff closes, the process footprint on macOS stays above its starting level: 27.1 MB before any diff and about 15, 22, then 26.5 MB above that after cycles, then flat (a review, 200,000-line file); 95.4 MB before and 114.0 to 122.8 MB closed (official benchmark, a different run) | Open: presize buffers in the core | Iteration 2 outcome |
 | A hung `git --version` or `git rev-parse` in the open step cannot be cancelled, and there is no timeout for a silent long-lived `git` | Open | [architecture decisions](architecture/decisions.md) |
 | `DRAIN_LIMIT` (1 MiB) is an estimate | Open | `git/object_reader.rs` |
 | The tests that check an old `git` process is gone run on Unix only | Open | Tests of the core |
