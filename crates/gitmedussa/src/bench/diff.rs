@@ -51,10 +51,13 @@ pub(crate) const FIXTURE_FORCED: &str = "bench-diff/forced.rs";
 const POLL: Duration = Duration::from_millis(1);
 /// The first row of the history that is not a fixture commit and may be an ordinary commit.
 const FIRST_PLAIN_ROW: u32 = 2;
-/// How many rows are tried for an ordinary commit with changed files.
-const PLAIN_ROWS_TRIED: u32 = 40;
-/// Stub.
-const COLD_RING: usize = 1;
+/// How many rows are tried at most for the ordinary commits with changed files.
+const PLAIN_ROWS_TRIED: u32 = 400;
+/// How many ordinary commits are cycled through. The details worker keeps the answers of the last
+/// `CACHE_MAX_ENTRIES` commits it read, so a commit is read from Git again, not from that cache,
+/// when more than that many others were selected since its last time: a ring of more than that
+/// (and the fixture commit among them) keeps every selection of the cycle cold.
+const COLD_RING: usize = gitmedussa_core::details::CACHE_MAX_ENTRIES + 2;
 
 /// How much is repeated and how long it waits.
 #[derive(Clone, Debug)]
@@ -121,6 +124,11 @@ const STEP_TIMEOUT: Failure = Failure {
 const WINDOW_GONE: Failure = Failure {
     status: "repository-not-open",
     error: "the window does not show the repository of the run",
+    code: EXIT_LOAD_FAILED,
+};
+const TOO_FEW_COMMITS: Failure = Failure {
+    status: "diff-failed",
+    error: "the history has too few ordinary commits with changed files for the cold list timings",
     code: EXIT_LOAD_FAILED,
 };
 const LIST_FAILED: Failure = Failure {
@@ -448,6 +456,8 @@ struct Measured {
     plain_files: Option<u64>,
     list_ms: Vec<f64>,
     counts_ms: Vec<f64>,
+    cached_list_ms: Vec<f64>,
+    cached_counts_ms: Vec<f64>,
     plain_list_ms: Vec<f64>,
     plain_counts_ms: Vec<f64>,
     typical_ms: Vec<f64>,
@@ -473,17 +483,22 @@ async fn measure(rig: &Rig, cx: &mut AsyncApp) -> Result<Measured, Failure> {
         index(cx, FIXTURE_FORCED)?,
     );
     m.fixture_files = files as u64;
-    // An ordinary commit of the history: the first of the next rows with changed files.
-    let mut plain = None;
-    for row in FIRST_PLAIN_ROW..FIRST_PLAIN_ROW + PLAIN_ROWS_TRIED {
-        match rig.first_look(cx, row).await? {
-            Some((commit, files)) if files > 0 => {
-                plain = Some(commit);
-                m.plain_files = Some(files as u64);
-                break;
+    // Ordinary commits of the history: the first rows after the fixtures that have changed files.
+    let rows = cx.update(|app| rig.graph.read(app).row_count());
+    let mut ring: Vec<Commit> = Vec::new();
+    for row in FIRST_PLAIN_ROW..rows.min(FIRST_PLAIN_ROW + PLAIN_ROWS_TRIED) {
+        if let Some((commit, files)) = rig.first_look(cx, row).await? {
+            if files > 0 {
+                m.plain_files.get_or_insert(files as u64);
+                ring.push(commit);
             }
-            _ => {}
         }
+        if ring.len() == COLD_RING {
+            break;
+        }
+    }
+    if ring.len() < COLD_RING {
+        return Err(TOO_FEW_COMMITS);
     }
     rig.time_list(cx, fixture).await?;
     rig.settle(cx).await;
@@ -502,8 +517,12 @@ async fn measure(rig: &Rig, cx: &mut AsyncApp) -> Result<Measured, Failure> {
     // Times: one discarded repetition, then the timed ones.
     for rep in 0..rig.plan.warmups + rig.plan.reps {
         let kept = rep >= rig.plan.warmups;
-        if let Some(plain) = plain {
-            let (list, counts) = rig.time_list(cx, plain).await?;
+        // Ten ordinary commits and the fixture commit, so that each selection reads Git: the
+        // fixture commit is cold after the cycle (its answer was evicted from the worker's cache) and
+        // is then selected again from the cache.
+        let (cold, last) = ring.split_at(COLD_RING - 1);
+        for commit in cold {
+            let (list, counts) = rig.time_list(cx, *commit).await?;
             if kept {
                 m.plain_list_ms.push(list);
                 m.plain_counts_ms.push(counts);
@@ -513,6 +532,16 @@ async fn measure(rig: &Rig, cx: &mut AsyncApp) -> Result<Measured, Failure> {
         if kept {
             m.list_ms.push(list);
             m.counts_ms.push(counts);
+        }
+        let (list, counts) = rig.time_list(cx, last[0]).await?;
+        if kept {
+            m.plain_list_ms.push(list);
+            m.plain_counts_ms.push(counts);
+        }
+        let (list, counts) = rig.time_list(cx, fixture).await?;
+        if kept {
+            m.cached_list_ms.push(list);
+            m.cached_counts_ms.push(counts);
         }
         for (index, forced) in [(typical, false), (near_limit, false), (forced, true)] {
             let opened = rig.open_file(cx, index, forced).await?;
@@ -553,6 +582,8 @@ impl Measured {
             .with("plain_files", self.plain_files)
             .with("list_ms", self.list_ms)
             .with("counts_ms", self.counts_ms)
+            .with("cached_list_ms", self.cached_list_ms)
+            .with("cached_counts_ms", self.cached_counts_ms)
             .with("plain_list_ms", self.plain_list_ms)
             .with("plain_counts_ms", self.plain_counts_ms)
             .with("typical_first_lines_ms", self.typical_ms)
@@ -824,7 +855,10 @@ mod tests {
         for key in ["plain_list_ms", "plain_counts_ms"] {
             let xs = numbers(&json, key);
             assert_eq!(xs.len(), plan.reps * COLD_RING, "{key} in {json}");
-            assert!(xs.iter().all(|x| x.is_finite() && *x > 0.0), "{key}: {xs:?}");
+            assert!(
+                xs.iter().all(|x| x.is_finite() && *x > 0.0),
+                "{key}: {xs:?}"
+            );
         }
         assert!(COLD_RING > gitmedussa_core::details::CACHE_MAX_ENTRIES);
         // The list is there before its line counts are.
