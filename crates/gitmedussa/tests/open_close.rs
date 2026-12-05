@@ -483,7 +483,11 @@ fn opened(work_tree: &str) -> LoadEvent<CommitBatch> {
 fn a_subfolder_shows_the_top_of_the_work_tree(cx: &mut TestAppContext) {
     let top = std::path::absolute("projects/top").unwrap();
     let starts = Starts::default();
-    let (view, cx) = open(cx, StartState::Repository(repo("top").join("docs")), &starts);
+    let (view, cx) = open(
+        cx,
+        StartState::Repository(repo("top").join("docs")),
+        &starts,
+    );
     view.read_with(cx, |main, _| assert_eq!(main.tab_title(), "docs"));
     starts
         .tx(0)

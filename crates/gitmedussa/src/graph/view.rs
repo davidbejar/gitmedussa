@@ -242,6 +242,15 @@ impl GraphView {
         self.session.as_ref().and_then(|s| s.head_label())
     }
 
+    /// The top folder of the work tree, once the loader has said so; `None` before that and for
+    /// a bare repository.
+    pub fn work_tree(&self) -> Option<&std::path::Path> {
+        self.session
+            .as_ref()
+            .and_then(|s| s.info())
+            .and_then(|info| info.work_tree.as_deref())
+    }
+
     /// Whether the placeholder work-tree row is shown: the repository has a work tree.
     pub fn has_wip_row(&self) -> bool {
         self.session
