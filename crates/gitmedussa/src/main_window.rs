@@ -472,6 +472,13 @@ impl MainView {
         self.diff.as_ref().map(|(view, _)| view.clone())
     }
 
+    /// Takes one file reply of the details worker, as the window's reply task does: a reply to
+    /// the request of the file shown becomes its document, anything else is dropped. Public so
+    /// that a measurement can time exactly the UI thread's part of a reply.
+    pub fn take_file_event(&mut self, event: gitmedussa_core::FileEvent, cx: &mut Context<Self>) {
+        crate::graph::file_diff::apply_file_event(self, event, cx);
+    }
+
     /// Whether a diff is shown in the centre.
     pub fn has_diff(&self) -> bool {
         self.diff.is_some()

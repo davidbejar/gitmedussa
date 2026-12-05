@@ -405,7 +405,7 @@ fn open_scope(
         let file_task = cx.spawn(async move |main, cx| {
             while let Some(event) = file_inbox.next().await {
                 if main
-                    .update(cx, |main, cx| file_diff::apply_file_event(main, event, cx))
+                    .update(cx, |main, cx| main.take_file_event(event, cx))
                     .is_err()
                 {
                     break;

@@ -114,7 +114,7 @@ fn request_for(
 
 /// One reply of the worker's file slot. Taken only when it answers the request of the file shown;
 /// anything else is dropped.
-pub(super) fn apply_file_event(main: &mut MainView, event: FileEvent, cx: &mut Context<MainView>) {
+pub(crate) fn apply_file_event(main: &mut MainView, event: FileEvent, cx: &mut Context<MainView>) {
     let Some(details) = main.scope_mut().and_then(|scope| scope.details_mut()) else {
         return;
     };
