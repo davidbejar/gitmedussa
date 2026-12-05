@@ -8,66 +8,147 @@ use super::model::{
     BinaryDiff, BinarySide, ChangeStatus, DiffBody, DiffDocument, DiffHeader, Md5State,
     SubmoduleDiff, TextDiff, TooLargeDiff, UnchangedReason,
 };
-use gitmedussa_core::diff::Md5Digest;
-use gitmedussa_core::{DiffOutcome, FileRequest};
+use gitmedussa_core::diff::{DiffOptions, Exceeded, Md5Digest, SizeLimit};
+use gitmedussa_core::{DiffOutcome, FileRequest, ObjectId};
 use gpui::SharedString;
+use std::sync::Arc;
 
 /// The status of the header for a status of the changed-file list.
-pub fn status_of(_status: gitmedussa_core::ChangeStatus) -> ChangeStatus {
-    ChangeStatus::Modified
+pub fn status_of(status: gitmedussa_core::ChangeStatus) -> ChangeStatus {
+    use gitmedussa_core::ChangeStatus as Core;
+    match status {
+        Core::Added => ChangeStatus::Added,
+        Core::Modified => ChangeStatus::Modified,
+        Core::Deleted => ChangeStatus::Deleted,
+        Core::Renamed => ChangeStatus::Renamed,
+        Core::TypeChanged => ChangeStatus::TypeChanged,
+    }
+}
+
+fn lossy(bytes: &[u8]) -> SharedString {
+    String::from_utf8_lossy(bytes).into_owned().into()
 }
 
 /// The header of a file: its path (bytes shown lossily), where a rename came from, and how it
 /// changed. No line counts: a text diff brings its own.
 pub fn header_for(
-    _path: &[u8],
-    _old_path: Option<&[u8]>,
+    path: &[u8],
+    old_path: Option<&[u8]>,
     status: gitmedussa_core::ChangeStatus,
 ) -> DiffHeader {
-    DiffHeader::new("", status_of(status))
+    let header = DiffHeader::new(lossy(path), status_of(status));
+    match old_path {
+        Some(old) => header.with_old_path(lossy(old)),
+        None => header,
+    }
+}
+
+/// A mode as Git writes it (`100644`).
+fn mode_text(mode: u32) -> SharedString {
+    format!("{mode:06o}").into()
+}
+
+/// The two modes when both sides exist and they differ.
+fn mode_change(request: &FileRequest) -> Option<(SharedString, SharedString)> {
+    (request.old_mode != 0 && request.new_mode != 0 && request.old_mode != request.new_mode)
+        .then(|| (mode_text(request.old_mode), mode_text(request.new_mode)))
+}
+
+/// A blob id that names a real side: not absent, not the all-zero id of a side that does not
+/// exist (the rule of the pipeline's own reads).
+fn real_blob(id: Option<ObjectId>, mode: u32) -> Option<ObjectId> {
+    id.filter(|id| mode != 0 && id.as_bytes() != &[0; 20])
 }
 
 /// The document for `outcome`, the answer to `request`, under `header`.
 pub fn document_for(
     header: DiffHeader,
-    _request: &FileRequest,
-    _outcome: DiffOutcome,
+    request: &FileRequest,
+    outcome: DiffOutcome,
 ) -> DiffDocument {
-    DiffDocument::loading(header)
+    let body = match outcome {
+        DiffOutcome::Text(text) => {
+            let gitmedussa_core::TextDiff { diff, old, new } = *text;
+            let options = DiffOptions {
+                ignore_whitespace: request.ignore_whitespace,
+                ..DiffOptions::default()
+            };
+            let text = TextDiff::new(Arc::new(old), Arc::new(new), Arc::new(diff), options);
+            return DiffDocument::text(header, text);
+        }
+        DiffOutcome::Unchanged(gitmedussa_core::UnchangedReason::SameBlob) => {
+            DiffBody::Unchanged(match mode_change(request) {
+                Some((old, new)) => UnchangedReason::ModeChanged { old, new },
+                None if request.status == gitmedussa_core::ChangeStatus::Renamed => {
+                    UnchangedReason::Renamed
+                }
+                None => UnchangedReason::Same,
+            })
+        }
+        DiffOutcome::Unchanged(gitmedussa_core::UnchangedReason::Whitespace) => {
+            DiffBody::Unchanged(UnchangedReason::Whitespace {
+                mode: mode_change(request),
+            })
+        }
+        DiffOutcome::Binary { old_size, new_size } => {
+            let side = |size: Option<u64>, blob| {
+                size.map(|size| BinarySide {
+                    size,
+                    blob,
+                    md5: Md5State::NotComputed,
+                })
+            };
+            DiffBody::Binary(BinaryDiff {
+                old: side(old_size, real_blob(request.old_blob, request.old_mode)),
+                new: side(new_size, real_blob(request.new_blob, request.new_mode)),
+            })
+        }
+        DiffOutcome::TooLarge {
+            old_size,
+            new_size,
+            lines,
+            forcible,
+        } => DiffBody::TooLarge(TooLargeDiff {
+            old_size,
+            new_size,
+            old_lines: None,
+            new_lines: None,
+            limit: SizeLimit::default(),
+            exceeded: if lines.is_some() {
+                Exceeded::Lines
+            } else {
+                Exceeded::Bytes
+            },
+            lines,
+            forcible,
+        }),
+        DiffOutcome::Submodule { old, new } => DiffBody::Submodule(SubmoduleDiff { old, new }),
+        DiffOutcome::Missing => DiffBody::Missing,
+        DiffOutcome::Failed(error) => DiffBody::Error(error.to_string().into()),
+    };
+    DiffDocument::new(header, body)
 }
 
 /// The MD5 state for an answer of the pipeline.
-pub fn md5_state(_digest: gitmedussa_core::Result<Option<Md5Digest>>) -> Md5State {
-    Md5State::Computing
+pub fn md5_state(digest: gitmedussa_core::Result<Option<Md5Digest>>) -> Md5State {
+    match digest {
+        Ok(Some(digest)) => Md5State::Digest(digest),
+        Ok(None) => Md5State::Failed("This blob is not in this repository.".into()),
+        Err(error) => Md5State::Failed(error.to_string().into()),
+    }
 }
 
 /// The MD5 state when the pipeline would not take the request (nothing was queued): the button
 /// comes back with the reason, never a spinner that waits for nothing.
 pub fn md5_not_queued() -> Md5State {
-    Md5State::Computing
-}
-
-#[allow(dead_code)]
-fn unused(
-    _: SharedString,
-    _: BinaryDiff,
-    _: BinarySide,
-    _: SubmoduleDiff,
-    _: TextDiff,
-    _: TooLargeDiff,
-    _: UnchangedReason,
-    _: DiffBody,
-) {
+    Md5State::Failed("It could not be asked for just now.".into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gitmedussa_core::diff::{Context, DiffOptions, Exceeded, SizeLimit};
-    use gitmedussa_core::{
-        changed_files_from_output, ChangedFiles, Error, FileDiff, LineCounts, ObjectId,
-    };
-    use std::sync::Arc;
+    use gitmedussa_core::diff::Context;
+    use gitmedussa_core::{changed_files_from_output, ChangedFiles, Error, FileDiff, LineCounts};
 
     fn id(n: u8) -> ObjectId {
         ObjectId::from_bytes([n; 20])
@@ -379,6 +460,5 @@ mod tests {
             DiffOutcome::Text(Box::new(core_text("a\n", "b\n", false))),
         );
         assert!(matches!(doc.body, DiffBody::Text(_)));
-        let _ = Arc::new(0);
     }
 }
