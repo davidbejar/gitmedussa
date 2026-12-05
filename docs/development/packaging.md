@@ -84,12 +84,12 @@ Every package job installs and starts the result, so a broken installer fails CI
   `Info.plist` (identifier, version, minimum macOS, high resolution), `codesign --verify --strict`,
   and an arm64 executable; copies the app out of the dmg (what dragging does), verifies it again and
   runs the executable for 6 seconds. On the GitHub runner the window really opened
-  (`first frame drawn`). Cannot prove: that Gatekeeper accepts the app after a download. The
+  (`first frame presented`). Cannot prove: that Gatekeeper accepts the app after a download. The
   runner copy is never quarantined, so the dialog of the next section is not exercised.
 - Windows (`smoke-test.ps1`, both architectures): silent per-user install; checks the exe, the
   Start menu shortcut, the `HKCU` uninstall entry (name, version, uninstall string) and that no
   `HKLM` entry exists; reads the PE header to check the installed binary is x64 or ARM64 as
-  promised; runs the program for 6 seconds (first frame drawn); silent uninstall; checks that exe,
+  promised; runs the program for 6 seconds (first frame presented); silent uninstall; checks that exe,
   shortcut and entry are gone. Cannot prove: SmartScreen or Smart App Control behaviour (both act
   on files downloaded from the internet), the wizard's look (silent mode skips it), and behaviour
   on a machine with a different GPU or display set-up than the runners.

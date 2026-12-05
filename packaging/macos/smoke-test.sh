@@ -48,5 +48,5 @@ else
   [ "$code" -eq 0 ] || echo "::warning::gitMedussa exited with code $code on the macOS runner; launch not proven"
 fi
 cat "$log"
-grep -q "first frame drawn" "$log" && echo "OK: a first frame was drawn" || echo "NOTE: no first frame was drawn on this runner"
+grep -q "first frame presented" "$log" && echo "OK: a first frame was presented" || echo "NOTE: no first frame was presented on this runner"
 echo "smoke test passed"
