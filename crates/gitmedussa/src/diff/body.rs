@@ -137,6 +137,9 @@ pub struct PaintedBody {
     /// How far the text of the rows was scrolled to the left, in pixels: one value for both
     /// sides of a split row.
     pub text_scroll_left: f32,
+    /// How many write controls were drawn in this frame: a hunk header's pair of buttons counts
+    /// one, and so does a pick box.
+    pub write_controls: usize,
 }
 
 /// How many caches there are ([`PaintedBody::cache_len`] is bounded per cache).
@@ -420,6 +423,8 @@ pub(super) struct BodyState {
     sticky: Cell<Option<(usize, f32)>>,
     /// Whether [`PaintedBody`] is filled.
     record: Cell<bool>,
+    /// The write controls (hunk buttons, pick boxes) are drawn.
+    controls: Cell<bool>,
     inner: RefCell<Inner>,
 }
 
@@ -450,6 +455,7 @@ impl BodyState {
             origin: Cell::new((0., 0.)),
             sticky: Cell::new(None),
             record: Cell::new(false),
+            controls: Cell::new(false),
             inner: RefCell::new(Inner {
                 text: None,
                 wanted: layout,
@@ -473,6 +479,10 @@ impl BodyState {
         if !on {
             self.inner.borrow_mut().painted = PaintedBody::default();
         }
+    }
+
+    pub(super) fn set_controls(&self, on: bool) {
+        self.controls.set(on);
     }
 
     pub(super) fn set_words(&self, on: bool) {
@@ -803,6 +813,10 @@ struct Frame<'a> {
     words: bool,
     /// [`PaintedBody`] is filled.
     record: bool,
+    /// The write controls are drawn.
+    controls: bool,
+    /// How many write controls this frame drew.
+    controls_drawn: usize,
     /// Observed widths, for the horizontal scroll.
     widest_seen: f32,
     longest_bytes: usize,
@@ -1209,6 +1223,10 @@ impl Frame<'_> {
             let x = f32::from(self.bounds.left()) + 14.;
             self.paint_text_at(&range, (x, band_y), strip_h, window, cx);
         }
+        if !self.controls {
+            return;
+        }
+        self.controls_drawn += 1;
         // Right to left: "Stage hunk" (outlined), then "Discard hunk".
         let right = vw - TRACK_ROOM - 10.;
         let stage = self.shape_label("Stage hunk", window);
@@ -1240,7 +1258,11 @@ impl Frame<'_> {
     }
 
     /// The dimmed pick box of the mockup, shown on the row under the pointer; it does nothing.
-    fn paint_pick_control(&self, x: f32, y: f32, window: &mut Window) {
+    fn paint_pick_control(&mut self, x: f32, y: f32, window: &mut Window) {
+        if !self.controls {
+            return;
+        }
+        self.controls_drawn += 1;
         let left = f32::from(self.bounds.left());
         let accent = colour(theme::accent()).opacity(theme::DISABLED_OPACITY);
         window.paint_quad(quad(
@@ -1322,6 +1344,7 @@ fn paint(state: &BodyState, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
         inner.painted.sticky = None;
         inner.painted.longest_shaped_bytes = 0;
         inner.painted.shaped = 0;
+        inner.painted.write_controls = 0;
     }
     let Inner {
         text,
@@ -1353,6 +1376,8 @@ fn paint(state: &BodyState, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
         left,
         words: *words || layout == Layout::Inline,
         record,
+        controls: state.controls.get(),
+        controls_drawn: 0,
         widest_seen: 0.,
         longest_bytes: 0,
     };
@@ -1390,7 +1415,7 @@ fn paint(state: &BodyState, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
         }
     });
     state.sticky.set(sticky.map(|pin| (pin.hunk, pin.y as f32)));
-    let (seen, longest) = (frame.widest_seen, frame.longest_bytes);
+    let (seen, longest, drawn) = (frame.widest_seen, frame.longest_bytes, frame.controls_drawn);
     if record {
         painted.layout = Some(layout);
         painted.sticky = sticky.map(|pin| PaintedSticky {
@@ -1400,6 +1425,7 @@ fn paint(state: &BodyState, bounds: Bounds<Pixels>, window: &mut Window, cx: &mu
         painted.longest_shaped_bytes = longest;
         painted.shaped = caches.shape.misses;
         painted.text_scroll_left = left;
+        painted.write_controls = drawn;
     }
     caches.end_frame();
     if record {

@@ -22,8 +22,8 @@ pub use choices::{DiffChoices, DiffMode, SharedChoices};
 pub use demo::{demo_document, demo_name, DEMOS, DEMO_VARIABLE};
 pub use display::{MAX_LINE_BYTES, NO_NEWLINE_MARKER, TAB_WIDTH};
 pub use model::{
-    BinaryDiff, BinarySide, ChangeStatus, DiffBody, DiffDocument, DiffHeader, Md5State, Side,
-    SubmoduleDiff, TextDiff, TooLargeDiff, UnchangedReason,
+    BinaryDiff, BinarySide, ChangeStatus, DiffBody, DiffDocument, DiffHeader, DiffSource, Md5State,
+    Side, SubmoduleDiff, TextDiff, TooLargeDiff, UnchangedReason,
 };
 pub use outcome::{document_for, header_for, md5_not_queued, md5_state};
 pub use rows::{Layout, HEADER_H, HUNK_GAP, LINE_H};

@@ -48,6 +48,17 @@ impl ChangeStatus {
     }
 }
 
+/// Where a diff comes from: what decides whether the write controls (Stage, Discard, the hunk and
+/// line controls) are shown. There is nothing to stage or discard in a commit that is already made.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DiffSource {
+    /// A change that is already committed: no write controls.
+    #[default]
+    Committed,
+    /// Uncommitted changes in the working tree or the index: the write controls are shown.
+    Uncommitted,
+}
+
 /// The facts of the header: which file, and what happened to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiffHeader {
@@ -60,6 +71,8 @@ pub struct DiffHeader {
     /// Lines added and removed; `None` when they are not known or mean nothing (a binary file,
     /// while loading).
     pub stats: Option<DiffStats>,
+    /// Whether the change is committed or not; the write controls show only for uncommitted ones.
+    pub source: DiffSource,
 }
 
 impl DiffHeader {
@@ -70,7 +83,19 @@ impl DiffHeader {
             old_path: None,
             status,
             stats: None,
+            source: DiffSource::Committed,
         }
+    }
+
+    /// The same header for a change that is not committed yet.
+    pub fn uncommitted(mut self) -> DiffHeader {
+        self.source = DiffSource::Uncommitted;
+        self
+    }
+
+    /// Whether the write controls are shown with this header.
+    pub fn has_write_controls(&self) -> bool {
+        self.source == DiffSource::Uncommitted
     }
 
     /// The same header with the path the file came from.

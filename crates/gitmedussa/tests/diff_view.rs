@@ -758,7 +758,9 @@ fn a_disabled_control_shows_no_pointer_cursor_and_a_working_one_does(cx: &mut Te
 
 fn two_hunks() -> (String, String) {
     let old = numbered(60);
-    let new = old.replace("line 5\n", "five\n").replace("line 50\n", "fifty\n");
+    let new = old
+        .replace("line 5\n", "five\n")
+        .replace("line 50\n", "fifty\n");
     (old, new)
 }
 
