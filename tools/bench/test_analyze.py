@@ -1163,6 +1163,8 @@ def diff_result(**over):
         "plain_files": 4,
         "list_ms": [30.0, 20.0, 25.0, 22.0, 90.0],
         "counts_ms": [60.0, 50.0, 55.0, 52.0, 120.0],
+        "cached_list_ms": [1.0, 1.5, 1.2, 1.1, 1.3],
+        "cached_counts_ms": [2.0, 2.5, 2.2, 2.1, 2.3],
         "plain_list_ms": [10.0, 11.0, 12.0, 13.0, 14.0],
         "plain_counts_ms": [20.0, 21.0, 22.0, 23.0, 24.0],
         "typical_first_lines_ms": [40.0, 41.0, 42.0, 43.0, 44.0],
@@ -1272,6 +1274,8 @@ class DiffMeasurements(unittest.TestCase):
         self.assertEqual(times["forced_first_lines_ms"]["median"], 920.0)
         self.assertEqual(times["forced_toolarge_ms"]["n"], 5)
         self.assertEqual(times["plain_list_ms"]["median"], 12.0)
+        self.assertEqual(times["cached_list_ms"]["median"], 1.2)
+        self.assertEqual(times["cached_counts_ms"]["n"], 5)
         self.assertEqual(summary["diff"]["rows"], {"typical": 400, "near_limit": 20000, "forced": 400000})
 
     def test_memory_shows_each_cycle_and_whether_it_grows(self):
@@ -1318,7 +1322,7 @@ class DiffMeasurements(unittest.TestCase):
         before_section, section = text.split("## Diff measurements (recorded, not gated)")
         self.assertNotIn("synthetic-100k-diff", before_section.split("## Recorded figures")[0])
         self.assertIn("never gated", section)
-        for needle in ("Selection to the changed-file list", "Forced", "Footprint", "git"):
+        for needle in ("Selection to the changed-file list", "cached", "Forced", "Footprint", "git"):
             self.assertIn(needle, section)
         # Not in the repository table nor the comparison.
         self.assertNotIn("diff@", text)
