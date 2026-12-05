@@ -306,7 +306,7 @@ impl UnchangedReason {
     /// Whether the reason depends on the "ignore whitespace" choice (the switch must stay
     /// reachable).
     pub fn is_whitespace(&self) -> bool {
-        false
+        matches!(self, UnchangedReason::Whitespace { .. })
     }
 }
 

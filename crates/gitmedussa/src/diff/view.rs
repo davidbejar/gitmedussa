@@ -924,13 +924,15 @@ fn action_button(
 
 fn too_large_panel(large: &TooLargeDiff, cx: &mut Context<DiffView>) -> gpui::Div {
     panel("diff-state-too-large")
-        .child(title(messages::TOO_LARGE_TITLE))
+        .child(title(messages::too_large_title(large)))
         .children(messages::too_large_lines(large).into_iter().map(quiet))
-        .child(action_button(
-            "diff-load-anyway",
-            "Load anyway",
-            cx.listener(|_, _, _, cx| cx.emit(DiffEvent::LoadAnyway)),
-        ))
+        .when(large.forcible, |panel| {
+            panel.child(action_button(
+                "diff-load-anyway",
+                "Load anyway",
+                cx.listener(|_, _, _, cx| cx.emit(DiffEvent::LoadAnyway)),
+            ))
+        })
 }
 
 /// The row of one fact about one side of a binary file.
@@ -1135,7 +1137,10 @@ impl Render for DiffView {
                 simple_panel("diff-state-unchanged", messages::unchanged_line(reason)),
             ),
             DiffBody::Error(message) => (false, error_panel(message)),
-            DiffBody::Missing => (false, div()),
+            DiffBody::Missing => (
+                false,
+                simple_panel("diff-state-missing", messages::MISSING_LINE),
+            ),
         };
         root.child(header)
             .when(show_options, |root| root.child(option_bar(choices, cx)))

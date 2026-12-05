@@ -36,12 +36,17 @@ pub const TOO_LARGE_TITLE: &str = "This file is too large to compare unasked";
 
 /// The headline of the too-large panel for `large`: [`TOO_LARGE_TITLE`] when "Load anyway" can
 /// help, another when nothing can.
-pub fn too_large_title(_large: &TooLargeDiff) -> &'static str {
-    TOO_LARGE_TITLE
+pub fn too_large_title(large: &TooLargeDiff) -> &'static str {
+    if large.forcible {
+        TOO_LARGE_TITLE
+    } else {
+        "This file is too large to show"
+    }
 }
 
 /// What the panel says when a file's contents are not in the repository.
-pub const MISSING_LINE: &str = "";
+pub const MISSING_LINE: &str =
+    "The contents of this file are not in this repository (a shallow or partial clone).";
 
 /// The sizes and the limit, in one sentence per fact.
 pub fn too_large_lines(large: &TooLargeDiff) -> Vec<String> {
@@ -58,15 +63,29 @@ pub fn too_large_lines(large: &TooLargeDiff) -> Vec<String> {
             ),
         }
     };
+    let mut lines = vec![
+        side(Side::Old, large.old_size, large.old_lines),
+        side(Side::New, large.new_size, large.new_lines),
+    ];
+    if !large.forcible {
+        if let Some(total) = large.lines {
+            lines.push(format!("Together they have {} lines.", group_digits(total)));
+        }
+        lines.push("That is beyond what gitMedussa can compare, even when asked.".to_string());
+        return lines;
+    }
     let limit = match large.exceeded {
         Exceeded::Bytes => size_with_bytes(large.limit.max_bytes),
         Exceeded::Lines => format!("{} lines", group_digits(large.limit.max_lines)),
     };
-    vec![
-        side(Side::Old, large.old_size, large.old_lines),
-        side(Side::New, large.new_size, large.new_lines),
-        format!("Together they pass the limit of {limit} for both sides."),
-    ]
+    lines.push(match large.lines {
+        Some(total) => format!(
+            "Together they have {} lines, past the limit of {limit} for both sides.",
+            group_digits(total)
+        ),
+        None => format!("Together they pass the limit of {limit} for both sides."),
+    });
+    lines
 }
 
 /// The one-line statement for a submodule, as the mockup writes a change: `"Submodule a1b2c3d
@@ -91,7 +110,16 @@ pub fn unchanged_line(reason: &UnchangedReason) -> String {
             format!("The file mode changed from {old} to {new}. The content is the same.")
         }
         UnchangedReason::Renamed => "The file was renamed. The content is the same.".to_string(),
-        UnchangedReason::Same | UnchangedReason::Whitespace { .. } => String::new(),
+        UnchangedReason::Same => "The content is the same on both sides.".to_string(),
+        UnchangedReason::Whitespace { mode: None } => {
+            "The only differences are in whitespace, which is ignored.".to_string()
+        }
+        UnchangedReason::Whitespace {
+            mode: Some((old, new)),
+        } => format!(
+            "The only differences are in whitespace, which is ignored. The file mode also \
+             changed from {old} to {new}."
+        ),
     }
 }
 
