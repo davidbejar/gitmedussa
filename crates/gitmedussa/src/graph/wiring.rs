@@ -174,7 +174,8 @@ impl RepositoryScope {
         let Some(details) = &mut self.details else {
             return;
         };
-        if details.file.take().is_some() {
+        if let Some(open) = details.file.take() {
+            file_diff::empty_view(&open, cx);
             details.worker.release_file();
             details
                 .panel
@@ -191,6 +192,13 @@ impl RepositoryScope {
     /// graph view's state. Nothing the old loader still sends is applied afterwards.
     pub(crate) fn close(self, cx: &mut App) {
         self.graph.update(cx, |graph, cx| graph.stop(cx));
+        if let Some(open) = self
+            .details
+            .as_ref()
+            .and_then(|details| details.file.as_ref())
+        {
+            file_diff::empty_view(open, cx);
+        }
         if let Some(details) = &self.details {
             details.panel.update(cx, |panel, cx| panel.clear(cx));
         }

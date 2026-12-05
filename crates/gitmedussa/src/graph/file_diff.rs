@@ -16,7 +16,7 @@ use crate::main_window::MainView;
 use crate::shell::commit_details::model::Files;
 use crate::shell::commit_details::FileSelected;
 use gitmedussa_core::{FileEvent, FileReply, FileRequest, Generation, ObjectId};
-use gpui::{AppContext, Context, Entity, Subscription, Window};
+use gpui::{App, AppContext, Context, Entity, Subscription, Window};
 
 /// The file whose diff is shown.
 pub(crate) struct OpenFile {
@@ -74,9 +74,11 @@ pub(super) fn open_file(
             (view, events, true)
         }
     };
+    let held = hold_large_text(&view, cx);
     view.update(cx, |view, cx| {
         view.set_document(DiffDocument::loading(header.clone()), cx)
     });
+    free_in_background(held, cx);
     let generation = details.worker.request_file(request.clone());
     details.file = Some(OpenFile {
         commit: event.commit,
@@ -207,9 +209,7 @@ fn reload(
     worker: &dyn super::wiring::DetailsPort,
     cx: &mut Context<MainView>,
 ) {
-    let loading = DiffDocument::loading(open.header.clone());
-    open.view
-        .update(cx, |view, cx| view.set_document(loading, cx));
+    empty_view(open, cx);
     open.generation = worker.request_file(open.request.clone());
 }
 
@@ -218,8 +218,43 @@ pub(crate) const DROP_OFF_THREAD_BYTES: usize = 1 << 20;
 
 /// Whether the text of a document is freed on a background thread when it is replaced or closed,
 /// rather than on the UI thread.
-pub(crate) fn drops_off_thread(_text: &TextDiff) -> bool {
-    false
+///
+/// Freeing costs the UI thread little for a small text, but the contents and the line tables of a
+/// large one are big allocations whose release (pages handed back to the system) grows with the
+/// size. Above [`DROP_OFF_THREAD_BYTES`] of content, or [`FOREGROUND_BUILD_LINES`] lines (where
+/// the view also builds its layouts in the background), the last reference is moved to a
+/// background task.
+pub(crate) fn drops_off_thread(text: &TextDiff) -> bool {
+    let bytes = text.old().len() + text.new_bytes().len();
+    let lines = text.diff().old_line_count() + text.diff().new_line_count();
+    bytes >= DROP_OFF_THREAD_BYTES || lines >= FOREGROUND_BUILD_LINES
+}
+
+/// A share of the text `view` shows, when it is one to free off the UI thread: hold it while the
+/// view lets go of its own, then hand it to [`free_in_background`].
+fn hold_large_text(view: &Entity<DiffView>, cx: &App) -> Option<TextDiff> {
+    match view.read(cx).document().map(|document| &document.body) {
+        Some(DiffBody::Text(text)) if drops_off_thread(text) => Some(text.clone()),
+        _ => None,
+    }
+}
+
+/// Frees `held` on a background thread (it is the last reference by then).
+fn free_in_background(held: Option<TextDiff>, cx: &App) {
+    if let Some(text) = held {
+        cx.background_spawn(async move { drop(text) }).detach();
+    }
+}
+
+/// Empties `view` of its document (a loading state of the same file) and frees a large text off
+/// the UI thread: the view's own references go now, in this update, so the one held here is the
+/// last.
+pub(crate) fn empty_view(open: &OpenFile, cx: &mut App) {
+    let held = hold_large_text(&open.view, cx);
+    let loading = DiffDocument::loading(open.header.clone());
+    open.view
+        .update(cx, |view, cx| view.set_document(loading, cx));
+    free_in_background(held, cx);
 }
 
 #[cfg(test)]
