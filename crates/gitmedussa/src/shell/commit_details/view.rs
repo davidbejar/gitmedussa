@@ -160,7 +160,7 @@ impl CommitDetailsPanel {
                 div()
                     .debug_selector(|| "details-author".into())
                     .truncate()
-                    .child(shown.summary.author_name.clone()),
+                    .child(header.author.clone()),
             ))
             .child(grid_row(
                 "Date",
@@ -523,7 +523,7 @@ fn author_row(shown: &Shown, header: &HeaderText) -> impl IntoElement {
                         .truncate()
                         .text_size(px(14.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(shown.summary.author_name.clone()),
+                        .child(header.author.clone()),
                 )
                 .child(
                     div()

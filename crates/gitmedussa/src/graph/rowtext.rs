@@ -7,7 +7,7 @@
 //! [`TextCache::clear`] when refs are set again.
 
 use super::columns::label_width;
-use super::text::{avatar_color, initials, relative_date};
+use super::text::{author_label, avatar_color, initials, relative_date};
 use gitmedussa_core::{CommitView, GitRef, RefKind, RowIndex};
 use gpui::SharedString;
 use std::collections::HashMap;
@@ -66,10 +66,11 @@ impl RowText {
                 width: label_width(&label.name),
             })
             .collect();
+        let author = author_label(commit.author_name, commit.author_email);
         RowText {
             subject: commit.subject.to_string().into(),
-            author: commit.author_name.to_string().into(),
-            initials: initials(commit.author_name).into(),
+            author: author.to_string().into(),
+            initials: initials(author).into(),
             avatar: avatar_color(identity),
             date: relative_date(now, commit.author_time).into(),
             date_minute: now.div_euclid(60),
@@ -183,6 +184,20 @@ mod tests {
             RowText::build(&c, &[], NOW).avatar,
             avatar_color("Ada Lovelace")
         );
+    }
+
+    #[test]
+    fn an_author_without_a_name_is_shown_by_the_email() {
+        let mut c = commit(&[], "x");
+        c.author_name = "";
+        c.author_email = "pages-bot@example.invalid";
+        let text = RowText::build(&c, &[], NOW);
+        assert_eq!(&*text.author, "pages-bot");
+        assert_eq!(&*text.initials, "PA");
+        c.author_email = "";
+        let text = RowText::build(&c, &[], NOW);
+        assert_eq!(&*text.author, "");
+        assert_eq!(&*text.initials, "?");
     }
 
     #[test]
