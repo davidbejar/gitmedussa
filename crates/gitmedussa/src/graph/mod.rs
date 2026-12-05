@@ -3,6 +3,7 @@
 //! See "Graph view and loader wiring" in `crates/README.md`.
 
 mod columns;
+mod file_diff;
 mod geometry;
 mod paint;
 mod rowtext;

@@ -387,6 +387,11 @@ impl MainView {
         self.scope.as_ref()
     }
 
+    /// What belongs to the open repository, to change it.
+    pub(crate) fn scope_mut(&mut self) -> Option<&mut RepositoryScope> {
+        self.scope.as_mut()
+    }
+
     /// Stops everything of the repository that is going away.
     fn close_scope(&mut self, cx: &mut Context<Self>) {
         if let Some(scope) = self.scope.take() {

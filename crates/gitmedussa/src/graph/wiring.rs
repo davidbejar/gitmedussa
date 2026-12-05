@@ -1,10 +1,13 @@
 //! Puts the graph view into the main window and connects the commit loader to it.
 
+use super::file_diff::{self, OpenFile};
 use super::session::{LoadStatus, Session};
 use super::summary::CommitSummary;
 use super::view::{unix_now, GraphEvent, GraphView, Selection, SelectionChanged};
 use crate::main_window::{main_window_options, MainView, OpenRequested, StartState};
-use crate::shell::commit_details::{CommitDetailsPanel, PanelPressed, ParentSelected};
+use crate::shell::commit_details::{
+    CommitDetailsPanel, FileSelected, PanelPressed, ParentSelected,
+};
 use futures::channel::mpsc::UnboundedSender;
 use futures::StreamExt;
 use gitmedussa_core::{
@@ -110,16 +113,25 @@ pub(crate) struct RepositoryScope {
 /// request and ends when it is dropped, without blocking) and the foreground task that applies
 /// its replies to the panel. Dropping the task drops the receiver, so what the worker still sends
 /// goes nowhere and the worker's sink tells it to stop.
-struct DetailsScope {
-    worker: Box<dyn DetailsPort>,
-    panel: Entity<CommitDetailsPanel>,
+pub(super) struct DetailsScope {
+    pub(super) worker: Box<dyn DetailsPort>,
+    pub(super) panel: Entity<CommitDetailsPanel>,
     _replies: Task<()>,
+    /// The file whose diff is shown, if any (see [`super::file_diff`]).
+    pub(super) file: Option<OpenFile>,
+    /// The foreground task that applies the worker's file replies.
+    _file_replies: Task<()>,
 }
 
 impl RepositoryScope {
     /// The repository folder this scope is for.
     pub(crate) fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The commit details part, when the window has a details worker.
+    pub(super) fn details_mut(&mut self) -> Option<&mut DetailsScope> {
+        self.details.as_mut()
     }
 
     /// Stops everything of the repository: the commit loader (thread and `git` process) and the
@@ -306,7 +318,7 @@ fn open_scope(
     let details = start_details.as_ref().map(|start_details| {
         let panel = main.details();
         let (replies, mut inbox) = futures::channel::mpsc::unbounded();
-        let (file_replies, _file_inbox) = futures::channel::mpsc::unbounded();
+        let (file_replies, mut file_inbox) = futures::channel::mpsc::unbounded();
         let worker = start_details(path, replies, file_replies);
         let weak = panel.downgrade();
         let task = cx.spawn(async move |_, cx| {
@@ -316,10 +328,22 @@ fn open_scope(
                 }
             }
         });
+        let file_task = cx.spawn(async move |main, cx| {
+            while let Some(event) = file_inbox.next().await {
+                if main
+                    .update(cx, |main, cx| file_diff::apply_file_event(main, event, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
         DetailsScope {
             worker,
             panel,
             _replies: task,
+            file: None,
+            _file_replies: file_task,
         }
     });
     RepositoryScope {
@@ -381,6 +405,12 @@ fn connect_details(
             });
         }
     })
+    .detach();
+    cx.subscribe_in(
+        &panel,
+        window,
+        |main, _, event: &FileSelected, window, cx| file_diff::open_file(main, event, window, cx),
+    )
     .detach();
     let jump_graph = graph.clone();
     cx.subscribe_in(
