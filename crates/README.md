@@ -70,7 +70,7 @@ fixed in core; the app uses an unbounded `futures` channel (see "Graph view and 
 | `Edge`, `EdgeKind`, `GraphRow<'a>`, `RowWindow` | The row geometry the layout emits and the view paints: node lane, colour index, merge flag and edges `Through` / `ToNode` / `FromNode`, each with explicit from and to lanes (`u16`, at most `MAX_LANE`) and a colour index the view reduces modulo its palette. Rows join up: the lanes leaving the bottom of a row are the lanes entering the top of the next, so each row paints in isolation. `RowWindow` is the reusable buffer for the visible rows. | `Edge` 6 bytes; `RowWindow` 8 bytes per row plus 6 per edge |
 | `GraphLayout` | The incremental layout trait, on the main thread: `push_commit(id, parents)` in display order (children before parents, while commits still stream in), `fill_window(range, &mut RowWindow)` (both `&mut self`). Rows never change once emitted. Keeps a few bytes per row (no parent ids) plus checkpoints, and replays a window from the nearest checkpoint. | about 4 to 10 bytes per row |
 | `LoadEvent<B>` | Loader to main thread, `Send` when the batch type `B` is: `Opened(RepositoryInfo)` (once, first), `Commits(B)`, `RefsKnown(Vec<GitRef>)` (any time after `Opened`; a later one replaces an earlier one), `Finished { total }`, `Failed(Error)`. | small, plus the batch |
-| `RepositoryInfo` | What the window wants before the first row, sent in `Opened`: work tree (none for a bare repository), git dir, `is_bare`, and `commit_graph: CommitGraph` (`Missing` means the first rows come late and the window shows its hint). | small |
+| `RepositoryInfo` | What the window wants before the first row, sent in `Opened`: work tree (none for a bare repository), git dir, `is_bare`, and `commit_graph: CommitGraph` (`Missing` means the first rows come late; the window shows its hint only for a history of 10,000 commits or more). | small |
 | `Error`, `UnsupportedReason` | What the user must be told: Git not found, Git too old, not a repository, a repository Git refuses because another user owns it (`DubiousOwnership`, with the path for `safe.directory`), Git failed (exit code and stderr excerpt), Git could not be run (`git_io`), unreadable output (`malformed_output`), unsupported repository. `Error::object_id` maps a SHA-256 id to the unsupported repository and any other bad id to unreadable output. `Display` is plain English. | |
 | `GitVersion` | Parsed `git --version` (Apple and Windows suffixes dropped), ordered by major, minor, patch. | 12 bytes |
 
@@ -342,7 +342,7 @@ needs no window or GPUI app, so `launch` starts the load for a folder on the com
 **Draining.** A foreground task (`poll_fn`, holding only a weak entity) takes everything queued,
 applies it and notifies once. For each batch it calls `store.append(batch)` and then `push_commit`
 for the rows that returned (so the store and layout always have the same row count). `Opened` with
-`commit_graph == Missing` shows the hint in the status bar; `RefsKnown` calls `set_refs` and drops
+`commit_graph == Missing` shows the hint once the history reaches `COMMIT_GRAPH_HINT_MIN_COMMITS` (10,000, provisional) commits, never before; `RefsKnown` calls `set_refs` and drops
 the cached label text; `Finished` marks the load finished; `Failed` shows the error. The checked-out branch (or "HEAD
 detached at" and the short id) is taken from the refs and shown in the toolbar and the status bar. A channel that
 closes with no final event is a failure, unless the view stopped the load itself. After each drain
