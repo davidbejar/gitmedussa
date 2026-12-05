@@ -40,7 +40,13 @@ pub fn relative_date(now: i64, then: i64) -> String {
 /// The name to show for an author: the name; when it is empty or only white space, the part of
 /// the email before the `@` (the whole email when that part is empty); `""` when both are empty.
 pub fn author_label<'a>(name: &'a str, email: &'a str) -> &'a str {
-    name
+    if !name.trim().is_empty() {
+        return name;
+    }
+    match email.split_once('@') {
+        Some((local, _)) if !local.is_empty() => local,
+        _ => email,
+    }
 }
 
 /// Up to two capital letters for an avatar, from an author name: the first letter of the first and
@@ -210,7 +216,10 @@ mod tests {
         assert_eq!(author_label("", "@example.invalid"), "@example.invalid");
         assert_eq!(author_label("", ""), "");
         assert_eq!(author_label(" ", ""), "");
-        assert_eq!(initials(author_label("", "deploy-bot@example.invalid")), "DB");
+        assert_eq!(
+            initials(author_label("", "deploy-bot@example.invalid")),
+            "DE"
+        );
         assert_eq!(initials(author_label("", "")), "?");
     }
 

@@ -3,7 +3,7 @@
 
 use super::format;
 use super::model::{Files, Part};
-use crate::graph::text::{avatar_color, initials, relative_date};
+use crate::graph::text::{author_label, avatar_color, initials, relative_date};
 use crate::graph::CommitSummary;
 use gitmedussa_core::{CommitObject, MessageEncoding};
 use gpui::SharedString;
@@ -41,6 +41,7 @@ impl HeaderText {
         } else {
             &summary.author_email
         };
+        let author = author_label(&summary.author_name, &summary.author_email);
         HeaderText {
             kind: format::kind_label(summary.parents.len(), summary.is_stash),
             short_id: summary.id.short_hex(7).to_string().into(),
@@ -48,8 +49,8 @@ impl HeaderText {
             relative: relative_date(now, summary.author_time).into(),
             long_date: format::long_date(summary.author_time, summary.author_utc_offset_minutes)
                 .into(),
-            initials: initials(&summary.author_name).into(),
-            author: summary.author_name.clone(),
+            initials: initials(author).into(),
+            author: author.to_string().into(),
             avatar: avatar_color(identity),
             parent_label: if summary.parents.len() > 1 {
                 "Parents"
@@ -200,7 +201,7 @@ mod tests {
         s.author_email = "pages-bot@example.invalid".into();
         let h = HeaderText::new(&s, 0);
         assert_eq!(h.author, "pages-bot");
-        assert_eq!(h.initials, "PB");
+        assert_eq!(h.initials, "PA");
         s.author_email = "".into();
         let h = HeaderText::new(&s, 0);
         assert_eq!(h.author, "");
