@@ -11,6 +11,8 @@ pub enum Value {
     Bool(bool),
     /// A list of numbers, for example the time of every frame. Written on one line.
     Floats(Vec<f64>),
+    /// A list of whole numbers (byte counts), `null` for one that could not be taken.
+    Uints(Vec<Option<u64>>),
     Null,
 }
 
@@ -47,6 +49,12 @@ impl From<f64> for Value {
 impl From<Vec<f64>> for Value {
     fn from(xs: Vec<f64>) -> Value {
         Value::Floats(xs)
+    }
+}
+
+impl From<Vec<Option<u64>>> for Value {
+    fn from(ns: Vec<Option<u64>>) -> Value {
+        Value::Uints(ns)
     }
 }
 
@@ -108,6 +116,13 @@ impl Value {
             Value::Float(_) | Value::Null => "null".to_owned(),
             Value::Floats(xs) => {
                 let items: Vec<String> = xs.iter().map(|x| Value::Float(*x).to_json()).collect();
+                format!("[{}]", items.join(", "))
+            }
+            Value::Uints(ns) => {
+                let items: Vec<String> = ns
+                    .iter()
+                    .map(|n| n.map_or("null".to_owned(), |n| n.to_string()))
+                    .collect();
                 format!("[{}]", items.join(", "))
             }
         }
