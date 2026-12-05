@@ -546,3 +546,84 @@ fn opening_another_repository_closes_the_diff_and_drops_it(cx: &mut TestAppConte
         "a new worker for the new repository"
     );
 }
+
+// ---- memory --------------------------------------------------------------------------------------
+
+/// A text over a megabyte in a few lines (cheap to diff in a debug build).
+fn large_text() -> DiffOutcome {
+    let line = "x".repeat(40_000);
+    let old: String = (0..20).map(|i| format!("{i} {line}\n")).collect();
+    let new = old.replace("7 x", "seven x");
+    text(&old, &new)
+}
+
+fn old_buffer(rig: &Rig, cx: &mut gpui::VisualTestContext) -> std::sync::Weak<Vec<u8>> {
+    let view = rig.diff(cx).unwrap();
+    view.read_with(cx, |v, _| match &v.document().unwrap().body {
+        DiffBody::Text(t) => std::sync::Arc::downgrade(&t.old_shared()),
+        other => panic!("{other:?}"),
+    })
+}
+
+fn close_now(rig: &Rig, cx: &mut gpui::VisualTestContext) {
+    let main = rig.main.clone();
+    cx.update(|window, app| main.update(app, |m, cx| m.clear_diff(window, cx)));
+}
+
+#[gpui::test]
+fn a_large_text_is_freed_off_the_ui_thread_when_the_diff_closes(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    rig.answer(cx, large_text());
+    let buffer = old_buffer(&rig, cx);
+    close_now(&rig, cx);
+    assert!(!rig.has_diff(cx));
+    assert!(
+        buffer.upgrade().is_some(),
+        "the text waits for a background task, not freed in the UI update"
+    );
+    cx.run_until_parked();
+    assert!(buffer.upgrade().is_none(), "and is freed by it");
+}
+
+#[gpui::test]
+fn a_small_text_is_freed_at_once(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    rig.answer(cx, text("a\n", "b\n"));
+    let buffer = old_buffer(&rig, cx);
+    close_now(&rig, cx);
+    assert!(buffer.upgrade().is_none());
+}
+
+#[gpui::test]
+fn a_large_text_replaced_by_another_file_is_freed_off_the_ui_thread(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    rig.answer(cx, large_text());
+    let buffer = old_buffer(&rig, cx);
+    rig.panel.update(cx, |p, cx| p.select_file_at(1, cx));
+    assert_eq!(rig.log().last_file().1.path.as_ref(), b"src/new.rs");
+    assert!(buffer.upgrade().is_some());
+    cx.run_until_parked();
+    assert!(buffer.upgrade().is_none());
+    assert_eq!(body_kind(&rig, cx), "loading");
+}
+
+#[gpui::test]
+fn a_large_text_asked_for_again_is_freed_off_the_ui_thread(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    rig.answer(cx, large_text());
+    let buffer = old_buffer(&rig, cx);
+    let view = rig.diff(cx).unwrap();
+    view.update(cx, |v, cx| v.set_ignore_whitespace(true, cx));
+    assert_eq!(rig.log().file_count(), 2);
+    assert!(buffer.upgrade().is_some());
+    cx.run_until_parked();
+    assert!(buffer.upgrade().is_none());
+}

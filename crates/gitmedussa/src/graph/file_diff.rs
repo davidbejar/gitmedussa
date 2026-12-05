@@ -10,7 +10,7 @@
 use super::wiring::DetailsScope;
 use crate::diff::{
     document_for, header_for, md5_not_queued, md5_state, DiffBody, DiffDocument, DiffEvent,
-    DiffHeader, DiffView, Md5State, Side,
+    DiffHeader, DiffView, Md5State, Side, TextDiff, FOREGROUND_BUILD_LINES,
 };
 use crate::main_window::MainView;
 use crate::shell::commit_details::model::Files;
@@ -211,4 +211,43 @@ fn reload(
     open.view
         .update(cx, |view, cx| view.set_document(loading, cx));
     open.generation = worker.request_file(open.request.clone());
+}
+
+/// The content size (both sides) from which a text is freed off the UI thread.
+pub(crate) const DROP_OFF_THREAD_BYTES: usize = 1 << 20;
+
+/// Whether the text of a document is freed on a background thread when it is replaced or closed,
+/// rather than on the UI thread.
+pub(crate) fn drops_off_thread(_text: &TextDiff) -> bool {
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gitmedussa_core::diff::DiffOptions;
+
+    fn text(old: &[u8], new: &[u8]) -> TextDiff {
+        TextDiff::compute(
+            Some(old.to_vec()),
+            Some(new.to_vec()),
+            DiffOptions::default(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_small_text_is_freed_where_it_is_and_a_large_one_off_the_ui_thread() {
+        assert!(!drops_off_thread(&text(b"a\n", b"b\n")));
+        // A megabyte of content, in few lines.
+        let half = vec![b'x'; DROP_OFF_THREAD_BYTES / 2];
+        assert!(drops_off_thread(&text(&half, &[&half[..], b"y"].concat())));
+        // Many short lines.
+        let lines: String = (0..(FOREGROUND_BUILD_LINES / 2 + 1))
+            .map(|i| format!("{i}\n"))
+            .collect();
+        assert!(drops_off_thread(&text(lines.as_bytes(), lines.as_bytes())));
+        let few: String = (0..100).map(|i| format!("{i}\n")).collect();
+        assert!(!drops_off_thread(&text(few.as_bytes(), few.as_bytes())));
+    }
 }

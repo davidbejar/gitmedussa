@@ -183,6 +183,14 @@ impl CommitDetailsPanel {
         self.shown.as_ref()
     }
 
+    /// Clicks file `index` of the commit's changed-file list (Git's order), as the user would: the
+    /// file is marked and [`FileSelected`] is emitted. Nothing happens while the list is not
+    /// there or has no such file. For tests and the benchmark, which cannot click in a release
+    /// build.
+    pub fn select_file_at(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.select_file(index, cx);
+    }
+
     /// Marks file `index` of the list and tells the owner, so the diff opens it.
     fn select_file(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(shown) = &mut self.shown else {
