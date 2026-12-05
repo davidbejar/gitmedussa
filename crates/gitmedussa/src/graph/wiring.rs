@@ -8,6 +8,7 @@ use crate::main_window::{main_window_options, MainView, OpenRequested, StartStat
 use crate::shell::commit_details::{
     CommitDetailsPanel, FileSelected, PanelPressed, ParentSelected,
 };
+use crate::shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
 use futures::channel::mpsc::UnboundedSender;
 use futures::StreamExt;
 use gitmedussa_core::{
@@ -458,18 +459,24 @@ fn show_load(
 
 /// Copies what the load reports to the main view. Idempotent: it may run after every drain.
 fn sync(main: &mut MainView, graph: &Entity<GraphView>, cx: &mut Context<MainView>) {
-    let (count, missing, status, head) = {
+    let (count, missing, status, head, work_tree) = {
         let graph = graph.read(cx);
         (
             graph.row_count() as usize,
             graph.commit_graph_missing(),
             graph.load_status().clone(),
             graph.head_label().map(str::to_string),
+            graph.work_tree().map(Path::to_path_buf),
         )
     };
+    main.set_work_tree(work_tree.as_deref(), cx);
     main.set_branch(head.as_deref(), cx);
     main.set_commits_loaded(count, cx);
-    main.set_commit_graph_hint_visible(missing, cx);
+    // The count only grows, so once the threshold is passed the hint stays: no flicker.
+    main.set_commit_graph_hint_visible(
+        missing && count >= COMMIT_GRAPH_HINT_MIN_COMMITS as usize,
+        cx,
+    );
     match status {
         LoadStatus::Finished { .. } => main.set_load_finished(true, cx),
         LoadStatus::Failed(error) if main.error() != Some(&error) => main.show_error(error, cx),

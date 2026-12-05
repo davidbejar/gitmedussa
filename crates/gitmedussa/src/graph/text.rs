@@ -37,6 +37,18 @@ pub fn relative_date(now: i64, then: i64) -> String {
     }
 }
 
+/// The name to show for an author: the name; when it is empty or only white space, the part of
+/// the email before the `@` (the whole email when that part is empty); `""` when both are empty.
+pub fn author_label<'a>(name: &'a str, email: &'a str) -> &'a str {
+    if !name.trim().is_empty() {
+        return name;
+    }
+    match email.split_once('@') {
+        Some((local, _)) if !local.is_empty() => local,
+        _ => email,
+    }
+}
+
 /// Up to two capital letters for an avatar, from an author name: the first letter of the first and
 /// of the last word, or the first two letters of a single word. Words are cut on whitespace and
 /// letters are found by characters, not bytes. `"?"` when the name has no letter or digit.
@@ -193,6 +205,22 @@ mod tests {
         assert_eq!(initials(""), "?");
         assert_eq!(initials("   "), "?");
         assert_eq!(initials("--- ***"), "?");
+    }
+
+    #[test]
+    fn an_empty_name_is_shown_as_the_local_part_of_the_email() {
+        assert_eq!(author_label("Ada", "ada@example.org"), "Ada");
+        assert_eq!(author_label("", "deploy-bot@example.invalid"), "deploy-bot");
+        assert_eq!(author_label("  \t", "bot@example.invalid"), "bot");
+        assert_eq!(author_label("", "no-at-sign"), "no-at-sign");
+        assert_eq!(author_label("", "@example.invalid"), "@example.invalid");
+        assert_eq!(author_label("", ""), "");
+        assert_eq!(author_label(" ", ""), "");
+        assert_eq!(
+            initials(author_label("", "deploy-bot@example.invalid")),
+            "DE"
+        );
+        assert_eq!(initials(author_label("", "")), "?");
     }
 
     #[test]
