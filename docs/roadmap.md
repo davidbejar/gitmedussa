@@ -729,7 +729,7 @@ Still open, for the maintainer:
 | PROPOSAL, in use: minimum Git version 2.31.0 (see the [architecture decisions](architecture/decisions.md)) | The maintainer confirms |
 | Syntax colouring in diffs: which later milestone, and whether it fits the memory budget | After milestone 1 |
 | PROPOSAL, in use: crate layout (`gitmedussa-core`, `gitmedussa`) | The maintainer confirms |
-| PROPOSAL, in use: macOS bundle identifier `io.github.davidbejar.gitmedussa` and minimum macOS 12.0 | The maintainer confirms |
+| PROPOSAL, in use: macOS bundle identifier `io.github.davidbejar.gitmedussa` (minimum macOS is decided: 27.0, 2026-12-05) | The maintainer confirms |
 | PROPOSAL, in use: Windows installer technology, Inno Setup 6, chosen by package d | The maintainer confirms |
 | PROPOSAL, in use: graph layout switch and benchmark window rules (see the [architecture decisions](architecture/decisions.md)) | The maintainer confirms |
 | The app icon's tile | The maintainer |

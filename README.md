@@ -13,6 +13,8 @@
 > as a graph, and passes all three speed gates on the 100,000-commit test repository. What exists:
 > a Cargo workspace, CI on macOS and on Windows x64 and ARM64, unsigned installers (`.dmg` and
 > Windows setup), and a repeatable benchmark. See the [roadmap](docs/roadmap.md).
+>
+> Minimum system: macOS 27 on Apple Silicon; Windows on x64 or ARM64.
 
 ## Where the project stands
 
