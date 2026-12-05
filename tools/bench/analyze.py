@@ -43,6 +43,22 @@ FRAME_MARKS = (8.33, 16.67)
 # app in front). The memory samples of the run may have been taken in it, so the result is not official.
 STALL_MS = 1000.0
 
+# The diff measurements (crates/gitmedussa/src/bench/diff.rs) are recorded beside the gates and never
+# gated: the launch is planned under its own key (`diff_plan` in machine.json, not `plan`), is kept out
+# of every figure, group and problem of the rest, and has its own section in the summary.
+DIFF_PLAN_NAME = "diff"
+DIFF_DATASET = "synthetic-100k-diff"
+DIFF_TIME_KEYS = (
+    ("list_ms", "Selection to the changed-file list, fixture commit"),
+    ("counts_ms", "Selection to the final line counts, fixture commit"),
+    ("plain_list_ms", "Selection to the changed-file list, ordinary commit"),
+    ("plain_counts_ms", "Selection to the final line counts, ordinary commit"),
+    ("typical_first_lines_ms", "File click to first painted rows, typical file (about 300 lines)"),
+    ("near_limit_first_lines_ms", "File click to first painted rows, file at the limit (20,000 lines, both sides)"),
+    ("forced_toolarge_ms", "Forced file: click to the \"too large\" panel"),
+    ("forced_first_lines_ms", "Forced file: \"Load anyway\" to first painted rows (200,000 lines a side)"),
+)
+
 PASS = "PASS"
 FAIL = "FAIL"
 NOT_YET = "NOT MEASURED"  # the input of a gate or figure is absent: never a pass
@@ -387,6 +403,88 @@ def gate_growth(valid, plan, expected_commits=None):
     return base
 
 
+def pooled(runs, key):
+    """The numbers of a list field over the runs, in order; anything that is not a finite number is left out."""
+    out = []
+    for run in runs:
+        listed = run["result"].get(key)
+        if isinstance(listed, list):
+            out.extend(float(v) for v in listed if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v))
+    return out
+
+
+def percent_change(before, after):
+    if not isinstance(before, (int, float)) or not isinstance(after, (int, float)) or not before:
+        return None
+    return 100.0 * (after - before) / before
+
+
+def diff_memory(result, prefix):
+    before = result.get(prefix + "_before_bytes")
+    opened = list(result.get(prefix + "_open_bytes") or [])
+    closed = list(result.get(prefix + "_closed_bytes") or [])
+    return {
+        "before": before,
+        "open": opened,
+        "closed": closed,
+        # The first cycle against the last: does it keep growing? The closed figure may stay near the
+        # open one: the allocator on this macOS does not give freed, grown buffers back.
+        "open_growth_pct": percent_change(opened[0], opened[-1]) if len(opened) >= 2 else None,
+        "closed_growth_pct": percent_change(closed[0], closed[-1]) if len(closed) >= 2 else None,
+        "closed_vs_before_pct": percent_change(before, closed[-1]) if closed else None,
+    }
+
+
+def diff_section(launches, machine):
+    """The diff measurements, recorded and never gated: from the launches of the diff scenario. A
+    launch that failed or does not count leaves the section NOT MEASURED with the reason; it is never
+    a problem of the run."""
+    expected = (machine.get("diff_dataset") or {}).get("commits")
+    section = {
+        "id": "diff",
+        "status": NOT_YET,
+        "reason": None,
+        "runs": 0,
+        "dataset": machine.get("diff_dataset"),
+        "times": None,
+        "rows": None,
+        "memory": None,
+        "git": None,
+        "reps": None,
+        "cycles": None,
+        "settle_ms": None,
+    }
+    if not launches:
+        section["reason"] = "no diff run in this result (the diff scenario runs on the %s dataset, made with --diff-fixtures)" % DIFF_DATASET
+        return section
+    valid = [l for l in launches if invalid_reason(l) is None]
+    if not valid:
+        section["reason"] = "the diff run does not count: %s" % "; ".join(invalid_reason(l) for l in launches)
+        return section
+    if type(expected) is not int:
+        section["reason"] = "machine.json does not say how many commits the diff dataset has (diff_dataset.commits), so the commits of the diff run cannot be checked"
+        return section
+    wrong = [r for r in valid if r["result"].get("dataset") != DIFF_DATASET or r["result"].get("commits") != expected]
+    if wrong:
+        section["reason"] = "the diff run did not report the %s dataset with its %d commits (dataset in the results: %s, commits: %s)" % (
+            DIFF_DATASET, expected, wrong[0]["result"].get("dataset"), wrong[0]["result"].get("commits"))
+        return section
+    first = valid[0]["result"]
+    section.update(
+        status="RECORDED",
+        reason="recorded beside the gates, never gated; the repetitions and cycles are inside one launch.",
+        runs=len(valid),
+        times=dict((key, stats(pooled(valid, key))) for key, _label in DIFF_TIME_KEYS),
+        rows={"typical": first.get("typical_rows"), "near_limit": first.get("near_limit_rows"), "forced": first.get("forced_rows")},
+        memory={"footprint": diff_memory(first, "footprint"), "rss": diff_memory(first, "rss")},
+        git={"before": first.get("git_before"), "open": list(first.get("git_open") or []), "closed": list(first.get("git_closed") or [])},
+        reps=first.get("diff_reps"),
+        cycles=first.get("diff_cycles"),
+        settle_ms=first.get("settle_ms"),
+    )
+    return section
+
+
 def verdict_of(gates):
     statuses = [g["status"] for g in gates]
     if FAIL in statuses:
@@ -421,7 +519,8 @@ def machine_key(machine):
 def summarise(folder):
     machine = read_json(os.path.join(folder, "machine.json"))
     launches = read_launches(folder)
-    measured = [l for l in launches if not l.get("warmup")]
+    measured = [l for l in launches if not l.get("warmup") and l.get("scenario") != DIFF_PLAN_NAME]
+    diff_launches = [l for l in launches if not l.get("warmup") and l.get("scenario") == DIFF_PLAN_NAME]
     valid, discarded = [], []
     for launch in measured:
         reason = invalid_reason(launch)
@@ -432,6 +531,8 @@ def summarise(folder):
 
     problems = []
     for scenario, planned in sorted((machine.get("plan") or {}).items()):
+        if scenario == DIFF_PLAN_NAME:
+            continue
         got = len(runs_named(valid, scenario))
         if got < planned:
             problems.append("%s: only %d of %d planned runs are valid" % (scenario, got, planned))
@@ -507,6 +608,7 @@ def summarise(folder):
         "verdict": verdict_of(gates),
         "frame_timing": frame_timing,
         "figures": figures,
+        "diff": diff_section(diff_launches, machine),
         "discarded": discarded,
         "comparison": None,
     }
@@ -686,6 +788,46 @@ def render_markdown(s):
             add("| %s | %d | %s | %s | %s | %s | %d (%.1f %%) | %d (%.1f %%) |" % (
                 key, fr["n"], ms(fr["median"]), ms(fr["p95"]), ms(fr["p99"]), ms(fr["max"]),
                 fr["over_8_33"], fr["over_8_33_pct"], fr["over_16_67"], fr["over_16_67_pct"]))
+    add("")
+    add("## Diff measurements (recorded, not gated)")
+    add("")
+    d = s["diff"]
+    if d["status"] == NOT_YET:
+        add("Not measured: %s" % d["reason"])
+    else:
+        add("Recorded beside the gates, **never gated**: nothing here changes a gate, the verdict or whether the run is")
+        add("official. The data is the diff dataset (`%s`: the 100,000-commit history with two commits of large files" % DIFF_DATASET)
+        add("on top). %s timed repetitions after one discarded, %s open and close cycles; milliseconds. Times are taken by" % (d["reps"], d["cycles"]))
+        add("polling every millisecond on a window that is drawn, so each is the end of its work plus about a millisecond.")
+        add("")
+        add("| Figure | Median | Min | Max | Runs |")
+        add("|---|---|---|---|---|")
+        for key, label in DIFF_TIME_KEYS:
+            add(stat_row(label, d["times"][key], ms))
+        add("")
+        rows = d["rows"]
+        add("Rows of the layout painted: typical %s, at the limit %s, forced %s." % (rows["typical"], rows["near_limit"], rows["forced"]))
+        add("")
+        add("Process memory, megabytes (1 MB = 1,000,000 bytes), read after %s ms of rest in each state. The first cycle is the first diff the process opens." % (
+            "?" if d["settle_ms"] is None else d["settle_ms"]))
+        add("On this macOS the allocator does not give freed, grown buffers back to the system, so the footprint after closing can stay near the one with the diff open although the heap is freed.")
+        add("")
+        add("| Reading | Before any diff | Open (each cycle) | Closed (each cycle) | Open, last vs first | Closed, last vs first | Closed vs before |")
+        add("|---|---|---|---|---|---|---|")
+        for label, key in (("Footprint (`footprint`)", "footprint"), ("Resident size (`ps`)", "rss")):
+            m = d["memory"][key]
+            pct = lambda v: "-" if v is None else "%+.1f %%" % v
+            add("| %s | %s | %s | %s | %s | %s | %s |" % (
+                label, mb(m["before"]), ", ".join(mb(v) for v in m["open"]) or "-", ", ".join(mb(v) for v in m["closed"]) or "-",
+                pct(m["open_growth_pct"]), pct(m["closed_growth_pct"]), pct(m["closed_vs_before_pct"])))
+        add("")
+        g = d["git"]
+        add("`git` child processes of the product: %s before any diff; with the diff open %s; after closing %s." % (
+            "-" if g["before"] is None else g["before"],
+            ", ".join("-" if v is None else str(v) for v in g["open"]) or "-",
+            ", ".join("-" if v is None else str(v) for v in g["closed"]) or "-"))
+        add("The file reader adds two while a diff is open. Live heap is not recorded: the product has no counting allocator.")
+        add("A figure shown as - was not readable on the machine.")
     add("")
     add("## Compared with the previous result")
     add("")
