@@ -11,6 +11,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 mod data;
+mod fixtures;
 mod rng;
 mod sim;
 mod stream;
@@ -31,6 +32,52 @@ pub struct Options {
     pub commit_graph: bool,
     /// The Git program.
     pub git: PathBuf,
+    /// Two commits with large files on top of `main`, for the diff benchmark. Off by default: with
+    /// it off the repository (and every commit id of it) is exactly what it was before the option
+    /// existed.
+    pub diff_fixtures: Option<DiffFixtures>,
+}
+
+/// Where the fixture files are, relative to the root of the repository.
+pub const FIXTURE_DIR: &str = "bench-diff";
+/// The fixture files: a typical one (a few hundred lines), one just under the diff size limit, one
+/// well above it. The same file name in the commit that adds them and in the one that changes them.
+pub const FIXTURE_TYPICAL: &str = "bench-diff/typical.rs";
+/// See [`FIXTURE_TYPICAL`].
+pub const FIXTURE_NEAR_LIMIT: &str = "bench-diff/near-limit.rs";
+/// See [`FIXTURE_TYPICAL`].
+pub const FIXTURE_FORCED: &str = "bench-diff/forced.rs";
+
+/// The sizes of the diff fixtures (see [`Options::diff_fixtures`]). The default is what the
+/// benchmark uses: the limit of the product is 20,000 lines over both sides, so the near-limit file
+/// has 10,000 lines a side (20,000 together: not over) and the forced one 200,000 a side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiffFixtures {
+    /// Lines of the typical file, on each side.
+    pub typical_lines: u32,
+    /// Lines of the file just under the limit, on each side.
+    pub near_limit_lines_per_side: u32,
+    /// Lines of the file far above the limit, on each side.
+    pub forced_lines_per_side: u32,
+}
+
+impl Default for DiffFixtures {
+    fn default() -> Self {
+        DiffFixtures {
+            typical_lines: 300,
+            near_limit_lines_per_side: 10_000,
+            forced_lines_per_side: 200_000,
+        }
+    }
+}
+
+/// The two fixture commits, by object id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FixtureCommits {
+    /// The commit that adds the three files (the parent of `changed`).
+    pub added: String,
+    /// The commit that changes all three files, about one line in fifty: the head of `main`.
+    pub changed: String,
 }
 
 impl Default for Options {
@@ -42,6 +89,7 @@ impl Default for Options {
             seed: 1,
             commit_graph: true,
             git: PathBuf::from("git"),
+            diff_fixtures: None,
         }
     }
 }
@@ -87,6 +135,8 @@ pub struct Summary {
     pub history_time: Duration,
     /// Time of the commit-graph write, when it ran.
     pub commit_graph_time: Option<Duration>,
+    /// The fixture commits, when [`Options::diff_fixtures`] asked for them.
+    pub fixtures: Option<FixtureCommits>,
 }
 
 /// Why generation failed.
@@ -225,10 +275,20 @@ pub fn generate(dir: &Path, options: &Options) -> Result<Summary, Error> {
     let tally = produced?;
 
     git.run(&["update-ref", "-d", sim::CURSOR_REF])?;
+    if let Some(sizes) = &options.diff_fixtures {
+        fixtures::append(&git, sizes)?;
+    }
     git.run(&["pack-refs", "--all"])?;
     // HEAD already names main; this writes the small working tree and the index.
     git.run(&["reset", "-q", "--hard"])?;
     let head = git.text(&["rev-parse", "HEAD"])?.trim().to_owned();
+    let fixture_commits = match options.diff_fixtures {
+        Some(_) => Some(FixtureCommits {
+            added: git.text(&["rev-parse", "HEAD~1"])?.trim().to_owned(),
+            changed: head.clone(),
+        }),
+        None => None,
+    };
     let history_time = started.elapsed();
     let commit_graph_time = if options.commit_graph {
         let t = Instant::now();
@@ -238,7 +298,7 @@ pub fn generate(dir: &Path, options: &Options) -> Result<Summary, Error> {
         None
     };
     Ok(Summary {
-        commits: tally.commits,
+        commits: tally.commits + if fixture_commits.is_some() { 2 } else { 0 },
         merges: tally.merges,
         octopus_merges: tally.octopus,
         branches: tally.branches,
@@ -251,6 +311,7 @@ pub fn generate(dir: &Path, options: &Options) -> Result<Summary, Error> {
         commit_graph: commit_graph_time.is_some(),
         history_time,
         commit_graph_time,
+        fixtures: fixture_commits,
     })
 }
 

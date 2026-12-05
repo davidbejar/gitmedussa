@@ -427,10 +427,7 @@ fn fixtures_add_two_commits_on_top_of_main_and_leave_the_history_below_alone() {
     assert_eq!(s.head, changed);
     assert_ne!(s.head, HEAD_OF_SMALL_50);
     // Two commits above the old head, the second one the head.
-    assert_eq!(
-        git(&t.0, &["rev-parse", "HEAD~2"]).trim(),
-        HEAD_OF_SMALL_50
-    );
+    assert_eq!(git(&t.0, &["rev-parse", "HEAD~2"]).trim(), HEAD_OF_SMALL_50);
     let fixtures = s.fixtures.expect("the summary names the fixtures");
     assert_eq!(fixtures.changed, changed);
     assert_eq!(fixtures.added, git(&t.0, &["rev-parse", "HEAD~1"]).trim());
@@ -459,7 +456,9 @@ fn the_changed_commit_changes_three_files_of_the_sizes_asked_for() {
         ]
     );
     let lines_of = |rev: &str, path: &str| -> usize {
-        git(&t.0, &["show", &format!("{rev}:{path}")]).lines().count()
+        git(&t.0, &["show", &format!("{rev}:{path}")])
+            .lines()
+            .count()
     };
     for (path, per_side) in [
         ("bench-diff/typical.rs", 120),
