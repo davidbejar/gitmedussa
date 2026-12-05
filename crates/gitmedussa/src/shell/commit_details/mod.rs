@@ -169,6 +169,15 @@ impl CommitDetailsPanel {
         }
     }
 
+    /// Unmarks the file of the list that was clicked (its diff was closed).
+    pub fn clear_file_mark(&mut self, cx: &mut Context<Self>) {
+        if let Some(shown) = &mut self.shown {
+            if shown.selected_file.take().is_some() {
+                cx.notify();
+            }
+        }
+    }
+
     /// The commit that is shown, with the worker's replies so far.
     pub fn shown(&self) -> Option<&Shown> {
         self.shown.as_ref()

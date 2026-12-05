@@ -457,6 +457,9 @@ impl MainView {
         if self.diff.take().is_none() {
             return;
         }
+        if let Some(scope) = &mut self.scope {
+            scope.diff_closed(cx);
+        }
         match &self.graph {
             Some(graph) => window.focus(&graph.focus_handle(cx), cx),
             None => window.focus(&self.focus, cx),

@@ -167,6 +167,21 @@ impl RepositoryScope {
         &self.path
     }
 
+    /// The diff in the centre was closed (by the user, another selection, or the window): the
+    /// worker lets go of the file (its reads stop and its `git` processes close), and the panel no
+    /// longer marks it.
+    pub(crate) fn diff_closed(&mut self, cx: &mut App) {
+        let Some(details) = &mut self.details else {
+            return;
+        };
+        if details.file.take().is_some() {
+            details.worker.release_file();
+            details
+                .panel
+                .update(cx, |panel, cx| panel.clear_file_mark(cx));
+        }
+    }
+
     /// The commit details part, when the window has a details worker.
     pub(super) fn details_mut(&mut self) -> Option<&mut DetailsScope> {
         self.details.as_mut()
@@ -400,30 +415,38 @@ fn connect_details(
     cx: &mut Context<MainView>,
 ) {
     let panel = main.details();
-    cx.subscribe(graph, |main, graph, event: &SelectionChanged, cx| {
-        let Some(details) = main.scope().and_then(|scope| scope.details.as_ref()) else {
-            return;
-        };
-        let summary = match event.0 {
-            Some(Selection::Commit(row)) => graph.update(cx, |graph, _| graph.commit_summary(row)),
-            _ => None,
-        };
-        match summary {
-            Some(summary) => {
-                let generation = details.worker.request(DetailsRequest {
-                    commit: summary.id,
-                    first_parent: summary.parents.first().map(|parent| parent.id),
-                });
-                details.panel.update(cx, |panel, cx| {
-                    panel.show(summary, generation, unix_now(), cx)
-                });
+    cx.subscribe_in(
+        graph,
+        window,
+        |main, graph, event: &SelectionChanged, window, cx| {
+            // The file shown belongs to the commit that was selected: its diff closes.
+            main.clear_diff(window, cx);
+            let Some(details) = main.scope().and_then(|scope| scope.details.as_ref()) else {
+                return;
+            };
+            let summary = match event.0 {
+                Some(Selection::Commit(row)) => {
+                    graph.update(cx, |graph, _| graph.commit_summary(row))
+                }
+                _ => None,
+            };
+            match summary {
+                Some(summary) => {
+                    let generation = details.worker.request(DetailsRequest {
+                        commit: summary.id,
+                        first_parent: summary.parents.first().map(|parent| parent.id),
+                    });
+                    details.panel.update(cx, |panel, cx| {
+                        panel.show(summary, generation, unix_now(), cx)
+                    });
+                }
+                None => {
+                    details.worker.supersede();
+                    details.panel.update(cx, |panel, cx| panel.clear(cx));
+                }
             }
-            None => {
-                details.worker.supersede();
-                details.panel.update(cx, |panel, cx| panel.clear(cx));
-            }
-        }
-    })
+        },
+    )
     .detach();
     // A parent that was not loaded when the commit was selected may be by now.
     let watched = graph.clone();
@@ -464,10 +487,18 @@ fn connect_details(
     // A click anywhere in the panel takes the keys from the graph; the arrow keys must go on from
     // the selected commit, so the graph gets them back.
     let focus_graph = graph.clone();
-    cx.subscribe_in(&panel, window, move |_, _, _: &PanelPressed, window, cx| {
-        let focus = focus_graph.read(cx).focus_handle(cx);
-        window.focus(&focus, cx);
-    })
+    // While a diff is shown, the keys belong to it (Escape closes it).
+    cx.subscribe_in(
+        &panel,
+        window,
+        move |main, _, _: &PanelPressed, window, cx| {
+            let focus = match main.diff_view() {
+                Some(diff) => diff.focus_handle(cx),
+                None => focus_graph.read(cx).focus_handle(cx),
+            };
+            window.focus(&focus, cx);
+        },
+    )
     .detach();
 }
 
