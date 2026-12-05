@@ -802,9 +802,8 @@ mod tests {
                         } else {
                             *was
                         };
-                        // Graph, labels and the others may be at a limit; the rest must be exact.
                         assert!(
-                            (now - want).abs() < 0.01 || *was == want,
+                            (now - want).abs() < 0.01,
                             "{d:?} {delta} at {centre}: {before:?} -> {after:?}"
                         );
                     }
@@ -867,5 +866,24 @@ mod tests {
             "the author column is as it was dragged"
         );
         assert_eq!(b3.labels, 120.);
+    }
+
+    #[test]
+    fn a_column_squeezed_by_a_short_centre_is_fixed_where_it_is_when_another_divider_drags() {
+        // 85 lanes want a graph of 240; in 660 the labels give way to 660 - 14 - 108 - 160 - 240.
+        let b = budget(660., 85, &none());
+        assert_eq!((b.labels, b.graph, b.message), (138., 240., 160.));
+        let x = b.divider_x(Divider::MessageRight).unwrap();
+        let chosen = drag(&none(), &b, 85, Divider::MessageRight, x + 20.);
+        let after = budget(660., 85, &chosen);
+        assert_eq!(
+            (after.labels, after.graph, after.message, after.meta),
+            (138., 240., 180., 88.),
+            "only the message and the date column changed"
+        );
+        // The squeezed labels keep their width in a wider centre, where they would have grown.
+        let wider = budget(900., 85, &chosen);
+        assert_eq!(wider.labels, 138.);
+        assert_eq!(budget(900., 85, &none()).labels, LABEL_W);
     }
 }
