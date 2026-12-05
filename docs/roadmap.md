@@ -606,7 +606,8 @@ taskbar, in the title bar and in Properties. The demo checklist in the pull requ
 Dated 2026-12-05. After iteration 2 was merged into `main`, the maintainer tried the application by
 hand and reported findings. The fix round ran on the branch `iteration/2-fixes`, cut from `main`
 at `463d10f`. Seven packages were written, independently reviewed and merged into it. The close-out
-(the threshold wording, the official benchmark and this outcome) is on `it2/fixes-closeout`. The
+(the threshold wording, the official benchmark and this outcome) went in on `it2/fixes-closeout`, and a second benchmark
+attempt with corrections on `it2/fixes-closeout-2`. The
 pull request carries the subagent table with each author's and reviewer's model and effort. Every
 commit of the round names Claude Sonnet 5.5 as its model. The finding numbers are the maintainer's
 list; 7 was not a code fault and has no row.
@@ -630,52 +631,84 @@ of a missing commit-graph, first rows, medians of 5, generated repositories, 50 
 | 10,000 | 48 ms | 86 ms |
 | 100,000 | 92 ms | 567 ms |
 
-Total load time is nearly equal at every size.
+Total load time is nearly equal at every size. The figures were measured during package 5 by its
+author, with the `load-timing` example on generated repositories (release build, 50 branches,
+medians of 5). The raw data was not kept, so they cannot be re-checked from the repository.
 
 **Checks before the benchmark.** On `iteration/2-fixes` at `dcf285f`, the workflows "CI" (run
 47523283292) and "Package" (run 47523283241) succeeded on macOS arm64, Windows x64 and Windows
 ARM64.
 
-**Official benchmark, attempt 1**
-([summary](benchmarks/iteration-2-fixes/attempt-1-20261205T131906Z/summary.md)). Commit `d95d751`,
-clean working tree, on the maintainer's Mac (M1 Pro, 16 GB, mains power), dataset `synthetic-100k`
-(100,000 commits), release build. Result: **PASS**, all three gates, in one valid pass. The script
-waited 0 s for its conditions. The whole run took about 23.6 minutes.
+**Official benchmark, two attempts.** Both are official, on the maintainer's Mac (M1 Pro, 16 GB,
+mains power), dataset `synthetic-100k` (100,000 commits), release build, clean working tree. Both
+passed all three gates. Attempt 2 was not a retry after a miss. It was run after review to settle
+the anomalies of attempt 1, and the product code and the script were not changed between them.
 
-| Gate | Limit | Figure | Iteration 2 | Result |
+- Attempt 1
+  ([summary](benchmarks/iteration-2-fixes/attempt-1-20261205T131906Z/summary.md)): commit
+  `d95d751`. The script waited 0 s for its conditions. Its launches sum to about 20.0 minutes
+  (1,200 s, of which 664 s are the two discarded scroll launches).
+- Attempt 2
+  ([summary](benchmarks/iteration-2-fixes/attempt-2-20261205T142557Z/summary.md)): commit
+  `fb5d2a3`, the merge of attempt 1's close-out; only documents differ from `d95d751`. The script
+  waited 1,649 s: the screen was locked until it was unlocked. Nothing was discarded. Its launches
+  sum to about 8.9 minutes (535 s).
+
+| Gate | Limit | Attempt 1 | Attempt 2 | Iteration 2 |
 |---|---|---|---|---|
-| First rows drawn, warm start | under 300 ms | median 229 ms, worst of 10 launches 266 ms | median 223 ms, worst 229 ms | PASS |
-| Idle memory | under 100 MB | median 76.9 MB, worst of 3 runs 93.5 MB | median 75.8 MB, worst 76.0 MB | PASS |
-| Memory growth after five minutes of scrolling | under 10% | +5.0 % (101.8 MB at 15 s, 106.9 MB at 285 s) | -0.3 % | PASS |
+| First rows drawn, warm start | under 300 ms | median 229 ms, worst of 10 launches 266 ms | median 208 ms, worst 220 ms | median 223 ms, worst 229 ms |
+| Idle memory | under 100 MB | median 76.9 MB, worst of 3 runs 93.5 MB | median 77.1 MB, worst 93.8 MB | median 75.8 MB, worst 76.0 MB |
+| Memory growth after five minutes of scrolling | under 10% | +5.0 % (101.8 MB at 15 s, 106.9 MB at 285 s) | -2.9 % (105.9 MB at 15 s, 102.8 MB at 285 s) | -0.3 % |
 
-Three figures are worse than in iteration 2 and are flagged here. The worst first-rows launch is
-266 ms against 229 ms. The worst idle run is 93.5 MB against 76.0 MB; the other two idle runs read
-76.9 and 76.8 MB, and the cause of the one high run is not investigated. Growth is +5.0 % against
--0.3 %. All stay inside the gates, but the idle worst case has 6.5 MB of room left.
+Other figures, attempt 1, attempt 2 and iteration 2 (medians, same machine):
 
-Two attempts at the scroll launch were discarded with exit code 3 ("the scroll did not end within
-330 s of its start (is the window visible?)"), and the third was valid. The script's conditions
-held before and after each (screen not locked, on mains power). The cause is not known. The load
-average was 10.12 at the start of the run and 3.69 at the end.
-
-Frame timing, recorded only, against iteration 2: 35,935 frames in the 300 s scroll (35,411),
-median 8.3 ms (8.3), p95 8.4 ms (9.7), p99 8.8 ms (15.8), maximum 25.9 ms (42.9); 56.3 % of frames
-over 8.33 ms (53.9 %) and 0.1 % over 16.67 ms (0.7 %).
-
-Compared with iteration 2 (medians, same machine):
-
-| Figure | Iteration 2 | Fix round | Change |
+| Figure | Attempt 1 | Attempt 2 | Iteration 2 |
 |---|---|---|---|
-| Empty window to first frame, from `main` | 194.2 ms | 184.0 ms | -10.1 ms (-5.2 %) |
-| Empty window to first frame, from launch | 201.0 ms | 191.1 ms | -9.8 ms (-4.9 %) |
-| First rows on the repository, from launch | 223.4 ms | 229.4 ms | +6.0 ms (+2.7 %) |
-| First rows on the repository, scroll run, from launch | 234.7 ms | 244.9 ms | +10.3 ms (+4.4 %) |
-| Idle footprint of the empty window | 60.8 MB | 62.1 MB | +1.3 MB (+2.1 %) |
-| Idle footprint on the repository | 75.8 MB | 76.9 MB | +1.1 MB (+1.5 %) |
+| Empty window to first frame, from `main` | 184.0 ms | 171.9 ms | 194.2 ms |
+| Empty window to first frame, from launch | 191.1 ms | 178.6 ms | 201.0 ms |
+| First rows on the repository, scroll run, from launch | 244.9 ms | 216.2 ms | 234.7 ms |
+| Idle footprint of the empty window | 62.1 MB | 62.1 MB | 60.8 MB |
+| Frames in the 300 s scroll | 35,935 | 35,767 | 35,411 |
+| Scroll frame p95 / p99 / maximum | 8.4 / 8.8 / 25.9 ms | 8.8 / 11.5 / 34.4 ms | 9.7 / 15.8 / 42.9 ms |
+| Frames over 16.67 ms | 0.1 % | 0.4 % | 0.7 % |
 
-The diff measurements are in the summary. The footprint before any diff was 98.5 MB (95.4 MB in
-iteration 2) and the closed footprint stayed above it (+49.9 %), as in iteration 2. The start-up
-slowdown of iteration 2 (4.9 to 12.8 % over iteration 1) was not investigated in this round.
+The load average at the start was 10.12 in attempt 1 and 25.65 in attempt 2 (3.69 and 5.27 at the
+end). The diff measurements are in each summary. The footprint before any diff was 98.5 MB in
+attempt 1 (95.4 MB in iteration 2).
+
+**What attempt 1's record shows.**
+
+- `window_active` is false in the three `idle-repo` runs and in `first-rows-07`, and true in every
+  other run that records it. In iterations 1 and 2 it was true throughout. So the application's
+  window was not the active one in those launches: something else on the Mac was in front or had
+  the focus. In attempt 2 it is true in all 16 runs that record it.
+- Two scroll launches were discarded: the application's own watchdog ended them (status `timeout`,
+  exit code 3, "the scroll did not end within 330 s of its start (is the window visible?)"). The
+  process was alive and its footprint flat (98.4 to 98.1 MB and 94.6 to 94.2 MB), about 8 MB below
+  the valid run's end figure. The scroll driver advances on `window.on_next_frame`, which fires
+  only while the platform delivers frames, so a covered window ends exactly this way. The timeout
+  files hold no frame count, so a stall is not proven. No earlier official attempt had a
+  discarded scroll launch. The third launch was valid and drew 35,935 frames, none dropped.
+- The slow launches came in bursts: start-ups 2 and 3 at 362 and 304 ms (the others 167 to 200
+  ms), first rows 4 to 6 at 264 to 266 ms (the others 202 to 236 ms). Normal runs came before and
+  after each burst, which is the pattern of load from outside.
+- Growth of +5.0 % comes from a low start sample (101.8 MB, against 106.0 and 105.6 MB in
+  iterations 2 and 1). The end figure (106.9 MB) is in line with earlier rounds (105.7 and 104.7
+  MB). With two samples only, this cannot be proven either way.
+- A review of the round's code found no way for it to stop the frame chain.
+
+**What the two attempts together support.** With the window active throughout and nothing
+discarded, attempt 2 shows the first-rows figures (worst 220 ms), the growth (-2.9 %) and the
+start-up figures at or better than iteration 2. That supports reading attempt 1's slow first-rows
+bursts, its growth and its discarded scroll launches as the effect of the window not being active
+and of load from outside, not of the round's code. It does not prove it: the cause of the lost
+focus was not identified, and no stall was measured. One thing is not explained. One of three
+idle runs on the repository read 93.5 MB in attempt 1 (the first) and 93.8 MB in attempt 2 (the
+second), the others 76.8 to 77.1 MB. In attempt 2 the window was active, so lost focus does not
+explain it. Iteration 2's idle runs were 75.8 to 76.0 MB. The worst idle figure has about 6 MB of
+room left under the gate. The start-up slowdown of iteration 2 (4.9 to 12.8 % over iteration 1)
+was not investigated in this round. Attempt 2's start-up figures are below iteration 2's, but the
+two runs were made under different load.
 
 Results folder: `docs/benchmarks/iteration-2-fixes/`.
 
