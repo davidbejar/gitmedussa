@@ -89,11 +89,15 @@ fn gitmedussa_leak(text: &str) -> &'static str {
     Box::leak(text.to_string().into_boxed_str())
 }
 
-/// The `git` processes this test process has started and that are still there.
+/// The `git` processes this test process has started and that are still there, with their
+/// arguments.
 #[cfg(unix)]
 fn git_children() -> Vec<String> {
     let out = std::process::Command::new("ps")
-        .args(["-A", "-o", "pid=,ppid=,comm="])
+        // `-ww`: the whole command line, whatever the terminal's width (it is cut to the width
+        // when a terminal is attached, and `cat-file` comes at its end).
+        .args(["-A", "-ww", "-o", "pid=,ppid=,args="])
+        .stdin(std::process::Stdio::null())
         .output()
         .expect("ps runs");
     let me = std::process::id().to_string();
@@ -106,6 +110,29 @@ fn git_children() -> Vec<String> {
         })
         .map(str::to_string)
         .collect()
+}
+
+/// How many of [`git_children`] are `git cat-file` readers.
+#[cfg(unix)]
+fn cat_files() -> usize {
+    git_children()
+        .iter()
+        .filter(|line| line.contains("cat-file"))
+        .count()
+}
+
+/// Waits until `count` readers are left, or fails after a few seconds.
+#[cfg(unix)]
+fn wait_for_cat_files(count: usize, what: &str) {
+    let start = Instant::now();
+    while cat_files() != count {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "{what}: {:?}",
+            git_children()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 #[gpui::test]
@@ -155,6 +182,10 @@ fn a_real_file_diff_opens_shows_its_lines_computes_an_md5_and_leaves_nothing_beh
         })
     };
 
+    // What runs for the commit details alone, before any file is opened.
+    #[cfg(unix)]
+    let commit_readers = cat_files();
+
     // The text file: its lines are drawn.
     let readme = index_of(cx, b"README.md");
     click(cx, &format!("details-row-{readme}"));
@@ -191,9 +222,21 @@ fn a_real_file_diff_opens_shows_its_lines_computes_an_md5_and_leaves_nothing_beh
     });
     assert_eq!(md5, Md5State::Digest(expected));
 
-    // Close the diff, then the repository: no `git` is left.
+    // Close the diff: the file reader goes, the commit reader stays. Then close the repository:
+    // no `git` is left.
+    #[cfg(unix)]
+    assert!(
+        cat_files() > commit_readers,
+        "the file reader runs while a diff is shown (the check sees it): {:?}",
+        git_children()
+    );
     click(cx, "diff-close");
     assert!(!main.read_with(cx, |m, _| m.has_diff()));
+    #[cfg(unix)]
+    wait_for_cat_files(
+        commit_readers,
+        "the file reader is left after the diff closed",
+    );
     #[cfg(unix)]
     assert!(
         !git_children().is_empty(),

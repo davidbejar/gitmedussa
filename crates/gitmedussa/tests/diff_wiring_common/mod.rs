@@ -92,10 +92,6 @@ impl DetailsPort for Hand {
         self.0.releases.set(self.0.releases.get() + 1);
         generation
     }
-
-    fn file_generation(&self) -> Generation {
-        self.0.file_latest.get()
-    }
 }
 
 pub struct Rig {

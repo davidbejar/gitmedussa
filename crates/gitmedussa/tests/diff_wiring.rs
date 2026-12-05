@@ -5,7 +5,7 @@
 mod diff_wiring_common;
 
 use diff_wiring_common::*;
-use gitmedussa::{DiffBody, DiffChoices, Md5State};
+use gitmedussa::{DiffBody, DiffChoices, MainView, Md5State};
 use gitmedussa_core::{DiffOutcome, FileReply, LineCounts};
 use gpui::TestAppContext;
 
@@ -395,6 +395,63 @@ fn a_late_md5_of_another_file_or_another_blob_is_ignored(cx: &mut TestAppContext
     );
 }
 
+#[gpui::test]
+fn an_md5_reaches_only_a_side_that_is_computing(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    rig.answer(cx, binary());
+    let (generation, _) = rig.log().last_file();
+    let first = gitmedussa_core::diff::md5_of_reader(&b"abc"[..]).unwrap();
+    let second = gitmedussa_core::diff::md5_of_reader(&b"xyz"[..]).unwrap();
+    // The new side was never asked: an MD5 of its blob leaves it as it is.
+    rig.file_reply(
+        cx,
+        generation,
+        FileReply::Md5 {
+            blob: blob('2'),
+            digest: Ok(Some(first)),
+        },
+    );
+    assert_eq!(
+        md5_of(&rig, cx, gitmedussa::Side::New),
+        Md5State::NotComputed
+    );
+    // The old side shows its digest; a second answer for its blob does not replace it.
+    click(cx, "diff-md5-old");
+    let md5 = |digest| FileReply::Md5 {
+        blob: blob('1'),
+        digest: Ok(Some(digest)),
+    };
+    rig.file_reply(cx, generation, md5(first));
+    rig.file_reply(cx, generation, md5(second));
+    assert_eq!(
+        md5_of(&rig, cx, gitmedussa::Side::Old),
+        Md5State::Digest(first)
+    );
+}
+
+#[gpui::test]
+fn compute_md5_on_a_side_without_a_git_object_says_so_and_asks_nothing(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    // The added file: its old side has no blob (mode 000000).
+    click(cx, "details-row-1");
+    rig.answer(
+        cx,
+        DiffOutcome::Binary {
+            old_size: Some(0),
+            new_size: Some(12),
+        },
+    );
+    click(cx, "diff-md5-old");
+    assert!(rig.log().md5.borrow().is_empty(), "no MD5 was asked for");
+    assert_eq!(
+        md5_of(&rig, cx, gitmedussa::Side::Old),
+        Md5State::Failed("This side has no Git object to read.".into())
+    );
+}
+
 // ---- closing -------------------------------------------------------------------------------------
 
 /// The diff is gone, the worker was told, the panel has no file marked and the graph is back with
@@ -623,6 +680,49 @@ fn a_large_text_asked_for_again_is_freed_off_the_ui_thread(cx: &mut TestAppConte
     let view = rig.diff(cx).unwrap();
     view.update(cx, |v, cx| v.set_ignore_whitespace(true, cx));
     assert_eq!(rig.log().file_count(), 2);
+    assert!(buffer.upgrade().is_some());
+    cx.run_until_parked();
+    assert!(buffer.upgrade().is_none());
+}
+
+/// Runs `act` on the window in one update, without letting background tasks run.
+fn act_now(
+    rig: &Rig,
+    cx: &mut gpui::VisualTestContext,
+    act: impl FnOnce(&mut MainView, &mut gpui::Context<MainView>),
+) {
+    let main = rig.main.clone();
+    cx.update(|_, app| main.update(app, act));
+}
+
+#[gpui::test]
+fn a_large_text_is_freed_off_the_ui_thread_when_the_repository_closes(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    rig.answer(cx, large_text());
+    let buffer = old_buffer(&rig, cx);
+    act_now(&rig, cx, |m, cx| m.close_repository(cx));
+    assert!(!rig.has_diff(cx));
+    assert!(
+        buffer.upgrade().is_some(),
+        "the text waits for a background task, not freed in the UI update"
+    );
+    cx.run_until_parked();
+    assert!(buffer.upgrade().is_none(), "and is freed by it");
+}
+
+#[gpui::test]
+fn a_large_text_is_freed_off_the_ui_thread_when_another_repository_opens(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    rig.answer(cx, large_text());
+    let buffer = old_buffer(&rig, cx);
+    act_now(&rig, cx, |m, cx| {
+        m.open_repository(std::path::PathBuf::from("projects").join("other"), cx)
+    });
+    assert!(!rig.has_diff(cx));
     assert!(buffer.upgrade().is_some());
     cx.run_until_parked();
     assert!(buffer.upgrade().is_none());

@@ -24,11 +24,6 @@ use std::rc::Rc;
 /// that returns a session fed by hand.
 pub type StartLoad = Rc<dyn Fn(&Path) -> Session>;
 
-/// How the details worker of a folder is made, for the commit details only: given the folder and
-/// the sender that the worker's replies go to. Tests of the panel inject one that sends by hand
-/// (the application uses [`real_worker`], which serves the diff view's file contents too).
-pub type StartDetails = Rc<dyn Fn(&Path, UnboundedSender<DetailsEvent>) -> DetailsWorker>;
-
 /// What the window asks of the details worker of a repository: the commit details and the file
 /// contents of the diff view. [`DetailsWorker`] is the one the application uses; tests put a hand
 /// in its place to see what was asked and to answer by hand. See [`DetailsWorker`] for what each
@@ -44,13 +39,6 @@ pub trait DetailsPort {
     fn request_md5(&self, blob: ObjectId) -> Option<Generation>;
     /// [`DetailsWorker::release_file`].
     fn release_file(&self) -> Generation;
-    /// [`DetailsWorker::file_generation`].
-    fn file_generation(&self) -> Generation;
-    /// Whether file replies reach the window at all. A worker made from a [`StartDetails`] has no
-    /// file sender, so a diff would wait forever: the window opens none.
-    fn serves_files(&self) -> bool {
-        true
-    }
 }
 
 impl DetailsPort for DetailsWorker {
@@ -73,10 +61,6 @@ impl DetailsPort for DetailsWorker {
     fn release_file(&self) -> Generation {
         DetailsWorker::release_file(self)
     }
-
-    fn file_generation(&self) -> Generation {
-        DetailsWorker::file_generation(self)
-    }
 }
 
 /// How the details worker of a folder is made, with the file contents too: given the folder, the
@@ -89,44 +73,6 @@ pub type StartWorker = Rc<
         UnboundedSender<FileEvent>,
     ) -> Box<dyn DetailsPort>,
 >;
-
-/// A [`StartWorker`] made from a [`StartDetails`]: commit details only, no diffs.
-fn details_only(start: StartDetails) -> StartWorker {
-    Rc::new(move |folder, replies, _files| Box::new(DetailsOnly(start(folder, replies))))
-}
-
-/// A worker whose file replies go nowhere: it serves the commit details only.
-struct DetailsOnly(DetailsWorker);
-
-impl DetailsPort for DetailsOnly {
-    fn request(&self, request: DetailsRequest) -> Generation {
-        self.0.request(request)
-    }
-
-    fn supersede(&self) -> Generation {
-        self.0.supersede()
-    }
-
-    fn request_file(&self, request: FileRequest) -> Generation {
-        self.0.request_file(request)
-    }
-
-    fn request_md5(&self, blob: ObjectId) -> Option<Generation> {
-        self.0.request_md5(blob)
-    }
-
-    fn release_file(&self) -> Generation {
-        self.0.release_file()
-    }
-
-    fn file_generation(&self) -> Generation {
-        self.0.file_generation()
-    }
-
-    fn serves_files(&self) -> bool {
-        false
-    }
-}
 
 /// Everything that belongs to the one repository the window has open, and nothing else: the
 /// window's single per-repository owner. [`MainView`] holds it from the moment a folder is opened
@@ -212,18 +158,6 @@ pub fn real_loader() -> StartLoad {
     Rc::new(|folder| Session::start(folder, LoadOptions::default()))
 }
 
-/// The details worker that reads the repository with the installed `git`, for the commit details
-/// only (see [`real_worker`] for the one with the diff view's file contents).
-pub fn real_details() -> StartDetails {
-    Rc::new(|folder, replies| {
-        let folder = folder.to_path_buf();
-        DetailsWorker::new(
-            move || Git::start(None)?.open(&folder),
-            move |event| replies.unbounded_send(event).is_ok(),
-        )
-    })
-}
-
 /// The details worker that reads the repository with the installed `git`, with the file
 /// contents of the diff view: what the application's window uses.
 pub fn real_worker() -> StartWorker {
@@ -240,7 +174,7 @@ pub fn real_worker() -> StartWorker {
 /// Opens the main window showing `start`, with the graph view and the loader wired in, and no
 /// commit details worker: selecting a commit leaves the right panel as it is. (The application
 /// opens its window with [`open_main_window_with_options`], which has the real worker; tests that
-/// need details use [`open_main_window_with_details`].)
+/// need details use [`open_main_window_with_worker`].)
 ///
 /// `first_load` is a load that was started before the window existed (the folder given on the
 /// command line): the very first frame already shows what it has produced so far. Later folders
@@ -269,27 +203,6 @@ pub fn open_main_window_with_options(
         first_load,
         start_load,
         Some(real_worker()),
-        adjust,
-        cx,
-    )
-}
-
-/// [`open_main_window_with_options`], with the way the commit details are read given too. Such a
-/// worker has no file sender, so this window opens no diff: a click on a changed file only marks
-/// it (see [`DetailsPort::serves_files`]).
-pub fn open_main_window_with_details(
-    start: StartState,
-    first_load: Option<Session>,
-    start_load: StartLoad,
-    start_details: StartDetails,
-    adjust: impl FnOnce(&mut WindowOptions, &App),
-    cx: &mut App,
-) -> WindowHandle<MainView> {
-    open_window(
-        start,
-        first_load,
-        start_load,
-        Some(details_only(start_details)),
         adjust,
         cx,
     )

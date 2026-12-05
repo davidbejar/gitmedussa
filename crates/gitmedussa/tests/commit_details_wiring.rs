@@ -1,23 +1,24 @@
 //! The commit details panel in the main window: selecting in the graph fills it through the
-//! per-repository worker, and what the user does in it comes back to the graph. The worker is
-//! replaced by a hand: the test keeps the sender the replies go to.
+//! per-repository worker, and what the user does in it comes back to the graph. The window is the
+//! product's (a worker that serves the diff view too); the worker is the hand of the diff wiring
+//! tests, and the test keeps the sender the replies go to.
 
-mod common;
+#[path = "diff_wiring_common/mod.rs"]
+mod worker;
 
-use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_details, CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected,
-    GraphView, MainView, Selection, Session, StartDetails, StartState,
+    CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected, GraphView, MainView, Selection,
 };
 use gitmedussa_core::{
     changed_files_from_output, CommitBatch, CommitBatchBuilder, CommitGraph, CommitObject,
-    DetailsEvent, DetailsReply, DetailsWorker, Error, FileListing, LoadEvent,
+    DetailsEvent, DetailsReply, FileListing, LoadEvent,
 };
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
+use worker::{chain_batch, history_from, info, oid};
 
 type LoadTx = UnboundedSender<LoadEvent<CommitBatch>>;
 type ReplyTx = UnboundedSender<DetailsEvent>;
@@ -35,42 +36,14 @@ fn open(
     cx: &mut TestAppContext,
     events: Vec<LoadEvent<CommitBatch>>,
 ) -> (Rig, &mut VisualTestContext) {
-    cx.update(gitmedussa::bind_graph_keys);
-    let (tx, session) = Session::injected();
-    for event in events {
-        tx.unbounded_send(event).unwrap();
-    }
-    let replies: Rc<RefCell<Vec<ReplyTx>>> = Rc::default();
-    let made = Rc::clone(&replies);
-    let start_details: StartDetails = Rc::new(move |_, sender| {
-        made.borrow_mut().push(sender);
-        // A worker that cannot open anything: the test sends the replies itself.
-        DetailsWorker::new(
-            || Err(Error::malformed_output("test", "no repository")),
-            |_| true,
-        )
-    });
-    let window = cx.update(|cx| {
-        open_main_window_with_details(
-            StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
-            Some(session),
-            Rc::new(|_| Session::injected().1),
-            start_details,
-            |_, _| {},
-            cx,
-        )
-    });
-    let main: Entity<MainView> = window.root(cx).expect("the window is open");
-    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
-    cx.run_until_parked();
-    let (graph, panel) = main.read_with(cx, |m, _| (m.graph().unwrap(), m.details()));
+    let (rig, cx) = worker::open_with(cx, events);
     (
         Rig {
-            main,
-            graph,
-            panel,
-            replies,
-            loads: tx,
+            main: rig.main,
+            graph: rig.graph,
+            panel: rig.panel,
+            replies: rig.details,
+            loads: rig.loads,
         },
         cx,
     )
@@ -285,7 +258,7 @@ fn a_parent_that_arrives_later_becomes_a_link(cx: &mut TestAppContext) {
 // ---- files -------------------------------------------------------------------------------------
 
 #[gpui::test]
-fn clicking_a_file_tells_who_listens_and_leaves_the_keys_with_the_graph(cx: &mut TestAppContext) {
+fn clicking_a_file_tells_who_listens_and_gives_the_keys_to_its_diff(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx, chain(50, 50));
     click(cx, "graph-row-3");
     reply(&rig, cx, 1, DetailsReply::Files(files()));
@@ -300,11 +273,20 @@ fn clicking_a_file_tells_who_listens_and_leaves_the_keys_with_the_graph(cx: &mut
     click(cx, "details-row-1");
     assert_eq!(seen.borrow().len(), 1);
     assert_eq!(seen.borrow()[0].path, b"src/new.rs");
+    assert!(rig.main.read_with(cx, |m, _| m.has_diff()));
+    cx.simulate_keystrokes("down");
+    assert_eq!(
+        shown_id(&rig, cx),
+        Some(oid(3)),
+        "the keys are the diff's: the graph does not move"
+    );
+    cx.simulate_keystrokes("escape");
+    assert!(!rig.main.read_with(cx, |m, _| m.has_diff()));
     cx.simulate_keystrokes("down");
     assert_eq!(
         shown_id(&rig, cx),
         Some(oid(4)),
-        "the graph still has the keys"
+        "the diff closed, the graph has the keys again"
     );
     // A file of the old commit is not marked in the new one.
     assert!(!drawn(cx, "details-row-selected"));
