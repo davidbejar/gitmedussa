@@ -183,4 +183,58 @@ mod tests {
         wait(cx, 200);
         assert!(!shows_copied(cx, "copy-a-copied"));
     }
+
+    /// One button whose text the test can change, like the commit-details hash does.
+    struct Swap(&'static str);
+
+    impl Render for Swap {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().child(copy_button("copy-s", self.0))
+        }
+    }
+
+    #[gpui::test]
+    fn copied_shows_only_for_the_text_that_was_copied(cx: &mut TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, _| Swap("alpha"));
+        click(cx, "copy-s");
+        assert!(shows_copied(cx, "copy-s-copied"));
+        // The same id now stands for other text: it was not copied, so the button says "Copy".
+        view.update(cx, |view, cx| {
+            view.0 = "beta";
+            cx.notify();
+        });
+        wait(cx, 100);
+        assert!(!shows_copied(cx, "copy-s-copied"));
+        // Back to the copied text within the period: the clipboard holds it, so "Copied" returns
+        // for the rest of the period, then ends with the timer.
+        view.update(cx, |view, cx| {
+            view.0 = "alpha";
+            cx.notify();
+        });
+        wait(cx, 100);
+        assert!(shows_copied(cx, "copy-s-copied"));
+        wait(cx, 1_400);
+        assert!(!shows_copied(cx, "copy-s-copied"));
+    }
+
+    #[gpui::test]
+    fn copying_the_new_text_after_a_change_shows_copied_for_a_full_period(
+        cx: &mut TestAppContext,
+    ) {
+        let (view, cx) = cx.add_window_view(|_, _| Swap("alpha"));
+        click(cx, "copy-s");
+        wait(cx, 1_000);
+        view.update(cx, |view, cx| {
+            view.0 = "beta";
+            cx.notify();
+        });
+        wait(cx, 10);
+        click(cx, "copy-s");
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some("beta"));
+        wait(cx, 1_400);
+        assert!(shows_copied(cx, "copy-s-copied"));
+        wait(cx, 200);
+        assert!(!shows_copied(cx, "copy-s-copied"));
+    }
 }
