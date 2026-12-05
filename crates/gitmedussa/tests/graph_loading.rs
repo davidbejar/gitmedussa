@@ -143,13 +143,9 @@ fn one_drain_notifies_once_however_many_batches_it_applied(cx: &mut TestAppConte
 }
 
 /// Sends `count` commits (ids from `first`) in one batch of a history of `total`.
-fn send_commits(tx: &Tx, first: u32, count: u32, total: u32) {
-    let mut builder = CommitBatchBuilder::new();
+fn send_commits(tx: &Tx, builder: &mut CommitBatchBuilder, first: u32, count: u32, total: u32) {
     tx.unbounded_send(LoadEvent::Commits(chain_batch(
-        &mut builder,
-        first,
-        count,
-        total,
+        builder, first, count, total,
     )))
     .unwrap();
 }
@@ -161,10 +157,11 @@ fn hint_visible(view: &Entity<MainView>, cx: &mut VisualTestContext) -> bool {
 #[gpui::test]
 fn a_missing_commit_graph_with_a_small_history_shows_no_hint(cx: &mut TestAppContext) {
     let starts = Starts::default();
+    let mut builder = CommitBatchBuilder::new();
     let (view, cx, tx) = open_with_first_load(cx, &starts);
     tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Missing)))
         .unwrap();
-    send_commits(&tx, 0, 28, 28);
+    send_commits(&tx, &mut builder, 0, 28, 28);
     tx.unbounded_send(LoadEvent::Finished { total: 28 })
         .unwrap();
     cx.run_until_parked();
@@ -174,17 +171,18 @@ fn a_missing_commit_graph_with_a_small_history_shows_no_hint(cx: &mut TestAppCon
 #[gpui::test]
 fn the_hint_waits_for_the_threshold_and_then_stays(cx: &mut TestAppContext) {
     let starts = Starts::default();
+    let mut builder = CommitBatchBuilder::new();
     let (view, cx, tx) = open_with_first_load(cx, &starts);
     let min = COMMIT_GRAPH_HINT_MIN_COMMITS;
     tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Missing)))
         .unwrap();
-    send_commits(&tx, 0, min - 1, min + 1_000);
+    send_commits(&tx, &mut builder, 0, min - 1, min + 1_000);
     cx.run_until_parked();
     assert!(!hint_visible(&view, cx), "one below the threshold");
-    send_commits(&tx, min - 1, 1, min + 1_000);
+    send_commits(&tx, &mut builder, min - 1, 1, min + 1_000);
     cx.run_until_parked();
     assert!(hint_visible(&view, cx), "at the threshold");
-    send_commits(&tx, min, 1_000, min + 1_000);
+    send_commits(&tx, &mut builder, min, 1_000, min + 1_000);
     cx.run_until_parked();
     assert!(hint_visible(&view, cx), "and it stays");
 }
@@ -192,11 +190,13 @@ fn the_hint_waits_for_the_threshold_and_then_stays(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_present_commit_graph_file_shows_no_hint_however_large_the_history(cx: &mut TestAppContext) {
     let starts = Starts::default();
+    let mut builder = CommitBatchBuilder::new();
     let (view, cx, tx) = open_with_first_load(cx, &starts);
     tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Chain)))
         .unwrap();
     send_commits(
         &tx,
+        &mut builder,
         0,
         COMMIT_GRAPH_HINT_MIN_COMMITS + 1_000,
         COMMIT_GRAPH_HINT_MIN_COMMITS + 1_000,
@@ -208,11 +208,12 @@ fn a_present_commit_graph_file_shows_no_hint_however_large_the_history(cx: &mut 
 #[gpui::test]
 fn a_dismissed_hint_stays_hidden_as_the_history_grows(cx: &mut TestAppContext) {
     let starts = Starts::default();
+    let mut builder = CommitBatchBuilder::new();
     let (view, cx, tx) = open_with_first_load(cx, &starts);
     let min = COMMIT_GRAPH_HINT_MIN_COMMITS;
     tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Missing)))
         .unwrap();
-    send_commits(&tx, 0, min, min + 1_000);
+    send_commits(&tx, &mut builder, 0, min, min + 1_000);
     cx.run_until_parked();
     assert!(hint_visible(&view, cx));
     let at = cx
@@ -222,7 +223,7 @@ fn a_dismissed_hint_stays_hidden_as_the_history_grows(cx: &mut TestAppContext) {
     cx.simulate_click(at, gpui::Modifiers::none());
     cx.run_until_parked();
     assert!(!hint_visible(&view, cx));
-    send_commits(&tx, min, 1_000, min + 1_000);
+    send_commits(&tx, &mut builder, min, 1_000, min + 1_000);
     cx.run_until_parked();
     assert!(!hint_visible(&view, cx));
 }
