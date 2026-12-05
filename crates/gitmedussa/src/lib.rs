@@ -17,7 +17,7 @@ use std::time::Instant;
 
 pub use diff::{
     bind_diff_keys, BinaryDiff, BinarySide, ChangeStatus, DiffBody, DiffChoices, DiffDocument,
-    DiffEvent, DiffHeader, DiffMode, DiffView, Layout, MarkKind, Md5State, PaintedBody,
+    DiffEvent, DiffHeader, DiffMode, DiffSource, DiffView, Layout, MarkKind, Md5State, PaintedBody,
     PaintedKind, PaintedMark, PaintedRow, PaintedSticky, SharedChoices, Side, SubmoduleDiff,
     TextDiff, TooLargeDiff, UnchangedReason, BOTTOM_PAD, CACHES, CACHE_SLACK,
     FOREGROUND_BUILD_HUNKS, FOREGROUND_BUILD_LINES, HEADER_H, HUNK_GAP, LINE_H, MAX_LINE_BYTES,

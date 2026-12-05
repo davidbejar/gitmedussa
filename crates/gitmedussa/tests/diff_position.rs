@@ -335,7 +335,8 @@ fn a_long_path_and_a_long_old_path_never_run_under_the_buttons(cx: &mut TestAppC
         format!("{long}file_with_a_long_name.rs"),
         ChangeStatus::Renamed,
     )
-    .with_old_path(format!("{long}old_file_with_a_long_name.rs"));
+    .with_old_path(format!("{long}old_file_with_a_long_name.rs"))
+    .uncommitted();
     let mut doc = document("a\n", "b\n", hunks());
     doc.header = header;
     for width in [1000., 700., 480.] {

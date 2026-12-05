@@ -41,7 +41,16 @@ pub fn text(old: &str, new: &str, options: DiffOptions) -> TextDiff {
     .expect("the diff can be computed")
 }
 
+/// A diff of uncommitted changes: the write controls are shown.
 pub fn document(old: &str, new: &str, options: DiffOptions) -> DiffDocument {
+    DiffDocument::text(
+        DiffHeader::new("src/sync/socket.ts", ChangeStatus::Modified).uncommitted(),
+        text(old, new, options),
+    )
+}
+
+/// A diff of a change that is already committed: no write controls.
+pub fn committed_document(old: &str, new: &str, options: DiffOptions) -> DiffDocument {
     DiffDocument::text(
         DiffHeader::new("src/sync/socket.ts", ChangeStatus::Modified),
         text(old, new, options),
@@ -57,7 +66,7 @@ pub fn bytes_document(old: &[u8], new: &[u8], options: DiffOptions) -> DiffDocum
 
 pub fn with_body(body: DiffBody) -> DiffDocument {
     DiffDocument::new(
-        DiffHeader::new("assets/logo.png", ChangeStatus::Modified),
+        DiffHeader::new("assets/logo.png", ChangeStatus::Modified).uncommitted(),
         body,
     )
 }

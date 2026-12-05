@@ -849,3 +849,26 @@ fn the_copy_button_on_the_hint_copies_exactly_the_command_and_keeps_the_hint(
     click(cx, "commit-graph-hint-dismiss");
     assert!(!present(cx, "commit-graph-hint"));
 }
+
+#[gpui::test]
+fn stage_all_and_discard_all_stay_inside_the_right_panel_at_its_default_and_minimum_width(
+    cx: &mut TestAppContext,
+) {
+    let (_view, cx) = open(cx, StartState::Welcome);
+    for minimum in [false, true] {
+        if minimum {
+            let total = window_width(cx);
+            let handle = bounds(cx, "right-panel-resize").center();
+            drag(cx, handle, point(total - px(5.), handle.y));
+            assert_eq!(bounds(cx, "right-panel").size.width, px(280.));
+        }
+        let panel = bounds(cx, "right-panel");
+        for selector in ["stage-all", "discard-all"] {
+            let b = bounds(cx, selector);
+            assert!(
+                b.left() >= panel.left() && b.right() <= panel.right(),
+                "`{selector}` {b:?} is outside the panel {panel:?} (minimum: {minimum})"
+            );
+        }
+    }
+}

@@ -753,3 +753,109 @@ fn a_disabled_control_shows_no_pointer_cursor_and_a_working_one_does(cx: &mut Te
         );
     }
 }
+
+// ---- The write controls belong to uncommitted changes only ---------------------------------------
+
+fn two_hunks() -> (String, String) {
+    let old = numbered(60);
+    let new = old
+        .replace("line 5\n", "five\n")
+        .replace("line 50\n", "fifty\n");
+    (old, new)
+}
+
+#[gpui::test]
+fn a_committed_diff_has_no_stage_or_discard_and_no_gap(cx: &mut TestAppContext) {
+    let (old, new) = two_hunks();
+    let (_view, cx) = open(cx, committed_document(&old, &new, hunks()));
+    for selector in ["diff-stage", "diff-discard"] {
+        assert!(cx.debug_bounds(selector).is_none(), "{selector} is drawn");
+    }
+    assert!(cx.debug_bounds("diff-close").is_some());
+}
+
+#[gpui::test]
+fn a_committed_diff_draws_no_hunk_controls(cx: &mut TestAppContext) {
+    let (old, new) = two_hunks();
+    let (view, cx) = open(cx, committed_document(&old, &new, hunks()));
+    assert_eq!(view.read_with(cx, |v, _| v.painted().write_controls), 0);
+    assert!(view.read_with(cx, |v, _| !v.painted().rows.is_empty()));
+}
+
+#[gpui::test]
+fn an_uncommitted_diff_has_all_its_write_controls(cx: &mut TestAppContext) {
+    let (old, new) = two_hunks();
+    let (view, cx) = open(cx, document(&old, &new, hunks()));
+    for selector in ["diff-stage", "diff-discard"] {
+        assert!(cx.debug_bounds(selector).is_some(), "{selector} is missing");
+    }
+    assert!(view.read_with(cx, |v, _| v.painted().write_controls) > 0);
+}
+
+#[gpui::test]
+fn the_controls_follow_the_document_that_is_set(cx: &mut TestAppContext) {
+    let (old, new) = two_hunks();
+    let (view, cx) = open(cx, document(&old, &new, hunks()));
+    view.update(cx, |v, cx| {
+        v.set_document(committed_document(&old, &new, hunks()), cx)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("diff-stage").is_none());
+    assert_eq!(view.read_with(cx, |v, _| v.painted().write_controls), 0);
+}
+
+/// Hovers the removed row of a one-change diff in `mode` and returns what the frame drew.
+fn hover_removed_row(cx: &mut TestAppContext, mode: DiffMode, committed: bool) -> (bool, usize) {
+    let (old, new) = one_change();
+    let doc = if committed {
+        committed_document(&old, &new, hunks())
+    } else {
+        document(&old, &new, hunks())
+    };
+    let choices = DiffChoices {
+        mode,
+        ..DiffChoices::default()
+    };
+    let (view, cx) = open_with(cx, choices, doc);
+    let body = bounds(cx, "diff-body");
+    let at = point(
+        body.left() + px(100.),
+        body.top() + px(34. + 3. * 20. + 10.),
+    );
+    cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        (v.hovered_row().is_some(), v.painted().write_controls)
+    })
+}
+
+#[gpui::test]
+fn hovering_a_row_of_a_committed_diff_draws_no_pick_box(cx: &mut TestAppContext) {
+    for mode in [DiffMode::Unified, DiffMode::Split] {
+        let (hovered, controls) = hover_removed_row(cx, mode, true);
+        assert!(hovered, "{mode:?}: the row is hovered");
+        assert_eq!(controls, 0, "{mode:?}");
+    }
+}
+
+#[gpui::test]
+fn hovering_a_row_of_an_uncommitted_diff_draws_the_pick_box(cx: &mut TestAppContext) {
+    for mode in [DiffMode::Unified, DiffMode::Split] {
+        let (hovered, controls) = hover_removed_row(cx, mode, false);
+        assert!(hovered, "{mode:?}: the row is hovered");
+        // The hunk strip's buttons and the pick box: more than the strip alone.
+        let (_, before) = {
+            let (old, new) = one_change();
+            let choices = DiffChoices {
+                mode,
+                ..DiffChoices::default()
+            };
+            let (view, _cx) = open_with(cx, choices, document(&old, &new, hunks()));
+            (0, view.read_with(_cx, |v, _| v.painted().write_controls))
+        };
+        assert!(
+            controls > before,
+            "{mode:?}: {controls} vs {before} unhovered"
+        );
+    }
+}
