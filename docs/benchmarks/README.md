@@ -49,6 +49,79 @@ repository (`first-rows`, `scroll`, and `idle` with a repository) are in the pro
 not finish, or whose window does not show that folder, ends with a non-ok status (and a non-zero exit
 code) and so never counts.
 
+## The diff measurements (recorded, not gated)
+
+From iteration 2 the product's `diff` scenario measures what the diff feature costs. These figures are
+**recorded beside the gates and never gated**: they have their own section in `summary.md` and
+`summary.json` (`diff`), and nothing in them changes a gate, the verdict, the group figures, the
+comparison or whether a run is official. The launch is planned under `diff_plan` in `machine.json`, not
+under `plan`, so a missing or failed diff launch is reported in its own section as "NOT MEASURED" with the
+reason and is never a problem of the run. The analysis tests check that gates, verdict and every other
+figure are the same with and without diff launches, valid or not.
+
+**Data.** The diff dataset, `synthetic-100k-diff`: the same 100,000 commits as `synthetic-100k` (the
+same generator and seed) and two commits of large files on top of `main` (so 100,002 commits; head
+`ce40372fb268ab1410f8afe2cd4542285325c1af`), made by `gitmedussa-testrepo --diff-fixtures` and cached
+beside the plain dataset (`~/Library/Caches/gitmedussa/bench/synthetic-100k-diff`, about 59 MB, about 15 s
+to make, once). The fixtures are opt-in in the generator, so the plain dataset, its head and every other
+repository the generator makes are unchanged (a test pins that). The two commits are dated in the far
+future, so they are the first rows. The first adds three files in `bench-diff/`; the second changes about
+one line in fifty of each (this commit, "the fixture commit", has three changed files):
+
+| File | Lines on each side | Why |
+|---|---|---|
+| `typical.rs` | 300 | a typical file |
+| `near-limit.rs` | 10,000 | 20,000 together: exactly the limit, which is not over it (the limit is 20,000 lines over both sides) |
+| `forced.rs` | 200,000 | far over the limit: the diff is refused until "Load anyway" |
+
+**How it is driven.** The product's own window and real worker (`open_main_window_with_options`); a
+commit is selected with `GraphView::select_commit_row`, a file with `CommitDetailsPanel::select_file_at`
+(a release build has no debug selectors, so nothing is clicked), a forced file is loaded by emitting
+`DiffEvent::LoadAnyway` on the view, and the diff is closed with `MainView::clear_diff` (a new view each
+time, with `record_painted` armed again). The run starts when the repository is loaded and its rows are
+presented (the same gateway as the gates) and checks that the first row lists the three fixture files,
+otherwise it ends with `no-fixtures` (exit code 6).
+
+**What is measured**, in this order, inside one launch:
+
+1. **Memory**, first, so that nothing else has opened a diff: one reading **before any diff** (the
+   fixture commit's list is shown), then **5 cycles** of: open the 200,000-line forced diff, wait until its
+   rows are painted, rest 2 s, read (**open**); close it, rest 2 s, read (**closed**). Each reading is the
+   process's physical footprint from `/usr/bin/footprint -f bytes --noCategories <pid>` (the tool of the
+   idle gate) and its resident size from `ps`, taken by the product itself on its own pid at the end of
+   each rest, so each reading belongs to its state. The same moment also counts the `git` child processes
+   of the product with `ps` (Unix only: `null` elsewhere). The file reader adds two while a diff is open.
+2. **Times**, after one discarded repetition, over **5 repetitions** each of: select an ordinary commit of
+   the history (the first of rows 2 to 41 with changed files) and the fixture commit, each time to its
+   **changed-file list** and to its **final line counts** (the list is there with counts still pending, then
+   the counts arrive: both are recorded); then, from the file click (`select_file_at`) to the **first painted
+   rows**, for the typical file, the near-limit file and the forced file. The forced file is two times:
+   the click to the "too large" panel (`forced_toolarge_ms`), and "Load anyway" to the first painted
+   rows (`forced_first_lines_ms`). The diff is closed between every two opens. The first rows are painted
+   when the document is a text diff, its layout is not being built, it has rows, and the last frame painted
+   rows (`DiffView::painted`). The summary gives median, minimum and maximum over the repetitions.
+
+**Caveats.**
+- The figures are of **test data**: generated files whose lines are all alike and one in fifty changed.
+  Real files differ in line length and in how the changes are spread.
+- Times are taken by polling the model every millisecond on the foreground thread, so each is the end of its
+  work plus up to about a millisecond; "first painted rows" is seen after the frame that painted them, never
+  before. It is a **drawn window** that is measured: GPUI stops drawing when the window is hidden, covered
+  or the screen is locked. The run then waits on a wall-clock limit (90 s a step, 240 s in all) and ends
+  with `timeout` (exit code 3) instead of a figure, which the script discards and tries again. This is why
+  the official run needs the same conditions as the gates.
+- **Allocator.** On this macOS version the allocator does not return freed, grown buffers to the system,
+  so the footprint after closing a diff can stay near the footprint with it open although the heap is
+  freed. The figures that say whether memory grows are therefore **the cycles against each other** (last
+  against first, open and closed), not "closed against before". The first cycle also includes the one-time
+  cost of the first diff (the worker's threads, the caches).
+- **Live heap is not recorded**: the product has no counting allocator (those exist only in test
+  binaries), and none was built for this.
+- The memory is read by the product with `footprint` and `ps` on its own process, not by the script from
+  outside as for the gates; it is the same tool and the same quantity, taken at the end of a rest.
+- The run adds about 70 s to an official pass (see the script's header), and about 15 s the first time,
+  to make the diff dataset.
+
 ## Three attempts
 
 If a gate is missed, the iteration is retried. Each attempt is its own results folder
@@ -154,8 +227,12 @@ tools/bench/bench-mac.sh --label iteration-1 --attempt 1 --wait # unattended
 tools/bench/bench-mac.sh --quick --label validation --out-root /some/scratch/folder --no-index
 ```
 
-Options for the dataset: `--dataset-dir DIR` (where it is kept), `--no-dataset` (the runs use none)
-and `--prepare-dataset-only` (make the dataset, then stop: nothing is measured). Without
+After the `scroll` launch the script runs one `diff` launch on the diff dataset (see "The diff
+measurements"), recorded and not gated.
+
+Options for the dataset: `--dataset-dir DIR` (where it is kept; the diff dataset is `DIR-diff`),
+`--no-dataset` (the runs use none, the diff run is left out), and `--prepare-dataset-only` (make the
+datasets, then stop: nothing is measured). Without
 `--dataset-dir` it lives in `~/Library/Caches/gitmedussa/bench/synthetic-100k`, outside the
 repository (`tools/bench/prepare-dataset.sh --print-default-dir`).
 
@@ -215,9 +292,9 @@ other. `summary.json` keeps `figures.startup` and `figures.idle` for the runs wi
 | Field | Meaning |
 |---|---|
 | `schema_version` | 1 |
-| `scenario` | `startup`, `idle`, `first-rows`, `scroll` |
+| `scenario` | `startup`, `idle`, `first-rows`, `scroll`, `diff` |
 | `product_version` | the package version |
-| `status` | `ok`; `timeout` (no frame within 30 s, no first rows or no end of the load within 45 s, or a scroll that did not end within its seconds plus 30 s; exit code 3); `load-failed` (the load failed, was stopped or found no commits) and `repository-not-open` (the window did not show the repository of the run): exit code 6. Only `ok` counts. |
+| `status` | `ok`; `timeout` (no frame within 30 s, no first rows or no end of the load within 45 s, or a scroll that did not end within its seconds plus 30 s; exit code 3); `load-failed` (the load failed, was stopped or found no commits), `no-fixtures` (`diff` only: the repository has no diff fixtures) and `repository-not-open` (the window did not show the repository of the run): exit code 6. Only `ok` counts. |
 | `dataset` | the name given with `--dataset`, `null` for none; `synthetic-100k` for the gates. Never the folder. |
 | `commits` | the number of commits the run loaded (the load's own total, checked against the rows); `null` without a repository, and in every non-ok result. The gates require it to equal `dataset.commits` of `machine.json`. |
 | `first_frame_ms`, `since_launch_ms`, `main_start_after_launch_ms` | as defined above; `null` without a frame, and the last two `null` without a launcher epoch |
@@ -230,6 +307,13 @@ other. `summary.json` keeps `figures.startup` and `figures.idle` for the runs wi
 | `window_problem` | repository scenarios: `null`, or a text when the window was not the pinned size, or (`scroll`) was not active at the end; see "Window" in the definitions |
 | `scroll_seconds`, `scroll_frames`, `frames_dropped` | `scroll`: the asked seconds, the number of frame intervals stored, and how many did not fit the preallocated log (it holds 240 frames per second) |
 | `frame_ms` | an array of numbers (one line): the frame intervals of the run, see the definitions. Arrays hold numbers only; a value that is not finite is written `null`. |
+| `diff_reps`, `diff_warmups`, `diff_cycles`, `settle_ms` | `diff`: the repetitions kept, the ones dropped before, the memory cycles, and the rest before each memory reading |
+| `fixture_files`, `plain_files` | `diff`: the files listed by the fixture commit (3) and by the ordinary commit used |
+| `list_ms`, `counts_ms`, `plain_list_ms`, `plain_counts_ms` | `diff`: arrays, one per repetition: selection to the changed-file list and to the final line counts, of the fixture commit and of the ordinary one |
+| `typical_first_lines_ms`, `near_limit_first_lines_ms`, `forced_toolarge_ms`, `forced_first_lines_ms` | `diff`: arrays, one per repetition, see the diff measurements |
+| `typical_rows`, `near_limit_rows`, `forced_rows` | `diff`: the rows of the layout painted |
+| `footprint_before_bytes`, `rss_before_bytes`, `git_before` | `diff`: the readings before any diff (`null` when the machine cannot give one) |
+| `footprint_open_bytes`, `footprint_closed_bytes`, `rss_open_bytes`, `rss_closed_bytes`, `git_open`, `git_closed` | `diff`: arrays of whole numbers, one per cycle (`null` for a reading that failed) |
 | `error` | non-ok results only: a fixed message, never the text of a Git error (it can name the folder) |
 
 The schema version stays 1: the fields above were added, and none changed meaning. The `scenario`
