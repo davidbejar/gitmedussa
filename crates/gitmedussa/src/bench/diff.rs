@@ -53,6 +53,8 @@ const POLL: Duration = Duration::from_millis(1);
 const FIRST_PLAIN_ROW: u32 = 2;
 /// How many rows are tried for an ordinary commit with changed files.
 const PLAIN_ROWS_TRIED: u32 = 40;
+/// Stub.
+const COLD_RING: usize = 1;
 
 /// How much is repeated and how long it waits.
 #[derive(Clone, Debug)]
@@ -803,8 +805,8 @@ mod tests {
         for key in [
             "list_ms",
             "counts_ms",
-            "plain_list_ms",
-            "plain_counts_ms",
+            "cached_list_ms",
+            "cached_counts_ms",
             "typical_first_lines_ms",
             "near_limit_first_lines_ms",
             "forced_toolarge_ms",
@@ -817,6 +819,14 @@ mod tests {
                 "{key}: {xs:?}"
             );
         }
+        // Ordinary commits: ten cold ones a repetition, so the worker's cache never holds the one
+        // that is about to be selected (it keeps at most `CACHE_MAX_ENTRIES` answers).
+        for key in ["plain_list_ms", "plain_counts_ms"] {
+            let xs = numbers(&json, key);
+            assert_eq!(xs.len(), plan.reps * COLD_RING, "{key} in {json}");
+            assert!(xs.iter().all(|x| x.is_finite() && *x > 0.0), "{key}: {xs:?}");
+        }
+        assert!(COLD_RING > gitmedussa_core::details::CACHE_MAX_ENTRIES);
         // The list is there before its line counts are.
         for (list, counts) in numbers(&json, "list_ms")
             .iter()
