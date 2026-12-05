@@ -222,6 +222,19 @@ pub fn real_details() -> StartDetails {
     })
 }
 
+/// The details worker that reads the repository with the installed `git`, with the file
+/// contents of the diff view: what the application's window uses.
+pub fn real_worker() -> StartWorker {
+    Rc::new(|folder, replies, files| {
+        let folder = folder.to_path_buf();
+        Box::new(DetailsWorker::with_file_sink(
+            move || Git::start(None)?.open(&folder),
+            move |event| replies.unbounded_send(event).is_ok(),
+            move |event| files.unbounded_send(event).is_ok(),
+        ))
+    })
+}
+
 /// Opens the main window showing `start`, with the graph view and the loader wired in, and no
 /// commit details worker: selecting a commit leaves the right panel as it is. (The application
 /// opens its window with [`open_main_window_with_options`], which has the real worker; tests that
@@ -253,7 +266,7 @@ pub fn open_main_window_with_options(
         start,
         first_load,
         start_load,
-        Some(details_only(real_details())),
+        Some(real_worker()),
         adjust,
         cx,
     )

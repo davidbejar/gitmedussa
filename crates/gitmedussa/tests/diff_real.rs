@@ -194,6 +194,11 @@ fn a_real_file_diff_opens_shows_its_lines_computes_an_md5_and_leaves_nothing_beh
     // Close the diff, then the repository: no `git` is left.
     click(cx, "diff-close");
     assert!(!main.read_with(cx, |m, _| m.has_diff()));
+    #[cfg(unix)]
+    assert!(
+        !git_children().is_empty(),
+        "the commit reader's git runs while the repository is open (the check sees it)"
+    );
     main.update(cx, |m, cx| m.close_repository(cx));
     cx.run_until_parked();
     #[cfg(unix)]
