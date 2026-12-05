@@ -8,12 +8,15 @@
 //! [`document_for`]), and the view builds large layouts in the background by itself.
 
 use super::wiring::DetailsScope;
-use crate::diff::{document_for, header_for, DiffDocument, DiffHeader, DiffView};
+use crate::diff::{
+    document_for, header_for, md5_not_queued, md5_state, DiffBody, DiffDocument, DiffEvent,
+    DiffHeader, DiffView, Md5State, Side,
+};
 use crate::main_window::MainView;
 use crate::shell::commit_details::model::Files;
 use crate::shell::commit_details::FileSelected;
 use gitmedussa_core::{FileEvent, FileReply, FileRequest, Generation, ObjectId};
-use gpui::{AppContext, Context, Entity, Window};
+use gpui::{AppContext, Context, Entity, Subscription, Window};
 
 /// The file whose diff is shown.
 pub(crate) struct OpenFile {
@@ -28,6 +31,8 @@ pub(crate) struct OpenFile {
     pub(crate) generation: Generation,
     /// The diff view in the centre.
     pub(crate) view: Entity<DiffView>,
+    /// What the view's controls ask: kept as long as the view is.
+    _events: Subscription,
 }
 
 /// The user clicked a file in the panel: its diff opens in the centre, loading, and the worker is
@@ -59,9 +64,15 @@ pub(super) fn open_file(
     };
     request.ignore_whitespace = choices.get().ignore_whitespace;
     let header = header_for(&event.path, event.old_path.as_deref(), event.status);
-    let (view, new_view) = match details.file.take() {
-        Some(open) => (open.view, false),
-        None => (cx.new(|cx| DiffView::new(choices, cx)), true),
+    let (view, events, new_view) = match details.file.take() {
+        Some(open) => (open.view, open._events, false),
+        None => {
+            let view = cx.new(|cx| DiffView::new(choices, cx));
+            let events = cx.subscribe_in(&view, window, |main, _, event: &DiffEvent, _, cx| {
+                on_diff_event(main, event, cx)
+            });
+            (view, events, true)
+        }
     };
     view.update(cx, |view, cx| {
         view.set_document(DiffDocument::loading(header.clone()), cx)
@@ -74,6 +85,7 @@ pub(super) fn open_file(
         header,
         generation,
         view: view.clone(),
+        _events: events,
     });
     if new_view {
         main.set_diff(view, window, cx);
@@ -116,6 +128,87 @@ pub(super) fn apply_file_event(main: &mut MainView, event: FileEvent, cx: &mut C
             open.view
                 .update(cx, |view, cx| view.set_document(document, cx));
         }
-        FileReply::Md5 { .. } => {}
+        FileReply::Md5 { blob, digest } => {
+            let state = md5_state(digest);
+            open.view.update(cx, |view, cx| {
+                let waiting = waiting_sides(view, blob);
+                for side in waiting.into_iter().flatten() {
+                    view.set_md5(side, state.clone(), cx);
+                }
+            });
+        }
     }
+}
+
+/// The sides of the binary file shown whose blob is `blob` and whose MD5 is being computed.
+fn waiting_sides(view: &DiffView, blob: ObjectId) -> [Option<Side>; 2] {
+    let Some(DiffBody::Binary(binary)) = view.document().map(|document| &document.body) else {
+        return [None, None];
+    };
+    [Side::Old, Side::New].map(|side| {
+        binary
+            .side(side)
+            .filter(|found| found.blob == Some(blob) && found.md5 == Md5State::Computing)
+            .map(|_| side)
+    })
+}
+
+/// What the diff view's controls ask. Only "Load anyway", "Ignore whitespace" and "Compute MD5"
+/// need the worker: the layout, word diff and "Whole file" are the view's own business (the view
+/// applies "Whole file" to the text it has, without a new diff).
+fn on_diff_event(main: &mut MainView, event: &DiffEvent, cx: &mut Context<MainView>) {
+    let Some(details) = main.scope_mut().and_then(|scope| scope.details_mut()) else {
+        return;
+    };
+    let DetailsScope { worker, file, .. } = details;
+    let Some(open) = file else {
+        return;
+    };
+    match event {
+        DiffEvent::LoadAnyway => {
+            open.request.force = true;
+            reload(open, worker.as_ref(), cx);
+        }
+        DiffEvent::IgnoreWhitespaceChanged(on) => {
+            open.request.ignore_whitespace = *on;
+            reload(open, worker.as_ref(), cx);
+        }
+        DiffEvent::ComputeMd5(side) => {
+            let blob = open
+                .view
+                .read(cx)
+                .document()
+                .and_then(|document| match &document.body {
+                    DiffBody::Binary(binary) => binary.side(*side).and_then(|found| found.blob),
+                    _ => None,
+                });
+            let refused = match blob {
+                Some(blob) => worker.request_md5(blob).is_none().then(md5_not_queued),
+                None => Some(Md5State::Failed(
+                    "This side has no Git object to read.".into(),
+                )),
+            };
+            if let Some(state) = refused {
+                open.view
+                    .update(cx, |view, cx| view.set_md5(*side, state, cx));
+            }
+        }
+        DiffEvent::ModeChanged(_)
+        | DiffEvent::WordDiffChanged(_)
+        | DiffEvent::WholeFileChanged(_)
+        | DiffEvent::CloseRequested => {}
+    }
+}
+
+/// Asks for the open file again, as its request now stands; the view shows it loading (and keeps
+/// the reading position for when the lines come back).
+fn reload(
+    open: &mut OpenFile,
+    worker: &dyn super::wiring::DetailsPort,
+    cx: &mut Context<MainView>,
+) {
+    let loading = DiffDocument::loading(open.header.clone());
+    open.view
+        .update(cx, |view, cx| view.set_document(loading, cx));
+    open.generation = worker.request_file(open.request.clone());
 }
