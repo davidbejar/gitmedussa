@@ -717,7 +717,7 @@ Settled before iteration 1 (the interview of 2026-12-04):
 |---|---|---|
 | Adopt the component library or build our own parts | Built by us on Zed's GPUI; `gpui-component` is not adopted | [architecture decisions](architecture/decisions.md) |
 | The GPUI pin | Stays on Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd` | [architecture decisions](architecture/decisions.md) |
-| Writing to a repository in milestone 1 | Never. A missing commit-graph file means a slower load and, for a history of 10,000 commits or more (provisional), a hint with the Git command | [architecture decisions](architecture/decisions.md) |
+| Writing to a repository in milestone 1 | Never. A missing commit-graph file means a slower load and, for a history of 10,000 commits or more (the maintainer's decision of 2026-12-05), a hint with the Git command | [architecture decisions](architecture/decisions.md) |
 | When the long-lived `git` process is built | Iteration 2, with its first user | [architecture decisions](architecture/decisions.md) |
 | Exceptions to test-first | Code that GPUI's test platform cannot observe, listed in each end-of-iteration report | [CLAUDE.md](../CLAUDE.md) |
 | Commit order, avatars, how a repository is opened, what the iteration 1 window draws | See the design decisions | [design decisions](design/decisions.md) |

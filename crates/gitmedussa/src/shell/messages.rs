@@ -19,7 +19,7 @@ pub const COMMIT_GRAPH_COMMAND: &str = "git commit-graph write --reachable";
 /// The fewest commits a history needs before the missing commit-graph hint is shown. Below it the
 /// slower load is not worth a strip above the history.
 ///
-/// PROVISIONAL: 10,000 awaits the maintainer's confirmation.
+/// 10,000 is the maintainer's decision of 2026-12-05.
 pub const COMMIT_GRAPH_HINT_MIN_COMMITS: u32 = 10_000;
 
 /// The text of the commit-graph hint, before the command.
