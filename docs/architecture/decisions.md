@@ -37,7 +37,7 @@ Design decisions are in [docs/design/decisions.md](../design/decisions.md).
 | Milestone 1 never writes into a repository | When the commit-graph file is missing, the history loads slower and the application shows a hint with the Git command that creates it. It does not create the file itself. Measured on the Mac, first commit after about 65 to 95 ms with the file and 520 to 630 ms without it (`spikes/git-cost/README.md`). | 2026-12-04 |
 | When the long-lived `git` process is built | The long-lived `git` process for single-object reads is built in iteration 2, together with its first user (commit details and diffs). Iteration 1 reads the history with one streaming `git` run per load. This refines the "Git read path" row above, which stays as decided. | 2026-12-04 |
 | Test-first exception | Code that GPUI's test platform cannot observe (pixel painting, window size and placement, the program entry point, quit behaviour) may be written without a test. Everything else stays test-first, and each end-of-iteration report lists exactly which code used this exception. This is a standing exception to test-driven development, approved by the maintainer; it is also in `CLAUDE.md`. | 2026-12-04 |
-| Diff engine | Git lists the changed files and hands over file contents. Rust computes the line diff with `imara-diff` (the library gitoxide uses), plus word-level changes and ignore-whitespace in Rust. | 2026-12-04 |
+| Diff engine | Git lists the changed files and hands over file contents. Rust computes the line diff with `imara-diff` (the library gitoxide uses; as built, its maintained copy `gix-imara-diff` 0.3.4, see the iteration 2 proposals below), plus word-level changes and ignore-whitespace in Rust. | 2026-12-04 |
 | Diff safety | External diff programs and textconv filters are never run. Every diff-related `git` run passes `--no-ext-diff --no-textconv`. | 2026-12-04 |
 | Long-lived `git` process | One `git cat-file --batch` per open repository serves file contents (measured 0.01 to 0.07 ms per request in `spikes/git-cost/README.md`). It is shut down when the repository is closed. | 2026-12-04 |
 | Merge commits | A merge commit is compared with its first parent. | 2026-12-04 |
@@ -48,11 +48,10 @@ Design decisions are in [docs/design/decisions.md](../design/decisions.md).
 
 Waiting for the maintainer's confirmation:
 
-- PROPOSAL: large diffs are not loaded above 20,000 lines or 5 MB until the user asks. See the
-  [roadmap](../roadmap.md), iteration 2 assumptions.
-- PROPOSAL: the changed-file list uses one short `git` run per selected commit, because the
-  long-lived form has no end-of-reply mark. See the [roadmap](../roadmap.md), iteration 2
-  assumptions.
+- PROPOSALS of iteration 2, all in use: see "PROPOSAL, in use: iteration 2 diff and details
+  choices" below. The earlier proposals about the large-diff limit (20,000 lines or 5 MB) and the
+  changed-file list (one `git` run per commit) are replaced by the figures there: 5 MiB, and two
+  concurrent runs.
 - The crate layout (`gitmedussa-core`, `gitmedussa`): proposed and in use.
 - The macOS bundle identifier `io.github.davidbejar.gitmedussa` and the minimum macOS 12.0:
   proposed and in use.
@@ -132,3 +131,32 @@ Built in iteration 1 (packages 8 and 9), in use, awaiting the maintainer's confi
   stopped drawing), with a window that is not the pinned size, or (scroll) with a window that is
   not the active one at the end, is reported as a problem of the result
   (`tools/bench/analyze.py`; see `docs/benchmarks/README.md`, "Window").
+
+## PROPOSAL, in use: iteration 2 diff and details choices
+
+Built in iteration 2 and awaiting the maintainer's confirmation. Figures were measured on the
+maintainer's Mac unless said otherwise. Windows was not measured. The outcome and the open points
+are in the [roadmap](../roadmap.md).
+
+| Topic | Choice taken | Alternative |
+|---|---|---|
+| Diff library and crates | `gix-imara-diff` 0.3.4 (gitoxide's maintained copy of `imara-diff`), because `imara-diff` 0.2.0 takes quadratic time on repeated lines. Also `md-5` 0.10.6, `embed-resource` 3 at build time for the Windows icon, and `bstr`. | `imara-diff` 0.2.0 |
+| Large-diff limit | 20,000 lines or 5 MiB (5,242,880 bytes), old plus new. "Load anyway" loads it. | A different limit |
+| Ignore whitespace | Ignores space, tab, CR and LF, as Git's `-w` does for these. | |
+| Algorithm above 100,000 lines | Myers instead of histogram (`HISTOGRAM_MAX_LINES`). 1,000,000 lines a side with evenly spaced changes went from 22.5 s to 91 ms. | Histogram everywhere |
+| Refusing "Load anyway" | Above 500,000 lines in total (`MAX_FORCED_LINES`) and above 1 GiB a side, because Myers is slow on one input: both sides drawn from 16 repeated lines took 1.17 s at 250,000 lines a side and 9.2 s at 1,000,000. | A larger limit |
+| Cancelling a running diff | Not possible, because the library has no hook. A diff runs on its own thread, one running and one waiting, and stale results are dropped. | Fork the library to add a cancel check (not done without approval) |
+| Changed-file list | Two concurrent `git diff-tree` runs per commit, for the list and for the counts. A 3-file commit: list 12.7 ms, counts 13.5 ms, against 12.7 ms for one run. 20,000 files: list about 31 ms against about 800 ms. | One run per commit, as the roadmap assumed |
+| Reader processes during a diff | Two more `git cat-file` processes (about 11.5 MiB) while a diff is open, closed when it closes. The first file after that pays about 65 ms. | Keep them until the next commit is selected |
+| Cancelling a `git` read | A newer request cancels a read only after it has been stuck for 100 ms (`STALLED_READ_AFTER`). Large reads and MD5 streams are cancelled at once. Not measured on Windows or on large repositories. | Cancel at once |
+| Closing a diff | Selecting another commit, the work-tree row or nothing closes it. | |
+| Word-level marks | Words inside strings and comments are marked. Lines are paired by similarity above 40% within a window of 16. Blocks over 64 lines, and lines over 4,096 bytes or 1,024 tokens, get no marks. | |
+| Commit details | A fixed header, a scrolling message block and a separately scrolling, virtualised file list. The commit-object parser lives in the details worker, because the store has no message body. | |
+| Menus and shortcuts | Native menu bar on macOS (with Quit and Cmd+Q). None on Windows in the pinned GPUI: Ctrl+O and the tab "+" open, the tab "×" closes. Opening the folder already open reloads it. | |
+| Memory after a large diff (macOS) | The heap is freed (live heap 5.1 MB, 43.6 MB, 5.1 MB over five cycles) but the footprint stays higher (about 27 MB to about 53 MB, then flat). Presizing buffers is an open question. | |
+
+Not done, left for iteration 3: protection of working-tree diffs against clean filters; signature
+display would start `gpg.program`; `stash` and `reflog` have no safe builder; the work-tree check
+and replacing `GIT_IMPLICIT_WORK_TREE` with `--bare`. Open: a hung `git --version` or
+`git rev-parse` in the open step cannot be cancelled, and a silent live `git` has no timeout.
+`DRAIN_LIMIT` (1 MiB) is an estimate.
