@@ -369,10 +369,10 @@ by a second, independent subagent, which also merges it into the iteration branc
 ### Iteration 2 outcome
 
 Dated 2026-12-05. Packages 1 to 12 are built, reviewed and merged into
-`iteration/2-commit-details-diff`. Package 13 (the close-out: the official benchmark, this outcome and the
-decisions documents) is merged too, with the official benchmark attempt. Only a last round of
-documentation corrections follows it. Several packages
-were built in more than one step, and some were resumed after review findings.
+`iteration/2-commit-details-diff`. Package 13 (the close-out: the official benchmark, this
+outcome and the decisions documents) is merged too, with the official benchmark attempt. Only a
+last round of documentation corrections follows it. Several packages were built in more than one
+step, and some were resumed after review findings.
 
 **Official benchmark, attempt 1**
 ([summary](benchmarks/iteration-2/attempt-1-20261205T034411Z/summary.md)). Commit `9a89533`, clean
@@ -408,7 +408,8 @@ Start-up and first rows are slower than in iteration 1, by 4.9 to 12.8 %. All st
 gates. The cause is not investigated. The load average was 24.38 at the start of the run and 4.62
 at the end. That is high at the start, and the script checks power, the screen lock and running
 builds, not the load, so the run met its documented conditions; the figures above may still be
-affected by it. Iteration 1 started at 12.66.
+affected by it. Iteration 1 started at 12.66. The official attempt is not re-run. Choices for the
+maintainer: accept it, an unofficial re-check on a quiet machine, or investigate in iteration 3.
 
 **Diff measurements (recorded, not gated).** From the diff dataset `synthetic-100k-diff` (the
 100,000-commit history with two commits of large files on top): 5 timed repetitions after one
@@ -564,6 +565,12 @@ stand.
 - Package 10: code before tests. The tests were then verified by mutation, and gaps were closed in
   a follow-up.
 - Packages 2 and 4: some pieces were written together with their tests.
+- Package 7 (commit details panel): seven tests passed against the stubs when they were written,
+  and several tests were written after the code (the real-repository end-to-end test, the
+  `Derived` and parent-ids tests in `text.rs`, and two width tests). One assertion was weakened
+  after the code: in the long-message test, "top block at most half the panel" became "at most the
+  panel minus 150 px". The tooltip view and the committer text format have no test, although the
+  approved exception does not cover them.
 - Package 8, step two: the implementation commit came before the view tests.
 - Package 9, core: six pieces were written without a failing test first. They were later covered
   by tests checked by mutation, or removed. The suite was red for several commits after the Myers
@@ -751,7 +758,7 @@ except the proposals, which the maintainer confirms or changes.
 | PROPOSAL, in use: horizontal scrolling in the diff view, where the mockup wraps lines; fonts Menlo and Consolas | The maintainer decides. The scrolling came from a brief error | Iteration 2 outcome; [design decisions](design/decisions.md) |
 | The one-column graph beside the diff is not built | A package of its own, if wanted | Iteration 2 outcome |
 | The whole-file toggle converts in the background for large files; the reviewer recommends a synchronous conversion (about 1 ms at 1,000,000 lines) | Open | Iteration 2 outcome |
-| After a large diff closes, the process footprint on macOS stays above its starting level: 27.1 MB before any diff and about 15, 22, then 26.5 MB above that after cycles, then flat (a review, 200,000-line file); 95.4 MB before and 114.0 to 122.8 MB closed (official benchmark, a different run) | Open: presize buffers in the core | Iteration 2 outcome |
+| After a large diff closes, the process footprint on macOS stays above its starting level: 27.1 MB before any diff and about 15, 22, then 26.5 MB above that after cycles, then flat (a review, 200,000-line file); 95.4 MB before and 97.5 to 122.8 MB closed (official benchmark, a different run) | Open: presize buffers in the core | Iteration 2 outcome |
 | A hung `git --version` or `git rev-parse` in the open step cannot be cancelled, and there is no timeout for a silent long-lived `git` | Open | [architecture decisions](architecture/decisions.md) |
 | `DRAIN_LIMIT` (1 MiB) is an estimate | Open | `git/object_reader.rs` |
 | The tests that check an old `git` process is gone run on Unix only | Open | Tests of the core |
@@ -763,4 +770,5 @@ except the proposals, which the maintainer confirms or changes.
 | The local toolchain lacks `libLLVM.dylib` (`rust-objcopy` warns on release builds) | Open | Local setup |
 | The orphan-check script (`tools/check-test-orphans.sh`) fails falsely when another test run is going on the same machine | Open | `tools/` |
 | After reopening a repository, focus was seen not on the graph in a test rig. Not caused by this iteration; unresolved | Open | Iteration 2 outcome |
-| Test-first slips of iteration 2 | The maintainer decides whether they stand | Iteration 2 outcome |
+| Start-up and first rows were 4.9 to 12.8 % slower than in iteration 1 in the official run, inside the gates. The run started under a load average of 24.38. The cause is not investigated. The official attempt is not re-run | The maintainer chooses: accept, an unofficial re-check on a quiet machine, or investigate in iteration 3 | Iteration 2 outcome |
+| Test-first slips of iteration 2 (packages 2, 4, 7, 8, 9, 10 and 12) | The maintainer decides whether they stand | Iteration 2 outcome |
