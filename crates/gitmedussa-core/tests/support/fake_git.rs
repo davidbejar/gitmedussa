@@ -30,16 +30,50 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn beside(name: &str) -> PathBuf {
     let exe = std::env::current_exe().expect("current_exe");
     exe.with_file_name(name)
 }
 
+/// How long a hanging fake lives at most. It must outlast every wait of the tests that use it
+/// (the longest is 30 s); beyond that it ends by itself, so a hung fake never lingers.
+const MAX_LIFE: Duration = Duration::from_secs(45);
+
+/// What the fake started as: its start time and its parent. A fake whose parent is gone (the
+/// test binary ended, failed or was killed with the fake still running) was re-parented, and
+/// ends at its next beat instead of becoming an orphan.
+static ORIGIN: std::sync::OnceLock<(Instant, Option<u32>)> = std::sync::OnceLock::new();
+
+fn parent() -> Option<u32> {
+    #[cfg(unix)]
+    {
+        Some(std::os::unix::process::parent_id())
+    }
+    #[cfg(not(unix))]
+    {
+        None // no cheap re-parenting check on Windows: only `MAX_LIFE` bounds the fake
+    }
+}
+
+/// Must run first in `main`.
+fn remember_origin() {
+    let _ = ORIGIN.set((Instant::now(), parent()));
+}
+
+/// Ends the process when it has outlived `MAX_LIFE` or lost its parent.
+fn exit_if_abandoned() {
+    let (start, first_parent) = *ORIGIN.get_or_init(|| (Instant::now(), parent()));
+    if start.elapsed() > MAX_LIFE || parent() != first_parent {
+        exit(0);
+    }
+}
+
 fn beat_forever(file: &Path) -> ! {
     let mut n: u64 = 0;
     loop {
+        exit_if_abandoned();
         n += 1;
         let _ = std::fs::write(file, n.to_string());
         std::thread::sleep(Duration::from_millis(20));
@@ -47,6 +81,7 @@ fn beat_forever(file: &Path) -> ! {
 }
 
 fn main() {
+    remember_origin();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--fake-grandchild") {
         let _ = std::fs::write(beside("grandchild-heartbeat"), "0");
