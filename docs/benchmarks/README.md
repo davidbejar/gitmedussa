@@ -109,7 +109,7 @@ otherwise it ends with `no-fixtures` (exit code 6).
 - The figures are of **test data**: generated files whose lines are all alike and one in fifty changed.
   Real files differ in line length and in how the changes are spread.
 - Times are taken by polling the model every millisecond on the foreground thread, so each is the end of its
-  work plus up to about a millisecond; "first painted rows" is seen after the frame that painted them, never
+  work plus up to about a millisecond (the painted-rows figures also include up to one frame); "first painted rows" is seen after the frame that painted them, never
   before. It is a **drawn window** that is measured: GPUI stops drawing when the window is hidden, covered
   or the screen is locked. The run then waits on a wall-clock limit (90 s a step, 240 s in all) and ends
   with `timeout` (exit code 3) instead of a figure, which the script discards and tries again. This is why
