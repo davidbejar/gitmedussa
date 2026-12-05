@@ -3,11 +3,10 @@
 //! product's (a worker that serves the diff view too); the worker is the hand of the diff wiring
 //! tests, and the test keeps the sender the replies go to.
 
-mod common;
 #[path = "diff_wiring_common/mod.rs"]
 mod worker;
 
-use common::*;
+use worker::{chain_batch, history_from, info, oid};
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
     CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected, GraphView, MainView, Selection,

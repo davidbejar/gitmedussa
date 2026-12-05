@@ -48,9 +48,6 @@ pub(super) fn open_file(
     let Some(details) = main.scope_mut().and_then(|scope| scope.details_mut()) else {
         return;
     };
-    if !details.worker.serves_files() {
-        return;
-    }
     if let Some(open) = &details.file {
         let shown = shown_view
             .as_ref()
