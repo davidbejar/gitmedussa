@@ -91,15 +91,19 @@ otherwise it ends with `no-fixtures` (exit code 6).
    idle gate) and its resident size from `ps`, taken by the product itself on its own pid at the end of
    each rest, so each reading belongs to its state. The same moment also counts the `git` child processes
    of the product with `ps` (Unix only: `null` elsewhere). The file reader adds two while a diff is open.
-2. **Times**, after one discarded repetition, over **5 repetitions** each of: select an ordinary commit of
-   the history (the first of rows 2 to 41 with changed files) and the fixture commit, each time to its
-   **changed-file list** and to its **final line counts** (the list is there with counts still pending, then
-   the counts arrive: both are recorded); then, from the file click (`select_file_at`) to the **first painted
-   rows**, for the typical file, the near-limit file and the forced file. The forced file is two times:
-   the click to the "too large" panel (`forced_toolarge_ms`), and "Load anyway" to the first painted
-   rows (`forced_first_lines_ms`). The diff is closed between every two opens. The first rows are painted
-   when the document is a text diff, its layout is not being built, it has rows, and the last frame painted
-   rows (`DiffView::painted`). The summary gives median, minimum and maximum over the repetitions.
+2. **Times**, after one discarded repetition, over **5 repetitions** each of: select ten ordinary commits
+   of the history (the first ten of the rows after the fixtures with changed files) and the fixture
+   commit, each time to its **changed-file list** and to its **final line counts** (the list is there
+   with counts still pending, then the counts arrive: both are recorded). The details worker keeps the
+   answers of its last 8 commits, so the ten ordinary commits are cycled to keep every selection **cold**
+   (read from Git), the fixture commit's included; the fixture commit is then selected once more right
+   after, which is the **cached** figure. Then, from the file click (`select_file_at`) to the **first
+   painted rows**, for the typical file, the near-limit file and the forced file. The forced file is two
+   times: the click to the "too large" panel (`forced_toolarge_ms`), and "Load anyway" to the first
+   painted rows (`forced_first_lines_ms`). The diff is closed between every two opens. The first rows
+   are painted when the document is a text diff, its layout is not being built, it has rows, and the
+   last frame painted rows (`DiffView::painted`). The summary gives median, minimum and maximum over
+   the samples (ten ordinary commits a repetition, one of each other figure).
 
 **Caveats.**
 - The figures are of **test data**: generated files whose lines are all alike and one in fifty changed.
@@ -309,7 +313,7 @@ other. `summary.json` keeps `figures.startup` and `figures.idle` for the runs wi
 | `frame_ms` | an array of numbers (one line): the frame intervals of the run, see the definitions. Arrays hold numbers only; a value that is not finite is written `null`. |
 | `diff_reps`, `diff_warmups`, `diff_cycles`, `settle_ms` | `diff`: the repetitions kept, the ones dropped before, the memory cycles, and the rest before each memory reading |
 | `fixture_files`, `plain_files` | `diff`: the files listed by the fixture commit (3) and by the ordinary commit used |
-| `list_ms`, `counts_ms`, `plain_list_ms`, `plain_counts_ms` | `diff`: arrays, one per repetition: selection to the changed-file list and to the final line counts, of the fixture commit and of the ordinary one |
+| `list_ms`, `counts_ms`, `cached_list_ms`, `cached_counts_ms`, `plain_list_ms`, `plain_counts_ms` | `diff`: arrays: selection to the changed-file list and to the final line counts, of the fixture commit read from Git and from the worker's cache (one a repetition), and of ordinary commits read from Git (ten a repetition) |
 | `typical_first_lines_ms`, `near_limit_first_lines_ms`, `forced_toolarge_ms`, `forced_first_lines_ms` | `diff`: arrays, one per repetition, see the diff measurements |
 | `typical_rows`, `near_limit_rows`, `forced_rows` | `diff`: the rows of the layout painted |
 | `footprint_before_bytes`, `rss_before_bytes`, `git_before` | `diff`: the readings before any diff (`null` when the machine cannot give one) |

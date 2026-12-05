@@ -49,10 +49,12 @@ STALL_MS = 1000.0
 DIFF_PLAN_NAME = "diff"
 DIFF_DATASET = "synthetic-100k-diff"
 DIFF_TIME_KEYS = (
-    ("list_ms", "Selection to the changed-file list, fixture commit"),
-    ("counts_ms", "Selection to the final line counts, fixture commit"),
-    ("plain_list_ms", "Selection to the changed-file list, ordinary commit"),
-    ("plain_counts_ms", "Selection to the final line counts, ordinary commit"),
+    ("list_ms", "Selection to the changed-file list, fixture commit, read from Git"),
+    ("counts_ms", "Selection to the final line counts, fixture commit, read from Git"),
+    ("cached_list_ms", "Selection to the changed-file list, fixture commit, from the worker's cache"),
+    ("cached_counts_ms", "Selection to the final line counts, fixture commit, from the worker's cache"),
+    ("plain_list_ms", "Selection to the changed-file list, ordinary commit, read from Git"),
+    ("plain_counts_ms", "Selection to the final line counts, ordinary commit, read from Git"),
     ("typical_first_lines_ms", "File click to first painted rows, typical file (about 300 lines)"),
     ("near_limit_first_lines_ms", "File click to first painted rows, file at the limit (20,000 lines, both sides)"),
     ("forced_toolarge_ms", "Forced file: click to the \"too large\" panel"),
