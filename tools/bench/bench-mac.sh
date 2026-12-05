@@ -277,7 +277,7 @@ plan_main() {
   if [ $HAVE_DIFF -eq 1 ]; then
     # Recorded, not gated: the product's diff scenario (5 timed repetitions after 1 discarded, and 5 memory
     # cycles, read by the product itself). Its own total limit is 240 s, under this nominal time plus the
-    # killer's 60 s. Planned under `diff_plan` in machine.json, not `plan`.
+    # killer's 60 s (a run takes about 30 s). Planned under `diff_plan` in machine.json, not `plan`.
     echo "diff|diff|$DIFF_ARGS|$DIFF_RUNS|200|"
   fi
 }

@@ -123,8 +123,8 @@ otherwise it ends with `no-fixtures` (exit code 6).
   binaries), and none was built for this.
 - The memory is read by the product with `footprint` and `ps` on its own process, not by the script from
   outside as for the gates; it is the same tool and the same quantity, taken at the end of a rest.
-- The run adds about 70 s to an official pass (see the script's header), and about 15 s the first time,
-  to make the diff dataset.
+- The run adds about 30 s to an official pass (two trial launches took 30 s each, on a loaded machine; 20 s of
+  it are the rests before the memory readings), and about 15 s the first time, to make the diff dataset.
 
 ## Three attempts
 
