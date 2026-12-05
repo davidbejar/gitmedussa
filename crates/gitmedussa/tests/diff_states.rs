@@ -132,6 +132,8 @@ fn a_too_large_file_waits_for_load_anyway(cx: &mut TestAppContext) {
         new_lines: None,
         limit: SizeLimit::default(),
         exceeded: Exceeded::Bytes,
+        lines: None,
+        forcible: true,
     };
     let (view, cx) = open(cx, with_body(DiffBody::TooLarge(large)));
     let (events, _subscription) = record(cx, &view);
@@ -224,6 +226,8 @@ fn escape_closes_the_diff_in_every_state(cx: &mut TestAppContext) {
             new_lines: None,
             limit: SizeLimit::default(),
             exceeded: Exceeded::Bytes,
+            lines: None,
+            forcible: true,
         }),
         DiffBody::Submodule(SubmoduleDiff {
             old: None,
@@ -259,4 +263,56 @@ fn escape_closes_the_diff_in_every_state(cx: &mut TestAppContext) {
         .borrow()
         .iter()
         .all(|e| *e == DiffEvent::CloseRequested));
+}
+
+#[gpui::test]
+fn a_file_too_large_even_when_asked_has_no_load_anyway(cx: &mut TestAppContext) {
+    let large = TooLargeDiff {
+        old_size: Some(3 * 1024 * 1024),
+        new_size: Some(4 * 1024 * 1024),
+        old_lines: None,
+        new_lines: None,
+        limit: SizeLimit::default(),
+        exceeded: Exceeded::Lines,
+        lines: Some(612_000),
+        forcible: false,
+    };
+    let (view, cx) = open(cx, with_body(DiffBody::TooLarge(large.clone())));
+    assert!(present(cx, "diff-state-too-large"));
+    assert!(!present(cx, "diff-load-anyway"));
+    // The same file within reach of "Load anyway" has the button.
+    view.update(cx, |v, cx| {
+        v.set_document(
+            with_body(DiffBody::TooLarge(TooLargeDiff {
+                forcible: true,
+                ..large
+            })),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert!(present(cx, "diff-load-anyway"));
+}
+
+#[gpui::test]
+fn a_missing_file_has_a_quiet_panel(cx: &mut TestAppContext) {
+    let (_view, cx) = open(cx, with_body(DiffBody::Missing));
+    assert!(present(cx, "diff-state-missing"));
+    assert!(present(cx, "diff-header"));
+    assert!(!present(cx, "diff-state-error"));
+}
+
+#[gpui::test]
+fn a_whitespace_only_change_keeps_the_switch_that_explains_it(cx: &mut TestAppContext) {
+    let (_view, cx) = open(
+        cx,
+        with_body(DiffBody::Unchanged(UnchangedReason::Whitespace {
+            mode: None,
+        })),
+    );
+    assert!(present(cx, "diff-state-unchanged"));
+    assert!(
+        present(cx, "diff-ignore-whitespace"),
+        "the user must be able to switch ignore whitespace off again"
+    );
 }

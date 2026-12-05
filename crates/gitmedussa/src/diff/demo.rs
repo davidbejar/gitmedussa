@@ -61,6 +61,8 @@ pub fn demo_document(name: &str) -> Option<DiffDocument> {
                 new_lines: None,
                 limit: SizeLimit::default(),
                 exceeded: Exceeded::Bytes,
+                lines: None,
+                forcible: true,
             }),
         ),
         "submodule" => DiffDocument::new(
@@ -176,6 +178,7 @@ mod tests {
             DiffBody::Submodule(_) => "submodule",
             DiffBody::Unchanged(_) => "unchanged",
             DiffBody::Error(_) => "error",
+            DiffBody::Missing => "missing",
         };
         for name in DEMOS {
             let expected = if name == "huge" { "text" } else { name };

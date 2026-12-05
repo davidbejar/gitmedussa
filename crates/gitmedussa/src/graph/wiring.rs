@@ -1,13 +1,19 @@
 //! Puts the graph view into the main window and connects the commit loader to it.
 
+use super::file_diff::{self, OpenFile};
 use super::session::{LoadStatus, Session};
 use super::summary::CommitSummary;
 use super::view::{unix_now, GraphEvent, GraphView, Selection, SelectionChanged};
 use crate::main_window::{main_window_options, MainView, OpenRequested, StartState};
-use crate::shell::commit_details::{CommitDetailsPanel, PanelPressed, ParentSelected};
+use crate::shell::commit_details::{
+    CommitDetailsPanel, FileSelected, PanelPressed, ParentSelected,
+};
 use futures::channel::mpsc::UnboundedSender;
 use futures::StreamExt;
-use gitmedussa_core::{DetailsEvent, DetailsRequest, DetailsWorker, Git, LoadOptions};
+use gitmedussa_core::{
+    DetailsEvent, DetailsRequest, DetailsWorker, FileEvent, FileRequest, Generation, Git,
+    LoadOptions, ObjectId,
+};
 use gpui::{
     App, AppContext, Context, Entity, Focusable, Task, Window, WindowHandle, WindowOptions,
 };
@@ -18,9 +24,55 @@ use std::rc::Rc;
 /// that returns a session fed by hand.
 pub type StartLoad = Rc<dyn Fn(&Path) -> Session>;
 
-/// How the details worker of a folder is made: given the folder and the sender that the worker's
-/// replies go to. The application uses [`real_details`]; tests inject one that sends by hand.
-pub type StartDetails = Rc<dyn Fn(&Path, UnboundedSender<DetailsEvent>) -> DetailsWorker>;
+/// What the window asks of the details worker of a repository: the commit details and the file
+/// contents of the diff view. [`DetailsWorker`] is the one the application uses; tests put a hand
+/// in its place to see what was asked and to answer by hand. See [`DetailsWorker`] for what each
+/// call means.
+pub trait DetailsPort {
+    /// [`DetailsWorker::request`].
+    fn request(&self, request: DetailsRequest) -> Generation;
+    /// [`DetailsWorker::supersede`].
+    fn supersede(&self) -> Generation;
+    /// [`DetailsWorker::request_file`].
+    fn request_file(&self, request: FileRequest) -> Generation;
+    /// [`DetailsWorker::request_md5`].
+    fn request_md5(&self, blob: ObjectId) -> Option<Generation>;
+    /// [`DetailsWorker::release_file`].
+    fn release_file(&self) -> Generation;
+}
+
+impl DetailsPort for DetailsWorker {
+    fn request(&self, request: DetailsRequest) -> Generation {
+        DetailsWorker::request(self, request)
+    }
+
+    fn supersede(&self) -> Generation {
+        DetailsWorker::supersede(self)
+    }
+
+    fn request_file(&self, request: FileRequest) -> Generation {
+        DetailsWorker::request_file(self, request)
+    }
+
+    fn request_md5(&self, blob: ObjectId) -> Option<Generation> {
+        DetailsWorker::request_md5(self, blob)
+    }
+
+    fn release_file(&self) -> Generation {
+        DetailsWorker::release_file(self)
+    }
+}
+
+/// How the details worker of a folder is made, with the file contents too: given the folder, the
+/// sender of the commit details' replies and the sender of the file replies. The application
+/// uses [`real_worker`]; tests inject a [`DetailsPort`] of their own.
+pub type StartWorker = Rc<
+    dyn Fn(
+        &Path,
+        UnboundedSender<DetailsEvent>,
+        UnboundedSender<FileEvent>,
+    ) -> Box<dyn DetailsPort>,
+>;
 
 /// Everything that belongs to the one repository the window has open, and nothing else: the
 /// window's single per-repository owner. [`MainView`] holds it from the moment a folder is opened
@@ -46,10 +98,14 @@ pub(crate) struct RepositoryScope {
 /// request and ends when it is dropped, without blocking) and the foreground task that applies
 /// its replies to the panel. Dropping the task drops the receiver, so what the worker still sends
 /// goes nowhere and the worker's sink tells it to stop.
-struct DetailsScope {
-    worker: DetailsWorker,
-    panel: Entity<CommitDetailsPanel>,
+pub(super) struct DetailsScope {
+    pub(super) worker: Box<dyn DetailsPort>,
+    pub(super) panel: Entity<CommitDetailsPanel>,
     _replies: Task<()>,
+    /// The file whose diff is shown, if any (see [`super::file_diff`]).
+    pub(super) file: Option<OpenFile>,
+    /// The foreground task that applies the worker's file replies.
+    _file_replies: Task<()>,
 }
 
 impl RepositoryScope {
@@ -58,10 +114,38 @@ impl RepositoryScope {
         &self.path
     }
 
+    /// The diff in the centre was closed (by the user, another selection, or the window): the
+    /// worker lets go of the file (its reads stop and its `git` processes close), and the panel no
+    /// longer marks it.
+    pub(crate) fn diff_closed(&mut self, cx: &mut App) {
+        let Some(details) = &mut self.details else {
+            return;
+        };
+        if let Some(open) = details.file.take() {
+            file_diff::empty_view(&open, cx);
+            details.worker.release_file();
+            details
+                .panel
+                .update(cx, |panel, cx| panel.clear_file_mark(cx));
+        }
+    }
+
+    /// The commit details part, when the window has a details worker.
+    pub(super) fn details_mut(&mut self) -> Option<&mut DetailsScope> {
+        self.details.as_mut()
+    }
+
     /// Stops everything of the repository: the commit loader (thread and `git` process) and the
     /// graph view's state. Nothing the old loader still sends is applied afterwards.
     pub(crate) fn close(self, cx: &mut App) {
         self.graph.update(cx, |graph, cx| graph.stop(cx));
+        if let Some(open) = self
+            .details
+            .as_ref()
+            .and_then(|details| details.file.as_ref())
+        {
+            file_diff::empty_view(open, cx);
+        }
         if let Some(details) = &self.details {
             details.panel.update(cx, |panel, cx| panel.clear(cx));
         }
@@ -74,21 +158,23 @@ pub fn real_loader() -> StartLoad {
     Rc::new(|folder| Session::start(folder, LoadOptions::default()))
 }
 
-/// The details worker that reads the repository with the installed `git`.
-pub fn real_details() -> StartDetails {
-    Rc::new(|folder, replies| {
+/// The details worker that reads the repository with the installed `git`, with the file
+/// contents of the diff view: what the application's window uses.
+pub fn real_worker() -> StartWorker {
+    Rc::new(|folder, replies, files| {
         let folder = folder.to_path_buf();
-        DetailsWorker::new(
+        Box::new(DetailsWorker::with_file_sink(
             move || Git::start(None)?.open(&folder),
             move |event| replies.unbounded_send(event).is_ok(),
-        )
+            move |event| files.unbounded_send(event).is_ok(),
+        ))
     })
 }
 
 /// Opens the main window showing `start`, with the graph view and the loader wired in, and no
 /// commit details worker: selecting a commit leaves the right panel as it is. (The application
 /// opens its window with [`open_main_window_with_options`], which has the real worker; tests that
-/// need details use [`open_main_window_with_details`].)
+/// need details use [`open_main_window_with_worker`].)
 ///
 /// `first_load` is a load that was started before the window existed (the folder given on the
 /// command line): the very first frame already shows what it has produced so far. Later folders
@@ -116,18 +202,19 @@ pub fn open_main_window_with_options(
         start,
         first_load,
         start_load,
-        Some(real_details()),
+        Some(real_worker()),
         adjust,
         cx,
     )
 }
 
-/// [`open_main_window_with_options`], with the way the commit details are read given too.
-pub fn open_main_window_with_details(
+/// [`open_main_window_with_options`], with the way the commit details and the file contents are
+/// read given too: what a test of the diff view in the window uses.
+pub fn open_main_window_with_worker(
     start: StartState,
     first_load: Option<Session>,
     start_load: StartLoad,
-    start_details: StartDetails,
+    start_worker: StartWorker,
     adjust: impl FnOnce(&mut WindowOptions, &App),
     cx: &mut App,
 ) -> WindowHandle<MainView> {
@@ -135,7 +222,7 @@ pub fn open_main_window_with_details(
         start,
         first_load,
         start_load,
-        Some(start_details),
+        Some(start_worker),
         adjust,
         cx,
     )
@@ -145,7 +232,7 @@ fn open_window(
     start: StartState,
     first_load: Option<Session>,
     start_load: StartLoad,
-    start_details: Option<StartDetails>,
+    start_details: Option<StartWorker>,
     adjust: impl FnOnce(&mut WindowOptions, &App),
     cx: &mut App,
 ) -> WindowHandle<MainView> {
@@ -177,7 +264,7 @@ fn attach(
     graph: Entity<GraphView>,
     first_load: Option<Session>,
     start_load: StartLoad,
-    start_details: Option<StartDetails>,
+    start_details: Option<StartWorker>,
     window: &mut Window,
     cx: &mut Context<MainView>,
 ) {
@@ -215,14 +302,15 @@ fn attach(
 fn open_scope(
     path: &Path,
     graph: &Entity<GraphView>,
-    start_details: &Option<StartDetails>,
+    start_details: &Option<StartWorker>,
     main: &MainView,
     cx: &mut Context<MainView>,
 ) -> RepositoryScope {
     let details = start_details.as_ref().map(|start_details| {
         let panel = main.details();
         let (replies, mut inbox) = futures::channel::mpsc::unbounded();
-        let worker = start_details(path, replies);
+        let (file_replies, mut file_inbox) = futures::channel::mpsc::unbounded();
+        let worker = start_details(path, replies, file_replies);
         let weak = panel.downgrade();
         let task = cx.spawn(async move |_, cx| {
             while let Some(event) = inbox.next().await {
@@ -231,10 +319,22 @@ fn open_scope(
                 }
             }
         });
+        let file_task = cx.spawn(async move |main, cx| {
+            while let Some(event) = file_inbox.next().await {
+                if main
+                    .update(cx, |main, cx| main.take_file_event(event, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
         DetailsScope {
             worker,
             panel,
             _replies: task,
+            file: None,
+            _file_replies: file_task,
         }
     });
     RepositoryScope {
@@ -253,30 +353,38 @@ fn connect_details(
     cx: &mut Context<MainView>,
 ) {
     let panel = main.details();
-    cx.subscribe(graph, |main, graph, event: &SelectionChanged, cx| {
-        let Some(details) = main.scope().and_then(|scope| scope.details.as_ref()) else {
-            return;
-        };
-        let summary = match event.0 {
-            Some(Selection::Commit(row)) => graph.update(cx, |graph, _| graph.commit_summary(row)),
-            _ => None,
-        };
-        match summary {
-            Some(summary) => {
-                let generation = details.worker.request(DetailsRequest {
-                    commit: summary.id,
-                    first_parent: summary.parents.first().map(|parent| parent.id),
-                });
-                details.panel.update(cx, |panel, cx| {
-                    panel.show(summary, generation, unix_now(), cx)
-                });
+    cx.subscribe_in(
+        graph,
+        window,
+        |main, graph, event: &SelectionChanged, window, cx| {
+            // The file shown belongs to the commit that was selected: its diff closes.
+            main.clear_diff(window, cx);
+            let Some(details) = main.scope().and_then(|scope| scope.details.as_ref()) else {
+                return;
+            };
+            let summary = match event.0 {
+                Some(Selection::Commit(row)) => {
+                    graph.update(cx, |graph, _| graph.commit_summary(row))
+                }
+                _ => None,
+            };
+            match summary {
+                Some(summary) => {
+                    let generation = details.worker.request(DetailsRequest {
+                        commit: summary.id,
+                        first_parent: summary.parents.first().map(|parent| parent.id),
+                    });
+                    details.panel.update(cx, |panel, cx| {
+                        panel.show(summary, generation, unix_now(), cx)
+                    });
+                }
+                None => {
+                    details.worker.supersede();
+                    details.panel.update(cx, |panel, cx| panel.clear(cx));
+                }
             }
-            None => {
-                details.worker.supersede();
-                details.panel.update(cx, |panel, cx| panel.clear(cx));
-            }
-        }
-    })
+        },
+    )
     .detach();
     // A parent that was not loaded when the commit was selected may be by now.
     let watched = graph.clone();
@@ -297,6 +405,12 @@ fn connect_details(
         }
     })
     .detach();
+    cx.subscribe_in(
+        &panel,
+        window,
+        |main, _, event: &FileSelected, window, cx| file_diff::open_file(main, event, window, cx),
+    )
+    .detach();
     let jump_graph = graph.clone();
     cx.subscribe_in(
         &panel,
@@ -311,10 +425,18 @@ fn connect_details(
     // A click anywhere in the panel takes the keys from the graph; the arrow keys must go on from
     // the selected commit, so the graph gets them back.
     let focus_graph = graph.clone();
-    cx.subscribe_in(&panel, window, move |_, _, _: &PanelPressed, window, cx| {
-        let focus = focus_graph.read(cx).focus_handle(cx);
-        window.focus(&focus, cx);
-    })
+    // While a diff is shown, the keys belong to it (Escape closes it).
+    cx.subscribe_in(
+        &panel,
+        window,
+        move |main, _, _: &PanelPressed, window, cx| {
+            let focus = match main.diff_view() {
+                Some(diff) => diff.focus_handle(cx),
+                None => focus_graph.read(cx).focus_handle(cx),
+            };
+            window.focus(&focus, cx);
+        },
+    )
     .detach();
 }
 

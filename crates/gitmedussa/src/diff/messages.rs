@@ -34,6 +34,20 @@ pub fn binary_side_line(binary: &BinaryDiff, side: Side) -> String {
 /// The headline of the too-large panel.
 pub const TOO_LARGE_TITLE: &str = "This file is too large to compare unasked";
 
+/// The headline of the too-large panel for `large`: [`TOO_LARGE_TITLE`] when "Load anyway" can
+/// help, another when nothing can.
+pub fn too_large_title(large: &TooLargeDiff) -> &'static str {
+    if large.forcible {
+        TOO_LARGE_TITLE
+    } else {
+        "This file is too large to show"
+    }
+}
+
+/// What the panel says when a file's contents are not in the repository.
+pub const MISSING_LINE: &str =
+    "The contents of this file are not in this repository (a shallow or partial clone).";
+
 /// The sizes and the limit, in one sentence per fact.
 pub fn too_large_lines(large: &TooLargeDiff) -> Vec<String> {
     let side = |side: Side, size: Option<u64>, lines: Option<u64>| {
@@ -49,15 +63,29 @@ pub fn too_large_lines(large: &TooLargeDiff) -> Vec<String> {
             ),
         }
     };
+    let mut lines = vec![
+        side(Side::Old, large.old_size, large.old_lines),
+        side(Side::New, large.new_size, large.new_lines),
+    ];
+    if !large.forcible {
+        if let Some(total) = large.lines {
+            lines.push(format!("Together they have {} lines.", group_digits(total)));
+        }
+        lines.push("That is beyond what gitMedussa can compare, even when asked.".to_string());
+        return lines;
+    }
     let limit = match large.exceeded {
         Exceeded::Bytes => size_with_bytes(large.limit.max_bytes),
         Exceeded::Lines => format!("{} lines", group_digits(large.limit.max_lines)),
     };
-    vec![
-        side(Side::Old, large.old_size, large.old_lines),
-        side(Side::New, large.new_size, large.new_lines),
-        format!("Together they pass the limit of {limit} for both sides."),
-    ]
+    lines.push(match large.lines {
+        Some(total) => format!(
+            "Together they have {} lines, past the limit of {limit} for both sides.",
+            group_digits(total)
+        ),
+        None => format!("Together they pass the limit of {limit} for both sides."),
+    });
+    lines
 }
 
 /// The one-line statement for a submodule, as the mockup writes a change: `"Submodule a1b2c3d
@@ -82,6 +110,16 @@ pub fn unchanged_line(reason: &UnchangedReason) -> String {
             format!("The file mode changed from {old} to {new}. The content is the same.")
         }
         UnchangedReason::Renamed => "The file was renamed. The content is the same.".to_string(),
+        UnchangedReason::Same => "The content is the same on both sides.".to_string(),
+        UnchangedReason::Whitespace { mode: None } => {
+            "The only differences are in whitespace, which is ignored.".to_string()
+        }
+        UnchangedReason::Whitespace {
+            mode: Some((old, new)),
+        } => format!(
+            "The only differences are in whitespace, which is ignored. The file mode also \
+             changed from {old} to {new}."
+        ),
     }
 }
 
@@ -158,6 +196,8 @@ mod tests {
             new_lines: Some(120_000),
             limit: SizeLimit::default(),
             exceeded: Exceeded::Bytes,
+            lines: None,
+            forcible: true,
         };
         let lines = too_large_lines(&large);
         assert_eq!(
@@ -187,6 +227,8 @@ mod tests {
             new_lines: None,
             limit: SizeLimit::default(),
             exceeded: Exceeded::Bytes,
+            lines: None,
+            forcible: true,
         };
         assert_eq!(too_large_lines(&large)[0], "Old: does not exist");
     }
@@ -230,6 +272,91 @@ mod tests {
         assert_eq!(
             unchanged_line(&UnchangedReason::Renamed),
             "The file was renamed. The content is the same."
+        );
+    }
+
+    fn large(lines: Option<u64>, exceeded: Exceeded, forcible: bool) -> TooLargeDiff {
+        TooLargeDiff {
+            old_size: Some(3 * 1024 * 1024),
+            new_size: Some(4 * 1024 * 1024),
+            old_lines: None,
+            new_lines: None,
+            limit: SizeLimit::default(),
+            exceeded,
+            lines,
+            forcible,
+        }
+    }
+
+    #[test]
+    fn the_lines_of_both_sides_together_are_said_with_the_limit() {
+        let lines = too_large_lines(&large(Some(31_204), Exceeded::Lines, true));
+        assert_eq!(
+            lines.last().unwrap(),
+            "Together they have 31,204 lines, past the limit of 20,000 lines for both sides."
+        );
+        assert_eq!(lines[0], "Old: 3.0 MB (3,145,728 bytes)");
+        assert_eq!(
+            too_large_title(&large(Some(31_204), Exceeded::Lines, true)),
+            TOO_LARGE_TITLE
+        );
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_loaded_even_when_asked_says_so_and_not_the_limit() {
+        let beyond = large(Some(612_000), Exceeded::Lines, false);
+        assert_eq!(too_large_title(&beyond), "This file is too large to show");
+        let lines = too_large_lines(&beyond);
+        assert_eq!(
+            lines,
+            [
+                "Old: 3.0 MB (3,145,728 bytes)",
+                "New: 4.0 MB (4,194,304 bytes)",
+                "Together they have 612,000 lines.",
+                "That is beyond what gitMedussa can compare, even when asked.",
+            ]
+        );
+        let by_bytes = large(None, Exceeded::Bytes, false);
+        assert_eq!(
+            too_large_lines(&by_bytes).last().unwrap(),
+            "That is beyond what gitMedussa can compare, even when asked."
+        );
+        assert_eq!(too_large_lines(&by_bytes).len(), 3);
+    }
+
+    #[test]
+    fn whitespace_only_changes_say_so_and_mention_a_mode_change() {
+        let plain = UnchangedReason::Whitespace { mode: None };
+        assert_eq!(
+            unchanged_line(&plain),
+            "The only differences are in whitespace, which is ignored."
+        );
+        let with_mode = UnchangedReason::Whitespace {
+            mode: Some(("100644".into(), "100755".into())),
+        };
+        assert_eq!(
+            unchanged_line(&with_mode),
+            "The only differences are in whitespace, which is ignored. The file mode also \
+             changed from 100644 to 100755."
+        );
+        assert!(plain.is_whitespace() && with_mode.is_whitespace());
+        assert!(!UnchangedReason::Renamed.is_whitespace());
+        assert!(!UnchangedReason::Same.is_whitespace());
+    }
+
+    #[test]
+    fn the_same_content_with_nothing_else_changed_says_so() {
+        assert_eq!(
+            unchanged_line(&UnchangedReason::Same),
+            "The content is the same on both sides."
+        );
+    }
+
+    #[test]
+    fn a_missing_file_is_said_quietly() {
+        assert_eq!(
+            MISSING_LINE,
+            "The contents of this file are not in this repository (a shallow or partial clone)."
         );
     }
 

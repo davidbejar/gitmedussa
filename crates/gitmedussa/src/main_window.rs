@@ -387,6 +387,11 @@ impl MainView {
         self.scope.as_ref()
     }
 
+    /// What belongs to the open repository, to change it.
+    pub(crate) fn scope_mut(&mut self) -> Option<&mut RepositoryScope> {
+        self.scope.as_mut()
+    }
+
     /// Stops everything of the repository that is going away.
     fn close_scope(&mut self, cx: &mut Context<Self>) {
         if let Some(scope) = self.scope.take() {
@@ -452,11 +457,26 @@ impl MainView {
         if self.diff.take().is_none() {
             return;
         }
+        if let Some(scope) = &mut self.scope {
+            scope.diff_closed(cx);
+        }
         match &self.graph {
             Some(graph) => window.focus(&graph.focus_handle(cx), cx),
             None => window.focus(&self.focus, cx),
         }
         cx.notify();
+    }
+
+    /// The diff view shown in the centre, if any.
+    pub fn diff_view(&self) -> Option<Entity<DiffView>> {
+        self.diff.as_ref().map(|(view, _)| view.clone())
+    }
+
+    /// Takes one file reply of the details worker, as the window's reply task does: a reply to
+    /// the request of the file shown becomes its document, anything else is dropped. Public so
+    /// that a measurement can time exactly the UI thread's part of a reply.
+    pub fn take_file_event(&mut self, event: gitmedussa_core::FileEvent, cx: &mut Context<Self>) {
+        crate::graph::file_diff::apply_file_event(self, event, cx);
     }
 
     /// Whether a diff is shown in the centre.

@@ -24,10 +24,10 @@ pub use diff::{
     NO_NEWLINE_MARKER, TAB_WIDTH,
 };
 pub use graph::{
-    bind_keys as bind_graph_keys, open_main_window_with_details, open_main_window_with_loader,
-    open_main_window_with_options, real_details, real_loader, CommitSummary, GraphEvent, GraphView,
-    LoadStatus, PaintedRows, ParentLink, Selection, SelectionChanged, Session, StartDetails,
-    StartLoad,
+    bind_keys as bind_graph_keys, open_main_window_with_loader, open_main_window_with_options,
+    open_main_window_with_worker, real_loader, real_worker, CommitSummary, DetailsPort, GraphEvent,
+    GraphView, LoadStatus, PaintedRows, ParentLink, Selection, SelectionChanged, Session,
+    StartLoad, StartWorker,
 };
 pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,

@@ -1,0 +1,310 @@
+//! The diff of one changed file in the centre of the window: what the commit details panel's
+//! [`FileSelected`] starts, how the worker's file replies become the diff view's documents, and
+//! what the diff view's controls ask of the worker.
+//!
+//! The state lives in the repository's [`DetailsScope`]: at most one [`OpenFile`], present exactly
+//! while its diff view is shown in the centre. Everything runs on the UI thread and does only
+//! constant work there: a reply is moved into a document (no copy of the contents, see
+//! [`document_for`]), and the view builds large layouts in the background by itself.
+
+use super::wiring::DetailsScope;
+use crate::diff::{
+    document_for, header_for, md5_not_queued, md5_state, DiffBody, DiffDocument, DiffEvent,
+    DiffHeader, DiffView, Md5State, Side, TextDiff, FOREGROUND_BUILD_LINES,
+};
+use crate::main_window::MainView;
+use crate::shell::commit_details::model::Files;
+use crate::shell::commit_details::FileSelected;
+use gitmedussa_core::diff::FileDiff;
+use gitmedussa_core::{DiffOutcome, FileEvent, FileReply, FileRequest, Generation, ObjectId};
+use gpui::{App, AppContext, Context, Entity, Subscription, Window};
+
+/// The file whose diff is shown.
+pub(crate) struct OpenFile {
+    /// The commit and the index of the file in its changed-file list.
+    pub(crate) commit: ObjectId,
+    pub(crate) index: usize,
+    /// The request as it was last sent (with the whitespace choice and "Load anyway").
+    pub(crate) request: FileRequest,
+    /// The header of every document of this file.
+    pub(crate) header: DiffHeader,
+    /// The generation of the last request: only its reply is taken.
+    pub(crate) generation: Generation,
+    /// The diff view in the centre.
+    pub(crate) view: Entity<DiffView>,
+    /// What the view's controls ask: kept as long as the view is.
+    _events: Subscription,
+}
+
+/// The user clicked a file in the panel: its diff opens in the centre, loading, and the worker is
+/// asked for it. The file that is shown already is not loaded again.
+pub(super) fn open_file(
+    main: &mut MainView,
+    event: &FileSelected,
+    window: &mut Window,
+    cx: &mut Context<MainView>,
+) {
+    let choices = main.diff_choices();
+    let shown_view = main.diff_view();
+    let Some(details) = main.scope_mut().and_then(|scope| scope.details_mut()) else {
+        return;
+    };
+    if let Some(open) = &details.file {
+        let shown = shown_view
+            .as_ref()
+            .is_some_and(|view| view.entity_id() == open.view.entity_id());
+        if shown && open.commit == event.commit && open.index == event.index {
+            return;
+        }
+    }
+    let Some(mut request) = request_for(details, event, cx) else {
+        return;
+    };
+    request.ignore_whitespace = choices.get().ignore_whitespace;
+    let header = header_for(&event.path, event.old_path.as_deref(), event.status);
+    let (view, events, new_view) = match details.file.take() {
+        Some(open) => (open.view, open._events, false),
+        None => {
+            let view = cx.new(|cx| DiffView::new(choices, cx));
+            let events = cx.subscribe_in(&view, window, |main, _, event: &DiffEvent, _, cx| {
+                on_diff_event(main, event, cx)
+            });
+            (view, events, true)
+        }
+    };
+    let held = hold_large_text(&view, cx);
+    view.update(cx, |view, cx| {
+        view.set_document(DiffDocument::loading(header.clone()), cx)
+    });
+    free_in_background(held, cx);
+    let generation = details.worker.request_file(request.clone());
+    details.file = Some(OpenFile {
+        commit: event.commit,
+        index: event.index,
+        request,
+        header,
+        generation,
+        view: view.clone(),
+        _events: events,
+    });
+    if new_view {
+        main.set_diff(view, window, cx);
+    }
+}
+
+/// The request for the file of `event`, from the list the panel shows (which has the line counts
+/// the worker takes as a hint); `None` when the panel has moved on.
+fn request_for(
+    details: &DetailsScope,
+    event: &FileSelected,
+    cx: &mut Context<MainView>,
+) -> Option<FileRequest> {
+    let shown = details.panel.read(cx).shown()?;
+    if shown.generation != event.generation || shown.summary.id != event.commit {
+        return None;
+    }
+    let Files::Listed { listing, .. } = &shown.files else {
+        return None;
+    };
+    let file = listing.files().get(event.index)?;
+    Some(FileRequest::new(event.commit, &file))
+}
+
+/// One reply of the worker's file slot. Taken only when it answers the request of the file shown;
+/// anything else is dropped (a large text off the UI thread, see [`discard`]).
+pub(crate) fn apply_file_event(main: &mut MainView, event: FileEvent, cx: &mut Context<MainView>) {
+    // The generation of the open file is the only check needed: it is always the worker's file
+    // generation. The window moves that generation only by asking for a file (`open_file` and
+    // `reload` store the new generation in the open file) and by releasing it (`diff_closed`,
+    // which takes the open file away first); with no open file nothing is taken.
+    let open = main
+        .scope_mut()
+        .and_then(|scope| scope.details_mut())
+        .and_then(|details| details.file.as_ref())
+        .filter(|open| open.generation == event.generation);
+    let Some(open) = open else {
+        discard(event.reply, cx);
+        return;
+    };
+    match event.reply {
+        FileReply::Diff(outcome) => {
+            let document = document_for(open.header.clone(), &open.request, outcome);
+            open.view
+                .update(cx, |view, cx| view.set_document(document, cx));
+        }
+        FileReply::Md5 { blob, digest } => {
+            let state = md5_state(digest);
+            open.view.update(cx, |view, cx| {
+                let waiting = waiting_sides(view, blob);
+                for side in waiting.into_iter().flatten() {
+                    view.set_md5(side, state.clone(), cx);
+                }
+            });
+        }
+    }
+}
+
+/// The sides of the binary file shown whose blob is `blob` and whose MD5 is being computed.
+fn waiting_sides(view: &DiffView, blob: ObjectId) -> [Option<Side>; 2] {
+    let Some(DiffBody::Binary(binary)) = view.document().map(|document| &document.body) else {
+        return [None, None];
+    };
+    [Side::Old, Side::New].map(|side| {
+        binary
+            .side(side)
+            .filter(|found| found.blob == Some(blob) && found.md5 == Md5State::Computing)
+            .map(|_| side)
+    })
+}
+
+/// What the diff view's controls ask. Only "Load anyway", "Ignore whitespace" and "Compute MD5"
+/// need the worker: the layout, word diff and "Whole file" are the view's own business (the view
+/// applies "Whole file" to the text it has, without a new diff).
+fn on_diff_event(main: &mut MainView, event: &DiffEvent, cx: &mut Context<MainView>) {
+    let Some(details) = main.scope_mut().and_then(|scope| scope.details_mut()) else {
+        return;
+    };
+    let DetailsScope { worker, file, .. } = details;
+    let Some(open) = file else {
+        return;
+    };
+    match event {
+        DiffEvent::LoadAnyway => {
+            open.request.force = true;
+            reload(open, worker.as_ref(), cx);
+        }
+        DiffEvent::IgnoreWhitespaceChanged(on) => {
+            open.request.ignore_whitespace = *on;
+            reload(open, worker.as_ref(), cx);
+        }
+        DiffEvent::ComputeMd5(side) => {
+            let blob = open
+                .view
+                .read(cx)
+                .document()
+                .and_then(|document| match &document.body {
+                    DiffBody::Binary(binary) => binary.side(*side).and_then(|found| found.blob),
+                    _ => None,
+                });
+            let refused = match blob {
+                Some(blob) => worker.request_md5(blob).is_none().then(md5_not_queued),
+                None => Some(Md5State::Failed(
+                    "This side has no Git object to read.".into(),
+                )),
+            };
+            if let Some(state) = refused {
+                open.view
+                    .update(cx, |view, cx| view.set_md5(*side, state, cx));
+            }
+        }
+        DiffEvent::ModeChanged(_)
+        | DiffEvent::WordDiffChanged(_)
+        | DiffEvent::WholeFileChanged(_)
+        | DiffEvent::CloseRequested => {}
+    }
+}
+
+/// Asks for the open file again, as its request now stands; the view shows it loading (and keeps
+/// the reading position for when the lines come back).
+fn reload(
+    open: &mut OpenFile,
+    worker: &dyn super::wiring::DetailsPort,
+    cx: &mut Context<MainView>,
+) {
+    empty_view(open, cx);
+    open.generation = worker.request_file(open.request.clone());
+}
+
+/// The content size (both sides) from which a text is freed off the UI thread.
+pub(crate) const DROP_OFF_THREAD_BYTES: usize = 1 << 20;
+
+/// Whether the text of a document is freed on a background thread when it is replaced or closed,
+/// rather than on the UI thread.
+///
+/// The threshold mirrors the view's own: from [`FOREGROUND_BUILD_LINES`] lines the view builds
+/// its layouts in the background, and from [`DROP_OFF_THREAD_BYTES`] of content (a few long lines)
+/// the text is as large as such a file. Freeing is cheap where it was measured: at most 5 µs for a
+/// 21 MB text with 400,000 lines on an Apple Silicon Mac (`tests/diff_wiring_cost.rs`), because
+/// the contents and the line tables are a handful of large allocations. So this buys little on
+/// macOS; it is a guard for allocators where handing large blocks back costs more (Windows was not
+/// measured), and the background task costs one spawn.
+pub(crate) fn drops_off_thread(text: &TextDiff) -> bool {
+    is_large(text.old().len() + text.new_bytes().len(), text.diff())
+}
+
+/// [`drops_off_thread`] for a text as the worker sends it.
+fn reply_drops_off_thread(text: &gitmedussa_core::TextDiff) -> bool {
+    is_large(text.old.len() + text.new.len(), &text.diff)
+}
+
+fn is_large(bytes: usize, diff: &FileDiff) -> bool {
+    let lines = diff.old_line_count() + diff.new_line_count();
+    bytes >= DROP_OFF_THREAD_BYTES || lines >= FOREGROUND_BUILD_LINES
+}
+
+/// Drops a reply the window does not take: a large text on a background thread, as when a text
+/// that was shown is replaced, anything else here.
+fn discard(reply: FileReply, cx: &App) {
+    if let FileReply::Diff(DiffOutcome::Text(text)) = reply {
+        if reply_drops_off_thread(&text) {
+            cx.background_spawn(async move { drop(text) }).detach();
+        }
+    }
+}
+
+/// A share of the text `view` shows, when it is one to free off the UI thread: hold it while the
+/// view lets go of its own, then hand it to [`free_in_background`].
+fn hold_large_text(view: &Entity<DiffView>, cx: &App) -> Option<TextDiff> {
+    match view.read(cx).document().map(|document| &document.body) {
+        Some(DiffBody::Text(text)) if drops_off_thread(text) => Some(text.clone()),
+        _ => None,
+    }
+}
+
+/// Frees `held` on a background thread (it is the last reference by then).
+fn free_in_background(held: Option<TextDiff>, cx: &App) {
+    if let Some(text) = held {
+        cx.background_spawn(async move { drop(text) }).detach();
+    }
+}
+
+/// Empties `view` of its document (a loading state of the same file) and frees a large text off
+/// the UI thread: the view's own references go now, in this update, so the one held here is the
+/// last.
+pub(crate) fn empty_view(open: &OpenFile, cx: &mut App) {
+    let held = hold_large_text(&open.view, cx);
+    let loading = DiffDocument::loading(open.header.clone());
+    open.view
+        .update(cx, |view, cx| view.set_document(loading, cx));
+    free_in_background(held, cx);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gitmedussa_core::diff::DiffOptions;
+
+    fn text(old: &[u8], new: &[u8]) -> TextDiff {
+        TextDiff::compute(
+            Some(old.to_vec()),
+            Some(new.to_vec()),
+            DiffOptions::default(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_small_text_is_freed_where_it_is_and_a_large_one_off_the_ui_thread() {
+        assert!(!drops_off_thread(&text(b"a\n", b"b\n")));
+        // A megabyte of content, in few lines.
+        let half = vec![b'x'; DROP_OFF_THREAD_BYTES / 2];
+        assert!(drops_off_thread(&text(&half, &[&half[..], b"y"].concat())));
+        // Many short lines.
+        let lines: String = (0..(FOREGROUND_BUILD_LINES / 2 + 1))
+            .map(|i| format!("{i}\n"))
+            .collect();
+        assert!(drops_off_thread(&text(lines.as_bytes(), lines.as_bytes())));
+        let few: String = (0..100).map(|i| format!("{i}\n")).collect();
+        assert!(!drops_off_thread(&text(few.as_bytes(), few.as_bytes())));
+    }
+}

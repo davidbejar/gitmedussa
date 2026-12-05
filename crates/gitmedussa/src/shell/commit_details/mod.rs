@@ -169,9 +169,26 @@ impl CommitDetailsPanel {
         }
     }
 
+    /// Unmarks the file of the list that was clicked (its diff was closed).
+    pub fn clear_file_mark(&mut self, cx: &mut Context<Self>) {
+        if let Some(shown) = &mut self.shown {
+            if shown.selected_file.take().is_some() {
+                cx.notify();
+            }
+        }
+    }
+
     /// The commit that is shown, with the worker's replies so far.
     pub fn shown(&self) -> Option<&Shown> {
         self.shown.as_ref()
+    }
+
+    /// Clicks file `index` of the commit's changed-file list (Git's order), as the user would: the
+    /// file is marked and [`FileSelected`] is emitted. Nothing happens while the list is not
+    /// there or has no such file. For tests and the benchmark, which cannot click in a release
+    /// build.
+    pub fn select_file_at(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.select_file(index, cx);
     }
 
     /// Marks file `index` of the list and tells the owner, so the diff opens it.

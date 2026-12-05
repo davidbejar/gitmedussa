@@ -3,6 +3,7 @@
 //! See "Graph view and loader wiring" in `crates/README.md`.
 
 mod columns;
+pub(crate) mod file_diff;
 mod geometry;
 mod paint;
 mod rowtext;
@@ -19,6 +20,6 @@ pub use summary::{CommitSummary, ParentLink};
 pub use view::{bind_keys, GraphEvent, GraphView, PaintedRows, Selection, SelectionChanged};
 pub(crate) use wiring::RepositoryScope;
 pub use wiring::{
-    open_main_window_with_details, open_main_window_with_loader, open_main_window_with_options,
-    real_details, real_loader, StartDetails, StartLoad,
+    open_main_window_with_loader, open_main_window_with_options, open_main_window_with_worker,
+    real_loader, real_worker, DetailsPort, StartLoad, StartWorker,
 };
