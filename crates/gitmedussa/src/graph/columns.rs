@@ -37,8 +37,11 @@ pub const AUTHOR_MAX: f32 = 400.;
 pub const DATE_MIN: f32 = 56.;
 /// The widest the date column may be dragged to.
 pub const DATE_MAX: f32 = 240.;
-/// The narrowest the SHA column may be dragged to: the seven characters still fit.
-pub const SHA_MIN: f32 = 56.;
+/// The narrowest the SHA column may be dragged to. Seven characters of Menlo at 11.5 px take
+/// 7 x 6.92 = 48.5 px, and the cell has 8 px of left padding, so they need 56.5 px. The old
+/// minimum of 56 left 48 px after the padding, 0.5 px short, and the seventh character wrapped.
+/// 58 keeps the whole hash in view.
+pub const SHA_MIN: f32 = 58.;
 /// The widest the SHA column may be dragged to.
 pub const SHA_MAX: f32 = 160.;
 /// The narrowest the date column of the compact layout may be dragged to.
