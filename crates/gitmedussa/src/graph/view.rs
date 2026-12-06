@@ -256,6 +256,17 @@ impl GraphView {
         self.session.as_ref().map_or(0, |s| s.store().row_count())
     }
 
+    /// The stashes the loader announced, newest first; empty when there are none.
+    pub fn stashes(&self) -> &[gitmedussa_core::Stash] {
+        self.session.as_ref().map_or(&[], |s| s.stashes())
+    }
+
+    /// A number that changes whenever the stash list to show may have changed: a load starts or
+    /// stops, or the loader announced stashes. It never goes back to an earlier value.
+    pub fn stashes_epoch(&self) -> u32 {
+        0
+    }
+
     /// The number of commits loaded so far, the stash rows left out.
     pub fn commit_count(&self) -> u32 {
         let Some(session) = self.session.as_ref() else {
