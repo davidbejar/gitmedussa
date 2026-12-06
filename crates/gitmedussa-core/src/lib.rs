@@ -18,6 +18,7 @@ pub mod oid;
 pub mod refs;
 pub mod store;
 pub mod version;
+pub mod work_tree;
 
 pub use changes::{
     changed_files, changed_files_from_output, ChangeStatus, ChangeSummary, ChangedFile,
@@ -50,6 +51,10 @@ pub use oid::{Hex, ObjectId, ParseObjectIdError};
 pub use refs::{GitRef, RefKind};
 pub use store::{CommitBatch, CommitBatchBuilder, CommitTable};
 pub use version::{GitVersion, ParseVersionError};
+pub use work_tree::{
+    read_status, Conflict, Operation, StatusChange, StatusCounts, StatusEntry, UntrackedEntry,
+    WorkTreeStatus,
+};
 
 /// The product name as shown to people. Note the double s.
 pub const PRODUCT_NAME: &str = "gitMedussa";

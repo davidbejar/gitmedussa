@@ -1,0 +1,35 @@
+//! The uncommitted state of a repository, read without running any program the repository
+//! names and without writing to it.
+//!
+//! - [`read_status`]: staged, unstaged and untracked entries, exact counts, conflicts, and the
+//!   operation in progress, from one `git status` run made by
+//!   [`Repository::work_tree_command`](crate::Repository::work_tree_command).
+//! - [`work_tree_diff`]: the diff of one file of that status (staged, unstaged or untracked), in
+//!   the same model as a commit's file diff ([`DiffOutcome`](crate::DiffOutcome)). Git does not
+//!   print it: gitMedussa reads the index blob through the [`ObjectReader`](crate::ObjectReader)
+//!   and the file from disk itself, and converts line endings as Git would.
+//! - [`untracked_files`]: the files inside one untracked folder, on demand, with a limit.
+//!
+//! # What runs
+//!
+//! Only `git status`, `git ls-files` (both through the working-tree builder, which switches every
+//! filter off and stays out of submodules), `git config` (to list filter drivers and
+//! `core.autocrlf`), `git check-attr` (to read attributes) and the object reader. None of them
+//! starts a program named by the repository, and all of them run with `GIT_OPTIONAL_LOCKS=0`, so
+//! the index is never written back.
+//!
+//! # Files with a filter
+//!
+//! A file whose `filter` attribute names a driver with a clean or process command (Git LFS, for
+//! example) cannot be compared exactly without that program. Such a file is listed when Git can
+//! tell without the filter that it changed (its size, mode or type changed, or it was deleted),
+//! and is left out when only the content could tell ([`WorkTreeStatus::filtered_unknown`] counts
+//! those). Its diff is [`WorkTreeDiff::UsesFilter`].
+
+mod operation;
+mod status;
+
+pub use operation::Operation;
+pub use status::{
+    read_status, Conflict, StatusChange, StatusCounts, StatusEntry, UntrackedEntry, WorkTreeStatus,
+};
