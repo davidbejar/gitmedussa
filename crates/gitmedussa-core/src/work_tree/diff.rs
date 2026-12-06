@@ -270,6 +270,8 @@ fn on_disk(
     } else {
         DEFAULT_MAX_BYTES
     };
+    // Git converts regular files only; a symlink's target is stored as it is.
+    let regular = matches!(disk, OnDisk::File(..));
     let new = match disk {
         OnDisk::File(path, _) => match read_file(&path, cap)? {
             Some(Bounded::Data(data)) => Some(data),
@@ -298,7 +300,10 @@ fn on_disk(
             new_size,
         }));
     }
-    let new = new.map(|data| to_git(data, conversion, old.as_deref()));
+    let new = match new {
+        Some(data) if regular => Some(to_git(data, conversion, old.as_deref())),
+        new => new,
+    };
     if old.is_some() && old == new {
         return Ok(WorkTreeDiff::Diff(DiffOutcome::Unchanged(
             UnchangedReason::SameBlob,
