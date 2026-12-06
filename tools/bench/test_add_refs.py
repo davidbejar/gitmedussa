@@ -226,5 +226,57 @@ class AddRefs(unittest.TestCase):
         self.assertEqual(run_tool(self.base, "--frobnicate").returncode, 2)
 
 
+def snapshot(path):
+    """Every ref and every byte of the configuration and the packed refs."""
+    out = [git(path, "for-each-ref", "--format=%(refname) %(objectname)")]
+    for name in ("config", "packed-refs"):
+        f = os.path.join(path, ".git", name)
+        out.append(open(f, "rb").read() if os.path.exists(f) else None)
+    out.append(git(path, "stash", "list"))
+    return out
+
+
+@unittest.skipUnless(shutil.which("git"), "needs git")
+class RefusesForeignRepositories(unittest.TestCase):
+    """Only a fresh, plain data set is touched: anything else is refused before the first write."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.base = os.path.join(cls.tmp.name, "base")
+        make_history(cls.base)
+        cls.head = git(cls.base, "rev-parse", "HEAD")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def copy(self, name):
+        path = os.path.join(self.tmp.name, name)
+        shutil.copytree(self.base, path)
+        return path
+
+    def refused_untouched(self, path, *extra):
+        before = snapshot(path)
+        proc = run_tool(path, *(SMALL + list(extra)))
+        self.assertNotEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(snapshot(path), before)
+        return proc
+
+    def test_a_repository_with_another_head_than_the_expected_one_is_refused_untouched(self):
+        self.refused_untouched(self.copy("head"))
+
+    def test_a_foreign_tag_is_refused_untouched(self):
+        path = self.copy("tag")
+        git(path, "tag", "mytag")
+        self.refused_untouched(path)
+
+    def test_a_foreign_remote_is_refused_untouched(self):
+        path = self.copy("remote")
+        git(path, "remote", "add", "upstream", "https://example.invalid/x.git")
+        git(path, "update-ref", "refs/remotes/upstream/main", self.head)
+        self.refused_untouched(path)
+
+
 if __name__ == "__main__":
     unittest.main()
