@@ -23,6 +23,9 @@ use std::time::Duration;
 
 use crate::error::{Error, Result};
 
+const COMMAND: &str = "git for-each-ref";
+const HEADS: &str = "refs/heads/";
+
 /// Commits ahead of and behind the upstream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AheadBehind {
@@ -100,8 +103,7 @@ impl Tracking {
 
     /// What is known about `branch`, or `None` when it has no upstream (or nothing is known).
     pub fn state(&self, branch: &str) -> Option<UpstreamState> {
-        let _ = branch;
-        None
+        self.states.get(branch).copied()
     }
 
     /// Which path produced this result.
@@ -139,8 +141,36 @@ pub(crate) enum Track {
 
 /// Parses the text of `%(upstream:track)`.
 pub(crate) fn parse_track(text: &str) -> Result<Track> {
-    let _ = text;
-    Err(Error::malformed_output("git for-each-ref", "not parsed"))
+    let bad = || Error::malformed_output(COMMAND, format!("unreadable tracking text {text:?}"));
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(Track::InSync);
+    }
+    let inner = text
+        .strip_prefix('[')
+        .and_then(|t| t.strip_suffix(']'))
+        .ok_or_else(bad)?;
+    if inner == "gone" {
+        return Ok(Track::Gone);
+    }
+    let (mut ahead, mut behind) = (None, None);
+    for part in inner.split(", ") {
+        let (slot, number) = if let Some(n) = part.strip_prefix("ahead ") {
+            (&mut ahead, n)
+        } else if let Some(n) = part.strip_prefix("behind ") {
+            (&mut behind, n)
+        } else {
+            return Err(bad());
+        };
+        let number: u32 = number.parse().map_err(|_| bad())?;
+        if slot.replace(number).is_some() {
+            return Err(bad());
+        }
+    }
+    Ok(Track::Counts(AheadBehind {
+        ahead: ahead.unwrap_or(0),
+        behind: behind.unwrap_or(0),
+    }))
 }
 
 /// One line of the counting run: the branch, its upstream, and the track text.
@@ -156,15 +186,64 @@ pub(crate) struct TrackedLine {
 
 /// Parses the output of the counting run: `refname NUL upstream NUL track` per line.
 pub(crate) fn parse_tracked(output: &[u8]) -> Result<Vec<TrackedLine>> {
-    let _ = output;
-    Ok(Vec::new())
+    let mut lines = Vec::new();
+    for line in output.split(|&b| b == b'\n') {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if line.is_empty() {
+            continue;
+        }
+        let mut fields = line.split(|&b| b == 0);
+        let (Some(name), Some(upstream), Some(track), None) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            return Err(Error::malformed_output(
+                COMMAND,
+                "a line without its three fields",
+            ));
+        };
+        let name = String::from_utf8_lossy(name);
+        let Some(branch) = name.strip_prefix(HEADS) else {
+            return Err(Error::malformed_output(
+                COMMAND,
+                "a ref that is not a local branch",
+            ));
+        };
+        lines.push(TrackedLine {
+            branch: branch.to_string(),
+            upstream: String::from_utf8_lossy(upstream).into_owned(),
+            track: parse_track(&String::from_utf8_lossy(track))?,
+        });
+    }
+    Ok(lines)
 }
 
 /// Parses the output of the cheap listing: `refname NUL upstream` per line, for `refs/heads` and
 /// `refs/remotes`. Returns the local branches with an upstream and the set of all names.
 pub(crate) fn parse_upstreams(output: &[u8]) -> Result<Upstreams> {
-    let _ = output;
-    Ok(Upstreams::default())
+    let mut found = Upstreams::default();
+    for line in output.split(|&b| b == b'\n') {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if line.is_empty() {
+            continue;
+        }
+        let mut fields = line.split(|&b| b == 0);
+        let (Some(name), Some(upstream), None) = (fields.next(), fields.next(), fields.next())
+        else {
+            return Err(Error::malformed_output(
+                COMMAND,
+                "a line without its two fields",
+            ));
+        };
+        let name = String::from_utf8_lossy(name).into_owned();
+        if let Some(branch) = name.strip_prefix(HEADS) {
+            if !upstream.is_empty() {
+                let upstream = String::from_utf8_lossy(upstream).into_owned();
+                found.branches.push((branch.to_string(), upstream));
+            }
+        }
+        found.existing.insert(name);
+    }
+    Ok(found)
 }
 
 /// The result of the cheap listing.
@@ -181,8 +260,12 @@ pub(crate) fn state_without_counts(
     upstream: &str,
     existing: &std::collections::HashSet<String>,
 ) -> UpstreamState {
-    let _ = (upstream, existing);
-    UpstreamState::NotCounted
+    let listed = upstream.starts_with(HEADS) || upstream.starts_with("refs/remotes/");
+    if listed && !existing.contains(upstream) {
+        UpstreamState::Gone
+    } else {
+        UpstreamState::NotCounted
+    }
 }
 
 #[cfg(test)]

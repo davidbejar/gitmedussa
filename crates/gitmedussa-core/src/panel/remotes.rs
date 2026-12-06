@@ -15,8 +15,12 @@ pub fn list_remotes(repo: &Repository) -> Result<Vec<String>> {
 
 /// Parses the output of `git remote`: one name per line.
 pub(crate) fn parse_remote_names(output: &[u8]) -> Vec<String> {
-    let _ = output;
-    Vec::new()
+    output
+        .split(|&b| b == b'\n')
+        .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
+        .filter(|line| !line.is_empty())
+        .map(|line| String::from_utf8_lossy(line).into_owned())
+        .collect()
 }
 
 #[cfg(test)]
