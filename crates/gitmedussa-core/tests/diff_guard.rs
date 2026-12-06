@@ -272,6 +272,7 @@ fn runs_that_can_start_a_filter_or_textconv_program_are_refused() {
     for args in [
         vec!["hash-object", "file.txt"],
         vec!["hash-object", "--stdin"],
+        vec!["hash-object", "file.txt", "--", "--no-filters"],
         vec!["grep", "word"],
         vec!["cat-file", "--filters", "HEAD:a.txt"],
         vec!["cat-file", "--textconv", "HEAD:a.txt"],
@@ -285,8 +286,9 @@ fn runs_that_can_start_a_filter_or_textconv_program_are_refused() {
         assert!(matches!(err, Error::GitIo { .. }), "{args:?}: {err:?}");
         assert!(!f.marker.exists(), "{args:?} was started");
     }
-    // The object reader's runs, and a path after `--`, still start.
+    // The object reader's runs, and `hash-object --no-filters`, still start.
     for args in [
+        vec!["hash-object", "--no-filters", "file.txt"],
         vec!["cat-file", "--batch"],
         vec!["cat-file", "--batch-check"],
         vec!["cat-file", "-p", "HEAD:a.txt"],

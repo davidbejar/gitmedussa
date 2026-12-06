@@ -38,7 +38,7 @@ fn blobs(label: &str) -> Blobs {
         let out = git
             .command()
             .current_dir(&path)
-            .args(["hash-object", "-w", name])
+            .args(["hash-object", "-w", "--no-filters", name])
             .run()
             .unwrap();
         ObjectId::from_hex(String::from_utf8(out).unwrap().trim()).unwrap()
@@ -395,7 +395,7 @@ fn load_anyway_is_refused_past_the_forced_line_bound() {
         let out = git
             .command()
             .current_dir(&b.path)
-            .args(["hash-object", "-w", name])
+            .args(["hash-object", "-w", "--no-filters", name])
             .run()
             .unwrap();
         ObjectId::from_hex(String::from_utf8(out).unwrap().trim()).unwrap()

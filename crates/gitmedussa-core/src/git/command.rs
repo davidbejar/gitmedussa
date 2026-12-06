@@ -184,10 +184,11 @@ const PATCH_SUBCOMMANDS: &[&str] = &[
 /// [`WorkTreeSubcommand`](crate::WorkTreeSubcommand).
 pub(crate) const WORK_TREE_SUBCOMMANDS: &[&str] = &["status", "ls-files"];
 
-/// Subcommands that can start a program the repository names and that gitMedussa never needs:
-/// `hash-object` runs the clean filter of the files it hashes; `grep` runs textconv with
-/// `--textconv` and a pager program with `-O`. Refused whatever their options. `cat-file` is
-/// allowed (the object reader uses `--batch`) without `--filters` or `--textconv`.
+/// Subcommands that can start a program the repository names and that the product never needs:
+/// `hash-object` runs the clean filter of the files it hashes, unless given `--no-filters` (which
+/// test fixtures use); `grep` runs textconv with `--textconv` and a pager program with `-O`, and
+/// is refused whatever its options. `cat-file` is allowed (the object reader uses `--batch`)
+/// without `--filters` or `--textconv`.
 const PROGRAM_SUBCOMMANDS: &[&str] = &["hash-object", "grep"];
 
 /// Git's global options that take their value as the next argument (the others take it attached
@@ -404,23 +405,29 @@ impl GitCommand {
         Ok(())
     }
 
-    /// Refuses `hash-object` and `grep`, and `cat-file` with an option that runs filters or
-    /// textconv on the blobs it prints. See [`PROGRAM_SUBCOMMANDS`].
+    /// Refuses `grep`, `hash-object` without `--no-filters`, and `cat-file` with an option that
+    /// runs filters or textconv on the blobs it prints. See [`PROGRAM_SUBCOMMANDS`].
     fn check_program_safety(&self, at: usize, name: &str) -> Result<()> {
         let refuse = |detail: String| Error::GitIo {
             command: self.label(),
             detail,
         };
+        let own = || {
+            self.args[at + 1..]
+                .iter()
+                .map(|a| a.to_string_lossy())
+                .take_while(|a| a != "--")
+        };
+        if name == "hash-object" && own().any(|a| a == "--no-filters") {
+            return Ok(());
+        }
         if name != "cat-file" {
             return Err(refuse(format!(
                 "gitMedussa never runs `{name}`, which can start a filter, textconv or pager \
                  program named by the repository"
             )));
         }
-        for arg in self.args[at + 1..].iter().map(|a| a.to_string_lossy()) {
-            if arg == "--" {
-                break;
-            }
+        for arg in own() {
             if runs_cat_file_programs(&arg) {
                 return Err(refuse(format!(
                     "the option `{arg}` would start a filter or textconv program named by the \
@@ -623,7 +630,7 @@ mod tests {
         let git = crate::Git::start(None).expect("tests need git on PATH");
         let mut stream = git
             .command()
-            .args(["hash-object", "--stdin"])
+            .args(["hash-object", "--no-filters", "--stdin"])
             .piped_stdin()
             .stream()
             .unwrap();

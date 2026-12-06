@@ -219,8 +219,8 @@ the file it reads itself, with Git's line-ending and `ident` conversion ported f
 
 **Other runs that could start a filter.** `git diff` has no builder any more (with fewer than two
 revisions, or `--no-index`, it reads files through their clean filter), and is refused like the
-other patch subcommands without one. `hash-object` and `grep` are refused, and so is `cat-file`
-with `--filters` or `--textconv`.
+other patch subcommands without one. `grep` is refused, and so are `hash-object` without
+`--no-filters` and `cat-file` with `--filters` or `--textconv`.
 
 **Which work tree is read.** Only one whose own `.git` is this repository's git dir (the folder,
 or a "gitdir:" file), and only when the opened folder is inside it. A `core.worktree` naming a
