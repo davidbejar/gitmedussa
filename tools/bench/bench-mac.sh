@@ -15,6 +15,10 @@
 #   --dataset-dir DIR  Where the synthetic-100k dataset is kept (default: a cache folder outside the
 #                      repository, `tools/bench/prepare-dataset.sh --print-default-dir`). It is made
 #                      once (about 11 s, 45 MB) and reused while its head is the known one.
+#   --dataset NAME     The dataset the repository runs use: synthetic-100k (default, the gated one) or
+#                      synthetic-100k-refs (the same history with 500 branches, 500 tags, two remotes
+#                      and 5 stashes; its figures are recorded, never gated, and the diff run is left
+#                      out). Use another --label for it, for example iteration-3-refs.
 #   --no-dataset       Do not prepare the datasets (the runs use none; the diff run needs the diff dataset
 #                      and is left out too).
 #   --prepare-dataset-only
@@ -54,7 +58,7 @@ EXIT_WAIT_LIMIT=11
 EXIT_PRIVACY=12
 
 LABEL=""; ATTEMPT=1; QUICK=0; WAIT=0; WAIT_LIMIT_MIN=60; FORCE=0; NO_INDEX=0
-NO_DATASET=0; PREPARE_ONLY=0; DATASET_DIR=""
+NO_DATASET=0; PREPARE_ONLY=0; DATASET_DIR=""; DATASET_CHOICE=synthetic-100k
 OUT_ROOT="$REPO/docs/benchmarks"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -67,6 +71,7 @@ while [ $# -gt 0 ]; do
     --out-root) [ $# -ge 2 ] || { echo "--out-root needs a value" >&2; exit 2; }; OUT_ROOT="$2"; shift ;;
     --no-index) NO_INDEX=1 ;;
     --dataset-dir) [ $# -ge 2 ] || { echo "--dataset-dir needs a value" >&2; exit 2; }; DATASET_DIR="$2"; shift ;;
+    --dataset) [ $# -ge 2 ] || { echo "--dataset needs a value" >&2; exit 2; }; DATASET_CHOICE="$2"; shift ;;
     --no-dataset) NO_DATASET=1 ;;
     --prepare-dataset-only) PREPARE_ONLY=1 ;;
     -h|--help) sed -n '2,50p' "$0"; exit 0 ;;
@@ -74,6 +79,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+case "$DATASET_CHOICE" in synthetic-100k|synthetic-100k-refs) ;; *) echo "--dataset must be synthetic-100k or synthetic-100k-refs" >&2; exit 2 ;; esac
 [ -n "$LABEL" ] || { echo "--label is required (for example --label iteration-0)" >&2; exit 2; }
 case "$LABEL" in *[!A-Za-z0-9._-]*|"") echo "--label may only hold letters, digits, . _ -" >&2; exit 2 ;; esac
 case "$ATTEMPT" in 1|2|3) ;; *) echo "--attempt must be 1, 2 or 3 (three attempts at most per iteration)" >&2; exit 2 ;; esac
@@ -104,19 +110,21 @@ PY=/usr/bin/python3
 # in a cache folder outside the repository. prepare-dataset.sh builds the generator, generates into a
 # fresh folder, checks the head and the commit-graph file, and reuses a good one.
 # ------------------------------------------------------------------------------------------
-DATASET_NAME=synthetic-100k
+DATASET_NAME=$DATASET_CHOICE
+DATASET_FLAGS=()
+[ "$DATASET_NAME" = synthetic-100k-refs ] && DATASET_FLAGS=(--refs-fixtures)
 DATASET_ARGS=""
 DS_COMMITS=""; DS_HEAD=""; DS_GRAPH=""
 prepare_dataset() {
   local out want
   # The product gets the folder as a plain word in its argument list, and the plan is split on |:
   # refuse a folder that would break that before a dataset is made in it.
-  want=${DATASET_DIR:-$("$HERE/prepare-dataset.sh" --print-default-dir)}
+  want=${DATASET_DIR:-$("$HERE/prepare-dataset.sh" ${DATASET_FLAGS[@]+"${DATASET_FLAGS[@]}"} --print-default-dir)}
   case "$want" in *[[:space:]\|]*) die "the dataset folder must not hold spaces or |: $want (use --dataset-dir)" ;; esac
   if [ -n "$DATASET_DIR" ]; then
-    out=$("$HERE/prepare-dataset.sh" --dir "$DATASET_DIR" --name "$DATASET_NAME")
+    out=$("$HERE/prepare-dataset.sh" ${DATASET_FLAGS[@]+"${DATASET_FLAGS[@]}"} --dir "$DATASET_DIR" --name "$DATASET_NAME")
   else
-    out=$("$HERE/prepare-dataset.sh" --name "$DATASET_NAME")
+    out=$("$HERE/prepare-dataset.sh" ${DATASET_FLAGS[@]+"${DATASET_FLAGS[@]}"} --name "$DATASET_NAME")
   fi || die "the dataset could not be prepared (see above)"
   ds_get() { printf '%s\n' "$out" | sed -n "s/^$1=//p" | head -1; }
   DATASET_DIR=$(ds_get dataset_dir); DS_COMMITS=$(ds_get dataset_commits)
@@ -133,6 +141,8 @@ DIFF_ARGS=""; HAVE_DIFF=0
 DD_DIR=""; DD_COMMITS=""; DD_HEAD=""
 prepare_diff_dataset() {
   local out want
+  # The refs run is recorded apart and measures the same things on another dataset: no diff run.
+  [ "$DATASET_NAME" = synthetic-100k ] || return 0
   if [ -n "$DATASET_DIR" ]; then want="$DATASET_DIR-diff"; else want=$("$HERE/prepare-dataset.sh" --diff-fixtures --print-default-dir); fi
   case "$want" in *[[:space:]\|]*) die "the diff dataset folder must not hold spaces or |: $want (use --dataset-dir)" ;; esac
   # The diff run is recorded, never gated: a failure here must not stop the gate runs. Warn, skip the

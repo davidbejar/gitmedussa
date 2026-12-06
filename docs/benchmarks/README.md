@@ -126,6 +126,46 @@ otherwise it ends with `no-fixtures` (exit code 6).
 - The run adds about 30 s to an official pass (two trial launches took 30 s each, on a loaded machine; 20 s of
   it are the rests before the memory readings), and about 15 s the first time, to make the diff dataset.
 
+## The refs dataset (recorded, not gated)
+
+By the maintainer's decision of 2026-12-06 the three speed gates keep running on the unchanged
+`synthetic-100k` data. A second dataset, `synthetic-100k-refs`, holds a refs-heavy repository, and the
+same measurements are recorded on it without gating: in `summary.json` and `summary.md` the three gates
+show the status `RECORDED` with their figures and the reason "recorded, not gated", and the verdict is
+`RECORDED, NOT GATED`. Its figures are grouped under the dataset name (`first-rows@synthetic-100k-refs`)
+and are compared only with other results on the same dataset.
+
+**What it holds.** The same 100,000 commits and the same head as `synthetic-100k`
+(`8542cb6c07617ff2992d57d6dcbdb2ea58f98612`: `main` does not move, no commit is added to any branch),
+plus, added by `tools/bench/add-refs.py` after the generator has run:
+
+- 500 local branches (the generator's 400 plus 100), most in folders, some two deep
+  (`feature/sidebar/gm-23456-graph`), `release/N.M`, and a few without a folder (`main`, `develop`, ...);
+- the remote `origin` (URL on `example.invalid`, never contacted) with 500 remote-tracking branches: 400
+  are the upstream of the local branch of the same name (`branch.<name>.remote` and `.merge` are set),
+  at varied distances (equal, ahead only, behind only, both, some hundreds to thousands of commits apart),
+  and 100 have no local branch; a second remote, `forks/team-blue`, holds 6 branches;
+- 500 tags, a mix of annotated and lightweight: version-like names (`v1.0.0` up, with `-rc.N`
+  pre-releases) and a few others (`baseline`, `nightly-2025-03-01`, ...);
+- 5 stashes, one with untracked files saved in it and one whose base commit is on no branch;
+- a clean working tree and index.
+
+It is deterministic (fixed dates and choices, synthetic identities on `example.invalid`). The generator
+`crates/gitmedussa-testrepo` is not changed: `add-refs.py` replaces the remote and tag refs of the plain
+dataset (the local branches already hold every commit) and adds the rest. `add-refs.py` refuses any folder that is not a fresh plain data set (the expected head, the generator's synthetic identity on the root commit, no remote, no foreign tag or ref), before it writes anything; `--expect-head SHA` names another head for small test data sets. `add-refs.py DIR --verify`
+checks the counts, the remotes, the stashes and the clean tree; `prepare-dataset.sh` runs it before it
+keeps the dataset and whenever it reuses one.
+
+**How to prepare it, and run on it.**
+
+```sh
+tools/bench/prepare-dataset.sh --refs-fixtures                         # folder: .../bench/synthetic-100k-refs
+tools/bench/bench-mac.sh --label iteration-3-refs --attempt 1 --dataset synthetic-100k-refs
+```
+
+On this dataset the run has the same launches as on the plain one, except that the diff run is left
+out. Use a label of its own so that the result is not mistaken for a gated attempt.
+
 ## Three attempts
 
 If a gate is missed, the iteration is retried. Each attempt is its own results folder
@@ -234,7 +274,8 @@ tools/bench/bench-mac.sh --quick --label validation --out-root /some/scratch/fol
 After the `scroll` launch the script runs one `diff` launch on the diff dataset (see "The diff
 measurements"), recorded and not gated.
 
-Options for the dataset: `--dataset-dir DIR` (where it is kept; the diff dataset is `DIR-diff`),
+Options for the dataset: `--dataset NAME` (`synthetic-100k`, the default, or `synthetic-100k-refs`: see
+"The refs dataset"), `--dataset-dir DIR` (where it is kept; the diff dataset is `DIR-diff`),
 `--no-dataset` (the runs use none, the diff run is left out), and `--prepare-dataset-only` (make the
 datasets, then stop: nothing is measured). Without
 `--dataset-dir` it lives in `~/Library/Caches/gitmedussa/bench/synthetic-100k`, outside the

@@ -22,7 +22,7 @@ n=3
 [ "$1" = "--commits" ] && n=$2
 [ -n "$FAKE_EXTRA" ] && n=$((n + FAKE_EXTRA))
 mkdir -p "$dir" && git init -q "$dir" || exit 1
-export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 i=1
 while [ $i -le $n ]; do
   export GIT_AUTHOR_DATE="2026-01-01T00:00:0$i+0000" GIT_COMMITTER_DATE="2026-01-01T00:00:0$i+0000"
@@ -199,6 +199,89 @@ class PrepareDataset(unittest.TestCase):
         self.assertIn("ce40372fb268ab1410f8afe2cd4542285325c1af", proc.stderr)
         self.assertNotIn("8542cb6c07617ff2992d57d6dcbdb2ea58f98612", proc.stderr)
         self.assertEqual(self.calls()[0].split()[1:], ["--diff-fixtures"])
+
+    # ---- The refs dataset: the same history plus 500 branches, 500 tags, remotes and stashes ---
+
+    def refs_names(self, path, pattern):
+        out = subprocess.check_output(["git", "-C", path, "for-each-ref", "--format=%(refname)", pattern],
+                                      universal_newlines=True)
+        return out.split()
+
+    def test_the_refs_dataset_has_its_own_name_and_folder(self):
+        proc = subprocess.run(["/bin/bash", SCRIPT, "--refs-fixtures", "--print-default-dir"], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, universal_newlines=True, env=dict(os.environ, XDG_CACHE_HOME=self.root))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), os.path.join(self.root, "gitmedussa", "bench", "synthetic-100k-refs"))
+
+    def test_the_refs_dataset_is_the_plain_history_made_by_the_generator_with_no_extra_option(self):
+        proc, out = self.run_script("--refs-fixtures")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(out["dataset_name"], "synthetic-100k-refs")
+        self.assertEqual(self.calls()[0].split()[1:], ["--commits", "5"])
+        self.assertEqual(len(self.refs_names(self.dir, "refs/heads")), 500)
+        self.assertEqual(len(self.refs_names(self.dir, "refs/remotes/origin")), 500)
+        self.assertEqual(len(self.refs_names(self.dir, "refs/tags")), 500)
+        self.assertEqual(out["dataset_commits"], "5")
+        self.assertEqual(out["dataset_head"], self.head_of(self.dir))
+        self.assertEqual(out["dataset_commit_graph"], "true")
+        self.assertEqual(out["dataset_refs"], "true")
+        self.assertEqual(os.listdir(os.path.dirname(self.dir)), [os.path.basename(self.dir)])
+
+    def test_the_plain_dataset_reports_no_refs_and_is_never_given_any(self):
+        _, out = self.run_script()
+        self.assertEqual(out["dataset_refs"], "false")
+        self.assertEqual(self.refs_names(self.dir, "refs/tags"), [])
+
+    def test_the_refs_dataset_cannot_be_the_diff_dataset_too(self):
+        proc, _ = self.run_script("--refs-fixtures", "--diff-fixtures")
+        self.assertEqual(proc.returncode, 2)
+
+    def test_the_default_refs_dataset_has_the_plain_head_because_main_does_not_move(self):
+        full = dict(os.environ, FAKE_LOG=self.log)
+        proc = subprocess.run(
+            ["/bin/bash", SCRIPT, "--dir", self.dir, "--generator", self.fake, "--refs-fixtures"],
+            env=full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("8542cb6c07617ff2992d57d6dcbdb2ea58f98612", proc.stderr)
+        self.assertEqual(os.listdir(os.path.dirname(self.dir)), [])
+
+    def test_a_reused_refs_dataset_with_a_missing_tag_is_refused_and_left_alone(self):
+        _, first = self.run_script("--refs-fixtures")
+        tag = self.refs_names(self.dir, "refs/tags")[0]
+        subprocess.check_call(["git", "-C", self.dir, "update-ref", "-d", tag])
+        proc, _ = self.run_script("--refs-fixtures", "--expect-head", first["dataset_head"])
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("refs", proc.stderr)
+        self.assertIn("emove", proc.stderr)
+        self.assertEqual(len(self.refs_names(self.dir, "refs/tags")), 499)
+
+    def test_a_good_refs_dataset_is_reused_without_calling_the_generator_again(self):
+        _, first = self.run_script("--refs-fixtures")
+        proc, out = self.run_script("--refs-fixtures", "--expect-head", first["dataset_head"])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(out["dataset_reused"], "true")
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_a_refs_tool_that_fails_leaves_nothing_behind(self):
+        failing = os.path.join(self.root, "failing-tool.sh")
+        with open(failing, "w") as f:
+            f.write("#!/bin/bash\necho boom >&2\nexit 1\n")
+        os.chmod(failing, 0o755)
+        proc, _ = self.run_script("--refs-fixtures", "--refs-tool", failing)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertFalse(os.path.exists(self.dir))
+        self.assertEqual(os.listdir(os.path.dirname(self.dir)), [])
+
+    def test_bench_mac_accepts_only_the_two_known_datasets_by_name(self):
+        bench = os.path.join(HERE, "bench-mac.sh")
+        bad = subprocess.run(["/bin/bash", bench, "--label", "x", "--dataset", "synthetic-1m"], stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, universal_newlines=True)
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn("--dataset must be", bad.stderr)
+        for name in ("synthetic-100k", "synthetic-100k-refs"):
+            text = open(bench).read()
+            self.assertIn(name, text)
 
 
 if __name__ == "__main__":

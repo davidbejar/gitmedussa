@@ -1396,5 +1396,74 @@ class RealQuickRun(unittest.TestCase):
             self.assertEqual(summary["discarded"], [])
 
 
+REFS_DATASET = "synthetic-100k-refs"
+
+
+class RefsDataset(unittest.TestCase):
+    """The refs data set is measured like the plain one, and its figures are recorded, never gated
+    (the maintainer's decision of 2026-12-06)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def folder(self, name, **kw):
+        extra = {"dataset": {"name": name, "commits": DATASET_COMMITS, "head": "8542cb6c", "commit_graph": True}}
+        return make_folder(self.root, dataset=name, machine_extra=extra, **kw)
+
+    def over_every_limit(self, name):
+        # First rows 500 ms, idle 150 MB, growth 50 %: the plain dataset fails all three gates.
+        return self.folder(
+            name, startup_scenario="first-rows", startups=[(490.0, 500.0)] * 10,
+            idles=[(150e6, 160e6)] * 3, growth=(100e6, 150e6),
+            planned={"first-rows": 10, "idle": 3, "scroll": 1},
+        )
+
+    def test_the_plain_dataset_still_fails_a_gate_over_its_limit(self):
+        s = summarise(self.over_every_limit(DATASET), self.root)
+        self.assertEqual(s["verdict"], "FAIL")
+        self.assertEqual(gate(s, "idle_memory")["status"], "FAIL")
+
+    def test_the_gates_are_recorded_not_gated_on_the_refs_dataset(self):
+        s = summarise(self.over_every_limit(REFS_DATASET), self.root)
+        for gate_id in ("first_rows", "idle_memory", "memory_growth"):
+            g = gate(s, gate_id)
+            self.assertEqual(g["status"], "RECORDED", gate_id)
+            self.assertIn("recorded, not gated", g["reason"])
+            self.assertIn("synthetic-100k", g["reason"])
+            self.assertTrue(g["value"], gate_id)
+        self.assertEqual(s["verdict"], "RECORDED, NOT GATED")
+
+    def test_the_refs_figures_are_recorded_under_the_dataset_name(self):
+        s = summarise(self.over_every_limit(REFS_DATASET), self.root)
+        self.assertIn("first-rows@" + REFS_DATASET, s["figures"])
+        self.assertEqual(s["dataset"]["name"], REFS_DATASET)
+
+    def test_a_run_without_any_dataset_keeps_its_not_measured_gates(self):
+        s = summarise(make_folder(self.root, dataset=None), self.root)
+        self.assertEqual(gate(s, "idle_memory")["status"], NOT_YET)
+        self.assertEqual(s["verdict"], "NOTHING GATED YET")
+
+    def test_the_markdown_says_the_figures_are_recorded_not_gated(self):
+        folder = self.over_every_limit(REFS_DATASET)
+        s = analyze.analyze_folder(folder, self.root, write=False)
+        text = analyze.render_markdown(s)
+        self.assertIn("RECORDED, NOT GATED", text)
+        self.assertIn("recorded, not gated", text)
+
+    def test_the_refs_result_is_compared_only_with_refs_figures(self):
+        plain = self.folder(DATASET, startup_scenario="first-rows", startups=[(90.0, 100.0)] * 10,
+                            idles=[(60e6, 70e6)] * 3, stamp="20261203T100000Z")
+        analyze.analyze_folder(plain, self.root)
+        refs = self.folder(REFS_DATASET, startup_scenario="first-rows", startups=[(90.0, 100.0)] * 10,
+                           idles=[(60e6, 70e6)] * 3, stamp="20261204T100000Z")
+        s = analyze.analyze_folder(refs, self.root, write=False)
+        names = [r["name"] for r in (s["comparison"] or {"figures": []})["figures"]]
+        self.assertFalse(any("@" + DATASET + " " in n or n.endswith("@" + DATASET) for n in names), names)
+
+
 if __name__ == "__main__":
     unittest.main()
