@@ -8,8 +8,10 @@ use std::cmp::Ordering;
 /// equal apart from case are ordered by their bytes (upper case first), so two different names
 /// never compare equal and the sort is stable whatever order the refs arrive in.
 pub fn cmp_names(a: &str, b: &str) -> Ordering {
-    let _ = (a, b);
-    Ordering::Equal
+    a.chars()
+        .flat_map(char::to_lowercase)
+        .cmp(b.chars().flat_map(char::to_lowercase))
+        .then_with(|| a.cmp(b))
 }
 
 #[cfg(test)]

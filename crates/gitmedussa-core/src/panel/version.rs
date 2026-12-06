@@ -1,13 +1,185 @@
 //! The order of tags: by version number, highest first.
+//!
+//! A tag name is a *version* when it is an optional `v` or `V` and then a digit. The version is
+//! read in three parts, with no dependency:
+//!
+//! - **The number.** Runs of digits separated by `.`, or by `-` when a digit follows the dash.
+//!   So `v1.4.0`, `1.4`, `2024.05.01` and the date `2024-05-01` are all numbers, and `v1.0-2`
+//!   is `1.0.2`. Digit runs are compared by length and then by bytes after dropping leading
+//!   zeros, so no number overflows (`v99999999999999999999` is fine). Missing parts count as
+//!   zero: `1.4` and `1.4.0` have the same precedence.
+//! - **The pre-release.** What follows the number, up to a `+`: `-rc.1`, `-beta2`, `rc1`. It is
+//!   cut into parts at `.`, `-` and `_` and between letters and digits, so `rc10` is above `rc2`.
+//!   Number parts compare as numbers and are lower than word parts; words compare ignoring case;
+//!   when one list is the start of the other, the shorter one is lower. A release (no
+//!   pre-release) is above all its pre-releases.
+//! - **Build metadata** (from a `+`) is ignored.
+//!
+//! Versions come first, highest first. Names that are not versions (`latest`, `release-1.0`)
+//! come after them, by [`cmp_names`](super::cmp_names). Two names with the same precedence
+//! (`v1.4` and `1.4.0`) are ordered by name, so the order is total.
 
 use std::cmp::Ordering;
 
+use super::collate::cmp_names;
+
+/// One part of a pre-release.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part<'a> {
+    /// Digits, leading zeros dropped.
+    Number(&'a str),
+    /// A run of other characters.
+    Word(&'a str),
+}
+
+/// A tag name read as a version.
+struct Version<'a> {
+    /// The digit runs of the number, leading zeros dropped.
+    number: Vec<&'a str>,
+    pre: Vec<Part<'a>>,
+}
+
+/// Compares two digit runs that have no leading zeros.
+fn cmp_digits(a: &str, b: &str) -> Ordering {
+    a.len().cmp(&b.len()).then_with(|| a.cmp(b))
+}
+
+fn strip_zeros(digits: &str) -> &str {
+    digits.trim_start_matches('0')
+}
+
+impl<'a> Version<'a> {
+    fn parse(name: &'a str) -> Option<Version<'a>> {
+        let bytes = name.as_bytes();
+        let mut at = usize::from(matches!(bytes.first(), Some(b'v' | b'V')));
+        if !bytes.get(at).is_some_and(u8::is_ascii_digit) {
+            return None;
+        }
+        let mut number = Vec::new();
+        loop {
+            let start = at;
+            while bytes.get(at).is_some_and(u8::is_ascii_digit) {
+                at += 1;
+            }
+            number.push(strip_zeros(&name[start..at]));
+            let more = matches!(bytes.get(at), Some(b'.' | b'-'))
+                && bytes.get(at + 1).is_some_and(u8::is_ascii_digit);
+            if !more {
+                break;
+            }
+            at += 1;
+        }
+        let rest = &name[at..];
+        let rest = rest.split('+').next().unwrap_or_default();
+        Some(Version {
+            number,
+            pre: pre_release_parts(rest),
+        })
+    }
+
+    /// The precedence: `Greater` is the higher version.
+    fn precedence(&self, other: &Version<'_>) -> Ordering {
+        let len = self.number.len().max(other.number.len());
+        for i in 0..len {
+            let a = self.number.get(i).copied().unwrap_or("");
+            let b = other.number.get(i).copied().unwrap_or("");
+            match cmp_digits(a, b) {
+                Ordering::Equal => {}
+                different => return different,
+            }
+        }
+        match (self.pre.is_empty(), other.pre.is_empty()) {
+            (true, true) => Ordering::Equal,
+            (true, false) => Ordering::Greater,
+            (false, true) => Ordering::Less,
+            (false, false) => cmp_parts(&self.pre, &other.pre),
+        }
+    }
+}
+
+/// Cuts a pre-release into number and word parts.
+fn pre_release_parts(text: &str) -> Vec<Part<'_>> {
+    let is_separator = |c: char| matches!(c, '.' | '-' | '_');
+    let mut parts = Vec::new();
+    let mut chars = text.char_indices().peekable();
+    while let Some(&(start, first)) = chars.peek() {
+        if is_separator(first) {
+            chars.next();
+            continue;
+        }
+        let digits = first.is_ascii_digit();
+        let mut end = text.len();
+        while let Some(&(at, c)) = chars.peek() {
+            if is_separator(c) || c.is_ascii_digit() != digits {
+                end = at;
+                break;
+            }
+            chars.next();
+        }
+        let piece = &text[start..end];
+        parts.push(if digits {
+            Part::Number(strip_zeros(piece))
+        } else {
+            Part::Word(piece)
+        });
+    }
+    parts
+}
+
+fn cmp_parts(a: &[Part<'_>], b: &[Part<'_>]) -> Ordering {
+    for (x, y) in a.iter().zip(b) {
+        let order = match (x, y) {
+            (Part::Number(x), Part::Number(y)) => cmp_digits(x, y),
+            (Part::Number(_), Part::Word(_)) => Ordering::Less,
+            (Part::Word(_), Part::Number(_)) => Ordering::Greater,
+            (Part::Word(x), Part::Word(y)) => x
+                .chars()
+                .flat_map(char::to_lowercase)
+                .cmp(y.chars().flat_map(char::to_lowercase)),
+        };
+        if order != Ordering::Equal {
+            return order;
+        }
+    }
+    a.len().cmp(&b.len())
+}
+
 /// The display order of two tag names: `Less` means `a` is listed before `b`.
 ///
-/// See the module notes for the rules; names that are not versions come after all versions.
+/// See the module notes for the rules. It parses both names on every call; a caller that sorts
+/// many tags should use [`sort_tags_by_name`], which parses each name once.
 pub fn tag_order(a: &str, b: &str) -> Ordering {
-    let _ = (a, b);
-    Ordering::Equal
+    order_parsed(a, Version::parse(a).as_ref(), b, Version::parse(b).as_ref())
+}
+
+fn order_parsed(a: &str, va: Option<&Version<'_>>, b: &str, vb: Option<&Version<'_>>) -> Ordering {
+    match (va, vb) {
+        (Some(x), Some(y)) => y.precedence(x).then_with(|| cmp_names(a, b)),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => cmp_names(a, b),
+    }
+}
+
+/// Sorts `items` in the tag display order of the name `name_of` gives for each, parsing every
+/// name once.
+pub(crate) fn sort_tags_by_name<T>(items: &mut Vec<T>, name_of: impl Fn(&T) -> &str) {
+    let mut keyed: Vec<(Option<Version<'_>>, usize)> = items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| (Version::parse(name_of(item)), i))
+        .collect();
+    keyed.sort_by(|(va, a), (vb, b)| {
+        order_parsed(
+            name_of(&items[*a]),
+            va.as_ref(),
+            name_of(&items[*b]),
+            vb.as_ref(),
+        )
+    });
+    let order: Vec<usize> = keyed.into_iter().map(|(_, i)| i).collect();
+    let mut slots: Vec<Option<T>> = items.drain(..).map(Some).collect();
+    items.extend(order.into_iter().filter_map(|i| slots[i].take()));
 }
 
 #[cfg(test)]
