@@ -10,7 +10,15 @@
 //!   reflog is the list of stashes, and dropping an older stash changes only that file.
 //! - Files Git writes for itself (`ORIG_HEAD`, `FETCH_HEAD`, `COMMIT_EDITMSG`, `gc.pid`, hooks,
 //!   the rerere cache, Git LFS objects, temporary stash indexes, split-index shared files whose
-//!   `index` is always rewritten with them).
+//!   `index` is always rewritten with them), and temporary files renamed onto a file that is
+//!   reported (`packed-refs.new`, `info/refs_*`, `sharedindex_*`) or that live only during an
+//!   operation whose markers are reported (`rebased-patches`).
+//!
+//! `config` stays a rescan, although Git rewrites it on every `branch -m` and `branch -D` (it
+//! moves or drops the branch's section). The configuration decides more than refs: the remotes
+//! the left panel lists, `core.worktree`, the filters and line endings the status and diffs use,
+//! sparse checkout, and `core.bare`. Telling a branch section apart from those would need the
+//! file read and compared, which is the reload's work.
 //! - For a linked worktree, the main checkout's own index and operation markers, and every other
 //!   worktree's files except their `HEAD` and refs.
 //!
@@ -185,13 +193,19 @@ const NOISE_FILES: &[&str] = &[
     "gc.pid",
     "gc.log",
     "fsmonitor--daemon.ipc",
+    // Written by `pack-refs` (and `gc`), then renamed onto `packed-refs`, which is reported.
+    "packed-refs.new",
+    // The patches `rebase --apply` replays; the operation shows in `rebase-apply/`.
+    "rebased-patches",
 ];
 
 /// Folders Git keeps for its own use, at the top of a git dir.
 const NOISE_DIRS: &[&str] = &["objects", "hooks", "lfs", "rr-cache", "fsmonitor--daemon"];
 
 /// Prefixes of files Git writes for its own use, at the top of a git dir.
-const NOISE_PREFIXES: &[&str] = &["index.stash.", "sharedindex.", "BISECT_"];
+/// `sharedindex_` is the temporary file a split index writes before renaming it to
+/// `sharedindex.<id>`; `index` is always rewritten with it.
+const NOISE_PREFIXES: &[&str] = &["index.stash.", "sharedindex.", "sharedindex_", "BISECT_"];
 
 /// The markers of an operation in progress (Git's `wt_status_get_state`).
 const OPERATION_FILES: &[&str] = &[
@@ -259,8 +273,9 @@ fn info_path<'a>(mut rest: impl Iterator<Item = &'a OsStr>, ours: bool) -> Chang
         Some("exclude" | "attributes") => Changes::WORK_FILES,
         Some("sparse-checkout") if ours => Changes::WORK_FILES,
         Some("sparse-checkout") => Changes::NONE,
-        // Written by `update-server-info` from the refs.
+        // Written by `update-server-info` from the refs, through a temporary `refs_*` file.
         Some("refs") => Changes::NONE,
+        Some(name) if name.starts_with("refs_") => Changes::NONE,
         Some(_) => Changes::RESCAN,
     }
 }
