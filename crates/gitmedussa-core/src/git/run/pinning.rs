@@ -140,7 +140,13 @@ fn next_sample<'a>(row: &Row<'a>, v: &Values<'a>) -> Option<Row<'a>> {
 }
 
 fn first_sample<'a>(v: &Values<'a>) -> Row<'a> {
-    Row::In(v.repo, Run::History { with_head: true })
+    Row::In(
+        v.repo,
+        Run::History {
+            with_head: true,
+            starts: &[],
+        },
+    )
 }
 
 /// The command line and stdin a row's run builds.
@@ -256,6 +262,13 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
     ];
     let with_head: Vec<&str> = log.iter().copied().chain(["HEAD", "--"]).collect();
     let without_head: Vec<&str> = log.iter().copied().chain(["--"]).collect();
+    // The starts come after `HEAD` and before `--`, as 40 hex digits each.
+    let with_starts: Vec<&str> = log
+        .iter()
+        .copied()
+        .chain(["HEAD", COMMIT, PARENT, "--"])
+        .collect();
+    let without_head_start: Vec<&str> = log.iter().copied().chain([PARENT, "--"]).collect();
     let refs = [
         "for-each-ref",
         "--format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(HEAD)",
@@ -308,13 +321,59 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
         "GIT_CONFIG_VALUE_0=false",
     ];
 
+    let two_starts = [commit, parent];
+    let one_start = [parent];
     let rows: Vec<(Row, Expected)> = vec![
         (
-            Row::In(&repo, Run::History { with_head: true }),
+            Row::In(
+                &repo,
+                Run::History {
+                    with_head: true,
+                    starts: &[],
+                },
+            ),
             expect(IN_WORK_TREE, &with_head, &["GIT_FLUSH=0"], cwd, Stdin::Null),
         ),
         (
-            Row::In(&repo, Run::History { with_head: false }),
+            Row::In(
+                &repo,
+                Run::History {
+                    with_head: true,
+                    starts: &two_starts,
+                },
+            ),
+            expect(
+                IN_WORK_TREE,
+                &with_starts,
+                &["GIT_FLUSH=0"],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(
+                &repo,
+                Run::History {
+                    with_head: false,
+                    starts: &one_start,
+                },
+            ),
+            expect(
+                IN_WORK_TREE,
+                &without_head_start,
+                &["GIT_FLUSH=0"],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(
+                &repo,
+                Run::History {
+                    with_head: false,
+                    starts: &[],
+                },
+            ),
             expect(
                 IN_WORK_TREE,
                 &without_head,
@@ -324,7 +383,13 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
             ),
         ),
         (
-            Row::In(&bare, Run::History { with_head: true }),
+            Row::In(
+                &bare,
+                Run::History {
+                    with_head: true,
+                    starts: &[],
+                },
+            ),
             expect(
                 BARE,
                 &with_head,

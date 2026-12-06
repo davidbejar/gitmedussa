@@ -193,7 +193,10 @@ fn load(job: &Job) -> Result<Option<RowIndex>, Error> {
         return Ok(None);
     }
     // The log first, so its start is not behind the refs thread's.
-    let log = repo.stream(Run::History { with_head: true })?;
+    let log = repo.stream(Run::History {
+        with_head: true,
+        starts: &[],
+    })?;
     std::thread::scope(|scope| {
         let refs = match std::thread::Builder::new()
             .name("gitmedussa-refs".into())
@@ -232,7 +235,10 @@ fn read_history(job: &Job, repo: &Repository, first: GitStream) -> Result<Option
     loop {
         let stream = match next.take() {
             Some(stream) => stream,
-            None => repo.stream(Run::History { with_head })?,
+            None => repo.stream(Run::History {
+                with_head,
+                starts: &[],
+            })?,
         };
         match read_log(job, stream, &mut progress) {
             LogEnd::Done => {

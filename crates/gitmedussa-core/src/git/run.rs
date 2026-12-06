@@ -92,8 +92,12 @@ use command::GitCommand;
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Run<'a> {
     /// The whole history, date-ordered, streamed (the commit loader). `with_head` adds `HEAD`
-    /// to the branches, remote-tracking branches and tags; Git refuses an unborn one.
-    History { with_head: bool },
+    /// to the branches, remote-tracking branches and tags; Git refuses an unborn one. `starts`
+    /// are more commits to walk from (the stash commits), as 40 hex digits each.
+    History {
+        with_head: bool,
+        starts: &'a [ObjectId],
+    },
     /// The branches, remote-tracking branches and tags with what they point at.
     Refs,
     /// The commit `HEAD` names.
@@ -273,7 +277,10 @@ impl Run<'_> {
     /// not fit in the environment.
     fn command(&self, repo: &Repository) -> Result<GitCommand> {
         Ok(match *self {
-            Run::History { with_head } => {
+            Run::History {
+                with_head,
+                starts: _,
+            } => {
                 let cmd = in_repository(repo)
                     .env("GIT_FLUSH", "0")
                     .arg("log")

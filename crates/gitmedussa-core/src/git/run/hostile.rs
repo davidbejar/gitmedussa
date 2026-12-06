@@ -315,7 +315,12 @@ fn no_typed_run_starts_a_program_or_writes_whatever_the_data() {
         .run()
     });
     for with_head in [true, false] {
-        let out = check(&armed, "history", || repo.run(Run::History { with_head }));
+        let out = check(&armed, "history", || {
+            repo.run(Run::History {
+                with_head,
+                starts: &[],
+            })
+        });
         assert!(!out.is_empty());
     }
     let refs = check(&armed, "refs", || repo.run(Run::Refs));
