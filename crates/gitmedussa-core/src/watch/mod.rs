@@ -188,7 +188,10 @@ pub enum CannotWatch {
     /// Reading the changes failed after the start (Windows: the folder was deleted, or another
     /// error); the code is the operating system's error number.
     ReadFailed(u32),
-    /// The watcher's own code failed (a panic caught at the operating system boundary).
+    /// The watcher's own code or the sink panicked, and the panic was caught at the operating
+    /// system boundary. Debug and test builds only: the release profile sets `panic = "abort"`,
+    /// so in the product a panic ends the application. The callback paths are written not to
+    /// panic on what the system hands them (see the platform modules).
     Internal,
 }
 
@@ -228,10 +231,12 @@ pub struct WatchRoots {
 
 /// Watches one repository until dropped. See the module documentation.
 ///
-/// Dropping it stops the watch and returns only once no callback is running; the sink is not
-/// called after drop returns. The sink runs on the watcher's queue (macOS) or thread (Windows),
-/// one call at a time. It must return quickly (send on a channel, set a flag) and must not drop
-/// the watcher of another repository whose sink could be dropping this one.
+/// Dropping it stops the watch; the sink is not called after drop returns. A sink call running on
+/// another thread is waited for. On macOS work already running on the queue may finish after
+/// drop returns, without calling the sink; on Windows drop joins the watcher's thread. The sink
+/// runs on the watcher's queue (macOS) or thread (Windows), one call at a time. It must return
+/// quickly (send on a channel, set a flag), must not panic (release builds abort on a panic),
+/// and must not drop the watcher of another repository whose sink could be dropping this one.
 pub struct Watcher {
     hub: Arc<Hub>,
     // Held for its `Drop`, which stops the watch (see each platform's `Drop`).
@@ -299,6 +304,12 @@ impl Watcher {
     #[cfg(test)]
     fn backend(&self) -> &platform::Backend {
         &self._backend
+    }
+
+    /// The shared state, without keeping it alive.
+    #[cfg(test)]
+    fn hub_weak(&self) -> std::sync::Weak<Hub> {
+        Arc::downgrade(&self.hub)
     }
 }
 

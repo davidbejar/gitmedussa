@@ -255,6 +255,20 @@ fn a_change_pending_at_drop_is_never_sent() {
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
+/// Every count on the shared state (the stream's, a pending timer's, a running callback's) is
+/// given back after drop, so nothing of the watcher outlives it for long.
+#[test]
+fn dropping_the_watcher_frees_what_it_shared() {
+    let repo = Repo::new("freed");
+    let watcher = Watcher::start(&repo.roots(), |_| {}).unwrap();
+    let before = watcher.events_heard();
+    watcher.backend().inject_change(&repo.real("a.txt"));
+    wait_for("the change to be heard", || watcher.events_heard() > before);
+    let hub = watcher.hub_weak();
+    drop(watcher);
+    wait_for("the shared state to be freed", || hub.upgrade().is_none());
+}
+
 #[test]
 fn the_watcher_can_be_dropped_from_inside_its_sink() {
     let repo = Repo::new("drop-inside");

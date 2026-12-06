@@ -9,15 +9,23 @@
 //!
 //! Lifetimes. What the callbacks use lives in [`Ctx`], in an `Arc`. The stream holds one count
 //! (FSEvents calls the context's retain at creation and its release when it frees the stream),
-//! [`Backend`] holds one, and every armed timer holds one. The queue is owned by [`Ctx`] and
-//! released when the last count goes; libdispatch also keeps a queue alive while it has work
-//! items pending or running ("the queue is retained by the system until the block has run to
-//! completion", `dispatch_async`).
+//! [`Backend`] holds one, every armed timer holds one, and each stream callback takes one for
+//! its own run, so nothing it uses depends on when FSEvents releases the context. The queue is
+//! owned by [`Ctx`] and released when the last count goes; libdispatch also keeps a queue alive
+//! while it has work items pending or running ("the queue is retained by the system until the
+//! block has run to completion", `dispatch_async`).
 //!
-//! Stopping (see [`Backend`]'s `Drop`): mark the hub stopped, stop and invalidate the stream,
-//! then run an empty work item synchronously on the queue. The queue is serial, so when that
-//! returns every callback or timer that started before has ended, and every one that starts
-//! after sees the stopped mark and does nothing. Only then is the sink released.
+//! Stopping (see [`Backend`]'s `Drop`): mark the hub stopped, stop and invalidate the stream, and
+//! queue its release on its own serial queue, so the stream is freed only after a callback of it
+//! that is running has returned. Then release the sink, which waits for a sink call running on
+//! the queue. Every callback or timer after that sees the stopped mark and calls nothing.
+//!
+//! Panics. Each `extern "C"` function catches a panic (`catch_unwind`) and reports the watch
+//! lost ([`CannotWatch::Internal`]). That holds in debug and test builds only: the release
+//! profile of the workspace sets `panic = "abort"`, so there a panic ends the application. The
+//! code on these paths is written not to panic on what the system hands it: paths are compared,
+//! never indexed; null pointers and counts are checked before slices are made; time arithmetic
+//! saturates or is checked. The sink is the owner's code and must not panic either.
 
 use std::ffi::{c_char, c_void, CStr, OsStr};
 use std::fs::File;
@@ -146,18 +154,12 @@ mod ffi {
     extern "C" {
         pub fn dispatch_queue_create(label: *const c_char, attr: *const c_void) -> DispatchQueue;
         pub fn dispatch_release(object: *mut c_void);
-        pub fn dispatch_sync_f(
-            queue: DispatchQueue,
-            context: *mut c_void,
-            work: extern "C" fn(*mut c_void),
-        );
         pub fn dispatch_after_f(
             when: u64,
             queue: DispatchQueue,
             context: *mut c_void,
             work: extern "C" fn(*mut c_void),
         );
-        #[cfg(test)]
         pub fn dispatch_async_f(
             queue: DispatchQueue,
             context: *mut c_void,
@@ -297,7 +299,8 @@ impl Ctx {
     }
 
     /// Runs `f` as this hub's callback; a panic is caught here, at the C boundary, and the watch
-    /// is reported lost.
+    /// is reported lost. Only in debug and test builds: release builds abort on a panic (see the
+    /// module notes).
     fn guarded(&self, f: impl FnOnce()) {
         let _scope = CallbackScope::enter(&self.hub);
         if catch_unwind(AssertUnwindSafe(f)).is_err() {
@@ -318,10 +321,13 @@ extern "C" fn on_events(
     if info.is_null() {
         return;
     }
-    // SAFETY: `info` is the `Arc<Ctx>` pointer given at creation, and FSEvents holds a count on
-    // it (context retain) until the stream is freed, which is after its last callback.
-    let ctx = unsafe { &*(info as *const Ctx) };
-    ctx.guarded(|| {
+    // SAFETY: `info` is the `Arc<Ctx>` pointer given at creation; FSEvents holds a count on it
+    // (context retain) while it calls back, so one more can be taken for this run.
+    let ctx = unsafe {
+        Arc::increment_strong_count(info as *const Ctx);
+        Arc::from_raw(info as *const Ctx)
+    };
+    run_guarded(ctx, |ctx| {
         let usable = count > 0 && !event_paths.is_null() && !flags.is_null();
         let (paths, flags): (&[*const c_char], &[u32]) = if usable {
             // SAFETY: without the UseCFTypes flag FSEvents passes `count` C string pointers and
@@ -346,6 +352,15 @@ extern "C" fn on_events(
     });
 }
 
+/// Runs `f` as the hub's callback (see [`Ctx::guarded`]) and drops the run's count inside the
+/// same catch, so even the last count, dropped here, never unwinds into C.
+fn run_guarded(ctx: Arc<Ctx>, f: impl FnOnce(&Ctx)) {
+    let _ = catch_unwind(AssertUnwindSafe(move || {
+        ctx.guarded(|| f(&ctx));
+        drop(ctx);
+    }));
+}
+
 /// The path of a NUL-terminated C string from FSEvents, or `None` for a null pointer.
 fn c_path<'a>(p: *const c_char) -> Option<&'a Path> {
     if p.is_null() {
@@ -365,7 +380,7 @@ extern "C" fn on_timer(raw: *mut c_void) {
     // SAFETY: `raw` carries the count `Ctx::arm` raised for this timer; it is taken back here
     // and dropped at the end.
     let ctx = unsafe { Arc::from_raw(raw as *const Ctx) };
-    ctx.guarded(|| {
+    run_guarded(ctx, |ctx| {
         if let Some(at) = ctx.hub.on_timer(Instant::now()) {
             ctx.arm(at);
         }
@@ -395,8 +410,14 @@ extern "C" fn ctx_release(info: *const c_void) {
     });
 }
 
-/// The empty work item that waits for the queue (see the module notes).
-extern "C" fn barrier(_: *mut c_void) {}
+/// Frees a stopped and invalidated stream, queued by [`Backend`]'s `Drop` behind any callback
+/// of it still running.
+extern "C" fn release_stream(stream: *mut c_void) {
+    if !stream.is_null() {
+        // SAFETY: the stream `Drop` stopped and invalidated, handed over once; its last use.
+        unsafe { ffi::FSEventStreamRelease(stream) }
+    }
+}
 
 /// A started FSEvents stream and its share of the context.
 pub(super) struct Backend {
@@ -498,7 +519,7 @@ impl Backend {
             // SAFETY: the box made below, handed over once.
             let injected = unsafe { Box::from_raw(raw as *mut Injected) };
             let Injected { ctx, events } = *injected;
-            ctx.guarded(|| {
+            run_guarded(ctx, |ctx| {
                 let n = events.len();
                 ctx.batch(events.iter().map(|(p, f)| (Some(p.as_path()), *f)), n);
             });
@@ -530,34 +551,32 @@ impl Backend {
 }
 
 impl Drop for Backend {
-    /// Ordering argument (no sink call after this returns):
-    /// 1. `stop` sets the stopped mark (sequentially consistent) before anything else.
-    /// 2. The stream is stopped and invalidated: FSEvents schedules no new callback.
-    /// 3. `dispatch_sync_f` runs an empty item on the serial queue and returns only after every
-    ///    item queued before it (callbacks, timers) has finished. Items that run later read the
-    ///    stopped mark (set in step 1, before they were dequeued) and return without calling
-    ///    the sink: `Hub::deliver` and `Hub::on_timer` check it.
-    /// 4. The sink is released; its captured state is dropped here, on the caller's thread.
+    /// No sink call after this returns:
+    /// 1. `stop` sets the stopped mark (sequentially consistent) before anything else; every
+    ///    callback or timer that reads it later calls nothing.
+    /// 2. The stream is stopped and invalidated: FSEvents schedules no new callback. Its release
+    ///    is queued on its own serial queue, so it runs after a callback of it that is running,
+    ///    and the stream is never freed under FSEvents' own call.
+    /// 3. The sink is released. That takes the sink lock, so it waits for a sink call running on
+    ///    the queue; after it no call can start (the sink is gone). Its captured state is dropped
+    ///    here, on the caller's thread.
     ///
-    /// Called from inside this watcher's own callback (the sink dropping the watcher), step 3
-    /// would wait for itself, so it is skipped: the sink is the callback still running, and the
-    /// stopped mark keeps every later item silent. The sink is then dropped with the last count.
+    /// From inside this watcher's own sink, step 3 would wait for itself, so it is skipped: the
+    /// sink is the call still running, the stopped mark keeps every later item silent, and the
+    /// sink is dropped with the last count. Work already running on the queue may finish after
+    /// this returns; it holds its own count and calls nothing.
     fn drop(&mut self) {
         // SAFETY: the backend's own count keeps the context alive until the end of this function.
         let ctx = unsafe { &*self.ctx };
         ctx.hub.stop();
-        let inside = in_callback_of(&ctx.hub);
-        // SAFETY: the stream was started in `start` and is stopped, invalidated and released
-        // exactly once, here. The barrier runs on the stream's own live queue.
+        // SAFETY: the stream was started in `start` and is stopped and invalidated here, once;
+        // its release is handed to the queue (alive: our count) exactly once.
         unsafe {
             ffi::FSEventStreamStop(self.stream.as_ptr());
             ffi::FSEventStreamInvalidate(self.stream.as_ptr());
-            if !inside {
-                ffi::dispatch_sync_f(ctx.queue.raw(), ptr::null_mut(), barrier);
-            }
-            ffi::FSEventStreamRelease(self.stream.as_ptr());
+            ffi::dispatch_async_f(ctx.queue.raw(), self.stream.as_ptr(), release_stream);
         }
-        if !inside {
+        if !in_callback_of(&ctx.hub) {
             ctx.hub.release_sink();
         }
         // SAFETY: gives back the count from `Arc::into_raw` in `start`; `ctx` is not used after.
