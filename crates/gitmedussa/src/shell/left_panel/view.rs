@@ -339,24 +339,32 @@ impl PanelView {
         }
     }
 
-    /// Called by the frame that draws the panel: does what has to wait for a drawn frame.
-    pub(super) fn after_draw_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Called by the frame that draws the panel: does what has to wait for a drawn frame. The work
+    /// is deferred, so it runs after the frame has been presented; it needs no window, so it is
+    /// deferred on the app (a deferral through the window can be skipped when the window is busy
+    /// being drawn).
+    pub(super) fn after_draw_work(&mut self, cx: &mut Context<Self>) {
         self.drawn_generation = self.generation;
         if let Some(graph) = self.refs_from.take() {
-            cx.defer_in(window, move |this, _, cx| {
+            let this = cx.weak_entity();
+            cx.defer(move |cx| {
                 let Some(graph) = graph.upgrade() else {
                     return;
                 };
                 let refs = graph.read(cx).refs().to_vec();
-                this.set_refs(&refs, cx);
+                this.update(cx, |this, cx| this.set_refs(&refs, cx)).ok();
             });
         }
         if std::mem::take(&mut self.tracking_due) {
             let generation = self.generation;
-            cx.defer_in(window, move |this, _, cx| {
-                if this.generation == generation {
-                    this.start_tracking(cx);
-                }
+            let this = cx.weak_entity();
+            cx.defer(move |cx| {
+                this.update(cx, |this, cx| {
+                    if this.generation == generation {
+                        this.start_tracking(cx);
+                    }
+                })
+                .ok();
             });
         }
     }

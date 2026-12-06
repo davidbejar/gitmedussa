@@ -24,8 +24,8 @@ pub const ROW_H: f32 = 28.;
 const INDENT: f32 = 16.;
 
 impl Render for PanelView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.after_draw_work(window, cx);
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.after_draw_work(cx);
         let list = uniform_list(
             "left-panel-rows",
             self.rows().len(),
