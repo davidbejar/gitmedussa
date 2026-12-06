@@ -286,12 +286,16 @@ impl Run<'_> {
                     .arg("log")
                     .args(DIFF_SAFE)
                     .args(HISTORY);
+                // The start ids go to stdin, never to the command line: thousands of stashes
+                // would not fit in it. Git reads each line as a revision, and an id of 40 hex
+                // digits cannot be read as an option.
+                let cmd = if starts.is_empty() {
+                    cmd
+                } else {
+                    cmd.arg("--stdin").piped_stdin()
+                };
                 let cmd = if with_head { cmd.arg("HEAD") } else { cmd };
-                // Object ids are 40 hex digits: Git cannot read one as an option.
-                starts
-                    .iter()
-                    .fold(cmd, |cmd, id| cmd.arg(id.to_hex().as_str()))
-                    .arg("--")
+                cmd.arg("--")
             }
             Run::Refs => in_repository(repo).args([
                 "for-each-ref",
@@ -382,22 +386,33 @@ impl Run<'_> {
         match self {
             Run::Objects(_) => Stdin::Piped,
             Run::Attributes { .. } => Stdin::Paths,
+            Run::History { starts, .. } if !starts.is_empty() => Stdin::Ids,
             _ => Stdin::Null,
         }
     }
 
-    /// The bytes the engine writes to stdin for [`Stdin::Paths`]: each path ended by NUL.
+    /// The bytes the engine writes to stdin: for [`Stdin::Paths`] each path ended by NUL, for
+    /// [`Stdin::Ids`] each id as 40 hex digits and a newline, and nothing else.
     fn input(&self) -> Vec<u8> {
-        let paths = match self {
-            Run::Attributes { paths, .. } => *paths,
-            _ => &[],
-        };
-        let mut input = Vec::with_capacity(paths.iter().map(|p| p.len() + 1).sum());
-        for path in paths {
-            input.extend_from_slice(path);
-            input.push(0);
+        match self {
+            Run::Attributes { paths, .. } => {
+                let mut input = Vec::with_capacity(paths.iter().map(|p| p.len() + 1).sum());
+                for path in *paths {
+                    input.extend_from_slice(path);
+                    input.push(0);
+                }
+                input
+            }
+            Run::History { starts, .. } => {
+                let mut input = Vec::with_capacity(starts.len() * 41);
+                for id in *starts {
+                    input.extend_from_slice(id.to_hex().as_str().as_bytes());
+                    input.push(b'\n');
+                }
+                input
+            }
+            _ => Vec::new(),
         }
-        input
     }
 }
 
@@ -508,27 +523,17 @@ fn path_arg(path: &[u8]) -> Result<OsString> {
 }
 
 impl Repository {
-    /// Runs `run` to the end and returns its stdout. A run whose input is paths gets them on
-    /// stdin, written by a thread of its own while the answer is read, so any number of paths
+    /// Runs `run` to the end and returns its stdout. A run whose input is paths or ids gets them
+    /// on stdin, written by a thread of its own while the answer is read, so any number of them
     /// works without a deadlock.
     pub(crate) fn run(&self, run: Run<'_>) -> Result<Vec<u8>> {
         let cmd = run.command(self)?;
-        if run.stdin() != Stdin::Paths {
+        if !matches!(run.stdin(), Stdin::Paths | Stdin::Ids) {
             return cmd.run();
         }
-        let input = run.input();
         let label = cmd.label();
         let mut stream = cmd.stream()?;
-        let mut stdin = stream
-            .take_stdin()
-            .ok_or_else(|| Error::malformed_output(label.as_str(), "no stdin"))?;
-        let writer = std::thread::Builder::new()
-            .name("git-input".to_string())
-            .spawn(move || {
-                // A failed write shows up as a short answer or a failing exit.
-                let _ = stdin.write_all(&input);
-            })
-            .map_err(|e| Error::git_io(label.as_str(), &e))?;
+        let writer = feed(&mut stream, run.input(), &label)?;
         let mut out = Vec::new();
         let read = stream.read_to_end(&mut out);
         let _ = writer.join();
@@ -537,11 +542,39 @@ impl Repository {
         Ok(out)
     }
 
-    /// Starts `run` and hands back its output as it arrives. For a run whose input is paths,
-    /// use [`Repository::run`].
+    /// Starts `run` and hands back its output as it arrives. A run whose input is ids has them
+    /// written by a thread of its own, which ends when everything is written or when Git has
+    /// gone. For a run whose input is paths, use [`Repository::run`].
     pub(crate) fn stream(&self, run: Run<'_>) -> Result<GitStream> {
-        run.command(self)?.stream()
+        let cmd = run.command(self)?;
+        if run.stdin() != Stdin::Ids {
+            return cmd.stream();
+        }
+        let label = cmd.label();
+        let mut stream = cmd.stream()?;
+        // The writer ends by itself (all written, or Git gone), so nothing waits for it.
+        drop(feed(&mut stream, run.input(), &label)?);
+        Ok(stream)
     }
+}
+
+/// Writes `input` to the stdin of `stream` from a thread of its own, then closes it, so that a
+/// full output pipe can never stop the writing (and the reading never waits for it). A failed
+/// write shows up as a short answer or a failing exit.
+fn feed(
+    stream: &mut GitStream,
+    input: Vec<u8>,
+    label: &str,
+) -> Result<std::thread::JoinHandle<()>> {
+    let mut stdin = stream
+        .take_stdin()
+        .ok_or_else(|| Error::malformed_output(label, "no stdin"))?;
+    std::thread::Builder::new()
+        .name("git-input".to_string())
+        .spawn(move || {
+            let _ = stdin.write_all(&input);
+        })
+        .map_err(|e| Error::git_io(label, &e))
 }
 
 #[cfg(test)]
