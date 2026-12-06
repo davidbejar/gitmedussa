@@ -111,8 +111,11 @@ const ENV: &[(&str, &str)] = &[
 ///   clean filters of `.gitattributes` (`filter.<name>.clean`), which are programs too, and the
 ///   three safe options do not stop them. Only runs that compare objects (two revisions, a
 ///   revision and `show`, `diff-tree`, `log`) are covered, which is why only `Diff`, `DiffTree`,
-///   `Show` and `Log` have a builder. A package that needs a working-tree run needs its own
-///   protection first.
+///   `Show` and `Log` have a builder. Do not use them on the work tree. `status` and
+///   `ls-files` have their own builder,
+///   [`Repository::work_tree_command`](crate::Repository::work_tree_command), which switches
+///   every filter off, and are refused otherwise. Working-tree diffs are made by gitMedussa
+///   itself from the index blob and the file on disk (`crate::work_tree`).
 /// - **Subcommands without a builder.** `diff-index`, `diff-files`, `format-patch`, `blame`,
 ///   `annotate`, `whatchanged`, `range-diff`, `reflog` and `stash` are refused. A later package
 ///   that needs one (the one that lists stashes needs a route for `stash`; `blame` runs textconv
@@ -247,6 +250,8 @@ pub struct GitCommand {
     /// The builder's own environment, set after the caller's (the filter overrides of a
     /// working-tree run).
     safe_env: Vec<(OsString, OsString)>,
+    /// How many of the arguments right after the subcommand are the working-tree builder's own.
+    own_args: usize,
 }
 
 impl GitCommand {
@@ -260,14 +265,21 @@ impl GitCommand {
             diff_safe: false,
             work_tree_safe: false,
             safe_env: Vec::new(),
+            own_args: 0,
         }
     }
 
-    /// Marks `self` as built by the working-tree builder and gives it the builder's own
+    /// Marks `self` (whose last arguments are the subcommand and then `own_args` options of the
+    /// builder) as built by the working-tree builder, and gives it the builder's own
     /// environment, which is set after the caller's. See
     /// [`WorkTreeSubcommand`](crate::WorkTreeSubcommand).
-    pub(crate) fn work_tree_safe(mut self, env: Vec<(OsString, OsString)>) -> GitCommand {
+    pub(crate) fn work_tree_safe(
+        mut self,
+        own_args: usize,
+        env: Vec<(OsString, OsString)>,
+    ) -> GitCommand {
         self.work_tree_safe = true;
+        self.own_args = own_args;
         self.safe_env = env;
         self
     }
@@ -388,7 +400,38 @@ impl GitCommand {
     /// Refuses a run of a working-tree subcommand that was not built by the working-tree
     /// builder, and a built one that adds an option or a variable which undoes it. See
     /// [`WorkTreeSubcommand`](crate::WorkTreeSubcommand).
-    fn check_work_tree_safety(&self, _at: usize, _name: &str) -> Result<()> {
+    fn check_work_tree_safety(&self, at: usize, name: &str) -> Result<()> {
+        let refuse = |detail: String| Error::GitIo {
+            command: self.label(),
+            detail,
+        };
+        if !self.work_tree_safe {
+            return Err(refuse(format!(
+                "gitMedussa runs `{name}` only through `work_tree_command`, which keeps a \
+                 repository's config from starting a filter program"
+            )));
+        }
+        let own = (at + 1 + self.own_args).min(self.args.len());
+        for arg in self.args[own..].iter().map(|a| a.to_string_lossy()) {
+            if arg == "--" {
+                break;
+            }
+            if undoes_work_tree_options(&arg) {
+                return Err(refuse(format!(
+                    "the option `{arg}` would undo the safe options of `work_tree_command`"
+                )));
+            }
+        }
+        if let Some((key, _)) = self.env.iter().find(|(key, _)| {
+            key.to_str()
+                .and_then(|k| k.as_bytes().get(..10))
+                .is_some_and(|head| head.eq_ignore_ascii_case(b"GIT_CONFIG"))
+        }) {
+            return Err(refuse(format!(
+                "the variable `{}` would undo the safe environment of `work_tree_command`",
+                key.to_string_lossy()
+            )));
+        }
         Ok(())
     }
 
@@ -475,6 +518,18 @@ fn undoes_safe_diff_options(arg: &str) -> bool {
         || "--textconv".starts_with(name)
         || "--submodule".starts_with(name)
         || name.starts_with("--submodule")
+}
+
+/// An option, as written by a caller, that would let a working-tree run look inside submodules
+/// again: `--ignore-submodules[=...]` or `--recurse-submodules[=...]`, or an abbreviation Git
+/// would accept (`--ignore-` is already unique among `status` options: `--ignored` has no dash).
+fn undoes_work_tree_options(arg: &str) -> bool {
+    let name = arg.split('=').next().unwrap_or(arg);
+    let abbreviates = |full: &str, shortest: usize| {
+        name.len() >= shortest && (full.starts_with(name) || name.starts_with(full))
+    };
+    abbreviates("--ignore-submodules", "--ignore-".len())
+        || abbreviates("--recurse-submodules", "--rec".len())
 }
 
 #[cfg(test)]

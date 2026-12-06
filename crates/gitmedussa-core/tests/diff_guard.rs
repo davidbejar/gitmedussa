@@ -66,6 +66,31 @@ fn a_plain_run_of_a_subcommand_that_prints_patches_is_refused_and_never_started(
 }
 
 #[test]
+fn a_plain_run_of_a_subcommand_that_reads_working_files_is_refused_and_never_started() {
+    // `status` and `ls-files` can run clean filters: only `work_tree_command` starts them.
+    let f = fake();
+    for args in [
+        vec!["status"],
+        vec!["ls-files"],
+        vec![
+            "-c",
+            "a.b=c",
+            "--literal-pathspecs",
+            "status",
+            "--porcelain",
+        ],
+        vec!["-C", "somewhere", "ls-files", "--modified"],
+    ] {
+        let err = f.git.command().args(&args).run().unwrap_err();
+        let Error::GitIo { detail, .. } = &err else {
+            panic!("expected a refusal, got {err:?}");
+        };
+        assert!(detail.contains("work_tree_command"), "{args:?}: {detail}");
+        assert!(!f.marker.exists(), "{args:?} was started");
+    }
+}
+
+#[test]
 fn global_options_before_the_subcommand_do_not_hide_it() {
     let f = fake();
     for args in [
@@ -101,7 +126,7 @@ fn global_options_before_the_subcommand_do_not_hide_it() {
 fn other_subcommands_run_as_before() {
     let f = fake();
     for name in [
-        "status",
+        "config",
         "rev-parse",
         "for-each-ref",
         "cat-file",

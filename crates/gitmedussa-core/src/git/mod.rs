@@ -23,6 +23,9 @@
 //!   `--no-ext-diff --no-textconv --submodule=short` so a repository's config or `.gitattributes` (or a submodule's config)
 //!   can never start an external diff program or a textconv filter, and [`GitCommand::stream`]
 //!   refuses to start those subcommands any other way (see [`DiffSubcommand`]).
+//! - [`Repository::work_tree_command`] is the only way to start `status` and `ls-files`, which
+//!   read working files: it switches off every clean and process filter any config defines and
+//!   keeps `status` out of submodules (see [`WorkTreeSubcommand`]).
 //!
 //! The commit loader calls this on its own thread. Nothing here touches the UI.
 
