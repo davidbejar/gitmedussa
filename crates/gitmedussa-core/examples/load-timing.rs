@@ -59,6 +59,7 @@ fn one(folder: &PathBuf) -> Result<Run, String> {
                 run.refs = ms(at);
                 store.set_refs(refs);
             }
+            LoadEvent::StashesKnown(_) => {}
             LoadEvent::Finished { total } => {
                 run.finished = ms(at);
                 run.commits = total;
