@@ -344,6 +344,29 @@ fn a_panicking_sink_loses_the_watch_without_crossing_the_boundary() {
 }
 
 #[test]
+fn a_watch_whose_folder_was_replaced_is_no_longer_valid() {
+    let repo = Repo::new("replaced");
+    let watcher = Watcher::start(&repo.roots(), |_| {}).unwrap();
+    assert!(watcher.still_valid());
+    std::fs::rename(repo.path.join(".git"), repo.path.join("old-git")).unwrap();
+    std::fs::create_dir(repo.path.join(".git")).unwrap();
+    assert!(!watcher.still_valid(), "the path leads to another folder");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_watch_whose_folder_was_moved_away_is_no_longer_valid() {
+    let repo = Repo::new("moved");
+    let watcher = Watcher::start(&repo.roots(), |_| {}).unwrap();
+    let away = repo.path.with_extension("away");
+    std::fs::rename(&repo.path, &away).unwrap();
+    let valid = watcher.still_valid();
+    std::fs::rename(&away, &repo.path).unwrap();
+    assert!(!valid, "the path leads nowhere");
+    assert!(watcher.still_valid(), "moved back: the same folder again");
+}
+
+#[test]
 fn missing_and_non_folder_roots_cannot_be_watched() {
     let repo = Repo::new("bad-roots");
     let missing = repo.path.join("missing");

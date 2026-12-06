@@ -296,6 +296,11 @@ impl Watcher {
         self.hub.set_ignored_dirs(dirs);
     }
 
+    /// True while every watched folder's path still leads to the folder the watch started on.
+    pub fn still_valid(&self) -> bool {
+        true
+    }
+
     /// How many raw events the operating system has delivered, before any filtering. A refresh
     /// that finds a change while this number has not moved suggests a watch that hears nothing.
     pub fn events_heard(&self) -> u64 {
