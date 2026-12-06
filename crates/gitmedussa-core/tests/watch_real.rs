@@ -58,13 +58,13 @@ impl Watched {
         }
     }
 
-    /// Collects signals until their classes together contain `want`; returns them all, with the
-    /// number of signals.
+    /// Collects signals until their classes together contain `want`, or a rescan (which stands
+    /// for every class); returns them all, with the number of signals.
     fn until(&self, want: Changes) -> (Changes, usize) {
         let end = Instant::now() + TIMEOUT;
         let mut seen = Changes::NONE;
         let mut count = 0;
-        while !seen.contains(want) {
+        while !seen.contains(want) && !seen.contains(Changes::RESCAN) {
             let left = end.saturating_duration_since(Instant::now());
             match self.rx.recv_timeout(left) {
                 Ok(WatchSignal::Changed(c)) => {
@@ -176,6 +176,70 @@ fn a_stash_is_stash() {
     let w = watch(&root);
     git(&root, ["stash", "push", "-q"]);
     let (seen, _) = w.until_quiet(Changes::STASH);
+    assert!(!seen.contains(Changes::RESCAN), "{seen:?}");
+}
+
+/// Packing refs writes `packed-refs.new` before renaming it; publishing server info writes
+/// `info/refs_*` the same way. Both are refs, not a rescan.
+#[test]
+fn packing_refs_and_server_info_are_refs_not_a_rescan() {
+    let dir = TempDir::new("watch-pack-refs");
+    let root = repo(&dir);
+    git(&root, ["branch", "other"]);
+    let w = watch(&root);
+    git(&root, ["pack-refs", "--all"]);
+    git(&root, ["update-server-info"]);
+    let (seen, _) = w.until_quiet(Changes::REFS);
+    assert!(!seen.contains(Changes::RESCAN), "{seen:?}");
+}
+
+/// A gc packs refs and objects and writes its own bookkeeping: refs, not a rescan.
+#[test]
+fn a_gc_is_refs_not_a_rescan() {
+    let dir = TempDir::new("watch-gc");
+    let root = repo(&dir);
+    git(&root, ["branch", "other"]);
+    let w = watch(&root);
+    git(&root, ["gc", "--quiet"]);
+    let (seen, _) = w.until_quiet(Changes::REFS);
+    assert!(!seen.contains(Changes::RESCAN), "{seen:?}");
+}
+
+/// A split index writes its shared part through a temporary `sharedindex_*` file.
+#[test]
+fn a_split_index_is_index_not_a_rescan() {
+    let dir = TempDir::new("watch-split-index");
+    let root = repo(&dir);
+    let w = watch(&root);
+    git(&root, ["update-index", "--split-index"]);
+    let (seen, _) = w.until_quiet(Changes::INDEX);
+    assert!(!seen.contains(Changes::RESCAN), "{seen:?}");
+    std::fs::write(root.join("a.txt"), "edited\n").unwrap();
+    git(&root, ["add", "a.txt"]);
+    let (seen, _) = w.until_quiet(Changes::INDEX);
+    assert!(!seen.contains(Changes::RESCAN), "{seen:?}");
+}
+
+/// `git rebase --apply` keeps the patches it replays in `rebased-patches`; the operation itself
+/// shows in `rebase-apply/`.
+#[test]
+fn a_rebase_with_apply_is_refs_not_a_rescan() {
+    let dir = TempDir::new("watch-rebase-apply");
+    let root = repo(&dir);
+    let main = git(&root, ["rev-parse", "--abbrev-ref", "HEAD"]);
+    let main = main.trim();
+    git(&root, ["checkout", "-q", "-b", "topic"]);
+    std::fs::write(root.join("t.txt"), "t\n").unwrap();
+    git(&root, ["add", "t.txt"]);
+    git(&root, ["commit", "-q", "-m", "topic"]);
+    git(&root, ["checkout", "-q", main]);
+    std::fs::write(root.join("m.txt"), "m\n").unwrap();
+    git(&root, ["add", "m.txt"]);
+    git(&root, ["commit", "-q", "-m", "main"]);
+    git(&root, ["checkout", "-q", "topic"]);
+    let w = watch(&root);
+    git(&root, ["rebase", "--apply", "-q", main]);
+    let (seen, _) = w.until_quiet(Changes::REFS);
     assert!(!seen.contains(Changes::RESCAN), "{seen:?}");
 }
 

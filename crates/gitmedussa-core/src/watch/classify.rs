@@ -409,6 +409,28 @@ mod tests {
         );
     }
 
+    /// Temporary files Git renames onto a file it then reports, or that only live during an
+    /// operation whose markers are reported (names seen with Git 2.54).
+    #[test]
+    fn temporary_files_of_housekeeping_are_dropped() {
+        check(
+            &normal(),
+            &[
+                ("/r/.git/packed-refs.new", Changes::NONE),
+                ("/r/.git/info/refs_0x3S96", Changes::NONE),
+                ("/r/.git/sharedindex_O2bvlj", Changes::NONE),
+                ("/r/.git/rebased-patches", Changes::NONE),
+                // The files they become are still reported.
+                ("/r/.git/packed-refs", Changes::REFS),
+                ("/r/.git/index", Changes::INDEX),
+                ("/r/.git/rebase-apply/next", Changes::OPERATION),
+                // Only those exact names: a look-alike is still unknown.
+                ("/r/.git/packed-refs.old", Changes::RESCAN),
+                ("/r/.git/info/other", Changes::RESCAN),
+            ],
+        );
+    }
+
     #[test]
     fn git_noise_is_dropped() {
         check(
