@@ -8,7 +8,7 @@ use crate::commit::{CommitRows, CommitStore, CommitView, RowIndex};
 use crate::oid::ObjectId;
 use crate::refs::GitRef;
 use crate::store::batch::CommitBatch;
-use crate::store::labels::Labels;
+use crate::store::labels::{LabelRow, Labels};
 
 /// A batch in the store, and the row it starts at.
 #[derive(Debug)]
@@ -62,14 +62,21 @@ impl CommitTable {
     /// Every ref of the load, as the last `set_refs` gave them (sorted by target). Empty before
     /// the refs are known. The left panel reads its input here, so no second listing is made.
     pub fn refs(&self) -> &[GitRef] {
-        &[]
+        self.labels.refs()
     }
 
     /// The row of the commit `id`, when it is loaded. A commit that a ref points at is found
     /// through the labels; any other commit is found by scanning the loaded ids, which costs
     /// time in proportion to the rows loaded and is meant for a click, not for a frame.
-    pub fn row_of_commit(&self, _id: &ObjectId) -> Option<RowIndex> {
-        None
+    pub fn row_of_commit(&self, id: &ObjectId) -> Option<RowIndex> {
+        match self.labels.row_of_target(id) {
+            LabelRow::Row(row) => Some(row),
+            LabelRow::TargetNotLoaded => None,
+            LabelRow::NotATarget => self.chunks.iter().find_map(|chunk| {
+                let i = chunk.batch.ids.iter().position(|x| x == id)?;
+                Some(chunk.first + RowIndex::try_from(i).ok()?)
+            }),
+        }
     }
 
     /// The name and the email of author number `n`; empty for a number not in the list.
