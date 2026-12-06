@@ -240,27 +240,29 @@ fn uncommitted_row_placement() {
         let history = generate(2026, shape);
         let mut layout = layout_of(&history, 256);
         let last = layout.row_count() - 1;
-        let (bound, width) = best(RUNS, || {
-            let mut sum = 0;
-            for _ in 0..1000 {
-                sum += layout.max_width_through(std::hint::black_box(last));
-            }
-            sum / 1000
-        });
+        let mut probe = |row: u32| {
+            best(RUNS, || {
+                let mut sum = 0;
+                for _ in 0..100 {
+                    sum += layout.max_width_through(std::hint::black_box(row));
+                }
+                sum / 100
+            })
+        };
+        let (bound, width) = probe(last);
+        // The worst case for the replay: the row just before a checkpoint.
+        let (worst, _) = probe(last - last % 256 - 1);
         let mut window = RowWindow::new();
         let (fill, _) = best(RUNS, || {
             layout.fill_window(last..last + 1, &mut window);
             window.max_width()
         });
-        let (exact, _) = best(RUNS, || {
-            layout.fill_window(0..512, &mut window);
-            window.max_width()
-        });
-        println!("{name}: the exact scan of rows 0 to 511 takes {exact:?}");
         println!(
             "{name}: max_width_through({last}) = {width} lanes, {:?} per call; \
-             one-row fill at the bottom {fill:?}; widest row of the whole history {}",
-            bound / 1000,
+             the worst row (255 rows replayed) {:?}; one-row fill at the bottom {fill:?}; widest row \
+             of the whole history {}",
+            bound / 100,
+            worst / 100,
             layout.max_width()
         );
     }
