@@ -592,8 +592,8 @@ mod tests {
     fn stash_rows_keep_the_order_given_with_and_without_a_filter() {
         let mut model = PanelModel::build(&[], &[]);
         model.set_stashes(vec![
-            crate::panel::PanelEntry::stash("stash@{0}".into(), "zeta".into(), oid('f')),
-            crate::panel::PanelEntry::stash("stash@{1}".into(), "alpha".into(), oid('e')),
+            crate::panel::PanelEntry::stash("stash@{0}".into(), "zeta fix".into(), oid('f')),
+            crate::panel::PanelEntry::stash("stash@{1}".into(), "alpha fix".into(), oid('e')),
             crate::panel::PanelEntry::stash("stash@{2}".into(), "mid".into(), oid('d')),
         ]);
         let mut fold = FoldState::new();
@@ -605,10 +605,9 @@ mod tests {
                 .map(|r| r.label)
                 .collect()
         };
-        assert_eq!(labels(""), ["zeta", "alpha", "mid"]);
-        // "a" matches the message of zeta and alpha, and nothing of mid.
-        assert_eq!(labels("a"), ["zeta", "alpha"]);
-        assert_eq!(labels("stash@{"), ["zeta", "alpha", "mid"]);
+        assert_eq!(labels(""), ["zeta fix", "alpha fix", "mid"]);
+        assert_eq!(labels("fix"), ["zeta fix", "alpha fix"]);
+        assert_eq!(labels("stash@{"), ["zeta fix", "alpha fix", "mid"]);
     }
 
     #[test]

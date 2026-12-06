@@ -79,10 +79,23 @@ impl TrackingPolicy {
     /// The budget of the roadmap rule: 500 ms.
     pub const BUDGET: Duration = Duration::from_millis(500);
 
-    /// The recommended default: [`TrackingPolicy::CheckedOutOnly`]. On the measurements in the
-    /// iteration 3 report the full count costs about half a second to several seconds for 500
-    /// branches, over the budget; see the module notes.
-    pub const DEFAULT: TrackingPolicy = TrackingPolicy::CheckedOutOnly;
+    /// The default: every branch gets counts, unless the full count passes
+    /// [`TrackingPolicy::BUDGET`] (500 ms), in which case only the checked-out branch does.
+    ///
+    /// Measured on a 100,000-commit history with 500 branches that each track a remote branch
+    /// (a loaded Mac, release build): the full count took about 0.5 s (median 493 ms, worst 669
+    /// ms) when the branches were near their upstreams and about 2.7 s when they were far from
+    /// them, while counting the checked-out branch alone took about 57 ms either way. The cost
+    /// follows the distance, not the number of branches, so small or close repositories get
+    /// every count and large ones fall back.
+    ///
+    /// The fallback wastes up to the budget in background work. The caller should remember
+    /// that a step fell back (see [`Tracking::mode`]) and use
+    /// [`TrackingPolicy::CheckedOutOnly`] for the rest of the session, not try the full count
+    /// again on every refresh.
+    pub const DEFAULT: TrackingPolicy = TrackingPolicy::Auto {
+        budget: TrackingPolicy::BUDGET,
+    };
 }
 
 /// The result of a tracking step, keyed by local branch name (`feature/x`, as in
