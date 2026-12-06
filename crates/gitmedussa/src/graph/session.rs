@@ -151,7 +151,6 @@ impl Session {
             }
             LoadEvent::RefsKnown(mut refs) => {
                 self.head = head_text(&refs);
-                refs.retain(|r| r.kind != RefKind::Stash);
                 refs.extend(self.stashes.iter().map(stash_ref));
                 self.store.set_refs(refs);
                 self.refs_version += 1;
