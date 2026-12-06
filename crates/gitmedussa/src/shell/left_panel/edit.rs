@@ -1,0 +1,345 @@
+//! The text of the filter box and its editing, without any drawing: a single line, a cursor and a
+//! selection, all as byte offsets on character boundaries. The input view in [`super::input`]
+//! turns key presses and the platform's text input into calls on this.
+
+use std::ops::Range;
+
+/// A single line of text with a cursor and an optional selection, plus the range an input
+/// method has marked (composition text), if any.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LineEdit {
+    text: String,
+    /// Where the selection started; equal to `cursor` when nothing is selected.
+    anchor: usize,
+    /// The end of the selection that moves: the caret.
+    cursor: usize,
+    marked: Option<Range<usize>>,
+}
+
+impl LineEdit {
+    /// An empty line.
+    pub fn new() -> LineEdit {
+        LineEdit::default()
+    }
+
+    /// The text.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// True when there is no text.
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+
+    /// The caret, as a byte offset.
+    pub fn cursor(&self) -> usize {
+        self.cursor
+    }
+
+    /// The selected bytes, in order (empty when nothing is selected).
+    pub fn selection(&self) -> Range<usize> {
+        self.anchor.min(self.cursor)..self.anchor.max(self.cursor)
+    }
+
+    /// True when the caret is at the start of the selection (it was made leftwards).
+    pub fn is_reversed(&self) -> bool {
+        self.cursor < self.anchor
+    }
+
+    /// The selected text.
+    pub fn selected_text(&self) -> &str {
+        &self.text[self.selection()]
+    }
+
+    /// The marked (composition) range, if any.
+    pub fn marked(&self) -> Option<Range<usize>> {
+        self.marked.clone()
+    }
+
+    /// Replaces the selection with `text` (line breaks are dropped) and puts the caret after it.
+    /// Returns whether the text changed.
+    pub fn insert(&mut self, text: &str) -> bool {
+        let _ = text;
+        false
+    }
+
+    /// Deletes the selection, or the character before the caret. Returns whether text changed.
+    pub fn backspace(&mut self) -> bool {
+        false
+    }
+
+    /// Deletes the selection, or the character after the caret. Returns whether text changed.
+    pub fn delete(&mut self) -> bool {
+        false
+    }
+
+    /// Moves the caret one character left; with a selection, to its start.
+    pub fn left(&mut self) {}
+
+    /// Moves the caret one character right; with a selection, to its end.
+    pub fn right(&mut self) {}
+
+    /// Moves the caret to the start of the line.
+    pub fn home(&mut self) {}
+
+    /// Moves the caret to the end of the line.
+    pub fn end(&mut self) {}
+
+    /// Extends the selection one character left.
+    pub fn select_left(&mut self) {}
+
+    /// Extends the selection one character right.
+    pub fn select_right(&mut self) {}
+
+    /// Extends the selection to the start of the line.
+    pub fn select_home(&mut self) {}
+
+    /// Extends the selection to the end of the line.
+    pub fn select_end(&mut self) {}
+
+    /// Selects everything.
+    pub fn select_all(&mut self) {}
+
+    /// Puts the caret at byte offset `at` (cut to the nearest character boundary before it).
+    pub fn set_cursor(&mut self, at: usize) {
+        let _ = at;
+    }
+
+    /// Removes all text. Returns whether there was any.
+    pub fn clear(&mut self) -> bool {
+        false
+    }
+
+    /// The UTF-16 offset of the byte offset `offset`.
+    pub fn to_utf16(&self, offset: usize) -> usize {
+        let _ = offset;
+        0
+    }
+
+    /// The byte offset of the UTF-16 offset `offset` (cut to a character boundary).
+    pub fn from_utf16(&self, offset: usize) -> usize {
+        let _ = offset;
+        0
+    }
+
+    /// A UTF-16 range as a byte range.
+    pub fn range_from_utf16(&self, range: &Range<usize>) -> Range<usize> {
+        self.from_utf16(range.start)..self.from_utf16(range.end)
+    }
+
+    /// A byte range as a UTF-16 range.
+    pub fn range_to_utf16(&self, range: &Range<usize>) -> Range<usize> {
+        self.to_utf16(range.start)..self.to_utf16(range.end)
+    }
+
+    /// The platform replaces `range` (UTF-16; the marked range, else the selection, when
+    /// `None`) with `text` and the composition ends. Returns whether the text changed.
+    pub fn replace_utf16(&mut self, range: Option<Range<usize>>, text: &str) -> bool {
+        let _ = (range, text);
+        false
+    }
+
+    /// The platform replaces `range` (as in [`LineEdit::replace_utf16`]) with `text` and marks
+    /// the new text as composition; `selected` (UTF-16, relative to the new text) is the
+    /// selection inside it. Returns whether the text changed.
+    pub fn replace_and_mark_utf16(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        selected: Option<Range<usize>>,
+    ) -> bool {
+        let _ = (range, text, selected);
+        false
+    }
+
+    /// Ends the composition, keeping its text.
+    pub fn unmark(&mut self) {
+        self.marked = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with(text: &str) -> LineEdit {
+        let mut e = LineEdit::new();
+        e.insert(text);
+        e
+    }
+
+    #[test]
+    fn typing_inserts_at_the_caret_and_moves_it() {
+        let mut e = with("ac");
+        e.left();
+        assert!(e.insert("b"));
+        assert_eq!(e.text(), "abc");
+        assert_eq!(e.cursor(), 2);
+    }
+
+    #[test]
+    fn line_breaks_are_dropped() {
+        let mut e = LineEdit::new();
+        e.insert("a\nb\r\nc");
+        assert_eq!(e.text(), "abc");
+        assert!(!e.insert("\n"));
+    }
+
+    #[test]
+    fn backspace_and_delete_remove_one_character_or_the_selection() {
+        let mut e = with("héllo");
+        assert!(e.backspace());
+        assert_eq!(e.text(), "héll");
+        e.home();
+        assert!(!e.backspace(), "nothing before the caret");
+        assert!(e.delete());
+        assert_eq!(e.text(), "éll");
+        assert!(e.delete());
+        assert_eq!(e.text(), "ll");
+        e.select_all();
+        assert!(e.backspace());
+        assert!(e.is_empty());
+        assert!(!e.delete());
+    }
+
+    #[test]
+    fn delete_removes_a_multibyte_character_whole() {
+        let mut e = with("a€b");
+        e.home();
+        e.right();
+        assert!(e.delete());
+        assert_eq!(e.text(), "ab");
+    }
+
+    #[test]
+    fn left_and_right_move_one_character_and_stop_at_the_ends() {
+        let mut e = with("a€");
+        e.left();
+        assert_eq!(e.cursor(), 1);
+        e.left();
+        e.left();
+        assert_eq!(e.cursor(), 0);
+        e.right();
+        e.right();
+        e.right();
+        assert_eq!(e.cursor(), 4);
+    }
+
+    #[test]
+    fn home_and_end_go_to_the_ends() {
+        let mut e = with("abc");
+        e.home();
+        assert_eq!(e.cursor(), 0);
+        e.end();
+        assert_eq!(e.cursor(), 3);
+    }
+
+    #[test]
+    fn shift_moves_extend_the_selection_in_both_directions() {
+        let mut e = with("abcd");
+        e.select_left();
+        e.select_left();
+        assert_eq!(e.selection(), 2..4);
+        assert!(e.is_reversed());
+        assert_eq!(e.selected_text(), "cd");
+        e.select_right();
+        assert_eq!(e.selection(), 3..4);
+        e.select_home();
+        assert_eq!(e.selection(), 0..4);
+        e.select_end();
+        assert_eq!(e.selection(), 4..4);
+    }
+
+    #[test]
+    fn a_plain_move_collapses_the_selection_to_the_side_it_goes() {
+        let mut e = with("abcd");
+        e.select_all();
+        e.left();
+        assert_eq!(e.selection(), 0..0);
+        e.select_all();
+        e.right();
+        assert_eq!(e.selection(), 4..4);
+    }
+
+    #[test]
+    fn typing_over_a_selection_replaces_it() {
+        let mut e = with("abcd");
+        e.home();
+        e.right();
+        e.select_right();
+        e.select_right();
+        assert!(e.insert("X"));
+        assert_eq!(e.text(), "aXd");
+        assert_eq!(e.cursor(), 2);
+    }
+
+    #[test]
+    fn clear_empties_the_line_and_says_whether_it_had_text() {
+        let mut e = with("abc");
+        assert!(e.clear());
+        assert!(e.is_empty());
+        assert_eq!(e.cursor(), 0);
+        assert!(!e.clear());
+    }
+
+    #[test]
+    fn set_cursor_cuts_to_a_character_boundary() {
+        let mut e = with("a€b");
+        e.set_cursor(2);
+        assert_eq!(e.cursor(), 1);
+        e.set_cursor(100);
+        assert_eq!(e.cursor(), 5);
+    }
+
+    #[test]
+    fn utf16_offsets_count_code_units() {
+        let e = with("a€😀b");
+        // a = 1 byte, € = 3 bytes (1 unit), 😀 = 4 bytes (2 units).
+        assert_eq!(e.to_utf16(0), 0);
+        assert_eq!(e.to_utf16(1), 1);
+        assert_eq!(e.to_utf16(4), 2);
+        assert_eq!(e.to_utf16(8), 4);
+        assert_eq!(e.from_utf16(2), 4);
+        assert_eq!(e.from_utf16(4), 8);
+        assert_eq!(e.from_utf16(99), 9);
+        assert_eq!(e.range_from_utf16(&(1..4)), 1..8);
+    }
+
+    #[test]
+    fn the_platform_can_replace_a_range() {
+        let mut e = with("hello");
+        assert!(e.replace_utf16(Some(1..3), "EY"));
+        assert_eq!(e.text(), "hEYlo");
+        assert_eq!(e.cursor(), 3);
+        // No range: the selection, or the caret.
+        e.home();
+        assert!(e.replace_utf16(None, ">"));
+        assert_eq!(e.text(), ">hEYlo");
+    }
+
+    #[test]
+    fn composition_text_is_marked_and_replaced_by_the_next_composition() {
+        let mut e = with("ab");
+        assert!(e.replace_and_mark_utf16(None, "ka", Some(2..2)));
+        assert_eq!(e.text(), "abka");
+        assert_eq!(e.marked(), Some(2..4));
+        assert_eq!(e.cursor(), 4);
+        assert!(e.replace_and_mark_utf16(None, "か", None));
+        assert_eq!(e.text(), "abか");
+        assert_eq!(e.marked(), Some(2..5));
+        e.unmark();
+        assert_eq!(e.marked(), None);
+        assert!(e.replace_utf16(None, "x"));
+        assert_eq!(e.text(), "abかx");
+    }
+
+    #[test]
+    fn replacing_without_marking_ends_a_composition() {
+        let mut e = with("ab");
+        e.replace_and_mark_utf16(None, "ka", None);
+        e.replace_utf16(None, "か");
+        assert_eq!(e.marked(), None);
+        assert_eq!(e.text(), "abか");
+    }
+}

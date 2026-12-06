@@ -1,6 +1,8 @@
 //! The left panel: the filter box and the four reference sections of the mockup, empty. They are
 //! filled in iteration 3.
 
+mod edit;
+
 use super::{count_chip, dimmed};
 use crate::theme;
 use gpui::{div, px, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, Styled};
