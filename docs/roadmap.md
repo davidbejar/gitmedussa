@@ -818,9 +818,9 @@ it is marked PROPOSAL.
   a list is cut at 1,000, and an untracked folder counts as one. The 1,000 limit also applies
   inside an opened untracked folder. The three lists get the same Path/Tree switch as the commit
   file list.
-- Not yet verified, to be settled by the first Opus package and reported: whether `git status`
-  itself runs a repository's filters for some files; how older stashes are listed safely, since
-  the safe command builder refuses `stash` and `reflog` today.
+- TO VERIFY, settled by the first Opus package and reported: whether `git status` itself runs a
+  repository's filters for some files; how older stashes are listed safely, since the safe command
+  builder refuses `stash` and `reflog` today.
 
 **Automatic refresh.**
 
@@ -849,8 +849,9 @@ it is marked PROPOSAL.
 **A Git command that does not answer.**
 
 - A command the user started: after 30 seconds without output a notice asks "Git is not answering.
-  Keep waiting or stop?", and nothing is stopped without the user's click. Loading a large history
-  is not cut off while rows keep arriving.
+  Keep waiting or stop?", and nothing is stopped without the user's click. PROPOSAL: loading a large
+  history is not cut off while rows keep arriving (it follows from counting seconds without
+  output).
 - A command started by the automatic refresh: stopped by itself after 45 seconds without output,
   with a note in the status bar. PROPOSAL: it is not retried by itself until the next change on
   disk or a manual Refresh.
@@ -1045,6 +1046,8 @@ Raised by the maintainer after trying the iteration 2 fix round (2026-12-06):
 |---|---|---|
 | In the hash column, at the default width the seventh character wraps onto a second line | In iteration 3 (decided 2026-12-06): the cell never wraps and the default width fits seven characters | Iteration 3 above |
 | The work-in-progress row always shows | Settled above: in iteration 3 it shows only when there are uncommitted changes | Iteration 3 above |
+| TO VERIFY: whether `git status` itself runs a repository's filters for some files | Iteration 3, package 2 | Iteration 3 above |
+| TO VERIFY: how older stashes are listed safely, since the safe command builder refuses `stash` and `reflog` today | Iteration 3, package 2 | Iteration 3 above |
 
 Raised during iteration 2 (2026-12-05), carried forward. None needs a decision before iteration 3,
 except the proposals, which the maintainer confirms or changes.
