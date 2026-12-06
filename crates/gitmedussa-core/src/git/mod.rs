@@ -34,6 +34,7 @@ mod object_reader;
 mod repo;
 mod stream;
 mod tree;
+mod work_tree;
 
 use std::path::{Path, PathBuf};
 
@@ -45,6 +46,7 @@ pub use object_reader::{
 };
 pub use repo::{CommitGraph, Repository};
 pub use stream::{GitCancel, GitStream};
+pub use work_tree::WorkTreeSubcommand;
 
 use crate::error::{Error, Result};
 use crate::version::GitVersion;

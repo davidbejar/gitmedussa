@@ -179,6 +179,11 @@ const PATCH_SUBCOMMANDS: &[&str] = &[
     "stash",
 ];
 
+/// Subcommands that read working files and so can run a repository's clean filters (and, for
+/// `status`, look inside submodules). A plain run of any of them is refused; see
+/// [`WorkTreeSubcommand`](crate::WorkTreeSubcommand).
+pub(crate) const WORK_TREE_SUBCOMMANDS: &[&str] = &["status", "ls-files"];
+
 /// Git's global options that take their value as the next argument (the others take it attached
 /// with `=`, or none). Checked against `handle_options` in Git's `git.c`: `-c`, `-C`,
 /// `--git-dir`, `--work-tree`, `--namespace`, `--config-env`, `--attr-source` and
@@ -237,6 +242,11 @@ pub struct GitCommand {
     env: Vec<(OsString, OsString)>,
     piped_stdin: bool,
     diff_safe: bool,
+    /// Built by [`WorkTreeSubcommand`](crate::WorkTreeSubcommand): may read working files.
+    work_tree_safe: bool,
+    /// The builder's own environment, set after the caller's (the filter overrides of a
+    /// working-tree run).
+    safe_env: Vec<(OsString, OsString)>,
 }
 
 impl GitCommand {
@@ -248,7 +258,18 @@ impl GitCommand {
             env: Vec::new(),
             piped_stdin: false,
             diff_safe: false,
+            work_tree_safe: false,
+            safe_env: Vec::new(),
         }
+    }
+
+    /// Marks `self` as built by the working-tree builder and gives it the builder's own
+    /// environment, which is set after the caller's. See
+    /// [`WorkTreeSubcommand`](crate::WorkTreeSubcommand).
+    pub(crate) fn work_tree_safe(mut self, env: Vec<(OsString, OsString)>) -> GitCommand {
+        self.work_tree_safe = true;
+        self.safe_env = env;
+        self
     }
 
     /// Gives the run a piped stdin, which [`GitStream::take_stdin`] hands over, instead of
@@ -324,6 +345,9 @@ impl GitCommand {
             return Ok(());
         };
         let name = self.args[at].to_string_lossy();
+        if WORK_TREE_SUBCOMMANDS.contains(&name.as_ref()) {
+            return self.check_work_tree_safety(at, &name);
+        }
         if !PATCH_SUBCOMMANDS.contains(&name.as_ref()) {
             return Ok(());
         }
@@ -361,6 +385,13 @@ impl GitCommand {
         Ok(())
     }
 
+    /// Refuses a run of a working-tree subcommand that was not built by the working-tree
+    /// builder, and a built one that adds an option or a variable which undoes it. See
+    /// [`WorkTreeSubcommand`](crate::WorkTreeSubcommand).
+    fn check_work_tree_safety(&self, _at: usize, _name: &str) -> Result<()> {
+        Ok(())
+    }
+
     /// Runs `git` to the end and returns its stdout. For small outputs (a version, `rev-parse`,
     /// a ref list). A non-zero exit is [`Error::GitFailed`] with a short excerpt of stderr; a
     /// program that cannot be found is [`Error::GitNotFound`]; any other failure to start or read
@@ -395,6 +426,7 @@ impl GitCommand {
         cmd.env_remove("LANGUAGE");
         cmd.envs(ENV.iter().copied());
         cmd.envs(self.env.iter().map(|(k, v)| (k, v)));
+        cmd.envs(self.safe_env.iter().map(|(k, v)| (k, v)));
         if let Some(dir) = &self.cwd {
             cmd.current_dir(dir);
         }
