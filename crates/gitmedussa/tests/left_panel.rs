@@ -608,3 +608,55 @@ fn three_thousand_refs_cost_only_the_rows_in_view(cx: &mut TestAppContext) {
         .count();
     assert!((10..=60).contains(&drawn), "{drawn} rows drawn");
 }
+
+/// Branches with accents, CJK and an emoji in their names, and one plain one.
+fn multibyte_refs() -> Vec<GitRef> {
+    vec![
+        git_ref(RefKind::LocalBranch, "main", 0, true),
+        git_ref(RefKind::LocalBranch, "café-menu", 1, false),
+        git_ref(RefKind::LocalBranch, "日本語-docs", 2, false),
+        git_ref(RefKind::LocalBranch, "🚀launch", 3, false),
+    ]
+}
+
+#[gpui::test]
+fn the_filter_matches_accented_letters_cjk_and_an_emoji_and_edits_them_whole(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/one")), cx);
+        v.set_refs(&multibyte_refs(), cx);
+    });
+    cx.run_until_parked();
+    let local = |rig: &Rig, cx: &mut VisualTestContext| -> Vec<String> {
+        let all = labels(rig, cx);
+        let from = all.iter().position(|l| l == "LOCAL").unwrap() + 1;
+        let to = all.iter().position(|l| l == "REMOTE").unwrap();
+        all[from..to].to_vec()
+    };
+    let input: Entity<FilterInput> = rig.view.read_with(cx, |v, _| v.input());
+    let text = |cx: &mut VisualTestContext| input.read_with(cx, |i, _| i.text().to_string());
+    focus_filter(cx);
+    // Accented letters, also in capitals.
+    cx.simulate_input("CAFÉ");
+    assert_eq!(text(cx), "CAFÉ");
+    assert_eq!(local(&rig, cx), ["café-menu"]);
+    cx.simulate_keystrokes("secondary-a backspace");
+    // Chinese and Japanese characters (three bytes each).
+    cx.simulate_input("本語");
+    assert_eq!(local(&rig, cx), ["日本語-docs"]);
+    // One backspace removes one character, not one byte.
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(text(cx), "本");
+    assert_eq!(local(&rig, cx), ["日本語-docs"]);
+    cx.simulate_keystrokes("secondary-a backspace");
+    // An emoji (four bytes, two UTF-16 units), then more text after it.
+    cx.simulate_input("🚀");
+    assert_eq!(local(&rig, cx), ["🚀launch"]);
+    cx.simulate_input("lau");
+    cx.simulate_keystrokes("left left left");
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(text(cx), "lau");
+    assert_eq!(local(&rig, cx), ["🚀launch"]);
+}
