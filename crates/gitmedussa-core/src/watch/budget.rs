@@ -1,25 +1,26 @@
-//! How many folders the process may watch with FSEvents.
+//! How many FSEvents streams the process may run.
 //!
-//! FSEvents has a fault of its own: with more watched paths than about a tenth of the open-file
-//! limit across all live streams, it closes file descriptor 0 of the process. The `notify` crate
-//! (9.0.0, `fsevent.rs`, `fsevents_path_budget`) therefore refuses paths past a twelfth of the
-//! soft limit; this module keeps the same budget. A process started by launchd has a soft limit
-//! of 256 (21 paths); a shell's is far higher. Past the budget, a start is
-//! [`super::CannotWatch::TooManyWatches`].
+//! Measured on macOS 27 (the maintainer's Mac, 2026-12-07): `FSEventStreamStart` fails once a
+//! process runs 512 streams; the limit is per process (two processes ran 400 each). A stream
+//! made without `kFSEventStreamCreateFlagWatchRoot` holds no file descriptor, so the open-file
+//! limit does not matter. With that flag a stream opens every ancestor folder of each watched
+//! path (14 descriptors for a path 13 folders deep), which exhausts the soft limit of 256 that a
+//! process started by launchd gets after about 18 streams; that is the fault the `notify` crate
+//! guards against with a budget of a twelfth of the limit. The watcher does not use the flag
+//! (see `macos.rs`), and keeps half the measured stream limit as its budget, so a start past it
+//! is a clear [`super::CannotWatch::TooManyWatches`] rather than a failed start call.
 
 #![cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Streams the process may run at once (stub).
-pub(crate) const STREAM_BUDGET: usize = 0;
+/// Streams the process may run at once: half the measured system limit of 512.
+pub(crate) const STREAM_BUDGET: usize = 256;
 
-/// The number of folders the process may watch at the open-file soft limit `soft_limit`.
-pub(crate) fn path_budget(soft_limit: u64) -> usize {
-    usize::try_from(soft_limit / 12).unwrap_or(usize::MAX)
-}
+// Enough for many repository tabs, and below the 512 streams at which `FSEventStreamStart` fails.
+const _: () = assert!(STREAM_BUDGET >= 64 && STREAM_BUDGET < 512);
 
-/// Folders counted against the budget until dropped.
+/// Streams counted against the budget until dropped.
 #[derive(Debug)]
 pub(crate) struct Reservation {
     counter: &'static AtomicUsize,
@@ -32,7 +33,7 @@ impl Drop for Reservation {
     }
 }
 
-/// Counts `paths` folders against `counter` if the total stays within `budget`.
+/// Counts `paths` streams against `counter` if the total stays within `budget`.
 pub(crate) fn reserve(
     counter: &'static AtomicUsize,
     paths: usize,
@@ -52,15 +53,6 @@ pub(crate) fn reserve(
 mod tests {
     use super::*;
     use std::sync::atomic::Ordering;
-
-    #[test]
-    fn the_stream_budget_stays_below_the_measured_system_limit() {
-        assert!(STREAM_BUDGET >= 64, "enough for many repository tabs");
-        assert!(
-            STREAM_BUDGET < 512,
-            "FSEventStreamStart fails at 512 streams"
-        );
-    }
 
     #[test]
     fn reservations_stop_at_the_budget_and_return_on_drop() {

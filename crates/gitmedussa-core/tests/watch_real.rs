@@ -280,6 +280,18 @@ fn deleting_the_watched_folder_is_a_rescan() {
     w.until(Changes::WORK_FILES);
 }
 
+/// The stream has no WatchRoot flag (it would hold a descriptor per ancestor folder), so moving
+/// the watched folder itself is seen as an event on its own path.
+#[cfg(target_os = "macos")]
+#[test]
+fn renaming_the_watched_folder_is_a_rescan() {
+    let dir = TempDir::new("watch-rename");
+    let root = repo(&dir);
+    let w = watch(&root);
+    std::fs::rename(&root, dir.path().join("moved")).unwrap();
+    w.until(Changes::RESCAN);
+}
+
 #[test]
 fn folders_that_cannot_be_watched_say_so() {
     let dir = TempDir::new("watch-cannot");

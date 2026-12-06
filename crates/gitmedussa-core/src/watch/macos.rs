@@ -5,7 +5,7 @@
 //! The few CoreFoundation, FSEvents and libdispatch functions are declared by hand, as the
 //! watcher comparison measured; every signature and constant is taken from the SDK headers
 //! (`FSEvents.h`, `CFString.h`, `CFArray.h`, `dispatch/queue.h`, `dispatch/time.h`,
-//! `sys/mount.h`, `sys/fcntl.h`, `sys/resource.h`).
+//! `sys/mount.h`, `sys/fcntl.h`).
 //!
 //! Lifetimes. What the callbacks use lives in [`Ctx`], in an `Arc`. The stream holds one count
 //! (FSEvents calls the context's retain at creation and its release when it frees the stream),
@@ -30,13 +30,13 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 use std::time::Instant;
 
-use super::budget::{path_budget, reserve, Reservation};
+use super::budget::{reserve, Reservation, STREAM_BUDGET};
 use super::fsevents_flags::event_changes;
 use super::hub::{in_callback_of, CallbackScope, Hub};
 use super::{check_dir, CannotWatch, Changes, FSEVENTS_LATENCY};
 
-/// Folders watched by all live streams of the process (see `budget.rs`).
-static LIVE_PATHS: AtomicUsize = AtomicUsize::new(0);
+/// Live streams of the process (see `budget.rs`).
+static LIVE_STREAMS: AtomicUsize = AtomicUsize::new(0);
 
 mod ffi {
     use std::ffi::{c_char, c_int, c_void};
@@ -96,22 +96,13 @@ mod ffi {
         pub f_reserved: [u32; 7],
     }
 
-    /// `struct rlimit` (`sys/resource.h`).
-    #[repr(C)]
-    pub struct Rlimit {
-        pub cur: u64,
-        pub max: u64,
-    }
-
     pub const UTF8: u32 = 0x0800_0100; // kCFStringEncodingUTF8
     pub const SINCE_NOW: u64 = u64::MAX; // kFSEventStreamEventIdSinceNow
-    pub const FLAG_WATCH_ROOT: u32 = 0x0000_0004; // kFSEventStreamCreateFlagWatchRoot
     pub const FLAG_FILE_EVENTS: u32 = 0x0000_0010; // kFSEventStreamCreateFlagFileEvents
     pub const DISPATCH_TIME_NOW: u64 = 0;
     pub const MNT_LOCAL: u32 = 0x0000_1000;
     pub const F_GETPATH: c_int = 50;
     pub const MAXPATHLEN: usize = 1024;
-    pub const RLIMIT_NOFILE: c_int = 8;
 
     #[link(name = "CoreFoundation", kind = "framework")]
     extern "C" {
@@ -173,7 +164,6 @@ mod ffi {
             work: extern "C" fn(*mut c_void),
         );
         pub fn dispatch_time(when: u64, delta: i64) -> u64;
-        pub fn getrlimit(resource: c_int, rlp: *mut Rlimit) -> c_int;
         pub fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
         #[cfg_attr(target_arch = "x86_64", link_name = "fstatfs$INODE64")]
         pub fn fstatfs(fd: c_int, buf: *mut Statfs) -> c_int;
@@ -426,9 +416,10 @@ unsafe impl Sync for Backend {}
 impl Backend {
     pub(super) fn start(hub: &Arc<Hub>) -> Result<Backend, CannotWatch> {
         let roots = hub.classifier().watch_roots();
-        let budget = path_budget(open_file_soft_limit());
-        let reservation = reserve(&LIVE_PATHS, roots.len(), budget)
-            .ok_or(CannotWatch::TooManyWatches { limit: budget })?;
+        let reservation =
+            reserve(&LIVE_STREAMS, 1, STREAM_BUDGET).ok_or(CannotWatch::TooManyWatches {
+                limit: STREAM_BUDGET,
+            })?;
         let paths = Cf::paths(&roots)?;
         let excluded = Cf::paths(&[hub.classifier().objects_dir()])?;
         let queue =
@@ -454,7 +445,8 @@ impl Backend {
                 paths.raw(),
                 ffi::SINCE_NOW,
                 FSEVENTS_LATENCY.as_secs_f64(),
-                ffi::FLAG_FILE_EVENTS | ffi::FLAG_WATCH_ROOT,
+                // No WatchRoot: it would hold a descriptor per ancestor folder (`budget.rs`).
+                ffi::FLAG_FILE_EVENTS,
             )
         };
         let Some(stream) = NonNull::new(stream) else {
@@ -570,17 +562,6 @@ impl Drop for Backend {
         }
         // SAFETY: gives back the count from `Arc::into_raw` in `start`; `ctx` is not used after.
         drop(unsafe { Arc::from_raw(self.ctx) });
-    }
-}
-
-/// The open-file soft limit of the process.
-fn open_file_soft_limit() -> u64 {
-    let mut limit = ffi::Rlimit { cur: 0, max: 0 };
-    // SAFETY: `limit` is a valid `struct rlimit`.
-    if unsafe { ffi::getrlimit(ffi::RLIMIT_NOFILE, &mut limit) } == 0 {
-        limit.cur
-    } else {
-        256
     }
 }
 
