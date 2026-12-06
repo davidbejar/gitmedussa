@@ -348,6 +348,16 @@ fn no_typed_run_starts_a_program_or_writes_whatever_the_data() {
     let head = git_text(&armed.root, &["rev-parse", "HEAD"]);
     let blob = git_text(&armed.root, &["rev-parse", "HEAD:a.txt"]);
     let signed = git_text(&armed.root, &["rev-parse", "signed"]);
+    // Start ids go in the command line after `HEAD`: the same hostile data, and the start is
+    // read as a commit, never as an option.
+    let start = ObjectId::from_hex(&head).unwrap();
+    let out = check(&armed, "history with a start", || {
+        repo.run(Run::History {
+            with_head: true,
+            starts: &[start],
+        })
+    });
+    assert!(!out.is_empty());
     for mode in [Mode::Batch, Mode::Check] {
         let out = check(&armed, "objects", || {
             let mut stream = repo.stream(Run::Objects(mode))?;

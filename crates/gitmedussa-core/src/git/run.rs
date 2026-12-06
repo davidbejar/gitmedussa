@@ -19,7 +19,8 @@
 //!
 //! - `Version`: `--version`. No input.
 //! - `Open`: [`OPEN`] (`rev-parse`). No input; the folder is the starting folder.
-//! - `History`: `log`, the diff-safe options, [`HISTORY`], `HEAD` when asked, `--`. No input.
+//! - `History`: `log`, the diff-safe options, [`HISTORY`], `HEAD` when asked, the start ids
+//!   (stash commits, hex by construction), `--`. No input.
 //! - `Refs`: `for-each-ref` with [`REFS_FORMAT`] on `refs/heads refs/remotes refs/tags`.
 //!   No input.
 //! - `Head`: `rev-parse --verify --quiet HEAD`. No input.
@@ -277,17 +278,18 @@ impl Run<'_> {
     /// not fit in the environment.
     fn command(&self, repo: &Repository) -> Result<GitCommand> {
         Ok(match *self {
-            Run::History {
-                with_head,
-                starts: _,
-            } => {
+            Run::History { with_head, starts } => {
                 let cmd = in_repository(repo)
                     .env("GIT_FLUSH", "0")
                     .arg("log")
                     .args(DIFF_SAFE)
                     .args(HISTORY);
                 let cmd = if with_head { cmd.arg("HEAD") } else { cmd };
-                cmd.arg("--")
+                // Object ids are 40 hex digits: Git cannot read one as an option.
+                starts
+                    .iter()
+                    .fold(cmd, |cmd, id| cmd.arg(id.to_hex().as_str()))
+                    .arg("--")
             }
             Run::Refs => in_repository(repo).args([
                 "for-each-ref",
