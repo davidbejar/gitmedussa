@@ -166,4 +166,24 @@ mod tests {
         assert_eq!(operation_in(&dir), Some(Operation::CherryPick));
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_named_pipe_as_the_sequencer_file_never_blocks() {
+        let dir = git_dir("sequencer-fifo");
+        std::fs::create_dir_all(dir.join("sequencer")).unwrap();
+        let made = std::process::Command::new("mkfifo")
+            .arg(dir.join("sequencer").join("todo"))
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let looked_at = dir.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(operation_in(&looked_at));
+        });
+        let got = rx.recv_timeout(std::time::Duration::from_secs(10));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(got.expect("reading the named pipe blocked"), None);
+    }
 }

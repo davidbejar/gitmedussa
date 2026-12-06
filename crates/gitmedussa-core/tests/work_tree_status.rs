@@ -5,7 +5,8 @@ mod support;
 use std::path::{Path, PathBuf};
 
 use gitmedussa_core::{
-    read_status, Conflict, Git, ObjectId, Operation, Repository, StatusChange, WorkTreeStatus,
+    read_status, untracked_files, work_tree_diff, Conflict, Git, ObjectId, ObjectReader, Operation,
+    Repository, StatusChange, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
 };
 use support::*;
 
@@ -386,6 +387,76 @@ fn a_work_tree_elsewhere_than_the_opened_folder_is_not_read() {
 }
 
 #[test]
+fn a_work_tree_above_the_opened_folder_is_not_read() {
+    // `home/proj`'s config names `home` as its work tree: opening `home/proj` must not list or
+    // read `home/secret.txt`, which is above the folder the user opened.
+    let dir = TempDir::new("status-worktree-above");
+    let home = dir.path().join("home");
+    let proj = home.join("proj");
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::write(home.join("secret.txt"), "not yours\n").unwrap();
+    git(&proj, ["init", "-q"]);
+    git(&proj, ["config", "core.worktree", "../.."]);
+    let repo = repository(&proj);
+    assert!(read_status(&repo).unwrap().is_none());
+    assert!(untracked_files(&repo, b"proj", 10).unwrap().is_none());
+    let mut reader = ObjectReader::new(&repo);
+    assert!(matches!(
+        work_tree_diff(
+            &repo,
+            &mut reader,
+            &WorkTreeFileRequest::untracked(b"secret.txt")
+        ),
+        WorkTreeDiff::NoWorkTree
+    ));
+}
+
+#[test]
+fn a_submodule_opened_on_its_own_is_read() {
+    let dir = TempDir::new("status-submodule-alone");
+    let inner = dir.path().join("inner");
+    std::fs::create_dir_all(&inner).unwrap();
+    git(&inner, ["init", "-q"]);
+    std::fs::write(inner.join("x.txt"), "x\n").unwrap();
+    git(&inner, ["add", "."]);
+    git(&inner, ["commit", "-q", "-m", "inner"]);
+    let root = dir.path().join("super");
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, ["init", "-q"]);
+    let url = inner.to_string_lossy().replace('\\', "/");
+    git(
+        &root,
+        [
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            url.as_str(),
+            "sub",
+        ],
+    );
+    let sub = root.join("sub");
+    std::fs::write(sub.join("x.txt"), "changed\n").unwrap();
+    assert_eq!(
+        listed(status(&sub).unstaged()),
+        [("x.txt".to_string(), StatusChange::Modified)]
+    );
+}
+
+#[test]
+fn a_separate_git_dir_is_read_from_its_work_tree() {
+    let dir = TempDir::new("status-separate");
+    let root = dir.path().join("work");
+    let git_dir = dir.path().join("store.git");
+    std::fs::create_dir_all(&root).unwrap();
+    let git_dir_text = git_dir.to_string_lossy().replace('\\', "/");
+    git(&root, ["init", "-q", "--separate-git-dir", &git_dir_text]);
+    std::fs::write(root.join("new.txt"), "n\n").unwrap();
+    assert_eq!(status(&root).untracked().len(), 1);
+}
+
+#[test]
 fn a_linked_worktree_reads_its_own_state() {
     let dir = TempDir::new("status-linked");
     let root = conflicted(&dir);
@@ -484,6 +555,71 @@ fn a_filtered_file_whose_recorded_size_is_zero_is_left_out_too() {
     assert!(!t.marker.exists(), "the filter ran");
     assert_eq!(s.unstaged().len(), 0);
     assert_eq!(s.filtered_unknown(), 1);
+}
+
+#[test]
+fn an_empty_blob_with_content_on_disk_is_listed_as_modified() {
+    // A recorded size of 0 makes Git compare content, but the index holds the empty blob and the
+    // file is not empty: changed, whatever a filter would say for any real filter.
+    let t = lfs_like();
+    git(
+        &t.root,
+        [
+            "update-index",
+            "--cacheinfo",
+            "100644,e69de29bb2d1d6434b8b29ae775ad8c2e48c5391,big.bin",
+        ],
+    );
+    assert!(git(&t.root, ["ls-files", "--debug", "big.bin"]).contains("size: 0"));
+    let s = status(&t.root);
+    assert!(!t.marker.exists(), "the filter ran");
+    assert_eq!(
+        listed(s.unstaged()),
+        [("big.bin".to_string(), StatusChange::Modified)]
+    );
+    assert_eq!(s.filtered_unknown(), 0);
+    let repo = repository(&t.root);
+    let entry = s.unstaged().next().unwrap();
+    let mut reader = ObjectReader::new(&repo);
+    assert!(matches!(
+        work_tree_diff(&repo, &mut reader, &WorkTreeFileRequest::unstaged(&entry)),
+        WorkTreeDiff::UsesFilter
+    ));
+}
+
+#[test]
+fn the_unknown_count_includes_racily_clean_files() {
+    // Three filtered files touched (same size, new time) and one left alone: 3. Then the index
+    // file gets a time older than the untouched file's: Git can no longer trust that file's
+    // stat data ("racily clean") and compares its content too, so it is unknown as well: 4. A
+    // file written in the same second as the index is in that state.
+    let t = lfs_like();
+    for name in ["a.bin", "b.bin", "c.bin"] {
+        std::fs::write(t.root.join(name), "the real, much longer content\n").unwrap();
+        age_file_to(&t.root.join(name), 900_000_000);
+    }
+    git(
+        &t.root,
+        [
+            "-c",
+            "filter.lfsish.clean=echo pointer-v1",
+            "-c",
+            "filter.lfsish.required=false",
+            "add",
+            ".",
+        ],
+    );
+    for name in ["a.bin", "b.bin", "c.bin"] {
+        age_file(&t.root.join(name));
+    }
+    let s = status(&t.root);
+    assert_eq!(s.unstaged().len(), 0);
+    assert_eq!(s.filtered_unknown(), 3);
+    age_file_to(&t.root.join(".git").join("index"), 800_000_000);
+    let s = status(&t.root);
+    assert_eq!(s.unstaged().len(), 0);
+    assert_eq!(s.filtered_unknown(), 4);
+    assert!(!t.marker.exists(), "the filter ran");
 }
 
 #[test]

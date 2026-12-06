@@ -8,7 +8,7 @@ mod support;
 
 use std::path::{Path, PathBuf};
 
-use gitmedussa_core::{Error, Git, Repository, WorkTreeSubcommand};
+use gitmedussa_core::{DiffSubcommand, Error, Git, Repository, WorkTreeSubcommand};
 use support::*;
 
 fn repository(root: &Path) -> Repository {
@@ -247,4 +247,63 @@ fn options_and_variables_that_undo_the_builder_are_refused() {
         .run()
         .unwrap();
     assert!(!t.marker.exists());
+}
+
+#[test]
+fn the_negated_ignore_submodules_option_is_refused_in_every_form() {
+    // `--no-ignore-submodules` resets the builder's `--ignore-submodules=dirty` to `none`, so
+    // Git would run `status` inside the submodule with its own config.
+    let t = submodule_trap();
+    let repo = repository(&t.root);
+    for arg in [
+        "--no-ignore-submodules",
+        "--no-ignore-sub",
+        "--no-ignore-",
+        "--no-ignore-submodules=all",
+    ] {
+        refused(
+            repo.work_tree_command(WorkTreeSubcommand::Status)
+                .unwrap()
+                .args(["--porcelain=v2", arg])
+                .run(),
+        );
+    }
+    assert!(!t.marker.exists(), "the submodule's filter ran");
+}
+
+#[test]
+fn a_pathspec_is_never_a_pattern() {
+    // Without `--literal-pathspecs` from the builder, `[a].txt` would also match `a.txt`.
+    let dir = TempDir::new("wt-literal");
+    let root = dir.path().join("repo");
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, ["init", "-q"]);
+    std::fs::write(root.join("[a].txt"), "1").unwrap();
+    std::fs::write(root.join("a.txt"), "2").unwrap();
+    git(&root, ["add", "."]);
+    let out = repository(&root)
+        .work_tree_command(WorkTreeSubcommand::LsFiles)
+        .unwrap()
+        .args(["-z", "--", "[a].txt"])
+        .run()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out), "[a].txt\0");
+}
+
+#[test]
+fn no_diff_builder_compares_the_work_tree() {
+    // `git diff` without two revisions compares the working files, through their clean filter.
+    // No diff builder may start such a run.
+    let t = filter_trap();
+    let repo = repository(&t.root);
+    for sub in [
+        DiffSubcommand::Diff,
+        DiffSubcommand::DiffTree,
+        DiffSubcommand::Show,
+        DiffSubcommand::Log,
+    ] {
+        let _ = repo.diff_command(sub).run();
+        let _ = repo.diff_command(sub).arg("HEAD").run();
+    }
+    assert!(!t.marker.exists(), "a filter ran");
 }

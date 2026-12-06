@@ -264,3 +264,37 @@ fn ordinary_options_and_paths_are_not_refused() {
         .unwrap();
     assert!(f.marker.exists());
 }
+
+#[test]
+fn runs_that_can_start_a_filter_or_textconv_program_are_refused() {
+    // `hash-object` runs clean filters on the files it hashes, `grep` can run textconv and open
+    // a pager program, and `cat-file --filters` or `--textconv` run them on blobs.
+    let f = fake();
+    for args in [
+        vec!["hash-object", "file.txt"],
+        vec!["hash-object", "--stdin"],
+        vec!["grep", "word"],
+        vec!["cat-file", "--filters", "HEAD:a.txt"],
+        vec!["cat-file", "--textconv", "HEAD:a.txt"],
+        vec!["cat-file", "--batch", "--filters"],
+        vec!["cat-file", "--batch=%(objectname)", "--textconv"],
+        vec!["cat-file", "--filt", "HEAD:a.txt"],
+        vec!["cat-file", "--tex", "HEAD:a.txt"],
+        vec!["-C", "somewhere", "cat-file", "--filters", "HEAD:a.txt"],
+    ] {
+        let err = f.git.command().args(&args).run().unwrap_err();
+        assert!(matches!(err, Error::GitIo { .. }), "{args:?}: {err:?}");
+        assert!(!f.marker.exists(), "{args:?} was started");
+    }
+    // The object reader's runs, and a path after `--`, still start.
+    for args in [
+        vec!["cat-file", "--batch"],
+        vec!["cat-file", "--batch-check"],
+        vec!["cat-file", "-p", "HEAD:a.txt"],
+        vec!["cat-file", "-t", "HEAD"],
+    ] {
+        let _ = std::fs::remove_file(&f.marker);
+        f.git.command().args(&args).run().unwrap();
+        assert!(f.marker.exists(), "{args:?} was not started");
+    }
+}

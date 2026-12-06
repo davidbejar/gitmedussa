@@ -366,6 +366,16 @@ mod tests {
             out.extend_from_slice(format!("filter.driver-number-{i}.clean\nx\0").as_bytes());
         }
         let config = ConversionConfig::parse(&out);
-        assert!(config.neutralising_env().is_err());
+        let err = config.neutralising_env().unwrap_err().to_string();
+        assert!(err.contains("400 filter drivers"), "{err}");
+    }
+
+    #[test]
+    fn a_driver_name_too_long_fails_closed_and_says_so() {
+        let name = "n".repeat(10_000);
+        let config = ConversionConfig::parse(format!("filter.{name}.clean\nx\0").as_bytes());
+        let err = config.neutralising_env().unwrap_err().to_string();
+        assert!(err.contains("10000 bytes long"), "{err}");
+        assert!(!err.contains("too many"), "{err}");
     }
 }

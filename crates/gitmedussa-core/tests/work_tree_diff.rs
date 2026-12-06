@@ -126,6 +126,23 @@ fn a_deleted_file_is_all_removed_and_an_untracked_file_all_added() {
 }
 
 #[test]
+fn a_file_gone_since_the_status_is_not_on_disk() {
+    let dir = TempDir::new("wtdiff-gone");
+    let root = base(&dir);
+    // Untracked when the status was read, deleted since.
+    let outcome = diff(&root, &WorkTreeFileRequest::untracked(b"vanished.txt"));
+    assert!(matches!(outcome, WorkTreeDiff::NotOnDisk), "{outcome:?}");
+    // Modified when the status was read, deleted since.
+    std::fs::remove_file(root.join("a.txt")).unwrap();
+    let outcome = diff(&root, &unstaged(&root, "a.txt"));
+    assert!(matches!(outcome, WorkTreeDiff::NotOnDisk), "{outcome:?}");
+    // A folder where the file was.
+    std::fs::create_dir_all(root.join("a.txt")).unwrap();
+    let outcome = diff(&root, &unstaged(&root, "a.txt"));
+    assert!(matches!(outcome, WorkTreeDiff::NotOnDisk), "{outcome:?}");
+}
+
+#[test]
 fn an_unchanged_file_and_a_mode_only_change_are_unchanged() {
     let dir = TempDir::new("wtdiff-same");
     let root = base(&dir);
@@ -362,11 +379,14 @@ fn a_symlink_is_its_target_and_a_symlinked_folder_is_never_read() {
     std::fs::remove_dir_all(root.join("dir")).unwrap();
     std::os::unix::fs::symlink(&outside, root.join("dir")).unwrap();
     let outcome = diff(&root, &unstaged(&root, "dir/f.txt"));
-    let WorkTreeDiff::Diff(DiffOutcome::Text(text)) = outcome else {
-        panic!("expected a text diff, got {outcome:?}");
-    };
-    assert!(text.new.is_empty(), "read through a symlinked folder");
-    assert_eq!((text.diff.stats().added, text.diff.stats().removed), (0, 1));
+    assert!(
+        matches!(outcome, WorkTreeDiff::NotOnDisk),
+        "read through a symlinked folder: {outcome:?}"
+    );
+    // Asked for as the deletion Git reports, it is all removed.
+    let mut request = unstaged(&root, "dir/f.txt");
+    request.new_mode = 0;
+    assert_eq!(counts(&diff(&root, &request)), (0, 1));
 }
 
 /// Git converts the line endings of regular files only: a symlink's target is its content as it
@@ -404,9 +424,12 @@ fn a_named_pipe_is_never_opened() {
     assert!(made.success());
     let outcome = within(10, "a diff of a named pipe", move || {
         let root = root;
-        counts(&diff(&root, &unstaged(&root, "a.txt")))
+        matches!(
+            diff(&root, &unstaged(&root, "a.txt")),
+            WorkTreeDiff::NotOnDisk
+        )
     });
-    assert_eq!(outcome, (0, 3));
+    assert!(outcome);
 }
 
 // ---- line endings, against Git's own `diff --numstat` -------------------------------------

@@ -197,3 +197,24 @@ fn a_stash_whose_base_is_on_no_branch_still_works() {
         DiffOutcome::Text(_)
     ));
 }
+
+#[test]
+fn a_stash_whose_commit_is_missing_does_not_shift_the_others() {
+    let dir = TempDir::new("stash-missing");
+    let root = repo(&dir);
+    // The middle entry (`stash@{1}`) now names a commit that does not exist: Git skips it.
+    let log = root.join(".git").join("logs").join("refs").join("stash");
+    let text = std::fs::read_to_string(&log).unwrap();
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    assert_eq!(lines.len(), 3);
+    let mut fields: Vec<&str> = lines[1].splitn(3, ' ').collect();
+    let missing = "1234567890123456789012345678901234567890";
+    fields[1] = missing;
+    lines[1] = fields.join(" ");
+    std::fs::write(&log, lines.join("\n") + "\n").unwrap();
+
+    let stashes = list_stashes(&repository(&root)).unwrap();
+    let numbers: Vec<usize> = stashes.iter().map(|s| s.index).collect();
+    assert_eq!(numbers, [0, 2]);
+    assert_eq!(stashes[1].id, rev(&root, "stash@{2}"));
+}

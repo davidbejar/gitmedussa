@@ -112,6 +112,11 @@ pub enum WorkTreeDiff {
     /// The repository has no work tree gitMedussa reads (see
     /// [`Repository::readable_work_tree`]).
     NoWorkTree,
+    /// The request expects a file on disk (an unstaged change that is not a deletion, or an
+    /// untracked file) and there is none: it was deleted since the status was read, or a
+    /// folder, a named pipe or a symlinked folder on the way is there instead. Read the status
+    /// again.
+    NotOnDisk,
 }
 
 /// The diff of one file of the work tree. Blocks the calling thread; call it off the UI thread.

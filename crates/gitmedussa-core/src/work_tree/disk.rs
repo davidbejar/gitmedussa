@@ -278,8 +278,15 @@ mod tests {
             .unwrap();
         assert!(made.success());
         assert!(matches!(look(&top, b"pipe").unwrap(), OnDisk::Other));
-        // Even opened directly, it neither blocks nor passes as a file.
-        assert!(open_regular(&fifo).is_err());
+        // Even opened directly, it neither blocks nor passes as a file. A time limit turns a
+        // regression into a failure instead of a hang.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let opened = fifo.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(open_regular(&opened).is_err());
+        });
+        let refused = rx.recv_timeout(std::time::Duration::from_secs(10));
         let _ = std::fs::remove_dir_all(&top);
+        assert!(refused.expect("opening the named pipe blocked"));
     }
 }
