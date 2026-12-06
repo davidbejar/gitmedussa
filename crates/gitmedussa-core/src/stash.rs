@@ -66,7 +66,7 @@ pub fn list_stashes(repo: &Repository) -> Result<Vec<Stash>> {
 const COMMAND: &str = "git log -g refs/stash";
 
 /// Parses the listing: five NUL-ended fields per entry.
-fn parse_list(out: &[u8]) -> Result<Vec<Stash>> {
+pub(crate) fn parse_list(out: &[u8]) -> Result<Vec<Stash>> {
     let bad = |detail: &str| Error::malformed_output(COMMAND, detail);
     let fields: Vec<&[u8]> = out.split(|&b| b == 0).collect();
     // The output ends with a NUL, so the last piece is empty.
