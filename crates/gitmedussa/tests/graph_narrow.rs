@@ -363,6 +363,40 @@ fn a_second_click_before_the_list_arrives_replaces_the_first(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn going_back_to_the_first_commit_before_the_list_arrives_still_opens_its_file(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    click(cx, row(5));
+    click(cx, row(3));
+    let generation = last_details_generation(&rig);
+    rig.details_reply(cx, generation, DetailsReply::Files(files(false)));
+    assert_eq!(rig.log().file_count(), 2, "the file is asked for again");
+    rig.answer(cx, text("x\n", "y\n"));
+    assert_eq!(body_kind(&rig, cx), "text");
+}
+
+#[gpui::test]
+fn a_control_of_the_diff_asks_nothing_while_it_waits_for_the_list(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    click(cx, row(5));
+    if present(cx, "diff-ignore-whitespace") {
+        click(cx, "diff-ignore-whitespace");
+    }
+    assert_eq!(
+        rig.log().file_count(),
+        1,
+        "nothing of the old commit is asked"
+    );
+    let generation = last_details_generation(&rig);
+    rig.details_reply(cx, generation, DetailsReply::Files(files(false)));
+    let (_, request) = rig.log().last_file();
+    assert_eq!(request.commit, oid(5));
+}
+
+#[gpui::test]
 fn the_work_tree_row_closes_the_diff(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx);
     open_diff(&rig, cx);
