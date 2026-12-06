@@ -8,7 +8,17 @@
 
 #![cfg_attr(not(any(windows, test)), allow(dead_code))]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use super::classify::{Classifier, IgnoredDirs};
+use super::Changes;
+
+/// `FILE_ACTION_ADDED`.
+pub(crate) const ACTION_ADDED: u32 = 1;
+/// `FILE_ACTION_REMOVED`.
+pub(crate) const ACTION_REMOVED: u32 = 2;
+/// `FILE_ACTION_MODIFIED`.
+pub(crate) const ACTION_MODIFIED: u32 = 3;
 
 /// The bytes before the name.
 const HEADER: usize = 12;
@@ -51,6 +61,16 @@ pub(crate) fn walk(buf: &[u8], mut each: impl FnMut(u32, &[u8])) -> Result<(), M
             return Err(Malformed);
         }
     }
+}
+
+/// The classes one record changes (stub).
+pub(crate) fn record_changes(
+    _action: u32,
+    path: &Path,
+    classifier: &Classifier,
+    ignored: &IgnoredDirs,
+) -> Changes {
+    classifier.classify(path, ignored)
 }
 
 /// The relative path a record names.
@@ -187,6 +207,67 @@ pub(crate) mod tests {
         buf[0..4].copy_from_slice(&len.to_ne_bytes());
         buf.extend_from_slice(&[0u8; 8]);
         assert_eq!(names(&buf).1, Err(Malformed));
+    }
+
+    fn classifiers() -> [Classifier; 2] {
+        let p = PathBuf::from;
+        [
+            Classifier::new(Some(p("/r")), p("/r/.git"), p("/r/.git")),
+            Classifier::new(Some(p("/w")), p("/r/.git/worktrees/w"), p("/r/.git")),
+        ]
+    }
+
+    fn changes(c: &Classifier, action: u32, path: &str) -> Changes {
+        record_changes(action, Path::new(path), c, &IgnoredDirs::default())
+    }
+
+    #[test]
+    fn a_git_folder_whose_entries_changed_is_not_a_rescan() {
+        // Windows reports a folder as modified when an entry inside it is added or removed
+        // (its last-write time changes); the entry has its own record.
+        for c in classifiers() {
+            for folder in [
+                "/r/.git",
+                "/r/.git/worktrees",
+                "/r/.git/worktrees/w",
+                "/r/.git/worktrees/other",
+            ] {
+                assert_eq!(
+                    changes(&c, ACTION_MODIFIED, folder),
+                    Changes::NONE,
+                    "{folder}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn other_actions_and_files_go_by_their_path() {
+        for c in classifiers() {
+            assert_eq!(changes(&c, ACTION_ADDED, "/r/.git"), Changes::RESCAN);
+            assert_eq!(changes(&c, ACTION_REMOVED, "/r/.git"), Changes::RESCAN);
+            assert_eq!(
+                changes(&c, ACTION_REMOVED, "/r/.git/worktrees/other"),
+                Changes::REFS
+            );
+            assert_eq!(
+                changes(&c, ACTION_MODIFIED, "/r/.git/refs/heads/main"),
+                Changes::REFS
+            );
+        }
+        let [normal, linked] = classifiers();
+        assert_eq!(
+            changes(&normal, ACTION_MODIFIED, "/r/.git/index"),
+            Changes::INDEX
+        );
+        assert_eq!(
+            changes(&linked, ACTION_MODIFIED, "/r/.git/worktrees/w/index"),
+            Changes::INDEX
+        );
+        assert_eq!(
+            changes(&linked, ACTION_MODIFIED, "/w/src"),
+            Changes::WORK_FILES
+        );
     }
 
     #[test]
