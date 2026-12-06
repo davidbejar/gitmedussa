@@ -12,7 +12,7 @@ the baseline. The release profile is a copy of the product's.
 cd tools/watch-probe
 cargo build --release                              # baseline: watches nothing
 cargo build --release --features notify-backend    # the notify crate (9.0.0)
-cargo build --release --features native-backend    # FSEvents (macOS) or ReadDirectoryChangesW (Windows)
+cargo build --release --features native-backend    # FSEvents or ReadDirectoryChangesW
 ```
 
 Build one backend at a time and copy each binary out of `target/release/watch-probe` under the

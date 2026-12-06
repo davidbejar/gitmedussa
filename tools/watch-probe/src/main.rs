@@ -1,10 +1,10 @@
 //! Throwaway probe for the watcher comparison. See README.md.
 //!
 //! Commands:
-//!   watch-probe watch DIR [--seconds N] [--latency-ms N]   watch DIR recursively, then print counts
+//!   watch-probe watch DIR [--seconds N] [--latency-ms N]   watch DIR recursively, print counts
 //!   watch-probe linked DIR [--seconds N]                   same binary, but start no watcher
 //!   watch-probe burst DIR N                                create and delete N files in DIR/burst
-//!   watch-probe selfcheck                                  watch a temp folder, make a file, expect an event
+//!   watch-probe selfcheck                                  watch a temp folder, expect an event
 //!
 //! Which backend `watch` uses is decided when the binary is built (cargo features
 //! `notify-backend` or `native-backend`). A binary built with neither is the baseline.
@@ -174,7 +174,8 @@ fn main() {
         Some("selfcheck") => selfcheck(),
         _ => {
             eprintln!(
-                "usage: watch-probe watch|linked DIR [--seconds N] [--latency-ms N] | burst DIR N | selfcheck"
+                "usage: watch-probe watch|linked DIR [--seconds N] [--latency-ms N]\n       \
+                 watch-probe burst DIR N | selfcheck"
             );
             64
         }

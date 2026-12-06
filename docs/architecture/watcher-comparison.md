@@ -11,13 +11,16 @@ idle memory wins; within 1 MB, the option with fewer dependencies wins.
 three runs agreeing within 0.05 MB). That is inside the 1 MB band, so the rule goes to the option
 with fewer dependencies: the native calls need no new crate on either platform, `notify` needs 4
 new crates on macOS and 3 on Windows. The other figures point the same way and were not part of the
-rule: `notify` adds 3 threads (native adds 1), and it wakes the process about 14 times a second
-while nothing changes (native: no wake-up in 20 seconds).
+rule: `notify` adds 3 threads (native adds 1), which is more than the brief's limit of one added
+thread, and it makes about 14 context switches a second while nothing changes (native: none in 20
+seconds). Native is also the lower of the two on memory, so the pick does not depend on how the 1
+MB band is read.
 
 What this costs, stated plainly, and left to the maintainer: the product then owns a small amount
 of `unsafe` FFI (about 100 lines on macOS), and the Windows code could not be run on this machine.
-It compiles for x64 and ARM64 and a CI job runs its self-check (see "Windows" below), but nobody
-has watched a real Windows folder with it yet. `notify` is the more mature path on Windows. If the
+It compiles for x64 and ARM64 and its self-check passed on both Windows runners in CI (see
+"Windows" below), but nothing beyond one created file has been tried on Windows. `notify` is the
+more mature path on Windows. If the
 maintainer prefers that risk trade, `notify` costs about 0.5 MB of the 100 MB gate and nothing else
 that matters; the pick is not forced by the figures.
 
@@ -42,7 +45,8 @@ that matters; the pick is not forced by the figures.
   thread figures do not depend on load and are the deciding ones.
 - Memory: physical footprint from `footprint` (the metric of the 100 MB gate; its resolution is
   1 KB), resident size from `ps`, threads from `ps -M`. Three fresh launches per configuration,
-  started together, sampled at about 3 s and at about 55 s after start (the sampling itself takes a few seconds), in runs of 60 s. Peak
+  started together, sampled at about 3 s and at about 55 s after start (the sampling itself takes
+  a few seconds), in runs of 60 s. Peak
   footprint, instructions and cycles come from `/usr/bin/time -l` over the whole 60 s.
 - Data: the synthetic 100,000-commit benchmark repository, watched read-only (never written to).
   It is a small working tree (26 folders, 45 MB, mostly `.git`). To check that the tree size does
@@ -68,7 +72,8 @@ about 0.03 MB (1680 against 1648 KB) and 1 thread. The `notify` footprint also c
 0.06 MB between 3 s and 55 s; native does not move. Difference between the two watching options:
 about 0.5 MB, inside the 1 MB band.
 
-Large working tree (5,060 folders, 50,018 files), footprint at the late sample, 40 s runs, three runs each:
+Large working tree (5,060 folders, 50,018 files), footprint at the late sample, 40 s runs, three
+runs each:
 `notify` 2192, 2192, 2176 KB; native 1728, 1712, 1680 KB. The same as on the small tree: the cost
 does not grow with the number of folders, for either option, as expected from one FSEvents stream
 and one directory handle.
@@ -97,7 +102,8 @@ traced. Per-process "idle wake-ups" (`IDLEW` in `top`) read 0 for both in the wi
 All four configurations watched the same throwaway repository at once while a separate process made
 and deleted 10,000 files (20,000 operations, about 1.7 s). Handlers only count. Three runs each.
 Event counts are not comparable one to one: `notify` emits one event per flag per path, FSEvents
-coalesces. Cycles are for the whole 25 s process, idle part included (the idle floors over 60 s are in the table above).
+coalesces. Cycles are for the whole 25 s process, idle part included (the idle floors over 60 s
+are in the table above).
 
 | Configuration | Events delivered | Rescan notices | Errors | Peak footprint (KB) | Cycles |
 |---|---|---|---|---|---|
@@ -107,7 +113,7 @@ coalesces. Cycles are for the whole 25 s process, idle part included (the idle f
 | native, 50 ms | 14582, 13338, 14585 | 12, 11, 10 | 0 | 1872, 1824, 1856 | 64M, 52M, 57M |
 
 Both options received "you may have missed events" notices (10 to 14 per burst), so a burst of
-this size does trigger them. Neither dropped data silently, and neither grew in memory (peaks are
+this size does trigger them. Neither grew in memory (peaks are
 about 0.2 to 0.3 MB over idle). The product must treat a rescan notice as "refresh everything".
 
 ## Dependencies and binary size
@@ -117,7 +123,7 @@ Release binary of the probe (stripped, product profile). Baseline 432,552 bytes.
 | Backend | Binary | Added size | Crates (macOS) | New to the product (macOS) | Crates (Windows) | New to the product (Windows) |
 |---|---|---|---|---|---|---|
 | native | 435,112 | +2,560 bytes | 0 | 0 | 2 (`windows-sys`, `windows-link`) | 0 |
-| notify 9.0.0 | 549,640 | +117,088 bytes (114 KiB) | 10 | 4 | 10 | 3 |
+| notify 9.0.0 | 549,640 | +117,088 bytes (114 KiB) | 10 | 4 | 11 | 3 |
 
 `notify` on macOS pulls: `notify`, `notify-types`, `bitflags`, `libc`, `log`,
 `objc2-core-foundation`, `objc2-core-services`, `same-file`, `walkdir`, `xxhash-rust`. On Windows:
@@ -157,7 +163,8 @@ notices do occur in practice.
 
 ### Watching one folder recursively, and latency
 
-- macOS: one FSEvents stream covers a whole tree, with no file handle per folder. Measured: footprint
+- macOS: one FSEvents stream covers a whole tree, with no file handle per folder. Measured:
+  footprint
   does not change between 26 and 5,060 folders. Latency is the `latency` argument of
   `FSEventStreamCreate` (seconds); with `NoDefer` the first event after a quiet period is delivered
   at once and later ones are coalesced within the latency (`config.rs`, `fsevent_latency`, default
@@ -173,7 +180,8 @@ notices do occur in practice.
   network (a larger buffer fails with `ERROR_INVALID_PARAMETER` on a network directory). 
 - Threads: `notify` uses one thread on each platform ("notify-rs fsevents loop", "notify-rs windows
   loop") and, as measured, 4 threads in the process on macOS with the FSEvents ones. Native macOS
-  has 2 (the process thread plus one more, probably a libdispatch worker); a native Windows watcher is one thread.
+  has 2 (the process thread plus one more, probably a libdispatch worker); a native Windows
+  watcher is one thread.
 
 ### When the folder cannot be watched (what the product sees)
 
@@ -181,16 +189,22 @@ Measured on macOS, same results for the two options unless stated:
 
 | Case | `notify` | Native |
 |---|---|---|
-| Path does not exist | `watch` fails: "No path was found" (`ErrorKind::PathNotFound`). | Starts without error and delivers nothing. |
-| Folder with mode 000 | Starts without error, delivers nothing. | Starts without error, delivers nothing. |
+| Path does not exist | `watch` fails: "No path was found" (`ErrorKind::PathNotFound`). | Starts without error. If the folder is created later, events arrive (measured: 3 events). |
+| Folder with mode 000 | Starts without error. | Starts without error. |
 | A file instead of a folder | Starts without error. | Starts without error. |
+
+For mode 000 and for a file, only the start result was measured: nothing was changed inside them,
+so what they deliver later is not known.
 
 So on macOS neither option reliably says "cannot watch". The product must check by itself before
 and after starting: the path exists, is a directory, and `read_dir` on the root and on `.git`
 succeeds. If that check fails, show "Automatic refresh is off for this repository. Use Refresh."
 Do not rely on the start call.
 
-Network shares (not testable here): The Apple pages read for this say nothing about network volumes, and reports differ (some say FSEvents does not see changes made from another machine). A Git mailing-list thread about its file-system monitor (not verified here) suggests Git checks for remote file systems. Treat a network volume as unwatchable on macOS: `statfs`
+Network shares (not testable here): The Apple pages read for this say nothing about network
+volumes, and reports differ (some say FSEvents does not see changes made from another machine). A
+Git mailing-list thread about its file-system monitor (not verified here) suggests Git checks for
+remote file systems. Treat a network volume as unwatchable on macOS: `statfs`
 flags (`MNT_LOCAL` absent) tell it apart. On Windows, `ReadDirectoryChangesW` "fails with
 `ERROR_INVALID_FUNCTION`" if "the network redirector or the target file system does not support"
 it, and is documented as supported on SMB 3.0 shares and ReFS; older servers can work or not, and
@@ -208,7 +222,10 @@ Not measured: no Windows machine here. Windows was assessed from the documentati
 (`cargo check` here, both backends). A separate workflow, `.github/workflows/watch-probe.yml`,
 builds both backends on the two Windows runners and runs the probe's `selfcheck` (watch a temp
 folder, make a file, expect an event). It runs only when `tools/watch-probe/` changes, so the
-product CI is not lengthened. Its result is in the package report. The memory and thread figures
+product CI is not lengthened. Result on commit 8ff7d8c: both Windows runners (x64 and ARM64) built
+both backends and the self-check passed for both, each seeing 2 events for one created file. That
+shows the native calls work on a local NTFS folder; it says nothing about memory, a buffer
+overflow or a network drive. The memory and thread figures
 for Windows are therefore not known; the Windows memory of either option is a few tens of KB of
 user state plus the 64 KiB buffer, from reading the code, not a measurement.
 
@@ -225,7 +242,10 @@ pub enum WatchSignal {
 }
 pub struct Watcher { /* owns the stream or the handle and the thread */ }
 impl Watcher {
-    pub fn start(root: &Path, sink: impl Fn(WatchSignal) + Send + 'static) -> Result<Watcher, WatchError>;
+    pub fn start(
+        root: &Path,
+        sink: impl Fn(WatchSignal) + Send + 'static,
+    ) -> Result<Watcher, WatchError>;
 }
 // Dropping the Watcher stops it and waits until no callback is running.
 ```
@@ -255,7 +275,9 @@ Settings and pitfalls:
    `RLIMIT_NOFILE / 12` FSEvents paths in the process, because "over roughly RLIMIT_NOFILE/10 paths
    across all live streams, FSEvents closes fd 0, which this process owns" (`fsevents_path_budget`
    and `reserve_roots` in `fsevent.rs`). That is a bug of FSEvents itself, so native code has it
-   too. The soft limit of a process started by launchd is 256 here (`launchctl limit maxfiles`), so about 21 paths; a shell's own limit is far higher, which hides the problem in tests. Use one stream per open repository,
+   too. The soft limit of a process started by launchd is 256 here (`launchctl limit maxfiles`),
+   so about 21 paths; a shell's own limit is far higher, which hides the problem in tests. Use one
+   stream per open repository,
    keep the count of open repositories below that budget (read `getrlimit` and refuse more with
    the "Automatic refresh is off" note), and remember that a watch with `notify` stops and restarts
    the stream on every `watch` and `unwatch`; native code that wants one stream for several
@@ -268,11 +290,14 @@ Settings and pitfalls:
    gone. Treat both as "off" and re-check the repository.
 8. **Windows specifics.** Use `FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED`, share mode
    read, write and delete (otherwise the watch blocks deleting the folder), a DWORD-aligned buffer,
-   and re-arm the read before handling the results (the system keeps collecting changes in the buffer between calls, but copying the records out, re-arming and then processing keeps the buffer from filling while the product works). A short name (8.3) can be reported if the
+   and re-arm the read before handling the results (the system keeps collecting changes in the
+   buffer between calls, but copying the records out, re-arming and then processing keeps the
+   buffer from filling while the product works). A short name (8.3) can be reported if the
    folder was opened with it. Rename arrives as two records (old name, new name). Notification
    filter used here: file name, directory name, attributes, size, last write, creation. Do not add
    last-access; it makes every read an event.
-9. **Symlinks.** Not tested. A repository whose working folder contains symlinks to folders elsewhere may not report changes behind them. Package 10 should test one.
+9. **Symlinks.** Not tested. A repository whose working folder contains symlinks to folders
+   elsewhere may not report changes behind them. Package 10 should test one.
 10. **Test with real files** on the three platforms as the roadmap says; the injected-event tests
     cover the logic. The probe's `selfcheck` is the model for a real-file test.
 11. **Undecided here.** FSEvents history (replaying events since an event id, so changes while the
