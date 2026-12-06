@@ -224,3 +224,122 @@ fn a_stash_whose_base_is_missing_costs_the_history_nothing() {
     assert_eq!(l.total(), Some(2), "{:?}", l.shape());
     assert!(l.failure().is_none());
 }
+
+/// Writes `count` real-shaped stashes (a stash commit with the base and an index commit as
+/// parents) straight into the object store with `git fast-import`, and their reflog by hand:
+/// `git stash` would take minutes. Returns the stash commit ids, newest first.
+fn many_stashes(root: &Path, count: usize) -> Vec<ObjectId> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let base = rev(root, "HEAD");
+    let mut input = Vec::new();
+    for i in 1..=count {
+        let (index, stash) = (2 * i, 2 * i + 1);
+        let time = 1_000 + i;
+        let message = format!("index on main: {i}");
+        write!(
+            input,
+            "commit refs/tmp/i\nmark :{index}\ncommitter x <x@example.com> {time} +0000\n\
+             data {}\n{message}\nfrom {}\nM 100644 inline a.txt\ndata 2\na\n\n",
+            message.len(),
+            base.to_hex()
+        )
+        .unwrap();
+        let message = format!("WIP on main: {i}");
+        write!(
+            input,
+            "commit refs/tmp/s\nmark :{stash}\ncommitter x <x@example.com> {time} +0000\n\
+             data {}\n{message}\nfrom {}\nmerge :{index}\nM 100644 inline a.txt\ndata 2\nb\n\n",
+            message.len(),
+            base.to_hex()
+        )
+        .unwrap();
+    }
+    let marks = root.join("..").join("marks.txt");
+    let mut child = Command::new(system_git())
+        .current_dir(root)
+        .arg("fast-import")
+        .arg("--quiet")
+        .arg(format!("--export-marks={}", marks.display()))
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("git fast-import starts");
+    child.stdin.take().unwrap().write_all(&input).unwrap();
+    assert!(child.wait().unwrap().success());
+    git(root, ["update-ref", "-d", "refs/tmp/i"]);
+    git(root, ["update-ref", "-d", "refs/tmp/s"]);
+    let marks = std::fs::read_to_string(&marks).unwrap();
+    let by_mark: std::collections::HashMap<usize, ObjectId> = marks
+        .lines()
+        .map(|line| {
+            let (mark, id) = line.split_once(' ').unwrap();
+            (
+                mark.trim_start_matches(':').parse().unwrap(),
+                ObjectId::from_hex(id).unwrap(),
+            )
+        })
+        .collect();
+    let id_of = |mark: usize| by_mark[&mark];
+    let ids: Vec<ObjectId> = (1..=count).map(|i| id_of(2 * i + 1)).collect();
+    let mut log = String::new();
+    let mut previous = "0".repeat(40);
+    for (i, id) in ids.iter().enumerate() {
+        let id = id.to_hex().to_string();
+        log.push_str(&format!(
+            "{previous} {id} x <x@example.com> {} +0000\tWIP on main: {}\n",
+            1_001 + i,
+            i + 1
+        ));
+        previous = id;
+    }
+    git(
+        root,
+        [
+            "update-ref",
+            "refs/stash",
+            &ids.last().unwrap().to_hex().to_string(),
+        ],
+    );
+    // After the ref, so that its own reflog entry is replaced by the whole list.
+    std::fs::create_dir_all(root.join(".git/logs/refs")).unwrap();
+    std::fs::write(root.join(".git/logs/refs/stash"), log).unwrap();
+    ids.into_iter().rev().collect()
+}
+
+fn one_commit_repo(dir: &TempDir) -> PathBuf {
+    let root = dir.path().join("repo");
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, ["init", "-q"]);
+    std::fs::write(root.join("a.txt"), "one\n").unwrap();
+    git(&root, ["add", "."]);
+    git(&root, ["commit", "-q", "-m", "first"]);
+    root
+}
+
+/// A thousand stashes are more than a Windows command line holds (565 fixed characters and 41
+/// per start against 32,767), so the starts cannot be arguments.
+#[test]
+fn a_thousand_stashes_all_load() {
+    let dir = TempDir::new("load-stash-1000");
+    let root = one_commit_repo(&dir);
+    let ids = many_stashes(&root, 1_000);
+    let l = load(&root, LoadOptions::default());
+    assert!(l.failure().is_none(), "{:?}", l.failure());
+    assert_eq!(l.total(), Some(1_001));
+    assert_eq!(l.stashes().map(Vec::len), Some(1_000));
+    let rows = l.row_ids();
+    assert!(ids.iter().all(|id| rows.contains(id)));
+}
+
+/// Thirty thousand ids are 1.2 MB: more than the command line of macOS holds (1 MiB).
+#[test]
+fn thirty_thousand_stashes_all_load() {
+    let dir = TempDir::new("load-stash-30000");
+    let root = one_commit_repo(&dir);
+    many_stashes(&root, 30_000);
+    let l = load(&root, LoadOptions::default());
+    assert!(l.failure().is_none(), "{:?}", l.failure());
+    assert_eq!(l.total(), Some(30_001));
+    assert_eq!(l.stashes().map(Vec::len), Some(30_000));
+}

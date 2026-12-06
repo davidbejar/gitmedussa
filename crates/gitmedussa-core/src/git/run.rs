@@ -202,6 +202,8 @@ pub(crate) enum Stdin {
     Piped,
     /// The paths of the run, each ended by NUL, written by the engine.
     Paths,
+    /// Object ids, 40 hex digits and a newline each, written by the engine.
+    Ids,
 }
 
 /// The `log` format of the history: id, parents, author date, author name and email, subject.

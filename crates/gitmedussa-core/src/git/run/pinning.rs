@@ -262,13 +262,13 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
     ];
     let with_head: Vec<&str> = log.iter().copied().chain(["HEAD", "--"]).collect();
     let without_head: Vec<&str> = log.iter().copied().chain(["--"]).collect();
-    // The starts come after `HEAD` and before `--`, as 40 hex digits each.
+    // The starts are not arguments: `--stdin` is, and the ids go to stdin.
     let with_starts: Vec<&str> = log
         .iter()
         .copied()
-        .chain(["HEAD", COMMIT, PARENT, "--"])
+        .chain(["--stdin", "HEAD", "--"])
         .collect();
-    let without_head_start: Vec<&str> = log.iter().copied().chain([PARENT, "--"]).collect();
+    let without_head_start: Vec<&str> = log.iter().copied().chain(["--stdin", "--"]).collect();
     let refs = [
         "for-each-ref",
         "--format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(HEAD)",
@@ -347,7 +347,7 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
                 &with_starts,
                 &["GIT_FLUSH=0"],
                 cwd,
-                Stdin::Null,
+                Stdin::Ids,
             ),
         ),
         (
@@ -363,7 +363,7 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
                 &without_head_start,
                 &["GIT_FLUSH=0"],
                 cwd,
-                Stdin::Null,
+                Stdin::Ids,
             ),
         ),
         (
@@ -739,4 +739,22 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
             "the stdin pipe of {name}"
         );
     }
+}
+
+#[test]
+fn the_starts_are_written_to_stdin_as_hex_lines_and_nothing_else() {
+    let commit = ObjectId::from_hex(COMMIT).unwrap();
+    let parent = ObjectId::from_hex(PARENT).unwrap();
+    let starts = [commit, parent];
+    let run = Run::History {
+        with_head: true,
+        starts: &starts,
+    };
+    assert_eq!(run.input(), format!("{COMMIT}\n{PARENT}\n").into_bytes());
+    let none = Run::History {
+        with_head: true,
+        starts: &[],
+    };
+    assert_eq!(none.stdin(), Stdin::Null);
+    assert!(none.input().is_empty());
 }
