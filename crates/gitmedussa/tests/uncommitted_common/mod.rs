@@ -219,3 +219,27 @@ pub fn many_unstaged(label: &str, n: usize) -> Repo {
     }
     repo
 }
+
+/// [`filtered_with`] whose filter program is a trap that writes a marker file when it runs, and
+/// the marker's path. The trap lives inside the repository's own temporary folder, so it goes
+/// with the repository. Unix only.
+///
+/// Red stub: the trap is made in a folder of its own that nothing removes.
+#[cfg(unix)]
+pub fn filtered_trap(label: &str, names: &[&str]) -> (Repo, PathBuf) {
+    let seed = Repo::new("filter-trap-dir");
+    let trap_dir = seed.folder().join("trap");
+    let (program, marker) = marker_program(&trap_dir);
+    std::mem::forget(seed);
+    (filtered_with(label, names, Some(&program)), marker)
+}
+
+/// The temporary folders of this process whose name contains `part`: what a fixture left behind.
+pub fn leftovers(part: &str) -> Vec<String> {
+    let prefix = format!("gitmedussa-wip-{}-", std::process::id());
+    std::fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.starts_with(&prefix) && name.contains(part))
+        .collect()
+}

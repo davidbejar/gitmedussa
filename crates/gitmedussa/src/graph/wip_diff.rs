@@ -191,6 +191,27 @@ fn on_diff_event(main: &mut MainView, event: &DiffEvent, cx: &mut Context<MainVi
     load(main, cx);
 }
 
+/// What decides whether the diff shown still tells the truth after a refresh.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Seen {
+    list: List,
+    request: WorkTreeFileRequest,
+    status: gitmedussa_core::ChangeStatus,
+    old_path: Option<Box<[u8]>>,
+}
+
+/// Whether the diff shown can stay as it is: only for a staged file, whose request (both blob
+/// ids, both modes, the flags) says what both sides are, and only when nothing the header shows
+/// changed either.
+///
+/// Red stub: the old path is not compared.
+fn can_keep(was: &Seen, now: &Seen) -> bool {
+    was.list == List::Staged
+        && was.list == now.list
+        && was.request == now.request
+        && was.status == now.status
+}
+
 /// The status changed: the open file stays open while it is listed, in the list it was opened
 /// from, or in the list it moved to (it is then shown with that list's diff). Its diff is read
 /// again, except for a staged file whose ids, status and flags are the same: those ids say what
@@ -213,10 +234,20 @@ pub(super) fn status_changed(main: &mut MainView, window: &mut Window, cx: &mut 
     let mut request = found.request;
     request.ignore_whitespace = open.request.ignore_whitespace;
     request.force = open.request.force;
-    let unchanged = list == open.list
-        && list == List::Staged
-        && request == open.request
-        && found.status == open.status;
+    let unchanged = can_keep(
+        &Seen {
+            list: open.list,
+            request: open.request.clone(),
+            status: open.status,
+            old_path: open.old_path.clone(),
+        },
+        &Seen {
+            list,
+            request: request.clone(),
+            status: found.status,
+            old_path: found.old_path.clone(),
+        },
+    );
     open.list = list;
     open.request = request;
     open.status = found.status;
@@ -235,4 +266,52 @@ pub(super) fn closed(open: OpenWipFile, cx: &mut gpui::App) {
     open.view
         .update(cx, |view, cx| view.set_document(loading, cx));
     free_in_background(held, cx);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gitmedussa_core::ChangeStatus;
+
+    fn staged() -> Seen {
+        Seen {
+            list: List::Staged,
+            request: WorkTreeFileRequest::untracked(b"a.txt"),
+            status: ChangeStatus::Modified,
+            old_path: None,
+        }
+    }
+
+    #[test]
+    fn an_unchanged_staged_file_keeps_its_diff() {
+        assert!(can_keep(&staged(), &staged()));
+    }
+
+    #[test]
+    fn a_working_file_is_always_read_again() {
+        for list in [List::Unstaged, List::Untracked] {
+            let seen = Seen { list, ..staged() };
+            assert!(!can_keep(&seen, &seen), "{list:?}");
+        }
+    }
+
+    #[test]
+    fn a_change_of_list_ids_flags_status_or_old_path_reads_it_again() {
+        let was = staged();
+        let mut now = staged();
+        now.list = List::Unstaged;
+        assert!(!can_keep(&was, &now), "list");
+        let mut now = staged();
+        now.request.force = true;
+        assert!(!can_keep(&was, &now), "flags");
+        let mut now = staged();
+        now.request.new_mode = 0o100755;
+        assert!(!can_keep(&was, &now), "mode");
+        let mut now = staged();
+        now.status = ChangeStatus::Renamed;
+        assert!(!can_keep(&was, &now), "status");
+        let mut now = staged();
+        now.old_path = Some(b"b.txt".to_vec().into());
+        assert!(!can_keep(&was, &now), "old path");
+    }
 }

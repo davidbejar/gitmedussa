@@ -100,6 +100,38 @@ pub struct UncommittedPlace {
     pub pending: bool,
 }
 
+/// How many lanes of the graph cell `graph_width` pixels wide are fully visible (at least one).
+///
+/// Red stub: every lane counts as visible.
+pub fn visible_lanes(_graph_width: f32) -> u16 {
+    u16::MAX
+}
+
+/// What is drawn of the ring and the join to `HEAD`'s node in a graph cell that shows
+/// `visible_lanes` lanes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Drawn {
+    /// The lane of the ring and of the dashed line down to `HEAD`'s row.
+    pub ring: u16,
+    /// In `HEAD`'s row: the lanes the dashed join runs between (ring lane, `HEAD`'s lane); `None`
+    /// when they are the same lane, when there is no `HEAD` row, or when `HEAD`'s node is not
+    /// visible.
+    pub across: Option<(u16, u16)>,
+}
+
+/// The exact column when it fits in the cell, else the last lane that is fully visible.
+///
+/// Red stub: always the exact column.
+pub fn drawn_place(place: &UncommittedPlace, _visible_lanes: u16) -> Drawn {
+    Drawn {
+        ring: place.column,
+        across: place
+            .head
+            .filter(|head| head.lane != place.column)
+            .map(|head| (place.column, head.lane)),
+    }
+}
+
 /// Where `HEAD`'s commit is in the graph: its row, the lane of its node and that lane's colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeadPos {
@@ -237,5 +269,82 @@ mod tests {
                 down: false
             }
         );
+    }
+
+    fn place(column: u16, head_lane: Option<u16>) -> UncommittedPlace {
+        UncommittedPlace {
+            column,
+            head: head_lane.map(|lane| HeadPos {
+                row: 4,
+                lane,
+                color: 0,
+            }),
+            pending: false,
+        }
+    }
+
+    #[test]
+    fn the_visible_lanes_follow_the_width_of_the_cell() {
+        // A lane is fully visible when the padding and the whole lane fit: 6 + n * 30.
+        assert_eq!(visible_lanes(240.), 7);
+        assert_eq!(visible_lanes(395.9), 12);
+        assert_eq!(visible_lanes(396.), 13);
+        assert_eq!(visible_lanes(72.), 2);
+        assert_eq!(visible_lanes(10.), 1, "at least one");
+        assert_eq!(visible_lanes(0.), 1);
+    }
+
+    #[test]
+    fn a_column_that_fits_is_drawn_where_it_is() {
+        let drawn = drawn_place(&place(5, Some(1)), 7);
+        assert_eq!(
+            drawn,
+            Drawn {
+                ring: 5,
+                across: Some((5, 1))
+            }
+        );
+        let straight = drawn_place(&place(0, Some(0)), 7);
+        assert_eq!(
+            straight,
+            Drawn {
+                ring: 0,
+                across: None
+            }
+        );
+    }
+
+    #[test]
+    fn a_column_beyond_the_cell_falls_back_to_the_last_visible_lane() {
+        // The column 12 does not fit 7 lanes: the ring goes to lane 6, and the join reaches HEAD's
+        // node when that is visible.
+        assert_eq!(
+            drawn_place(&place(12, Some(0)), 7),
+            Drawn {
+                ring: 6,
+                across: Some((6, 0))
+            }
+        );
+        // HEAD's node is not visible either: the line only ends at HEAD's row.
+        assert_eq!(
+            drawn_place(&place(12, Some(11)), 7),
+            Drawn {
+                ring: 6,
+                across: None
+            }
+        );
+        // HEAD's node is in the fallback lane itself: nothing to join.
+        assert_eq!(
+            drawn_place(&place(12, Some(6)), 7),
+            Drawn {
+                ring: 6,
+                across: None
+            }
+        );
+        // No HEAD row yet: no join.
+        assert_eq!(drawn_place(&place(12, None), 7).across, None);
+        // The edge: the last lane that fits is still exact.
+        assert_eq!(drawn_place(&place(6, Some(0)), 7).ring, 6);
+        assert_eq!(drawn_place(&place(7, Some(0)), 7).ring, 6);
     }
 }
