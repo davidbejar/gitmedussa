@@ -1,16 +1,23 @@
 //! Measures the process footprint after a very large diff is opened and closed, on macOS.
 //!
 //! ```text
-//! cargo run --release -p gitmedussa-core --example diff-memory -- <scratch folder> [lines] [cycles]
+//! cargo run --release -p gitmedussa-core --example diff-memory -- \
+//!     <scratch folder> [lines] [cycles]
 //! ```
 //!
-//! It makes a repository of two commits in the scratch folder (a file of `lines` lines, 200,000 by
-//! default, with about one line in 20 changed; made by the first run, measured by the next), then `cycles` times (3 by default): asks the details
-//! worker for the diff (forced), builds both whole-file row layouts, drops everything and releases
-//! the file reader. After each step it prints the `footprint` tool's total and its categories of
-//! one megabyte or more, so a footprint kept by our data can be told from one the allocator keeps
-//! (the "Reclaimable" and "Malloc" columns). It also prints the live heap, counted by the
-//! allocator below, and the allocations of 2 KiB and more per power-of-two size class.
+//! It makes a repository of two commits in the scratch folder (a file of `lines` lines, 200,000
+//! by default, with about one line in 20 changed; made by the first run, measured by the next).
+//! Then, `cycles` times (3 by default), it asks the details worker for the diff (forced), builds
+//! both whole-file row layouts, drops everything and releases the file reader. After each step it
+//! prints the `footprint` tool's total and its categories of one megabyte or more, so a footprint
+//! kept by our data can be told from one the allocator keeps (the "Reclaimable" and "Malloc"
+//! columns). It also prints the live heap, counted by the allocator below, and the allocations of
+//! 2 KiB and more per power-of-two size class.
+//!
+//! Freed memory is kept by the system allocator: the footprint stays near its peak after the diff
+//! is dropped, although the live heap is back to almost nothing. The allocator gives it back only
+//! partly, and after a delay that varied between runs (seconds to tens of seconds), so a
+//! reading taken soon after a close is not the level the process settles at.
 //!
 //! Environment variables, all optional: `QUIET=<seconds>` sleeps without allocating after the last
 //! cycle and then prints (look from outside meanwhile with `footprint <pid>`), `WAIT=<seconds>`
