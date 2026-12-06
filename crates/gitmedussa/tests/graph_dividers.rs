@@ -425,5 +425,8 @@ fn a_narrowed_sha_column_is_still_one_line(cx: &mut TestAppContext) {
     assert_eq!(w(bounds(cx, "graph-row-3-sha")), 58.);
     let line = one_line(cx);
     let sha = bounds(cx, "graph-row-3-sha");
-    assert!(sha.size.height <= line, "{sha:?} against a line of {line:?}");
+    assert!(
+        sha.size.height <= line,
+        "{sha:?} against a line of {line:?}"
+    );
 }
