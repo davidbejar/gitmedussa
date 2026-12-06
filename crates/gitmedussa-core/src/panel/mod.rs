@@ -27,6 +27,7 @@ mod filter;
 mod fold;
 mod model;
 mod remotes;
+mod rows;
 mod tracking;
 mod version;
 
@@ -37,6 +38,7 @@ pub use model::{
     Folder, Node, NodeKind, PanelCounts, PanelEntry, PanelModel, RemoteGroup, Section, Tree,
 };
 pub use remotes::list_remotes;
+pub use rows::{flatten, flatten_into, PanelRow, RowKind};
 pub use tracking::{
     compute_tracking, start_tracking, AheadBehind, Tracking, TrackingHandle, TrackingMode,
     TrackingPolicy, TrackingStop, UpstreamState,

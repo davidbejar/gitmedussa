@@ -105,6 +105,11 @@ impl Tracking {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn insert_for_test(&mut self, branch: &str, state: UpstreamState) {
+        self.states.insert(branch.to_string(), state);
+    }
+
     /// What is known about `branch`, or `None` when it has no upstream (or nothing is known).
     pub fn state(&self, branch: &str) -> Option<UpstreamState> {
         self.states.get(branch).copied()
