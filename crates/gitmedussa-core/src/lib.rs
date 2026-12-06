@@ -16,6 +16,7 @@ pub mod layout;
 pub mod load;
 pub mod oid;
 pub mod refs;
+pub mod stash;
 pub mod store;
 pub mod version;
 pub mod work_tree;
@@ -49,6 +50,7 @@ pub use layout::{check_layout, check_window, LaneLayout, LayoutViolation, LANE_C
 pub use load::{start_load, LoadHandle, LoadOptions};
 pub use oid::{Hex, ObjectId, ParseObjectIdError};
 pub use refs::{GitRef, RefKind};
+pub use stash::{list_stashes, stash_file_diff, stash_files, Stash, StashFiles};
 pub use store::{CommitBatch, CommitBatchBuilder, CommitTable};
 pub use version::{GitVersion, ParseVersionError};
 pub use work_tree::{
