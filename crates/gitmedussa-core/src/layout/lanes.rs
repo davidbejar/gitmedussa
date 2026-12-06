@@ -126,18 +126,24 @@ impl LaneLayout {
         self.replay_pos = checkpoint.stream_pos;
     }
 
-    /// An upper bound of the widest row among the rows `0..=row`, in lanes, in constant time.
+    /// The widest row among the rows `0..=row`, in lanes (0 for an empty layout; a row past the
+    /// last is the last).
     ///
-    /// It is the widest row before the first checkpoint after `row` (so it may count up to one
-    /// interval of rows below `row`), or the widest row so far when no checkpoint comes after
-    /// `row` yet. Rows never change, so once the bound is known for a row it holds for good.
-    pub fn max_width_through(&self, row: RowIndex) -> u32 {
-        let next = (u64::from(row) + 1).div_ceil(u64::from(self.interval)) as usize;
-        self.checkpoints
-            .get(next)
-            .map_or(self.max_width, |checkpoint| {
-                u32::from(checkpoint.width_before)
-            })
+    /// Exact: the widest row before the checkpoint at or before `row` (kept in the checkpoint),
+    /// and the widest of the rows from there to `row`, replayed (fewer rows than the checkpoint
+    /// interval, 256 by default: some 25 microseconds). Nothing is kept per commit for it. Rows
+    /// never change, so the answer for a row never changes either.
+    pub fn max_width_through(&mut self, row: RowIndex) -> u32 {
+        if self.rows == 0 {
+            return 0;
+        }
+        let row = row.min(self.rows - 1);
+        let index = (row / self.interval) as usize;
+        let start = index as RowIndex * self.interval;
+        let before = u32::from(self.checkpoints[index].width_before);
+        let mut window = RowWindow::new();
+        self.fill_window(start..row + 1, &mut window);
+        before.max(window.max_width())
     }
 
     /// What the layout holds on the heap, in bytes. See [`LayoutMemory`].
@@ -1325,8 +1331,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_width_through_a_row_is_an_upper_bound_found_without_a_scan() {
-        // Rows 0 to 9: one branch (width 1). Then three tips, one more lane each (width 3).
+    fn the_width_through_a_row_is_exact() {
+        // Rows 0 to 10: one branch (width 1). Then three tips, one more lane each (width 3).
         let mut commits: Vec<(u32, Vec<u32>)> = (0..10).map(|k| (k, vec![k + 1])).collect();
         commits.push((10, vec![]));
         commits.extend([(20, vec![30]), (21, vec![30]), (22, vec![30]), (30, vec![])]);
@@ -1337,19 +1343,18 @@ pub(crate) mod tests {
         }
         let rows = layout.row_count();
         assert_eq!(layout.max_width(), 3);
-        // Never below the widest row up to it, never above the widest of the whole history.
         for row in 0..rows {
             let slow = widest(&mut layout, 0..row + 1);
-            let fast = layout.max_width_through(row);
-            assert!(
-                fast >= slow && fast <= layout.max_width(),
-                "row {row}: {fast} {slow}"
-            );
+            assert_eq!(layout.max_width_through(row), slow, "row {row}");
         }
-        // And it is tight to the next checkpoint: rows 0 to 7 never see the later tips.
         assert_eq!(layout.max_width_through(2), 1);
-        assert_eq!(layout.max_width_through(7), 1);
-        // Past the last checkpoint it falls back to the widest row so far.
-        assert_eq!(layout.max_width_through(rows - 1), layout.max_width());
+        assert_eq!(layout.max_width_through(10), 1);
+        assert_eq!(layout.max_width_through(rows - 1), 3);
+        assert_eq!(
+            layout.max_width_through(rows + 50),
+            3,
+            "past the end is the last row"
+        );
+        assert_eq!(LaneLayout::new().max_width_through(5), 0);
     }
 }
