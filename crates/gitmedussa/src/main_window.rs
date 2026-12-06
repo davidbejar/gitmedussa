@@ -132,8 +132,8 @@ pub struct MainView {
     /// The user closed the hint: it stays hidden until another repository is opened.
     hint_dismissed: bool,
     centre: Option<AnyView>,
-    /// The diff view shown in the centre in place of the graph, with the subscription that closes
-    /// it. Cleared with the centre view whenever the repository changes.
+    /// The diff view shown in the centre beside the one-column graph, with the subscription that
+    /// closes it. Cleared with the centre view whenever the repository changes.
     diff: Option<(Entity<DiffView>, Subscription)>,
     /// The diff view choices of the window (layout, word diff, ignore whitespace, whole file):
     /// owned here, not by the repository, so they outlive every diff view and every repository.
@@ -464,7 +464,7 @@ impl MainView {
         self.diff_choices.clone()
     }
 
-    /// Shows `view` in the centre in place of the graph and gives it the keyboard. The diff goes
+    /// Shows `view` in the centre beside the one-column graph and gives it the keyboard. The diff goes
     /// away again when it asks to be closed, when [`MainView::clear_diff`] is called, and when
     /// the repository changes. An error and the welcome screen are drawn over it.
     pub fn set_diff(

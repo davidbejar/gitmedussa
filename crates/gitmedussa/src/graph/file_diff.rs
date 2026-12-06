@@ -56,7 +56,8 @@ pub(super) fn open_file(
         let shown = shown_view
             .as_ref()
             .is_some_and(|view| view.entity_id() == open.view.entity_id());
-        if shown && open.commit == event.commit && open.index == event.index {
+        // A diff that waits for another commit's list is not the file it was.
+        if shown && !open.following && open.commit == event.commit && open.index == event.index {
             return;
         }
     }
@@ -128,7 +129,8 @@ pub(super) fn park(main: &mut MainView, generation: Generation) {
 
 /// The file list of the commit now shown has arrived. When the diff waits for it: the file of the
 /// same path is opened, or, with no such file or no list, the diff closes. It happens once for a
-/// commit: the line counts that follow the list do not come here.
+/// commit: the line counts that follow the list do not come here. The diff keeps waiting until
+/// `open_file` replaces the open file, so the file that was shown before is not taken for it.
 pub(super) fn files_arrived(main: &mut MainView, window: &mut Window, cx: &mut Context<MainView>) {
     let target = {
         let Some(details) = main.scope_mut().and_then(|scope| scope.details_mut()) else {
@@ -137,7 +139,6 @@ pub(super) fn files_arrived(main: &mut MainView, window: &mut Window, cx: &mut C
         let Some(open) = details.file.as_mut().filter(|open| open.following) else {
             return;
         };
-        open.following = false;
         let found = match details.panel.read(cx).shown().map(|shown| &shown.files) {
             Some(Files::Listed { listing, .. }) => {
                 let files = listing.files();
@@ -178,10 +179,11 @@ fn request_for(
 /// One reply of the worker's file slot. Taken only when it answers the request of the file shown;
 /// anything else is dropped (a large text off the UI thread, see [`discard`]).
 pub(crate) fn apply_file_event(main: &mut MainView, event: FileEvent, cx: &mut Context<MainView>) {
-    // The generation of the open file is the only check needed: it is always the worker's file
-    // generation. The window moves that generation only by asking for a file (`open_file` and
-    // `reload` store the new generation in the open file) and by releasing it (`diff_closed`,
-    // which takes the open file away first); with no open file nothing is taken.
+    // The generation of the open file is the only check needed. The window moves it by asking for
+    // a file (`open_file` and `reload` store the new generation in the open file), by releasing
+    // it (`diff_closed`, which takes the open file away first) and by parking it on the worker's
+    // generation of another commit's request (`park`), which no file reply carries; with no open
+    // file nothing is taken.
     let open = main
         .scope_mut()
         .and_then(|scope| scope.details_mut())
@@ -233,6 +235,11 @@ fn on_diff_event(main: &mut MainView, event: &DiffEvent, cx: &mut Context<MainVi
     let Some(open) = file else {
         return;
     };
+    // While the diff waits for another commit's list, its request is the old commit's: the
+    // choices are in the window's shared choices, and `open_file` reads them fresh.
+    if open.following {
+        return;
+    }
     match event {
         DiffEvent::LoadAnyway => {
             open.request.force = true;

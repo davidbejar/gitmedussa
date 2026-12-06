@@ -117,7 +117,7 @@ impl RepositoryScope {
         &self.path
     }
 
-    /// The diff in the centre was closed (by the user, another selection, or the window): the
+    /// The diff in the centre was closed (by the user, the work-tree row or no selection, or the window): the
     /// worker lets go of the file (its reads stop and its `git` processes close), and the panel no
     /// longer marks it.
     pub(crate) fn diff_closed(&mut self, cx: &mut App) {
