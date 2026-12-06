@@ -10,6 +10,7 @@ use crate::main_window::{main_window_options, MainView, OpenRequested, StartStat
 use crate::shell::commit_details::{
     CommitDetailsPanel, FileSelected, FilesArrived, PanelPressed, ParentSelected,
 };
+use crate::shell::left_panel::connect_panel;
 use crate::shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
 use futures::channel::mpsc::UnboundedSender;
 use futures::StreamExt;
@@ -273,6 +274,7 @@ fn attach(
 ) {
     main.set_graph(graph.clone());
     connect_details(main, &graph, window, cx);
+    connect_panel(&main.left_panel(), &graph, window, cx);
     let graph_for_scope = graph.clone();
     cx.subscribe(&graph, |main, graph, _: &GraphEvent, cx| {
         sync(main, &graph, cx)

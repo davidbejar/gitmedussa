@@ -39,6 +39,10 @@ pub use shell::commit_details::{
     text::{counts_text, files_heading, CountsText, HeaderText},
     CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected, PanelPressed, ParentSelected,
 };
+pub use shell::left_panel::{
+    bind_filter_keys, FilterChanged, FilterInput, FilterReleased, PanelBackend, PanelEvent,
+    PanelView, RealBackend, TrackingSink,
+};
 pub use shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
 
 /// Runs the application for the command line `args` (without the program name) and returns the
@@ -91,6 +95,7 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
         .run(move |cx: &mut App| {
             bind_graph_keys(cx);
             bind_diff_keys(cx);
+            bind_filter_keys(cx);
             bind_main_keys(cx);
             install_app_menus(cx);
             // A bench run pins the window and lifts the frame-rate cap of an inactive one; a normal

@@ -18,7 +18,7 @@ pub mod toolbar;
 pub mod welcome;
 
 use crate::theme;
-use gpui::{div, px, IntoElement, ParentElement, Styled};
+use gpui::{div, px, FontWeight, IntoElement, ParentElement, SharedString, Styled};
 
 /// Marks an element as not working yet: dimmed, and nothing else. A disabled control is built
 /// without `.id(..)`, `.on_click(..)`, `.hover(..)` or a cursor, so it cannot react.
@@ -27,20 +27,21 @@ pub(crate) fn dimmed<E: Styled>(element: E) -> E {
 }
 
 /// A small rounded count badge, such as the mockup's section counts.
-pub(crate) fn count_chip(text: &'static str) -> impl IntoElement {
+pub(crate) fn count_chip(text: impl Into<SharedString>) -> impl IntoElement {
     div()
         .flex()
         .items_center()
         .justify_center()
         .flex_none()
-        .min_w(px(20.))
+        .min_w(px(22.))
         .h(px(18.))
         .px(px(6.))
         .rounded(px(9.))
         .bg(theme::chip())
         .text_color(theme::text())
         .text_size(px(11.))
-        .child(text)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(text.into())
 }
 
 /// A one-pixel vertical rule between toolbar groups.

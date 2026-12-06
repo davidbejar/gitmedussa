@@ -66,10 +66,19 @@ fn drag_to(handle: &UniformListScrollHandle, track: f32, grab: f32, pointer: f32
 
 /// The scrollbar, to be placed inside the (relative) container of the list.
 pub fn scrollbar(handle: UniformListScrollHandle, state: Rc<ScrollbarState>) -> impl IntoElement {
+    scrollbar_named("graph-scrollbar", handle, state)
+}
+
+/// [`scrollbar`] with the name tests find it by, for a list other than the graph's.
+pub fn scrollbar_named(
+    selector: &'static str,
+    handle: UniformListScrollHandle,
+    state: Rc<ScrollbarState>,
+) -> impl IntoElement {
     let prepaint_handle = handle.clone();
     let prepaint_state = Rc::clone(&state);
     div()
-        .debug_selector(|| "graph-scrollbar".into())
+        .debug_selector(move || selector.into())
         .absolute()
         .top(px(TRACK_INSET))
         .bottom(px(TRACK_INSET))

@@ -1,0 +1,299 @@
+//! The left panel in the main window: it is fed from the graph's loaded refs only once rows
+//! exist, a click on a ref selects the commit in the graph, Escape gives the keyboard back, and
+//! with no repository or after an error it is the empty panel.
+
+mod common;
+
+use common::*;
+use futures::channel::mpsc::UnboundedSender;
+use gitmedussa::{
+    open_main_window_with_loader, GraphView, MainView, PanelBackend, PanelView, Selection, Session,
+    StartState, TrackingSink,
+};
+use gitmedussa_core::panel::{Tracking, TrackingPolicy};
+use gitmedussa_core::{
+    CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent, RefKind,
+};
+use gpui::{px, Entity, Focusable, Modifiers, TestAppContext, VisualTestContext};
+use std::any::Any;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+#[derive(Default)]
+struct Fake {
+    opened: AtomicUsize,
+}
+
+impl PanelBackend for Fake {
+    fn open(&self, _folder: &Path) -> Option<Vec<String>> {
+        self.opened.fetch_add(1, Ordering::SeqCst);
+        Some(vec!["origin".to_string()])
+    }
+
+    fn start_tracking(
+        &self,
+        _: &Path,
+        _: Option<String>,
+        _: TrackingPolicy,
+        sink: TrackingSink,
+    ) -> Option<Box<dyn Any>> {
+        sink(Ok(Tracking::empty()));
+        Some(Box::new(()))
+    }
+}
+
+fn git_ref(kind: RefKind, name: &str, target: u32, checked_out: bool) -> GitRef {
+    GitRef {
+        kind,
+        name: name.to_string(),
+        target: oid(target),
+        is_checked_out: checked_out,
+    }
+}
+
+struct Rig {
+    main: Entity<MainView>,
+    graph: Entity<GraphView>,
+    panel: Entity<PanelView>,
+    fake: Arc<Fake>,
+    tx: UnboundedSender<LoadEvent<CommitBatch>>,
+}
+
+fn open(
+    cx: &mut TestAppContext,
+    start: StartState,
+    events: Vec<LoadEvent<CommitBatch>>,
+) -> (Rig, &mut VisualTestContext) {
+    cx.update(gitmedussa::bind_graph_keys);
+    cx.update(gitmedussa::bind_filter_keys);
+    let (tx, session) = Session::injected();
+    let window = cx.update(|cx| {
+        open_main_window_with_loader(start, Some(session), Rc::new(|_| Session::injected().1), cx)
+    });
+    let main: Entity<MainView> = window.root(cx).expect("the window is open");
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    let fake = Arc::new(Fake::default());
+    let backend = Arc::clone(&fake);
+    main.update(cx, |main, cx| main.set_panel_backend(backend, cx));
+    // The load goes on after the stand-in is in place.
+    for event in events {
+        tx.unbounded_send(event).unwrap();
+    }
+    cx.run_until_parked();
+    let graph = main.read_with(cx, |m, _| m.graph().unwrap());
+    let panel = main.read_with(cx, |m, _| m.left_panel());
+    (
+        Rig {
+            main,
+            graph,
+            panel,
+            fake,
+            tx,
+        },
+        cx,
+    )
+}
+
+fn repository() -> StartState {
+    StartState::Repository(PathBuf::from("projects").join("lumen-notes"))
+}
+
+fn history(refs: Vec<GitRef>) -> Vec<LoadEvent<CommitBatch>> {
+    let mut builder = CommitBatchBuilder::new();
+    vec![
+        LoadEvent::Opened(info(true, CommitGraph::Single)),
+        LoadEvent::Commits(chain_batch(&mut builder, 0, 40, 40)),
+        LoadEvent::RefsKnown(refs),
+    ]
+}
+
+fn labels(rig: &Rig, cx: &mut VisualTestContext) -> Vec<String> {
+    rig.panel.read_with(cx, |p, _| {
+        p.rows().iter().map(|r| r.label.clone()).collect()
+    })
+}
+
+fn click_row(rig: &Rig, cx: &mut VisualTestContext, label: &str) {
+    let ix = rig.panel.read_with(cx, |p, _| {
+        p.rows()
+            .iter()
+            .position(|r| r.label == label)
+            .unwrap_or_else(|| panic!("no row {label}"))
+    });
+    let selector: &'static str = Box::leak(format!("lp-row-{ix}").into_boxed_str());
+    let at = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("row {label} is not drawn"))
+        .center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_panel_shows_the_refs_the_graph_loaded(cx: &mut TestAppContext) {
+    let refs = vec![
+        git_ref(RefKind::LocalBranch, "main", 0, true),
+        git_ref(RefKind::Tag, "v1", 25, false),
+    ];
+    let (rig, cx) = open(cx, repository(), history(refs));
+    assert_eq!(
+        labels(&rig, cx),
+        ["LOCAL", "main", "REMOTE", "STASHES", "TAGS"]
+    );
+    assert_eq!(rig.fake.opened.load(Ordering::SeqCst), 1);
+}
+
+#[gpui::test]
+fn a_click_on_a_tag_selects_its_commit_in_the_graph_and_marks_the_row(cx: &mut TestAppContext) {
+    let refs = vec![
+        git_ref(RefKind::LocalBranch, "main", 0, true),
+        git_ref(RefKind::Tag, "v1", 25, false),
+    ];
+    let (rig, cx) = open(cx, repository(), history(refs));
+    click_row(&rig, cx, "TAGS");
+    click_row(&rig, cx, "v1");
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selection()),
+        Some(Selection::Commit(25))
+    );
+    assert_eq!(
+        rig.panel.read_with(cx, |p, _| p.selected_commit()),
+        Some(oid(25))
+    );
+    // The graph has the keyboard, as after a click in the graph.
+    let focused = cx.update(|window, app| rig.graph.focus_handle(app).is_focused(window));
+    assert!(focused);
+    click_row(&rig, cx, "main");
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selection()),
+        Some(Selection::Commit(0))
+    );
+}
+
+#[gpui::test]
+fn a_click_on_a_ref_whose_commit_is_not_loaded_changes_nothing(cx: &mut TestAppContext) {
+    let refs = vec![
+        git_ref(RefKind::LocalBranch, "main", 0, true),
+        git_ref(RefKind::Tag, "v1", 25, false),
+        git_ref(RefKind::Tag, "far", 900, false),
+    ];
+    let (rig, cx) = open(cx, repository(), history(refs));
+    click_row(&rig, cx, "TAGS");
+    click_row(&rig, cx, "v1");
+    click_row(&rig, cx, "far");
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selection()),
+        Some(Selection::Commit(25))
+    );
+}
+
+#[gpui::test]
+fn nothing_of_the_panel_runs_before_the_graph_has_rows(cx: &mut TestAppContext) {
+    let mut events = history(vec![git_ref(RefKind::LocalBranch, "main", 0, true)]);
+    let commits = events.remove(1);
+    let (rig, cx) = open(cx, repository(), events);
+    // The refs are known, the first rows are not: the panel has not been asked for anything.
+    assert_eq!(rig.fake.opened.load(Ordering::SeqCst), 0);
+    assert_eq!(labels(&rig, cx), ["LOCAL", "REMOTE", "STASHES", "TAGS"]);
+    rig.tx.unbounded_send(commits).unwrap();
+    cx.run_until_parked();
+    assert_eq!(rig.fake.opened.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        labels(&rig, cx),
+        ["LOCAL", "main", "REMOTE", "STASHES", "TAGS"]
+    );
+}
+
+#[gpui::test]
+fn escape_in_the_empty_filter_box_gives_the_keyboard_back_to_the_graph(cx: &mut TestAppContext) {
+    let (rig, cx) = open(
+        cx,
+        repository(),
+        history(vec![git_ref(RefKind::LocalBranch, "main", 0, true)]),
+    );
+    let at = cx.debug_bounds("lp-filter").expect("the box").center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.simulate_input("ma");
+    let graph_focused = |cx: &mut VisualTestContext| {
+        cx.update(|window, app| rig.graph.focus_handle(app).is_focused(window))
+    };
+    assert!(!graph_focused(cx));
+    cx.simulate_keystrokes("escape");
+    assert!(!graph_focused(cx), "the first Escape only empties the box");
+    cx.simulate_keystrokes("escape");
+    assert!(graph_focused(cx));
+}
+
+#[gpui::test]
+fn with_no_repository_the_panel_is_the_empty_one(cx: &mut TestAppContext) {
+    let (_rig, cx) = open(cx, StartState::Welcome, Vec::new());
+    assert!(cx.debug_bounds("left-panel").is_some());
+    assert!(cx.debug_bounds("lp-filter").is_none());
+    assert!(cx.debug_bounds("lp-row-0").is_none());
+}
+
+#[gpui::test]
+fn after_an_error_the_panel_is_the_empty_one(cx: &mut TestAppContext) {
+    let (rig, cx) = open(
+        cx,
+        repository(),
+        history(vec![git_ref(RefKind::LocalBranch, "main", 0, true)]),
+    );
+    assert!(cx.debug_bounds("lp-filter").is_some());
+    rig.main.update(cx, |main, cx| {
+        main.show_error(
+            Error::NotARepository {
+                path: PathBuf::from("projects"),
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("lp-filter").is_none());
+    assert!(cx.debug_bounds("lp-row-0").is_none());
+    assert!(cx.debug_bounds("left-panel").is_some());
+}
+
+#[gpui::test]
+fn closing_the_repository_empties_the_panel_and_reopening_shows_it_again(cx: &mut TestAppContext) {
+    let (rig, cx) = open(
+        cx,
+        repository(),
+        history(vec![git_ref(RefKind::LocalBranch, "main", 0, true)]),
+    );
+    rig.main.update(cx, |main, cx| main.close_repository(cx));
+    cx.run_until_parked();
+    assert_eq!(labels(&rig, cx), ["LOCAL", "REMOTE", "STASHES", "TAGS"]);
+    assert!(cx.debug_bounds("lp-filter").is_none());
+}
+
+#[gpui::test]
+fn in_the_window_the_list_is_as_tall_as_the_panel_and_draws_only_the_visible_rows(
+    cx: &mut TestAppContext,
+) {
+    let refs: Vec<GitRef> = (0..3000)
+        .map(|n| {
+            git_ref(
+                RefKind::LocalBranch,
+                &format!("branch-{n:04}"),
+                n % 40,
+                n == 7,
+            )
+        })
+        .collect();
+    let (rig, cx) = open(cx, repository(), history(refs));
+    assert_eq!(rig.panel.read_with(cx, |p, _| p.rows().len()), 3000 + 4);
+    let panel = cx.debug_bounds("left-panel").expect("the panel");
+    let list = cx.debug_bounds("lp-list").expect("the list");
+    assert!(list.bottom() <= panel.bottom(), "{list:?} in {panel:?}");
+    assert!(list.size.height > px(300.), "{list:?}");
+    let drawn = (0..3004)
+        .filter(|ix| {
+            let selector: &'static str = Box::leak(format!("lp-row-{ix}").into_boxed_str());
+            cx.debug_bounds(selector).is_some()
+        })
+        .count();
+    assert!((10..=60).contains(&drawn), "{drawn} rows drawn");
+}

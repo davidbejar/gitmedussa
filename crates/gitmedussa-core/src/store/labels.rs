@@ -40,6 +40,17 @@ struct Span {
     len: u32,
 }
 
+/// What [`Labels::row_of_target`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LabelRow {
+    /// A ref points at the commit and its row is loaded.
+    Row(RowIndex),
+    /// A ref points at the commit but its row has not arrived yet.
+    TargetNotLoaded,
+    /// No ref points at the commit: the labels cannot say.
+    NotATarget,
+}
+
 /// The refs and the rows they were resolved to.
 #[derive(Debug, Default)]
 pub(super) struct Labels {
@@ -95,6 +106,23 @@ impl Labels {
                 self.rows.push((row, *span));
             }
         }
+    }
+
+    /// All refs, sorted by target.
+    pub(super) fn refs(&self) -> &[GitRef] {
+        &self.refs
+    }
+
+    /// The row of the commit `id` when a ref points at it (a scan of the labelled rows, which
+    /// are as many as the refs).
+    pub(super) fn row_of_target(&self, id: &ObjectId) -> LabelRow {
+        let Some(span) = self.targets.get(id) else {
+            return LabelRow::NotATarget;
+        };
+        self.rows
+            .iter()
+            .find(|(_, s)| s.start == span.start)
+            .map_or(LabelRow::TargetNotLoaded, |(row, _)| LabelRow::Row(*row))
     }
 
     /// The labels of `row`, in display order.

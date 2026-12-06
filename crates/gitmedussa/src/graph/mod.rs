@@ -8,7 +8,7 @@ mod geometry;
 mod paint;
 mod rowtext;
 pub(crate) mod scrollbar;
-mod scrollbar_view;
+pub(crate) mod scrollbar_view;
 mod session;
 mod summary;
 pub(crate) mod text;

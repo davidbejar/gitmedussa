@@ -1,0 +1,147 @@
+//! The left panel against real repositories: the real loader, the real Git behind the panel, in
+//! the window. A clone that is one commit ahead of and one behind its upstream shows both
+//! numbers, and the sections count what is really there. The window is polled while the threads
+//! work.
+
+use gitmedussa::{open_main_window_with_options, real_loader, MainView, PanelView, StartState};
+use gpui::{Entity, TestAppContext, VisualTestContext};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+fn git(folder: &Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .args([
+            "-c",
+            "user.name=Ada Lovelace",
+            "-c",
+            "user.email=ada@example.org",
+        ])
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "protocol.file.allow=always",
+        ])
+        .args(args)
+        .current_dir(folder)
+        .env("GIT_AUTHOR_DATE", "2023-11-14T22:13:20+01:00")
+        .env("GIT_COMMITTER_DATE", "2023-11-14T22:13:20+01:00")
+        .status()
+        .expect("git runs");
+    assert!(status.success(), "git {args:?}");
+}
+
+fn commit(folder: &Path, file: &str) {
+    std::fs::write(folder.join(file), file).unwrap();
+    git(folder, &["add", "."]);
+    git(folder, &["commit", "-q", "-m", file]);
+}
+
+/// A clone of a small repository: its `main` has one commit its upstream lacks and lacks one
+/// its upstream has; it has a local branch in a folder whose upstream is gone, and a tag.
+fn clone() -> (PathBuf, PathBuf) {
+    let base = std::env::temp_dir().join(format!("gitmedussa-panel-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let origin = base.join("origin");
+    std::fs::create_dir_all(&origin).unwrap();
+    git(&origin, &["init", "-q", "-b", "main"]);
+    commit(&origin, "one");
+    git(&origin, &["branch", "release/1.0"]);
+    git(&origin, &["tag", "v1.0"]);
+    let work = base.join("work");
+    git(
+        &base,
+        &[
+            "clone",
+            "-q",
+            origin.to_str().unwrap(),
+            work.to_str().unwrap(),
+        ],
+    );
+    git(
+        &work,
+        &["branch", "--track", "feature/x", "origin/release/1.0"],
+    );
+    commit(&work, "mine");
+    commit(&origin, "theirs");
+    // The upstream of feature/x goes away.
+    git(&origin, &["branch", "-D", "release/1.0"]);
+    git(&work, &["fetch", "-q", "--prune"]);
+    (base, work)
+}
+
+fn poll(
+    cx: &mut VisualTestContext,
+    what: &str,
+    mut done: impl FnMut(&mut VisualTestContext) -> bool,
+) {
+    let start = Instant::now();
+    loop {
+        cx.run_until_parked();
+        // Draw again, so that the wait does not depend on what the loader happens to notify.
+        cx.update(|window, _| window.refresh());
+        if done(cx) {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "timed out waiting for {what}"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[gpui::test]
+fn a_real_clone_shows_its_sections_and_its_ahead_and_behind_counts(cx: &mut TestAppContext) {
+    cx.update(gitmedussa::bind_graph_keys);
+    cx.update(gitmedussa::bind_filter_keys);
+    cx.executor().allow_parking();
+    let (base, work) = clone();
+    let window = cx.update(|cx| {
+        open_main_window_with_options(
+            StartState::Repository(work.clone()),
+            Some(gitmedussa::Session::start(
+                &work,
+                gitmedussa_core::LoadOptions::default(),
+            )),
+            real_loader(),
+            |_, _| {},
+            cx,
+        )
+    });
+    let main: Entity<MainView> = window.root(cx).expect("open");
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    let panel: Entity<PanelView> = main.read_with(cx, |m, _| m.left_panel());
+    poll(cx, "the sections", |cx| {
+        panel.read_with(cx, |p, _| p.counts().local == 2)
+    });
+    let counts = panel.read_with(cx, |p, _| p.counts());
+    // main and feature/x; origin/main only (origin/HEAD is not listed); v1.0.
+    assert_eq!((counts.local, counts.remote, counts.tags), (2, 1, 1));
+    let labels: Vec<String> = panel.read_with(cx, |p, _| {
+        p.rows().iter().map(|r| r.label.clone()).collect()
+    });
+    assert_eq!(labels[..4], ["LOCAL", "feature", "x", "main"]);
+    // The tick is on main.
+    let main_ix = labels.iter().position(|l| l == "main").unwrap();
+    let tick: &'static str = Box::leak(format!("lp-tick-{main_ix}").into_boxed_str());
+    assert!(cx.debug_bounds(tick).is_some());
+    // The numbers arrive after the first draw: one ahead, one behind.
+    let ahead: &'static str = Box::leak(format!("lp-ahead-{main_ix}").into_boxed_str());
+    let behind: &'static str = Box::leak(format!("lp-behind-{main_ix}").into_boxed_str());
+    poll(cx, "the ahead and behind counts", |cx| {
+        cx.debug_bounds(ahead).is_some() && cx.debug_bounds(behind).is_some()
+    });
+    let main_row = panel.read_with(cx, |p, _| p.rows()[main_ix].clone());
+    let counts = main_row.ahead_behind.expect("counts");
+    assert_eq!((counts.ahead, counts.behind), (1, 1));
+    // feature/x lost its upstream: a quiet mark, and no numbers.
+    assert!(cx.debug_bounds("lp-gone-2").is_some());
+    assert!(cx.debug_bounds("lp-ahead-2").is_none());
+    let log = panel.read_with(cx, |p, _| p.tracking_log().to_vec());
+    assert_eq!(log.len(), 1);
+    assert!(log[0].1, "started after the refs were drawn");
+    main.update(cx, |m, cx| m.close_repository(cx));
+    cx.run_until_parked();
+    let _ = std::fs::remove_dir_all(&base);
+}

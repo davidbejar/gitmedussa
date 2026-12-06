@@ -146,6 +146,11 @@ impl Session {
         &self.store
     }
 
+    /// The refs the loader reported, as the store holds them. Empty before `RefsKnown`.
+    pub fn refs(&self) -> &[GitRef] {
+        self.store.refs()
+    }
+
     /// The layout of the rows loaded so far (filling a window needs `&mut`).
     pub fn layout(&mut self) -> &mut LaneLayout {
         &mut self.layout

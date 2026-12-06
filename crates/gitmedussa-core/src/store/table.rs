@@ -5,9 +5,10 @@ use std::ops::Range;
 use std::mem::size_of;
 
 use crate::commit::{CommitRows, CommitStore, CommitView, RowIndex};
+use crate::oid::ObjectId;
 use crate::refs::GitRef;
 use crate::store::batch::CommitBatch;
-use crate::store::labels::Labels;
+use crate::store::labels::{LabelRow, Labels};
 
 /// A batch in the store, and the row it starts at.
 #[derive(Debug)]
@@ -56,6 +57,26 @@ impl CommitTable {
             + self.author_text.capacity()
             + self.authors.capacity() * size_of::<[u32; 2]>()
             + self.labels.heap_bytes()
+    }
+
+    /// Every ref of the load, as the last `set_refs` gave them (sorted by target). Empty before
+    /// the refs are known. The left panel reads its input here, so no second listing is made.
+    pub fn refs(&self) -> &[GitRef] {
+        self.labels.refs()
+    }
+
+    /// The row of the commit `id`, when it is loaded. A commit that a ref points at is found
+    /// through the labels; any other commit is found by scanning the loaded ids, which costs
+    /// time in proportion to the rows loaded and is meant for a click, not for a frame.
+    pub fn row_of_commit(&self, id: &ObjectId) -> Option<RowIndex> {
+        match self.labels.row_of_target(id) {
+            LabelRow::Row(row) => Some(row),
+            LabelRow::TargetNotLoaded => None,
+            LabelRow::NotATarget => self.chunks.iter().find_map(|chunk| {
+                let i = chunk.batch.ids.iter().position(|x| x == id)?;
+                Some(chunk.first + RowIndex::try_from(i).ok()?)
+            }),
+        }
     }
 
     /// The name and the email of author number `n`; empty for a number not in the list.
@@ -171,8 +192,6 @@ mod tests {
         a[19] = 7;
         ObjectId::from_bytes(a)
     }
-
-    use crate::oid::ObjectId;
 
     /// A commit whose fields depend on `n`: parent is `n + 1` (none for the last of 1000).
     fn view<'a>(
@@ -514,5 +533,43 @@ mod tests {
         let empty = table.heap_bytes();
         table.append(batch(&mut b, 0, 1000));
         assert!(table.heap_bytes() > empty + 60_000);
+    }
+
+    #[test]
+    fn the_store_gives_back_the_refs_it_was_given() {
+        let mut table = CommitTable::new();
+        assert!(table.refs().is_empty());
+        table.set_refs(vec![
+            git_ref(RefKind::LocalBranch, "main", oid(3), true),
+            git_ref(RefKind::Tag, "v1", oid(1), false),
+        ]);
+        let mut names: Vec<_> = table.refs().iter().map(|r| r.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["main", "v1"]);
+    }
+
+    #[test]
+    fn a_commit_is_found_by_id_with_or_without_a_ref_on_it() {
+        let mut table = CommitTable::new();
+        let mut builder = CommitBatchBuilder::new();
+        table.append(batch(&mut builder, 0, 5));
+        table.append(batch(&mut builder, 5, 5));
+        table.set_refs(vec![git_ref(RefKind::Tag, "v1", oid(7), false)]);
+        // With a ref on it, and without one, in the first batch and in the second.
+        assert_eq!(table.row_of_commit(&oid(7)), Some(7));
+        assert_eq!(table.row_of_commit(&oid(2)), Some(2));
+        assert_eq!(table.row_of_commit(&oid(9)), Some(9));
+        assert_eq!(table.row_of_commit(&oid(500)), None);
+    }
+
+    #[test]
+    fn a_ref_on_a_commit_that_is_not_loaded_yet_has_no_row_until_it_arrives() {
+        let mut table = CommitTable::new();
+        let mut builder = CommitBatchBuilder::new();
+        table.append(batch(&mut builder, 0, 3));
+        table.set_refs(vec![git_ref(RefKind::LocalBranch, "late", oid(4), false)]);
+        assert_eq!(table.row_of_commit(&oid(4)), None);
+        table.append(batch(&mut builder, 3, 3));
+        assert_eq!(table.row_of_commit(&oid(4)), Some(4));
     }
 }

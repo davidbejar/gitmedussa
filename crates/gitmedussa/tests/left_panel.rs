@@ -1,0 +1,610 @@
+//! The left panel on its own: sections and counts, folding, the filter box, what a click says,
+//! the ahead and behind step (with a stand-in for Git), and a list of 3,000 refs. The panel is the
+//! root view of a test window; refs are handed to it with `set_refs`, the way the window does.
+
+mod common;
+
+use common::oid;
+use gitmedussa::{
+    bind_filter_keys, FilterInput, PanelBackend, PanelEvent, PanelView, TrackingSink,
+};
+use gitmedussa_core::panel::{PanelEntry, PanelRow, RowKind, Section, Tracking, TrackingPolicy};
+use gitmedussa_core::{GitRef, RefKind};
+use gpui::{
+    ClipboardItem, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext,
+    VisualTestContext,
+};
+use std::any::Any;
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+fn git_ref(kind: RefKind, name: &str, target: u32, checked_out: bool) -> GitRef {
+    GitRef {
+        kind,
+        name: name.to_string(),
+        target: oid(target),
+        is_checked_out: checked_out,
+    }
+}
+
+/// main (checked out), feature/a, feature/b, origin/main, origin/dev, v1.0, v2.0.
+fn refs() -> Vec<GitRef> {
+    vec![
+        git_ref(RefKind::LocalBranch, "main", 0, true),
+        git_ref(RefKind::LocalBranch, "feature/a", 1, false),
+        git_ref(RefKind::LocalBranch, "feature/b", 2, false),
+        git_ref(RefKind::RemoteBranch, "origin/main", 3, false),
+        git_ref(RefKind::RemoteBranch, "origin/dev", 4, false),
+        git_ref(RefKind::Tag, "v1.0", 5, false),
+        git_ref(RefKind::Tag, "v2.0", 6, false),
+    ]
+}
+
+/// A stand-in for Git: no remotes beyond `origin`, and a tracking step that is answered at once
+/// with a result that fell back to the checked-out branch (or held back, to be answered by hand).
+#[derive(Default)]
+struct Fake {
+    opened: AtomicUsize,
+    hold: Mutex<bool>,
+    held: Mutex<Vec<TrackingSink>>,
+}
+
+impl Fake {
+    /// Answers the step that was held first, with a result that fell back.
+    fn answer_first_held(&self) {
+        let sink = self.held.lock().unwrap().remove(0);
+        sink(Ok(Tracking::empty()));
+    }
+}
+
+impl PanelBackend for Fake {
+    fn open(&self, _folder: &Path) -> Option<Vec<String>> {
+        self.opened.fetch_add(1, Ordering::SeqCst);
+        Some(vec!["origin".to_string()])
+    }
+
+    fn start_tracking(
+        &self,
+        _folder: &Path,
+        _checked_out: Option<String>,
+        _policy: TrackingPolicy,
+        sink: TrackingSink,
+    ) -> Option<Box<dyn Any>> {
+        if *self.hold.lock().unwrap() {
+            self.held.lock().unwrap().push(sink);
+        } else {
+            sink(Ok(Tracking::empty()));
+        }
+        Some(Box::new(()))
+    }
+}
+
+struct Rig {
+    view: Entity<PanelView>,
+    fake: Arc<Fake>,
+    events: Rc<RefCell<Vec<PanelEvent>>>,
+}
+
+fn open(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
+    cx.update(bind_filter_keys);
+    let fake = Arc::new(Fake::default());
+    let backend = Arc::clone(&fake);
+    let (view, cx) = cx.add_window_view(move |_window, cx| {
+        let mut view = PanelView::new(cx);
+        view.set_backend(backend);
+        view
+    });
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let sink = Rc::clone(&events);
+    cx.update(|_, app| {
+        app.subscribe(&view, move |_, event: &PanelEvent, _| {
+            sink.borrow_mut().push(*event)
+        })
+        .detach();
+    });
+    (Rig { view, fake, events }, cx)
+}
+
+/// A panel for the repository `/work/one` that has been given `refs()` and has settled.
+fn loaded(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
+    let (rig, cx) = open(cx);
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/one")), cx);
+        v.set_refs(&refs(), cx);
+    });
+    cx.run_until_parked();
+    (rig, cx)
+}
+
+fn rows(rig: &Rig, cx: &mut VisualTestContext) -> Vec<PanelRow> {
+    rig.view.read_with(cx, |v, _| v.rows().to_vec())
+}
+
+fn labels(rig: &Rig, cx: &mut VisualTestContext) -> Vec<String> {
+    rows(rig, cx).into_iter().map(|r| r.label).collect()
+}
+
+fn index_of(rig: &Rig, cx: &mut VisualTestContext, label: &str) -> usize {
+    rows(rig, cx)
+        .iter()
+        .position(|r| r.label == label)
+        .unwrap_or_else(|| panic!("no row {label}"))
+}
+
+fn click_row(rig: &Rig, cx: &mut VisualTestContext, label: &str) {
+    let ix = index_of(rig, cx, label);
+    let at = cx
+        .debug_bounds(Box::leak(format!("lp-row-{ix}").into_boxed_str()))
+        .unwrap_or_else(|| panic!("row {label} is not drawn"))
+        .center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn section(rows: &[PanelRow], which: Section) -> PanelRow {
+    rows.iter()
+        .find(|r| r.kind == RowKind::Section(which))
+        .cloned()
+        .expect("a section row")
+}
+
+#[gpui::test]
+fn the_four_sections_show_their_real_counts(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    let rows = rows(&rig, cx);
+    let sections: Vec<_> = rows
+        .iter()
+        .filter(|r| matches!(r.kind, RowKind::Section(_)))
+        .map(|r| (r.label.as_str(), r.count))
+        .collect();
+    assert_eq!(
+        sections,
+        [
+            ("LOCAL", Some(3)),
+            ("REMOTE", Some(2)),
+            ("STASHES", Some(0)),
+            ("TAGS", Some(2))
+        ]
+    );
+    let counts = rig.view.read_with(cx, |v, _| v.counts());
+    assert_eq!((counts.local, counts.remote, counts.tags), (3, 2, 2));
+    // The chips are drawn: the first row is the Local section.
+    assert!(cx.debug_bounds("lp-row-0").is_some());
+}
+
+#[gpui::test]
+fn on_first_open_local_is_open_with_its_folders_and_the_rest_is_folded(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    assert_eq!(
+        labels(&rig, cx),
+        ["LOCAL", "feature", "a", "b", "main", "REMOTE", "STASHES", "TAGS"]
+    );
+    let rows = rows(&rig, cx);
+    assert_eq!(section(&rows, Section::Local).open, Some(true));
+    for folded in [Section::Remote, Section::Stashes, Section::Tags] {
+        assert_eq!(section(&rows, folded).open, Some(false));
+    }
+}
+
+#[gpui::test]
+fn a_click_on_a_section_header_folds_and_opens_it(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    click_row(&rig, cx, "TAGS");
+    assert_eq!(
+        labels(&rig, cx),
+        ["LOCAL", "feature", "a", "b", "main", "REMOTE", "STASHES", "TAGS", "v2.0", "v1.0"]
+    );
+    click_row(&rig, cx, "LOCAL");
+    assert_eq!(
+        labels(&rig, cx),
+        ["LOCAL", "REMOTE", "STASHES", "TAGS", "v2.0", "v1.0"]
+    );
+    click_row(&rig, cx, "TAGS");
+    click_row(&rig, cx, "LOCAL");
+    assert_eq!(
+        labels(&rig, cx),
+        ["LOCAL", "feature", "a", "b", "main", "REMOTE", "STASHES", "TAGS"]
+    );
+}
+
+#[gpui::test]
+fn a_click_on_a_folder_or_a_remote_group_folds_or_opens_it_and_jumps_nowhere(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = loaded(cx);
+    click_row(&rig, cx, "feature");
+    assert_eq!(
+        labels(&rig, cx),
+        ["LOCAL", "feature", "main", "REMOTE", "STASHES", "TAGS"]
+    );
+    click_row(&rig, cx, "REMOTE");
+    click_row(&rig, cx, "origin");
+    assert_eq!(
+        labels(&rig, cx),
+        ["LOCAL", "feature", "main", "REMOTE", "origin", "STASHES", "TAGS"]
+    );
+    assert!(rig.events.borrow().is_empty(), "folding is not a jump");
+}
+
+#[gpui::test]
+fn a_double_click_folds_once_only(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    let ix = index_of(&rig, cx, "feature");
+    let at = cx
+        .debug_bounds(Box::leak(format!("lp-row-{ix}").into_boxed_str()))
+        .unwrap()
+        .center();
+    let press = |click_count: usize| MouseDownEvent {
+        button: MouseButton::Left,
+        position: at,
+        modifiers: Modifiers::none(),
+        click_count,
+        first_mouse: false,
+    };
+    let release = |click_count: usize| MouseUpEvent {
+        button: MouseButton::Left,
+        position: at,
+        modifiers: Modifiers::none(),
+        click_count,
+    };
+    cx.simulate_event(press(1));
+    cx.simulate_event(release(1));
+    cx.simulate_event(press(2));
+    cx.simulate_event(release(2));
+    cx.run_until_parked();
+    assert_eq!(
+        labels(&rig, cx),
+        ["LOCAL", "feature", "main", "REMOTE", "STASHES", "TAGS"]
+    );
+}
+
+#[gpui::test]
+fn what_the_user_folded_survives_a_change_of_refs(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    click_row(&rig, cx, "feature");
+    click_row(&rig, cx, "TAGS");
+    let mut more = refs();
+    more.push(git_ref(RefKind::LocalBranch, "feature/c", 7, false));
+    more.push(git_ref(RefKind::Tag, "v3.0", 8, false));
+    rig.view.update(cx, |v, cx| v.set_refs(&more, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        labels(&rig, cx),
+        ["LOCAL", "feature", "main", "REMOTE", "STASHES", "TAGS", "v3.0", "v2.0", "v1.0"]
+    );
+}
+
+#[gpui::test]
+fn folding_is_remembered_per_repository_while_the_program_runs(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    click_row(&rig, cx, "LOCAL");
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/two")), cx);
+        v.set_refs(&refs(), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        labels(&rig, cx)[1],
+        "feature",
+        "the other repository starts as new"
+    );
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/one")), cx);
+        v.set_refs(&refs(), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(labels(&rig, cx), ["LOCAL", "REMOTE", "STASHES", "TAGS"]);
+}
+
+#[gpui::test]
+fn the_checked_out_branch_has_the_tick_and_no_other_row_has(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    let main = index_of(&rig, cx, "main");
+    for ix in 0..rows(&rig, cx).len() {
+        let selector: &'static str = Box::leak(format!("lp-tick-{ix}").into_boxed_str());
+        assert_eq!(cx.debug_bounds(selector).is_some(), ix == main, "row {ix}");
+    }
+    assert!(rows(&rig, cx)[main].is_checked_out);
+}
+
+#[gpui::test]
+fn a_detached_head_is_the_first_row_of_local_with_the_tick(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    let detached = vec![
+        git_ref(RefKind::Head, "HEAD", 9, false),
+        git_ref(RefKind::LocalBranch, "main", 0, false),
+    ];
+    rig.view.update(cx, |v, cx| v.set_refs(&detached, cx));
+    cx.run_until_parked();
+    let rows = rows(&rig, cx);
+    assert_eq!(rows[1].kind, RowKind::DetachedHead);
+    assert!(rows[1].label.starts_with("HEAD (detached at "));
+    assert!(cx.debug_bounds("lp-tick-1").is_some());
+    assert_eq!(rows[0].count, Some(1), "the detached HEAD is not counted");
+    click_row(&rig, cx, &rows[1].label);
+    assert_eq!(*rig.events.borrow(), [PanelEvent::Jump(oid(9))]);
+}
+
+#[gpui::test]
+fn a_click_on_a_branch_a_remote_branch_and_a_tag_says_which_commit(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    click_row(&rig, cx, "REMOTE");
+    click_row(&rig, cx, "TAGS");
+    rig.events.borrow_mut().clear();
+    click_row(&rig, cx, "main");
+    click_row(&rig, cx, "a");
+    click_row(&rig, cx, "dev");
+    click_row(&rig, cx, "v2.0");
+    assert_eq!(
+        *rig.events.borrow(),
+        [
+            PanelEvent::Jump(oid(0)),
+            PanelEvent::Jump(oid(1)),
+            PanelEvent::Jump(oid(4)),
+            PanelEvent::Jump(oid(6)),
+        ]
+    );
+}
+
+#[gpui::test]
+fn a_stash_row_draws_and_clicks_like_the_others(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    rig.view.update(cx, |v, cx| {
+        v.set_stashes(
+            vec![
+                PanelEntry::stash("stash@{0}".into(), "WIP on main".into(), oid(8)),
+                PanelEntry::stash("stash@{1}".into(), "On feature: try".into(), oid(1)),
+            ],
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert_eq!(section(&rows(&rig, cx), Section::Stashes).count, Some(2));
+    click_row(&rig, cx, "STASHES");
+    rig.events.borrow_mut().clear();
+    click_row(&rig, cx, "WIP on main");
+    assert_eq!(*rig.events.borrow(), [PanelEvent::Jump(oid(8))]);
+    // A refresh of the refs keeps the stashes.
+    rig.view.update(cx, |v, cx| v.set_refs(&refs(), cx));
+    cx.run_until_parked();
+    assert_eq!(section(&rows(&rig, cx), Section::Stashes).count, Some(2));
+}
+
+fn focus_filter(cx: &mut VisualTestContext) {
+    let at = cx
+        .debug_bounds("lp-filter")
+        .expect("the filter box")
+        .center();
+    cx.simulate_click(at, Modifiers::none());
+}
+
+#[gpui::test]
+fn typing_in_the_filter_keeps_the_matches_forces_folders_open_and_keeps_the_totals(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = loaded(cx);
+    click_row(&rig, cx, "feature");
+    focus_filter(cx);
+    cx.simulate_input("FEAT");
+    assert_eq!(
+        rig.view.read_with(cx, |v, _| v.filter_text().to_string()),
+        "FEAT"
+    );
+    // The folder that was folded is open again, since it holds the matches.
+    assert_eq!(
+        labels(&rig, cx),
+        [
+            "LOCAL",
+            "feature",
+            "a",
+            "b",
+            "REMOTE",
+            "No matches",
+            "STASHES",
+            "No matches",
+            "TAGS",
+            "No matches"
+        ]
+    );
+    let rows = rows(&rig, cx);
+    assert_eq!(section(&rows, Section::Local).count, Some(3), "totals stay");
+    assert_eq!(section(&rows, Section::Tags).count, Some(2));
+}
+
+#[gpui::test]
+fn the_filter_looks_across_all_sections(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    focus_filter(cx);
+    cx.simulate_input("v1");
+    assert_eq!(
+        labels(&rig, cx),
+        [
+            "LOCAL",
+            "No matches",
+            "REMOTE",
+            "No matches",
+            "STASHES",
+            "No matches",
+            "TAGS",
+            "v1.0"
+        ]
+    );
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("origin");
+    assert_eq!(
+        labels(&rig, cx),
+        [
+            "LOCAL",
+            "No matches",
+            "REMOTE",
+            "origin",
+            "dev",
+            "main",
+            "STASHES",
+            "No matches",
+            "TAGS",
+            "No matches"
+        ]
+    );
+}
+
+#[gpui::test]
+fn escape_clears_the_text_first_and_gives_the_keyboard_back_second(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    focus_filter(cx);
+    cx.simulate_input("feat");
+    cx.simulate_keystrokes("escape");
+    assert_eq!(
+        rig.view.read_with(cx, |v, _| v.filter_text().to_string()),
+        ""
+    );
+    assert_eq!(
+        labels(&rig, cx),
+        ["LOCAL", "feature", "a", "b", "main", "REMOTE", "STASHES", "TAGS"]
+    );
+    assert!(
+        rig.events.borrow().is_empty(),
+        "the first Escape only clears"
+    );
+    cx.simulate_keystrokes("escape");
+    assert_eq!(*rig.events.borrow(), [PanelEvent::ReleaseFocus]);
+}
+
+#[gpui::test]
+fn the_filter_box_edits_like_a_text_field(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    let input: Entity<FilterInput> = rig.view.read_with(cx, |v, _| v.input());
+    let text = |cx: &mut VisualTestContext| input.read_with(cx, |i, _| i.text().to_string());
+    focus_filter(cx);
+    cx.simulate_input("abc");
+    assert_eq!(text(cx), "abc");
+    cx.simulate_keystrokes("left backspace");
+    assert_eq!(text(cx), "ac");
+    cx.simulate_keystrokes("home delete");
+    assert_eq!(text(cx), "c");
+    cx.simulate_keystrokes("end");
+    cx.simulate_input("de");
+    cx.simulate_keystrokes("shift-left shift-left");
+    cx.simulate_input("X");
+    assert_eq!(text(cx), "cX");
+    cx.simulate_keystrokes("right");
+    cx.simulate_keystrokes("shift-home");
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(text(cx), "");
+    cx.write_to_clipboard(ClipboardItem::new_string("pasted".to_string()));
+    cx.simulate_keystrokes("secondary-v");
+    assert_eq!(text(cx), "pasted");
+    cx.simulate_keystrokes("secondary-a secondary-c");
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some("pasted")
+    );
+    cx.simulate_keystrokes("secondary-x");
+    assert_eq!(text(cx), "");
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some("pasted")
+    );
+}
+
+#[gpui::test]
+fn the_ahead_and_behind_step_starts_after_the_refs_were_drawn(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/one")), cx);
+        v.set_refs(&refs(), cx);
+        assert!(v.tracking_log().is_empty(), "not before the first draw");
+    });
+    cx.run_until_parked();
+    let log = rig.view.read_with(cx, |v, _| v.tracking_log().to_vec());
+    assert_eq!(log.len(), 1);
+    assert!(log[0].1, "the panel had been drawn with the refs");
+    assert!(matches!(log[0].0, TrackingPolicy::Auto { .. }));
+}
+
+#[gpui::test]
+fn a_step_that_fell_back_is_remembered_for_that_repository(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    let policies = |rig: &Rig, cx: &mut VisualTestContext| {
+        rig.view.read_with(cx, |v, _| {
+            v.tracking_log().iter().map(|l| l.0).collect::<Vec<_>>()
+        })
+    };
+    assert!(matches!(
+        policies(&rig, cx)[..],
+        [TrackingPolicy::Auto { .. }]
+    ));
+    rig.view.update(cx, |v, cx| v.set_refs(&refs(), cx));
+    cx.run_until_parked();
+    assert!(matches!(
+        policies(&rig, cx)[..],
+        [TrackingPolicy::Auto { .. }, TrackingPolicy::CheckedOutOnly]
+    ));
+    // Another repository is tried in full again; the first one is still remembered.
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/two")), cx);
+        v.set_refs(&refs(), cx);
+    });
+    cx.run_until_parked();
+    assert!(matches!(policies(&rig, cx)[2], TrackingPolicy::Auto { .. }));
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/one")), cx);
+        v.set_refs(&refs(), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(policies(&rig, cx)[3], TrackingPolicy::CheckedOutOnly);
+}
+
+#[gpui::test]
+fn a_result_that_arrives_after_a_newer_model_is_dropped(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    *rig.fake.hold.lock().unwrap() = true;
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/one")), cx);
+        v.set_refs(&refs(), cx);
+    });
+    cx.run_until_parked();
+    rig.view.update(cx, |v, cx| v.set_refs(&refs(), cx));
+    cx.run_until_parked();
+    // The first step answers late, with a fall back: it must not be remembered.
+    rig.fake.answer_first_held();
+    cx.run_until_parked();
+    *rig.fake.hold.lock().unwrap() = false;
+    rig.view.update(cx, |v, cx| v.set_refs(&refs(), cx));
+    cx.run_until_parked();
+    let last = rig
+        .view
+        .read_with(cx, |v, _| v.tracking_log().last().copied())
+        .unwrap();
+    assert!(
+        matches!(last.0, TrackingPolicy::Auto { .. }),
+        "{:?}",
+        last.0
+    );
+}
+
+#[gpui::test]
+fn three_thousand_refs_cost_only_the_rows_in_view(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    let many: Vec<GitRef> = (0..3000)
+        .map(|n| git_ref(RefKind::LocalBranch, &format!("branch-{n:04}"), n, n == 7))
+        .collect();
+    rig.view.update(cx, |v, cx| v.set_refs(&many, cx));
+    cx.run_until_parked();
+    assert_eq!(rows(&rig, cx).len(), 3000 + 4);
+    assert!(cx.debug_bounds("lp-row-5").is_some());
+    assert!(
+        cx.debug_bounds("lp-row-200").is_none(),
+        "only visible rows are built"
+    );
+    let drawn = (0..3004)
+        .filter(|ix| {
+            let selector: &'static str = Box::leak(format!("lp-row-{ix}").into_boxed_str());
+            cx.debug_bounds(selector).is_some()
+        })
+        .count();
+    assert!((10..=60).contains(&drawn), "{drawn} rows drawn");
+}
