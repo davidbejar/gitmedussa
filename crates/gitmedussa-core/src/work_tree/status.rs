@@ -425,7 +425,7 @@ fn index_sizes(
 }
 
 /// A path as a command-line argument.
-fn path_arg(path: &[u8]) -> Result<std::ffi::OsString> {
+pub(super) fn path_arg(path: &[u8]) -> Result<std::ffi::OsString> {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
