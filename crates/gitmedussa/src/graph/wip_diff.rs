@@ -12,7 +12,8 @@
 use super::file_diff::{free_in_background, hold_large_text};
 use super::wiring::WorkTreeScope;
 use crate::diff::{
-    status_of, work_tree_document, DiffDocument, DiffEvent, DiffHeader, DiffView, Md5State,
+    status_of, work_tree_document, DiffBody, DiffDocument, DiffEvent, DiffHeader, DiffView,
+    Md5State,
 };
 use crate::main_window::MainView;
 use crate::shell::uncommitted::{FileChosen, List};
@@ -147,10 +148,36 @@ fn apply(main: &mut MainView, diff: gitmedussa_core::WorkTreeDiff, cx: &mut Cont
     };
     open.task = None;
     let document = work_tree_document(open.header.clone(), &open.request, open.status, diff);
+    // A read that finds exactly what is shown leaves the document, and so the reading position,
+    // as it is: a refresh on every file change does not rebuild it.
+    if open
+        .view
+        .read(cx)
+        .document()
+        .is_some_and(|shown| same_document(shown, &document))
+    {
+        return;
+    }
     let held = hold_large_text(&open.view, cx);
     open.view
         .update(cx, |view, cx| view.set_document(document, cx));
     free_in_background(held, cx);
+}
+
+/// Whether `new` shows exactly what `shown` shows: the same header, and the same two texts read
+/// with the same options (the lengths are compared first, then the bytes), or the same line of
+/// "not available". Any other kind of body is always replaced.
+fn same_document(shown: &DiffDocument, new: &DiffDocument) -> bool {
+    if shown.header != new.header {
+        return false;
+    }
+    match (&shown.body, &new.body) {
+        (DiffBody::Text(a), DiffBody::Text(b)) => {
+            a.options() == b.options() && a.old() == b.old() && a.new_bytes() == b.new_bytes()
+        }
+        (DiffBody::Unavailable(a), DiffBody::Unavailable(b)) => a == b,
+        _ => false,
+    }
 }
 
 /// What the diff view's controls ask: "Load anyway" and "Ignore whitespace" read the diff again
@@ -204,12 +231,8 @@ struct Seen {
 /// ids, both modes, the flags) says what both sides are, and only when nothing the header shows
 /// changed either.
 ///
-/// Red stub: the old path is not compared.
 fn can_keep(was: &Seen, now: &Seen) -> bool {
-    was.list == List::Staged
-        && was.list == now.list
-        && was.request == now.request
-        && was.status == now.status
+    was.list == List::Staged && was == now
 }
 
 /// The status changed: the open file stays open while it is listed, in the list it was opened

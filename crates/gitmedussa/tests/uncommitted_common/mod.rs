@@ -156,6 +156,12 @@ impl Repo {
 /// different size on disk, so it is listed as modified. The driver's program is `program` (a
 /// harmless `cat` when it is `None`); gitMedussa never runs it.
 pub fn filtered_with(label: &str, names: &[&str], program: Option<&str>) -> Repo {
+    filtered_in(label, names, |_| program.unwrap_or("cat").to_string())
+}
+
+/// [`filtered_with`] whose filter program is made from the repository once it exists, so that a
+/// program kept inside the repository's own folder goes with it.
+pub fn filtered_in(label: &str, names: &[&str], program: impl FnOnce(&Repo) -> String) -> Repo {
     let repo = Repo::new(label);
     repo.write(".gitattributes", "*.bin filter=lfsish\n");
     for name in names {
@@ -173,9 +179,9 @@ pub fn filtered_with(label: &str, names: &[&str], program: Option<&str>) -> Repo
         "-m",
         "big",
     ]);
-    let program = program.unwrap_or("cat");
-    repo.git(&["config", "filter.lfsish.clean", program]);
-    repo.git(&["config", "filter.lfsish.smudge", program]);
+    let program = program(&repo);
+    repo.git(&["config", "filter.lfsish.clean", &program]);
+    repo.git(&["config", "filter.lfsish.smudge", &program]);
     repo.git(&["config", "filter.lfsish.required", "true"]);
     for name in names {
         // Another time than the one recorded in the index: only the filter could tell.
@@ -221,17 +227,17 @@ pub fn many_unstaged(label: &str, n: usize) -> Repo {
 }
 
 /// [`filtered_with`] whose filter program is a trap that writes a marker file when it runs, and
-/// the marker's path. The trap lives inside the repository's own temporary folder, so it goes
-/// with the repository. Unix only.
-///
-/// Red stub: the trap is made in a folder of its own that nothing removes.
+/// the marker's path. The trap lives inside the repository's own `.git` folder, so it is removed
+/// with the repository and the work tree never shows it. Unix only.
 #[cfg(unix)]
 pub fn filtered_trap(label: &str, names: &[&str]) -> (Repo, PathBuf) {
-    let seed = Repo::new("filter-trap-dir");
-    let trap_dir = seed.folder().join("trap");
-    let (program, marker) = marker_program(&trap_dir);
-    std::mem::forget(seed);
-    (filtered_with(label, names, Some(&program)), marker)
+    let marker = std::cell::RefCell::new(PathBuf::new());
+    let repo = filtered_in(label, names, |repo| {
+        let (program, path) = marker_program(&repo.root.join(".git").join("trap"));
+        *marker.borrow_mut() = path;
+        program
+    });
+    (repo, marker.into_inner())
 }
 
 /// The temporary folders of this process whose name contains `part`: what a fixture left behind.

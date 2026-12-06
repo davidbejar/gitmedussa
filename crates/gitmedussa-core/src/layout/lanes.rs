@@ -129,14 +129,21 @@ impl LaneLayout {
     /// The widest row among the rows `0..=row`, in lanes (0 for an empty layout; a row past the
     /// last is the last).
     ///
-    /// Red stub: the old upper bound, which counts rows up to the next checkpoint.
+    /// Exact: the widest row before the checkpoint at or before `row` (kept in the checkpoint),
+    /// and the widest of the rows from there to `row`, replayed (fewer rows than the checkpoint
+    /// interval, 256 by default: some 25 microseconds). Nothing is kept per commit for it. Rows
+    /// never change, so the answer for a row never changes either.
     pub fn max_width_through(&mut self, row: RowIndex) -> u32 {
-        let next = (u64::from(row) + 1).div_ceil(u64::from(self.interval)) as usize;
-        self.checkpoints
-            .get(next)
-            .map_or(self.max_width, |checkpoint| {
-                u32::from(checkpoint.width_before)
-            })
+        if self.rows == 0 {
+            return 0;
+        }
+        let row = row.min(self.rows - 1);
+        let index = (row / self.interval) as usize;
+        let start = index as RowIndex * self.interval;
+        let before = u32::from(self.checkpoints[index].width_before);
+        let mut window = RowWindow::new();
+        self.fill_window(start..row + 1, &mut window);
+        before.max(window.max_width())
     }
 
     /// What the layout holds on the heap, in bytes. See [`LayoutMemory`].

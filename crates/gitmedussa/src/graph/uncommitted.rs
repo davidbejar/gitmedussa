@@ -3,6 +3,7 @@
 //!
 //! Everything here is plain data and pure functions, so that it can be tested without a window.
 
+use super::geometry::{LANE_W, PAD};
 use gitmedussa_core::{ObjectId, Operation, RowIndex, StatusCounts};
 
 /// What the graph view knows of the work tree's uncommitted state: enough to draw the row.
@@ -100,11 +101,12 @@ pub struct UncommittedPlace {
     pub pending: bool,
 }
 
-/// How many lanes of the graph cell `graph_width` pixels wide are fully visible (at least one).
-///
-/// Red stub: every lane counts as visible.
-pub fn visible_lanes(_graph_width: f32) -> u16 {
-    u16::MAX
+/// How many lanes of the graph cell `graph_width` pixels wide are fully visible (at least one):
+/// the padding on the left, then whole lanes.
+pub fn visible_lanes(graph_width: f32) -> u16 {
+    ((graph_width - PAD) / LANE_W)
+        .floor()
+        .clamp(1., f32::from(u16::MAX)) as u16
 }
 
 /// What is drawn of the ring and the join to `HEAD`'s node in a graph cell that shows
@@ -119,16 +121,18 @@ pub struct Drawn {
     pub across: Option<(u16, u16)>,
 }
 
-/// The exact column when it fits in the cell, else the last lane that is fully visible.
-///
-/// Red stub: always the exact column.
-pub fn drawn_place(place: &UncommittedPlace, _visible_lanes: u16) -> Drawn {
+/// The exact column when it fits in the cell, else the last lane that is fully visible. Only a
+/// comparison with the width of the cell, so it can follow the width at every frame. In the
+/// fallback the dashed line may overlap commit lines.
+pub fn drawn_place(place: &UncommittedPlace, visible_lanes: u16) -> Drawn {
+    let visible = visible_lanes.max(1);
+    let ring = place.column.min(visible - 1);
     Drawn {
-        ring: place.column,
+        ring,
         across: place
             .head
-            .filter(|head| head.lane != place.column)
-            .map(|head| (place.column, head.lane)),
+            .filter(|head| head.lane < visible && head.lane != ring)
+            .map(|head| (ring, head.lane)),
     }
 }
 

@@ -14,8 +14,8 @@ use super::scrollbar_view::{scrollbar, ScrollbarState};
 use super::session::{LoadStatus, Session};
 use super::summary::{CommitSummary, ParentLink};
 use super::uncommitted::{
-    link_of_commit_row, row_parts, CountKind, HeadPos, Link, UncommittedPlace, UncommittedSummary,
-    ROW_LABEL,
+    drawn_place, link_of_commit_row, row_parts, visible_lanes, CountKind, HeadPos, Link,
+    UncommittedPlace, UncommittedSummary, ROW_LABEL,
 };
 use crate::theme;
 use gitmedussa_core::{CommitGraph, CommitRows, GraphLayout, RefKind, RowIndex, RowWindow};
@@ -85,10 +85,6 @@ pub enum Selection {
     /// The commit at this row.
     Commit(RowIndex),
 }
-
-/// How many rows from the top the widest row above `HEAD` is read exactly; further down the
-/// constant-time bound of the layout is used (see `LaneLayout::max_width_through`).
-const EXACT_ROWS: RowIndex = 512;
 
 /// A callback that runs once, with the app, after a frame.
 type Hook = Box<dyn FnOnce(&mut App)>;
@@ -332,8 +328,9 @@ impl GraphView {
     }
 
     /// Works out the column of the ring and the link. `HEAD` at the first commit row keeps its own
-    /// lane. Otherwise the column is right of every lane the rows above `HEAD` use (a lookup, see
-    /// `LaneLayout::max_width_through`), so the dashed line crosses no commit line; while `HEAD`
+    /// lane. Otherwise the column is right of every lane the rows above `HEAD` use (exact, from
+    /// a checkpoint and a short replay, see `LaneLayout::max_width_through`), so the dashed line
+    /// crosses no commit line; while `HEAD`
     /// is not loaded it is right of every lane loaded so far. Once placed for a `HEAD`, the
     /// column stays.
     fn place_wip(&mut self) {
@@ -350,17 +347,7 @@ impl GraphView {
         let cap = |lanes: u32| lanes.min(u32::from(gitmedussa_core::MAX_LANE)) as u16;
         let column = match (self.head, self.session.as_mut()) {
             (Some(head), _) if head.row == 0 => head.lane,
-            (Some(head), Some(session)) => {
-                let layout = session.layout();
-                if head.row < EXACT_ROWS {
-                    // Near the top the widest row is read from the rows themselves: at most
-                    // `EXACT_ROWS` rows, a fraction of a millisecond, once per `HEAD`.
-                    layout.fill_window(0..head.row + 1, &mut self.summary_window);
-                    cap(self.summary_window.max_width())
-                } else {
-                    cap(layout.max_width_through(head.row))
-                }
-            }
+            (Some(head), Some(session)) => cap(session.layout().max_width_through(head.row)),
             (Some(head), None) => head.lane,
             (None, Some(session)) => cap(session.max_width()),
             (None, None) => 0,
@@ -715,7 +702,9 @@ impl GraphView {
         let head = place.and_then(|place| place.head);
         let head_row = head.map(|h| h.row);
         let pending = place.is_some_and(|place| place.pending);
-        let link_x = place.map_or(0., |place| lane_center(place.column));
+        // The exact column when it fits the cell as it is now, else the last visible lane.
+        let drawn = place.map(|place| drawn_place(&place, visible_lanes(plan.graph)));
+        let link_x = drawn.map_or(0., |drawn| lane_center(drawn.ring));
         let link_color = head.map_or(theme::muted(), |h| theme::lane_color(h.color));
         let mut elements = Vec::with_capacity(range.len());
         for index in range {
@@ -760,9 +749,10 @@ impl GraphView {
                             link: link_of_commit_row(row, head_row, pending),
                             link_x,
                             link_color,
-                            link_across: head
-                                .filter(|h| h.row == row && Some(h.lane) != place.map(|p| p.column))
-                                .map(|h| (lane_center(h.lane), link_x)),
+                            link_across: drawn
+                                .and_then(|drawn| drawn.across)
+                                .filter(|_| head_row == Some(row))
+                                .map(|(ring, lane)| (lane_center(lane), lane_center(ring))),
                         })
                         .on_mouse_down(
                             MouseButton::Left,
@@ -1095,7 +1085,9 @@ fn wip_row(
 ) -> gpui::Div {
     let graph_w = plan.graph;
     let head = place.and_then(|place| place.head);
-    let lane = place.map_or(0, |place| place.column);
+    let lane = place.map_or(0, |place| {
+        drawn_place(&place, visible_lanes(plan.graph)).ring
+    });
     let linked = place.is_some_and(|place| place.head.is_some() || place.pending);
     let color: gpui::Rgba = head.map_or(theme::muted(), |h| theme::lane_color(h.color));
     let node = node_square(lane, NODE - 6., scale);
