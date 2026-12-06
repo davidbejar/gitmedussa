@@ -297,3 +297,33 @@ fn in_the_window_the_list_is_as_tall_as_the_panel_and_draws_only_the_visible_row
         .count();
     assert!((10..=60).contains(&drawn), "{drawn} rows drawn");
 }
+
+#[gpui::test]
+fn more_batches_with_the_same_refs_do_not_restart_the_ahead_and_behind_step(
+    cx: &mut TestAppContext,
+) {
+    let mut builder = CommitBatchBuilder::new();
+    let first = chain_batch(&mut builder, 0, 10, 40);
+    let later: Vec<CommitBatch> = (1..4)
+        .map(|n| chain_batch(&mut builder, n * 10, 10, 40))
+        .collect();
+    let events = vec![
+        LoadEvent::Opened(info(true, CommitGraph::Single)),
+        LoadEvent::Commits(first),
+        LoadEvent::RefsKnown(vec![git_ref(RefKind::LocalBranch, "main", 0, true)]),
+    ];
+    let (rig, cx) = open(cx, repository(), events);
+    let started = rig.panel.read_with(cx, |p, _| p.tracking_log().len());
+    assert_eq!(started, 1);
+    // Built when the refs came, and again when `origin`, which has no branch here, was known.
+    let builds = rig.panel.read_with(cx, |p, _| p.model_builds());
+    assert_eq!(builds, 2);
+    for batch in later {
+        rig.tx.unbounded_send(LoadEvent::Commits(batch)).unwrap();
+        cx.run_until_parked();
+    }
+    assert!(rig.graph.read_with(cx, |g, _| g.row_count()) >= 40);
+    // The refs did not change, so nothing was built again and no second step started.
+    assert_eq!(rig.panel.read_with(cx, |p, _| p.tracking_log().len()), 1);
+    assert_eq!(rig.panel.read_with(cx, |p, _| p.model_builds()), builds);
+}

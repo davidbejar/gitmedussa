@@ -19,7 +19,7 @@ pub use input::{bind_filter_keys, FilterChanged, FilterInput, FilterReleased};
 pub(crate) use link::connect_panel;
 pub use view::{PanelEvent, PanelView};
 
-use super::{count_chip, dimmed};
+use super::{dimmed, section_count_chip};
 use crate::theme;
 use gpui::{div, px, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, Styled};
 
@@ -52,7 +52,7 @@ fn section(title: &'static str) -> impl IntoElement {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title),
             )
-            .child(count_chip("0")),
+            .child(section_count_chip("0")),
     )
 }
 

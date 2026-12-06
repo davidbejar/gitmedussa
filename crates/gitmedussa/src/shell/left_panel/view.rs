@@ -12,7 +12,7 @@
 //!
 //! - The remote names need the repository opened. That happens once per repository, on a
 //!   background thread, after the first refs; the model is built at once without them and built
-//!   again when they arrive.
+//!   again when they arrive, unless they change none of its remote groups (the usual case).
 //! - The ahead and behind step starts after the panel has been drawn with the refs (the frame that
 //!   draws them asks for it, and it runs after that frame) and runs on its own thread. A result is
 //!   used only when no newer model was built meanwhile. When a result says the step fell back to
@@ -32,9 +32,9 @@ use gpui::{
 };
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use crate::graph::scrollbar_view::ScrollbarState;
 
@@ -58,11 +58,31 @@ enum Opened {
     Done { ok: bool },
 }
 
+/// The work of the opening thread: opens the repository for `folder` and, when the panel has
+/// moved on to another repository by the time that is done, lets it go again at once, so that a
+/// repository nobody shows is not kept.
+fn open_for(
+    backend: &dyn PanelBackend,
+    wanted: &Mutex<Option<PathBuf>>,
+    folder: &Path,
+) -> Option<Vec<String>> {
+    let remotes = backend.open(folder);
+    let still_shown = wanted
+        .lock()
+        .map_or(true, |wanted| wanted.as_deref() == Some(folder));
+    if !still_shown {
+        backend.close(folder);
+    }
+    remotes
+}
+
 /// The view.
 pub struct PanelView {
     backend: Arc<dyn PanelBackend>,
     /// The repository folder the panel shows, and a number that changes with it.
     folder: Option<PathBuf>,
+    /// The same folder, for the opening thread, which has to know whether it is still wanted.
+    wanted: Arc<Mutex<Option<PathBuf>>>,
     epoch: u64,
     /// Changes with every model that is built, so that late results can be told from current ones.
     generation: u64,
@@ -90,6 +110,8 @@ pub struct PanelView {
     /// The version of the graph's refs that was asked for last.
     refs_seen: u32,
     tracking_due: bool,
+    /// How many models were built since the program started (tests read it).
+    model_builds: u32,
     tracking_log: Vec<(TrackingPolicy, bool)>,
     tracking_guard: Option<Box<dyn Any>>,
     tracking_task: Option<Task<()>>,
@@ -117,6 +139,7 @@ impl PanelView {
         let mut view = PanelView {
             backend: Arc::new(RealBackend::default()),
             folder: None,
+            wanted: Arc::new(Mutex::new(None)),
             epoch: 0,
             generation: 0,
             drawn_generation: 0,
@@ -137,6 +160,7 @@ impl PanelView {
             refs_from: None,
             refs_seen: 0,
             tracking_due: false,
+            model_builds: 0,
             tracking_log: Vec::new(),
             tracking_guard: None,
             tracking_task: None,
@@ -159,7 +183,13 @@ impl PanelView {
     /// before stops and is forgotten, except what was folded, which comes back if the same
     /// folder is opened again.
     pub fn set_repository(&mut self, folder: Option<PathBuf>, cx: &mut Context<Self>) {
+        // The opening thread learns first that the old folder is no longer wanted; then the
+        // backend lets go of what it kept. Either order of the two leaves nothing behind.
+        if let Ok(mut wanted) = self.wanted.lock() {
+            wanted.clone_from(&folder);
+        }
         if let Some(old) = self.folder.take() {
+            self.backend.close(&old);
             self.folds.insert(old, std::mem::take(&mut self.fold));
         }
         self.fold = folder
@@ -272,6 +302,12 @@ impl PanelView {
         &self.tracking_log
     }
 
+    /// How many times the model was built from refs. A change of refs builds it once; the
+    /// opening of the repository builds it again only when the remote names change the groups.
+    pub fn model_builds(&self) -> u32 {
+        self.model_builds
+    }
+
     /// The commit marked as selected.
     pub fn selected_commit(&self) -> Option<ObjectId> {
         self.selected
@@ -279,6 +315,7 @@ impl PanelView {
 
     /// Builds the model from `refs` and everything that depends on it.
     fn rebuild(&mut self, refs: &[GitRef], cx: &mut Context<Self>) {
+        self.model_builds += 1;
         let mut model = PanelModel::build(refs, &self.remotes);
         model.set_stashes(self.stashes.clone());
         self.checked_out = refs
@@ -318,7 +355,8 @@ impl PanelView {
     fn start_opening(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
         let backend = Arc::clone(&self.backend);
         let epoch = self.epoch;
-        let work = cx.background_spawn(async move { backend.open(&folder) });
+        let wanted = Arc::clone(&self.wanted);
+        let work = cx.background_spawn(async move { open_for(&*backend, &wanted, &folder) });
         self.open_task = Some(cx.spawn(async move |this, cx| {
             let remotes = work.await;
             this.update(cx, |this, cx| this.opened_with(epoch, remotes, cx))
@@ -335,8 +373,29 @@ impl PanelView {
         };
         self.remotes = remotes.unwrap_or_default();
         if let Some(refs) = self.pending_refs.take() {
-            self.rebuild(&refs, cx);
+            if self.groups_are(&self.remotes) {
+                self.finish_opening(cx);
+            } else {
+                self.rebuild(&refs, cx);
+            }
         }
+    }
+
+    /// True when the model's remote groups are exactly `remotes`, so that building it again with
+    /// them would give the same model (the first build grouped by the part before the first `/`,
+    /// which is the whole name for a remote without a slash).
+    fn groups_are(&self, remotes: &[String]) -> bool {
+        self.model.remotes.len() == remotes.len()
+            && remotes
+                .iter()
+                .all(|name| self.model.remotes.iter().any(|group| &group.name == name))
+    }
+
+    /// What a build does after the remote names are known, for a model that stays as it is.
+    fn finish_opening(&mut self, cx: &mut Context<Self>) {
+        self.fold.retain_existing(&self.model);
+        self.tracking_due = matches!(self.opened, Opened::Done { ok: true });
+        cx.notify();
     }
 
     /// Called by the frame that draws the panel: does what has to wait for a drawn frame. The work
@@ -466,5 +525,65 @@ impl PanelView {
         self.fold.toggle(key, open_now, self.filter.is_active());
         self.reflatten();
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shell::left_panel::backend::TrackingSink;
+
+    /// Records which folders were opened and closed.
+    #[derive(Default)]
+    struct Recorder {
+        closed: Mutex<Vec<PathBuf>>,
+    }
+
+    impl PanelBackend for Recorder {
+        fn open(&self, _folder: &Path) -> Option<Vec<String>> {
+            Some(vec!["origin".to_string()])
+        }
+
+        fn start_tracking(
+            &self,
+            _: &Path,
+            _: Option<String>,
+            _: TrackingPolicy,
+            _: TrackingSink,
+        ) -> Option<Box<dyn Any>> {
+            None
+        }
+
+        fn close(&self, folder: &Path) {
+            self.closed.lock().unwrap().push(folder.to_path_buf());
+        }
+    }
+
+    #[test]
+    fn an_opening_that_ends_after_the_panel_moved_on_is_closed_again() {
+        let backend = Recorder::default();
+        let wanted = Mutex::new(Some(PathBuf::from("/work/two")));
+        let remotes = open_for(&backend, &wanted, Path::new("/work/one"));
+        assert_eq!(remotes, Some(vec!["origin".to_string()]));
+        assert_eq!(
+            *backend.closed.lock().unwrap(),
+            [PathBuf::from("/work/one")]
+        );
+    }
+
+    #[test]
+    fn an_opening_for_the_repository_still_shown_is_kept() {
+        let backend = Recorder::default();
+        let wanted = Mutex::new(Some(PathBuf::from("/work/one")));
+        open_for(&backend, &wanted, Path::new("/work/one"));
+        assert!(backend.closed.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_opening_after_the_repository_was_closed_is_closed_again() {
+        let backend = Recorder::default();
+        let wanted = Mutex::new(None);
+        open_for(&backend, &wanted, Path::new("/work/one"));
+        assert_eq!(backend.closed.lock().unwrap().len(), 1);
     }
 }

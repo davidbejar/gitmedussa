@@ -9,7 +9,7 @@ use super::icons::{icon, Icon};
 use super::view::PanelView;
 use crate::graph::scrollbar_view::scrollbar_named;
 use crate::shell::commit_details::tooltip::text_tip;
-use crate::shell::count_chip;
+use crate::shell::section_count_chip;
 use crate::theme;
 use gitmedussa_core::panel::{AheadBehind, PanelRow, RowKind, Section};
 use gpui::{
@@ -102,7 +102,10 @@ impl PanelView {
                         .text_color(theme::text())
                         .child(SharedString::from(row.label.clone())),
                 )
-                .child(count_chip(row.count.unwrap_or(0).to_string()))
+                .child(
+                    section_count_chip(row.count.unwrap_or(0).to_string())
+                        .debug_selector(move || format!("lp-count-{ix}")),
+                )
                 .into_any_element(),
             RowKind::RemoteGroup | RowKind::Folder => {
                 let which = if row.kind == RowKind::Folder {
