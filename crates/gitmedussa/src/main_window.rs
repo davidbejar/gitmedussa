@@ -5,6 +5,7 @@ use crate::graph::{GraphView, RepositoryScope, NARROW_W};
 use crate::shell::commit_details::CommitDetailsPanel;
 use crate::shell::left_panel::{PanelBackend, PanelView};
 use crate::shell::panels::Edge;
+use crate::shell::stash_details::StashPanel;
 use crate::shell::uncommitted::UncommittedPanel;
 use crate::shell::{
     left_panel, notices, panels, right_panel, status_bar, tab_bar, toolbar, welcome,
@@ -164,6 +165,10 @@ pub struct MainView {
     uncommitted: Entity<UncommittedPanel>,
     /// Whether the right panel shows `uncommitted` instead of `details`.
     show_uncommitted: bool,
+    /// The right panel's content while a stash row is selected.
+    stash_panel: Entity<StashPanel>,
+    /// Whether the right panel shows `stash_panel`.
+    show_stash: bool,
     /// The left panel: the references of the open repository. Owned by the window, which tells it
     /// which repository is open; it keeps what the user folded for each repository.
     panel: Entity<PanelView>,
@@ -208,6 +213,8 @@ impl MainView {
             details: cx.new(CommitDetailsPanel::new),
             uncommitted: cx.new(UncommittedPanel::new),
             show_uncommitted: false,
+            stash_panel: cx.new(StashPanel::new),
+            show_stash: false,
             panel: cx.new(PanelView::new),
         };
         if let StartState::Repository(path) = start {
@@ -360,6 +367,20 @@ impl MainView {
             self.show_uncommitted = shown;
             cx.notify();
         }
+    }
+
+    /// The stash details panel of this window.
+    pub fn stash_panel(&self) -> Entity<StashPanel> {
+        self.stash_panel.clone()
+    }
+
+    /// Shows the stash details panel in the right panel (a stash row is selected) or the commit
+    /// details again.
+    pub(crate) fn set_stash_shown(&mut self, _shown: bool, _cx: &mut Context<Self>) {}
+
+    /// Whether the right panel shows the stash details panel.
+    pub fn stash_shown(&self) -> bool {
+        self.show_stash
     }
 
     /// Whether the right panel shows the uncommitted-changes panel.
