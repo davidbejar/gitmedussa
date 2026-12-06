@@ -30,10 +30,12 @@ mod attrs;
 mod diff;
 mod disk;
 mod eol;
+mod folder;
 mod operation;
 mod status;
 
 pub use diff::{work_tree_diff, WorkTreeDiff, WorkTreeFileRequest, WorkTreeSide};
+pub use folder::{untracked_files, UntrackedFolder};
 pub use operation::Operation;
 pub use status::{
     read_status, Conflict, StatusChange, StatusCounts, StatusEntry, UntrackedEntry, WorkTreeStatus,
