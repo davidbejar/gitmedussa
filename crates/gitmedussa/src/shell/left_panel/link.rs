@@ -5,7 +5,23 @@
 use super::view::{PanelEvent, PanelView};
 use crate::graph::{GraphEvent, GraphView, SelectionChanged};
 use crate::main_window::MainView;
+use gitmedussa_core::{panel::PanelEntry, Stash};
 use gpui::{Context, Entity, Focusable, Window};
+
+/// The panel's entries for `stashes`, in their order (newest first): `stash@{n}` for the name,
+/// the message for the row, the stash's own commit as the target.
+fn stash_entries(stashes: &[Stash]) -> Vec<PanelEntry> {
+    stashes
+        .iter()
+        .map(|stash| {
+            PanelEntry::stash(
+                format!("stash@{{{}}}", stash.index),
+                String::from_utf8_lossy(&stash.message).into_owned(),
+                stash.id,
+            )
+        })
+        .collect()
+}
 
 /// Connects `panel` to `graph`, for the window `main`.
 pub(crate) fn connect_panel(
@@ -25,6 +41,22 @@ pub(crate) fn connect_panel(
         if rows > 0 && version > 0 {
             target.update(cx, |panel, cx| panel.refs_available(&graph, version, cx));
         }
+    })
+    .detach();
+    // The stashes: handed over once the graph has rows, and again whenever its list changes (a
+    // new load, or the loader announcing stashes). A stash entry points at the stash's own row,
+    // so a click on it selects that row.
+    let target = panel.clone();
+    let fed = std::cell::Cell::new(0u32);
+    cx.subscribe(graph, move |_, graph, _: &GraphEvent, cx| {
+        let graph = graph.read(cx);
+        let epoch = graph.stashes_epoch();
+        if epoch == fed.get() || (graph.row_count() == 0 && !graph.stashes().is_empty()) {
+            return;
+        }
+        fed.set(epoch);
+        let entries = stash_entries(graph.stashes());
+        target.update(cx, |panel, cx| panel.set_stashes(entries, cx));
     })
     .detach();
     // The selected commit is marked in the panel.

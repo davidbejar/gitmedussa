@@ -132,6 +132,10 @@ pub struct GraphView {
     head: Option<HeadPos>,
     /// Where the uncommitted row's ring and link are drawn; worked out with `head`.
     place: Option<UncommittedPlace>,
+    /// See [`GraphView::stashes_epoch`], and the session's stash list version it was last made
+    /// for.
+    stashes_epoch: u32,
+    stashes_seen: u32,
 }
 
 impl EventEmitter<GraphEvent> for GraphView {}
@@ -164,6 +168,8 @@ impl GraphView {
             uncommitted: None,
             head: None,
             place: None,
+            stashes_epoch: 0,
+            stashes_seen: 0,
         }
     }
 
@@ -178,6 +184,8 @@ impl GraphView {
         self.clear();
         session.drain_now();
         self.refs_seen = session.refs_version();
+        self.stashes_seen = session.stashes_version();
+        self.stashes_epoch += 1;
         let still_open = session.is_open();
         self.session = Some(session);
         if still_open {
@@ -218,6 +226,8 @@ impl GraphView {
         self.uncommitted = None;
         self.head = None;
         self.place = None;
+        self.stashes_seen = 0;
+        self.stashes_epoch += 1;
     }
 
     /// Applies what is queued and registers the task's waker for the next event. `Ready` when
@@ -232,8 +242,13 @@ impl GraphView {
         };
         let drained = session.drain(task_cx);
         let refs = session.refs_version();
+        let stashes = session.stashes_version();
         let open = session.is_open();
         if drained {
+            if stashes != self.stashes_seen {
+                self.stashes_seen = stashes;
+                self.stashes_epoch += 1;
+            }
             if refs != self.refs_seen {
                 self.refs_seen = refs;
                 self.texts.clear();
@@ -264,7 +279,7 @@ impl GraphView {
     /// A number that changes whenever the stash list to show may have changed: a load starts or
     /// stops, or the loader announced stashes. It never goes back to an earlier value.
     pub fn stashes_epoch(&self) -> u32 {
-        0
+        self.stashes_epoch
     }
 
     /// The number of commits loaded so far, the stash rows left out.
