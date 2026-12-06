@@ -151,17 +151,17 @@ impl Snapshot {
             counts: status.counts(),
             staged: status
                 .staged()
-                .take(0)
+                .take(LIST_LIMIT)
                 .map(|e| tracked(&e, WorkTreeFileRequest::staged(&e)))
                 .collect(),
             unstaged: status
                 .unstaged()
-                .take(0)
+                .take(LIST_LIMIT)
                 .map(|e| tracked(&e, WorkTreeFileRequest::unstaged(&e)))
                 .collect(),
             untracked: status
                 .untracked()
-                .take(0)
+                .take(LIST_LIMIT)
                 .map(|u| UntrackedItem {
                     path: Box::from(u.path),
                     is_folder: u.is_folder,

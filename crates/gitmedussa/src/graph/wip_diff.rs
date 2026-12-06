@@ -125,10 +125,6 @@ fn load(main: &mut MainView, cx: &mut Context<MainView>) {
 
 /// The answer arrived: it becomes the view's document.
 fn apply(main: &mut MainView, diff: gitmedussa_core::WorkTreeDiff, cx: &mut Context<MainView>) {
-    // Red stub: the answer is not applied yet.
-    if std::env::var_os("GITMEDUSSA_RED_STUB_UNSET").is_none() {
-        return;
-    }
     let Some(open) = main
         .scope_mut()
         .and_then(|scope| scope.work_tree_mut())
