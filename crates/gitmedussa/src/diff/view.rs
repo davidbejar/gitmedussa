@@ -178,6 +178,7 @@ impl DiffView {
         } else {
             None
         };
+        self.body.set_controls(document.header.has_write_controls());
         let mut waiting = false;
         match &mut document.body {
             DiffBody::Text(text) => {
@@ -734,27 +735,30 @@ fn file_header(header: &DiffHeader, cx: &mut Context<DiffView>) -> gpui::Div {
         .flex_none()
         .items_center()
         .gap(px(6.))
-        .child(dimmed(
-            button_shell("diff-discard")
-                .h(px(28.))
-                .px(px(9.))
-                .rounded(px(6.))
-                .text_color(theme::danger())
-                .font_weight(FontWeight::MEDIUM)
-                .child("Discard"),
-        ))
-        .child(dimmed(
-            button_shell("diff-stage")
-                .h(px(28.))
-                .px(px(11.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(theme::accent())
-                .text_color(theme::accent())
-                .font_weight(FontWeight::SEMIBOLD)
-                .child("Stage file"),
-        ))
-        .child(div().w(px(1.)).h(px(22.)).mx(px(4.)).bg(theme::border()))
+        .when(header.has_write_controls(), |controls| {
+            controls
+                .child(dimmed(
+                    button_shell("diff-discard")
+                        .h(px(28.))
+                        .px(px(9.))
+                        .rounded(px(6.))
+                        .text_color(theme::danger())
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("Discard"),
+                ))
+                .child(dimmed(
+                    button_shell("diff-stage")
+                        .h(px(28.))
+                        .px(px(11.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(theme::accent())
+                        .text_color(theme::accent())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Stage file"),
+                ))
+                .child(div().w(px(1.)).h(px(22.)).mx(px(4.)).bg(theme::border()))
+        })
         .child(
             div()
                 .id("diff-close")

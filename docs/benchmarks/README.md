@@ -362,4 +362,6 @@ Updated by `analyze.py`; do not edit between the markers.
 | [iteration-0/attempt-1-20261203T113806Z](iteration-0/attempt-1-20261203T113806Z/summary.md) | iteration-0 | 1 | 2026-12-03T11:38:06Z | official | NOTHING GATED YET | 179.9 | 59.4 |
 | [iteration-1/attempt-1-20261204T080852Z](iteration-1/attempt-1-20261204T080852Z/summary.md) | iteration-1 | 1 | 2026-12-04T08:08:52Z | official | PASS | 172.2 | 59.6 |
 | [iteration-2/attempt-1-20261205T034411Z](iteration-2/attempt-1-20261205T034411Z/summary.md) | iteration-2 | 1 | 2026-12-05T03:44:11Z | official | PASS | 194.2 | 60.8 |
+| [iteration-2-fixes/attempt-1-20261205T131906Z](iteration-2-fixes/attempt-1-20261205T131906Z/summary.md) | iteration-2-fixes | 1 | 2026-12-05T13:19:06Z | official | PASS | 184.0 | 62.1 |
+| [iteration-2-fixes/attempt-2-20261205T142557Z](iteration-2-fixes/attempt-2-20261205T142557Z/summary.md) | iteration-2-fixes | 2 | 2026-12-05T14:25:57Z | official | PASS | 171.9 | 62.1 |
 <!-- results-index:end -->

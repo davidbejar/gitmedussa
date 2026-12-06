@@ -16,6 +16,12 @@ pub struct ErrorText {
 /// The command that writes a commit-graph file. The application only shows it; it never runs it.
 pub const COMMIT_GRAPH_COMMAND: &str = "git commit-graph write --reachable";
 
+/// The fewest commits a history needs before the missing commit-graph hint is shown. Below it the
+/// slower load is not worth a strip above the history.
+///
+/// 10,000 is the maintainer's decision of 2026-12-05.
+pub const COMMIT_GRAPH_HINT_MIN_COMMITS: u32 = 10_000;
+
 /// The text of the commit-graph hint, before the command.
 pub const COMMIT_GRAPH_HINT: &str =
     "This repository has no commit-graph file, so its history loads slower. \

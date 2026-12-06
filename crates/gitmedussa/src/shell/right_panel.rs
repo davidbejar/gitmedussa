@@ -16,19 +16,27 @@ fn list_heading(title: &'static str, buttons: impl IntoElement) -> impl IntoElem
         .pl(px(16.))
         .pr(px(12.))
         .child(
+            // The title gives way first: the buttons are never cut.
             div()
+                .flex_shrink(1.)
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
                 .text_size(px(13.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title),
         )
         .child(count_chip("0"))
         .child(div().flex_1())
-        .child(buttons)
+        .child(div().flex().flex_none().child(buttons))
 }
 
-fn outlined_button(label: &'static str, colour: gpui::Rgba) -> impl IntoElement {
+fn outlined_button(label: &'static str, colour: gpui::Rgba) -> gpui::Div {
     div()
         .flex()
+        .flex_none()
+        .whitespace_nowrap()
         .items_center()
         .h(px(26.))
         .px(px(10.))
@@ -128,11 +136,17 @@ fn staging_form() -> impl IntoElement {
                             .gap(px(8.))
                             .child(
                                 div()
+                                    .debug_selector(|| "discard-all".into())
+                                    .flex_none()
+                                    .whitespace_nowrap()
                                     .text_size(px(12.))
                                     .text_color(theme::danger())
                                     .child("Discard all"),
                             )
-                            .child(outlined_button("Stage all", theme::accent())),
+                            .child(
+                                outlined_button("Stage all", theme::accent())
+                                    .debug_selector(|| "stage-all".into()),
+                            ),
                     ))
                     .child(empty_note("No unstaged changes")),
             )

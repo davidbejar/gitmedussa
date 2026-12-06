@@ -17,7 +17,7 @@ use std::time::Instant;
 
 pub use diff::{
     bind_diff_keys, BinaryDiff, BinarySide, ChangeStatus, DiffBody, DiffChoices, DiffDocument,
-    DiffEvent, DiffHeader, DiffMode, DiffView, Layout, MarkKind, Md5State, PaintedBody,
+    DiffEvent, DiffHeader, DiffMode, DiffSource, DiffView, Layout, MarkKind, Md5State, PaintedBody,
     PaintedKind, PaintedMark, PaintedRow, PaintedSticky, SharedChoices, Side, SubmoduleDiff,
     TextDiff, TooLargeDiff, UnchangedReason, BOTTOM_PAD, CACHES, CACHE_SLACK,
     FOREGROUND_BUILD_HUNKS, FOREGROUND_BUILD_LINES, HEADER_H, HUNK_GAP, LINE_H, MAX_LINE_BYTES,
@@ -39,6 +39,7 @@ pub use shell::commit_details::{
     text::{counts_text, files_heading, CountsText, HeaderText},
     CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected, PanelPressed, ParentSelected,
 };
+pub use shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
 
 /// Runs the application for the command line `args` (without the program name) and returns the
 /// process exit code. `t0` is taken by `main` as its first statement: the bench modes time from it.

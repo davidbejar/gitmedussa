@@ -33,7 +33,7 @@ pub fn demo_name(value: &str) -> &str {
 
 /// The synthetic document called `name`, if there is one.
 pub fn demo_document(name: &str) -> Option<DiffDocument> {
-    let path = |status| DiffHeader::new("src/sync/socket.ts", status);
+    let path = |status| DiffHeader::new("src/sync/socket.ts", status).uncommitted();
     Some(match name {
         "text" => text_document(),
         "huge" => huge_document(),
