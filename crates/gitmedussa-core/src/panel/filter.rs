@@ -33,44 +33,37 @@ impl FilterResult {
 
     /// True when a filter is on and nothing in `section` matches ("No matches").
     pub fn section_is_empty(&self, section: Section) -> bool {
-        let _ = section;
-        false
+        self.active && self.match_count(section) == 0
     }
 
     /// How many entries of `section` match (the detached HEAD counts for Local here).
     pub fn match_count(&self, section: Section) -> usize {
-        let _ = section;
-        0
+        self.matches[section as usize]
     }
 
     /// Whether node `index` of the local tree is visible.
     pub fn local_visible(&self, index: usize) -> bool {
-        let _ = index;
-        true
+        !self.active || self.local[index]
     }
 
     /// Whether remote group `group` has anything visible.
     pub fn remote_group_visible(&self, group: usize) -> bool {
-        let _ = group;
-        true
+        !self.active || self.remotes[group].contains(&true)
     }
 
     /// Whether node `index` of remote group `group`'s tree is visible.
     pub fn remote_visible(&self, group: usize, index: usize) -> bool {
-        let _ = (group, index);
-        true
+        !self.active || self.remotes[group][index]
     }
 
     /// Whether tag `index` is visible.
     pub fn tag_visible(&self, index: usize) -> bool {
-        let _ = index;
-        true
+        !self.active || self.tags[index]
     }
 
     /// Whether stash `index` is visible.
     pub fn stash_visible(&self, index: usize) -> bool {
-        let _ = index;
-        true
+        !self.active || self.stashes[index]
     }
 
     /// Whether the detached HEAD entry is visible.
@@ -86,8 +79,43 @@ impl FilterResult {
 /// The cost is one pass over the refs, with a few allocations that do not depend on how many
 /// refs there are: the flags of each tree and list.
 pub fn filter_model(model: &PanelModel, text: &str) -> FilterResult {
-    let _ = (model, text);
-    FilterResult::inactive()
+    let text = text.trim();
+    if text.is_empty() {
+        return FilterResult::inactive();
+    }
+    let needle = text.to_lowercase();
+    let mut result = FilterResult {
+        active: true,
+        ..FilterResult::default()
+    };
+    let (local, local_matches) = mark_tree(&model.local, &needle);
+    result.local = local;
+    result.detached = model
+        .detached
+        .as_ref()
+        .is_some_and(|e| e.lower_name().contains(&needle));
+    result.matches[Section::Local as usize] = local_matches + usize::from(result.detached);
+    result.remotes = Vec::with_capacity(model.remotes.len());
+    let mut remote_matches = 0;
+    for group in &model.remotes {
+        let (visible, matches) = mark_tree(&group.tree, &needle);
+        result.remotes.push(visible);
+        remote_matches += matches;
+    }
+    result.matches[Section::Remote as usize] = remote_matches;
+    result.tags = model
+        .tags
+        .iter()
+        .map(|e| e.lower_name().contains(&needle))
+        .collect();
+    result.matches[Section::Tags as usize] = result.tags.iter().filter(|&&m| m).count();
+    result.stashes = model
+        .stashes
+        .iter()
+        .map(|e| e.lower_name().contains(&needle) || e.display.to_lowercase().contains(&needle))
+        .collect();
+    result.matches[Section::Stashes as usize] = result.stashes.iter().filter(|&&m| m).count();
+    result
 }
 
 /// Marks the matching branches of a tree, and the folders that hold one.

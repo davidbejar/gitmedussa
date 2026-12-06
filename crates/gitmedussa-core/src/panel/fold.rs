@@ -1,6 +1,6 @@
 //! Which sections, remote groups and folders are open. In memory only.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::model::{NodeKind, PanelModel, Section, Tree};
 
@@ -56,34 +56,53 @@ impl FoldState {
 
     /// Whether `key` is open (no filter on).
     pub fn is_open(&self, key: &FoldKey) -> bool {
-        let _ = key;
-        false
+        self.normal
+            .get(key)
+            .copied()
+            .unwrap_or_else(|| key.default_open())
     }
 
     /// The choice the user made while a filter was on, if any.
     pub fn filter_choice(&self, key: &FoldKey) -> Option<bool> {
-        let _ = key;
-        None
+        self.filtered.get(key).copied()
     }
 
     /// Opens or closes `key`. With `filtering` the choice is kept apart, until
     /// [`FoldState::clear_filter`].
     pub fn set_open(&mut self, key: FoldKey, open: bool, filtering: bool) {
-        let _ = (key, open, filtering);
+        if filtering {
+            self.filtered.insert(key, open);
+        } else if open == key.default_open() {
+            self.normal.remove(&key);
+        } else {
+            self.normal.insert(key, open);
+        }
     }
 
     /// Flips `key`, given whether it is open now (the row says so: [`PanelRow::open`]
     /// (super::PanelRow::open)).
     pub fn toggle(&mut self, key: FoldKey, open_now: bool, filtering: bool) {
-        let _ = (key, open_now, filtering);
+        self.set_open(key, !open_now, filtering);
     }
 
     /// Forgets the choices made while a filter was on. Call it when the filter text changes.
-    pub fn clear_filter(&mut self) {}
+    pub fn clear_filter(&mut self) {
+        self.filtered.clear();
+    }
 
     /// Drops the choices for folders and groups that no longer exist in `model`.
     pub fn retain_existing(&mut self, model: &PanelModel) {
-        let _ = model;
+        let mut existing: HashSet<FoldKey> =
+            Section::ALL.into_iter().map(FoldKey::Section).collect();
+        let mut keys = Vec::new();
+        folder_keys(None, &model.local, &mut keys);
+        for group in &model.remotes {
+            existing.insert(FoldKey::Remote(group.name.clone()));
+            folder_keys(Some(&group.name), &group.tree, &mut keys);
+        }
+        existing.extend(keys);
+        self.normal.retain(|key, _| existing.contains(key));
+        self.filtered.retain(|key, _| existing.contains(key));
     }
 
     /// How many choices are stored (the ones that differ from the default).
