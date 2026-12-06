@@ -14,6 +14,19 @@
 //! Any other failure (the folder was deleted: `ERROR_ACCESS_DENIED`) ends the watch with
 //! [`super::WatchSignal::Lost`].
 //!
+//! The wait reports only the lowest signalled handle, so after each wake every folder whose
+//! read has completed is read, in turn after the one reported (`turns.rs`): a folder that never
+//! stops changing cannot starve the others until their buffers overflow.
+//!
+//! The object store is not excluded here, unlike on macOS: the git dir is one recursive handle,
+//! and Windows has no way to leave a subtree out of it. Keeping `objects/` out would need
+//! non-recursive handles on the git dir and recursive ones on each other folder of it (`refs/`,
+//! `logs/`, `rebase-merge/` and the rest), several handles per repository, and folders Git
+//! creates later would be missed. The cost of not doing it: a large fetch or gc writes objects
+//! faster than they are read, the 64 KiB buffer (about 500 records of an object path) overflows,
+//! and the signal is a rescan instead of refs. The records of `objects/` are still dropped by
+//! the classifier when the buffer holds them.
+//!
 //! Stopping (see [`Backend`]'s `Drop`): mark the hub stopped, set the control event, join the
 //! thread. The thread, on its way out, cancels each pending read and waits for it to complete
 //! before the buffer and the `OVERLAPPED` are freed, then closes its handles.

@@ -11,8 +11,11 @@ pub(crate) fn in_turn(
     count: usize,
     is_set: impl Fn(usize) -> bool,
 ) -> impl Iterator<Item = usize> {
-    let _ = &is_set;
-    std::iter::once(woke).filter(move |&i| i < count)
+    let after = woke.saturating_add(1)..count;
+    let before = 0..woke.min(count);
+    std::iter::once(woke)
+        .filter(move |&i| i < count)
+        .chain(after.chain(before).filter(move |&i| is_set(i)))
 }
 
 #[cfg(test)]
