@@ -41,7 +41,12 @@ impl Coalescer {
     /// the last change, or `max_wait` after the first, whichever comes first.
     pub(crate) fn due(&self) -> Option<Instant> {
         match (self.first, self.last) {
-            (Some(first), Some(last)) => Some((last + self.quiet).min(first + self.max_wait)),
+            // A sum that does not fit is due at once: never a panic, never a lost change.
+            (Some(first), Some(last)) => Some(
+                last.checked_add(self.quiet)
+                    .unwrap_or(last)
+                    .min(first.checked_add(self.max_wait).unwrap_or(last)),
+            ),
             _ => None,
         }
     }
