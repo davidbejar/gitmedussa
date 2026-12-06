@@ -347,6 +347,29 @@ fn read_one(hub: &Hub, dir: &mut Dir) -> Option<Option<Instant>> {
     Some(hub.on_changes(changes, raw, Instant::now()))
 }
 
+/// The volume serial number and file index of the folder at `path` (see `Watcher::still_valid`).
+pub(super) fn identity(path: &Path) -> Option<(u64, u64)> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+    };
+    let folder = std::fs::OpenOptions::new()
+        .access_mode(0)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+        .ok()?;
+    // SAFETY: `BY_HANDLE_FILE_INFORMATION` holds only integers, so all zeros is a valid value.
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: a handle open for the duration of the call and a buffer of the right type.
+    let ok = unsafe { GetFileInformationByHandle(folder.as_raw_handle(), &mut info) };
+    (ok != 0).then(|| {
+        let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+        (u64::from(info.dwVolumeSerialNumber), index)
+    })
+}
+
 /// Milliseconds from now until `at`, rounded up, below `INFINITE`.
 fn millis_until(at: Instant) -> u32 {
     let micros = at.saturating_duration_since(Instant::now()).as_micros();

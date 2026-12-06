@@ -21,6 +21,25 @@
 //! `~`), only below the folders the caller lists with [`Watcher::set_ignored_dirs`]. An unknown
 //! path inside the git dir becomes [`Changes::RESCAN`]: an extra refresh is better than a
 //! missed one.
+//!
+//! # For the code that wires the refresh
+//!
+//! - Start the watcher before the first read of the repository, so no change falls between.
+//!   Changes made moments before the start can still arrive once after it: FSEvents numbers an
+//!   event when its service reads it, which can be after the stream started (measured: events of
+//!   a folder created just before the start carried ids above the current id read before the
+//!   stream was created). If such an event is the folder itself or `config`, the first signal is
+//!   a rescan. On an idle repository nothing arrives (measured: 0 signals in 25 starts on the
+//!   100,000-commit benchmark repository).
+//! - Treat [`Changes::RESCAN`] as "anything may have changed".
+//! - After the repository folder is renamed or a folder above it moves, the watch is not
+//!   reliable: on macOS it hears nothing more (no WatchRoot flag, see `budget.rs`). Moving or
+//!   deleting a watched folder itself is reported as a rescan, but nothing after it. The catch-up
+//!   refresh on window activation and the manual refresh are the safety net: on each activation
+//!   call [`Watcher::still_valid`], and when it returns false read the repository again and
+//!   start a new watcher.
+//! - [`Watcher::pause`] is strict: no change signal after it returns, and
+//!   [`Watcher::resume`] returns everything that changed meanwhile.
 
 use std::fmt;
 use std::ops::{BitOr, BitOrAssign};
@@ -73,7 +92,9 @@ pub const FSEVENTS_LATENCY: Duration = Duration::from_millis(50);
 ///
 /// The refresh can stay small: a change in [`Changes::WORK_FILES`] alone needs a new status, not
 /// a new graph. [`Changes::RESCAN`] means events may have been missed, or a path inside the git
-/// dir was not recognised, and everything must be read again.
+/// dir was not recognised, and everything must be read again. It replaces every other class: a
+/// signal holding it may lack the classes of the changes that came with it, so a consumer must
+/// treat it as "anything may have changed", never test only for the other classes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Changes(u8);
 
@@ -157,7 +178,8 @@ impl fmt::Debug for Changes {
 /// What the sink receives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WatchSignal {
-    /// These classes changed since the last signal.
+    /// These classes changed since the last signal. With [`Changes::RESCAN`], anything may have
+    /// changed, whatever other classes it holds.
     Changed(Changes),
     /// The watcher stopped working and sends nothing more. Show the "Automatic refresh is off"
     /// note, refresh once, and start a new watcher if the repository is still there.
@@ -242,6 +264,29 @@ pub struct Watcher {
     hub: Arc<Hub>,
     // Held for its `Drop`, which stops the watch (see each platform's `Drop`).
     _backend: platform::Backend,
+    /// The canonical folders and what each was at the start (see [`Watcher::still_valid`]).
+    folders: Vec<(PathBuf, Option<Identity>)>,
+}
+
+/// What a folder is, whatever path leads to it: its device (volume) and its file number.
+type Identity = (u64, u64);
+
+#[cfg(windows)]
+use platform::identity;
+
+#[cfg(not(windows))]
+fn identity(path: &Path) -> Option<Identity> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let meta = std::fs::metadata(path).ok()?;
+        Some((meta.dev(), meta.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
 }
 
 impl Watcher {
@@ -262,12 +307,18 @@ impl Watcher {
         };
         let git_dir = platform::canonical_local_dir(&roots.git_dir)?;
         let common_dir = platform::canonical_local_dir(&roots.common_dir)?;
+        let folders = work_tree
+            .iter()
+            .chain([&git_dir, &common_dir])
+            .map(|p| (p.clone(), identity(p)))
+            .collect();
         let classifier = Classifier::new(work_tree, git_dir, common_dir);
         let hub = Arc::new(Hub::new(classifier, Box::new(sink), Timing::DEFAULT));
         let backend = platform::Backend::start(&hub)?;
         Ok(Watcher {
             hub,
             _backend: backend,
+            folders,
         })
     }
 
@@ -296,9 +347,15 @@ impl Watcher {
         self.hub.set_ignored_dirs(dirs);
     }
 
-    /// True while every watched folder's path still leads to the folder the watch started on.
+    /// True while every watched folder's path still leads to the folder the watch started on:
+    /// the same device and file number. False once one was moved, deleted or replaced (a
+    /// `.git` swapped for another, a folder above the repository renamed). Then the watch may
+    /// hear nothing more, and the owner should read the repository again and start a new
+    /// watcher. Cheap: one `stat` (Windows: one open) per folder, at most three.
     pub fn still_valid(&self) -> bool {
-        true
+        self.folders
+            .iter()
+            .all(|(path, at_start)| at_start.is_some() && identity(path) == *at_start)
     }
 
     /// How many raw events the operating system has delivered, before any filtering. A refresh
