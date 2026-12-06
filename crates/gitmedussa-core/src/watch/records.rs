@@ -14,8 +14,10 @@ use super::classify::{Classifier, IgnoredDirs};
 use super::Changes;
 
 /// `FILE_ACTION_ADDED`.
+#[cfg(test)]
 pub(crate) const ACTION_ADDED: u32 = 1;
 /// `FILE_ACTION_REMOVED`.
+#[cfg(test)]
 pub(crate) const ACTION_REMOVED: u32 = 2;
 /// `FILE_ACTION_MODIFIED`.
 pub(crate) const ACTION_MODIFIED: u32 = 3;
@@ -63,13 +65,19 @@ pub(crate) fn walk(buf: &[u8], mut each: impl FnMut(u32, &[u8])) -> Result<(), M
     }
 }
 
-/// The classes one record changes (stub).
+/// The classes one record changes. A git folder reported as modified only means that an entry
+/// inside it was added or removed (its last-write time moved), and that entry has a record of its
+/// own: it is dropped. Without this every lock file Git creates in the git dir would make a
+/// record naming the git dir itself, which is a rescan.
 pub(crate) fn record_changes(
-    _action: u32,
+    action: u32,
     path: &Path,
     classifier: &Classifier,
     ignored: &IgnoredDirs,
 ) -> Changes {
+    if action == ACTION_MODIFIED && classifier.is_git_folder(path) {
+        return Changes::NONE;
+    }
     classifier.classify(path, ignored)
 }
 

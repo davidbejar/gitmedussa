@@ -1,14 +1,16 @@
 //! How many FSEvents streams the process may run.
 //!
-//! Measured on macOS 27 (the maintainer's Mac, 2026-12-07): `FSEventStreamStart` fails once a
-//! process runs 512 streams; the limit is per process (two processes ran 400 each). A stream
-//! made without `kFSEventStreamCreateFlagWatchRoot` holds no file descriptor, so the open-file
-//! limit does not matter. With that flag a stream opens every ancestor folder of each watched
-//! path (14 descriptors for a path 13 folders deep), which exhausts the soft limit of 256 that a
-//! process started by launchd gets after about 18 streams; that is the fault the `notify` crate
-//! guards against with a budget of a twelfth of the limit. The watcher does not use the flag
-//! (see `macos.rs`), and keeps half the measured stream limit as its budget, so a start past it
-//! is a clear [`super::CannotWatch::TooManyWatches`] rather than a failed start call.
+//! Measured on macOS 27 (the maintainer's Mac, 2026-12-07, with a throwaway program, not a test of
+//! this crate): `FSEventStreamStart` fails once a process runs 512 streams; the limit is per
+//! process (two processes ran 400 each). A stream made without `kFSEventStreamCreateFlagWatchRoot`
+//! holds no file descriptor, so the open-file limit does not matter. With that flag a stream opens
+//! every ancestor folder of each watched path (14 descriptors for a path 13 folders deep), which
+//! exhausts the soft limit of 256 that a process started by launchd gets after about 18 streams.
+//! The `notify` crate keeps a budget of a twelfth of the limit against a fault it describes as
+//! FSEvents closing descriptor 0; this exhaustion is probably that fault (an inference: descriptor
+//! 0 stayed open in every run here). The watcher does not use the flag (see `macos.rs`), and keeps
+//! half the measured stream limit as its budget, so a start past it is a clear
+//! [`super::CannotWatch::TooManyWatches`] rather than a failed start call.
 
 #![cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 

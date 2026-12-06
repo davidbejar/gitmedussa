@@ -1,9 +1,9 @@
 //! The file watcher on real files and real Git runs, in temporary repositories.
 //!
 //! Every wait polls with a generous timeout; no fixed sleep is an assertion. Before each step the
-//! test waits for the watcher to go quiet, so events of the set-up (which the operating system
-//! may still deliver after the start) do not count. Assertions say "contains", never "equals",
-//! except for the classes that must be absent.
+//! test proves the watch live with a probe file and waits for quiet, so events of the set-up
+//! (which the operating system may still deliver after the start) do not count. Assertions say
+//! "contains", never "equals", except for the classes that must be absent.
 mod support;
 
 use std::path::{Path, PathBuf};
@@ -105,8 +105,13 @@ fn roots_of(root: &Path) -> WatchRoots {
     }
 }
 
+/// Starts watching `root` and waits until the watch is live: a probe file is written and its
+/// change must arrive. The operating system delivers events in order, so set-up events still in
+/// flight arrive before it; then the watcher must go quiet.
 fn watch(root: &Path) -> Watched {
     let w = Watched::start(&roots_of(root));
+    std::fs::write(root.join(".watch-probe"), "p\n").unwrap();
+    w.until(Changes::WORK_FILES);
     w.settle();
     w
 }

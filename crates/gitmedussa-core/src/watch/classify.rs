@@ -120,6 +120,20 @@ impl Classifier {
         Changes::RESCAN
     }
 
+    /// True when `path` is the git dir, the common dir, or the common dir's `worktrees` folder
+    /// or one of its worktree folders: folders whose own metadata means nothing.
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
+    pub(crate) fn is_git_folder(&self, path: &Path) -> bool {
+        if path == self.git || path == self.common {
+            return true;
+        }
+        let Ok(rel) = path.strip_prefix(&self.common) else {
+            return false;
+        };
+        let mut it = names(rel);
+        it.next().is_some_and(|n| n == "worktrees") && it.nth(1).is_none()
+    }
+
     /// True when nothing below `path` can matter: the object store, a nested repository's object
     /// store, or an ignored folder. Used when the operating system says "rescan below this
     /// folder".

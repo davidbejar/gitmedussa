@@ -44,7 +44,7 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
 use super::hub::{in_callback_of, CallbackScope, Hub};
-use super::records::{record_path, walk};
+use super::records::{record_changes, record_path, walk};
 use super::{check_dir, CannotWatch, Changes};
 
 /// The size of each read buffer.
@@ -323,10 +323,11 @@ fn records_changes(hub: &Hub, root: &Path, bytes: &[u8]) -> (Changes, u64) {
     let mut raw = 0u64;
     let changes = hub.classify_with(|classifier, ignored| {
         let mut changes = Changes::NONE;
-        let walked = walk(bytes, |_action, name| {
+        let walked = walk(bytes, |action, name| {
             raw += 1;
             if !changes.contains(Changes::RESCAN) {
-                changes |= classifier.classify(&root.join(record_path(name)), ignored);
+                let path = root.join(record_path(name));
+                changes |= record_changes(action, &path, classifier, ignored);
             }
         });
         if walked.is_err() {

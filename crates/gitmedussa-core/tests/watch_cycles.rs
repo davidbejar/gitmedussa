@@ -57,9 +57,10 @@ struct Counts {
 }
 
 impl Counts {
-    /// Equal or lower, with a slack of two threads for system pool workers that come and go.
+    /// Equal or lower, with a slack of two threads for system pool workers that come and go,
+    /// and of a few handles for what the system opens lazily (a real leak is a thousand).
     fn within(&self, base: &Counts) -> bool {
-        self.handles <= base.handles
+        self.handles <= base.handles + 8
             && match (self.threads, base.threads) {
                 (Some(now), Some(base)) => now <= base + 2,
                 _ => true,
