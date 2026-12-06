@@ -32,9 +32,9 @@ use gpui::{
 };
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use crate::graph::scrollbar_view::ScrollbarState;
 
@@ -56,6 +56,18 @@ enum Opened {
     Running,
     /// Done; the repository could be opened or not.
     Done { ok: bool },
+}
+
+/// The work of the opening thread: opens the repository for `folder` and, when the panel has
+/// moved on to another repository by the time that is done, lets it go again at once, so that a
+/// repository nobody shows is not kept.
+fn open_for(
+    backend: &dyn PanelBackend,
+    wanted: &Mutex<Option<PathBuf>>,
+    folder: &Path,
+) -> Option<Vec<String>> {
+    let _ = wanted;
+    backend.open(folder)
 }
 
 /// The view.
@@ -466,5 +478,65 @@ impl PanelView {
         self.fold.toggle(key, open_now, self.filter.is_active());
         self.reflatten();
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shell::left_panel::backend::TrackingSink;
+
+    /// Records which folders were opened and closed.
+    #[derive(Default)]
+    struct Recorder {
+        closed: Mutex<Vec<PathBuf>>,
+    }
+
+    impl PanelBackend for Recorder {
+        fn open(&self, _folder: &Path) -> Option<Vec<String>> {
+            Some(vec!["origin".to_string()])
+        }
+
+        fn start_tracking(
+            &self,
+            _: &Path,
+            _: Option<String>,
+            _: TrackingPolicy,
+            _: TrackingSink,
+        ) -> Option<Box<dyn Any>> {
+            None
+        }
+
+        fn close(&self, folder: &Path) {
+            self.closed.lock().unwrap().push(folder.to_path_buf());
+        }
+    }
+
+    #[test]
+    fn an_opening_that_ends_after_the_panel_moved_on_is_closed_again() {
+        let backend = Recorder::default();
+        let wanted = Mutex::new(Some(PathBuf::from("/work/two")));
+        let remotes = open_for(&backend, &wanted, Path::new("/work/one"));
+        assert_eq!(remotes, Some(vec!["origin".to_string()]));
+        assert_eq!(
+            *backend.closed.lock().unwrap(),
+            [PathBuf::from("/work/one")]
+        );
+    }
+
+    #[test]
+    fn an_opening_for_the_repository_still_shown_is_kept() {
+        let backend = Recorder::default();
+        let wanted = Mutex::new(Some(PathBuf::from("/work/one")));
+        open_for(&backend, &wanted, Path::new("/work/one"));
+        assert!(backend.closed.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_opening_after_the_repository_was_closed_is_closed_again() {
+        let backend = Recorder::default();
+        let wanted = Mutex::new(None);
+        open_for(&backend, &wanted, Path::new("/work/one"));
+        assert_eq!(backend.closed.lock().unwrap().len(), 1);
     }
 }

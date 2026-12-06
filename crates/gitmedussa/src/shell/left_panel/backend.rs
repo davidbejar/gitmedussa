@@ -29,6 +29,10 @@ pub trait PanelBackend: Send + Sync {
         policy: TrackingPolicy,
         sink: TrackingSink,
     ) -> Option<Box<dyn Any>>;
+
+    /// Lets go of what [`PanelBackend::open`] kept for `folder`. Called when the panel no longer
+    /// shows that repository. Does nothing for a folder that was not opened.
+    fn close(&self, _folder: &Path) {}
 }
 
 /// The backend that runs the installed `git`. It keeps each repository it opened, so the step

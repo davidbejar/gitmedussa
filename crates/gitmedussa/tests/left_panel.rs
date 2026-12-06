@@ -50,6 +50,8 @@ struct Fake {
     opened: AtomicUsize,
     hold: Mutex<bool>,
     held: Mutex<Vec<TrackingSink>>,
+    /// The folders opened and not closed since, as the real backend's cache of handles.
+    cached: Mutex<Vec<PathBuf>>,
 }
 
 impl Fake {
@@ -61,9 +63,14 @@ impl Fake {
 }
 
 impl PanelBackend for Fake {
-    fn open(&self, _folder: &Path) -> Option<Vec<String>> {
+    fn open(&self, folder: &Path) -> Option<Vec<String>> {
         self.opened.fetch_add(1, Ordering::SeqCst);
+        self.cached.lock().unwrap().push(folder.to_path_buf());
         Some(vec!["origin".to_string()])
+    }
+
+    fn close(&self, folder: &Path) {
+        self.cached.lock().unwrap().retain(|f| f != folder);
     }
 
     fn start_tracking(
@@ -678,4 +685,54 @@ fn the_section_count_chips_are_22_wide_as_in_the_mockup(cx: &mut TestAppContext)
     let (_rig, cx) = loaded(cx);
     let width = cx.debug_bounds("lp-count-0").map(|b| b.size.width);
     assert_eq!(width, Some(gpui::px(22.)));
+}
+
+fn cached(rig: &Rig) -> Vec<PathBuf> {
+    rig.fake.cached.lock().unwrap().clone()
+}
+
+#[gpui::test]
+fn the_repository_handle_is_let_go_when_the_repository_closes(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    assert_eq!(cached(&rig), [PathBuf::from("/work/one")]);
+    rig.view.update(cx, |v, cx| v.set_repository(None, cx));
+    cx.run_until_parked();
+    assert_eq!(cached(&rig), Vec::<PathBuf>::new());
+}
+
+#[gpui::test]
+fn the_handle_is_let_go_when_another_repository_replaces_it(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/two")), cx);
+        v.set_refs(&refs(), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(cached(&rig), [PathBuf::from("/work/two")]);
+}
+
+#[gpui::test]
+fn a_repository_that_finished_opening_after_it_was_replaced_is_let_go_at_once(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/one")), cx);
+        v.set_refs(&refs(), cx);
+        // The opening is still running on its thread when the user moves on.
+        v.set_repository(Some(PathBuf::from("/work/two")), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(cached(&rig), Vec::<PathBuf>::new());
+}
+
+#[gpui::test]
+fn closing_and_opening_the_same_folder_keeps_one_handle(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/one")), cx);
+        v.set_refs(&refs(), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(cached(&rig), [PathBuf::from("/work/one")]);
 }

@@ -3,7 +3,11 @@
 //! numbers, and the sections count what is really there. The window is polled while the threads
 //! work.
 
-use gitmedussa::{open_main_window_with_options, real_loader, MainView, PanelView, StartState};
+use gitmedussa::{
+    open_main_window_with_options, real_loader, MainView, PanelBackend, PanelView, RealBackend,
+    StartState,
+};
+use gitmedussa_core::panel::TrackingPolicy;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -143,5 +147,30 @@ fn a_real_clone_shows_its_sections_and_its_ahead_and_behind_counts(cx: &mut Test
     assert!(log[0].1, "started after the refs were drawn");
     main.update(cx, |m, cx| m.close_repository(cx));
     cx.run_until_parked();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn the_real_backend_lets_go_of_a_repository_when_it_is_closed() {
+    let (base, work) = clone();
+    let backend = RealBackend::default();
+    let step = |backend: &RealBackend| {
+        backend.start_tracking(
+            &work,
+            Some("main".to_string()),
+            TrackingPolicy::CheckedOutOnly,
+            Box::new(|_| {}),
+        )
+    };
+    // Nothing was opened, so there is nothing to track.
+    assert!(step(&backend).is_none());
+    let remotes = backend.open(&work).expect("the clone opens");
+    assert_eq!(remotes, ["origin"]);
+    assert!(step(&backend).is_some(), "an opened repository is kept");
+    backend.close(&work);
+    assert!(step(&backend).is_none(), "a closed one is let go");
+    // Closing again, or a folder never opened, is harmless.
+    backend.close(&work);
+    backend.close(Path::new("nowhere"));
     let _ = std::fs::remove_dir_all(&base);
 }
