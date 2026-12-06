@@ -88,11 +88,11 @@ Choices the authors made where the mockup is silent or the build differed. All a
 
 | Topic | Choice taken | Date |
 |---|---|---|
-| Long lines in the diff | PROPOSAL: horizontal scrolling, where the mockup wraps lines. This came from an error in the main agent's brief and was kept on the reviewer's advice. The maintainer decides. | 2026-12-05 |
+| Long lines in the diff | PROPOSAL: horizontal scrolling, where the mockup wraps lines. This came from an error in the main agent's brief and was kept on the reviewer's advice. The maintainer decides. Stays as it is for now, not changed in iteration 3 (2026-12-06). | 2026-12-05 |
 | Diff fonts | PROPOSAL: Menlo (macOS) and Consolas (Windows), not JetBrains Mono. | 2026-12-05 |
 | Hunk header and hatch | PROPOSAL: no function name after `@@`; the hunk header always prints `,1`; the hatch has 7 px stripes at 45 degrees (mockup: 5 px at 135); a glyph instead of the SVG status marker. | 2026-12-05 |
 | Disabled controls | PROPOSAL: no "Stage picked", no trash icon and no pill on the hunk header. | 2026-12-05 |
-| One-column graph beside the diff | Not built. Recommended as a package of its own. | 2026-12-05 |
+| One-column graph beside the diff | Not built. Recommended as a package of its own. Now in iteration 3 (decided 2026-12-06). | 2026-12-05 |
 | Whole-file switch | PROPOSAL: converts in the background for large files. The reviewer recommends a synchronous conversion (about 1 ms at 1,000,000 lines). | 2026-12-05 |
 | Word marks | PROPOSAL: words inside strings and comments are marked (the mockup treats each as one token). | 2026-12-05 |
 | Details panel layout | PROPOSAL: fixed header, scrolling message block, separately scrolling file list (the mockup scrolls one column). Folder rows are 28 px (mockup 26). | 2026-12-05 |
@@ -123,7 +123,7 @@ confirms them.
 | Work-in-progress row | Drawn only when the repository has uncommitted changes; on a clean repository there is none. It is joined to `HEAD` by a dashed line. | 2026-12-06 |
 | Work-in-progress node | A hollow ring: a solid outlined circle with an empty centre, in the lane colour. | 2026-12-06 |
 | Work-in-progress row text | "Uncommitted changes" followed by counts per kind (staged, unstaged, untracked), a zero count left out. The author, date and hash cells stay empty. | 2026-12-06 |
-| In-progress notice | During a merge, rebase, cherry-pick or revert, a notice such as "Merge in progress" stands in front of the row text. Only the notice is shown; conflicted files are listed like any other changed file. | 2026-12-06 |
+| In-progress notice | During a merge, rebase, cherry-pick or revert, a notice such as "Merge in progress" stands in front of the row text. A notice only. Conflicted files are not marked; they are listed like any other changed file. | 2026-12-06 |
 | The three lists | The right panel has three lists, Staged, Unstaged and Untracked. Ignored files are never shown. Each list shows at most 1,000 files, then "and N more". | 2026-12-06 |
 | Untracked folders | An untracked folder is one row. It opens and closes with a chevron like the folder rows of the Tree view, and its files are listed only when it is opened. | 2026-12-06 |
 | Files that need a filter | A file that needs a program named by the repository's configuration (a clean filter, Git LFS for example) is still listed when Git can tell without the filter. Its diff area says the diff is not available because the file uses a filter. | 2026-12-06 |
@@ -135,6 +135,12 @@ confirms them.
 | Hash column | The cell never wraps, and its default width is set from the real font so that seven characters fit, with a test. (Found by the maintainer on 2026-12-06: at the default width the seventh character wrapped onto a second line.) | 2026-12-06 |
 | Empty author | An author with neither name nor email: the cell is left empty, with no placeholder. | 2026-12-06 |
 | Column divider cursor | The resize cursor on the column dividers stays untested, under the standing exception for what the test platform cannot observe. | 2026-12-06 |
+
+## After iteration 5: code review and documentation
+
+| Topic | Decision | Date |
+|---|---|---|
+| Closing milestone 1 | At the end of milestone 1 there will be one or more iterations of code review and documentation, and milestone 1 cannot be called complete before them. Their number and content are decided in an interview when iteration 5 is done. The maintainer then tries it on the Mac and in the Windows virtual machine before milestone 2 is planned. | 2026-12-06 |
 
 ## Open
 
