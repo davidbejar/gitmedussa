@@ -95,6 +95,7 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
         .run(move |cx: &mut App| {
             bind_graph_keys(cx);
             bind_diff_keys(cx);
+            bind_filter_keys(cx);
             bind_main_keys(cx);
             install_app_menus(cx);
             // A bench run pins the window and lifts the frame-rate cap of an inactive one; a normal

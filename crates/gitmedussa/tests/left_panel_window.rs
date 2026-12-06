@@ -14,7 +14,7 @@ use gitmedussa_core::panel::{Tracking, TrackingPolicy};
 use gitmedussa_core::{
     CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent, RefKind,
 };
-use gpui::{Entity, Focusable, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{px, Entity, Focusable, Modifiers, TestAppContext, VisualTestContext};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -267,4 +267,33 @@ fn closing_the_repository_empties_the_panel_and_reopening_shows_it_again(cx: &mu
     cx.run_until_parked();
     assert_eq!(labels(&rig, cx), ["LOCAL", "REMOTE", "STASHES", "TAGS"]);
     assert!(cx.debug_bounds("lp-filter").is_none());
+}
+
+#[gpui::test]
+fn in_the_window_the_list_is_as_tall_as_the_panel_and_draws_only_the_visible_rows(
+    cx: &mut TestAppContext,
+) {
+    let refs: Vec<GitRef> = (0..3000)
+        .map(|n| {
+            git_ref(
+                RefKind::LocalBranch,
+                &format!("branch-{n:04}"),
+                n % 40,
+                n == 7,
+            )
+        })
+        .collect();
+    let (rig, cx) = open(cx, repository(), history(refs));
+    assert_eq!(rig.panel.read_with(cx, |p, _| p.rows().len()), 3000 + 4);
+    let panel = cx.debug_bounds("left-panel").expect("the panel");
+    let list = cx.debug_bounds("lp-list").expect("the list");
+    assert!(list.bottom() <= panel.bottom(), "{list:?} in {panel:?}");
+    assert!(list.size.height > px(300.), "{list:?}");
+    let drawn = (0..3004)
+        .filter(|ix| {
+            let selector: &'static str = Box::leak(format!("lp-row-{ix}").into_boxed_str());
+            cx.debug_bounds(selector).is_some()
+        })
+        .count();
+    assert!((10..=60).contains(&drawn), "{drawn} rows drawn");
 }
