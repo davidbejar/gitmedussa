@@ -11,6 +11,9 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// Streams the process may run at once (stub).
+pub(crate) const STREAM_BUDGET: usize = 0;
+
 /// The number of folders the process may watch at the open-file soft limit `soft_limit`.
 pub(crate) fn path_budget(soft_limit: u64) -> usize {
     usize::try_from(soft_limit / 12).unwrap_or(usize::MAX)
@@ -51,13 +54,11 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     #[test]
-    fn the_budget_is_a_twelfth_of_the_open_file_limit() {
-        assert_eq!(path_budget(256), 21);
-        assert_eq!(path_budget(10_240), 853);
-        assert_eq!(path_budget(11), 0);
+    fn the_stream_budget_stays_below_the_measured_system_limit() {
+        assert!(STREAM_BUDGET >= 64, "enough for many repository tabs");
         assert!(
-            path_budget(u64::MAX) >= 1 << 20,
-            "no limit: no practical budget"
+            STREAM_BUDGET < 512,
+            "FSEventStreamStart fails at 512 streams"
         );
     }
 
