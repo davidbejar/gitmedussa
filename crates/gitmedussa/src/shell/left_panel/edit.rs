@@ -242,12 +242,19 @@ impl LineEdit {
         }
     }
 
-    /// Replaces the bytes `range` with `text` stripped of line breaks, puts the caret after the
-    /// new text, and says whether the text changed.
+    /// Replaces the bytes `range` with `text`, stripped of line breaks and cut to what fits under
+    /// [`MAX_CHARS`], puts the caret after the new text, and says whether the text changed.
     fn replace_bytes(&mut self, range: Range<usize>, text: &str) -> bool {
         let start = self.floor_boundary(range.start);
         let end = self.floor_boundary(range.end).max(start);
-        let clean: String = text.chars().filter(|c| !matches!(c, '\n' | '\r')).collect();
+        // Room for what is left once the replaced bytes are gone.
+        let kept = self.text[..start].chars().count() + self.text[end..].chars().count();
+        let room = MAX_CHARS.saturating_sub(kept);
+        let clean: String = text
+            .chars()
+            .filter(|c| !matches!(c, '\n' | '\r'))
+            .take(room)
+            .collect();
         let changed = self.text[start..end] != *clean;
         if changed {
             self.text.replace_range(start..end, &clean);
