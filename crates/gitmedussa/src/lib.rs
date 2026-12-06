@@ -40,6 +40,9 @@ pub use shell::commit_details::{
     text::{counts_text, files_heading, CountsText, HeaderText},
     CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected, PanelPressed, ParentSelected,
 };
+pub use shell::git_prompt::{
+    GitSilence, KEEP_WAITING, NOT_ANSWERING, REFRESH_STOPPED_NOTE, STOP as STOP_WAITING,
+};
 pub use shell::left_panel::{
     bind_filter_keys, FilterChanged, FilterInput, FilterReleased, PanelBackend, PanelEvent,
     PanelView, RealBackend, TrackingSink,

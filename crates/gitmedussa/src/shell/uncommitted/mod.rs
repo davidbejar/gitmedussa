@@ -79,6 +79,9 @@ pub struct UncommittedPanel {
     /// The folders asked to be listed again while their listing was in flight: they are listed
     /// once more when it ends, however many times they were asked.
     relist: std::collections::HashSet<Box<[u8]>>,
+    /// Set when a read of the status was stopped because Git did not answer; what is shown is
+    /// the state before. Cleared by the next state that is applied.
+    stopped: bool,
 }
 
 impl EventEmitter<FileChosen> for UncommittedPanel {}
@@ -101,7 +104,14 @@ impl UncommittedPanel {
             read_again: false,
             listings: Default::default(),
             relist: Default::default(),
+            stopped: false,
         }
+    }
+
+    /// Whether the last read of the status was stopped because Git did not answer. The panel then
+    /// says so above the lists and keeps what it showed before.
+    pub fn stopped(&self) -> bool {
+        self.stopped
     }
 
     /// Gives the panel the port of the repository now open (or `None` when none is): everything

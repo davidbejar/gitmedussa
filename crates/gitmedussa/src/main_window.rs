@@ -3,6 +3,7 @@
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
 use crate::graph::{GraphView, RepositoryScope, NARROW_W};
 use crate::shell::commit_details::CommitDetailsPanel;
+use crate::shell::git_prompt::GitSilence;
 use crate::shell::left_panel::{PanelBackend, PanelView};
 use crate::shell::panels::Edge;
 use crate::shell::uncommitted::UncommittedPanel;
@@ -10,7 +11,7 @@ use crate::shell::{
     left_panel, notices, panels, right_panel, status_bar, tab_bar, toolbar, welcome,
 };
 use crate::theme;
-use gitmedussa_core::{Error, PRODUCT_NAME};
+use gitmedussa_core::{Error, SilenceAnswer, SilenceEvent, PRODUCT_NAME};
 use gpui::PathPromptOptions;
 use gpui::{
     actions, div, prelude::*, px, size, AnyView, App, Bounds, Context, DragMoveEvent, Entity,
@@ -18,6 +19,7 @@ use gpui::{
     Subscription, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
 };
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 actions!(
@@ -167,6 +169,10 @@ pub struct MainView {
     /// The left panel: the references of the open repository. Owned by the window, which tells it
     /// which repository is open; it keeps what the user folded for each repository.
     panel: Entity<PanelView>,
+    /// What the watchdog said about Git not answering: the question and the status bar note.
+    silence: GitSilence,
+    /// How an answer to the question reaches the watchdog.
+    answer: Rc<dyn Fn(SilenceAnswer)>,
 }
 
 impl EventEmitter<OpenRequested> for MainView {}
@@ -209,6 +215,8 @@ impl MainView {
             uncommitted: cx.new(UncommittedPanel::new),
             show_uncommitted: false,
             panel: cx.new(PanelView::new),
+            silence: GitSilence::default(),
+            answer: Rc::new(gitmedussa_core::answer_silence),
         };
         if let StartState::Repository(path) = start {
             view.enter_repository(path.clone());
@@ -397,6 +405,45 @@ impl MainView {
         self.sync_narrow(cx);
         cx.emit(OpenRequested(path));
         cx.notify();
+    }
+
+    /// Takes in what the watchdog said about Git not answering (see [`GitSilence`]): shows or
+    /// removes the question above the centre, or sets the status bar note of a stopped refresh.
+    pub fn apply_silence(&mut self, event: SilenceEvent, cx: &mut Context<Self>) {
+        let _ = (event, cx);
+    }
+
+    /// The commands the user is asked about ("Git is not answering. Keep waiting or stop?");
+    /// empty when no question is shown.
+    pub fn git_question(&self) -> &[String] {
+        self.silence.asking()
+    }
+
+    /// The status bar note, if any ("Git did not answer. Refresh stopped.").
+    pub fn status_note(&self) -> Option<&str> {
+        self.silence.note().map(|note| note.as_ref())
+    }
+
+    /// Takes the status bar note away. The refresh calls it when it starts again.
+    pub fn clear_status_note(&mut self, cx: &mut Context<Self>) {
+        if self.silence.clear_note() {
+            cx.notify();
+        }
+    }
+
+    /// Replaces how the user's answer reaches the watchdog (the tests record it instead).
+    pub fn set_silence_answer(&mut self, answer: Rc<dyn Fn(SilenceAnswer)>) {
+        self.answer = answer;
+    }
+
+    /// Feeds the window from the watchdog's events as they arrive on `events`, until the window
+    /// is gone.
+    pub fn watch_git_silence(
+        &mut self,
+        events: futures::channel::mpsc::UnboundedReceiver<SilenceEvent>,
+        cx: &mut Context<Self>,
+    ) {
+        let _ = (events, cx);
     }
 
     /// Shows `error` in place of the centre content. The status bar stops saying "loading".
