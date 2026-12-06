@@ -110,6 +110,8 @@ pub struct PanelView {
     /// The version of the graph's refs that was asked for last.
     refs_seen: u32,
     tracking_due: bool,
+    /// How many models were built since the program started (tests read it).
+    model_builds: u32,
     tracking_log: Vec<(TrackingPolicy, bool)>,
     tracking_guard: Option<Box<dyn Any>>,
     tracking_task: Option<Task<()>>,
@@ -158,6 +160,7 @@ impl PanelView {
             refs_from: None,
             refs_seen: 0,
             tracking_due: false,
+            model_builds: 0,
             tracking_log: Vec::new(),
             tracking_guard: None,
             tracking_task: None,
@@ -299,6 +302,12 @@ impl PanelView {
         &self.tracking_log
     }
 
+    /// How many times the model was built from refs. A change of refs builds it once; the
+    /// opening of the repository builds it again only when the remote names change the groups.
+    pub fn model_builds(&self) -> u32 {
+        self.model_builds
+    }
+
     /// The commit marked as selected.
     pub fn selected_commit(&self) -> Option<ObjectId> {
         self.selected
@@ -306,6 +315,7 @@ impl PanelView {
 
     /// Builds the model from `refs` and everything that depends on it.
     fn rebuild(&mut self, refs: &[GitRef], cx: &mut Context<Self>) {
+        self.model_builds += 1;
         let mut model = PanelModel::build(refs, &self.remotes);
         model.set_stashes(self.stashes.clone());
         self.checked_out = refs

@@ -52,6 +52,8 @@ struct Fake {
     held: Mutex<Vec<TrackingSink>>,
     /// The folders opened and not closed since, as the real backend's cache of handles.
     cached: Mutex<Vec<PathBuf>>,
+    /// The remotes `git remote` lists; `origin` when not set.
+    remotes: Mutex<Option<Vec<String>>>,
 }
 
 impl Fake {
@@ -66,7 +68,8 @@ impl PanelBackend for Fake {
     fn open(&self, folder: &Path) -> Option<Vec<String>> {
         self.opened.fetch_add(1, Ordering::SeqCst);
         self.cached.lock().unwrap().push(folder.to_path_buf());
-        Some(vec!["origin".to_string()])
+        let set = self.remotes.lock().unwrap().clone();
+        Some(set.unwrap_or_else(|| vec!["origin".to_string()]))
     }
 
     fn close(&self, folder: &Path) {
@@ -735,4 +738,50 @@ fn closing_and_opening_the_same_folder_keeps_one_handle(cx: &mut TestAppContext)
     });
     cx.run_until_parked();
     assert_eq!(cached(&rig), [PathBuf::from("/work/one")]);
+}
+
+#[gpui::test]
+fn remote_names_that_change_nothing_do_not_build_the_model_again(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    // The refs have origin/main and origin/dev, and `origin` is the one remote.
+    assert_eq!(rig.view.read_with(cx, |v, _| v.model_builds()), 1);
+    // The step that needs the opened repository still starts, after a drawn frame.
+    assert_eq!(rig.view.read_with(cx, |v, _| v.tracking_log().len()), 1);
+    click_row(&rig, cx, "REMOTE");
+    assert!(rows(&rig, cx).iter().any(|r| r.label == "origin"));
+}
+
+#[gpui::test]
+fn remote_names_that_change_the_groups_build_the_model_again(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    // A remote without branches gets a group, so the first model was not the final one.
+    *rig.fake.remotes.lock().unwrap() = Some(vec!["origin".to_string(), "spare".to_string()]);
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/one")), cx);
+        v.set_refs(&refs(), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(rig.view.read_with(cx, |v, _| v.model_builds()), 2);
+    click_row(&rig, cx, "REMOTE");
+    assert!(rows(&rig, cx).iter().any(|r| r.label == "spare"));
+    assert_eq!(rig.view.read_with(cx, |v, _| v.tracking_log().len()), 1);
+}
+
+#[gpui::test]
+fn a_remote_with_a_slash_in_its_name_builds_the_model_again(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    *rig.fake.remotes.lock().unwrap() = Some(vec!["my/fork".to_string()]);
+    let refs = vec![
+        git_ref(RefKind::LocalBranch, "main", 0, true),
+        git_ref(RefKind::RemoteBranch, "my/fork/dev", 1, false),
+    ];
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/one")), cx);
+        v.set_refs(&refs, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(rig.view.read_with(cx, |v, _| v.model_builds()), 2);
+    click_row(&rig, cx, "REMOTE");
+    let labels = labels(&rig, cx);
+    assert!(labels.iter().any(|l| l == "my/fork"), "{labels:?}");
 }
