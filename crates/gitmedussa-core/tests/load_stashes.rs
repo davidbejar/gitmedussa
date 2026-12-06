@@ -55,7 +55,7 @@ fn a_stash_is_one_row_above_its_base_with_the_base_as_its_only_parent() {
 }
 
 #[test]
-fn the_stashes_are_announced_before_the_first_batch() {
+fn the_stashes_are_announced_once_after_the_batch_that_holds_their_rows() {
     let dir = TempDir::new("load-stash-order");
     let root = base_repo(&dir);
     std::fs::write(root.join("a.txt"), "changed\n").unwrap();
@@ -64,7 +64,8 @@ fn the_stashes_are_announced_before_the_first_batch() {
     let shape = l.shape();
     let stashes = shape.iter().position(|w| *w == "stashes").unwrap();
     let first_batch = shape.iter().position(|w| *w == "commits").unwrap();
-    assert!(shape[0] == "opened" && stashes < first_batch, "{shape:?}");
+    assert!(shape[0] == "opened" && first_batch < stashes, "{shape:?}");
+    assert!(stashes < shape.len() - 1, "before the end: {shape:?}");
     assert_eq!(shape.iter().filter(|w| **w == "stashes").count(), 1);
 }
 
@@ -243,35 +244,201 @@ fn an_ordinary_merge_in_the_stash_reflog_hides_nothing() {
     assert_eq!(l.store.commit(row).unwrap().parents.len(), 2);
 }
 
-/// A git whose history run with stash starts fails (a program that refuses `--stdin` with
-/// `--branches`) costs the stash rows, never the history.
-#[cfg(unix)]
+/// Every row's parents are rows: nothing the history draws leads to a commit that is not there.
+fn assert_closed(l: &Load) {
+    let ids = l.row_ids();
+    let rows: std::collections::HashSet<ObjectId> = ids.iter().copied().collect();
+    assert_eq!(rows.len(), ids.len(), "a commit is a row twice");
+    for row in 0..l.store.row_count() {
+        let commit = l.store.commit(row).unwrap();
+        for parent in commit.parents {
+            assert!(
+                rows.contains(&parent),
+                "the row {row} has the parent {} that is no row",
+                parent.to_hex()
+            );
+        }
+    }
+}
+
+/// The fake `git` that runs the real one and does what its directives say (see the fake).
+fn proxy(dir: &TempDir, directives: &str) -> PathBuf {
+    install_fake_git(
+        &dir.path().join("proxy"),
+        &format!("proxy\n{}\n{directives}\n", system_git().display()),
+    )
+}
+
+fn load_with(root: &Path, git: PathBuf) -> Load {
+    load(
+        root,
+        LoadOptions {
+            git: Some(git),
+            ..LoadOptions::default()
+        },
+    )
+}
+
+/// A git whose history run with stash starts is refused at once costs the stash rows, never the
+/// history: the run is made again without them.
 #[test]
-fn a_history_run_with_starts_that_fails_is_run_again_without_them() {
-    use std::os::unix::fs::PermissionsExt;
+fn a_history_run_with_starts_that_exits_at_once_is_run_again_without_them() {
     let dir = TempDir::new("load-stash-retry");
     let root = base_repo(&dir);
     std::fs::write(root.join("a.txt"), "changed\n").unwrap();
     git(&root, ["stash", "push", "-q"]);
-    let wrapper = dir.path().join("git-wrapper");
-    std::fs::write(
-        &wrapper,
-        format!(
-            "#!/bin/sh\ncase \" $* \" in\n  *\" --branches \"*)\n    case \" $* \" in\n      *\" --stdin \"*) echo refused >&2; exit 3;;\n    esac;;\nesac\nexec \"{}\" \"$@\"\n",
-            system_git().display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let l = load(
-        &root,
-        LoadOptions {
-            git: Some(wrapper),
-            ..LoadOptions::default()
-        },
-    );
+    let l = load_with(&root, proxy(&dir, "refuse-stdin"));
     assert!(l.failure().is_none(), "{:?}", l.failure());
     assert_eq!(l.total(), Some(2), "{:?}", l.shape());
+    assert!(
+        l.stashes().is_none(),
+        "a stash without a row is not announced"
+    );
+    assert_closed(&l);
+}
+
+/// The run is repeated only when no row went out: after rows, the failure is the load's and no
+/// row is sent twice.
+#[test]
+fn a_history_run_that_fails_after_its_output_is_not_run_again() {
+    let dir = TempDir::new("load-stash-no-retry");
+    let root = base_repo(&dir);
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    git(&root, ["stash", "push", "-q"]);
+    let l = load_with(&root, proxy(&dir, "fail-after-history"));
+    assert!(l.failure().is_some(), "{:?}", l.shape());
+    let ids = l.row_ids();
+    let unique: std::collections::HashSet<_> = ids.iter().collect();
+    assert_eq!(unique.len(), ids.len(), "a row was sent twice");
+}
+
+/// A listing that fails costs the stashes, never the history: nothing is taken for a stash that
+/// the listing did not confirm, so the commits stay as they are.
+#[test]
+fn a_failed_listing_does_not_fail_the_load_and_hides_nothing() {
+    let dir = TempDir::new("load-stash-listing-fails");
+    let root = base_repo(&dir);
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    git(&root, ["stash", "push", "-q"]);
+    let l = load_with(&root, proxy(&dir, "fail-listing"));
+    assert!(l.failure().is_none(), "{:?}", l.failure());
+    assert!(l.stashes().is_none());
+    // The stash commit, its index commit and the two commits of the history.
+    assert_eq!(l.total(), Some(4), "{:?}", l.shape());
+    assert_closed(&l);
+}
+
+/// A listing that is late (not past the wait) still confirms the stash.
+#[test]
+fn a_slow_listing_still_confirms_the_stash() {
+    let dir = TempDir::new("load-stash-listing-slow");
+    let root = base_repo(&dir);
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    git(&root, ["stash", "push", "-q"]);
+    let l = load_with(&root, proxy(&dir, "delay-listing 300"));
+    assert!(l.failure().is_none(), "{:?}", l.failure());
+    assert_eq!(l.total(), Some(3), "{:?}", l.shape());
+    assert_eq!(l.stashes().map(Vec::len), Some(1));
+    assert_closed(&l);
+}
+
+/// Where the reflog file cannot say (here: the newer ref storage's folder is there), the listing
+/// is run first, and the stashes load as they do otherwise.
+#[test]
+fn stashes_load_when_the_reflog_file_cannot_say() {
+    let dir = TempDir::new("load-stash-reftable");
+    let root = base_repo(&dir);
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    git(&root, ["stash", "push", "-q"]);
+    std::fs::create_dir(root.join(".git").join("reftable")).unwrap();
+    let l = load(&root, LoadOptions::default());
+    assert!(l.failure().is_none(), "{:?}", l.failure());
+    assert_eq!(l.total(), Some(3), "{:?}", l.shape());
+    assert_eq!(l.stashes().map(Vec::len), Some(1));
+    let shape = l.shape();
+    assert_eq!(shape.iter().filter(|w| **w == "stashes").count(), 1);
+}
+
+/// A stash whose index commit is gone cannot be walked: the history is run again without it, and
+/// the stash, which has no row, is not announced.
+#[test]
+fn a_stash_whose_index_commit_is_missing_has_no_row_and_is_not_announced() {
+    let dir = TempDir::new("load-stash-no-index");
+    let root = base_repo(&dir);
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    git(&root, ["stash", "push", "-q"]);
+    let index = rev(&root, "stash@{0}^2").to_hex().to_string();
+    let loose = root
+        .join(".git")
+        .join("objects")
+        .join(&index[..2])
+        .join(&index[2..]);
+    let mut permissions = std::fs::metadata(&loose).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&loose, permissions).unwrap();
+    std::fs::remove_file(&loose).unwrap();
+    let l = load(&root, LoadOptions::default());
+    assert!(l.failure().is_none(), "{:?}", l.failure());
+    assert_eq!(l.total(), Some(2), "{:?}", l.shape());
+    assert!(l.stashes().is_none());
+}
+
+/// A commit built on a helper commit is on the graph with the helper under it.
+#[test]
+fn a_commit_built_on_a_helper_keeps_the_helper_as_a_row() {
+    let dir = TempDir::new("load-stash-on-helper");
+    let root = base_repo(&dir);
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    git(&root, ["stash", "push", "-q"]);
+    let helper = rev(&root, "stash@{0}^2");
+    git(&root, ["branch", "on-helper", "stash@{0}^2"]);
+    git(&root, ["checkout", "-q", "on-helper"]);
+    std::fs::write(root.join("c.txt"), "three\n").unwrap();
+    git(&root, ["add", "."]);
+    git(&root, ["commit", "-q", "-m", "on the helper"]);
+    let l = load(&root, LoadOptions::default());
+    assert!(l.failure().is_none(), "{:?}", l.failure());
+    assert!(l.row_ids().contains(&helper), "{:?}", l.shape());
+    assert_closed(&l);
+    assert_eq!(l.stashes().map(Vec::len), Some(1));
+}
+
+/// A stash made while a helper commit of another stash was checked out has that helper as its
+/// base: the helper is a row, and the new stash row is above it.
+#[test]
+fn a_stash_made_on_a_helper_has_the_helper_as_its_parent_row() {
+    let dir = TempDir::new("load-stash-of-helper");
+    let root = base_repo(&dir);
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    git(&root, ["stash", "push", "-q"]);
+    let helper = rev(&root, "stash@{0}^2");
+    git(&root, ["checkout", "-q", "--detach", "stash@{0}^2"]);
+    std::fs::write(root.join("a.txt"), "changed again\n").unwrap();
+    git(&root, ["stash", "push", "-q"]);
+    let newest = rev(&root, "stash@{0}");
+    let l = load(&root, LoadOptions::default());
+    assert!(l.failure().is_none(), "{:?}", l.failure());
+    assert_closed(&l);
+    let row = row_of(&l, newest).expect("the new stash has a row");
+    assert_eq!(l.store.commit(row).unwrap().parents, [helper]);
+    assert!(row_of(&l, helper).is_some());
+    assert_eq!(l.stashes().map(Vec::len), Some(2));
+}
+
+/// A detached HEAD on a helper commit is a row: HEAD counts as a ref.
+#[test]
+fn a_detached_head_on_a_helper_keeps_the_helper_as_a_row() {
+    let dir = TempDir::new("load-stash-head-on-helper");
+    let root = base_repo(&dir);
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    git(&root, ["stash", "push", "-q"]);
+    let helper = rev(&root, "stash@{0}^2");
+    git(&root, ["checkout", "-q", "--detach", "stash@{0}^2"]);
+    let l = load(&root, LoadOptions::default());
+    assert!(l.failure().is_none(), "{:?}", l.failure());
+    assert!(row_of(&l, helper).is_some(), "{:?}", l.shape());
+    assert_closed(&l);
 }
 
 #[test]
@@ -397,6 +564,10 @@ fn a_stash_whose_base_is_missing_costs_the_history_nothing() {
     let l = load(&root, LoadOptions::default());
     assert_eq!(l.total(), Some(2), "{:?}", l.shape());
     assert!(l.failure().is_none());
+    assert!(
+        l.stashes().is_none(),
+        "a stash without a row is not announced"
+    );
 }
 
 /// Writes `count` real-shaped stashes (a stash commit with the base and an index commit as

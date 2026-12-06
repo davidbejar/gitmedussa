@@ -26,6 +26,14 @@
 //! - `wrapper`: start a copy of itself as a grandchild (like Git for Windows' `cmd\git.exe`),
 //!   which prints `started` and beats `grandchild-heartbeat`; wait for it.
 //! - `marker`: create a `marker` file beside the program (to show it was run) and exit 0.
+//! - `proxy` + the path of the real `git`, then one directive per line: runs the real `git` with
+//!   the same arguments, standard input and output (so a test can watch or disturb one kind of
+//!   run of a real repository), after the directives: `record` (as the `record` mode),
+//!   `refuse-stdin` (a history run with `--stdin` fails at once with an error, as a `git` that
+//!   cannot start it would), `fail-listing` (a stash listing run, `-g`, fails at once),
+//!   `fail-after-history` (a history run, `--branches`, prints what the real `git` prints and
+//!   then exits with an error), `delay-listing <ms>` (a stash listing run waits that long
+//!   first). It answers `--version` like the real `git`.
 //! - `record`: append every argument and then every environment variable (`NAME=value`, sorted)
 //!   to `record.txt` beside the program, each on its own line, after a `--run--` line; `--version`
 //!   included. Prints nothing else and exits 0.
@@ -137,7 +145,7 @@ fn main() {
     if mode == "record" {
         record(&args);
     }
-    let start_up_modes = ["version", "garbage", "fail", "xcrun"];
+    let start_up_modes = ["version", "garbage", "fail", "xcrun", "proxy"];
     if !start_up_modes.contains(&mode.as_str()) && args.iter().any(|a| a == "--version") {
         writeln!(out, "git version 2.99.0").unwrap();
         return;
@@ -216,6 +224,37 @@ fn main() {
             std::fs::write(beside("marker"), b"run").unwrap();
         }
         "record" => {}
+        "proxy" => {
+            let directives: Vec<&str> = mode_text.lines().skip(2).map(str::trim).collect();
+            if directives.contains(&"record") {
+                record(&args);
+            }
+            let has = |word: &str| args.iter().any(|a| a == word);
+            if directives.contains(&"refuse-stdin") && has("--stdin") && has("--branches") {
+                eprintln!("fatal: refused by the fake git");
+                exit(3);
+            }
+            if directives.contains(&"fail-listing") && has("-g") {
+                eprintln!("fatal: refused by the fake git");
+                exit(3);
+            }
+            let delay = directives
+                .iter()
+                .find_map(|d| d.strip_prefix("delay-listing "))
+                .and_then(|ms| ms.trim().parse::<u64>().ok());
+            if let (Some(ms), true) = (delay, has("-g")) {
+                std::thread::sleep(Duration::from_millis(ms));
+            }
+            let status = Command::new(&param)
+                .args(&args)
+                .status()
+                .expect("start the real git");
+            if directives.contains(&"fail-after-history") && has("--branches") {
+                eprintln!("fatal: the fake git failed after its output");
+                exit(3);
+            }
+            exit(status.code().unwrap_or(1));
+        }
         other => {
             eprintln!("fake git: unknown mode {other:?}");
             exit(99);

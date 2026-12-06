@@ -59,9 +59,9 @@ impl Load {
         })
     }
 
-    /// The stashes the load announced, if it did.
+    /// The stashes as announced last (the load may announce a growing list more than once).
     pub fn stashes(&self) -> Option<&Vec<Stash>> {
-        self.events.iter().find_map(|e| match e {
+        self.events.iter().rev().find_map(|e| match e {
             Ev::Stashes(s) => Some(s),
             _ => None,
         })
