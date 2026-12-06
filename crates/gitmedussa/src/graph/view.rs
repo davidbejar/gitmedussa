@@ -1014,19 +1014,20 @@ fn wide_cells(row: RowIndex, text: &RowText, plan: &Budget) -> gpui::Div {
                 .text_size(px(12.))
                 .child(text.date.clone()),
         )
-        .child(
-            div()
-                .flex_none()
-                .debug_selector(move || format!("graph-row-{row}-sha"))
-                .w(px(plan.sha))
-                .pl(px(8.))
-                .whitespace_nowrap()
-                .overflow_hidden()
-                .font_family(theme::MONO)
-                .text_size(px(11.5))
-                .text_color(theme::muted())
-                .child(text.sha.clone()),
-        )
+        .child(sha_cell(row, &text.sha, plan.sha))
+}
+
+/// The SHA cell of the wide layout. It never wraps: a column narrower than the hash clips it.
+fn sha_cell(row: RowIndex, sha: &SharedString, width: f32) -> gpui::Div {
+    div()
+        .flex_none()
+        .debug_selector(move || format!("graph-row-{row}-sha"))
+        .w(px(width))
+        .pl(px(8.))
+        .font_family(theme::MONO)
+        .text_size(px(11.5))
+        .text_color(theme::muted())
+        .child(sha.clone())
 }
 
 /// The one column that author, date and SHA collapse into in the compact layout: the relative
@@ -1150,4 +1151,33 @@ fn label_chip(
             FontWeight::MEDIUM
         })
         .child(div().min_w_0().truncate().child(label.name.clone()))
+}
+
+#[cfg(test)]
+mod sha_cell_tests {
+    use super::*;
+    use gpui::{Context, Render, TestAppContext, Window};
+
+    /// Two cells with the same text: one at a width that fits it, one far too narrow.
+    struct Cells;
+
+    impl Render for Cells {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let sha: SharedString = "abababa".into();
+            div()
+                .flex()
+                .items_start()
+                .child(sha_cell(RowIndex::from(1u32), &sha, 80.))
+                .child(sha_cell(RowIndex::from(2u32), &sha, 30.))
+        }
+    }
+
+    #[gpui::test]
+    fn a_hash_cell_narrower_than_its_text_stays_one_line(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, _| Cells);
+        let one = cx.debug_bounds("graph-row-1-sha").expect("drawn");
+        let narrow = cx.debug_bounds("graph-row-2-sha").expect("drawn");
+        assert_eq!(narrow.size.width, px(30.));
+        assert_eq!(narrow.size.height, one.size.height, "{narrow:?} {one:?}");
+    }
 }
