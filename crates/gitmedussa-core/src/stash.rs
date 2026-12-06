@@ -12,7 +12,8 @@ use crate::oid::ObjectId;
 pub struct Stash {
     /// The stash commit itself: the work tree as it was (tracked files).
     pub id: ObjectId,
-    /// Its place in the list, newest first: the `n` of `stash@{n}`.
+    /// The `n` of `stash@{n}`, as Git numbers it (0 is the newest). Not always the position in
+    /// the list: an entry Git or gitMedussa skips keeps its number.
     pub index: usize,
     /// The message as `git stash list` shows it, for example `WIP on main: 1a2b3c4 subject` or
     /// `On main: my message`. Bytes, not necessarily UTF-8.
@@ -54,7 +55,8 @@ pub struct StashFiles {
 /// walked). `stash` and `reflog` themselves stay refused by the builder.
 ///
 /// An entry whose commit does not have two or three parents is not a stash (anything can be
-/// written to that reflog): it is left out, and the others keep their number.
+/// written to that reflog): it is left out, and the others keep their number. So does an entry
+/// whose commit is missing, which Git skips: each number is read from `%gd`.
 pub fn list_stashes(repo: &Repository) -> Result<Vec<Stash>> {
     let out = repo
         .diff_command(DiffSubcommand::Log)
@@ -86,12 +88,9 @@ fn parse_list(out: &[u8]) -> Result<Vec<Stash>> {
         return Err(bad("an entry with a missing field"));
     }
     let mut stashes = Vec::with_capacity(fields.len() / 5);
-    for (index, [id, parents, time, selector, message]) in
-        fields.as_chunks::<5>().0.iter().enumerate()
-    {
-        if !(selector.starts_with(b"stash@{") || selector.starts_with(b"refs/stash@{")) {
-            return Err(bad("an entry that is not from the stash reflog"));
-        }
+    for [id, parents, time, selector, message] in fields.as_chunks::<5>().0 {
+        let index = stash_number(selector)
+            .ok_or_else(|| bad("an entry that is not from the stash reflog"))?;
         let id = parse_id(id)?;
         let parents = parents
             .split(|&b| b == b' ')
@@ -119,6 +118,19 @@ fn parse_list(out: &[u8]) -> Result<Vec<Stash>> {
         });
     }
     Ok(stashes)
+}
+
+/// The `n` of `stash@{n}` (or `refs/stash@{n}`), as `%gd` prints it. Git skips a reflog entry
+/// whose commit is missing without renumbering the others, so the row position is not `n`.
+fn stash_number(selector: &[u8]) -> Option<usize> {
+    let rest = selector
+        .strip_prefix(b"stash@{")
+        .or_else(|| selector.strip_prefix(b"refs/stash@{"))?;
+    let digits = rest.strip_suffix(b"}")?;
+    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    std::str::from_utf8(digits).ok()?.parse().ok()
 }
 
 fn parse_id(text: &[u8]) -> Result<ObjectId> {
@@ -198,6 +210,26 @@ mod tests {
             format!("{a}\0{a} {a}\01\0stash@{{0}}\0m"),
         ] {
             assert!(parse_list(bad.as_bytes()).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_number_comes_from_the_selector() {
+        assert_eq!(stash_number(b"stash@{0}"), Some(0));
+        assert_eq!(stash_number(b"refs/stash@{12}"), Some(12));
+        for bad in [
+            &b"stash@{}"[..],
+            b"stash@{x}",
+            b"stash@{1",
+            b"HEAD@{0}",
+            b"stash@{-1}",
+        ] {
+            assert_eq!(
+                stash_number(bad),
+                None,
+                "{:?}",
+                String::from_utf8_lossy(bad)
+            );
         }
     }
 
