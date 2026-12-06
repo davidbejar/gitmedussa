@@ -1,5 +1,10 @@
 //! The panel model: sections, remote groups and branch folders, built from the loaded refs.
 
+use std::cmp::Ordering;
+use std::collections::HashMap;
+
+use super::collate::cmp_names;
+use super::version::sort_tags_by_name;
 use crate::oid::ObjectId;
 use crate::refs::{GitRef, RefKind};
 
@@ -188,19 +193,96 @@ pub struct PanelModel {
 
 impl PanelModel {
     /// Builds the model from the loaded refs and the configured remote names.
+    ///
+    /// - Local branches go into folders by `/` in the name, folders before branches, every
+    ///   level sorted by [`cmp_names`].
+    /// - A remote-tracking branch belongs to the longest configured remote name that is followed
+    ///   by `/` (so `my/fork/dev` belongs to `my/fork` when both `my` and `my/fork` exist). A ref
+    ///   of a remote that is not configured (a stale one) is grouped by the part before its first
+    ///   `/`, or by its whole name when it has none. Every configured remote has a group, even
+    ///   without branches. A remote's own `HEAD` pointer is left out.
+    /// - Tags are sorted by version, see [`tag_order`](super::tag_order).
+    /// - A detached HEAD becomes [`PanelModel::detached`]; stashes in `refs` are ignored (see
+    ///   [`PanelModel::set_stashes`]).
     pub fn build(refs: &[GitRef], remotes: &[String]) -> PanelModel {
-        let _ = (refs, remotes);
-        PanelModel::default()
+        let mut model = PanelModel::default();
+        let mut locals: Vec<(String, PanelEntry)> = Vec::new();
+        let mut groups: Vec<(String, Vec<(String, PanelEntry)>)> =
+            remotes.iter().map(|r| (r.clone(), Vec::new())).collect();
+        let mut group_of: HashMap<String, usize> = groups
+            .iter()
+            .enumerate()
+            .map(|(i, (name, _))| (name.clone(), i))
+            .collect();
+        for r in refs {
+            let entry = |name: &str| {
+                PanelEntry::new(
+                    r.kind,
+                    r.name.clone(),
+                    last_part(name).to_string(),
+                    r.target,
+                    r.is_checked_out,
+                )
+            };
+            match r.kind {
+                RefKind::Head => {
+                    let short = r.target.short_hex(7);
+                    model.detached = Some(PanelEntry::new(
+                        RefKind::Head,
+                        "HEAD".to_string(),
+                        format!("HEAD (detached at {})", short.as_str()),
+                        r.target,
+                        true,
+                    ));
+                }
+                RefKind::LocalBranch => locals.push((r.name.clone(), entry(&r.name))),
+                RefKind::RemoteBranch => {
+                    let (remote, rel) = split_remote(&r.name, remotes);
+                    if rel == "HEAD" {
+                        continue;
+                    }
+                    let index = *group_of.entry(remote.to_string()).or_insert_with(|| {
+                        groups.push((remote.to_string(), Vec::new()));
+                        groups.len() - 1
+                    });
+                    groups[index].1.push((rel.to_string(), entry(rel)));
+                }
+                RefKind::Tag => model.tags.push(PanelEntry::new(
+                    RefKind::Tag,
+                    r.name.clone(),
+                    r.name.clone(),
+                    r.target,
+                    false,
+                )),
+                RefKind::Stash => {}
+            }
+        }
+        model.local = build_tree(locals);
+        groups.sort_by(|a, b| cmp_names(&a.0, &b.0));
+        model.remotes = groups
+            .into_iter()
+            .map(|(name, items)| RemoteGroup {
+                name,
+                tree: build_tree(items),
+            })
+            .collect();
+        sort_tags_by_name(&mut model.tags, |e| e.full_name.as_str());
+        model
     }
 
     /// Sets the stashes (package 2 lists them); keep their order, newest first.
     pub fn set_stashes(&mut self, stashes: Vec<PanelEntry>) {
-        let _ = stashes;
+        self.stashes = stashes;
     }
 
     /// The totals of the four sections.
     pub fn counts(&self) -> PanelCounts {
-        PanelCounts::default()
+        PanelCounts {
+            local: self.local.branch_count(),
+            remote: self.remotes.iter().map(|g| g.tree.branch_count()).sum(),
+            stashes: self.stashes.len(),
+            tags: self.tags.len(),
+        }
     }
 
     /// The total of one section.
@@ -213,6 +295,119 @@ impl PanelModel {
             Section::Tags => counts.tags,
         }
     }
+}
+
+/// The part of a name after its last `/`.
+fn last_part(name: &str) -> &str {
+    name.rsplit('/').next().unwrap_or(name)
+}
+
+/// Splits `origin/feature/x` into the remote and the branch. See [`PanelModel::build`].
+fn split_remote<'a>(name: &'a str, remotes: &[String]) -> (&'a str, &'a str) {
+    let mut best: Option<usize> = None;
+    for remote in remotes {
+        let len = remote.len();
+        let fits = name.len() > len + 1
+            && name.as_bytes()[len] == b'/'
+            && name.starts_with(remote.as_str())
+            && best.is_none_or(|b| len > b);
+        if fits {
+            best = Some(len);
+        }
+    }
+    match best {
+        Some(len) => (&name[..len], &name[len + 1..]),
+        None => match name.split_once('/') {
+            Some((remote, rel)) => (remote, rel),
+            None => (name, name),
+        },
+    }
+}
+
+/// The order of two branch paths: at the first part that differs, a folder comes before a
+/// branch, and two of a kind are ordered by [`cmp_names`].
+fn cmp_paths(a: &str, b: &str) -> Ordering {
+    let mut a = a.split('/').peekable();
+    let mut b = b.split('/').peekable();
+    loop {
+        let (Some(x), Some(y)) = (a.next(), b.next()) else {
+            return Ordering::Equal;
+        };
+        let a_folder = a.peek().is_some();
+        let b_folder = b.peek().is_some();
+        if x == y {
+            match (a_folder, b_folder) {
+                (true, false) => return Ordering::Less,
+                (false, true) => return Ordering::Greater,
+                (false, false) => return Ordering::Equal,
+                (true, true) => continue,
+            }
+        }
+        if a_folder != b_folder {
+            return if a_folder {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            };
+        }
+        return cmp_names(x, y);
+    }
+}
+
+/// Builds the tree of `(path inside the tree, entry)` pairs.
+fn build_tree(mut items: Vec<(String, PanelEntry)>) -> Tree {
+    items.sort_by(|a, b| cmp_paths(&a.0, &b.0));
+    let mut nodes: Vec<Node> = Vec::with_capacity(items.len() + items.len() / 4);
+    let mut open: Vec<usize> = Vec::new();
+    let mut branches = 0;
+    let depth_of = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
+    for (path, entry) in items {
+        let parts: Vec<&str> = path.split('/').collect();
+        let folders = parts.len() - 1;
+        let mut common = 0;
+        while common < open.len() && common < folders {
+            let NodeKind::Folder(f) = &nodes[open[common]].kind else {
+                break;
+            };
+            if f.label != parts[common] {
+                break;
+            }
+            common += 1;
+        }
+        while open.len() > common {
+            let at = open.pop().unwrap_or_default();
+            nodes[at].end = nodes.len() as u32;
+        }
+        for (depth, part) in parts.iter().enumerate().take(folders).skip(common) {
+            nodes.push(Node {
+                depth: depth_of(depth),
+                kind: NodeKind::Folder(Folder {
+                    label: (*part).to_string(),
+                    path: parts[..=depth].join("/"),
+                    refs: 0,
+                }),
+                parent: open.last().map_or(NO_PARENT, |&i| i as u32),
+                end: 0,
+            });
+            open.push(nodes.len() - 1);
+        }
+        for &at in &open {
+            if let NodeKind::Folder(f) = &mut nodes[at].kind {
+                f.refs += 1;
+            }
+        }
+        nodes.push(Node {
+            depth: depth_of(folders),
+            kind: NodeKind::Ref(entry),
+            parent: open.last().map_or(NO_PARENT, |&i| i as u32),
+            end: nodes.len() as u32 + 1,
+        });
+        branches += 1;
+    }
+    for at in open.into_iter().rev() {
+        nodes[at].end = nodes.len() as u32;
+    }
+    Tree { nodes, branches }
 }
 
 #[cfg(test)]
