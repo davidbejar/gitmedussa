@@ -11,9 +11,9 @@ section collects both, with the place where each gets settled.
 
 ## Milestones
 
-The product is built in four milestones. Milestone 1 ends with an application the maintainer tries
-on the Mac and in the Windows virtual machine. The mockup screens are the approved designs in
-[docs/design/mockup](design/mockup/README.md).
+The product is built in four milestones. Milestone 1 ends, after its code review and documentation
+iterations, with an application the maintainer tries on the Mac and in the Windows virtual machine.
+The mockup screens are the approved designs in [docs/design/mockup](design/mockup/README.md).
 
 | Milestone | Content | Mockup screens it implements |
 |---|---|---|
@@ -34,8 +34,9 @@ The probe code under `spikes/` is reference only. The product starts clean and t
 
 ## How an iteration runs
 
-Milestone 1 is built in six iterations. An iteration is one whole feature, not a thin slice. Inside
-it the work is still cut into small chunks, so that several subagents can work at once, each with
+Milestone 1 is built in six feature iterations (0 to 5), followed by one or more iterations of code
+review and documentation. An iteration is one whole feature, not a thin slice. Inside it the work
+is still cut into small chunks, so that several subagents can work at once, each with
 the model and reasoning effort that suits its chunk.
 
 1. **Explain.** The main agent explains the iteration's work packages: what each is for, how it
@@ -756,22 +757,159 @@ maintainer is asked to accept this, or to name a way to test it.
 current without reloading it.
 
 **Demo.** Click a branch, tag or stash in the left panel and the graph jumps to it. Edit a file in
-another program and watch the work-in-progress row and its diff change, with no reload.
+another program and watch the work-in-progress row and its diff change, with no reload. On a clean
+repository there is no work-in-progress row.
 
 **Mockup screen.** Main (left panel and work-in-progress row).
 
-**Main work packages (indicative; the detailed table comes when this iteration is explained).**
+The content below was settled in the interview of 2026-12-06. The iteration has not started: it
+starts on the maintainer's explicit go. Everything is DECIDED 2026-12-06 by the maintainer unless
+it is marked PROPOSAL.
 
-| Package | Model and effort |
-|---|---|
-| Left panel: local branches, remotes, tags and stashes, with counts. | Sonnet, high |
-| Click to jump to the item in the graph. | Sonnet, medium |
-| Uncommitted changes: the work-in-progress row, changed files and their diffs, read-only. | Sonnet, high |
-| File watching with incremental update of refs and graph. | Opus, high |
-| Test: change the repository on disk and check the view updates without a full reload. | Sonnet, high |
+**Left panel.**
+
+- The whole left panel of the Main mockup: four sections (Local, Remote, Stashes, Tags) with real
+  counts, sections that fold, a group row per remote, branch folders (names with `/`), the filter
+  box, and a tick on the checked-out branch.
+- One click on an item scrolls the graph to its commit, selects it and shows its details. A click
+  on a folder or a remote group folds or opens it. A double-click does nothing until checkout
+  exists (milestone 2).
+- Filter: case-insensitive "contains" on the full name, across all four sections. Folders holding
+  a match open by themselves, a section with no match says "No matches", and the counts keep
+  showing totals.
+- Order: branches and folders by name, folders before branches; tags by version number, highest
+  first; stashes newest first. The checked-out branch keeps its alphabetical place.
+- Folding: on first open, Local is open with its folders open, and Remote, Stashes and Tags are
+  folded. What the user folds is remembered until the program quits, not saved to disk.
+- A detached HEAD is a row "HEAD (detached at <short hash>)" with the tick, at the top of Local,
+  not counted in the Local count.
+- Ahead and behind counts for every local branch that tracks a remote, computed in the background
+  after the panel is drawn. If this takes more than 500 ms for 500 branches on the 100,000-commit
+  data, only the checked-out branch gets counts, and the report says so.
+- PROPOSAL: the remote's own `HEAD` pointer (`origin/HEAD`) is not listed.
+
+**Stashes.**
+
+- Each stash is its own row in the graph, attached to the commit it was made on, as the mockup
+  draws it (a dashed square). The stash's internal helper commits are never drawn.
+- Selecting a stash shows its message, date and branch, and one file list with everything the
+  stash holds, the untracked files it saved included. Each file opens its diff against the commit
+  the stash was made on.
+
+**Uncommitted changes (read-only).**
+
+- The work-in-progress row is drawn only when the repository has uncommitted changes. It is joined
+  to `HEAD` by a dashed line. Its node is a hollow ring: a solid outlined circle with an empty
+  centre, in the lane colour.
+- Row text: "Uncommitted changes" followed by counts per kind (staged, unstaged, untracked), a zero
+  count left out. The author, date and hash cells stay empty. During a merge, rebase, cherry-pick
+  or revert, a notice such as "Merge in progress" stands in front.
+- Right panel: three lists, Staged, Unstaged and Untracked. Ignored files are never shown. Each
+  list shows at most 1,000 files, then "and N more".
+- An untracked folder is one row. It opens and closes with a chevron like the folder rows of the
+  Tree view, and its files are listed only when it is opened.
+- Merge, rebase, cherry-pick or revert in progress: the notice only. Conflicted files are listed
+  like any other changed file.
+- Programs named by the repository's configuration (clean filters, Git LFS for example) are never
+  run. A file that needs one is still listed when Git can tell without the filter, and its diff
+  area says the diff is not available because the file uses a filter. This is sensitive code: Opus
+  writes it, tests first, and a second Opus reviews it.
+- PROPOSAL: conflicted files appear in the Unstaged list. The counts on the row are exact even when
+  a list is cut at 1,000, and an untracked folder counts as one. The 1,000 limit also applies
+  inside an opened untracked folder. The three lists get the same Path/Tree switch as the commit
+  file list.
+- Not yet verified, to be settled by the first Opus package and reported: whether `git status`
+  itself runs a repository's filters for some files; how older stashes are listed safely, since
+  the safe command builder refuses `stash` and `reflog` today.
+
+**Automatic refresh.**
+
+- Both the `.git` folder and the working files are watched. Events from ignored folders are
+  discarded without running Git. A burst of events is grouped into one refresh.
+- When the refresh runs: on macOS while any part of the window is visible (macOS reports a fully
+  covered window); on Windows only while gitMedussa is the active window (Windows reports
+  minimised and hidden windows, not covered ones). In both cases one refresh happens when the
+  window comes back.
+- A refresh keeps the selected commit selected and in place on screen. If the selected commit no
+  longer exists, the selection moves to `HEAD` and the details panel says the commit is gone. An
+  open diff stays open if its file still exists.
+- Manual Refresh: a View > Refresh menu item, Cmd+R on macOS and Ctrl+R and F5 on Windows, and a
+  button in the toolbar.
+- A folder that cannot be watched: a lasting note in the status bar, "Automatic refresh is off for
+  this repository. Use Refresh." The manual Refresh still works, and the window still refreshes
+  once each time it becomes active.
+- Watcher library: a first package measures the Rust `notify` crate against calling macOS and
+  Windows directly, for memory and threads, on the benchmark repository against the 100 MB
+  idle-memory gate. The subagent picks and reports. PROPOSAL for the pick rule: lower idle memory
+  wins; within 1 MB, the option with fewer dependencies.
+- Tests: the logic (filtering events, grouping a burst, incremental update) is test-first with
+  injected events. A few end-to-end tests use real files on macOS arm64, Windows x64 and Windows
+  ARM64, with generous timeouts. No new test exception.
+
+**A Git command that does not answer.**
+
+- A command the user started: after 30 seconds without output a notice asks "Git is not answering.
+  Keep waiting or stop?", and nothing is stopped without the user's click. Loading a large history
+  is not cut off while rows keep arriving.
+- A command started by the automatic refresh: stopped by itself after 45 seconds without output,
+  with a note in the status bar. PROPOSAL: it is not retried by itself until the next change on
+  disk or a manual Refresh.
+
+**Speed.**
+
+- The three existing gates (first rows, idle memory, growth) stay and run on the unchanged
+  `synthetic-100k` data, now with the watcher running and the left panel filled.
+- New measurements are recorded and do not gate in this iteration: the time from a change on disk
+  to the view showing it, idle processor use with the watcher on, and the time for the ahead and
+  behind counts.
+- A second data set with 500 branches, 500 tags and a few stashes is added. The same measurements
+  on it are recorded without gating.
+
+**Small items and carry-overs.**
+
+- Hash column: the cell never wraps, and its default width is set from the real font so that seven
+  characters fit, with a test. (Found by the maintainer on 2026-12-06: at the default width the
+  seventh character wrapped onto a second line.)
+- An author with neither name nor email: the cell is left empty, with no placeholder.
+- The resize cursor on the column dividers stays untested, under the standing exception for what
+  the test platform cannot observe.
+- Carried in from the iteration 2 open points: the Git time-out (above), the memory that stays
+  high after a large diff is closed, and the one-column graph beside an open diff. The other open
+  points stay open; in particular the diff view keeps scrolling sideways for now.
+- The row of the open points about working-tree diffs, clean filters and the missing `stash` and
+  `reflog` builders stays in this iteration, now with the behaviour decided above.
+
+**Work packages.** PROPOSAL: explained to the maintainer on 2026-12-06; the iteration starts on the
+maintainer's go.
+
+| # | Package | Author | Reviewer |
+|---|---|---|---|
+| 1 | Write the decisions into the design and architecture decision files | Sonnet, low | Haiku, medium |
+| 2 | Safe Git reads: status, working-tree diff without filters, stash listing | Opus, high | Opus, high |
+| 3 | Watcher comparison, measured against the 100 MB memory gate | Sonnet, high | Sonnet, medium |
+| 4 | Core data for the panel: branches, remotes, tags, stashes, detached HEAD, ahead and behind | Sonnet, high | Sonnet, high |
+| 5 | Left panel view: sections, folders, filter, tick, counts, click to jump | Sonnet, high | Sonnet, high |
+| 6 | Hash wrap fix | Sonnet, low | Haiku, medium |
+| 7 | Uncommitted changes: status model, the row, three lists, expanding folders, the notice | Sonnet, high | Sonnet, high |
+| 8 | Stash rows in the graph and stash details | Sonnet, high | Sonnet, high |
+| 9 | One-column graph beside the diff | Sonnet, high | Sonnet, medium |
+| 10 | Watcher and incremental refresh, visibility rules, keeping the user's place | Opus, high | Opus, high |
+| 11 | Manual Refresh (menu, shortcut, toolbar) and the "cannot watch" notice | Sonnet, medium | Sonnet, medium |
+| 12 | Git time-out: the question, the automatic stop | Sonnet, high | Opus, high |
+| 13 | Memory after a large diff | Sonnet, high | Sonnet, medium |
+| 14 | Benchmark: second data set and the new measurements | Sonnet, medium | Sonnet, medium |
+| 15 | Real-file watcher tests on the three platforms | Sonnet, high | Sonnet, medium |
+| 16 | Close-out: installers, benchmark run, roadmap outcome, pull request | Sonnet, medium | Sonnet, medium |
+
+Packages 6, 7, 8 and 9 all change the graph view files and run one after another. Package 10 waits
+for packages 2, 3 and 7. This is about three times the five packages first planned. Packages 9 and
+13 are independent and could move to a later iteration, which the maintainer has not yet decided
+(PROPOSAL: they stay).
 
 **Risks.** Watching a repository is different on macOS and on Windows, and a burst of events (a
-checkout, a rebase run elsewhere) must not cause a storm of reloads.
+checkout, a rebase run elsewhere) must not cause a storm of reloads. Idle memory is the tightest
+gate: one idle run in three read about 93.5 to 93.8 MB against 100 MB in the iteration 2 fix round,
+and the watcher adds to it.
 
 ### Iteration 4: search and filter, fuzzy finder, repository tabs
 
@@ -817,10 +955,13 @@ that last changed it, and jump from there to the commit.
 **Risks.** Blame on a long file with a long history is slow in Git itself; the view must show
 partial results while it waits.
 
-### After iteration 5
+### After iteration 5: code review and documentation
 
-Milestone 1 is complete. The maintainer tries it on the Mac and in the Windows virtual machine
-before milestone 2 is planned.
+Decided 2026-12-06 by the maintainer: at the end of milestone 1 there will be one or more
+iterations of code review and documentation, and milestone 1 cannot be called complete before
+them. Their number and content are decided when iteration 5 is done, in an interview. Only after
+them is milestone 1 complete. The maintainer then tries it on the Mac and in the Windows virtual
+machine before milestone 2 is planned.
 
 ## Milestones 2 to 4
 
@@ -893,10 +1034,17 @@ Raised by the maintainer after trying iteration 1 (2026-12-04):
 | Letting gitMedussa run `git commit-graph write --reachable` itself, from a button on the hint | DECIDED 2026-12-04: no. Copy button only; milestone 1 stays read-only. | [architecture decisions](architecture/decisions.md) |
 | The Windows program has no embedded icon: the Start menu, the taskbar and the title bar show a generic icon. The installer file has the icon, the executable does not (there is no Windows resource build step), and the CI smoke test only checks that the shortcut exists. Wrong since iteration 0. | DECIDED 2026-12-04: fix in iteration 2 (embed `packaging/icons/gitmedussa.ico` in the executable; add a check to the Windows smoke test). | Iteration 2 above |
 | A repository that is open cannot be swapped for another: the folder picker is reachable only from the welcome screen and from the error messages, so the maintainer had to quit and start again. | DECIDED 2026-12-04: iteration 2, with File > Open Repository, Cmd+O / Ctrl+O, the "+" beside the tab and Close repository. Tabs stay in iteration 4. | Iterations 2 and 4 above |
-| The WIP row is always drawn, on a clean repository too, because iteration 1 runs no Git command for it. It is not joined to the `HEAD` commit by a line, and its dashed node can pass for a loading spinner. | PROPOSAL: iteration 3, with the uncommitted changes. The maintainer confirms when iteration 3 is explained. | Iteration 3 above |
+| The WIP row is always drawn, on a clean repository too, because iteration 1 runs no Git command for it. It is not joined to the `HEAD` commit by a line, and its dashed node can pass for a loading spinner. | DECIDED 2026-12-06: iteration 3. The row is drawn only when the repository has uncommitted changes, is joined to `HEAD` by a dashed line, and its node is a hollow ring (a solid outlined circle with an empty centre in the lane colour). | Iteration 3 above |
 | The left panel counts (local, remote, stashes, tags) show 0. | Already planned: iteration 3 builds the left panel with its counts. | Iteration 3 above |
 | Commit messages are cut short beside empty space, in the compact and in the six-column layout: the graph column is sized for the widest point of the whole history, and the branch and tag column keeps its width when mostly empty. | DECIDED 2026-12-04: after milestone 1, not iteration 2. | After milestone 1 |
 | Lanes are wider than needed: a side branch takes a new lane when another lane ends on that same row (no lane compaction). | DECIDED 2026-12-04: after milestone 1, not iteration 2 (reuse a lane that ends on the same row). | After milestone 1 |
+
+Raised by the maintainer after trying the iteration 2 fix round (2026-12-06):
+
+| Point | State | Where |
+|---|---|---|
+| In the hash column, at the default width the seventh character wraps onto a second line | In iteration 3 (decided 2026-12-06): the cell never wraps and the default width fits seven characters | Iteration 3 above |
+| The work-in-progress row always shows | Settled above: in iteration 3 it shows only when there are uncommitted changes | Iteration 3 above |
 
 Raised during iteration 2 (2026-12-05), carried forward. None needs a decision before iteration 3,
 except the proposals, which the maintainer confirms or changes.
@@ -905,13 +1053,13 @@ except the proposals, which the maintainer confirms or changes.
 |---|---|---|
 | PROPOSAL, in use: the diff library, limits, Myers switch and forced-load refusal, two `diff-tree` runs, the 100 ms stall rule, and the other assumptions listed in the iteration 2 outcome | The maintainer confirms | Iteration 2 outcome; [architecture decisions](architecture/decisions.md) |
 | PROPOSAL, in use: horizontal scrolling in the diff view, where the mockup wraps lines; fonts Menlo and Consolas | The maintainer decides. The scrolling came from a brief error | Iteration 2 outcome; [design decisions](design/decisions.md) |
-| The one-column graph beside the diff is not built | A package of its own, if wanted | Iteration 2 outcome |
+| The one-column graph beside the diff is not built | In iteration 3 (decided 2026-12-06) | Iteration 3 above |
 | The whole-file toggle converts in the background for large files; the reviewer recommends a synchronous conversion (about 1 ms at 1,000,000 lines) | Open | Iteration 2 outcome |
-| After a large diff closes, the process footprint on macOS stays above its starting level: 27.1 MB before any diff and about 15, 22, then 26.5 MB above that after cycles, then flat (a review, 200,000-line file); 95.4 MB before and 97.5 to 122.8 MB closed (official benchmark, a different run) | Open: presize buffers in the core | Iteration 2 outcome |
-| A hung `git --version` or `git rev-parse` in the open step cannot be cancelled, and there is no timeout for a silent long-lived `git` | Open | [architecture decisions](architecture/decisions.md) |
+| After a large diff closes, the process footprint on macOS stays above its starting level: 27.1 MB before any diff and about 15, 22, then 26.5 MB above that after cycles, then flat (a review, 200,000-line file); 95.4 MB before and 97.5 to 122.8 MB closed (official benchmark, a different run) | In iteration 3 (decided 2026-12-06) | Iteration 3 above |
+| A hung `git --version` or `git rev-parse` in the open step cannot be cancelled, and there is no timeout for a silent long-lived `git` | In iteration 3 (decided 2026-12-06) | Iteration 3 above; [architecture decisions](architecture/decisions.md) |
 | `DRAIN_LIMIT` (1 MiB) is an estimate | Open | `git/object_reader.rs` |
 | The tests that check an old `git` process is gone run on Unix only | Open | Tests of the core |
-| Working-tree diffs need protection against clean filters; showing signatures would start `gpg.program`; `stash` and `reflog` have no safe builder; the work-tree check and replacing `GIT_IMPLICIT_WORK_TREE` | Left for iteration 3 | Iteration 3 above |
+| Working-tree diffs need protection against clean filters; showing signatures would start `gpg.program`; `stash` and `reflog` have no safe builder; the work-tree check and replacing `GIT_IMPLICIT_WORK_TREE` | Stays in iteration 3 (decided 2026-12-06), with the behaviour decided there | Iteration 3 above |
 | The parent lookup scans the store (about 1.1 to 1.5 ms at 100,000 commits when the parent is not loaded) | Open | Iteration 2 outcome |
 | Three small test gaps in the core worker: the tests cannot tell "cancel at once" from "cancel when stalled" for large reads and MD5 streams, and `release_file` cancelling a small read at once is untested | Open | `crates/gitmedussa-core/src/details/` |
 | One test counts frees of a 1,009-byte block process-wide; timing tests in `diff_words.rs` now run in parallel | Open | Tests |
