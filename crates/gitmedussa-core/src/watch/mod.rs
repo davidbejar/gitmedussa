@@ -176,10 +176,10 @@ pub enum CannotWatch {
     /// A folder to watch is on a network volume: changes made on other machines would not be
     /// reported, so the watcher does not pretend to watch it.
     NotLocal(PathBuf),
-    /// The process already watches as many folders as the FSEvents limit allows (see
-    /// `budget.rs`).
+    /// The process already runs as many watchers as it may (macOS: 256 FSEvents streams, half
+    /// the measured system limit; see `budget.rs`).
     TooManyWatches {
-        /// The number of folders the process may watch at its current open-file limit.
+        /// The number of watchers the process may run.
         limit: usize,
     },
     /// The operating system refused to start the watch; the text names the call.
@@ -200,7 +200,10 @@ impl fmt::Display for CannotWatch {
             CannotWatch::Unreadable(p) => write!(f, "{} cannot be read", p.display()),
             CannotWatch::NotLocal(p) => write!(f, "{} is on a network volume", p.display()),
             CannotWatch::TooManyWatches { limit } => {
-                write!(f, "the process already watches {limit} folders, its limit")
+                write!(
+                    f,
+                    "the process already watches {limit} repositories, its limit"
+                )
             }
             CannotWatch::StartFailed(what) => write!(f, "the watch did not start: {what}"),
             CannotWatch::ReadFailed(code) => write!(f, "reading changes failed (error {code})"),
@@ -238,10 +241,10 @@ impl Watcher {
     /// Checks the folders and starts watching them. `sink` receives the signals.
     ///
     /// The checks: each folder exists, is a folder, can be listed and is on a local volume, and
-    /// the process may watch more folders. A failed check, or a failed start call, is a
+    /// the process may run one more watcher. A failed check, or a failed start call, is a
     /// [`CannotWatch`]. A start that succeeds can still never deliver an event in a few cases
-    /// that cannot be told from a quiet repository: a network volume that claims to be local, a file
-    /// system that sends no events, or a watch the system silently stops serving.
+    /// that cannot be told from a quiet repository: a network volume that claims to be local,
+    /// a file system that sends no events, or a watch the system silently stops serving.
     pub fn start(
         roots: &WatchRoots,
         sink: impl Fn(WatchSignal) + Send + 'static,
