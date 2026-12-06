@@ -1,27 +1,73 @@
 //! Walking the `FILE_NOTIFY_INFORMATION` records that `ReadDirectoryChangesW` writes, over a
 //! plain byte slice, with every offset and length checked. Neither `NextEntryOffset` nor
-//! `FileNameLength` is trusted. Compiled everywhere so the tests run on every platform.
+//! `FileNameLength` is trusted, and no reference to the C struct is ever formed. Compiled
+//! everywhere so the tests run on every platform.
 //!
-//! Stub.
+//! Layout (`winnt.h`): `NextEntryOffset: u32`, `Action: u32`, `FileNameLength: u32` (bytes), then
+//! the name in UTF-16 without a terminating zero. Records start on 4-byte boundaries.
 
 #![cfg_attr(not(any(windows, test)), allow(dead_code))]
 
 use std::path::PathBuf;
 
+/// The bytes before the name.
+const HEADER: usize = 12;
+
 /// The buffer did not hold a well-formed chain of records.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Malformed;
 
+fn u32_at(buf: &[u8], at: usize) -> Option<u32> {
+    let bytes = buf.get(at..at.checked_add(4)?)?;
+    Some(u32::from_ne_bytes(bytes.try_into().ok()?))
+}
+
 /// Calls `each(action, name)` for every record in `buf`, in order. `name` is the file name in
 /// UTF-16, native byte order, relative to the watched folder. Stops at the first bad record and
 /// returns [`Malformed`]; the records before it were already passed to `each`.
-pub(crate) fn walk(_buf: &[u8], _each: impl FnMut(u32, &[u8])) -> Result<(), Malformed> {
-    Ok(())
+pub(crate) fn walk(buf: &[u8], mut each: impl FnMut(u32, &[u8])) -> Result<(), Malformed> {
+    let mut at = 0usize;
+    loop {
+        let next = u32_at(buf, at).ok_or(Malformed)? as usize;
+        let action = u32_at(buf, at + 4).ok_or(Malformed)?;
+        let name_len = u32_at(buf, at + 8).ok_or(Malformed)? as usize;
+        if name_len % 2 != 0 {
+            return Err(Malformed);
+        }
+        let start = at + HEADER;
+        let end = start.checked_add(name_len).ok_or(Malformed)?;
+        let name = buf.get(start..end).ok_or(Malformed)?;
+        each(action, name);
+        if next == 0 {
+            return Ok(());
+        }
+        // The next record must start after this one's name, on a 4-byte boundary, with room for
+        // its header (checked by the reads at the top of the loop).
+        if next % 4 != 0 || next < HEADER + name_len {
+            return Err(Malformed);
+        }
+        at = at.checked_add(next).ok_or(Malformed)?;
+        if at >= buf.len() {
+            return Err(Malformed);
+        }
+    }
 }
 
 /// The relative path a record names.
-pub(crate) fn record_path(_name: &[u8]) -> PathBuf {
-    PathBuf::new()
+pub(crate) fn record_path(name: &[u8]) -> PathBuf {
+    let units: Vec<u16> = name
+        .chunks_exact(2)
+        .map(|c| u16::from_ne_bytes([c[0], c[1]]))
+        .collect();
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        PathBuf::from(std::ffi::OsString::from_wide(&units))
+    }
+    #[cfg(not(windows))]
+    {
+        PathBuf::from(String::from_utf16_lossy(&units))
+    }
 }
 
 #[cfg(test)]

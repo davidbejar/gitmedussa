@@ -1,14 +1,19 @@
 //! How many folders the process may watch with FSEvents.
 //!
-//! Stub.
+//! FSEvents has a fault of its own: with more watched paths than about a tenth of the open-file
+//! limit across all live streams, it closes file descriptor 0 of the process. The `notify` crate
+//! (9.0.0, `fsevent.rs`, `fsevents_path_budget`) therefore refuses paths past a twelfth of the
+//! soft limit; this module keeps the same budget. A process started by launchd has a soft limit
+//! of 256 (21 paths); a shell's is far higher. Past the budget, a start is
+//! [`super::CannotWatch::TooManyWatches`].
 
 #![cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The number of folders the process may watch at the open-file soft limit `soft_limit`.
-pub(crate) fn path_budget(_soft_limit: u64) -> usize {
-    0
+pub(crate) fn path_budget(soft_limit: u64) -> usize {
+    usize::try_from(soft_limit / 12).unwrap_or(usize::MAX)
 }
 
 /// Folders counted against the budget until dropped.
@@ -18,13 +23,26 @@ pub(crate) struct Reservation {
     paths: usize,
 }
 
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        self.counter.fetch_sub(self.paths, Ordering::SeqCst);
+    }
+}
+
 /// Counts `paths` folders against `counter` if the total stays within `budget`.
 pub(crate) fn reserve(
     counter: &'static AtomicUsize,
     paths: usize,
-    _budget: usize,
+    budget: usize,
 ) -> Option<Reservation> {
-    Some(Reservation { counter, paths })
+    let mut live = counter.load(Ordering::SeqCst);
+    loop {
+        let total = live.checked_add(paths).filter(|total| *total <= budget)?;
+        match counter.compare_exchange_weak(live, total, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => return Some(Reservation { counter, paths }),
+            Err(now) => live = now,
+        }
+    }
 }
 
 #[cfg(test)]

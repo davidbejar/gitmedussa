@@ -1,7 +1,5 @@
 //! What one FSEvents event means, from its flags and path. Compiled everywhere so the tests run on
 //! every platform. Flag values are those of `FSEvents.h` (macOS SDK).
-//!
-//! Stub.
 
 #![cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 
@@ -34,13 +32,34 @@ pub(crate) const ITEM_MODIFIED: u32 = 0x0000_1000;
 pub(crate) const ITEM_IS_FILE: u32 = 0x0001_0000;
 
 /// The classes one event changes.
+///
+/// - Events dropped by the user-space daemon or the kernel: a rescan, wherever they are (Apple:
+///   the path of a dropped event says nothing about where the lost events were).
+/// - The watched folder itself changed (deleted, moved) or its volume went away: a rescan.
+/// - "Rescan below this folder" alone: dropped when nothing below it can matter (the object store,
+///   an ignored folder), a rescan otherwise.
+/// - Event ids wrapping and the end of a history replay: nothing (no history is asked for).
+/// - Anything else: the class of its path.
 pub(crate) fn event_changes(
-    _flags: u32,
-    _path: &Path,
-    _classifier: &Classifier,
-    _ignored: &IgnoredDirs,
+    flags: u32,
+    path: &Path,
+    classifier: &Classifier,
+    ignored: &IgnoredDirs,
 ) -> Changes {
-    Changes::NONE
+    if flags & (USER_DROPPED | KERNEL_DROPPED | ROOT_CHANGED | UNMOUNT) != 0 {
+        return Changes::RESCAN;
+    }
+    if flags & MUST_SCAN_SUB_DIRS != 0 {
+        return if classifier.subtree_is_noise(path, ignored) {
+            Changes::NONE
+        } else {
+            Changes::RESCAN
+        };
+    }
+    if flags & (EVENT_IDS_WRAPPED | HISTORY_DONE) != 0 {
+        return Changes::NONE;
+    }
+    classifier.classify(path, ignored)
 }
 
 #[cfg(test)]

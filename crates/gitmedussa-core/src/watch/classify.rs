@@ -1,9 +1,27 @@
 //! Sorting a changed path into a class of [`Changes`].
 //!
-//! Stub: every path is a rescan.
+//! What the watcher drops, and why that hides nothing the views show:
+//!
+//! - `*.lock` files anywhere in a git dir. Git writes `x.lock` and renames it to `x`; the rename
+//!   is reported on `x` too, so the change itself is still seen.
+//! - `objects/`: new objects alone change nothing; a commit, fetch or gc that makes them visible
+//!   also moves a ref or the index.
+//! - Reflogs (`logs/`) except the stash's: each ref move also changes the ref itself. The stash's
+//!   reflog is the list of stashes, and dropping an older stash changes only that file.
+//! - Files Git writes for itself (`ORIG_HEAD`, `FETCH_HEAD`, `COMMIT_EDITMSG`, `gc.pid`, hooks,
+//!   the rerere cache, Git LFS objects, temporary stash indexes, split-index shared files whose
+//!   `index` is always rewritten with them).
+//! - For a linked worktree, the main checkout's own index and operation markers, and every other
+//!   worktree's files except their `HEAD` and refs.
+//!
+//! Working files are not dropped by name: a repository may track `target/`, `node_modules/` or a
+//! file ending in `~`, and an untracked editor file is a real change in the Untracked list. Only
+//! the folders the caller names as ignored are dropped. A path in a git dir that is not
+//! recognised is [`Changes::RESCAN`].
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::ffi::OsStr;
+use std::path::{Component, Path, PathBuf};
 
 use super::Changes;
 
@@ -16,14 +34,33 @@ pub(crate) struct IgnoredDirs {
 impl IgnoredDirs {
     pub(crate) fn new(dirs: impl IntoIterator<Item = PathBuf>) -> IgnoredDirs {
         IgnoredDirs {
-            dirs: dirs.into_iter().collect(),
+            dirs: dirs
+                .into_iter()
+                .filter(|d| d.components().next().is_some())
+                .collect(),
         }
     }
 
-    /// True when `rel` is one of the folders or lies below one.
-    pub(crate) fn covers(&self, _rel: &Path) -> bool {
-        false
+    /// True when `rel` is one of the folders or lies below one. Compares whole components.
+    pub(crate) fn covers(&self, rel: &Path) -> bool {
+        !self.dirs.is_empty()
+            && rel
+                .ancestors()
+                .take_while(|a| !a.as_os_str().is_empty())
+                .any(|a| self.dirs.contains(a))
     }
+}
+
+/// Which checkout's files a git dir holds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Scope {
+    /// An ordinary repository: the git dir is the common dir and belongs to this checkout.
+    Both,
+    /// The git dir of a linked worktree: `HEAD`, `index` and the operation markers are ours.
+    PerWorktree,
+    /// The common dir seen from a linked worktree: refs are shared, but `HEAD`, `index` and the
+    /// markers there belong to the main checkout.
+    Common,
 }
 
 /// The canonical folders of one repository.
@@ -40,9 +77,19 @@ impl Classifier {
     }
 
     /// The folders to watch: the work tree, git dir and common dir, without any that lies inside
-    /// another.
+    /// another, in sorted order.
     pub(crate) fn watch_roots(&self) -> Vec<PathBuf> {
-        Vec::new()
+        let mut all: Vec<&PathBuf> = self.work.iter().collect();
+        all.push(&self.git);
+        all.push(&self.common);
+        let mut roots: Vec<PathBuf> = all
+            .iter()
+            .filter(|p| !all.iter().any(|q| q != *p && p.starts_with(q)))
+            .map(|p| (*p).clone())
+            .collect();
+        roots.sort();
+        roots.dedup();
+        roots
     }
 
     /// The object store, which changes a lot and never changes what the views show.
@@ -52,15 +99,203 @@ impl Classifier {
     }
 
     /// The class of a change at `path` (absolute and canonical, as the operating system reports
-    /// it).
-    pub(crate) fn classify(&self, _path: &Path, _ignored: &IgnoredDirs) -> Changes {
+    /// it). A path outside every folder is a rescan: it means the folders were not matched, and
+    /// dropping it could make the watcher deaf.
+    pub(crate) fn classify(&self, path: &Path, ignored: &IgnoredDirs) -> Changes {
+        if self.git != self.common {
+            if let Ok(rel) = path.strip_prefix(&self.git) {
+                return git_path(rel, Scope::PerWorktree);
+            }
+            if let Ok(rel) = path.strip_prefix(&self.common) {
+                return git_path(rel, Scope::Common);
+            }
+        } else if let Ok(rel) = path.strip_prefix(&self.git) {
+            return git_path(rel, Scope::Both);
+        }
+        if let Some(work) = &self.work {
+            if let Ok(rel) = path.strip_prefix(work) {
+                return work_path(rel, ignored);
+            }
+        }
         Changes::RESCAN
     }
 
-    /// True when nothing below `path` can matter: the object store, or an ignored folder. Used
-    /// when the operating system says "rescan below this folder".
-    pub(crate) fn subtree_is_noise(&self, _path: &Path, _ignored: &IgnoredDirs) -> bool {
+    /// True when nothing below `path` can matter: the object store, a nested repository's object
+    /// store, or an ignored folder. Used when the operating system says "rescan below this
+    /// folder".
+    pub(crate) fn subtree_is_noise(&self, path: &Path, ignored: &IgnoredDirs) -> bool {
+        for dir in [&self.git, &self.common] {
+            if let Ok(rel) = path.strip_prefix(dir) {
+                return names(rel).next().is_some_and(|n| n == "objects");
+            }
+        }
+        if let Some(work) = &self.work {
+            if let Ok(rel) = path.strip_prefix(work) {
+                if ignored.covers(rel) {
+                    return true;
+                }
+                let mut it = names(rel).skip_while(|n| *n != ".git");
+                return it.next().is_some() && it.next().is_some_and(|n| n == "objects");
+            }
+        }
         false
+    }
+}
+
+/// The normal components of a relative path.
+fn names(rel: &Path) -> impl Iterator<Item = &OsStr> + Clone {
+    rel.components().filter_map(|c| match c {
+        Component::Normal(n) => Some(n),
+        _ => None,
+    })
+}
+
+fn is_lock(name: &OsStr) -> bool {
+    name.as_encoded_bytes().ends_with(b".lock")
+}
+
+/// Files Git writes for its own use, at the top of a git dir.
+const NOISE_FILES: &[&str] = &[
+    "ORIG_HEAD",
+    "FETCH_HEAD",
+    "AUTO_MERGE",
+    "COMMIT_EDITMSG",
+    "MERGE_MSG",
+    "MERGE_MODE",
+    "MERGE_RR",
+    "SQUASH_MSG",
+    "TAG_EDITMSG",
+    "NOTES_EDITMSG",
+    "EDIT_DESCRIPTION",
+    "description",
+    "gc.pid",
+    "gc.log",
+    "fsmonitor--daemon.ipc",
+];
+
+/// Folders Git keeps for its own use, at the top of a git dir.
+const NOISE_DIRS: &[&str] = &["objects", "hooks", "lfs", "rr-cache", "fsmonitor--daemon"];
+
+/// Prefixes of files Git writes for its own use, at the top of a git dir.
+const NOISE_PREFIXES: &[&str] = &["index.stash.", "sharedindex.", "BISECT_"];
+
+/// The markers of an operation in progress (Git's `wt_status_get_state`).
+const OPERATION_FILES: &[&str] = &[
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "REBASE_HEAD",
+];
+const OPERATION_DIRS: &[&str] = &["rebase-merge", "rebase-apply", "sequencer"];
+
+/// A path inside a git dir, relative to it.
+fn git_path(rel: &Path, scope: Scope) -> Changes {
+    let mut it = names(rel);
+    let Some(first) = it.next() else {
+        // The git dir itself was created, removed or moved.
+        return Changes::RESCAN;
+    };
+    if names(rel).any(is_lock) {
+        return Changes::NONE;
+    }
+    let Some(first) = first.to_str() else {
+        return Changes::RESCAN;
+    };
+    let rest = it;
+    let only = rest.clone().next().is_none();
+    // `HEAD`, `index` and the markers of this checkout, not another one's.
+    let ours = scope != Scope::Common;
+    let mine = |c: Changes| if ours { c } else { Changes::NONE };
+
+    match first {
+        "refs" if is(rel, &["refs", "stash"]) => Changes::STASH,
+        "refs" => Changes::REFS,
+        "logs" if is(rel, &["logs", "refs", "stash"]) => Changes::STASH,
+        "logs" => Changes::NONE,
+        "HEAD" | "packed-refs" | "shallow" if only => Changes::REFS,
+        // A reftable holds every ref and reflog, the stash's included.
+        "reftable" => Changes::REFS | Changes::STASH,
+        "index" if only => mine(Changes::INDEX),
+        f if only && OPERATION_FILES.contains(&f) => mine(Changes::OPERATION),
+        f if OPERATION_DIRS.contains(&f) => mine(Changes::OPERATION),
+        "config" if only => Changes::RESCAN,
+        "config.worktree" if only => mine(Changes::RESCAN),
+        "info" => info_path(rest, ours),
+        "modules" => {
+            // Submodule git dirs: a moved submodule HEAD changes this repository's status.
+            if rest.clone().any(|n| n == "objects" || n == "logs") {
+                Changes::NONE
+            } else {
+                Changes::WORK_FILES
+            }
+        }
+        "worktrees" => other_worktree(rest),
+        "gitdir" | "commondir" | "locked" if only && scope == Scope::PerWorktree => Changes::NONE,
+        f if NOISE_DIRS.contains(&f) => Changes::NONE,
+        f if only && NOISE_FILES.contains(&f) => Changes::NONE,
+        f if only && NOISE_PREFIXES.iter().any(|p| f.starts_with(p)) => Changes::NONE,
+        _ => Changes::RESCAN,
+    }
+}
+
+/// `info/` of a git dir: what decides untracked files and attributes.
+fn info_path<'a>(mut rest: impl Iterator<Item = &'a OsStr>, ours: bool) -> Changes {
+    match rest.next().and_then(OsStr::to_str) {
+        None => Changes::NONE,
+        Some("exclude" | "attributes") => Changes::WORK_FILES,
+        Some("sparse-checkout") if ours => Changes::WORK_FILES,
+        Some("sparse-checkout") => Changes::NONE,
+        // Written by `update-server-info` from the refs.
+        Some("refs") => Changes::NONE,
+        Some(_) => Changes::RESCAN,
+    }
+}
+
+/// `worktrees/<name>/...` of another checkout: only its `HEAD` and refs can show in the views.
+fn other_worktree<'a>(rest: impl Iterator<Item = &'a OsStr> + Clone) -> Changes {
+    let mut inside = rest.skip(1);
+    match inside.next().and_then(OsStr::to_str) {
+        None => Changes::REFS,
+        Some("HEAD") if inside.next().is_none() => Changes::REFS,
+        Some("refs" | "reftable") => Changes::REFS,
+        Some(_) => Changes::NONE,
+    }
+}
+
+/// True when `rel` is exactly the given components.
+fn is(rel: &Path, parts: &[&str]) -> bool {
+    names(rel).eq(parts.iter().map(OsStr::new))
+}
+
+/// A path among the working files, relative to the work tree.
+fn work_path(rel: &Path, ignored: &IgnoredDirs) -> Changes {
+    if names(rel).next().is_none() {
+        // The work tree itself was created, removed or moved.
+        return Changes::RESCAN;
+    }
+    if ignored.covers(rel) {
+        return Changes::NONE;
+    }
+    let mut position = None;
+    for (i, n) in names(rel).enumerate() {
+        if n == ".git" {
+            position = Some(i);
+            break;
+        }
+    }
+    let Some(i) = position else {
+        return Changes::WORK_FILES;
+    };
+    let mut after = names(rel).skip(i + 1);
+    match after.next() {
+        // `.git` at the top is the pointer file to this checkout's git dir (the git dir itself
+        // was matched before): if it changes, the repository must be opened again.
+        None if i == 0 => Changes::RESCAN,
+        // A nested repository or a submodule's pointer file.
+        None => Changes::WORK_FILES,
+        Some(n) if n == "objects" || n == "logs" => Changes::NONE,
+        Some(_) if names(rel).skip(i + 1).any(is_lock) => Changes::NONE,
+        Some(_) => Changes::WORK_FILES,
     }
 }
 

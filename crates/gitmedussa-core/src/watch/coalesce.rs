@@ -1,7 +1,6 @@
 //! Grouping a burst of changes into one signal: a quiet window, and a cap for bursts that do not
-//! stop. Pure: the time is passed in, so tests drive it.
-//!
-//! Stub.
+//! stop. Pure: the time is passed in, so tests drive it. Its size is fixed: a burst of any length
+//! is one set of classes and two instants.
 
 use std::time::{Duration, Instant};
 
@@ -29,21 +28,37 @@ impl Coalescer {
     }
 
     /// Adds the classes of one batch of events seen at `now`. An empty set changes nothing.
-    pub(crate) fn add(&mut self, _changes: Changes, _now: Instant) {}
+    pub(crate) fn add(&mut self, changes: Changes, now: Instant) {
+        if changes.is_empty() {
+            return;
+        }
+        self.pending |= changes;
+        self.first.get_or_insert(now);
+        self.last = Some(now.max(self.last.unwrap_or(now)));
+    }
 
-    /// When the pending classes are due, if any are pending.
+    /// When the pending classes are due, if any are pending: [`Coalescer::new`]'s `quiet` after
+    /// the last change, or `max_wait` after the first, whichever comes first.
     pub(crate) fn due(&self) -> Option<Instant> {
-        None
+        match (self.first, self.last) {
+            (Some(first), Some(last)) => Some((last + self.quiet).min(first + self.max_wait)),
+            _ => None,
+        }
     }
 
     /// The pending classes, if they are due at `now`; they are then no longer pending.
-    pub(crate) fn take_if_due(&mut self, _now: Instant) -> Option<Changes> {
-        None
+    pub(crate) fn take_if_due(&mut self, now: Instant) -> Option<Changes> {
+        match self.due() {
+            Some(due) if due <= now => Some(self.take_all()),
+            _ => None,
+        }
     }
 
     /// Every pending class, due or not.
     pub(crate) fn take_all(&mut self) -> Changes {
-        Changes::NONE
+        self.first = None;
+        self.last = None;
+        std::mem::take(&mut self.pending)
     }
 }
 

@@ -2,7 +2,10 @@
 //! owner: the pending classes, pause, the sink. No operating system call here; each platform
 //! drives it, and the tests drive it with injected events and a fake clock.
 //!
-//! Stub.
+//! The timer rule every platform follows: at most one timer is armed at a time. A batch of
+//! events arms one only when [`Hub::on_changes`] returns a time; when the timer fires,
+//! [`Hub::on_timer`] either sends the signal or returns the next time. With nothing pending no
+//! timer is armed, so an idle watcher never wakes up.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, RwLock};
@@ -82,28 +85,74 @@ impl Hub {
 
     /// One batch of `raw` events from the operating system, classified as `changes`, seen at
     /// `now`. Returns the time a timer must fire, when the caller must arm one.
-    pub(crate) fn on_changes(
-        &self,
-        _changes: Changes,
-        _raw: u64,
-        _now: Instant,
-    ) -> Option<Instant> {
-        None
+    pub(crate) fn on_changes(&self, changes: Changes, raw: u64, now: Instant) -> Option<Instant> {
+        self.heard.fetch_add(raw, Ordering::Relaxed);
+        if changes.is_empty() || self.is_stopped() {
+            return None;
+        }
+        let mut state = self.lock_state();
+        if state.lost {
+            return None;
+        }
+        if state.paused {
+            state.missed |= changes;
+            return None;
+        }
+        state.coalescer.add(changes, now);
+        if state.timer_armed {
+            return None;
+        }
+        state.timer_armed = true;
+        state.coalescer.due()
     }
 
     /// The timer fired at `now`. Sends the pending classes if they are due. Returns the time the
     /// timer must fire again, if it must.
-    pub(crate) fn on_timer(&self, _now: Instant) -> Option<Instant> {
+    pub(crate) fn on_timer(&self, now: Instant) -> Option<Instant> {
+        let ready = {
+            let mut state = self.lock_state();
+            state.timer_armed = false;
+            if state.paused || state.lost || self.is_stopped() {
+                return None;
+            }
+            match state.coalescer.take_if_due(now) {
+                Some(ready) => ready,
+                None => {
+                    let next = state.coalescer.due();
+                    state.timer_armed = next.is_some();
+                    return next;
+                }
+            }
+        };
+        // Outside the state lock, so the sink may call pause or resume.
+        self.deliver(WatchSignal::Changed(ready));
         None
     }
 
-    /// The watch stopped working: sends [`WatchSignal::Lost`] once.
-    pub(crate) fn lose(&self, _reason: CannotWatch) {}
+    /// The watch stopped working: sends [`WatchSignal::Lost`] once, paused or not.
+    pub(crate) fn lose(&self, reason: CannotWatch) {
+        {
+            let mut state = self.lock_state();
+            if state.lost {
+                return;
+            }
+            state.lost = true;
+            state.coalescer.take_all();
+        }
+        self.deliver(WatchSignal::Lost(reason));
+    }
 
-    pub(crate) fn pause(&self) {}
+    pub(crate) fn pause(&self) {
+        let mut state = self.lock_state();
+        state.paused = true;
+        let pending = state.coalescer.take_all();
+        state.missed |= pending;
+    }
 
     pub(crate) fn resume(&self) -> Changes {
-        Changes::NONE
+        let mut state = self.lock_state();
+        state.paused = false;
+        std::mem::take(&mut state.missed)
     }
 
     pub(crate) fn set_ignored_dirs(&self, dirs: impl IntoIterator<Item = std::path::PathBuf>) {
@@ -115,11 +164,29 @@ impl Hub {
     }
 
     /// From now on the sink is never called. The platform calls this first when it stops.
-    pub(crate) fn stop(&self) {}
+    pub(crate) fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+    }
 
     #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
     pub(crate) fn is_stopped(&self) -> bool {
         self.stopped.load(Ordering::SeqCst)
+    }
+
+    fn lock_state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Calls the sink unless stopped. The sink lock is held during the call; it is taken
+    /// elsewhere only by [`Hub::release_sink`], after the platform made sure no callback runs.
+    fn deliver(&self, signal: WatchSignal) {
+        if self.is_stopped() {
+            return;
+        }
+        let sink = self.sink.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(sink) = sink.as_ref() {
+            sink(signal);
+        }
     }
 
     /// Drops the sink (and what it holds). Only once no callback can be running.
