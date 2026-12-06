@@ -277,7 +277,7 @@ fn every_trap_is_armed_plain_git_falls_into_each() {
         git_lenient(at, args);
     }
     // `core.pager` only runs when the output is a terminal, which a test does not have: it has
-    // no control here. The builder's `--no-pager` stops it in every run.
+    // no control here. The engine's `--no-pager` stops it in every run.
     let missing: Vec<&str> = t
         .traps
         .iter()

@@ -25,7 +25,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::error::{Error, Result};
-use crate::git::{GitCancel, GitCommand, Repository};
+use crate::git::{GitCancel, RefName, Repository, Run};
 
 const COMMAND: &str = "git for-each-ref";
 const HEADS: &str = "refs/heads/";
@@ -350,13 +350,18 @@ enum Ran {
     OverBudget,
 }
 
-/// Runs `cmd` to the end. With a `budget`, a run that is still going when it is over is killed
+/// Runs `what` to the end. With a `budget`, a run that is still going when it is over is killed
 /// and reported as [`Ran::OverBudget`].
-fn run(cmd: GitCommand, stop: &TrackingStop, budget: Option<Duration>) -> Result<Ran> {
+fn run(
+    repo: &Repository,
+    what: Run<'_>,
+    stop: &TrackingStop,
+    budget: Option<Duration>,
+) -> Result<Ran> {
     if stop.is_stopped() {
         return Ok(Ran::Stopped);
     }
-    let mut stream = cmd.stream()?;
+    let mut stream = repo.stream(what)?;
     let cancel = stream.canceller();
     stop.register(cancel.clone());
     let started = Instant::now();
@@ -391,14 +396,11 @@ fn run(cmd: GitCommand, stop: &TrackingStop, budget: Option<Duration>) -> Result
     Ok(Ran::Output(output))
 }
 
-const COUNTING_FORMAT: &str = "--format=%(refname)%00%(upstream)%00%(upstream:track)";
-const UPSTREAM_FORMAT: &str = "--format=%(refname)%00%(upstream)";
-
 /// Computes the tracking of `repo`'s local branches, blocking until it is done.
 ///
 /// `checked_out` is the name of the checked-out local branch (`None` for a detached HEAD). The
 /// result is `Ok(None)` when `stop` was used. Run it on a background thread, or use
-/// [`start_tracking`]. Every run goes through [`Repository::command`].
+/// [`start_tracking`]. Every run is a typed run of the Git engine.
 pub fn compute_tracking(
     repo: &Repository,
     checked_out: Option<&str>,
@@ -435,10 +437,7 @@ enum Counted {
 
 /// The full count: one run, `%(upstream:track)` for every local branch.
 fn count_all(repo: &Repository, stop: &TrackingStop, budget: Option<Duration>) -> Result<Counted> {
-    let cmd = repo
-        .command()
-        .args(["for-each-ref", COUNTING_FORMAT, "refs/heads"]);
-    let output = match run(cmd, stop, budget)? {
+    let output = match run(repo, Run::TrackingAll, stop, budget)? {
         Ran::Output(output) => output,
         Ran::Stopped => return Ok(Counted::Stopped),
         Ran::OverBudget => return Ok(Counted::OverBudget),
@@ -474,13 +473,7 @@ fn count_checked_out(
     checked_out: Option<&str>,
     stop: &TrackingStop,
 ) -> Result<Option<HashMap<String, UpstreamState>>> {
-    let cmd = repo.command().args([
-        "for-each-ref",
-        UPSTREAM_FORMAT,
-        "refs/heads",
-        "refs/remotes",
-    ]);
-    let Ran::Output(output) = run(cmd, stop, None)? else {
+    let Ran::Output(output) = run(repo, Run::Upstreams, stop, None)? else {
         return Ok(None);
     };
     let listing = parse_upstreams(&output)?;
@@ -498,12 +491,11 @@ fn count_checked_out(
     if states.get(name) != Some(&UpstreamState::NotCounted) {
         return Ok(Some(states));
     }
-    let full = format!("{HEADS}{name}");
-    let cmd = repo
-        .command()
-        .args(["for-each-ref", COUNTING_FORMAT])
-        .arg(&full);
-    let Ran::Output(output) = run(cmd, stop, None)? else {
+    // A name Git could not have made is no branch of this repository: nothing to count.
+    let Some(full) = RefName::branch(name) else {
+        return Ok(Some(states));
+    };
+    let Ran::Output(output) = run(repo, Run::TrackingOf(&full), stop, None)? else {
         return Ok(None);
     };
     for line in parse_tracked(&output)? {

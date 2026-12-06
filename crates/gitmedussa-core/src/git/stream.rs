@@ -49,8 +49,8 @@ impl Shared {
     }
 }
 
-/// A running `git` whose stdout is read through [`Read`], made by
-/// [`GitCommand::stream`](crate::GitCommand::stream).
+/// A running `git` whose stdout is read through [`Read`], started by one of the engine's typed
+/// runs.
 ///
 /// - **Reading.** Read in large blocks (for example through a 64 KiB `BufReader`) on the
 ///   caller's own thread; reads block until `git` writes. Stderr is collected on a small thread
@@ -66,8 +66,8 @@ impl Shared {
 ///   end of file and the stream's owner drops or finishes it.
 ///
 /// Git's own output buffering decides when bytes arrive: by default `git log` flushes after every
-/// commit when stdout is a pipe; `GIT_FLUSH=0` (through [`GitCommand::env`](crate::GitCommand::env))
-/// makes it write in larger blocks, as the `git-cost` spike measured.
+/// commit when stdout is a pipe; `GIT_FLUSH=0` (set by the history's typed run) makes it write in
+/// larger blocks, as the `git-cost` spike measured.
 pub struct GitStream {
     label: String,
     stdin: Option<ChildStdin>,
@@ -153,7 +153,7 @@ impl GitStream {
     }
 
     /// The pipe to `git`'s stdin, once, if the run was built with a piped stdin (see
-    /// `GitCommand::piped_stdin`); `None` otherwise. Dropping it closes `git`'s stdin.
+    /// the typed runs); `None` otherwise. Dropping it closes `git`'s stdin.
     pub(crate) fn take_stdin(&mut self) -> Option<ChildStdin> {
         self.stdin.take()
     }

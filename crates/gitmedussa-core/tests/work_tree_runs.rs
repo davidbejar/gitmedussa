@@ -1,14 +1,14 @@
-//! The safe builder for runs that read working files (`status`, `ls-files`): a repository's
-//! config or attributes must never make gitMedussa start a clean filter, a process filter or
-//! anything inside a submodule.
+//! The product's reads of the work tree (the status, with its check of what only a filter could
+//! tell, and the listing of an untracked folder) never start a clean filter, a process filter or
+//! anything inside a submodule that a repository's config or attributes name.
 //!
 //! Each trap is first shown armed: plain `git` runs the program (a marker file appears). Only
-//! then is the same read made through `work_tree_command`, and the marker must never appear.
+//! then does the product read the work tree, and the marker must never appear.
 mod support;
 
 use std::path::{Path, PathBuf};
 
-use gitmedussa_core::{DiffSubcommand, Error, Git, Repository, WorkTreeSubcommand};
+use gitmedussa_core::{read_status, untracked_files, Git, Repository};
 use support::*;
 
 fn repository(root: &Path) -> Repository {
@@ -67,31 +67,38 @@ fn the_filter_trap_is_armed_plain_git_status_runs_the_filter() {
 }
 
 #[test]
-fn status_through_the_builder_never_runs_a_clean_or_process_filter() {
+fn the_status_never_runs_a_clean_or_process_filter() {
     let t = filter_trap();
     let repo = repository(&t.root);
-    let out = repo
-        .work_tree_command(WorkTreeSubcommand::Status)
-        .unwrap()
-        .args(["--porcelain=v2", "-z"])
-        .run()
-        .unwrap();
+    let status = read_status(&repo).unwrap().unwrap();
     assert!(!t.marker.exists(), "a filter ran");
     // The raw content equals what was committed: nothing is modified.
-    assert_eq!(String::from_utf8_lossy(&out), "");
+    assert_eq!(status.counts().unstaged, 0);
 }
 
 #[test]
-fn ls_files_through_the_builder_never_runs_a_filter_either() {
+fn the_check_of_what_only_a_filter_could_tell_never_runs_one_either() {
+    // A file of the same size with other content: Git lists it as modified, and the product
+    // asks `check-attr` and `ls-files --debug` whether only the filter could tell.
     let t = filter_trap();
+    std::fs::write(t.root.join("a.txt"), "HELLO\n").unwrap();
+    age_file(&t.root.join("a.txt"));
     let repo = repository(&t.root);
-    // `--modified` compares content, the same path status takes.
-    repo.work_tree_command(WorkTreeSubcommand::LsFiles)
-        .unwrap()
-        .args(["--modified", "-z"])
-        .run()
-        .unwrap();
+    let status = read_status(&repo).unwrap().unwrap();
     assert!(!t.marker.exists(), "a filter ran");
+    assert_eq!(status.filtered_unknown(), 1);
+}
+
+#[test]
+fn the_untracked_listing_never_runs_a_filter() {
+    let t = filter_trap();
+    std::fs::create_dir_all(t.root.join("new")).unwrap();
+    std::fs::write(t.root.join("new").join("a.txt"), "x\n").unwrap();
+    std::fs::write(t.root.join(".gitattributes"), "*.txt filter=x\n").unwrap();
+    let repo = repository(&t.root);
+    let listing = untracked_files(&repo, b"new", 100).unwrap().unwrap();
+    assert!(!t.marker.exists(), "a filter ran");
+    assert_eq!(listing.total(), 1);
 }
 
 #[test]
@@ -116,11 +123,7 @@ fn filters_from_an_included_file_with_odd_names_are_neutralised_too() {
     std::fs::remove_file(&marker).unwrap();
 
     let repo = repository(&t.root);
-    repo.work_tree_command(WorkTreeSubcommand::Status)
-        .unwrap()
-        .args(["--porcelain=v2"])
-        .run()
-        .unwrap();
+    read_status(&repo).unwrap().unwrap();
     assert!(!marker.exists(), "the included filter ran");
 }
 
@@ -180,133 +183,73 @@ fn the_submodule_trap_is_armed_plain_git_status_runs_the_submodules_filter() {
 }
 
 #[test]
-fn status_through_the_builder_never_runs_anything_in_a_submodule() {
+fn the_status_never_runs_anything_in_a_submodule() {
     let t = submodule_trap();
     let repo = repository(&t.root);
-    repo.work_tree_command(WorkTreeSubcommand::Status)
-        .unwrap()
-        .args(["--porcelain=v2"])
-        .run()
-        .unwrap();
+    read_status(&repo).unwrap().unwrap();
     assert!(!t.marker.exists(), "the submodule's filter ran");
 }
 
-fn refused(result: gitmedussa_core::Result<Vec<u8>>) -> String {
-    match result {
-        Err(Error::GitIo { detail, .. }) => detail,
-        other => panic!("expected a refusal, got {other:?}"),
-    }
-}
-
+/// File and folder names that are also patterns or pathspec magic: the status's check of what
+/// only a filter could tell and the listing of an untracked folder read them as names. `[a].txt`
+/// as a pattern also matches `a.txt`; `:(glob)x/f` as magic means `x/f`, and `:(glob)y/` means
+/// `y/`. Windows forbids `:` in a file name, so the magic names are tested on unix only.
 #[test]
-fn plain_status_and_ls_files_are_refused() {
-    let t = filter_trap();
-    let repo = repository(&t.root);
-    for sub in ["status", "ls-files"] {
-        let detail = refused(repo.command().arg(sub).run());
-        assert!(detail.contains("work_tree_command"), "{sub}: {detail}");
-        let detail = refused(repo.git().command().arg("-C").arg(&t.root).arg(sub).run());
-        assert!(detail.contains("work_tree_command"), "{sub}: {detail}");
-    }
-    assert!(!t.marker.exists());
-}
-
-#[test]
-fn options_and_variables_that_undo_the_builder_are_refused() {
-    let t = filter_trap();
-    let repo = repository(&t.root);
-    let status = || repo.work_tree_command(WorkTreeSubcommand::Status).unwrap();
-    let ls_files = || repo.work_tree_command(WorkTreeSubcommand::LsFiles).unwrap();
-    for arg in [
-        "--ignore-submodules=none",
-        "--ignore-submodules",
-        "--ignore-sub=untracked",
-        "--ignore-",
-    ] {
-        refused(status().arg(arg).run());
-    }
-    for arg in ["--recurse-submodules", "--recurse"] {
-        refused(ls_files().arg(arg).run());
-    }
-    for key in [
-        "GIT_CONFIG_COUNT",
-        "GIT_CONFIG_KEY_0",
-        "GIT_CONFIG_PARAMETERS",
-        "git_config_count",
-    ] {
-        refused(status().env(key, "0").run());
-    }
-    // Other options pass, and a path after `--` is not examined.
-    status()
-        .args([
-            "--porcelain=v2",
-            "--ignored=no",
-            "--",
-            "--ignore-submodules",
-        ])
-        .run()
-        .unwrap();
-    assert!(!t.marker.exists());
-}
-
-#[test]
-fn the_negated_ignore_submodules_option_is_refused_in_every_form() {
-    // `--no-ignore-submodules` resets the builder's `--ignore-submodules=dirty` to `none`, so
-    // Git would run `status` inside the submodule with its own config.
-    let t = submodule_trap();
-    let repo = repository(&t.root);
-    for arg in [
-        "--no-ignore-submodules",
-        "--no-ignore-sub",
-        "--no-ignore-",
-        "--no-ignore-submodules=all",
-    ] {
-        refused(
-            repo.work_tree_command(WorkTreeSubcommand::Status)
-                .unwrap()
-                .args(["--porcelain=v2", arg])
-                .run(),
-        );
-    }
-    assert!(!t.marker.exists(), "the submodule's filter ran");
-}
-
-#[test]
-fn a_pathspec_is_never_a_pattern() {
-    // Without `--literal-pathspecs` from the builder, `[a].txt` would also match `a.txt`.
-    let dir = TempDir::new("wt-literal");
+fn names_that_look_like_patterns_are_read_as_names() {
+    let dir = TempDir::new("wt-pattern-names");
     let root = dir.path().join("repo");
     std::fs::create_dir_all(&root).unwrap();
     git(&root, ["init", "-q"]);
-    std::fs::write(root.join("[a].txt"), "1").unwrap();
-    std::fs::write(root.join("a.txt"), "2").unwrap();
+    std::fs::write(root.join(".gitattributes"), "* filter=x\n").unwrap();
+    let mut filtered = vec!["[a].txt", "a.txt"];
+    if cfg!(unix) {
+        filtered.extend([":(glob)x/f", "x/f"]);
+    }
+    for path in &filtered {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "one\n").unwrap();
+    }
     git(&root, ["add", "."]);
-    let out = repository(&root)
-        .work_tree_command(WorkTreeSubcommand::LsFiles)
-        .unwrap()
-        .args(["-z", "--", "[a].txt"])
-        .run()
-        .unwrap();
-    assert_eq!(String::from_utf8_lossy(&out), "[a].txt\0");
-}
+    git(&root, ["commit", "-q", "-m", "one"]);
+    let (program, marker) = marker_program(&dir.path().join("trap"));
+    git(&root, ["config", "filter.x.clean", &program]);
+    // Same size, other content: only the filter could tell whether they changed.
+    let changed: &[&str] = if cfg!(unix) {
+        &["[a].txt", ":(glob)x/f"]
+    } else {
+        &["[a].txt"]
+    };
+    for path in changed {
+        std::fs::write(root.join(path), "two\n").unwrap();
+        age_file(&root.join(path));
+    }
+    let mut untracked = vec!["[b]", "b"];
+    if cfg!(unix) {
+        untracked.extend([":(glob)y", "y"]);
+    }
+    for folder in &untracked {
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+        std::fs::write(root.join(folder).join("file"), "new\n").unwrap();
+    }
 
-#[test]
-fn no_diff_builder_compares_the_work_tree() {
-    // `git diff` without two revisions compares the working files, through their clean filter.
-    // No diff builder may start such a run: `diff` has none (and, with `--no-index` too, is
-    // refused as a plain run), and the others compare objects only.
-    let t = filter_trap();
-    let repo = repository(&t.root);
-    for args in [vec!["diff"], vec!["diff", "--no-index", "a.txt", "b.txt"]] {
-        refused(repo.command().args(args).run());
+    let repo = repository(&root);
+    let status = read_status(&repo).unwrap().unwrap();
+    let listed: Vec<String> = status
+        .unstaged()
+        .map(|e| String::from_utf8_lossy(e.path()).into_owned())
+        .collect();
+    assert!(listed.is_empty(), "listed as changed: {listed:?}");
+    assert_eq!(status.filtered_unknown(), changed.len());
+    for folder in untracked.iter().filter(|f| f.starts_with(['[', ':'])) {
+        let listing = untracked_files(&repo, folder.as_bytes(), 100)
+            .unwrap()
+            .unwrap();
+        let files: Vec<String> = listing
+            .files()
+            .map(|e| String::from_utf8_lossy(e.path).into_owned())
+            .collect();
+        assert_eq!(files, [format!("{folder}/file")], "the files of {folder}");
     }
-    for sub in [
-        DiffSubcommand::DiffTree,
-        DiffSubcommand::Show,
-        DiffSubcommand::Log,
-    ] {
-        let _ = repo.diff_command(sub).run();
-        let _ = repo.diff_command(sub).arg("HEAD").run();
-    }
-    assert!(!t.marker.exists(), "a filter ran");
+    assert!(!marker.exists(), "a filter ran");
 }
