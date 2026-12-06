@@ -38,7 +38,7 @@ fn commit(folder: &Path, file: &str) {
 }
 
 /// A clone of a small repository: its `main` has one commit its upstream lacks and lacks one
-/// its upstream has; it has a local branch in a folder, a tag, and one tag-less remote branch.
+/// its upstream has; it has a local branch in a folder whose upstream is gone, and a tag.
 fn clone() -> (PathBuf, PathBuf) {
     let base = std::env::temp_dir().join(format!("gitmedussa-panel-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
@@ -58,10 +58,15 @@ fn clone() -> (PathBuf, PathBuf) {
             work.to_str().unwrap(),
         ],
     );
-    git(&work, &["branch", "feature/x"]);
+    git(
+        &work,
+        &["branch", "--track", "feature/x", "origin/release/1.0"],
+    );
     commit(&work, "mine");
     commit(&origin, "theirs");
-    git(&work, &["fetch", "-q"]);
+    // The upstream of feature/x goes away.
+    git(&origin, &["branch", "-D", "release/1.0"]);
+    git(&work, &["fetch", "-q", "--prune"]);
     (base, work)
 }
 
@@ -111,8 +116,8 @@ fn a_real_clone_shows_its_sections_and_its_ahead_and_behind_counts(cx: &mut Test
         panel.read_with(cx, |p, _| p.counts().local == 2)
     });
     let counts = panel.read_with(cx, |p, _| p.counts());
-    // main and feature/x; origin/main and origin/release/1.0 (origin/HEAD is not listed); v1.0.
-    assert_eq!((counts.local, counts.remote, counts.tags), (2, 2, 1));
+    // main and feature/x; origin/main only (origin/HEAD is not listed); v1.0.
+    assert_eq!((counts.local, counts.remote, counts.tags), (2, 1, 1));
     let labels: Vec<String> = panel.read_with(cx, |p, _| {
         p.rows().iter().map(|r| r.label.clone()).collect()
     });
@@ -130,7 +135,8 @@ fn a_real_clone_shows_its_sections_and_its_ahead_and_behind_counts(cx: &mut Test
     let main_row = panel.read_with(cx, |p, _| p.rows()[main_ix].clone());
     let counts = main_row.ahead_behind.expect("counts");
     assert_eq!((counts.ahead, counts.behind), (1, 1));
-    // feature/x has the clone's upstream-less state: no mark.
+    // feature/x lost its upstream: a quiet mark, and no numbers.
+    assert!(cx.debug_bounds("lp-gone-2").is_some());
     assert!(cx.debug_bounds("lp-ahead-2").is_none());
     let log = panel.read_with(cx, |p, _| p.tracking_log().to_vec());
     assert_eq!(log.len(), 1);
