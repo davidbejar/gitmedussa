@@ -12,11 +12,17 @@ pub(crate) mod scrollbar_view;
 mod session;
 mod summary;
 pub(crate) mod text;
+mod uncommitted;
 mod view;
 mod wiring;
 
 pub use session::{LoadStatus, Session};
 pub use summary::{CommitSummary, ParentLink};
+pub use uncommitted::UncommittedSummary;
+#[allow(unused_imports)]
+pub(crate) use uncommitted::{
+    link_of_commit_row, operation_notice, row_parts, CountKind, HeadPos, ROW_LABEL,
+};
 pub(crate) use view::NARROW_W;
 pub use view::{bind_keys, GraphEvent, GraphView, PaintedRows, Selection, SelectionChanged};
 pub(crate) use wiring::RepositoryScope;

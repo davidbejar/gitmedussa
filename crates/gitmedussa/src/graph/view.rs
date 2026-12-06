@@ -13,6 +13,7 @@ use super::rowtext::{LabelText, RowText, TextCache};
 use super::scrollbar_view::{scrollbar, ScrollbarState};
 use super::session::{LoadStatus, Session};
 use super::summary::{CommitSummary, ParentLink};
+use super::uncommitted::UncommittedSummary;
 use crate::theme;
 use gitmedussa_core::{CommitGraph, CommitRows, GraphLayout, RefKind, RowIndex, RowWindow};
 use gpui::{
@@ -116,6 +117,9 @@ pub struct GraphView {
     /// Whether the view is drawn as the one-column graph beside an open diff (see
     /// [`narrow`]); set by the window.
     narrow: bool,
+    /// The uncommitted state the row is drawn from; `None` when the work tree is clean, not read
+    /// yet, or there is none.
+    uncommitted: Option<UncommittedSummary>,
 }
 
 impl EventEmitter<GraphEvent> for GraphView {}
@@ -145,6 +149,7 @@ impl GraphView {
             summary_window: RowWindow::new(),
             first_rows_hooks: Vec::new(),
             narrow: false,
+            uncommitted: None,
         }
     }
 
@@ -268,6 +273,16 @@ impl GraphView {
             .as_ref()
             .and_then(|s| s.info())
             .is_some_and(|info| info.work_tree.is_some())
+    }
+
+    /// Shows the uncommitted-changes row for `summary`, or removes it (`None`, or a clean state).
+    pub fn set_uncommitted(&mut self, summary: Option<UncommittedSummary>, cx: &mut Context<Self>) {
+        let _ = (summary, cx);
+    }
+
+    /// What the uncommitted-changes row is drawn from, when it is shown.
+    pub fn uncommitted(&self) -> Option<&UncommittedSummary> {
+        self.uncommitted.as_ref()
     }
 
     /// The lane geometry the last frame was painted from, for checking it (`check_window`) in
