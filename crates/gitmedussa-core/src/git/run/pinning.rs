@@ -1,6 +1,8 @@
 //! The pinning table: the exact command line, engine environment, starting folder and stdin of
 //! every typed run. Adding a run, or changing an option of one, fails this test until the table
-//! says the same. Review a change here as a change of what gitMedussa lets Git do.
+//! says the same: a new run does not compile until [`next_sample`] names it, and its sample then
+//! needs a row of its own kind with the same command line. Review a change here as a change of
+//! what gitMedussa lets Git do.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -78,28 +80,79 @@ const LFS_OFF: &[&str] = &[
 const COMMIT: &str = "1111111111111111111111111111111111111111";
 const PARENT: &str = "2222222222222222222222222222222222222222";
 
-/// Every kind of run, by name. A new run is added here and to [`kind`], and gets a row.
-const ALL_KINDS: &[&str] = &[
-    "History",
-    "Refs",
-    "Head",
-    "Remotes",
-    "TrackingAll",
-    "Upstreams",
-    "TrackingOf",
-    "Objects",
-    "Attributes",
-    "ConversionConfig",
-    "ChangedFiles",
-    "Stashes",
-    "Status",
-    "IndexSizes",
-    "Untracked",
-    "Version",
-    "Open",
-];
+/// The values the samples borrow.
+struct Values<'a> {
+    repo: &'a Repository,
+    config: &'a ConversionConfig,
+    branch: &'a RefName,
+    commit: ObjectId,
+    attributes: &'a [Attribute],
+    paths: &'a [&'a [u8]],
+}
 
-/// The kind of a run. No wildcard: a new run does not compile until it is named here.
+/// The sample after `row` in the chain of one sample of every kind of run, starting from
+/// [`first_sample`]. No wildcard: a new run does not compile until it has an arm here, and the
+/// arm before it must lead on to it, so the chain holds every kind.
+fn next_sample<'a>(row: &Row<'a>, v: &Values<'a>) -> Option<Row<'a>> {
+    let repo = v.repo;
+    let next = match row {
+        Row::In(_, run) => match run {
+            Run::History { .. } => Run::Refs,
+            Run::Refs => Run::Head,
+            Run::Head => Run::Remotes,
+            Run::Remotes => Run::TrackingAll,
+            Run::TrackingAll => Run::Upstreams,
+            Run::Upstreams => Run::TrackingOf(v.branch),
+            Run::TrackingOf(_) => Run::Objects(Mode::Check),
+            Run::Objects(_) => Run::Attributes {
+                names: v.attributes,
+                paths: v.paths,
+            },
+            Run::Attributes { .. } => Run::ConversionConfig,
+            Run::ConversionConfig => Run::ChangedFiles {
+                commit: v.commit,
+                first_parent: None,
+                output: TreeDiffOutput::Numstat,
+                rename_limit: 7,
+            },
+            Run::ChangedFiles { .. } => Run::Stashes,
+            Run::Stashes => Run::Status { config: v.config },
+            Run::Status { .. } => Run::IndexSizes {
+                config: v.config,
+                paths: v.paths,
+            },
+            Run::IndexSizes { .. } => Run::Untracked {
+                config: v.config,
+                folder: b"-dir",
+            },
+            Run::Untracked { .. } => return Some(Row::Outside(OutsideRun::Version)),
+        },
+        Row::Outside(run) => match run {
+            OutsideRun::Version => {
+                return Some(Row::Outside(OutsideRun::Open {
+                    folder: Path::new("/pin/folder"),
+                }))
+            }
+            OutsideRun::Open { .. } => return None,
+        },
+    };
+    Some(Row::In(repo, next))
+}
+
+fn first_sample<'a>(v: &Values<'a>) -> Row<'a> {
+    Row::In(v.repo, Run::History { with_head: true })
+}
+
+/// The command line and stdin a row's run builds.
+fn built(row: &Row, git: &Git) -> (Vec<String>, Stdin, super::command::GitCommand) {
+    let (cmd, stdin) = match row {
+        Row::In(repo, run) => (run.command(repo).unwrap(), run.stdin()),
+        Row::Outside(run) => (run.command(&git.program), Stdin::Null),
+    };
+    (cmd.argv().iter().map(text).collect(), stdin, cmd)
+}
+
+/// The kind of a run, for messages.
 fn kind(run: &Row) -> &'static str {
     match run {
         Row::In(_, run) => match run {
@@ -546,29 +599,56 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
         ),
     ];
 
-    for kind_name in ALL_KINDS {
-        assert!(
-            rows.iter().any(|(row, _)| kind(row) == *kind_name),
-            "the run {kind_name} has no row in the pinning table"
-        );
-    }
-    for (row, want) in &rows {
-        let name = kind(row);
-        assert!(
-            ALL_KINDS.contains(&name),
-            "{name} is missing from ALL_KINDS"
-        );
-        let (cmd, stdin) = match row {
-            Row::In(repo, run) => (run.command(repo).unwrap(), run.stdin()),
-            Row::Outside(run) => (run.command(&git.program), Stdin::Null),
-        };
-        let argv: Vec<String> = cmd.argv().iter().map(text).collect();
-        let expected_argv: Vec<String> = GLOBAL
+    let expected_argv = |want: &Expected| -> Vec<String> {
+        GLOBAL
             .iter()
             .chain(&want.argv)
             .map(|s| s.to_string())
-            .collect();
-        assert_eq!(argv, expected_argv, "the command line of {name}");
+            .collect()
+    };
+
+    // One sample of every kind of run: each needs a row of its own kind whose command line is
+    // the one the sample builds (two rows may share it and differ in their environment), so a new run can neither go without a row nor borrow
+    // the row of another kind.
+    let values = Values {
+        repo: &repo,
+        config: &config,
+        branch: &branch,
+        commit,
+        attributes: &all_attributes,
+        paths: &paths,
+    };
+    let mut samples = vec![first_sample(&values)];
+    while let Some(next) = next_sample(samples.last().unwrap(), &values) {
+        assert!(samples.len() < 100, "the chain of samples never ends");
+        samples.push(next);
+    }
+    let mut kinds: Vec<&str> = samples.iter().map(kind).collect();
+    kinds.sort_unstable();
+    let count = kinds.len();
+    kinds.dedup();
+    assert_eq!(kinds.len(), count, "a kind of run is sampled twice");
+    for sample in &samples {
+        let name = kind(sample);
+        let (argv, _, _) = built(sample, &git);
+        assert!(
+            rows.iter()
+                .any(|(row, want)| kind(row) == name && expected_argv(want) == argv),
+            "the sample of {name} has no pinned row of its kind with its command line {argv:?}"
+        );
+    }
+    for (row, _) in &rows {
+        assert!(
+            kinds.contains(&kind(row)),
+            "the row of {} has no sample",
+            kind(row)
+        );
+    }
+
+    for (row, want) in &rows {
+        let name = kind(row);
+        let (argv, stdin, cmd) = built(row, &git);
+        assert_eq!(argv, expected_argv(want), "the command line of {name}");
         for arg in argv.iter().filter(|a| a.starts_with("--format=")) {
             // `pretty.c` reads a format with a `%` as a format of its own and never looks it up
             // as a `pretty.<name>` alias.
