@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
-use crate::git::{DiffSubcommand, Git, GitCommand};
+use crate::git::{DiffSubcommand, Git, GitCommand, OutsideRun};
 
 /// Whether the repository has a commit-graph file, which makes the date-ordered history walk
 /// start streaming at once (about 60 to 95 ms to the first commit at 100,000 commits, against
@@ -160,21 +160,6 @@ impl Repository {
     }
 }
 
-/// The one `rev-parse` run that opens a repository. Its answers come one per line, in this
-/// order; `--show-toplevel` is last because it fails when there is no work tree, after the
-/// others have been printed.
-const REV_PARSE_ARGS: &[&str] = &[
-    "rev-parse",
-    "--path-format=absolute",
-    "--git-dir",
-    "--git-common-dir",
-    "--is-bare-repository",
-    "--show-object-format",
-    "--git-path",
-    "objects/info",
-    "--show-toplevel",
-];
-
 /// Opens the repository containing `folder`; `env` is added to the run (tests use it).
 pub(crate) fn open(git: &Git, folder: &Path, env: &[(&str, &str)]) -> Result<Repository> {
     let not_a_repository = || Error::NotARepository {
@@ -183,7 +168,7 @@ pub(crate) fn open(git: &Git, folder: &Path, env: &[(&str, &str)]) -> Result<Rep
     if !folder.is_dir() {
         return Err(not_a_repository());
     }
-    let mut cmd = git.command().current_dir(folder).args(REV_PARSE_ARGS);
+    let mut cmd = OutsideRun::Open { folder }.command(git.program());
     for (key, value) in env {
         cmd = cmd.env(key, value);
     }

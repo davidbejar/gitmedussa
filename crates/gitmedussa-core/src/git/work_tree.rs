@@ -41,7 +41,7 @@
 use std::ffi::OsString;
 
 use crate::error::{Error, Result};
-use crate::git::{GitCommand, Repository};
+use crate::git::{GitCommand, Repository, Run};
 
 /// A `git` subcommand that reads working files, for [`Repository::work_tree_command`]: the only
 /// way the product starts one. See the module documentation of this file for the protection.
@@ -114,20 +114,10 @@ pub(crate) struct ConversionConfig {
     pub(crate) autocrlf: AutoCrlf,
 }
 
-/// The keys [`ConversionConfig::read`] asks for.
-const CONVERSION_KEYS: &str = r"^(filter\..+|core\.autocrlf)$";
-
 impl ConversionConfig {
     /// Reads the filter drivers and `core.autocrlf` from every scope, includes followed.
     pub(crate) fn read(repo: &Repository) -> Result<ConversionConfig> {
-        let cmd = repo.command().args([
-            "config",
-            "-z",
-            "--includes",
-            "--get-regexp",
-            CONVERSION_KEYS,
-        ]);
-        match cmd.run() {
+        match repo.run(Run::ConversionConfig) {
             Ok(out) => Ok(ConversionConfig::parse(&out)),
             // Exit code 1: no key matches.
             Err(Error::GitFailed {

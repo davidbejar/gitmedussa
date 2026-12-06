@@ -7,7 +7,7 @@ use crate::details::{
 };
 use crate::diff::{count_lines, is_binary, DEFAULT_MAX_BYTES, MAX_SIDE_BYTES};
 use crate::error::{Error, Result};
-use crate::git::{ConversionConfig, ObjectKind, ObjectRead, ObjectReader, Repository};
+use crate::git::{Attribute, ConversionConfig, ObjectKind, ObjectRead, ObjectReader, Repository};
 use crate::oid::ObjectId;
 
 use super::attrs::{check_attrs, AttrValue};
@@ -185,13 +185,13 @@ fn staged(reader: &mut ObjectReader, request: &WorkTreeFileRequest) -> DiffOutco
 const COMMAND: &str = "read a working file";
 
 /// The attributes read for a working file, in this order.
-const ATTRIBUTES: [&str; 6] = [
-    "filter",
-    "working-tree-encoding",
-    "text",
-    "crlf",
-    "eol",
-    "ident",
+const ATTRIBUTES: [Attribute; 6] = [
+    Attribute::Filter,
+    Attribute::WorkingTreeEncoding,
+    Attribute::Text,
+    Attribute::Crlf,
+    Attribute::Eol,
+    Attribute::Ident,
 ];
 
 fn on_disk(

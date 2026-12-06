@@ -2,8 +2,8 @@
 //! names and without writing to it.
 //!
 //! - [`read_status`]: staged, unstaged and untracked entries, exact counts, conflicts, and the
-//!   operation in progress, from one `git status` run made by
-//!   [`Repository::work_tree_command`](crate::Repository::work_tree_command).
+//!   operation in progress, from one `git status` run, a typed run of the Git engine that
+//!   switches every filter off.
 //! - [`work_tree_diff`]: the diff of one file of that status (staged, unstaged or untracked), in
 //!   the same model as a commit's file diff ([`DiffOutcome`](crate::DiffOutcome)). Git does not
 //!   print it: gitMedussa reads the index blob through the [`ObjectReader`](crate::ObjectReader)

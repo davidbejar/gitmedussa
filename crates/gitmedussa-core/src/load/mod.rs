@@ -10,13 +10,13 @@
 //! 1. `git --version` is checked and the repository is opened (one `git rev-parse`); then
 //!    `Opened` is sent. Nothing else runs on the folder before both have passed: an unchecked
 //!    `git` never runs there, and a folder Git refuses is never read.
-//! 2. `git log` is started through [`Repository::diff_command`], so it reads the repository that
+//! 2. `git log` is started as a typed run of the Git engine, so it reads the repository that
 //!    was opened and no other, whatever that repository's config says, and so it can never start
 //!    an external diff or textconv program (the history prints no patches, but `log` is one of the
 //!    subcommands that only the safe builder may start).
 //! 3. On a second thread, in parallel with the log, `git for-each-ref` lists the refs (and, only
 //!    when HEAD is on no branch, `git rev-parse --verify --quiet HEAD` finds the detached head),
-//!    also through [`Repository::command`]. The result is sent as `RefsKnown` when it is ready.
+//!    also typed runs. The result is sent as `RefsKnown` when it is ready.
 //! 4. The history is read from the `git log` stream and sent in batches: the first as soon as it
 //!    is parsed, the rest every few thousand commits.
 //! 5. `Finished { total }` goes out after the refs have been sent.
@@ -56,13 +56,13 @@ use std::time::{Duration, Instant};
 use control::{Control, Sink};
 use fields::FieldReader;
 pub(crate) use record::RawCommit;
-use record::{RecordError, RecordReader, LOG_FORMAT};
-use refs::{parse_for_each_ref, parse_head, FOR_EACH_REF_ARGS};
+use record::{RecordError, RecordReader};
+use refs::{parse_for_each_ref, parse_head};
 
 use crate::commit::RowIndex;
 use crate::error::Error;
 use crate::event::{LoadEvent, RepositoryInfo};
-use crate::git::{find_git, DiffSubcommand, Git, GitCommand, GitStream, Repository};
+use crate::git::{find_git, Git, GitStream, Repository, Run};
 use crate::refs::GitRef;
 use crate::store::{CommitBatch, CommitBatchBuilder};
 
@@ -193,7 +193,7 @@ fn load(job: &Job) -> Result<Option<RowIndex>, Error> {
         return Ok(None);
     }
     // The log first, so its start is not behind the refs thread's.
-    let log = log_command(&repo, true).stream()?;
+    let log = repo.stream(Run::History { with_head: true })?;
     std::thread::scope(|scope| {
         let refs = match std::thread::Builder::new()
             .name("gitmedussa-refs".into())
@@ -223,21 +223,6 @@ fn load(job: &Job) -> Result<Option<RowIndex>, Error> {
     })
 }
 
-/// The arguments of `git log` (see the module documentation).
-fn log_command(repo: &Repository, with_head: bool) -> GitCommand {
-    let mut cmd = repo
-        .diff_command(DiffSubcommand::Log)
-        .env("GIT_FLUSH", "0")
-        .args(["--date-order", "--date=raw", "-z", LOG_FORMAT])
-        .args(["--branches", "--remotes", "--tags"]);
-    if with_head {
-        cmd = cmd.arg("HEAD");
-    }
-    // The `--` says everything before it is a revision: a file called `HEAD` in the folder
-    // cannot make Git ask which one is meant.
-    cmd.arg("--")
-}
-
 /// Reads the log from `first` (a run with `HEAD`), and once more without `HEAD` if Git refused an
 /// unborn one.
 fn read_history(job: &Job, repo: &Repository, first: GitStream) -> Result<Option<RowIndex>, Error> {
@@ -247,7 +232,7 @@ fn read_history(job: &Job, repo: &Repository, first: GitStream) -> Result<Option
     loop {
         let stream = match next.take() {
             Some(stream) => stream,
-            None => log_command(repo, with_head).stream()?,
+            None => repo.stream(Run::History { with_head })?,
         };
         match read_log(job, stream, &mut progress) {
             LogEnd::Done => {
@@ -375,9 +360,9 @@ enum RunEnd {
     Failed(Error),
 }
 
-/// Runs `cmd` to the end and returns its output, stoppable from outside.
-fn run_to_end(job: &Job, cmd: GitCommand) -> Result<Vec<u8>, RunEnd> {
-    let mut stream = cmd.stream().map_err(RunEnd::Failed)?;
+/// Runs `run` to the end and returns its output, stoppable from outside.
+fn run_to_end(job: &Job, repo: &Repository, run: Run<'_>) -> Result<Vec<u8>, RunEnd> {
+    let mut stream = repo.stream(run).map_err(RunEnd::Failed)?;
     let run = job.control.register(stream.canceller());
     let mut out = Vec::new();
     let read = io::Read::read_to_end(&mut stream, &mut out);
@@ -398,8 +383,7 @@ fn list_refs(job: &Job, repo: &Repository) -> Result<(), Error> {
         job.control.halt();
         Err(error)
     };
-    let cmd = repo.command().args(FOR_EACH_REF_ARGS);
-    let output = match run_to_end(job, cmd) {
+    let output = match run_to_end(job, repo, Run::Refs) {
         Ok(output) => output,
         Err(RunEnd::Halted) => return Ok(()),
         Err(RunEnd::Failed(e)) => return fail(e),
@@ -410,10 +394,7 @@ fn list_refs(job: &Job, repo: &Repository) -> Result<(), Error> {
     };
     let mut refs: Vec<GitRef> = parsed.refs;
     if !parsed.head_on_branch {
-        let cmd = repo
-            .command()
-            .args(["rev-parse", "--verify", "--quiet", "HEAD"]);
-        match run_to_end(job, cmd) {
+        match run_to_end(job, repo, Run::Head) {
             Ok(output) => match parse_head(&output) {
                 Ok(head) => refs.extend(head),
                 Err(e) => return fail(e),

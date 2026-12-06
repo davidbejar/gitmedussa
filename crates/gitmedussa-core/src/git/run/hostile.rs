@@ -266,7 +266,11 @@ fn repository(armed: &Armed) -> Repository {
 }
 
 /// Runs `what`, then checks that no trap fired and nothing below the test folder changed.
-fn check<T>(armed: &Armed, label: &str, what: impl FnOnce() -> crate::Result<T>) -> T {
+fn observe<T>(
+    armed: &Armed,
+    label: &str,
+    what: impl FnOnce() -> crate::Result<T>,
+) -> crate::Result<T> {
     let before = tree(&armed.base);
     let result = what();
     let fired = armed.fired();
@@ -279,6 +283,12 @@ fn check<T>(armed: &Armed, label: &str, what: impl FnOnce() -> crate::Result<T>)
         .chain(before.keys().filter(|p| !after.contains_key(*p)).cloned())
         .collect();
     assert!(changed.is_empty(), "{label} changed {changed:?}");
+    result
+}
+
+/// [`observe`], and the run succeeds.
+fn check<T>(armed: &Armed, label: &str, what: impl FnOnce() -> crate::Result<T>) -> T {
+    let result = observe(armed, label, what);
     assert!(
         result.is_ok(),
         "{label} failed: {:?}",
@@ -377,7 +387,7 @@ fn no_typed_run_starts_a_program_or_writes_whatever_the_data() {
     let signed = ObjectId::from_hex(&signed).unwrap();
     for output in [TreeDiffOutput::Raw, TreeDiffOutput::Numstat] {
         for (commit, first_parent) in [(merge, Some(main)), (signed, None), (main, Some(merge))] {
-            for rename_limit in [0, 1000, u32::MAX] {
+            for rename_limit in [0, 1000, i32::MAX as u32] {
                 check(&armed, "changed files", || {
                     repo.run(Run::ChangedFiles {
                         commit,
@@ -389,6 +399,19 @@ fn no_typed_run_starts_a_program_or_writes_whatever_the_data() {
             }
         }
     }
+    // Git takes the limit as an `int`: a larger one fails the run, and starts nothing either.
+    let too_large = observe(&armed, "changed files", || {
+        repo.run(Run::ChangedFiles {
+            commit: merge,
+            first_parent: Some(main),
+            output: TreeDiffOutput::Raw,
+            rename_limit: u32::MAX,
+        })
+    });
+    assert!(
+        matches!(too_large, Err(crate::Error::GitFailed { .. })),
+        "{too_large:?}"
+    );
     let stashes = check(&armed, "stashes", || repo.run(Run::Stashes));
     assert!(
         String::from_utf8_lossy(&stashes).contains("%G? %H %(signature) %x00 --output=x evil"),

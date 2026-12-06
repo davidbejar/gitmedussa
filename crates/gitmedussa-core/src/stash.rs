@@ -4,7 +4,7 @@
 use crate::changes::{changed_files, ChangedFiles};
 use crate::details::{diff_blobs, DiffOutcome, FileRequest};
 use crate::error::{Error, Result};
-use crate::git::{DiffSubcommand, ObjectReader, Repository};
+use crate::git::{ObjectReader, Repository, Run};
 use crate::oid::ObjectId;
 
 /// One stash.
@@ -58,22 +58,9 @@ pub struct StashFiles {
 /// written to that reflog): it is left out, and the others keep their number. So does an entry
 /// whose commit is missing, which Git skips: each number is read from `%gd`.
 pub fn list_stashes(repo: &Repository) -> Result<Vec<Stash>> {
-    let out = repo
-        .diff_command(DiffSubcommand::Log)
-        .args(LIST_ARGS)
-        .run()?;
+    let out = repo.run(Run::Stashes)?;
     parse_list(&out)
 }
-
-/// The `git log` options after the builder's own.
-const LIST_ARGS: &[&str] = &[
-    "-g",
-    "-z",
-    "--ignore-missing",
-    "--format=%H%x00%P%x00%ct%x00%gd%x00%gs",
-    "refs/stash",
-    "--",
-];
 
 /// The words for errors of the listing.
 const COMMAND: &str = "git log -g refs/stash";

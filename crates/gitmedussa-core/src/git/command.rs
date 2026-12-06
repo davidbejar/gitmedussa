@@ -400,11 +400,13 @@ impl GitCommand {
     }
 
     /// The folder the run starts in, if set.
+    #[cfg(test)]
     pub(crate) fn cwd(&self) -> Option<&Path> {
         self.cwd.as_deref()
     }
 
     /// Whether the run's stdin is a pipe.
+    #[cfg(test)]
     pub(crate) fn has_piped_stdin(&self) -> bool {
         self.piped_stdin
     }
@@ -635,14 +637,11 @@ impl GitCommand {
             }
         }
         cmd.env_remove("LANGUAGE");
-        cmd.envs(ENV.iter().copied());
-        cmd.envs(self.env.iter().map(|(k, v)| (k, v)));
-        cmd.envs(self.safe_env.iter().map(|(k, v)| (k, v)));
+        cmd.envs(self.engine_env());
         if let Some(dir) = &self.cwd {
             cmd.current_dir(dir);
         }
-        cmd.args(GLOBAL_ARGS)
-            .args(&self.args)
+        cmd.args(self.argv())
             .stdin(if self.piped_stdin {
                 Stdio::piped()
             } else {

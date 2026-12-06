@@ -26,8 +26,9 @@
 //! process and a second rename detection (cheap: rename detection reads blobs only for inexact
 //! matches, which the counts run needs to do anyway).
 //!
-//! Both go through [`Repository::diff_command`], so the repository's config and attributes can
-//! never start an external diff or textconv program. Only typed [`ObjectId`]s are passed, never a
+//! Both are typed runs of the Git engine (`--no-ext-diff --no-textconv --submodule=short` right
+//! after `diff-tree`), so the repository's config and attributes can never start an external
+//! diff or textconv program. Only typed [`ObjectId`]s are passed, never a
 //! revision string. Two explicit ids give the plain two-tree diff: **a merge commit is compared
 //! with its first parent only**, never as a combined diff. `--no-relative` and
 //! `--ignore-submodules=none` keep `diff.relative` and `diff.ignoreSubmodules` (or a
@@ -96,11 +97,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use crate::error::{Error, Result};
-use crate::git::{DiffSubcommand, GitCancel, GitCommand, GitStream, Repository};
+use crate::git::{GitCancel, GitStream, Repository, Run, TreeDiffOutput};
 use crate::oid::ObjectId;
 
-/// Rename detection: minimum similarity, percent. Git's own default.
-const RENAME_SCORE: &str = "-M50%";
 /// The rename limit; see the module documentation.
 const RENAME_LIMIT: u32 = 1000;
 /// Size of one read from `git`.
@@ -429,9 +428,14 @@ impl ChangedFilesRun {
         first_parent: Option<ObjectId>,
         rename_limit: u32,
     ) -> Result<ChangedFilesRun> {
-        let list = command(repo, commit, first_parent, "--raw", rename_limit).stream()?;
+        let list = repo.stream(run(commit, first_parent, TreeDiffOutput::Raw, rename_limit))?;
         // If this one cannot start, dropping `list` kills the first.
-        let counts = command(repo, commit, first_parent, "--numstat", rename_limit).stream()?;
+        let counts = repo.stream(run(
+            commit,
+            first_parent,
+            TreeDiffOutput::Numstat,
+            rename_limit,
+        ))?;
         let cancelled = Arc::new(AtomicBool::new(false));
         let cancel = ChangesCancel {
             cancelled: Arc::clone(&cancelled),
@@ -572,27 +576,19 @@ pub fn changed_files(
     ChangedFilesRun::start(repo, commit, first_parent)?.collect()
 }
 
-fn command(
-    repo: &Repository,
+/// The typed run of one of the two groups.
+fn run(
     commit: ObjectId,
     first_parent: Option<ObjectId>,
-    group: &str,
+    output: TreeDiffOutput,
     rename_limit: u32,
-) -> GitCommand {
-    let mut cmd = repo.diff_command(DiffSubcommand::DiffTree).args([
-        "--no-relative",
-        "--ignore-submodules=none",
-        "-z",
-        "-r",
-        group,
-        RENAME_SCORE,
-    ]);
-    cmd = cmd.arg(format!("-l{rename_limit}"));
-    match first_parent {
-        Some(parent) => cmd = cmd.arg(parent.to_hex().as_str()),
-        None => cmd = cmd.args(["--root", "--no-commit-id"]),
+) -> Run<'static> {
+    Run::ChangedFiles {
+        commit,
+        first_parent,
+        output,
+        rename_limit,
     }
-    cmd.arg(commit.to_hex().as_str()).arg("--")
 }
 
 // ---- the parsers ---------------------------------------------------------------------------

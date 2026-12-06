@@ -53,7 +53,9 @@ pub use object_reader::{
 };
 pub(crate) use ref_name::RefName;
 pub use repo::{CommitGraph, Repository};
-pub(crate) use run::{Attribute, OutsideRun, Run, Stdin, TreeDiffOutput};
+pub(crate) use run::{Attribute, OutsideRun, Run, TreeDiffOutput};
+#[cfg(test)]
+pub(crate) use run::{LOG_FORMAT, REFS_FORMAT};
 pub use stream::{GitCancel, GitStream};
 pub use work_tree::WorkTreeSubcommand;
 pub(crate) use work_tree::{AutoCrlf, ConversionConfig};
@@ -91,7 +93,7 @@ impl Git {
     /// - it is older than [`MINIMUM_GIT_VERSION`]: [`Error::GitTooOld`].
     pub fn at(program: impl Into<PathBuf>) -> Result<Git> {
         let program = program.into();
-        let output = match GitCommand::new(&program).arg("--version").run() {
+        let output = match OutsideRun::Version.command(&program).run() {
             Ok(output) => output,
             Err(Error::GitFailed { stderr, .. }) if is_apple_stub_without_tools(&stderr) => {
                 return Err(Error::GitNotFound)

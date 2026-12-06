@@ -1,7 +1,7 @@
 //! The names of the configured remotes.
 
 use crate::error::Result;
-use crate::git::Repository;
+use crate::git::{Repository, Run};
 
 /// Lists the configured remotes (`git remote`), so that a remote-tracking branch such as
 /// `my/fork/feature/x` can be split into the remote `my/fork` and the branch `feature/x`.
@@ -9,7 +9,7 @@ use crate::git::Repository;
 /// One cheap run through the safe builder; it reads configuration only and starts nothing the
 /// repository names. Call it on a background thread, beside the ref listing.
 pub fn list_remotes(repo: &Repository) -> Result<Vec<String>> {
-    let output = repo.command().arg("remote").run()?;
+    let output = repo.run(Run::Remotes)?;
     Ok(parse_remote_names(&output))
 }
 

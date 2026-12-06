@@ -3,10 +3,10 @@
 use std::io::Read;
 
 use crate::error::{Error, Result};
-use crate::git::{Repository, WorkTreeSubcommand};
+use crate::git::{ConversionConfig, Repository, Run};
 
 use super::disk::join;
-use super::status::{path_arg, UntrackedEntry};
+use super::status::UntrackedEntry;
 
 /// The files of one untracked folder, at most the limit asked for, and how many there are in
 /// all. Made by [`untracked_files`].
@@ -70,13 +70,11 @@ pub fn untracked_files(
             ),
         });
     }
-    let mut pathspec = folder.to_vec();
-    pathspec.push(b'/');
-    let mut stream = repo
-        .work_tree_command(WorkTreeSubcommand::LsFiles)?
-        .args(["--others", "--exclude-standard", "-z", "--"])
-        .arg(path_arg(&pathspec)?)
-        .stream()?;
+    let config = ConversionConfig::read(repo)?;
+    let mut stream = repo.stream(Run::Untracked {
+        config: &config,
+        folder,
+    })?;
     let label = stream.label().to_string();
     let mut listing = UntrackedFolder::default();
     let mut field = Vec::new();

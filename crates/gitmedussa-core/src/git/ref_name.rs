@@ -36,8 +36,23 @@ impl fmt::Display for RefName {
 /// `--allow-onelevel` and without `--refspec-pattern`, plus one of gitMedussa's own: the name
 /// does not start with `-`.
 fn is_valid(name: &str) -> bool {
-    let _ = name;
-    true
+    let forbidden = |b: u8| {
+        b < 0x20
+            || matches!(
+                b,
+                0x7f | b' ' | b'~' | b'^' | b':' | b'?' | b'*' | b'[' | b'\\'
+            )
+    };
+    !name.starts_with('-')
+        && name != "@"
+        && name.contains('/')
+        && !name.ends_with('.')
+        && !name.contains("..")
+        && !name.contains("@{")
+        && !name.bytes().any(forbidden)
+        && name
+            .split('/')
+            .all(|part| !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock"))
 }
 
 #[cfg(test)]
