@@ -115,7 +115,7 @@ const WIDE_CELLS: [&str; 6] = [
     "graph-header-sha",
 ];
 /// The least each wide column keeps, in the order of [`WIDE_CELLS`].
-const WIDE_MINS: [f32; 6] = [40., 72., 160., 72., 56., 56.];
+const WIDE_MINS: [f32; 6] = [40., 72., 160., 72., 56., 58.];
 
 const C_LABELS_GRAPH: Divider = Divider {
     strip: "graph-divider-labels-graph",
@@ -422,7 +422,7 @@ fn a_narrowed_sha_column_is_still_one_line(cx: &mut TestAppContext) {
     let (_view, cx) = open_graph(cx, WIDE);
     let at = grab_point(cx, DATE_SHA.strip, Grab::Body);
     drag_to(cx, at, at.x + px(500.));
-    assert_eq!(w(bounds(cx, "graph-row-3-sha")), 56.);
+    assert_eq!(w(bounds(cx, "graph-row-3-sha")), 58.);
     let line = one_line(cx);
     let sha = bounds(cx, "graph-row-3-sha");
     assert!(sha.size.height <= line, "{sha:?} against a line of {line:?}");
