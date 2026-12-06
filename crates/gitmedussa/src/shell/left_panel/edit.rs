@@ -4,6 +4,10 @@
 
 use std::ops::Range;
 
+/// The most characters the line holds. A ref name is far shorter, and a huge paste would be
+/// shaped as one line and copied in every frame.
+pub const MAX_CHARS: usize = 256;
+
 /// A single line of text with a cursor and an optional selection, plus the range an input
 /// method has marked (composition text), if any.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -467,5 +471,43 @@ mod tests {
         e.replace_utf16(None, "か");
         assert_eq!(e.marked(), None);
         assert_eq!(e.text(), "abか");
+    }
+
+    #[test]
+    fn a_paste_is_cut_at_the_limit_on_a_character_boundary() {
+        let mut e = LineEdit::new();
+        // Four bytes per character, so a cut by bytes would land inside one.
+        assert!(e.insert(&"🚀".repeat(MAX_CHARS + 50)));
+        assert_eq!(e.text().chars().count(), MAX_CHARS);
+        assert_eq!(e.cursor(), e.text().len());
+        assert!(e.text().chars().all(|c| c == '🚀'));
+    }
+
+    #[test]
+    fn the_limit_counts_what_stays_and_a_full_line_takes_nothing_more() {
+        let mut e = with(&"a".repeat(MAX_CHARS - 2));
+        e.home();
+        assert!(e.insert("xyz"));
+        assert_eq!(e.text().chars().count(), MAX_CHARS);
+        assert!(e.text().starts_with("xy"));
+        assert!(!e.text().contains('z'));
+        assert!(!e.insert("more"));
+        assert_eq!(e.text().chars().count(), MAX_CHARS);
+    }
+
+    #[test]
+    fn replacing_a_selection_in_a_full_line_has_room_for_what_it_replaces() {
+        let mut e = with(&"a".repeat(MAX_CHARS));
+        e.select_all();
+        assert!(e.insert(&"b".repeat(MAX_CHARS + 10)));
+        assert_eq!(e.text(), "b".repeat(MAX_CHARS));
+    }
+
+    #[test]
+    fn composition_text_is_cut_at_the_limit_too() {
+        let mut e = with(&"a".repeat(MAX_CHARS - 1));
+        e.replace_and_mark_utf16(None, "かなか", None);
+        assert_eq!(e.text().chars().count(), MAX_CHARS);
+        assert_eq!(e.marked(), Some(MAX_CHARS - 1..MAX_CHARS + 2));
     }
 }

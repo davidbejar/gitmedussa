@@ -660,3 +660,15 @@ fn the_filter_matches_accented_letters_cjk_and_an_emoji_and_edits_them_whole(
     assert_eq!(text(cx), "lau");
     assert_eq!(local(&rig, cx), ["🚀launch"]);
 }
+
+#[gpui::test]
+fn a_huge_paste_into_the_filter_is_cut_to_256_characters(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    focus_filter(cx);
+    cx.write_to_clipboard(ClipboardItem::new_string("é".repeat(100_000)));
+    cx.simulate_keystrokes("secondary-v");
+    let text = rig.view.read_with(cx, |v, _| v.filter_text().to_string());
+    assert_eq!(text.chars().count(), 256);
+    let input: Entity<FilterInput> = rig.view.read_with(cx, |v, _| v.input());
+    assert_eq!(input.read_with(cx, |i, _| i.text().chars().count()), 256);
+}
