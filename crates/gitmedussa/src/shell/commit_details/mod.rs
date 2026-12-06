@@ -69,6 +69,12 @@ pub struct FileSelected {
     pub generation: Generation,
 }
 
+/// The changed-file list of the commit shown has arrived (or failed): emitted once for each commit
+/// shown, when the list leaves the loading state. The line counts that follow do not emit it. The
+/// owner uses it to open the same file of the next commit while a diff is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FilesArrived;
+
 /// The user pressed the mouse in the panel, on anything. A click on a part that cannot take the
 /// keyboard still takes it from the graph, so the owner gives it back: the arrow keys go on from
 /// the selected commit.
@@ -93,6 +99,7 @@ pub struct CommitDetailsPanel {
 impl EventEmitter<ParentSelected> for CommitDetailsPanel {}
 impl EventEmitter<FileSelected> for CommitDetailsPanel {}
 impl EventEmitter<PanelPressed> for CommitDetailsPanel {}
+impl EventEmitter<FilesArrived> for CommitDetailsPanel {}
 
 impl CommitDetailsPanel {
     /// A panel with nothing selected. Cheap: it is made when the window is.
@@ -129,6 +136,7 @@ impl CommitDetailsPanel {
     /// Takes in a reply of the worker; replies of other generations are dropped.
     pub fn apply(&mut self, event: DetailsEvent, cx: &mut Context<Self>) {
         if let Some(shown) = &mut self.shown {
+            let was_loading = matches!(shown.files, Files::Loading);
             if shown.apply(event) {
                 self.committer_text = shown.distinct_committer().map(|c| {
                     format!(
@@ -139,7 +147,11 @@ impl CommitDetailsPanel {
                     .into()
                 });
                 self.derived = Some(Derived::new(shown));
+                let arrived = was_loading && !matches!(shown.files, Files::Loading);
                 cx.notify();
+                if arrived {
+                    cx.emit(FilesArrived);
+                }
             }
         }
     }

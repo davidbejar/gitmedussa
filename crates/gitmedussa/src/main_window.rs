@@ -1,7 +1,7 @@
 //! The main window.
 
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
-use crate::graph::{GraphView, RepositoryScope};
+use crate::graph::{GraphView, RepositoryScope, NARROW_W};
 use crate::shell::commit_details::CommitDetailsPanel;
 use crate::shell::panels::Edge;
 use crate::shell::{
@@ -132,8 +132,8 @@ pub struct MainView {
     /// The user closed the hint: it stays hidden until another repository is opened.
     hint_dismissed: bool,
     centre: Option<AnyView>,
-    /// The diff view shown in the centre in place of the graph, with the subscription that closes
-    /// it. Cleared with the centre view whenever the repository changes.
+    /// The diff view shown in the centre beside the one-column graph, with the subscription that
+    /// closes it. Cleared with the centre view whenever the repository changes.
     diff: Option<(Entity<DiffView>, Subscription)>,
     /// The diff view choices of the window (layout, word diff, ignore whitespace, whole file):
     /// owned here, not by the repository, so they outlive every diff view and every repository.
@@ -219,6 +219,15 @@ impl MainView {
         self.diff = None;
         self.branch = SharedString::new_static(NO_BRANCH);
         self.rebuild_status();
+    }
+
+    /// Draws the graph as the one-column graph while a diff is shown beside it, and as the full
+    /// graph otherwise. Call after every change of `diff`.
+    fn sync_narrow(&self, cx: &mut Context<Self>) {
+        let narrow = self.diff.is_some();
+        if let Some(graph) = &self.graph {
+            graph.update(cx, |graph, cx| graph.set_narrow(narrow, cx));
+        }
     }
 
     fn rebuild_status(&mut self) {
@@ -338,6 +347,7 @@ impl MainView {
     pub fn open_repository(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.close_scope(cx);
         self.enter_repository(path.clone());
+        self.sync_narrow(cx);
         cx.emit(OpenRequested(path));
         cx.notify();
     }
@@ -435,6 +445,7 @@ impl MainView {
         self.hint_dismissed = false;
         self.centre = None;
         self.diff = None;
+        self.sync_narrow(cx);
         self.rebuild_status();
         cx.notify();
     }
@@ -453,7 +464,7 @@ impl MainView {
         self.diff_choices.clone()
     }
 
-    /// Shows `view` in the centre in place of the graph and gives it the keyboard. The diff goes
+    /// Shows `view` in the centre beside the one-column graph and gives it the keyboard. The diff goes
     /// away again when it asks to be closed, when [`MainView::clear_diff`] is called, and when
     /// the repository changes. An error and the welcome screen are drawn over it.
     pub fn set_diff(
@@ -470,6 +481,7 @@ impl MainView {
             });
         window.focus(&view.focus_handle(cx), cx);
         self.diff = Some((view, subscription));
+        self.sync_narrow(cx);
         cx.notify();
     }
 
@@ -481,6 +493,7 @@ impl MainView {
         if let Some(scope) = &mut self.scope {
             scope.diff_closed(cx);
         }
+        self.sync_narrow(cx);
         match &self.graph {
             Some(graph) => window.focus(&graph.focus_handle(cx), cx),
             None => window.focus(&self.focus, cx),
@@ -604,7 +617,22 @@ impl Render for MainView {
             welcome::welcome(cx.listener(|this, _, _window, cx| this.choose_folder(cx)))
                 .into_any_element()
         } else if let Some((diff, _)) = &self.diff {
-            diff.clone().into_any_element()
+            match &self.centre {
+                // The one-column graph beside the diff: a fixed strip, the diff takes the rest.
+                Some(graph) => div()
+                    .flex()
+                    .size_full()
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(NARROW_W))
+                            .h_full()
+                            .child(graph.clone()),
+                    )
+                    .child(div().flex_1().min_w_0().h_full().child(diff.clone()))
+                    .into_any_element(),
+                None => diff.clone().into_any_element(),
+            }
         } else if let Some(view) = &self.centre {
             view.clone().into_any_element()
         } else {

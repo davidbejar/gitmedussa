@@ -17,6 +17,7 @@ mod wiring;
 
 pub use session::{LoadStatus, Session};
 pub use summary::{CommitSummary, ParentLink};
+pub(crate) use view::NARROW_W;
 pub use view::{bind_keys, GraphEvent, GraphView, PaintedRows, Selection, SelectionChanged};
 pub(crate) use wiring::RepositoryScope;
 pub use wiring::{

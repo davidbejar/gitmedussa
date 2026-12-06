@@ -531,7 +531,9 @@ fn a_reply_after_the_diff_closed_changes_nothing_and_the_file_opens_again(cx: &m
 }
 
 #[gpui::test]
-fn selecting_another_commit_closes_the_diff(cx: &mut TestAppContext) {
+fn selecting_another_commit_keeps_the_diff_until_its_list_arrives_and_closes_it_without_the_file(
+    cx: &mut TestAppContext,
+) {
     let (rig, cx) = open(cx);
     select_commit(&rig, cx);
     click(cx, "details-row-0");
@@ -541,6 +543,28 @@ fn selecting_another_commit_closes_the_diff(cx: &mut TestAppContext) {
         rig.panel
             .read_with(cx, |p, _| p.shown().map(|s| s.summary.id)),
         Some(oid(4))
+    );
+    assert!(rig.has_diff(cx), "the diff waits for the new commit's list");
+    assert_eq!(body_kind(&rig, cx), "loading");
+    // The reply of the old commit's file is not shown under the new selection.
+    rig.file_reply(cx, generation, FileReply::Diff(text("a\n", "b\n")));
+    assert_eq!(body_kind(&rig, cx), "loading");
+    // The new commit does not change the file: the diff closes as it did before.
+    let new_generation = rig
+        .panel
+        .read_with(cx, |p, _| p.shown().unwrap().generation);
+    let raw = format!(
+        ":000000 100644 {} {} A\0other.rs\0",
+        "0".repeat(40),
+        "3".repeat(40)
+    );
+    let listing = gitmedussa_core::FileListing::new(
+        gitmedussa_core::changed_files_from_output(raw.as_bytes(), None).unwrap(),
+    );
+    rig.details_reply(
+        cx,
+        new_generation,
+        gitmedussa_core::DetailsReply::Files(listing),
     );
     assert_closed_to_the_graph(&rig, cx, 1);
     rig.file_reply(cx, generation, FileReply::Diff(text("a\n", "b\n")));

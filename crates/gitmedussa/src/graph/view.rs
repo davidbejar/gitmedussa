@@ -26,14 +26,18 @@ use std::rc::Rc;
 use std::task::Poll;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-actions!(graph_view, [SelectPrevious, SelectNext]);
+mod narrow;
+pub(crate) use narrow::NARROW_W;
 
-/// Binds the keys of the graph view: up and down move the selection. Call once at start-up (and
-/// in tests).
+actions!(graph_view, [SelectPrevious, SelectNext, CloseOpenDiff]);
+
+/// Binds the keys of the graph view: up and down move the selection, and Escape asks to close
+/// the diff beside the one-column graph. Call once at start-up (and in tests).
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("up", SelectPrevious, Some(KEY_CONTEXT)),
         KeyBinding::new("down", SelectNext, Some(KEY_CONTEXT)),
+        KeyBinding::new("escape", CloseOpenDiff, Some(KEY_CONTEXT)),
     ]);
 }
 
@@ -52,6 +56,12 @@ pub struct GraphEvent;
 pub struct SelectionChanged(pub Option<Selection>);
 
 impl EventEmitter<SelectionChanged> for GraphView {}
+
+/// Emitted when the user presses Escape in the one-column graph: the diff beside it should close.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiffCloseRequested;
+
+impl EventEmitter<DiffCloseRequested> for GraphView {}
 
 /// The rows of lane geometry the last frame was painted from: one reused buffer, refilled for
 /// the visible range every frame.
@@ -103,6 +113,9 @@ pub struct GraphView {
     /// A reused buffer for the one-row layout window of a summary.
     summary_window: RowWindow,
     first_rows_hooks: Vec<Hook>,
+    /// Whether the view is drawn as the one-column graph beside an open diff (see
+    /// [`narrow`]); set by the window.
+    narrow: bool,
 }
 
 impl EventEmitter<GraphEvent> for GraphView {}
@@ -131,6 +144,7 @@ impl GraphView {
             selected: None,
             summary_window: RowWindow::new(),
             first_rows_hooks: Vec::new(),
+            narrow: false,
         }
     }
 
@@ -595,6 +609,16 @@ pub(crate) fn unix_now() -> i64 {
 
 impl Render for GraphView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.narrow {
+            self.render_narrow(cx).into_any_element()
+        } else {
+            self.render_full(window, cx).into_any_element()
+        }
+    }
+}
+
+impl GraphView {
+    fn render_full(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.plan(window);
         let plan = self.budget;
         let measured = Rc::clone(&self.measured_width);

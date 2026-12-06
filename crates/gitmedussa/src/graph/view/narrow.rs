@@ -1,0 +1,329 @@
+//! The one-column graph beside an open diff: the commit graph squeezed to a strip of nodes, as the
+//! mockup draws it (`docs/design/mockup/Diff.dc.html`, the `tiny` list).
+//!
+//! It is the same [`GraphView`] drawn another way, so it shares everything the full graph has:
+//! the session and its rows, the scroll handle, the selection, the text cache and the keyboard
+//! focus. Only the elements differ. There is one line down the middle of the strip and a node on
+//! it for every row; the lane of the row only picks the colour of the node. No lane geometry is
+//! drawn. A row is as high as a row of the full graph, so one scroll position serves both.
+
+use super::{
+    initials_disc, selected_background, CloseOpenDiff, DiffCloseRequested, GraphView, Selection,
+    KEY_CONTEXT,
+};
+use crate::graph::geometry::{Item, ROW_H};
+use crate::graph::rowtext::RowText;
+use crate::theme;
+use gitmedussa_core::{CommitRows, GraphLayout, RefKind, RowIndex};
+use gpui::{div, prelude::*, px, uniform_list, AnyElement, Context, Hsla, MouseButton, Window};
+use std::ops::Range;
+use std::rc::Rc;
+
+/// The width of the strip, border included (the mockup's 44 px).
+pub const NARROW_W: f32 = 44.;
+/// The x of the line down the strip, row-local (the mockup's `left: 21px`).
+const LINE_X: f32 = 21.;
+/// The y where the upper line ends and the lower one starts: the middle of the row.
+const MID: f32 = ROW_H / 2.;
+/// The lane colour of the dashed line and ring of the work-tree row (the mockup's head colour).
+const HEAD_LANE: u8 = 2;
+/// The size of a commit node, a merge dot, a stash square and the work-tree node.
+const COMMIT_D: f32 = 22.;
+const MERGE_D: f32 = 10.;
+const STASH_D: f32 = 12.;
+const WIP_D: f32 = 18.;
+/// The ring of the background colour around a node, on each side.
+const HALO: f32 = 2.;
+
+/// What a narrow row draws, taken from the row model.
+#[derive(Clone, Copy)]
+enum Kind {
+    Wip,
+    Commit,
+    Merge,
+    Stash,
+}
+
+impl GraphView {
+    /// Whether the view is drawn as the one-column graph.
+    pub fn is_narrow(&self) -> bool {
+        self.narrow
+    }
+
+    /// Draws the view as the one-column graph (a diff is open beside it) or as the full graph
+    /// again. Changes nothing else: the scroll position, the selection and the rows stay.
+    pub fn set_narrow(&mut self, narrow: bool, cx: &mut Context<Self>) {
+        if self.narrow != narrow {
+            self.narrow = narrow;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn render_narrow(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let len = self.list_map().len(self.row_count());
+        let list = uniform_list(
+            "graph-narrow-rows",
+            len,
+            cx.processor(move |this, range: Range<usize>, _window, cx| {
+                this.narrow_rows(range, super::unix_now(), cx)
+            }),
+        )
+        .track_scroll(&self.scroll)
+        .size_full();
+        div()
+            .debug_selector(|| "graph-narrow".into())
+            .size_full()
+            .flex()
+            .flex_col()
+            .pt(px(4.))
+            .bg(theme::centre())
+            .border_r_1()
+            .border_color(theme::border())
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(Self::select_next))
+            .on_action(cx.listener(Self::select_previous))
+            .on_action(cx.listener(
+                |this: &mut Self, _: &CloseOpenDiff, _window: &mut Window, cx| {
+                    if this.narrow {
+                        cx.emit(DiffCloseRequested);
+                    } else {
+                        cx.propagate();
+                    }
+                },
+            ))
+            .child(div().flex_1().min_h_0().child(list))
+    }
+
+    /// The rows of the strip for `range` (list indices). Fills the shared lane buffer for the
+    /// commit rows in `range`, as the full graph does, so that "is this row on screen" stays true.
+    fn narrow_rows(
+        &mut self,
+        range: Range<usize>,
+        now: i64,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let map = self.list_map();
+        let Some(session) = self.session.as_mut() else {
+            return Vec::new();
+        };
+        {
+            let rows = map.commit_rows(range.clone(), session.store().row_count());
+            let mut painted = self.painted.borrow_mut();
+            painted.first = rows.start;
+            session.layout().fill_window(rows, &mut painted.window);
+        }
+        let store = session.store();
+        let hoverable = !self.scrollbar.dragging();
+        let mut elements = Vec::with_capacity(range.len());
+        for index in range {
+            let element = match map.item(index) {
+                Item::Wip => {
+                    let selected = self.selected == Some(Selection::Wip);
+                    let strip = Strip {
+                        up: false,
+                        up_dashed: false,
+                        down_dashed: true,
+                    };
+                    let row = strip_row(
+                        div()
+                            .debug_selector(|| "narrow-wip-row".into())
+                            .when(selected, |r| r.bg(selected_background())),
+                        strip,
+                        selected,
+                        hoverable,
+                    )
+                    .child(node(
+                        Kind::Wip,
+                        theme::lane_color(HEAD_LANE).into(),
+                        None,
+                        "narrow-wip-node".into(),
+                        None,
+                    ));
+                    row.id("narrow-wip")
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, window, cx| {
+                                this.select(Selection::Wip, window, cx)
+                            }),
+                        )
+                        .into_any_element()
+                }
+                Item::Commit(row) => match store.commit(row) {
+                    Some(commit) => {
+                        let text = self.texts.get(row, &commit, store.labels(row), now);
+                        let lane = {
+                            let painted = self.painted.borrow();
+                            row.checked_sub(painted.first)
+                                .and_then(|i| painted.window.get(i as usize))
+                                .map(|r| (r.node_color, r.is_merge))
+                        };
+                        let (color, merge) = lane.unwrap_or((0, false));
+                        let stash = text.labels.iter().any(|l| l.kind == RefKind::Stash);
+                        let kind = if stash {
+                            Kind::Stash
+                        } else if merge {
+                            Kind::Merge
+                        } else {
+                            Kind::Commit
+                        };
+                        let strip = Strip {
+                            up: index > 0,
+                            up_dashed: index == 1 && map.has_wip,
+                            down_dashed: false,
+                        };
+                        let selected = self.selected == Some(Selection::Commit(row));
+                        let lane_color: Hsla = theme::lane_color(color).into();
+                        let element = strip_row(
+                            div().debug_selector(move || format!("narrow-row-{row}")),
+                            strip,
+                            selected,
+                            hoverable,
+                        )
+                        .when(selected, |r| {
+                            r.child(
+                                div()
+                                    .debug_selector(move || format!("narrow-row-{row}-selected"))
+                                    .absolute()
+                                    .size_full()
+                                    .bg(selected_background()),
+                            )
+                        })
+                        .child(node(
+                            kind,
+                            lane_color,
+                            Some(&text),
+                            format!("narrow-row-{row}-node"),
+                            Some(row),
+                        ));
+                        element
+                            .id(("narrow-row", row as usize))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, window, cx| {
+                                    this.select(Selection::Commit(row), window, cx)
+                                }),
+                            )
+                            .into_any_element()
+                    }
+                    None => div().h(px(ROW_H)).into_any_element(),
+                },
+            };
+            elements.push(element);
+        }
+        elements
+    }
+}
+
+/// Which parts of the line a row has.
+#[derive(Clone, Copy)]
+struct Strip {
+    /// Whether there is a line above the node (not on the first row).
+    up: bool,
+    /// Whether that line is dashed: it leads to the work-tree row.
+    up_dashed: bool,
+    /// Whether the line below the node is dashed: the work-tree row.
+    down_dashed: bool,
+}
+
+/// A row of the strip: its height, the selection wash and the line above and below the node.
+fn strip_row(base: gpui::Div, strip: Strip, selected: bool, hoverable: bool) -> gpui::Div {
+    let line = |top: f32, dashed: bool, color: Hsla| {
+        let line = div()
+            .absolute()
+            .left(px(LINE_X))
+            .top(px(top))
+            .h(px(MID))
+            .w(px(2.));
+        if dashed {
+            line.border_l_2().border_dashed().border_color(color)
+        } else {
+            line.bg(color)
+        }
+    };
+    let grey: Hsla = theme::input_border().into();
+    let head: Hsla = theme::lane_color(HEAD_LANE).into();
+    base.relative()
+        .flex_none()
+        .w_full()
+        .h(px(ROW_H))
+        .when(!selected && hoverable, |r| {
+            r.hover(|style| style.bg(Hsla::from(theme::text()).opacity(0.04)))
+        })
+        .when(strip.up, |r| {
+            r.child(line(
+                0.,
+                strip.up_dashed,
+                if strip.up_dashed { head } else { grey },
+            ))
+        })
+        .child(line(
+            MID,
+            strip.down_dashed,
+            if strip.down_dashed { head } else { grey },
+        ))
+}
+
+/// The node of a row, centred on the line. `row` is `None` for the work-tree row.
+fn node(
+    kind: Kind,
+    color: Hsla,
+    text: Option<&Rc<RowText>>,
+    selector: String,
+    row: Option<RowIndex>,
+) -> gpui::Div {
+    let d = match kind {
+        Kind::Wip => WIP_D,
+        Kind::Commit => COMMIT_D,
+        Kind::Merge => MERGE_D,
+        Kind::Stash => STASH_D,
+    };
+    let halo = d + 2. * HALO;
+    let inner_selector =
+        |what: &'static str| move || format!("narrow-row-{}-{what}", row.unwrap_or(0));
+    let ring = div()
+        .size(px(d))
+        .flex()
+        .flex_none()
+        .border_2()
+        .border_color(color);
+    let inner = match kind {
+        Kind::Wip => ring
+            .rounded_full()
+            .border_dashed()
+            .bg(theme::centre())
+            .into_any_element(),
+        Kind::Merge => ring
+            .debug_selector(inner_selector("merge"))
+            .rounded_full()
+            .bg(color)
+            .into_any_element(),
+        Kind::Stash => ring
+            .debug_selector(inner_selector("stash"))
+            .rounded(px(3.))
+            .border_dashed()
+            .bg(theme::centre())
+            .into_any_element(),
+        Kind::Commit => {
+            let disc = text.map(|t| initials_disc(&t.initials, t.avatar, d - 7., 8.));
+            ring.debug_selector(inner_selector("avatar"))
+                .p(px(1.5))
+                .rounded_full()
+                .bg(theme::centre())
+                .children(disc)
+                .into_any_element()
+        }
+    };
+    div()
+        .debug_selector(move || selector.clone())
+        .absolute()
+        .left(px(LINE_X + 1. - halo / 2.))
+        .top(px(MID - halo / 2.))
+        .size(px(halo))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(theme::centre())
+        .child(inner)
+}

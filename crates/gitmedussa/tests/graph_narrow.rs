@@ -1,0 +1,488 @@
+//! The one-column graph beside an open diff (docs/design/mockup/Diff.dc.html, the `tiny` list):
+//! where it sits, what a row shows, that it shares the scroll position and the selection with the
+//! full graph, what a click does to the open diff, and the keys. The worker is a hand that
+//! records what is asked (see `diff_wiring_common`).
+
+mod diff_wiring_common;
+
+use diff_wiring_common::*;
+use gitmedussa::{DiffBody, Selection};
+use gitmedussa_core::{
+    changed_files_from_output, DetailsReply, FileListing, FileReply, GitRef, LoadEvent, RefKind,
+};
+use gpui::{TestAppContext, VisualTestContext};
+
+/// The width of the column, the mockup's 44 px.
+const NARROW_W: f32 = 44.;
+
+fn row(n: u32) -> &'static str {
+    leak(format!("narrow-row-{n}"))
+}
+
+fn present(cx: &mut VisualTestContext, selector: &'static str) -> bool {
+    cx.debug_bounds(selector).is_some()
+}
+
+fn body_kind(rig: &Rig, cx: &mut VisualTestContext) -> &'static str {
+    let view = rig.diff(cx).expect("a diff is shown");
+    view.read_with(cx, |v, _| match v.document().map(|d| &d.body) {
+        Some(DiffBody::Loading) => "loading",
+        Some(DiffBody::Text(_)) => "text",
+        _ => "other",
+    })
+}
+
+/// Commit 3 selected, its file `src/lib.rs` open with a text diff.
+fn open_diff(rig: &Rig, cx: &mut VisualTestContext) {
+    select_commit(rig, cx);
+    click(cx, "details-row-0");
+    rig.answer(cx, text("a\nb\n", "a\nB\n"));
+}
+
+/// The listing of a commit that changes only `src/new.rs`.
+fn only_new() -> FileListing {
+    let raw = format!(
+        ":000000 100644 {} {} A\0src/new.rs\0",
+        "0".repeat(40),
+        "3".repeat(40)
+    );
+    FileListing::new(changed_files_from_output(raw.as_bytes(), None).unwrap())
+}
+
+fn shown_commit(rig: &Rig, cx: &mut VisualTestContext) -> Option<gitmedussa_core::ObjectId> {
+    rig.panel
+        .read_with(cx, |p, _| p.shown().map(|s| s.summary.id))
+}
+
+fn last_details_generation(rig: &Rig) -> u64 {
+    rig.log()
+        .commits
+        .borrow()
+        .last()
+        .expect("a commit request")
+        .0
+}
+
+// ---- where it sits and what it shows -----------------------------------------------------------
+
+#[gpui::test]
+fn an_open_diff_has_the_one_column_graph_on_its_left_inside_the_centre_slot(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    let slot = cx.debug_bounds("centre-slot").unwrap();
+    let narrow = cx
+        .debug_bounds("graph-narrow")
+        .expect("the column is drawn");
+    let diff = cx.debug_bounds("diff-view").expect("the diff is drawn");
+    assert!(!present(cx, "graph-view"), "the full graph is not drawn");
+    assert_eq!(f32::from(narrow.size.width), NARROW_W);
+    assert_eq!(narrow.origin, slot.origin);
+    assert_eq!(narrow.size.height, slot.size.height);
+    assert_eq!(diff.origin.x, narrow.right());
+    assert_eq!(diff.right(), slot.right(), "the diff takes the rest");
+    assert_eq!(diff.size.height, slot.size.height);
+}
+
+#[gpui::test]
+fn the_column_has_no_header_no_dividers_and_none_of_the_full_graphs_cells(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    assert!(present(cx, row(3)));
+    for selector in [
+        "graph-header",
+        "graph-row-3",
+        "graph-row-3-message",
+        "graph-row-3-author",
+        "graph-row-3-graph",
+    ] {
+        assert!(
+            !present(cx, selector),
+            "{selector} belongs to the full graph"
+        );
+    }
+}
+
+#[gpui::test]
+fn only_the_visible_rows_are_drawn(cx: &mut TestAppContext) {
+    let (rig, cx) = open_with_many(cx);
+    open_diff(&rig, cx);
+    let drawn_rows = (0..2000).filter(|&n| present(cx, row(n))).count();
+    assert!(drawn_rows > 5, "rows are drawn: {drawn_rows}");
+    assert!(drawn_rows < 60, "the list is virtual: {drawn_rows}");
+}
+
+fn open_with_many(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
+    open_with(cx, chain(2000, 2000))
+}
+
+#[gpui::test]
+fn the_work_tree_row_is_the_first_row_and_commits_have_nodes(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    let wip = cx.debug_bounds("narrow-wip-row").expect("the wip row");
+    let first = cx.debug_bounds(row(0)).expect("the first commit");
+    assert!(wip.bottom() <= first.top() + gpui::px(0.5));
+    assert!(present(cx, "narrow-row-0-node"));
+    assert!(
+        present(cx, "narrow-row-0-avatar"),
+        "a commit shows its author"
+    );
+    assert!(!present(cx, "narrow-row-0-merge"));
+}
+
+#[gpui::test]
+fn a_merge_is_a_small_filled_dot_without_an_avatar(cx: &mut TestAppContext) {
+    // Commit 0 merges 1 and 2; both continue to 3.
+    let events = history_from(&[&[1, 2], &[3], &[3], &[]], true);
+    let (rig, cx) = open_with(cx, events);
+    open_diff(&rig, cx);
+    assert!(present(cx, "narrow-row-0-merge"));
+    assert!(!present(cx, "narrow-row-0-avatar"));
+    assert!(present(cx, "narrow-row-1-avatar"));
+    assert!(!present(cx, "narrow-row-1-merge"));
+}
+
+#[gpui::test]
+fn a_stash_is_a_small_dashed_square(cx: &mut TestAppContext) {
+    let mut events = history_from(&[&[1], &[2], &[3], &[4], &[]], true);
+    events.push(LoadEvent::RefsKnown(vec![GitRef {
+        kind: RefKind::Stash,
+        name: "stash@{0}".into(),
+        target: oid(1),
+        is_checked_out: false,
+    }]));
+    let (rig, cx) = open_with(cx, events);
+    open_diff(&rig, cx);
+    assert!(present(cx, "narrow-row-1-stash"));
+    assert!(!present(cx, "narrow-row-0-stash"));
+    assert!(!present(cx, "narrow-row-1-avatar"));
+}
+
+// ---- shared scroll position and selection ------------------------------------------------------
+
+#[gpui::test]
+fn the_column_and_the_full_graph_share_one_scroll_position(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    // Six rows down (the work-tree row is the first one of the list), in the column.
+    rig.graph.update(cx, |g, cx| g.scroll_by(204., cx));
+    cx.run_until_parked();
+    assert!(present(cx, row(5)), "the column scrolled");
+    assert!(!present(cx, row(4)));
+    click(cx, "diff-close");
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.scroll_top()), 204.);
+    assert!(
+        present(cx, "graph-row-5"),
+        "the full graph starts where the column was"
+    );
+    assert!(!present(cx, "graph-row-4"));
+    // Scrolled in the full graph, then the diff opens again: the column starts there.
+    rig.graph.update(cx, |g, cx| g.scroll_by(340., cx));
+    cx.run_until_parked();
+    click(cx, "details-row-0");
+    assert!(rig.has_diff(cx));
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.scroll_top()), 544.);
+    assert!(present(cx, row(15)));
+    assert!(!present(cx, row(14)));
+}
+
+#[gpui::test]
+fn the_selected_commit_is_marked_in_the_column(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    assert!(present(cx, "narrow-row-3-selected"));
+    assert!(!present(cx, "narrow-row-4-selected"));
+    click(cx, row(4));
+    assert!(present(cx, "narrow-row-4-selected"));
+    assert!(!present(cx, "narrow-row-3-selected"));
+}
+
+#[gpui::test]
+fn closing_the_diff_gives_the_full_graph_its_width_and_the_selection(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    click(cx, row(5));
+    click(cx, "diff-close");
+    assert!(!present(cx, "graph-narrow"));
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selection()),
+        Some(Selection::Commit(5))
+    );
+    let slot = cx.debug_bounds("centre-slot").unwrap();
+    let graph = cx.debug_bounds("graph-view").expect("the full graph");
+    assert_eq!(
+        graph.size.width, slot.size.width,
+        "laid out at the slot width"
+    );
+    assert!(
+        rig.graph.read_with(cx, |g, _| g.column_budget().graph) > 0.,
+        "a budget from the real width"
+    );
+}
+
+// ---- clicking in the column --------------------------------------------------------------------
+
+#[gpui::test]
+fn a_click_selects_the_commit_and_shows_it_in_the_details(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    click(cx, row(5));
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selection()),
+        Some(Selection::Commit(5))
+    );
+    assert_eq!(shown_commit(&rig, cx), Some(oid(5)));
+}
+
+#[gpui::test]
+fn a_click_keeps_the_diff_open_loading_the_same_path_and_the_old_text_is_gone(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    let view = rig.diff(cx).unwrap().entity_id();
+    click(cx, row(5));
+    assert!(rig.has_diff(cx), "the diff stays");
+    assert!(present(cx, "graph-narrow"));
+    assert_eq!(rig.diff(cx).unwrap().entity_id(), view);
+    assert_eq!(body_kind(&rig, cx), "loading", "not the old commit's text");
+    assert_eq!(
+        rig.log().file_count(),
+        1,
+        "nothing is asked before the list"
+    );
+    assert_eq!(rig.log().releases.get(), 0);
+}
+
+#[gpui::test]
+fn when_the_new_commit_changes_the_file_its_diff_opens_in_the_same_view(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    let view = rig.diff(cx).unwrap().entity_id();
+    click(cx, row(5));
+    let generation = last_details_generation(&rig);
+    rig.details_reply(cx, generation, DetailsReply::Files(files(false)));
+    assert_eq!(rig.diff(cx).unwrap().entity_id(), view);
+    assert_eq!(rig.log().file_count(), 2);
+    let (_, request) = rig.log().last_file();
+    assert_eq!(request.commit, oid(5));
+    assert_eq!(request.path.as_ref(), b"src/lib.rs");
+    assert_eq!(rig.selected_file(cx), Some(0), "marked in the panel");
+    assert_eq!(body_kind(&rig, cx), "loading");
+    rig.answer(cx, text("x\n", "y\n"));
+    assert_eq!(body_kind(&rig, cx), "text");
+}
+
+#[gpui::test]
+fn the_file_found_at_another_index_is_the_one_opened(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-1");
+    rig.answer(cx, text("a\n", "b\n"));
+    click(cx, row(5));
+    let generation = last_details_generation(&rig);
+    rig.details_reply(cx, generation, DetailsReply::Files(files(false)));
+    let (_, request) = rig.log().last_file();
+    assert_eq!(request.path.as_ref(), b"src/new.rs");
+    assert_eq!(rig.selected_file(cx), Some(1));
+}
+
+#[gpui::test]
+fn when_the_new_commit_does_not_change_the_file_the_diff_closes_as_before(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    click(cx, row(5));
+    let generation = last_details_generation(&rig);
+    rig.details_reply(cx, generation, DetailsReply::Files(only_new()));
+    assert!(!rig.has_diff(cx));
+    assert_eq!(rig.log().releases.get(), 1, "the worker let go of the file");
+    assert_eq!(rig.selected_file(cx), None);
+    assert!(present(cx, "graph-row-5"), "the full graph is back");
+    assert!(!present(cx, "graph-narrow"));
+    assert_eq!(rig.log().file_count(), 1);
+}
+
+#[gpui::test]
+fn a_list_that_fails_closes_the_diff(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    click(cx, row(5));
+    let generation = last_details_generation(&rig);
+    rig.details_reply(
+        cx,
+        generation,
+        DetailsReply::FilesFailed(gitmedussa_core::Error::malformed_output(
+            "git diff-tree",
+            "broken",
+        )),
+    );
+    assert!(!rig.has_diff(cx));
+    assert!(present(cx, "graph-view"));
+}
+
+#[gpui::test]
+fn a_late_reply_for_the_old_commits_file_is_not_shown_under_the_new_selection(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    let (old_generation, _) = rig.log().last_file();
+    click(cx, row(5));
+    rig.file_reply(cx, old_generation, FileReply::Diff(text("a\n", "b\n")));
+    assert_eq!(body_kind(&rig, cx), "loading");
+}
+
+#[gpui::test]
+fn the_counts_that_follow_the_list_do_not_open_the_file_again(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    click(cx, row(5));
+    let generation = last_details_generation(&rig);
+    rig.details_reply(cx, generation, DetailsReply::Files(files(false)));
+    assert_eq!(rig.log().file_count(), 2);
+    rig.details_reply(cx, generation, DetailsReply::FilesFinal(files(true)));
+    assert_eq!(rig.log().file_count(), 2, "asked once");
+}
+
+#[gpui::test]
+fn a_second_click_before_the_list_arrives_replaces_the_first(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    click(cx, row(5));
+    let first = last_details_generation(&rig);
+    click(cx, row(6));
+    let second = last_details_generation(&rig);
+    rig.details_reply(cx, first, DetailsReply::Files(files(false)));
+    assert_eq!(rig.log().file_count(), 1, "the first list is stale");
+    rig.details_reply(cx, second, DetailsReply::Files(files(false)));
+    assert_eq!(rig.log().file_count(), 2);
+    assert_eq!(rig.log().last_file().1.commit, oid(6));
+}
+
+#[gpui::test]
+fn going_back_to_the_first_commit_before_the_list_arrives_still_opens_its_file(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    click(cx, row(5));
+    click(cx, row(3));
+    let generation = last_details_generation(&rig);
+    rig.details_reply(cx, generation, DetailsReply::Files(files(false)));
+    assert_eq!(rig.log().file_count(), 2, "the file is asked for again");
+    rig.answer(cx, text("x\n", "y\n"));
+    assert_eq!(body_kind(&rig, cx), "text");
+}
+
+#[gpui::test]
+fn a_control_of_the_diff_asks_nothing_while_it_waits_for_the_list(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    click(cx, row(5));
+    if present(cx, "diff-ignore-whitespace") {
+        click(cx, "diff-ignore-whitespace");
+    }
+    assert_eq!(
+        rig.log().file_count(),
+        1,
+        "nothing of the old commit is asked"
+    );
+    let generation = last_details_generation(&rig);
+    rig.details_reply(cx, generation, DetailsReply::Files(files(false)));
+    let (_, request) = rig.log().last_file();
+    assert_eq!(request.commit, oid(5));
+}
+
+#[gpui::test]
+fn the_work_tree_row_closes_the_diff(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    click(cx, "narrow-wip-row");
+    assert!(!rig.has_diff(cx));
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selection()),
+        Some(Selection::Wip)
+    );
+    assert!(present(cx, "wip-row"), "the full graph is back");
+}
+
+// ---- keys --------------------------------------------------------------------------------------
+
+#[gpui::test]
+fn after_a_click_the_arrow_keys_walk_the_commits_and_the_diff_follows(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    click(cx, row(5));
+    cx.simulate_keystrokes("down");
+    assert_eq!(shown_commit(&rig, cx), Some(oid(6)));
+    cx.simulate_keystrokes("up up");
+    assert_eq!(shown_commit(&rig, cx), Some(oid(4)));
+    assert!(rig.has_diff(cx), "the diff stays while the user walks");
+}
+
+#[gpui::test]
+fn escape_still_closes_the_diff_after_a_click_in_the_column(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    click(cx, row(5));
+    cx.simulate_keystrokes("escape");
+    assert!(!rig.has_diff(cx));
+    assert!(present(cx, "graph-view"));
+    assert_eq!(rig.log().releases.get(), 1);
+}
+
+#[gpui::test]
+fn escape_while_the_list_is_pending_drops_the_wish_to_open_the_file(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    click(cx, row(5));
+    let generation = last_details_generation(&rig);
+    cx.simulate_keystrokes("escape");
+    rig.details_reply(cx, generation, DetailsReply::Files(files(false)));
+    assert!(!rig.has_diff(cx));
+    assert_eq!(rig.log().file_count(), 1, "nothing was asked");
+}
+
+#[gpui::test]
+fn escape_in_the_full_graph_does_nothing(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-3");
+    cx.simulate_keystrokes("escape");
+    assert!(present(cx, "graph-view"));
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selection()),
+        Some(Selection::Commit(3))
+    );
+}
+
+// ---- the window --------------------------------------------------------------------------------
+
+#[gpui::test]
+fn another_repository_gets_the_full_graph_again(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    rig.main.update(cx, |m, cx| {
+        m.open_repository(std::path::PathBuf::from("projects").join("other"), cx)
+    });
+    cx.run_until_parked();
+    assert!(!rig.has_diff(cx));
+    assert!(!present(cx, "graph-narrow"));
+    assert!(!rig.graph.read_with(cx, |g, _| g.is_narrow()));
+}
+
+#[gpui::test]
+fn closing_the_repository_and_opening_one_again_gets_the_full_graph(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    open_diff(&rig, cx);
+    rig.main.update(cx, |m, cx| m.close_repository(cx));
+    cx.run_until_parked();
+    rig.main.update(cx, |m, cx| {
+        m.open_repository(std::path::PathBuf::from("projects").join("again"), cx)
+    });
+    cx.run_until_parked();
+    assert!(!present(cx, "graph-narrow"));
+    assert!(!rig.graph.read_with(cx, |g, _| g.is_narrow()));
+}
