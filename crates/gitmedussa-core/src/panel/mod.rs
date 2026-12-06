@@ -26,6 +26,8 @@ mod collate;
 mod filter;
 mod fold;
 mod model;
+mod remotes;
+mod tracking;
 mod version;
 
 pub use collate::cmp_names;
@@ -34,4 +36,6 @@ pub use fold::{FoldKey, FoldState};
 pub use model::{
     Folder, Node, NodeKind, PanelCounts, PanelEntry, PanelModel, RemoteGroup, Section, Tree,
 };
+pub use remotes::list_remotes;
+pub use tracking::{AheadBehind, Tracking, TrackingMode, TrackingPolicy, UpstreamState};
 pub use version::tag_order;
