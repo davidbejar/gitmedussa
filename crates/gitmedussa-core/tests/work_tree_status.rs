@@ -457,6 +457,24 @@ fn a_separate_git_dir_is_read_from_its_work_tree() {
 }
 
 #[test]
+fn a_gitfile_over_4_kib_is_not_read() {
+    // Git reads a gitfile whole and trims the trailing blank space; gitMedussa reads at most
+    // 4 KiB of it, so a padded one leaves the work tree unread (it fails closed).
+    let dir = TempDir::new("status-gitfile-large");
+    let root = dir.path().join("work");
+    let git_dir = dir.path().join("store.git");
+    std::fs::create_dir_all(&root).unwrap();
+    let git_dir_text = git_dir.to_string_lossy().replace('\\', "/");
+    git(&root, ["init", "-q", "--separate-git-dir", &git_dir_text]);
+    let mut content = format!("gitdir: {git_dir_text}\n").into_bytes();
+    content.resize(5000, b'\n');
+    std::fs::write(root.join(".git"), &content).unwrap();
+    let repo = repository(&root);
+    assert!(repo.work_tree().is_some(), "Git opens it");
+    assert!(read_status(&repo).unwrap().is_none());
+}
+
+#[test]
 fn a_linked_worktree_reads_its_own_state() {
     let dir = TempDir::new("status-linked");
     let root = conflicted(&dir);

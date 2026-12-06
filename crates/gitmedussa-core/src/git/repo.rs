@@ -294,6 +294,11 @@ fn claims(top: &Path, git_dir: &Path) -> bool {
 }
 
 /// The path of a `gitdir: <path>` file (`read_gitfile_gently` in Git's `setup.c`).
+///
+/// Only a regular file reaches this (see [`claims`]); Git itself refuses to open a repository
+/// whose `.git` is a named pipe ("not a regular file"). The open without blocking and the type
+/// check after it guard only against a swap between that check and the open, which only a
+/// race reaches, so no test covers it.
 fn gitfile_target(path: &Path) -> Option<PathBuf> {
     use crate::work_tree::disk::{open_regular, read_bounded, Bounded};
     let file = open_regular(path).ok()?;
