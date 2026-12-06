@@ -184,6 +184,12 @@ const PATCH_SUBCOMMANDS: &[&str] = &[
 /// [`WorkTreeSubcommand`](crate::WorkTreeSubcommand).
 pub(crate) const WORK_TREE_SUBCOMMANDS: &[&str] = &["status", "ls-files"];
 
+/// Subcommands that can start a program the repository names and that gitMedussa never needs:
+/// `hash-object` runs the clean filter of the files it hashes; `grep` runs textconv with
+/// `--textconv` and a pager program with `-O`. Refused whatever their options. `cat-file` is
+/// allowed (the object reader uses `--batch`) without `--filters` or `--textconv`.
+const PROGRAM_SUBCOMMANDS: &[&str] = &["hash-object", "grep"];
+
 /// Git's global options that take their value as the next argument (the others take it attached
 /// with `=`, or none). Checked against `handle_options` in Git's `git.c`: `-c`, `-C`,
 /// `--git-dir`, `--work-tree`, `--namespace`, `--config-env`, `--attr-source` and
@@ -358,6 +364,9 @@ impl GitCommand {
         if WORK_TREE_SUBCOMMANDS.contains(&name.as_ref()) {
             return self.check_work_tree_safety(at, &name);
         }
+        if PROGRAM_SUBCOMMANDS.contains(&name.as_ref()) || name == "cat-file" {
+            return self.check_program_safety(at, &name);
+        }
         if !PATCH_SUBCOMMANDS.contains(&name.as_ref()) {
             return Ok(());
         }
@@ -391,6 +400,33 @@ impl GitCommand {
                 "the variable `{}` would undo the safe options of `diff_command`",
                 key.to_string_lossy()
             )));
+        }
+        Ok(())
+    }
+
+    /// Refuses `hash-object` and `grep`, and `cat-file` with an option that runs filters or
+    /// textconv on the blobs it prints. See [`PROGRAM_SUBCOMMANDS`].
+    fn check_program_safety(&self, at: usize, name: &str) -> Result<()> {
+        let refuse = |detail: String| Error::GitIo {
+            command: self.label(),
+            detail,
+        };
+        if name != "cat-file" {
+            return Err(refuse(format!(
+                "gitMedussa never runs `{name}`, which can start a filter, textconv or pager \
+                 program named by the repository"
+            )));
+        }
+        for arg in self.args[at + 1..].iter().map(|a| a.to_string_lossy()) {
+            if arg == "--" {
+                break;
+            }
+            if runs_cat_file_programs(&arg) {
+                return Err(refuse(format!(
+                    "the option `{arg}` would start a filter or textconv program named by the \
+                     repository"
+                )));
+            }
         }
         Ok(())
     }
@@ -516,6 +552,14 @@ fn undoes_safe_diff_options(arg: &str) -> bool {
         || "--textconv".starts_with(name)
         || "--submodule".starts_with(name)
         || name.starts_with("--submodule")
+}
+
+/// A `cat-file` option that runs a filter or textconv program on the blob it prints:
+/// `--filters` or `--textconv`, or an abbreviation Git would accept (`--fi` and `--te` are
+/// already unique among `cat-file` options).
+fn runs_cat_file_programs(arg: &str) -> bool {
+    let name = arg.split('=').next().unwrap_or(arg);
+    name.len() >= 4 && ("--filters".starts_with(name) || "--textconv".starts_with(name))
 }
 
 /// An option, as written by a caller, that would let a working-tree run look inside submodules
