@@ -267,7 +267,8 @@ fn a_symbolic_link_is_a_working_file_and_is_not_followed() {
     }
     // A change of our own after them: once it arrived, theirs would have too.
     std::fs::write(root.join("after.txt"), "a\n").unwrap();
-    w.until_quiet(Changes::WORK_FILES);
+    let (seen, _) = w.until_quiet(Changes::WORK_FILES);
+    assert!(!seen.contains(Changes::RESCAN), "{seen:?}");
     let delta = w.watcher.events_heard() - heard;
     assert!(delta < 20, "{delta} events: the link was followed");
 
@@ -319,8 +320,12 @@ fn a_linked_worktree_sees_its_own_files_and_not_the_main_index() {
     git(&root, ["add", "main-only.txt"]);
     // Then a change of its own working files.
     std::fs::write(linked.join("a.txt"), "linked edit\n").unwrap();
+    // A rescan would end the wait and hide an index change: it must be absent too.
     let (seen, _) = w.until_quiet(Changes::WORK_FILES);
-    assert!(!seen.contains(Changes::INDEX), "{seen:?}");
+    assert!(
+        !seen.intersects(Changes::INDEX | Changes::RESCAN),
+        "{seen:?}"
+    );
     // A commit in the linked worktree: its own index and its branch.
     git(&linked, ["commit", "-q", "-am", "linked"]);
     let (seen, _) = w.until_quiet(Changes::REFS | Changes::INDEX);
@@ -348,8 +353,12 @@ fn the_products_own_status_read_writes_nothing_the_watcher_reports() {
     // A change of our own after the status run: the first signals up to it must not hold the
     // index.
     std::fs::write(root.join("probe.txt"), "p\n").unwrap();
+    // A rescan would end the wait and hide an index change: it must be absent too.
     let (seen, _) = w.until_quiet(Changes::WORK_FILES);
-    assert!(!seen.contains(Changes::INDEX), "{seen:?}");
+    assert!(
+        !seen.intersects(Changes::INDEX | Changes::RESCAN),
+        "{seen:?}"
+    );
 
     plain_status(&root);
     let (seen, _) = w.until_quiet(Changes::INDEX);

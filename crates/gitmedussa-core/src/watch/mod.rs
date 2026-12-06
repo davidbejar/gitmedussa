@@ -333,7 +333,8 @@ impl Watcher {
     }
 
     /// Sends signals again, and returns every class that changed while paused (including what
-    /// was pending when [`Watcher::pause`] was called). Empty: nothing changed meanwhile.
+    /// was pending when [`Watcher::pause`] was called). Empty: nothing changed meanwhile. With
+    /// [`Changes::RESCAN`], anything may have changed, whatever other classes it holds.
     pub fn resume(&self) -> Changes {
         self.hub.resume()
     }
