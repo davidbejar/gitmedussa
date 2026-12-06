@@ -124,8 +124,9 @@ pub enum WorkTreeDiff {
 /// - **Staged**: the two blobs through `reader`, exactly as a commit's file diff.
 /// - **Unstaged and untracked**: the old side (the index blob, or "ours" for a conflict) through
 ///   `reader`, the new side read from disk by gitMedussa: a regular file within the limits, never
-///   through a symlink, never a named pipe; a symlink's target; nothing for a deleted file. The
-///   file's bytes are converted as Git converts them on the way into the index (line endings,
+///   through a symlink, never a named pipe; a symlink's target; nothing for a deletion (a
+///   request whose new mode is 0). A request that expects a file finds none:
+///   [`WorkTreeDiff::NotOnDisk`]. The file's bytes are converted as Git converts them on the way into the index (line endings,
 ///   `ident`; see `eol.rs`), so the diff is the one `git diff` shows. A file that uses a filter
 ///   driver with a clean or process program is [`WorkTreeDiff::UsesFilter`], one with a
 ///   `working-tree-encoding` other than UTF-8 is [`WorkTreeDiff::UsesEncoding`]: nothing is
@@ -246,7 +247,17 @@ fn on_disk(
             Err(e) => return Err(e),
         },
     };
-    let disk = look(top, &request.path).map_err(|e| Error::git_io(COMMAND, &e))?;
+    // A deletion has no new side, whatever is on disk now. Any other request needs a file or a
+    // symlink there.
+    let expects_file = request.new_mode != 0;
+    let disk = if expects_file {
+        look(top, &request.path).map_err(|e| Error::git_io(COMMAND, &e))?
+    } else {
+        OnDisk::Absent
+    };
+    if expects_file && matches!(disk, OnDisk::Absent | OnDisk::Folder | OnDisk::Other) {
+        return Ok(WorkTreeDiff::NotOnDisk);
+    }
     let new_size = match &disk {
         OnDisk::File(_, meta) => Some(meta.len()),
         OnDisk::Symlink(_, meta) => Some(meta.len()),
@@ -288,7 +299,8 @@ fn on_disk(
                     forcible: !request.force,
                 }))
             }
-            None => None,
+            // Gone, or no longer a regular file, between the look and the open.
+            None => return Ok(WorkTreeDiff::NotOnDisk),
         },
         OnDisk::Symlink(path, _) => {
             Some(link_target(&path).map_err(|e| Error::git_io(COMMAND, &e))?)
