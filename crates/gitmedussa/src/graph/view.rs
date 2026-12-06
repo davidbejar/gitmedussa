@@ -284,18 +284,25 @@ impl GraphView {
     /// The refs of the open repository as the loader reported them (the left panel reads its
     /// input here). Empty until they are known, and when no repository is shown.
     pub fn refs(&self) -> &[gitmedussa_core::GitRef] {
-        &[]
+        self.session.as_ref().map_or(&[], |s| s.refs())
     }
 
     /// How many times refs were set in the current load; 0 before the first. Starts again at 0
     /// with each load.
     pub fn refs_version(&self) -> u32 {
-        0
+        self.session.as_ref().map_or(0, |s| s.refs_version())
     }
 
     /// The id of the selected commit, if a commit (not the work-tree row) is selected.
     pub fn selected_commit_id(&self) -> Option<gitmedussa_core::ObjectId> {
-        None
+        let Some(Selection::Commit(row)) = self.selected else {
+            return None;
+        };
+        self.session
+            .as_ref()?
+            .store()
+            .commit(row)
+            .map(|commit| commit.id)
     }
 
     /// Selects the commit `id` as a click on its row would: scrolls it into view, shows its
@@ -303,11 +310,19 @@ impl GraphView {
     /// commit is not among the loaded rows (yet).
     pub fn select_commit_id(
         &mut self,
-        _id: &gitmedussa_core::ObjectId,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
+        id: &gitmedussa_core::ObjectId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> bool {
-        false
+        let Some(row) = self
+            .session
+            .as_ref()
+            .and_then(|session| session.store().row_of_commit(id))
+        else {
+            return false;
+        };
+        self.select_commit_row(row, window, cx);
+        true
     }
 
     /// What the details panel shows at once about the commit at `row`; `None` when `row` is not
