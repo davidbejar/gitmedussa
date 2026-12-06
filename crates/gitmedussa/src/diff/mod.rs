@@ -25,6 +25,8 @@ pub use model::{
     BinaryDiff, BinarySide, ChangeStatus, DiffBody, DiffDocument, DiffHeader, DiffSource, Md5State,
     Side, SubmoduleDiff, TextDiff, TooLargeDiff, UnchangedReason,
 };
-pub use outcome::{document_for, header_for, md5_not_queued, md5_state};
+pub use outcome::{
+    document_for, header_for, md5_not_queued, md5_state, status_of, work_tree_document,
+};
 pub use rows::{Layout, HEADER_H, HUNK_GAP, LINE_H};
 pub use view::{bind_diff_keys, DiffEvent, DiffView};

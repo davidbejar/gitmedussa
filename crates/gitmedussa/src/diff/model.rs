@@ -354,6 +354,10 @@ pub enum DiffBody {
     Error(SharedString),
     /// The file's contents are not in the repository (a shallow or partial clone): said quietly.
     Missing,
+    /// There is no diff to show for a reason that is not an error, said quietly: a working file
+    /// that needs a program the repository names (a filter or a custom encoding), for example.
+    /// The text says why.
+    Unavailable(SharedString),
 }
 
 /// The diff of one file, in the state it is in. The pipeline builds one and sets it on the view.

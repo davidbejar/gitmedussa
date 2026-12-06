@@ -3,7 +3,7 @@
 use std::io::Read;
 
 use crate::error::{Error, Result};
-use crate::git::{ConversionConfig, Repository, WorkTreeSubcommand};
+use crate::git::{Attribute, ConversionConfig, Repository, Run};
 use crate::oid::ObjectId;
 
 use super::attrs::check_attrs;
@@ -265,7 +265,7 @@ pub struct UntrackedEntry<'a> {
 /// git config -z --includes --get-regexp ^(filter\..+|core\.autocrlf)$
 /// git --literal-pathspecs status --ignore-submodules=dirty --porcelain=v2 -z --branch
 ///     --no-ahead-behind --untracked-files=normal --ignored=no --find-renames
-///     (with every filter driver switched off, see Repository::work_tree_command)
+///     (with every filter driver switched off, see the typed run `Run::Status`)
 /// ```
 ///
 /// When the config defines a filter that converts files on the way in, and a file is listed as
@@ -285,10 +285,7 @@ pub fn read_status(repo: &Repository) -> Result<Option<WorkTreeStatus>> {
         return Ok(None);
     };
     let config = ConversionConfig::read(repo)?;
-    let mut stream = repo
-        .work_tree_command_with(WorkTreeSubcommand::Status, &config)?
-        .args(STATUS_ARGS)
-        .stream()?;
+    let mut stream = repo.stream(Run::Status { config: &config })?;
     let label = stream.label().to_string();
     let mut parser = StatusParser::default();
     let mut block = vec![0u8; READ_BLOCK];
@@ -307,17 +304,6 @@ pub fn read_status(repo: &Repository) -> Result<Option<WorkTreeStatus>> {
     Ok(Some(status))
 }
 
-/// The status options after the builder's own.
-const STATUS_ARGS: &[&str] = &[
-    "--porcelain=v2",
-    "-z",
-    "--branch",
-    "--no-ahead-behind",
-    "--untracked-files=normal",
-    "--ignored=no",
-    "--find-renames",
-];
-
 /// Size of one read from `git`.
 const READ_BLOCK: usize = 64 * 1024;
 
@@ -333,7 +319,7 @@ fn leave_out_what_only_a_filter_could_tell(
     config: &ConversionConfig,
     status: &mut WorkTreeStatus,
 ) -> Result<()> {
-    if !config.drivers.iter().any(|d| d.converts_on_the_way_in()) {
+    if !config.any_converts_on_the_way_in() {
         return Ok(());
     }
     let candidates: Vec<usize> = status
@@ -356,7 +342,7 @@ fn leave_out_what_only_a_filter_could_tell(
         .iter()
         .map(|&i| slice(&status.paths, status.unstaged[i].path))
         .collect();
-    let attrs = check_attrs(repo, &["filter"], &paths)?;
+    let attrs = check_attrs(repo, &[Attribute::Filter], &paths)?;
     let filtered: Vec<usize> = candidates
         .iter()
         .zip(&attrs)
@@ -436,32 +422,14 @@ fn index_sizes(
             bytes += paths[end].len() + 1;
             end += 1;
         }
-        let mut cmd = repo
-            .work_tree_command_with(WorkTreeSubcommand::LsFiles, config)?
-            .args(["--debug", "-z", "--"]);
-        for path in &paths[start..end] {
-            cmd = cmd.arg(path_arg(path)?);
-        }
-        let out = cmd.run()?;
+        let out = repo.run(Run::IndexSizes {
+            config,
+            paths: &paths[start..end],
+        })?;
         parse_debug_sizes(&out, &mut sizes)?;
         start = end;
     }
     Ok(sizes)
-}
-
-/// A path as a command-line argument.
-pub(super) fn path_arg(path: &[u8]) -> Result<std::ffi::OsString> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        Ok(std::ffi::OsStr::from_bytes(path).to_os_string())
-    }
-    #[cfg(not(unix))]
-    {
-        std::str::from_utf8(path)
-            .map(std::ffi::OsString::from)
-            .map_err(|_| bad("a path that is not UTF-8"))
-    }
 }
 
 /// Parses `ls-files --debug -z`: each path ends in NUL and is followed by five lines (`ctime`,

@@ -4,18 +4,6 @@ use crate::error::Error;
 use crate::oid::ObjectId;
 use crate::refs::{GitRef, RefKind};
 
-/// The arguments of the run that lists the refs. Fields, separated by NUL (a ref name cannot
-/// contain one, nor a newline): the full name, the object type and id, the type and id one level
-/// down (for an annotated tag), and `*` when HEAD is on this branch (a space otherwise). Records
-/// end with a newline.
-pub(crate) const FOR_EACH_REF_ARGS: &[&str] = &[
-    "for-each-ref",
-    "--format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(HEAD)",
-    "refs/heads",
-    "refs/remotes",
-    "refs/tags",
-];
-
 /// What `for-each-ref` printed, turned into labels.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct ParsedRefs {
@@ -25,7 +13,11 @@ pub(crate) struct ParsedRefs {
     pub(crate) head_on_branch: bool,
 }
 
-/// Parses the output of [`FOR_EACH_REF_ARGS`].
+/// Parses the output of the ref listing ([`Run::Refs`](crate::git::Run), whose format is
+/// [`REFS_FORMAT`](crate::git::REFS_FORMAT)). Fields, separated by NUL (a ref name cannot
+/// contain one, nor a newline): the full name, the object type and id, the type and id one level
+/// down (for an annotated tag), and `*` when HEAD is on this branch (a space otherwise). Records
+/// end with a newline.
 ///
 /// - `refs/heads/x` is a local branch (checked out when HEAD is on it), `refs/remotes/x` a
 ///   remote-tracking branch, `refs/tags/x` a tag; names are the part after those prefixes.
@@ -284,14 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn the_command_line_is_fixed_and_lists_three_namespaces() {
-        assert_eq!(
-            FOR_EACH_REF_ARGS
-                .iter()
-                .filter(|a| a.starts_with("refs/"))
-                .count(),
-            3
-        );
-        assert_eq!(FOR_EACH_REF_ARGS[1].matches("%00").count(), 5);
+    fn the_format_has_the_fields_the_parser_reads() {
+        assert_eq!(crate::git::REFS_FORMAT.matches("%00").count(), 5);
     }
 }

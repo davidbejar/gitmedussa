@@ -1,14 +1,35 @@
-//! Opening a repository, with the real `git`, in tiny repositories made with plain git commands.
-//! Also shows that a repository's own config cannot undo the engine's protections.
-mod support;
+//! Opening a repository, with the real `git`, in tiny repositories made with plain git commands;
+//! the runs on an opened repository start in it and read it, whatever its config says. Also
+//! shows that a repository's own config cannot undo the engine's protections. Some checks need
+//! a run no typed run makes (`config --get`, `rev-parse --show-prefix`, a coloured format): they
+//! build it here, with the same start every typed run gets.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use gitmedussa_core::{
-    CommitGraph, DiffSubcommand, Error, Git, UnsupportedReason, WorkTreeSubcommand,
-};
-use support::*;
+use super::command::GitCommand;
+use super::{in_repository, reading_work_tree, DIFF_SAFE};
+use crate::error::{Error, UnsupportedReason};
+use crate::git::{CommitGraph, ConversionConfig, Git, Repository};
+use crate::test_support::*;
+
+/// A `log` run on `repo` with the safe diff options.
+fn log(repo: &Repository) -> GitCommand {
+    in_repository(repo).arg("log").args(DIFF_SAFE)
+}
+
+/// A `show` run on `repo` with the safe diff options.
+fn show(repo: &Repository) -> GitCommand {
+    in_repository(repo).arg("show").args(DIFF_SAFE)
+}
+
+/// A `status` run on `repo` with every filter switched off, as the typed run starts.
+fn status(repo: &Repository) -> GitCommand {
+    let config = ConversionConfig::read(repo).unwrap();
+    reading_work_tree(repo, &config)
+        .unwrap()
+        .args(["status", "--ignore-submodules=dirty"])
+}
 
 fn engine() -> Git {
     Git::start(None).expect("the test machines have a current git on PATH")
@@ -78,7 +99,10 @@ fn a_bare_repository_opens_without_a_work_tree() {
     assert!(repo.is_bare());
     assert_eq!(repo.work_tree(), None);
     assert!(same_folder(repo.git_dir(), &bare));
-    let head = repo.command().args(["rev-parse", "HEAD"]).run().unwrap();
+    let head = in_repository(&repo)
+        .args(["rev-parse", "HEAD"])
+        .run()
+        .unwrap();
     assert_eq!(
         String::from_utf8(head).unwrap().trim(),
         git(&source, ["rev-parse", "HEAD"])
@@ -147,7 +171,7 @@ fn opening_does_not_write_a_commit_graph() {
     let dir = TempDir::new("graph-none");
     let root = make_repo(&dir.path().join("repo"), 3);
     let repo = engine().open(&root).unwrap();
-    repo.diff_command(DiffSubcommand::Log)
+    log(&repo)
         .args(["--date-order", "--format=%H"])
         .run()
         .unwrap();
@@ -175,7 +199,10 @@ fn commands_run_inside_the_repository() {
     let sub = root.join("sub");
     std::fs::create_dir_all(&sub).unwrap();
     let repo = engine().open(&sub).unwrap();
-    let out = repo.command().args(["rev-parse", "HEAD"]).run().unwrap();
+    let out = in_repository(&repo)
+        .args(["rev-parse", "HEAD"])
+        .run()
+        .unwrap();
     assert_eq!(
         String::from_utf8(out).unwrap().trim(),
         git(&root, ["rev-parse", "HEAD"])
@@ -211,7 +238,10 @@ fn a_repository_config_cannot_undo_the_neutralised_settings() {
         ("i18n.logOutputEncoding", "UTF-8"),
         ("protocol.allow", "never"),
     ] {
-        let out = repo.command().args(["config", "--get", key]).run().unwrap();
+        let out = in_repository(&repo)
+            .args(["config", "--get", key])
+            .run()
+            .unwrap();
         assert_eq!(String::from_utf8(out).unwrap().trim(), expected, "{key}");
     }
 }
@@ -225,16 +255,16 @@ fn no_colour_codes_even_when_the_repository_asks_for_them() {
     git(&root, ["config", "color.diff", "always"]);
     git(&root, ["config", "color.branch", "always"]);
     let repo = engine().open(&root).unwrap();
-    // `branch` is not run by the engine at all (see `tests/allow_list.rs`); `show` stands for
-    // the other coloured subcommand.
+    // `branch` is not run by the engine at all; `show` stands for the other coloured
+    // subcommand.
     for args in [
         &["log", "-1", "--format=%C(auto)%d %h"][..],
         &["show", "-s", "--format=%C(auto)%d %h"][..],
     ] {
         let out = match args.split_first() {
-            Some((&"log", rest)) => repo.diff_command(DiffSubcommand::Log).args(rest).run(),
-            Some((&"show", rest)) => repo.diff_command(DiffSubcommand::Show).args(rest).run(),
-            _ => repo.command().args(args).run(),
+            Some((&"log", rest)) => log(&repo).args(rest).run(),
+            Some((&"show", rest)) => show(&repo).args(rest).run(),
+            _ => in_repository(&repo).args(args).run(),
         }
         .unwrap();
         assert!(
@@ -273,8 +303,7 @@ fn a_partial_clone_does_not_fetch_missing_objects() {
     let partial = dir.path().join("partial");
 
     let repo = engine().open(&partial).unwrap();
-    let engine_read = repo
-        .command()
+    let engine_read = in_repository(&repo)
         .args(["cat-file", "-p", "HEAD:file.txt"])
         .run();
     assert!(engine_read.is_err(), "the engine fetched: {engine_read:?}");
@@ -318,8 +347,7 @@ fn a_partial_clone_that_allows_its_own_protocol_still_does_not_fetch() {
     git(&partial, ["config", "protocol.allow", "always"]);
 
     let repo = engine().open(&partial).unwrap();
-    let engine_read = repo
-        .command()
+    let engine_read = in_repository(&repo)
         .env("GIT_NO_LAZY_FETCH", "0")
         .args(["cat-file", "-p", "HEAD:file.txt"])
         .run();
@@ -341,7 +369,10 @@ fn a_verbatim_windows_path_opens_the_repository() {
     let repo = engine().open(&verbatim).unwrap();
     assert!(same_folder(repo.work_tree().unwrap(), &root));
     assert!(same_folder(repo.git_dir(), &root.join(".git")));
-    let head = repo.command().args(["rev-parse", "HEAD"]).run().unwrap();
+    let head = in_repository(&repo)
+        .args(["rev-parse", "HEAD"])
+        .run()
+        .unwrap();
     assert_eq!(
         String::from_utf8(head).unwrap().trim(),
         git(&root, ["rev-parse", "HEAD"])
@@ -355,20 +386,16 @@ fn commit_messages_come_out_as_utf8_whatever_the_repository_says() {
     git(&root, ["commit", "-q", "--allow-empty", "-m", "caf\u{e9}"]);
     git(&root, ["config", "i18n.logOutputEncoding", "ISO-8859-1"]);
     let repo = engine().open(&root).unwrap();
-    let out = repo
-        .diff_command(DiffSubcommand::Log)
-        .args(["-1", "--format=%s"])
-        .run()
-        .unwrap();
+    let out = log(&repo).args(["-1", "--format=%s"]).run().unwrap();
     assert_eq!(out, "caf\u{e9}\n".as_bytes());
 }
 
-/// The output of a run through `repo.command()` (`repo.diff_command(Log)` for `log`, which the
-/// engine only starts that way), trimmed.
-fn engine_out(repo: &gitmedussa_core::Repository, args: &[&str]) -> String {
+/// The output of a run that starts like every typed run on `repo` (with the safe diff options
+/// for `log`), trimmed.
+fn engine_out(repo: &Repository, args: &[&str]) -> String {
     let out = match args.split_first() {
-        Some((&"log", rest)) => repo.diff_command(DiffSubcommand::Log).args(rest).run(),
-        _ => repo.command().args(args).run(),
+        Some((&"log", rest)) => log(repo).args(rest).run(),
+        _ => in_repository(repo).args(args).run(),
     };
     String::from_utf8(out.unwrap_or_else(|e| panic!("{args:?}: {e}")))
         .unwrap()
@@ -395,7 +422,7 @@ fn two_repositories(dir: &Path) -> (PathBuf, PathBuf) {
 }
 
 /// The history and refs that iteration 1 reads, through the engine, are `expected`'s.
-fn assert_reads_repository(repo: &gitmedussa_core::Repository, expected: &Path) {
+fn assert_reads_repository(repo: &Repository, expected: &Path) {
     assert_eq!(
         engine_out(repo, &["rev-parse", "HEAD"]),
         git(expected, ["rev-parse", "HEAD"])
@@ -545,12 +572,7 @@ fn work_tree_commands_see_the_work_tree_git_reports() {
     let sub = root.join("sub");
     std::fs::create_dir_all(&sub).unwrap();
     let repo = engine().open(&sub).unwrap();
-    let status = repo
-        .work_tree_command(WorkTreeSubcommand::Status)
-        .unwrap()
-        .arg("--porcelain")
-        .run()
-        .unwrap();
+    let status = status(&repo).arg("--porcelain").run().unwrap();
     assert_eq!(String::from_utf8(status).unwrap().trim(), "?? new.txt");
     assert_eq!(engine_out(&repo, &["rev-parse", "--show-prefix"]), "");
 }
@@ -623,10 +645,7 @@ fn a_repository_cannot_make_git_log_run_its_signature_program() {
     std::fs::remove_file(&marker).unwrap();
 
     let repo = engine().open(&root).unwrap();
-    repo.diff_command(DiffSubcommand::Log)
-        .args(["-1", "--format=%H"])
-        .run()
-        .unwrap();
+    log(&repo).args(["-1", "--format=%H"]).run().unwrap();
     assert!(!marker.exists(), "the engine's git log ran gpg.program");
 }
 
@@ -652,11 +671,7 @@ fn a_repository_cannot_make_git_status_run_its_fsmonitor_hook() {
     std::fs::remove_file(&marker).unwrap();
 
     let repo = engine().open(&root).unwrap();
-    repo.work_tree_command(WorkTreeSubcommand::Status)
-        .unwrap()
-        .arg("--porcelain")
-        .run()
-        .unwrap();
+    status(&repo).arg("--porcelain").run().unwrap();
     assert!(
         !marker.exists(),
         "the engine's git status ran the fsmonitor hook"

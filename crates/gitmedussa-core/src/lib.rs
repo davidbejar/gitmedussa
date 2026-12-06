@@ -2,6 +2,14 @@
 
 #![warn(missing_docs)]
 
+// The integration tests' helpers, for the engine's own unit tests (fixtures with plain `git`,
+// the fake `git`, trap programs, snapshots). They name this crate `gitmedussa_core`.
+#[cfg(test)]
+extern crate self as gitmedussa_core;
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+pub(crate) mod test_support;
+
 pub mod changes;
 pub mod commit;
 pub mod commit_object;
@@ -43,9 +51,8 @@ pub use error::{Error, Result, UnsupportedReason};
 pub use event::{LoadEvent, RepositoryInfo};
 pub use file_list::{folder_of, split_path, FileListing, TreeIndex, TreeRow};
 pub use git::{
-    find_git, CommitGraph, DiffSubcommand, Git, GitCancel, GitCommand, GitStream, ObjectCancel,
-    ObjectInfo, ObjectKind, ObjectRead, ObjectReader, ObjectStream, Repository, WorkTreeSubcommand,
-    DRAIN_LIMIT, MINIMUM_GIT_VERSION,
+    find_git, CommitGraph, Git, GitCancel, GitStream, ObjectCancel, ObjectInfo, ObjectKind,
+    ObjectRead, ObjectReader, ObjectStream, Repository, DRAIN_LIMIT, MINIMUM_GIT_VERSION,
 };
 pub use graph::{ColorIndex, Edge, EdgeKind, GraphLayout, GraphRow, RowWindow, MAX_LANE};
 pub use layout::{check_layout, check_window, LaneLayout, LayoutViolation, LANE_COLORS};

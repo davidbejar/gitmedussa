@@ -26,6 +26,9 @@
 //! - `wrapper`: start a copy of itself as a grandchild (like Git for Windows' `cmd\git.exe`),
 //!   which prints `started` and beats `grandchild-heartbeat`; wait for it.
 //! - `marker`: create a `marker` file beside the program (to show it was run) and exit 0.
+//! - `record`: append every argument and then every environment variable (`NAME=value`, sorted)
+//!   to `record.txt` beside the program, each on its own line, after a `--run--` line; `--version`
+//!   included. Prints nothing else and exits 0.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -77,6 +80,34 @@ fn exit_if_abandoned() {
     }
 }
 
+/// Appends this run's arguments and environment to `record.txt` (the `record` mode).
+fn record(args: &[String]) {
+    let mut text = String::from("--run--\n");
+    for a in args {
+        text.push_str(a);
+        text.push('\n');
+    }
+    text.push_str("--env--\n");
+    let mut vars: Vec<(String, String)> = std::env::vars_os()
+        .map(|(k, v)| {
+            (
+                k.to_string_lossy().into_owned(),
+                v.to_string_lossy().into_owned(),
+            )
+        })
+        .collect();
+    vars.sort();
+    for (k, v) in vars {
+        text.push_str(&format!("{k}={v}\n"));
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(beside("record.txt"))
+        .expect("open record.txt");
+    file.write_all(text.as_bytes()).expect("write record.txt");
+}
+
 fn beat_forever(file: &Path) -> ! {
     let mut n: u64 = 0;
     loop {
@@ -103,6 +134,9 @@ fn main() {
     let param = lines.next().unwrap_or("").trim().to_string();
 
     let mut out = std::io::stdout().lock();
+    if mode == "record" {
+        record(&args);
+    }
     let start_up_modes = ["version", "garbage", "fail", "xcrun"];
     if !start_up_modes.contains(&mode.as_str()) && args.iter().any(|a| a == "--version") {
         writeln!(out, "git version 2.99.0").unwrap();
@@ -181,6 +215,7 @@ fn main() {
         "marker" => {
             std::fs::write(beside("marker"), b"run").unwrap();
         }
+        "record" => {}
         other => {
             eprintln!("fake git: unknown mode {other:?}");
             exit(99);

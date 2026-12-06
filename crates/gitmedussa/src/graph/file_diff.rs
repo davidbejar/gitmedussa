@@ -7,6 +7,7 @@
 //! constant work there: a reply is moved into a document (no copy of the contents, see
 //! [`document_for`]), and the view builds large layouts in the background by itself.
 
+use super::wip_diff;
 use super::wiring::DetailsScope;
 use crate::diff::{
     document_for, header_for, md5_not_queued, md5_state, DiffBody, DiffDocument, DiffEvent,
@@ -47,6 +48,16 @@ pub(super) fn open_file(
     window: &mut Window,
     cx: &mut Context<MainView>,
 ) {
+    // A working file's diff gives way: one diff at a time.
+    let wip = main
+        .scope_mut()
+        .and_then(|scope| scope.work_tree_mut())
+        .and_then(|work_tree| work_tree.file.take());
+    if let Some(open) = wip {
+        wip_diff::closed(open, cx);
+        main.uncommitted()
+            .update(cx, |panel, cx| panel.clear_selection(cx));
+    }
     let choices = main.diff_choices();
     let shown_view = main.diff_view();
     let Some(details) = main.scope_mut().and_then(|scope| scope.details_mut()) else {
@@ -94,6 +105,21 @@ pub(super) fn open_file(
     });
     if new_view {
         main.set_diff(view, window, cx);
+    }
+}
+
+/// Closes the diff of a commit's file, if one is open, without closing the view: the worker lets
+/// go of the file and the panel no longer marks it. A working file's diff takes the view over.
+pub(super) fn release_commit_file(main: &mut MainView, cx: &mut Context<MainView>) {
+    let Some(details) = main.scope_mut().and_then(|scope| scope.details_mut()) else {
+        return;
+    };
+    if let Some(open) = details.file.take() {
+        empty_view(&open, cx);
+        details.worker.release_file();
+        details
+            .panel
+            .update(cx, |panel, cx| panel.clear_file_mark(cx));
     }
 }
 
@@ -326,7 +352,7 @@ fn discard(reply: FileReply, cx: &App) {
 
 /// A share of the text `view` shows, when it is one to free off the UI thread: hold it while the
 /// view lets go of its own, then hand it to [`free_in_background`].
-fn hold_large_text(view: &Entity<DiffView>, cx: &App) -> Option<TextDiff> {
+pub(super) fn hold_large_text(view: &Entity<DiffView>, cx: &App) -> Option<TextDiff> {
     match view.read(cx).document().map(|document| &document.body) {
         Some(DiffBody::Text(text)) if drops_off_thread(text) => Some(text.clone()),
         _ => None,
@@ -334,7 +360,7 @@ fn hold_large_text(view: &Entity<DiffView>, cx: &App) -> Option<TextDiff> {
 }
 
 /// Frees `held` on a background thread (it is the last reference by then).
-fn free_in_background(held: Option<TextDiff>, cx: &App) {
+pub(super) fn free_in_background(held: Option<TextDiff>, cx: &App) {
     if let Some(text) = held {
         cx.background_spawn(async move { drop(text) }).detach();
     }

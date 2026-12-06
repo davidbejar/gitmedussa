@@ -15,10 +15,11 @@ pub mod right_panel;
 pub mod status_bar;
 pub mod tab_bar;
 pub mod toolbar;
+pub mod uncommitted;
 pub mod welcome;
 
 use crate::theme;
-use gpui::{div, px, FontWeight, IntoElement, ParentElement, SharedString, Styled};
+use gpui::{div, px, Div, FontWeight, IntoElement, ParentElement, SharedString, Styled};
 
 /// Marks an element as not working yet: dimmed, and nothing else. A disabled control is built
 /// without `.id(..)`, `.on_click(..)`, `.hover(..)` or a cursor, so it cannot react.
@@ -26,22 +27,31 @@ pub(crate) fn dimmed<E: Styled>(element: E) -> E {
     element.opacity(theme::DISABLED_OPACITY)
 }
 
-/// A small rounded count badge, such as the mockup's section counts.
-pub(crate) fn count_chip(text: impl Into<SharedString>) -> impl IntoElement {
+/// A small rounded count badge, 20 wide at least, as in the mockup's right panel.
+pub(crate) fn count_chip(text: impl Into<SharedString>) -> Div {
+    chip(text.into(), 20., FontWeight::NORMAL)
+}
+
+/// The count badge of the left panel's sections: 22 wide at least, semibold, as in the mockup.
+pub(crate) fn section_count_chip(text: impl Into<SharedString>) -> Div {
+    chip(text.into(), 22., FontWeight::SEMIBOLD)
+}
+
+fn chip(text: SharedString, min_width: f32, weight: FontWeight) -> Div {
     div()
         .flex()
         .items_center()
         .justify_center()
         .flex_none()
-        .min_w(px(22.))
+        .min_w(px(min_width))
         .h(px(18.))
         .px(px(6.))
         .rounded(px(9.))
         .bg(theme::chip())
         .text_color(theme::text())
         .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(text.into())
+        .font_weight(weight)
+        .child(text)
 }
 
 /// A one-pixel vertical rule between toolbar groups.

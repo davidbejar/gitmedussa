@@ -113,3 +113,40 @@ pub fn history_from(parents: &[&[u32]], work_tree: bool) -> Vec<LoadEvent<Commit
         LoadEvent::Commits(builder.take_batch()),
     ]
 }
+
+/// A dirty uncommitted state: 2 staged, 3 unstaged and 4 untracked files, `HEAD` at commit
+/// `head` of a test history.
+pub fn dirty(head: Option<u32>) -> gitmedussa::UncommittedSummary {
+    gitmedussa::UncommittedSummary {
+        counts: gitmedussa_core::StatusCounts {
+            staged: 2,
+            unstaged: 3,
+            untracked: 4,
+            conflicted: 0,
+        },
+        operation: None,
+        head: head.map(oid),
+    }
+}
+
+/// An uncommitted state with nothing in it.
+pub fn clean(head: Option<u32>) -> gitmedussa::UncommittedSummary {
+    let mut summary = dirty(head);
+    summary.counts = Default::default();
+    summary
+}
+
+/// Whether the load `events` opens a repository that has a work tree.
+pub fn has_work_tree(events: &[LoadEvent<CommitBatch>]) -> bool {
+    events.iter().any(|event| match event {
+        LoadEvent::Opened(info) => info.work_tree.is_some(),
+        _ => false,
+    })
+}
+
+/// Makes the uncommitted row show in `graph`, with `HEAD` at the first commit, as a dirty work
+/// tree would.
+pub fn show_dirty(graph: &gpui::Entity<gitmedussa::GraphView>, cx: &mut gpui::VisualTestContext) {
+    graph.update(cx, |g, cx| g.set_uncommitted(Some(dirty(Some(0))), cx));
+    cx.run_until_parked();
+}

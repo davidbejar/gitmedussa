@@ -229,12 +229,11 @@ one, `clean`, `smudge` and `process` to empty and `required` to `false` (a requi
 runs nothing makes Git stop with "clean filter failed"), through `GIT_CONFIG_COUNT` and its pairs.
 Environment pairs are not split at `=`, so any driver name passes. `core.useBuiltinFSMonitor` is
 also set to `false`. Submodules: `--ignore-submodules=dirty` stops Git from running `status`
-inside them; a new commit checked out in a submodule is still shown. The builder refuses a caller's
-`--ignore-submodules`, its negation `--no-ignore-submodules` (which resets it to `none`), or
-`--recurse-submodules`, in any abbreviation Git accepts, and any `GIT_CONFIG*` variable, for these
-runs.
-Proven by tests that first show plain Git running each trap (`tests/work_tree_command.rs`,
-`tests/work_tree_traps.rs`).
+inside them; a new commit checked out in a submodule is still shown. These are fixed parts of the
+typed runs `Status`, `IndexSizes` and `Untracked` (package 2b): no caller can add an option or a
+variable to them, and a `ConversionConfig` can only come from the config read itself.
+Proven by tests that first show plain Git running each trap (`tests/work_tree_runs.rs`,
+`tests/work_tree_traps.rs`, and the engine's `git/run/hostile.rs`).
 
 **What it costs.** Without the filter, a filtered file whose stat data changed but whose content
 did not shows as modified (Git LFS files after a checkout, for example). gitMedussa leaves such an
@@ -242,23 +241,18 @@ entry out when only the filter could tell: a plain unstaged modification of a re
 `filter` attribute names a driver with a clean or process command, and whose size recorded in the
 index (`ls-files --debug`) is 0 or equals its size on disk (a size of 0 for the empty blob with a
 non-empty file is a change and is listed). These are counted (`WorkTreeStatus::filtered_unknown`);
-racily clean files, written in the same second as the index, are among them. A file whose size did change is listed. Its diff is "not
-available" (`WorkTreeDiff::UsesFilter`), as is one with a `working-tree-encoding` other than
-UTF-8 (`UsesEncoding`). The diff of the file on disk is made by gitMedussa from the index blob and
-the file it reads itself, with Git's line-ending and `ident` conversion ported from `convert.c`.
+racily clean files, written in the same second as the index, are among them. A file whose size did
+change is listed. Its diff is "not available" (`WorkTreeDiff::UsesFilter`), as is one with a
+`working-tree-encoding` other than UTF-8 (`UsesEncoding`). The diff of the file on disk is made by
+gitMedussa from the index blob and the file it reads itself, with Git's line-ending and `ident`
+conversion ported from `convert.c`.
 
-**Only the runs the product needs.** The engine starts `git --version` and an allow-list of
-subcommands, and refuses everything else before it starts: `rev-parse`, `for-each-ref`,
-`cat-file`, `check-attr`, `config` and `remote`; `diff-tree`, `show` and `log` through the diff
-builder; `status` and `ls-files` through the working-tree builder. All are built into Git, so no
-alias and no `git-<name>` program can stand in for them. A caller's global options before the
-subcommand and a caller's `GIT_EXEC_PATH` are refused. Option checks: `cat-file` without any
-prefix of `--filters` or `--textconv` (from `--f` and `--t` on); `config` only with a read action
-and never `--edit`; `remote` only alone or with `-v`; `for-each-ref` without `%(signature)`;
-`log` and `show` without `--show-signature` or a `%G` format, which would start `gpg.program`.
-`git diff` has no builder any more: with fewer than two revisions, or `--no-index`, it reads files
-through their clean filter. `difftool`, `grep`, `hash-object`, `stash`, `reflog` and every other
-subcommand are refused.
+**Only the runs the product needs.** Package 2b replaced the allow-list and its option checks
+with typed runs (see "Typed runs" in the threat model below): the engine can start only the
+command lines of its own fixed templates, so `diff`, `difftool`, `grep`, `hash-object`, `stash`,
+`reflog`, any other subcommand, any option such as `--output`, `--remerge-diff`, `-v` on
+`status` or `--edit` on `config`, and any format or variable a caller would add can no longer be
+expressed at all.
 
 **Which work tree is read.** Only one whose own `.git` is this repository's git dir (the folder,
 or a "gitdir:" file), and only when the opened folder is inside it. A `core.worktree` naming a
@@ -267,15 +261,15 @@ folder above or beside the opened one is not read.
 **Residual gap.** The config is read once before each run; a change between that read and the run
 (a new driver) is not covered.
 
-**Stashes.** `stash` and `reflog` stay refused. Every stash is read with `git log -g -z
---ignore-missing --format=%H%x00%P%x00%ct%x00%gd%x00%gs refs/stash --` through the safe log
-builder. An entry whose commit does not have two or three parents is left out. Each number comes
-from `%gd`, since Git skips an entry whose commit is missing without renumbering the others. The base of a stash
-is its first parent, and it may be on no branch (its branch was deleted, or it was made on a
-detached `HEAD`). The graph loader walks only `--branches --remotes --tags`, so such a base is not
-in the graph unless the stash bases are added as extra starting points of the walk (the base ids,
-not `refs/stash`, which would also bring in the helper commits for the index and the untracked
-files).
+**Stashes.** `stash` and `reflog` are never run. Every stash is read with the typed run `git log
+--no-ext-diff --no-textconv --submodule=short -g -z --ignore-missing
+--format=%H%x00%P%x00%ct%x00%gd%x00%gs refs/stash --`. An entry whose commit does not have two or
+three parents is left out. Each number comes from `%gd`, since Git skips an entry whose commit is
+missing without renumbering the others. The base of a stash is its first parent, and it may be on
+no branch (its branch was deleted, or it was made on a detached `HEAD`). The graph loader walks
+only `--branches --remotes --tags`, so such a base is not in the graph unless the stash bases are
+added as extra starting points of the walk (the base ids, not `refs/stash`, which would also bring
+in the helper commits for the index and the untracked files).
 
 ## PROPOSAL, for the maintainer: threat model for reading a repository
 
@@ -306,6 +300,62 @@ it:
 `core.worktree` names it and that folder holds its own `.git` (a file, or a symlink) naming this
 git dir: it then claims the repository as its work tree, as a linked worktree or a separate git
 dir does.
+
+**Typed runs (package 2b).** Nobody outside the Git engine can express a Git run. The engine
+(`crates/gitmedussa-core/src/git/run.rs`) holds a closed set of typed runs, one per run the
+product makes: `--version`, the open (`rev-parse`), the history (`log`), the refs, `HEAD`, the
+remotes, three tracking listings (`for-each-ref`), the two object readers (`cat-file --batch`
+and `--batch-check`), `check-attr`, the conversion config read (`config`), the changed files
+(`diff-tree`, two runs), the stashes (`log -g`), `status`, the index sizes and the untracked
+folder (`ls-files`). It builds every command line from a fixed template; a caller passes typed
+values only: object ids (hex by construction), a ref name checked like `git check-ref-format`
+and never starting with `-` (the one ref name on a command line starts with `refs/heads/` by
+construction), paths (after `--`, with `--literal-pathspecs`, or through stdin), numbers and
+closed enums. There is no public builder, no option or format string, no environment variable
+and no feature flag. The engine guarantees, for every run:
+
+- an explicit `--format` with a `%` wherever Git would read `format.pretty` or a `pretty.<name>`
+  alias; no `%G` or `%(signature)`, no `--show-signature`, `--output`, `-O`, `--remerge-diff`,
+  `-v` on `status`, `--ext-diff` or `--textconv`; `config` only as one fixed read form;
+- `--no-ext-diff --no-textconv --submodule=short` right after `log` and `diff-tree`; every
+  filter driver switched off for `status` and `ls-files`, and `--ignore-submodules=dirty` on
+  `status`;
+- paths read as names, never as patterns or pathspec magic: tests list `[a].txt` beside `a.txt`
+  and, on unix, folders named `:(glob)x`, `:` and `:!x`, and fail without
+  `--literal-pathspecs`;
+- the environment: the process environment without every `GIT_*` variable (in any case) and without
+  `LANGUAGE`, `PAGER`, `EDITOR`, `VISUAL` and `SSH_ASKPASS`; then the engine's fixed variables
+  (`GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_LAZY_FETCH=1`,
+  `GIT_ALLOW_PROTOCOL=none`, `LC_ALL=C`); then the run's own fixed ones (`GIT_IMPLICIT_WORK_TREE=0`
+  without a work tree, `GIT_FLUSH=0` for the history, the `GIT_CONFIG_COUNT` filter overrides for
+  working-tree runs). Inherited on purpose: the rest of the user's own environment, which the
+  user's Git reads too: the home and profile variables (`HOME`, `XDG_CONFIG_HOME`, `USERPROFILE`,
+  `APPDATA`), `PATH`, the temporary folder, the loader variables (`DYLD_*`, `LD_PRELOAD`) and the
+  proxy variables. Because every `GIT_*` variable goes, a user's `GIT_CONFIG_GLOBAL`,
+  `GIT_CONFIG_SYSTEM` or `GIT_CONFIG_NOSYSTEM` goes too: Git then reads the default user and system
+  config even if the user redirected them. PROPOSAL, for the maintainer: inherit and remove, as
+  above. The open alternative is an allow-list of inherited variables, closer to "a fixed list" but
+  at risk of breaking Git for Windows, which CI covers and this Mac cannot.
+
+A table test pins the exact command line, environment, starting folder and stdin of every run. A
+new run does not compile until the test's chain of samples names it, and its sample then needs a
+pinned row of its own kind with the command line it builds. Another test runs each run against a
+repository armed with trap programs (textconv, external diff, merge driver, signature programs,
+pager, clean, smudge and process filters, fsmonitor, an ssh command and an upload-pack) and hostile
+data (a branch `--output=x`, a tag `-t`, a remote `--upload-pack=x`, a branch `evil` beside a
+`pretty.evil` alias and `format.pretty=evil`, a stash message of format directives, paths starting
+with `-` or holding a line feed): no trap fires, nothing in the folder changes, no file is written.
+A source scan pins the engine's command file as the only product code that starts a process (test
+code and the benchmark's `footprint` and `ps` reads are listed by name).
+
+What the engine does not guarantee: Git still reads the files a config names (included config
+files, `core.attributesFile`, `core.excludesFile`, `info/attributes`) and objects through
+alternates; reading is not running. The `core.worktree` residual case above stands. The config race
+above stands. Before Git 2.45, `GIT_NO_LAZY_FETCH` is not honoured: in a partial clone, a read that
+needs a missing object starts a `git fetch` child process, which `GIT_ALLOW_PROTOCOL=none` and
+`protocol.allow=never` stop before it reaches a transport (that refusal was tested on Git 2.54
+only). `Git::at(program)` runs the program the user names: that is the user's own setting, not the
+repository's.
 
 **Known gap.** In a reftable repository (Git 2.45 and newer), `CHERRY_PICK_HEAD` and
 `REVERT_HEAD` are not files. A single-commit cherry-pick or revert that stops then shows no notice;

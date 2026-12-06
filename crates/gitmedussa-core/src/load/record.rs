@@ -10,9 +10,6 @@ use crate::error::Error;
 use crate::load::fields::{Field, FieldReader};
 use crate::oid::ObjectId;
 
-/// The `--format` that produces the records (used with `-z --date=raw`).
-pub(crate) const LOG_FORMAT: &str = "--format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s";
-
 /// Fields per record.
 pub(crate) const FIELD_COUNT: usize = 6;
 
@@ -512,6 +509,9 @@ mod tests {
 
     #[test]
     fn the_format_has_the_fields_the_parser_reads() {
-        assert_eq!(LOG_FORMAT.matches("%x00").count(), FIELD_COUNT - 1);
+        assert_eq!(
+            crate::git::LOG_FORMAT.matches("%x00").count(),
+            FIELD_COUNT - 1
+        );
     }
 }

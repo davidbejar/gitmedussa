@@ -50,6 +50,10 @@ struct Fake {
     opened: AtomicUsize,
     hold: Mutex<bool>,
     held: Mutex<Vec<TrackingSink>>,
+    /// The folders opened and not closed since, as the real backend's cache of handles.
+    cached: Mutex<Vec<PathBuf>>,
+    /// The remotes `git remote` lists; `origin` when not set.
+    remotes: Mutex<Option<Vec<String>>>,
 }
 
 impl Fake {
@@ -61,9 +65,15 @@ impl Fake {
 }
 
 impl PanelBackend for Fake {
-    fn open(&self, _folder: &Path) -> Option<Vec<String>> {
+    fn open(&self, folder: &Path) -> Option<Vec<String>> {
         self.opened.fetch_add(1, Ordering::SeqCst);
-        Some(vec!["origin".to_string()])
+        self.cached.lock().unwrap().push(folder.to_path_buf());
+        let set = self.remotes.lock().unwrap().clone();
+        Some(set.unwrap_or_else(|| vec!["origin".to_string()]))
+    }
+
+    fn close(&self, folder: &Path) {
+        self.cached.lock().unwrap().retain(|f| f != folder);
     }
 
     fn start_tracking(
@@ -607,4 +617,171 @@ fn three_thousand_refs_cost_only_the_rows_in_view(cx: &mut TestAppContext) {
         })
         .count();
     assert!((10..=60).contains(&drawn), "{drawn} rows drawn");
+}
+
+/// Branches with accents, CJK and an emoji in their names, and one plain one.
+fn multibyte_refs() -> Vec<GitRef> {
+    vec![
+        git_ref(RefKind::LocalBranch, "main", 0, true),
+        git_ref(RefKind::LocalBranch, "café-menu", 1, false),
+        git_ref(RefKind::LocalBranch, "日本語-docs", 2, false),
+        git_ref(RefKind::LocalBranch, "🚀launch", 3, false),
+    ]
+}
+
+#[gpui::test]
+fn the_filter_matches_accented_letters_cjk_and_an_emoji_and_edits_them_whole(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/one")), cx);
+        v.set_refs(&multibyte_refs(), cx);
+    });
+    cx.run_until_parked();
+    let local = |rig: &Rig, cx: &mut VisualTestContext| -> Vec<String> {
+        let all = labels(rig, cx);
+        let from = all.iter().position(|l| l == "LOCAL").unwrap() + 1;
+        let to = all.iter().position(|l| l == "REMOTE").unwrap();
+        all[from..to].to_vec()
+    };
+    let input: Entity<FilterInput> = rig.view.read_with(cx, |v, _| v.input());
+    let text = |cx: &mut VisualTestContext| input.read_with(cx, |i, _| i.text().to_string());
+    focus_filter(cx);
+    // Accented letters, also in capitals.
+    cx.simulate_input("CAFÉ");
+    assert_eq!(text(cx), "CAFÉ");
+    assert_eq!(local(&rig, cx), ["café-menu"]);
+    cx.simulate_keystrokes("secondary-a backspace");
+    // Chinese and Japanese characters (three bytes each).
+    cx.simulate_input("本語");
+    assert_eq!(local(&rig, cx), ["日本語-docs"]);
+    // One backspace removes one character, not one byte.
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(text(cx), "本");
+    assert_eq!(local(&rig, cx), ["日本語-docs"]);
+    cx.simulate_keystrokes("secondary-a backspace");
+    // An emoji (four bytes, two UTF-16 units), then more text after it.
+    cx.simulate_input("🚀");
+    assert_eq!(local(&rig, cx), ["🚀launch"]);
+    cx.simulate_input("lau");
+    cx.simulate_keystrokes("left left left");
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(text(cx), "lau");
+    assert_eq!(local(&rig, cx), ["🚀launch"]);
+}
+
+#[gpui::test]
+fn a_huge_paste_into_the_filter_is_cut_to_256_characters(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    focus_filter(cx);
+    cx.write_to_clipboard(ClipboardItem::new_string("é".repeat(100_000)));
+    cx.simulate_keystrokes("secondary-v");
+    let text = rig.view.read_with(cx, |v, _| v.filter_text().to_string());
+    assert_eq!(text.chars().count(), 256);
+    let input: Entity<FilterInput> = rig.view.read_with(cx, |v, _| v.input());
+    assert_eq!(input.read_with(cx, |i, _| i.text().chars().count()), 256);
+}
+
+#[gpui::test]
+fn the_section_count_chips_are_22_wide_as_in_the_mockup(cx: &mut TestAppContext) {
+    let (_rig, cx) = loaded(cx);
+    let width = cx.debug_bounds("lp-count-0").map(|b| b.size.width);
+    assert_eq!(width, Some(gpui::px(22.)));
+}
+
+fn cached(rig: &Rig) -> Vec<PathBuf> {
+    rig.fake.cached.lock().unwrap().clone()
+}
+
+#[gpui::test]
+fn the_repository_handle_is_let_go_when_the_repository_closes(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    assert_eq!(cached(&rig), [PathBuf::from("/work/one")]);
+    rig.view.update(cx, |v, cx| v.set_repository(None, cx));
+    cx.run_until_parked();
+    assert_eq!(cached(&rig), Vec::<PathBuf>::new());
+}
+
+#[gpui::test]
+fn the_handle_is_let_go_when_another_repository_replaces_it(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/two")), cx);
+        v.set_refs(&refs(), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(cached(&rig), [PathBuf::from("/work/two")]);
+}
+
+#[gpui::test]
+fn a_repository_that_finished_opening_after_it_was_replaced_is_let_go_at_once(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/one")), cx);
+        v.set_refs(&refs(), cx);
+        // The opening is still running on its thread when the user moves on.
+        v.set_repository(Some(PathBuf::from("/work/two")), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(cached(&rig), Vec::<PathBuf>::new());
+}
+
+#[gpui::test]
+fn closing_and_opening_the_same_folder_keeps_one_handle(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/one")), cx);
+        v.set_refs(&refs(), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(cached(&rig), [PathBuf::from("/work/one")]);
+}
+
+#[gpui::test]
+fn remote_names_that_change_nothing_do_not_build_the_model_again(cx: &mut TestAppContext) {
+    let (rig, cx) = loaded(cx);
+    // The refs have origin/main and origin/dev, and `origin` is the one remote.
+    assert_eq!(rig.view.read_with(cx, |v, _| v.model_builds()), 1);
+    // The step that needs the opened repository still starts, after a drawn frame.
+    assert_eq!(rig.view.read_with(cx, |v, _| v.tracking_log().len()), 1);
+    click_row(&rig, cx, "REMOTE");
+    assert!(rows(&rig, cx).iter().any(|r| r.label == "origin"));
+}
+
+#[gpui::test]
+fn remote_names_that_change_the_groups_build_the_model_again(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    // A remote without branches gets a group, so the first model was not the final one.
+    *rig.fake.remotes.lock().unwrap() = Some(vec!["origin".to_string(), "spare".to_string()]);
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/one")), cx);
+        v.set_refs(&refs(), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(rig.view.read_with(cx, |v, _| v.model_builds()), 2);
+    click_row(&rig, cx, "REMOTE");
+    assert!(rows(&rig, cx).iter().any(|r| r.label == "spare"));
+    assert_eq!(rig.view.read_with(cx, |v, _| v.tracking_log().len()), 1);
+}
+
+#[gpui::test]
+fn a_remote_with_a_slash_in_its_name_builds_the_model_again(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    *rig.fake.remotes.lock().unwrap() = Some(vec!["my/fork".to_string()]);
+    let refs = vec![
+        git_ref(RefKind::LocalBranch, "main", 0, true),
+        git_ref(RefKind::RemoteBranch, "my/fork/dev", 1, false),
+    ];
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/one")), cx);
+        v.set_refs(&refs, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(rig.view.read_with(cx, |v, _| v.model_builds()), 2);
+    click_row(&rig, cx, "REMOTE");
+    let labels = labels(&rig, cx);
+    assert!(labels.iter().any(|l| l == "my/fork"), "{labels:?}");
 }

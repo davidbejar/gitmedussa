@@ -15,7 +15,7 @@ use std::time::Duration;
 use crate::error::Result;
 use crate::git::object::{parse_header, Header, HeaderError, MAX_HEADER_LEN};
 use crate::git::stream::GitStream;
-use crate::git::{GitCancel, Repository};
+use crate::git::{GitCancel, Repository, Run};
 use crate::oid::ObjectId;
 
 /// Which `cat-file` program a process runs.
@@ -29,7 +29,7 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
-    fn flag(self) -> &'static str {
+    pub(crate) fn flag(self) -> &'static str {
         match self {
             Mode::Batch => "--batch",
             Mode::Check => "--batch-check",
@@ -99,11 +99,7 @@ impl BatchProcess {
     /// Starts the process in `repo`. The first start costs about 15 to 45 ms (the `git-cost`
     /// spike), so the reader only does it on first use.
     pub(crate) fn start(repo: &Repository, mode: Mode) -> Result<BatchProcess> {
-        let mut stream = repo
-            .command()
-            .args(["cat-file", mode.flag()])
-            .piped_stdin()
-            .stream()?;
+        let mut stream = repo.stream(Run::Objects(mode))?;
         let stdin = stream.take_stdin();
         Ok(BatchProcess {
             stdin,

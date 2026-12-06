@@ -1,10 +1,8 @@
 //! Reading attributes with `git check-attr`, which only reads `.gitattributes` files, the index
 //! and `info/attributes`: it starts no program.
 
-use std::io::{Read, Write};
-
 use crate::error::{Error, Result};
-use crate::git::Repository;
+use crate::git::{Attribute, Repository, Run};
 
 /// The words for errors of the attribute run.
 const COMMAND: &str = "git check-attr";
@@ -42,48 +40,22 @@ impl AttrValue {
 }
 
 /// The attributes `names` of each of `paths`, in order: `result[i][j]` is attribute `j` of path
-/// `i`. Paths go through stdin (`--stdin -z`), written by a thread of their own while the answer
-/// is read, so any number of paths works without a deadlock.
+/// `i`. The paths go to `git check-attr` through stdin (see [`Run::Attributes`]).
 pub(crate) fn check_attrs(
     repo: &Repository,
-    names: &[&str],
+    names: &[Attribute],
     paths: &[&[u8]],
 ) -> Result<Vec<Vec<AttrValue>>> {
     if paths.is_empty() {
         return Ok(Vec::new());
     }
-    let mut stream = repo
-        .command()
-        .args(["check-attr", "-z", "--stdin"])
-        .args(names)
-        .piped_stdin()
-        .stream()?;
-    let mut input = Vec::with_capacity(paths.iter().map(|p| p.len() + 1).sum());
-    for path in paths {
-        input.extend_from_slice(path);
-        input.push(0);
-    }
-    let mut stdin = stream
-        .take_stdin()
-        .ok_or_else(|| Error::malformed_output(COMMAND, "no stdin"))?;
-    let writer = std::thread::Builder::new()
-        .name("check-attr-input".to_string())
-        .spawn(move || {
-            // A failed write shows up as a short answer or a failing exit below.
-            let _ = stdin.write_all(&input);
-        })
-        .map_err(|e| Error::git_io(COMMAND, &e))?;
-    let mut out = Vec::new();
-    let read = stream.read_to_end(&mut out);
-    let _ = writer.join();
-    read.map_err(|e| Error::git_io(COMMAND, &e))?;
-    stream.finish()?;
+    let out = repo.run(Run::Attributes { names, paths })?;
     parse(&out, names, paths)
 }
 
 /// Parses `<path> NUL <attribute> NUL <value> NUL` triples, checking that they come in the order
 /// asked.
-fn parse(out: &[u8], names: &[&str], paths: &[&[u8]]) -> Result<Vec<Vec<AttrValue>>> {
+fn parse(out: &[u8], names: &[Attribute], paths: &[&[u8]]) -> Result<Vec<Vec<AttrValue>>> {
     let mut fields = out.split(|&b| b == 0);
     let mut result = Vec::with_capacity(paths.len());
     for path in paths {
@@ -94,7 +66,7 @@ fn parse(out: &[u8], names: &[&str], paths: &[&[u8]]) -> Result<Vec<Vec<AttrValu
             else {
                 return Err(Error::malformed_output(COMMAND, "the answer is cut short"));
             };
-            if got_path != *path || got_name != name.as_bytes() {
+            if got_path != *path || got_name != name.name().as_bytes() {
                 return Err(Error::malformed_output(
                     COMMAND,
                     "the answer is not for the path or attribute asked",
@@ -118,7 +90,8 @@ mod tests {
     fn triples_are_read_in_order() {
         let out = b"a.txt\0filter\0lfs\0a.txt\0text\0set\0b c\0filter\0unspecified\0\
                     b c\0text\0unset\0";
-        let got = parse(out, &["filter", "text"], &[b"a.txt", b"b c"]).unwrap();
+        let names = [Attribute::Filter, Attribute::Text];
+        let got = parse(out, &names, &[b"a.txt", b"b c"]).unwrap();
         assert_eq!(
             got,
             [
@@ -131,7 +104,7 @@ mod tests {
 
     #[test]
     fn short_mismatched_or_long_answers_are_errors() {
-        let names = ["filter"];
+        let names = [Attribute::Filter];
         let paths: [&[u8]; 1] = [b"a"];
         assert!(parse(b"a\0filter\0", &names, &paths).is_err());
         assert!(parse(b"b\0filter\0x\0", &names, &paths).is_err());

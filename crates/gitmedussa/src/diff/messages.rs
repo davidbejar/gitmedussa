@@ -48,6 +48,22 @@ pub fn too_large_title(large: &TooLargeDiff) -> &'static str {
 pub const MISSING_LINE: &str =
     "The contents of this file are not in this repository (a shallow or partial clone).";
 
+/// What the panel says when a working file uses a filter (Git LFS, for example): gitMedussa never
+/// runs a program the repository names, so it cannot compare the file.
+pub const USES_FILTER_LINE: &str = "This diff is not available because the file uses a filter.";
+
+/// What the panel says when a working file asks Git to convert it from another encoding.
+pub const USES_ENCODING_LINE: &str =
+    "This diff is not available because the file uses a custom encoding.";
+
+/// What the panel says when the repository has no working folder gitMedussa reads.
+pub const NO_WORK_TREE_LINE: &str =
+    "This diff is not available because the repository has no working folder gitMedussa can read.";
+
+/// What the panel says when a working file is gone, or is not a regular file, any more.
+pub const NOT_ON_DISK_LINE: &str =
+    "This diff is not available because the file is no longer in the working folder.";
+
 /// The sizes and the limit, in one sentence per fact.
 pub fn too_large_lines(large: &TooLargeDiff) -> Vec<String> {
     let side = |side: Side, size: Option<u64>, lines: Option<u64>| {
