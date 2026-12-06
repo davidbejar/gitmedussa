@@ -5,7 +5,7 @@ mod support;
 
 use std::path::Path;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gitmedussa_core::panel::{
     compute_tracking, list_remotes, start_tracking, AheadBehind, TrackingMode, TrackingPolicy,
@@ -212,25 +212,6 @@ fn the_step_runs_in_the_background_and_calls_the_sink_once() {
 }
 
 #[test]
-fn a_cancelled_step_never_calls_the_sink() {
-    let (_dir, repo) = fixture();
-    let (tx, rx) = mpsc::channel();
-    let handle = start_tracking(
-        repo,
-        Some("main".into()),
-        TrackingPolicy::All,
-        move |result| {
-            tx.send(result).unwrap();
-        },
-    )
-    .unwrap();
-    handle.cancel();
-    handle.join();
-    // Either the step had finished before the cancel (one result) or it was stopped (none).
-    assert!(rx.try_iter().count() <= 1);
-}
-
-#[test]
 fn a_failing_run_is_the_sinks_error_and_not_a_panic() {
     let (dir, repo) = fixture();
     std::fs::remove_dir_all(dir.path().join("repo")).unwrap();
@@ -309,4 +290,109 @@ fn the_model_built_from_the_loaded_refs_and_the_real_remotes_splits_and_counts()
     // The annotated tag is peeled to the commit.
     assert_eq!(model.tags[0].target.to_hex().as_str(), head);
     assert!(model.detached.is_none());
+}
+
+/// A long linear history made with `git fast-import`, and many branches at its tip whose
+/// upstreams sit at its root, so that counting every branch walks the whole history each time.
+fn slow_fixture(commits: usize, branches: usize) -> (TempDir, Repository) {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let dir = TempDir::new("slow");
+    let root = dir.path().join("repo");
+    make_repo(&root, 0);
+    let mut stream = String::new();
+    for i in 1..=commits {
+        stream += &format!(
+            "commit refs/heads/main\nmark :{i}\ncommitter T <t@x.test> {} +0000\ndata 2\nc\n\n",
+            1_000_000_000 + i
+        );
+    }
+    for b in 0..branches {
+        stream += &format!("reset refs/heads/b{b}\nfrom :{commits}\n\n");
+        stream += &format!("reset refs/remotes/origin/b{b}\nfrom :1\n\n");
+    }
+    let mut child = Command::new(system_git())
+        .current_dir(&root)
+        .args(["fast-import", "--quiet", "--date-format=raw"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stream.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+    let mut config = std::fs::read_to_string(root.join(".git/config")).unwrap();
+    config += "[remote \"origin\"]\n\turl = https://example.invalid/x.git\n";
+    config += "\tfetch = +refs/heads/*:refs/remotes/origin/*\n";
+    for b in 0..branches {
+        config += &format!("[branch \"b{b}\"]\n\tremote = origin\n\tmerge = refs/heads/b{b}\n");
+    }
+    std::fs::write(root.join(".git/config"), config).unwrap();
+    git(&root, ["symbolic-ref", "HEAD", "refs/heads/b0"]);
+    let repo = Git::start(None).unwrap().open(&root).unwrap();
+    (dir, repo)
+}
+
+const SLOW_COMMITS: usize = 60_000;
+const SLOW_BRANCHES: usize = 150;
+
+#[test]
+fn the_budget_kills_a_slow_full_count_and_the_fallback_comes_back_early() {
+    let (_dir, repo) = slow_fixture(SLOW_COMMITS, SLOW_BRANCHES);
+    let stop = TrackingStop::new();
+    let full = compute_tracking(&repo, Some("b0"), TrackingPolicy::All, &stop)
+        .unwrap()
+        .unwrap();
+    assert_eq!(full.state("b7"), counts(SLOW_COMMITS as u32 - 1, 0));
+    assert_eq!(full.len(), SLOW_BRANCHES);
+    let full_time = full.elapsed();
+    // The budget is a quarter of what the full count was measured to take here, so the budget
+    // expires while the count is running whatever the speed of the machine.
+    let budget = full_time / 4;
+    let started = Instant::now();
+    let auto = TrackingPolicy::Auto { budget };
+    let t = compute_tracking(&repo, Some("b0"), auto, &stop)
+        .unwrap()
+        .unwrap();
+    let took = started.elapsed();
+    assert_eq!(t.mode(), TrackingMode::CheckedOutOnly);
+    assert_eq!(t.state("b0"), counts(SLOW_COMMITS as u32 - 1, 0));
+    assert_eq!(t.state("b7"), Some(UpstreamState::NotCounted));
+    assert!(
+        took >= budget,
+        "the run was given up before the budget: {took:?} < {budget:?}"
+    );
+    assert!(
+        took < full_time * 3 / 4,
+        "the fallback took {took:?}, the full count {full_time:?}: the count was not killed"
+    );
+}
+
+#[test]
+fn a_step_stopped_while_the_count_runs_never_calls_the_sink() {
+    let (_dir, repo) = slow_fixture(SLOW_COMMITS, SLOW_BRANCHES);
+    let (tx, rx) = mpsc::channel();
+    let handle = start_tracking(
+        repo,
+        Some("b0".into()),
+        TrackingPolicy::All,
+        move |result| {
+            tx.send(result).unwrap();
+        },
+    )
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(
+        !handle.is_finished(),
+        "the count ended within 100 ms: the fixture is too small for this machine"
+    );
+    let stopped = Instant::now();
+    handle.cancel();
+    handle.join();
+    eprintln!("stopped and joined in {:?}", stopped.elapsed());
+    assert_eq!(rx.try_iter().count(), 0, "the sink must not be called");
 }
