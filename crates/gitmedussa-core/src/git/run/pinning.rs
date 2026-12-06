@@ -217,6 +217,7 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
     let git = Git {
         program: PathBuf::from("/pin/bin/git"),
         version: GitVersion::new(2, 31, 0),
+        policy: crate::git::silence::Policy::new(crate::git::RunOrigin::User),
     };
     let repo = Repository::for_tests(
         &git,

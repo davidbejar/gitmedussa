@@ -31,6 +31,7 @@ mod object_reader;
 mod ref_name;
 mod repo;
 mod run;
+mod silence;
 mod stream;
 mod tree;
 mod work_tree;
@@ -47,6 +48,10 @@ pub use repo::{CommitGraph, Repository};
 pub(crate) use run::{Attribute, Run, TreeDiffOutput};
 #[cfg(test)]
 pub(crate) use run::{LOG_FORMAT, REFS_FORMAT};
+pub use silence::{
+    answer_silence, set_silence_listener, RunOrigin, SilenceAnswer, SilenceEvent, REFRESH_SILENCE,
+    USER_SILENCE,
+};
 pub use stream::{GitCancel, GitStream};
 pub(crate) use work_tree::{AutoCrlf, ConversionConfig};
 
@@ -64,6 +69,7 @@ pub const MINIMUM_GIT_VERSION: GitVersion = GitVersion::new(2, 31, 0);
 pub struct Git {
     program: PathBuf,
     version: GitVersion,
+    policy: silence::Policy,
 }
 
 impl Git {
@@ -99,12 +105,46 @@ impl Git {
                 minimum: MINIMUM_GIT_VERSION,
             });
         }
-        Ok(Git { program, version })
+        Ok(Git {
+            program,
+            version,
+            policy: silence::Policy::new(RunOrigin::User),
+        })
     }
 
     /// The absolute path of the `git` program.
     pub fn program(&self) -> &Path {
         &self.program
+    }
+
+    /// The same `git` for runs that `origin` started: the runs of a refresh are stopped by
+    /// themselves when Git does not answer, the runs of the user ask the user (see
+    /// [`RunOrigin`]). Repositories opened with it, and everything built on them, keep it.
+    pub fn with_origin(&self, origin: RunOrigin) -> Git {
+        Git {
+            policy: self.policy.with_origin(origin),
+            ..self.clone()
+        }
+    }
+
+    /// A `git` at `program` that is not asked about its version, watched under `hub` (a test's
+    /// own, with short periods and its own listener).
+    #[cfg(test)]
+    pub(crate) fn watched_by(
+        program: impl Into<PathBuf>,
+        hub: &std::sync::Arc<silence::Hub>,
+        origin: RunOrigin,
+    ) -> Git {
+        Git {
+            program: program.into(),
+            version: MINIMUM_GIT_VERSION,
+            policy: silence::Policy::on(hub, origin),
+        }
+    }
+
+    /// What every run of this `git` is watched under.
+    pub(crate) fn policy(&self) -> &silence::Policy {
+        &self.policy
     }
 
     /// The version found at start-up.

@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use crate::error::{Error, Result};
+use crate::git::silence::Policy;
 use crate::git::tree::ProcessTree;
 
 /// How much of stderr is kept for the error message. The rest is read and thrown away, so a
@@ -22,7 +23,7 @@ const STDERR_THREAD_STACK: usize = 64 * 1024;
 
 /// The child and its group, shared by the stream and its cancellers. The lock is never held
 /// while waiting, only for a `try_wait` or a kill, so a cancel never waits behind a reader.
-struct Shared {
+pub(crate) struct Shared {
     state: Mutex<State>,
 }
 
@@ -74,6 +75,8 @@ pub struct GitStream {
     stdout: Option<ChildStdout>,
     shared: Arc<Shared>,
     stderr: Option<Receiver<Vec<u8>>>,
+    /// The thread that reads stderr; joined by `finish` once it has reported.
+    stderr_thread: Option<std::thread::JoinHandle<()>>,
     finished: bool,
 }
 
@@ -104,6 +107,7 @@ impl GitStream {
     pub(crate) fn spawn(
         mut cmd: Command,
         label: String,
+        _policy: Option<&Policy>,
     ) -> std::result::Result<GitStream, (String, io::Error)> {
         let mut tree = ProcessTree::prepare(&mut cmd);
         let mut child = match cmd.spawn() {
@@ -135,10 +139,15 @@ impl GitStream {
             stdout,
             shared,
             stderr: Some(rx),
+            stderr_thread: None,
             finished: false,
         };
         match started {
-            Ok(_) => Ok(stream),
+            Ok(thread) => {
+                let mut stream = stream;
+                stream.stderr_thread = Some(thread);
+                Ok(stream)
+            }
             Err(e) => {
                 let label = stream.label.clone();
                 drop(stream); // kills and reaps the child
@@ -306,6 +315,26 @@ impl std::fmt::Debug for GitStream {
         f.debug_struct("GitStream")
             .field("label", &self.label)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+impl GitStream {
+    /// A weak hold on the process and its pipes: dead once the stream is finished or dropped.
+    pub(crate) fn weak_shared(&self) -> std::sync::Weak<Shared> {
+        Arc::downgrade(&self.shared)
+    }
+
+    /// Waits (up to a generous limit) until the stderr thread has ended; false if it has not.
+    pub(crate) fn stderr_thread_ends(&self) -> bool {
+        let end = std::time::Instant::now() + Duration::from_secs(20);
+        while std::time::Instant::now() < end {
+            if self.stderr_thread.as_ref().is_none_or(|t| t.is_finished()) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        false
     }
 }
 

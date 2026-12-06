@@ -774,4 +774,94 @@ mod tests {
         control.cancel();
         assert!(!control.end());
     }
+
+    // ---- silence: a request that gets no answer -------------------------------------------
+
+    use crate::git::silence::{Hub, Limits, RunOrigin, SilenceAnswer, SilenceEvent};
+    use crate::test_support::{install_fake_git, TempDir};
+
+    /// A reader whose `cat-file` is the fake in `mode`, and the hub that watches it.
+    fn watched_reader(
+        label: &str,
+        mode: &str,
+        user: Duration,
+    ) -> (
+        TempDir,
+        Folder,
+        ObjectReader,
+        Arc<Hub>,
+        Arc<Mutex<Vec<SilenceEvent>>>,
+    ) {
+        let (folder, real) = empty_repository(label);
+        let dir = TempDir::new(label);
+        let program = install_fake_git(&dir.path().join("bin"), mode);
+        let hub = Hub::with_limits(Limits {
+            user,
+            refresh: Duration::from_secs(600),
+        });
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&events);
+        hub.listen(move |event| sink.lock().unwrap().push(event));
+        let git = Git::watched_by(program, &hub, RunOrigin::User);
+        let reader = ObjectReader::new(&real.with_git(git));
+        (dir, folder, reader, hub, events)
+    }
+
+    fn wait_until(what: &str, done: impl Fn() -> bool) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !done() {
+            assert!(Instant::now() < end, "never: {what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn a_request_without_an_answer_asks_and_stop_restarts_the_reader_on_next_use() {
+        let (_dir, _folder, mut reader, hub, events) = watched_reader(
+            "silent-request",
+            "cat-silent-once",
+            Duration::from_millis(300),
+        );
+        let nowhere = ObjectId::from_bytes([0x5a; 20]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = reader.info(nowhere);
+            let _ = tx.send((reader, result));
+        });
+        wait_until("the question", || {
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| matches!(e, SilenceEvent::Silent { commands } if !commands.is_empty()))
+        });
+        hub.answer(SilenceAnswer::Stop);
+        let (mut reader, result) = rx
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the request ended");
+        let err = result.unwrap_err();
+        assert_eq!(
+            err,
+            Error::git_stopped("git cat-file --batch-check", RunOrigin::User)
+        );
+        assert!(reader.check.is_none(), "the stopped process is dropped");
+        assert_eq!(
+            reader.info(nowhere).unwrap(),
+            None,
+            "the next request works"
+        );
+    }
+
+    #[test]
+    fn a_reader_that_is_idle_is_not_silent() {
+        let (dir, _folder, mut reader, _hub, events) =
+            watched_reader("idle-reader", "cat-silent-once", Duration::from_millis(200));
+        std::fs::create_dir_all(dir.path().join("bin")).unwrap();
+        std::fs::write(dir.path().join("bin").join("cat-once"), b"x").unwrap();
+        let nowhere = ObjectId::from_bytes([0x5a; 20]);
+        assert_eq!(reader.info(nowhere).unwrap(), None);
+        std::thread::sleep(Duration::from_millis(900));
+        assert_eq!(reader.info(nowhere).unwrap(), None);
+        assert!(events.lock().unwrap().is_empty());
+    }
 }
