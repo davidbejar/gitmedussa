@@ -41,6 +41,8 @@ pub struct Repository {
     common_dir: PathBuf,
     is_bare: bool,
     commit_graph: CommitGraph,
+    /// The opened folder is the work tree or inside it.
+    opened_inside_work_tree: bool,
 }
 
 impl Repository {
@@ -53,6 +55,16 @@ impl Repository {
     /// `.git` folder was opened.
     pub fn work_tree(&self) -> Option<&Path> {
         self.work_tree.as_deref()
+    }
+
+    /// The work tree when gitMedussa may read its files (the uncommitted changes): only when the
+    /// opened folder is the work tree or a folder inside it. A repository's config can name any
+    /// folder as its work tree (`core.worktree`); the files of a folder the user did not open
+    /// are not listed or read. `None` as well when there is no work tree.
+    pub fn readable_work_tree(&self) -> Option<&Path> {
+        self.work_tree
+            .as_deref()
+            .filter(|_| self.opened_inside_work_tree)
     }
 
     /// This checkout's git dir (`.git`, or `.git/worktrees/<name>` for a linked worktree).
@@ -229,14 +241,27 @@ pub(crate) fn open(git: &Git, folder: &Path, env: &[(&str, &str)]) -> Result<Rep
         }
     };
     let objects_info = native_path(lines[4]);
+    let opened_inside_work_tree = work_tree
+        .as_deref()
+        .is_some_and(|top| is_inside(folder, top));
     Ok(Repository {
         git: git.clone(),
+        opened_inside_work_tree,
         work_tree,
         git_dir: native_path(lines[0]),
         common_dir: native_path(lines[1]),
         is_bare,
         commit_graph: commit_graph_in(&objects_info),
     })
+}
+
+/// Whether `folder` is `top` or below it, compared as real paths (symlinks and, on Windows,
+/// short names resolved). A path that cannot be resolved is not inside.
+fn is_inside(folder: &Path, top: &Path) -> bool {
+    match (std::fs::canonicalize(folder), std::fs::canonicalize(top)) {
+        (Ok(folder), Ok(top)) => folder.starts_with(top),
+        _ => false,
+    }
 }
 
 /// What `objects/info` holds: Git reads a single commit-graph file first, then a chain.

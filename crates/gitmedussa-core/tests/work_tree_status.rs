@@ -416,15 +416,19 @@ fn lfs_like() -> FilterRepo {
     git(&root, ["init", "-q"]);
     std::fs::write(root.join(".gitattributes"), "*.bin filter=lfsish\n").unwrap();
     std::fs::write(root.join("big.bin"), "the real, much longer content\n").unwrap();
+    // An old time, so the entry is not "racily clean" (Git would record its size as 0 then).
+    age_file_to(&root.join("big.bin"), 900_000_000);
     // `git add` through a stand-in clean filter (a shell builtin, so it works on Windows too):
     // the index gets a small "pointer" blob and the stat data of the real file on disk, as after
     // a checkout through Git LFS.
-    git(
-        &root,
-        ["-c", "filter.lfsish.clean=echo pointer-v1", "add", "."],
-    );
-    git(&root, ["commit", "-q", "-m", "big"]);
+    let stand_in = "filter.lfsish.clean=echo pointer-v1";
+    git(&root, ["-c", stand_in, "add", "."]);
+    git(&root, ["-c", stand_in, "commit", "-q", "-m", "big"]);
     assert_eq!(git(&root, ["cat-file", "-p", ":big.bin"]), "pointer-v1");
+    assert!(
+        git(&root, ["ls-files", "--debug", "big.bin"]).contains("size: 30"),
+        "the index should record the real file's size"
+    );
     let (program, marker) = marker_program(&dir.path().join("trap"));
     git(&root, ["config", "filter.lfsish.clean", &program]);
     git(&root, ["config", "filter.lfsish.smudge", &program]);
@@ -449,6 +453,37 @@ fn a_filtered_file_whose_content_alone_could_tell_is_left_out_and_counted() {
     );
     assert_eq!(s.filtered_unknown(), 1);
     assert!(s.is_clean());
+    // The control: plain Git runs the filter for this very file.
+    git_lenient(&t.root, ["status", "--porcelain=v2"]);
+    assert!(
+        t.marker.exists(),
+        "the filter is not armed, so this test proves nothing"
+    );
+}
+
+#[test]
+fn a_filtered_file_whose_recorded_size_is_zero_is_left_out_too() {
+    // Git records a size of 0 for an entry it could not trust when it wrote the index ("racily
+    // clean"): it then compares content whatever the size, so only the filter could tell.
+    let t = lfs_like();
+    git(
+        &t.root,
+        [
+            "-c",
+            "filter.lfsish.clean=",
+            "-c",
+            "filter.lfsish.required=false",
+            "update-index",
+            "--cacheinfo",
+            &format!("100644,{},big.bin", git(&t.root, ["rev-parse", ":big.bin"])),
+        ],
+    );
+    assert!(git(&t.root, ["ls-files", "--debug", "big.bin"]).contains("size: 0"));
+    std::fs::write(t.root.join("big.bin"), "another length entirely\n").unwrap();
+    let s = status(&t.root);
+    assert!(!t.marker.exists(), "the filter ran");
+    assert_eq!(s.unstaged().len(), 0);
+    assert_eq!(s.filtered_unknown(), 1);
 }
 
 #[test]

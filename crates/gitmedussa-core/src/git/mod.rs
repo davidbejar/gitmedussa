@@ -50,6 +50,7 @@ pub use object_reader::{
 pub use repo::{CommitGraph, Repository};
 pub use stream::{GitCancel, GitStream};
 pub use work_tree::WorkTreeSubcommand;
+pub(crate) use work_tree::{AutoCrlf, ConversionConfig};
 
 use crate::error::{Error, Result};
 use crate::version::GitVersion;

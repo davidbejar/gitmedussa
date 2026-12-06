@@ -20,8 +20,54 @@ pub enum Operation {
 
 /// The operation in progress in the checkout whose git dir is `git_dir` (for a linked worktree,
 /// `.git/worktrees/<name>`, where its own state lives).
-pub(crate) fn operation_in(_git_dir: &Path) -> Option<Operation> {
-    None
+///
+/// The order is `wt_status_get_state` in Git's `wt-status.c` (v2.31.0): a merge first, then a
+/// rebase or `am`, then a cherry-pick, then a revert, then the sequencer's next command (a
+/// multi-commit pick or revert stopped between commits has no `CHERRY_PICK_HEAD`). Only files
+/// are read. With the reftable ref format (Git 2.45 and newer) `CHERRY_PICK_HEAD` and
+/// `REVERT_HEAD` are not files; such a pick or revert is then found only through the sequencer.
+pub(crate) fn operation_in(git_dir: &Path) -> Option<Operation> {
+    if git_dir.join("MERGE_HEAD").is_file() {
+        return Some(Operation::Merge);
+    }
+    let apply = git_dir.join("rebase-apply");
+    if apply.is_dir() {
+        return Some(if apply.join("applying").exists() {
+            Operation::ApplyMailbox
+        } else {
+            Operation::Rebase
+        });
+    }
+    if git_dir.join("rebase-merge").is_dir() {
+        return Some(Operation::Rebase);
+    }
+    if git_dir.join("CHERRY_PICK_HEAD").is_file() {
+        return Some(Operation::CherryPick);
+    }
+    if git_dir.join("REVERT_HEAD").is_file() {
+        return Some(Operation::Revert);
+    }
+    sequencer_next(git_dir)
+}
+
+/// The first command of `sequencer/todo`, as `sequencer_get_last_command` (`sequencer.c`,
+/// v2.31.0) reads it: after leading spaces, tabs and line ends, `pick` (or `p`) or `revert`,
+/// followed by a space or a tab. At most the first 4 KiB are read.
+fn sequencer_next(git_dir: &Path) -> Option<Operation> {
+    use std::io::Read;
+    let file = std::fs::File::open(git_dir.join("sequencer").join("todo")).ok()?;
+    let mut head = Vec::new();
+    file.take(4096).read_to_end(&mut head).ok()?;
+    let start = head
+        .iter()
+        .position(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'))?;
+    let rest = &head[start..];
+    let end = rest.iter().position(|b| matches!(b, b' ' | b'\t'))?;
+    match &rest[..end] {
+        b"pick" | b"p" => Some(Operation::CherryPick),
+        b"revert" => Some(Operation::Revert),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -109,6 +155,14 @@ mod tests {
         assert_eq!(operation_in(&dir), None);
         touch(&dir, "sequencer/todo", "exec make\n");
         assert_eq!(operation_in(&dir), None);
+        touch(&dir, "sequencer/todo", "pick\n");
+        assert_eq!(
+            operation_in(&dir),
+            None,
+            "a command needs a space or tab after it"
+        );
+        touch(&dir, "sequencer/todo", "\n\n  p 1234 subject\n");
+        assert_eq!(operation_in(&dir), Some(Operation::CherryPick));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

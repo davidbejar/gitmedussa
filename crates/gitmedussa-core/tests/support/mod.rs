@@ -257,11 +257,16 @@ pub fn marker_hook(hooks: &Path, name: &str) -> PathBuf {
 /// Sets the modification time of `path` to a fixed date long ago, without changing its content
 /// or size: the index's stat data no longer matches, so Git has to compare the content.
 pub fn age_file(path: &Path) {
+    age_file_to(path, 1_000_000_000);
+}
+
+/// Sets the modification time of `path` to `secs` seconds after 1970.
+pub fn age_file_to(path: &Path, secs: u64) {
     let file = std::fs::OpenOptions::new()
         .write(true)
         .open(path)
         .expect("open to set the time");
-    file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_000_000_000))
+    file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(secs))
         .expect("set the modification time");
 }
 

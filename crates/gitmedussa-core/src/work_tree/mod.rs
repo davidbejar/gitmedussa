@@ -26,6 +26,8 @@
 //! and is left out when only the content could tell ([`WorkTreeStatus::filtered_unknown`] counts
 //! those). Its diff is [`WorkTreeDiff::UsesFilter`].
 
+mod attrs;
+mod disk;
 mod operation;
 mod status;
 
