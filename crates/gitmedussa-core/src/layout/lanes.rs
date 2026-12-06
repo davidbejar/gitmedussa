@@ -105,6 +105,7 @@ impl LaneLayout {
             colors_start: self.checkpoint_colors.len(),
             prev_node: self.state.prev_node,
             next_color: self.state.next_color,
+            width_before: self.max_width.min(u32::from(u16::MAX)) as u16,
         });
         self.checkpoint_colors.extend_from_slice(&self.state.colors);
     }
@@ -127,9 +128,16 @@ impl LaneLayout {
 
     /// An upper bound of the widest row among the rows `0..=row`, in lanes, in constant time.
     ///
-    /// Red stub: the widest row of the whole layout.
-    pub fn max_width_through(&self, _row: RowIndex) -> u32 {
-        self.max_width
+    /// It is the widest row before the first checkpoint after `row` (so it may count up to one
+    /// interval of rows below `row`), or the widest row so far when no checkpoint comes after
+    /// `row` yet. Rows never change, so once the bound is known for a row it holds for good.
+    pub fn max_width_through(&self, row: RowIndex) -> u32 {
+        let next = (u64::from(row) + 1).div_ceil(u64::from(self.interval)) as usize;
+        self.checkpoints
+            .get(next)
+            .map_or(self.max_width, |checkpoint| {
+                u32::from(checkpoint.width_before)
+            })
     }
 
     /// What the layout holds on the heap, in bytes. See [`LayoutMemory`].
@@ -279,6 +287,8 @@ struct Checkpoint {
     colors_start: usize,
     prev_node: u32,
     next_color: ColorIndex,
+    /// The widest row among the rows before this one, in lanes.
+    width_before: u16,
 }
 
 /// The lane drawn for a slot: slots past the highest lane fold into it.

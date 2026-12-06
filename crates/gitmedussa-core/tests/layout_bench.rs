@@ -252,6 +252,11 @@ fn uncommitted_row_placement() {
             layout.fill_window(last..last + 1, &mut window);
             window.max_width()
         });
+        let (exact, _) = best(RUNS, || {
+            layout.fill_window(0..512, &mut window);
+            window.max_width()
+        });
+        println!("{name}: the exact scan of rows 0 to 511 takes {exact:?}");
         println!(
             "{name}: max_width_through({last}) = {width} lanes, {:?} per call; \
              one-row fill at the bottom {fill:?}; widest row of the whole history {}",

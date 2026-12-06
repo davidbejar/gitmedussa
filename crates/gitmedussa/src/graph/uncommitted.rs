@@ -121,13 +121,18 @@ pub struct Link {
 }
 
 /// The link of the commit row `row`. The dashed line leaves the uncommitted row, runs down
-/// through every commit row above `HEAD`'s and ends in the top half of `HEAD`'s row. With no
-/// `HEAD` row (not loaded yet, or no commit at all) it is not drawn.
-pub fn link_of_commit_row(row: RowIndex, head_row: Option<RowIndex>) -> Link {
+/// through every commit row above `HEAD`'s and ends in the top half of `HEAD`'s row. While
+/// `HEAD` is named but not loaded yet (`pending`) it runs through every loaded row, out of view.
+/// With no `HEAD` at all (no commit yet) it is not drawn.
+pub fn link_of_commit_row(row: RowIndex, head_row: Option<RowIndex>, pending: bool) -> Link {
     match head_row {
         Some(head) => Link {
             up: row <= head,
             down: row < head,
+        },
+        None if pending => Link {
+            up: true,
+            down: true,
         },
         None => Link::default(),
     }
@@ -188,34 +193,45 @@ mod tests {
     fn the_link_runs_from_the_top_to_the_top_half_of_heads_row() {
         let head = Some(3);
         assert_eq!(
-            link_of_commit_row(0, head),
+            link_of_commit_row(0, head, false),
             Link {
                 up: true,
                 down: true
             }
         );
         assert_eq!(
-            link_of_commit_row(2, head),
+            link_of_commit_row(2, head, false),
             Link {
                 up: true,
                 down: true
             }
         );
         assert_eq!(
-            link_of_commit_row(3, head),
+            link_of_commit_row(3, head, false),
             Link {
                 up: true,
                 down: false
             }
         );
-        assert_eq!(link_of_commit_row(4, head), Link::default());
-        assert_eq!(link_of_commit_row(0, None), Link::default());
+        assert_eq!(link_of_commit_row(4, head, false), Link::default());
+        assert_eq!(link_of_commit_row(0, None, false), Link::default());
+    }
+
+    #[test]
+    fn while_head_is_not_loaded_the_link_runs_through_every_row() {
+        assert_eq!(
+            link_of_commit_row(5, None, true),
+            Link {
+                up: true,
+                down: true
+            }
+        );
     }
 
     #[test]
     fn heads_own_row_has_no_link_below_it_when_head_is_the_first_commit() {
         assert_eq!(
-            link_of_commit_row(0, Some(0)),
+            link_of_commit_row(0, Some(0), false),
             Link {
                 up: true,
                 down: false

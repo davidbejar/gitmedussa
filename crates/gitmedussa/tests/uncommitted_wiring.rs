@@ -377,7 +377,7 @@ fn escape_closes_a_working_diff_and_the_mark_goes(cx: &mut TestAppContext) {
 // ---- refresh ----------------------------------------------------------------------------------
 
 #[gpui::test]
-fn a_refresh_reads_the_open_file_again_while_it_stays_in_its_list_and_closes_it_when_not(
+fn a_refresh_reads_the_open_file_again_and_closes_the_diff_only_when_the_file_is_in_no_list(
     cx: &mut TestAppContext,
 ) {
     let repo = messy("diff-refresh");
@@ -394,8 +394,13 @@ fn a_refresh_reads_the_open_file_again_while_it_stays_in_its_list_and_closes_it_
     assert_eq!(shown_path(&rig, cx), "edit.txt");
     assert_eq!(rig.spy.diffs.lock().unwrap().len(), before + 1);
     assert_eq!(body(&rig, cx).0, "text");
-    // Now it is staged: no longer in the Unstaged list, so the diff closes.
+    // Now it is staged: the diff follows it to the Staged list. Once committed it is in no list,
+    // so the diff closes.
     repo.git(&["add", "edit.txt"]);
+    panel.update(cx, |p, cx| p.refresh(cx));
+    cx.run_until_parked();
+    assert!(rig.diff(cx).is_some());
+    repo.git(&["commit", "-q", "-m", "edit"]);
     panel.update(cx, |p, cx| p.refresh(cx));
     cx.run_until_parked();
     assert!(rig.diff(cx).is_none());

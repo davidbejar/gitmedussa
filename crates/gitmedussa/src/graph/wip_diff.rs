@@ -28,6 +28,8 @@ pub(crate) struct OpenWipFile {
     pub(crate) request: WorkTreeFileRequest,
     /// How it changed, as the header says.
     status: gitmedussa_core::ChangeStatus,
+    /// For a rename, where it came from.
+    old_path: Option<Box<[u8]>>,
     /// The header of every document of this file.
     header: DiffHeader,
     /// The diff view in the centre.
@@ -40,6 +42,19 @@ pub(crate) struct OpenWipFile {
 
 fn lossy(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// The header of the diff of the file at `path`.
+fn header_of(
+    path: &[u8],
+    status: gitmedussa_core::ChangeStatus,
+    old_path: &Option<Box<[u8]>>,
+) -> DiffHeader {
+    let header = DiffHeader::new(lossy(path), status_of(status));
+    match old_path {
+        Some(old) => header.with_old_path(lossy(old)),
+        None => header,
+    }
 }
 
 /// The user chose a file in the panel: its diff opens in the centre, loading. The file that is
@@ -66,10 +81,7 @@ pub(super) fn open(
     super::file_diff::release_commit_file(main, cx);
     let mut request = chosen.request.clone();
     request.ignore_whitespace = choices.get().ignore_whitespace;
-    let mut header = DiffHeader::new(lossy(&path), status_of(chosen.status));
-    if let Some(old) = &chosen.old_path {
-        header = header.with_old_path(lossy(old));
-    }
+    let header = header_of(&path, chosen.status, &chosen.old_path);
     let Some(work_tree) = main.scope_mut().and_then(|scope| scope.work_tree_mut()) else {
         return;
     };
@@ -93,6 +105,7 @@ pub(super) fn open(
         path,
         request,
         status: chosen.status,
+        old_path: chosen.old_path.clone(),
         header,
         view: view.clone(),
         task: None,
@@ -178,8 +191,11 @@ fn on_diff_event(main: &mut MainView, event: &DiffEvent, cx: &mut Context<MainVi
     load(main, cx);
 }
 
-/// The status changed: the open file stays open, read again, when it is still in the same list;
-/// otherwise the diff closes.
+/// The status changed: the open file stays open while it is listed, in the list it was opened
+/// from, or in the list it moved to (it is then shown with that list's diff). Its diff is read
+/// again, except for a staged file whose ids, status and flags are the same: those ids say what
+/// both sides are. A working file's side is read again each time, because nothing in its request
+/// says whether the file on disk changed. When the file is gone the diff closes.
 pub(super) fn status_changed(main: &mut MainView, window: &mut Window, cx: &mut Context<MainView>) {
     let panel = main.uncommitted();
     let Some(open) = main
@@ -189,17 +205,25 @@ pub(super) fn status_changed(main: &mut MainView, window: &mut Window, cx: &mut 
     else {
         return;
     };
-    let found = panel.read(cx).find_file(open.list, &open.path);
-    match found {
-        Some(found) => {
-            let (ignore, force) = (open.request.ignore_whitespace, open.request.force);
-            open.request = found.request;
-            open.request.ignore_whitespace = ignore;
-            open.request.force = force;
-            open.status = found.status;
-            load(main, cx);
-        }
-        None => main.clear_diff(window, cx),
+    let found = panel.read(cx).locate_file(open.list, &open.path);
+    let Some((list, found)) = found else {
+        main.clear_diff(window, cx);
+        return;
+    };
+    let mut request = found.request;
+    request.ignore_whitespace = open.request.ignore_whitespace;
+    request.force = open.request.force;
+    let unchanged = list == open.list
+        && list == List::Staged
+        && request == open.request
+        && found.status == open.status;
+    open.list = list;
+    open.request = request;
+    open.status = found.status;
+    open.old_path = found.old_path;
+    open.header = header_of(&open.path, open.status, &open.old_path);
+    if !unchanged {
+        load(main, cx);
     }
 }
 

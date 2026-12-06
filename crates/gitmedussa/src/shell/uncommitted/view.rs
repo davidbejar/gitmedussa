@@ -27,27 +27,6 @@ fn lossy(bytes: &[u8]) -> Cow<'_, str> {
     String::from_utf8_lossy(bytes)
 }
 
-/// "3 changes".
-fn total_text(snapshot: Option<&Snapshot>) -> SharedString {
-    let total = snapshot.map_or(0, |s| {
-        s.counts.staged + s.counts.unstaged + s.counts.untracked
-    });
-    match total {
-        0 => "No changes".into(),
-        1 => "1 change".into(),
-        n => format!("{n} changes").into(),
-    }
-}
-
-/// The quiet line for files that use a filter and could not be checked.
-pub fn filtered_line(count: usize) -> String {
-    if count == 1 {
-        "1 filtered file could not be checked".to_string()
-    } else {
-        format!("{count} filtered files could not be checked")
-    }
-}
-
 /// A 14 by 14 mark: a rounded square with a plus, a dot, a minus, an arrow, a question mark or an
 /// exclamation mark in it, in the colour of the kind of change.
 fn glyph(mark: Mark) -> gpui::Div {
@@ -111,9 +90,9 @@ impl Render for UncommittedPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let snapshot = self.snapshot.as_ref();
         let notice = snapshot.and_then(|s| s.operation).map(operation_notice);
-        let filtered = snapshot.map_or(0, |s| s.filtered_unknown);
+        let filtered = self.filtered_text();
         let layout = self.layout;
-        let total = total_text(snapshot);
+        let total: SharedString = self.total_text().into();
         let sections: Vec<AnyElement> = List::ALL
             .into_iter()
             .map(|list| self.section(list, cx))
@@ -161,7 +140,7 @@ impl Render for UncommittedPanel {
                     .child(notice)
             }))
             .children(sections)
-            .when(filtered > 0, |panel| {
+            .when_some(filtered, |panel, filtered| {
                 panel.child(
                     div()
                         .debug_selector(|| "uncommitted-filtered".into())
@@ -172,7 +151,7 @@ impl Render for UncommittedPanel {
                         .border_color(theme::border())
                         .text_size(px(11.5))
                         .text_color(theme::muted())
-                        .child(filtered_line(filtered)),
+                        .child(filtered),
                 )
             })
     }
@@ -381,23 +360,16 @@ impl UncommittedPanel {
                     cx,
                 )
             }
-            Row::ChildLoading { .. } => note_row(shell(id("loading")), "Reading the files\u{2026}"),
-            Row::ChildFailed { .. } => {
-                note_row(shell(id("failed")), "The files could not be listed.")
-            }
+            Row::ChildLoading { .. } => note_row(
+                shell(id("loading")),
+                self.note_text(list, n).unwrap_or_default(),
+            ),
+            Row::ChildFailed { .. } => note_row(
+                shell(id("failed")),
+                self.note_text(list, n).unwrap_or_default(),
+            ),
             Row::More { folder } => {
-                let more = match folder {
-                    None => snapshot.more(list),
-                    Some(folder) => snapshot
-                        .untracked
-                        .get(folder as usize)
-                        .and_then(|item| self.folders.get(&item.path))
-                        .map_or(0, |state| match state {
-                            FolderState::Listed(listing) => listing.more(),
-                            _ => 0,
-                        }),
-                };
-                let text = format!("and {more} more");
+                let text = self.note_text(list, n).unwrap_or_default();
                 shell(id("more"))
                     .when(folder.is_some(), |d| d.pl(px(PAD + INDENT)))
                     .text_size(px(12.))
@@ -553,7 +525,7 @@ impl UncommittedPanel {
     }
 }
 
-fn note_row(shell: gpui::Stateful<gpui::Div>, text: &'static str) -> AnyElement {
+fn note_row(shell: gpui::Stateful<gpui::Div>, text: String) -> AnyElement {
     shell
         .pl(px(PAD + INDENT))
         .text_size(px(12.))

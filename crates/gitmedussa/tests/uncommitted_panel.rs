@@ -495,7 +495,7 @@ fn a_refresh_keeps_the_selected_file_the_opened_folders_and_the_scroll(cx: &mut 
 }
 
 #[gpui::test]
-fn a_refresh_drops_the_selection_of_a_file_that_is_gone_and_closes_a_folder_that_is_gone(
+fn a_refresh_follows_a_file_to_its_new_list_drops_it_when_gone_and_closes_a_gone_folder(
     cx: &mut TestAppContext,
 ) {
     let repo = messy("gone");
@@ -506,11 +506,17 @@ fn a_refresh_drops_the_selection_of_a_file_that_is_gone_and_closes_a_folder_that
     std::fs::remove_dir_all(repo.root.join("folder")).unwrap();
     panel.update(cx, |p, cx| p.refresh(cx));
     cx.run_until_parked();
+    // The staged file is still marked, in the list it moved to.
     assert_eq!(
         panel.read_with(cx, |p, _| p.selected().map(|(l, _)| l)),
-        None
+        Some(List::Staged)
     );
     assert!(!panel.read_with(cx, |p, _| p.is_open(b"folder")));
+    // Committed, it is in no list: nothing is marked.
+    repo.git(&["commit", "-q", "-m", "edit"]);
+    panel.update(cx, |p, cx| p.refresh(cx));
+    cx.run_until_parked();
+    assert!(panel.read_with(cx, |p, _| p.selected().is_none()));
 }
 
 #[gpui::test]

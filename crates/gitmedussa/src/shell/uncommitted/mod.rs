@@ -74,8 +74,11 @@ pub struct UncommittedPanel {
     /// The read of the status in flight, and whether another was asked for meanwhile.
     reading: Option<Task<()>>,
     read_again: bool,
-    /// The listings of opened folders in flight.
+    /// The listings of opened folders in flight: at most one per folder.
     listings: std::collections::HashMap<Box<[u8]>, Task<()>>,
+    /// The folders asked to be listed again while their listing was in flight: they are listed
+    /// once more when it ends, however many times they were asked.
+    relist: std::collections::HashSet<Box<[u8]>>,
 }
 
 impl EventEmitter<FileChosen> for UncommittedPanel {}
@@ -97,6 +100,7 @@ impl UncommittedPanel {
             reading: None,
             read_again: false,
             listings: Default::default(),
+            relist: Default::default(),
         }
     }
 
@@ -111,6 +115,7 @@ impl UncommittedPanel {
         self.reading = None;
         self.read_again = false;
         self.listings.clear();
+        self.relist.clear();
         self.scrolls = Default::default();
         cx.notify();
     }
@@ -137,9 +142,10 @@ impl UncommittedPanel {
                 .await;
             this.update(cx, |this, cx| {
                 this.reading = None;
-                // A failed read leaves what is shown as it is.
-                if let Ok(snapshot) = read {
-                    this.apply_snapshot(snapshot, cx);
+                // A failed read leaves what is shown as it is, and says so.
+                match read {
+                    Ok(snapshot) => this.apply_snapshot(snapshot, cx),
+                    Err(error) => cx.emit(StatusFailed(error)),
                 }
                 if std::mem::take(&mut this.read_again) {
                     this.refresh(cx);
@@ -170,10 +176,11 @@ impl UncommittedPanel {
         };
         self.folders.retain(|path, _| still_there.contains(path));
         self.listings.retain(|path, _| still_there.contains(path));
-        if let Some((list, path)) = self.selected.clone() {
-            if !Self::lists_file(snapshot.as_ref(), &self.folders, list, &path) {
-                self.selected = None;
-            }
+        self.relist.retain(|path| still_there.contains(path));
+        // The marked file stays marked, in the list it is in now (the one it was in first).
+        if let Some((list, path)) = self.selected.take() {
+            self.selected = Self::locate(snapshot.as_ref(), &self.folders, list, &path)
+                .map(|list| (list, path));
         }
         self.snapshot = snapshot;
         for path in still_there {
@@ -182,6 +189,19 @@ impl UncommittedPanel {
         self.rebuild_rows();
         cx.emit(StatusApplied);
         cx.notify();
+    }
+
+    /// The list that has the file at `path` now: `list` when it is still there, else another one
+    /// the file moved to (staged, unstaged, untracked, in that order).
+    fn locate(
+        snapshot: Option<&Snapshot>,
+        folders: &Folders,
+        list: List,
+        path: &[u8],
+    ) -> Option<List> {
+        std::iter::once(list)
+            .chain(List::ALL.into_iter().filter(|other| *other != list))
+            .find(|candidate| Self::lists_file(snapshot, folders, *candidate, path))
     }
 
     /// Whether `list` of `snapshot` has the file at `path`, directly or inside an opened folder.
@@ -223,6 +243,11 @@ impl UncommittedPanel {
         self.folders
             .entry(path.clone())
             .or_insert(FolderState::Loading);
+        if self.listings.contains_key(&path) {
+            // One listing per folder at a time: this one runs when the one in flight ends.
+            self.relist.insert(path);
+            return;
+        }
         let key = path.clone();
         let task = cx.spawn(async move |this, cx| {
             let folder = path.clone();
@@ -233,14 +258,18 @@ impl UncommittedPanel {
             this.update(cx, |this, cx| {
                 this.listings.remove(&path);
                 if !this.folders.contains_key(&path) {
+                    this.relist.remove(&path);
                     return;
                 }
                 let state = match read {
                     Ok(Some(listing)) => FolderState::Listed(listing),
                     _ => FolderState::Failed,
                 };
-                this.folders.insert(path, state);
+                this.folders.insert(path.clone(), state);
                 this.rebuild_rows();
+                if this.relist.remove(&path) {
+                    this.list_folder(path, cx);
+                }
                 cx.notify();
             })
             .ok();
@@ -252,6 +281,7 @@ impl UncommittedPanel {
     pub fn toggle_folder(&mut self, path: &[u8], cx: &mut Context<Self>) {
         if self.folders.remove(path).is_some() {
             self.listings.remove(path);
+            self.relist.remove(path);
         } else {
             let is_folder = self
                 .snapshot
@@ -282,39 +312,83 @@ impl UncommittedPanel {
     }
 
     /// The text of the note row at `index` of `list` ("and N more", "Reading the files...", "The
-    /// files could not be listed."); `None` for any other row.
-    ///
-    /// Red stub.
-    pub fn note_text(&self, _list: List, _index: usize) -> Option<String> {
-        None
+    /// files could not be listed."); `None` for any other row. The view draws this text.
+    pub fn note_text(&self, list: List, index: usize) -> Option<String> {
+        let snapshot = self.snapshot.as_ref()?;
+        match *self.rows[list.index()].get(index)? {
+            Row::More { folder: None } => Some(format!("and {} more", snapshot.more(list))),
+            Row::More {
+                folder: Some(folder),
+            } => {
+                let more = snapshot
+                    .untracked
+                    .get(folder as usize)
+                    .and_then(|item| self.folders.get(&item.path))
+                    .map_or(0, |state| match state {
+                        FolderState::Listed(listing) => listing.more(),
+                        _ => 0,
+                    });
+                Some(format!("and {more} more"))
+            }
+            Row::ChildLoading { .. } => Some("Reading the files\u{2026}".to_string()),
+            Row::ChildFailed { .. } => Some("The files could not be listed.".to_string()),
+            _ => None,
+        }
     }
 
     /// "3 changes".
-    ///
-    /// Red stub.
     pub fn total_text(&self) -> String {
-        String::new()
+        let total = self.snapshot.as_ref().map_or(0, |s| {
+            s.counts.staged + s.counts.unstaged + s.counts.untracked
+        });
+        match total {
+            0 => "No changes".to_string(),
+            1 => "1 change".to_string(),
+            n => format!("{n} changes"),
+        }
     }
 
     /// The quiet line about the files that could not be checked; `None` when there are none.
-    ///
-    /// Red stub.
     pub fn filtered_text(&self) -> Option<String> {
-        None
+        match self.snapshot.as_ref()?.filtered_unknown {
+            0 => None,
+            1 => Some("1 filtered file could not be checked".to_string()),
+            n => Some(format!("{n} filtered files could not be checked")),
+        }
     }
 
     /// The label at the end of the file row at `index` of `list`.
-    ///
-    /// Red stub.
-    pub fn row_note(&self, _list: List, _index: usize) -> Option<&'static str> {
-        None
+    pub fn row_note(&self, list: List, index: usize) -> Option<&'static str> {
+        self.tracked_entry(list, index)?.note()
     }
 
-    /// The glyph of the file row at `index` of `list`.
-    ///
-    /// Red stub.
-    pub fn row_mark(&self, _list: List, _index: usize) -> Option<Mark> {
-        None
+    /// The glyph of the file row at `index` of `list`; `None` for a row that is not a file.
+    pub fn row_mark(&self, list: List, index: usize) -> Option<Mark> {
+        let snapshot = self.snapshot.as_ref()?;
+        match *self.rows[list.index()].get(index)? {
+            Row::Entry(i) => match list {
+                List::Staged | List::Unstaged => Some(self.tracked_entry(list, index)?.mark()),
+                List::Untracked => {
+                    let item = snapshot.untracked.get(i as usize)?;
+                    (!item.is_folder).then_some(Mark::Untracked)
+                }
+            },
+            Row::Child { .. } => Some(Mark::Untracked),
+            _ => None,
+        }
+    }
+
+    /// The staged or unstaged entry that the row at `index` of `list` shows.
+    fn tracked_entry(&self, list: List, index: usize) -> Option<&model::TrackedEntry> {
+        let snapshot = self.snapshot.as_ref()?;
+        let Row::Entry(i) = *self.rows[list.index()].get(index)? else {
+            return None;
+        };
+        match list {
+            List::Staged => snapshot.staged.get(i as usize),
+            List::Unstaged => snapshot.unstaged.get(i as usize),
+            List::Untracked => None,
+        }
     }
 
     /// Switches between the Path and the Tree layout of the three lists.
@@ -389,6 +463,13 @@ impl UncommittedPanel {
                         .any(|u| u.is_folder && &*u.path == path)
                 }),
         }
+    }
+
+    /// Where the file at `path` is now, and how: `list` when it is still in it, else the list it
+    /// moved to. For the owner of an open diff to follow the file after a refresh.
+    pub fn locate_file(&self, list: List, path: &[u8]) -> Option<(List, FileFound)> {
+        let now = Self::locate(self.snapshot.as_ref(), &self.folders, list, path)?;
+        self.find_file(now, path).map(|found| (now, found))
     }
 
     /// Chooses the file at `path` of `list`: it is marked and [`FileChosen`] is emitted.

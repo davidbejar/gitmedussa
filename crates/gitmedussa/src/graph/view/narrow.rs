@@ -116,8 +116,10 @@ impl GraphView {
         }
         let store = session.store();
         let hoverable = !self.scrollbar.dragging();
-        let head = self.head.filter(|_| map.has_wip);
+        let place = self.place.filter(|_| map.has_wip);
+        let head = place.and_then(|place| place.head);
         let head_row = head.map(|h| h.row);
+        let pending = place.is_some_and(|place| place.pending);
         let link_color: Hsla = theme::lane_color(head.map_or(HEAD_LANE, |h| h.color)).into();
         let mut elements = Vec::with_capacity(range.len());
         for index in range {
@@ -127,7 +129,7 @@ impl GraphView {
                     let strip = Strip {
                         up: false,
                         up_dashed: false,
-                        down_dashed: head_row.is_some(),
+                        down_dashed: head_row.is_some() || pending,
                         link_color,
                     };
                     let row = strip_row(
@@ -135,17 +137,11 @@ impl GraphView {
                             .debug_selector(|| "narrow-wip-row".into())
                             .when(selected, |r| r.bg(selected_background())),
                         strip,
-                        "narrow-wip".into(),
+                        Name::Wip,
                         selected,
                         hoverable,
                     )
-                    .child(node(
-                        Kind::Wip,
-                        link_color,
-                        None,
-                        "narrow-wip-node".into(),
-                        None,
-                    ));
+                    .child(node(Kind::Wip, link_color, None, Name::Wip, None));
                     row.id("narrow-wip")
                         .on_mouse_down(
                             MouseButton::Left,
@@ -174,7 +170,7 @@ impl GraphView {
                             Kind::Commit
                         };
                         // The dashed link from the uncommitted row runs down to `HEAD`'s row.
-                        let link = link_of_commit_row(row, head_row);
+                        let link = link_of_commit_row(row, head_row, pending);
                         let strip = Strip {
                             up: index > 0,
                             up_dashed: link.up,
@@ -186,7 +182,7 @@ impl GraphView {
                         let element = strip_row(
                             div().debug_selector(move || format!("narrow-row-{row}")),
                             strip,
-                            format!("narrow-row-{row}"),
+                            Name::Row(row),
                             selected,
                             hoverable,
                         )
@@ -203,7 +199,7 @@ impl GraphView {
                             kind,
                             lane_color,
                             Some(&text),
-                            format!("narrow-row-{row}-node"),
+                            Name::Row(row),
                             Some(row),
                         ));
                         element
@@ -225,6 +221,26 @@ impl GraphView {
     }
 }
 
+/// Which row of the strip a debug selector names. The selector text is built only when the
+/// selector is read (debug builds and tests), never per frame in release.
+#[derive(Clone, Copy)]
+enum Name {
+    /// The uncommitted row.
+    Wip,
+    /// The commit row.
+    Row(RowIndex),
+}
+
+impl Name {
+    /// "narrow-wip" or "narrow-row-7".
+    fn prefix(self) -> String {
+        match self {
+            Name::Wip => "narrow-wip".to_string(),
+            Name::Row(row) => format!("narrow-row-{row}"),
+        }
+    }
+}
+
 /// Which parts of the line a row has.
 #[derive(Clone, Copy)]
 struct Strip {
@@ -242,12 +258,11 @@ struct Strip {
 fn strip_row(
     base: gpui::Div,
     strip: Strip,
-    name: String,
+    name: Name,
     selected: bool,
     hoverable: bool,
 ) -> gpui::Div {
     let line = |top: f32, dashed: bool, color: Hsla, which: &'static str| {
-        let selector = format!("{name}-link-{which}");
         let line = div()
             .absolute()
             .left(px(LINE_X))
@@ -255,7 +270,7 @@ fn strip_row(
             .h(px(MID))
             .w(px(2.));
         if dashed {
-            line.debug_selector(move || selector.clone())
+            line.debug_selector(move || format!("{}-link-{which}", name.prefix()))
                 .border_l_2()
                 .border_dashed()
                 .border_color(color)
@@ -293,7 +308,7 @@ fn node(
     kind: Kind,
     color: Hsla,
     text: Option<&Rc<RowText>>,
-    selector: String,
+    name: Name,
     row: Option<RowIndex>,
 ) -> gpui::Div {
     let d = match kind {
@@ -335,7 +350,7 @@ fn node(
         }
     };
     div()
-        .debug_selector(move || selector.clone())
+        .debug_selector(move || format!("{}-node", name.prefix()))
         .absolute()
         .left(px(LINE_X + 1. - halo / 2.))
         .top(px(MID - halo / 2.))
