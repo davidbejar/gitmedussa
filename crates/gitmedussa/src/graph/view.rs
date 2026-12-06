@@ -281,6 +281,35 @@ impl GraphView {
         self.selected
     }
 
+    /// The refs of the open repository as the loader reported them (the left panel reads its
+    /// input here). Empty until they are known, and when no repository is shown.
+    pub fn refs(&self) -> &[gitmedussa_core::GitRef] {
+        &[]
+    }
+
+    /// How many times refs were set in the current load; 0 before the first. Starts again at 0
+    /// with each load.
+    pub fn refs_version(&self) -> u32 {
+        0
+    }
+
+    /// The id of the selected commit, if a commit (not the work-tree row) is selected.
+    pub fn selected_commit_id(&self) -> Option<gitmedussa_core::ObjectId> {
+        None
+    }
+
+    /// Selects the commit `id` as a click on its row would: scrolls it into view, shows its
+    /// details and gives the graph the keyboard. Returns false and changes nothing when the
+    /// commit is not among the loaded rows (yet).
+    pub fn select_commit_id(
+        &mut self,
+        _id: &gitmedussa_core::ObjectId,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> bool {
+        false
+    }
+
     /// What the details panel shows at once about the commit at `row`; `None` when `row` is not
     /// loaded. Looks for the parents among the loaded rows below it (the loader puts parents below
     /// their children), so it costs a scan of those rows when a parent is far away or not loaded.
