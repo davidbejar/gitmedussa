@@ -66,8 +66,14 @@ fn open_for(
     wanted: &Mutex<Option<PathBuf>>,
     folder: &Path,
 ) -> Option<Vec<String>> {
-    let _ = wanted;
-    backend.open(folder)
+    let remotes = backend.open(folder);
+    let still_shown = wanted
+        .lock()
+        .map_or(true, |wanted| wanted.as_deref() == Some(folder));
+    if !still_shown {
+        backend.close(folder);
+    }
+    remotes
 }
 
 /// The view.
@@ -75,6 +81,8 @@ pub struct PanelView {
     backend: Arc<dyn PanelBackend>,
     /// The repository folder the panel shows, and a number that changes with it.
     folder: Option<PathBuf>,
+    /// The same folder, for the opening thread, which has to know whether it is still wanted.
+    wanted: Arc<Mutex<Option<PathBuf>>>,
     epoch: u64,
     /// Changes with every model that is built, so that late results can be told from current ones.
     generation: u64,
@@ -129,6 +137,7 @@ impl PanelView {
         let mut view = PanelView {
             backend: Arc::new(RealBackend::default()),
             folder: None,
+            wanted: Arc::new(Mutex::new(None)),
             epoch: 0,
             generation: 0,
             drawn_generation: 0,
@@ -171,7 +180,13 @@ impl PanelView {
     /// before stops and is forgotten, except what was folded, which comes back if the same
     /// folder is opened again.
     pub fn set_repository(&mut self, folder: Option<PathBuf>, cx: &mut Context<Self>) {
+        // The opening thread learns first that the old folder is no longer wanted; then the
+        // backend lets go of what it kept. Either order of the two leaves nothing behind.
+        if let Ok(mut wanted) = self.wanted.lock() {
+            wanted.clone_from(&folder);
+        }
         if let Some(old) = self.folder.take() {
+            self.backend.close(&old);
             self.folds.insert(old, std::mem::take(&mut self.fold));
         }
         self.fold = folder
@@ -330,7 +345,8 @@ impl PanelView {
     fn start_opening(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
         let backend = Arc::clone(&self.backend);
         let epoch = self.epoch;
-        let work = cx.background_spawn(async move { backend.open(&folder) });
+        let wanted = Arc::clone(&self.wanted);
+        let work = cx.background_spawn(async move { open_for(&*backend, &wanted, &folder) });
         self.open_task = Some(cx.spawn(async move |this, cx| {
             let remotes = work.await;
             this.update(cx, |this, cx| this.opened_with(epoch, remotes, cx))

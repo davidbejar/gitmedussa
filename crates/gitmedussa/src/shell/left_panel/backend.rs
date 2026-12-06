@@ -64,4 +64,10 @@ impl PanelBackend for RealBackend {
         let handle = start_tracking(repository, checked_out, policy, sink).ok()?;
         Some(Box::new(handle))
     }
+
+    fn close(&self, folder: &Path) {
+        if let Ok(mut repositories) = self.repositories.lock() {
+            repositories.remove(folder);
+        }
+    }
 }

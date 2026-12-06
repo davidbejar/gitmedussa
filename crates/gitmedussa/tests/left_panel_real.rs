@@ -43,8 +43,8 @@ fn commit(folder: &Path, file: &str) {
 
 /// A clone of a small repository: its `main` has one commit its upstream lacks and lacks one
 /// its upstream has; it has a local branch in a folder whose upstream is gone, and a tag.
-fn clone() -> (PathBuf, PathBuf) {
-    let base = std::env::temp_dir().join(format!("gitmedussa-panel-{}", std::process::id()));
+fn clone(name: &str) -> (PathBuf, PathBuf) {
+    let base = std::env::temp_dir().join(format!("gitmedussa-panel-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let origin = base.join("origin");
     std::fs::create_dir_all(&origin).unwrap();
@@ -100,7 +100,7 @@ fn a_real_clone_shows_its_sections_and_its_ahead_and_behind_counts(cx: &mut Test
     cx.update(gitmedussa::bind_graph_keys);
     cx.update(gitmedussa::bind_filter_keys);
     cx.executor().allow_parking();
-    let (base, work) = clone();
+    let (base, work) = clone("window");
     let window = cx.update(|cx| {
         open_main_window_with_options(
             StartState::Repository(work.clone()),
@@ -152,7 +152,7 @@ fn a_real_clone_shows_its_sections_and_its_ahead_and_behind_counts(cx: &mut Test
 
 #[test]
 fn the_real_backend_lets_go_of_a_repository_when_it_is_closed() {
-    let (base, work) = clone();
+    let (base, work) = clone("backend");
     let backend = RealBackend::default();
     let step = |backend: &RealBackend| {
         backend.start_tracking(
