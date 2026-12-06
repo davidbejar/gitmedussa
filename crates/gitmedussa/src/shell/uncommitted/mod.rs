@@ -127,6 +127,7 @@ impl UncommittedPanel {
         self.listings.clear();
         self.relist.clear();
         self.scrolls = Default::default();
+        self.stopped = false;
         cx.notify();
     }
 
@@ -155,7 +156,12 @@ impl UncommittedPanel {
                 // A failed read leaves what is shown as it is, and says so.
                 match read {
                     Ok(snapshot) => this.apply_snapshot(snapshot, cx),
-                    Err(error) => cx.emit(StatusFailed(error)),
+                    Err(error) => {
+                        // A read that Git did not answer stays on the panel until the next one.
+                        this.stopped = matches!(error, gitmedussa_core::Error::GitStopped { .. });
+                        cx.emit(StatusFailed(error));
+                        cx.notify();
+                    }
                 }
                 if std::mem::take(&mut this.read_again) {
                     this.refresh(cx);
@@ -193,6 +199,7 @@ impl UncommittedPanel {
                 .map(|list| (list, path));
         }
         self.snapshot = snapshot;
+        self.stopped = false;
         for path in still_there {
             self.list_folder(path, cx);
         }

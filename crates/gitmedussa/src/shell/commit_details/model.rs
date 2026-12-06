@@ -122,7 +122,11 @@ impl Shown {
                 if is_cancel(&error) {
                     return false;
                 }
-                self.files = Files::Failed(quiet(&error));
+                self.files = if matches!(error, Error::GitStopped { .. }) {
+                    Files::Stopped
+                } else {
+                    Files::Failed(quiet(&error))
+                };
             }
         }
         true

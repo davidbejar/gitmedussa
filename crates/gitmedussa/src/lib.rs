@@ -126,6 +126,7 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
                     eprintln!("gitmedussa: first frame presented")
                 });
             }
+            watch_git_silence(window, cx);
             if let Some(args) = bench {
                 bench::start(args, t0, window, cx);
             }
@@ -134,6 +135,18 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
             }
             cx.activate(true);
         });
+}
+
+/// Sends what the Git watchdog says (a silent run, a stopped refresh) to the window. The
+/// watchdog speaks from its own thread, so the events cross a channel and are applied on the
+/// foreground. Not covered by a test (program entry); the window's side is, in
+/// `tests/git_silence_prompt.rs`, and the watchdog's in the core.
+fn watch_git_silence(window: gpui::WindowHandle<MainView>, cx: &mut App) {
+    let (sender, receiver) = futures::channel::mpsc::unbounded();
+    gitmedussa_core::set_silence_listener(move |event| {
+        let _ = sender.unbounded_send(event);
+    });
+    let _ = window.update(cx, |main, _, cx| main.watch_git_silence(receiver, cx));
 }
 
 /// The developer's entry to the diff view (see [`diff::DEMO_VARIABLE`] and the docs of

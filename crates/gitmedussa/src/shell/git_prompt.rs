@@ -36,8 +36,18 @@ pub struct GitSilence {
 impl GitSilence {
     /// Takes in what the watchdog said. True when something to draw changed.
     pub fn apply(&mut self, event: SilenceEvent) -> bool {
-        let _ = event;
-        false
+        match event {
+            SilenceEvent::Silent { commands } if commands != self.asking => {
+                self.asking = commands;
+                true
+            }
+            SilenceEvent::Silent { .. } => false,
+            SilenceEvent::RefreshStopped { .. } => {
+                let changed = self.note.is_none();
+                self.note = Some(SharedString::new_static(REFRESH_STOPPED_NOTE));
+                changed
+            }
+        }
     }
 
     /// The commands the user is asked about, in words (`git log`); empty when nobody is asked.

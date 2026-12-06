@@ -2,7 +2,7 @@
 //!
 //! Pure functions, tested without GPUI.
 
-use gitmedussa_core::{Error, UnsupportedReason};
+use gitmedussa_core::{Error, RunOrigin, UnsupportedReason};
 
 /// The commands of a question in words: `git log` alone, or `git log, git status` for several.
 pub fn git_command_words(commands: &[String]) -> String {
@@ -50,7 +50,7 @@ pub fn error_text(error: &Error) -> ErrorText {
         Error::GitIo { .. } => "Git could not be run",
         Error::MalformedOutput { .. } => "gitMedussa could not understand Git",
         Error::Cancelled { .. } => "The request was cancelled",
-        Error::GitStopped { .. } => "",
+        Error::GitStopped { .. } => "Git did not answer",
     };
     let body = match error {
         Error::GitNotFound => "gitMedussa uses the Git program installed on this computer, and \
@@ -70,6 +70,21 @@ pub fn error_text(error: &Error) -> ErrorText {
         Error::GitIo { command, detail } => format!(
             "gitMedussa tried to run `{command}` and the system answered: {detail}. Check that \
             Git is installed properly and that you are allowed to run it."
+        ),
+        Error::GitStopped {
+            command,
+            origin: RunOrigin::User,
+        } => format!(
+            "gitMedussa stopped `{command}` because Git did not answer. A very large repository, \
+            a slow or disconnected drive, or a stuck Git can cause this. Try again, or open the \
+            folder again."
+        ),
+        Error::GitStopped {
+            command,
+            origin: RunOrigin::Refresh,
+        } => format!(
+            "The refresh was stopped because Git did not answer (`{command}`). Use Refresh to \
+            try again."
         ),
         _ => error.to_string(),
     };
@@ -105,7 +120,6 @@ mod tests {
             Error::malformed_output("git log", "a record has 3 fields"),
             Error::cancelled("git cat-file --batch"),
             Error::git_stopped("git log", RunOrigin::User),
-            Error::git_stopped("git status", RunOrigin::Refresh),
         ]
     }
 
@@ -217,6 +231,13 @@ mod tests {
         assert_eq!(text.heading, "Git did not answer");
         assert!(text.body.contains("`git log`"), "{}", text.body);
         assert!(text.body.contains("stopped"), "{}", text.body);
+    }
+
+    #[test]
+    fn a_stopped_refresh_says_how_to_try_again() {
+        let text = error_text(&Error::git_stopped("git status", RunOrigin::Refresh));
+        assert_eq!(text.heading, "Git did not answer");
+        assert!(text.body.contains("`git status`") && text.body.contains("Refresh"));
     }
 
     #[test]

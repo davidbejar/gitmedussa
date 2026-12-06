@@ -173,8 +173,10 @@ Not done in iteration 2, now decided for iteration 3 (see "Iteration 3: left pan
 changes, automatic refresh" below): protection of working-tree diffs against clean filters;
 `stash` and `reflog` have no safe builder. Still open, not decided there: signature display would
 start `gpg.program`; the work-tree check and replacing `GIT_IMPLICIT_WORK_TREE` with `--bare`.
-Open: a hung `git --version` or `git rev-parse` in the open step cannot be cancelled. (A silent
-live `git` getting a time-out is decided for iteration 3.) `DRAIN_LIMIT` (1 MiB) is an estimate.
+A hung `git --version` or `git rev-parse` in the open step cannot be cancelled by the program,
+but since iteration 3 it is stopped like every other run: one-shot, streamed or on a long-lived
+reader, a run has a silence watchdog (the user is asked after 30 seconds without output, a
+refresh is stopped after 45; see `git/silence.rs`). `DRAIN_LIMIT` (1 MiB) is an estimate.
 
 Since then, in iteration 3 (package 2): the work-tree check is done (see "Which work tree is
 read" below); replacing `GIT_IMPLICIT_WORK_TREE` with `--bare` was not needed by the iteration 3

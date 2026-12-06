@@ -8,9 +8,10 @@ use crate::shell::left_panel::{PanelBackend, PanelView};
 use crate::shell::panels::Edge;
 use crate::shell::uncommitted::UncommittedPanel;
 use crate::shell::{
-    left_panel, notices, panels, right_panel, status_bar, tab_bar, toolbar, welcome,
+    git_prompt, left_panel, notices, panels, right_panel, status_bar, tab_bar, toolbar, welcome,
 };
 use crate::theme;
+use futures::StreamExt as _;
 use gitmedussa_core::{Error, SilenceAnswer, SilenceEvent, PRODUCT_NAME};
 use gpui::PathPromptOptions;
 use gpui::{
@@ -242,6 +243,7 @@ impl MainView {
         self.diff = None;
         self.branch = SharedString::new_static(NO_BRANCH);
         self.show_uncommitted = false;
+        self.silence.clear_note();
         self.rebuild_status();
     }
 
@@ -410,7 +412,17 @@ impl MainView {
     /// Takes in what the watchdog said about Git not answering (see [`GitSilence`]): shows or
     /// removes the question above the centre, or sets the status bar note of a stopped refresh.
     pub fn apply_silence(&mut self, event: SilenceEvent, cx: &mut Context<Self>) {
-        let _ = (event, cx);
+        if self.silence.apply(event) {
+            cx.notify();
+        }
+    }
+
+    /// The user chose: tells the watchdog and takes the question away at once.
+    fn answer_silence(&mut self, answer: SilenceAnswer, cx: &mut Context<Self>) {
+        (self.answer)(answer);
+        if self.silence.answered() {
+            cx.notify();
+        }
     }
 
     /// The commands the user is asked about ("Git is not answering. Keep waiting or stop?");
@@ -443,7 +455,18 @@ impl MainView {
         events: futures::channel::mpsc::UnboundedReceiver<SilenceEvent>,
         cx: &mut Context<Self>,
     ) {
-        let _ = (events, cx);
+        cx.spawn(async move |this, cx| {
+            let mut events = events;
+            while let Some(event) = events.next().await {
+                if this
+                    .update(cx, |this, cx| this.apply_silence(event, cx))
+                    .is_err()
+                {
+                    break; // the window is gone
+                }
+            }
+        })
+        .detach();
     }
 
     /// Shows `error` in place of the centre content. The status bar stops saying "loading".
@@ -742,6 +765,17 @@ impl Render for MainView {
             .flex_1()
             .min_w_0()
             .min_h_0()
+            .when(!self.silence.asking().is_empty(), |column| {
+                column.child(git_prompt::git_prompt(
+                    self.silence.asking(),
+                    cx.listener(|this, _, _window, cx| {
+                        this.answer_silence(SilenceAnswer::KeepWaiting, cx)
+                    }),
+                    cx.listener(|this, _, _window, cx| {
+                        this.answer_silence(SilenceAnswer::Stop, cx)
+                    }),
+                ))
+            })
             .when(self.hint_visible, |column| {
                 column.child(notices::commit_graph_hint(cx.listener(
                     |this, _, _window, cx| {
@@ -834,6 +868,7 @@ impl Render for MainView {
                 self.repository_label.clone(),
                 self.branch.clone(),
                 self.status.clone(),
+                self.silence.note().cloned(),
             ))
     }
 }
