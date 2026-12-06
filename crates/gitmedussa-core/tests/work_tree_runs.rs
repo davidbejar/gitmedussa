@@ -189,3 +189,67 @@ fn the_status_never_runs_anything_in_a_submodule() {
     read_status(&repo).unwrap().unwrap();
     assert!(!t.marker.exists(), "the submodule's filter ran");
 }
+
+/// File and folder names that are also patterns or pathspec magic: the status's check of what
+/// only a filter could tell and the listing of an untracked folder read them as names. `[a].txt`
+/// as a pattern also matches `a.txt`; `:(glob)x/f` as magic means `x/f`, and `:(glob)y/` means
+/// `y/`. Windows forbids `:` in a file name, so the magic names are tested on unix only.
+#[test]
+fn names_that_look_like_patterns_are_read_as_names() {
+    let dir = TempDir::new("wt-pattern-names");
+    let root = dir.path().join("repo");
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, ["init", "-q"]);
+    std::fs::write(root.join(".gitattributes"), "* filter=x\n").unwrap();
+    let mut filtered = vec!["[a].txt", "a.txt"];
+    if cfg!(unix) {
+        filtered.extend([":(glob)x/f", "x/f"]);
+    }
+    for path in &filtered {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "one\n").unwrap();
+    }
+    git(&root, ["add", "."]);
+    git(&root, ["commit", "-q", "-m", "one"]);
+    let (program, marker) = marker_program(&dir.path().join("trap"));
+    git(&root, ["config", "filter.x.clean", &program]);
+    // Same size, other content: only the filter could tell whether they changed.
+    let changed: &[&str] = if cfg!(unix) {
+        &["[a].txt", ":(glob)x/f"]
+    } else {
+        &["[a].txt"]
+    };
+    for path in changed {
+        std::fs::write(root.join(path), "two\n").unwrap();
+        age_file(&root.join(path));
+    }
+    let mut untracked = vec!["[b]", "b"];
+    if cfg!(unix) {
+        untracked.extend([":(glob)y", "y"]);
+    }
+    for folder in &untracked {
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+        std::fs::write(root.join(folder).join("file"), "new\n").unwrap();
+    }
+
+    let repo = repository(&root);
+    let status = read_status(&repo).unwrap().unwrap();
+    let listed: Vec<String> = status
+        .unstaged()
+        .map(|e| String::from_utf8_lossy(e.path()).into_owned())
+        .collect();
+    assert!(listed.is_empty(), "listed as changed: {listed:?}");
+    assert_eq!(status.filtered_unknown(), changed.len());
+    for folder in untracked.iter().filter(|f| f.starts_with(['[', ':'])) {
+        let listing = untracked_files(&repo, folder.as_bytes(), 100)
+            .unwrap()
+            .unwrap();
+        let files: Vec<String> = listing
+            .files()
+            .map(|e| String::from_utf8_lossy(e.path).into_owned())
+            .collect();
+        assert_eq!(files, [format!("{folder}/file")], "the files of {folder}");
+    }
+    assert!(!marker.exists(), "a filter ran");
+}

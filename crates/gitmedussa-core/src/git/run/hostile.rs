@@ -443,27 +443,28 @@ fn git_text(root: &Path, args: &[&str]) -> String {
     git(root, args)
 }
 
-/// A folder name that is also a pattern: `*`. Windows forbids `*` in a name, so there it is
-/// `[b]`, beside a folder `b`.
-#[cfg(unix)]
-const PATTERN_FOLDER: &str = "*";
-#[cfg(windows)]
-const PATTERN_FOLDER: &str = "[b]";
+/// The entry names in `ls-files --debug -z` output. Each name ends with a NUL and is followed by
+/// its debug lines, each ending with a line feed, so a later name starts after a line feed.
+fn debug_names(out: &[u8]) -> Vec<String> {
+    out.split(|&b| b == 0)
+        .filter_map(|chunk| chunk.rsplit(|&b| b == b'\n').next())
+        .filter(|name| !name.is_empty())
+        .map(|name| String::from_utf8_lossy(name).into_owned())
+        .collect()
+}
 
 #[test]
 fn a_path_is_never_a_pattern() {
-    // Without `--literal-pathspecs`, `[a].txt` would also match `a.txt`. The untracked folder
-    // run must list the pattern folder's own file only.
+    // Without `--literal-pathspecs`, Git reads a path as a pattern: `[a].txt` also matches
+    // `a.txt`, and a name that starts with `:` is pathspec magic. `:(glob)x/` then means `x/`,
+    // and `:/` and `:!x/` mean the whole work tree. Windows forbids `:` in a file name, so the
+    // magic names are tested on unix only; the bracket pattern runs everywhere.
     let dir = TempDir::new("literal-paths");
     let root = dir.path().join("repo");
     std::fs::create_dir_all(&root).unwrap();
     git(&root, ["init", "-q"]);
     std::fs::write(root.join("[a].txt"), "1").unwrap();
     std::fs::write(root.join("a.txt"), "2").unwrap();
-    std::fs::create_dir_all(root.join(PATTERN_FOLDER)).unwrap();
-    std::fs::write(root.join(PATTERN_FOLDER).join("x"), "3").unwrap();
-    std::fs::create_dir_all(root.join("b")).unwrap();
-    std::fs::write(root.join("b").join("y"), "4").unwrap();
     git(&root, ["add", "[a].txt", "a.txt"]);
     let repo = Git::start(None).unwrap().open(&root).unwrap();
     let config = ConversionConfig::read(&repo).unwrap();
@@ -474,23 +475,26 @@ fn a_path_is_never_a_pattern() {
             paths: &paths,
         })
         .unwrap();
-    assert!(
-        out.starts_with(b"[a].txt\0"),
-        "{}",
-        String::from_utf8_lossy(&out)
-    );
-    assert!(
-        !out.windows(6).any(|w| w == b"\0a.txt"),
-        "a.txt matched the pattern"
-    );
-    let out = repo
-        .run(Run::Untracked {
-            config: &config,
-            folder: PATTERN_FOLDER.as_bytes(),
-        })
-        .unwrap();
-    assert_eq!(
-        String::from_utf8_lossy(&out),
-        format!("{PATTERN_FOLDER}/x\0")
-    );
+    assert_eq!(debug_names(&out), ["[a].txt"], "the index sizes");
+
+    #[cfg(unix)]
+    {
+        for folder in ["x", ":(glob)x", ":", ":!x"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+            std::fs::write(root.join(folder).join("file"), "3").unwrap();
+        }
+        for folder in [":(glob)x", ":", ":!x"] {
+            let out = repo
+                .run(Run::Untracked {
+                    config: &config,
+                    folder: folder.as_bytes(),
+                })
+                .unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&out),
+                format!("{folder}/file\0"),
+                "the untracked files of {folder}"
+            );
+        }
+    }
 }
