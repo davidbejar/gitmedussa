@@ -73,6 +73,19 @@ mod tests {
         Duration::from_millis(n)
     }
 
+    /// Release builds abort on a panic, so this arithmetic must not panic, even with windows too
+    /// long to add to an instant: such a change is due at once, never lost.
+    #[test]
+    fn a_window_too_long_to_represent_is_due_at_once() {
+        let t0 = Instant::now();
+        let taken = std::panic::catch_unwind(|| {
+            let mut c = Coalescer::new(Duration::MAX, Duration::MAX);
+            c.add(Changes::WORK_FILES, t0);
+            c.take_if_due(t0)
+        });
+        assert_eq!(taken.ok(), Some(Some(Changes::WORK_FILES)));
+    }
+
     #[test]
     fn nothing_pending_is_never_due() {
         let mut c = Coalescer::new(QUIET, MAX);
