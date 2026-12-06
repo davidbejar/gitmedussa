@@ -296,7 +296,7 @@ impl Repository {
         let env = config.neutralising_env()?;
         Ok(self
             .command()
-            .arg("--literal-pathspecs")
+            .global_arg("--literal-pathspecs")
             .arg(subcommand.name())
             .args(subcommand.own_args())
             .work_tree_safe(subcommand.own_args().len(), env))

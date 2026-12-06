@@ -225,12 +225,15 @@ fn no_colour_codes_even_when_the_repository_asks_for_them() {
     git(&root, ["config", "color.diff", "always"]);
     git(&root, ["config", "color.branch", "always"]);
     let repo = engine().open(&root).unwrap();
+    // `branch` is not run by the engine at all (see `tests/allow_list.rs`); `show` stands for
+    // the other coloured subcommand.
     for args in [
         &["log", "-1", "--format=%C(auto)%d %h"][..],
-        &["branch"][..],
+        &["show", "-s", "--format=%C(auto)%d %h"][..],
     ] {
         let out = match args.split_first() {
             Some((&"log", rest)) => repo.diff_command(DiffSubcommand::Log).args(rest).run(),
+            Some((&"show", rest)) => repo.diff_command(DiffSubcommand::Show).args(rest).run(),
             _ => repo.command().args(args).run(),
         }
         .unwrap();

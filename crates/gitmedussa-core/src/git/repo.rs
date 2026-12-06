@@ -111,7 +111,7 @@ impl Repository {
     pub fn command(&self) -> GitCommand {
         let mut git_dir = std::ffi::OsString::from("--git-dir=");
         git_dir.push(&self.git_dir);
-        let cmd = self.git.command().arg(git_dir);
+        let cmd = self.git.command().global_arg(git_dir);
         match self.work_tree.as_deref() {
             Some(work_tree) => {
                 let mut arg = std::ffi::OsString::from("--work-tree=");
@@ -121,7 +121,7 @@ impl Repository {
                 } else {
                     &self.git_dir
                 };
-                cmd.arg(arg).current_dir(cwd)
+                cmd.global_arg(arg).current_dir(cwd)
             }
             None => cmd
                 .env("GIT_IMPLICIT_WORK_TREE", "0")
@@ -426,8 +426,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("gitmedussa-dubious-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        let init = git.command().current_dir(&root).args(["init", "-q"]).run();
-        assert!(init.is_ok(), "{init:?}");
+        crate::git::fixture_git(&root, &["init", "-q"]);
         // Keep the user's and the system's config out: a `safe.directory = *` there would trust
         // everything.
         let empty_config = root.join("empty-gitconfig");

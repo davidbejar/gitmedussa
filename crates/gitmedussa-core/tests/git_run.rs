@@ -262,11 +262,22 @@ fn cancel_after_the_end_is_harmless() {
 
 #[test]
 fn errors_name_the_subcommand_after_the_global_options() {
+    // A caller's global option is refused (only the builders set them), and the refusal names
+    // the subcommand after it; a failing run names its subcommand too.
     let dir = TempDir::new("label");
     let git = fake(&dir, "fail-run");
     let err = git
         .command()
         .args(["-c", "x.y=z", "for-each-ref", "--format=%(refname)"])
+        .run()
+        .unwrap_err();
+    assert!(
+        matches!(&err, Error::GitIo { command, .. } if command == "git for-each-ref"),
+        "{err:?}"
+    );
+    let err = git
+        .command()
+        .args(["for-each-ref", "--format=%(refname)"])
         .run()
         .unwrap_err();
     assert!(

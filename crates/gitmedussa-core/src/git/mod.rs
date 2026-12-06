@@ -140,6 +140,36 @@ fn is_apple_stub_without_tools(stderr: &str) -> bool {
     stderr.contains("xcrun: error") || stderr.contains("active developer path")
 }
 
+/// Runs the real `git` directly, not through the engine, for setting up test repositories:
+/// commands the engine refuses (`init`, `hash-object`, ...). Clean `GIT_*` environment, fixed
+/// identity; panics if it fails; returns stdout.
+#[cfg(test)]
+pub(crate) fn fixture_git(cwd: &Path, args: &[&str]) -> Vec<u8> {
+    let mut cmd = std::process::Command::new(find_git(None).expect("tests need git on PATH"));
+    for (key, _) in std::env::vars_os() {
+        if key
+            .to_string_lossy()
+            .to_ascii_uppercase()
+            .starts_with("GIT_")
+        {
+            cmd.env_remove(key);
+        }
+    }
+    let out = cmd
+        .current_dir(cwd)
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args(["-c", "init.defaultBranch=main", "-c", "core.autocrlf=false"])
+        .args(args)
+        .output()
+        .expect("run git");
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    out.stdout
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

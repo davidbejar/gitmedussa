@@ -125,16 +125,16 @@ fn global_options_before_the_subcommand_do_not_hide_it() {
 #[test]
 fn other_subcommands_run_as_before() {
     let f = fake();
-    for name in [
-        "config",
-        "rev-parse",
-        "for-each-ref",
-        "cat-file",
-        "--version",
+    for args in [
+        &["config", "--get", "x.y"][..],
+        &["rev-parse"][..],
+        &["for-each-ref"][..],
+        &["cat-file", "--batch"][..],
+        &["--version"][..],
     ] {
         let _ = std::fs::remove_file(&f.marker);
-        f.git.command().arg(name).run().unwrap();
-        assert!(f.marker.exists() || name == "--version", "{name}");
+        f.git.command().args(args).run().unwrap();
+        assert!(f.marker.exists() || args == ["--version"], "{args:?}");
     }
     // A word that is only an argument of another subcommand is not a subcommand.
     let _ = std::fs::remove_file(&f.marker);
@@ -286,9 +286,8 @@ fn runs_that_can_start_a_filter_or_textconv_program_are_refused() {
         assert!(matches!(err, Error::GitIo { .. }), "{args:?}: {err:?}");
         assert!(!f.marker.exists(), "{args:?} was started");
     }
-    // The object reader's runs, and `hash-object --no-filters`, still start.
+    // The object reader's runs still start.
     for args in [
-        vec!["hash-object", "--no-filters", "file.txt"],
         vec!["cat-file", "--batch"],
         vec!["cat-file", "--batch-check"],
         vec!["cat-file", "-p", "HEAD:a.txt"],
