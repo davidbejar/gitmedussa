@@ -5,7 +5,9 @@ mod support;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use gitmedussa_core::{CommitGraph, DiffSubcommand, Error, Git, UnsupportedReason};
+use gitmedussa_core::{
+    CommitGraph, DiffSubcommand, Error, Git, UnsupportedReason, WorkTreeSubcommand,
+};
 use support::*;
 
 fn engine() -> Git {
@@ -540,7 +542,13 @@ fn work_tree_commands_see_the_work_tree_git_reports() {
     let sub = root.join("sub");
     std::fs::create_dir_all(&sub).unwrap();
     let repo = engine().open(&sub).unwrap();
-    assert_eq!(engine_out(&repo, &["status", "--porcelain"]), "?? new.txt");
+    let status = repo
+        .work_tree_command(WorkTreeSubcommand::Status)
+        .unwrap()
+        .arg("--porcelain")
+        .run()
+        .unwrap();
+    assert_eq!(String::from_utf8(status).unwrap().trim(), "?? new.txt");
     assert_eq!(engine_out(&repo, &["rev-parse", "--show-prefix"]), "");
 }
 
@@ -641,8 +649,9 @@ fn a_repository_cannot_make_git_status_run_its_fsmonitor_hook() {
     std::fs::remove_file(&marker).unwrap();
 
     let repo = engine().open(&root).unwrap();
-    repo.command()
-        .args(["status", "--porcelain"])
+    repo.work_tree_command(WorkTreeSubcommand::Status)
+        .unwrap()
+        .arg("--porcelain")
         .run()
         .unwrap();
     assert!(
