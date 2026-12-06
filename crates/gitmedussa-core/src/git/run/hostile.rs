@@ -358,6 +358,10 @@ fn no_typed_run_starts_a_program_or_writes_whatever_the_data() {
         })
     });
     assert!(!out.is_empty());
+    let out = check(&armed, "parents", || {
+        repo.run(Run::Parents { ids: &[start] })
+    });
+    assert!(String::from_utf8_lossy(&out).starts_with(&head));
     for mode in [Mode::Batch, Mode::Check] {
         let out = check(&armed, "objects", || {
             let mut stream = repo.stream(Run::Objects(mode))?;

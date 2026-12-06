@@ -278,7 +278,7 @@ fn an_entry_whose_helpers_do_not_have_the_stash_shape_is_not_a_stash() {
         &root,
         ["commit-tree", "HEAD^{tree}", "-p", &head, "-m", "index"],
     );
-    reflog_entry(&root, &[&head, &index, &first]);
+    reflog_entry(&root, &[&head, &index, &wrong_index]);
     assert_eq!(list_stashes(&repository(&root)).unwrap(), []);
     // The same entry with the right shape is a stash.
     let untracked = git(&root, ["commit-tree", "HEAD^{tree}", "-m", "untracked"]);

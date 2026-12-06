@@ -19,8 +19,13 @@
 //!
 //! - `Version`: `--version`. No input.
 //! - `Open`: [`OPEN`] (`rev-parse`). No input; the folder is the starting folder.
-//! - `History`: `log`, the diff-safe options, [`HISTORY`], `HEAD` when asked, the start ids
-//!   (stash commits, hex by construction), `--`. No input.
+//! - `History`: `log`, the diff-safe options, [`HISTORY`], `--stdin` when there are start ids,
+//!   `HEAD` when asked, `--`. The start ids (stash commits) go through stdin, one per line, 40
+//!   hex digits each: Git reads a line as a revision and refuses any line that starts with `-`,
+//!   so an id can never be an option, and a stdin with no `--` line holds no path. Without
+//!   starts: no input.
+//! - `Parents`: `log`, the diff-safe options, `--no-walk=unsorted --stdin -z`, a fixed format
+//!   (id and parents) and `--`. The commits go through stdin like the history's starts.
 //! - `Refs`: `for-each-ref` with [`REFS_FORMAT`] on `refs/heads refs/remotes refs/tags`.
 //!   No input.
 //! - `Head`: `rev-parse --verify --quiet HEAD`. No input.
@@ -94,7 +99,8 @@ use command::GitCommand;
 pub(crate) enum Run<'a> {
     /// The whole history, date-ordered, streamed (the commit loader). `with_head` adds `HEAD`
     /// to the branches, remote-tracking branches and tags; Git refuses an unborn one. `starts`
-    /// are more commits to walk from (the stash commits), as 40 hex digits each.
+    /// are more commits to walk from (the stash commits); they go to stdin, not to the command
+    /// line, so their number is not limited by it.
     History {
         with_head: bool,
         starts: &'a [ObjectId],
@@ -252,6 +258,14 @@ const STASHES: &[&str] = &[
     "--",
 ];
 
+const PARENTS: &[&str] = &[
+    "--no-walk=unsorted",
+    "--stdin",
+    "-z",
+    "--format=%H%x00%P",
+    "--",
+];
+
 const STATUS: &[&str] = &[
     "--porcelain=v2",
     "-z",
@@ -360,7 +374,11 @@ impl Run<'_> {
                 };
                 cmd.arg(commit.to_hex().as_str()).arg("--")
             }
-            Run::Parents { .. } => in_repository(repo).arg("log"),
+            Run::Parents { .. } => in_repository(repo)
+                .arg("log")
+                .args(DIFF_SAFE)
+                .args(PARENTS)
+                .piped_stdin(),
             Run::Stashes => in_repository(repo).arg("log").args(DIFF_SAFE).args(STASHES),
             Run::Status { config } => reading_work_tree(repo, config)?
                 .args(["status", "--ignore-submodules=dirty"])
@@ -391,6 +409,7 @@ impl Run<'_> {
             Run::Objects(_) => Stdin::Piped,
             Run::Attributes { .. } => Stdin::Paths,
             Run::History { starts, .. } if !starts.is_empty() => Stdin::Ids,
+            Run::Parents { .. } => Stdin::Ids,
             _ => Stdin::Null,
         }
     }
@@ -407,9 +426,9 @@ impl Run<'_> {
                 }
                 input
             }
-            Run::History { starts, .. } => {
-                let mut input = Vec::with_capacity(starts.len() * 41);
-                for id in *starts {
+            Run::History { starts: ids, .. } | Run::Parents { ids } => {
+                let mut input = Vec::with_capacity(ids.len() * 41);
+                for id in *ids {
                     input.extend_from_slice(id.to_hex().as_str().as_bytes());
                     input.push(b'\n');
                 }

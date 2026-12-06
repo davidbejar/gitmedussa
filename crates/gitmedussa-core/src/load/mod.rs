@@ -40,12 +40,23 @@
 //!
 //! # Stashes
 //!
-//! The log is started from the stash commits too (`HEAD` and then their ids, before `--`), so a
-//! stash made on a commit no branch reaches still has its row and its base. A stash commit is one
-//! row with the commit it was made on as its only parent; the helper commits Git makes for it (the
-//! index and the untracked files) are walked by Git and dropped here by id, whatever refs point at
-//! them. The rows sort by Git's own date order. If Git cannot walk a stash (its base is gone) and
-//! nothing was read yet, the log is started again without the stashes, which then have no rows.
+//! The listing keeps only entries with the shape of a stash: the index commit's only parent is
+//! the stash's base, and the untracked commit, if any, has no parent (one more typed run reads
+//! the helpers' parents). Anything else in the reflog, a merge for example, is no stash: it gets
+//! no stash row and nothing is dropped for it. If the listing or this check fails, the load has
+//! no stashes.
+//!
+//! The log is started from the stash commits too: their ids are written to its stdin, one per
+//! line (`--stdin`), never put on the command line, so any number of stashes works. A stash made
+//! on a commit no branch reaches still has its row and its base. A stash commit is one row with
+//! the commit it was made on as its only parent. The helper commits Git makes for it are walked
+//! by Git and dropped here by id, unless they are real commits: a helper that a branch, a tag or
+//! `HEAD` points at, or that is the parent of a row, is an ordinary row. (The refs come from the
+//! refs thread; a record that may be a helper waits for them if they are not there yet, so with
+//! stashes the first rows may wait for the ref listing.) The rows sort by Git's own date order.
+//! If the log run cannot be started with the stash commits, or fails before any row was read,
+//! it is run again without them: the load still ends, and the stashes, announced or not, have no
+//! rows.
 //!
 //! # Stopping
 //!
@@ -71,14 +82,14 @@ use fields::FieldReader;
 pub(crate) use record::RawCommit;
 use record::{RecordError, RecordReader};
 use refs::{parse_for_each_ref, parse_head};
-use stashes::{may_have_stashes, Record, StashRows};
+use stashes::{may_have_stashes, HelperRefs, Record, StashRows};
 
 use crate::commit::RowIndex;
 use crate::error::Error;
 use crate::event::{LoadEvent, RepositoryInfo};
 use crate::git::{find_git, Git, GitStream, Repository, Run};
 use crate::refs::GitRef;
-use crate::stash::{parse_list, Stash};
+use crate::stash::{helper_ids, keep_shaped, parse_list, parse_parents, Stash};
 use crate::store::{CommitBatch, CommitBatchBuilder};
 
 /// What to load and how to cut it into batches.
@@ -215,27 +226,45 @@ fn load(job: &Job) -> Result<Option<RowIndex>, Error> {
         // A listing that fails costs the stashes, never the history.
         Err(RunEnd::Failed(_)) => Vec::new(),
     };
-    let rows = StashRows::new(&stashes);
-    if !stashes.is_empty() && !job.sink.send(LoadEvent::StashesKnown(stashes)) {
-        return Ok(None);
-    }
-    // The log first, so its start is not behind the refs thread's.
-    let log = repo.stream(Run::History {
+    let mut rows = StashRows::new(&stashes);
+    let helper_refs = HelperRefs::new(&stashes);
+    // The log first, so its start is not behind the refs thread's. If it cannot be started with
+    // the stash commits, it is started without them: the stashes then have no rows.
+    let log = match repo.stream(Run::History {
         with_head: true,
         starts: rows.starts(),
-    })?;
+    }) {
+        Ok(log) => log,
+        Err(_) if !rows.is_empty() => {
+            rows = StashRows::default();
+            repo.stream(Run::History {
+                with_head: true,
+                starts: &[],
+            })?
+        }
+        Err(e) => return Err(e),
+    };
+    // Known before the first batch. A log that fails later and is run again without the stash
+    // commits leaves them announced without rows.
+    if !rows.is_empty() && !job.sink.send(LoadEvent::StashesKnown(stashes)) {
+        return Ok(None);
+    }
     std::thread::scope(|scope| {
         let refs = match std::thread::Builder::new()
             .name("gitmedussa-refs".into())
-            .spawn_scoped(scope, || list_refs(job, &repo))
-        {
+            .spawn_scoped(scope, || {
+                let listed = list_refs(job, &repo, &helper_refs);
+                // Whatever happened, nobody keeps waiting for the refs.
+                helper_refs.publish_unknown();
+                listed
+            }) {
             Ok(refs) => refs,
             Err(e) => {
                 job.control.halt(); // `log` is dropped below: Git is killed
                 return Err(Error::git_io("git for-each-ref", &e));
             }
         };
-        let history = read_history(job, &repo, log, &rows);
+        let history = read_history(job, &repo, log, &mut rows, &helper_refs);
         if !matches!(history, Ok(Some(_))) {
             job.control.halt(); // the refs run is no longer wanted
         }
@@ -259,14 +288,15 @@ fn read_history(
     job: &Job,
     repo: &Repository,
     first: GitStream,
-    stashes: &StashRows,
+    stashes: &mut StashRows,
+    helper_refs: &HelperRefs,
 ) -> Result<Option<RowIndex>, Error> {
     let mut progress = Progress::new();
     let mut next = Some(first);
     let mut with_head = true;
     // The stash commits are walked from unless Git refused them (see below).
     let mut stashes = stashes;
-    let none = StashRows::default();
+    let mut none = StashRows::default();
     loop {
         let stream = match next.take() {
             Some(stream) => stream,
@@ -275,7 +305,7 @@ fn read_history(
                 starts: stashes.starts(),
             })?,
         };
-        match read_log(job, stream, &mut progress, stashes) {
+        match read_log(job, stream, &mut progress, stashes, helper_refs) {
             LogEnd::Done => {
                 return RowIndex::try_from(progress.total).map(Some).map_err(|_| {
                     Error::malformed_output("git log", "more than 4 billion commits")
@@ -291,7 +321,7 @@ fn read_history(
             }
             // A stash commit Git cannot walk (its base is gone) costs the stashes' rows, not
             // the history: the log is started again without them.
-            LogEnd::Failed(_) if !stashes.is_empty() && progress.total == 0 => stashes = &none,
+            LogEnd::Failed(_) if !stashes.is_empty() && progress.total == 0 => stashes = &mut none,
             LogEnd::Failed(error) => return Err(error),
         }
     }
@@ -337,7 +367,13 @@ enum LogEnd {
     Failed(Error),
 }
 
-fn read_log(job: &Job, stream: GitStream, progress: &mut Progress, stashes: &StashRows) -> LogEnd {
+fn read_log(
+    job: &Job,
+    stream: GitStream,
+    progress: &mut Progress,
+    stashes: &mut StashRows,
+    helper_refs: &HelperRefs,
+) -> LogEnd {
     let run = job.control.register(stream.canceller());
     let mut fields = FieldReader::new(stream, READ_BLOCK);
     let mut record = RecordReader::default();
@@ -359,7 +395,9 @@ fn read_log(job: &Job, stream: GitStream, progress: &mut Progress, stashes: &Sta
         let kind = if stashes.is_empty() {
             Record::Plain
         } else {
-            stashes.classify(&commit)
+            stashes.classify(&commit, helper_refs, &|| {
+                job.control.is_cancelled() || job.control.is_halted()
+            })
         };
         match kind {
             Record::Plain => progress.builder.push_raw(&commit),
@@ -441,11 +479,19 @@ fn read_stashes(job: &Job, repo: &Repository) -> Result<Vec<Stash>, RunEnd> {
         return Ok(Vec::new());
     }
     let out = run_to_end(job, repo, Run::Stashes)?;
-    parse_list(&out).map_err(RunEnd::Failed)
+    let listed = parse_list(&out).map_err(RunEnd::Failed)?;
+    if listed.is_empty() {
+        return Ok(listed);
+    }
+    // Only entries with the shape of a stash are stashes (see `list_stashes`).
+    let helpers = helper_ids(&listed);
+    let out = run_to_end(job, repo, Run::Parents { ids: &helpers })?;
+    let parents = parse_parents(&out).map_err(RunEnd::Failed)?;
+    Ok(keep_shaped(listed, &parents))
 }
 
 /// The refs thread: lists the refs and sends them. An error stops the log too.
-fn list_refs(job: &Job, repo: &Repository) -> Result<(), Error> {
+fn list_refs(job: &Job, repo: &Repository, helper_refs: &HelperRefs) -> Result<(), Error> {
     let fail = |error: Error| {
         job.control.halt();
         Err(error)
@@ -472,6 +518,7 @@ fn list_refs(job: &Job, repo: &Repository) -> Result<(), Error> {
             Err(RunEnd::Failed(e)) => return fail(e),
         }
     }
+    helper_refs.publish(&refs);
     job.sink.send_refs(refs);
     Ok(())
 }
