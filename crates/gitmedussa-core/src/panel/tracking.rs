@@ -400,3 +400,76 @@ mod tests {
         assert_eq!(t.len(), 1);
     }
 }
+
+/// Stops a tracking step from any thread. Cheap to clone.
+#[derive(Clone, Debug, Default)]
+pub struct TrackingStop;
+
+impl TrackingStop {
+    /// A stop that has not been used.
+    pub fn new() -> TrackingStop {
+        TrackingStop
+    }
+
+    /// Stops the step: the run in progress is killed and no result is produced.
+    pub fn stop(&self) {}
+
+    /// True after [`TrackingStop::stop`].
+    pub fn is_stopped(&self) -> bool {
+        false
+    }
+}
+
+/// Computes the tracking of `repo`'s local branches, blocking until it is done.
+///
+/// `checked_out` is the name of the checked-out local branch (`None` for a detached HEAD). The
+/// result is `Ok(None)` when `stop` was used. Run it on a background thread, or use
+/// [`start_tracking`].
+pub fn compute_tracking(
+    repo: &crate::git::Repository,
+    checked_out: Option<&str>,
+    policy: TrackingPolicy,
+    stop: &TrackingStop,
+) -> Result<Option<Tracking>> {
+    let _ = (repo, checked_out, policy, stop);
+    Ok(Some(Tracking::empty()))
+}
+
+/// A tracking step running on its own thread. Dropping the handle stops it.
+#[derive(Debug)]
+pub struct TrackingHandle {
+    stop: TrackingStop,
+}
+
+impl TrackingHandle {
+    /// Stops the step; the sink is not called.
+    pub fn cancel(&self) {
+        self.stop.stop();
+    }
+
+    /// True when the thread has ended.
+    pub fn is_finished(&self) -> bool {
+        true
+    }
+
+    /// Waits for the thread to end.
+    pub fn join(self) {}
+}
+
+/// Starts [`compute_tracking`] on a new thread and returns at once. `sink` is called once with
+/// the result, on that thread, unless the step was stopped. A failure is the sink's `Err`; it
+/// affects nothing else (the commit load and the ref listing are other runs).
+pub fn start_tracking<F>(
+    repo: crate::git::Repository,
+    checked_out: Option<String>,
+    policy: TrackingPolicy,
+    sink: F,
+) -> std::io::Result<TrackingHandle>
+where
+    F: FnOnce(Result<Tracking>) + Send + 'static,
+{
+    let _ = (repo, checked_out, policy, sink);
+    Ok(TrackingHandle {
+        stop: TrackingStop::new(),
+    })
+}

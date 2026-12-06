@@ -37,5 +37,8 @@ pub use model::{
     Folder, Node, NodeKind, PanelCounts, PanelEntry, PanelModel, RemoteGroup, Section, Tree,
 };
 pub use remotes::list_remotes;
-pub use tracking::{AheadBehind, Tracking, TrackingMode, TrackingPolicy, UpstreamState};
+pub use tracking::{
+    compute_tracking, start_tracking, AheadBehind, Tracking, TrackingHandle, TrackingMode,
+    TrackingPolicy, TrackingStop, UpstreamState,
+};
 pub use version::tag_order;
