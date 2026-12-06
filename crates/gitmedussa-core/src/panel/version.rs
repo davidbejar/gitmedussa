@@ -146,8 +146,8 @@ fn cmp_parts(a: &[Part<'_>], b: &[Part<'_>]) -> Ordering {
 
 /// The display order of two tag names: `Less` means `a` is listed before `b`.
 ///
-/// See the module notes for the rules. It parses both names on every call; [`PanelModel::build`](super::PanelModel::build)
-/// sorts with each name parsed once.
+/// See the module notes for the rules. It parses both names on every call;
+/// [`PanelModel::build`](super::PanelModel::build) sorts with each name parsed once.
 pub fn tag_order(a: &str, b: &str) -> Ordering {
     order_parsed(a, Version::parse(a).as_ref(), b, Version::parse(b).as_ref())
 }

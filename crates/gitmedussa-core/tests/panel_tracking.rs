@@ -298,7 +298,8 @@ fn the_model_built_from_the_loaded_refs_and_the_real_remotes_splits_and_counts()
         .iter()
         .map(|g| (g.name.as_str(), g.tree.branch_count()))
         .collect();
-    // origin has main, dev, sync, feature/nested (the gone `old` has no remote ref); HEAD is hidden.
+    // origin has main, dev, sync, feature/nested (the gone `old` has no remote ref).
+    // Its HEAD pointer is hidden.
     assert_eq!(groups, [("my/fork", 2), ("origin", 4)]);
     assert_eq!(model.count(Section::Remote), 6);
     // main, dev, sync, old, feature/nested, local-only, side.

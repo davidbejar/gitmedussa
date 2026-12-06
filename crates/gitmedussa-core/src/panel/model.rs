@@ -684,17 +684,24 @@ mod tests {
     }
 
     #[test]
-    fn stashes_are_filled_in_by_another_package_and_counted() {
+    fn stashes_are_filled_in_by_another_package_counted_and_kept_in_the_order_given() {
         let mut model = PanelModel::build(&[local("main")], &[]);
         assert_eq!(model.counts().stashes, 0);
+        // Newest first, and deliberately not alphabetical by name or by message.
         model.set_stashes(vec![
-            PanelEntry::stash("stash@{0}".into(), "WIP on main".into(), oid('f')),
-            PanelEntry::stash("stash@{1}".into(), "older".into(), oid('f')),
+            PanelEntry::stash("stash@{0}".into(), "zeta".into(), oid('f')),
+            PanelEntry::stash("stash@{1}".into(), "alpha".into(), oid('e')),
+            PanelEntry::stash("stash@{2}".into(), "mid".into(), oid('d')),
         ]);
-        assert_eq!(names(&model.stashes), ["stash@{0}", "stash@{1}"]);
-        assert_eq!(model.stashes[0].display, "WIP on main");
+        assert_eq!(
+            names(&model.stashes),
+            ["stash@{0}", "stash@{1}", "stash@{2}"]
+        );
+        let messages: Vec<_> = model.stashes.iter().map(|e| e.display.as_str()).collect();
+        assert_eq!(messages, ["zeta", "alpha", "mid"]);
         assert_eq!(model.stashes[0].kind, RefKind::Stash);
-        assert_eq!(model.count(Section::Stashes), 2);
+        assert_eq!(model.stashes[1].target, oid('e'));
+        assert_eq!(model.count(Section::Stashes), 3);
     }
 
     #[test]

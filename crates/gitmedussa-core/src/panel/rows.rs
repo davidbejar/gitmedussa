@@ -589,6 +589,29 @@ mod tests {
     }
 
     #[test]
+    fn stash_rows_keep_the_order_given_with_and_without_a_filter() {
+        let mut model = PanelModel::build(&[], &[]);
+        model.set_stashes(vec![
+            crate::panel::PanelEntry::stash("stash@{0}".into(), "zeta".into(), oid('f')),
+            crate::panel::PanelEntry::stash("stash@{1}".into(), "alpha".into(), oid('e')),
+            crate::panel::PanelEntry::stash("stash@{2}".into(), "mid".into(), oid('d')),
+        ]);
+        let mut fold = FoldState::new();
+        fold.set_open(FoldKey::Section(Section::Stashes), true, false);
+        let labels = |filter: &str| -> Vec<String> {
+            rows(&model, &fold, filter)
+                .into_iter()
+                .filter(|r| r.kind == RowKind::Stash)
+                .map(|r| r.label)
+                .collect()
+        };
+        assert_eq!(labels(""), ["zeta", "alpha", "mid"]);
+        // "a" matches the message of zeta and alpha, and nothing of mid.
+        assert_eq!(labels("a"), ["zeta", "alpha"]);
+        assert_eq!(labels("stash@{"), ["zeta", "alpha", "mid"]);
+    }
+
+    #[test]
     fn a_choice_made_while_filtering_closes_a_section_or_folder() {
         let model = model();
         let mut fold = FoldState::new();

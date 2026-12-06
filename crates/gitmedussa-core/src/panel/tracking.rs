@@ -687,6 +687,17 @@ mod tests {
     }
 
     #[test]
+    fn the_default_policy_counts_every_branch_unless_that_passes_the_roadmap_budget() {
+        assert_eq!(
+            TrackingPolicy::DEFAULT,
+            TrackingPolicy::Auto {
+                budget: TrackingPolicy::BUDGET
+            }
+        );
+        assert_eq!(TrackingPolicy::BUDGET, Duration::from_millis(500));
+    }
+
+    #[test]
     fn an_empty_tracking_knows_nothing() {
         let t = Tracking::empty();
         assert!(t.is_empty());
