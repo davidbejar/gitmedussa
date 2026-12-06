@@ -672,3 +672,10 @@ fn a_huge_paste_into_the_filter_is_cut_to_256_characters(cx: &mut TestAppContext
     let input: Entity<FilterInput> = rig.view.read_with(cx, |v, _| v.input());
     assert_eq!(input.read_with(cx, |i, _| i.text().chars().count()), 256);
 }
+
+#[gpui::test]
+fn the_section_count_chips_are_22_wide_as_in_the_mockup(cx: &mut TestAppContext) {
+    let (_rig, cx) = loaded(cx);
+    let width = cx.debug_bounds("lp-count-0").map(|b| b.size.width);
+    assert_eq!(width, Some(gpui::px(22.)));
+}

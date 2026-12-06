@@ -872,3 +872,10 @@ fn stage_all_and_discard_all_stay_inside_the_right_panel_at_its_default_and_mini
         }
     }
 }
+
+#[gpui::test]
+fn the_right_panels_count_chip_is_20_wide_as_in_the_mockup(cx: &mut TestAppContext) {
+    let (_view, cx) = open(cx, StartState::Repository(repo()));
+    let width = cx.debug_bounds("right-count").map(|b| b.size.width);
+    assert_eq!(width, Some(px(20.)));
+}
