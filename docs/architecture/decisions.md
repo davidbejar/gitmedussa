@@ -163,8 +163,8 @@ are in the [roadmap](../roadmap.md).
 | Menus and shortcuts | Native menu bar on macOS (with Quit and Cmd+Q). None on Windows in the pinned GPUI: Ctrl+O and the tab "+" open, the tab "×" closes. Opening the folder already open reloads it. | |
 | Memory after a large diff (macOS) | The heap is freed (live heap 5.1, 43.6 and 5.1 MB over five cycles, with a counting allocator in tests) but the process footprint stays above its starting level. A review with the real worker on a 200,000-line file: 27.1 MB before any diff, then about 15, 22 and 26.5 MB above that after cycles, then flat. The official benchmark (a different run, 100,000-commit repository open): 95.4 MB before, 97.5, 122.2, 115.4, 122.8 and 114.0 MB closed. Both show the macOS allocator keeping freed buffers. Presizing buffers is an open question. This is in iteration 3 (decided 2026-12-06). | |
 
-Not done in iteration 2, now decided for iteration 3 (see "Iteration 3: left panel, uncommitted changes, automatic refresh"
-below): protection of working-tree diffs against clean filters; `stash` and `reflog` have
+Not done in iteration 2, now decided for iteration 3 (see "Iteration 3: left panel, uncommitted
+changes, automatic refresh" below): protection of working-tree diffs against clean filters; `stash` and `reflog` have
 no safe builder. Still open, not decided there: signature display would start `gpg.program`; the
 work-tree check and replacing `GIT_IMPLICIT_WORK_TREE` with `--bare`. Open: a hung `git --version`
 or `git rev-parse` in the open step cannot be cancelled. (A silent live `git` getting a time-out
