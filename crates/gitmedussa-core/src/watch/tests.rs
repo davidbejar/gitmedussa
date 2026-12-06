@@ -283,6 +283,35 @@ fn the_watcher_can_be_dropped_from_inside_its_sink() {
 }
 
 #[test]
+fn the_watcher_can_be_paused_from_inside_its_sink() {
+    let repo = Repo::new("pause-inside");
+    let slot: Arc<Mutex<Option<Watcher>>> = Arc::new(Mutex::new(None));
+    let (done_tx, done_rx) = mpsc::channel();
+    let watcher = {
+        let slot = Arc::clone(&slot);
+        let done_tx = Mutex::new(done_tx);
+        Watcher::start(&repo.roots(), move |s| {
+            if !is_work(&s) {
+                return;
+            }
+            if let Some(w) = slot.lock().unwrap().as_ref() {
+                w.pause();
+            }
+            let _ = done_tx.lock().unwrap().send(());
+        })
+        .unwrap()
+    };
+    *slot.lock().unwrap() = Some(watcher);
+    if let Some(w) = slot.lock().unwrap().as_ref() {
+        w.backend().inject_change(&repo.real("a.txt"));
+    }
+    done_rx
+        .recv_timeout(TIMEOUT)
+        .expect("pause inside the sink returned");
+    assert!(slot.lock().unwrap().take().is_some());
+}
+
+#[test]
 fn a_panicking_sink_loses_the_watch_without_crossing_the_boundary() {
     let repo = Repo::new("panic");
     let (tx, rx) = mpsc::channel();

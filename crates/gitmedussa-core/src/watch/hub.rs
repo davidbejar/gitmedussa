@@ -75,6 +75,10 @@ struct State {
     lost: bool,
 }
 
+/// Code a test runs inside the hub (see `between_take_and_send`).
+#[cfg(test)]
+type Seam = Box<dyn Fn(&Hub) + Send>;
+
 pub(crate) struct Hub {
     classifier: Classifier,
     ignored: RwLock<IgnoredDirs>,
@@ -82,6 +86,10 @@ pub(crate) struct Hub {
     sink: Mutex<Option<Sink>>,
     stopped: AtomicBool,
     heard: AtomicU64,
+    /// Runs in [`Hub::on_timer`] between taking the pending classes and sending them, so tests
+    /// can force what another thread could do there.
+    #[cfg(test)]
+    between_take_and_send: Mutex<Option<Seam>>,
 }
 
 impl Hub {
@@ -99,6 +107,8 @@ impl Hub {
             sink: Mutex::new(Some(sink)),
             stopped: AtomicBool::new(false),
             heard: AtomicU64::new(0),
+            #[cfg(test)]
+            between_take_and_send: Mutex::new(None),
         }
     }
 
@@ -158,6 +168,10 @@ impl Hub {
                 }
             }
         };
+        #[cfg(test)]
+        if let Some(f) = self.between_take_and_send.lock().unwrap().as_ref() {
+            f(self);
+        }
         // Outside the state lock, so the sink may call pause or resume.
         self.deliver(WatchSignal::Changed(ready));
         None
@@ -389,6 +403,16 @@ pub(crate) mod tests {
         d.event(2_000_000, Changes::REFS);
         d.advance(3_000_000);
         assert_eq!(d.signals(), [changed(Changes::REFS)]);
+    }
+
+    #[test]
+    fn a_pause_between_the_take_and_the_send_keeps_the_change_for_resume() {
+        let mut d = Driver::new();
+        *d.hub.between_take_and_send.lock().unwrap() = Some(Box::new(|hub| hub.pause()));
+        d.event(0, Changes::WORK_FILES);
+        d.advance(1_000_000);
+        assert!(d.signals().is_empty(), "sent after pause returned");
+        assert_eq!(d.hub.resume(), Changes::WORK_FILES);
     }
 
     #[test]
