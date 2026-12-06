@@ -40,7 +40,10 @@ enum Files {
     /// The read failed.
     Failed,
     /// The files, and the rows they make in the layout chosen.
-    Listed { listing: Listing, rows: Vec<Row> },
+    Listed {
+        listing: Box<Listing>,
+        rows: Vec<Row>,
+    },
 }
 
 /// The stash on show.
@@ -124,7 +127,10 @@ impl StashPanel {
         shown.files = match listing {
             Some(listing) => {
                 let rows = build_rows(&listing, layout);
-                Files::Listed { listing, rows }
+                Files::Listed {
+                    listing: Box::new(listing),
+                    rows,
+                }
             }
             None => Files::Failed,
         };
