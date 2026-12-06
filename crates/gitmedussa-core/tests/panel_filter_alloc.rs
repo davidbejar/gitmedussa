@@ -35,7 +35,9 @@ fn refs(count: usize) -> Vec<GitRef> {
 fn filter_allocations(count: usize, text: &str) -> (usize, usize) {
     let model = PanelModel::build(&refs(count), &["origin".to_string()]);
     let before = allocations();
+    let started = std::time::Instant::now();
     let result = filter_model(&model, text);
+    eprintln!("{count} refs, {text:?}: {:?}", started.elapsed());
     let used = allocations() - before;
     let matches = Section::ALL.iter().map(|&s| result.match_count(s)).sum();
     (used, matches)

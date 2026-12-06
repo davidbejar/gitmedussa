@@ -1,5 +1,6 @@
 //! The panel's git runs against the real `git`: the remote names and the ahead/behind step, in a
 //! small repository whose "remote" branches are made with `update-ref` (nothing is fetched).
+mod load_support;
 mod support;
 
 use std::path::Path;
@@ -263,4 +264,48 @@ fn a_repository_without_remotes_lists_none() {
     let root = make_repo(&dir.path().join("repo"), 1);
     let repo = Git::start(None).unwrap().open(&root).unwrap();
     assert!(list_remotes(&repo).unwrap().is_empty());
+}
+
+/// The whole chain on a real repository: the loader's refs, the configured remotes, the model.
+#[test]
+fn the_model_built_from_the_loaded_refs_and_the_real_remotes_splits_and_counts() {
+    use gitmedussa_core::panel::{PanelModel, Section};
+    use gitmedussa_core::LoadOptions;
+
+    let (_dir, repo) = fixture();
+    let root = repo.work_tree().unwrap().to_path_buf();
+    let head = git(&root, ["rev-parse", "HEAD"]);
+    git(&root, ["update-ref", "refs/remotes/my/fork/dev", &head]);
+    git(
+        &root,
+        ["update-ref", "refs/remotes/my/fork/feature/x", &head],
+    );
+    git(&root, ["update-ref", "refs/remotes/origin/HEAD", &head]);
+    git(&root, ["tag", "v1.0.0"]);
+    git(&root, ["tag", "-a", "-m", "release", "v1.10.0"]);
+    git(&root, ["tag", "v1.9.0"]);
+    let loaded = load_support::load(&root, LoadOptions::default());
+    let refs = loaded
+        .refs()
+        .into_iter()
+        .next()
+        .expect("refs were sent")
+        .clone();
+    let remotes = list_remotes(&repo).unwrap();
+    let model = PanelModel::build(&refs, &remotes);
+    let groups: Vec<_> = model
+        .remotes
+        .iter()
+        .map(|g| (g.name.as_str(), g.tree.branch_count()))
+        .collect();
+    // origin has main, dev, sync, feature/nested (the gone `old` has no remote ref); HEAD is hidden.
+    assert_eq!(groups, [("my/fork", 2), ("origin", 4)]);
+    assert_eq!(model.count(Section::Remote), 6);
+    // main, dev, sync, old, feature/nested, local-only, side.
+    assert_eq!(model.count(Section::Local), 7);
+    let tags: Vec<_> = model.tags.iter().map(|e| e.full_name.as_str()).collect();
+    assert_eq!(tags, ["v1.10.0", "v1.9.0", "v1.0.0"]);
+    // The annotated tag is peeled to the commit.
+    assert_eq!(model.tags[0].target.to_hex().as_str(), head);
+    assert!(model.detached.is_none());
 }
