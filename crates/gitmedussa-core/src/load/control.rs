@@ -172,6 +172,7 @@ mod tests {
                 LoadEvent::Opened(_) => "opened",
                 LoadEvent::Commits(_) => "commits",
                 LoadEvent::RefsKnown(_) => "refs",
+                LoadEvent::StashesKnown(_) => "stashes",
                 LoadEvent::Finished { .. } => "finished",
                 LoadEvent::Failed(_) => "failed",
             };

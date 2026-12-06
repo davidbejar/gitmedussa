@@ -32,6 +32,7 @@ use crate::commit::RowIndex;
 use crate::error::Error;
 use crate::git::CommitGraph;
 use crate::refs::GitRef;
+use crate::stash::Stash;
 
 /// Facts about the opened repository that the window wants before the first row: sent once, as
 /// [`LoadEvent::Opened`], before any commit batch.
@@ -72,6 +73,10 @@ pub enum LoadEvent<B> {
     /// The refs of the repository, all of them. A later `RefsKnown` replaces an earlier one. It
     /// may come before, between or after commit batches; the store resolves labels either way.
     RefsKnown(Vec<GitRef>),
+    /// The stashes of the repository, newest first, sent once before the first batch and only
+    /// when there is at least one. Each stash commit is also a row of the batches (with the commit
+    /// it was made on as its only parent); the helper commits Git makes for a stash are not.
+    StashesKnown(Vec<Stash>),
     /// The history is complete. Every batch has been sent before it (refs may have been sent
     /// before or between batches, never after this).
     Finished {

@@ -135,6 +135,7 @@ impl Session {
                 self.store.set_refs(refs);
                 self.refs_version += 1;
             }
+            LoadEvent::StashesKnown(_) => return false,
             LoadEvent::Finished { total } => self.status = LoadStatus::Finished { total },
             LoadEvent::Failed(error) => self.status = LoadStatus::Failed(error),
         }

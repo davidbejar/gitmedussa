@@ -16,6 +16,7 @@ pub enum Ev {
     Opened(RepositoryInfo),
     Batch(usize),
     Refs(Vec<GitRef>),
+    Stashes(Vec<Stash>),
     Finished(RowIndex),
     Failed(Error),
 }
@@ -58,6 +59,21 @@ impl Load {
         })
     }
 
+    /// The stashes the load announced, if it did.
+    pub fn stashes(&self) -> Option<&Vec<Stash>> {
+        self.events.iter().find_map(|e| match e {
+            Ev::Stashes(s) => Some(s),
+            _ => None,
+        })
+    }
+
+    /// The ids of the rows, top to bottom.
+    pub fn row_ids(&self) -> Vec<ObjectId> {
+        (0..self.store.row_count())
+            .map(|row| self.store.commit(row).unwrap().id)
+            .collect()
+    }
+
     pub fn refs(&self) -> Vec<&Vec<GitRef>> {
         self.events
             .iter()
@@ -76,6 +92,7 @@ impl Load {
                 Ev::Opened(_) => "opened",
                 Ev::Batch(_) => "commits",
                 Ev::Refs(_) => "refs",
+                Ev::Stashes(_) => "stashes",
                 Ev::Finished(_) => "finished",
                 Ev::Failed(_) => "failed",
             })
@@ -113,6 +130,7 @@ pub fn load(folder: &Path, options: LoadOptions) -> Load {
                 store.set_refs(r.clone());
                 events.push(Ev::Refs(r));
             }
+            LoadEvent::StashesKnown(s) => events.push(Ev::Stashes(s)),
             LoadEvent::Finished { total } => {
                 assert_eq!(store.row_count(), total);
                 events.push(Ev::Finished(total));

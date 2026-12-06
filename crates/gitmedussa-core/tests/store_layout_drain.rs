@@ -168,6 +168,7 @@ impl<S: CommitStore> Model<S> {
                 }
                 LoadEvent::Opened(_) => {}
                 LoadEvent::RefsKnown(r) => self.store.set_refs(r),
+                LoadEvent::StashesKnown(_) => {}
                 LoadEvent::Finished { total } => self.finished = Some(total),
                 LoadEvent::Failed(e) => self.failed = Some(e),
             }
