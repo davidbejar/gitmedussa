@@ -135,3 +135,18 @@ pub fn clean(head: Option<u32>) -> gitmedussa::UncommittedSummary {
     summary.counts = Default::default();
     summary
 }
+
+/// Whether the load `events` opens a repository that has a work tree.
+pub fn has_work_tree(events: &[LoadEvent<CommitBatch>]) -> bool {
+    events.iter().any(|event| match event {
+        LoadEvent::Opened(info) => info.work_tree.is_some(),
+        _ => false,
+    })
+}
+
+/// Makes the uncommitted row show in `graph`, with `HEAD` at the first commit, as a dirty work
+/// tree would.
+pub fn show_dirty(graph: &gpui::Entity<gitmedussa::GraphView>, cx: &mut gpui::VisualTestContext) {
+    graph.update(cx, |g, cx| g.set_uncommitted(Some(dirty(Some(0))), cx));
+    cx.run_until_parked();
+}

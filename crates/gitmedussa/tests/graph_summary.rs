@@ -25,6 +25,7 @@ fn open(
 ) -> (Entity<GraphView>, &mut VisualTestContext, Tx) {
     cx.update(gitmedussa::bind_graph_keys);
     let (tx, session) = Session::injected();
+    let work_tree = has_work_tree(&events);
     for event in events {
         tx.unbounded_send(event).unwrap();
     }
@@ -40,6 +41,9 @@ fn open(
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     cx.run_until_parked();
     let graph = main.read_with(cx, |m, _| m.graph().unwrap());
+    if work_tree {
+        show_dirty(&graph, cx);
+    }
     (graph, cx, tx)
 }
 

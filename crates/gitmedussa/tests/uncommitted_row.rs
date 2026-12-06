@@ -18,10 +18,7 @@ use std::rc::Rc;
 
 type Tx = UnboundedSender<LoadEvent<CommitBatch>>;
 
-fn open(
-    cx: &mut TestAppContext,
-    commits: u32,
-) -> (Entity<GraphView>, &mut VisualTestContext, Tx) {
+fn open(cx: &mut TestAppContext, commits: u32) -> (Entity<GraphView>, &mut VisualTestContext, Tx) {
     cx.update(gitmedussa::bind_graph_keys);
     let (tx, session) = Session::injected();
     let mut builder = CommitBatchBuilder::new();
@@ -49,11 +46,7 @@ fn open(
     (graph, cx, tx)
 }
 
-fn set(
-    graph: &Entity<GraphView>,
-    cx: &mut VisualTestContext,
-    summary: Option<UncommittedSummary>,
-) {
+fn set(graph: &Entity<GraphView>, cx: &mut VisualTestContext, summary: Option<UncommittedSummary>) {
     graph.update(cx, |g, cx| g.set_uncommitted(summary, cx));
     cx.run_until_parked();
 }
@@ -161,7 +154,9 @@ fn the_link_appears_when_heads_commit_is_loaded_later(cx: &mut TestAppContext) {
 fn a_jump_to_a_commit_still_lands_on_it_with_the_row_present(cx: &mut TestAppContext) {
     let (graph, cx, _tx) = open(cx, 400);
     set(&graph, cx, Some(dirty(Some(0))));
-    let found = graph.update_in(cx, |g, window, cx| g.select_commit_id(&oid(250), window, cx));
+    let found = graph.update_in(cx, |g, window, cx| {
+        g.select_commit_id(&oid(250), window, cx)
+    });
     assert!(found);
     cx.run_until_parked();
     assert_eq!(selection(&graph, cx), Some(Selection::Commit(250)));
@@ -261,4 +256,40 @@ fn only_the_visible_rows_are_built_with_the_row_present(cx: &mut TestAppContext)
         .filter(|&n| cx.debug_bounds(leak(format!("graph-row-{n}"))).is_some())
         .count();
     assert!(drawn > 0 && drawn < 100, "{drawn}");
+}
+
+// ---- the one-column graph beside a diff ----------------------------------------------------------
+
+#[gpui::test]
+fn the_one_column_graph_has_the_ring_and_the_link_down_to_head(cx: &mut TestAppContext) {
+    let (graph, cx, _tx) = open(cx, 50);
+    graph.update(cx, |g, cx| g.set_narrow(true, cx));
+    set(&graph, cx, Some(dirty(Some(2))));
+    assert!(present(cx, "narrow-wip-row"));
+    assert!(present(cx, "narrow-wip-node"));
+    assert!(present(cx, "narrow-wip-link-down"));
+    for n in [0, 1] {
+        assert!(present(cx, leak(format!("narrow-row-{n}-link-up"))), "{n}");
+        assert!(
+            present(cx, leak(format!("narrow-row-{n}-link-down"))),
+            "{n}"
+        );
+    }
+    assert!(present(cx, "narrow-row-2-link-up"));
+    assert!(!present(cx, "narrow-row-2-link-down"));
+    assert!(!present(cx, "narrow-row-3-link-up"));
+}
+
+#[gpui::test]
+fn the_one_column_graph_has_no_row_for_a_clean_work_tree_and_no_link_without_head(
+    cx: &mut TestAppContext,
+) {
+    let (graph, cx, _tx) = open(cx, 50);
+    graph.update(cx, |g, cx| g.set_narrow(true, cx));
+    cx.run_until_parked();
+    assert!(!present(cx, "narrow-wip-row"));
+    set(&graph, cx, Some(dirty(None)));
+    assert!(present(cx, "narrow-wip-row"));
+    assert!(!present(cx, "narrow-wip-link-down"));
+    assert!(!present(cx, "narrow-row-0-link-up"));
 }

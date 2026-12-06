@@ -13,6 +13,7 @@ use super::{
 };
 use crate::graph::geometry::{Item, ROW_H};
 use crate::graph::rowtext::RowText;
+use crate::graph::uncommitted::link_of_commit_row;
 use crate::theme;
 use gitmedussa_core::{CommitRows, GraphLayout, RefKind, RowIndex};
 use gpui::{div, prelude::*, px, uniform_list, AnyElement, Context, Hsla, MouseButton, Window};
@@ -115,6 +116,9 @@ impl GraphView {
         }
         let store = session.store();
         let hoverable = !self.scrollbar.dragging();
+        let head = self.head.filter(|_| map.has_wip);
+        let head_row = head.map(|h| h.row);
+        let link_color: Hsla = theme::lane_color(head.map_or(HEAD_LANE, |h| h.color)).into();
         let mut elements = Vec::with_capacity(range.len());
         for index in range {
             let element = match map.item(index) {
@@ -123,19 +127,21 @@ impl GraphView {
                     let strip = Strip {
                         up: false,
                         up_dashed: false,
-                        down_dashed: true,
+                        down_dashed: head_row.is_some(),
+                        link_color,
                     };
                     let row = strip_row(
                         div()
                             .debug_selector(|| "narrow-wip-row".into())
                             .when(selected, |r| r.bg(selected_background())),
                         strip,
+                        "narrow-wip".into(),
                         selected,
                         hoverable,
                     )
                     .child(node(
                         Kind::Wip,
-                        theme::lane_color(HEAD_LANE).into(),
+                        link_color,
                         None,
                         "narrow-wip-node".into(),
                         None,
@@ -167,16 +173,20 @@ impl GraphView {
                         } else {
                             Kind::Commit
                         };
+                        // The dashed link from the uncommitted row runs down to `HEAD`'s row.
+                        let link = link_of_commit_row(row, head_row);
                         let strip = Strip {
                             up: index > 0,
-                            up_dashed: index == 1 && map.has_wip,
-                            down_dashed: false,
+                            up_dashed: link.up,
+                            down_dashed: link.down,
+                            link_color,
                         };
                         let selected = self.selected == Some(Selection::Commit(row));
                         let lane_color: Hsla = theme::lane_color(color).into();
                         let element = strip_row(
                             div().debug_selector(move || format!("narrow-row-{row}")),
                             strip,
+                            format!("narrow-row-{row}"),
                             selected,
                             hoverable,
                         )
@@ -222,13 +232,22 @@ struct Strip {
     up: bool,
     /// Whether that line is dashed: it leads to the work-tree row.
     up_dashed: bool,
-    /// Whether the line below the node is dashed: the work-tree row.
+    /// Whether the line below the node is dashed: it leads on to `HEAD`'s row.
     down_dashed: bool,
+    /// The colour of the dashed parts: the lane colour of `HEAD`.
+    link_color: Hsla,
 }
 
 /// A row of the strip: its height, the selection wash and the line above and below the node.
-fn strip_row(base: gpui::Div, strip: Strip, selected: bool, hoverable: bool) -> gpui::Div {
-    let line = |top: f32, dashed: bool, color: Hsla| {
+fn strip_row(
+    base: gpui::Div,
+    strip: Strip,
+    name: String,
+    selected: bool,
+    hoverable: bool,
+) -> gpui::Div {
+    let line = |top: f32, dashed: bool, color: Hsla, which: &'static str| {
+        let selector = format!("{name}-link-{which}");
         let line = div()
             .absolute()
             .left(px(LINE_X))
@@ -236,13 +255,16 @@ fn strip_row(base: gpui::Div, strip: Strip, selected: bool, hoverable: bool) -> 
             .h(px(MID))
             .w(px(2.));
         if dashed {
-            line.border_l_2().border_dashed().border_color(color)
+            line.debug_selector(move || selector.clone())
+                .border_l_2()
+                .border_dashed()
+                .border_color(color)
         } else {
             line.bg(color)
         }
     };
     let grey: Hsla = theme::input_border().into();
-    let head: Hsla = theme::lane_color(HEAD_LANE).into();
+    let head = strip.link_color;
     base.relative()
         .flex_none()
         .w_full()
@@ -255,12 +277,14 @@ fn strip_row(base: gpui::Div, strip: Strip, selected: bool, hoverable: bool) -> 
                 0.,
                 strip.up_dashed,
                 if strip.up_dashed { head } else { grey },
+                "up",
             ))
         })
         .child(line(
             MID,
             strip.down_dashed,
             if strip.down_dashed { head } else { grey },
+            "down",
         ))
 }
 
@@ -288,11 +312,7 @@ fn node(
         .border_2()
         .border_color(color);
     let inner = match kind {
-        Kind::Wip => ring
-            .rounded_full()
-            .border_dashed()
-            .bg(theme::centre())
-            .into_any_element(),
+        Kind::Wip => ring.rounded_full().bg(theme::centre()).into_any_element(),
         Kind::Merge => ring
             .debug_selector(inner_selector("merge"))
             .rounded_full()
