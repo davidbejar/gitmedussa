@@ -1,0 +1,154 @@
+//! Walking the `FILE_NOTIFY_INFORMATION` records that `ReadDirectoryChangesW` writes, over a
+//! plain byte slice, with every offset and length checked. Neither `NextEntryOffset` nor
+//! `FileNameLength` is trusted. Compiled everywhere so the tests run on every platform.
+//!
+//! Stub.
+
+#![cfg_attr(not(any(windows, test)), allow(dead_code))]
+
+use std::path::PathBuf;
+
+/// The buffer did not hold a well-formed chain of records.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Malformed;
+
+/// Calls `each(action, name)` for every record in `buf`, in order. `name` is the file name in
+/// UTF-16, native byte order, relative to the watched folder. Stops at the first bad record and
+/// returns [`Malformed`]; the records before it were already passed to `each`.
+pub(crate) fn walk(_buf: &[u8], _each: impl FnMut(u32, &[u8])) -> Result<(), Malformed> {
+    Ok(())
+}
+
+/// The relative path a record names.
+pub(crate) fn record_path(_name: &[u8]) -> PathBuf {
+    PathBuf::new()
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// One record: header, name in UTF-16, padded to a multiple of four bytes.
+    pub(crate) fn record(next: u32, action: u32, name: &str) -> Vec<u8> {
+        let units: Vec<u16> = name.encode_utf16().collect();
+        let mut out = Vec::new();
+        out.extend_from_slice(&next.to_ne_bytes());
+        out.extend_from_slice(&action.to_ne_bytes());
+        out.extend_from_slice(&((units.len() * 2) as u32).to_ne_bytes());
+        for u in units {
+            out.extend_from_slice(&u.to_ne_bytes());
+        }
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
+        out
+    }
+
+    /// Records chained in order, each `NextEntryOffset` set to its padded length.
+    pub(crate) fn chain(items: &[(u32, &str)]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (i, (action, name)) in items.iter().enumerate() {
+            let len = record(0, *action, name).len() as u32;
+            let next = if i + 1 == items.len() { 0 } else { len };
+            out.extend(record(next, *action, name));
+        }
+        out
+    }
+
+    fn names(buf: &[u8]) -> (Vec<(u32, String)>, Result<(), Malformed>) {
+        let mut seen = Vec::new();
+        let result = walk(buf, |action, name| {
+            seen.push((action, record_path(name).to_string_lossy().into_owned()))
+        });
+        (seen, result)
+    }
+
+    #[test]
+    fn a_chain_of_records_is_walked_in_order() {
+        let buf = chain(&[(1, "a.txt"), (3, "dir/b.txt"), (5, "c")]);
+        let (seen, result) = names(&buf);
+        assert_eq!(result, Ok(()));
+        assert_eq!(
+            seen,
+            [
+                (1, "a.txt".to_string()),
+                (3, "dir/b.txt".to_string()),
+                (5, "c".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_single_record_ends_at_a_zero_offset() {
+        let (seen, result) = names(&record(0, 2, "gone"));
+        assert_eq!(result, Ok(()));
+        assert_eq!(seen, [(2, "gone".to_string())]);
+    }
+
+    #[test]
+    fn a_buffer_shorter_than_a_header_is_malformed() {
+        assert_eq!(names(&[]).1, Err(Malformed));
+        assert_eq!(names(&[0u8; 8]).1, Err(Malformed));
+        assert_eq!(names(&[0u8; 11]).1, Err(Malformed));
+    }
+
+    #[test]
+    fn a_name_past_the_end_is_malformed() {
+        let mut buf = record(0, 1, "abc");
+        buf[8..12].copy_from_slice(&200u32.to_ne_bytes());
+        let (seen, result) = names(&buf);
+        assert_eq!(result, Err(Malformed));
+        assert!(seen.is_empty());
+        let mut huge = record(0, 1, "abc");
+        huge[8..12].copy_from_slice(&u32::MAX.to_ne_bytes());
+        assert_eq!(names(&huge).1, Err(Malformed));
+    }
+
+    #[test]
+    fn an_odd_name_length_is_malformed() {
+        let mut buf = record(0, 1, "abcd");
+        buf[8..12].copy_from_slice(&3u32.to_ne_bytes());
+        assert_eq!(names(&buf).1, Err(Malformed));
+    }
+
+    #[test]
+    fn a_next_offset_past_the_end_is_malformed_after_the_good_records() {
+        let mut buf = chain(&[(1, "a"), (1, "b")]);
+        let first_len = record(0, 1, "a").len();
+        buf[first_len..first_len + 4].copy_from_slice(&4096u32.to_ne_bytes());
+        let (seen, result) = names(&buf);
+        assert_eq!(result, Err(Malformed));
+        assert_eq!(seen, [(1, "a".to_string()), (1, "b".to_string())]);
+    }
+
+    #[test]
+    fn an_unaligned_next_offset_is_malformed() {
+        let mut buf = chain(&[(1, "abc"), (1, "d")]);
+        buf[0..4].copy_from_slice(&21u32.to_ne_bytes());
+        assert_eq!(names(&buf).1, Err(Malformed));
+    }
+
+    #[test]
+    fn a_next_offset_inside_the_record_is_malformed() {
+        // The record is 12 + 8 bytes; an offset of 12 would read its own name as a header.
+        let mut buf = chain(&[(1, "abcd"), (1, "e"), (1, "f")]);
+        buf[0..4].copy_from_slice(&12u32.to_ne_bytes());
+        assert_eq!(names(&buf).1, Err(Malformed));
+    }
+
+    #[test]
+    fn a_next_offset_leaving_no_room_for_a_header_is_malformed() {
+        let mut buf = record(0, 1, "a");
+        let len = buf.len() as u32;
+        buf[0..4].copy_from_slice(&len.to_ne_bytes());
+        buf.extend_from_slice(&[0u8; 8]);
+        assert_eq!(names(&buf).1, Err(Malformed));
+    }
+
+    #[test]
+    fn an_empty_name_is_allowed() {
+        let (seen, result) = names(&record(0, 3, ""));
+        assert_eq!(result, Ok(()));
+        assert_eq!(seen, [(3, String::new())]);
+    }
+}
