@@ -11,7 +11,7 @@ use std::process::Command;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use gitmedussa_core::{CannotWatch, Changes, WatchRoots, WatchSignal, Watcher};
+use gitmedussa_core::{read_status, CannotWatch, Changes, Git, WatchRoots, WatchSignal, Watcher};
 use support::*;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -327,37 +327,42 @@ fn a_linked_worktree_sees_its_own_files_and_not_the_main_index() {
     assert!(!seen.contains(Changes::RESCAN), "{seen:?}");
 }
 
-/// The Git engine runs every command with `GIT_OPTIONAL_LOCKS=0` (`git/command.rs`), so its
-/// status run never rewrites the index and cannot start a refresh loop. Plain `git status`
-/// does rewrite it when the index's file times are stale; that is the control.
+/// The Git engine runs every command with `GIT_OPTIONAL_LOCKS=0` (`git/run/command.rs`), so
+/// opening the repository and reading its status, as the product does, never rewrite the index
+/// and cannot start a refresh loop. Plain `git status` does rewrite it when the index's file
+/// times are stale; that is the control.
 #[test]
-fn a_status_run_without_optional_locks_writes_nothing_the_watcher_reports() {
+fn the_products_own_status_read_writes_nothing_the_watcher_reports() {
     let dir = TempDir::new("watch-own-status");
     let root = repo(&dir);
     age_file(&root.join("a.txt"));
     let w = watch(&root);
 
-    status(&root, true);
+    let repository = Git::start(None)
+        .expect("tests need git on PATH")
+        .open(&root)
+        .unwrap();
+    let status = read_status(&repository).unwrap().expect("a work tree");
+    // Git had to compare `a.txt`, whose times no longer match the index, and found it unchanged.
+    assert_eq!(status.unstaged().count(), 0);
     // A change of our own after the status run: the first signals up to it must not hold the
     // index.
     std::fs::write(root.join("probe.txt"), "p\n").unwrap();
     let (seen, _) = w.until_quiet(Changes::WORK_FILES);
     assert!(!seen.contains(Changes::INDEX), "{seen:?}");
 
-    status(&root, false);
+    plain_status(&root);
     let (seen, _) = w.until_quiet(Changes::INDEX);
     assert!(!seen.contains(Changes::RESCAN), "{seen:?}");
 }
 
-fn status(root: &Path, no_optional_locks: bool) {
+/// `git status` as a person runs it, optional locks allowed.
+fn plain_status(root: &Path) {
     let mut cmd = Command::new(system_git());
     for (k, _) in std::env::vars_os() {
         if k.to_string_lossy().to_ascii_uppercase().starts_with("GIT_") {
             cmd.env_remove(k);
         }
-    }
-    if no_optional_locks {
-        cmd.env("GIT_OPTIONAL_LOCKS", "0");
     }
     let out = cmd
         .current_dir(root)

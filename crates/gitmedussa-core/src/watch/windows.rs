@@ -27,6 +27,11 @@
 //! and the signal is a rescan instead of refs. The records of `objects/` are still dropped by
 //! the classifier when the buffer holds them.
 //!
+//! Panics. The thread catches a panic (`catch_unwind`) and reports the watch lost
+//! ([`super::CannotWatch::Internal`]) in debug and test builds only: the release profile of the
+//! workspace sets `panic = "abort"`, so there a panic ends the application. The record walk
+//! checks every offset and length, and the wait's result is range-checked before it is used.
+//!
 //! Stopping (see [`Backend`]'s `Drop`): mark the hub stopped, set the control event, join the
 //! thread. The thread, on its way out, cancels each pending read and waits for it to complete
 //! before the buffer and the `OVERLAPPED` are freed, then closes its handles.
