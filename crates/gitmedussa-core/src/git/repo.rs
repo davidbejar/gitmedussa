@@ -41,7 +41,7 @@ pub struct Repository {
     common_dir: PathBuf,
     is_bare: bool,
     commit_graph: CommitGraph,
-    /// The opened folder is the work tree or inside it.
+    /// The opened folder is the work tree or inside it, and the work tree claims this git dir.
     opened_inside_work_tree: bool,
 }
 
@@ -58,9 +58,11 @@ impl Repository {
     }
 
     /// The work tree when gitMedussa may read its files (the uncommitted changes): only when the
-    /// opened folder is the work tree or a folder inside it. A repository's config can name any
-    /// folder as its work tree (`core.worktree`); the files of a folder the user did not open
-    /// are not listed or read. `None` as well when there is no work tree.
+    /// opened folder is the work tree or a folder inside it, and the work tree's own `.git` is
+    /// this repository's git dir (a folder, or a "gitdir:" file as in a linked worktree or a
+    /// submodule). A repository's config can name any folder as its work tree
+    /// (`core.worktree`), a sibling or a folder above the opened one; the files of a folder the
+    /// user did not open are not listed or read. `None` as well when there is no work tree.
     pub fn readable_work_tree(&self) -> Option<&Path> {
         self.work_tree
             .as_deref()
@@ -241,14 +243,15 @@ pub(crate) fn open(git: &Git, folder: &Path, env: &[(&str, &str)]) -> Result<Rep
         }
     };
     let objects_info = native_path(lines[4]);
+    let git_dir = native_path(lines[0]);
     let opened_inside_work_tree = work_tree
         .as_deref()
-        .is_some_and(|top| is_inside(folder, top));
+        .is_some_and(|top| is_inside(folder, top) && claims(top, &git_dir));
     Ok(Repository {
         git: git.clone(),
         opened_inside_work_tree,
         work_tree,
-        git_dir: native_path(lines[0]),
+        git_dir,
         common_dir: native_path(lines[1]),
         is_bare,
         commit_graph: commit_graph_in(&objects_info),
@@ -262,6 +265,39 @@ fn is_inside(folder: &Path, top: &Path) -> bool {
         (Ok(folder), Ok(top)) => folder.starts_with(top),
         _ => false,
     }
+}
+
+/// Whether the work tree `top` claims the git dir `git_dir` as its own: `top/.git` is that
+/// folder, or a "gitdir:" file pointing to it (a linked worktree, a submodule, a separate git
+/// dir). A work tree that only the repository's `core.worktree` chose, such as a folder above
+/// the one the user opened, has no such `.git` and is not read. The gitfile is read only if it
+/// is a regular file, without blocking, and at most 4 KiB of it.
+fn claims(top: &Path, git_dir: &Path) -> bool {
+    let dot_git = top.join(".git");
+    let target = match std::fs::symlink_metadata(&dot_git) {
+        Ok(meta) if meta.is_file() => match gitfile_target(&dot_git) {
+            Some(target) => top.join(target),
+            None => return false,
+        },
+        // A folder, or a symlink to one, as Git itself accepts.
+        Ok(_) if dot_git.is_dir() => dot_git,
+        _ => return false,
+    };
+    match (std::fs::canonicalize(target), std::fs::canonicalize(git_dir)) {
+        (Ok(target), Ok(git_dir)) => target == git_dir,
+        _ => false,
+    }
+}
+
+/// The path of a `gitdir: <path>` file (`read_gitfile_gently` in Git's `setup.c`).
+fn gitfile_target(path: &Path) -> Option<PathBuf> {
+    use crate::work_tree::disk::{open_regular, read_bounded, Bounded};
+    let file = open_regular(path).ok()?;
+    let Bounded::Data(data) = read_bounded(file, 4096).ok()? else {
+        return None;
+    };
+    let target = data.strip_prefix(b"gitdir: ")?.trim_ascii_end();
+    (!target.is_empty()).then(|| native_path(target))
 }
 
 /// What `objects/info` holds: Git reads a single commit-graph file first, then a chain.

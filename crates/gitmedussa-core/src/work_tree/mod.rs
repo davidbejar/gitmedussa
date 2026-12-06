@@ -28,7 +28,7 @@
 
 mod attrs;
 mod diff;
-mod disk;
+pub(crate) mod disk;
 mod eol;
 mod folder;
 mod operation;
