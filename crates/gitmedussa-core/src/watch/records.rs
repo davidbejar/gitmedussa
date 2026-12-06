@@ -31,7 +31,7 @@ pub(crate) fn walk(buf: &[u8], mut each: impl FnMut(u32, &[u8])) -> Result<(), M
         let next = u32_at(buf, at).ok_or(Malformed)? as usize;
         let action = u32_at(buf, at + 4).ok_or(Malformed)?;
         let name_len = u32_at(buf, at + 8).ok_or(Malformed)? as usize;
-        if name_len % 2 != 0 {
+        if !name_len.is_multiple_of(2) {
             return Err(Malformed);
         }
         let start = at + HEADER;
@@ -43,7 +43,7 @@ pub(crate) fn walk(buf: &[u8], mut each: impl FnMut(u32, &[u8])) -> Result<(), M
         }
         // The next record must start after this one's name, on a 4-byte boundary, with room for
         // its header (checked by the reads at the top of the loop).
-        if next % 4 != 0 || next < HEADER + name_len {
+        if !next.is_multiple_of(4) || next < HEADER + name_len {
             return Err(Malformed);
         }
         at = at.checked_add(next).ok_or(Malformed)?;
@@ -55,10 +55,8 @@ pub(crate) fn walk(buf: &[u8], mut each: impl FnMut(u32, &[u8])) -> Result<(), M
 
 /// The relative path a record names.
 pub(crate) fn record_path(name: &[u8]) -> PathBuf {
-    let units: Vec<u16> = name
-        .chunks_exact(2)
-        .map(|c| u16::from_ne_bytes([c[0], c[1]]))
-        .collect();
+    let (pairs, _) = name.as_chunks::<2>();
+    let units: Vec<u16> = pairs.iter().map(|c| u16::from_ne_bytes(*c)).collect();
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStringExt;

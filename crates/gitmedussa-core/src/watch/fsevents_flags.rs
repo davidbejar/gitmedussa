@@ -21,14 +21,18 @@ pub(crate) const HISTORY_DONE: u32 = 0x0000_0010;
 /// `kFSEventStreamEventFlagRootChanged`.
 pub(crate) const ROOT_CHANGED: u32 = 0x0000_0020;
 /// `kFSEventStreamEventFlagMount`.
+#[cfg(test)]
 pub(crate) const MOUNT: u32 = 0x0000_0040;
 /// `kFSEventStreamEventFlagUnmount`.
 pub(crate) const UNMOUNT: u32 = 0x0000_0080;
 /// `kFSEventStreamEventFlagItemCreated`.
+#[cfg(test)]
 pub(crate) const ITEM_CREATED: u32 = 0x0000_0100;
 /// `kFSEventStreamEventFlagItemModified`.
+#[cfg(test)]
 pub(crate) const ITEM_MODIFIED: u32 = 0x0000_1000;
 /// `kFSEventStreamEventFlagItemIsFile`.
+#[cfg(test)]
 pub(crate) const ITEM_IS_FILE: u32 = 0x0001_0000;
 
 /// The classes one event changes.

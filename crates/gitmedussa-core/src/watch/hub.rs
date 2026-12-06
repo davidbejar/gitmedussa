@@ -7,6 +7,7 @@
 //! [`Hub::on_timer`] either sends the signal or returns the next time. With nothing pending no
 //! timer is armed, so an idle watcher never wakes up.
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
@@ -14,6 +15,39 @@ use std::time::{Duration, Instant};
 use super::classify::{Classifier, IgnoredDirs};
 use super::coalesce::Coalescer;
 use super::{CannotWatch, Changes, WatchSignal, MAX_WAIT, QUIET};
+
+thread_local! {
+    /// The hub whose callback this thread is running, as an address; 0 for none.
+    static RUNNING: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Marks this thread as running `hub`'s callback until dropped. A platform's stop path uses
+/// [`in_callback_of`] to see that it was called from inside the sink, where waiting for the
+/// callback to end would wait for itself.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+pub(crate) struct CallbackScope {
+    previous: usize,
+}
+
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+impl CallbackScope {
+    pub(crate) fn enter(hub: &Hub) -> CallbackScope {
+        let previous = RUNNING.with(|r| r.replace(hub as *const Hub as usize));
+        CallbackScope { previous }
+    }
+}
+
+impl Drop for CallbackScope {
+    fn drop(&mut self) {
+        RUNNING.with(|r| r.set(self.previous));
+    }
+}
+
+/// True when this thread is inside `hub`'s callback.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+pub(crate) fn in_callback_of(hub: &Hub) -> bool {
+    RUNNING.with(|r| r.get() == hub as *const Hub as usize)
+}
 
 /// The owner's callback.
 pub(crate) type Sink = Box<dyn Fn(WatchSignal) + Send>;

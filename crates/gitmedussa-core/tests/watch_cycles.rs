@@ -41,6 +41,7 @@ fn a_thousand_starts_and_stops_leak_nothing() {
         std::thread::sleep(Duration::from_millis(250));
         now = counts();
     }
+    eprintln!("before: {base:?}; after {CYCLES} cycles: {now:?}");
     assert!(
         now.within(&base),
         "after {CYCLES} cycles: {now:?}, before: {base:?}"

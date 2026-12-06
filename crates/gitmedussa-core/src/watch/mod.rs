@@ -230,8 +230,8 @@ pub struct WatchRoots {
 /// the watcher of another repository whose sink could be dropping this one.
 pub struct Watcher {
     hub: Arc<Hub>,
-    // Dropped after `hub`'s handle; its drop stops the watch (see each platform's `Drop`).
-    backend: platform::Backend,
+    // Held for its `Drop`, which stops the watch (see each platform's `Drop`).
+    _backend: platform::Backend,
 }
 
 impl Watcher {
@@ -240,7 +240,8 @@ impl Watcher {
     /// The checks: each folder exists, is a folder, can be listed and is on a local volume, and
     /// the process may watch more folders. A failed check, or a failed start call, is a
     /// [`CannotWatch`]. A start that succeeds can still never deliver an event in a few cases
-    /// that cannot be told from a quiet repository; see `docs/architecture/watcher.md`.
+    /// that cannot be told from a quiet repository: a network volume that claims to be local, a file
+    /// system that sends no events, or a watch the system silently stops serving.
     pub fn start(
         roots: &WatchRoots,
         sink: impl Fn(WatchSignal) + Send + 'static,
@@ -254,7 +255,10 @@ impl Watcher {
         let classifier = Classifier::new(work_tree, git_dir, common_dir);
         let hub = Arc::new(Hub::new(classifier, Box::new(sink), Timing::DEFAULT));
         let backend = platform::Backend::start(&hub)?;
-        Ok(Watcher { hub, backend })
+        Ok(Watcher {
+            hub,
+            _backend: backend,
+        })
     }
 
     /// Stops sending signals. Changes still arrive and are remembered, so [`Watcher::resume`]
@@ -284,7 +288,7 @@ impl Watcher {
 
     #[cfg(test)]
     fn backend(&self) -> &platform::Backend {
-        &self.backend
+        &self._backend
     }
 }
 

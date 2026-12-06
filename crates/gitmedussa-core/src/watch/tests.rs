@@ -1,5 +1,9 @@
 //! Tests of a running watcher, with events injected below the operating system layer: they go
 //! through the platform's own queue (macOS) or thread (Windows), its timer and its stop path.
+//!
+//! The operating system may still deliver the creation of the test folder after the start (a
+//! rescan: the watched folder itself changed). Tests that read signals wait for quiet first;
+//! tests with their own sink only count signals holding the class they inject.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -37,9 +41,11 @@ impl Repo {
         }
     }
 
-    /// The canonical path of `rel`, as the operating system would report it.
+    /// The canonical path of `rel` (with `/` between names), as the operating system would
+    /// report it. Joined name by name: a Windows `\\?\` path does not split on `/`.
     fn real(&self, rel: &str) -> PathBuf {
-        canonical(&self.path).join(rel)
+        rel.split('/')
+            .fold(canonical(&self.path), |p, name| p.join(name))
     }
 }
 
@@ -53,13 +59,22 @@ fn canonical(path: &Path) -> PathBuf {
     platform::canonical_local_dir(path).expect("a watchable folder")
 }
 
+/// Starts a watcher and waits until it has been quiet for a while.
 fn start(repo: &Repo) -> (Watcher, Receiver<WatchSignal>) {
     let (tx, rx) = mpsc::channel();
     let watcher = Watcher::start(&repo.roots(), move |s| {
         let _ = tx.send(s);
     })
     .expect("the watcher starts");
+    let end = Instant::now() + TIMEOUT;
+    while rx.recv_timeout(QUIET * 3).is_ok() {
+        assert!(Instant::now() < end, "never quiet");
+    }
     (watcher, rx)
+}
+
+fn is_work(s: &WatchSignal) -> bool {
+    matches!(s, WatchSignal::Changed(c) if c.contains(Changes::WORK_FILES))
 }
 
 fn next_signal(rx: &Receiver<WatchSignal>) -> WatchSignal {
@@ -171,8 +186,10 @@ fn a_change_pending_at_drop_is_never_sent() {
     let calls = Arc::new(AtomicUsize::new(0));
     let watcher = {
         let calls = Arc::clone(&calls);
-        Watcher::start(&repo.roots(), move |_| {
-            calls.fetch_add(1, Ordering::SeqCst);
+        Watcher::start(&repo.roots(), move |s| {
+            if is_work(&s) {
+                calls.fetch_add(1, Ordering::SeqCst);
+            }
         })
         .unwrap()
     };
@@ -193,7 +210,10 @@ fn the_watcher_can_be_dropped_from_inside_its_sink() {
     let watcher = {
         let slot = Arc::clone(&slot);
         let done_tx = Mutex::new(done_tx);
-        Watcher::start(&repo.roots(), move |_| {
+        Watcher::start(&repo.roots(), move |s| {
+            if !is_work(&s) {
+                return;
+            }
             let taken = slot.lock().unwrap().take();
             drop(taken);
             let _ = done_tx.lock().unwrap().send(());
@@ -222,7 +242,8 @@ fn a_panicking_sink_loses_the_watch_without_crossing_the_boundary() {
     })
     .unwrap();
     watcher.backend().inject_change(&repo.real("a.txt"));
-    assert_eq!(next_signal(&rx), WatchSignal::Changed(Changes::WORK_FILES));
+    // The first signal (the injected change, or the folder's own creation) makes it panic.
+    assert!(matches!(next_signal(&rx), WatchSignal::Changed(_)));
     assert_eq!(next_signal(&rx), WatchSignal::Lost(CannotWatch::Internal));
 }
 
