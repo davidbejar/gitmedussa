@@ -247,10 +247,18 @@ available" (`WorkTreeDiff::UsesFilter`), as is one with a `working-tree-encoding
 UTF-8 (`UsesEncoding`). The diff of the file on disk is made by gitMedussa from the index blob and
 the file it reads itself, with Git's line-ending and `ident` conversion ported from `convert.c`.
 
-**Other runs that could start a filter.** `git diff` has no builder any more (with fewer than two
-revisions, or `--no-index`, it reads files through their clean filter), and is refused like the
-other patch subcommands without one. `grep` is refused, and so are `hash-object` without
-`--no-filters` and `cat-file` with `--filters` or `--textconv`.
+**Only the runs the product needs.** The engine starts `git --version` and an allow-list of
+subcommands, and refuses everything else before it starts: `rev-parse`, `for-each-ref`,
+`cat-file`, `check-attr`, `config` and `remote`; `diff-tree`, `show` and `log` through the diff
+builder; `status` and `ls-files` through the working-tree builder. All are built into Git, so no
+alias and no `git-<name>` program can stand in for them. A caller's global options before the
+subcommand and a caller's `GIT_EXEC_PATH` are refused. Option checks: `cat-file` without any
+prefix of `--filters` or `--textconv` (from `--f` and `--t` on); `config` only with a read action
+and never `--edit`; `remote` only alone or with `-v`; `for-each-ref` without `%(signature)`;
+`log` and `show` without `--show-signature` or a `%G` format, which would start `gpg.program`.
+`git diff` has no builder any more: with fewer than two revisions, or `--no-index`, it reads files
+through their clean filter. `difftool`, `grep`, `hash-object`, `stash`, `reflog` and every other
+subcommand are refused.
 
 **Which work tree is read.** Only one whose own `.git` is this repository's git dir (the folder,
 or a "gitdir:" file), and only when the opened folder is inside it. A `core.worktree` naming a
@@ -279,8 +287,11 @@ unpacked) must not:
 - run any program its config, attributes or hooks name (filters, textconv, external diff,
   fsmonitor, hooks, pager, signature programs), nor one named by a submodule's config;
 - write to it (no index refresh, no lock files, no reflog);
-- read files outside the opened work tree (a `core.worktree` elsewhere, a symlink or junction in
-  the work tree);
+- read, through gitMedussa's own reads, files outside the opened work tree (a `core.worktree`
+  elsewhere, a symlink or junction in the work tree). Git itself still reads the files the
+  config names (`include.path`, `core.attributesFile`, `core.excludesFile`,
+  `objects/info/alternates`), and the object reader can show objects found through alternates;
+  none of these runs a program;
 - use the network (no lazy fetch in a partial clone, no transport).
 
 **Not defended.** Someone who can write to the repository or the work tree while gitMedussa reads
@@ -290,6 +301,11 @@ it:
 - the swap of a folder in the middle of a path for a symlink (macOS) or a junction (Windows)
   between the check of each folder and the open of the file. The last part of the path is opened
   without following a link on both systems; the folders before it are only checked.
+
+**Residual case.** A folder above the opened one is still read when the repository's
+`core.worktree` names it and that folder holds its own `.git` (a file, or a symlink) naming this
+git dir: it then claims the repository as its work tree, as a linked worktree or a separate git
+dir does.
 
 **Known gap.** In a reftable repository (Git 2.45 and newer), `CHERRY_PICK_HEAD` and
 `REVERT_HEAD` are not files. A single-commit cherry-pick or revert that stops then shows no notice;
