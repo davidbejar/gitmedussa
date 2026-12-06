@@ -40,13 +40,19 @@ fn u32_at(buf: &[u8], at: usize) -> Option<u32> {
 pub(crate) fn walk(buf: &[u8], mut each: impl FnMut(u32, &[u8])) -> Result<(), Malformed> {
     let mut at = 0usize;
     loop {
-        let next = u32_at(buf, at).ok_or(Malformed)? as usize;
-        let action = u32_at(buf, at + 4).ok_or(Malformed)?;
-        let name_len = u32_at(buf, at + 8).ok_or(Malformed)? as usize;
+        // Every offset is checked: release builds abort on a panic, so none may overflow.
+        let field = |offset: usize| {
+            at.checked_add(offset)
+                .and_then(|i| u32_at(buf, i))
+                .ok_or(Malformed)
+        };
+        let next = field(0)? as usize;
+        let action = field(4)?;
+        let name_len = field(8)? as usize;
         if !name_len.is_multiple_of(2) {
             return Err(Malformed);
         }
-        let start = at + HEADER;
+        let start = at.checked_add(HEADER).ok_or(Malformed)?;
         let end = start.checked_add(name_len).ok_or(Malformed)?;
         let name = buf.get(start..end).ok_or(Malformed)?;
         each(action, name);
@@ -55,7 +61,8 @@ pub(crate) fn walk(buf: &[u8], mut each: impl FnMut(u32, &[u8])) -> Result<(), M
         }
         // The next record must start after this one's name, on a 4-byte boundary, with room for
         // its header (checked by the reads at the top of the loop).
-        if !next.is_multiple_of(4) || next < HEADER + name_len {
+        let after_name = HEADER.checked_add(name_len).ok_or(Malformed)?;
+        if !next.is_multiple_of(4) || next < after_name {
             return Err(Malformed);
         }
         at = at.checked_add(next).ok_or(Malformed)?;
@@ -205,6 +212,16 @@ pub(crate) mod tests {
         // The record is 12 + 8 bytes; an offset of 12 would read its own name as a header.
         let mut buf = chain(&[(1, "abcd"), (1, "e"), (1, "f")]);
         buf[0..4].copy_from_slice(&12u32.to_ne_bytes());
+        assert_eq!(names(&buf).1, Err(Malformed));
+    }
+
+    #[test]
+    fn an_overlapping_next_offset_is_malformed_even_when_the_overlap_reads_as_a_record() {
+        // The name's last 12 bytes read as a header: next 0, action 1, an empty name. Only the
+        // check that the next record starts after this name rejects it.
+        let mut buf = record(0, 1, "ab\0\0\u{1}\0\0\0");
+        assert_eq!(buf.len(), 28);
+        buf[0..4].copy_from_slice(&16u32.to_ne_bytes());
         assert_eq!(names(&buf).1, Err(Malformed));
     }
 
