@@ -1024,6 +1024,8 @@ fn sha_cell(row: RowIndex, sha: &SharedString, width: f32) -> gpui::Div {
         .debug_selector(move || format!("graph-row-{row}-sha"))
         .w(px(width))
         .pl(px(8.))
+        .whitespace_nowrap()
+        .overflow_hidden()
         .font_family(theme::MONO)
         .text_size(px(11.5))
         .text_color(theme::muted())
