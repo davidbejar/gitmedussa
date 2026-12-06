@@ -267,6 +267,10 @@ impl Watcher {
 
     /// Stops sending signals. Changes still arrive and are remembered, so [`Watcher::resume`]
     /// can say whether anything changed. Cheap: the operating system watch keeps running.
+    ///
+    /// Strict: once it returns, no change signal is sent until [`Watcher::resume`] (a lost watch
+    /// still is). A sink call running on another thread is waited for, so do not call it from a
+    /// thread the sink waits on; from inside the sink itself it is fine.
     pub fn pause(&self) {
         self.hub.pause();
     }

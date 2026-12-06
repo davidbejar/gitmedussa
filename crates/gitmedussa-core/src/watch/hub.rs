@@ -172,9 +172,29 @@ impl Hub {
         if let Some(f) = self.between_take_and_send.lock().unwrap().as_ref() {
             f(self);
         }
-        // Outside the state lock, so the sink may call pause or resume.
-        self.deliver(WatchSignal::Changed(ready));
+        self.send_changes(ready);
         None
+    }
+
+    /// Sends classes the timer took, unless a pause came in between: then they go to what
+    /// [`Hub::resume`] returns. `paused` is read under the sink lock, which [`Hub::pause`] takes
+    /// too, so no signal starts once a pause has returned.
+    fn send_changes(&self, ready: Changes) {
+        if self.is_stopped() {
+            return;
+        }
+        let sink = self.sink.lock().unwrap_or_else(|e| e.into_inner());
+        {
+            let mut state = self.lock_state();
+            if state.paused {
+                state.missed |= ready;
+                return;
+            }
+        }
+        // Outside the state lock, so the sink may call pause or resume.
+        if let Some(sink) = sink.as_ref() {
+            sink(WatchSignal::Changed(ready));
+        }
     }
 
     /// The watch stopped working: sends [`WatchSignal::Lost`] once, paused or not.
@@ -190,7 +210,14 @@ impl Hub {
         self.deliver(WatchSignal::Lost(reason));
     }
 
+    /// Waits for a sink call running on another thread, so that no change signal is sent once
+    /// it returns. From inside the sink it does not wait: that call is the one running.
     pub(crate) fn pause(&self) {
+        let _sink = if in_callback_of(self) {
+            None
+        } else {
+            Some(self.sink.lock().unwrap_or_else(|e| e.into_inner()))
+        };
         let mut state = self.lock_state();
         state.paused = true;
         let pending = state.coalescer.take_all();
