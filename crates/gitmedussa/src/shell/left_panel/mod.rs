@@ -1,7 +1,15 @@
 //! The left panel: the filter box and the four reference sections of the mockup, empty. They are
 //! filled in iteration 3.
 
+mod backend;
 mod edit;
+mod icons;
+mod input;
+mod view;
+
+pub use backend::{PanelBackend, RealBackend, TrackingSink};
+pub use input::{bind_filter_keys, FilterChanged, FilterInput, FilterReleased};
+pub use view::{PanelEvent, PanelView};
 
 use super::{count_chip, dimmed};
 use crate::theme;

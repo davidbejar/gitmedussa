@@ -39,6 +39,10 @@ pub use shell::commit_details::{
     text::{counts_text, files_heading, CountsText, HeaderText},
     CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected, PanelPressed, ParentSelected,
 };
+pub use shell::left_panel::{
+    bind_filter_keys, FilterChanged, FilterInput, FilterReleased, PanelBackend, PanelEvent,
+    PanelView, RealBackend, TrackingSink,
+};
 pub use shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
 
 /// Runs the application for the command line `args` (without the program name) and returns the
