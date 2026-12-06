@@ -23,7 +23,11 @@
 //! by version number, see [`tag_order`].
 
 mod collate;
+mod model;
 mod version;
 
 pub use collate::cmp_names;
+pub use model::{
+    Folder, Node, NodeKind, PanelCounts, PanelEntry, PanelModel, RemoteGroup, Section, Tree,
+};
 pub use version::tag_order;
