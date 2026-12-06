@@ -256,6 +256,11 @@ impl GraphView {
         self.session.as_ref().map_or(0, |s| s.store().row_count())
     }
 
+    /// The number of commits loaded so far, the stash rows left out.
+    pub fn commit_count(&self) -> u32 {
+        self.row_count()
+    }
+
     /// True once the loader has said it finished.
     pub fn load_finished(&self) -> bool {
         matches!(self.load_status(), LoadStatus::Finished { .. })
