@@ -102,6 +102,40 @@ Choices the authors made where the mockup is silent or the build differed. All a
 | Keys | PROPOSAL: a click in the panel while a diff is shown gives the keys to the diff, so that Escape closes it. | 2026-12-05 |
 | Opening on Windows | PROPOSAL: no native menu bar in the pinned GPUI; Ctrl+O and the tab "+" open, the tab "×" closes. | 2026-12-05 |
 
+## Iteration 3: left panel, uncommitted changes, automatic refresh
+
+Decided in the interview of 2026-12-06. Full text and work packages are in
+[docs/roadmap.md](../roadmap.md). Items marked PROPOSAL are the working choice until the maintainer
+confirms them.
+
+| Topic | Decision | Date |
+|---|---|---|
+| Left panel content | The whole left panel of the Main mockup: four sections (Local, Remote, Stashes, Tags) with real counts, sections that fold, a group row per remote, branch folders (names with `/`), the filter box, and a tick on the checked-out branch. | 2026-12-06 |
+| Click | One click on an item scrolls the graph to its commit, selects it and shows its details. A click on a folder or a remote group folds or opens it. A double-click does nothing until checkout exists (milestone 2). | 2026-12-06 |
+| Filter | Case-insensitive "contains" on the full name, across all four sections. Folders holding a match open by themselves, a section with no match says "No matches", and the counts keep showing totals. | 2026-12-06 |
+| Order | Branches and folders by name, folders before branches; tags by version number, highest first; stashes newest first. The checked-out branch keeps its alphabetical place. | 2026-12-06 |
+| Folding | On first open, Local is open with its folders open, and Remote, Stashes and Tags are folded. What the user folds is remembered until the program quits, not saved to disk. | 2026-12-06 |
+| Detached HEAD | A row "HEAD (detached at <short hash>)" with the tick, at the top of Local, not counted in the Local count. | 2026-12-06 |
+| Ahead and behind | Counts for every local branch that tracks a remote, computed in the background after the panel is drawn. If this takes more than 500 ms for 500 branches on the 100,000-commit data, only the checked-out branch gets counts, and the report says so. | 2026-12-06 |
+| Remote `HEAD` pointer | PROPOSAL: the remote's own `HEAD` pointer (`origin/HEAD`) is not listed. | 2026-12-06 |
+| Stash rows | Each stash is its own row in the graph, attached to the commit it was made on, as the mockup draws it (a dashed square). The stash's internal helper commits are never drawn. | 2026-12-06 |
+| Stash details | Selecting a stash shows its message, date and branch, and one file list with everything the stash holds, the untracked files it saved included. Each file opens its diff against the commit the stash was made on. | 2026-12-06 |
+| Work-in-progress row | Drawn only when the repository has uncommitted changes; on a clean repository there is none. It is joined to `HEAD` by a dashed line. | 2026-12-06 |
+| Work-in-progress node | A hollow ring: a solid outlined circle with an empty centre, in the lane colour. | 2026-12-06 |
+| Work-in-progress row text | "Uncommitted changes" followed by counts per kind (staged, unstaged, untracked), a zero count left out. The author, date and hash cells stay empty. | 2026-12-06 |
+| In-progress notice | During a merge, rebase, cherry-pick or revert, a notice such as "Merge in progress" stands in front of the row text. Only the notice is shown; conflicted files are listed like any other changed file. | 2026-12-06 |
+| The three lists | The right panel has three lists, Staged, Unstaged and Untracked. Ignored files are never shown. Each list shows at most 1,000 files, then "and N more". | 2026-12-06 |
+| Untracked folders | An untracked folder is one row. It opens and closes with a chevron like the folder rows of the Tree view, and its files are listed only when it is opened. | 2026-12-06 |
+| Files that need a filter | A file that needs a program named by the repository's configuration (a clean filter, Git LFS for example) is still listed when Git can tell without the filter. Its diff area says the diff is not available because the file uses a filter. | 2026-12-06 |
+| Details of the lists | PROPOSAL: conflicted files appear in the Unstaged list. The counts on the row are exact even when a list is cut at 1,000, and an untracked folder counts as one. The 1,000 limit also applies inside an opened untracked folder. The three lists get the same Path/Tree switch as the commit file list. | 2026-12-06 |
+| To verify | TO VERIFY, settled by the first Opus package and reported: whether `git status` itself runs a repository's filters for some files; how older stashes are listed safely, since the safe command builder refuses `stash` and `reflog` today. | 2026-12-06 |
+| Manual Refresh | A View > Refresh menu item, Cmd+R on macOS and Ctrl+R and F5 on Windows, and a button in the toolbar. | 2026-12-06 |
+| Status bar notes | A folder that cannot be watched: a lasting note, "Automatic refresh is off for this repository. Use Refresh." An automatic refresh that is stopped for not answering leaves a note too (see the architecture decisions). | 2026-12-06 |
+| Git not answering | A command the user started: after 30 seconds without output a notice asks "Git is not answering. Keep waiting or stop?", and nothing is stopped without the user's click. PROPOSAL: loading a large history is not cut off while rows keep arriving. | 2026-12-06 |
+| Hash column | The cell never wraps, and its default width is set from the real font so that seven characters fit, with a test. (Found by the maintainer on 2026-12-06: at the default width the seventh character wrapped onto a second line.) | 2026-12-06 |
+| Empty author | An author with neither name nor email: the cell is left empty, with no placeholder. | 2026-12-06 |
+| Column divider cursor | The resize cursor on the column dividers stays untested, under the standing exception for what the test platform cannot observe. | 2026-12-06 |
+
 ## Open
 
 - Language, frameworks and architecture: see

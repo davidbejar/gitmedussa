@@ -163,8 +163,33 @@ are in the [roadmap](../roadmap.md).
 | Menus and shortcuts | Native menu bar on macOS (with Quit and Cmd+Q). None on Windows in the pinned GPUI: Ctrl+O and the tab "+" open, the tab "×" closes. Opening the folder already open reloads it. | |
 | Memory after a large diff (macOS) | The heap is freed (live heap 5.1, 43.6 and 5.1 MB over five cycles, with a counting allocator in tests) but the process footprint stays above its starting level. A review with the real worker on a 200,000-line file: 27.1 MB before any diff, then about 15, 22 and 26.5 MB above that after cycles, then flat. The official benchmark (a different run, 100,000-commit repository open): 95.4 MB before, 97.5, 122.2, 115.4, 122.8 and 114.0 MB closed. Both show the macOS allocator keeping freed buffers. Presizing buffers is an open question. | |
 
-Not done, left for iteration 3: protection of working-tree diffs against clean filters; signature
-display would start `gpg.program`; `stash` and `reflog` have no safe builder; the work-tree check
-and replacing `GIT_IMPLICIT_WORK_TREE` with `--bare`. Open: a hung `git --version` or
-`git rev-parse` in the open step cannot be cancelled, and a silent live `git` has no timeout.
-`DRAIN_LIMIT` (1 MiB) is an estimate.
+Not done in iteration 2, now decided for iteration 3 (see "Iteration 3: refresh, watcher and safe
+reads" below): protection of working-tree diffs against clean filters; `stash` and `reflog` have
+no safe builder. Still open, not decided there: signature display would start `gpg.program`; the
+work-tree check and replacing `GIT_IMPLICIT_WORK_TREE` with `--bare`. Open: a hung `git --version`
+or `git rev-parse` in the open step cannot be cancelled. (A silent live `git` getting a time-out
+is decided for iteration 3.) `DRAIN_LIMIT` (1 MiB) is an estimate.
+
+## Iteration 3: refresh, watcher and safe reads
+
+Decided in the interview of 2026-12-06. Full text and work packages are in
+[docs/roadmap.md](../roadmap.md). Items marked PROPOSAL are the working choice until the maintainer
+confirms them; items marked TO VERIFY are settled by a package and reported.
+
+| Topic | Decision | Date |
+|---|---|---|
+| What is watched | Both the `.git` folder and the working files. Events from ignored folders are discarded without running Git. A burst of events is grouped into one refresh. | 2026-12-06 |
+| When a refresh runs on macOS | While any part of the window is visible (macOS reports a fully covered window). One refresh happens when the window comes back. | 2026-12-06 |
+| When a refresh runs on Windows | Only while gitMedussa is the active window (Windows reports minimised and hidden windows, not covered ones). One refresh happens when the window comes back. | 2026-12-06 |
+| Keeping the user's place | A refresh keeps the selected commit selected and in place on screen. If it no longer exists, the selection moves to `HEAD` and the details panel says the commit is gone. An open diff stays open if its file still exists. | 2026-12-06 |
+| A folder that cannot be watched | The manual Refresh still works, and the window still refreshes once each time it becomes active. The user sees a note in the status bar (see the design decisions). | 2026-12-06 |
+| Watcher library comparison | A first package measures the Rust `notify` crate against calling macOS and Windows directly, for memory and threads, on the benchmark repository against the 100 MB idle-memory gate. The subagent picks and reports. | 2026-12-06 |
+| Pick rule | PROPOSAL: lower idle memory wins; within 1 MB, the option with fewer dependencies. | 2026-12-06 |
+| Git time-out, user's command | After 30 seconds without output the user is asked "Keep waiting or stop?"; nothing is stopped without the user's click. PROPOSAL: loading a large history is not cut off while rows keep arriving (it follows from counting seconds without output). | 2026-12-06 |
+| Git time-out, automatic refresh | A command started by the automatic refresh is stopped by itself after 45 seconds without output, with a note in the status bar. PROPOSAL: it is not retried by itself until the next change on disk or a manual Refresh. | 2026-12-06 |
+| Repository-configured programs | Programs named by the repository's configuration (clean filters, Git LFS for example) are never run for working-tree reads. Sensitive code: Opus writes it, tests first, and a second Opus reviews it. | 2026-12-06 |
+| To verify | TO VERIFY, settled by the first Opus package and reported: whether `git status` itself runs a repository's filters for some files; how older stashes are listed safely, since the safe command builder refuses `stash` and `reflog` today. | 2026-12-06 |
+| Speed gates | The three existing gates (first rows, idle memory, growth) stay and run on the unchanged `synthetic-100k` data, now with the watcher running and the left panel filled. | 2026-12-06 |
+| Speed, recorded and not gated | The time from a change on disk to the view showing it, idle processor use with the watcher on, and the time for the ahead and behind counts. | 2026-12-06 |
+| Second data set | A data set with 500 branches, 500 tags and a few stashes is added. The same measurements on it are recorded without gating. | 2026-12-06 |
+| Watcher tests | The logic (filtering events, grouping a burst, incremental update) is test-first with injected events. A few end-to-end tests use real files on macOS arm64, Windows x64 and Windows ARM64, with generous timeouts. No new test exception. | 2026-12-06 |
