@@ -12,7 +12,7 @@
 //!
 //! - The remote names need the repository opened. That happens once per repository, on a
 //!   background thread, after the first refs; the model is built at once without them and built
-//!   again when they arrive.
+//!   again when they arrive, unless they change none of its remote groups (the usual case).
 //! - The ahead and behind step starts after the panel has been drawn with the refs (the frame that
 //!   draws them asks for it, and it runs after that frame) and runs on its own thread. A result is
 //!   used only when no newer model was built meanwhile. When a result says the step fell back to
@@ -373,8 +373,29 @@ impl PanelView {
         };
         self.remotes = remotes.unwrap_or_default();
         if let Some(refs) = self.pending_refs.take() {
-            self.rebuild(&refs, cx);
+            if self.groups_are(&self.remotes) {
+                self.finish_opening(cx);
+            } else {
+                self.rebuild(&refs, cx);
+            }
         }
+    }
+
+    /// True when the model's remote groups are exactly `remotes`, so that building it again with
+    /// them would give the same model (the first build grouped by the part before the first `/`,
+    /// which is the whole name for a remote without a slash).
+    fn groups_are(&self, remotes: &[String]) -> bool {
+        self.model.remotes.len() == remotes.len()
+            && remotes
+                .iter()
+                .all(|name| self.model.remotes.iter().any(|group| &group.name == name))
+    }
+
+    /// What a build does after the remote names are known, for a model that stays as it is.
+    fn finish_opening(&mut self, cx: &mut Context<Self>) {
+        self.fold.retain_existing(&self.model);
+        self.tracking_due = matches!(self.opened, Opened::Done { ok: true });
+        cx.notify();
     }
 
     /// Called by the frame that draws the panel: does what has to wait for a drawn frame. The work

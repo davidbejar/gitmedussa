@@ -315,6 +315,9 @@ fn more_batches_with_the_same_refs_do_not_restart_the_ahead_and_behind_step(
     let (rig, cx) = open(cx, repository(), events);
     let started = rig.panel.read_with(cx, |p, _| p.tracking_log().len());
     assert_eq!(started, 1);
+    // Built when the refs came, and again when `origin`, which has no branch here, was known.
+    let builds = rig.panel.read_with(cx, |p, _| p.model_builds());
+    assert_eq!(builds, 2);
     for batch in later {
         rig.tx.unbounded_send(LoadEvent::Commits(batch)).unwrap();
         cx.run_until_parked();
@@ -322,5 +325,5 @@ fn more_batches_with_the_same_refs_do_not_restart_the_ahead_and_behind_step(
     assert!(rig.graph.read_with(cx, |g, _| g.row_count()) >= 40);
     // The refs did not change, so nothing was built again and no second step started.
     assert_eq!(rig.panel.read_with(cx, |p, _| p.tracking_log().len()), 1);
-    assert_eq!(rig.panel.read_with(cx, |p, _| p.model_builds()), 1);
+    assert_eq!(rig.panel.read_with(cx, |p, _| p.model_builds()), builds);
 }
