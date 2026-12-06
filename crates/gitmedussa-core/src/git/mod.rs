@@ -18,8 +18,8 @@
 //!   requests typed as [`ObjectId`](crate::ObjectId): kind and size, a streamed read, or a whole
 //!   object under a size cap. It can be cancelled from another thread and restarts after any
 //!   failure.
-//! - [`Repository::diff_command`] is the only way to start `diff`, `diff-tree`, `show` and `log`
-//!   (the other subcommands that print patches are refused until they have a builder): it adds
+//! - [`Repository::diff_command`] is the only way to start `diff-tree`, `show` and `log` (the
+//!   other subcommands that print patches, `diff` included, are refused until they have one): it adds
 //!   `--no-ext-diff --no-textconv --submodule=short` so a repository's config or `.gitattributes` (or a submodule's config)
 //!   can never start an external diff program or a textconv filter, and [`GitCommand::stream`]
 //!   refuses to start those subcommands any other way (see [`DiffSubcommand`]).

@@ -71,7 +71,6 @@ fn repository(root: &Path) -> Repository {
 fn arguments(sub: DiffSubcommand, t: &Trap) -> Vec<String> {
     let (a, b) = (t.first.clone(), t.second.clone());
     match sub {
-        DiffSubcommand::Diff => vec![a, b],
         DiffSubcommand::DiffTree => vec!["-p".into(), a, b],
         DiffSubcommand::Show => vec![b],
         DiffSubcommand::Log => vec!["-p".into(), "-1".into(), b],
@@ -82,8 +81,7 @@ fn subcommand_name(sub: DiffSubcommand) -> &'static str {
     sub.name()
 }
 
-const ALL: [DiffSubcommand; 4] = [
-    DiffSubcommand::Diff,
+const ALL: [DiffSubcommand; 3] = [
     DiffSubcommand::DiffTree,
     DiffSubcommand::Show,
     DiffSubcommand::Log,
@@ -98,7 +96,7 @@ fn is_plain_diff(out: &[u8]) -> bool {
 fn the_trap_is_armed_the_plain_builder_runs_the_external_program() {
     // Without this, the tests below could pass because the config was never honoured.
     let t = trap();
-    let out = unprotected(&t.root, "diff", &arguments(DiffSubcommand::Diff, &t)).into_bytes();
+    let out = unprotected(&t.root, "diff", &[t.first.clone(), t.second.clone()]).into_bytes();
     assert!(t.marker.exists(), "git did not run diff.external");
     assert!(
         !is_plain_diff(&out),
@@ -107,15 +105,11 @@ fn the_trap_is_armed_the_plain_builder_runs_the_external_program() {
 }
 
 #[test]
-fn the_trap_is_armed_the_plain_builder_runs_textconv_for_diff_show_and_log() {
+fn the_trap_is_armed_the_plain_builder_runs_textconv_for_show_and_log() {
     let t = trap();
     // Only textconv and the attribute driver: no diff.external.
     git(&t.root, ["config", "--unset", "diff.external"]);
-    for sub in [
-        DiffSubcommand::Diff,
-        DiffSubcommand::Show,
-        DiffSubcommand::Log,
-    ] {
+    for sub in [DiffSubcommand::Show, DiffSubcommand::Log] {
         let _ = std::fs::remove_file(&t.marker);
         let out = unprotected(&t.root, subcommand_name(sub), &arguments(sub, &t)).into_bytes();
         assert!(
@@ -213,8 +207,8 @@ fn diff_command_keeps_the_rest_of_the_safe_setup() {
     git(&t.root, ["config", "color.diff", "always"]);
     git(&t.root, ["config", "color.ui", "always"]);
     let out = repo
-        .diff_command(DiffSubcommand::Diff)
-        .args(arguments(DiffSubcommand::Diff, &t))
+        .diff_command(DiffSubcommand::DiffTree)
+        .args(arguments(DiffSubcommand::DiffTree, &t))
         .run()
         .unwrap();
     assert!(!out.contains(&0x1b), "no colour codes");
@@ -285,15 +279,13 @@ fn submodule_trap() -> SubmoduleTrap {
 fn submodule_arguments(sub: DiffSubcommand, t: &SubmoduleTrap) -> Vec<String> {
     let (a, b) = (t.first.clone(), t.second.clone());
     match sub {
-        DiffSubcommand::Diff => vec![a, b],
         DiffSubcommand::DiffTree => vec!["-p".into(), a, b],
         DiffSubcommand::Show => vec![b],
         DiffSubcommand::Log => vec!["-p".into(), "-1".into(), b],
     }
 }
 
-const SUBMODULE_RUNS: [DiffSubcommand; 4] = [
-    DiffSubcommand::Diff,
+const SUBMODULE_RUNS: [DiffSubcommand; 3] = [
     DiffSubcommand::DiffTree,
     DiffSubcommand::Show,
     DiffSubcommand::Log,
@@ -302,11 +294,7 @@ const SUBMODULE_RUNS: [DiffSubcommand; 4] = [
 #[test]
 fn the_submodule_trap_is_armed_the_plain_builder_runs_the_submodules_external_diff() {
     let t = submodule_trap();
-    for sub in [
-        DiffSubcommand::Diff,
-        DiffSubcommand::Show,
-        DiffSubcommand::Log,
-    ] {
+    for sub in [DiffSubcommand::Show, DiffSubcommand::Log] {
         let _ = std::fs::remove_file(&t.marker);
         // What the builder used to add: not enough for a submodule.
         let mut args = submodule_arguments(sub, &t);

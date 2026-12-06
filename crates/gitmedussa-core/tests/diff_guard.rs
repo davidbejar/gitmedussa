@@ -150,7 +150,6 @@ fn other_subcommands_run_as_before() {
 fn the_safe_builder_starts_every_one_of_its_subcommands() {
     let f = fake();
     for sub in [
-        DiffSubcommand::Diff,
         DiffSubcommand::DiffTree,
         DiffSubcommand::Show,
         DiffSubcommand::Log,
@@ -224,24 +223,24 @@ fn the_refusals_say_what_to_do_in_plain_words() {
     );
     let err = f
         .git
-        .diff_command(DiffSubcommand::Diff)
+        .diff_command(DiffSubcommand::Show)
         .arg("--ext-diff")
         .run()
         .unwrap_err();
     assert_eq!(
         err.to_string(),
-        "Git could not be run: `git diff`: the option `--ext-diff` would undo the safe options \
+        "Git could not be run: `git show`: the option `--ext-diff` would undo the safe options \
          of `diff_command`."
     );
     let err = f
         .git
-        .diff_command(DiffSubcommand::Diff)
+        .diff_command(DiffSubcommand::Show)
         .env("GIT_EXTERNAL_DIFF", "x")
         .run()
         .unwrap_err();
     assert_eq!(
         err.to_string(),
-        "Git could not be run: `git diff`: the variable `GIT_EXTERNAL_DIFF` would undo the safe \
+        "Git could not be run: `git show`: the variable `GIT_EXTERNAL_DIFF` would undo the safe \
          options of `diff_command`."
     );
 }
@@ -251,7 +250,7 @@ fn ordinary_options_and_paths_are_not_refused() {
     let f = fake();
     // `--text` is a different, harmless option; after `--` everything is a path.
     f.git
-        .diff_command(DiffSubcommand::Diff)
+        .diff_command(DiffSubcommand::Show)
         .args([
             "--text",
             "--stat",

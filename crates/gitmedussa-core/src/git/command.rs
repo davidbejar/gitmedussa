@@ -109,16 +109,16 @@ const ENV: &[(&str, &str)] = &[
 /// - **Runs that read working files.** `diff` with no revision, `diff-files`, `diff-index`
 ///   against the work tree and `blame` without a revision read the working files through the
 ///   clean filters of `.gitattributes` (`filter.<name>.clean`), which are programs too, and the
-///   three safe options do not stop them. Only runs that compare objects (two revisions, a
-///   revision and `show`, `diff-tree`, `log`) are covered, which is why only `Diff`, `DiffTree`,
-///   `Show` and `Log` have a builder. Do not use them on the work tree. `status` and
+///   three safe options do not stop them. Only runs that compare objects (`show`, `diff-tree`,
+///   `log`) have a builder; `diff`, which compares the work tree when given fewer than two
+///   revisions (and any files with `--no-index`), has none and is refused. `status` and
 ///   `ls-files` have their own builder,
 ///   [`Repository::work_tree_command`](crate::Repository::work_tree_command), which switches
 ///   every filter off, and are refused otherwise. Working-tree diffs are made by gitMedussa
 ///   itself from the index blob and the file on disk (`crate::work_tree`).
-/// - **Subcommands without a builder.** `diff-index`, `diff-files`, `format-patch`, `blame`,
-///   `annotate`, `whatchanged`, `range-diff`, `reflog` and `stash` are refused. A later package
-///   that needs one (the one that lists stashes needs a route for `stash`; `blame` runs textconv
+/// - **Subcommands without a builder.** `diff`, `diff-index`, `diff-files`, `format-patch`,
+///   `blame`, `annotate`, `whatchanged`, `range-diff`, `reflog` and `stash` are refused. A later
+///   package that needs one (stashes are read through `log -g` instead; `blame` runs textconv
 ///   by default and the safe options do stop it; `range-diff` ignores `--no-textconv`) adds it
 ///   to this enum after a real-`git` test proves it safe.
 ///
@@ -131,8 +131,6 @@ const ENV: &[(&str, &str)] = &[
 ///   in every run (see the global options); do not ask for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffSubcommand {
-    /// `git diff`.
-    Diff,
     /// `git diff-tree`.
     DiffTree,
     /// `git show`.
@@ -145,7 +143,6 @@ impl DiffSubcommand {
     /// The name `git` knows it by.
     pub fn name(self) -> &'static str {
         match self {
-            DiffSubcommand::Diff => "diff",
             DiffSubcommand::DiffTree => "diff-tree",
             DiffSubcommand::Show => "show",
             DiffSubcommand::Log => "log",

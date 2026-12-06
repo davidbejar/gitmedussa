@@ -293,11 +293,14 @@ fn a_pathspec_is_never_a_pattern() {
 #[test]
 fn no_diff_builder_compares_the_work_tree() {
     // `git diff` without two revisions compares the working files, through their clean filter.
-    // No diff builder may start such a run.
+    // No diff builder may start such a run: `diff` has none (and, with `--no-index` too, is
+    // refused as a plain run), and the others compare objects only.
     let t = filter_trap();
     let repo = repository(&t.root);
+    for args in [vec!["diff"], vec!["diff", "--no-index", "a.txt", "b.txt"]] {
+        refused(repo.command().args(args).run());
+    }
     for sub in [
-        DiffSubcommand::Diff,
         DiffSubcommand::DiffTree,
         DiffSubcommand::Show,
         DiffSubcommand::Log,
