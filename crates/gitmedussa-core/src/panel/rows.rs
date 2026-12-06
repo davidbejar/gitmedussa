@@ -1,10 +1,9 @@
 //! The flat list of rows the panel draws.
 
 use super::filter::FilterResult;
-use super::fold::FoldState;
-use super::model::{PanelModel, Section};
-use super::tracking::{AheadBehind, Tracking};
-use super::FoldKey;
+use super::fold::{FoldKey, FoldState};
+use super::model::{NodeKind, PanelEntry, PanelModel, Section, Tree};
+use super::tracking::{AheadBehind, Tracking, UpstreamState};
 use crate::oid::ObjectId;
 
 /// What a row is.
@@ -86,8 +85,190 @@ pub fn flatten_into(
     tracking: &Tracking,
     out: &mut Vec<PanelRow>,
 ) {
-    let _ = (model, fold, filter, tracking);
     out.clear();
+    for section in Section::ALL {
+        let key = FoldKey::Section(section);
+        let open = is_open(fold, filter, &key);
+        out.push(PanelRow {
+            count: Some(model.count(section)),
+            open: Some(open),
+            fold: Some(key),
+            ..row(RowKind::Section(section), 0, section.title())
+        });
+        if !open {
+            continue;
+        }
+        if filter.section_is_empty(section) {
+            out.push(row(RowKind::NoMatches, 1, "No matches"));
+            continue;
+        }
+        match section {
+            Section::Local => {
+                if let Some(head) = model
+                    .detached
+                    .as_ref()
+                    .filter(|_| filter.detached_visible())
+                {
+                    out.push(PanelRow {
+                        is_checked_out: true,
+                        target: Some(head.target),
+                        full_name: Some(head.full_name.clone()),
+                        ..row(RowKind::DetachedHead, 1, &head.display)
+                    });
+                }
+                push_tree(
+                    out,
+                    &model.local,
+                    Walk {
+                        remote: None,
+                        base: 1,
+                        fold,
+                        filter,
+                        tracking: Some(tracking),
+                    },
+                    |i| filter.local_visible(i),
+                );
+            }
+            Section::Remote => {
+                for (g, group) in model.remotes.iter().enumerate() {
+                    if !filter.remote_group_visible(g) {
+                        continue;
+                    }
+                    let key = FoldKey::Remote(group.name.clone());
+                    let open = is_open(fold, filter, &key);
+                    out.push(PanelRow {
+                        count: Some(group.tree.branch_count()),
+                        open: Some(open),
+                        fold: Some(key),
+                        ..row(RowKind::RemoteGroup, 1, &group.name)
+                    });
+                    if open {
+                        push_tree(
+                            out,
+                            &group.tree,
+                            Walk {
+                                remote: Some(&group.name),
+                                base: 2,
+                                fold,
+                                filter,
+                                tracking: None,
+                            },
+                            |i| filter.remote_visible(g, i),
+                        );
+                    }
+                }
+            }
+            Section::Stashes => {
+                for (i, e) in model.stashes.iter().enumerate() {
+                    if filter.stash_visible(i) {
+                        out.push(entry_row(RowKind::Stash, 1, e));
+                    }
+                }
+            }
+            Section::Tags => {
+                for (i, e) in model.tags.iter().enumerate() {
+                    if filter.tag_visible(i) {
+                        out.push(entry_row(RowKind::Tag, 1, e));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A row with nothing but its kind, depth and label.
+fn row(kind: RowKind, depth: u16, label: &str) -> PanelRow {
+    PanelRow {
+        kind,
+        depth,
+        label: label.to_string(),
+        count: None,
+        open: None,
+        is_checked_out: false,
+        ahead_behind: None,
+        upstream_gone: false,
+        target: None,
+        full_name: None,
+        fold: None,
+    }
+}
+
+fn entry_row(kind: RowKind, depth: u16, entry: &PanelEntry) -> PanelRow {
+    PanelRow {
+        is_checked_out: entry.is_checked_out,
+        target: Some(entry.target),
+        full_name: Some(entry.full_name.clone()),
+        ..row(kind, depth, &entry.display)
+    }
+}
+
+/// Whether a section, group or folder is open: the user's fold state, or while filtering open
+/// unless the user closed it during the filter.
+fn is_open(fold: &FoldState, filter: &FilterResult, key: &FoldKey) -> bool {
+    if filter.is_active() {
+        fold.filter_choice(key).unwrap_or(true)
+    } else {
+        fold.is_open(key)
+    }
+}
+
+/// What a tree walk needs besides the tree.
+struct Walk<'a> {
+    remote: Option<&'a str>,
+    base: u16,
+    fold: &'a FoldState,
+    filter: &'a FilterResult,
+    tracking: Option<&'a Tracking>,
+}
+
+/// Adds the rows of a tree: visible nodes only, and nothing from inside a closed folder.
+fn push_tree(
+    out: &mut Vec<PanelRow>,
+    tree: &Tree,
+    walk: Walk<'_>,
+    visible: impl Fn(usize) -> bool,
+) {
+    let nodes = tree.nodes();
+    let mut i = 0;
+    while i < nodes.len() {
+        let node = &nodes[i];
+        if !visible(i) {
+            i = node.end();
+            continue;
+        }
+        let depth = walk.base + node.depth;
+        match &node.kind {
+            NodeKind::Folder(folder) => {
+                let key = FoldKey::Folder {
+                    remote: walk.remote.map(str::to_string),
+                    path: folder.path.clone(),
+                };
+                let open = is_open(walk.fold, walk.filter, &key);
+                out.push(PanelRow {
+                    count: Some(folder.refs),
+                    open: Some(open),
+                    fold: Some(key),
+                    ..row(RowKind::Folder, depth, &folder.label)
+                });
+                i = if open { i + 1 } else { node.end() };
+            }
+            NodeKind::Ref(entry) => {
+                let kind = if walk.remote.is_some() {
+                    RowKind::RemoteBranch
+                } else {
+                    RowKind::Branch
+                };
+                let mut r = entry_row(kind, depth, entry);
+                match walk.tracking.and_then(|t| t.state(&entry.full_name)) {
+                    Some(UpstreamState::Counts(counts)) => r.ahead_behind = Some(counts),
+                    Some(UpstreamState::Gone) => r.upstream_gone = true,
+                    Some(UpstreamState::NotCounted) | None => {}
+                }
+                out.push(r);
+                i += 1;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -174,7 +355,7 @@ mod tests {
             got,
             [
                 "LOCAL (4) v",
-                "  feature (3) v",
+                "  feature (2) v",
                 "    ui (1) v",
                 "      dark",
                 "    offline-sync",
@@ -231,7 +412,7 @@ mod tests {
             got,
             [
                 "LOCAL (4) v",
-                "  feature (3) >",
+                "  feature (2) >",
                 "  main *",
                 "  zeta",
                 "REMOTE (3) >",
@@ -315,7 +496,7 @@ mod tests {
         let rows = rows(&model, &fold, "");
         let find = |name: &str| rows.iter().find(|r| r.full_name.as_deref() == Some(name));
         let nested = find("origin/feature/offline-sync").unwrap();
-        assert_eq!((nested.kind, nested.depth), (RowKind::RemoteBranch, 4));
+        assert_eq!((nested.kind, nested.depth), (RowKind::RemoteBranch, 3));
         assert_eq!(nested.label, "offline-sync");
         let group = rows
             .iter()
@@ -372,7 +553,7 @@ mod tests {
             got,
             [
                 "LOCAL (4) v",
-                "  feature (3) v",
+                "  feature (2) v",
                 "    offline-sync",
                 "REMOTE (3) v",
                 "  origin (2) v",
@@ -421,14 +602,14 @@ mod tests {
             true,
         );
         let got = show(&rows(&model, &fold, "offline"));
-        assert_eq!(got[..3], ["LOCAL (4) v", "  feature (3) >", "REMOTE (3) >"]);
+        assert_eq!(got[..3], ["LOCAL (4) v", "  feature (2) >", "REMOTE (3) >"]);
         // The ordinary fold state is untouched, and clearing the choices brings the match back.
         assert!(fold.is_open(&FoldKey::Section(Section::Local)));
         fold.clear_filter();
         let got = show(&rows(&model, &fold, "offline"));
         assert_eq!(
             got[..3],
-            ["LOCAL (4) v", "  feature (3) v", "    offline-sync"]
+            ["LOCAL (4) v", "  feature (2) v", "    offline-sync"]
         );
     }
 
