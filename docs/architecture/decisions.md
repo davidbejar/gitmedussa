@@ -92,6 +92,10 @@ against the tags).
 | `GIT_NO_LAZY_FETCH` | A partial clone never fetches during a read | 2.45.0 | soft (`GIT_ALLOW_PROTOCOL=none` covers older Git; `-c protocol.allow=never` alone does not, because a repository's `protocol.<name>.allow` beats it) | RelNotes 2.45.0: "git --no-lazy-fetch cmd" ...; merge 2c206fc82a `jc/no-lazy-fetch`, first in v2.45.0 |
 | `protocol.allow` | No transport at all during reads | 2.12.0 | soft | Commit f1762d772e "transport: add protocol policy config option", merge 9d540e9726, first in v2.12.0 |
 | `GIT_ALLOW_PROTOCOL` | No transport during reads, whatever the repository's `protocol.<name>.allow` says | 2.3.10, 2.4.10, 2.5.4, 2.6.1 | soft | RelNotes 2.6.1 (same text in 2.3.10, 2.4.10, 2.5.4): "Restrict the allowed protocols to well known and safe ones" (CVE-2015-7545); `git help git` documents that it overrides any existing configuration |
+| `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>` | Switching off every filter driver for runs that read working files (iteration 3); a name with `=` or capitals, which `-c` cannot carry, passes as it is | 2.31.0 | hard (an older Git ignores the variables, so its `status` would run the filters) | RelNotes 2.31.0: "Two new ways to feed configuration variable-value pairs via environment variables have been introduced"; `Documentation/git-config.txt` at v2.31.0 |
+| `status --porcelain=v2 -z --branch --no-ahead-behind --untracked-files=normal --ignored=no --find-renames --ignore-submodules=dirty` | The status of the work tree (iteration 3) | 2.31.0 or older | hard | `Documentation/git-status.txt` at v2.31.0 lists each option |
+| `check-attr -z --stdin`, `ls-files --debug -z`, `ls-files --others --exclude-standard -z`, `git --literal-pathspecs`, `config -z --includes --get-regexp` | Attributes of working files, recorded sizes, untracked folder listing, filter drivers (iteration 3) | 2.31.0 or older | hard | `Documentation/git-check-attr.txt`, `git-ls-files.txt`, `git.txt` and `git-config.txt` at v2.31.0 |
+| `log -g --ignore-missing` on `refs/stash` | Listing every stash without the `stash` or `reflog` commands (iteration 3) | 2.31.0 or older | hard | `Documentation/rev-list-options.txt` at v2.31.0 (`--walk-reflogs`, `--ignore-missing`); `revision.c` at v2.31.0: a missing argument under `--ignore-missing` still counts as given, so nothing else is walked |
 | `for-each-ref --format` with `%(HEAD)`, `log -z --format=%H %P %an %ae %at %s` | The loader's ref list and walk | 1.9 and older | hard | RelNotes 1.9.0 (`%(HEAD)`) |
 
 **What users have.**
@@ -105,8 +109,9 @@ against the tags).
 | Git for Windows, latest release (GitHub, 2026-11-30) | v2.56.1.windows.2 |
 | GitHub-hosted CI runners (`spikes/git-cost`, 2026-12-01) | 2.56.1 on macOS, 2.56.1.windows.1 on Windows |
 
-**Reading.** The binding requirement is `--path-format=absolute` (2.31.0); without it the engine
-would join relative paths itself and could go as low as 2.25.0 (`--show-object-format`). Every
+**Reading.** The binding requirements are `--path-format=absolute` and, from iteration 3,
+`GIT_CONFIG_COUNT` (both 2.31.0). Without `GIT_CONFIG_COUNT` a Git older than 2.31.0 would run a
+repository's clean filters during a status read, so the minimum can no longer be lowered. Every
 Apple Git from Git-132 (2.32.0) on passes, and so does any Git for Windows of the last five years.
 Since 2026-12-05 the minimum macOS is 27, so the macOS 12 case that this table once covered (a Mac
 on macOS 12.0 to 12.4 with old command line tools, possibly Git-130, 2.30.1) no longer applies.
@@ -121,8 +126,8 @@ depend on it.
 
 **For the maintainer to decide.** Keep 2.31.0, or raise it for security (for example to the
 Git that Apple ships for macOS 27, which is not checked, at the cost of refusing older command
-line tools), or lower
-it to 2.25.0 by dropping `--path-format`.
+line tools). Lowering it to 2.25.0 by dropping `--path-format` is no longer possible: the
+working-tree reads of iteration 3 need `GIT_CONFIG_COUNT` (2.31.0).
 
 ## PROPOSAL, in use: graph layout and benchmark window rules
 
@@ -163,8 +168,60 @@ are in the [roadmap](../roadmap.md).
 | Menus and shortcuts | Native menu bar on macOS (with Quit and Cmd+Q). None on Windows in the pinned GPUI: Ctrl+O and the tab "+" open, the tab "×" closes. Opening the folder already open reloads it. | |
 | Memory after a large diff (macOS) | The heap is freed (live heap 5.1, 43.6 and 5.1 MB over five cycles, with a counting allocator in tests) but the process footprint stays above its starting level. A review with the real worker on a 200,000-line file: 27.1 MB before any diff, then about 15, 22 and 26.5 MB above that after cycles, then flat. The official benchmark (a different run, 100,000-commit repository open): 95.4 MB before, 97.5, 122.2, 115.4, 122.8 and 114.0 MB closed. Both show the macOS allocator keeping freed buffers. Presizing buffers is an open question. | |
 
-Not done, left for iteration 3: protection of working-tree diffs against clean filters; signature
-display would start `gpg.program`; `stash` and `reflog` have no safe builder; the work-tree check
-and replacing `GIT_IMPLICIT_WORK_TREE` with `--bare`. Open: a hung `git --version` or
+Not done, left for iteration 3: protection of working-tree diffs against clean filters (done in
+iteration 3, see the next section); signature display would start `gpg.program`; `stash` and
+`reflog` have no safe builder (stashes are now read through `log -g`, and both stay refused); the
+work-tree check (done in iteration 3) and replacing `GIT_IMPLICIT_WORK_TREE` with `--bare` (not
+needed by the iteration 3 reads, so left as is). Open: a hung `git --version` or
 `git rev-parse` in the open step cannot be cancelled, and a silent live `git` has no timeout.
 `DRAIN_LIMIT` (1 MiB) is an estimate.
+
+## PROPOSAL, in use: iteration 3 safe reads of the work tree and the stashes
+
+Built in iteration 3 (package 2) and awaiting the maintainer's review. Git versions below are
+2.31.0 (the source read) and 2.54.0 (this Mac, where the experiments ran).
+
+**Do `git status` and a working-tree diff run filters? Yes.** Experiment: a file with a clean
+filter whose modification time changed but whose size did not (or a racily clean one) makes a
+plain `git status` and a plain `git diff` run the clean filter, twice. The 2.31.0 source says
+why: `ie_modified` (`read-cache.c`) finds the stat data changed and calls
+`ce_modified_check_fs`, then `ce_compare_data`, then `index_fd` (`object-file.c`), then
+`convert_to_git` (`convert.c`), which runs `apply_filter`. That is the clean command or the
+long-running process. The same path runs for `ls-files --modified` and for the "is this
+submodule dirty" check, which runs `git status` inside each submodule with the submodule's own
+config.
+
+**How it is stopped.** `apply_filter` runs nothing when the command is empty (`cmd && *cmd`,
+`drv->process && *drv->process`). Before each run that reads working files (`status`,
+`ls-files`), gitMedussa lists the filter drivers the repository's config knows
+(`git config -z --includes --get-regexp '^(filter\..+|core\.autocrlf)$'`) and sets, for each
+one, `clean`, `smudge` and `process` to empty and `required` to `false` (a required filter that
+runs nothing makes Git stop with "clean filter failed"), through `GIT_CONFIG_COUNT` and its pairs.
+Environment pairs are not split at `=`, so any driver name passes. `core.useBuiltinFSMonitor` is
+also set to `false`. Submodules: `--ignore-submodules=dirty` stops Git from running `status`
+inside them; a new commit checked out in a submodule is still shown. The builder refuses a caller's
+`--ignore-submodules` or `--recurse-submodules`, and any `GIT_CONFIG*` variable, for these runs.
+Proven by tests that first show plain Git running each trap (`tests/work_tree_command.rs`,
+`tests/work_tree_traps.rs`).
+
+**What it costs.** Without the filter, a filtered file whose stat data changed but whose content
+did not shows as modified (Git LFS files after a checkout, for example). gitMedussa leaves such an
+entry out when only the filter could tell: a plain unstaged modification of a regular file whose
+`filter` attribute names a driver with a clean or process command, and whose size recorded in the
+index (`ls-files --debug`) is 0 or equals its size on disk. These are counted
+(`WorkTreeStatus::filtered_unknown`). A file whose size did change is listed. Its diff is "not
+available" (`WorkTreeDiff::UsesFilter`), as is one with a `working-tree-encoding` other than
+UTF-8 (`UsesEncoding`). The diff of the file on disk is made by gitMedussa from the index blob and
+the file it reads itself, with Git's line-ending and `ident` conversion ported from `convert.c`.
+
+**Residual gap.** The config is read once before each run; a change between that read and the run
+(a new driver) is not covered.
+
+**Stashes.** `stash` and `reflog` stay refused. Every stash is read with `git log -g -z
+--ignore-missing --format=%H%x00%P%x00%ct%x00%gd%x00%gs refs/stash --` through the safe log
+builder. An entry whose commit does not have two or three parents is left out. The base of a stash
+is its first parent, and it may be on no branch (its branch was deleted, or it was made on a
+detached `HEAD`). The graph loader walks only `--branches --remotes --tags`, so such a base is not
+in the graph unless the stash bases are added as extra starting points of the walk (the base ids,
+not `refs/stash`, which would also bring in the helper commits for the index and the untracked
+files).

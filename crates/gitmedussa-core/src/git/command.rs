@@ -285,8 +285,9 @@ impl GitCommand {
     }
 
     /// Gives the run a piped stdin, which [`GitStream::take_stdin`] hands over, instead of
-    /// nothing. Only for the long-lived readers inside the engine; every other run keeps
-    /// "stdin from nothing" so `git` can never wait for input.
+    /// nothing. Only for the long-lived readers inside the engine and for `check-attr --stdin`,
+    /// whose input a thread of its own writes and closes; every other run keeps "stdin from
+    /// nothing" so `git` can never wait for input.
     pub(crate) fn piped_stdin(mut self) -> GitCommand {
         self.piped_stdin = true;
         self
