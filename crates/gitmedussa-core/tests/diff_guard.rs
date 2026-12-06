@@ -66,6 +66,31 @@ fn a_plain_run_of_a_subcommand_that_prints_patches_is_refused_and_never_started(
 }
 
 #[test]
+fn a_plain_run_of_a_subcommand_that_reads_working_files_is_refused_and_never_started() {
+    // `status` and `ls-files` can run clean filters: only `work_tree_command` starts them.
+    let f = fake();
+    for args in [
+        vec!["status"],
+        vec!["ls-files"],
+        vec![
+            "-c",
+            "a.b=c",
+            "--literal-pathspecs",
+            "status",
+            "--porcelain",
+        ],
+        vec!["-C", "somewhere", "ls-files", "--modified"],
+    ] {
+        let err = f.git.command().args(&args).run().unwrap_err();
+        let Error::GitIo { detail, .. } = &err else {
+            panic!("expected a refusal, got {err:?}");
+        };
+        assert!(detail.contains("work_tree_command"), "{args:?}: {detail}");
+        assert!(!f.marker.exists(), "{args:?} was started");
+    }
+}
+
+#[test]
 fn global_options_before_the_subcommand_do_not_hide_it() {
     let f = fake();
     for args in [
@@ -100,16 +125,16 @@ fn global_options_before_the_subcommand_do_not_hide_it() {
 #[test]
 fn other_subcommands_run_as_before() {
     let f = fake();
-    for name in [
-        "status",
-        "rev-parse",
-        "for-each-ref",
-        "cat-file",
-        "--version",
+    for args in [
+        &["config", "--get", "x.y"][..],
+        &["rev-parse"][..],
+        &["for-each-ref"][..],
+        &["cat-file", "--batch"][..],
+        &["--version"][..],
     ] {
         let _ = std::fs::remove_file(&f.marker);
-        f.git.command().arg(name).run().unwrap();
-        assert!(f.marker.exists() || name == "--version", "{name}");
+        f.git.command().args(args).run().unwrap();
+        assert!(f.marker.exists() || args == ["--version"], "{args:?}");
     }
     // A word that is only an argument of another subcommand is not a subcommand.
     let _ = std::fs::remove_file(&f.marker);
@@ -125,7 +150,6 @@ fn other_subcommands_run_as_before() {
 fn the_safe_builder_starts_every_one_of_its_subcommands() {
     let f = fake();
     for sub in [
-        DiffSubcommand::Diff,
         DiffSubcommand::DiffTree,
         DiffSubcommand::Show,
         DiffSubcommand::Log,
@@ -199,24 +223,24 @@ fn the_refusals_say_what_to_do_in_plain_words() {
     );
     let err = f
         .git
-        .diff_command(DiffSubcommand::Diff)
+        .diff_command(DiffSubcommand::Show)
         .arg("--ext-diff")
         .run()
         .unwrap_err();
     assert_eq!(
         err.to_string(),
-        "Git could not be run: `git diff`: the option `--ext-diff` would undo the safe options \
+        "Git could not be run: `git show`: the option `--ext-diff` would undo the safe options \
          of `diff_command`."
     );
     let err = f
         .git
-        .diff_command(DiffSubcommand::Diff)
+        .diff_command(DiffSubcommand::Show)
         .env("GIT_EXTERNAL_DIFF", "x")
         .run()
         .unwrap_err();
     assert_eq!(
         err.to_string(),
-        "Git could not be run: `git diff`: the variable `GIT_EXTERNAL_DIFF` would undo the safe \
+        "Git could not be run: `git show`: the variable `GIT_EXTERNAL_DIFF` would undo the safe \
          options of `diff_command`."
     );
 }
@@ -226,7 +250,7 @@ fn ordinary_options_and_paths_are_not_refused() {
     let f = fake();
     // `--text` is a different, harmless option; after `--` everything is a path.
     f.git
-        .diff_command(DiffSubcommand::Diff)
+        .diff_command(DiffSubcommand::Show)
         .args([
             "--text",
             "--stat",
@@ -238,4 +262,39 @@ fn ordinary_options_and_paths_are_not_refused() {
         .run()
         .unwrap();
     assert!(f.marker.exists());
+}
+
+#[test]
+fn runs_that_can_start_a_filter_or_textconv_program_are_refused() {
+    // `hash-object` runs clean filters on the files it hashes, `grep` can run textconv and open
+    // a pager program, and `cat-file --filters` or `--textconv` run them on blobs.
+    let f = fake();
+    for args in [
+        vec!["hash-object", "file.txt"],
+        vec!["hash-object", "--stdin"],
+        vec!["hash-object", "file.txt", "--", "--no-filters"],
+        vec!["grep", "word"],
+        vec!["cat-file", "--filters", "HEAD:a.txt"],
+        vec!["cat-file", "--textconv", "HEAD:a.txt"],
+        vec!["cat-file", "--batch", "--filters"],
+        vec!["cat-file", "--batch=%(objectname)", "--textconv"],
+        vec!["cat-file", "--filt", "HEAD:a.txt"],
+        vec!["cat-file", "--tex", "HEAD:a.txt"],
+        vec!["-C", "somewhere", "cat-file", "--filters", "HEAD:a.txt"],
+    ] {
+        let err = f.git.command().args(&args).run().unwrap_err();
+        assert!(matches!(err, Error::GitIo { .. }), "{args:?}: {err:?}");
+        assert!(!f.marker.exists(), "{args:?} was started");
+    }
+    // The object reader's runs still start.
+    for args in [
+        vec!["cat-file", "--batch"],
+        vec!["cat-file", "--batch-check"],
+        vec!["cat-file", "-p", "HEAD:a.txt"],
+        vec!["cat-file", "-t", "HEAD"],
+    ] {
+        let _ = std::fs::remove_file(&f.marker);
+        f.git.command().args(&args).run().unwrap();
+        assert!(f.marker.exists(), "{args:?} was not started");
+    }
 }

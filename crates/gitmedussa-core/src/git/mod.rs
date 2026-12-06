@@ -18,11 +18,16 @@
 //!   requests typed as [`ObjectId`](crate::ObjectId): kind and size, a streamed read, or a whole
 //!   object under a size cap. It can be cancelled from another thread and restarts after any
 //!   failure.
-//! - [`Repository::diff_command`] is the only way to start `diff`, `diff-tree`, `show` and `log`
-//!   (the other subcommands that print patches are refused until they have a builder): it adds
-//!   `--no-ext-diff --no-textconv --submodule=short` so a repository's config or `.gitattributes` (or a submodule's config)
-//!   can never start an external diff program or a textconv filter, and [`GitCommand::stream`]
-//!   refuses to start those subcommands any other way (see [`DiffSubcommand`]).
+//! - [`Repository::diff_command`] is the only way to start `diff-tree`, `show` and `log` (the
+//!   other subcommands that print patches, `diff` included, are refused until they have one):
+//!   it adds `--no-ext-diff --no-textconv --submodule=short` so a repository's config or
+//!   `.gitattributes` (or a submodule's config) can never start an external diff program or a
+//!   textconv filter, and [`GitCommand::stream`] refuses to start those subcommands any other
+//!   way (see [`DiffSubcommand`]). `grep`, `hash-object` without `--no-filters`, and `cat-file`
+//!   with `--filters` or `--textconv` are refused too.
+//! - [`Repository::work_tree_command`] is the only way to start `status` and `ls-files`, which
+//!   read working files: it switches off every clean and process filter any config defines and
+//!   keeps `status` out of submodules (see [`WorkTreeSubcommand`]).
 //!
 //! The commit loader calls this on its own thread. Nothing here touches the UI.
 
@@ -34,6 +39,7 @@ mod object_reader;
 mod repo;
 mod stream;
 mod tree;
+mod work_tree;
 
 use std::path::{Path, PathBuf};
 
@@ -45,6 +51,8 @@ pub use object_reader::{
 };
 pub use repo::{CommitGraph, Repository};
 pub use stream::{GitCancel, GitStream};
+pub use work_tree::WorkTreeSubcommand;
+pub(crate) use work_tree::{AutoCrlf, ConversionConfig};
 
 use crate::error::{Error, Result};
 use crate::version::GitVersion;
@@ -130,6 +138,36 @@ impl Git {
 /// `xcrun` error (and offers to install the tools). For the user that is "Git is not installed".
 fn is_apple_stub_without_tools(stderr: &str) -> bool {
     stderr.contains("xcrun: error") || stderr.contains("active developer path")
+}
+
+/// Runs the real `git` directly, not through the engine, for setting up test repositories:
+/// commands the engine refuses (`init`, `hash-object`, ...). Clean `GIT_*` environment, fixed
+/// identity; panics if it fails; returns stdout.
+#[cfg(test)]
+pub(crate) fn fixture_git(cwd: &Path, args: &[&str]) -> Vec<u8> {
+    let mut cmd = std::process::Command::new(find_git(None).expect("tests need git on PATH"));
+    for (key, _) in std::env::vars_os() {
+        if key
+            .to_string_lossy()
+            .to_ascii_uppercase()
+            .starts_with("GIT_")
+        {
+            cmd.env_remove(key);
+        }
+    }
+    let out = cmd
+        .current_dir(cwd)
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args(["-c", "init.defaultBranch=main", "-c", "core.autocrlf=false"])
+        .args(args)
+        .output()
+        .expect("run git");
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    out.stdout
 }
 
 #[cfg(test)]

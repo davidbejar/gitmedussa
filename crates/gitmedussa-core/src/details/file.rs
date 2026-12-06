@@ -165,7 +165,7 @@ const COMPUTE_THREAD: &str = "file-diff-compute";
 /// In order: a final binary count answers [`DiffOutcome::Binary`] (forced or not, whatever the
 /// size); a side larger than the engine can address ([`MAX_SIDE_BYTES`]) is too large even when
 /// forced; over the byte limit is too large unless forced.
-pub(super) fn decide_from_sizes(
+pub(crate) fn decide_from_sizes(
     request: &FileRequest,
     old_size: Option<u64>,
     new_size: Option<u64>,
@@ -199,7 +199,7 @@ pub const MAX_FORCED_LINES: u64 = 500_000;
 
 /// The answer from the line count of both sides, read: `None` when the diff is to be computed.
 /// Past [`MAX_FORCED_LINES`] never computed; past the default line limit only when forced.
-pub(super) fn decide_from_lines(
+pub(crate) fn decide_from_lines(
     request: &FileRequest,
     old_size: Option<u64>,
     new_size: Option<u64>,
@@ -253,7 +253,7 @@ pub(super) fn sides(request: &FileRequest) -> (Option<ObjectId>, Option<ObjectId
 
 /// The two contents of a text diff, read and within the limits: what the compute step takes.
 #[derive(Debug)]
-pub(super) struct ComputeJob {
+pub(crate) struct ComputeJob {
     pub(super) old: Option<Vec<u8>>,
     pub(super) new: Option<Vec<u8>>,
     pub(super) ignore_whitespace: bool,
@@ -261,6 +261,23 @@ pub(super) struct ComputeJob {
     #[cfg(test)]
     #[allow(dead_code)]
     pub(super) probe: Option<super::DropProbe>,
+}
+
+impl ComputeJob {
+    /// A job for two contents already read and within the limits.
+    pub(crate) fn new(
+        old: Option<Vec<u8>>,
+        new: Option<Vec<u8>>,
+        ignore_whitespace: bool,
+    ) -> ComputeJob {
+        ComputeJob {
+            old,
+            new,
+            ignore_whitespace,
+            #[cfg(test)]
+            probe: None,
+        }
+    }
 }
 
 /// What loading a file ended with.
@@ -414,8 +431,23 @@ fn engine_error(e: io::Error) -> Error {
     }
 }
 
+/// The whole diff of a two-blob request on the calling thread, without the worker's threads:
+/// what [`DetailsWorker::request_file`](super::DetailsWorker::request_file) answers. A cancel
+/// through the reader's canceller gives [`DiffOutcome::Failed`] with [`Error::Cancelled`].
+pub(crate) fn diff_blobs(reader: &mut ObjectReader, request: &FileRequest) -> DiffOutcome {
+    if let Some(outcome) = answer_without_git(request) {
+        return outcome;
+    }
+    let canceller = reader.canceller();
+    match load(reader, request, &|_| Some(canceller.ticket())) {
+        None => DiffOutcome::Failed(Error::cancelled(COMMAND)),
+        Some(Loaded::Done(outcome)) => outcome,
+        Some(Loaded::Compute(job)) => compute(job),
+    }
+}
+
 /// Computes the diff of a loaded file. Runs on the compute thread.
-pub(super) fn compute(job: ComputeJob) -> DiffOutcome {
+pub(crate) fn compute(job: ComputeJob) -> DiffOutcome {
     let ComputeJob {
         old,
         new,

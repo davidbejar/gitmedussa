@@ -109,13 +109,16 @@ const ENV: &[(&str, &str)] = &[
 /// - **Runs that read working files.** `diff` with no revision, `diff-files`, `diff-index`
 ///   against the work tree and `blame` without a revision read the working files through the
 ///   clean filters of `.gitattributes` (`filter.<name>.clean`), which are programs too, and the
-///   three safe options do not stop them. Only runs that compare objects (two revisions, a
-///   revision and `show`, `diff-tree`, `log`) are covered, which is why only `Diff`, `DiffTree`,
-///   `Show` and `Log` have a builder. A package that needs a working-tree run needs its own
-///   protection first.
-/// - **Subcommands without a builder.** `diff-index`, `diff-files`, `format-patch`, `blame`,
-///   `annotate`, `whatchanged`, `range-diff`, `reflog` and `stash` are refused. A later package
-///   that needs one (the one that lists stashes needs a route for `stash`; `blame` runs textconv
+///   three safe options do not stop them. Only runs that compare objects (`show`, `diff-tree`,
+///   `log`) have a builder; `diff`, which compares the work tree when given fewer than two
+///   revisions (and any files with `--no-index`), has none and is refused. `status` and
+///   `ls-files` have their own builder,
+///   [`Repository::work_tree_command`](crate::Repository::work_tree_command), which switches
+///   every filter off, and are refused otherwise. Working-tree diffs are made by gitMedussa
+///   itself from the index blob and the file on disk (`crate::work_tree`).
+/// - **Subcommands without a builder.** `diff`, `diff-index`, `diff-files`, `format-patch`,
+///   `blame`, `annotate`, `whatchanged`, `range-diff`, `reflog` and `stash` are refused. A later
+///   package that needs one (stashes are read through `log -g` instead; `blame` runs textconv
 ///   by default and the safe options do stop it; `range-diff` ignores `--no-textconv`) adds it
 ///   to this enum after a real-`git` test proves it safe.
 ///
@@ -128,8 +131,6 @@ const ENV: &[(&str, &str)] = &[
 ///   in every run (see the global options); do not ask for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffSubcommand {
-    /// `git diff`.
-    Diff,
     /// `git diff-tree`.
     DiffTree,
     /// `git show`.
@@ -142,7 +143,6 @@ impl DiffSubcommand {
     /// The name `git` knows it by.
     pub fn name(self) -> &'static str {
         match self {
-            DiffSubcommand::Diff => "diff",
             DiffSubcommand::DiffTree => "diff-tree",
             DiffSubcommand::Show => "show",
             DiffSubcommand::Log => "log",
@@ -179,6 +179,41 @@ const PATCH_SUBCOMMANDS: &[&str] = &[
     "stash",
 ];
 
+/// Subcommands that read working files and so can run a repository's clean filters (and, for
+/// `status`, look inside submodules). A plain run of any of them is refused; see
+/// [`WorkTreeSubcommand`](crate::WorkTreeSubcommand).
+pub(crate) const WORK_TREE_SUBCOMMANDS: &[&str] = &["status", "ls-files"];
+
+/// The subcommands the product runs without a builder of their own, each checked by
+/// `check_plain_options`. With the patch subcommands that have a builder (`diff-tree`, `show`,
+/// `log`, see [`DiffSubcommand`]) and the working-tree ones (`status`, `ls-files`, see
+/// [`WorkTreeSubcommand`](crate::WorkTreeSubcommand)), and `git --version`, they are the only
+/// runs the engine starts. All are built into Git: an alias of the same name is never used, and
+/// no `git-<name>` program is looked for.
+const ALLOWED_SUBCOMMANDS: &[&str] = &[
+    "rev-parse",
+    "for-each-ref",
+    "cat-file",
+    "check-attr",
+    "config",
+    "remote",
+];
+
+/// Every allowed run, in words for the refusal.
+const ALLOWED_LIST: &str = "`--version`, `rev-parse`, `for-each-ref`, `cat-file`, \
+                            `check-attr`, `config`, `remote`, `status`, `ls-files`, `diff-tree`, \
+                            `show` and `log`";
+
+/// The `config` actions that read; a `config` run must have one (spelled out in full).
+const CONFIG_READ_ACTIONS: &[&str] = &[
+    "--get",
+    "--get-all",
+    "--get-regexp",
+    "--get-urlmatch",
+    "--list",
+    "-l",
+];
+
 /// Git's global options that take their value as the next argument (the others take it attached
 /// with `=`, or none). Checked against `handle_options` in Git's `git.c`: `-c`, `-C`,
 /// `--git-dir`, `--work-tree`, `--namespace`, `--config-env`, `--attr-source` and
@@ -203,6 +238,20 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// One run of `git`, built up and then started with [`GitCommand::run`] or
 /// [`GitCommand::stream`]. Made by [`Git::command`](crate::Git::command) or
 /// [`Repository::command`](crate::Repository::command).
+///
+/// **Only the runs the product needs start.** `git --version`, and the subcommands
+/// `rev-parse`, `for-each-ref`, `cat-file`, `check-attr`, `config` and `remote` (plain),
+/// `diff-tree`, `show` and `log` (through [`Repository::diff_command`](crate::Repository::diff_command)),
+/// `status` and `ls-files` (through
+/// [`Repository::work_tree_command`](crate::Repository::work_tree_command)). Every other
+/// subcommand, an alias, a run with no subcommand, a caller's global option before the
+/// subcommand (only the builders set `--git-dir`, `--work-tree` and `--literal-pathspecs`) and a
+/// caller's `GIT_EXEC_PATH` are refused with [`Error::GitIo`] before anything starts. Each
+/// allowed subcommand is built into Git, so neither an alias nor a `git-<name>` program can
+/// stand in for it. The allowed ones are checked further: `cat-file` without `--filters` or
+/// `--textconv` (any prefix), `config` only with a read action and never `--edit`, `remote`
+/// only alone or with `-v`, `for-each-ref` without a `%(signature)` format, `log` and `show`
+/// without `--show-signature` or a `%G` format.
 ///
 /// Every run gets, whatever the caller adds:
 ///
@@ -237,6 +286,16 @@ pub struct GitCommand {
     env: Vec<(OsString, OsString)>,
     piped_stdin: bool,
     diff_safe: bool,
+    /// Built by [`WorkTreeSubcommand`](crate::WorkTreeSubcommand): may read working files.
+    work_tree_safe: bool,
+    /// The builder's own environment, set after the caller's (the filter overrides of a
+    /// working-tree run).
+    safe_env: Vec<(OsString, OsString)>,
+    /// How many of the arguments right after the subcommand are the working-tree builder's own.
+    own_args: usize,
+    /// How many of the first arguments are global options a builder set itself (`--git-dir`,
+    /// `--work-tree`, `--literal-pathspecs`); a caller's own global options are refused.
+    own_globals: usize,
 }
 
 impl GitCommand {
@@ -248,12 +307,44 @@ impl GitCommand {
             env: Vec::new(),
             piped_stdin: false,
             diff_safe: false,
+            work_tree_safe: false,
+            safe_env: Vec::new(),
+            own_args: 0,
+            own_globals: 0,
         }
     }
 
+    /// Adds a global option set by one of the engine's builders, before any other argument.
+    pub(crate) fn global_arg(mut self, arg: impl Into<OsString>) -> GitCommand {
+        debug_assert_eq!(
+            self.args.len(),
+            self.own_globals,
+            "global options come first"
+        );
+        self.args.push(arg.into());
+        self.own_globals += 1;
+        self
+    }
+
+    /// Marks `self` (whose last arguments are the subcommand and then `own_args` options of the
+    /// builder) as built by the working-tree builder, and gives it the builder's own
+    /// environment, which is set after the caller's. See
+    /// [`WorkTreeSubcommand`](crate::WorkTreeSubcommand).
+    pub(crate) fn work_tree_safe(
+        mut self,
+        own_args: usize,
+        env: Vec<(OsString, OsString)>,
+    ) -> GitCommand {
+        self.work_tree_safe = true;
+        self.own_args = own_args;
+        self.safe_env = env;
+        self
+    }
+
     /// Gives the run a piped stdin, which [`GitStream::take_stdin`] hands over, instead of
-    /// nothing. Only for the long-lived readers inside the engine; every other run keeps
-    /// "stdin from nothing" so `git` can never wait for input.
+    /// nothing. Only for the long-lived readers inside the engine and for `check-attr --stdin`,
+    /// whose input a thread of its own writes and closes; every other run keeps "stdin from
+    /// nothing" so `git` can never wait for input.
     pub(crate) fn piped_stdin(mut self) -> GitCommand {
         self.piped_stdin = true;
         self
@@ -317,16 +408,94 @@ impl GitCommand {
         }
     }
 
-    /// Refuses a run of a patch-printing subcommand that was not built by the safe builder, and a
-    /// safe one that adds an option which undoes it. See [`DiffSubcommand`].
-    fn check_patch_safety(&self) -> Result<()> {
+    /// The allow-list: refuses every run but `--version` and the subcommands the product needs,
+    /// each with its own checks, and a caller's global options or `GIT_EXEC_PATH`. See
+    /// [`ALLOWED_SUBCOMMANDS`].
+    fn check_safety(&self) -> Result<()> {
+        let refuse = |detail: String| Error::GitIo {
+            command: self.label(),
+            detail,
+        };
+        if let Some((key, _)) = self
+            .env
+            .iter()
+            .find(|(key, _)| key.to_string_lossy().eq_ignore_ascii_case("GIT_EXEC_PATH"))
+        {
+            return Err(refuse(format!(
+                "the variable `{}` would let Git run programs from another folder",
+                key.to_string_lossy()
+            )));
+        }
         let Some(at) = self.subcommand_index() else {
-            return Ok(());
+            if self.own_globals == 0 && self.args.len() == 1 && self.args[0] == "--version" {
+                return Ok(());
+            }
+            return Err(refuse(
+                "gitMedussa runs `git` only with a subcommand it needs, or `--version`".to_string(),
+            ));
         };
         let name = self.args[at].to_string_lossy();
-        if !PATCH_SUBCOMMANDS.contains(&name.as_ref()) {
-            return Ok(());
+        if WORK_TREE_SUBCOMMANDS.contains(&name.as_ref()) {
+            self.check_work_tree_safety(at, &name)?;
+        } else if PATCH_SUBCOMMANDS.contains(&name.as_ref()) {
+            self.check_patch_safety(at, &name)?;
+        } else if ALLOWED_SUBCOMMANDS.contains(&name.as_ref()) {
+            self.check_plain_options(at, &name)?;
+        } else {
+            return Err(refuse(format!(
+                "gitMedussa does not run `{name}`; it runs only {}",
+                ALLOWED_LIST
+            )));
         }
+        if at != self.own_globals {
+            return Err(refuse(format!(
+                "the option `{}` before the subcommand is set only by gitMedussa's own builders",
+                self.args[self.own_globals].to_string_lossy()
+            )));
+        }
+        Ok(())
+    }
+
+    /// The checks of the allowed subcommands that have no builder of their own.
+    fn check_plain_options(&self, at: usize, name: &str) -> Result<()> {
+        let refuse = |detail: String| Error::GitIo {
+            command: self.label(),
+            detail,
+        };
+        let args: Vec<String> = self.args[at + 1..]
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .take_while(|a| a != "--")
+            .collect();
+        let found = |test: &dyn Fn(&str) -> bool| args.iter().find(|a| test(a)).cloned();
+        let bad = match name {
+            "cat-file" => found(&|a| runs_cat_file_programs(a)),
+            "for-each-ref" => found(&|a| a.contains("%(signature")),
+            "config" => found(&|a| opens_config_editor(a)).or_else(|| {
+                let reads = args
+                    .iter()
+                    .any(|a| CONFIG_READ_ACTIONS.contains(&a.as_str()));
+                (!reads).then(|| "(no read action)".to_string())
+            }),
+            "remote" => match args.as_slice() {
+                [] => None,
+                [only] if only == "-v" || only == "--verbose" => None,
+                [first, ..] => Some(first.clone()),
+            },
+            _ => None,
+        };
+        match bad {
+            None => Ok(()),
+            Some(arg) => Err(refuse(format!(
+                "gitMedussa runs `{name}` only to read, without programs or writes; `{arg}` \
+                 is refused"
+            ))),
+        }
+    }
+
+    /// Refuses a run of a patch-printing subcommand that was not built by the safe builder, and a
+    /// safe one that adds an option which undoes it. See [`DiffSubcommand`].
+    fn check_patch_safety(&self, at: usize, name: &str) -> Result<()> {
         let refuse = |detail: String| Error::GitIo {
             command: self.label(),
             detail,
@@ -348,6 +517,11 @@ impl GitCommand {
                     "the option `{arg}` would undo the safe options of `diff_command`"
                 )));
             }
+            if checks_signatures(&arg) {
+                return Err(refuse(format!(
+                    "the option `{arg}` would check signatures, which starts `gpg.program`"
+                )));
+            }
         }
         if let Some((key, _)) = self.env.iter().find(|(key, _)| {
             key.to_string_lossy()
@@ -355,6 +529,44 @@ impl GitCommand {
         }) {
             return Err(refuse(format!(
                 "the variable `{}` would undo the safe options of `diff_command`",
+                key.to_string_lossy()
+            )));
+        }
+        Ok(())
+    }
+
+    /// Refuses a run of a working-tree subcommand that was not built by the working-tree
+    /// builder, and a built one that adds an option or a variable which undoes it. See
+    /// [`WorkTreeSubcommand`](crate::WorkTreeSubcommand).
+    fn check_work_tree_safety(&self, at: usize, name: &str) -> Result<()> {
+        let refuse = |detail: String| Error::GitIo {
+            command: self.label(),
+            detail,
+        };
+        if !self.work_tree_safe {
+            return Err(refuse(format!(
+                "gitMedussa runs `{name}` only through `work_tree_command`, which keeps a \
+                 repository's config from starting a filter program"
+            )));
+        }
+        let own = (at + 1 + self.own_args).min(self.args.len());
+        for arg in self.args[own..].iter().map(|a| a.to_string_lossy()) {
+            if arg == "--" {
+                break;
+            }
+            if undoes_work_tree_options(&arg) {
+                return Err(refuse(format!(
+                    "the option `{arg}` would undo the safe options of `work_tree_command`"
+                )));
+            }
+        }
+        if let Some((key, _)) = self.env.iter().find(|(key, _)| {
+            key.to_str()
+                .and_then(|k| k.as_bytes().get(..10))
+                .is_some_and(|head| head.eq_ignore_ascii_case(b"GIT_CONFIG"))
+        }) {
+            return Err(refuse(format!(
+                "the variable `{}` would undo the safe environment of `work_tree_command`",
                 key.to_string_lossy()
             )));
         }
@@ -378,13 +590,14 @@ impl GitCommand {
     /// Starts `git` and hands back a [`GitStream`] to read its stdout as it arrives. See
     /// [`GitStream`] for reading, finishing and stopping it.
     ///
-    /// A run of a subcommand that can print patches (`diff`, `show`, `log`, ...) is refused with
-    /// [`Error::GitIo`], without starting anything, unless it was built by
+    /// A run outside the allow-list (see [`GitCommand`]) is refused with [`Error::GitIo`],
+    /// without starting anything, and so is a run of a subcommand that can print patches
+    /// (`show`, `log`, ...) not built by
     /// [`Repository::diff_command`](crate::Repository::diff_command) or
     /// [`Git::diff_command`](crate::Git::diff_command) (see [`DiffSubcommand`]). The check is
     /// made here, and in [`GitCommand::run`], which goes through it, in release builds too.
     pub fn stream(self) -> Result<GitStream> {
-        self.check_patch_safety()?;
+        self.check_safety()?;
         let label = self.label();
         let mut cmd = Command::new(&self.program);
         for (key, _) in std::env::vars_os() {
@@ -395,6 +608,7 @@ impl GitCommand {
         cmd.env_remove("LANGUAGE");
         cmd.envs(ENV.iter().copied());
         cmd.envs(self.env.iter().map(|(k, v)| (k, v)));
+        cmd.envs(self.safe_env.iter().map(|(k, v)| (k, v)));
         if let Some(dir) = &self.cwd {
             cmd.current_dir(dir);
         }
@@ -445,6 +659,49 @@ fn undoes_safe_diff_options(arg: &str) -> bool {
         || name.starts_with("--submodule")
 }
 
+/// A `cat-file` option that runs a filter or textconv program on the blob it prints:
+/// `--filters` or `--textconv`, or any prefix from `--f` and `--t` on. Git accepts a prefix that
+/// is unique among the long options and fails on an ambiguous one, so every prefix that could
+/// resolve to either is refused (`--t` resolves to `--textconv`, for example).
+fn runs_cat_file_programs(arg: &str) -> bool {
+    let name = arg.split('=').next().unwrap_or(arg);
+    name.len() >= 3 && ("--filters".starts_with(name) || "--textconv".starts_with(name))
+}
+
+/// A `config` option or word that opens an editor: `-e`, a short-option group holding `e`, a
+/// prefix of `--edit` from `--ed` on, or the word `edit` (Git 2.46 and newer).
+fn opens_config_editor(arg: &str) -> bool {
+    let name = arg.split('=').next().unwrap_or(arg);
+    let short_group = !name.starts_with("--") && name.starts_with('-') && name.contains('e');
+    short_group || (name.len() >= 4 && "--edit".starts_with(name)) || name == "edit"
+}
+
+/// A `log` or `show` option that checks signatures, which starts `gpg.program`:
+/// `--show-signature` (from `--show-s` on) or a format with a `%G` placeholder.
+fn checks_signatures(arg: &str) -> bool {
+    let name = arg.split('=').next().unwrap_or(arg);
+    (name.len() >= 8 && "--show-signature".starts_with(name)) || arg.contains("%G")
+}
+
+/// An option, as written by a caller, that would let a working-tree run look inside submodules
+/// again: `--ignore-submodules[=...]`, its negation `--no-ignore-submodules` (which resets it to
+/// `none`), or `--recurse-submodules[=...]`, or an abbreviation Git would accept (`--ignore-` is
+/// already unique among `status` options: `--ignored` has no dash). `--no-ig` is refused from
+/// there on, which also refuses the harmless `--no-ignored`. `--no-recurse-submodules` is the
+/// default and is refused only because it shares the prefix. The builder's other protections
+/// are global options before the subcommand (`--literal-pathspecs`) and the environment, which
+/// no option after the subcommand can reset.
+fn undoes_work_tree_options(arg: &str) -> bool {
+    let name = arg.split('=').next().unwrap_or(arg);
+    let abbreviates = |full: &str, shortest: usize| {
+        name.len() >= shortest && (full.starts_with(name) || name.starts_with(full))
+    };
+    abbreviates("--ignore-submodules", "--ignore-".len())
+        || abbreviates("--no-ignore-submodules", "--no-ig".len())
+        || abbreviates("--recurse-submodules", "--rec".len())
+        || abbreviates("--no-recurse-submodules", "--no-rec".len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -485,19 +742,30 @@ mod tests {
     #[test]
     fn a_run_can_have_a_piped_stdin() {
         let git = crate::Git::start(None).expect("tests need git on PATH");
+        let dir = std::env::temp_dir().join(format!("gitmedussa-stdin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        crate::git::fixture_git(&dir, &["init", "-q"]);
         let mut stream = git
             .command()
-            .args(["hash-object", "--stdin"])
+            .current_dir(&dir)
+            .args(["cat-file", "--batch-check"])
             .piped_stdin()
             .stream()
             .unwrap();
         let mut stdin = stream.take_stdin().expect("stdin was piped");
-        stdin.write_all(b"hello\n").unwrap();
+        stdin
+            .write_all(b"ce013625030ba8dba906f756967f9e9ca394464a\n")
+            .unwrap();
         drop(stdin);
         let mut out = String::new();
         stream.read_to_string(&mut out).unwrap();
         stream.finish().unwrap();
-        assert_eq!(out.trim(), "ce013625030ba8dba906f756967f9e9ca394464a");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            out.trim(),
+            "ce013625030ba8dba906f756967f9e9ca394464a missing"
+        );
     }
 
     #[test]

@@ -29,6 +29,9 @@ fn inherited_git_variables_do_not_reach_git() {
             other_git.join("objects").to_string_lossy().into_owned(),
         ),
         ("GIT_CONFIG_PARAMETERS", "'user.name'='Leaked'".to_string()),
+        ("GIT_CONFIG_COUNT", "1".to_string()),
+        ("GIT_CONFIG_KEY_0", "user.name".to_string()),
+        ("GIT_CONFIG_VALUE_0", "Leaked".to_string()),
         ("GIT_PAGER", "leaked-pager".to_string()),
         ("git_trace", "1".to_string()), // Windows names are case-insensitive
         ("LANGUAGE", "de".to_string()),
@@ -53,7 +56,7 @@ fn inherited_git_variables_do_not_reach_git() {
     let reported = Git::at(&fake)
         .unwrap()
         .command()
-        .arg("status")
+        .arg("rev-parse")
         .run()
         .unwrap();
     let reported = String::from_utf8(reported).unwrap();

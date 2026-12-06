@@ -666,11 +666,7 @@ mod tests {
             std::env::temp_dir().join(format!("gitmedussa-reader-{}-{label}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
-        git.command()
-            .current_dir(&path)
-            .args(["init", "-q"])
-            .run()
-            .unwrap();
+        crate::git::fixture_git(&path, &["init", "-q"]);
         let repo = git.open(&path).unwrap();
         (Folder(path), repo)
     }

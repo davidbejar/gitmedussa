@@ -17,8 +17,10 @@ pub mod load;
 pub mod oid;
 pub mod panel;
 pub mod refs;
+pub mod stash;
 pub mod store;
 pub mod version;
+pub mod work_tree;
 
 pub use changes::{
     changed_files, changed_files_from_output, ChangeStatus, ChangeSummary, ChangedFile,
@@ -41,16 +43,22 @@ pub use event::{LoadEvent, RepositoryInfo};
 pub use file_list::{folder_of, split_path, FileListing, TreeIndex, TreeRow};
 pub use git::{
     find_git, CommitGraph, DiffSubcommand, Git, GitCancel, GitCommand, GitStream, ObjectCancel,
-    ObjectInfo, ObjectKind, ObjectRead, ObjectReader, ObjectStream, Repository, DRAIN_LIMIT,
-    MINIMUM_GIT_VERSION,
+    ObjectInfo, ObjectKind, ObjectRead, ObjectReader, ObjectStream, Repository, WorkTreeSubcommand,
+    DRAIN_LIMIT, MINIMUM_GIT_VERSION,
 };
 pub use graph::{ColorIndex, Edge, EdgeKind, GraphLayout, GraphRow, RowWindow, MAX_LANE};
 pub use layout::{check_layout, check_window, LaneLayout, LayoutViolation, LANE_COLORS};
 pub use load::{start_load, LoadHandle, LoadOptions};
 pub use oid::{Hex, ObjectId, ParseObjectIdError};
 pub use refs::{GitRef, RefKind};
+pub use stash::{list_stashes, stash_file_diff, stash_files, Stash, StashFiles};
 pub use store::{CommitBatch, CommitBatchBuilder, CommitTable};
 pub use version::{GitVersion, ParseVersionError};
+pub use work_tree::{
+    read_status, untracked_files, work_tree_diff, Conflict, Operation, StatusChange, StatusCounts,
+    StatusEntry, UntrackedEntry, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeSide,
+    WorkTreeStatus,
+};
 
 /// The product name as shown to people. Note the double s.
 pub const PRODUCT_NAME: &str = "gitMedussa";

@@ -5,7 +5,9 @@ mod support;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use gitmedussa_core::{CommitGraph, DiffSubcommand, Error, Git, UnsupportedReason};
+use gitmedussa_core::{
+    CommitGraph, DiffSubcommand, Error, Git, UnsupportedReason, WorkTreeSubcommand,
+};
 use support::*;
 
 fn engine() -> Git {
@@ -223,12 +225,15 @@ fn no_colour_codes_even_when_the_repository_asks_for_them() {
     git(&root, ["config", "color.diff", "always"]);
     git(&root, ["config", "color.branch", "always"]);
     let repo = engine().open(&root).unwrap();
+    // `branch` is not run by the engine at all (see `tests/allow_list.rs`); `show` stands for
+    // the other coloured subcommand.
     for args in [
         &["log", "-1", "--format=%C(auto)%d %h"][..],
-        &["branch"][..],
+        &["show", "-s", "--format=%C(auto)%d %h"][..],
     ] {
         let out = match args.split_first() {
             Some((&"log", rest)) => repo.diff_command(DiffSubcommand::Log).args(rest).run(),
+            Some((&"show", rest)) => repo.diff_command(DiffSubcommand::Show).args(rest).run(),
             _ => repo.command().args(args).run(),
         }
         .unwrap();
@@ -540,7 +545,13 @@ fn work_tree_commands_see_the_work_tree_git_reports() {
     let sub = root.join("sub");
     std::fs::create_dir_all(&sub).unwrap();
     let repo = engine().open(&sub).unwrap();
-    assert_eq!(engine_out(&repo, &["status", "--porcelain"]), "?? new.txt");
+    let status = repo
+        .work_tree_command(WorkTreeSubcommand::Status)
+        .unwrap()
+        .arg("--porcelain")
+        .run()
+        .unwrap();
+    assert_eq!(String::from_utf8(status).unwrap().trim(), "?? new.txt");
     assert_eq!(engine_out(&repo, &["rev-parse", "--show-prefix"]), "");
 }
 
@@ -641,8 +652,9 @@ fn a_repository_cannot_make_git_status_run_its_fsmonitor_hook() {
     std::fs::remove_file(&marker).unwrap();
 
     let repo = engine().open(&root).unwrap();
-    repo.command()
-        .args(["status", "--porcelain"])
+    repo.work_tree_command(WorkTreeSubcommand::Status)
+        .unwrap()
+        .arg("--porcelain")
         .run()
         .unwrap();
     assert!(
