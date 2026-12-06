@@ -26,14 +26,18 @@ use std::rc::Rc;
 use std::task::Poll;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-actions!(graph_view, [SelectPrevious, SelectNext]);
+mod narrow;
+pub(crate) use narrow::NARROW_W;
 
-/// Binds the keys of the graph view: up and down move the selection. Call once at start-up (and
-/// in tests).
+actions!(graph_view, [SelectPrevious, SelectNext, CloseOpenDiff]);
+
+/// Binds the keys of the graph view: up and down move the selection, and Escape asks to close
+/// the diff beside the one-column graph. Call once at start-up (and in tests).
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("up", SelectPrevious, Some(KEY_CONTEXT)),
         KeyBinding::new("down", SelectNext, Some(KEY_CONTEXT)),
+        KeyBinding::new("escape", CloseOpenDiff, Some(KEY_CONTEXT)),
     ]);
 }
 
@@ -52,6 +56,12 @@ pub struct GraphEvent;
 pub struct SelectionChanged(pub Option<Selection>);
 
 impl EventEmitter<SelectionChanged> for GraphView {}
+
+/// Emitted when the user presses Escape in the one-column graph: the diff beside it should close.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiffCloseRequested;
+
+impl EventEmitter<DiffCloseRequested> for GraphView {}
 
 /// The rows of lane geometry the last frame was painted from: one reused buffer, refilled for
 /// the visible range every frame.
@@ -103,6 +113,9 @@ pub struct GraphView {
     /// A reused buffer for the one-row layout window of a summary.
     summary_window: RowWindow,
     first_rows_hooks: Vec<Hook>,
+    /// Whether the view is drawn as the one-column graph beside an open diff (see
+    /// [`narrow`]); set by the window.
+    narrow: bool,
 }
 
 impl EventEmitter<GraphEvent> for GraphView {}
@@ -131,6 +144,7 @@ impl GraphView {
             selected: None,
             summary_window: RowWindow::new(),
             first_rows_hooks: Vec::new(),
+            narrow: false,
         }
     }
 
@@ -595,6 +609,16 @@ pub(crate) fn unix_now() -> i64 {
 
 impl Render for GraphView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.narrow {
+            self.render_narrow(cx).into_any_element()
+        } else {
+            self.render_full(window, cx).into_any_element()
+        }
+    }
+}
+
+impl GraphView {
+    fn render_full(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.plan(window);
         let plan = self.budget;
         let measured = Rc::clone(&self.measured_width);
@@ -1014,17 +1038,22 @@ fn wide_cells(row: RowIndex, text: &RowText, plan: &Budget) -> gpui::Div {
                 .text_size(px(12.))
                 .child(text.date.clone()),
         )
-        .child(
-            div()
-                .flex_none()
-                .debug_selector(move || format!("graph-row-{row}-sha"))
-                .w(px(plan.sha))
-                .pl(px(8.))
-                .font_family(theme::MONO)
-                .text_size(px(11.5))
-                .text_color(theme::muted())
-                .child(text.sha.clone()),
-        )
+        .child(sha_cell(row, &text.sha, plan.sha))
+}
+
+/// The SHA cell of the wide layout. It never wraps: a column narrower than the hash clips it.
+fn sha_cell(row: RowIndex, sha: &SharedString, width: f32) -> gpui::Div {
+    div()
+        .flex_none()
+        .debug_selector(move || format!("graph-row-{row}-sha"))
+        .w(px(width))
+        .pl(px(8.))
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .font_family(theme::MONO)
+        .text_size(px(11.5))
+        .text_color(theme::muted())
+        .child(sha.clone())
 }
 
 /// The one column that author, date and SHA collapse into in the compact layout: the relative
@@ -1148,4 +1177,33 @@ fn label_chip(
             FontWeight::MEDIUM
         })
         .child(div().min_w_0().truncate().child(label.name.clone()))
+}
+
+#[cfg(test)]
+mod sha_cell_tests {
+    use super::*;
+    use gpui::{Context, Render, TestAppContext, Window};
+
+    /// Two cells with the same text: one at a width that fits it, one far too narrow.
+    struct Cells;
+
+    impl Render for Cells {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let sha: SharedString = "abababa".into();
+            div()
+                .flex()
+                .items_start()
+                .child(sha_cell(RowIndex::from(1u32), &sha, 80.))
+                .child(sha_cell(RowIndex::from(2u32), &sha, 30.))
+        }
+    }
+
+    #[gpui::test]
+    fn a_hash_cell_narrower_than_its_text_stays_one_line(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, _| Cells);
+        let one = cx.debug_bounds("graph-row-1-sha").expect("drawn");
+        let narrow = cx.debug_bounds("graph-row-2-sha").expect("drawn");
+        assert_eq!(narrow.size.width, px(30.));
+        assert_eq!(narrow.size.height, one.size.height, "{narrow:?} {one:?}");
+    }
 }

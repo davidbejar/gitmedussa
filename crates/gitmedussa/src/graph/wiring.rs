@@ -3,10 +3,12 @@
 use super::file_diff::{self, OpenFile};
 use super::session::{LoadStatus, Session};
 use super::summary::CommitSummary;
-use super::view::{unix_now, GraphEvent, GraphView, Selection, SelectionChanged};
+use super::view::{
+    unix_now, DiffCloseRequested, GraphEvent, GraphView, Selection, SelectionChanged,
+};
 use crate::main_window::{main_window_options, MainView, OpenRequested, StartState};
 use crate::shell::commit_details::{
-    CommitDetailsPanel, FileSelected, PanelPressed, ParentSelected,
+    CommitDetailsPanel, FileSelected, FilesArrived, PanelPressed, ParentSelected,
 };
 use crate::shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
 use futures::channel::mpsc::UnboundedSender;
@@ -115,7 +117,7 @@ impl RepositoryScope {
         &self.path
     }
 
-    /// The diff in the centre was closed (by the user, another selection, or the window): the
+    /// The diff in the centre was closed (by the user, the work-tree row or no selection, or the window): the
     /// worker lets go of the file (its reads stop and its `git` processes close), and the panel no
     /// longer marks it.
     pub(crate) fn diff_closed(&mut self, cx: &mut App) {
@@ -358,8 +360,14 @@ fn connect_details(
         graph,
         window,
         |main, graph, event: &SelectionChanged, window, cx| {
-            // The file shown belongs to the commit that was selected: its diff closes.
-            main.clear_diff(window, cx);
+            // The file shown belongs to the commit that was selected. Another commit keeps the
+            // diff open, waiting for that commit's list to open the same path in it; the
+            // work-tree row and no selection close it.
+            let following =
+                matches!(event.0, Some(Selection::Commit(_))) && file_diff::follow(main, cx);
+            if !following {
+                main.clear_diff(window, cx);
+            }
             let Some(details) = main.scope().and_then(|scope| scope.details.as_ref()) else {
                 return;
             };
@@ -378,10 +386,14 @@ fn connect_details(
                     details.panel.update(cx, |panel, cx| {
                         panel.show(summary, generation, unix_now(), cx)
                     });
+                    file_diff::park(main, generation);
                 }
                 None => {
                     details.worker.supersede();
                     details.panel.update(cx, |panel, cx| panel.clear(cx));
+                    if following {
+                        main.clear_diff(window, cx);
+                    }
                 }
             }
         },
@@ -410,6 +422,17 @@ fn connect_details(
         &panel,
         window,
         |main, _, event: &FileSelected, window, cx| file_diff::open_file(main, event, window, cx),
+    )
+    .detach();
+    cx.subscribe_in(&panel, window, |main, _, _: &FilesArrived, window, cx| {
+        file_diff::files_arrived(main, window, cx)
+    })
+    .detach();
+    // Escape in the one-column graph closes the diff beside it.
+    cx.subscribe_in(
+        graph,
+        window,
+        |main, _, _: &DiffCloseRequested, window, cx| main.clear_diff(window, cx),
     )
     .detach();
     let jump_graph = graph.clone();
