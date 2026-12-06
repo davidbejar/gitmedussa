@@ -141,13 +141,23 @@ fn without_a_head_commit_there_is_no_link(cx: &mut TestAppContext) {
 fn the_link_appears_when_heads_commit_is_loaded_later(cx: &mut TestAppContext) {
     let (graph, cx, tx) = open(cx, 5);
     set(&graph, cx, Some(dirty(Some(7))));
-    assert!(!present(cx, "wip-link"), "HEAD is not loaded yet");
+    assert!(
+        present(cx, "wip-link"),
+        "the line runs down while HEAD is not loaded"
+    );
+    assert!(present(cx, "graph-row-4-link-down"));
     let mut builder = CommitBatchBuilder::new();
     let _ = chain_batch(&mut builder, 0, 5, 20);
     tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 5, 15, 20)))
         .unwrap();
     cx.run_until_parked();
     assert!(present(cx, "wip-link"));
+    assert!(
+        present(cx, "graph-row-7-link-up"),
+        "it ends in HEAD's row once loaded"
+    );
+    assert!(!present(cx, "graph-row-7-link-down"));
+    assert!(!present(cx, "graph-row-8-link-up"));
 }
 
 #[gpui::test]

@@ -143,17 +143,26 @@ pub fn age_to(path: &Path, secs: u64) {
         .unwrap();
 }
 
-/// A repository where `*.bin` files use a filter driver, as Git LFS does. `big.bin` is committed
-/// as a small "pointer" blob while the file on disk is longer, and is aged, so that only its
-/// filter could say whether it changed (it is counted, not listed). `grown.bin` has a different
-/// size on disk, so it is listed as modified. The driver's program is never run by gitMedussa;
-/// here it is a harmless `cat`.
-pub fn filtered(label: &str) -> Repo {
+impl Repo {
+    /// The temporary folder that holds the repository (and anything else a test puts next to it).
+    pub fn folder(&self) -> &Path {
+        &self.base
+    }
+}
+
+/// A repository where `*.bin` files use a filter driver, as Git LFS does. Each of `names` is
+/// committed as a small "pointer" blob while the file on disk is longer, and is aged, so that only
+/// its filter could say whether it changed (it is counted, not listed). `grown.bin` has a
+/// different size on disk, so it is listed as modified. The driver's program is `program` (a
+/// harmless `cat` when it is `None`); gitMedussa never runs it.
+pub fn filtered_with(label: &str, names: &[&str], program: Option<&str>) -> Repo {
     let repo = Repo::new(label);
     repo.write(".gitattributes", "*.bin filter=lfsish\n");
-    repo.write("big.bin", "the real, much longer content\n");
+    for name in names {
+        repo.write(name, "the real, much longer content\n");
+        age(&repo.root.join(name));
+    }
     repo.write("grown.bin", "short\n");
-    age(&repo.root.join("big.bin"));
     age(&repo.root.join("grown.bin"));
     repo.git(&["-c", "filter.lfsish.clean=echo pointer-v1", "add", "."]);
     repo.git(&[
@@ -164,11 +173,49 @@ pub fn filtered(label: &str) -> Repo {
         "-m",
         "big",
     ]);
-    repo.git(&["config", "filter.lfsish.clean", "cat"]);
-    repo.git(&["config", "filter.lfsish.smudge", "cat"]);
+    let program = program.unwrap_or("cat");
+    repo.git(&["config", "filter.lfsish.clean", program]);
+    repo.git(&["config", "filter.lfsish.smudge", program]);
     repo.git(&["config", "filter.lfsish.required", "true"]);
-    // Another time than the one recorded in the index: only the filter could tell if it changed.
-    age_to(&repo.root.join("big.bin"), 900_000_100);
+    for name in names {
+        // Another time than the one recorded in the index: only the filter could tell.
+        age_to(&repo.root.join(name), 900_000_100);
+    }
     repo.write("grown.bin", "short, and then much longer than before\n");
+    repo
+}
+
+/// [`filtered_with`] for one file, `big.bin`, and a harmless program.
+pub fn filtered(label: &str) -> Repo {
+    filtered_with(label, &["big.bin"], None)
+}
+
+/// A program that writes the file `marker` next to itself when it runs, as a config value (forward
+/// slashes), and the marker's path. Built inside `dir`. Unix only: a script.
+#[cfg(unix)]
+pub fn marker_program(dir: &Path) -> (String, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(dir).unwrap();
+    let marker = dir.join("marker");
+    let program = dir.join("trap.sh");
+    std::fs::write(
+        &program,
+        format!("#!/bin/sh\ncat > /dev/null\ntouch '{}'\n", marker.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (program.display().to_string(), marker)
+}
+
+/// A repository with `n` committed files in `u/`, every one of them changed in the work tree.
+pub fn many_unstaged(label: &str, n: usize) -> Repo {
+    let repo = base(label);
+    for i in 0..n {
+        repo.write(&format!("u/f{i:05}.txt"), "x\n");
+    }
+    repo.commit_all("many");
+    for i in 0..n {
+        repo.write(&format!("u/f{i:05}.txt"), "changed and longer\n");
+    }
     repo
 }

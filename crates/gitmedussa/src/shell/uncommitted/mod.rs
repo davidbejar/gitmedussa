@@ -15,7 +15,7 @@ mod model;
 mod port;
 mod view;
 
-pub use model::{build_rows, FolderState, Folders, List, Row, Snapshot, LIST_LIMIT};
+pub use model::{build_rows, FolderState, Folders, List, Mark, Row, Snapshot, LIST_LIMIT};
 pub use port::{real_work_tree, RealWorkTree, StartWorkTree, WorkTreePort};
 
 use crate::graph::UncommittedSummary;
@@ -47,6 +47,10 @@ pub struct StatusApplied;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UncommittedPressed;
 
+/// A read of the status failed; what is shown stays as it was. For the owner to say so.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusFailed(pub gitmedussa_core::Error);
+
 /// A file as the diff needs it: the request and the header's facts.
 #[derive(Clone, Debug)]
 pub struct FileFound {
@@ -76,6 +80,7 @@ pub struct UncommittedPanel {
 
 impl EventEmitter<FileChosen> for UncommittedPanel {}
 impl EventEmitter<StatusApplied> for UncommittedPanel {}
+impl EventEmitter<StatusFailed> for UncommittedPanel {}
 impl EventEmitter<UncommittedPressed> for UncommittedPanel {}
 
 impl UncommittedPanel {
@@ -274,6 +279,42 @@ impl UncommittedPanel {
     /// The scroll handle of the list `list`.
     pub fn scroll_handle(&self, list: List) -> &UniformListScrollHandle {
         &self.scrolls[list.index()]
+    }
+
+    /// The text of the note row at `index` of `list` ("and N more", "Reading the files...", "The
+    /// files could not be listed."); `None` for any other row.
+    ///
+    /// Red stub.
+    pub fn note_text(&self, _list: List, _index: usize) -> Option<String> {
+        None
+    }
+
+    /// "3 changes".
+    ///
+    /// Red stub.
+    pub fn total_text(&self) -> String {
+        String::new()
+    }
+
+    /// The quiet line about the files that could not be checked; `None` when there are none.
+    ///
+    /// Red stub.
+    pub fn filtered_text(&self) -> Option<String> {
+        None
+    }
+
+    /// The label at the end of the file row at `index` of `list`.
+    ///
+    /// Red stub.
+    pub fn row_note(&self, _list: List, _index: usize) -> Option<&'static str> {
+        None
+    }
+
+    /// The glyph of the file row at `index` of `list`.
+    ///
+    /// Red stub.
+    pub fn row_mark(&self, _list: List, _index: usize) -> Option<Mark> {
+        None
     }
 
     /// Switches between the Path and the Tree layout of the three lists.

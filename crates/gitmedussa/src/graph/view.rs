@@ -14,7 +14,8 @@ use super::scrollbar_view::{scrollbar, ScrollbarState};
 use super::session::{LoadStatus, Session};
 use super::summary::{CommitSummary, ParentLink};
 use super::uncommitted::{
-    link_of_commit_row, row_parts, CountKind, HeadPos, Link, UncommittedSummary, ROW_LABEL,
+    link_of_commit_row, row_parts, CountKind, HeadPos, Link, UncommittedPlace, UncommittedSummary,
+    ROW_LABEL,
 };
 use crate::theme;
 use gitmedussa_core::{CommitGraph, CommitRows, GraphLayout, RefKind, RowIndex, RowWindow};
@@ -340,6 +341,13 @@ impl GraphView {
                 color: node.node_color,
             });
         }
+    }
+
+    /// Where the uncommitted row's ring and link are drawn; `None` without the row.
+    ///
+    /// Red stub.
+    pub fn uncommitted_place(&self) -> Option<UncommittedPlace> {
+        None
     }
 
     /// What the uncommitted-changes row is drawn from, when it is shown.

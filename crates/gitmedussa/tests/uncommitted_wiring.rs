@@ -9,13 +9,13 @@ mod uncommitted_common;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_work_tree, DiffBody, DiffEvent, DiffView, MainView, Md5State,
-    RealWorkTree, Session, Side, StartState, StartWorkTree, UncommittedList as List,
+    open_main_window_with_work_tree, ChangeStatus, DiffBody, DiffEvent, DiffView, MainView,
+    Md5State, RealWorkTree, Session, Side, StartState, StartWorkTree, UncommittedList as List,
     UncommittedPanel, WorkTreePort,
 };
 use gitmedussa_core::{
     CommitBatch, CommitBatchBuilder, CommitGraph, LoadEvent, Result, UntrackedFolder, WorkTreeDiff,
-    WorkTreeFileRequest, WorkTreeStatus,
+    WorkTreeFileRequest, WorkTreeSide, WorkTreeStatus,
 };
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use std::path::{Path, PathBuf};
@@ -29,6 +29,8 @@ struct Spy {
     real: RealWorkTree,
     statuses: AtomicUsize,
     diffs: Mutex<Vec<Vec<u8>>>,
+    /// Every request, whole.
+    requests: Mutex<Vec<WorkTreeFileRequest>>,
     /// The `ignore_whitespace` and `force` flags of each request.
     flags: Mutex<Vec<(bool, bool)>>,
     fixed: Mutex<Option<fn() -> WorkTreeDiff>>,
@@ -46,6 +48,7 @@ impl WorkTreePort for Spy {
 
     fn diff(&self, request: &WorkTreeFileRequest) -> WorkTreeDiff {
         self.diffs.lock().unwrap().push(request.path.to_vec());
+        self.requests.lock().unwrap().push(request.clone());
         self.flags
             .lock()
             .unwrap()
@@ -66,6 +69,10 @@ struct Rig {
 impl Rig {
     fn statuses(&self) -> usize {
         self.spy.statuses.load(Ordering::SeqCst)
+    }
+
+    fn requests(&self) -> Vec<WorkTreeFileRequest> {
+        self.spy.requests.lock().unwrap().clone()
     }
 
     fn panel(&self, cx: &mut VisualTestContext) -> Entity<UncommittedPanel> {
@@ -98,6 +105,7 @@ fn open<'a>(
         real: RealWorkTree::new(root),
         statuses: AtomicUsize::new(0),
         diffs: Mutex::new(Vec::new()),
+        requests: Mutex::new(Vec::new()),
         flags: Mutex::new(Vec::new()),
         fixed: Mutex::new(None),
     });
@@ -448,4 +456,236 @@ fn the_md5_of_a_working_file_is_said_to_be_unavailable(cx: &mut TestAppContext) 
         other => panic!("not binary: {:?}", other.is_some()),
     });
     assert!(matches!(state, Some(Md5State::Failed(_))), "{state:?}");
+}
+
+// ---- what a refresh does to the open diff ------------------------------------------------------
+
+fn refresh(rig: &Rig, cx: &mut VisualTestContext) {
+    let panel = rig.panel(cx);
+    panel.update(cx, |p, cx| p.refresh(cx));
+    cx.run_until_parked();
+}
+
+fn header_status(rig: &Rig, cx: &mut VisualTestContext) -> ChangeStatus {
+    let view = rig.diff(cx).expect("a diff is shown");
+    view.read_with(cx, |v, _| v.document().unwrap().header.status)
+}
+
+#[gpui::test]
+fn a_refresh_reads_a_staged_file_again_with_its_new_blobs(cx: &mut TestAppContext) {
+    let repo = base("refresh-blobs");
+    repo.write("edit.txt", "first change\n");
+    repo.git(&["add", "edit.txt"]);
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Staged, 0));
+    let first = rig.requests()[0].clone();
+    assert_eq!(
+        first.new_blob.map(|b| b.to_string()),
+        Some(repo.git(&["rev-parse", ":edit.txt"]))
+    );
+    repo.write("edit.txt", "a second, different change\n");
+    repo.git(&["add", "edit.txt"]);
+    refresh(&rig, cx);
+    let requests = rig.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        requests[1].new_blob.map(|b| b.to_string()),
+        Some(repo.git(&["rev-parse", ":edit.txt"])),
+        "the request carries the ids of the new state"
+    );
+    assert_ne!(requests[1].new_blob, first.new_blob);
+}
+
+#[gpui::test]
+fn a_refresh_updates_the_status_the_header_shows(cx: &mut TestAppContext) {
+    let repo = messy("refresh-status");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Unstaged, 0));
+    assert_eq!(shown_path(&rig, cx), "edit.txt");
+    assert_eq!(header_status(&rig, cx), ChangeStatus::Modified);
+    std::fs::remove_file(repo.root.join("edit.txt")).unwrap();
+    refresh(&rig, cx);
+    assert_eq!(shown_path(&rig, cx), "edit.txt");
+    assert_eq!(header_status(&rig, cx), ChangeStatus::Deleted);
+}
+
+#[gpui::test]
+fn a_refresh_keeps_the_whitespace_and_load_anyway_choices(cx: &mut TestAppContext) {
+    let repo = messy("refresh-flags");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Unstaged, 0));
+    let view = rig.diff(cx).unwrap();
+    view.update(cx, |_, cx| {
+        cx.emit(DiffEvent::IgnoreWhitespaceChanged(true))
+    });
+    cx.run_until_parked();
+    view.update(cx, |_, cx| cx.emit(DiffEvent::LoadAnyway));
+    cx.run_until_parked();
+    refresh(&rig, cx);
+    let last = rig.requests().last().cloned().unwrap();
+    assert!(last.ignore_whitespace && last.force, "{last:?}");
+}
+
+#[gpui::test]
+fn choosing_the_file_that_is_open_again_does_not_read_it_again(cx: &mut TestAppContext) {
+    let repo = messy("choose-twice");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Staged, 0));
+    click(cx, row(List::Staged, 0));
+    assert_eq!(rig.requests().len(), 1);
+    assert!(rig.diff(cx).is_some());
+}
+
+#[gpui::test]
+fn a_file_that_moves_to_another_list_keeps_its_diff_open_in_the_new_list(cx: &mut TestAppContext) {
+    let repo = messy("moves");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Unstaged, 0));
+    assert_eq!(shown_path(&rig, cx), "edit.txt");
+    // Staged: the file is now in the Staged list, and its diff is the staged one.
+    repo.git(&["add", "edit.txt"]);
+    refresh(&rig, cx);
+    assert_eq!(shown_path(&rig, cx), "edit.txt");
+    assert_eq!(rig.requests().last().unwrap().side, WorkTreeSide::Staged);
+    let panel = rig.panel(cx);
+    assert_eq!(
+        panel.read_with(cx, |p, _| p.selected().map(|(l, path)| (l, path.to_vec()))),
+        Some((List::Staged, b"edit.txt".to_vec()))
+    );
+    // And back: unstaged again.
+    repo.git(&["reset", "-q", "edit.txt"]);
+    refresh(&rig, cx);
+    assert_eq!(shown_path(&rig, cx), "edit.txt");
+    assert_eq!(rig.requests().last().unwrap().side, WorkTreeSide::Unstaged);
+    assert_eq!(
+        panel.read_with(cx, |p, _| p.selected().map(|(l, _)| l)),
+        Some(List::Unstaged)
+    );
+}
+
+#[gpui::test]
+fn a_file_in_two_lists_stays_in_the_list_it_was_opened_from(cx: &mut TestAppContext) {
+    let repo = base("two-lists");
+    repo.write("edit.txt", "staged change\n");
+    repo.git(&["add", "edit.txt"]);
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Staged, 0));
+    // Changed again after staging: now in both lists.
+    repo.write("edit.txt", "staged change, and one more\n");
+    refresh(&rig, cx);
+    let last = rig.requests().last().cloned().unwrap();
+    assert_eq!(last.side, WorkTreeSide::Staged);
+    let panel = rig.panel(cx);
+    assert_eq!(
+        panel.read_with(cx, |p, _| p.selected().map(|(l, _)| l)),
+        Some(List::Staged)
+    );
+}
+
+#[gpui::test]
+fn a_refresh_that_changes_nothing_does_not_read_a_staged_diff_again(cx: &mut TestAppContext) {
+    let repo = messy("skip-staged");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Staged, 0));
+    refresh(&rig, cx);
+    refresh(&rig, cx);
+    assert_eq!(rig.requests().len(), 1, "the ids say nothing changed");
+}
+
+#[gpui::test]
+fn a_refresh_reads_a_working_file_again_because_its_ids_cannot_say_it_is_unchanged(
+    cx: &mut TestAppContext,
+) {
+    let repo = messy("reread-working");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Unstaged, 0));
+    repo.write("edit.txt", "same size, other text!!\n");
+    refresh(&rig, cx);
+    assert_eq!(rig.requests().len(), 2);
+}
+
+// ---- the first read, the close, the filter ----------------------------------------------------
+
+#[gpui::test]
+fn the_first_read_is_made_once_for_a_repository_with_commits(cx: &mut TestAppContext) {
+    let repo = messy("started-once");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    assert_eq!(rig.statuses(), 1);
+    rig.tx
+        .unbounded_send(LoadEvent::Finished { total: 30 })
+        .ok();
+    cx.run_until_parked();
+    assert_eq!(
+        rig.statuses(),
+        1,
+        "the end of the load does not start it again"
+    );
+}
+
+#[gpui::test]
+fn closing_the_repository_lets_go_of_the_port_and_the_panel_reads_nothing_more(
+    cx: &mut TestAppContext,
+) {
+    let repo = messy("close-port");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Staged, 0));
+    let wip_view = rig.diff(cx).unwrap();
+    cx.dispatch_action(gitmedussa::CloseRepository);
+    cx.run_until_parked();
+    assert!(rig.diff(cx).is_none());
+    let before = rig.statuses();
+    let panel = rig.panel(cx);
+    panel.update(cx, |p, cx| p.refresh(cx));
+    cx.run_until_parked();
+    assert_eq!(rig.statuses(), before, "the port is gone");
+    assert!(panel.read_with(cx, |p, _| p.snapshot().is_none()));
+    assert!(!rig.main.read_with(cx, |m, _| m.uncommitted_shown()));
+    let emptied = wip_view.read_with(cx, |v, _| {
+        matches!(v.document().map(|d| &d.body), Some(DiffBody::Loading))
+    });
+    assert!(emptied, "the view of the closed diff is emptied");
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn the_program_a_filter_names_is_never_run_by_the_panel_or_any_diff(cx: &mut TestAppContext) {
+    let trap_dir = {
+        // The trap is built inside the repository's own temporary folder, next to the repository.
+        let seed = Repo::new("filter-trap-dir");
+        seed.folder().join("trap")
+    };
+    let (program, marker) = marker_program(&trap_dir);
+    let repo = filtered_with("filter-trap", &["big.bin"], Some(&program));
+    repo.write("new-untracked.txt", "x\n");
+    repo.write("staged.txt", "s\n");
+    repo.git(&["-c", "filter.lfsish.clean=cat", "add", "staged.txt"]);
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    assert!(
+        rig.panel(cx)
+            .read_with(cx, |p, _| p.snapshot().unwrap().filtered_unknown)
+            >= 1
+    );
+    for (list, n) in [(List::Staged, 0), (List::Unstaged, 0), (List::Untracked, 0)] {
+        click(cx, row(list, n));
+        assert!(rig.diff(cx).is_some());
+    }
+    refresh(&rig, cx);
+    assert!(!marker.exists(), "the filter program ran");
+    // The control: Git itself runs the program for `big.bin`, so the trap is armed.
+    git_lenient(&repo.root, &["status", "--porcelain=v2"]);
+    git_lenient(&repo.root, &["diff", "--stat"]);
+    assert!(
+        marker.exists(),
+        "the trap is not armed, so this proves nothing"
+    );
 }

@@ -1,13 +1,13 @@
 //! Drawing the uncommitted-changes panel. `render` only builds elements from the capped state the
 //! panel holds; each list is a `uniform_list`, so only the rows in view are made.
 
-use super::model::{directory_of, FolderState, List, Row, Snapshot, TrackedEntry};
+use super::model::{directory_of, FolderState, List, Mark, Row, Snapshot, TrackedEntry};
 use super::{UncommittedPanel, UncommittedPressed};
 use crate::graph::operation_notice;
 use crate::shell::commit_details::tooltip::text_tip;
 use crate::shell::commit_details::FileLayout;
 use crate::theme;
-use gitmedussa_core::{split_path, StatusChange};
+use gitmedussa_core::split_path;
 use gpui::{
     div, prelude::FluentBuilder, px, uniform_list, AnyElement, Context, FontWeight,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString,
@@ -45,31 +45,6 @@ pub fn filtered_line(count: usize) -> String {
         "1 filtered file could not be checked".to_string()
     } else {
         format!("{count} filtered files could not be checked")
-    }
-}
-
-/// What a row's glyph looks like.
-#[derive(Clone, Copy)]
-enum Mark {
-    Added,
-    Modified,
-    Deleted,
-    Renamed,
-    Untracked,
-    Conflict,
-}
-
-fn mark_of(entry: &TrackedEntry) -> Mark {
-    if entry.conflict.is_some() {
-        return Mark::Conflict;
-    }
-    match entry.change {
-        StatusChange::Added => Mark::Added,
-        StatusChange::Deleted => Mark::Deleted,
-        StatusChange::Renamed | StatusChange::Copied => Mark::Renamed,
-        StatusChange::Modified | StatusChange::TypeChanged | StatusChange::Conflicted => {
-            Mark::Modified
-        }
     }
 }
 
@@ -452,13 +427,7 @@ impl UncommittedPanel {
             Some(old) => format!("{} to {}", lossy(old), lossy(entry.path())),
             None => lossy(entry.path()).into_owned(),
         };
-        let note = if entry.conflict.is_some() {
-            Some("conflict")
-        } else if entry.submodule {
-            Some("submodule")
-        } else {
-            None
-        };
+        let note = entry.note();
         let dir = if tree {
             String::new()
         } else {
@@ -471,7 +440,7 @@ impl UncommittedPanel {
             .when(selected, |d| d.bg(theme::chip()))
             .tooltip(text_tip(title.into()))
             .on_click(cx.listener(move |this, _, _, cx| this.choose_file(list, &path, cx)))
-            .child(glyph(mark_of(entry)))
+            .child(glyph(entry.mark()))
             .child(
                 div()
                     .flex()

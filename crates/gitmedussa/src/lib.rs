@@ -26,8 +26,9 @@ pub use diff::{
 pub use graph::{
     bind_keys as bind_graph_keys, open_main_window_with_loader, open_main_window_with_options,
     open_main_window_with_work_tree, open_main_window_with_worker, real_loader, real_worker,
-    CommitSummary, DetailsPort, GraphEvent, GraphView, LoadStatus, PaintedRows, ParentLink,
-    Selection, SelectionChanged, Session, StartLoad, StartWorker, UncommittedSummary,
+    CommitSummary, DetailsPort, GraphEvent, GraphView, HeadPos, LoadStatus, PaintedRows,
+    ParentLink, Selection, SelectionChanged, Session, StartLoad, StartWorker, UncommittedPlace,
+    UncommittedSummary,
 };
 pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
@@ -46,8 +47,9 @@ pub use shell::left_panel::{
 pub use shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
 pub use shell::uncommitted::{
     build_rows as build_uncommitted_rows, real_work_tree, FileChosen, FileFound, FolderState,
-    List as UncommittedList, RealWorkTree, Row as UncommittedRow, Snapshot as UncommittedSnapshot,
-    StartWorkTree, StatusApplied, UncommittedPanel, UncommittedPressed, WorkTreePort, LIST_LIMIT,
+    List as UncommittedList, Mark as UncommittedMark, RealWorkTree, Row as UncommittedRow,
+    Snapshot as UncommittedSnapshot, StartWorkTree, StatusApplied, StatusFailed, UncommittedPanel,
+    UncommittedPressed, WorkTreePort, LIST_LIMIT,
 };
 
 /// Runs the application for the command line `args` (without the program name) and returns the

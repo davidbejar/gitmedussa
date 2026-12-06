@@ -7,26 +7,28 @@ mod uncommitted_common;
 
 use gitmedussa::{DetailsChoices, FileLayout};
 use gitmedussa::{
-    FileChosen, RealWorkTree, UncommittedList as List, UncommittedPanel, UncommittedRow as Row,
-    WorkTreePort,
+    FileChosen, RealWorkTree, StatusFailed, UncommittedList as List, UncommittedMark as Mark,
+    UncommittedPanel, UncommittedRow as Row, WorkTreePort,
 };
 use gitmedussa_core::{
-    read_status, Conflict, Git, Result, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest,
+    read_status, Conflict, Error, Git, Result, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest,
     WorkTreeSide, WorkTreeStatus,
 };
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use uncommitted_common::*;
 
-/// The real port, counting what is asked of it.
+/// The real port, counting what is asked of it, and able to fail on demand.
 struct Counting {
     real: RealWorkTree,
     statuses: AtomicUsize,
     listings: AtomicUsize,
+    status_fails: AtomicBool,
+    listing_fails: AtomicBool,
 }
 
 impl Counting {
@@ -35,6 +37,8 @@ impl Counting {
             real: RealWorkTree::new(root),
             statuses: AtomicUsize::new(0),
             listings: AtomicUsize::new(0),
+            status_fails: AtomicBool::new(false),
+            listing_fails: AtomicBool::new(false),
         })
     }
 }
@@ -42,11 +46,17 @@ impl Counting {
 impl WorkTreePort for Counting {
     fn read_status(&self) -> Result<Option<WorkTreeStatus>> {
         self.statuses.fetch_add(1, Ordering::SeqCst);
+        if self.status_fails.load(Ordering::SeqCst) {
+            return Err(Error::GitNotFound);
+        }
         self.real.read_status()
     }
 
     fn untracked_files(&self, folder: &[u8], limit: usize) -> Result<Option<UntrackedFolder>> {
         self.listings.fetch_add(1, Ordering::SeqCst);
+        if self.listing_fails.load(Ordering::SeqCst) {
+            return Err(Error::GitNotFound);
+        }
         self.real.untracked_files(folder, limit)
     }
 
@@ -544,4 +554,227 @@ fn the_panel_remembers_the_layout_only_until_asked_otherwise(cx: &mut TestAppCon
     panel.update(cx, |p, cx| p.set_layout(FileLayout::Tree, cx));
     assert_eq!(panel.read_with(cx, |p, _| p.layout()), FileLayout::Tree);
     let _ = DetailsChoices::default();
+}
+
+// ---- what the rows say -----------------------------------------------------------------------
+
+fn counting_panel<'a>(
+    cx: &'a mut TestAppContext,
+    root: &Path,
+) -> (
+    Arc<Counting>,
+    Entity<UncommittedPanel>,
+    &'a mut VisualTestContext,
+) {
+    let port = Counting::new(root);
+    let (panel, cx) = cx.add_window_view(|_, cx| UncommittedPanel::new(cx));
+    panel.update(cx, |p, cx| {
+        p.set_port(Some(port.clone()), cx);
+        p.refresh(cx);
+    });
+    cx.run_until_parked();
+    (port, panel, cx)
+}
+
+fn note(
+    panel: &Entity<UncommittedPanel>,
+    cx: &mut VisualTestContext,
+    list: List,
+    n: usize,
+) -> Option<String> {
+    panel.read_with(cx, |p, _| p.note_text(list, n))
+}
+
+#[gpui::test]
+fn the_staged_list_says_how_many_more_than_the_thousand_it_shows(cx: &mut TestAppContext) {
+    let repo = base("note-staged");
+    many(&repo, "staged", 1100);
+    repo.git(&["add", "staged"]);
+    let (_, panel, cx) = counting_panel(cx, &repo.root);
+    assert_eq!(
+        note(&panel, cx, List::Staged, 1000).as_deref(),
+        Some("and 100 more")
+    );
+    assert_eq!(note(&panel, cx, List::Staged, 999), None);
+    assert_eq!(note(&panel, cx, List::Staged, 1001), None);
+}
+
+#[gpui::test]
+fn the_unstaged_list_says_how_many_more_than_the_thousand_it_shows(cx: &mut TestAppContext) {
+    let repo = many_unstaged("note-unstaged", 1100);
+    let (_, panel, cx) = counting_panel(cx, &repo.root);
+    panel.read_with(cx, |p, _| {
+        let s = p.snapshot().unwrap();
+        assert_eq!((s.counts.unstaged, s.unstaged.len()), (1100, 1000));
+    });
+    assert_eq!(
+        note(&panel, cx, List::Unstaged, 1000).as_deref(),
+        Some("and 100 more")
+    );
+    assert_eq!(note(&panel, cx, List::Unstaged, 5), None);
+}
+
+#[gpui::test]
+fn the_untracked_list_and_an_opened_folder_say_how_many_more(cx: &mut TestAppContext) {
+    let repo = base("note-untracked");
+    for i in 0..1100 {
+        repo.write(&format!("loose{i:05}.txt"), "x\n");
+    }
+    many(&repo, "aaa-pile", 1100);
+    let (port, panel, cx) = counting_panel(cx, &repo.root);
+    let _ = port;
+    // 1,101 entries: one folder and 1,100 files; the first 1,000 are shown.
+    assert_eq!(
+        note(&panel, cx, List::Untracked, 1000).as_deref(),
+        Some("and 101 more")
+    );
+    // The folder is the first row; open it: reading, then its first thousand and a note.
+    panel.update(cx, |p, cx| p.toggle_folder(b"aaa-pile", cx));
+    assert_eq!(
+        note(&panel, cx, List::Untracked, 1).as_deref(),
+        Some("Reading the files\u{2026}")
+    );
+    cx.run_until_parked();
+    let rows = panel.read_with(cx, |p, _| p.rows(List::Untracked).len());
+    assert_eq!(rows, 1 + 1000 + 1 + 999 + 1);
+    assert_eq!(
+        note(&panel, cx, List::Untracked, 1001).as_deref(),
+        Some("and 100 more")
+    );
+    assert_eq!(
+        note(&panel, cx, List::Untracked, rows - 1).as_deref(),
+        Some("and 101 more")
+    );
+}
+
+#[gpui::test]
+fn a_folder_that_could_not_be_listed_says_so_in_its_row(cx: &mut TestAppContext) {
+    let repo = messy("note-failed");
+    let (port, panel, cx) = counting_panel(cx, &repo.root);
+    port.listing_fails.store(true, Ordering::SeqCst);
+    panel.update(cx, |p, cx| p.toggle_folder(b"folder", cx));
+    cx.run_until_parked();
+    assert_eq!(
+        note(&panel, cx, List::Untracked, 1).as_deref(),
+        Some("The files could not be listed.")
+    );
+}
+
+#[gpui::test]
+fn the_total_and_the_filtered_line_say_one_and_many_differently(cx: &mut TestAppContext) {
+    let one = base("total-one");
+    one.write("edit.txt", "changed\n");
+    let (_, panel, cx) = counting_panel(cx, &one.root);
+    assert_eq!(panel.read_with(cx, |p, _| p.total_text()), "1 change");
+    assert_eq!(panel.read_with(cx, |p, _| p.filtered_text()), None);
+    let many = messy("total-many");
+    let (_, panel, cx) = counting_panel(cx, &many.root);
+    assert_eq!(panel.read_with(cx, |p, _| p.total_text()), "6 changes");
+
+    let single = filtered_with("filtered-one", &["big.bin"], None);
+    let (_, panel, cx) = counting_panel(cx, &single.root);
+    assert_eq!(
+        panel.read_with(cx, |p, _| p.filtered_text()).as_deref(),
+        Some("1 filtered file could not be checked")
+    );
+    let two = filtered_with("filtered-two", &["big.bin", "bigger.bin"], None);
+    let (_, panel, cx) = counting_panel(cx, &two.root);
+    assert_eq!(
+        panel.read_with(cx, |p, _| p.filtered_text()).as_deref(),
+        Some("2 filtered files could not be checked")
+    );
+}
+
+#[gpui::test]
+fn each_kind_of_file_has_its_own_glyph_and_a_conflict_its_label(cx: &mut TestAppContext) {
+    let repo = messy("marks");
+    let (_, panel, cx) = counting_panel(cx, &repo.root);
+    let mark = |list, n| panel.read_with(cx, |p, _| p.row_mark(list, n));
+    assert_eq!(mark(List::Staged, 0), Some(Mark::Added));
+    assert_eq!(mark(List::Staged, 1), Some(Mark::Deleted));
+    assert_eq!(mark(List::Unstaged, 0), Some(Mark::Modified));
+    assert_eq!(mark(List::Unstaged, 1), Some(Mark::Deleted));
+    assert_eq!(mark(List::Untracked, 1), Some(Mark::Untracked));
+    assert_eq!(mark(List::Untracked, 0), None, "a folder has none");
+
+    let conflict = conflicted("marks-conflict");
+    let (_, panel, cx) = counting_panel(cx, &conflict.root);
+    assert_eq!(
+        panel.read_with(cx, |p, _| p.row_mark(List::Unstaged, 0)),
+        Some(Mark::Conflict)
+    );
+    assert_eq!(
+        panel.read_with(cx, |p, _| p.row_note(List::Unstaged, 0)),
+        Some("conflict")
+    );
+    assert_eq!(
+        panel.read_with(cx, |p, _| p.row_note(List::Staged, 0)),
+        None
+    );
+}
+
+// ---- a read that fails, and what a refresh keeps -----------------------------------------------
+
+#[gpui::test]
+fn a_failed_read_keeps_what_is_shown_and_says_so_through_an_event(cx: &mut TestAppContext) {
+    let repo = messy("read-fails");
+    let (port, panel, cx) = counting_panel(cx, &repo.root);
+    let failures = Rc::new(RefCell::new(Vec::new()));
+    let sink = Rc::clone(&failures);
+    let applied = Rc::new(RefCell::new(0usize));
+    let counter = Rc::clone(&applied);
+    let subscriptions = cx.update(|_, cx| {
+        (
+            cx.subscribe(&panel, move |_, event: &StatusFailed, _| {
+                sink.borrow_mut().push(event.clone())
+            }),
+            cx.subscribe(&panel, move |_, _: &gitmedussa::StatusApplied, _| {
+                *counter.borrow_mut() += 1
+            }),
+        )
+    });
+    let before = *applied.borrow();
+    port.status_fails.store(true, Ordering::SeqCst);
+    panel.update(cx, |p, cx| p.refresh(cx));
+    cx.run_until_parked();
+    assert_eq!(*failures.borrow(), [StatusFailed(Error::GitNotFound)]);
+    assert_eq!(*applied.borrow(), before, "nothing was applied");
+    assert!(
+        panel.read_with(cx, |p, _| p.summary().is_some()),
+        "the state stays"
+    );
+    assert_eq!(shown(&panel, cx, List::Unstaged), ["edit.txt", "gone.txt"]);
+    // And once reads work again, the state is replaced.
+    port.status_fails.store(false, Ordering::SeqCst);
+    repo.git(&["add", "-A"]);
+    panel.update(cx, |p, cx| p.refresh(cx));
+    cx.run_until_parked();
+    assert_eq!(shown(&panel, cx, List::Unstaged), Vec::<String>::new());
+    drop(subscriptions);
+}
+
+#[gpui::test]
+fn open_folders_are_listed_again_once_not_once_per_refresh(cx: &mut TestAppContext) {
+    let repo = messy("relist");
+    let (port, panel, cx) = counting_panel(cx, &repo.root);
+    panel.update(cx, |p, cx| p.toggle_folder(b"folder", cx));
+    cx.run_until_parked();
+    assert_eq!(port.listings.load(Ordering::SeqCst), 1);
+    // Four refreshes at once while the first listing of the new state is in flight: the folder
+    // is listed once more for all of them, not once for each.
+    let status = |repo: &Repo| {
+        read_status(&Git::start(None).unwrap().open(&repo.root).unwrap())
+            .unwrap()
+            .unwrap()
+    };
+    for _ in 0..4 {
+        let status = status(&repo);
+        panel.update(cx, |p, cx| p.apply_status(Some(status), cx));
+    }
+    cx.run_until_parked();
+    assert_eq!(
+        port.listings.load(Ordering::SeqCst),
+        3,
+        "one in flight, one after it"
+    );
 }

@@ -83,7 +83,50 @@ pub struct TrackedEntry {
     pub submodule: bool,
 }
 
+/// What a row's glyph looks like.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// A file new to the index or to Git.
+    Added,
+    /// A file that changed.
+    Modified,
+    /// A file that was removed.
+    Deleted,
+    /// A file that was renamed or copied.
+    Renamed,
+    /// A file Git does not track.
+    Untracked,
+    /// A file with a conflict.
+    Conflict,
+}
+
 impl TrackedEntry {
+    /// The glyph of its row.
+    pub fn mark(&self) -> Mark {
+        if self.conflict.is_some() {
+            return Mark::Conflict;
+        }
+        match self.change {
+            StatusChange::Added => Mark::Added,
+            StatusChange::Deleted => Mark::Deleted,
+            StatusChange::Renamed | StatusChange::Copied => Mark::Renamed,
+            StatusChange::Modified | StatusChange::TypeChanged | StatusChange::Conflicted => {
+                Mark::Modified
+            }
+        }
+    }
+
+    /// The small label at the end of its row, for a conflict or a submodule.
+    pub fn note(&self) -> Option<&'static str> {
+        if self.conflict.is_some() {
+            Some("conflict")
+        } else if self.submodule {
+            Some("submodule")
+        } else {
+            None
+        }
+    }
+
     /// The path, bytes as Git has them.
     pub fn path(&self) -> &[u8] {
         &self.request.path

@@ -125,6 +125,13 @@ impl LaneLayout {
         self.replay_pos = checkpoint.stream_pos;
     }
 
+    /// An upper bound of the widest row among the rows `0..=row`, in lanes, in constant time.
+    ///
+    /// Red stub: the widest row of the whole layout.
+    pub fn max_width_through(&self, _row: RowIndex) -> u32 {
+        self.max_width
+    }
+
     /// What the layout holds on the heap, in bytes. See [`LayoutMemory`].
     pub fn memory(&self) -> LayoutMemory {
         let waiting = &self.waiting;
@@ -1298,5 +1305,41 @@ pub(crate) mod tests {
         layout.fill_window(900..960, &mut window);
         reference.fill_window(900..960, &mut expected);
         assert_eq!(owned(&window), owned(&expected));
+    }
+
+    /// The widest row among `rows` of a laid out history, found the slow way.
+    fn widest(layout: &mut LaneLayout, rows: std::ops::Range<RowIndex>) -> u32 {
+        let mut window = RowWindow::new();
+        layout.fill_window(rows, &mut window);
+        window.max_width()
+    }
+
+    #[test]
+    fn the_width_through_a_row_is_an_upper_bound_found_without_a_scan() {
+        // Rows 0 to 9: one branch (width 1). Then three tips, one more lane each (width 3).
+        let mut commits: Vec<(u32, Vec<u32>)> = (0..10).map(|k| (k, vec![k + 1])).collect();
+        commits.push((10, vec![]));
+        commits.extend([(20, vec![30]), (21, vec![30]), (22, vec![30]), (30, vec![])]);
+        let mut layout = LaneLayout::new().with_checkpoint_interval(4);
+        for (id, parents) in &commits {
+            let parents: Vec<ObjectId> = parents.iter().map(|&p| oid(p)).collect();
+            layout.push_commit(oid(*id), &parents);
+        }
+        let rows = layout.row_count();
+        assert_eq!(layout.max_width(), 3);
+        // Never below the widest row up to it, never above the widest of the whole history.
+        for row in 0..rows {
+            let slow = widest(&mut layout, 0..row + 1);
+            let fast = layout.max_width_through(row);
+            assert!(
+                fast >= slow && fast <= layout.max_width(),
+                "row {row}: {fast} {slow}"
+            );
+        }
+        // And it is tight to the next checkpoint: rows 0 to 7 never see the later tips.
+        assert_eq!(layout.max_width_through(2), 1);
+        assert_eq!(layout.max_width_through(7), 1);
+        // Past the last checkpoint it falls back to the widest row so far.
+        assert_eq!(layout.max_width_through(rows - 1), layout.max_width());
     }
 }

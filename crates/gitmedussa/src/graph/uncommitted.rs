@@ -88,6 +88,18 @@ pub fn row_parts(summary: &UncommittedSummary) -> RowParts {
     }
 }
 
+/// Where the uncommitted row's ring and its dashed link are drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UncommittedPlace {
+    /// The lane of the ring and of the dashed line down to `HEAD`: `HEAD`'s own lane when
+    /// `HEAD` is the first commit row, otherwise a lane no line of the rows above `HEAD` uses.
+    pub column: u16,
+    /// `HEAD`'s commit, once it is among the loaded rows.
+    pub head: Option<HeadPos>,
+    /// `HEAD` is named but its commit is not loaded yet: the link runs down out of view.
+    pub pending: bool,
+}
+
 /// Where `HEAD`'s commit is in the graph: its row, the lane of its node and that lane's colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeadPos {
