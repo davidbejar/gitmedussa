@@ -59,8 +59,11 @@ impl RowText {
         } else {
             commit.author_email
         };
+        // A stash row is marked by its stash entry, which is no chip.
+        let is_stash = labels.iter().any(|label| label.kind == RefKind::Stash);
         let labels: Box<[LabelText]> = labels
             .iter()
+            .filter(|label| label.kind != RefKind::Stash)
             .map(|label| LabelText {
                 name: SharedString::from(label.name.clone()),
                 kind: label.kind,
@@ -79,7 +82,7 @@ impl RowText {
             sha: commit.id.short_hex(7).to_string().into(),
             label_widths: labels.iter().map(|l| l.width).collect(),
             labels,
-            is_stash: false,
+            is_stash,
         }
     }
 }

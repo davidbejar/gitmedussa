@@ -258,7 +258,16 @@ impl GraphView {
 
     /// The number of commits loaded so far, the stash rows left out.
     pub fn commit_count(&self) -> u32 {
-        self.row_count()
+        let Some(session) = self.session.as_ref() else {
+            return 0;
+        };
+        let store = session.store();
+        let stash_rows = session
+            .stashes()
+            .iter()
+            .filter(|stash| store.row_of_commit(&stash.id).is_some())
+            .count() as u32;
+        store.row_count().saturating_sub(stash_rows)
     }
 
     /// True once the loader has said it finished.
@@ -1199,6 +1208,9 @@ struct Node {
     merge: bool,
 }
 
+/// The side of the dashed square of a stash row.
+const STASH_MARK: f32 = 14.;
+
 /// What a commit row is made from.
 struct CommitRow<'a> {
     row: RowIndex,
@@ -1238,8 +1250,14 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
     let avatar = p
         .node
         .as_ref()
-        .filter(|n| !n.merge && lane_center(n.lane) - NODE / 2. < graph_w)
+        .filter(|n| !n.merge && !text.is_stash && lane_center(n.lane) - NODE / 2. < graph_w)
         .map(|n| node_square(n.lane, NODE, p.scale));
+    // A stash is a small dashed square in the lane colour (the mockup's `mark`, 14 px).
+    let stash_mark = p
+        .node
+        .as_ref()
+        .filter(|n| text.is_stash && lane_center(n.lane) - STASH_MARK / 2. < graph_w)
+        .map(|n| node_square(n.lane, STASH_MARK, p.scale));
     row_shell()
         .id(("graph-row", row as usize))
         .debug_selector(move || format!("graph-row-{row}"))
@@ -1305,6 +1323,21 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                         p.link_color,
                     ))
                 })
+                .when_some(stash_mark, |cell, square| {
+                    cell.child(
+                        div()
+                            .debug_selector(move || format!("graph-row-{row}-stash"))
+                            .absolute()
+                            .left(px(square.x))
+                            .top(px(square.y))
+                            .size(px(square.w))
+                            .rounded(px(4.))
+                            .border_2()
+                            .border_dashed()
+                            .border_color(lane_color)
+                            .bg(theme::centre()),
+                    )
+                })
                 .when_some(avatar, |cell, square| {
                     cell.child(
                         div()
@@ -1334,11 +1367,13 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                 .min_w_0()
                 .pl(px(12.))
                 .truncate()
-                .text_color(if p.node.as_ref().is_some_and(|n| n.merge) {
-                    theme::muted()
-                } else {
-                    theme::text()
-                })
+                .text_color(
+                    if p.node.as_ref().is_some_and(|n| n.merge) || text.is_stash {
+                        theme::muted()
+                    } else {
+                        theme::text()
+                    },
+                )
                 .child(text.subject.clone()),
         )
         .children(match p.plan.mode {

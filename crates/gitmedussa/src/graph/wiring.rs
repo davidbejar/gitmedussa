@@ -637,7 +637,7 @@ fn sync(main: &mut MainView, graph: &Entity<GraphView>, cx: &mut Context<MainVie
     let (count, missing, status, head, work_tree) = {
         let graph = graph.read(cx);
         (
-            graph.row_count() as usize,
+            graph.commit_count() as usize,
             graph.commit_graph_missing(),
             graph.load_status().clone(),
             graph.head_label().map(str::to_string),
