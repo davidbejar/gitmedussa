@@ -22,8 +22,9 @@
 //!
 //! A file whose `filter` attribute names a driver with a clean or process command (Git LFS, for
 //! example) cannot be compared exactly without that program. Such a file is listed when Git can
-//! tell without the filter that it changed (its size, mode or type changed, or it was deleted),
-//! and is left out when only the content could tell ([`WorkTreeStatus::filtered_unknown`] counts
+//! tell without the filter that it changed (its size, mode or type changed, it was deleted, or
+//! the index holds the empty blob and the file is not empty), and is left out when only the
+//! content could tell ([`WorkTreeStatus::filtered_unknown`] counts
 //! those). Its diff is [`WorkTreeDiff::UsesFilter`].
 
 mod attrs;

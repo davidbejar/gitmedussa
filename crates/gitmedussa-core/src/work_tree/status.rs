@@ -154,9 +154,17 @@ impl WorkTreeStatus {
         self.head
     }
 
-    /// Files left out of the unstaged list because their filter would be needed to tell whether
-    /// they changed: they use a filter, their size is what the index recorded, and only their
-    /// times differ. See the module documentation of [`crate::work_tree`].
+    /// How many files Git listed as modified on disk that are left out of the unstaged list,
+    /// because only their filter could tell whether they changed. Exactly the unstaged
+    /// modifications (same mode, a regular file, not a conflict) whose `filter` attribute names
+    /// a driver with a clean or process command, and whose size the index recorded equals their
+    /// size on disk, or is 0 (except the empty blob with a non-empty file, which is listed).
+    ///
+    /// Git lists such a file whenever it cannot trust its stat data: its time changed (a touch,
+    /// a checkout, a copy), or it is "racily clean", written in the same second as the index
+    /// (or later), which is common just after `git add`, a commit or a checkout. A file whose
+    /// content did change but kept its size is counted too: without the filter it cannot be
+    /// told apart. 0 when no configured driver has a clean or process command.
     pub fn filtered_unknown(&self) -> usize {
         self.filtered_unknown
     }
@@ -377,9 +385,7 @@ fn leave_out_what_only_a_filter_could_tell(
             Ok(OnDisk::File(_, meta)) => meta.len(),
             _ => continue,
         };
-        // Git compares the low 32 bits (`ce_match_stat_basic` in `read-cache.c`), and a recorded
-        // size of 0 makes it compare content whatever the size (`ie_modified`).
-        if recorded == 0 || recorded == on_disk as u32 {
+        if only_a_filter_could_tell(recorded, on_disk, status.unstaged[i].old_id) {
             drop[i] = true;
         }
     }
@@ -393,6 +399,25 @@ fn leave_out_what_only_a_filter_could_tell(
     status.filtered_unknown = before - status.unstaged.len();
     Ok(())
 }
+
+/// Whether Git, for a modified-looking file with a converting filter, has to compare content
+/// through the filter: the index's recorded size (`recorded`) equals the size on disk in its low
+/// 32 bits (`ce_match_stat_basic` in `read-cache.c`), or it is 0 (a "racily clean" entry, or
+/// one written without stat data, which `ie_modified` always compares). One exception is
+/// certain: a recorded size of 0 for the empty blob, with a file on disk that is not empty, is
+/// a change (no real clean filter turns content into nothing).
+fn only_a_filter_could_tell(recorded: u32, on_disk: u64, index_blob: Option<ObjectId>) -> bool {
+    if recorded == 0 {
+        return !(index_blob == Some(EMPTY_BLOB) && on_disk > 0);
+    }
+    recorded == on_disk as u32
+}
+
+/// The id of the empty blob.
+const EMPTY_BLOB: ObjectId = ObjectId::from_bytes([
+    0xe6, 0x9d, 0xe2, 0x9b, 0xb2, 0xd1, 0xd6, 0x43, 0x4b, 0x8b, 0x29, 0xae, 0x77, 0x5a, 0xd8, 0xc2,
+    0xe4, 0x8c, 0x53, 0x91,
+]);
 
 /// The file sizes the index recorded for `paths`, from `ls-files --debug` (which reads the index
 /// and hashes nothing), in runs of at most [`MAX_PATH_ARGS_BYTES`] of paths.
