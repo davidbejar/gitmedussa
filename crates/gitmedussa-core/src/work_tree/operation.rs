@@ -3,6 +3,8 @@
 
 use std::path::Path;
 
+use super::disk::open_regular;
+
 /// A multi-step operation that stopped half-way, as `git status` reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operation {
@@ -52,10 +54,11 @@ pub(crate) fn operation_in(git_dir: &Path) -> Option<Operation> {
 
 /// The first command of `sequencer/todo`, as `sequencer_get_last_command` (`sequencer.c`,
 /// v2.31.0) reads it: after leading spaces, tabs and line ends, `pick` (or `p`) or `revert`,
-/// followed by a space or a tab. At most the first 4 KiB are read.
+/// followed by a space or a tab. At most the first 4 KiB are read, and only from a regular file
+/// opened without blocking: a named pipe put there would otherwise hang the status.
 fn sequencer_next(git_dir: &Path) -> Option<Operation> {
     use std::io::Read;
-    let file = std::fs::File::open(git_dir.join("sequencer").join("todo")).ok()?;
+    let file = open_regular(&git_dir.join("sequencer").join("todo")).ok()?;
     let mut head = Vec::new();
     file.take(4096).read_to_end(&mut head).ok()?;
     let start = head
