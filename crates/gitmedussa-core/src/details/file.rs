@@ -217,7 +217,7 @@ pub(crate) fn decide_from_lines(
 }
 
 /// The answers that need no `git` at all: a submodule entry, and the same blob on both sides.
-pub(crate) fn answer_without_git(request: &FileRequest) -> Option<DiffOutcome> {
+pub(super) fn answer_without_git(request: &FileRequest) -> Option<DiffOutcome> {
     if request.old_mode == MODE_SUBMODULE
         || request.new_mode == MODE_SUBMODULE
         || request.counts == LineCounts::Submodule
@@ -237,7 +237,7 @@ pub(crate) fn answer_without_git(request: &FileRequest) -> Option<DiffOutcome> {
 
 /// The blobs to read. An added file has no old side and a deleted file no new side, whatever the
 /// ids say: the all-zero id is never asked for.
-pub(crate) fn sides(request: &FileRequest) -> (Option<ObjectId>, Option<ObjectId>) {
+pub(super) fn sides(request: &FileRequest) -> (Option<ObjectId>, Option<ObjectId>) {
     let real =
         |id: Option<ObjectId>, mode: u32| id.filter(|id| mode != 0 && id.as_bytes() != &[0; 20]);
     let old = match request.status {
@@ -282,7 +282,7 @@ impl ComputeJob {
 
 /// What loading a file ended with.
 #[derive(Debug)]
-pub(crate) enum Loaded {
+pub(super) enum Loaded {
     /// The answer, without a diff to compute.
     Done(DiffOutcome),
     /// Both contents are read: compute the diff.
@@ -292,7 +292,7 @@ pub(crate) enum Loaded {
 /// Loads a file through `reader`, cheapest step first (see [`decide_from_sizes`]): the sizes from
 /// the object headers, then the contents. `current` is asked between the steps: `None` when it
 /// says no or a read was cancelled (nothing is to be sent).
-pub(crate) fn load(
+pub(super) fn load(
     reader: &mut ObjectReader,
     request: &FileRequest,
     begin: &dyn Fn(u64) -> Option<CancelTicket>,
@@ -428,6 +428,21 @@ fn engine_error(e: io::Error) -> Error {
     match e.get_ref().and_then(|i| i.downcast_ref::<Error>()) {
         Some(error) => error.clone(),
         None => Error::git_io(COMMAND, &e),
+    }
+}
+
+/// The whole diff of a two-blob request on the calling thread, without the worker's threads:
+/// what [`DetailsWorker::request_file`](super::DetailsWorker::request_file) answers. A cancel
+/// through the reader's canceller gives [`DiffOutcome::Failed`] with [`Error::Cancelled`].
+pub(crate) fn diff_blobs(reader: &mut ObjectReader, request: &FileRequest) -> DiffOutcome {
+    if let Some(outcome) = answer_without_git(request) {
+        return outcome;
+    }
+    let canceller = reader.canceller();
+    match load(reader, request, &|_| Some(canceller.ticket())) {
+        None => DiffOutcome::Failed(Error::cancelled(COMMAND)),
+        Some(Loaded::Done(outcome)) => outcome,
+        Some(Loaded::Compute(job)) => compute(job),
     }
 }
 

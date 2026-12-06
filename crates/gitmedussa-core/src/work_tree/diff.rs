@@ -2,8 +2,8 @@
 
 use crate::changes::{ChangeStatus, LineCounts};
 use crate::details::{
-    answer_without_git, compute, decide_from_lines, decide_from_sizes, load, ComputeJob,
-    DiffOutcome, FileRequest, Loaded, UnchangedReason, MODE_SUBMODULE,
+    compute, decide_from_lines, decide_from_sizes, diff_blobs, ComputeJob, DiffOutcome,
+    FileRequest, UnchangedReason, MODE_SUBMODULE,
 };
 use crate::diff::{count_lines, is_binary, DEFAULT_MAX_BYTES, MAX_SIDE_BYTES};
 use crate::error::{Error, Result};
@@ -171,16 +171,7 @@ fn file_request(request: &WorkTreeFileRequest, new_blob: Option<ObjectId>) -> Fi
 }
 
 fn staged(reader: &mut ObjectReader, request: &WorkTreeFileRequest) -> DiffOutcome {
-    let proxy = file_request(request, request.new_blob);
-    if let Some(outcome) = answer_without_git(&proxy) {
-        return outcome;
-    }
-    let canceller = reader.canceller();
-    match load(reader, &proxy, &|_| Some(canceller.ticket())) {
-        None => DiffOutcome::Failed(Error::cancelled(COMMAND)),
-        Some(Loaded::Done(outcome)) => outcome,
-        Some(Loaded::Compute(job)) => compute(job),
-    }
+    diff_blobs(reader, &file_request(request, request.new_blob))
 }
 
 /// The words for errors of the reads from disk.
