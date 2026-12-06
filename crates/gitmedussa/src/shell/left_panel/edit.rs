@@ -60,67 +60,118 @@ impl LineEdit {
     /// Replaces the selection with `text` (line breaks are dropped) and puts the caret after it.
     /// Returns whether the text changed.
     pub fn insert(&mut self, text: &str) -> bool {
-        let _ = text;
-        false
+        let range = self.selection();
+        self.replace_bytes(range, text)
     }
 
     /// Deletes the selection, or the character before the caret. Returns whether text changed.
     pub fn backspace(&mut self) -> bool {
-        false
+        if self.anchor == self.cursor {
+            let before = self.previous_boundary(self.cursor);
+            self.anchor = before;
+        }
+        let range = self.selection();
+        self.replace_bytes(range, "")
     }
 
     /// Deletes the selection, or the character after the caret. Returns whether text changed.
     pub fn delete(&mut self) -> bool {
-        false
+        if self.anchor == self.cursor {
+            let after = self.next_boundary(self.cursor);
+            self.anchor = after;
+        }
+        let range = self.selection();
+        self.replace_bytes(range, "")
     }
 
     /// Moves the caret one character left; with a selection, to its start.
-    pub fn left(&mut self) {}
+    pub fn left(&mut self) {
+        let to = if self.anchor == self.cursor {
+            self.previous_boundary(self.cursor)
+        } else {
+            self.selection().start
+        };
+        self.move_to(to, false);
+    }
 
     /// Moves the caret one character right; with a selection, to its end.
-    pub fn right(&mut self) {}
+    pub fn right(&mut self) {
+        let to = if self.anchor == self.cursor {
+            self.next_boundary(self.cursor)
+        } else {
+            self.selection().end
+        };
+        self.move_to(to, false);
+    }
 
     /// Moves the caret to the start of the line.
-    pub fn home(&mut self) {}
+    pub fn home(&mut self) {
+        self.move_to(0, false);
+    }
 
     /// Moves the caret to the end of the line.
-    pub fn end(&mut self) {}
+    pub fn end(&mut self) {
+        self.move_to(self.text.len(), false);
+    }
 
     /// Extends the selection one character left.
-    pub fn select_left(&mut self) {}
+    pub fn select_left(&mut self) {
+        self.move_to(self.previous_boundary(self.cursor), true);
+    }
 
     /// Extends the selection one character right.
-    pub fn select_right(&mut self) {}
+    pub fn select_right(&mut self) {
+        self.move_to(self.next_boundary(self.cursor), true);
+    }
 
     /// Extends the selection to the start of the line.
-    pub fn select_home(&mut self) {}
+    pub fn select_home(&mut self) {
+        self.move_to(0, true);
+    }
 
     /// Extends the selection to the end of the line.
-    pub fn select_end(&mut self) {}
+    pub fn select_end(&mut self) {
+        self.move_to(self.text.len(), true);
+    }
 
     /// Selects everything.
-    pub fn select_all(&mut self) {}
+    pub fn select_all(&mut self) {
+        self.anchor = 0;
+        self.cursor = self.text.len();
+    }
 
     /// Puts the caret at byte offset `at` (cut to the nearest character boundary before it).
     pub fn set_cursor(&mut self, at: usize) {
-        let _ = at;
+        let at = self.floor_boundary(at);
+        self.move_to(at, false);
     }
 
     /// Removes all text. Returns whether there was any.
     pub fn clear(&mut self) -> bool {
-        false
+        let had = !self.text.is_empty();
+        self.text.clear();
+        self.anchor = 0;
+        self.cursor = 0;
+        self.marked = None;
+        had
     }
 
     /// The UTF-16 offset of the byte offset `offset`.
     pub fn to_utf16(&self, offset: usize) -> usize {
-        let _ = offset;
-        0
+        let offset = self.floor_boundary(offset);
+        self.text[..offset].chars().map(char::len_utf16).sum()
     }
 
     /// The byte offset of the UTF-16 offset `offset` (cut to a character boundary).
     pub fn from_utf16(&self, offset: usize) -> usize {
-        let _ = offset;
-        0
+        let mut units = 0;
+        for (at, c) in self.text.char_indices() {
+            if units >= offset {
+                return at;
+            }
+            units += c.len_utf16();
+        }
+        self.text.len()
     }
 
     /// A UTF-16 range as a byte range.
@@ -136,8 +187,10 @@ impl LineEdit {
     /// The platform replaces `range` (UTF-16; the marked range, else the selection, when
     /// `None`) with `text` and the composition ends. Returns whether the text changed.
     pub fn replace_utf16(&mut self, range: Option<Range<usize>>, text: &str) -> bool {
-        let _ = (range, text);
-        false
+        let range = self.target_range(range);
+        let changed = self.replace_bytes(range, text);
+        self.marked = None;
+        changed
     }
 
     /// The platform replaces `range` (as in [`LineEdit::replace_utf16`]) with `text` and marks
@@ -149,13 +202,86 @@ impl LineEdit {
         text: &str,
         selected: Option<Range<usize>>,
     ) -> bool {
-        let _ = (range, text, selected);
-        false
+        let range = self.target_range(range);
+        let start = range.start;
+        let changed = self.replace_bytes(range, text);
+        let end = self.cursor;
+        self.marked = (start != end).then_some(start..end);
+        if let Some(selected) = selected {
+            let inside = &self.text[start..end];
+            let to_byte = |units: usize| {
+                let mut seen = 0;
+                for (at, c) in inside.char_indices() {
+                    if seen >= units {
+                        return start + at;
+                    }
+                    seen += c.len_utf16();
+                }
+                end
+            };
+            self.anchor = to_byte(selected.start);
+            self.cursor = to_byte(selected.end);
+        }
+        changed
     }
 
     /// Ends the composition, keeping its text.
     pub fn unmark(&mut self) {
         self.marked = None;
+    }
+
+    /// The byte range a platform replacement applies to.
+    fn target_range(&self, range: Option<Range<usize>>) -> Range<usize> {
+        match range {
+            Some(range) => self.range_from_utf16(&range),
+            None => self.marked.clone().unwrap_or_else(|| self.selection()),
+        }
+    }
+
+    /// Replaces the bytes `range` with `text` stripped of line breaks, puts the caret after the
+    /// new text, and says whether the text changed.
+    fn replace_bytes(&mut self, range: Range<usize>, text: &str) -> bool {
+        let start = self.floor_boundary(range.start);
+        let end = self.floor_boundary(range.end).max(start);
+        let clean: String = text.chars().filter(|c| !matches!(c, '\n' | '\r')).collect();
+        let changed = self.text[start..end] != *clean;
+        if changed {
+            self.text.replace_range(start..end, &clean);
+        }
+        self.cursor = start + clean.len();
+        self.anchor = self.cursor;
+        self.marked = None;
+        changed
+    }
+
+    fn move_to(&mut self, to: usize, extend: bool) {
+        self.cursor = to;
+        if !extend {
+            self.anchor = to;
+        }
+    }
+
+    /// The largest character boundary not after `at`.
+    fn floor_boundary(&self, at: usize) -> usize {
+        let mut at = at.min(self.text.len());
+        while !self.text.is_char_boundary(at) {
+            at -= 1;
+        }
+        at
+    }
+
+    fn previous_boundary(&self, at: usize) -> usize {
+        self.text[..at]
+            .char_indices()
+            .next_back()
+            .map_or(0, |(i, _)| i)
+    }
+
+    fn next_boundary(&self, at: usize) -> usize {
+        self.text[at..]
+            .chars()
+            .next()
+            .map_or(at, |c| at + c.len_utf8())
     }
 }
 
