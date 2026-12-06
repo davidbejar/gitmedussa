@@ -60,7 +60,9 @@ fn show_diff(window: WindowHandle<MainView>, cx: &mut VisualTestContext) -> Enti
 }
 
 #[gpui::test]
-fn the_diff_takes_the_place_of_the_graph_in_the_centre_slot(cx: &mut TestAppContext) {
+fn the_diff_takes_the_place_of_the_graph_in_the_centre_slot_leaving_the_one_column_graph(
+    cx: &mut TestAppContext,
+) {
     let (window, cx) = open_window(cx);
     assert!(present(cx, "graph-view"));
     assert!(!present(cx, "diff-view"));
@@ -68,11 +70,19 @@ fn the_diff_takes_the_place_of_the_graph_in_the_centre_slot(cx: &mut TestAppCont
     show_diff(window, cx);
     assert!(present(cx, "diff-view"));
     assert!(!present(cx, "graph-view"));
+    let narrow = bounds(cx, "graph-narrow");
+    let diff = bounds(cx, "diff-view");
     assert_eq!(
-        bounds(cx, "diff-view"),
-        slot,
-        "the diff fills the centre slot"
+        diff.right(),
+        slot.right(),
+        "the diff reaches the slot's edge"
     );
+    assert_eq!(
+        diff.left(),
+        narrow.right(),
+        "the diff starts where the column ends"
+    );
+    assert_eq!(diff.size.height, slot.size.height);
     assert!(window.read_with(cx, |main, _| main.has_diff()).unwrap());
 }
 

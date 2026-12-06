@@ -32,6 +32,9 @@ pub(crate) struct OpenFile {
     pub(crate) generation: Generation,
     /// The diff view in the centre.
     pub(crate) view: Entity<DiffView>,
+    /// Another commit was selected while the diff was open: the view waits, loading, for that
+    /// commit's file list, to open the same path in it (see [`follow`]).
+    pub(crate) following: bool,
     /// What the view's controls ask: kept as long as the view is.
     _events: Subscription,
 }
@@ -85,10 +88,72 @@ pub(super) fn open_file(
         header,
         generation,
         view: view.clone(),
+        following: false,
         _events: events,
     });
     if new_view {
         main.set_diff(view, window, cx);
+    }
+}
+
+/// Another commit was selected while a diff is open (the one-column graph beside it): the diff
+/// stays, loading and empty, and waits for the new commit's file list ([`files_arrived`]). False
+/// when no diff is open (the caller closes it as before).
+pub(super) fn follow(main: &mut MainView, cx: &mut Context<MainView>) -> bool {
+    let Some(open) = main
+        .scope_mut()
+        .and_then(|scope| scope.details_mut())
+        .and_then(|details| details.file.as_mut())
+    else {
+        return false;
+    };
+    open.following = true;
+    empty_view(open, cx);
+    true
+}
+
+/// Makes `generation`, the worker's generation of the new commit's request, the one the open file
+/// belongs to: no file reply of the old commit carries it, so a late one is dropped. Does nothing
+/// when the diff is not following.
+pub(super) fn park(main: &mut MainView, generation: Generation) {
+    let open = main
+        .scope_mut()
+        .and_then(|scope| scope.details_mut())
+        .and_then(|details| details.file.as_mut())
+        .filter(|open| open.following);
+    if let Some(open) = open {
+        open.generation = generation;
+    }
+}
+
+/// The file list of the commit now shown has arrived. When the diff waits for it: the file of the
+/// same path is opened, or, with no such file or no list, the diff closes. It happens once for a
+/// commit: the line counts that follow the list do not come here.
+pub(super) fn files_arrived(main: &mut MainView, window: &mut Window, cx: &mut Context<MainView>) {
+    let target = {
+        let Some(details) = main.scope_mut().and_then(|scope| scope.details_mut()) else {
+            return;
+        };
+        let Some(open) = details.file.as_mut().filter(|open| open.following) else {
+            return;
+        };
+        open.following = false;
+        let found = match details.panel.read(cx).shown().map(|shown| &shown.files) {
+            Some(Files::Listed { listing, .. }) => {
+                let files = listing.files();
+                (0..files.len()).find(|&i| {
+                    files
+                        .get(i)
+                        .is_some_and(|file| file.path() == &*open.request.path)
+                })
+            }
+            _ => None,
+        };
+        found.map(|index| (details.panel.clone(), index))
+    };
+    match target {
+        Some((panel, index)) => panel.update(cx, |panel, cx| panel.select_file_at(index, cx)),
+        None => main.clear_diff(window, cx),
     }
 }
 

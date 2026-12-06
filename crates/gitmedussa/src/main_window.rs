@@ -1,7 +1,7 @@
 //! The main window.
 
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
-use crate::graph::{GraphView, RepositoryScope};
+use crate::graph::{GraphView, RepositoryScope, NARROW_W};
 use crate::shell::commit_details::CommitDetailsPanel;
 use crate::shell::panels::Edge;
 use crate::shell::{
@@ -221,6 +221,15 @@ impl MainView {
         self.rebuild_status();
     }
 
+    /// Draws the graph as the one-column graph while a diff is shown beside it, and as the full
+    /// graph otherwise. Call after every change of `diff`.
+    fn sync_narrow(&self, cx: &mut Context<Self>) {
+        let narrow = self.diff.is_some();
+        if let Some(graph) = &self.graph {
+            graph.update(cx, |graph, cx| graph.set_narrow(narrow, cx));
+        }
+    }
+
     fn rebuild_status(&mut self) {
         let loading = !self.load_finished && self.error.is_none();
         self.status =
@@ -338,6 +347,7 @@ impl MainView {
     pub fn open_repository(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.close_scope(cx);
         self.enter_repository(path.clone());
+        self.sync_narrow(cx);
         cx.emit(OpenRequested(path));
         cx.notify();
     }
@@ -435,6 +445,7 @@ impl MainView {
         self.hint_dismissed = false;
         self.centre = None;
         self.diff = None;
+        self.sync_narrow(cx);
         self.rebuild_status();
         cx.notify();
     }
@@ -470,6 +481,7 @@ impl MainView {
             });
         window.focus(&view.focus_handle(cx), cx);
         self.diff = Some((view, subscription));
+        self.sync_narrow(cx);
         cx.notify();
     }
 
@@ -481,6 +493,7 @@ impl MainView {
         if let Some(scope) = &mut self.scope {
             scope.diff_closed(cx);
         }
+        self.sync_narrow(cx);
         match &self.graph {
             Some(graph) => window.focus(&graph.focus_handle(cx), cx),
             None => window.focus(&self.focus, cx),
@@ -604,7 +617,22 @@ impl Render for MainView {
             welcome::welcome(cx.listener(|this, _, _window, cx| this.choose_folder(cx)))
                 .into_any_element()
         } else if let Some((diff, _)) = &self.diff {
-            diff.clone().into_any_element()
+            match &self.centre {
+                // The one-column graph beside the diff: a fixed strip, the diff takes the rest.
+                Some(graph) => div()
+                    .flex()
+                    .size_full()
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(NARROW_W))
+                            .h_full()
+                            .child(graph.clone()),
+                    )
+                    .child(div().flex_1().min_w_0().h_full().child(diff.clone()))
+                    .into_any_element(),
+                None => diff.clone().into_any_element(),
+            }
         } else if let Some(view) = &self.centre {
             view.clone().into_any_element()
         } else {

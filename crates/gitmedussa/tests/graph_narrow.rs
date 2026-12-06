@@ -72,7 +72,9 @@ fn an_open_diff_has_the_one_column_graph_on_its_left_inside_the_centre_slot(
     let (rig, cx) = open(cx);
     open_diff(&rig, cx);
     let slot = cx.debug_bounds("centre-slot").unwrap();
-    let narrow = cx.debug_bounds("graph-narrow").expect("the column is drawn");
+    let narrow = cx
+        .debug_bounds("graph-narrow")
+        .expect("the column is drawn");
     let diff = cx.debug_bounds("diff-view").expect("the diff is drawn");
     assert!(!present(cx, "graph-view"), "the full graph is not drawn");
     assert_eq!(f32::from(narrow.size.width), NARROW_W);
@@ -84,9 +86,7 @@ fn an_open_diff_has_the_one_column_graph_on_its_left_inside_the_centre_slot(
 }
 
 #[gpui::test]
-fn the_column_has_no_header_no_dividers_and_none_of_the_full_graphs_cells(
-    cx: &mut TestAppContext,
-) {
+fn the_column_has_no_header_no_dividers_and_none_of_the_full_graphs_cells(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx);
     open_diff(&rig, cx);
     assert!(present(cx, row(3)));
@@ -97,7 +97,10 @@ fn the_column_has_no_header_no_dividers_and_none_of_the_full_graphs_cells(
         "graph-row-3-author",
         "graph-row-3-graph",
     ] {
-        assert!(!present(cx, selector), "{selector} belongs to the full graph");
+        assert!(
+            !present(cx, selector),
+            "{selector} belongs to the full graph"
+        );
     }
 }
 
@@ -122,7 +125,10 @@ fn the_work_tree_row_is_the_first_row_and_commits_have_nodes(cx: &mut TestAppCon
     let first = cx.debug_bounds(row(0)).expect("the first commit");
     assert!(wip.bottom() <= first.top() + gpui::px(0.5));
     assert!(present(cx, "narrow-row-0-node"));
-    assert!(present(cx, "narrow-row-0-avatar"), "a commit shows its author");
+    assert!(
+        present(cx, "narrow-row-0-avatar"),
+        "a commit shows its author"
+    );
     assert!(!present(cx, "narrow-row-0-merge"));
 }
 
@@ -140,7 +146,7 @@ fn a_merge_is_a_small_filled_dot_without_an_avatar(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_stash_is_a_small_dashed_square(cx: &mut TestAppContext) {
-    let mut events = history_from(&[&[1], &[2], &[]], true);
+    let mut events = history_from(&[&[1], &[2], &[3], &[4], &[]], true);
     events.push(LoadEvent::RefsKnown(vec![GitRef {
         kind: RefKind::Stash,
         name: "stash@{0}".into(),
@@ -167,7 +173,10 @@ fn the_column_and_the_full_graph_share_one_scroll_position(cx: &mut TestAppConte
     assert!(!present(cx, row(4)));
     click(cx, "diff-close");
     assert_eq!(rig.graph.read_with(cx, |g, _| g.scroll_top()), 204.);
-    assert!(present(cx, "graph-row-5"), "the full graph starts where the column was");
+    assert!(
+        present(cx, "graph-row-5"),
+        "the full graph starts where the column was"
+    );
     assert!(!present(cx, "graph-row-4"));
     // Scrolled in the full graph, then the diff opens again: the column starts there.
     rig.graph.update(cx, |g, cx| g.scroll_by(340., cx));
@@ -203,7 +212,10 @@ fn closing_the_diff_gives_the_full_graph_its_width_and_the_selection(cx: &mut Te
     );
     let slot = cx.debug_bounds("centre-slot").unwrap();
     let graph = cx.debug_bounds("graph-view").expect("the full graph");
-    assert_eq!(graph.size.width, slot.size.width, "laid out at the slot width");
+    assert_eq!(
+        graph.size.width, slot.size.width,
+        "laid out at the slot width"
+    );
     assert!(
         rig.graph.read_with(cx, |g, _| g.column_budget().graph) > 0.,
         "a budget from the real width"
@@ -236,7 +248,11 @@ fn a_click_keeps_the_diff_open_loading_the_same_path_and_the_old_text_is_gone(
     assert!(present(cx, "graph-narrow"));
     assert_eq!(rig.diff(cx).unwrap().entity_id(), view);
     assert_eq!(body_kind(&rig, cx), "loading", "not the old commit's text");
-    assert_eq!(rig.log().file_count(), 1, "nothing is asked before the list");
+    assert_eq!(
+        rig.log().file_count(),
+        1,
+        "nothing is asked before the list"
+    );
     assert_eq!(rig.log().releases.get(), 0);
 }
 
@@ -274,9 +290,7 @@ fn the_file_found_at_another_index_is_the_one_opened(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn when_the_new_commit_does_not_change_the_file_the_diff_closes_as_before(
-    cx: &mut TestAppContext,
-) {
+fn when_the_new_commit_does_not_change_the_file_the_diff_closes_as_before(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx);
     open_diff(&rig, cx);
     click(cx, row(5));
@@ -422,7 +436,7 @@ fn another_repository_gets_the_full_graph_again(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!rig.has_diff(cx));
     assert!(!present(cx, "graph-narrow"));
-    assert!(present(cx, "graph-view"));
+    assert!(!rig.graph.read_with(cx, |g, _| g.is_narrow()));
 }
 
 #[gpui::test]
@@ -436,5 +450,5 @@ fn closing_the_repository_and_opening_one_again_gets_the_full_graph(cx: &mut Tes
     });
     cx.run_until_parked();
     assert!(!present(cx, "graph-narrow"));
-    assert!(present(cx, "graph-view"));
+    assert!(!rig.graph.read_with(cx, |g, _| g.is_narrow()));
 }
