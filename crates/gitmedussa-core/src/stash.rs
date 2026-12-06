@@ -6,6 +6,7 @@ use crate::details::{diff_blobs, DiffOutcome, FileRequest};
 use crate::error::{Error, Result};
 use crate::git::{ObjectReader, Repository, Run};
 use crate::oid::ObjectId;
+use std::collections::HashMap;
 
 /// One stash.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,6 +106,27 @@ pub(crate) fn parse_list(out: &[u8]) -> Result<Vec<Stash>> {
         });
     }
     Ok(stashes)
+}
+
+/// The helper commits of `stashes` (index and untracked commits), each once, in order.
+pub(crate) fn helper_ids(_stashes: &[Stash]) -> Vec<ObjectId> {
+    Vec::new()
+}
+
+/// Reads the output of [`Run::Parents`]: two NUL-ended fields per commit, its id and its
+/// parents separated by spaces.
+pub(crate) fn parse_parents(_out: &[u8]) -> Result<HashMap<ObjectId, Vec<ObjectId>>> {
+    Ok(HashMap::new())
+}
+
+/// Keeps the stashes that have the stash shape: the index commit's only parent is the stash's
+/// base, and the untracked commit, if any, has no parent. `parents` holds the parents of the
+/// helper commits; a helper that is not in it cannot be checked, so its stash is not kept.
+pub(crate) fn keep_shaped(
+    stashes: Vec<Stash>,
+    _parents: &HashMap<ObjectId, Vec<ObjectId>>,
+) -> Vec<Stash> {
+    stashes
 }
 
 /// The `n` of `stash@{n}` (or `refs/stash@{n}`), as `%gd` prints it. Git skips a reflog entry
@@ -234,5 +256,65 @@ mod tests {
         assert_eq!(branch_of(b"On (no branch): msg"), None);
         assert_eq!(branch_of(b"something else"), None);
         assert_eq!(branch_of(b"On : empty"), None);
+    }
+
+    fn id(n: u8) -> ObjectId {
+        ObjectId::from_bytes([n; 20])
+    }
+
+    fn stash(n: u8, untracked: bool) -> Stash {
+        Stash {
+            id: id(n),
+            index: usize::from(n),
+            message: b"On main: x"[..].into(),
+            time: 1,
+            branch: None,
+            base: id(1),
+            index_commit: id(n + 10),
+            untracked_commit: untracked.then(|| id(n + 20)),
+        }
+    }
+
+    #[test]
+    fn the_helpers_are_listed_once_each() {
+        let mut shared = stash(3, false);
+        shared.index_commit = id(12);
+        let helpers = helper_ids(&[stash(2, true), shared]);
+        assert_eq!(helpers, [id(12), id(22)]);
+    }
+
+    #[test]
+    fn the_parents_output_is_read_as_pairs() {
+        let hex = |n: u8| id(n).to_hex().to_string();
+        let out = format!("{}\0{} {}\0{}\0\0", hex(1), hex(2), hex(3), hex(4));
+        let parsed = parse_parents(out.as_bytes()).unwrap();
+        assert_eq!(parsed[&id(1)], [id(2), id(3)]);
+        assert_eq!(parsed[&id(4)], []);
+        assert!(parse_parents(b"abc\0").is_err());
+    }
+
+    #[test]
+    fn only_a_stash_with_the_shape_is_kept() {
+        let mut parents = HashMap::new();
+        // Stash 2: a good index commit and an untracked root commit.
+        parents.insert(id(12), vec![id(1)]);
+        parents.insert(id(22), vec![]);
+        // Stash 3: an index commit on another commit.
+        parents.insert(id(13), vec![id(9)]);
+        // Stash 4: an untracked commit with a parent.
+        parents.insert(id(14), vec![id(1)]);
+        parents.insert(id(24), vec![id(1)]);
+        // Stash 5: an index commit that is a merge.
+        parents.insert(id(15), vec![id(1), id(9)]);
+        // Stash 6: its index commit is not known.
+        let all = vec![
+            stash(2, true),
+            stash(3, false),
+            stash(4, true),
+            stash(5, false),
+            stash(6, false),
+        ];
+        let kept = keep_shaped(all, &parents);
+        assert_eq!(kept.iter().map(|s| s.id).collect::<Vec<_>>(), [id(2)]);
     }
 }

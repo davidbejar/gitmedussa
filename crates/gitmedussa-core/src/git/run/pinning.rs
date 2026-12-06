@@ -88,6 +88,7 @@ struct Values<'a> {
     commit: ObjectId,
     attributes: &'a [Attribute],
     paths: &'a [&'a [u8]],
+    ids: &'a [ObjectId],
 }
 
 /// The sample after `row` in the chain of one sample of every kind of run, starting from
@@ -97,7 +98,8 @@ fn next_sample<'a>(row: &Row<'a>, v: &Values<'a>) -> Option<Row<'a>> {
     let repo = v.repo;
     let next = match row {
         Row::In(_, run) => match run {
-            Run::History { .. } => Run::Refs,
+            Run::History { .. } => Run::Parents { ids: v.ids },
+            Run::Parents { .. } => Run::Refs,
             Run::Refs => Run::Head,
             Run::Head => Run::Remotes,
             Run::Remotes => Run::TrackingAll,
@@ -163,6 +165,7 @@ fn kind(run: &Row) -> &'static str {
     match run {
         Row::In(_, run) => match run {
             Run::History { .. } => "History",
+            Run::Parents { .. } => "Parents",
             Run::Refs => "Refs",
             Run::Head => "Head",
             Run::Remotes => "Remotes",
@@ -396,6 +399,26 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
                 &["GIT_IMPLICIT_WORK_TREE=0", "GIT_FLUSH=0"],
                 bare_cwd,
                 Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(&repo, Run::Parents { ids: &two_starts }),
+            expect(
+                IN_WORK_TREE,
+                &[
+                    "log",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "--submodule=short",
+                    "--no-walk=unsorted",
+                    "--stdin",
+                    "-z",
+                    "--format=%H%x00%P",
+                    "--",
+                ],
+                &[],
+                cwd,
+                Stdin::Ids,
             ),
         ),
         (
@@ -682,6 +705,7 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
         commit,
         attributes: &all_attributes,
         paths: &paths,
+        ids: &two_starts,
     };
     let mut samples = vec![first_sample(&values)];
     while let Some(next) = next_sample(samples.last().unwrap(), &values) {
@@ -751,6 +775,11 @@ fn the_starts_are_written_to_stdin_as_hex_lines_and_nothing_else() {
         starts: &starts,
     };
     assert_eq!(run.input(), format!("{COMMIT}\n{PARENT}\n").into_bytes());
+    let parents = Run::Parents { ids: &starts };
+    assert_eq!(
+        parents.input(),
+        format!("{COMMIT}\n{PARENT}\n").into_bytes()
+    );
     let none = Run::History {
         with_head: true,
         starts: &[],

@@ -99,6 +99,9 @@ pub(crate) enum Run<'a> {
         with_head: bool,
         starts: &'a [ObjectId],
     },
+    /// The parents of each of `ids` (commits), without walking: the stash helper commits whose
+    /// shape is checked. The ids go to stdin.
+    Parents { ids: &'a [ObjectId] },
     /// The branches, remote-tracking branches and tags with what they point at.
     Refs,
     /// The commit `HEAD` names.
@@ -357,6 +360,7 @@ impl Run<'_> {
                 };
                 cmd.arg(commit.to_hex().as_str()).arg("--")
             }
+            Run::Parents { .. } => in_repository(repo).arg("log"),
             Run::Stashes => in_repository(repo).arg("log").args(DIFF_SAFE).args(STASHES),
             Run::Status { config } => reading_work_tree(repo, config)?
                 .args(["status", "--ignore-submodules=dirty"])

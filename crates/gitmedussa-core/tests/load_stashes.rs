@@ -69,15 +69,43 @@ fn the_stashes_are_announced_before_the_first_batch() {
 }
 
 #[test]
-fn the_helper_commits_are_never_rows_even_with_untracked_files_and_a_ref_on_them() {
-    let dir = TempDir::new("load-stash-helpers");
+fn the_helper_commits_are_never_rows_with_untracked_files_or_a_kept_index() {
+    for (label, args) in [
+        ("untracked", vec!["stash", "push", "-q", "-u"]),
+        ("keep-index", vec!["stash", "push", "-q", "--keep-index"]),
+    ] {
+        let dir = TempDir::new(&format!("load-stash-helpers-{label}"));
+        let root = base_repo(&dir);
+        std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+        std::fs::write(root.join("loose.txt"), "loose\n").unwrap();
+        git(&root, ["add", "a.txt"]);
+        git(&root, args);
+        let index_commit = rev(&root, "stash@{0}^2");
+        let l = load(&root, LoadOptions::default());
+        assert_eq!(l.total(), Some(3), "{label}: {:?}", l.shape());
+        assert!(!l.row_ids().contains(&index_commit), "{label}");
+        let stash = l.stashes().unwrap()[0].clone();
+        assert_eq!(stash.index_commit, index_commit, "{label}");
+        if label == "untracked" {
+            let untracked = rev(&root, "stash@{0}^3");
+            assert_eq!(stash.untracked_commit, Some(untracked));
+            assert!(!l.row_ids().contains(&untracked));
+        }
+    }
+}
+
+/// A commit that a branch or a tag names is a real commit whatever else it is: it is a row, and
+/// the stash row stays above the commit it was made on.
+#[test]
+fn a_helper_commit_that_a_ref_points_at_is_a_row() {
+    let dir = TempDir::new("load-stash-helper-ref");
     let root = base_repo(&dir);
     std::fs::write(root.join("a.txt"), "changed\n").unwrap();
     std::fs::write(root.join("loose.txt"), "loose\n").unwrap();
     git(&root, ["stash", "push", "-q", "-u"]);
     let index_commit = rev(&root, "stash@{0}^2");
     let untracked_commit = rev(&root, "stash@{0}^3");
-    // A branch on one helper and a tag on the other: Git then walks them as branch tips.
+    let stash = rev(&root, "stash@{0}");
     git(
         &root,
         ["branch", "on-index", &index_commit.to_hex().to_string()],
@@ -86,18 +114,164 @@ fn the_helper_commits_are_never_rows_even_with_untracked_files_and_a_ref_on_them
         &root,
         [
             "tag",
+            "-a",
+            "-m",
+            "on the untracked commit",
             "on-untracked",
             &untracked_commit.to_hex().to_string(),
         ],
     );
+    let l = load(&root, LoadOptions::default());
+    assert_eq!(l.total(), Some(5), "{:?}", l.shape());
+    let ids = l.row_ids();
+    assert!(ids.contains(&index_commit));
+    assert!(ids.contains(&untracked_commit));
+    let stash_row = row_of(&l, stash).unwrap();
+    assert_eq!(
+        l.store.commit(stash_row).unwrap().parents,
+        [rev(&root, "HEAD")]
+    );
+}
 
+/// A commit that has a child among the rows is a real commit: here a branch points at a commit
+/// made on top of the stash's index commit, so the index commit is that commit's parent.
+#[test]
+fn a_helper_commit_with_a_child_among_the_rows_is_a_row() {
+    let dir = TempDir::new("load-stash-helper-child");
+    let root = base_repo(&dir);
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    git(&root, ["stash", "push", "-q"]);
+    let index_commit = rev(&root, "stash@{0}^2");
+    let tree = git(&root, ["rev-parse", "HEAD^{tree}"]);
+    let child = git(
+        &root,
+        [
+            "commit-tree",
+            &tree,
+            "-p",
+            &index_commit.to_hex().to_string(),
+            "-m",
+            "on top of the index commit",
+        ],
+    );
+    git(&root, ["branch", "kid", &child]);
+    let l = load(&root, LoadOptions::default());
+    assert_eq!(l.total(), Some(5), "{:?}", l.shape());
+    assert!(l.row_ids().contains(&index_commit));
+}
+
+/// A branch on the stash commit itself: one row, a stash row (its helper is still not a row), and
+/// the branch is among the refs.
+#[test]
+fn a_branch_on_the_stash_commit_is_still_one_stash_row() {
+    let dir = TempDir::new("load-stash-branch-on-stash");
+    let root = base_repo(&dir);
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    git(&root, ["stash", "push", "-q"]);
+    let stash = rev(&root, "stash@{0}");
+    let index_commit = rev(&root, "stash@{0}^2");
+    git(&root, ["branch", "on-stash", &stash.to_hex().to_string()]);
     let l = load(&root, LoadOptions::default());
     assert_eq!(l.total(), Some(3), "{:?}", l.shape());
-    let ids = l.row_ids();
-    assert!(!ids.contains(&index_commit));
-    assert!(!ids.contains(&untracked_commit));
-    let stash = l.stashes().unwrap()[0].clone();
-    assert_eq!(stash.untracked_commit, Some(untracked_commit));
+    assert!(!l.row_ids().contains(&index_commit));
+    let row = row_of(&l, stash).unwrap();
+    assert_eq!(l.store.commit(row).unwrap().parents.len(), 1);
+    let refs = l.refs();
+    assert!(refs
+        .iter()
+        .flat_map(|r| r.iter())
+        .any(|r| r.name.contains("on-stash") && r.target == stash));
+    assert_eq!(l.stashes().map(Vec::len), Some(1));
+}
+
+#[test]
+fn a_stash_made_on_a_root_commit_is_a_row_above_it() {
+    let dir = TempDir::new("load-stash-root");
+    let root = one_commit_repo(&dir);
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    git(&root, ["stash", "push", "-q"]);
+    let stash = rev(&root, "stash@{0}");
+    let base = rev(&root, "HEAD");
+    let l = load(&root, LoadOptions::default());
+    assert_eq!(l.total(), Some(2), "{:?}", l.shape());
+    let row = row_of(&l, stash).unwrap();
+    assert_eq!(l.store.commit(row).unwrap().parents, [base]);
+}
+
+/// A reflog entry that is an ordinary merge of `side` into `main` is no stash: nothing is
+/// announced, every commit is a row, and the merge keeps both parents.
+#[test]
+fn an_ordinary_merge_in_the_stash_reflog_hides_nothing() {
+    let dir = TempDir::new("load-stash-hide");
+    let root = dir.path().join("repo");
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, ["init", "-q", "-b", "main"]);
+    std::fs::write(root.join("a.txt"), "a\n").unwrap();
+    git(&root, ["add", "."]);
+    git(&root, ["commit", "-q", "-m", "base"]);
+    git(&root, ["checkout", "-q", "-b", "side"]);
+    std::fs::write(root.join("s.txt"), "s\n").unwrap();
+    git(&root, ["add", "."]);
+    git(&root, ["commit", "-q", "-m", "side commit"]);
+    git(&root, ["checkout", "-q", "main"]);
+    std::fs::write(root.join("m.txt"), "m\n").unwrap();
+    git(&root, ["add", "."]);
+    git(&root, ["commit", "-q", "-m", "main commit"]);
+    git(&root, ["merge", "-q", "--no-edit", "side"]);
+    let merge = rev(&root, "HEAD");
+    let side = rev(&root, "side");
+    git(
+        &root,
+        ["update-ref", "refs/stash", &merge.to_hex().to_string()],
+    );
+    std::fs::create_dir_all(root.join(".git/logs/refs")).unwrap();
+    std::fs::write(
+        root.join(".git/logs/refs/stash"),
+        format!(
+            "{} {} x <x@example.com> 1 +0000\tWIP on main: fake\n",
+            "0".repeat(40),
+            merge.to_hex()
+        ),
+    )
+    .unwrap();
+
+    let l = load(&root, LoadOptions::default());
+    assert_eq!(l.total(), Some(4), "{:?}", l.shape());
+    assert!(l.stashes().is_none());
+    assert!(l.row_ids().contains(&side));
+    let row = row_of(&l, merge).unwrap();
+    assert_eq!(l.store.commit(row).unwrap().parents.len(), 2);
+}
+
+/// A git whose history run with stash starts fails (a program that refuses `--stdin` with
+/// `--branches`) costs the stash rows, never the history.
+#[cfg(unix)]
+#[test]
+fn a_history_run_with_starts_that_fails_is_run_again_without_them() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("load-stash-retry");
+    let root = base_repo(&dir);
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    git(&root, ["stash", "push", "-q"]);
+    let wrapper = dir.path().join("git-wrapper");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\ncase \" $* \" in\n  *\" --branches \"*)\n    case \" $* \" in\n      *\" --stdin \"*) echo refused >&2; exit 3;;\n    esac;;\nesac\nexec \"{}\" \"$@\"\n",
+            system_git().display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let l = load(
+        &root,
+        LoadOptions {
+            git: Some(wrapper),
+            ..LoadOptions::default()
+        },
+    );
+    assert!(l.failure().is_none(), "{:?}", l.failure());
+    assert_eq!(l.total(), Some(2), "{:?}", l.shape());
 }
 
 #[test]
