@@ -19,9 +19,13 @@
 //! [`TrackingPolicy`] chooses between them, or tries `All` for a time budget and falls back.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use crate::error::{Error, Result};
+use crate::git::{GitCancel, GitCommand, Repository};
 
 const COMMAND: &str = "git for-each-ref";
 const HEADS: &str = "refs/heads/";
@@ -268,6 +272,294 @@ pub(crate) fn state_without_counts(
     }
 }
 
+/// Stops a tracking step from any thread. Cheap to clone.
+#[derive(Clone, Debug, Default)]
+pub struct TrackingStop {
+    inner: Arc<StopInner>,
+}
+
+#[derive(Debug, Default)]
+struct StopInner {
+    stopped: AtomicBool,
+    current: Mutex<Option<GitCancel>>,
+}
+
+impl TrackingStop {
+    /// A stop that has not been used.
+    pub fn new() -> TrackingStop {
+        TrackingStop::default()
+    }
+
+    /// Stops the step: the run in progress is killed and no result is produced.
+    pub fn stop(&self) {
+        self.inner.stopped.store(true, Ordering::SeqCst);
+        if let Some(cancel) = self.current().as_ref() {
+            cancel.cancel();
+        }
+    }
+
+    /// True after [`TrackingStop::stop`].
+    pub fn is_stopped(&self) -> bool {
+        self.inner.stopped.load(Ordering::SeqCst)
+    }
+
+    fn current(&self) -> std::sync::MutexGuard<'_, Option<GitCancel>> {
+        self.inner
+            .current
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Makes `cancel` the run that [`TrackingStop::stop`] kills. A stop that came first kills it
+    /// at once.
+    fn register(&self, cancel: GitCancel) {
+        let mut current = self.current();
+        if self.is_stopped() {
+            cancel.cancel();
+        }
+        *current = Some(cancel);
+    }
+
+    fn unregister(&self) {
+        *self.current() = None;
+    }
+}
+
+/// How one `git` run ended.
+enum Ran {
+    Output(Vec<u8>),
+    Stopped,
+    OverBudget,
+}
+
+/// Runs `cmd` to the end. With a `budget`, a run that is still going when it is over is killed
+/// and reported as [`Ran::OverBudget`].
+fn run(cmd: GitCommand, stop: &TrackingStop, budget: Option<Duration>) -> Result<Ran> {
+    if stop.is_stopped() {
+        return Ok(Ran::Stopped);
+    }
+    let mut stream = cmd.stream()?;
+    let cancel = stream.canceller();
+    stop.register(cancel.clone());
+    let started = Instant::now();
+    let (done, waiting) = mpsc::channel::<()>();
+    let over = AtomicBool::new(false);
+    let mut output = Vec::new();
+    let read = std::thread::scope(|scope| {
+        if let Some(budget) = budget {
+            let (over, cancel) = (&over, cancel.clone());
+            scope.spawn(move || {
+                if waiting.recv_timeout(budget) == Err(mpsc::RecvTimeoutError::Timeout) {
+                    over.store(true, Ordering::SeqCst);
+                    cancel.cancel();
+                }
+            });
+        }
+        let read = std::io::Read::read_to_end(&mut stream, &mut output);
+        drop(done);
+        read
+    });
+    stop.unregister();
+    let label = stream.label().to_string();
+    let finished = stream.finish();
+    if stop.is_stopped() {
+        return Ok(Ran::Stopped);
+    }
+    if over.load(Ordering::SeqCst) || budget.is_some_and(|b| started.elapsed() >= b) {
+        return Ok(Ran::OverBudget);
+    }
+    read.map_err(|e| Error::git_io(label, &e))?;
+    finished?;
+    Ok(Ran::Output(output))
+}
+
+const COUNTING_FORMAT: &str = "--format=%(refname)%00%(upstream)%00%(upstream:track)";
+const UPSTREAM_FORMAT: &str = "--format=%(refname)%00%(upstream)";
+
+/// Computes the tracking of `repo`'s local branches, blocking until it is done.
+///
+/// `checked_out` is the name of the checked-out local branch (`None` for a detached HEAD). The
+/// result is `Ok(None)` when `stop` was used. Run it on a background thread, or use
+/// [`start_tracking`]. Every run goes through [`Repository::command`].
+pub fn compute_tracking(
+    repo: &Repository,
+    checked_out: Option<&str>,
+    policy: TrackingPolicy,
+    stop: &TrackingStop,
+) -> Result<Option<Tracking>> {
+    let started = Instant::now();
+    let states = match policy {
+        TrackingPolicy::All => match count_all(repo, stop, None)? {
+            Counted::Done(states) => Some((TrackingMode::All, states)),
+            Counted::Stopped | Counted::OverBudget => None,
+        },
+        TrackingPolicy::CheckedOutOnly => count_checked_out(repo, checked_out, stop)?
+            .map(|states| (TrackingMode::CheckedOutOnly, states)),
+        TrackingPolicy::Auto { budget } => match count_all(repo, stop, Some(budget))? {
+            Counted::Done(states) => Some((TrackingMode::All, states)),
+            Counted::Stopped => None,
+            Counted::OverBudget => count_checked_out(repo, checked_out, stop)?
+                .map(|states| (TrackingMode::CheckedOutOnly, states)),
+        },
+    };
+    Ok(states.map(|(mode, states)| Tracking {
+        mode,
+        elapsed: started.elapsed(),
+        states,
+    }))
+}
+
+enum Counted {
+    Done(HashMap<String, UpstreamState>),
+    Stopped,
+    OverBudget,
+}
+
+/// The full count: one run, `%(upstream:track)` for every local branch.
+fn count_all(repo: &Repository, stop: &TrackingStop, budget: Option<Duration>) -> Result<Counted> {
+    let cmd = repo
+        .command()
+        .args(["for-each-ref", COUNTING_FORMAT, "refs/heads"]);
+    let output = match run(cmd, stop, budget)? {
+        Ran::Output(output) => output,
+        Ran::Stopped => return Ok(Counted::Stopped),
+        Ran::OverBudget => return Ok(Counted::OverBudget),
+    };
+    let mut states = HashMap::new();
+    for line in parse_tracked(&output)? {
+        if let Some(state) = state_of(&line) {
+            states.insert(line.branch, state);
+        }
+    }
+    Ok(Counted::Done(states))
+}
+
+/// The state a counting line stands for; `None` when the branch has no upstream.
+fn state_of(line: &TrackedLine) -> Option<UpstreamState> {
+    if line.upstream.is_empty() {
+        return None;
+    }
+    Some(match line.track {
+        Track::Gone => UpstreamState::Gone,
+        Track::InSync => UpstreamState::Counts(AheadBehind {
+            ahead: 0,
+            behind: 0,
+        }),
+        Track::Counts(counts) => UpstreamState::Counts(counts),
+    })
+}
+
+/// The cheap path: which branches have an upstream and which upstreams are gone, from a listing
+/// that does no counting; then the counts of the checked-out branch alone.
+fn count_checked_out(
+    repo: &Repository,
+    checked_out: Option<&str>,
+    stop: &TrackingStop,
+) -> Result<Option<HashMap<String, UpstreamState>>> {
+    let cmd = repo.command().args([
+        "for-each-ref",
+        UPSTREAM_FORMAT,
+        "refs/heads",
+        "refs/remotes",
+    ]);
+    let Ran::Output(output) = run(cmd, stop, None)? else {
+        return Ok(None);
+    };
+    let listing = parse_upstreams(&output)?;
+    let mut states: HashMap<String, UpstreamState> = listing
+        .branches
+        .into_iter()
+        .map(|(branch, upstream)| {
+            let state = state_without_counts(&upstream, &listing.existing);
+            (branch, state)
+        })
+        .collect();
+    let Some(name) = checked_out else {
+        return Ok(Some(states));
+    };
+    if states.get(name) != Some(&UpstreamState::NotCounted) {
+        return Ok(Some(states));
+    }
+    let full = format!("{HEADS}{name}");
+    let cmd = repo
+        .command()
+        .args(["for-each-ref", COUNTING_FORMAT])
+        .arg(&full);
+    let Ran::Output(output) = run(cmd, stop, None)? else {
+        return Ok(None);
+    };
+    for line in parse_tracked(&output)? {
+        if line.branch == name {
+            if let Some(state) = state_of(&line) {
+                states.insert(line.branch, state);
+            }
+        }
+    }
+    Ok(Some(states))
+}
+
+/// A tracking step running on its own thread. Dropping the handle stops it.
+#[derive(Debug)]
+pub struct TrackingHandle {
+    stop: TrackingStop,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl TrackingHandle {
+    /// Stops the step; the sink is not called.
+    pub fn cancel(&self) {
+        self.stop.stop();
+    }
+
+    /// True when the thread has ended.
+    pub fn is_finished(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
+    /// Waits for the thread to end.
+    pub fn join(mut self) {
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for TrackingHandle {
+    fn drop(&mut self) {
+        self.stop.stop();
+    }
+}
+
+/// Starts [`compute_tracking`] on a new thread and returns at once. `sink` is called once with
+/// the result, on that thread, unless the step was stopped. A failure is the sink's `Err`; it
+/// affects nothing else (the commit load and the ref listing are other runs).
+pub fn start_tracking<F>(
+    repo: Repository,
+    checked_out: Option<String>,
+    policy: TrackingPolicy,
+    sink: F,
+) -> std::io::Result<TrackingHandle>
+where
+    F: FnOnce(Result<Tracking>) + Send + 'static,
+{
+    let stop = TrackingStop::new();
+    let thread_stop = stop.clone();
+    let thread = std::thread::Builder::new()
+        .name("gitmedussa-tracking".into())
+        .spawn(move || {
+            match compute_tracking(&repo, checked_out.as_deref(), policy, &thread_stop) {
+                Ok(Some(tracking)) => sink(Ok(tracking)),
+                Ok(None) => {}
+                Err(_) if thread_stop.is_stopped() => {}
+                Err(e) => sink(Err(e)),
+            }
+        })?;
+    Ok(TrackingHandle {
+        stop,
+        thread: Some(thread),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -399,77 +691,4 @@ mod tests {
         assert_eq!(t.state("main"), Some(UpstreamState::Gone));
         assert_eq!(t.len(), 1);
     }
-}
-
-/// Stops a tracking step from any thread. Cheap to clone.
-#[derive(Clone, Debug, Default)]
-pub struct TrackingStop;
-
-impl TrackingStop {
-    /// A stop that has not been used.
-    pub fn new() -> TrackingStop {
-        TrackingStop
-    }
-
-    /// Stops the step: the run in progress is killed and no result is produced.
-    pub fn stop(&self) {}
-
-    /// True after [`TrackingStop::stop`].
-    pub fn is_stopped(&self) -> bool {
-        false
-    }
-}
-
-/// Computes the tracking of `repo`'s local branches, blocking until it is done.
-///
-/// `checked_out` is the name of the checked-out local branch (`None` for a detached HEAD). The
-/// result is `Ok(None)` when `stop` was used. Run it on a background thread, or use
-/// [`start_tracking`].
-pub fn compute_tracking(
-    repo: &crate::git::Repository,
-    checked_out: Option<&str>,
-    policy: TrackingPolicy,
-    stop: &TrackingStop,
-) -> Result<Option<Tracking>> {
-    let _ = (repo, checked_out, policy, stop);
-    Ok(Some(Tracking::empty()))
-}
-
-/// A tracking step running on its own thread. Dropping the handle stops it.
-#[derive(Debug)]
-pub struct TrackingHandle {
-    stop: TrackingStop,
-}
-
-impl TrackingHandle {
-    /// Stops the step; the sink is not called.
-    pub fn cancel(&self) {
-        self.stop.stop();
-    }
-
-    /// True when the thread has ended.
-    pub fn is_finished(&self) -> bool {
-        true
-    }
-
-    /// Waits for the thread to end.
-    pub fn join(self) {}
-}
-
-/// Starts [`compute_tracking`] on a new thread and returns at once. `sink` is called once with
-/// the result, on that thread, unless the step was stopped. A failure is the sink's `Err`; it
-/// affects nothing else (the commit load and the ref listing are other runs).
-pub fn start_tracking<F>(
-    repo: crate::git::Repository,
-    checked_out: Option<String>,
-    policy: TrackingPolicy,
-    sink: F,
-) -> std::io::Result<TrackingHandle>
-where
-    F: FnOnce(Result<Tracking>) + Send + 'static,
-{
-    let _ = (repo, checked_out, policy, sink);
-    Ok(TrackingHandle {
-        stop: TrackingStop::new(),
-    })
 }
