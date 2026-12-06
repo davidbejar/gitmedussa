@@ -338,8 +338,12 @@ and no feature flag. The engine guarantees, for every run:
   at risk of breaking Git for Windows, which CI covers and this Mac cannot.
 
 A table test pins the exact command line, environment, starting folder and stdin of every run. A
-new run does not compile until the test's chain of samples names it, and its sample then needs a
-pinned row of its own kind with the command line it builds. Another test runs each run against a
+new run does not compile until the test's chain of samples and its list of kinds have an arm for
+it; an arm that ends the chain early would hide it, so the test also counts the variants declared
+in `run.rs` and fails unless the chain reaches every one. Its sample then needs a pinned row of
+its own kind with the command line it builds. A second test scans the product sources for
+`Command::new`, `process::Command` and `process::{..Command..}` and compares the files that name
+them with an exact list. Another test runs each run against a
 repository armed with trap programs (textconv, external diff, merge driver, signature programs,
 pager, clean, smudge and process filters, fsmonitor, an ssh command and an upload-pack) and hostile
 data (a branch `--output=x`, a tag `-t`, a remote `--upload-pack=x`, a branch `evil` beside a
