@@ -522,15 +522,22 @@ fn undoes_safe_diff_options(arg: &str) -> bool {
 }
 
 /// An option, as written by a caller, that would let a working-tree run look inside submodules
-/// again: `--ignore-submodules[=...]` or `--recurse-submodules[=...]`, or an abbreviation Git
-/// would accept (`--ignore-` is already unique among `status` options: `--ignored` has no dash).
+/// again: `--ignore-submodules[=...]`, its negation `--no-ignore-submodules` (which resets it to
+/// `none`), or `--recurse-submodules[=...]`, or an abbreviation Git would accept (`--ignore-` is
+/// already unique among `status` options: `--ignored` has no dash). `--no-ig` is refused from
+/// there on, which also refuses the harmless `--no-ignored`. `--no-recurse-submodules` is the
+/// default and is refused only because it shares the prefix. The builder's other protections
+/// are global options before the subcommand (`--literal-pathspecs`) and the environment, which
+/// no option after the subcommand can reset.
 fn undoes_work_tree_options(arg: &str) -> bool {
     let name = arg.split('=').next().unwrap_or(arg);
     let abbreviates = |full: &str, shortest: usize| {
         name.len() >= shortest && (full.starts_with(name) || name.starts_with(full))
     };
     abbreviates("--ignore-submodules", "--ignore-".len())
+        || abbreviates("--no-ignore-submodules", "--no-ig".len())
         || abbreviates("--recurse-submodules", "--rec".len())
+        || abbreviates("--no-recurse-submodules", "--no-rec".len())
 }
 
 #[cfg(test)]
