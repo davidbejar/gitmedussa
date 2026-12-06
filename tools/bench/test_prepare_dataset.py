@@ -22,7 +22,7 @@ n=3
 [ "$1" = "--commits" ] && n=$2
 [ -n "$FAKE_EXTRA" ] && n=$((n + FAKE_EXTRA))
 mkdir -p "$dir" && git init -q "$dir" || exit 1
-export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 i=1
 while [ $i -le $n ]; do
   export GIT_AUTHOR_DATE="2026-01-01T00:00:0$i+0000" GIT_COMMITTER_DATE="2026-01-01T00:00:0$i+0000"

@@ -152,7 +152,7 @@ plus, added by `tools/bench/add-refs.py` after the generator has run:
 
 It is deterministic (fixed dates and choices, synthetic identities on `example.invalid`). The generator
 `crates/gitmedussa-testrepo` is not changed: `add-refs.py` replaces the remote and tag refs of the plain
-dataset (the local branches already hold every commit) and adds the rest. `add-refs.py DIR --verify`
+dataset (the local branches already hold every commit) and adds the rest. `add-refs.py` refuses any folder that is not a fresh plain data set (the expected head, the generator's synthetic identity on the root commit, no remote, no foreign tag or ref), before it writes anything; `--expect-head SHA` names another head for small test data sets. `add-refs.py DIR --verify`
 checks the counts, the remotes, the stashes and the clean tree; `prepare-dataset.sh` runs it before it
 keeps the dataset and whenever it reuses one.
 

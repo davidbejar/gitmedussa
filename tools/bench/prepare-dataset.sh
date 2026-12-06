@@ -87,7 +87,7 @@ fail() { echo "STOP: $*" >&2; exit 1; }
 # The commit-graph file is what keeps the history load fast; the generator writes it.
 # The refs of the refs dataset: the counts and the clean tree, by add-refs.py itself.
 has_refs() {
-  [ $REFS -eq 0 ] || "$REFS_TOOL" "$1" --verify >/dev/null
+  [ $REFS -eq 0 ] || "$REFS_TOOL" "$1" --verify --expect-head "${EXPECT:-$(git -C "$1" rev-parse HEAD)}" >/dev/null
 }
 
 has_commit_graph() {
@@ -156,7 +156,7 @@ GEN_ARGS=()
 check_head "$NEW" || fail "the generated dataset has head $(git -C "$NEW" rev-parse HEAD 2>/dev/null), not the expected head ${EXPECT}: the generator or its seed changed. The dataset was not kept."
 if [ $REFS -eq 1 ]; then
   echo "Adding the refs (a few seconds to a minute)" >&2
-  "$REFS_TOOL" "$NEW" >&2 || fail "adding the refs failed. The dataset was not kept."
+  "$REFS_TOOL" "$NEW" --expect-head "${EXPECT:-$(git -C "$NEW" rev-parse HEAD)}" >&2 || fail "adding the refs failed. The dataset was not kept."
   has_refs "$NEW" || fail "the dataset has not the refs it should have. The dataset was not kept."
 fi
 has_commit_graph "$NEW" || fail "the generated dataset has no commit-graph file. The dataset was not kept."

@@ -95,9 +95,10 @@ class AddRefs(unittest.TestCase):
         shutil.copytree(cls.base, cls.b)
         cls.head = git(cls.base, "rev-parse", "HEAD")
         cls.commits = git(cls.base, "rev-list", "--branches", "HEAD", "--count")
-        cls.proc = run_tool(cls.a, *SMALL)
+        cls.small = SMALL + ["--expect-head", cls.head]
+        cls.proc = run_tool(cls.a, *cls.small)
         cls.out = parse(cls.proc.stdout)
-        cls.proc_b = run_tool(cls.b, *SMALL)
+        cls.proc_b = run_tool(cls.b, *cls.small)
 
     @classmethod
     def tearDownClass(cls):
@@ -200,12 +201,12 @@ class AddRefs(unittest.TestCase):
             self.assertTrue(line.strip() == "" or "@example.invalid" in line, line)
 
     def test_verify_accepts_the_result_and_refuses_a_missing_tag(self):
-        ok = run_tool(self.a, "--verify", *SMALL)
+        ok = run_tool(self.a, "--verify", *self.__class__.small)
         self.assertEqual(ok.returncode, 0, ok.stderr)
         c = os.path.join(self.tmp.name, "c")
         shutil.copytree(self.a, c)
         git(c, "tag", "-d", "v1.0.0")
-        bad = run_tool(c, "--verify", *SMALL)
+        bad = run_tool(c, "--verify", *self.__class__.small)
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn("tags", bad.stderr)
 
@@ -214,12 +215,12 @@ class AddRefs(unittest.TestCase):
         shutil.copytree(self.a, c)
         with open(os.path.join(c, "a.txt"), "a") as f:
             f.write("dirty\n")
-        bad = run_tool(c, "--verify", *SMALL)
+        bad = run_tool(c, "--verify", *self.__class__.small)
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn("clean", bad.stderr)
 
     def test_verify_refuses_a_plain_repository(self):
-        bad = run_tool(self.base, "--verify", *SMALL)
+        bad = run_tool(self.base, "--verify", *self.__class__.small)
         self.assertNotEqual(bad.returncode, 0)
 
     def test_a_bad_option_exits_2(self):
@@ -231,7 +232,11 @@ def snapshot(path):
     out = [git(path, "for-each-ref", "--format=%(refname) %(objectname)")]
     for name in ("config", "packed-refs"):
         f = os.path.join(path, ".git", name)
-        out.append(open(f, "rb").read() if os.path.exists(f) else None)
+        if os.path.exists(f):
+            with open(f, "rb") as fh:
+                out.append(fh.read())
+        else:
+            out.append(None)
     out.append(git(path, "stash", "list"))
     return out
 
@@ -276,6 +281,35 @@ class RefusesForeignRepositories(unittest.TestCase):
         git(path, "remote", "add", "upstream", "https://example.invalid/x.git")
         git(path, "update-ref", "refs/remotes/upstream/main", self.head)
         self.refused_untouched(path)
+
+    def test_a_foreign_tag_or_remote_is_refused_even_with_the_right_head(self):
+        for name, setup in (
+            ("tag2", lambda p: git(p, "tag", "mytag")),
+            ("remote2", lambda p: git(p, "remote", "add", "upstream", "https://example.invalid/x.git")),
+            ("ref2", lambda p: git(p, "update-ref", "refs/notes/x", self.head)),
+            ("stash2", lambda p: git(p, "config", "branch.main.remote", "origin")),
+        ):
+            path = self.copy(name)
+            setup(path)
+            proc = self.refused_untouched(path, "--expect-head", self.head)
+            self.assertIn("not a fresh plain data set", proc.stderr, name)
+
+    def test_a_root_commit_without_the_generators_identity_is_refused_untouched(self):
+        path = os.path.join(self.tmp.name, "foreign-id")
+        os.makedirs(path)
+        git(path, "init", "-q", "-b", "main")
+        git(path, "commit", "-q", "--allow-empty", "-m", "x", env={"GIT_AUTHOR_EMAIL": "someone@gmail.com"})
+        proc = self.refused_untouched(path, "--expect-head", git(path, "rev-parse", "HEAD"))
+        self.assertIn("identity", proc.stderr)
+
+    def test_verify_does_not_accept_a_folder_it_does_not_recognise(self):
+        path = self.copy("v")
+        run_tool(path, *(SMALL + ["--expect-head", self.head]))
+        ok = run_tool(path, "--verify", *(SMALL + ["--expect-head", self.head]))
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        git(path, "update-ref", "refs/notes/x", self.head)
+        self.assertNotEqual(run_tool(path, "--verify", *(SMALL + ["--expect-head", self.head])).returncode, 0)
+        self.assertNotEqual(run_tool(path, "--verify", *SMALL).returncode, 0)  # not the default head
 
 
 if __name__ == "__main__":

@@ -16,6 +16,10 @@ The history, `main` and the head do not change: no commit is added to any branch
 - --tags (default 500) tags, lightweight and annotated, version-like names and a few others;
 - 5 stashes: one with untracked files, one whose base commit is on no branch.
 
+The tool refuses any folder that is not a fresh plain data set (the expected head, the generator's
+synthetic identity on the root commit, no remote, no foreign tag or ref), before it writes anything.
+--expect-head SHA names another head, for small test data sets.
+
 The refs the plain generator made on remotes and tags are replaced (the local branches already hold
 every commit, so nothing is lost). The working tree and the index stay clean. Everything is
 deterministic: fixed dates, a fixed sequence of choices, synthetic identities on `example.invalid`.
@@ -25,6 +29,7 @@ stdout: `key=value` lines. Exit codes: 0 done; 1 failed; 2 bad usage.
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -119,7 +124,8 @@ def counts(repo):
     }
 
 
-def verify(repo, want):
+def verify(repo, want, expect_head):
+    recognise_done(repo, expect_head)
     got = counts(repo)
     for key in ("branches", "origin_branches", "second_remote_branches", "tags", "stashes", "paired"):
         if got[key] != want[key]:
@@ -132,6 +138,50 @@ def verify(repo, want):
     if repo.git("status", "--porcelain"):
         raise Fail("the working tree is not clean")
     return got
+
+
+# ----------------------------------------------------------------------------------------------
+# Recognition: only a fresh plain data set is touched, and every check comes before the first write.
+# ----------------------------------------------------------------------------------------------
+KNOWN_HEAD = "8542cb6c07617ff2992d57d6dcbdb2ea58f98612"
+GENERATOR_TAG = re.compile(r"^v\d+\.\d+\.\d+$")
+
+
+def common_signs(repo, expect_head):
+    head = repo.git("rev-parse", "HEAD")
+    if head != expect_head:
+        raise Fail("the head is %s, not the expected %s: this is not the data set to change (use --expect-head for a test data set)" % (head, expect_head))
+    roots = repo.lines("log", "--max-parents=0", "--format=%ae", "HEAD")
+    if not roots or any("@example." not in e for e in roots):
+        raise Fail("the root commit has no synthetic identity of the generator: this is not a generated data set")
+
+
+def recognise_plain(repo, expect_head):
+    """Refuses unless the folder looks like the plain generator's output: the expected head, the
+    synthetic identity on the root, no remote, no upstream setting, no stash, and only the refs the
+    generator makes (local branches, origin branches, v1.2.3 tags)."""
+    common_signs(repo, expect_head)
+    if repo.lines("remote"):
+        raise Fail("the repository has a remote: it is not a fresh plain data set")
+    if repo.lines("config", "--local", "--get-regexp", r"^(remote|branch)\.", ok=True):
+        raise Fail("the repository configuration has remote or branch settings: it is not a fresh plain data set")
+    for ref in repo.lines("for-each-ref", "--format=%(refname)"):
+        if ref.startswith("refs/heads/") or ref.startswith("refs/remotes/%s/" % ORIGIN):
+            continue
+        if ref.startswith("refs/tags/") and GENERATOR_TAG.match(ref[len("refs/tags/"):]):
+            continue
+        raise Fail("the repository has the ref %s, which the generator does not make: it is not a fresh plain data set" % ref)
+
+
+def recognise_done(repo, expect_head):
+    """The same signs for a finished data set: the two remotes with our URLs, and no foreign ref."""
+    common_signs(repo, expect_head)
+    for name, url in ((ORIGIN, ORIGIN_URL), (SECOND, SECOND_URL)):
+        if repo.git("config", "--local", "remote.%s.url" % name, ok=True) != url:
+            raise Fail("the remote %s is not the data set's: it is not a refs data set" % name)
+    for ref in repo.lines("for-each-ref", "--format=%(refname)"):
+        if not ref.startswith(("refs/heads/", "refs/tags/", "refs/stash", "refs/remotes/%s/" % ORIGIN, "refs/remotes/%s/" % SECOND)):
+            raise Fail("the repository has the ref %s, which the data set does not have" % ref)
 
 
 # ----------------------------------------------------------------------------------------------
@@ -329,9 +379,8 @@ class Stasher:
 # ----------------------------------------------------------------------------------------------
 # Generate
 # ----------------------------------------------------------------------------------------------
-def generate(repo, want):
-    if ORIGIN in repo.lines("remote") or repo.refs("refs/stash"):
-        raise Fail("this repository already has remotes or stashes: it is not a plain synthetic dataset")
+def generate(repo, want, expect_head):
+    recognise_plain(repo, expect_head)
     if repo.git("status", "--porcelain"):
         raise Fail("the working tree is not clean")
     hist = History(repo)
@@ -462,7 +511,7 @@ def generate(repo, want):
 
     repo.git("pack-refs", "--all")
     repo.git("commit-graph", "write", "--reachable")
-    got = verify(repo, want)
+    got = verify(repo, want, expect_head)
     got.update(measure(repo, paired, mix_wanted))
     got["head"] = repo.git("rev-parse", "HEAD")
     return got
@@ -531,6 +580,7 @@ def main(argv):
     ap.add_argument("--paired", type=int, default=400)
     ap.add_argument("--second-remote-branches", type=int, default=6)
     ap.add_argument("--stashes", type=int, default=5, choices=range(0, 6))
+    ap.add_argument("--expect-head", default=KNOWN_HEAD, help="the head the data set must have (default: the plain synthetic-100k head)")
     ap.add_argument("--verify", action="store_true")
     args = ap.parse_args(argv)
     want = {
@@ -543,7 +593,7 @@ def main(argv):
     }
     repo = Repo(args.dir)
     try:
-        got = verify(repo, want) if args.verify else generate(repo, want)
+        got = verify(repo, want, args.expect_head) if args.verify else generate(repo, want, args.expect_head)
     except Fail as e:
         print("add-refs: %s" % e, file=sys.stderr)
         return 1
