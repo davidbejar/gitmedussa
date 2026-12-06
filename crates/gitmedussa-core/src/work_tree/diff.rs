@@ -126,8 +126,9 @@ pub enum WorkTreeDiff {
 ///   `reader`, the new side read from disk by gitMedussa: a regular file within the limits, never
 ///   through a symlink, never a named pipe; a symlink's target; nothing for a deletion (a
 ///   request whose new mode is 0). A request that expects a file finds none:
-///   [`WorkTreeDiff::NotOnDisk`]. The file's bytes are converted as Git converts them on the way into the index (line endings,
-///   `ident`; see `eol.rs`), so the diff is the one `git diff` shows. A file that uses a filter
+///   [`WorkTreeDiff::NotOnDisk`]. The file's bytes are converted as Git converts them on the
+///   way into the index (line endings, `ident`; see `eol.rs`), so the diff is the one
+///   `git diff` shows. A file that uses a filter
 ///   driver with a clean or process program is [`WorkTreeDiff::UsesFilter`], one with a
 ///   `working-tree-encoding` other than UTF-8 is [`WorkTreeDiff::UsesEncoding`]: nothing is
 ///   run for them. A submodule is [`DiffOutcome::Submodule`] with the recorded commit and no new

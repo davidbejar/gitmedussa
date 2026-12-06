@@ -19,10 +19,12 @@
 //!   object under a size cap. It can be cancelled from another thread and restarts after any
 //!   failure.
 //! - [`Repository::diff_command`] is the only way to start `diff-tree`, `show` and `log` (the
-//!   other subcommands that print patches, `diff` included, are refused until they have one): it adds
-//!   `--no-ext-diff --no-textconv --submodule=short` so a repository's config or `.gitattributes` (or a submodule's config)
-//!   can never start an external diff program or a textconv filter, and [`GitCommand::stream`]
-//!   refuses to start those subcommands any other way (see [`DiffSubcommand`]).
+//!   other subcommands that print patches, `diff` included, are refused until they have one):
+//!   it adds `--no-ext-diff --no-textconv --submodule=short` so a repository's config or
+//!   `.gitattributes` (or a submodule's config) can never start an external diff program or a
+//!   textconv filter, and [`GitCommand::stream`] refuses to start those subcommands any other
+//!   way (see [`DiffSubcommand`]). `hash-object`, `grep`, and `cat-file` with `--filters` or
+//!   `--textconv` are refused too.
 //! - [`Repository::work_tree_command`] is the only way to start `status` and `ls-files`, which
 //!   read working files: it switches off every clean and process filter any config defines and
 //!   keeps `status` out of submodules (see [`WorkTreeSubcommand`]).

@@ -3,12 +3,13 @@
 //! must start none of the programs its config names, and must leave every file under `.git`
 //! (the submodule's own Git folder included) byte for byte as it was.
 //!
-//! The traps: `filter.<driver>.clean`, `.smudge` and `.process`, `diff.<driver>.textconv`, `diff.external`,
-//! `core.fsmonitor`, `core.hooksPath` with hooks, and `core.pager`. The attributes that select
-//! the filters and the textconv come from a tracked `.gitattributes`, from `.git/info/attributes`
-//! and from a `core.attributesFile` set in a file reached through `include.path`. A submodule
-//! carries the same traps in its own config. The first test shows that plain `git` falls into
-//! each trap, so the second one proves something.
+//! The traps: `filter.<driver>.clean`, `.smudge` and `.process`, `diff.<driver>.textconv`,
+//! `diff.external`, `core.fsmonitor`, `core.hooksPath` with hooks, and `core.pager`. The
+//! attributes that select the filters and the textconv come from a tracked `.gitattributes`,
+//! from `.git/info/attributes` and from a `core.attributesFile` set in a file reached through
+//! `include.path`. A submodule carries the same traps in its own config. The first test shows
+//! that plain `git` falls into each trap (except the pager, which needs a terminal), so the
+//! second one proves something.
 mod support;
 
 use std::path::{Path, PathBuf};

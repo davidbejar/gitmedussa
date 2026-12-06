@@ -216,13 +216,23 @@ impl ConversionConfig {
             env.push((OsString::from(format!("GIT_CONFIG_VALUE_{i}")), value));
         }
         if bytes > MAX_OVERRIDE_BYTES {
-            return Err(Error::GitIo {
-                command: "git config".to_string(),
-                detail: format!(
+            let longest = self.drivers.iter().map(|d| d.name.len()).max().unwrap_or(0);
+            // One driver takes four settings of about 40 bytes plus its name each.
+            let detail = if longest * 4 > MAX_OVERRIDE_BYTES / 2 {
+                format!(
+                    "the repository's config names a filter driver {longest} bytes long, too \
+                     long to switch off safely"
+                )
+            } else {
+                format!(
                     "the repository's config defines {} filter drivers, too many to switch off \
                      safely",
                     self.drivers.len()
-                ),
+                )
+            };
+            return Err(Error::GitIo {
+                command: "git config".to_string(),
+                detail,
             });
         }
         Ok(env)
