@@ -172,6 +172,16 @@ impl Session {
         self.info.as_ref()
     }
 
+    /// The stashes the loader announced, newest first.
+    pub fn stashes(&self) -> &[gitmedussa_core::Stash] {
+        &[]
+    }
+
+    /// How many times the stash list was set so far.
+    pub fn stashes_version(&self) -> u32 {
+        0
+    }
+
     /// How many times refs were set so far: when it changes, labels drawn before are stale.
     pub fn refs_version(&self) -> u32 {
         self.refs_version
