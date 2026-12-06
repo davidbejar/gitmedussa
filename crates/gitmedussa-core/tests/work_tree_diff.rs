@@ -369,6 +369,28 @@ fn a_symlink_is_its_target_and_a_symlinked_folder_is_never_read() {
     assert_eq!((text.diff.stats().added, text.diff.stats().removed), (0, 1));
 }
 
+/// Git converts the line endings of regular files only: a symlink's target is its content as it
+/// is, even under `text`.
+#[cfg(unix)]
+#[test]
+fn a_symlink_target_is_never_converted() {
+    let dir = TempDir::new("wtdiff-symlink-crlf");
+    let root = base(&dir);
+    std::fs::write(root.join(".gitattributes"), "* text\n").unwrap();
+    std::os::unix::fs::symlink("x\r\ny", root.join("link")).unwrap();
+    git(&root, ["add", "."]);
+    git(&root, ["commit", "-q", "-m", "link"]);
+    age_file_to(&root.join(".gitattributes"), 1_000_000_000);
+    assert_eq!(git(&root, ["diff", "--numstat"]), "");
+    let mut request = unstaged(&root, "link");
+    request.old_mode = 0o120000;
+    request.new_mode = 0o120000;
+    assert!(matches!(
+        diff(&root, &request),
+        WorkTreeDiff::Diff(DiffOutcome::Unchanged(UnchangedReason::SameBlob))
+    ));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_named_pipe_is_never_opened() {

@@ -63,6 +63,15 @@ fn a_repository_without_stashes_lists_none() {
 }
 
 #[test]
+fn a_repository_without_any_commit_lists_none() {
+    let dir = TempDir::new("stash-unborn");
+    let root = dir.path().join("repo");
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, ["init", "-q"]);
+    assert_eq!(list_stashes(&repository(&root)).unwrap(), []);
+}
+
+#[test]
 fn every_stash_is_listed_newest_first_with_its_commits() {
     let dir = TempDir::new("stash-list");
     let root = repo(&dir);
