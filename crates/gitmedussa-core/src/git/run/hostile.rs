@@ -443,17 +443,25 @@ fn git_text(root: &Path, args: &[&str]) -> String {
     git(root, args)
 }
 
+/// A folder name that is also a pattern: `*`. Windows forbids `*` in a name, so there it is
+/// `[b]`, beside a folder `b`.
+#[cfg(unix)]
+const PATTERN_FOLDER: &str = "*";
+#[cfg(windows)]
+const PATTERN_FOLDER: &str = "[b]";
+
 #[test]
 fn a_path_is_never_a_pattern() {
-    // Without `--literal-pathspecs`, `[a].txt` would also match `a.txt`.
+    // Without `--literal-pathspecs`, `[a].txt` would also match `a.txt`. The untracked folder
+    // run must list the pattern folder's own file only.
     let dir = TempDir::new("literal-paths");
     let root = dir.path().join("repo");
     std::fs::create_dir_all(&root).unwrap();
     git(&root, ["init", "-q"]);
     std::fs::write(root.join("[a].txt"), "1").unwrap();
     std::fs::write(root.join("a.txt"), "2").unwrap();
-    std::fs::create_dir_all(root.join("*")).unwrap();
-    std::fs::write(root.join("*").join("x"), "3").unwrap();
+    std::fs::create_dir_all(root.join(PATTERN_FOLDER)).unwrap();
+    std::fs::write(root.join(PATTERN_FOLDER).join("x"), "3").unwrap();
     std::fs::create_dir_all(root.join("b")).unwrap();
     std::fs::write(root.join("b").join("y"), "4").unwrap();
     git(&root, ["add", "[a].txt", "a.txt"]);
@@ -478,8 +486,11 @@ fn a_path_is_never_a_pattern() {
     let out = repo
         .run(Run::Untracked {
             config: &config,
-            folder: b"*",
+            folder: PATTERN_FOLDER.as_bytes(),
         })
         .unwrap();
-    assert_eq!(String::from_utf8_lossy(&out), "*/x\0");
+    assert_eq!(
+        String::from_utf8_lossy(&out),
+        format!("{PATTERN_FOLDER}/x\0")
+    );
 }
