@@ -28,7 +28,7 @@ use gitmedussa_core::panel::{
 use gitmedussa_core::{GitRef, ObjectId, RefKind, Result};
 use gpui::{
     AppContext as _, ClickEvent, Context, Entity, EventEmitter, Subscription, Task,
-    UniformListScrollHandle, WeakEntity, Window,
+    UniformListScrollHandle, WeakEntity,
 };
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
