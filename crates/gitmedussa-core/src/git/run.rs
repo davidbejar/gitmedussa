@@ -14,25 +14,31 @@
 //! `--git-dir=<git dir>` and, with a work tree, `--work-tree=<work tree>` (see
 //! [`in_repository`]); runs that read working files add `--literal-pathspecs`.
 //!
-//! | Run | Command after those | How an option cannot be injected |
-//! |---|---|---|
-//! | `Version` | `--version` | no input |
-//! | `Open` | `rev-parse --path-format=absolute --git-dir --git-common-dir --is-bare-repository --show-object-format --git-path objects/info --show-toplevel` | no input; the folder is the starting folder, not an argument |
-//! | `History` | `log --no-ext-diff --no-textconv --submodule=short --date-order --date=raw -z --format=… --branches --remotes --tags [HEAD] --` | no input |
-//! | `Refs` | `for-each-ref --format=… refs/heads refs/remotes refs/tags` | no input |
-//! | `Head` | `rev-parse --verify --quiet HEAD` | no input |
-//! | `Remotes` | `remote` | no input |
-//! | `TrackingAll` | `for-each-ref --format=… refs/heads` | no input |
-//! | `Upstreams` | `for-each-ref --format=… refs/heads refs/remotes` | no input |
-//! | `TrackingOf` | `for-each-ref --format=… <ref>` | a [`RefName`]: starts with `refs/heads/` by construction, never with `-`, no glob character |
-//! | `Objects` | `cat-file --batch` or `--batch-check` | ids go through stdin, 40 hex digits each |
-//! | `Attributes` | `check-attr -z --stdin <names>` | names from a closed enum; paths through stdin |
-//! | `ConversionConfig` | `config -z --includes --get-regexp ^(filter\..+\|core\.autocrlf)$` | no input; one fixed read form |
-//! | `ChangedFiles` | `diff-tree --no-ext-diff --no-textconv --submodule=short --no-relative --ignore-submodules=none -z -r --raw\|--numstat -M50% -l<n> (<parent>\|--root --no-commit-id) <commit> --` | hex by construction; the limit is a number |
-//! | `Stashes` | `log --no-ext-diff --no-textconv --submodule=short -g -z --ignore-missing --format=… refs/stash --` | no input |
-//! | `Status` | `status --ignore-submodules=dirty --porcelain=v2 -z --branch --no-ahead-behind --untracked-files=normal --ignored=no --find-renames` | no input |
-//! | `IndexSizes` | `ls-files --debug -z -- <paths>` | after `--`, literal pathspecs |
-//! | `Untracked` | `ls-files --others --exclude-standard -z -- <folder>/` | after `--`, literal pathspecs |
+//! Each run, the constant or arguments that follow, and how its data stays out of the options
+//! (`pinning.rs` holds the exact command lines):
+//!
+//! - `Version`: `--version`. No input.
+//! - `Open`: [`OPEN`] (`rev-parse`). No input; the folder is the starting folder.
+//! - `History`: `log`, the diff-safe options, [`HISTORY`], `HEAD` when asked, `--`. No input.
+//! - `Refs`: `for-each-ref` with [`REFS_FORMAT`] on `refs/heads refs/remotes refs/tags`.
+//!   No input.
+//! - `Head`: `rev-parse --verify --quiet HEAD`. No input.
+//! - `Remotes`: `remote`. No input.
+//! - `TrackingAll`, `Upstreams`: `for-each-ref` with a fixed format on fixed ref folders.
+//!   No input.
+//! - `TrackingOf`: `for-each-ref` with a fixed format on one [`RefName`]. It starts with
+//!   `refs/heads/` by construction, never with `-`, and holds no glob character.
+//! - `Objects`: `cat-file --batch` or `--batch-check`. Ids go through stdin, 40 hex digits each.
+//! - `Attributes`: `check-attr -z --stdin` and names from a closed enum. Paths go through stdin.
+//! - `ConversionConfig`: `config -z --includes --get-regexp` with [`CONVERSION_KEYS`]. No input;
+//!   one fixed read form.
+//! - `ChangedFiles`: `diff-tree`, the diff-safe options, `--raw` or `--numstat`, `-l<n>`, then a
+//!   parent or `--root`, the commit and `--`. Ids are hex by construction; `n` is a number.
+//! - `Stashes`: `log`, the diff-safe options, [`STASHES`]. No input.
+//! - `Status`: `status --ignore-submodules=dirty` and [`STATUS`]. No input.
+//! - `IndexSizes`: `ls-files --debug -z --` and paths. After `--`, literal pathspecs.
+//! - `Untracked`: `ls-files --others --exclude-standard -z --` and `<folder>/`. After `--`,
+//!   literal pathspecs.
 //!
 //! `--` ends the options of `log`, `diff-tree` and `ls-files` in every Git version; nothing else
 //! is needed, so no run uses `--end-of-options`. Every `--format` holds a `%`: Git's `pretty.c`

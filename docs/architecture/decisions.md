@@ -316,8 +316,9 @@ and no feature flag. The engine guarantees, for every run:
 - an explicit `--format` with a `%` wherever Git would read `format.pretty` or a `pretty.<name>`
   alias; no `%G` or `%(signature)`, no `--show-signature`, `--output`, `-O`, `--remerge-diff`,
   `-v` on `status`, `--ext-diff` or `--textconv`; `config` only as one fixed read form;
-- `--no-ext-diff --no-textconv --submodule=short` right after `log` and `diff-tree`, and every
-  filter driver switched off with `--ignore-submodules=dirty` for `status` and `ls-files`;
+- `--no-ext-diff --no-textconv --submodule=short` right after `log` and `diff-tree`; every
+  filter driver switched off for `status` and `ls-files`, and `--ignore-submodules=dirty` on
+  `status`;
 - the environment: the process environment without every `GIT_*` variable (in any case) and
   without `LANGUAGE`, `PAGER`, `EDITOR`, `VISUAL` and `SSH_ASKPASS`; then the engine's fixed
   variables (`GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_LAZY_FETCH=1`,
@@ -325,8 +326,9 @@ and no feature flag. The engine guarantees, for every run:
   (`GIT_IMPLICIT_WORK_TREE=0` without a work tree, `GIT_FLUSH=0` for the history, the
   `GIT_CONFIG_COUNT` filter overrides for working-tree runs). Inherited on purpose: the rest of
   the user's own environment (`HOME`, `XDG_CONFIG_HOME`, `PATH`, the Windows profile and
-  temporary folders), which the user's Git reads too. An allow-list of inherited variables was
-  not chosen: it would risk breaking Git for Windows, which CI covers but this Mac cannot test.
+  temporary folders), which the user's Git reads too. PROPOSAL, for the maintainer: inherit and
+  remove, as above. The open alternative is an allow-list of inherited variables, closer to "a
+  fixed list" but at risk of breaking Git for Windows, which CI covers and this Mac cannot.
 
 A table test pins the exact command line, environment, starting folder and stdin of every run,
 and another runs each against a repository armed with trap programs (textconv, external diff,
