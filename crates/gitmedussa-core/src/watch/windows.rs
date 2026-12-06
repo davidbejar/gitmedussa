@@ -39,12 +39,13 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, ResetEvent, SetEvent, WaitForMultipleObjects, INFINITE,
+    CreateEventW, ResetEvent, SetEvent, WaitForMultipleObjects, WaitForSingleObject, INFINITE,
 };
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
 use super::hub::{in_callback_of, CallbackScope, Hub};
 use super::records::{record_changes, record_path, walk};
+use super::turns::in_turn;
 use super::{check_dir, CannotWatch, Changes};
 
 /// The size of each read buffer.
@@ -287,29 +288,50 @@ fn watch(hub: &Hub, control: &Control, dirs: &mut [Dir]) {
             }
             continue;
         }
-        let Some(dir) = dirs.get_mut(index - 1) else {
+        let woke = index - 1;
+        if woke >= dirs.len() {
             // WAIT_FAILED or an abandoned wait: nothing more can be waited for.
             // SAFETY: reads the calling thread's last error.
             hub.lose(CannotWatch::ReadFailed(unsafe { GetLastError() }));
             return;
-        };
-        let (changes, raw) = match dir.complete() {
-            Completion::NotYet => continue,
-            Completion::Bytes(len) => records_changes(hub, &dir.root, dir.bytes(len)),
-            Completion::Overflow => (Changes::RESCAN, 1),
-            Completion::Failed(code) => {
-                hub.lose(CannotWatch::ReadFailed(code));
-                return;
-            }
-        };
-        if let Err(code) = dir.arm() {
-            hub.lose(CannotWatch::ReadFailed(code));
-            return;
         }
-        if let Some(at) = hub.on_changes(changes, raw, Instant::now()) {
-            tick = Some(at);
+        // The wait reports only the lowest signalled handle; see `turns.rs`.
+        let mut done = [false; MAX_DIRS];
+        for ((slot, dir), i) in done.iter_mut().zip(dirs.iter()).zip(0..) {
+            // SAFETY: a live event owned by `dir`; a zero time-out only reads its state (a
+            // manual-reset event stays set).
+            *slot = i == woke || unsafe { WaitForSingleObject(dir.event.0, 0) } == WAIT_OBJECT_0;
+        }
+        for i in in_turn(woke, dirs.len(), |i| done.get(i).copied().unwrap_or(false)) {
+            let Some(dir) = dirs.get_mut(i) else {
+                continue;
+            };
+            match read_one(hub, dir) {
+                Some(Some(at)) => tick = Some(at),
+                Some(None) => {}
+                None => return,
+            }
         }
     }
+}
+
+/// Takes the completed read of `dir`, re-arms it and adds its classes to the hub. Returns the
+/// time a timer is due if one must be armed, or `None` when the watch was lost.
+fn read_one(hub: &Hub, dir: &mut Dir) -> Option<Option<Instant>> {
+    let (changes, raw) = match dir.complete() {
+        Completion::NotYet => return Some(None),
+        Completion::Bytes(len) => records_changes(hub, &dir.root, dir.bytes(len)),
+        Completion::Overflow => (Changes::RESCAN, 1),
+        Completion::Failed(code) => {
+            hub.lose(CannotWatch::ReadFailed(code));
+            return None;
+        }
+    };
+    if let Err(code) = dir.arm() {
+        hub.lose(CannotWatch::ReadFailed(code));
+        return None;
+    }
+    Some(hub.on_changes(changes, raw, Instant::now()))
 }
 
 /// Milliseconds from now until `at`, rounded up, below `INFINITE`.

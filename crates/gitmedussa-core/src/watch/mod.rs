@@ -34,6 +34,7 @@ mod coalesce;
 mod fsevents_flags;
 mod hub;
 mod records;
+mod turns;
 
 #[cfg(target_os = "macos")]
 mod macos;
