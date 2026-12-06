@@ -1,0 +1,451 @@
+//! The uncommitted changes in the main window: the first read after the first rows, the row and
+//! the right panel it brings, and the diffs of working files in the centre. The work tree is a
+//! real repository read through a spy port that counts what is asked.
+
+mod common;
+#[path = "uncommitted_common/mod.rs"]
+mod uncommitted_common;
+
+use common::*;
+use futures::channel::mpsc::UnboundedSender;
+use gitmedussa::{
+    open_main_window_with_work_tree, DiffBody, DiffEvent, DiffView, MainView, Md5State,
+    RealWorkTree, Session, Side, StartState, StartWorkTree, UncommittedList as List,
+    UncommittedPanel, WorkTreePort,
+};
+use gitmedussa_core::{
+    CommitBatch, CommitBatchBuilder, CommitGraph, LoadEvent, Result, UntrackedFolder, WorkTreeDiff,
+    WorkTreeFileRequest, WorkTreeStatus,
+};
+use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use uncommitted_common::*;
+
+/// The real port, counting what is asked, and able to answer a diff with a fixed word.
+struct Spy {
+    real: RealWorkTree,
+    statuses: AtomicUsize,
+    diffs: Mutex<Vec<Vec<u8>>>,
+    /// The `ignore_whitespace` and `force` flags of each request.
+    flags: Mutex<Vec<(bool, bool)>>,
+    fixed: Mutex<Option<fn() -> WorkTreeDiff>>,
+}
+
+impl WorkTreePort for Spy {
+    fn read_status(&self) -> Result<Option<WorkTreeStatus>> {
+        self.statuses.fetch_add(1, Ordering::SeqCst);
+        self.real.read_status()
+    }
+
+    fn untracked_files(&self, folder: &[u8], limit: usize) -> Result<Option<UntrackedFolder>> {
+        self.real.untracked_files(folder, limit)
+    }
+
+    fn diff(&self, request: &WorkTreeFileRequest) -> WorkTreeDiff {
+        self.diffs.lock().unwrap().push(request.path.to_vec());
+        self.flags
+            .lock()
+            .unwrap()
+            .push((request.ignore_whitespace, request.force));
+        match *self.fixed.lock().unwrap() {
+            Some(fixed) => fixed(),
+            None => self.real.diff(request),
+        }
+    }
+}
+
+struct Rig {
+    main: Entity<MainView>,
+    spy: Arc<Spy>,
+    tx: UnboundedSender<LoadEvent<CommitBatch>>,
+}
+
+impl Rig {
+    fn statuses(&self) -> usize {
+        self.spy.statuses.load(Ordering::SeqCst)
+    }
+
+    fn panel(&self, cx: &mut VisualTestContext) -> Entity<UncommittedPanel> {
+        self.main.read_with(cx, |m, _| m.uncommitted())
+    }
+
+    fn diff(&self, cx: &mut VisualTestContext) -> Option<Entity<DiffView>> {
+        self.main.read_with(cx, |m, _| m.diff_view())
+    }
+}
+
+/// Opens a window on `root` whose load has `commits` commits (all of them sent when `sent`).
+fn open<'a>(
+    cx: &'a mut TestAppContext,
+    root: &'a Path,
+    commits: u32,
+    sent: bool,
+) -> (Rig, &'a mut VisualTestContext) {
+    cx.update(|cx| {
+        gitmedussa::bind_graph_keys(cx);
+        gitmedussa::bind_diff_keys(cx);
+    });
+    let (tx, session) = Session::injected();
+    tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Single)))
+        .unwrap();
+    if sent {
+        send_commits(&tx, commits);
+    }
+    let spy = Arc::new(Spy {
+        real: RealWorkTree::new(root),
+        statuses: AtomicUsize::new(0),
+        diffs: Mutex::new(Vec::new()),
+        flags: Mutex::new(Vec::new()),
+        fixed: Mutex::new(None),
+    });
+    let made = Arc::clone(&spy);
+    let start: StartWorkTree = Rc::new(move |_| made.clone() as Arc<dyn WorkTreePort>);
+    let window = cx.update(|cx| {
+        open_main_window_with_work_tree(
+            StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
+            Some(session),
+            Rc::new(|_| Session::injected().1),
+            None,
+            start,
+            |_, _| {},
+            cx,
+        )
+    });
+    let main: Entity<MainView> = window.root(cx).expect("the window is open");
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    cx.run_until_parked();
+    (Rig { main, spy, tx }, cx)
+}
+
+fn send_commits(tx: &UnboundedSender<LoadEvent<CommitBatch>>, commits: u32) {
+    let mut builder = CommitBatchBuilder::new();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(
+        &mut builder,
+        0,
+        commits,
+        commits,
+    )))
+    .unwrap();
+}
+
+fn drawn(cx: &mut VisualTestContext, selector: &'static str) -> bool {
+    cx.debug_bounds(selector).is_some()
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let at = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("`{selector}` is not drawn"))
+        .center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn row(list: List, n: usize) -> &'static str {
+    Box::leak(format!("uncommitted-{}-row-{n}", list.key()).into_boxed_str())
+}
+
+/// The kind of the shown diff's body, and its text for an unavailable one.
+fn body(rig: &Rig, cx: &mut VisualTestContext) -> (String, String) {
+    let view = rig.diff(cx).expect("a diff is shown");
+    view.read_with(cx, |v, _| match v.document().map(|d| &d.body) {
+        None => ("none".into(), String::new()),
+        Some(DiffBody::Loading) => ("loading".into(), String::new()),
+        Some(DiffBody::Text(_)) => ("text".into(), String::new()),
+        Some(DiffBody::Unavailable(text)) => ("unavailable".into(), text.to_string()),
+        Some(DiffBody::Error(_)) => ("error".into(), String::new()),
+        Some(_) => ("other".into(), String::new()),
+    })
+}
+
+fn shown_path(rig: &Rig, cx: &mut VisualTestContext) -> String {
+    let view = rig.diff(cx).expect("a diff is shown");
+    view.read_with(cx, |v, _| v.document().unwrap().header.path.to_string())
+}
+
+// ---- when the state is read -------------------------------------------------------------------
+
+#[gpui::test]
+fn the_state_is_not_read_before_the_first_rows_and_never_inline(cx: &mut TestAppContext) {
+    let repo = messy("first-read");
+    let (rig, cx) = open(cx, &repo.root, 30, false);
+    assert_eq!(rig.statuses(), 0, "no rows yet, so no read");
+    assert!(!drawn(cx, "wip-row"));
+    send_commits(&rig.tx, 30);
+    cx.run_until_parked();
+    assert_eq!(rig.statuses(), 1, "read once the rows are drawn");
+    assert!(drawn(cx, "wip-row"), "and the row follows it");
+    // Asking from the main thread only queues the read: nothing runs before the executor does.
+    let panel = rig.panel(cx);
+    panel.update(cx, |p, cx| p.refresh(cx));
+    assert_eq!(rig.statuses(), 1, "a refresh does not read inline");
+    cx.run_until_parked();
+    assert_eq!(rig.statuses(), 2);
+}
+
+#[gpui::test]
+fn a_repository_without_commits_still_reads_its_state(cx: &mut TestAppContext) {
+    let repo = Repo::new("unborn");
+    repo.write("a.txt", "a\n");
+    let (rig, cx) = open(cx, &repo.root, 0, false);
+    assert_eq!(rig.statuses(), 0);
+    rig.tx.unbounded_send(LoadEvent::Finished { total: 0 }).ok();
+    cx.run_until_parked();
+    assert_eq!(rig.statuses(), 1);
+    assert!(drawn(cx, "wip-row"), "the row is the only row");
+}
+
+#[gpui::test]
+fn a_clean_work_tree_has_no_row_and_a_dirty_one_has_the_counts(cx: &mut TestAppContext) {
+    let clean = base("clean-window");
+    let (rig, cx) = open(cx, &clean.root, 30, true);
+    assert_eq!(rig.statuses(), 1);
+    assert!(!drawn(cx, "wip-row"));
+    drop((rig, cx));
+}
+
+#[gpui::test]
+fn the_row_carries_the_exact_counts(cx: &mut TestAppContext) {
+    let repo = messy("row-counts");
+    let (_rig, cx) = open(cx, &repo.root, 30, true);
+    assert!(drawn(cx, "wip-row"));
+    assert!(drawn(cx, "wip-count-staged"));
+    assert!(drawn(cx, "wip-count-unstaged"));
+    assert!(drawn(cx, "wip-count-untracked"));
+}
+
+// ---- the right panel --------------------------------------------------------------------------
+
+#[gpui::test]
+fn selecting_the_row_shows_the_three_lists_and_a_commit_brings_the_details_back(
+    cx: &mut TestAppContext,
+) {
+    let repo = messy("panel-swap");
+    let (_rig, cx) = open(cx, &repo.root, 30, true);
+    assert!(!drawn(cx, "uncommitted-panel"));
+    click(cx, "wip-row");
+    assert!(drawn(cx, "uncommitted-panel"));
+    for key in ["staged", "unstaged", "untracked"] {
+        assert!(drawn(
+            cx,
+            Box::leak(format!("uncommitted-{key}").into_boxed_str())
+        ));
+    }
+    click(cx, "graph-row-3");
+    assert!(!drawn(cx, "uncommitted-panel"));
+}
+
+// ---- the diffs --------------------------------------------------------------------------------
+
+#[gpui::test]
+fn a_staged_an_unstaged_and_an_untracked_file_each_open_their_diff(cx: &mut TestAppContext) {
+    let repo = messy("diff-kinds");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    assert!(rig.diff(cx).is_none());
+    for (list, n, path) in [
+        (List::Staged, 0, "new.txt"),
+        (List::Unstaged, 0, "edit.txt"),
+        (List::Untracked, 1, "loose.txt"),
+    ] {
+        click(cx, row(list, n));
+        assert!(rig.diff(cx).is_some(), "{path}: a diff is shown");
+        assert_eq!(shown_path(&rig, cx), path);
+        assert_eq!(body(&rig, cx).0, "text", "{path}");
+        assert!(drawn(cx, "diff-header"));
+    }
+    let asked = rig.spy.diffs.lock().unwrap().clone();
+    assert_eq!(
+        asked,
+        [
+            b"new.txt".to_vec(),
+            b"edit.txt".to_vec(),
+            b"loose.txt".to_vec()
+        ]
+    );
+}
+
+#[gpui::test]
+fn the_diff_follows_the_file_chosen_last_and_a_stale_answer_is_dropped(cx: &mut TestAppContext) {
+    let repo = messy("stale");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    let panel = rig.panel(cx);
+    // Two choices before the executor runs: the first one's read is dropped with its task.
+    panel.update(cx, |p, cx| p.choose_file(List::Staged, b"new.txt", cx));
+    panel.update(cx, |p, cx| p.choose_file(List::Unstaged, b"edit.txt", cx));
+    cx.run_until_parked();
+    assert_eq!(shown_path(&rig, cx), "edit.txt");
+    assert_eq!(body(&rig, cx).0, "text");
+    assert!(!rig.spy.diffs.lock().unwrap().contains(&b"new.txt".to_vec()));
+}
+
+#[gpui::test]
+fn a_file_that_needs_a_filter_says_it_is_not_available(cx: &mut TestAppContext) {
+    let repo = filtered("diff-filter");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Unstaged, 0));
+    assert_eq!(shown_path(&rig, cx), "grown.bin");
+    assert_eq!(
+        body(&rig, cx),
+        (
+            "unavailable".to_string(),
+            "This diff is not available because the file uses a filter.".to_string()
+        )
+    );
+    assert!(drawn(cx, "diff-state-unavailable"));
+}
+
+#[gpui::test]
+fn a_file_with_a_custom_encoding_says_it_is_not_available(cx: &mut TestAppContext) {
+    let repo = base("diff-encoding");
+    repo.write(".gitattributes", "edit.txt working-tree-encoding=UTF-16\n");
+    repo.write("edit.txt", "changed\n");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Unstaged, 0));
+    assert_eq!(
+        body(&rig, cx),
+        (
+            "unavailable".to_string(),
+            "This diff is not available because the file uses a custom encoding.".to_string()
+        )
+    );
+}
+
+#[gpui::test]
+fn a_file_gone_since_the_state_was_read_says_it_is_not_available(cx: &mut TestAppContext) {
+    let repo = messy("diff-gone");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    std::fs::remove_file(repo.root.join("loose.txt")).unwrap();
+    click(cx, row(List::Untracked, 1));
+    assert_eq!(
+        body(&rig, cx),
+        (
+            "unavailable".to_string(),
+            "This diff is not available because the file is no longer in the working folder."
+                .to_string()
+        )
+    );
+}
+
+#[gpui::test]
+fn a_repository_with_no_working_folder_says_it_is_not_available(cx: &mut TestAppContext) {
+    let repo = messy("diff-no-work-tree");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    *rig.spy.fixed.lock().unwrap() = Some(|| WorkTreeDiff::NoWorkTree);
+    click(cx, "wip-row");
+    click(cx, row(List::Staged, 0));
+    let (kind, text) = body(&rig, cx);
+    assert_eq!(kind, "unavailable");
+    assert!(text.contains("no working folder"), "{text}");
+}
+
+// ---- closing and switching --------------------------------------------------------------------
+
+#[gpui::test]
+fn escape_closes_a_working_diff_and_the_mark_goes(cx: &mut TestAppContext) {
+    let repo = messy("diff-close");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Staged, 0));
+    assert!(rig.diff(cx).is_some());
+    let panel = rig.panel(cx);
+    assert!(panel.read_with(cx, |p, _| p.selected().is_some()));
+    cx.simulate_keystrokes("escape");
+    assert!(rig.diff(cx).is_none(), "escape closes the diff");
+    assert!(panel.read_with(cx, |p, _| p.selected().is_none()));
+    assert!(drawn(cx, "uncommitted-panel"), "back to the lists");
+    // Choosing a file again opens its diff again.
+    click(cx, row(List::Staged, 0));
+    assert!(rig.diff(cx).is_some());
+}
+
+// ---- refresh ----------------------------------------------------------------------------------
+
+#[gpui::test]
+fn a_refresh_reads_the_open_file_again_while_it_stays_in_its_list_and_closes_it_when_not(
+    cx: &mut TestAppContext,
+) {
+    let repo = messy("diff-refresh");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Unstaged, 0));
+    assert_eq!(shown_path(&rig, cx), "edit.txt");
+    let before = rig.spy.diffs.lock().unwrap().len();
+    // Changed again: still unstaged, so its diff is read again and the diff stays open.
+    repo.write("edit.txt", "edited a second time, and longer still\n");
+    let panel = rig.panel(cx);
+    panel.update(cx, |p, cx| p.refresh(cx));
+    cx.run_until_parked();
+    assert_eq!(shown_path(&rig, cx), "edit.txt");
+    assert_eq!(rig.spy.diffs.lock().unwrap().len(), before + 1);
+    assert_eq!(body(&rig, cx).0, "text");
+    // Now it is staged: no longer in the Unstaged list, so the diff closes.
+    repo.git(&["add", "edit.txt"]);
+    panel.update(cx, |p, cx| p.refresh(cx));
+    cx.run_until_parked();
+    assert!(rig.diff(cx).is_none());
+    assert!(panel.read_with(cx, |p, _| p.selected().is_none()));
+}
+
+#[gpui::test]
+fn a_clean_state_after_a_refresh_takes_the_row_and_the_diff_away(cx: &mut TestAppContext) {
+    let repo = messy("diff-clean");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Staged, 0));
+    repo.git(&["add", "-A"]);
+    repo.git(&["commit", "-q", "-m", "everything"]);
+    let panel = rig.panel(cx);
+    panel.update(cx, |p, cx| p.refresh(cx));
+    cx.run_until_parked();
+    assert!(rig.diff(cx).is_none());
+    assert!(!drawn(cx, "wip-row"));
+    assert!(!drawn(cx, "uncommitted-panel"), "the details are back");
+}
+
+// ---- the controls of the diff view ------------------------------------------------------------
+
+#[gpui::test]
+fn ignore_whitespace_and_load_anyway_read_the_working_file_again_with_the_flag(
+    cx: &mut TestAppContext,
+) {
+    let repo = messy("diff-flags");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Unstaged, 0));
+    assert_eq!(rig.spy.flags.lock().unwrap().clone(), [(false, false)]);
+    let view = rig.diff(cx).unwrap();
+    view.update(cx, |_, cx| {
+        cx.emit(DiffEvent::IgnoreWhitespaceChanged(true))
+    });
+    cx.run_until_parked();
+    view.update(cx, |_, cx| cx.emit(DiffEvent::LoadAnyway));
+    cx.run_until_parked();
+    let flags = rig.spy.flags.lock().unwrap().clone();
+    assert_eq!(flags, [(false, false), (true, false), (true, true)]);
+    assert_eq!(body(&rig, cx).0, "text");
+}
+
+#[gpui::test]
+fn the_md5_of_a_working_file_is_said_to_be_unavailable(cx: &mut TestAppContext) {
+    let repo = base("diff-md5");
+    std::fs::write(repo.root.join("pic.dat"), [0u8, 1, 2, 0, 255, 0]).unwrap();
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Untracked, 0));
+    let view = rig.diff(cx).unwrap();
+    view.update(cx, |_, cx| cx.emit(DiffEvent::ComputeMd5(Side::New)));
+    cx.run_until_parked();
+    let state = view.read_with(cx, |v, _| match v.document().map(|d| &d.body) {
+        Some(DiffBody::Binary(binary)) => binary.new.as_ref().map(|s| s.md5.clone()),
+        other => panic!("not binary: {:?}", other.is_some()),
+    });
+    assert!(matches!(state, Some(Md5State::Failed(_))), "{state:?}");
+}

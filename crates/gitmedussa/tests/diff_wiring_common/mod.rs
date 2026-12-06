@@ -165,11 +165,21 @@ pub fn open_with(
     cx: &mut TestAppContext,
     events: Vec<LoadEvent<CommitBatch>>,
 ) -> (Rig, &mut VisualTestContext) {
+    open_full(cx, events, None)
+}
+
+/// [`open_with`], with the uncommitted state read through `start_work_tree` when it is given.
+pub fn open_full(
+    cx: &mut TestAppContext,
+    events: Vec<LoadEvent<CommitBatch>>,
+    start_work_tree: Option<gitmedussa::StartWorkTree>,
+) -> (Rig, &mut VisualTestContext) {
     cx.update(|cx| {
         gitmedussa::bind_graph_keys(cx);
         gitmedussa::bind_diff_keys(cx);
     });
     let (tx, session) = Session::injected();
+    let with_port = start_work_tree.is_some();
     let work_tree = has_work_tree(&events);
     for event in events {
         tx.unbounded_send(event).unwrap();
@@ -186,21 +196,30 @@ pub fn open_with(
         made_files.borrow_mut().push(files);
         Box::new(Hand(log))
     });
-    let window = cx.update(|cx| {
-        open_main_window_with_worker(
+    let window = cx.update(|cx| match start_work_tree {
+        None => open_main_window_with_worker(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),
             Rc::new(|_| Session::injected().1),
             start_worker,
             |_, _| {},
             cx,
-        )
+        ),
+        Some(start_work_tree) => gitmedussa::open_main_window_with_work_tree(
+            StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
+            Some(session),
+            Rc::new(|_| Session::injected().1),
+            Some(start_worker),
+            start_work_tree,
+            |_, _| {},
+            cx,
+        ),
     });
     let main: Entity<MainView> = window.root(cx).expect("the window is open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     cx.run_until_parked();
     let (graph, panel) = main.read_with(cx, |m, _| (m.graph().unwrap(), m.details()));
-    if work_tree {
+    if work_tree && !with_port {
         show_dirty(&graph, cx);
     }
     (

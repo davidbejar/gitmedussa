@@ -14,6 +14,7 @@ mod summary;
 pub(crate) mod text;
 mod uncommitted;
 mod view;
+pub(crate) mod wip_diff;
 mod wiring;
 
 pub use session::{LoadStatus, Session};
@@ -27,6 +28,6 @@ pub(crate) use view::NARROW_W;
 pub use view::{bind_keys, GraphEvent, GraphView, PaintedRows, Selection, SelectionChanged};
 pub(crate) use wiring::RepositoryScope;
 pub use wiring::{
-    open_main_window_with_loader, open_main_window_with_options, open_main_window_with_worker,
-    real_loader, real_worker, DetailsPort, StartLoad, StartWorker,
+    open_main_window_with_loader, open_main_window_with_options, open_main_window_with_work_tree,
+    open_main_window_with_worker, real_loader, real_worker, DetailsPort, StartLoad, StartWorker,
 };

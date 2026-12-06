@@ -222,14 +222,13 @@ impl GraphView {
             return Poll::Ready(());
         };
         let drained = session.drain(task_cx);
-        if drained {
-            if session.refs_version() != self.refs_seen {
-                self.refs_seen = session.refs_version();
-                self.texts.clear();
-            }
-        }
+        let refs = session.refs_version();
         let open = session.is_open();
         if drained {
+            if refs != self.refs_seen {
+                self.refs_seen = refs;
+                self.texts.clear();
+            }
             if self.uncommitted.is_some() && self.head.is_none() {
                 self.resolve_head();
             }
