@@ -7,6 +7,15 @@
 //! (`FSEvents.h`, `CFString.h`, `CFArray.h`, `dispatch/queue.h`, `dispatch/time.h`,
 //! `sys/mount.h`, `sys/fcntl.h`).
 //!
+//! Flags: `FileEvents` only. No `WatchRoot` (it holds a descriptor per ancestor folder, see
+//! `budget.rs`). No `NoDefer`, which the watcher comparison suggested: with it the first event
+//! after a quiet spell comes at once instead of after the 50 ms latency. Measured on an Apple
+//! Silicon Mac, 15 single writes each, write to signal: median 289 ms without it, 222 ms with
+//! it (worst 372 ms and 245 ms). Most of that time is the quiet window ([`super::QUIET`],
+//! 200 ms), which is the larger lever; and the flag cannot be driven by a deterministic test.
+//! Adding it is one flag, best decided together with the quiet window. Symbolic links are not
+//! followed, as Git does not follow them (see the real-file tests).
+//!
 //! Lifetimes. What the callbacks use lives in [`Ctx`], in an `Arc`. The stream holds one count
 //! (FSEvents calls the context's retain at creation and its release when it frees the stream),
 //! [`Backend`] holds one, every armed timer holds one, and each stream callback takes one for

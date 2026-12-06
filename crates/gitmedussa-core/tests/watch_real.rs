@@ -243,6 +243,40 @@ fn a_rebase_with_apply_is_refs_not_a_rescan() {
     assert!(!seen.contains(Changes::RESCAN), "{seen:?}");
 }
 
+/// Git stores a symbolic link as the link itself and never follows it, and neither watch
+/// follows one: a change behind a link to a folder elsewhere is not reported, and needs not be.
+/// The link itself, created, retargeted or removed, is a working file.
+#[cfg(unix)]
+#[test]
+fn a_symbolic_link_is_a_working_file_and_is_not_followed() {
+    let dir = TempDir::new("watch-symlink");
+    let root = repo(&dir);
+    let elsewhere = dir.path().join("elsewhere");
+    let other = dir.path().join("other");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    let w = watch(&root);
+    let link = root.join("link");
+    std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
+    let (seen, _) = w.until_quiet(Changes::WORK_FILES);
+    assert!(!seen.contains(Changes::RESCAN), "{seen:?}");
+
+    let heard = w.watcher.events_heard();
+    for i in 0..20 {
+        std::fs::write(elsewhere.join(format!("behind-{i}.txt")), "x\n").unwrap();
+    }
+    // A change of our own after them: once it arrived, theirs would have too.
+    std::fs::write(root.join("after.txt"), "a\n").unwrap();
+    w.until_quiet(Changes::WORK_FILES);
+    let delta = w.watcher.events_heard() - heard;
+    assert!(delta < 20, "{delta} events: the link was followed");
+
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&other, &link).unwrap();
+    let (seen, _) = w.until_quiet(Changes::WORK_FILES);
+    assert!(!seen.contains(Changes::RESCAN), "{seen:?}");
+}
+
 #[test]
 fn a_burst_of_five_thousand_files_is_one_signal() {
     let dir = TempDir::new("watch-burst");
