@@ -26,7 +26,11 @@ const NEVER: Duration = Duration::from_secs(600);
 const PATIENCE: Duration = Duration::from_secs(20);
 
 fn fake(dir: &TempDir, mode: &str) -> PathBuf {
-    install_fake_git(&dir.path().join("bin"), mode)
+    let program = install_fake_git(&dir.path().join("bin"), mode);
+    // Start it once first: the first start of a new program can be slow on some systems, and a
+    // test about silence must not measure that.
+    warm_up(&program);
+    program
 }
 
 fn heartbeat(dir: &TempDir) -> PathBuf {
@@ -385,4 +389,53 @@ fn the_texts_of_a_stop_name_the_command() {
 fn the_default_periods_are_thirty_and_forty_five_seconds() {
     assert_eq!(USER_SILENCE, Duration::from_secs(30));
     assert_eq!(REFRESH_SILENCE, Duration::from_secs(45));
+}
+
+#[test]
+fn the_question_goes_when_the_user_cancels_the_run_that_was_silent() {
+    let dir = TempDir::new("silence-cancel-asked");
+    let git = fake(&dir, "silent-hang");
+    let (hub, events) = hub(SHORT, NEVER);
+    let mut stream = command(&git, &hub, RunOrigin::User).stream().unwrap();
+    let cancel = stream.canceller();
+    let run = on_thread(move || {
+        let mut out = Vec::new();
+        stream.read_to_end(&mut out).unwrap();
+        stream.finish()
+    });
+    events.wait_for("the question", |e| asked(e) == 1);
+    cancel.cancel();
+    events.wait_for("the question goes", |e| e.last() == Some(&silent(&[])));
+    let error = run.result().unwrap_err();
+    assert!(!matches!(error, Error::GitStopped { .. }), "{error:?}");
+}
+
+#[test]
+fn a_watchdog_with_nothing_to_watch_does_not_wake_up() {
+    let dir = TempDir::new("silence-idle");
+    let git = fake(&dir, "marker");
+    let (hub, _events) = hub(Duration::from_millis(200), Duration::from_millis(200));
+    command(&git, &hub, RunOrigin::User).run().unwrap();
+    std::thread::sleep(Duration::from_millis(800)); // past the leftover deadline
+    let before = hub.looks();
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(hub.looks(), before, "it looked while nothing was running");
+    assert!(before <= 6, "it looked {before} times for one short run");
+}
+
+#[test]
+fn a_run_that_ended_just_before_the_limit_is_not_stopped_nor_reported() {
+    let dir = TempDir::new("silence-ended-first");
+    let git = fake(&dir, "marker");
+    let (hub, events) = hub(NEVER, Duration::from_millis(100));
+    let mut stream = command(&git, &hub, RunOrigin::Refresh).stream().unwrap();
+    let mut out = Vec::new();
+    stream.read_to_end(&mut out).unwrap();
+    assert!(stream.exited_within(PATIENCE), "it ended");
+    // The limit "hits" now, after the process has ended: nothing is killed.
+    let watch = stream.watch_of().unwrap();
+    assert!(!watch.stop_now(), "an ended run is not stopped");
+    assert!(!watch.was_stopped());
+    stream.finish().expect("it ended well, and says so");
+    assert_eq!(events.all(), Vec::new());
 }

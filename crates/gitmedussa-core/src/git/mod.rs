@@ -22,6 +22,12 @@
 //!   object under a size cap. It can be cancelled from another thread and restarts after any
 //!   failure.
 //!
+//! - **Silence.** A run whose reader waits for Git for [`USER_SILENCE`] (30 s) with nothing
+//!   arriving is asked about, when the user started it, or stopped by itself after
+//!   [`REFRESH_SILENCE`] (45 s), when a refresh did; one shared thread watches every run. See
+//!   `silence.rs` for the rules, the cost and what is left out, [`RunOrigin`] for who started a
+//!   run, and [`Repository::with_origin`] for the refresh's way in.
+//!
 //! The commit loader calls this on its own thread. Nothing here touches the UI.
 
 mod batch;

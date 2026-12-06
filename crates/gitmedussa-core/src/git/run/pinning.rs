@@ -649,6 +649,7 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
     for (row, want) in &rows {
         let name = kind(row);
         let (argv, stdin, cmd) = built(row, &git);
+        assert!(cmd.is_watched(), "{name} is not watched for silence");
         assert_eq!(argv, expected_argv(want), "the command line of {name}");
         for arg in argv.iter().filter(|a| a.starts_with("--format=")) {
             // `pretty.c` reads a format with a `%` as a format of its own and never looks it up

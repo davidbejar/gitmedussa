@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use crate::error::{Error, Result};
-use crate::git::silence::Policy;
+use crate::git::silence::{Entry, Policy, Stop, Watch};
 use crate::git::tree::ProcessTree;
 
 /// How much of stderr is kept for the error message. The rest is read and thrown away, so a
@@ -50,6 +50,30 @@ impl Shared {
     }
 }
 
+impl Stop for Shared {
+    fn stop_silent(&self, entry: &Entry) -> bool {
+        let mut state = self.lock();
+        if state.exit.is_some() {
+            return false;
+        }
+        match state.child.try_wait() {
+            Ok(None) => {
+                entry.mark_stopped();
+                state.tree.kill();
+                let _ = state.child.kill();
+                true
+            }
+            // It has just ended by itself: that stays its outcome. Reaping it here makes sure
+            // nothing kills a process id that is free again.
+            Ok(Some(status)) => {
+                state.exit = Some(status);
+                false
+            }
+            Err(_) => false,
+        }
+    }
+}
+
 /// A running `git` whose stdout is read through [`Read`], started by one of the engine's typed
 /// runs.
 ///
@@ -65,6 +89,11 @@ impl Shared {
 ///   another thread (the loader waits half a second for the first line without a commit-graph),
 ///   call [`GitCancel::cancel`] from a [`GitStream::canceller`]: the blocked read then returns
 ///   end of file and the stream's owner drops or finishes it.
+/// - **Silence.** A read that has blocked for the whole silent period (see `silence.rs`) is
+///   asked about or stopped, by the shared watchdog thread, which kills the process like a
+///   cancel does; the read then returns end of file, and [`GitStream::finish`] gives
+///   [`Error::GitStopped`] instead of [`Error::GitFailed`]. What was read before stays read.
+///   Time spent outside a read (a consumer that is slow) never counts.
 ///
 /// Git's own output buffering decides when bytes arrive: by default `git log` flushes after every
 /// commit when stdout is a pipe; `GIT_FLUSH=0` (set by the history's typed run) makes it write in
@@ -77,6 +106,8 @@ pub struct GitStream {
     stderr: Option<Receiver<Vec<u8>>>,
     /// The thread that reads stderr; joined by `finish` once it has reported.
     stderr_thread: Option<std::thread::JoinHandle<()>>,
+    /// Watches the run for silence (see `silence.rs`); `None` for a run no policy covers.
+    watch: Option<Watch>,
     finished: bool,
 }
 
@@ -107,7 +138,7 @@ impl GitStream {
     pub(crate) fn spawn(
         mut cmd: Command,
         label: String,
-        _policy: Option<&Policy>,
+        policy: Option<&Policy>,
     ) -> std::result::Result<GitStream, (String, io::Error)> {
         let mut tree = ProcessTree::prepare(&mut cmd);
         let mut child = match cmd.spawn() {
@@ -125,6 +156,13 @@ impl GitStream {
                 exit: None,
             }),
         });
+        let watch = policy.and_then(|policy| {
+            Watch::register(
+                policy,
+                &label,
+                Arc::downgrade(&shared) as std::sync::Weak<dyn Stop>,
+            )
+        });
         let (tx, rx) = mpsc::sync_channel(1);
         let started = std::thread::Builder::new()
             .name("git-stderr".into())
@@ -140,6 +178,7 @@ impl GitStream {
             shared,
             stderr: Some(rx),
             stderr_thread: None,
+            watch,
             finished: false,
         };
         match started {
@@ -217,6 +256,9 @@ impl GitStream {
         self.finished = true;
         drop(self.stdout.take());
         let status = self.wait()?;
+        if let Some(stopped) = self.stopped_error(status) {
+            return Err(stopped);
+        }
         if status.success() {
             return Ok(());
         }
@@ -234,21 +276,48 @@ impl GitStream {
         self.finished = true;
         drop(self.stdout.take());
         let status = self.wait()?;
+        if let Some(stopped) = self.stopped_error(status) {
+            return Err(stopped);
+        }
         Ok((status, self.take_stderr()))
+    }
+
+    /// [`Error::GitStopped`] when the watchdog killed this run for not answering and `status` is
+    /// how it ended (see [`Watch::stopped_error`]). Reaps the stderr thread, so nothing of a
+    /// stopped run is left.
+    fn stopped_error(&mut self, status: ExitStatus) -> Option<Error> {
+        let stopped = self.watch.as_ref()?.stopped_error(Some(status))?;
+        drop(self.take_stderr());
+        Some(stopped)
     }
 
     /// What the stderr thread kept; empty if it does not report in time.
     fn take_stderr(&mut self) -> Vec<u8> {
-        self.stderr
+        let kept = self
+            .stderr
             .take()
-            .and_then(|rx| rx.recv_timeout(STDERR_WAIT).ok())
-            .unwrap_or_default()
+            .and_then(|rx| rx.recv_timeout(STDERR_WAIT).ok());
+        if kept.is_some() {
+            // It has reported, so it is ending: joining it cannot wait.
+            if let Some(thread) = self.stderr_thread.take() {
+                let _ = thread.join();
+            }
+        }
+        kept.unwrap_or_default()
     }
 
     /// Waits for the child and reaps it. While a [`GitCancel`] exists the lock is not held
     /// during the wait (it polls, so a cancel can still get in); without one, nobody else can
     /// reach the child, so it blocks in `wait` and returns the moment `git` exits.
     fn wait(&self) -> Result<ExitStatus> {
+        if let Some(watch) = &self.watch {
+            // A watched run is polled: the watchdog must always be able to take the lock to stop
+            // a `git` that closed its output and then never exits.
+            watch.blocked();
+            let status = self.poll_exit();
+            watch.unblocked();
+            return status;
+        }
         if Arc::strong_count(&self.shared) == 1 {
             let mut state = self.shared.lock();
             if let Some(status) = state.exit {
@@ -261,7 +330,12 @@ impl GitStream {
             state.exit = Some(status);
             return Ok(status);
         }
-        let mut pause = Duration::from_millis(1);
+        self.poll_exit()
+    }
+
+    /// Polls for the exit of the child without holding the lock between polls.
+    fn poll_exit(&self) -> Result<ExitStatus> {
+        let mut pause = Duration::from_micros(200);
         loop {
             {
                 let mut state = self.shared.lock();
@@ -285,9 +359,16 @@ impl GitStream {
 
 impl Read for GitStream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        match &mut self.stdout {
-            Some(stdout) => stdout.read(buf),
-            None => Ok(0),
+        match (&mut self.stdout, &self.watch) {
+            (Some(stdout), Some(watch)) => {
+                // Silent means blocked here, not slow elsewhere: only this call counts.
+                watch.blocked();
+                let read = stdout.read(buf);
+                watch.unblocked();
+                read
+            }
+            (Some(stdout), None) => stdout.read(buf),
+            (None, _) => Ok(0),
         }
     }
 }
@@ -304,6 +385,10 @@ impl Drop for GitStream {
             let _ = state.child.kill();
             if let Ok(status) = state.child.wait() {
                 state.exit = Some(status);
+                if let Some(watch) = &self.watch {
+                    // Tells a refresh's listener, once, that its run was stopped.
+                    let _ = watch.stopped_error(Some(status));
+                }
             }
         }
         // The stderr thread is not joined: it ends by itself when the last writer is gone.
@@ -320,6 +405,11 @@ impl std::fmt::Debug for GitStream {
 
 #[cfg(test)]
 impl GitStream {
+    /// The run's watch.
+    pub(crate) fn watch_of(&self) -> Option<&Watch> {
+        self.watch.as_ref()
+    }
+
     /// A weak hold on the process and its pipes: dead once the stream is finished or dropped.
     pub(crate) fn weak_shared(&self) -> std::sync::Weak<Shared> {
         Arc::downgrade(&self.shared)
