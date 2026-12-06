@@ -10,7 +10,10 @@ use gitmedussa::{
 };
 use gitmedussa_core::panel::{PanelEntry, PanelRow, RowKind, Section, Tracking, TrackingPolicy};
 use gitmedussa_core::{GitRef, RefKind};
-use gpui::{ClipboardItem, Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{
+    ClipboardItem, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext,
+    VisualTestContext,
+};
 use std::any::Any;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -50,10 +53,10 @@ struct Fake {
 }
 
 impl Fake {
-    fn answer_held(&self) {
-        for sink in self.held.lock().unwrap().drain(..) {
-            sink(Ok(Tracking::empty()));
-        }
+    /// Answers the step that was held first, with a result that fell back.
+    fn answer_first_held(&self) {
+        let sink = self.held.lock().unwrap().remove(0);
+        sink(Ok(Tracking::empty()));
     }
 }
 
@@ -234,8 +237,23 @@ fn a_double_click_folds_once_only(cx: &mut TestAppContext) {
         .debug_bounds(Box::leak(format!("lp-row-{ix}").into_boxed_str()))
         .unwrap()
         .center();
-    cx.simulate_click(at, Modifiers::none());
-    cx.simulate_click(at, Modifiers::none());
+    let press = |click_count: usize| MouseDownEvent {
+        button: MouseButton::Left,
+        position: at,
+        modifiers: Modifiers::none(),
+        click_count,
+        first_mouse: false,
+    };
+    let release = |click_count: usize| MouseUpEvent {
+        button: MouseButton::Left,
+        position: at,
+        modifiers: Modifiers::none(),
+        click_count,
+    };
+    cx.simulate_event(press(1));
+    cx.simulate_event(release(1));
+    cx.simulate_event(press(2));
+    cx.simulate_event(release(2));
     cx.run_until_parked();
     assert_eq!(
         labels(&rig, cx),
@@ -270,7 +288,7 @@ fn folding_is_remembered_per_repository_while_the_program_runs(cx: &mut TestAppC
     cx.run_until_parked();
     assert_eq!(
         labels(&rig, cx)[1],
-        "b",
+        "feature",
         "the other repository starts as new"
     );
     rig.view.update(cx, |v, cx| {
@@ -423,8 +441,8 @@ fn the_filter_looks_across_all_sections(cx: &mut TestAppContext) {
             "No matches",
             "REMOTE",
             "origin",
-            "main",
             "dev",
+            "main",
             "STASHES",
             "No matches",
             "TAGS",
@@ -537,7 +555,7 @@ fn a_step_that_fell_back_is_remembered_for_that_repository(cx: &mut TestAppConte
         v.set_refs(&refs(), cx);
     });
     cx.run_until_parked();
-    assert_eq!(policies(&rig, cx)[4], TrackingPolicy::CheckedOutOnly);
+    assert_eq!(policies(&rig, cx)[3], TrackingPolicy::CheckedOutOnly);
 }
 
 #[gpui::test]
@@ -552,7 +570,7 @@ fn a_result_that_arrives_after_a_newer_model_is_dropped(cx: &mut TestAppContext)
     rig.view.update(cx, |v, cx| v.set_refs(&refs(), cx));
     cx.run_until_parked();
     // The first step answers late, with a fall back: it must not be remembered.
-    rig.fake.answer_held();
+    rig.fake.answer_first_held();
     cx.run_until_parked();
     *rig.fake.hold.lock().unwrap() = false;
     rig.view.update(cx, |v, cx| v.set_refs(&refs(), cx));

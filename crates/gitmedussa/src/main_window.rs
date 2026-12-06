@@ -3,6 +3,7 @@
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
 use crate::graph::{GraphView, RepositoryScope, NARROW_W};
 use crate::shell::commit_details::CommitDetailsPanel;
+use crate::shell::left_panel::{PanelBackend, PanelView};
 use crate::shell::panels::Edge;
 use crate::shell::{
     left_panel, notices, panels, right_panel, status_bar, tab_bar, toolbar, welcome,
@@ -16,6 +17,7 @@ use gpui::{
     Subscription, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
 };
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 actions!(
     main_window,
@@ -157,6 +159,9 @@ pub struct MainView {
     /// The right panel's content: the commit details. Owned by the window, not by the
     /// repository, so what the user chose in it outlives a repository.
     details: Entity<CommitDetailsPanel>,
+    /// The left panel: the references of the open repository. Owned by the window, which tells it
+    /// which repository is open; it keeps what the user folded for each repository.
+    panel: Entity<PanelView>,
 }
 
 impl EventEmitter<OpenRequested> for MainView {}
@@ -196,9 +201,12 @@ impl MainView {
             refocus,
             scope: None,
             details: cx.new(CommitDetailsPanel::new),
+            panel: cx.new(PanelView::new),
         };
         if let StartState::Repository(path) = start {
-            view.enter_repository(path);
+            view.enter_repository(path.clone());
+            view.panel
+                .update(cx, |panel, cx| panel.set_repository(Some(path), cx));
         }
         view.rebuild_status();
         view
@@ -332,6 +340,16 @@ impl MainView {
         self.details.clone()
     }
 
+    /// The left panel of this window.
+    pub fn left_panel(&self) -> Entity<PanelView> {
+        self.panel.clone()
+    }
+
+    /// Replaces the Git work of the left panel (tests put a stand-in here).
+    pub fn set_panel_backend(&mut self, backend: Arc<dyn PanelBackend>, cx: &mut Context<Self>) {
+        self.panel.update(cx, |panel, _| panel.set_backend(backend));
+    }
+
     pub(crate) fn set_graph(&mut self, graph: Entity<GraphView>) {
         self.graph = Some(graph);
     }
@@ -347,6 +365,8 @@ impl MainView {
     pub fn open_repository(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.close_scope(cx);
         self.enter_repository(path.clone());
+        self.panel
+            .update(cx, |panel, cx| panel.set_repository(Some(path.clone()), cx));
         self.sync_narrow(cx);
         cx.emit(OpenRequested(path));
         cx.notify();
@@ -445,6 +465,8 @@ impl MainView {
         self.hint_dismissed = false;
         self.centre = None;
         self.diff = None;
+        self.panel
+            .update(cx, |panel, cx| panel.set_repository(None, cx));
         self.sync_narrow(cx);
         self.rebuild_status();
         cx.notify();
@@ -663,6 +685,13 @@ impl Render for MainView {
                     .child(content),
             );
 
+        // The live panel with a repository open; without one, and when it failed to load, the
+        // empty panel as before.
+        let left_body = if self.repository.is_some() && self.error.is_none() {
+            self.panel.clone().into_any_element()
+        } else {
+            left_panel::placeholder().into_any_element()
+        };
         let main_row = div()
             .relative()
             .flex()
@@ -674,7 +703,7 @@ impl Render for MainView {
                     this.drag_panel(handle, event.event.position.x, event.bounds, cx);
                 }),
             )
-            .child(left_panel::left_panel(left))
+            .child(left_panel::left_panel(left, left_body))
             .child(centre)
             .child(right_panel::right_panel(right, self.details.clone()))
             .child(panels::handle(

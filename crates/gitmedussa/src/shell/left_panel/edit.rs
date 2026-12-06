@@ -157,13 +157,13 @@ impl LineEdit {
     }
 
     /// The UTF-16 offset of the byte offset `offset`.
-    pub fn to_utf16(&self, offset: usize) -> usize {
+    pub fn utf16_of_byte(&self, offset: usize) -> usize {
         let offset = self.floor_boundary(offset);
         self.text[..offset].chars().map(char::len_utf16).sum()
     }
 
     /// The byte offset of the UTF-16 offset `offset` (cut to a character boundary).
-    pub fn from_utf16(&self, offset: usize) -> usize {
+    pub fn byte_of_utf16(&self, offset: usize) -> usize {
         let mut units = 0;
         for (at, c) in self.text.char_indices() {
             if units >= offset {
@@ -175,13 +175,13 @@ impl LineEdit {
     }
 
     /// A UTF-16 range as a byte range.
-    pub fn range_from_utf16(&self, range: &Range<usize>) -> Range<usize> {
-        self.from_utf16(range.start)..self.from_utf16(range.end)
+    pub fn bytes_of_utf16_range(&self, range: &Range<usize>) -> Range<usize> {
+        self.byte_of_utf16(range.start)..self.byte_of_utf16(range.end)
     }
 
     /// A byte range as a UTF-16 range.
-    pub fn range_to_utf16(&self, range: &Range<usize>) -> Range<usize> {
-        self.to_utf16(range.start)..self.to_utf16(range.end)
+    pub fn utf16_range_of(&self, range: &Range<usize>) -> Range<usize> {
+        self.utf16_of_byte(range.start)..self.utf16_of_byte(range.end)
     }
 
     /// The platform replaces `range` (UTF-16; the marked range, else the selection, when
@@ -233,7 +233,7 @@ impl LineEdit {
     /// The byte range a platform replacement applies to.
     fn target_range(&self, range: Option<Range<usize>>) -> Range<usize> {
         match range {
-            Some(range) => self.range_from_utf16(&range),
+            Some(range) => self.bytes_of_utf16_range(&range),
             None => self.marked.clone().unwrap_or_else(|| self.selection()),
         }
     }
@@ -422,14 +422,14 @@ mod tests {
     fn utf16_offsets_count_code_units() {
         let e = with("a€😀b");
         // a = 1 byte, € = 3 bytes (1 unit), 😀 = 4 bytes (2 units).
-        assert_eq!(e.to_utf16(0), 0);
-        assert_eq!(e.to_utf16(1), 1);
-        assert_eq!(e.to_utf16(4), 2);
-        assert_eq!(e.to_utf16(8), 4);
-        assert_eq!(e.from_utf16(2), 4);
-        assert_eq!(e.from_utf16(4), 8);
-        assert_eq!(e.from_utf16(99), 9);
-        assert_eq!(e.range_from_utf16(&(1..4)), 1..8);
+        assert_eq!(e.utf16_of_byte(0), 0);
+        assert_eq!(e.utf16_of_byte(1), 1);
+        assert_eq!(e.utf16_of_byte(4), 2);
+        assert_eq!(e.utf16_of_byte(8), 4);
+        assert_eq!(e.byte_of_utf16(2), 4);
+        assert_eq!(e.byte_of_utf16(4), 8);
+        assert_eq!(e.byte_of_utf16(99), 9);
+        assert_eq!(e.bytes_of_utf16_range(&(1..4)), 1..8);
     }
 
     #[test]

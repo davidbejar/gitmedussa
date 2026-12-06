@@ -1,0 +1,299 @@
+//! Drawing the left panel: the filter box over a virtual list of rows, one element per visible
+//! row. All rows have one height, which is what `uniform_list` needs (the mockup's section
+//! headers are a little taller than its branch rows; see the deviations in the package report).
+//!
+//! The pixels of the icons are not observable on the test platform (the standing exception for
+//! painting); the rows, their order, their text, their marks and where they sit are.
+
+use super::icons::{icon, Icon};
+use super::view::PanelView;
+use crate::graph::scrollbar_view::scrollbar_named;
+use crate::shell::commit_details::tooltip::text_tip;
+use crate::shell::count_chip;
+use crate::theme;
+use gitmedussa_core::panel::{AheadBehind, PanelRow, RowKind, Section};
+use gpui::{
+    div, prelude::*, px, rgba, uniform_list, AnyElement, ClickEvent, Context, FontWeight,
+    InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, Window,
+};
+use std::ops::Range;
+
+/// The height of every row.
+pub const ROW_H: f32 = 28.;
+/// How far each level of depth moves a row to the right.
+const INDENT: f32 = 16.;
+
+impl Render for PanelView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.after_draw_work(window, cx);
+        let list = uniform_list(
+            "left-panel-rows",
+            self.rows().len(),
+            cx.processor(|this, range: Range<usize>, _window, cx| {
+                range
+                    .filter_map(|ix| {
+                        let row = this.rows().get(ix)?;
+                        Some(this.row_element(ix, row, cx))
+                    })
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .track_scroll(&self.scroll)
+        .size_full();
+        div()
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .flex_none()
+                    .px(px(10.))
+                    .pt(px(10.))
+                    .pb(px(8.))
+                    .child(self.input()),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "lp-list".into())
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .pb(px(12.))
+                    .child(list)
+                    .child(scrollbar_named(
+                        "lp-scrollbar",
+                        self.scroll.clone(),
+                        self.scrollbar.clone(),
+                    )),
+            )
+    }
+}
+
+impl PanelView {
+    fn row_element(&self, ix: usize, row: &PanelRow, cx: &mut Context<Self>) -> AnyElement {
+        let base = div()
+            .id(("lp-row", ix))
+            .debug_selector(move || format!("lp-row-{ix}"))
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .w_full()
+            .h(px(ROW_H))
+            .pr(px(10.));
+        match row.kind {
+            RowKind::Section(section) => base
+                .pl(px(8.))
+                .border_t_1()
+                .border_color(theme::separator())
+                .cursor_pointer()
+                .hover(|style| style.bg(hover()))
+                .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                    this.row_clicked(ix, event, cx)
+                }))
+                .child(chevron(row.open == Some(true)))
+                .child(icon(section_icon(section), 15., 1.8, theme::muted()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::text())
+                        .child(SharedString::from(row.label.clone())),
+                )
+                .child(count_chip(row.count.unwrap_or(0).to_string()))
+                .into_any_element(),
+            RowKind::RemoteGroup | RowKind::Folder => {
+                let which = if row.kind == RowKind::Folder {
+                    Icon::Folder
+                } else {
+                    Icon::Cloud
+                };
+                base.pl(px(indent(row.depth) - 13.))
+                    .text_size(px(12.5))
+                    .text_color(theme::muted())
+                    .cursor_pointer()
+                    .hover(|style| style.bg(hover()))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                        this.row_clicked(ix, event, cx)
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(2.))
+                            .flex_none()
+                            .child(chevron_small(row.open == Some(true)))
+                            .child(icon(which, 14., 1.8, theme::muted())),
+                    )
+                    .child(label(row))
+                    .into_any_element()
+            }
+            RowKind::NoMatches => base
+                .pl(px(30.))
+                .text_size(px(12.))
+                .text_color(theme::muted())
+                .child(SharedString::from(row.label.clone()))
+                .into_any_element(),
+            RowKind::Branch
+            | RowKind::RemoteBranch
+            | RowKind::Tag
+            | RowKind::Stash
+            | RowKind::DetachedHead => {
+                let which = match row.kind {
+                    RowKind::Tag => Icon::Tag,
+                    RowKind::Stash => Icon::Stash,
+                    _ => Icon::Branch,
+                };
+                let selected = row.target.is_some() && row.target == self.selected_commit();
+                let full = SharedString::from(row.full_name.clone().unwrap_or_default());
+                let mut line = base
+                    .pl(px(indent(row.depth)))
+                    .text_size(px(12.5))
+                    .text_color(theme::text())
+                    .when(row.is_checked_out, |d| d.font_weight(FontWeight::SEMIBOLD))
+                    .when(selected, |d| d.bg(selected_background()))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(hover()))
+                    .tooltip(text_tip(full))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                        this.row_clicked(ix, event, cx)
+                    }))
+                    .child(icon(which, 13., 2., theme::muted()))
+                    .child(label(row));
+                if let Some(counts) = row.ahead_behind {
+                    line = line.child(tracking_mark(ix, counts));
+                }
+                if row.upstream_gone {
+                    line = line.child(gone_mark(ix));
+                }
+                if row.is_checked_out {
+                    line = line.child(
+                        div()
+                            .debug_selector(move || format!("lp-tick-{ix}"))
+                            .flex_none()
+                            .child(icon(Icon::Tick, 14., 2.8, theme::accent())),
+                    );
+                }
+                line.into_any_element()
+            }
+        }
+    }
+}
+
+/// The left edge of a row at `depth`, as the mockup indents it.
+fn indent(depth: u16) -> f32 {
+    f32::from(depth) * INDENT
+}
+
+fn hover() -> gpui::Rgba {
+    rgba(0xffffff0d)
+}
+
+/// The accent at 14% for the row of the selected commit, as the mockup does.
+fn selected_background() -> gpui::Rgba {
+    let mut tint = theme::accent();
+    tint.a = 0.14;
+    tint
+}
+
+fn section_icon(section: Section) -> Icon {
+    match section {
+        Section::Local => Icon::Local,
+        Section::Remote => Icon::Cloud,
+        Section::Stashes => Icon::Stash,
+        Section::Tags => Icon::Tag,
+    }
+}
+
+fn chevron(open: bool) -> impl IntoElement {
+    icon(
+        if open {
+            Icon::ChevronDown
+        } else {
+            Icon::ChevronRight
+        },
+        12.,
+        2.4,
+        theme::muted(),
+    )
+}
+
+fn chevron_small(open: bool) -> impl IntoElement {
+    icon(
+        if open {
+            Icon::ChevronDown
+        } else {
+            Icon::ChevronRight
+        },
+        11.,
+        2.6,
+        theme::muted(),
+    )
+}
+
+/// The name, cut with an ellipsis and never wrapped.
+fn label(row: &PanelRow) -> impl IntoElement {
+    div()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .child(SharedString::from(row.label.clone()))
+}
+
+fn plural(n: u32) -> &'static str {
+    if n == 1 {
+        "commit"
+    } else {
+        "commits"
+    }
+}
+
+/// The ahead and behind numbers of a branch: an arrow up and a number, an arrow down and a
+/// number, each only when it is not zero.
+fn tracking_mark(ix: usize, counts: AheadBehind) -> impl IntoElement {
+    let AheadBehind { ahead, behind } = counts;
+    let title = match (ahead, behind) {
+        (a, 0) => format!("{a} {} ahead of its upstream", plural(a)),
+        (0, b) => format!("{b} {} behind its upstream", plural(b)),
+        (a, b) => format!("{a} {} ahead of and {b} behind its upstream", plural(a)),
+    };
+    let count = |which: Icon, n: u32, selector: &'static str| {
+        div()
+            .debug_selector(move || format!("{selector}-{ix}"))
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .child(icon(which, 11., 2.6, theme::muted()))
+            .child(n.to_string())
+    };
+    div()
+        .id(("lp-track", ix))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .flex_none()
+        .text_color(theme::muted())
+        .text_size(px(11.))
+        .font_weight(FontWeight::MEDIUM)
+        .tooltip(text_tip(title.into()))
+        .when(ahead > 0, |d| {
+            d.child(count(Icon::ArrowUp, ahead, "lp-ahead"))
+        })
+        .when(behind > 0, |d| {
+            d.child(count(Icon::ArrowDown, behind, "lp-behind"))
+        })
+}
+
+/// The quiet mark of a branch whose upstream no longer exists.
+fn gone_mark(ix: usize) -> impl IntoElement {
+    div()
+        .id(("lp-gone", ix))
+        .debug_selector(move || format!("lp-gone-{ix}"))
+        .flex_none()
+        .text_size(px(11.))
+        .text_color(theme::muted())
+        .tooltip(text_tip("The upstream branch no longer exists".into()))
+        .child("gone")
+}

@@ -19,7 +19,7 @@ mod glyph;
 pub mod model;
 pub mod rows;
 pub mod text;
-mod tooltip;
+pub(crate) mod tooltip;
 mod view;
 
 use super::right_panel::idle_content;

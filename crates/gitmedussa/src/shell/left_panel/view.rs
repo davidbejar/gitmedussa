@@ -1,12 +1,42 @@
-//! The left panel view. Stub.
+//! The left panel view: what it holds and how it changes. How it is drawn is in [`super::draw`].
+//!
+//! # The data
+//!
+//! The refs come from the graph's loader (nobody lists them a second time). [`PanelView::set_refs`]
+//! is the one entry point: the window calls it when a repository's refs are known, and a later
+//! refresh calls it again with the new refs. It rebuilds the model, keeps what the user folded,
+//! applies the filter, and flattens the result into the rows the list draws. The rows are rebuilt
+//! only when the refs, a fold, the filter or the ahead and behind numbers change, never in a frame.
+//!
+//! # The work that is not drawing
+//!
+//! - The remote names need the repository opened. That happens once per repository, on a
+//!   background thread, after the first refs; the model is built at once without them and built
+//!   again when they arrive.
+//! - The ahead and behind step starts after the panel has been drawn with the refs (the frame that
+//!   draws them asks for it, and it runs after that frame) and runs on its own thread. A result is
+//!   used only when no newer model was built meanwhile. When a result says the step fell back to
+//!   the checked-out branch, that is remembered for the repository until the program quits.
 
 use super::backend::{PanelBackend, RealBackend};
-use super::input::FilterInput;
-use gitmedussa_core::panel::{PanelCounts, PanelEntry, PanelRow, TrackingPolicy};
-use gitmedussa_core::{GitRef, ObjectId};
-use gpui::{div, AppContext as _, Context, Entity, EventEmitter, IntoElement, Render, Window};
+use super::input::{FilterChanged, FilterInput, FilterReleased};
+use crate::graph::GraphView;
+use gitmedussa_core::panel::{
+    filter_model, flatten_into, FilterResult, FoldKey, FoldState, PanelCounts, PanelEntry,
+    PanelModel, PanelRow, RowKind, Tracking, TrackingMode, TrackingPolicy,
+};
+use gitmedussa_core::{GitRef, ObjectId, RefKind, Result};
+use gpui::{
+    AppContext as _, ClickEvent, Context, Entity, EventEmitter, Subscription, Task,
+    UniformListScrollHandle, WeakEntity, Window,
+};
+use std::any::Any;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
+
+use crate::graph::scrollbar_view::ScrollbarState;
 
 /// What the panel tells its owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,9 +47,57 @@ pub enum PanelEvent {
     ReleaseFocus,
 }
 
+/// How far the opening of the repository (remotes) has got.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Opened {
+    /// Not asked for yet.
+    No,
+    /// Running on a background thread.
+    Running,
+    /// Done; the repository could be opened or not.
+    Done { ok: bool },
+}
+
 /// The view.
 pub struct PanelView {
+    backend: Arc<dyn PanelBackend>,
+    /// The repository folder the panel shows, and a number that changes with it.
+    folder: Option<PathBuf>,
+    epoch: u64,
+    /// Changes with every model that is built, so that late results can be told from current ones.
+    generation: u64,
+    /// The generation a frame was last drawn for.
+    drawn_generation: u64,
+    opened: Opened,
+    /// The refs of a build that is waiting for the remote names.
+    pending_refs: Option<Vec<GitRef>>,
+    remotes: Vec<String>,
+    stashes: Vec<PanelEntry>,
+    model: PanelModel,
+    checked_out: Option<String>,
+    fold: FoldState,
+    /// What was folded in the repositories closed since the program started.
+    folds: HashMap<PathBuf, FoldState>,
+    /// The repositories whose full ahead and behind count was too slow.
+    fallback: HashSet<PathBuf>,
+    filter_text: String,
+    filter: FilterResult,
+    tracking: Tracking,
+    rows: Vec<PanelRow>,
+    selected: Option<ObjectId>,
+    /// The graph to read refs from once a frame has been drawn (see [`PanelView::refs_available`]).
+    refs_from: Option<WeakEntity<GraphView>>,
+    /// The version of the graph's refs that was asked for last.
+    refs_seen: u32,
+    tracking_due: bool,
+    tracking_log: Vec<(TrackingPolicy, bool)>,
+    tracking_guard: Option<Box<dyn Any>>,
+    tracking_task: Option<Task<()>>,
+    open_task: Option<Task<()>>,
     input: Entity<FilterInput>,
+    pub(super) scroll: UniformListScrollHandle,
+    pub(super) scrollbar: Rc<ScrollbarState>,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<PanelEvent> for PanelView {}
@@ -27,40 +105,160 @@ impl EventEmitter<PanelEvent> for PanelView {}
 impl PanelView {
     /// A panel with no repository and the real Git.
     pub fn new(cx: &mut Context<Self>) -> PanelView {
-        let _ = Arc::new(RealBackend::default());
-        PanelView {
-            input: cx.new(FilterInput::new),
-        }
+        let input = cx.new(FilterInput::new);
+        let subscriptions = vec![
+            cx.subscribe(&input, |this, _, _: &FilterChanged, cx| {
+                this.filter_changed(cx)
+            }),
+            cx.subscribe(&input, |_, _, _: &FilterReleased, cx| {
+                cx.emit(PanelEvent::ReleaseFocus)
+            }),
+        ];
+        let mut view = PanelView {
+            backend: Arc::new(RealBackend::default()),
+            folder: None,
+            epoch: 0,
+            generation: 0,
+            drawn_generation: 0,
+            opened: Opened::No,
+            pending_refs: None,
+            remotes: Vec::new(),
+            stashes: Vec::new(),
+            model: PanelModel::default(),
+            checked_out: None,
+            fold: FoldState::new(),
+            folds: HashMap::new(),
+            fallback: HashSet::new(),
+            filter_text: String::new(),
+            filter: FilterResult::inactive(),
+            tracking: Tracking::empty(),
+            rows: Vec::new(),
+            selected: None,
+            refs_from: None,
+            refs_seen: 0,
+            tracking_due: false,
+            tracking_log: Vec::new(),
+            tracking_guard: None,
+            tracking_task: None,
+            open_task: None,
+            input,
+            scroll: UniformListScrollHandle::new(),
+            scrollbar: Rc::default(),
+            _subscriptions: subscriptions,
+        };
+        view.reflatten();
+        view
     }
 
     /// Replaces the Git work (tests).
-    pub fn set_backend(&mut self, _backend: Arc<dyn PanelBackend>) {}
+    pub fn set_backend(&mut self, backend: Arc<dyn PanelBackend>) {
+        self.backend = backend;
+    }
 
-    /// Switches repository.
-    pub fn set_repository(&mut self, _folder: Option<PathBuf>, _cx: &mut Context<Self>) {}
+    /// Switches to the repository at `folder` (`None`: no repository). Everything of the one
+    /// before stops and is forgotten, except what was folded, which comes back if the same
+    /// folder is opened again.
+    pub fn set_repository(&mut self, folder: Option<PathBuf>, cx: &mut Context<Self>) {
+        if let Some(old) = self.folder.take() {
+            self.folds.insert(old, std::mem::take(&mut self.fold));
+        }
+        self.fold = folder
+            .as_ref()
+            .and_then(|folder| self.folds.remove(folder))
+            .unwrap_or_default();
+        self.folder = folder;
+        self.epoch += 1;
+        self.generation += 1;
+        self.opened = Opened::No;
+        self.pending_refs = None;
+        self.refs_from = None;
+        self.refs_seen = 0;
+        self.remotes.clear();
+        self.stashes.clear();
+        self.model = PanelModel::default();
+        self.checked_out = None;
+        self.tracking = Tracking::empty();
+        self.tracking_due = false;
+        self.tracking_guard = None;
+        self.tracking_task = None;
+        self.open_task = None;
+        self.selected = None;
+        self.filter_text.clear();
+        self.filter = FilterResult::inactive();
+        self.input.update(cx, |input, cx| input.clear(cx));
+        self.reflatten();
+        self.scroll_to_top();
+        cx.notify();
+    }
 
-    /// The entry point for new refs.
-    pub fn set_refs(&mut self, _refs: &[GitRef], _cx: &mut Context<Self>) {}
+    /// Says that the graph has refs to show, as `version` of them (see
+    /// [`GraphView::refs_version`]); the same version twice is one request. They are read after
+    /// the next frame has been drawn, so that the panel's work never comes between the graph's
+    /// first rows and the screen.
+    pub fn refs_available(
+        &mut self,
+        graph: &Entity<GraphView>,
+        version: u32,
+        cx: &mut Context<Self>,
+    ) {
+        if version == self.refs_seen {
+            return;
+        }
+        self.refs_seen = version;
+        self.refs_from = Some(graph.downgrade());
+        cx.notify();
+    }
 
-    /// Sets the stashes.
-    pub fn set_stashes(&mut self, _stashes: Vec<PanelEntry>, _cx: &mut Context<Self>) {}
+    /// The entry point for refs: builds the model for `refs`, keeping what the user folded and
+    /// the filter text, and starts what the new model needs (the repository's remote names the
+    /// first time, then the ahead and behind step once the model has been drawn). A refresh
+    /// calls this with the new refs.
+    pub fn set_refs(&mut self, refs: &[GitRef], cx: &mut Context<Self>) {
+        self.tracking_guard = None;
+        self.tracking_task = None;
+        self.tracking_due = false;
+        match (self.opened, self.folder.clone()) {
+            (Opened::No, Some(folder)) => {
+                self.opened = Opened::Running;
+                self.pending_refs = Some(refs.to_vec());
+                self.start_opening(folder, cx);
+            }
+            (Opened::Running, _) => self.pending_refs = Some(refs.to_vec()),
+            _ => {}
+        }
+        self.rebuild(refs, cx);
+    }
 
-    /// The commit highlighted as selected in the graph.
-    pub fn set_selected_commit(&mut self, _id: Option<ObjectId>, _cx: &mut Context<Self>) {}
+    /// Sets the stashes, newest first. They stay across a change of refs.
+    pub fn set_stashes(&mut self, stashes: Vec<PanelEntry>, cx: &mut Context<Self>) {
+        self.stashes = stashes;
+        self.model.set_stashes(self.stashes.clone());
+        self.filter = filter_model(&self.model, &self.filter_text);
+        self.reflatten();
+        cx.notify();
+    }
 
-    /// The rows as drawn.
+    /// The commit the graph has selected, whose rows are marked.
+    pub fn set_selected_commit(&mut self, id: Option<ObjectId>, cx: &mut Context<Self>) {
+        if self.selected != id {
+            self.selected = id;
+            cx.notify();
+        }
+    }
+
+    /// The rows as the list draws them.
     pub fn rows(&self) -> &[PanelRow] {
-        &[]
+        &self.rows
     }
 
     /// The totals of the four sections.
     pub fn counts(&self) -> PanelCounts {
-        PanelCounts::default()
+        self.model.counts()
     }
 
     /// The filter text.
     pub fn filter_text(&self) -> &str {
-        ""
+        &self.filter_text
     }
 
     /// The filter box.
@@ -71,12 +269,194 @@ impl PanelView {
     /// The ahead and behind steps started so far: the policy, and whether the panel had been
     /// drawn with the refs when it started.
     pub fn tracking_log(&self) -> &[(TrackingPolicy, bool)] {
-        &[]
+        &self.tracking_log
     }
-}
 
-impl Render for PanelView {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
+    /// The commit marked as selected.
+    pub fn selected_commit(&self) -> Option<ObjectId> {
+        self.selected
+    }
+
+    /// Builds the model from `refs` and everything that depends on it.
+    fn rebuild(&mut self, refs: &[GitRef], cx: &mut Context<Self>) {
+        let mut model = PanelModel::build(refs, &self.remotes);
+        model.set_stashes(self.stashes.clone());
+        self.checked_out = refs
+            .iter()
+            .find(|r| r.kind == RefKind::LocalBranch && r.is_checked_out)
+            .map(|r| r.name.clone());
+        // While the remote names are unknown the remote groups may be wrong, and so may the
+        // folder keys under them: forget nothing yet.
+        if self.opened != Opened::Running {
+            self.fold.retain_existing(&model);
+        }
+        self.model = model;
+        self.filter = filter_model(&self.model, &self.filter_text);
+        self.generation += 1;
+        self.tracking_due = matches!(self.opened, Opened::Done { ok: true });
+        self.reflatten();
+        cx.notify();
+    }
+
+    fn reflatten(&mut self) {
+        flatten_into(
+            &self.model,
+            &self.fold,
+            &self.filter,
+            &self.tracking,
+            &mut self.rows,
+        );
+    }
+
+    fn scroll_to_top(&self) {
+        let base = self.scroll.0.borrow().base_handle.clone();
+        base.set_offset(gpui::point(base.offset().x, gpui::px(0.)));
+    }
+
+    /// Opens the repository on a background thread and, when that is done, builds again with the
+    /// remote names.
+    fn start_opening(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
+        let backend = Arc::clone(&self.backend);
+        let epoch = self.epoch;
+        let work = cx.background_spawn(async move { backend.open(&folder) });
+        self.open_task = Some(cx.spawn(async move |this, cx| {
+            let remotes = work.await;
+            this.update(cx, |this, cx| this.opened_with(epoch, remotes, cx))
+                .ok();
+        }));
+    }
+
+    fn opened_with(&mut self, epoch: u64, remotes: Option<Vec<String>>, cx: &mut Context<Self>) {
+        if epoch != self.epoch {
+            return;
+        }
+        self.opened = Opened::Done {
+            ok: remotes.is_some(),
+        };
+        self.remotes = remotes.unwrap_or_default();
+        if let Some(refs) = self.pending_refs.take() {
+            self.rebuild(&refs, cx);
+        }
+    }
+
+    /// Called by the frame that draws the panel: does what has to wait for a drawn frame.
+    pub(super) fn after_draw_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.drawn_generation = self.generation;
+        if let Some(graph) = self.refs_from.take() {
+            cx.defer_in(window, move |this, _, cx| {
+                let Some(graph) = graph.upgrade() else {
+                    return;
+                };
+                let refs = graph.read(cx).refs().to_vec();
+                this.set_refs(&refs, cx);
+            });
+        }
+        if std::mem::take(&mut self.tracking_due) {
+            let generation = self.generation;
+            cx.defer_in(window, move |this, _, cx| {
+                if this.generation == generation {
+                    this.start_tracking(cx);
+                }
+            });
+        }
+    }
+
+    fn start_tracking(&mut self, cx: &mut Context<Self>) {
+        let Some(folder) = self.folder.clone() else {
+            return;
+        };
+        let policy = if self.fallback.contains(&folder) {
+            TrackingPolicy::CheckedOutOnly
+        } else {
+            TrackingPolicy::DEFAULT
+        };
+        let (tx, rx) = futures::channel::oneshot::channel::<Result<Tracking>>();
+        let guard = self.backend.start_tracking(
+            &folder,
+            self.checked_out.clone(),
+            policy,
+            Box::new(move |result| {
+                tx.send(result).ok();
+            }),
+        );
+        self.tracking_log
+            .push((policy, self.drawn_generation == self.generation));
+        self.tracking_guard = guard;
+        let generation = self.generation;
+        self.tracking_task = Some(cx.spawn(async move |this, cx| {
+            if let Ok(result) = rx.await {
+                this.update(cx, |this, cx| this.tracking_arrived(generation, result, cx))
+                    .ok();
+            }
+        }));
+    }
+
+    fn tracking_arrived(
+        &mut self,
+        generation: u64,
+        result: Result<Tracking>,
+        cx: &mut Context<Self>,
+    ) {
+        if generation != self.generation {
+            return;
+        }
+        // A failed step leaves the rows as they are: the panel is complete without the counts.
+        let Ok(tracking) = result else {
+            return;
+        };
+        if tracking.mode() == TrackingMode::CheckedOutOnly {
+            if let Some(folder) = &self.folder {
+                self.fallback.insert(folder.clone());
+            }
+        }
+        self.tracking = tracking;
+        self.reflatten();
+        cx.notify();
+    }
+
+    fn filter_changed(&mut self, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).text().to_string();
+        if text == self.filter_text {
+            return;
+        }
+        self.filter_text = text;
+        // What was opened or closed during the old filter does not carry over.
+        self.fold.clear_filter();
+        self.filter = filter_model(&self.model, &self.filter_text);
+        self.reflatten();
+        self.scroll_to_top();
+        cx.notify();
+    }
+
+    /// A click on row `ix`: a section, remote group or folder folds or opens; a branch, tag,
+    /// stash or the detached HEAD says which commit to show. A second click of a double-click
+    /// does nothing more.
+    pub(super) fn row_clicked(&mut self, ix: usize, event: &ClickEvent, cx: &mut Context<Self>) {
+        if event.click_count() > 1 {
+            return;
+        }
+        let Some(row) = self.rows.get(ix) else {
+            return;
+        };
+        if let (Some(key), Some(open)) = (row.fold.clone(), row.open) {
+            self.toggle(key, open, cx);
+        } else if matches!(
+            row.kind,
+            RowKind::Branch
+                | RowKind::RemoteBranch
+                | RowKind::Tag
+                | RowKind::Stash
+                | RowKind::DetachedHead
+        ) {
+            if let Some(target) = row.target {
+                cx.emit(PanelEvent::Jump(target));
+            }
+        }
+    }
+
+    fn toggle(&mut self, key: FoldKey, open_now: bool, cx: &mut Context<Self>) {
+        self.fold.toggle(key, open_now, self.filter.is_active());
+        self.reflatten();
+        cx.notify();
     }
 }

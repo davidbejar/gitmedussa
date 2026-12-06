@@ -1,14 +1,22 @@
-//! The left panel: the filter box and the four reference sections of the mockup, empty. They are
-//! filled in iteration 3.
+//! The left panel of the Main mockup: the filter box and the four reference sections (Local,
+//! Remote, Stashes, Tags) with branch folders, remote groups, the tick on the checked-out branch
+//! and ahead and behind counts.
+//!
+//! [`PanelView`] is the live panel, an entity of its own with its own state. [`left_panel`] is
+//! the frame around it (its width, colour and border), and [`placeholder`] is what the frame holds
+//! when there is no repository or the open one failed to load.
 
 mod backend;
+mod draw;
 mod edit;
 mod icons;
 mod input;
+mod link;
 mod view;
 
 pub use backend::{PanelBackend, RealBackend, TrackingSink};
 pub use input::{bind_filter_keys, FilterChanged, FilterInput, FilterReleased};
+pub(crate) use link::connect_panel;
 pub use view::{PanelEvent, PanelView};
 
 use super::{count_chip, dimmed};
@@ -48,8 +56,8 @@ fn section(title: &'static str) -> impl IntoElement {
     )
 }
 
-/// The left panel, `width` wide.
-pub fn left_panel(width: Pixels) -> impl IntoElement {
+/// The left panel, `width` wide, with `body` inside: the panel view, or [`placeholder`].
+pub fn left_panel(width: Pixels, body: impl IntoElement) -> impl IntoElement {
     div()
         .debug_selector(|| "left-panel".into())
         .flex()
@@ -60,6 +68,17 @@ pub fn left_panel(width: Pixels) -> impl IntoElement {
         .bg(theme::left_panel())
         .border_r_1()
         .border_color(theme::border())
+        .child(body)
+}
+
+/// What the panel shows with no repository open and on the error screens: the filter box and the
+/// four sections with no content, dimmed, with nothing to click.
+pub fn placeholder() -> impl IntoElement {
+    div()
+        .size_full()
+        .min_h_0()
+        .flex()
+        .flex_col()
         .child(
             div()
                 .flex_none()
