@@ -92,7 +92,8 @@ mod tests {
 
     #[test]
     fn each_state_file_names_its_operation() {
-        let cases: [(&str, &[(&str, &str)], Option<Operation>); 9] = [
+        type Case<'a> = (&'a str, &'a [(&'a str, &'a str)], Option<Operation>);
+        let cases: [Case; 9] = [
             ("none", &[], None),
             ("merge", &[("MERGE_HEAD", "x\n")], Some(Operation::Merge)),
             (

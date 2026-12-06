@@ -29,6 +29,7 @@
 mod attrs;
 mod diff;
 mod disk;
+mod eol;
 mod operation;
 mod status;
 

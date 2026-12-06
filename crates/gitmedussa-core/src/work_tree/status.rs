@@ -916,8 +916,8 @@ mod tests {
                     uid: 5\tgid: 20\n  size: 26\tflags: 0\n";
         let mut sizes = std::collections::HashMap::new();
         parse_debug_sizes(out, &mut sizes).unwrap();
-        assert_eq!(sizes.get(&b".gitattributes"[..].to_vec()), Some(&22));
-        assert_eq!(sizes.get(&b"big bin"[..].to_vec()), Some(&26));
+        assert_eq!(sizes.get(&b".gitattributes"[..]), Some(&22));
+        assert_eq!(sizes.get(&b"big bin"[..]), Some(&26));
         let mut sizes = std::collections::HashMap::new();
         assert!(parse_debug_sizes(b"a\0  ctime: 1\n", &mut sizes).is_err());
         assert!(parse_debug_sizes(b"a", &mut sizes).is_err());

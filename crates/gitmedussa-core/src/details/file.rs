@@ -165,7 +165,7 @@ const COMPUTE_THREAD: &str = "file-diff-compute";
 /// In order: a final binary count answers [`DiffOutcome::Binary`] (forced or not, whatever the
 /// size); a side larger than the engine can address ([`MAX_SIDE_BYTES`]) is too large even when
 /// forced; over the byte limit is too large unless forced.
-pub(super) fn decide_from_sizes(
+pub(crate) fn decide_from_sizes(
     request: &FileRequest,
     old_size: Option<u64>,
     new_size: Option<u64>,
@@ -199,7 +199,7 @@ pub const MAX_FORCED_LINES: u64 = 500_000;
 
 /// The answer from the line count of both sides, read: `None` when the diff is to be computed.
 /// Past [`MAX_FORCED_LINES`] never computed; past the default line limit only when forced.
-pub(super) fn decide_from_lines(
+pub(crate) fn decide_from_lines(
     request: &FileRequest,
     old_size: Option<u64>,
     new_size: Option<u64>,
@@ -217,7 +217,7 @@ pub(super) fn decide_from_lines(
 }
 
 /// The answers that need no `git` at all: a submodule entry, and the same blob on both sides.
-pub(super) fn answer_without_git(request: &FileRequest) -> Option<DiffOutcome> {
+pub(crate) fn answer_without_git(request: &FileRequest) -> Option<DiffOutcome> {
     if request.old_mode == MODE_SUBMODULE
         || request.new_mode == MODE_SUBMODULE
         || request.counts == LineCounts::Submodule
@@ -237,7 +237,7 @@ pub(super) fn answer_without_git(request: &FileRequest) -> Option<DiffOutcome> {
 
 /// The blobs to read. An added file has no old side and a deleted file no new side, whatever the
 /// ids say: the all-zero id is never asked for.
-pub(super) fn sides(request: &FileRequest) -> (Option<ObjectId>, Option<ObjectId>) {
+pub(crate) fn sides(request: &FileRequest) -> (Option<ObjectId>, Option<ObjectId>) {
     let real =
         |id: Option<ObjectId>, mode: u32| id.filter(|id| mode != 0 && id.as_bytes() != &[0; 20]);
     let old = match request.status {
@@ -253,7 +253,7 @@ pub(super) fn sides(request: &FileRequest) -> (Option<ObjectId>, Option<ObjectId
 
 /// The two contents of a text diff, read and within the limits: what the compute step takes.
 #[derive(Debug)]
-pub(super) struct ComputeJob {
+pub(crate) struct ComputeJob {
     pub(super) old: Option<Vec<u8>>,
     pub(super) new: Option<Vec<u8>>,
     pub(super) ignore_whitespace: bool,
@@ -263,9 +263,26 @@ pub(super) struct ComputeJob {
     pub(super) probe: Option<super::DropProbe>,
 }
 
+impl ComputeJob {
+    /// A job for two contents already read and within the limits.
+    pub(crate) fn new(
+        old: Option<Vec<u8>>,
+        new: Option<Vec<u8>>,
+        ignore_whitespace: bool,
+    ) -> ComputeJob {
+        ComputeJob {
+            old,
+            new,
+            ignore_whitespace,
+            #[cfg(test)]
+            probe: None,
+        }
+    }
+}
+
 /// What loading a file ended with.
 #[derive(Debug)]
-pub(super) enum Loaded {
+pub(crate) enum Loaded {
     /// The answer, without a diff to compute.
     Done(DiffOutcome),
     /// Both contents are read: compute the diff.
@@ -275,7 +292,7 @@ pub(super) enum Loaded {
 /// Loads a file through `reader`, cheapest step first (see [`decide_from_sizes`]): the sizes from
 /// the object headers, then the contents. `current` is asked between the steps: `None` when it
 /// says no or a read was cancelled (nothing is to be sent).
-pub(super) fn load(
+pub(crate) fn load(
     reader: &mut ObjectReader,
     request: &FileRequest,
     begin: &dyn Fn(u64) -> Option<CancelTicket>,
@@ -415,7 +432,7 @@ fn engine_error(e: io::Error) -> Error {
 }
 
 /// Computes the diff of a loaded file. Runs on the compute thread.
-pub(super) fn compute(job: ComputeJob) -> DiffOutcome {
+pub(crate) fn compute(job: ComputeJob) -> DiffOutcome {
     let ComputeJob {
         old,
         new,

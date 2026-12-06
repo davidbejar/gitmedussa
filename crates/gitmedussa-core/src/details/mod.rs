@@ -138,6 +138,10 @@
 
 mod file;
 
+/// The steps of a file diff, shared with the working-tree diff (`crate::work_tree`).
+pub(crate) use file::{
+    answer_without_git, compute, decide_from_lines, decide_from_sizes, load, ComputeJob, Loaded,
+};
 pub use file::{
     DiffOutcome, FileEvent, FileReply, FileRequest, TextDiff, UnchangedReason, MAX_FORCED_LINES,
     MODE_SUBMODULE,
