@@ -23,10 +23,14 @@
 //! by version number, see [`tag_order`].
 
 mod collate;
+mod filter;
+mod fold;
 mod model;
 mod version;
 
 pub use collate::cmp_names;
+pub use filter::{filter_model, FilterResult};
+pub use fold::{FoldKey, FoldState};
 pub use model::{
     Folder, Node, NodeKind, PanelCounts, PanelEntry, PanelModel, RemoteGroup, Section, Tree,
 };
