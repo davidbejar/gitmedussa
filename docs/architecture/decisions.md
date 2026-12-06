@@ -200,7 +200,9 @@ runs nothing makes Git stop with "clean filter failed"), through `GIT_CONFIG_COU
 Environment pairs are not split at `=`, so any driver name passes. `core.useBuiltinFSMonitor` is
 also set to `false`. Submodules: `--ignore-submodules=dirty` stops Git from running `status`
 inside them; a new commit checked out in a submodule is still shown. The builder refuses a caller's
-`--ignore-submodules` or `--recurse-submodules`, and any `GIT_CONFIG*` variable, for these runs.
+`--ignore-submodules`, its negation `--no-ignore-submodules` (which resets it to `none`), or
+`--recurse-submodules`, in any abbreviation Git accepts, and any `GIT_CONFIG*` variable, for these
+runs.
 Proven by tests that first show plain Git running each trap (`tests/work_tree_command.rs`,
 `tests/work_tree_traps.rs`).
 
@@ -208,20 +210,57 @@ Proven by tests that first show plain Git running each trap (`tests/work_tree_co
 did not shows as modified (Git LFS files after a checkout, for example). gitMedussa leaves such an
 entry out when only the filter could tell: a plain unstaged modification of a regular file whose
 `filter` attribute names a driver with a clean or process command, and whose size recorded in the
-index (`ls-files --debug`) is 0 or equals its size on disk. These are counted
-(`WorkTreeStatus::filtered_unknown`). A file whose size did change is listed. Its diff is "not
+index (`ls-files --debug`) is 0 or equals its size on disk (a size of 0 for the empty blob with a
+non-empty file is a change and is listed). These are counted (`WorkTreeStatus::filtered_unknown`);
+racily clean files, written in the same second as the index, are among them. A file whose size did change is listed. Its diff is "not
 available" (`WorkTreeDiff::UsesFilter`), as is one with a `working-tree-encoding` other than
 UTF-8 (`UsesEncoding`). The diff of the file on disk is made by gitMedussa from the index blob and
 the file it reads itself, with Git's line-ending and `ident` conversion ported from `convert.c`.
+
+**Other runs that could start a filter.** `git diff` has no builder any more (with fewer than two
+revisions, or `--no-index`, it reads files through their clean filter), and is refused like the
+other patch subcommands without one. `hash-object` and `grep` are refused, and so is `cat-file`
+with `--filters` or `--textconv`.
+
+**Which work tree is read.** Only one whose own `.git` is this repository's git dir (the folder,
+or a "gitdir:" file), and only when the opened folder is inside it. A `core.worktree` naming a
+folder above or beside the opened one is not read.
 
 **Residual gap.** The config is read once before each run; a change between that read and the run
 (a new driver) is not covered.
 
 **Stashes.** `stash` and `reflog` stay refused. Every stash is read with `git log -g -z
 --ignore-missing --format=%H%x00%P%x00%ct%x00%gd%x00%gs refs/stash --` through the safe log
-builder. An entry whose commit does not have two or three parents is left out. The base of a stash
+builder. An entry whose commit does not have two or three parents is left out. Each number comes
+from `%gd`, since Git skips an entry whose commit is missing without renumbering the others. The base of a stash
 is its first parent, and it may be on no branch (its branch was deleted, or it was made on a
 detached `HEAD`). The graph loader walks only `--branches --remotes --tags`, so such a base is not
 in the graph unless the stash bases are added as extra starting points of the walk (the base ids,
 not `refs/stash`, which would also bring in the helper commits for the index and the untracked
 files).
+
+## PROPOSAL, for the maintainer: threat model for reading a repository
+
+Proposed in iteration 3 (package 2). Not yet confirmed.
+
+**Defended.** Opening and refreshing a repository someone else made (cloned, downloaded,
+unpacked) must not:
+
+- run any program its config, attributes or hooks name (filters, textconv, external diff,
+  fsmonitor, hooks, pager, signature programs), nor one named by a submodule's config;
+- write to it (no index refresh, no lock files, no reflog);
+- read files outside the opened work tree (a `core.worktree` elsewhere, a symlink or junction in
+  the work tree);
+- use the network (no lazy fetch in a partial clone, no transport).
+
+**Not defended.** Someone who can write to the repository or the work tree while gitMedussa reads
+it:
+
+- the config race: a filter driver added between the config read and the `git` run;
+- the swap of a folder in the middle of a path for a symlink (macOS) or a junction (Windows)
+  between the check of each folder and the open of the file. The last part of the path is opened
+  without following a link on both systems; the folders before it are only checked.
+
+**Known gap.** In a reftable repository (Git 2.45 and newer), `CHERRY_PICK_HEAD` and
+`REVERT_HEAD` are not files. A single-commit cherry-pick or revert that stops then shows no notice;
+one of several commits is still found through `sequencer/todo`.
