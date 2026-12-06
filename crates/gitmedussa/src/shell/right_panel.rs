@@ -27,7 +27,7 @@ fn list_heading(title: &'static str, buttons: impl IntoElement) -> impl IntoElem
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title),
         )
-        .child(count_chip("0"))
+        .child(count_chip("0").debug_selector(|| "right-count".into()))
         .child(div().flex_1())
         .child(div().flex().flex_none().child(buttons))
 }
