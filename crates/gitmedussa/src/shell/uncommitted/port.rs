@@ -3,11 +3,12 @@
 //!
 //! Every method blocks, so the callers run them on a background thread. The real port opens the
 //! repository on first use (on that thread), and nothing here runs a `git` command of its own:
-//! only [`read_status`], [`untracked_files`] and [`work_tree_diff`] are called.
+//! only [`read_status`], [`untracked_files`], [`work_tree_diff`] and [`stash_files`] are called.
 
 use gitmedussa_core::{
-    read_status, untracked_files, work_tree_diff, DiffOutcome, Git, ObjectReader, Repository,
-    Result, Stash, StashFiles, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
+    read_status, stash_files, untracked_files, work_tree_diff, DiffOutcome, Git, ObjectReader,
+    Repository, Result, Stash, StashFiles, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest,
+    WorkTreeStatus,
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -83,5 +84,9 @@ impl WorkTreePort for RealWorkTree {
         };
         let mut reader = ObjectReader::new(&repository);
         work_tree_diff(&repository, &mut reader, request)
+    }
+
+    fn stash_files(&self, stash: &Stash) -> Result<StashFiles> {
+        stash_files(&self.repository()?, stash)
     }
 }

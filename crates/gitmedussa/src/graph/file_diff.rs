@@ -36,6 +36,9 @@ pub(crate) struct OpenFile {
     /// Another commit was selected while the diff was open: the view waits, loading, for that
     /// commit's file list, to open the same path in it (see [`follow`]).
     pub(crate) following: bool,
+    /// The file is one of a stash (see [`super::stash_diff`]): another selection closes it
+    /// instead of making it follow.
+    pub(crate) stash: bool,
     /// What the view's controls ask: kept as long as the view is.
     _events: Subscription,
 }
@@ -48,7 +51,22 @@ pub(super) fn open_file(
     window: &mut Window,
     cx: &mut Context<MainView>,
 ) {
-    // A working file's diff gives way: one diff at a time.
+    release_wip_file(main, cx);
+    if is_shown(main, event.commit, event.index) {
+        return;
+    }
+    let Some(details) = main.scope_mut().and_then(|scope| scope.details_mut()) else {
+        return;
+    };
+    let Some(request) = request_for(details, event, cx) else {
+        return;
+    };
+    let header = header_for(&event.path, event.old_path.as_deref(), event.status);
+    open_request(main, event.commit, event.index, request, header, window, cx);
+}
+
+/// A working file's diff gives way: one diff at a time.
+pub(super) fn release_wip_file(main: &mut MainView, cx: &mut Context<MainView>) {
     let wip = main
         .scope_mut()
         .and_then(|scope| scope.work_tree_mut())
@@ -58,25 +76,42 @@ pub(super) fn open_file(
         main.uncommitted()
             .update(cx, |panel, cx| panel.clear_selection(cx));
     }
-    let choices = main.diff_choices();
+}
+
+/// Whether the diff of entry `index` of `commit`'s list is the one shown (and not waiting for
+/// another commit's list).
+pub(super) fn is_shown(main: &mut MainView, commit: ObjectId, index: usize) -> bool {
     let shown_view = main.diff_view();
+    let Some(open) = main
+        .scope_mut()
+        .and_then(|scope| scope.details_mut())
+        .and_then(|details| details.file.as_ref())
+    else {
+        return false;
+    };
+    let shown = shown_view
+        .as_ref()
+        .is_some_and(|view| view.entity_id() == open.view.entity_id());
+    shown && !open.following && open.commit == commit && open.index == index
+}
+
+/// Opens the diff of `request` in the centre, loading, and asks the worker for it. `commit` and
+/// `index` say which file of which list it is (what [`is_shown`] compares). Used for a file of a
+/// commit, and for a file of a stash (see [`super::stash_diff`]).
+pub(super) fn open_request(
+    main: &mut MainView,
+    commit: ObjectId,
+    index: usize,
+    mut request: FileRequest,
+    header: DiffHeader,
+    window: &mut Window,
+    cx: &mut Context<MainView>,
+) {
+    let choices = main.diff_choices();
     let Some(details) = main.scope_mut().and_then(|scope| scope.details_mut()) else {
         return;
     };
-    if let Some(open) = &details.file {
-        let shown = shown_view
-            .as_ref()
-            .is_some_and(|view| view.entity_id() == open.view.entity_id());
-        // A diff that waits for another commit's list is not the file it was.
-        if shown && !open.following && open.commit == event.commit && open.index == event.index {
-            return;
-        }
-    }
-    let Some(mut request) = request_for(details, event, cx) else {
-        return;
-    };
     request.ignore_whitespace = choices.get().ignore_whitespace;
-    let header = header_for(&event.path, event.old_path.as_deref(), event.status);
     let (view, events, new_view) = match details.file.take() {
         Some(open) => (open.view, open._events, false),
         None => {
@@ -94,13 +129,14 @@ pub(super) fn open_file(
     free_in_background(held, cx);
     let generation = details.worker.request_file(request.clone());
     details.file = Some(OpenFile {
-        commit: event.commit,
-        index: event.index,
+        commit,
+        index,
         request,
         header,
         generation,
         view: view.clone(),
         following: false,
+        stash: false,
         _events: events,
     });
     if new_view {
@@ -120,6 +156,8 @@ pub(super) fn release_commit_file(main: &mut MainView, cx: &mut Context<MainView
         details
             .panel
             .update(cx, |panel, cx| panel.clear_file_mark(cx));
+        main.stash_panel()
+            .update(cx, |panel, cx| panel.clear_selection(cx));
     }
 }
 
@@ -131,6 +169,7 @@ pub(super) fn follow(main: &mut MainView, cx: &mut Context<MainView>) -> bool {
         .scope_mut()
         .and_then(|scope| scope.details_mut())
         .and_then(|details| details.file.as_mut())
+        .filter(|open| !open.stash)
     else {
         return false;
     };

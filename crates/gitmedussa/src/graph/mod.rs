@@ -10,6 +10,7 @@ mod rowtext;
 pub(crate) mod scrollbar;
 pub(crate) mod scrollbar_view;
 mod session;
+pub(crate) mod stash_diff;
 mod summary;
 pub(crate) mod text;
 mod uncommitted;

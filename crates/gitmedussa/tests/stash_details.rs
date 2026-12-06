@@ -285,6 +285,33 @@ fn a_commit_diff_is_closed_when_a_stash_is_selected(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn closing_the_diff_clears_the_mark_and_another_stash_file_replaces_the_diff(
+    cx: &mut TestAppContext,
+) {
+    let (stage, cx) = open(cx, stash_events(), Some(the_files()));
+    click(cx, "graph-row-1");
+    click(cx, row(0));
+    click(cx, row(1));
+    assert_eq!(stage.rig.log().file_count(), 2);
+    assert_eq!(
+        stage.panel(cx).read_with(cx, |p, _| p.selected_entry()),
+        Some(1)
+    );
+    // The same file again is not asked for twice.
+    click(cx, row(1));
+    assert_eq!(stage.rig.log().file_count(), 2);
+    stage
+        .rig
+        .main
+        .update_in(cx, |main, window, cx| main.clear_diff(window, cx));
+    assert!(!stage.rig.has_diff(cx));
+    assert_eq!(
+        stage.panel(cx).read_with(cx, |p, _| p.selected_entry()),
+        None
+    );
+}
+
+#[gpui::test]
 fn the_layout_switch_makes_directory_rows(cx: &mut TestAppContext) {
     let (stage, cx) = open(cx, stash_events(), Some(the_files()));
     click(cx, "graph-row-1");

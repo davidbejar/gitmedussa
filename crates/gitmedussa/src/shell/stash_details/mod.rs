@@ -1,12 +1,19 @@
 //! The right panel while a stash row is selected: the stash's message, date and branch, and one
-//! list of every file it holds.
+//! list of every file it holds, the tracked ones first and then the untracked ones it saved.
+//!
+//! The files are read in the background through the work-tree port (the one read of a repository
+//! that is not a commit), one read at a time: showing another stash drops the read of the one
+//! before. The list is capped (see [`model::LIST_LIMIT`]) and drawn as a `uniform_list`, so a
+//! stash of 50,000 files costs 1,000 small entries and the rows in view.
 
 pub mod model;
+mod view;
 
 use crate::shell::commit_details::FileLayout;
 use crate::shell::uncommitted::WorkTreePort;
 use gitmedussa_core::{FileRequest, ObjectId, Stash};
-use gpui::{div, Context, EventEmitter, IntoElement, ParentElement, Render, Styled, Window};
+use gpui::{Context, EventEmitter, SharedString, Task, UniformListScrollHandle};
+use model::{build_rows, header, Header, Listing, Row};
 use std::sync::Arc;
 
 /// The user chose a file of the list: its diff should open.
@@ -26,8 +33,34 @@ pub struct StashFileChosen {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StashPressed;
 
+/// What the list holds.
+enum Files {
+    /// The read is running.
+    Loading,
+    /// The read failed.
+    Failed,
+    /// The files, and the rows they make in the layout chosen.
+    Listed { listing: Listing, rows: Vec<Row> },
+}
+
+/// The stash on show.
+struct Shown {
+    stash: Stash,
+    header: Header,
+    files: Files,
+    /// The entry whose diff is open.
+    selected: Option<usize>,
+}
+
 /// The right panel's content for a selected stash.
-pub struct StashPanel {}
+pub struct StashPanel {
+    port: Option<Arc<dyn WorkTreePort>>,
+    shown: Option<Shown>,
+    layout: FileLayout,
+    scroll: UniformListScrollHandle,
+    /// The read in flight; replacing it cancels it.
+    reading: Option<Task<()>>,
+}
 
 impl EventEmitter<StashFileChosen> for StashPanel {}
 impl EventEmitter<StashPressed> for StashPanel {}
@@ -35,70 +68,208 @@ impl EventEmitter<StashPressed> for StashPanel {}
 impl StashPanel {
     /// A panel with nothing to show.
     pub fn new(_cx: &mut Context<Self>) -> StashPanel {
-        StashPanel {}
+        StashPanel {
+            port: None,
+            shown: None,
+            layout: FileLayout::Path,
+            scroll: UniformListScrollHandle::new(),
+            reading: None,
+        }
     }
 
-    /// Gives the panel the port of the repository now open (or `None`).
-    pub fn set_port(&mut self, _port: Option<Arc<dyn WorkTreePort>>, _cx: &mut Context<Self>) {}
+    /// Gives the panel the port of the repository now open (or `None`): what was shown is
+    /// forgotten and what its read still sends is dropped.
+    pub fn set_port(&mut self, port: Option<Arc<dyn WorkTreePort>>, cx: &mut Context<Self>) {
+        self.port = port;
+        self.clear(cx);
+    }
 
     /// Shows `stash`, reading its files in the background; the date is in the zone of
     /// `utc_offset_minutes`.
-    pub fn show(&mut self, _stash: Stash, _utc_offset_minutes: i16, _cx: &mut Context<Self>) {}
+    pub fn show(&mut self, stash: Stash, utc_offset_minutes: i16, cx: &mut Context<Self>) {
+        let id = stash.id;
+        self.shown = Some(Shown {
+            header: header(&stash, utc_offset_minutes),
+            stash: stash.clone(),
+            files: Files::Loading,
+            selected: None,
+        });
+        self.scroll
+            .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        self.reading = match self.port.clone() {
+            Some(port) => Some(cx.spawn(async move |this, cx| {
+                let read = cx
+                    .background_executor()
+                    .spawn(async move { port.stash_files(&stash) })
+                    .await;
+                this.update(cx, |this, cx| {
+                    this.apply(id, read.ok().map(Listing::new), cx)
+                })
+                .ok();
+            })),
+            None => {
+                self.apply(id, None, cx);
+                None
+            }
+        };
+        cx.notify();
+    }
+
+    /// The read of the files of stash `id` is done (`None`: it failed).
+    fn apply(&mut self, id: ObjectId, listing: Option<Listing>, cx: &mut Context<Self>) {
+        let layout = self.layout;
+        let Some(shown) = self.shown.as_mut().filter(|shown| shown.stash.id == id) else {
+            return;
+        };
+        shown.files = match listing {
+            Some(listing) => {
+                let rows = build_rows(&listing, layout);
+                Files::Listed { listing, rows }
+            }
+            None => Files::Failed,
+        };
+        cx.notify();
+    }
 
     /// Shows nothing and forgets the stash.
-    pub fn clear(&mut self, _cx: &mut Context<Self>) {}
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
+        self.reading = None;
+        if self.shown.take().is_some() {
+            cx.notify();
+        }
+    }
 
     /// Marks no file: the diff was closed.
-    pub fn clear_selection(&mut self, _cx: &mut Context<Self>) {}
+    pub fn clear_selection(&mut self, cx: &mut Context<Self>) {
+        if let Some(shown) = self.shown.as_mut().filter(|shown| shown.selected.is_some()) {
+            shown.selected = None;
+            cx.notify();
+        }
+    }
+
+    /// Chooses entry `entry` of the list: it is marked and its diff is asked for.
+    pub fn select_entry(&mut self, entry: usize, cx: &mut Context<Self>) {
+        let Some(shown) = self.shown.as_mut() else {
+            return;
+        };
+        let Files::Listed { listing, .. } = &shown.files else {
+            return;
+        };
+        let Some((commit, request)) = listing.request(&shown.stash, entry) else {
+            return;
+        };
+        let old_path = listing.entries()[entry].old_path.clone();
+        shown.selected = Some(entry);
+        cx.emit(StashFileChosen {
+            entry,
+            commit,
+            request,
+            old_path,
+        });
+        cx.notify();
+    }
+
+    /// Chooses the Path or the Tree layout of the list.
+    pub fn set_layout(&mut self, layout: FileLayout, cx: &mut Context<Self>) {
+        if self.layout == layout {
+            return;
+        }
+        self.layout = layout;
+        if let Some(Shown {
+            files: Files::Listed { listing, rows },
+            ..
+        }) = self.shown.as_mut()
+        {
+            *rows = build_rows(listing, layout);
+            self.scroll
+                .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        }
+        cx.notify();
+    }
 
     /// The stash shown.
     pub fn shown_stash(&self) -> Option<&Stash> {
-        None
+        self.shown.as_ref().map(|shown| &shown.stash)
     }
 
     /// The message, the date and the branch shown.
     pub fn header_text(&self) -> Option<(String, String, String)> {
-        None
+        self.shown.as_ref().map(|shown| {
+            let h = &shown.header;
+            (
+                h.message.to_string(),
+                h.date.to_string(),
+                h.branch.to_string(),
+            )
+        })
     }
 
-    /// "3 files".
+    fn listing(&self) -> Option<&Listing> {
+        match &self.shown.as_ref()?.files {
+            Files::Listed { listing, .. } => Some(listing),
+            _ => None,
+        }
+    }
+
+    /// "3 files"; empty while the list is not there.
     pub fn total_text(&self) -> String {
-        String::new()
+        match self.listing().map(Listing::total) {
+            Some(1) => "1 file".to_string(),
+            Some(n) => format!("{n} files"),
+            None => String::new(),
+        }
     }
 
     /// The paths of the entries listed, in order.
     pub fn entry_paths(&self) -> Vec<String> {
-        Vec::new()
+        self.listing().map_or_else(Vec::new, |listing| {
+            listing
+                .entries()
+                .iter()
+                .map(|e| String::from_utf8_lossy(&e.path).into_owned())
+                .collect()
+        })
     }
 
-    /// What stands in place of the list: it is being read, or could not be.
+    /// What stands in place of the list: it is being read, could not be, or is empty.
     pub fn files_note(&self) -> Option<&'static str> {
-        None
+        match &self.shown.as_ref()?.files {
+            Files::Loading => Some("Reading the files of this stash\u{2026}"),
+            Files::Failed => Some("The files of this stash could not be listed."),
+            Files::Listed { listing, .. } if listing.total() == 0 => {
+                Some("This stash holds no files.")
+            }
+            Files::Listed { .. } => None,
+        }
     }
 
     /// "and N more", when the list is cut.
     pub fn more_text(&self) -> Option<String> {
-        None
+        self.listing()
+            .map(Listing::more)
+            .filter(|&more| more > 0)
+            .map(|more| format!("and {more} more"))
     }
 
     /// The entry whose diff is open.
     pub fn selected_entry(&self) -> Option<usize> {
-        None
+        self.shown.as_ref()?.selected
     }
 
     /// The rows of the list.
     pub fn row_count(&self) -> usize {
-        0
+        match self.shown.as_ref().map(|shown| &shown.files) {
+            Some(Files::Listed { rows, .. }) => rows.len(),
+            _ => 0,
+        }
     }
 
     /// The layout of the list.
     pub fn layout(&self) -> FileLayout {
-        FileLayout::Path
+        self.layout
     }
-}
 
-impl Render for StashPanel {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div().size_full()
+    pub(crate) fn short(text: &str) -> SharedString {
+        text.chars().take(7).collect::<String>().into()
     }
 }

@@ -241,6 +241,7 @@ impl MainView {
         self.diff = None;
         self.branch = SharedString::new_static(NO_BRANCH);
         self.show_uncommitted = false;
+        self.show_stash = false;
         self.rebuild_status();
     }
 
@@ -376,7 +377,12 @@ impl MainView {
 
     /// Shows the stash details panel in the right panel (a stash row is selected) or the commit
     /// details again.
-    pub(crate) fn set_stash_shown(&mut self, _shown: bool, _cx: &mut Context<Self>) {}
+    pub(crate) fn set_stash_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
+        if self.show_stash != shown {
+            self.show_stash = shown;
+            cx.notify();
+        }
+    }
 
     /// Whether the right panel shows the stash details panel.
     pub fn stash_shown(&self) -> bool {
@@ -495,6 +501,8 @@ impl MainView {
     fn close_scope(&mut self, cx: &mut Context<Self>) {
         if let Some(scope) = self.scope.take() {
             scope.close(cx, &self.uncommitted);
+            self.stash_panel
+                .update(cx, |panel, cx| panel.set_port(None, cx));
         }
     }
 
@@ -514,6 +522,7 @@ impl MainView {
         self.centre = None;
         self.diff = None;
         self.show_uncommitted = false;
+        self.show_stash = false;
         self.panel
             .update(cx, |panel, cx| panel.set_repository(None, cx));
         self.sync_narrow(cx);
@@ -564,6 +573,8 @@ impl MainView {
         if let Some(scope) = &mut self.scope {
             scope.diff_closed(cx, &self.uncommitted);
         }
+        self.stash_panel
+            .update(cx, |panel, cx| panel.clear_selection(cx));
         self.sync_narrow(cx);
         match &self.graph {
             Some(graph) => window.focus(&graph.focus_handle(cx), cx),
@@ -758,6 +769,8 @@ impl Render for MainView {
                 right,
                 if self.show_uncommitted {
                     self.uncommitted.clone().into_any_element()
+                } else if self.show_stash {
+                    self.stash_panel.clone().into_any_element()
                 } else {
                     self.details.clone().into_any_element()
                 },
