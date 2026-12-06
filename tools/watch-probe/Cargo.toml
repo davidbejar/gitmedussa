@@ -1,0 +1,39 @@
+# Throwaway probe for the watcher comparison (iteration 3, package 3). Not product code.
+# The empty [workspace] table makes this package its own workspace root, so the product
+# workspace and its lock file are untouched.
+[package]
+name = "watch-probe"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace]
+
+[features]
+# One feature per backend, so each backend is a separate binary and the size and memory of a
+# backend are not hidden in the baseline. No feature: the baseline binary, which watches nothing.
+notify-backend = ["dep:notify"]
+native-backend = ["dep:windows-sys"]
+
+[dependencies]
+# Default features on purpose: this is what the product would get (FSEvents through objc2 on macOS).
+notify = { version = "9.0.0", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Threading",
+] }
+
+# Same release profile as the product, so binary sizes compare.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+debug = false
