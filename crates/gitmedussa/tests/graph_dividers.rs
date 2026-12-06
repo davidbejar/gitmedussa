@@ -400,3 +400,30 @@ fn dragged_widths_are_kept_when_the_layout_changes_and_comes_back(cx: &mut TestA
     cx.run_until_parked();
     assert_eq!(w(bounds(cx, "graph-header-author")), 157.);
 }
+
+// ---- the SHA cell never wraps -----------------------------------------------------------------
+
+/// The height of a one-line cell of the row: the date next to the SHA, which is 12 px, never wraps
+/// and is at least as tall as one line of the 11.5 px SHA.
+fn one_line(cx: &mut VisualTestContext) -> Pixels {
+    bounds(cx, "graph-row-3-date").size.height
+}
+
+#[gpui::test]
+fn the_sha_cell_is_one_line_at_its_default_width(cx: &mut TestAppContext) {
+    let (_view, cx) = open_graph(cx, WIDE);
+    assert_eq!(w(bounds(cx, "graph-row-3-sha")), 68.);
+    let line = one_line(cx);
+    assert!(bounds(cx, "graph-row-3-sha").size.height <= line);
+}
+
+#[gpui::test]
+fn a_narrowed_sha_column_is_still_one_line(cx: &mut TestAppContext) {
+    let (_view, cx) = open_graph(cx, WIDE);
+    let at = grab_point(cx, DATE_SHA.strip, Grab::Body);
+    drag_to(cx, at, at.x + px(500.));
+    assert_eq!(w(bounds(cx, "graph-row-3-sha")), 56.);
+    let line = one_line(cx);
+    let sha = bounds(cx, "graph-row-3-sha");
+    assert!(sha.size.height <= line, "{sha:?} against a line of {line:?}");
+}
