@@ -337,44 +337,60 @@ fn slow_fixture(commits: usize, branches: usize) -> (TempDir, Repository) {
     (dir, repo)
 }
 
-const SLOW_COMMITS: usize = 60_000;
-const SLOW_BRANCHES: usize = 150;
+const SLOW_COMMITS: usize = 80_000;
+const SLOW_BRANCHES: usize = 100;
 
-#[test]
-fn the_budget_kills_a_slow_full_count_and_the_fallback_comes_back_early() {
-    let (_dir, repo) = slow_fixture(SLOW_COMMITS, SLOW_BRANCHES);
-    let stop = TrackingStop::new();
-    let full = compute_tracking(&repo, Some("b0"), TrackingPolicy::All, &stop)
+/// The two slow tests time git runs, so they must not run beside each other.
+static SLOW_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The time one full count takes here and now, measured on the slow fixture.
+fn measure_full_count(repo: &Repository) -> Duration {
+    let full = compute_tracking(repo, Some("b0"), TrackingPolicy::All, &TrackingStop::new())
         .unwrap()
         .unwrap();
     assert_eq!(full.state("b7"), counts(SLOW_COMMITS as u32 - 1, 0));
     assert_eq!(full.len(), SLOW_BRANCHES);
-    let full_time = full.elapsed();
-    // The budget is a quarter of what the full count was measured to take here, so the budget
-    // expires while the count is running whatever the speed of the machine.
+    full.elapsed()
+}
+
+#[test]
+fn the_budget_kills_a_slow_full_count_and_the_fallback_comes_back_early() {
+    let _serial = SLOW_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let (_dir, repo) = slow_fixture(SLOW_COMMITS, SLOW_BRANCHES);
+    let full_time = measure_full_count(&repo);
+    // The budget is a quarter of what the full count was measured to take here, so it expires
+    // while the count is running whatever the speed of the machine. A count that is not killed
+    // always takes at least a full count, so the best of three runs, each of which pays the
+    // budget, the kill and the fallback's few small runs, is a fair figure under load.
     let budget = full_time / 4;
-    let started = Instant::now();
     let auto = TrackingPolicy::Auto { budget };
-    let t = compute_tracking(&repo, Some("b0"), auto, &stop)
-        .unwrap()
-        .unwrap();
-    let took = started.elapsed();
-    assert_eq!(t.mode(), TrackingMode::CheckedOutOnly);
-    assert_eq!(t.state("b0"), counts(SLOW_COMMITS as u32 - 1, 0));
-    assert_eq!(t.state("b7"), Some(UpstreamState::NotCounted));
+    let mut best = Duration::MAX;
+    for _ in 0..3 {
+        let started = Instant::now();
+        let t = compute_tracking(&repo, Some("b0"), auto, &TrackingStop::new())
+            .unwrap()
+            .unwrap();
+        let took = started.elapsed();
+        assert_eq!(t.mode(), TrackingMode::CheckedOutOnly);
+        assert_eq!(t.state("b0"), counts(SLOW_COMMITS as u32 - 1, 0));
+        assert_eq!(t.state("b7"), Some(UpstreamState::NotCounted));
+        assert!(
+            took >= budget,
+            "the run was given up before the budget: {took:?} < {budget:?}"
+        );
+        best = best.min(took);
+    }
     assert!(
-        took >= budget,
-        "the run was given up before the budget: {took:?} < {budget:?}"
-    );
-    assert!(
-        took < full_time * 3 / 4,
-        "the fallback took {took:?}, the full count {full_time:?}: the count was not killed"
+        best < full_time * 9 / 10,
+        "the fallback took {best:?} at best, the full count {full_time:?}: not killed"
     );
 }
 
 #[test]
-fn a_step_stopped_while_the_count_runs_never_calls_the_sink() {
+fn a_step_stopped_while_the_count_runs_stops_git_at_once_and_never_calls_the_sink() {
+    let _serial = SLOW_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let (_dir, repo) = slow_fixture(SLOW_COMMITS, SLOW_BRANCHES);
+    let full_time = measure_full_count(&repo);
     let (tx, rx) = mpsc::channel();
     let handle = start_tracking(
         repo,
@@ -385,14 +401,21 @@ fn a_step_stopped_while_the_count_runs_never_calls_the_sink() {
         },
     )
     .unwrap();
-    std::thread::sleep(Duration::from_millis(100));
+    // Stop a fifth of the way into a count that takes `full_time`.
+    std::thread::sleep(full_time / 5);
     assert!(
         !handle.is_finished(),
-        "the count ended within 100 ms: the fixture is too small for this machine"
+        "the count ended within a fifth of {full_time:?}"
     );
     let stopped = Instant::now();
     handle.cancel();
     handle.join();
-    eprintln!("stopped and joined in {:?}", stopped.elapsed());
+    let joined_in = stopped.elapsed();
+    // If the stop did not kill git, the join would wait for the rest of the count (about four
+    // fifths of `full_time`).
+    assert!(
+        joined_in < full_time / 2,
+        "joined {joined_in:?} after the stop, a full count takes {full_time:?}: git was not killed"
+    );
     assert_eq!(rx.try_iter().count(), 0, "the sink must not be called");
 }
