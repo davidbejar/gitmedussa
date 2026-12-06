@@ -5,8 +5,9 @@
 //! The list keeps at most [`LIST_LIMIT`] entries, so that a stash of 50,000 files costs the view
 //! 1,000 small entries; the exact total is kept for the "and N more" row.
 
+use crate::shell::commit_details::format::{long_date, lossy};
 use crate::shell::commit_details::FileLayout;
-use gitmedussa_core::{ChangeStatus, FileRequest, ObjectId, Stash, StashFiles};
+use gitmedussa_core::{ChangeStatus, FileRequest, ObjectId, Stash, StashFiles, TreeIndex, TreeRow};
 use gpui::SharedString;
 
 /// The most files the list shows.
@@ -47,10 +48,38 @@ pub struct Listing {
 impl Listing {
     /// The first [`LIST_LIMIT`] files of `files`, tracked ones first.
     pub fn new(files: StashFiles) -> Listing {
+        let tracked = files.tracked.len();
+        let untracked = files.untracked.as_ref().map_or(0, |u| u.len());
+        let entry = |part, index, file: gitmedussa_core::ChangedFile<'_>| Entry {
+            part,
+            index,
+            status: file.status(),
+            path: file.path().into(),
+            old_path: file.old_path().map(Box::from),
+        };
+        let mut entries = Vec::with_capacity((tracked + untracked).min(LIST_LIMIT));
+        entries.extend(
+            files
+                .tracked
+                .iter()
+                .enumerate()
+                .take(LIST_LIMIT)
+                .map(|(i, f)| entry(Part::Tracked, i, f)),
+        );
+        if let Some(saved) = &files.untracked {
+            let room = LIST_LIMIT.saturating_sub(entries.len());
+            entries.extend(
+                saved
+                    .iter()
+                    .enumerate()
+                    .take(room)
+                    .map(|(i, f)| entry(Part::Untracked, i, f)),
+            );
+        }
         Listing {
             files,
-            entries: Vec::new(),
-            total: 0,
+            entries,
+            total: tracked + untracked,
         }
     }
 
@@ -72,8 +101,14 @@ impl Listing {
     /// The request for the diff of entry `entry` of the list of `stash`: against the commit the
     /// stash was made on for a tracked file (the stash commit holds the work tree), and against
     /// nothing for a saved untracked one. Returns the commit it is asked of too.
-    pub fn request(&self, _stash: &Stash, _entry: usize) -> Option<(ObjectId, FileRequest)> {
-        None
+    pub fn request(&self, stash: &Stash, entry: usize) -> Option<(ObjectId, FileRequest)> {
+        let entry = self.entries.get(entry)?;
+        let (commit, files) = match entry.part {
+            Part::Tracked => (stash.id, &self.files.tracked),
+            Part::Untracked => (stash.untracked_commit?, self.files.untracked.as_ref()?),
+        };
+        let file = files.get(entry.index)?;
+        Some((commit, FileRequest::new(commit, &file)))
     }
 }
 
@@ -92,8 +127,27 @@ pub enum Row {
 }
 
 /// The rows of `listing` in `layout`.
-pub fn build_rows(_listing: &Listing, _layout: FileLayout) -> Vec<Row> {
-    Vec::new()
+pub fn build_rows(listing: &Listing, layout: FileLayout) -> Vec<Row> {
+    let mut rows = Vec::with_capacity(listing.entries.len() + listing.entries.len() / 4 + 1);
+    match layout {
+        FileLayout::Path => rows.extend((0..listing.entries.len()).map(|i| Row::Entry(i as u32))),
+        FileLayout::Tree => {
+            let tree = TreeIndex::from_paths(listing.entries.iter().map(|e| &*e.path));
+            for row in 0..tree.len() {
+                match tree.get(row) {
+                    Some(TreeRow::Folder { first_file }) => rows.push(Row::Folder {
+                        first: first_file as u32,
+                    }),
+                    Some(TreeRow::File(i)) => rows.push(Row::Entry(i as u32)),
+                    None => {}
+                }
+            }
+        }
+    }
+    if listing.more() > 0 {
+        rows.push(Row::More);
+    }
+    rows
 }
 
 /// The words at the top of the panel.
@@ -109,11 +163,14 @@ pub struct Header {
 
 /// The header of `stash`, with its date in the zone of the stash commit's author
 /// (`utc_offset_minutes`, east positive).
-pub fn header(_stash: &Stash, _utc_offset_minutes: i16) -> Header {
+pub fn header(stash: &Stash, utc_offset_minutes: i16) -> Header {
     Header {
-        message: SharedString::default(),
-        date: SharedString::default(),
-        branch: SharedString::default(),
+        message: lossy(&stash.message).into_owned().into(),
+        date: long_date(stash.time, utc_offset_minutes).into(),
+        branch: match &stash.branch {
+            Some(branch) => lossy(branch).into_owned().into(),
+            None => "No branch (detached HEAD)".into(),
+        },
     }
 }
 
