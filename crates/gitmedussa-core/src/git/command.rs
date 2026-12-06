@@ -380,6 +380,35 @@ impl GitCommand {
         self
     }
 
+    /// Every argument Git gets, in order: the fixed global options, then the run's own.
+    pub(crate) fn argv(&self) -> Vec<OsString> {
+        GLOBAL_ARGS
+            .iter()
+            .map(OsString::from)
+            .chain(self.args.iter().cloned())
+            .collect()
+    }
+
+    /// Every variable the engine sets, in the order it sets them (on top of the inherited
+    /// environment, from which some are removed: see [`GitCommand::stream`]).
+    pub(crate) fn engine_env(&self) -> Vec<(OsString, OsString)> {
+        ENV.iter()
+            .map(|(k, v)| (OsString::from(k), OsString::from(v)))
+            .chain(self.env.iter().cloned())
+            .chain(self.safe_env.iter().cloned())
+            .collect()
+    }
+
+    /// The folder the run starts in, if set.
+    pub(crate) fn cwd(&self) -> Option<&Path> {
+        self.cwd.as_deref()
+    }
+
+    /// Whether the run's stdin is a pipe.
+    pub(crate) fn has_piped_stdin(&self) -> bool {
+        self.piped_stdin
+    }
+
     /// The position of the subcommand among the arguments: the first one that is not an option,
     /// skipping the values of `-c`, `-C` and the global options that take one.
     fn subcommand_index(&self) -> Option<usize> {

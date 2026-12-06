@@ -131,6 +131,22 @@ impl Repository {
 }
 
 impl Repository {
+    /// A repository at fixed paths that need not exist, for the tests of the typed runs.
+    #[cfg(test)]
+    pub(crate) fn for_tests(git: &Git, git_dir: &Path, work_tree: Option<&Path>) -> Repository {
+        Repository {
+            git: git.clone(),
+            work_tree: work_tree.map(Path::to_path_buf),
+            git_dir: git_dir.to_path_buf(),
+            common_dir: git_dir.to_path_buf(),
+            is_bare: work_tree.is_none(),
+            commit_graph: CommitGraph::Missing,
+            opened_inside_work_tree: work_tree.is_some(),
+        }
+    }
+}
+
+impl Repository {
     /// A run of `diff-tree`, `show` or `log` (the subcommands that can print patches that have a
     /// builder; see [`DiffSubcommand`]) on this repository (see [`Repository::command`]) that
     /// can never start an external diff program or a textconv filter named by the repository's

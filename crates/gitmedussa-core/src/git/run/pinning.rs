@@ -1,0 +1,597 @@
+//! The pinning table: the exact command line, engine environment, starting folder and stdin of
+//! every typed run. Adding a run, or changing an option of one, fails this test until the table
+//! says the same. Review a change here as a change of what gitMedussa lets Git do.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use super::{Attribute, OutsideRun, Run, Stdin, TreeDiffOutput};
+use crate::git::batch::Mode;
+use crate::git::{ConversionConfig, Git, RefName, Repository};
+use crate::oid::ObjectId;
+use crate::version::GitVersion;
+
+/// The global options every run starts with.
+const GLOBAL: &[&str] = &[
+    "--no-pager",
+    "-c",
+    "core.quotePath=false",
+    "-c",
+    "color.ui=false",
+    "-c",
+    "color.diff=false",
+    "-c",
+    "color.branch=false",
+    "-c",
+    "color.status=false",
+    "-c",
+    "color.grep=false",
+    "-c",
+    "color.showBranch=false",
+    "-c",
+    "log.showSignature=false",
+    "-c",
+    "log.mailmap=false",
+    "-c",
+    "i18n.logOutputEncoding=UTF-8",
+    "-c",
+    "core.fsmonitor=",
+    "-c",
+    "protocol.allow=never",
+];
+
+/// The variables every run gets.
+const ENV: &[&str] = &[
+    "GIT_TERMINAL_PROMPT=0",
+    "GIT_OPTIONAL_LOCKS=0",
+    "GIT_NO_LAZY_FETCH=1",
+    "GIT_ALLOW_PROTOCOL=none",
+    "LC_ALL=C",
+];
+
+/// The repository's own options, with a work tree.
+const IN_WORK_TREE: &[&str] = &["--git-dir=/pin/repo/.git", "--work-tree=/pin/repo"];
+/// The same for a working-tree run.
+const READS_WORK_TREE: &[&str] = &[
+    "--git-dir=/pin/repo/.git",
+    "--work-tree=/pin/repo",
+    "--literal-pathspecs",
+];
+/// Without a work tree.
+const BARE: &[&str] = &["--git-dir=/pin/bare.git"];
+
+/// The overrides of a config with the filter driver `lfs`.
+const LFS_OFF: &[&str] = &[
+    "GIT_CONFIG_COUNT=5",
+    "GIT_CONFIG_KEY_0=core.useBuiltinFSMonitor",
+    "GIT_CONFIG_VALUE_0=false",
+    "GIT_CONFIG_KEY_1=filter.lfs.clean",
+    "GIT_CONFIG_VALUE_1=",
+    "GIT_CONFIG_KEY_2=filter.lfs.smudge",
+    "GIT_CONFIG_VALUE_2=",
+    "GIT_CONFIG_KEY_3=filter.lfs.process",
+    "GIT_CONFIG_VALUE_3=",
+    "GIT_CONFIG_KEY_4=filter.lfs.required",
+    "GIT_CONFIG_VALUE_4=false",
+];
+
+const COMMIT: &str = "1111111111111111111111111111111111111111";
+const PARENT: &str = "2222222222222222222222222222222222222222";
+
+/// Every kind of run, by name. A new run is added here and to [`kind`], and gets a row.
+const ALL_KINDS: &[&str] = &[
+    "History",
+    "Refs",
+    "Head",
+    "Remotes",
+    "TrackingAll",
+    "Upstreams",
+    "TrackingOf",
+    "Objects",
+    "Attributes",
+    "ConversionConfig",
+    "ChangedFiles",
+    "Stashes",
+    "Status",
+    "IndexSizes",
+    "Untracked",
+    "Version",
+    "Open",
+];
+
+/// The kind of a run. No wildcard: a new run does not compile until it is named here.
+fn kind(run: &Row) -> &'static str {
+    match run {
+        Row::In(_, run) => match run {
+            Run::History { .. } => "History",
+            Run::Refs => "Refs",
+            Run::Head => "Head",
+            Run::Remotes => "Remotes",
+            Run::TrackingAll => "TrackingAll",
+            Run::Upstreams => "Upstreams",
+            Run::TrackingOf(_) => "TrackingOf",
+            Run::Objects(_) => "Objects",
+            Run::Attributes { .. } => "Attributes",
+            Run::ConversionConfig => "ConversionConfig",
+            Run::ChangedFiles { .. } => "ChangedFiles",
+            Run::Stashes => "Stashes",
+            Run::Status { .. } => "Status",
+            Run::IndexSizes { .. } => "IndexSizes",
+            Run::Untracked { .. } => "Untracked",
+        },
+        Row::Outside(run) => match run {
+            OutsideRun::Version => "Version",
+            OutsideRun::Open { .. } => "Open",
+        },
+    }
+}
+
+enum Row<'a> {
+    In(&'a Repository, Run<'a>),
+    Outside(OutsideRun<'a>),
+}
+
+struct Expected {
+    /// After the global options.
+    argv: Vec<&'static str>,
+    /// After the variables every run gets.
+    env: Vec<&'static str>,
+    cwd: Option<&'static str>,
+    stdin: Stdin,
+}
+
+fn expect(
+    prefix: &[&'static str],
+    argv: &[&'static str],
+    env: &[&'static str],
+    cwd: Option<&'static str>,
+    stdin: Stdin,
+) -> Expected {
+    Expected {
+        argv: prefix.iter().chain(argv).copied().collect(),
+        env: env.to_vec(),
+        cwd,
+        stdin,
+    }
+}
+
+fn text(s: &OsString) -> String {
+    s.to_string_lossy().into_owned()
+}
+
+#[test]
+fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
+    let git = Git {
+        program: PathBuf::from("/pin/bin/git"),
+        version: GitVersion::new(2, 31, 0),
+    };
+    let repo = Repository::for_tests(
+        &git,
+        Path::new("/pin/repo/.git"),
+        Some(Path::new("/pin/repo")),
+    );
+    let bare = Repository::for_tests(&git, Path::new("/pin/bare.git"), None);
+    let config =
+        ConversionConfig::parse(b"filter.lfs.clean\ngit-lfs clean -- %f\0core.autocrlf\ninput\0");
+    let no_filters = ConversionConfig::parse(b"");
+    let branch = RefName::branch("--output=x").unwrap();
+    let commit = ObjectId::from_hex(COMMIT).unwrap();
+    let parent = ObjectId::from_hex(PARENT).unwrap();
+    let all_attributes = [
+        Attribute::Filter,
+        Attribute::WorkingTreeEncoding,
+        Attribute::Text,
+        Attribute::Crlf,
+        Attribute::Eol,
+        Attribute::Ident,
+    ];
+    let paths: [&[u8]; 3] = [b"-a", b"b\nc", b"--output=x"];
+    let cwd = Some("/pin/repo/.git"); // the work tree does not exist, so the git dir
+    let bare_cwd = Some("/pin/bare.git");
+    let log = [
+        "log",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--submodule=short",
+        "--date-order",
+        "--date=raw",
+        "-z",
+        "--format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s",
+        "--branches",
+        "--remotes",
+        "--tags",
+    ];
+    let with_head: Vec<&str> = log.iter().copied().chain(["HEAD", "--"]).collect();
+    let without_head: Vec<&str> = log.iter().copied().chain(["--"]).collect();
+    let refs = [
+        "for-each-ref",
+        "--format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(HEAD)",
+        "refs/heads",
+        "refs/remotes",
+        "refs/tags",
+    ];
+    let diff_tree = [
+        "diff-tree",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--submodule=short",
+        "--no-relative",
+        "--ignore-submodules=none",
+        "-z",
+        "-r",
+    ];
+    let raw: Vec<&str> = diff_tree
+        .iter()
+        .copied()
+        .chain(["--raw", "-M50%", "-l1000", PARENT, COMMIT, "--"])
+        .collect();
+    let numstat: Vec<&str> = diff_tree
+        .iter()
+        .copied()
+        .chain([
+            "--numstat",
+            "-M50%",
+            "-l7",
+            "--root",
+            "--no-commit-id",
+            COMMIT,
+            "--",
+        ])
+        .collect();
+    let status = [
+        "status",
+        "--ignore-submodules=dirty",
+        "--porcelain=v2",
+        "-z",
+        "--branch",
+        "--no-ahead-behind",
+        "--untracked-files=normal",
+        "--ignored=no",
+        "--find-renames",
+    ];
+    let config_off = [
+        "GIT_CONFIG_COUNT=1",
+        "GIT_CONFIG_KEY_0=core.useBuiltinFSMonitor",
+        "GIT_CONFIG_VALUE_0=false",
+    ];
+
+    let rows: Vec<(Row, Expected)> = vec![
+        (
+            Row::In(&repo, Run::History { with_head: true }),
+            expect(IN_WORK_TREE, &with_head, &["GIT_FLUSH=0"], cwd, Stdin::Null),
+        ),
+        (
+            Row::In(&repo, Run::History { with_head: false }),
+            expect(
+                IN_WORK_TREE,
+                &without_head,
+                &["GIT_FLUSH=0"],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(&bare, Run::History { with_head: true }),
+            expect(
+                BARE,
+                &with_head,
+                &["GIT_IMPLICIT_WORK_TREE=0", "GIT_FLUSH=0"],
+                bare_cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(&repo, Run::Refs),
+            expect(IN_WORK_TREE, &refs, &[], cwd, Stdin::Null),
+        ),
+        (
+            Row::In(&bare, Run::Refs),
+            expect(
+                BARE,
+                &refs,
+                &["GIT_IMPLICIT_WORK_TREE=0"],
+                bare_cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(&repo, Run::Head),
+            expect(
+                IN_WORK_TREE,
+                &["rev-parse", "--verify", "--quiet", "HEAD"],
+                &[],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(&repo, Run::Remotes),
+            expect(IN_WORK_TREE, &["remote"], &[], cwd, Stdin::Null),
+        ),
+        (
+            Row::In(&repo, Run::TrackingAll),
+            expect(
+                IN_WORK_TREE,
+                &[
+                    "for-each-ref",
+                    "--format=%(refname)%00%(upstream)%00%(upstream:track)",
+                    "refs/heads",
+                ],
+                &[],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(&repo, Run::Upstreams),
+            expect(
+                IN_WORK_TREE,
+                &[
+                    "for-each-ref",
+                    "--format=%(refname)%00%(upstream)",
+                    "refs/heads",
+                    "refs/remotes",
+                ],
+                &[],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(&repo, Run::TrackingOf(&branch)),
+            expect(
+                IN_WORK_TREE,
+                &[
+                    "for-each-ref",
+                    "--format=%(refname)%00%(upstream)%00%(upstream:track)",
+                    "refs/heads/--output=x",
+                ],
+                &[],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(&repo, Run::Objects(Mode::Batch)),
+            expect(
+                IN_WORK_TREE,
+                &["cat-file", "--batch"],
+                &[],
+                cwd,
+                Stdin::Piped,
+            ),
+        ),
+        (
+            Row::In(&repo, Run::Objects(Mode::Check)),
+            expect(
+                IN_WORK_TREE,
+                &["cat-file", "--batch-check"],
+                &[],
+                cwd,
+                Stdin::Piped,
+            ),
+        ),
+        (
+            Row::In(
+                &repo,
+                Run::Attributes {
+                    names: &all_attributes,
+                    paths: &paths,
+                },
+            ),
+            expect(
+                IN_WORK_TREE,
+                &[
+                    "check-attr",
+                    "-z",
+                    "--stdin",
+                    "filter",
+                    "working-tree-encoding",
+                    "text",
+                    "crlf",
+                    "eol",
+                    "ident",
+                ],
+                &[],
+                cwd,
+                Stdin::Paths,
+            ),
+        ),
+        (
+            Row::In(&repo, Run::ConversionConfig),
+            expect(
+                IN_WORK_TREE,
+                &[
+                    "config",
+                    "-z",
+                    "--includes",
+                    "--get-regexp",
+                    r"^(filter\..+|core\.autocrlf)$",
+                ],
+                &[],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(
+                &repo,
+                Run::ChangedFiles {
+                    commit,
+                    first_parent: Some(parent),
+                    output: TreeDiffOutput::Raw,
+                    rename_limit: 1000,
+                },
+            ),
+            expect(IN_WORK_TREE, &raw, &[], cwd, Stdin::Null),
+        ),
+        (
+            Row::In(
+                &repo,
+                Run::ChangedFiles {
+                    commit,
+                    first_parent: None,
+                    output: TreeDiffOutput::Numstat,
+                    rename_limit: 7,
+                },
+            ),
+            expect(IN_WORK_TREE, &numstat, &[], cwd, Stdin::Null),
+        ),
+        (
+            Row::In(&repo, Run::Stashes),
+            expect(
+                IN_WORK_TREE,
+                &[
+                    "log",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "--submodule=short",
+                    "-g",
+                    "-z",
+                    "--ignore-missing",
+                    "--format=%H%x00%P%x00%ct%x00%gd%x00%gs",
+                    "refs/stash",
+                    "--",
+                ],
+                &[],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(&repo, Run::Status { config: &config }),
+            expect(READS_WORK_TREE, &status, LFS_OFF, cwd, Stdin::Null),
+        ),
+        (
+            Row::In(
+                &repo,
+                Run::Status {
+                    config: &no_filters,
+                },
+            ),
+            expect(READS_WORK_TREE, &status, &config_off, cwd, Stdin::Null),
+        ),
+        (
+            Row::In(
+                &repo,
+                Run::IndexSizes {
+                    config: &config,
+                    paths: &paths,
+                },
+            ),
+            expect(
+                READS_WORK_TREE,
+                &[
+                    "ls-files",
+                    "--debug",
+                    "-z",
+                    "--",
+                    "-a",
+                    "b\nc",
+                    "--output=x",
+                ],
+                LFS_OFF,
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(
+                &repo,
+                Run::Untracked {
+                    config: &config,
+                    folder: b"-dir",
+                },
+            ),
+            expect(
+                READS_WORK_TREE,
+                &[
+                    "ls-files",
+                    "--others",
+                    "--exclude-standard",
+                    "-z",
+                    "--",
+                    "-dir/",
+                ],
+                LFS_OFF,
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::Outside(OutsideRun::Version),
+            expect(&[], &["--version"], &[], None, Stdin::Null),
+        ),
+        (
+            Row::Outside(OutsideRun::Open {
+                folder: Path::new("/pin/folder"),
+            }),
+            expect(
+                &[],
+                &[
+                    "rev-parse",
+                    "--path-format=absolute",
+                    "--git-dir",
+                    "--git-common-dir",
+                    "--is-bare-repository",
+                    "--show-object-format",
+                    "--git-path",
+                    "objects/info",
+                    "--show-toplevel",
+                ],
+                &[],
+                Some("/pin/folder"),
+                Stdin::Null,
+            ),
+        ),
+    ];
+
+    for kind_name in ALL_KINDS {
+        assert!(
+            rows.iter().any(|(row, _)| kind(row) == *kind_name),
+            "the run {kind_name} has no row in the pinning table"
+        );
+    }
+    for (row, want) in &rows {
+        let name = kind(row);
+        assert!(
+            ALL_KINDS.contains(&name),
+            "{name} is missing from ALL_KINDS"
+        );
+        let (cmd, stdin) = match row {
+            Row::In(repo, run) => (run.command(repo).unwrap(), run.stdin()),
+            Row::Outside(run) => (run.command(&git.program), Stdin::Null),
+        };
+        let argv: Vec<String> = cmd.argv().iter().map(text).collect();
+        let expected_argv: Vec<String> = GLOBAL
+            .iter()
+            .chain(&want.argv)
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(argv, expected_argv, "the command line of {name}");
+        for arg in argv.iter().filter(|a| a.starts_with("--format=")) {
+            // `pretty.c` reads a format with a `%` as a format of its own and never looks it up
+            // as a `pretty.<name>` alias.
+            assert!(arg.contains('%'), "{name}: {arg} could name a pretty alias");
+        }
+        let env: Vec<String> = cmd
+            .engine_env()
+            .iter()
+            .map(|(k, v)| format!("{}={}", text(k), text(v)))
+            .collect();
+        let expected_env: Vec<String> =
+            ENV.iter().chain(&want.env).map(|s| s.to_string()).collect();
+        assert_eq!(env, expected_env, "the environment of {name}");
+        assert_eq!(
+            cmd.cwd().map(|p| p.to_string_lossy().into_owned()),
+            want.cwd.map(str::to_string),
+            "the starting folder of {name}"
+        );
+        assert_eq!(stdin, want.stdin, "the stdin of {name}");
+        assert_eq!(
+            cmd.has_piped_stdin(),
+            want.stdin != Stdin::Null,
+            "the stdin pipe of {name}"
+        );
+    }
+}

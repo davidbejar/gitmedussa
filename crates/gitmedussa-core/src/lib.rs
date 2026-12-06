@@ -2,6 +2,14 @@
 
 #![warn(missing_docs)]
 
+// The integration tests' helpers, for the engine's own unit tests (fixtures with plain `git`,
+// the fake `git`, trap programs, snapshots). They name this crate `gitmedussa_core`.
+#[cfg(test)]
+extern crate self as gitmedussa_core;
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+pub(crate) mod test_support;
+
 pub mod changes;
 pub mod commit;
 pub mod commit_object;

@@ -36,7 +36,9 @@ mod command;
 mod locate;
 mod object;
 mod object_reader;
+mod ref_name;
 mod repo;
+mod run;
 mod stream;
 mod tree;
 mod work_tree;
@@ -49,7 +51,9 @@ pub use object::{ObjectInfo, ObjectKind};
 pub use object_reader::{
     CancelTicket, ObjectCancel, ObjectRead, ObjectReader, ObjectStream, DRAIN_LIMIT,
 };
+pub(crate) use ref_name::RefName;
 pub use repo::{CommitGraph, Repository};
+pub(crate) use run::{Attribute, OutsideRun, Run, Stdin, TreeDiffOutput};
 pub use stream::{GitCancel, GitStream};
 pub use work_tree::WorkTreeSubcommand;
 pub(crate) use work_tree::{AutoCrlf, ConversionConfig};
