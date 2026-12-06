@@ -36,8 +36,16 @@ every Claude Code session here.
 
 - **Interview first.** Before planning an increment or starting a long stretch of work, interview
   the maintainer in as many rounds as needed and confirm every major decision (features,
-  architecture, framework, security, testing, docs). Use the question dialog, several questions
-  with options per round.
+  architecture, framework, security, testing, docs).
+- **The interview uses the question dialog.** Each round asks up to four questions through the
+  question dialog. Every question gives the recommended option first, marked as recommended, then
+  the other realistic options, and always allows a free-text answer. Rounds continue until nothing
+  is left unclear or assumed. No skill or shorthand request (for example "grill me") changes this
+  format.
+- **Only the maintainer answers.** A decision put to the maintainer stays open until the
+  maintainer answers it. The main agent, subagents and the advisor tool may look up facts and
+  prepare the questions; they never answer a question for the maintainer, and their output is
+  never presented as a decision.
 - **Ask, do not assume.** When a request is unclear or a decision belongs to the maintainer, ask
   before acting.
 - **Explain, then wait.** Before each iteration, explain its work packages: what each is for, how
