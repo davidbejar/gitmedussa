@@ -2,8 +2,9 @@
 //! through the platform's own queue (macOS) or thread (Windows), its timer and its stop path.
 //!
 //! The operating system may still deliver the creation of the test folder after the start (a
-//! rescan: the watched folder itself changed). Tests that read signals wait for quiet first;
-//! tests with their own sink only count signals holding the class they inject.
+//! rescan: the watched folder itself changed), even in the same batch as a later change. Tests
+//! that read signals prove the watch live and wait for quiet first; tests with their own sink
+//! only count signals holding the class they inject.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -59,23 +60,32 @@ fn canonical(path: &Path) -> PathBuf {
     platform::canonical_local_dir(path).expect("a watchable folder")
 }
 
-/// Starts a watcher and waits until it has been quiet for a while.
+/// Starts a watcher, proves it live with a probe file, and waits until it has been quiet.
+///
+/// The creation of the test folder can come in the same batch as the probe. The folder's own
+/// event is a rescan, which stands for every class, so the probe's work files do not show. Then
+/// the probe is written again: the set-up events are out by then, so it arrives on its own.
 fn start(repo: &Repo) -> (Watcher, Receiver<WatchSignal>) {
     let (tx, rx) = mpsc::channel();
     let watcher = Watcher::start(&repo.roots(), move |s| {
         let _ = tx.send(s);
     })
     .expect("the watcher starts");
-    // A real change proves the watch live; set-up events still in flight arrive before it.
-    std::fs::write(repo.path.join("probe"), "p").unwrap();
     let end = Instant::now() + TIMEOUT;
-    while !is_work(&next_signal(&rx)) {
-        assert!(Instant::now() < end, "the probe never arrived");
+    let mut probe = 0;
+    loop {
+        probe += 1;
+        std::fs::write(repo.path.join("probe"), probe.to_string()).unwrap();
+        let mut seen = is_work(&next_signal(&rx));
+        while let Ok(s) = rx.recv_timeout(QUIET * 3) {
+            seen |= is_work(&s);
+            assert!(Instant::now() < end, "never quiet");
+        }
+        if seen {
+            return (watcher, rx);
+        }
+        assert!(Instant::now() < end, "no probe arrived on its own");
     }
-    while rx.recv_timeout(QUIET * 3).is_ok() {
-        assert!(Instant::now() < end, "never quiet");
-    }
-    (watcher, rx)
 }
 
 fn is_work(s: &WatchSignal) -> bool {
@@ -157,6 +167,23 @@ fn an_overflow_is_a_rescan() {
     let (watcher, rx) = start(&repo);
     watcher.backend().inject_overflow();
     assert!(next_changes(&rx).contains(Changes::RESCAN));
+}
+
+/// Why [`start`] may write its probe more than once: a batch holding the watched folder itself
+/// is one rescan, and the rest of it is not classified.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_batch_holding_the_watched_folder_is_one_rescan_for_all_of_it() {
+    use super::fsevents_flags::{ITEM_CREATED, ITEM_IS_FILE, ITEM_MODIFIED};
+    let repo = Repo::new("root-batch");
+    let (watcher, rx) = start(&repo);
+    watcher.backend().inject(vec![
+        (canonical(&repo.path), ITEM_CREATED),
+        (repo.real("probe"), ITEM_MODIFIED | ITEM_IS_FILE),
+    ]);
+    let seen = next_changes(&rx);
+    assert!(seen.contains(Changes::RESCAN), "{seen:?}");
+    assert!(!seen.contains(Changes::WORK_FILES), "{seen:?}");
 }
 
 #[test]

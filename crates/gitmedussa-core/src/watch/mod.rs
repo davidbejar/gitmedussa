@@ -92,7 +92,8 @@ impl Changes {
     pub const WORK_FILES: Changes = Changes(1 << 4);
     /// Read everything again: events were dropped or overflowed, the watched folder itself
     /// changed (deleted, moved, unmounted), the configuration changed, or a path in the git dir
-    /// was not recognised.
+    /// was not recognised. It stands for every other class: a signal holding it may lack the
+    /// classes of the changes that came with it.
     pub const RESCAN: Changes = Changes(1 << 5);
 
     const NAMES: [(Changes, &'static str); 6] = [

@@ -489,7 +489,7 @@ impl Backend {
     /// Runs a batch of synthetic events through the same path as the stream's callback, on the
     /// queue.
     #[cfg(test)]
-    fn inject(&self, events: Vec<(PathBuf, u32)>) {
+    pub(super) fn inject(&self, events: Vec<(PathBuf, u32)>) {
         struct Injected {
             ctx: Arc<Ctx>,
             events: Vec<(PathBuf, u32)>,

@@ -34,6 +34,15 @@ impl Watched {
         Watched { watcher, rx }
     }
 
+    /// The next signal's classes.
+    fn next(&self) -> Changes {
+        match self.rx.recv_timeout(TIMEOUT) {
+            Ok(WatchSignal::Changed(c)) => c,
+            Ok(WatchSignal::Lost(why)) => panic!("the watch was lost: {why}"),
+            Err(e) => panic!("no signal: {e:?}"),
+        }
+    }
+
     /// Waits until no signal came for [`SETTLE`]; returns what came meanwhile.
     fn settle(&self) -> Changes {
         let end = Instant::now() + TIMEOUT;
@@ -106,14 +115,21 @@ fn roots_of(root: &Path) -> WatchRoots {
 }
 
 /// Starts watching `root` and waits until the watch is live: a probe file is written and its
-/// change must arrive. The operating system delivers events in order, so set-up events still in
-/// flight arrive before it; then the watcher must go quiet.
+/// change must arrive, then the watcher must go quiet. Set-up events can come in the same batch
+/// as the probe; a rescan among them stands for every class and hides the probe's work files.
+/// Then the probe is written again: the set-up events are out by then, so it arrives on its own.
 fn watch(root: &Path) -> Watched {
     let w = Watched::start(&roots_of(root));
-    std::fs::write(root.join(".watch-probe"), "p\n").unwrap();
-    w.until(Changes::WORK_FILES);
-    w.settle();
-    w
+    let end = Instant::now() + TIMEOUT;
+    let mut probe = 0;
+    loop {
+        probe += 1;
+        std::fs::write(root.join(".watch-probe"), format!("{probe}\n")).unwrap();
+        if (w.next() | w.settle()).contains(Changes::WORK_FILES) {
+            return w;
+        }
+        assert!(Instant::now() < end, "no probe arrived on its own");
+    }
 }
 
 #[test]
