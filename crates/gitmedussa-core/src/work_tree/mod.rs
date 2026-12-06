@@ -27,10 +27,12 @@
 //! those). Its diff is [`WorkTreeDiff::UsesFilter`].
 
 mod attrs;
+mod diff;
 mod disk;
 mod operation;
 mod status;
 
+pub use diff::{work_tree_diff, WorkTreeDiff, WorkTreeFileRequest, WorkTreeSide};
 pub use operation::Operation;
 pub use status::{
     read_status, Conflict, StatusChange, StatusCounts, StatusEntry, UntrackedEntry, WorkTreeStatus,

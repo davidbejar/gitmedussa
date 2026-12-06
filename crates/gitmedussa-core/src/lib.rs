@@ -52,8 +52,8 @@ pub use refs::{GitRef, RefKind};
 pub use store::{CommitBatch, CommitBatchBuilder, CommitTable};
 pub use version::{GitVersion, ParseVersionError};
 pub use work_tree::{
-    read_status, Conflict, Operation, StatusChange, StatusCounts, StatusEntry, UntrackedEntry,
-    WorkTreeStatus,
+    read_status, work_tree_diff, Conflict, Operation, StatusChange, StatusCounts, StatusEntry,
+    UntrackedEntry, WorkTreeDiff, WorkTreeFileRequest, WorkTreeSide, WorkTreeStatus,
 };
 
 /// The product name as shown to people. Note the double s.
