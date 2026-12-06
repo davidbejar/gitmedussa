@@ -43,6 +43,7 @@ Design decisions are in [docs/design/decisions.md](../design/decisions.md).
 | Merge commits | A merge commit is compared with its first parent. | 2026-12-04 |
 | Large diffs | Very large diffs are not loaded until the user asks. | 2026-12-04 |
 | Binary file hashes | The MD5 of a binary file is computed only on request (a click). | 2026-12-04 |
+| File watcher | Our own thin calls to the operating system, not the `notify` crate: FSEvents on macOS (one stream on a dispatch queue, no thread of ours), `ReadDirectoryChangesW` on Windows (one thread, one handle for the whole tree, 64 KiB buffer). Picked by measurement under the maintainer's rule of 2026-12-06: on the benchmark repository `notify` costs about 0.5 MB more physical footprint (2.2 MB against 1.7 MB, three runs each), which is within 1 MB, so the option with fewer dependencies wins (none new, against 4 new crates on macOS and 3 on Windows). `notify` also adds 3 threads instead of 1 and wakes about 14 times a second at idle, the native option not at all. Method and figures: [watcher-comparison.md](watcher-comparison.md). Open for the maintainer: the cost of owning the unsafe calls, and Windows code that was only compiled and self-checked in CI, not run here. | 2026-12-06 |
 
 ## Open
 
