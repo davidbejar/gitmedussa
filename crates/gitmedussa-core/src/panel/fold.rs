@@ -79,8 +79,8 @@ impl FoldState {
         }
     }
 
-    /// Flips `key`, given whether it is open now (the row says so: [`PanelRow::open`]
-    /// (super::PanelRow::open)).
+    /// Flips `key`, given whether it is open now (the row says so, in
+    /// [`PanelRow::open`](super::PanelRow::open)).
     pub fn toggle(&mut self, key: FoldKey, open_now: bool, filtering: bool) {
         self.set_open(key, !open_now, filtering);
     }
