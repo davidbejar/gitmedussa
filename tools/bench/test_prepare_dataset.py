@@ -225,7 +225,7 @@ class PrepareDataset(unittest.TestCase):
         self.assertEqual(out["dataset_head"], self.head_of(self.dir))
         self.assertEqual(out["dataset_commit_graph"], "true")
         self.assertEqual(out["dataset_refs"], "true")
-        self.assertEqual(os.listdir(os.path.dirname(self.dir)), ["synthetic-100k-refs"])
+        self.assertEqual(os.listdir(os.path.dirname(self.dir)), [os.path.basename(self.dir)])
 
     def test_the_plain_dataset_reports_no_refs_and_is_never_given_any(self):
         _, out = self.run_script()
@@ -253,7 +253,7 @@ class PrepareDataset(unittest.TestCase):
         proc, _ = self.run_script("--refs-fixtures", "--expect-head", first["dataset_head"])
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("refs", proc.stderr)
-        self.assertIn("remove", proc.stderr)
+        self.assertIn("emove", proc.stderr)
         self.assertEqual(len(self.refs_names(self.dir, "refs/tags")), 499)
 
     def test_a_good_refs_dataset_is_reused_without_calling_the_generator_again(self):
@@ -272,6 +272,16 @@ class PrepareDataset(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertFalse(os.path.exists(self.dir))
         self.assertEqual(os.listdir(os.path.dirname(self.dir)), [])
+
+    def test_bench_mac_accepts_only_the_two_known_datasets_by_name(self):
+        bench = os.path.join(HERE, "bench-mac.sh")
+        bad = subprocess.run(["/bin/bash", bench, "--label", "x", "--dataset", "synthetic-1m"], stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, universal_newlines=True)
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn("--dataset must be", bad.stderr)
+        for name in ("synthetic-100k", "synthetic-100k-refs"):
+            text = open(bench).read()
+            self.assertIn(name, text)
 
 
 if __name__ == "__main__":

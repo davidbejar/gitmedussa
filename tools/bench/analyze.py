@@ -24,6 +24,12 @@ SCHEMA_VERSION = 1
 # The gates (docs/roadmap.md, "Speed gates and the benchmark"). They apply only to results measured
 # on this dataset: the synthetic 100,000-commit repository.
 GATE_DATASET = "synthetic-100k"
+# The same history with 500 branches, 500 tags, two remotes and stashes (tools/bench/add-refs.py). The
+# measurements run on it too, but by the maintainer's decision of 2026-12-06 they are recorded and
+# never gated.
+REFS_DATASET = "synthetic-100k-refs"
+RECORDED = "RECORDED"
+RECORDED_VERDICT = "RECORDED, NOT GATED"
 FIRST_ROWS_SCENARIO = "first-rows"
 # The field the gate reads: launcher's clock to the first frame that shows commit rows. It is not
 # `since_launch_ms`, which with a repository is the empty "loading" frame.
@@ -198,11 +204,12 @@ def runs_named(valid, name):
     return [r for r in valid if r["scenario"] == name]
 
 
-def runs_of(valid, scenario, dataset=False):
-    """Valid launches that measured a scenario. With `dataset` true, only those run on the gate dataset."""
+def runs_of(valid, scenario, dataset=False, name=GATE_DATASET):
+    """Valid launches that measured a scenario. With `dataset` true, only those run on the dataset
+    `name` (the gate dataset unless a recorded-only dataset is being read)."""
     out = [r for r in valid if kind_of(r) == scenario]
     if dataset:
-        out = [r for r in out if r["result"].get("dataset") == GATE_DATASET]
+        out = [r for r in out if r["result"].get("dataset") == name]
     return out
 
 
@@ -300,15 +307,15 @@ def commit_count_problem(runs, expected):
     return None
 
 
-def gate_first_rows(valid, plan, expected_commits=None):
+def gate_first_rows(valid, plan, expected_commits=None, name=GATE_DATASET):
     base = {"id": "first_rows", "title": "First rows drawn, warm start", "limit": "under 300 ms from launch"}
-    runs = runs_of(valid, FIRST_ROWS_SCENARIO, dataset=True)
+    runs = runs_of(valid, FIRST_ROWS_SCENARIO, dataset=True, name=name)
     if not runs:
         base.update(
             status=NOT_YET,
             value=None,
             reason="no first-rows run on the %s dataset (the 100,000-commit repository opened and its "
-            "first rows drawn). The empty-window start-up figure is not this gate." % GATE_DATASET,
+            "first rows drawn). The empty-window start-up figure is not this gate." % name,
         )
         return base
     problem = commit_count_problem(runs, expected_commits)
@@ -335,15 +342,15 @@ def gate_first_rows(valid, plan, expected_commits=None):
     return base
 
 
-def gate_idle(valid, plan, expected_commits=None):
+def gate_idle(valid, plan, expected_commits=None, name=GATE_DATASET):
     base = {"id": "idle_memory", "title": "Idle memory", "limit": "under 100 MB (100,000,000 bytes)"}
-    runs = runs_of(valid, "idle", dataset=True)
+    runs = runs_of(valid, "idle", dataset=True, name=name)
     if not runs:
         base.update(
             status=NOT_YET,
             value=None,
             reason="no idle run on the %s dataset (the 100,000-commit repository open); an idle run "
-            "without a dataset is an empty window, recorded only." % GATE_DATASET,
+            "without a dataset is an empty window, recorded only." % name,
         )
         return base
     problem = commit_count_problem(runs, expected_commits)
@@ -376,9 +383,9 @@ def growth_of(run):
     return None
 
 
-def gate_growth(valid, plan, expected_commits=None):
+def gate_growth(valid, plan, expected_commits=None, name=GATE_DATASET):
     base = {"id": "memory_growth", "title": "Memory growth after five minutes of scrolling", "limit": "under 10%"}
-    runs = runs_of(valid, "scroll", dataset=True)
+    runs = runs_of(valid, "scroll", dataset=True, name=name)
     problem = commit_count_problem(runs, expected_commits) if runs else None
     if problem:
         base.update(status=NOT_YET, value=None, reason=problem)
@@ -389,7 +396,7 @@ def gate_growth(valid, plan, expected_commits=None):
             status=NOT_YET,
             value=None,
             reason="no five-minute scroll run on the %s dataset (the 100,000-commit repository) with the "
-            "growth_start and growth_end memory samples." % GATE_DATASET,
+            "growth_start and growth_end memory samples." % name,
         )
         return base
     # Every scroll run counts, and the worst growth decides.
@@ -487,10 +494,35 @@ def diff_section(launches, machine):
     return section
 
 
+def is_gated(machine):
+    """True when the gates apply to this result: it was measured on the gate dataset, or on none (the
+    gates then say "not measured"). Any other dataset is recorded and never gated."""
+    name = (machine.get("dataset") or {}).get("name")
+    return name is None or name == GATE_DATASET
+
+
+def recorded_only(gates, name):
+    """The gates of a result on a recorded-only dataset: the figures against the limits are kept as
+    values, but nothing passes or fails."""
+    out = []
+    for g in gates:
+        g = dict(g)
+        if g["value"] is not None:
+            g.update(
+                status=RECORDED,
+                reason="recorded, not gated: the data set is %s and the gates apply only to %s "
+                "(the maintainer's decision of 2026-12-06). Limit for reference: %s." % (name, GATE_DATASET, g["limit"]),
+            )
+        out.append(g)
+    return out
+
+
 def verdict_of(gates):
     statuses = [g["status"] for g in gates]
     if FAIL in statuses:
         return "FAIL"
+    if RECORDED in statuses:
+        return RECORDED_VERDICT
     if all(s == NOT_YET for s in statuses):
         return "NOTHING GATED YET"
     if all(s == PASS for s in statuses):
@@ -555,11 +587,15 @@ def summarise(folder):
 
     plan = machine.get("plan") or {}
     expected = (machine.get("dataset") or {}).get("commits")
+    dataset_name = (machine.get("dataset") or {}).get("name")
+    gate_name = GATE_DATASET if is_gated(machine) else dataset_name
     gates = [
-        gate_first_rows(valid, plan, expected),
-        gate_idle(valid, plan, expected),
-        gate_growth(valid, plan, expected),
+        gate_first_rows(valid, plan, expected, gate_name),
+        gate_idle(valid, plan, expected, gate_name),
+        gate_growth(valid, plan, expected, gate_name),
     ]
+    if not is_gated(machine):
+        gates = recorded_only(gates, dataset_name)
     figures = figures_of(valid)
     frames = dict((k, f["frame_ms"]) for k, f in figures.items() if f and f.get("frame_ms"))
     if frames:
