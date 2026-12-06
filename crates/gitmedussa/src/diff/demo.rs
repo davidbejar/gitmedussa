@@ -179,6 +179,7 @@ mod tests {
             DiffBody::Unchanged(_) => "unchanged",
             DiffBody::Error(_) => "error",
             DiffBody::Missing => "missing",
+            DiffBody::Unavailable(_) => "unavailable",
         };
         for name in DEMOS {
             let expected = if name == "huge" { "text" } else { name };

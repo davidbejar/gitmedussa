@@ -21,6 +21,7 @@ fn body_kind(rig: &Rig, cx: &mut gpui::VisualTestContext) -> &'static str {
         Some(DiffBody::Unchanged(_)) => "unchanged",
         Some(DiffBody::Error(_)) => "error",
         Some(DiffBody::Missing) => "missing",
+        Some(DiffBody::Unavailable(_)) => "unavailable",
     })
 }
 

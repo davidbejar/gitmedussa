@@ -15,6 +15,7 @@ pub mod right_panel;
 pub mod status_bar;
 pub mod tab_bar;
 pub mod toolbar;
+pub mod uncommitted;
 pub mod welcome;
 
 use crate::theme;

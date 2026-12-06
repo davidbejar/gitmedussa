@@ -24,6 +24,7 @@ fn open_graph(
     events: Vec<LoadEvent<gitmedussa_core::CommitBatch>>,
 ) -> (Entity<MainView>, &mut VisualTestContext) {
     let (tx, session) = Session::injected();
+    let work_tree = has_work_tree(&events);
     for event in events {
         tx.unbounded_send(event).unwrap();
     }
@@ -40,6 +41,10 @@ fn open_graph(
     let view = window.root(cx).expect("the window is open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     cx.run_until_parked();
+    if work_tree {
+        let graph = view.read_with(cx, |m, _| m.graph().unwrap());
+        show_dirty(&graph, cx);
+    }
     (view, cx)
 }
 

@@ -5,6 +5,7 @@ use crate::graph::{GraphView, RepositoryScope, NARROW_W};
 use crate::shell::commit_details::CommitDetailsPanel;
 use crate::shell::left_panel::{PanelBackend, PanelView};
 use crate::shell::panels::Edge;
+use crate::shell::uncommitted::UncommittedPanel;
 use crate::shell::{
     left_panel, notices, panels, right_panel, status_bar, tab_bar, toolbar, welcome,
 };
@@ -159,6 +160,10 @@ pub struct MainView {
     /// The right panel's content: the commit details. Owned by the window, not by the
     /// repository, so what the user chose in it outlives a repository.
     details: Entity<CommitDetailsPanel>,
+    /// The right panel's content while the uncommitted-changes row is selected: the three lists.
+    uncommitted: Entity<UncommittedPanel>,
+    /// Whether the right panel shows `uncommitted` instead of `details`.
+    show_uncommitted: bool,
     /// The left panel: the references of the open repository. Owned by the window, which tells it
     /// which repository is open; it keeps what the user folded for each repository.
     panel: Entity<PanelView>,
@@ -201,6 +206,8 @@ impl MainView {
             refocus,
             scope: None,
             details: cx.new(CommitDetailsPanel::new),
+            uncommitted: cx.new(UncommittedPanel::new),
+            show_uncommitted: false,
             panel: cx.new(PanelView::new),
         };
         if let StartState::Repository(path) = start {
@@ -226,6 +233,7 @@ impl MainView {
         self.centre = None;
         self.diff = None;
         self.branch = SharedString::new_static(NO_BRANCH);
+        self.show_uncommitted = false;
         self.rebuild_status();
     }
 
@@ -340,6 +348,25 @@ impl MainView {
         self.details.clone()
     }
 
+    /// The uncommitted-changes panel of this window.
+    pub fn uncommitted(&self) -> Entity<UncommittedPanel> {
+        self.uncommitted.clone()
+    }
+
+    /// Shows the uncommitted-changes panel in the right panel (the row is selected) or the commit
+    /// details again.
+    pub(crate) fn set_uncommitted_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
+        if self.show_uncommitted != shown {
+            self.show_uncommitted = shown;
+            cx.notify();
+        }
+    }
+
+    /// Whether the right panel shows the uncommitted-changes panel.
+    pub fn uncommitted_shown(&self) -> bool {
+        self.show_uncommitted
+    }
+
     /// The left panel of this window.
     pub fn left_panel(&self) -> Entity<PanelView> {
         self.panel.clone()
@@ -446,7 +473,7 @@ impl MainView {
     /// Stops everything of the repository that is going away.
     fn close_scope(&mut self, cx: &mut Context<Self>) {
         if let Some(scope) = self.scope.take() {
-            scope.close(cx);
+            scope.close(cx, &self.uncommitted);
         }
     }
 
@@ -465,6 +492,7 @@ impl MainView {
         self.hint_dismissed = false;
         self.centre = None;
         self.diff = None;
+        self.show_uncommitted = false;
         self.panel
             .update(cx, |panel, cx| panel.set_repository(None, cx));
         self.sync_narrow(cx);
@@ -513,7 +541,7 @@ impl MainView {
             return;
         }
         if let Some(scope) = &mut self.scope {
-            scope.diff_closed(cx);
+            scope.diff_closed(cx, &self.uncommitted);
         }
         self.sync_narrow(cx);
         match &self.graph {
@@ -705,7 +733,14 @@ impl Render for MainView {
             )
             .child(left_panel::left_panel(left, left_body))
             .child(centre)
-            .child(right_panel::right_panel(right, self.details.clone()))
+            .child(right_panel::right_panel(
+                right,
+                if self.show_uncommitted {
+                    self.uncommitted.clone().into_any_element()
+                } else {
+                    self.details.clone().into_any_element()
+                },
+            ))
             .child(panels::handle(
                 "left-panel-resize",
                 PanelHandle::Left,

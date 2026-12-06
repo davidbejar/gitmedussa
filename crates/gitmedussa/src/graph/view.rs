@@ -13,6 +13,10 @@ use super::rowtext::{LabelText, RowText, TextCache};
 use super::scrollbar_view::{scrollbar, ScrollbarState};
 use super::session::{LoadStatus, Session};
 use super::summary::{CommitSummary, ParentLink};
+use super::uncommitted::{
+    link_of_commit_row, row_parts, CountKind, HeadPos, Link, UncommittedPlace, UncommittedSummary,
+    ROW_LABEL,
+};
 use crate::theme;
 use gitmedussa_core::{CommitGraph, CommitRows, GraphLayout, RefKind, RowIndex, RowWindow};
 use gpui::{
@@ -82,6 +86,10 @@ pub enum Selection {
     Commit(RowIndex),
 }
 
+/// How many rows from the top the widest row above `HEAD` is read exactly; further down the
+/// constant-time bound of the layout is used (see `LaneLayout::max_width_through`).
+const EXACT_ROWS: RowIndex = 512;
+
 /// A callback that runs once, with the app, after a frame.
 type Hook = Box<dyn FnOnce(&mut App)>;
 
@@ -116,6 +124,14 @@ pub struct GraphView {
     /// Whether the view is drawn as the one-column graph beside an open diff (see
     /// [`narrow`]); set by the window.
     narrow: bool,
+    /// The uncommitted state the row is drawn from; `None` when the work tree is clean, not read
+    /// yet, or there is none.
+    uncommitted: Option<UncommittedSummary>,
+    /// Where `HEAD`'s commit is, once it is loaded; worked out when the state or the rows change,
+    /// never per frame.
+    head: Option<HeadPos>,
+    /// Where the uncommitted row's ring and link are drawn; worked out with `head`.
+    place: Option<UncommittedPlace>,
 }
 
 impl EventEmitter<GraphEvent> for GraphView {}
@@ -145,6 +161,9 @@ impl GraphView {
             summary_window: RowWindow::new(),
             first_rows_hooks: Vec::new(),
             narrow: false,
+            uncommitted: None,
+            head: None,
+            place: None,
         }
     }
 
@@ -196,6 +215,9 @@ impl GraphView {
         self.scrollbar = Rc::default();
         self.texts.clear();
         self.selected = None;
+        self.uncommitted = None;
+        self.head = None;
+        self.place = None;
     }
 
     /// Applies what is queued and registers the task's waker for the next event. `Ready` when
@@ -208,15 +230,21 @@ impl GraphView {
         let Some(session) = self.session.as_mut() else {
             return Poll::Ready(());
         };
-        if session.drain(task_cx) {
-            if session.refs_version() != self.refs_seen {
-                self.refs_seen = session.refs_version();
+        let drained = session.drain(task_cx);
+        let refs = session.refs_version();
+        let open = session.is_open();
+        if drained {
+            if refs != self.refs_seen {
+                self.refs_seen = refs;
                 self.texts.clear();
+            }
+            if self.uncommitted.is_some() && self.head.is_none() {
+                self.resolve_head();
             }
             cx.emit(GraphEvent);
             cx.notify();
         }
-        if session.is_open() {
+        if open {
             Poll::Pending
         } else {
             Poll::Ready(())
@@ -262,12 +290,122 @@ impl GraphView {
             .and_then(|info| info.work_tree.as_deref())
     }
 
-    /// Whether the placeholder work-tree row is shown: the repository has a work tree.
+    /// Whether the uncommitted-changes row is shown: a dirty state was set.
     pub fn has_wip_row(&self) -> bool {
-        self.session
-            .as_ref()
-            .and_then(|s| s.info())
-            .is_some_and(|info| info.work_tree.is_some())
+        self.uncommitted.is_some()
+    }
+
+    /// Shows the uncommitted-changes row for `summary`, or removes it (`None`, or a clean state).
+    ///
+    /// The row is the first list row and moves no commit data. When it comes or goes while the list
+    /// is scrolled, the scroll position moves by one row, so that the commits stay where they are
+    /// on screen. When it goes while it is selected, the selection moves to `HEAD`'s commit (or to
+    /// nothing, with no `HEAD` row) and [`SelectionChanged`] is emitted.
+    pub fn set_uncommitted(&mut self, summary: Option<UncommittedSummary>, cx: &mut Context<Self>) {
+        let summary = summary.filter(|summary| !summary.is_clean());
+        if summary == self.uncommitted {
+            return;
+        }
+        let had = self.uncommitted.is_some();
+        let head_changed = summary.map(|s| s.head) != self.uncommitted.map(|s| s.head);
+        let old_head = self.head;
+        self.uncommitted = summary;
+        if head_changed {
+            self.head = None;
+        }
+        self.resolve_head();
+        let has = self.uncommitted.is_some();
+        if had != has && self.scroll_top() > 0. {
+            self.scroll_by(if has { ROW_H } else { -ROW_H }, cx);
+        }
+        if !has && self.selected == Some(Selection::Wip) {
+            self.selected = old_head.map(|head| Selection::Commit(head.row));
+            cx.emit(SelectionChanged(self.selected));
+        }
+        cx.notify();
+    }
+
+    /// Finds `HEAD`'s commit among the loaded rows and places the uncommitted row's ring.
+    fn resolve_head(&mut self) {
+        self.find_head();
+        self.place_wip();
+    }
+
+    /// Works out the column of the ring and the link. `HEAD` at the first commit row keeps its own
+    /// lane. Otherwise the column is right of every lane the rows above `HEAD` use (a lookup, see
+    /// `LaneLayout::max_width_through`), so the dashed line crosses no commit line; while `HEAD`
+    /// is not loaded it is right of every lane loaded so far. Once placed for a `HEAD`, the
+    /// column stays.
+    fn place_wip(&mut self) {
+        let Some(summary) = self.uncommitted else {
+            self.place = None;
+            return;
+        };
+        if let (Some(head), Some(place)) = (self.head, self.place) {
+            if place.head == Some(head) {
+                return;
+            }
+        }
+        let pending = summary.head.is_some() && self.head.is_none();
+        let cap = |lanes: u32| lanes.min(u32::from(gitmedussa_core::MAX_LANE)) as u16;
+        let column = match (self.head, self.session.as_mut()) {
+            (Some(head), _) if head.row == 0 => head.lane,
+            (Some(head), Some(session)) => {
+                let layout = session.layout();
+                if head.row < EXACT_ROWS {
+                    // Near the top the widest row is read from the rows themselves: at most
+                    // `EXACT_ROWS` rows, a fraction of a millisecond, once per `HEAD`.
+                    layout.fill_window(0..head.row + 1, &mut self.summary_window);
+                    cap(self.summary_window.max_width())
+                } else {
+                    cap(layout.max_width_through(head.row))
+                }
+            }
+            (Some(head), None) => head.lane,
+            (None, Some(session)) => cap(session.max_width()),
+            (None, None) => 0,
+        };
+        self.place = Some(UncommittedPlace {
+            column,
+            head: self.head,
+            pending,
+        });
+    }
+
+    /// Finds `HEAD`'s commit among the loaded rows and the lane of its node.
+    fn find_head(&mut self) {
+        let Some(id) = self.uncommitted.and_then(|u| u.head) else {
+            self.head = None;
+            return;
+        };
+        if self.head.is_some() {
+            return;
+        }
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        let (store, layout) = session.parts();
+        let Some(row) = store.row_of_commit(&id) else {
+            return;
+        };
+        layout.fill_window(row..row + 1, &mut self.summary_window);
+        if let Some(node) = self.summary_window.get(0) {
+            self.head = Some(HeadPos {
+                row,
+                lane: node.node_lane,
+                color: node.node_color,
+            });
+        }
+    }
+
+    /// Where the uncommitted row's ring and link are drawn; `None` without the row.
+    pub fn uncommitted_place(&self) -> Option<UncommittedPlace> {
+        self.place
+    }
+
+    /// What the uncommitted-changes row is drawn from, when it is shown.
+    pub fn uncommitted(&self) -> Option<&UncommittedSummary> {
+        self.uncommitted.as_ref()
     }
 
     /// The lane geometry the last frame was painted from, for checking it (`check_window`) in
@@ -460,6 +598,14 @@ impl GraphView {
 
     /// Works out the budget for this frame: from the width the last frame measured, or, before
     /// there is one, from the window less the panels at their default widths.
+    /// The lanes the graph column has to show: the widest row, and the uncommitted row's column
+    /// when it lies further right.
+    fn lanes(&self) -> u32 {
+        let widest = self.session.as_ref().map_or(0, |s| s.max_width());
+        let column = self.place.map_or(0, |place| u32::from(place.column) + 1);
+        widest.max(column)
+    }
+
     fn plan(&mut self, window: &Window) {
         let measured = self.measured_width.get();
         let centre = if measured > 0. {
@@ -473,7 +619,7 @@ impl GraphView {
             self.measured_width.set(guess);
             guess
         };
-        let lanes = self.session.as_ref().map_or(0, |s| s.max_width());
+        let lanes = self.lanes();
         self.budget = budget(centre, lanes, &self.chosen);
     }
 
@@ -533,7 +679,7 @@ impl GraphView {
     /// Follows a drag of `divider`: it moves to `x` from the left edge of the view, within the
     /// limits of the two columns next to it. Notifies only when a width changed.
     fn drag_divider(&mut self, divider: Divider, x: f32, cx: &mut Context<Self>) {
-        let lanes = self.session.as_ref().map_or(0, |s| s.max_width());
+        let lanes = self.lanes();
         let chosen = drag(&self.chosen, &self.budget, lanes, divider, x);
         if chosen != self.chosen {
             self.chosen = chosen;
@@ -565,12 +711,21 @@ impl GraphView {
         }
         let store = session.store();
         let hoverable = !self.scrollbar.dragging();
+        let place = self.place.filter(|_| map.has_wip);
+        let head = place.and_then(|place| place.head);
+        let head_row = head.map(|h| h.row);
+        let pending = place.is_some_and(|place| place.pending);
+        let link_x = place.map_or(0., |place| lane_center(place.column));
+        let link_color = head.map_or(theme::muted(), |h| theme::lane_color(h.color));
         let mut elements = Vec::with_capacity(range.len());
         for index in range {
             let element = match map.item(index) {
                 Item::Wip => {
                     let selected = self.selected == Some(Selection::Wip);
-                    wip_row(&plan, selected, scale)
+                    let Some(summary) = self.uncommitted else {
+                        continue;
+                    };
+                    wip_row(&plan, &summary, place, selected, scale)
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, window, cx| {
@@ -602,6 +757,12 @@ impl GraphView {
                             selected,
                             hoverable,
                             scale,
+                            link: link_of_commit_row(row, head_row, pending),
+                            link_x,
+                            link_color,
+                            link_across: head
+                                .filter(|h| h.row == row && Some(h.lane) != place.map(|p| p.column))
+                                .map(|h| (lane_center(h.lane), link_x)),
                         })
                         .on_mouse_down(
                             MouseButton::Left,
@@ -861,9 +1022,84 @@ fn blank_row(row: RowIndex) -> impl IntoElement {
     row_shell().debug_selector(move || format!("graph-row-{row}"))
 }
 
-fn wip_row(plan: &Budget, selected: bool, scale: f32) -> gpui::Div {
+/// A dashed vertical line of the link to the uncommitted row: `x` is the lane's centre in the
+/// graph cell, `top` where it starts; it ends at the middle of the row or at its bottom edge.
+/// Pixel painting of the dashes is not observable on the test platform; its place is.
+pub(super) fn dashed_line(
+    selector: impl Fn() -> String + 'static,
+    x: f32,
+    top: f32,
+    color: gpui::Rgba,
+) -> gpui::Div {
+    div()
+        .debug_selector(selector)
+        .absolute()
+        .left(px(x - LINK_W / 2.))
+        .top(px(top))
+        .h(px(ROW_H / 2.))
+        .w(px(LINK_W))
+        .border_l_2()
+        .border_dashed()
+        .border_color(color)
+}
+
+/// A dashed horizontal line of the link, in the middle of a row, from the x of one lane's centre
+/// to the other's: it joins the vertical line to `HEAD`'s node.
+fn dashed_across(
+    selector: impl Fn() -> String + 'static,
+    (from, to): (f32, f32),
+    color: gpui::Rgba,
+) -> gpui::Div {
+    let (left, right) = if from < to { (from, to) } else { (to, from) };
+    div()
+        .debug_selector(selector)
+        .absolute()
+        .left(px(left - LINK_W / 2.))
+        .top(px(ROW_H / 2. - LINK_W / 2.))
+        .w(px(right - left + LINK_W))
+        .h(px(LINK_W))
+        .border_t_2()
+        .border_dashed()
+        .border_color(color)
+}
+
+/// The thickness of the dashed link, as a lane line.
+const LINK_W: f32 = 2.;
+
+/// The colour of a count of the uncommitted row.
+fn count_color(kind: CountKind) -> gpui::Rgba {
+    match kind {
+        CountKind::Staged => theme::added(),
+        CountKind::Unstaged => theme::modified(),
+        CountKind::Untracked => theme::renamed(),
+    }
+}
+
+/// The selector of a count of the uncommitted row.
+fn count_selector(kind: CountKind) -> &'static str {
+    match kind {
+        CountKind::Staged => "wip-count-staged",
+        CountKind::Unstaged => "wip-count-unstaged",
+        CountKind::Untracked => "wip-count-untracked",
+    }
+}
+
+/// The uncommitted-changes row: a hollow ring in the lane of `HEAD`, the dashed line down to
+/// `HEAD`, a "WIP" tag, the notice of an operation in progress, the label and the counts.
+fn wip_row(
+    plan: &Budget,
+    summary: &UncommittedSummary,
+    place: Option<UncommittedPlace>,
+    selected: bool,
+    scale: f32,
+) -> gpui::Div {
     let graph_w = plan.graph;
-    let node = node_square(0, NODE - 6., scale);
+    let head = place.and_then(|place| place.head);
+    let lane = place.map_or(0, |place| place.column);
+    let linked = place.is_some_and(|place| place.head.is_some() || place.pending);
+    let color: gpui::Rgba = head.map_or(theme::muted(), |h| theme::lane_color(h.color));
+    let node = node_square(lane, NODE - 6., scale);
+    let parts = row_parts(summary);
     row_shell()
         .debug_selector(|| "wip-row".into())
         .when(selected, |row| row.bg(selected_background()))
@@ -875,16 +1111,25 @@ fn wip_row(plan: &Budget, selected: bool, scale: f32) -> gpui::Div {
                 .w(px(graph_w))
                 .h(px(ROW_H))
                 .overflow_hidden()
+                .when(linked, |cell| {
+                    cell.child(dashed_line(
+                        || "wip-link".into(),
+                        lane_center(lane),
+                        ROW_H / 2.,
+                        color,
+                    ))
+                })
                 .child(
+                    // A solid ring with an empty centre, in the lane colour.
                     div()
+                        .debug_selector(|| "wip-node".into())
                         .absolute()
                         .left(px(node.x))
                         .top(px(node.y))
                         .size(px(node.w))
                         .rounded_full()
                         .border_2()
-                        .border_dashed()
-                        .border_color(theme::muted())
+                        .border_color(color)
                         .bg(theme::centre()),
                 ),
         )
@@ -908,13 +1153,36 @@ fn wip_row(plan: &Budget, selected: bool, scale: f32) -> gpui::Div {
                         .text_size(px(11.))
                         .child("WIP"),
                 )
+                .children(parts.notice.map(|notice| {
+                    div()
+                        .debug_selector(|| "wip-notice".into())
+                        .flex_none()
+                        .text_color(theme::modified())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(notice)
+                }))
                 .child(
                     div()
+                        .debug_selector(|| "wip-label".into())
                         .min_w_0()
                         .truncate()
                         .italic()
                         .text_color(theme::muted())
-                        .child("Uncommitted changes"),
+                        .child(ROW_LABEL),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .gap(px(6.))
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .children(parts.counts.into_iter().map(|count| {
+                            div()
+                                .debug_selector(move || count_selector(count.kind).into())
+                                .text_color(count_color(count.kind))
+                                .child(count.text)
+                        })),
                 ),
         )
 }
@@ -937,6 +1205,14 @@ struct CommitRow<'a> {
     /// Whether the row tints under the pointer: not while the scrollbar thumb is held.
     hoverable: bool,
     scale: f32,
+    /// The halves of the row the dashed link to the uncommitted row crosses, the x of the line
+    /// and its colour.
+    link: Link,
+    link_x: f32,
+    link_color: gpui::Rgba,
+    /// In `HEAD`'s row, when the link comes down in a column of its own: the x of `HEAD`'s lane
+    /// and of the column, joined by a dashed line across the row.
+    link_across: Option<(f32, f32)>,
 }
 
 fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
@@ -1001,6 +1277,29 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                     .absolute()
                     .size_full(),
                 )
+                .when(p.link.up, |cell| {
+                    cell.child(dashed_line(
+                        move || format!("graph-row-{row}-link-up"),
+                        p.link_x,
+                        0.,
+                        p.link_color,
+                    ))
+                })
+                .when(p.link.down, |cell| {
+                    cell.child(dashed_line(
+                        move || format!("graph-row-{row}-link-down"),
+                        p.link_x,
+                        ROW_H / 2.,
+                        p.link_color,
+                    ))
+                })
+                .when_some(p.link_across, |cell, span| {
+                    cell.child(dashed_across(
+                        move || format!("graph-row-{row}-link-across"),
+                        span,
+                        p.link_color,
+                    ))
+                })
                 .when_some(avatar, |cell, square| {
                     cell.child(
                         div()

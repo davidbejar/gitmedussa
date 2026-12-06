@@ -1,0 +1,78 @@
+//! What the uncommitted-changes panel and its diffs ask of Git: the typed reads of
+//! `gitmedussa-core`, behind a trait so that tests can answer by hand.
+//!
+//! Every method blocks, so the callers run them on a background thread. The real port opens the
+//! repository on first use (on that thread), and nothing here runs a `git` command of its own:
+//! only [`read_status`], [`untracked_files`] and [`work_tree_diff`] are called.
+
+use gitmedussa_core::{
+    read_status, untracked_files, work_tree_diff, DiffOutcome, Git, ObjectReader, Repository,
+    Result, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
+};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+
+/// The reads of the work tree of one repository.
+pub trait WorkTreePort: Send + Sync {
+    /// [`read_status`].
+    fn read_status(&self) -> Result<Option<WorkTreeStatus>>;
+    /// [`untracked_files`]: the files of one untracked folder, at most `limit`.
+    fn untracked_files(&self, folder: &[u8], limit: usize) -> Result<Option<UntrackedFolder>>;
+    /// [`work_tree_diff`] of one file.
+    fn diff(&self, request: &WorkTreeFileRequest) -> WorkTreeDiff;
+}
+
+/// How the port of a folder is made. The application uses [`real_work_tree`]; tests inject one.
+pub type StartWorkTree = Rc<dyn Fn(&Path) -> Arc<dyn WorkTreePort>>;
+
+/// The port that reads the repository with the installed `git`.
+pub fn real_work_tree() -> StartWorkTree {
+    Rc::new(|folder| Arc::new(RealWorkTree::new(folder)))
+}
+
+/// The port of the real application. The repository is opened by the first call, which runs on a
+/// background thread; a failed open is tried again by the next call.
+pub struct RealWorkTree {
+    folder: PathBuf,
+    repository: Mutex<Option<Repository>>,
+}
+
+impl RealWorkTree {
+    /// A port for the repository at `folder`. Opens nothing yet.
+    pub fn new(folder: &Path) -> RealWorkTree {
+        RealWorkTree {
+            folder: folder.to_path_buf(),
+            repository: Mutex::new(None),
+        }
+    }
+
+    fn repository(&self) -> Result<Repository> {
+        let mut slot = self.repository.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(repository) = &*slot {
+            return Ok(repository.clone());
+        }
+        let opened = Git::start(None)?.open(&self.folder)?;
+        *slot = Some(opened.clone());
+        Ok(opened)
+    }
+}
+
+impl WorkTreePort for RealWorkTree {
+    fn read_status(&self) -> Result<Option<WorkTreeStatus>> {
+        read_status(&self.repository()?)
+    }
+
+    fn untracked_files(&self, folder: &[u8], limit: usize) -> Result<Option<UntrackedFolder>> {
+        untracked_files(&self.repository()?, folder, limit)
+    }
+
+    fn diff(&self, request: &WorkTreeFileRequest) -> WorkTreeDiff {
+        let repository = match self.repository() {
+            Ok(repository) => repository,
+            Err(error) => return WorkTreeDiff::Diff(DiffOutcome::Failed(error)),
+        };
+        let mut reader = ObjectReader::new(&repository);
+        work_tree_diff(&repository, &mut reader, request)
+    }
+}

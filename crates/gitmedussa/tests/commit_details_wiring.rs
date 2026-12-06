@@ -151,18 +151,21 @@ fn a_reply_for_an_earlier_selection_is_dropped(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_work_tree_row_brings_the_old_panel_back(cx: &mut TestAppContext) {
+fn the_work_tree_row_brings_the_uncommitted_panel(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx, chain(50, 50));
     click(cx, "graph-row-3");
     click(cx, "wip-row");
     assert_eq!(shown_id(&rig, cx), None);
-    assert!(drawn(cx, "staging-form"));
+    assert!(drawn(cx, "uncommitted-panel"));
+    assert!(!drawn(cx, "commit-details"));
     // What the worker was still sending is dropped.
     reply(&rig, cx, 1, DetailsReply::Files(files()));
-    assert!(drawn(cx, "staging-form"));
-    // And the next selection is a new generation.
+    assert!(drawn(cx, "uncommitted-panel"));
+    assert!(!drawn(cx, "commit-details"));
+    // And the next selection is a new generation, and the details come back.
     click(cx, "graph-row-5");
     assert!(generation(&rig, cx).unwrap() >= 2);
+    assert!(!drawn(cx, "uncommitted-panel"));
 }
 
 #[gpui::test]

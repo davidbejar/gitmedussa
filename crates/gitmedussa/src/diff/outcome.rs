@@ -4,12 +4,15 @@
 //! Nothing is copied: the two contents of a text diff move into the document's shared buffers
 //! (`Arc::new` of a `Vec` takes the vector's buffer as it is).
 
+use super::messages;
 use super::model::{
     BinaryDiff, BinarySide, ChangeStatus, DiffBody, DiffDocument, DiffHeader, Md5State,
     SubmoduleDiff, TextDiff, TooLargeDiff, UnchangedReason,
 };
 use gitmedussa_core::diff::{DiffOptions, Exceeded, Md5Digest, SizeLimit};
-use gitmedussa_core::{DiffOutcome, FileRequest, ObjectId};
+use gitmedussa_core::{
+    DiffOutcome, FileRequest, LineCounts, ObjectId, WorkTreeDiff, WorkTreeFileRequest,
+};
 use gpui::SharedString;
 use std::sync::Arc;
 
@@ -127,6 +130,48 @@ pub fn document_for(
         DiffOutcome::Failed(error) => DiffBody::Error(error.to_string().into()),
     };
     DiffDocument::new(header, body)
+}
+
+/// The commit-diff request with the sides of a working-tree request, for [`document_for`]. Its
+/// commit is not used.
+fn file_request_of(
+    request: &WorkTreeFileRequest,
+    status: gitmedussa_core::ChangeStatus,
+) -> FileRequest {
+    FileRequest {
+        commit: ObjectId::from_bytes([0; 20]),
+        path: request.path.clone(),
+        status,
+        old_blob: request.old_blob,
+        new_blob: request.new_blob,
+        old_mode: request.old_mode,
+        new_mode: request.new_mode,
+        counts: LineCounts::Pending,
+        ignore_whitespace: request.ignore_whitespace,
+        force: request.force,
+    }
+}
+
+/// The document for the answer `diff` to the working-tree `request` of a file that `status` says
+/// changed. A diff is shown as a commit's is; a file that needs a program the repository names, or
+/// that is gone, or a repository with no working folder, shows a quiet "not available" line.
+pub fn work_tree_document(
+    header: DiffHeader,
+    request: &WorkTreeFileRequest,
+    status: gitmedussa_core::ChangeStatus,
+    diff: WorkTreeDiff,
+) -> DiffDocument {
+    let unavailable =
+        |line: &'static str| DiffDocument::new(header.clone(), DiffBody::Unavailable(line.into()));
+    match diff {
+        WorkTreeDiff::Diff(outcome) => {
+            document_for(header, &file_request_of(request, status), outcome)
+        }
+        WorkTreeDiff::UsesFilter => unavailable(messages::USES_FILTER_LINE),
+        WorkTreeDiff::UsesEncoding => unavailable(messages::USES_ENCODING_LINE),
+        WorkTreeDiff::NoWorkTree => unavailable(messages::NO_WORK_TREE_LINE),
+        WorkTreeDiff::NotOnDisk => unavailable(messages::NOT_ON_DISK_LINE),
+    }
 }
 
 /// The MD5 state for an answer of the pipeline.

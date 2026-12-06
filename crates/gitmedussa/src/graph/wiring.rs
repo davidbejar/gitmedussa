@@ -6,12 +6,17 @@ use super::summary::CommitSummary;
 use super::view::{
     unix_now, DiffCloseRequested, GraphEvent, GraphView, Selection, SelectionChanged,
 };
+use super::wip_diff::{self, OpenWipFile};
 use crate::main_window::{main_window_options, MainView, OpenRequested, StartState};
 use crate::shell::commit_details::{
     CommitDetailsPanel, FileSelected, FilesArrived, PanelPressed, ParentSelected,
 };
 use crate::shell::left_panel::connect_panel;
 use crate::shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
+use crate::shell::uncommitted::{
+    real_work_tree, FileChosen, StartWorkTree, StatusApplied, UncommittedPanel, UncommittedPressed,
+    WorkTreePort,
+};
 use futures::channel::mpsc::UnboundedSender;
 use futures::StreamExt;
 use gitmedussa_core::{
@@ -23,6 +28,7 @@ use gpui::{
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// How a load is started for a folder. The application uses [`real_loader`]; tests inject one
 /// that returns a session fed by hand.
@@ -96,6 +102,20 @@ pub(crate) struct RepositoryScope {
     /// window's details panel.
     /// `None` when the window was opened without a details worker (the tests of the graph).
     details: Option<DetailsScope>,
+    /// The uncommitted state of the repository: its port and the working file whose diff is
+    /// shown. `None` when the window was opened without a work-tree port (the tests of the
+    /// graph).
+    work_tree: Option<WorkTreeScope>,
+}
+
+/// The per-repository part of the uncommitted changes: how Git is read for them, whether the first
+/// read was started, and the working file whose diff is shown (see [`super::wip_diff`]). The
+/// panel's own reads are dropped with the port when the scope closes.
+pub(super) struct WorkTreeScope {
+    pub(super) port: Arc<dyn WorkTreePort>,
+    pub(super) file: Option<OpenWipFile>,
+    /// The first read of the status was started.
+    started: bool,
 }
 
 /// The per-repository part of the commit details: the worker (its thread starts with the first
@@ -121,7 +141,11 @@ impl RepositoryScope {
     /// The diff in the centre was closed (by the user, the work-tree row or no selection, or the window): the
     /// worker lets go of the file (its reads stop and its `git` processes close), and the panel no
     /// longer marks it.
-    pub(crate) fn diff_closed(&mut self, cx: &mut App) {
+    pub(crate) fn diff_closed(&mut self, cx: &mut App, panel: &Entity<UncommittedPanel>) {
+        if let Some(open) = self.work_tree.as_mut().and_then(|w| w.file.take()) {
+            wip_diff::closed(open, cx);
+            panel.update(cx, |panel, cx| panel.clear_selection(cx));
+        }
         let Some(details) = &mut self.details else {
             return;
         };
@@ -134,6 +158,11 @@ impl RepositoryScope {
         }
     }
 
+    /// The uncommitted-changes part, when the window has a work-tree port.
+    pub(super) fn work_tree_mut(&mut self) -> Option<&mut WorkTreeScope> {
+        self.work_tree.as_mut()
+    }
+
     /// The commit details part, when the window has a details worker.
     pub(super) fn details_mut(&mut self) -> Option<&mut DetailsScope> {
         self.details.as_mut()
@@ -141,8 +170,14 @@ impl RepositoryScope {
 
     /// Stops everything of the repository: the commit loader (thread and `git` process) and the
     /// graph view's state. Nothing the old loader still sends is applied afterwards.
-    pub(crate) fn close(self, cx: &mut App) {
+    pub(crate) fn close(mut self, cx: &mut App, panel: &Entity<UncommittedPanel>) {
         self.graph.update(cx, |graph, cx| graph.stop(cx));
+        if let Some(open) = self.work_tree.as_mut().and_then(|w| w.file.take()) {
+            wip_diff::closed(open, cx);
+        }
+        if self.work_tree.is_some() {
+            panel.update(cx, |panel, cx| panel.set_port(None, cx));
+        }
         if let Some(open) = self
             .details
             .as_ref()
@@ -189,7 +224,7 @@ pub fn open_main_window_with_loader(
     start_load: StartLoad,
     cx: &mut App,
 ) -> WindowHandle<MainView> {
-    open_window(start, first_load, start_load, None, |_, _| {}, cx)
+    open_window(start, first_load, start_load, None, None, |_, _| {}, cx)
 }
 
 /// [`open_main_window_with_loader`], where `adjust` may change the window options
@@ -207,6 +242,7 @@ pub fn open_main_window_with_options(
         first_load,
         start_load,
         Some(real_worker()),
+        Some(real_work_tree()),
         adjust,
         cx,
     )
@@ -227,6 +263,30 @@ pub fn open_main_window_with_worker(
         first_load,
         start_load,
         Some(start_worker),
+        None,
+        adjust,
+        cx,
+    )
+}
+
+/// [`open_main_window_with_worker`], with the way the uncommitted state is read given too (and
+/// the details worker optional): what a test of the uncommitted changes in the window uses. The
+/// application's window reads the work tree with [`real_work_tree`].
+pub fn open_main_window_with_work_tree(
+    start: StartState,
+    first_load: Option<Session>,
+    start_load: StartLoad,
+    start_worker: Option<StartWorker>,
+    start_work_tree: StartWorkTree,
+    adjust: impl FnOnce(&mut WindowOptions, &App),
+    cx: &mut App,
+) -> WindowHandle<MainView> {
+    open_window(
+        start,
+        first_load,
+        start_load,
+        start_worker,
+        Some(start_work_tree),
         adjust,
         cx,
     )
@@ -237,6 +297,7 @@ fn open_window(
     first_load: Option<Session>,
     start_load: StartLoad,
     start_details: Option<StartWorker>,
+    start_work_tree: Option<StartWorkTree>,
     adjust: impl FnOnce(&mut WindowOptions, &App),
     cx: &mut App,
 ) -> WindowHandle<MainView> {
@@ -252,6 +313,7 @@ fn open_window(
                 first_load,
                 start_load,
                 start_details,
+                start_work_tree,
                 window,
                 cx,
             )
@@ -263,12 +325,14 @@ fn open_window(
 
 /// Connects `graph` to `main`: the status bar follows the load, and a folder the user opens is
 /// loaded into the graph and shown in the centre slot.
+#[allow(clippy::too_many_arguments)]
 fn attach(
     main: &mut MainView,
     graph: Entity<GraphView>,
     first_load: Option<Session>,
     start_load: StartLoad,
     start_details: Option<StartWorker>,
+    start_work_tree: Option<StartWorkTree>,
     window: &mut Window,
     cx: &mut Context<MainView>,
 ) {
@@ -282,23 +346,40 @@ fn attach(
     .detach();
     let graph_for_opens = graph.clone();
     let start_details_first = start_details.clone();
+    let start_work_tree_first = start_work_tree.clone();
     cx.subscribe_in(
         &cx.entity(),
         window,
         move |main, _, request: &OpenRequested, window, cx| {
             let session = start_load(&request.0);
-            let scope = open_scope(&request.0, &graph_for_opens, &start_details, main, cx);
+            let scope = open_scope(
+                &request.0,
+                &graph_for_opens,
+                &start_details,
+                &start_work_tree,
+                main,
+                cx,
+            );
             main.set_scope(scope);
             show_load(main, &graph_for_opens, session, window, cx);
+            arm_status_read(&graph_for_opens, cx);
         },
     )
     .detach();
     if let Some(session) = first_load {
         if let Some(path) = main.repository_path().map(Path::to_path_buf) {
-            let scope = open_scope(&path, &graph_for_scope, &start_details_first, main, cx);
+            let scope = open_scope(
+                &path,
+                &graph_for_scope,
+                &start_details_first,
+                &start_work_tree_first,
+                main,
+                cx,
+            );
             main.set_scope(scope);
         }
         show_load(main, &graph, session, window, cx);
+        arm_status_read(&graph, cx);
     }
 }
 
@@ -308,9 +389,20 @@ fn open_scope(
     path: &Path,
     graph: &Entity<GraphView>,
     start_details: &Option<StartWorker>,
+    start_work_tree: &Option<StartWorkTree>,
     main: &MainView,
     cx: &mut Context<MainView>,
 ) -> RepositoryScope {
+    let work_tree = start_work_tree.as_ref().map(|start| {
+        let port = start(path);
+        main.uncommitted()
+            .update(cx, |panel, cx| panel.set_port(Some(port.clone()), cx));
+        WorkTreeScope {
+            port,
+            file: None,
+            started: false,
+        }
+    });
     let details = start_details.as_ref().map(|start_details| {
         let panel = main.details();
         let (replies, mut inbox) = futures::channel::mpsc::unbounded();
@@ -346,7 +438,31 @@ fn open_scope(
         path: path.to_path_buf(),
         graph: graph.clone(),
         details,
+        work_tree,
     }
+}
+
+/// Reads the uncommitted state once the first rows are on screen: it never delays them. Armed
+/// for each repository that is opened; the scope remembers that the read was started, so a hook
+/// left over from a repository that was replaced before its rows came starts nothing twice.
+fn arm_status_read(graph: &Entity<GraphView>, cx: &mut Context<MainView>) {
+    let main = cx.entity();
+    graph.update(cx, |graph, cx| {
+        graph.on_first_rows_presented(cx, move |app| {
+            main.update(app, start_status_read);
+        })
+    });
+}
+
+/// Starts the first read of the uncommitted state, once for the scope.
+fn start_status_read(main: &mut MainView, cx: &mut Context<MainView>) {
+    let Some(work_tree) = main.scope_mut().and_then(|scope| scope.work_tree_mut()) else {
+        return;
+    };
+    if std::mem::replace(&mut work_tree.started, true) {
+        return;
+    }
+    main.uncommitted().update(cx, |panel, cx| panel.refresh(cx));
 }
 
 /// Connects the graph's selection to the details panel, and what the user does in the panel back
@@ -362,6 +478,7 @@ fn connect_details(
         graph,
         window,
         |main, graph, event: &SelectionChanged, window, cx| {
+            main.set_uncommitted_shown(matches!(event.0, Some(Selection::Wip)), cx);
             // The file shown belongs to the commit that was selected. Another commit keeps the
             // diff open, waiting for that commit's list to open the same path in it; the
             // work-tree row and no selection close it.
@@ -429,6 +546,39 @@ fn connect_details(
     cx.subscribe_in(&panel, window, |main, _, _: &FilesArrived, window, cx| {
         file_diff::files_arrived(main, window, cx)
     })
+    .detach();
+    // The uncommitted state: the graph's row follows the panel's lists, a file of a list opens its
+    // diff, and a press in the panel gives the keys back.
+    let uncommitted = main.uncommitted();
+    let row_graph = graph.clone();
+    cx.subscribe_in(
+        &uncommitted,
+        window,
+        move |main, panel, _: &StatusApplied, window, cx| {
+            let summary = panel.read(cx).summary();
+            row_graph.update(cx, |graph, cx| graph.set_uncommitted(summary, cx));
+            wip_diff::status_changed(main, window, cx);
+        },
+    )
+    .detach();
+    cx.subscribe_in(
+        &uncommitted,
+        window,
+        |main, _, chosen: &FileChosen, window, cx| wip_diff::open(main, chosen, window, cx),
+    )
+    .detach();
+    let press_graph = graph.clone();
+    cx.subscribe_in(
+        &uncommitted,
+        window,
+        move |main, _, _: &UncommittedPressed, window, cx| {
+            let focus = match main.diff_view() {
+                Some(diff) => diff.focus_handle(cx),
+                None => press_graph.read(cx).focus_handle(cx),
+            };
+            window.focus(&focus, cx);
+        },
+    )
     .detach();
     // Escape in the one-column graph closes the diff beside it.
     cx.subscribe_in(
@@ -503,7 +653,13 @@ fn sync(main: &mut MainView, graph: &Entity<GraphView>, cx: &mut Context<MainVie
         cx,
     );
     match status {
-        LoadStatus::Finished { .. } => main.set_load_finished(true, cx),
+        LoadStatus::Finished { .. } => {
+            main.set_load_finished(true, cx);
+            // A repository with no commit never has first rows to wait for.
+            if count == 0 {
+                start_status_read(main, cx);
+            }
+        }
         LoadStatus::Failed(error) if main.error() != Some(&error) => main.show_error(error, cx),
         _ => {}
     }
