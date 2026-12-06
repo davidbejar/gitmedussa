@@ -84,7 +84,7 @@ fn the_log_command_line_is_the_documented_one() {
     assert!(refs[0].ends_with(" refs/heads refs/remotes refs/tags"));
 }
 
-/// Every run on the repository goes through `Repository::command()`, after the checks: it names
+/// Every run on the repository is a typed run that starts with the same options: it names
 /// the git dir that opening found, so the repository's own config cannot send it elsewhere.
 #[test]
 fn every_run_on_the_repository_pins_the_opened_git_dir() {

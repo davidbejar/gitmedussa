@@ -7,32 +7,24 @@
 //! - [`find_git`] locates the program; [`Git::start`] also checks its version against
 //!   [`MINIMUM_GIT_VERSION`]. Run it once at start-up, off the main thread.
 //! - [`Git::open`] turns a folder into a [`Repository`] (work tree, git dir, commit-graph state).
-//! - [`GitCommand`] is the one builder for every run. It disables pagers, prompts, optional locks,
-//!   colour and signature checks, fixes the output encoding and language, and drops every
-//!   inherited `GIT_*` variable, so the output is the same on every machine and a repository's
-//!   own config cannot make a read command start other programs (see [`GitCommand`] for the full
-//!   list). [`GitCommand::run`] returns the whole output; [`GitCommand::stream`] hands back a
-//!   [`GitStream`] to read a large output (the history) as it arrives.
-//!
+//! - The typed runs (`run.rs`) are every `git` run gitMedussa makes, as a closed set: each has a
+//!   fixed command line and environment, and takes only typed values (object ids, a checked ref
+//!   name, paths after `--` or through stdin, numbers and closed enums). Nothing outside this
+//!   module can build or start any other run: there is no public builder, no option string, no
+//!   format string and no environment variable a caller can pass. Every run disables pagers,
+//!   prompts, optional locks, colour and signature checks, fixes the output encoding and
+//!   language, and runs in an environment without any inherited `GIT_*` variable, pager or
+//!   editor; patch-printing runs start no external diff or textconv program, and runs that read
+//!   working files switch every filter off. See the module documentation of `run.rs` for the
+//!   table of runs and what the engine guarantees and does not.
 //! - [`ObjectReader`] serves object contents over long-lived `git cat-file` processes, from
 //!   requests typed as [`ObjectId`](crate::ObjectId): kind and size, a streamed read, or a whole
 //!   object under a size cap. It can be cancelled from another thread and restarts after any
 //!   failure.
-//! - [`Repository::diff_command`] is the only way to start `diff-tree`, `show` and `log` (the
-//!   other subcommands that print patches, `diff` included, are refused until they have one):
-//!   it adds `--no-ext-diff --no-textconv --submodule=short` so a repository's config or
-//!   `.gitattributes` (or a submodule's config) can never start an external diff program or a
-//!   textconv filter, and [`GitCommand::stream`] refuses to start those subcommands any other
-//!   way (see [`DiffSubcommand`]). `grep`, `hash-object` without `--no-filters`, and `cat-file`
-//!   with `--filters` or `--textconv` are refused too.
-//! - [`Repository::work_tree_command`] is the only way to start `status` and `ls-files`, which
-//!   read working files: it switches off every clean and process filter any config defines and
-//!   keeps `status` out of submodules (see [`WorkTreeSubcommand`]).
 //!
 //! The commit loader calls this on its own thread. Nothing here touches the UI.
 
 mod batch;
-mod command;
 mod locate;
 mod object;
 mod object_reader;
@@ -45,7 +37,6 @@ mod work_tree;
 
 use std::path::{Path, PathBuf};
 
-pub use command::{DiffSubcommand, GitCommand};
 pub use locate::find_git;
 pub use object::{ObjectInfo, ObjectKind};
 pub use object_reader::{
@@ -53,11 +44,10 @@ pub use object_reader::{
 };
 pub(crate) use ref_name::RefName;
 pub use repo::{CommitGraph, Repository};
-pub(crate) use run::{Attribute, OutsideRun, Run, TreeDiffOutput};
+pub(crate) use run::{Attribute, Run, TreeDiffOutput};
 #[cfg(test)]
 pub(crate) use run::{LOG_FORMAT, REFS_FORMAT};
 pub use stream::{GitCancel, GitStream};
-pub use work_tree::WorkTreeSubcommand;
 pub(crate) use work_tree::{AutoCrlf, ConversionConfig};
 
 use crate::error::{Error, Result};
@@ -93,7 +83,7 @@ impl Git {
     /// - it is older than [`MINIMUM_GIT_VERSION`]: [`Error::GitTooOld`].
     pub fn at(program: impl Into<PathBuf>) -> Result<Git> {
         let program = program.into();
-        let output = match OutsideRun::Version.command(&program).run() {
+        let output = match run::version(&program) {
             Ok(output) => output,
             Err(Error::GitFailed { stderr, .. }) if is_apple_stub_without_tools(&stderr) => {
                 return Err(Error::GitNotFound)
@@ -122,21 +112,9 @@ impl Git {
         self.version
     }
 
-    /// A run of `git` outside any repository (its working folder is left as the process's). For
-    /// commands inside a repository use [`Repository::command`].
-    pub fn command(&self) -> GitCommand {
-        GitCommand::new(&self.program)
-    }
-
-    /// A run of a diff-producing subcommand outside any repository, with the same protection as
-    /// [`Repository::diff_command`]. Mostly for tests; commands in a repository use that.
-    pub fn diff_command(&self, subcommand: DiffSubcommand) -> GitCommand {
-        subcommand.apply(self.command())
-    }
-
     /// Opens the repository that contains `folder`. See [`Repository`].
     pub fn open(&self, folder: &Path) -> Result<Repository> {
-        repo::open(self, folder, &[])
+        repo::open(self, folder)
     }
 }
 
@@ -147,8 +125,8 @@ fn is_apple_stub_without_tools(stderr: &str) -> bool {
 }
 
 /// Runs the real `git` directly, not through the engine, for setting up test repositories:
-/// commands the engine refuses (`init`, `hash-object`, ...). Clean `GIT_*` environment, fixed
-/// identity; panics if it fails; returns stdout.
+/// commands the engine has no typed run for (`init`, `hash-object`, ...). Clean `GIT_*`
+/// environment, fixed identity; panics if it fails; returns stdout.
 #[cfg(test)]
 pub(crate) fn fixture_git(cwd: &Path, args: &[&str]) -> Vec<u8> {
     let mut cmd = std::process::Command::new(find_git(None).expect("tests need git on PATH"));

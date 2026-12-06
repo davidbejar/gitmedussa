@@ -224,7 +224,7 @@ fn on_disk(
     if uses_encoding(&encoding) {
         return Ok(WorkTreeDiff::UsesEncoding);
     }
-    let conversion = conversion(&text, &crlf, &eol, &ident, config.autocrlf);
+    let conversion = conversion(&text, &crlf, &eol, &ident, config.autocrlf());
     let old_blob = match request.side {
         WorkTreeSide::Untracked => None,
         _ => request.old_blob.filter(|_| request.old_mode != 0),

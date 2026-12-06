@@ -12,8 +12,8 @@
 //!    `git` never runs there, and a folder Git refuses is never read.
 //! 2. `git log` is started as a typed run of the Git engine, so it reads the repository that
 //!    was opened and no other, whatever that repository's config says, and so it can never start
-//!    an external diff or textconv program (the history prints no patches, but `log` is one of the
-//!    subcommands that only the safe builder may start).
+//!    an external diff or textconv program (the history prints no patches, but its run starts
+//!    with `--no-ext-diff --no-textconv --submodule=short` like every patch-printing run).
 //! 3. On a second thread, in parallel with the log, `git for-each-ref` lists the refs (and, only
 //!    when HEAD is on no branch, `git rev-parse --verify --quiet HEAD` finds the detached head),
 //!    also typed runs. The result is sent as `RefsKnown` when it is ready.

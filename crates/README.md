@@ -86,25 +86,29 @@ iteration 2.
 | `find_git(explicit)` | The absolute path of `git`: the explicit path if given, else the first in the absolute `PATH` folders (relative and empty entries skipped), else, on Windows, `Git\cmd\git.exe` under `%ProgramW6432%`, `%ProgramFiles%`, `%ProgramFiles(x86)%` or `%LOCALAPPDATA%\Programs`. `Error::GitNotFound` otherwise. |
 | `Git::start(explicit)`, `Git::at(path)` | The start-up check: `git --version` against `MINIMUM_GIT_VERSION` (2.31.0, a PROPOSAL, see the [architecture decisions](../docs/architecture/decisions.md)). `GitNotFound` (also for Apple's `/usr/bin/git` stand-in without the command line tools), `GitTooOld`, `GitFailed`, `MalformedOutput`. One run, about 10 ms on a Mac and 35 to 45 ms on Windows. |
 | `Git::open(folder) -> Repository` | One `git rev-parse` run: work tree (none for a bare repository or the `.git` folder), git dir, common dir, and `CommitGraph::{Missing, Single, Chain}`. `NotARepository`, `DubiousOwnership` (Git's `safe.directory` refusal, with the path to add), `UnsupportedRepository(Sha256)`. Never writes. |
-| `Git::command()`, `Repository::command()` | A `GitCommand`: `.arg`, `.args`, `.env`, then `.run()` (whole stdout; non-zero exit is `GitFailed` with a stderr excerpt) or `.stream()`. `Repository::command()` pins the repository that `open` found (see below). |
+| The typed runs (`git/run.rs`, crate-private) | Every `git` run the product makes, as a closed enum: the history, the refs, `HEAD`, the remotes, the three tracking listings, the object readers, `check-attr`, the conversion config read, the changed files, the stashes, `status`, the index sizes, the untracked folder, `--version` and the open. A caller passes typed values only (object ids, a checked `RefName`, paths, numbers, closed enums) and gets the whole stdout (`run`; a non-zero exit is `GitFailed` with a stderr excerpt) or a `GitStream`. There is no public builder: no code outside the engine can add an option, a format or an environment variable. A pinning table test fixes the exact command line and environment of every run; the module documentation lists them with how each keeps data from being read as an option. |
 | `GitStream` | `Read` over stdout, read on the caller's thread in large blocks; stderr drained on a small thread (16 KiB kept). `finish()` reaps `git` and reports its exit. Dropping it early kills `git` and everything it started and reaps it. |
 | `GitCancel` | From `GitStream::canceller()`: `cancel()` from any thread kills the run, so a read blocked on another thread returns end of file. |
 
 **What every run gets.** The absolute program path (no `PATH` search per run); stdin from
-nothing; every inherited `GIT_*` variable removed (so `GIT_DIR`, `GIT_WORK_TREE`,
-`GIT_CONFIG_PARAMETERS` and the like cannot redirect it), `LANGUAGE` removed, and
+nothing (the object readers and `check-attr` get a pipe the engine writes to); every inherited
+`GIT_*` variable removed (so `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CONFIG_PARAMETERS` and the like
+cannot redirect it), `LANGUAGE`, `PAGER`, `EDITOR`, `VISUAL` and `SSH_ASKPASS` removed, and
 `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_LAZY_FETCH=1`, `GIT_ALLOW_PROTOCOL=none`
 (no transport, overriding a repository's own `protocol.<name>.allow`), `LC_ALL=C` set; the global
 options `--no-pager -c core.quotePath=false -c color.ui=false` (and `=false` for `color.diff`,
 `color.branch`, `color.status`, `color.grep`, `color.showBranch`, since `color.ui` is only their
 default) `-c log.showSignature=false -c log.mailmap=false -c i18n.logOutputEncoding=UTF-8
--c core.fsmonitor= -c protocol.allow=never` before the caller's arguments (command-line settings beat every config file, so a repository
+-c core.fsmonitor= -c protocol.allow=never` before the run's own arguments (command-line settings beat every config file, so a repository
 cannot turn them back on); on Windows no console window (`CREATE_NO_WINDOW`); its own process
 group (macOS) or kill-on-close job object (Windows, where `cmd\git.exe` is a wrapper around the
 real `git.exe`), so stopping it stops everything it started. The user's own system and global
-config still apply.
+config still apply, and the rest of the process environment (`HOME`, `XDG_CONFIG_HOME`, `PATH`,
+the Windows profile and temporary folders) is inherited. A run adds only fixed variables of its
+own: `GIT_IMPLICIT_WORK_TREE=0` without a work tree, `GIT_FLUSH=0` for the history, and the
+`GIT_CONFIG_COUNT` overrides that switch every filter driver off for `status` and `ls-files`.
 
-**Which repository a run acts on.** `Repository::command()` never lets Git discover the
+**Which repository a run acts on.** A typed run on a `Repository` never lets Git discover the
 repository again: it passes `--git-dir=<git dir>` (the one `open` found) and, when there is a work
 tree, `--work-tree=<work tree>` (the absolute folder Git reported), starting in the work tree when
 that folder exists and in the git dir otherwise. Without a work tree (bare, or the `.git` folder
@@ -147,10 +151,10 @@ iteration 2: pass `--no-ext-diff --no-textconv`), `filter.<driver>.*` (work-tree
 status and diff), hooks (write commands), `core.editor`, `sequence.editor`, credential helpers.
 Each new command must be checked against this list.
 
-**For the loader.** Run `git log` (or `rev-list`) through `Repository::command().stream()` on the
-loader thread, wrap the stream in a large `BufReader`, keep a `GitCancel` where the window can
-reach it, and `finish()` after the last byte. `GIT_FLUSH=0` (`.env("GIT_FLUSH", "0")`) makes Git
-write in blocks instead of flushing after every commit; the `git-cost` spike measured with it.
+**For the loader.** The loader streams the history's typed run on its thread, wraps the stream
+in a large `BufReader`, keeps a `GitCancel` where the window can reach it, and calls `finish()`
+after the last byte. The run's `GIT_FLUSH=0` makes Git write in blocks instead of flushing after
+every commit; the `git-cost` spike measured with it.
 `log.mailmap` is off, so `%an`/`%ae` are the recorded names and `%aN`/`%aE` the mailmapped ones.
 
 - **Cancelling.** After `cancel()` a read returns end of file, which looks like the end of the
@@ -159,13 +163,20 @@ write in blocks instead of flushing after every commit; the `git-cost` spike mea
   cancel. Drop the `GitCancel` with the load: a kept one keeps the finished process's handle and
   job open.
 - **Names from the repository.** A ref name or path that came from the repository or the user
-  goes after `--end-of-options` (revisions, Git 2.24 and newer) or `--` (paths), so a name such
-  as `--output=x` is never read as an option. Iteration 1's commands use fixed arguments only.
+  never reaches Git as an option: object ids are hex, the one ref name (a branch for its
+  tracking counts) is a `RefName` that starts with `refs/heads/`, paths come after `--` with
+  literal pathspecs or through stdin. A new run that takes other data says how in the table of
+  `git/run.rs`.
 - **No signature formats.** `%G?`, `%GS` and the other `%G` placeholders, `--show-signature` and
-  `for-each-ref`'s `%(signature)` start `gpg.program` whatever `log.showSignature` says.
+  `for-each-ref`'s `%(signature)` start `gpg.program` whatever `log.showSignature` says; no
+  typed run uses them, and every format holds a `%`, so it is never looked up as a
+  `pretty.<name>` alias.
 
-**Tests.** Integration tests in `gitmedussa-core/tests/git_*.rs` use the real `git` in temporary
-repositories and a fake `git` (`tests/support/fake_git.rs`, built as the example `fake-git`, standard
+**Tests.** The engine's unit tests (`git/run/pinning.rs`, the table of every run;
+`git/run/hostile.rs`, every run against a repository armed with trap programs and hostile names;
+`git/run/open_tests.rs`; `git/run/command/tests.rs`) can reach the runs themselves and include
+the integration tests' helpers. Integration tests in `gitmedussa-core/tests/` use the public
+functions with the real `git` in temporary repositories and a fake `git` (`tests/support/fake_git.rs`, built as the example `fake-git`, standard
 library only so it also runs on Windows) for the cases real Git cannot produce on demand.
 `cargo test --test <file>` alone does not rebuild that example; run `cargo test -p gitmedussa-core`
 after changing it.
@@ -190,12 +201,12 @@ may come first, and `RefsKnown` goes out the moment it is ready after `Opened`);
 not a repository, dubious ownership, SHA-256, Git dying mid-stream (the rows sent before stay
 valid), unreadable output. A load that is stopped sends no final event.
 
-**Commands.** All three run through `Repository::command()` (see "Git engine" and "Which
-repository a run acts on"): the engine's safe options and environment, and the git dir and work
-tree that `Git::open` found, pinned.
+**Commands.** All three are typed runs (see "Git engine" and "Which repository a run acts
+on"): the engine's safe options and environment, and the git dir and work tree that `Git::open`
+found, pinned.
 
 ```text
-git log --date-order --date=raw -z --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s --branches --remotes --tags HEAD --     (GIT_FLUSH=0)
+git log --no-ext-diff --no-textconv --submodule=short --date-order --date=raw -z --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s --branches --remotes --tags HEAD --     (GIT_FLUSH=0)
 git for-each-ref --format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(HEAD) refs/heads refs/remotes refs/tags
 git rev-parse --verify --quiet HEAD      (only when HEAD is on no branch: a detached head)
 ```

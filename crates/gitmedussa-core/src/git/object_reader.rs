@@ -53,7 +53,7 @@ pub enum ObjectRead {
 ///   from `git cat-file --batch-check` ([`ObjectReader::info`]), each started by the first
 ///   request that needs it, not by [`ObjectReader::new`]. (`--batch-command`, which would serve
 ///   both from one process, exists only from Git 2.36; the floor is 2.31.) They are set up like
-///   every other run (see [`GitCommand`](crate::GitCommand)): the safe options and environment,
+///   every other run (they are typed runs of the engine): the safe options and environment,
 ///   no console window on Windows, their own process group (macOS) or job object (Windows) so
 ///   stopping one stops its children. Neither is ever given `--textconv` or `--filters`: what
 ///   comes back are the bytes Git stores.
@@ -609,7 +609,7 @@ mod tests {
     /// A killer for a process that does not matter: a real `git --version` stream's canceller.
     fn a_killer() -> (crate::GitStream, GitCancel) {
         let git = Git::start(None).expect("tests need git on PATH");
-        let stream = git.command().arg("--version").stream().unwrap();
+        let stream = crate::git::run::version_stream(git.program()).unwrap();
         let canceller = stream.canceller();
         (stream, canceller)
     }

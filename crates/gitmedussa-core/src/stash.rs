@@ -52,7 +52,7 @@ pub struct StashFiles {
 /// `-g` (`--walk-reflogs`) walks the reflog entries instead of the history, so every stash comes
 /// out, not only the newest. `--ignore-missing` makes a repository without stashes an empty
 /// list (Git 2.31's `revision.c` then has no revision and no default, so nothing else is
-/// walked). `stash` and `reflog` themselves stay refused by the builder.
+/// walked). `stash` and `reflog` themselves are no typed run: the engine never starts them.
 ///
 /// An entry whose commit does not have two or three parents is not a stash (anything can be
 /// written to that reflog): it is left out, and the others keep their number. So does an entry

@@ -1,4 +1,70 @@
 //! The typed runs: every `git` run gitMedussa makes, as a closed set of fixed templates.
+//!
+//! Nothing outside the engine can express a Git run. A caller names a [`Run`] and passes typed
+//! values only: [`ObjectId`]s, a checked [`RefName`], paths, numbers and closed enums. The engine
+//! builds the whole command line and the whole environment itself; there is no option string,
+//! format string, environment variable or free argument a caller can add. Only this module can
+//! build a command (`command.rs` is its private child), and the pinning table (`pinning.rs`)
+//! fixes the exact command line, environment, starting folder and stdin of every run: adding a
+//! run or changing an option fails it.
+//!
+//! # The runs
+//!
+//! Every run in a repository starts with the global options of `command.rs`, then
+//! `--git-dir=<git dir>` and, with a work tree, `--work-tree=<work tree>` (see
+//! [`in_repository`]); runs that read working files add `--literal-pathspecs`.
+//!
+//! | Run | Command after those | How an option cannot be injected |
+//! |---|---|---|
+//! | `Version` | `--version` | no input |
+//! | `Open` | `rev-parse --path-format=absolute --git-dir --git-common-dir --is-bare-repository --show-object-format --git-path objects/info --show-toplevel` | no input; the folder is the starting folder, not an argument |
+//! | `History` | `log --no-ext-diff --no-textconv --submodule=short --date-order --date=raw -z --format=… --branches --remotes --tags [HEAD] --` | no input |
+//! | `Refs` | `for-each-ref --format=… refs/heads refs/remotes refs/tags` | no input |
+//! | `Head` | `rev-parse --verify --quiet HEAD` | no input |
+//! | `Remotes` | `remote` | no input |
+//! | `TrackingAll` | `for-each-ref --format=… refs/heads` | no input |
+//! | `Upstreams` | `for-each-ref --format=… refs/heads refs/remotes` | no input |
+//! | `TrackingOf` | `for-each-ref --format=… <ref>` | a [`RefName`]: starts with `refs/heads/` by construction, never with `-`, no glob character |
+//! | `Objects` | `cat-file --batch` or `--batch-check` | ids go through stdin, 40 hex digits each |
+//! | `Attributes` | `check-attr -z --stdin <names>` | names from a closed enum; paths through stdin |
+//! | `ConversionConfig` | `config -z --includes --get-regexp ^(filter\..+\|core\.autocrlf)$` | no input; one fixed read form |
+//! | `ChangedFiles` | `diff-tree --no-ext-diff --no-textconv --submodule=short --no-relative --ignore-submodules=none -z -r --raw\|--numstat -M50% -l<n> (<parent>\|--root --no-commit-id) <commit> --` | hex by construction; the limit is a number |
+//! | `Stashes` | `log --no-ext-diff --no-textconv --submodule=short -g -z --ignore-missing --format=… refs/stash --` | no input |
+//! | `Status` | `status --ignore-submodules=dirty --porcelain=v2 -z --branch --no-ahead-behind --untracked-files=normal --ignored=no --find-renames` | no input |
+//! | `IndexSizes` | `ls-files --debug -z -- <paths>` | after `--`, literal pathspecs |
+//! | `Untracked` | `ls-files --others --exclude-standard -z -- <folder>/` | after `--`, literal pathspecs |
+//!
+//! `--` ends the options of `log`, `diff-tree` and `ls-files` in every Git version; nothing else
+//! is needed, so no run uses `--end-of-options`. Every `--format` holds a `%`: Git's `pretty.c`
+//! then reads it as a format of its own and never looks up a `pretty.<name>` alias, and an
+//! explicit format means `format.pretty` is never read. No run asks for a signature (`%G`,
+//! `%(signature)`, `--show-signature`), a patch, `--output`, `-O`, `--remerge-diff`, `-v` on
+//! `status`, `--ext-diff` or `--textconv`.
+//!
+//! # The environment
+//!
+//! A run inherits the process environment except every `GIT_*` variable (in any case) and
+//! `LANGUAGE`, `PAGER`, `EDITOR`, `VISUAL` and `SSH_ASKPASS` (see `command.rs`); then the engine
+//! sets its fixed variables, then the run's own: `GIT_IMPLICIT_WORK_TREE=0` without a work
+//! tree, `GIT_FLUSH=0` for the history, and the `GIT_CONFIG_COUNT` overrides that switch every
+//! filter driver off for the runs that read working files. What stays inherited (`HOME`,
+//! `XDG_CONFIG_HOME`, `PATH`, the Windows profile and temporary folders, ...) is the user's own
+//! setup, which their Git reads too.
+//!
+//! # What the engine does not guarantee
+//!
+//! - Git still reads the files a config names: included config files, `core.attributesFile`,
+//!   `core.excludesFile`, the mailmap file when asked for, `info/attributes`, replace refs, and
+//!   so on. Reading is not running; none of them can start a program in these runs.
+//! - Alternates (`objects/info/alternates`) make Git read objects from another folder the
+//!   repository names.
+//! - `core.worktree`: the work tree Git reports is pinned for every later run, and its files are
+//!   read only when the opened folder is inside it and it claims the git dir (see
+//!   [`Repository::readable_work_tree`]). The residual case: a folder above the opened one that
+//!   `core.worktree` names and that holds its own `.git` naming this git dir is read, as a
+//!   linked worktree or a separate git dir is.
+//! - A filter driver added to the config between the config read and a working-tree run is not
+//!   switched off (see `work_tree.rs`).
 
 use std::ffi::OsString;
 use std::io::{Read, Write};
@@ -7,10 +73,12 @@ use std::path::Path;
 use crate::error::{Error, Result};
 use crate::git::batch::Mode;
 use crate::git::stream::GitStream;
-use crate::git::{
-    ConversionConfig, DiffSubcommand, GitCommand, RefName, Repository, WorkTreeSubcommand,
-};
+use crate::git::{ConversionConfig, Git, RefName, Repository};
 use crate::oid::ObjectId;
+
+mod command;
+
+use command::GitCommand;
 
 /// A run in an opened repository. Every value in it is typed: object ids, a checked ref name,
 /// paths, numbers and closed enums. The engine turns it into a command line from a fixed
@@ -144,6 +212,13 @@ const HISTORY: &[&str] = &[
     "--tags",
 ];
 
+/// Every patch-printing run starts with these, right after the subcommand: a repository's config
+/// or `.gitattributes` (or a submodule's config) cannot start an external diff or a textconv
+/// program even if Git printed a patch. All three are command-line options, so they beat every
+/// config and attribute setting. `--submodule=short` keeps Git from running a child `git diff`
+/// inside a submodule, which would read the submodule's own config.
+const DIFF_SAFE: [&str; 3] = ["--no-ext-diff", "--no-textconv", "--submodule=short"];
+
 const COUNTING_FORMAT: &str = "--format=%(refname)%00%(upstream)%00%(upstream:track)";
 const UPSTREAM_FORMAT: &str = "--format=%(refname)%00%(upstream)";
 
@@ -190,48 +265,46 @@ impl Run<'_> {
     /// The command for this run in `repo`. Fails only when a path cannot be passed to this
     /// system's command line (a path that is not UTF-8 on Windows) or the filter overrides do
     /// not fit in the environment.
-    pub(crate) fn command(&self, repo: &Repository) -> Result<GitCommand> {
+    fn command(&self, repo: &Repository) -> Result<GitCommand> {
         Ok(match *self {
             Run::History { with_head } => {
-                let cmd = repo
-                    .diff_command(DiffSubcommand::Log)
+                let cmd = in_repository(repo)
                     .env("GIT_FLUSH", "0")
+                    .arg("log")
+                    .args(DIFF_SAFE)
                     .args(HISTORY);
                 let cmd = if with_head { cmd.arg("HEAD") } else { cmd };
                 cmd.arg("--")
             }
-            Run::Refs => repo.command().args([
+            Run::Refs => in_repository(repo).args([
                 "for-each-ref",
                 REFS_FORMAT,
                 "refs/heads",
                 "refs/remotes",
                 "refs/tags",
             ]),
-            Run::Head => repo
-                .command()
-                .args(["rev-parse", "--verify", "--quiet", "HEAD"]),
-            Run::Remotes => repo.command().arg("remote"),
+            Run::Head => in_repository(repo).args(["rev-parse", "--verify", "--quiet", "HEAD"]),
+            Run::Remotes => in_repository(repo).arg("remote"),
             Run::TrackingAll => {
-                repo.command()
-                    .args(["for-each-ref", COUNTING_FORMAT, "refs/heads"])
+                in_repository(repo).args(["for-each-ref", COUNTING_FORMAT, "refs/heads"])
             }
-            Run::Upstreams => repo.command().args([
+            Run::Upstreams => in_repository(repo).args([
                 "for-each-ref",
                 UPSTREAM_FORMAT,
                 "refs/heads",
                 "refs/remotes",
             ]),
             Run::TrackingOf(name) => {
-                repo.command()
-                    .args(["for-each-ref", COUNTING_FORMAT, name.as_str()])
+                in_repository(repo).args(["for-each-ref", COUNTING_FORMAT, name.as_str()])
             }
-            Run::Objects(mode) => repo.command().args(["cat-file", mode.flag()]).piped_stdin(),
-            Run::Attributes { names, .. } => repo
-                .command()
+            Run::Objects(mode) => in_repository(repo)
+                .args(["cat-file", mode.flag()])
+                .piped_stdin(),
+            Run::Attributes { names, .. } => in_repository(repo)
                 .args(["check-attr", "-z", "--stdin"])
                 .args(names.iter().map(|a| a.name()))
                 .piped_stdin(),
-            Run::ConversionConfig => repo.command().args([
+            Run::ConversionConfig => in_repository(repo).args([
                 "config",
                 "-z",
                 "--includes",
@@ -248,7 +321,7 @@ impl Run<'_> {
                     TreeDiffOutput::Raw => "--raw",
                     TreeDiffOutput::Numstat => "--numstat",
                 };
-                let cmd = repo.diff_command(DiffSubcommand::DiffTree).args([
+                let cmd = in_repository(repo).arg("diff-tree").args(DIFF_SAFE).args([
                     "--no-relative",
                     "--ignore-submodules=none",
                     "-z",
@@ -263,13 +336,13 @@ impl Run<'_> {
                 };
                 cmd.arg(commit.to_hex().as_str()).arg("--")
             }
-            Run::Stashes => repo.diff_command(DiffSubcommand::Log).args(STASHES),
-            Run::Status { config } => repo
-                .work_tree_command_with(WorkTreeSubcommand::Status, config)?
+            Run::Stashes => in_repository(repo).arg("log").args(DIFF_SAFE).args(STASHES),
+            Run::Status { config } => reading_work_tree(repo, config)?
+                .args(["status", "--ignore-submodules=dirty"])
                 .args(STATUS),
             Run::IndexSizes { config, paths } => {
-                let mut cmd = repo
-                    .work_tree_command_with(WorkTreeSubcommand::LsFiles, config)?
+                let mut cmd = reading_work_tree(repo, config)?
+                    .arg("ls-files")
                     .args(["--debug", "-z", "--"]);
                 for path in paths {
                     cmd = cmd.arg(path_arg(path)?);
@@ -279,7 +352,8 @@ impl Run<'_> {
             Run::Untracked { config, folder } => {
                 let mut pathspec = folder.to_vec();
                 pathspec.push(b'/');
-                repo.work_tree_command_with(WorkTreeSubcommand::LsFiles, config)?
+                reading_work_tree(repo, config)?
+                    .arg("ls-files")
                     .args(["--others", "--exclude-standard", "-z", "--"])
                     .arg(path_arg(&pathspec)?)
             }
@@ -312,12 +386,93 @@ impl Run<'_> {
 
 impl OutsideRun<'_> {
     /// The command for this run with the `git` at `program`.
-    pub(crate) fn command(&self, program: &Path) -> GitCommand {
+    fn command(&self, program: &Path) -> GitCommand {
         match self {
             OutsideRun::Version => GitCommand::new(program).arg("--version"),
             OutsideRun::Open { folder } => GitCommand::new(program).current_dir(folder).args(OPEN),
         }
     }
+}
+
+/// Runs `git --version` with the `git` at `program` and returns its stdout.
+pub(crate) fn version(program: &Path) -> Result<Vec<u8>> {
+    OutsideRun::Version.command(program).run()
+}
+
+/// Starts `git --version` with the `git` at `program`, for tests that need a real process.
+#[cfg(test)]
+pub(crate) fn version_stream(program: &Path) -> Result<GitStream> {
+    OutsideRun::Version.command(program).stream()
+}
+
+/// Starts the `rev-parse` that opens the repository containing `folder`.
+pub(crate) fn open_stream(git: &Git, folder: &Path) -> Result<GitStream> {
+    OutsideRun::Open { folder }.command(git.program()).stream()
+}
+
+/// [`open_stream`] with variables for Git's own test switches, after the engine's.
+#[cfg(test)]
+pub(crate) fn open_stream_with_env(
+    git: &Git,
+    folder: &Path,
+    env: &[(&str, &str)],
+) -> Result<GitStream> {
+    let mut cmd = OutsideRun::Open { folder }.command(git.program());
+    for (key, value) in env {
+        cmd = cmd.env(key, value);
+    }
+    cmd.stream()
+}
+
+/// The start of every run in `repo`: the program, the pinned git dir and work tree, and the
+/// folder the run starts in.
+///
+/// Git is not left to discover the repository again: the git dir that [`Git::open`] found is
+/// pinned with `--git-dir=<git dir>`. Otherwise a repository whose config sets `core.worktree`
+/// to a folder inside another repository would send every later run to that other repository's
+/// history, and one naming a plain folder would make them fail.
+///
+/// - With a work tree, `--work-tree=<work tree>` pins the absolute folder Git reported, so a
+///   relative `core.worktree` is not resolved again and the working directory is never taken as
+///   the work tree. The run starts in that folder when it exists, else in the git dir.
+/// - Without one (bare, or the `.git` folder itself was opened), `GIT_IMPLICIT_WORK_TREE=0`,
+///   which Git sets itself in that case: with an explicit git dir it would otherwise take the
+///   working directory as the work tree. The run starts in the git dir.
+///
+/// **`safe.directory`.** With an explicit git dir Git skips its ownership check (and
+/// `safe.bareRepository`). That is safe only because [`Git::open`] runs Git's own discovery,
+/// with both checks active, before any `Repository` exists: a repository Git refuses is never
+/// opened.
+fn in_repository(repo: &Repository) -> GitCommand {
+    let mut git_dir = OsString::from("--git-dir=");
+    git_dir.push(repo.git_dir());
+    let cmd = GitCommand::new(repo.git().program()).arg(git_dir);
+    match repo.work_tree() {
+        Some(work_tree) => {
+            let mut arg = OsString::from("--work-tree=");
+            arg.push(work_tree);
+            let cwd = if work_tree.is_dir() {
+                work_tree
+            } else {
+                repo.git_dir()
+            };
+            cmd.arg(arg).current_dir(cwd)
+        }
+        None => cmd
+            .env("GIT_IMPLICIT_WORK_TREE", "0")
+            .current_dir(repo.git_dir()),
+    }
+}
+
+/// The start of a run that reads working files (`status`, `ls-files`): [`in_repository`], then
+/// `--literal-pathspecs`, and every filter driver `config` defines switched off (see
+/// [`ConversionConfig::neutralising_env`]).
+fn reading_work_tree(repo: &Repository, config: &ConversionConfig) -> Result<GitCommand> {
+    let mut cmd = in_repository(repo).arg("--literal-pathspecs");
+    for (key, value) in config.neutralising_env()? {
+        cmd = cmd.env(key, value);
+    }
+    Ok(cmd)
 }
 
 /// A path as a command-line argument.
@@ -374,5 +529,7 @@ impl Repository {
 
 #[cfg(test)]
 mod hostile;
+#[cfg(test)]
+mod open_tests;
 #[cfg(test)]
 mod pinning;

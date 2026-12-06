@@ -442,3 +442,44 @@ fn no_typed_run_starts_a_program_or_writes_whatever_the_data() {
 fn git_text(root: &Path, args: &[&str]) -> String {
     git(root, args)
 }
+
+#[test]
+fn a_path_is_never_a_pattern() {
+    // Without `--literal-pathspecs`, `[a].txt` would also match `a.txt`.
+    let dir = TempDir::new("literal-paths");
+    let root = dir.path().join("repo");
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, ["init", "-q"]);
+    std::fs::write(root.join("[a].txt"), "1").unwrap();
+    std::fs::write(root.join("a.txt"), "2").unwrap();
+    std::fs::create_dir_all(root.join("*")).unwrap();
+    std::fs::write(root.join("*").join("x"), "3").unwrap();
+    std::fs::create_dir_all(root.join("b")).unwrap();
+    std::fs::write(root.join("b").join("y"), "4").unwrap();
+    git(&root, ["add", "[a].txt", "a.txt"]);
+    let repo = Git::start(None).unwrap().open(&root).unwrap();
+    let config = ConversionConfig::read(&repo).unwrap();
+    let paths: [&[u8]; 1] = [b"[a].txt"];
+    let out = repo
+        .run(Run::IndexSizes {
+            config: &config,
+            paths: &paths,
+        })
+        .unwrap();
+    assert!(
+        out.starts_with(b"[a].txt\0"),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+    assert!(
+        !out.windows(6).any(|w| w == b"\0a.txt"),
+        "a.txt matched the pattern"
+    );
+    let out = repo
+        .run(Run::Untracked {
+            config: &config,
+            folder: b"*",
+        })
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out), "*/x\0");
+}

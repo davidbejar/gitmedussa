@@ -1,6 +1,8 @@
-//! The safe builder for runs that read working files: `git status` and `git ls-files`.
+//! What the config says about converting working files (the filter drivers and
+//! `core.autocrlf`), and the environment that switches every filter driver off for the typed
+//! runs that read working files: `git status` and `git ls-files`.
 //!
-//! # Why they need their own builder
+//! # Why those runs need it
 //!
 //! When the stat data of a tracked file (its times, inode, size) no longer matches the index,
 //! or the entry is "racily clean" (written in the same second as the index), Git reads the file
@@ -11,28 +13,28 @@
 //! at v2.31.0). `git status`, `git diff` of the work tree and `git ls-files --modified` all go
 //! this way. The safe diff options do not stop it.
 //!
-//! # What the builder does
+//! # What the typed runs do
 //!
-//! 1. It lists every filter driver the config defines, in every scope and every included file:
-//!    one `git config -z --includes --get-regexp ^filter\.` run, each time a command is built.
-//! 2. It overrides each with `filter.<name>.clean`, `.smudge` and `.process` empty and
-//!    `.required` false. Git skips a filter whose command is empty (`apply_filter` in
-//!    `convert.c` checks `cmd && *cmd`), and a required filter that does not run would make the
-//!    run fail. The overrides go through `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>` and
-//!    `GIT_CONFIG_VALUE_<n>` (Git 2.31.0): unlike `-c`, a pair is not split at `=`, so any
-//!    driver name works. Command-line settings beat every config file.
+//! 1. [`ConversionConfig::read`] lists every filter driver the config defines, in every scope
+//!    and every included file: one `git config -z --includes --get-regexp` run. A
+//!    [`ConversionConfig`] can only come from that run, so a working-tree run always gets the
+//!    real list.
+//! 2. [`ConversionConfig::neutralising_env`] overrides each driver with
+//!    `filter.<name>.clean`, `.smudge` and `.process` empty and `.required` false. Git skips a
+//!    filter whose command is empty (`apply_filter` in `convert.c` checks `cmd && *cmd`), and a
+//!    required filter that does not run would make the run fail. The overrides go through
+//!    `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>` (Git 2.31.0): unlike
+//!    `-c`, a pair is not split at `=`, so any driver name works. Command-line settings beat
+//!    every config file. A driver's name is repository data, but it can only end up inside a
+//!    key that switches that driver off.
 //! 3. `status` gets `--ignore-submodules=dirty` right after the subcommand: Git still shows a
 //!    submodule whose commit changed (it reads the submodule's `HEAD` itself) but never starts
 //!    the child `git status` inside it that the other values start, which would read the
 //!    submodule's own config and run its filters.
 //! 4. Both get `--literal-pathspecs`, so a path is never read as a pattern.
 //!
-//! A caller may not add `--ignore-submodules` or `--recurse-submodules` (or an abbreviation)
-//! nor set any `GIT_CONFIG*` variable: such a run is refused when it is started. A plain
-//! [`Repository::command`] for `status` or `ls-files` is refused as well.
-//!
-//! If the config cannot be read, or the overrides would not fit in the environment, no command
-//! is built: the read fails closed.
+//! If the config cannot be read, or the overrides would not fit in the environment, no run
+//! starts: the read fails closed.
 //!
 //! **Residual gap.** A filter added to the config between the listing and the run is not
 //! overridden. That needs someone writing to the config at that moment, which is beyond a
@@ -41,35 +43,7 @@
 use std::ffi::OsString;
 
 use crate::error::{Error, Result};
-use crate::git::{GitCommand, Repository, Run};
-
-/// A `git` subcommand that reads working files, for [`Repository::work_tree_command`]: the only
-/// way the product starts one. See the module documentation of this file for the protection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WorkTreeSubcommand {
-    /// `git status`.
-    Status,
-    /// `git ls-files`.
-    LsFiles,
-}
-
-impl WorkTreeSubcommand {
-    /// The name `git` knows it by.
-    pub fn name(self) -> &'static str {
-        match self {
-            WorkTreeSubcommand::Status => "status",
-            WorkTreeSubcommand::LsFiles => "ls-files",
-        }
-    }
-
-    /// The builder's own options, right after the subcommand.
-    pub(crate) fn own_args(self) -> &'static [&'static str] {
-        match self {
-            WorkTreeSubcommand::Status => &["--ignore-submodules=dirty"],
-            WorkTreeSubcommand::LsFiles => &[],
-        }
-    }
-}
+use crate::git::{Repository, Run};
 
 /// The most bytes the overrides may take in the environment. Windows limits the whole block to
 /// 32,767 characters; a config with so many filter drivers is refused rather than half covered.
@@ -108,10 +82,13 @@ impl FilterDriver {
 
 /// What the config says about converting working files: the filter drivers and
 /// `core.autocrlf`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+///
+/// Made only by [`ConversionConfig::read`] (and, in the engine's tests, by its parser): the
+/// working-tree runs take one as the proof that the config was read.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ConversionConfig {
-    pub(crate) drivers: Vec<FilterDriver>,
-    pub(crate) autocrlf: AutoCrlf,
+    drivers: Vec<FilterDriver>,
+    autocrlf: AutoCrlf,
 }
 
 impl ConversionConfig {
@@ -122,15 +99,18 @@ impl ConversionConfig {
             // Exit code 1: no key matches.
             Err(Error::GitFailed {
                 exit_code: Some(1), ..
-            }) => Ok(ConversionConfig::default()),
+            }) => Ok(ConversionConfig::parse(b"")),
             Err(e) => Err(e),
         }
     }
 
     /// Parses `git config -z --get-regexp` output: records ending in NUL, each `key\nvalue` or
     /// `key` alone (a key without a value, which Git reads as true).
-    pub(crate) fn parse(out: &[u8]) -> ConversionConfig {
-        let mut config = ConversionConfig::default();
+    pub(super) fn parse(out: &[u8]) -> ConversionConfig {
+        let mut config = ConversionConfig {
+            drivers: Vec::new(),
+            autocrlf: AutoCrlf::False,
+        };
         for record in out.split(|&b| b == 0).filter(|r| !r.is_empty()) {
             let (key, value) = match record.iter().position(|&b| b == b'\n') {
                 Some(at) => (&record[..at], Some(&record[at + 1..])),
@@ -169,6 +149,16 @@ impl ConversionConfig {
         config
     }
 
+    /// How `core.autocrlf` is set.
+    pub(crate) fn autocrlf(&self) -> AutoCrlf {
+        self.autocrlf
+    }
+
+    /// Whether any driver would run a program when Git reads a working file.
+    pub(crate) fn any_converts_on_the_way_in(&self) -> bool {
+        self.drivers.iter().any(|d| d.converts_on_the_way_in())
+    }
+
     /// The driver called `name`, if the config defines one.
     pub(crate) fn driver(&self, name: &[u8]) -> Option<&FilterDriver> {
         self.drivers.iter().find(|d| d.name == name)
@@ -176,7 +166,7 @@ impl ConversionConfig {
 
     /// The `GIT_CONFIG_COUNT` environment that switches every driver off. Fails if a name cannot
     /// be passed to this system's environment or the whole does not fit.
-    pub(crate) fn neutralising_env(&self) -> Result<Vec<(OsString, OsString)>> {
+    pub(super) fn neutralising_env(&self) -> Result<Vec<(OsString, OsString)>> {
         let mut pairs: Vec<(OsString, OsString)> = vec![(
             OsString::from("core.useBuiltinFSMonitor"),
             OsString::from("false"),
@@ -260,36 +250,6 @@ fn os_string(bytes: Vec<u8>) -> Result<OsString> {
                 command: "git config".to_string(),
                 detail: "a filter driver's name is not UTF-8".to_string(),
             })
-    }
-}
-
-impl Repository {
-    /// A run of `status` or `ls-files` on this repository (see [`Repository::command`]) that can
-    /// never start a clean or process filter named by any config, nor anything inside a
-    /// submodule. This is the only way the product starts these subcommands: a plain
-    /// [`Repository::command`] for one of them is refused when it is started.
-    ///
-    /// Costs one short `git config` run, to list the filter drivers. Fails when that run fails
-    /// or the overrides do not fit in the environment. See the module documentation of
-    /// `git/work_tree.rs` for the protection and its one residual gap.
-    pub fn work_tree_command(&self, subcommand: WorkTreeSubcommand) -> Result<GitCommand> {
-        let config = ConversionConfig::read(self)?;
-        self.work_tree_command_with(subcommand, &config)
-    }
-
-    /// [`Repository::work_tree_command`] with a config already read.
-    pub(crate) fn work_tree_command_with(
-        &self,
-        subcommand: WorkTreeSubcommand,
-        config: &ConversionConfig,
-    ) -> Result<GitCommand> {
-        let env = config.neutralising_env()?;
-        Ok(self
-            .command()
-            .global_arg("--literal-pathspecs")
-            .arg(subcommand.name())
-            .args(subcommand.own_args())
-            .work_tree_safe(subcommand.own_args().len(), env))
     }
 }
 

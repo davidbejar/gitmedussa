@@ -319,7 +319,7 @@ fn leave_out_what_only_a_filter_could_tell(
     config: &ConversionConfig,
     status: &mut WorkTreeStatus,
 ) -> Result<()> {
-    if !config.drivers.iter().any(|d| d.converts_on_the_way_in()) {
+    if !config.any_converts_on_the_way_in() {
         return Ok(());
     }
     let candidates: Vec<usize> = status
