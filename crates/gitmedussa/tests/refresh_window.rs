@@ -57,12 +57,14 @@ impl Drop for Hand {
 }
 
 /// The status port: counts the reads, and can fail them. It also answers the refs-only read
-/// with `refs` (the first load's refs unless changed), or fails it when `refs` is `None`.
+/// with `refs` (the first load's refs unless changed), fails it when `refs` is `None`, and
+/// says Git was stopped when `refs_stop` is set.
 struct Status {
     reads: AtomicUsize,
     stops: AtomicBool,
     refs: Mutex<Option<Vec<GitRef>>>,
     refs_reads: AtomicUsize,
+    refs_stop: AtomicBool,
     /// The stash record the catch-up reads (none by default, as in the first load).
     record: Mutex<Vec<(ObjectId, usize)>>,
     /// The reads of the stash record fail.
@@ -80,6 +82,7 @@ impl Default for Status {
             stops: AtomicBool::new(false),
             refs: Mutex::new(Some(main_at(0))),
             refs_reads: AtomicUsize::new(0),
+            refs_stop: AtomicBool::new(false),
             record: Mutex::new(Vec::new()),
             record_fails: AtomicBool::new(false),
             status: Mutex::new(None),
@@ -116,11 +119,10 @@ impl WorkTreePort for Status {
     fn read_refs(&self, origin: RunOrigin) -> Result<Vec<GitRef>> {
         self.refs_reads.fetch_add(1, Ordering::SeqCst);
         self.origins.lock().unwrap().push(("refs", origin));
-        self.refs
-            .lock()
-            .unwrap()
-            .clone()
-            .ok_or_else(|| Error::git_stopped("git for-each-ref", RunOrigin::Refresh))
+        if self.refs_stop.load(Ordering::SeqCst) {
+            return Err(Error::git_stopped("git for-each-ref", RunOrigin::Refresh));
+        }
+        self.refs.lock().unwrap().clone().ok_or(Error::GitNotFound)
     }
 }
 
@@ -721,6 +723,39 @@ fn a_refs_read_that_fails_compares_the_history(cx: &mut TestAppContext) {
     rig.reactivate();
     assert_eq!(rig.refs_reads(), 1);
     assert_eq!(rig.history_loads(), 1);
+}
+
+#[gpui::test]
+fn a_refs_read_that_git_stopped_ends_the_refresh_as_stopped(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.status.refs_stop.store(true, Ordering::SeqCst);
+    rig.reactivate();
+    assert_eq!(rig.refs_reads(), 1);
+    assert_eq!(rig.history_loads(), 0, "no history load after a stop");
+    rig.status.refs_stop.store(false, Ordering::SeqCst);
+    let reads = rig.reads();
+    rig.reactivate();
+    assert_eq!(
+        (rig.refs_reads(), rig.reads(), rig.history_loads()),
+        (1, reads, 0),
+        "a return does not try again"
+    );
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.reads(), reads + 1, "the next change does");
+}
+
+#[gpui::test]
+fn a_status_read_that_git_stopped_in_a_return_loads_no_history(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.status.stops.store(true, Ordering::SeqCst);
+    // Refs that moved would load the history; the stopped status read ends the refresh first.
+    *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), 0, "no history load after a stop");
+    rig.status.stops.store(false, Ordering::SeqCst);
+    let refs_reads = rig.refs_reads();
+    rig.reactivate();
+    assert_eq!(rig.refs_reads(), refs_reads, "a return does not try again");
 }
 
 #[gpui::test]
