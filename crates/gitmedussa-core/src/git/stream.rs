@@ -140,6 +140,14 @@ impl GitCancel {
     }
 }
 
+#[cfg(test)]
+impl GitCancel {
+    /// Whether the process has been waited for (and so is no zombie).
+    pub(crate) fn was_reaped(&self) -> bool {
+        self.shared.lock().exit.is_some()
+    }
+}
+
 impl std::fmt::Debug for GitCancel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("GitCancel")
@@ -440,6 +448,20 @@ impl GitStream {
     /// A weak hold on the process and its pipes: dead once the stream is finished or dropped.
     pub(crate) fn weak_shared(&self) -> std::sync::Weak<Shared> {
         Arc::downgrade(&self.shared)
+    }
+
+    /// Waits until `git` has ended and the system has given its status to the process handle,
+    /// without recording the exit in the shared state: the state in which a run has ended by
+    /// itself and nobody has noticed yet. False if it has not ended after a generous limit.
+    pub(crate) fn ended_but_not_noticed(&self) -> bool {
+        let end = std::time::Instant::now() + Duration::from_secs(20);
+        while std::time::Instant::now() < end {
+            if matches!(self.shared.lock().child.try_wait(), Ok(Some(_))) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        false
     }
 
     /// Sets how long `finish` waits for a stopped process before it gives up on it.

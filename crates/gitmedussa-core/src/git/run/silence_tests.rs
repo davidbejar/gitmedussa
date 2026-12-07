@@ -606,3 +606,153 @@ fn a_stopped_process_that_does_not_end_is_given_up_on_and_reported_once() {
     cancel.cancel(); // the fake was never really killed
     assert!(heartbeat_stops(&heartbeat(&dir)));
 }
+
+#[test]
+fn dropping_a_stream_kills_and_reaps_its_process() {
+    let dir = TempDir::new("silence-drop");
+    let git = fake(&dir, "silent-hang");
+    let (hub, _events) = hub(NEVER, NEVER);
+    let stream = command(&git, &hub, RunOrigin::User).stream().unwrap();
+    let cancel = stream.canceller();
+    wait_for_file(&heartbeat(&dir));
+    assert!(!cancel.was_reaped());
+    drop(stream);
+    assert!(cancel.was_reaped(), "a zombie was left");
+    assert!(heartbeat_stops(&heartbeat(&dir)), "the process is gone");
+}
+
+#[test]
+fn a_run_that_ended_by_itself_with_an_error_after_its_deadline_failed_and_was_not_stopped() {
+    let dir = TempDir::new("silence-failed-first");
+    let git = fake(&dir, "fail-run"); // prints a fatal line and exits 3 at once
+    let (hub, events) = hub(NEVER, NEVER);
+    let mut stream = command(&git, &hub, RunOrigin::Refresh).stream().unwrap();
+    let mut out = Vec::new();
+    stream.read_to_end(&mut out).unwrap();
+    assert!(stream.ended_but_not_noticed());
+    // The deadline "hits" now, with the exit not recorded yet: the watchdog has to look first.
+    assert!(!stream.watch_of().unwrap().stop_now(), "nothing to kill");
+    assert!(!stream.watch_of().unwrap().was_stopped());
+    let error = stream.finish().unwrap_err();
+    assert!(
+        matches!(
+            error,
+            Error::GitFailed {
+                exit_code: Some(3),
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+    assert_eq!(events.all(), Vec::new());
+}
+
+#[test]
+fn a_run_that_ended_well_is_never_reported_as_stopped() {
+    let dir = TempDir::new("silence-ended-well");
+    let git = fake(&dir, "marker"); // exits 0
+    let (hub, events) = hub(NEVER, NEVER);
+    let mut stream = command(&git, &hub, RunOrigin::Refresh).stream().unwrap();
+    let mut out = Vec::new();
+    stream.read_to_end(&mut out).unwrap();
+    assert!(stream.ended_but_not_noticed());
+    // Even if it was flagged just as it ended: it ended well, and that is what it says.
+    stream.watch_of().unwrap().mark_stopped();
+    stream.finish().expect("it ended well");
+    assert_eq!(events.all(), Vec::new(), "nothing was stopped");
+}
+
+#[test]
+fn a_run_that_ended_at_its_deadline_costs_the_timer_one_look() {
+    let dir = TempDir::new("silence-one-look");
+    let git = fake(&dir, "silent-hang");
+    let (hub, _events) = manual(NEVER, SHORT);
+    let stream = command(&git, &hub, RunOrigin::Refresh).stream().unwrap();
+    wait_for_file(&heartbeat(&dir));
+    // The reader is waiting for output, and the process has ended and been reaped meanwhile
+    // (a grandchild that still holds the pipe open does that).
+    stream.watch_of().unwrap().blocked();
+    stream.kill();
+    assert!(stream.exited_within(PATIENCE));
+    let before = hub.looks();
+    hub.advance(SHORT * 2); // the deadline passes: there is nothing left to stop
+    let after = hub.looks();
+    assert!(
+        after - before <= 3,
+        "{} looks for one deadline",
+        after - before
+    );
+    std::thread::sleep(Duration::from_millis(200)); // a timer that spins would show in this
+    assert_eq!(
+        hub.looks(),
+        after,
+        "the timer kept looking at a finished run"
+    );
+}
+
+#[test]
+fn the_second_listener_replaces_the_first() {
+    let dir = TempDir::new("silence-listeners");
+    let git = fake(&dir, "silent-hang");
+    let (hub, first) = manual(NEVER, SHORT);
+    let second = Events::default();
+    let sink = second.clone();
+    hub.listen(move |event| {
+        sink.log.0.lock().unwrap().push(event);
+        sink.log.1.notify_all();
+    });
+    let run = on_thread({
+        let hub = Arc::clone(&hub);
+        move || command(&git, &hub, RunOrigin::Refresh).run()
+    });
+    wait_for_file(&heartbeat(&dir));
+    advance_until(&hub, &second, SHORT, "the stop", |e| !e.is_empty());
+    assert!(run.result().is_err());
+    assert_eq!(
+        first.all(),
+        Vec::new(),
+        "the replaced listener hears nothing"
+    );
+}
+
+#[test]
+fn a_stop_is_told_to_the_listener_once_however_often_it_is_asked_about() {
+    let dir = TempDir::new("silence-once");
+    let git = fake(&dir, "silent-hang");
+    let (hub, events) = manual(NEVER, SHORT);
+    let stream = command(&git, &hub, RunOrigin::Refresh).stream().unwrap();
+    wait_for_file(&heartbeat(&dir));
+    let watch = stream.watch_of().unwrap();
+    watch.blocked(); // as a reader waiting for output
+    hub.advance(SHORT * 2);
+    assert!(watch.was_stopped(), "the timer stopped it");
+    assert!(watch.stopped_error(None).is_some());
+    assert!(watch.stopped_error(None).is_some());
+    let error = stream.finish().unwrap_err();
+    assert_eq!(error, Error::git_stopped("git log", RunOrigin::Refresh));
+    assert_eq!(
+        events.all(),
+        vec![SilenceEvent::RefreshStopped {
+            command: "git log".into()
+        }]
+    );
+}
+
+#[test]
+fn the_timer_is_not_woken_by_the_reads_of_a_stream() {
+    let dir = TempDir::new("silence-reads");
+    let git = fake(&dir, "lines\n5000");
+    let (hub, _events) = hub(NEVER, NEVER);
+    let mut stream = command(&git, &hub, RunOrigin::User).stream().unwrap();
+    let mut small = [0u8; 8];
+    let mut reads = 0;
+    while reads < 1000 {
+        assert_ne!(stream.read(&mut small).unwrap(), 0, "the fake ran dry");
+        reads += 1;
+    }
+    assert!(
+        hub.looks() <= 5,
+        "the timer looked {} times for 1,000 reads",
+        hub.looks()
+    );
+}
