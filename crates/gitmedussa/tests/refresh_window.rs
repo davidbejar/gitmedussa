@@ -246,7 +246,8 @@ fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
     let start_work_tree: StartWorkTree = Rc::new(move |_| s.clone() as Arc<dyn WorkTreePort>);
     let window = cx.update(|cx| {
         open_main_window_with_refresh(
-            StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
+            // A folder that exists: a failed refresh then says so, not that it is gone.
+            StartState::Repository(std::env::temp_dir()),
             Some(session),
             Rc::new(move |_: &Path, origin| {
                 let (tx, session) = Session::injected();
@@ -1023,6 +1024,34 @@ fn a_rebuild_from_an_unresolved_load_is_compared_again_at_the_next_return(cx: &m
         2,
         "the next return compares, not only the refs"
     );
+}
+
+#[gpui::test]
+fn a_rebuild_that_fails_part_way_says_so_moves_nothing_and_owes_a_full_refresh(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    let g = rig.graph.clone();
+    rig.cx
+        .update(|window, cx| g.update(cx, |g, cx| g.select_commit_row(90, window, cx)));
+    rig.signal(Changes::REFS);
+    // Commit 0 is gone: a rebuild; its load fails before it reaches the selected commit.
+    let mut events = cut_chain(1, 120, 20, main_at(1));
+    events.truncate(3); // Opened and two batches of 20
+    events.push(LoadEvent::RefsKnown(main_at(1)));
+    events.push(LoadEvent::Failed(Error::GitIo {
+        command: "git log".into(),
+        detail: "gone".into(),
+    }));
+    rig.feed(events);
+    assert_eq!(
+        rig.note().as_deref(),
+        Some("Refresh failed. What is shown may be out of date.")
+    );
+    assert_eq!(rig.graph.read_with(rig.cx, |g, _| g.selection()), None);
+    let loads = rig.history_loads();
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.history_loads(), loads + 1, "the next signal compares");
 }
 
 #[gpui::test]

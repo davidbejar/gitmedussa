@@ -550,3 +550,39 @@ fn a_jump_after_the_thaw_is_not_undone_by_the_old_selection(cx: &mut TestAppCont
     assert_eq!(t.selected_id(), Some(oid(20)), "the user's jump stands");
     assert!(t.selections.borrow().is_empty(), "nothing selects again");
 }
+
+#[gpui::test]
+fn a_rebuild_that_fails_before_the_selected_commit_says_nothing_gone_and_keeps_it_wanted(
+    cx: &mut TestAppContext,
+) {
+    let mut t = show(cx, 5, 305);
+    let thawed = thawed_before_the_selection_loads(&mut t);
+    let error = Error::GitIo {
+        command: "git log".into(),
+        detail: "gone".into(),
+    };
+    thawed
+        .tx
+        .unbounded_send(LoadEvent::Failed(error.clone()))
+        .unwrap();
+    t.cx.run_until_parked();
+    assert_eq!(
+        *t.refresh.borrow(),
+        vec![RefreshEvent::Failed(error)],
+        "nothing is said to be gone"
+    );
+    assert!(
+        t.selections.borrow().is_empty(),
+        "the selection does not move"
+    );
+    assert_eq!(t.graph.read_with(t.cx, |g, _| g.selection()), None);
+    // The next refresh's rebuild finds it, as it was.
+    let (_tx, s) = session(load(0, 305, 50, main_at(0)));
+    t.rebuild(s);
+    t.cx.run_until_parked();
+    assert_eq!(t.selected_id(), Some(oid(250)));
+    assert!(
+        t.selections.borrow().is_empty(),
+        "the same commit, not a new selection"
+    );
+}
