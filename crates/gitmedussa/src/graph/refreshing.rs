@@ -603,6 +603,11 @@ pub(crate) fn graph_refreshed(
             let Some(refresh) = refresh_of(main) else {
                 return;
             };
+            // A rebuild whose load left its stashes unresolved owes a comparison: owed before
+            // the end of this refresh can start the next one.
+            if *event == RefreshEvent::Rebuilt && graph.read(cx).stashes_unresolved() {
+                refresh.history_owed = true;
+            }
             let deaf = *event == RefreshEvent::Rebuilt
                 && refresh.run.as_ref().is_some_and(|run| {
                     run.quiet_catch_up && run.heard.is_some() && run.heard == refresh.heard()
