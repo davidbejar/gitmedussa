@@ -640,6 +640,29 @@ fn renumbered_or_renamed_stashes_with_the_same_rows_are_shown(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn a_record_entry_the_load_does_not_take_for_a_stash_is_no_change_on_later_returns(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    // The record names commit 3, an ordinary row: the load lists no stash for it. It came while
+    // the watch heard nothing, so the first return compares (and finds a deaf watch).
+    *rig.status.record.lock().unwrap() = vec![(oid(3), 0)];
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), 1);
+    rig.feed(chain(0, 100, main_at(0)));
+    let starts = rig.starts();
+    for _ in 0..3 {
+        rig.reactivate();
+    }
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "the record did not change again: no history load"
+    );
+    assert_eq!(rig.starts(), starts, "and no restart of the watch");
+}
+
+#[gpui::test]
 fn a_refs_read_that_fails_compares_the_history(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
     *rig.status.refs.lock().unwrap() = None;
