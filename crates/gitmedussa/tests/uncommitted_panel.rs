@@ -820,3 +820,16 @@ fn a_stopped_status_read_says_so_keeps_the_state_and_is_forgotten_by_the_next_re
     assert!(!panel.read_with(cx, |p, _| p.stopped()));
     assert!(cx.debug_bounds("uncommitted-stopped").is_none());
 }
+
+/// The real port reads the refs with the same runs as the history load: the refresh's refs-only
+/// read of a catch-up.
+#[test]
+fn the_real_port_reads_the_refs() {
+    let repo = base("port-refs");
+    git(&repo.root, &["branch", "topic"]);
+    let read = RealWorkTree::new(&repo.root).read_refs();
+    assert!(read.is_ok(), "{read:?}");
+    let mut names: Vec<String> = read.unwrap().into_iter().map(|r| r.name).collect();
+    names.sort();
+    assert_eq!(names, ["main", "topic"]);
+}
