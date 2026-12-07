@@ -10,6 +10,7 @@ use gitmedussa::{
 };
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -109,12 +110,16 @@ fn with_a_stash_row_and_the_uncommitted_row_selection_keys_and_jumps_land_right(
     assert!(cx.debug_bounds("graph-row-5-stash").is_some());
 }
 
+/// What the graph view held each time it told the window it had changed: its row count and how
+/// many stashes it knew then.
+type Seen = Rc<RefCell<Vec<(u32, usize)>>>;
+
 /// The window is open and has drawn nothing of the load; `events` are then queued all at once and
-/// the next frame is drawn.
+/// the next frame is drawn. Every change of the graph view is noted.
 fn open_then_send(
     cx: &mut TestAppContext,
     events: Vec<LoadEvent<gitmedussa_core::CommitBatch>>,
-) -> &mut VisualTestContext {
+) -> (Seen, &mut VisualTestContext) {
     cx.update(gitmedussa::bind_graph_keys);
     let (tx, session) = Session::injected();
     let window = cx.update(|cx| {
@@ -125,14 +130,30 @@ fn open_then_send(
             cx,
         )
     });
+    let main: Entity<MainView> = window.root(cx).expect("the window is open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    // The window opens with the first event of a load only; the graph view exists after it.
+    let seen = Seen::default();
+    let mut events = events.into_iter();
+    tx.unbounded_send(events.next().expect("an Opened event")).unwrap();
+    cx.run_until_parked();
+    let graph = main.read_with(cx, |m, _| m.graph().expect("the graph exists once opened"));
+    let log = Rc::clone(&seen);
+    cx.update(|_, cx| {
+        let sink = Rc::clone(&log);
+        cx.observe(&graph, move |graph, cx| {
+            let view = graph.read(cx);
+            sink.borrow_mut().push((view.row_count(), view.stashes().len()));
+        })
+        .detach();
+    });
     for event in events {
         tx.unbounded_send(event).unwrap();
     }
     cx.run_until_parked();
     // Keep the sender: a closed channel ends the session.
     std::mem::forget(tx);
-    cx
+    (seen, cx)
 }
 
 fn batch_and_stash(stash_first: bool) -> Vec<LoadEvent<gitmedussa_core::CommitBatch>> {
@@ -154,12 +175,23 @@ fn batch_and_stash(stash_first: bool) -> Vec<LoadEvent<gitmedussa_core::CommitBa
 /// is queued before a frame is drawn, so the row is never drawn as a plain commit first.
 #[gpui::test]
 fn a_stash_row_is_drawn_as_a_stash_in_the_frame_of_its_batch(cx: &mut TestAppContext) {
-    let cx = open_then_send(cx, batch_and_stash(false));
+    let (seen, cx) = open_then_send(cx, batch_and_stash(false));
     assert!(cx.debug_bounds("graph-row-5-stash").is_some());
+    let seen = seen.borrow();
+    assert!(!seen.is_empty(), "the view told the window nothing");
+    assert!(
+        seen.iter().all(|&(rows, stashes)| rows == 0 || stashes == 1),
+        "a frame showed the rows without the stash: {seen:?}"
+    );
 }
 
 #[gpui::test]
 fn a_stash_row_is_drawn_as_a_stash_when_the_stashes_came_first(cx: &mut TestAppContext) {
-    let cx = open_then_send(cx, batch_and_stash(true));
+    let (seen, cx) = open_then_send(cx, batch_and_stash(true));
     assert!(cx.debug_bounds("graph-row-5-stash").is_some());
+    let seen = seen.borrow();
+    assert!(
+        seen.iter().all(|&(rows, stashes)| rows == 0 || stashes == 1),
+        "a frame showed the rows without the stash: {seen:?}"
+    );
 }
