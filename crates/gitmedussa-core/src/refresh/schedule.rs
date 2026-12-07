@@ -31,6 +31,9 @@ pub struct Start {
     pub changes: Changes,
     /// The part of `changes` that was heard while a history load ran.
     pub heard_during_load: Changes,
+    /// The window came back or was activated since the last refresh started: a catch-up is due,
+    /// whatever the watcher heard (a watch can be deaf).
+    pub catch_up: bool,
 }
 
 /// How a refresh ended.
@@ -69,6 +72,8 @@ pub struct RefreshSchedule {
     stopped: bool,
     /// `pending` holds a change on disk or the user's request, not only the window's catch-up.
     asked: bool,
+    /// The window came back or was activated: the next refresh is a catch-up.
+    catch_up: bool,
 }
 
 impl RefreshSchedule {
@@ -89,6 +94,7 @@ impl RefreshSchedule {
             forced: false,
             stopped: false,
             asked: false,
+            catch_up: false,
         }
     }
 
@@ -192,6 +198,7 @@ impl RefreshSchedule {
         let start = Start {
             changes: self.pending,
             heard_during_load: self.heard_during_load,
+            catch_up: false,
         };
         self.pending = Changes::NONE;
         self.heard_during_load = Changes::NONE;
@@ -227,6 +234,16 @@ mod tests {
         Some(Start {
             changes,
             heard_during_load: Changes::NONE,
+            catch_up: false,
+        })
+    }
+
+    /// A catch-up refresh of the window, with the classes held meanwhile.
+    fn catch_up(changes: Changes) -> Option<Start> {
+        Some(Start {
+            changes,
+            heard_during_load: Changes::NONE,
+            catch_up: true,
         })
     }
 
@@ -254,6 +271,7 @@ mod tests {
             Some(Start {
                 changes: Changes::RESCAN,
                 heard_during_load: Changes::RESCAN,
+                catch_up: false,
             })
         );
     }
@@ -296,6 +314,7 @@ mod tests {
             Some(Start {
                 changes: Changes::REFS | Changes::WORK_FILES,
                 heard_during_load: Changes::REFS,
+                catch_up: false,
             })
         );
     }
@@ -309,7 +328,7 @@ mod tests {
         assert!(!s.is_running());
         assert_eq!(
             s.window_changed(SHOWN),
-            start(Changes::WORK_FILES | Changes::REFS | Changes::RESCAN)
+            catch_up(Changes::WORK_FILES | Changes::REFS)
         );
     }
 
@@ -325,10 +344,7 @@ mod tests {
         let mut s = ready(RefreshRule::WhileActive);
         assert_eq!(s.window_changed(BEHIND), None);
         assert_eq!(s.signal(Changes::INDEX), None);
-        assert_eq!(
-            s.window_changed(SHOWN),
-            start(Changes::INDEX | Changes::RESCAN)
-        );
+        assert_eq!(s.window_changed(SHOWN), catch_up(Changes::INDEX));
     }
 
     #[test]
@@ -336,7 +352,7 @@ mod tests {
         for rule in [RefreshRule::WhileVisible, RefreshRule::WhileActive] {
             let mut s = ready(rule);
             assert_eq!(s.window_changed(HIDDEN), None);
-            assert_eq!(s.window_changed(SHOWN), start(Changes::RESCAN), "{rule:?}");
+            assert_eq!(s.window_changed(SHOWN), catch_up(Changes::NONE), "{rule:?}");
             assert_eq!(
                 s.window_changed(SHOWN),
                 None,
@@ -353,7 +369,7 @@ mod tests {
             None,
             "still visible: nothing to catch up"
         );
-        assert_eq!(s.window_changed(SHOWN), start(Changes::RESCAN));
+        assert_eq!(s.window_changed(SHOWN), catch_up(Changes::NONE));
     }
 
     #[test]
@@ -377,7 +393,7 @@ mod tests {
         for rule in [RefreshRule::WhileVisible, RefreshRule::WhileActive] {
             let mut s = RefreshSchedule::new(rule, BEHIND);
             assert_eq!(s.first_load_finished(), None, "{rule:?}");
-            assert_eq!(s.window_changed(SHOWN), start(Changes::RESCAN), "{rule:?}");
+            assert_eq!(s.window_changed(SHOWN), catch_up(Changes::NONE), "{rule:?}");
         }
     }
 
@@ -387,7 +403,7 @@ mod tests {
         assert!(s.signal(Changes::INDEX).is_some());
         assert_eq!(s.window_changed(HIDDEN), None);
         assert_eq!(s.window_changed(SHOWN), None);
-        assert_eq!(s.refresh_finished(Outcome::Done), start(Changes::RESCAN));
+        assert_eq!(s.refresh_finished(Outcome::Done), catch_up(Changes::NONE));
     }
 
     #[test]
@@ -426,7 +442,7 @@ mod tests {
         assert_eq!(s.window_changed(HIDDEN), None);
         assert_eq!(
             s.window_changed(SHOWN),
-            start(Changes::RESCAN),
+            catch_up(Changes::NONE),
             "back to normal"
         );
     }
@@ -462,7 +478,7 @@ mod tests {
         assert!(s.refresh_finished(Outcome::GitStopped).is_some());
         assert_eq!(s.refresh_finished(Outcome::Done), None);
         assert_eq!(s.window_changed(HIDDEN), None);
-        assert_eq!(s.window_changed(SHOWN), start(Changes::RESCAN));
+        assert_eq!(s.window_changed(SHOWN), catch_up(Changes::NONE));
     }
 
     #[test]

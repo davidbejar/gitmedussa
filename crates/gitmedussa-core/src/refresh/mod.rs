@@ -16,6 +16,6 @@ mod schedule;
 mod window;
 
 pub use fingerprint::{rows_match_refs, same_refs};
-pub use plan::{reads_for, Reads};
+pub use plan::{plan, reads_for, History, Plan, Reads, WatchState};
 pub use schedule::{Outcome, RefreshSchedule, Start};
 pub use window::{refresh_allowed, RefreshRule, WindowFacts};

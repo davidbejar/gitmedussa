@@ -5,6 +5,8 @@ use std::ops::{BitOr, BitOrAssign};
 
 use crate::watch::Changes;
 
+use super::schedule::Start;
+
 /// The reads one refresh makes. A set: several can be present at once.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Reads(u8);
@@ -71,6 +73,47 @@ impl fmt::Debug for Reads {
             .map(|(_, name)| *name)
             .collect();
         f.write_str(&names.join("|"))
+    }
+}
+
+/// Whether a refresh loads the history again to compare it with the rows shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum History {
+    /// No history load: nothing that can change the history was heard.
+    Skip,
+    /// Read the refs alone; load the history only when they differ from the refs the graph was
+    /// built with (and then treat the watch as deaf: everything is read).
+    IfRefsDiffer,
+    /// Load the history and compare it with the rows shown.
+    Compare,
+}
+
+/// Whether the repository's watcher can be trusted to have reported every change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WatchState {
+    /// A watcher runs, has not been lost, and its paths are still valid.
+    Watching,
+    /// No watcher (it could not start, was lost, or its paths are no longer valid).
+    Off,
+}
+
+/// The reads of one refresh and whether it loads the history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plan {
+    /// The reads besides the history. [`Reads::REFS`] is the refs-only read; a history load
+    /// lists the refs itself, so a plan that compares the history never has it.
+    pub reads: Reads,
+    /// Whether and when the history is loaded and compared.
+    pub history: History,
+}
+
+/// The plan for `start`, with the watch in `watch`. `history_owed` is true when an earlier
+/// refresh could not use its history load (a load that left stashes unresolved): the next one
+/// compares again.
+pub fn plan(_start: &Start, _watch: WatchState, _history_owed: bool) -> Plan {
+    Plan {
+        reads: Reads::NONE,
+        history: History::Skip,
     }
 }
 
@@ -149,6 +192,143 @@ mod tests {
             reads_for(Changes::STASH | Changes::WORK_FILES),
             Reads::REFS | Reads::STASHES | Reads::STATUS
         );
+    }
+
+    fn changes(changes: Changes) -> Start {
+        Start {
+            changes,
+            heard_during_load: Changes::NONE,
+            catch_up: false,
+        }
+    }
+
+    fn watched(start: Start) -> Plan {
+        plan(&start, WatchState::Watching, false)
+    }
+
+    #[test]
+    fn work_files_the_index_and_an_operation_read_the_status_and_no_history() {
+        for class in [Changes::WORK_FILES, Changes::INDEX, Changes::OPERATION] {
+            assert_eq!(
+                watched(changes(class)),
+                Plan {
+                    reads: Reads::STATUS,
+                    history: History::Skip
+                },
+                "{class:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_ref_change_compares_the_history_and_reads_the_remotes_and_the_status() {
+        // `HEAD` is a ref: when it moves the staged list changes. `shallow` and replace refs are
+        // refs to the watcher and change the history without changing the ref listing, so the
+        // history is always compared.
+        assert_eq!(
+            watched(changes(Changes::REFS)),
+            Plan {
+                reads: Reads::REMOTES | Reads::STATUS,
+                history: History::Compare
+            }
+        );
+    }
+
+    #[test]
+    fn a_stash_change_compares_the_history_and_reads_the_stashes() {
+        assert_eq!(
+            watched(changes(Changes::STASH)),
+            Plan {
+                reads: Reads::STASHES,
+                history: History::Compare
+            }
+        );
+    }
+
+    #[test]
+    fn a_rescan_reads_everything_and_compares_the_history() {
+        let everything = Plan {
+            reads: Reads::STATUS | Reads::REMOTES | Reads::STASHES,
+            history: History::Compare,
+        };
+        assert_eq!(watched(changes(Changes::RESCAN)), everything);
+        assert_eq!(
+            watched(changes(Changes::RESCAN | Changes::INDEX)),
+            everything
+        );
+    }
+
+    #[test]
+    fn a_catch_up_with_a_trusted_watch_and_nothing_heard_reads_the_refs_alone() {
+        let start = Start {
+            catch_up: true,
+            ..changes(Changes::NONE)
+        };
+        assert_eq!(
+            watched(start),
+            Plan {
+                reads: Reads::REFS,
+                history: History::IfRefsDiffer
+            }
+        );
+        let with_files = Start {
+            catch_up: true,
+            ..changes(Changes::WORK_FILES)
+        };
+        assert_eq!(
+            watched(with_files),
+            Plan {
+                reads: Reads::REFS | Reads::STATUS,
+                history: History::IfRefsDiffer
+            }
+        );
+    }
+
+    #[test]
+    fn a_catch_up_with_a_ref_change_held_compares_the_history() {
+        let start = Start {
+            catch_up: true,
+            ..changes(Changes::REFS)
+        };
+        assert_eq!(watched(start).history, History::Compare);
+        assert!(!watched(start).reads.contains(Reads::REFS));
+    }
+
+    #[test]
+    fn without_a_trusted_watch_every_refresh_reads_everything_and_compares() {
+        let everything = Plan {
+            reads: Reads::STATUS | Reads::REMOTES | Reads::STASHES,
+            history: History::Compare,
+        };
+        for start in [
+            Start {
+                catch_up: true,
+                ..changes(Changes::NONE)
+            },
+            changes(Changes::WORK_FILES),
+        ] {
+            assert_eq!(plan(&start, WatchState::Off, false), everything);
+        }
+    }
+
+    #[test]
+    fn a_history_class_heard_during_a_load_compares_the_history() {
+        // The refs were listed beside the log: what the graph was built from may not show it.
+        for class in [Changes::REFS, Changes::STASH, Changes::RESCAN] {
+            let start = Start {
+                changes: Changes::WORK_FILES | class,
+                heard_during_load: class,
+                catch_up: false,
+            };
+            assert_eq!(watched(start).history, History::Compare, "{class:?}");
+        }
+    }
+
+    #[test]
+    fn a_history_load_that_could_not_be_used_is_owed_to_the_next_refresh() {
+        let plan = plan(&changes(Changes::WORK_FILES), WatchState::Watching, true);
+        assert_eq!(plan.history, History::Compare);
+        assert!(plan.reads.contains(Reads::STATUS));
     }
 
     #[test]
