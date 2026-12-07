@@ -111,7 +111,7 @@ use fields::FieldReader;
 pub(crate) use record::RawCommit;
 use record::{RecordError, RecordReader};
 use refs::{parse_for_each_ref, parse_head};
-use stashes::{reflog_entries, Entry, Facts, StashFilter};
+use stashes::{prefix, reflog_entries, Entry, Facts, Prefixes, StashFilter};
 
 use crate::commit::RowIndex;
 use crate::error::Error;
@@ -341,6 +341,13 @@ impl<'a> Stashes<'a> {
 
     /// The run is started again from scratch: the checks begin anew. With `keep_starts` false the
     /// stashes are given up (no stash commit is a start any more).
+    /// The run died after rows were sent: the stashes are given up, the ones that were accepted
+    /// stay (their rows are sent), and nothing is checked any more.
+    fn give_up(&mut self) {
+        self.unresolved = true;
+        self.filter = self.filter.given_up();
+    }
+
     fn restart(&mut self, keep_starts: bool) {
         self.unresolved |= self.filter.unresolved() || !keep_starts;
         self.filter = if keep_starts {
@@ -379,6 +386,11 @@ fn read_history(
     stashes: &mut Stashes<'_>,
 ) -> Result<Option<RowIndex>, Error> {
     let mut progress = Progress::new();
+    // With stash starts a run may die after rows were sent: the ones sent are known, so that the
+    // run that goes on without the starts sends the rest and no row twice.
+    if !stashes.filter.is_empty() {
+        progress.seen = Some(Prefixes::default());
+    }
     let mut next = Some(first);
     let mut with_head = true;
     loop {
@@ -408,6 +420,16 @@ fn read_history(
             // the history: the log is started again without them.
             LogEnd::Failed(_) if !stashes.filter.is_empty() && progress.total == 0 => {
                 stashes.restart(false);
+                progress.seen = None;
+            }
+            // The same after rows were sent (Git dying in the middle of a walk that began at the
+            // stashes, as a missing parent makes it do): the history goes on without the starts
+            // and skips what was sent. Every commit of the plain history is reachable without
+            // the starts and comes below its children in either run, so a row not yet sent has
+            // none of the sent rows as a parent.
+            LogEnd::Failed(_) if !stashes.filter.is_empty() => {
+                stashes.give_up();
+                progress.skipping = true;
             }
             LogEnd::Failed(error) => return Err(error),
         }
@@ -420,6 +442,11 @@ struct Progress {
     total: u64,
     first_sent: bool,
     last_sent: Instant,
+    /// The commits that were given to the builder, when a run may be followed by another that
+    /// goes on where it died.
+    seen: Option<Prefixes>,
+    /// The run is the second one: commits already seen are not given again.
+    skipping: bool,
 }
 
 impl Progress {
@@ -429,7 +456,20 @@ impl Progress {
             total: 0,
             first_sent: false,
             last_sent: Instant::now(),
+            seen: None,
+            skipping: false,
         }
+    }
+
+    /// Adds one commit of the log, unless a run before this one gave it already.
+    fn push(&mut self, commit: &record::RawCommit<'_>) {
+        if let Some(seen) = &mut self.seen {
+            let first = seen.insert(prefix(&commit.id));
+            if self.skipping && !first {
+                return;
+            }
+        }
+        self.builder.push_raw(commit);
     }
 
     /// Sends what has been built. False when the load was stopped.
@@ -479,13 +519,12 @@ fn read_log(
             )));
         };
         if stashes.filter.is_empty() {
-            progress.builder.push_raw(&commit);
+            progress.push(&commit);
         } else {
             let stop = || job.control.is_cancelled() || job.control.is_halted();
-            let builder = &mut progress.builder;
             stashes
                 .filter
-                .feed(&commit, stashes.facts, &stop, &mut |c| builder.push_raw(c));
+                .feed(&commit, stashes.facts, &stop, &mut |c| progress.push(c));
         }
         let limit = if progress.first_sent {
             job.options.batch
@@ -503,10 +542,9 @@ fn read_log(
     if !job.control.is_cancelled() && !stashes.filter.is_empty() {
         // What was held for a stash that did not come to a verdict is let out as it is.
         let stop = || job.control.is_cancelled() || job.control.is_halted();
-        let builder = &mut progress.builder;
         stashes
             .filter
-            .finish(stashes.facts, &stop, &mut |c| builder.push_raw(c));
+            .finish(stashes.facts, &stop, &mut |c| progress.push(c));
     }
     job.control.release(run);
     let stream = fields.into_inner();

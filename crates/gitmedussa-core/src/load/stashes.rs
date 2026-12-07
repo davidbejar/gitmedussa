@@ -244,10 +244,10 @@ pub(super) const HOLD_LIMIT: usize = 1024;
 /// are the hash). Two ids with the same eight bytes are the same member: the set then says a
 /// commit has a child when it does not, which only ever keeps a commit that could have been
 /// dropped.
-type Prefixes = HashSet<u64, BuildHasherDefault<Identity>>;
+pub(super) type Prefixes = HashSet<u64, BuildHasherDefault<Identity>>;
 
 #[derive(Default)]
-struct Identity(u64);
+pub(super) struct Identity(u64);
 
 impl Hasher for Identity {
     fn finish(&self) -> u64 {
@@ -314,7 +314,7 @@ struct Candidate {
     passed: [bool; 2],
 }
 
-fn prefix(id: &ObjectId) -> u64 {
+pub(super) fn prefix(id: &ObjectId) -> u64 {
     let bytes = id.as_bytes();
     u64::from_le_bytes([
         bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
@@ -334,6 +334,16 @@ impl StashFilter {
         filter.unseen = filter.starts.iter().copied().collect();
         filter.entries = entries;
         filter
+    }
+
+    /// What is left of the filter when the stashes are given up in a load that has sent rows: no
+    /// entries, no checks, and the stashes that were accepted, whose rows were sent.
+    pub(super) fn given_up(&self) -> StashFilter {
+        StashFilter {
+            stashes: self.stashes.clone(),
+            unresolved: true,
+            ..StashFilter::default()
+        }
     }
 
     /// The same entries, checked again from the first record.
