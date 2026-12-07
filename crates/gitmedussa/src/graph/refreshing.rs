@@ -304,21 +304,12 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
     let Some(refresh) = refresh_of(main) else {
         return;
     };
+    let mut refs_port = None;
     match (plan.history, port) {
         (History::Skip, _) => {}
         (History::IfRefsDiffer, Some(port)) => {
             run.refs = true;
-            refresh.refs_read = Some(cx.spawn(async move |main, cx| {
-                let read = cx
-                    .background_executor()
-                    .spawn(async move {
-                        let refs = port.read_refs(origin)?;
-                        let record = port.read_stash_record()?;
-                        Ok((refs, record))
-                    })
-                    .await;
-                main.update(cx, |main, cx| refs_read(main, read, cx)).ok();
-            }));
+            refs_port = Some(port);
         }
         // No port to read the refs with: the history load lists them.
         (History::IfRefsDiffer, None) | (History::Compare, _) => {
@@ -330,8 +321,23 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
     run.status_asked = read_status;
     let done = !run.status && !run.history && !run.refs;
     refresh.run = Some(run);
+    // The status read first: when Git stops it, the refs read that ends after it starts no
+    // history load.
     if read_status {
         uncommitted.update(cx, |panel, cx| panel.refresh_as(origin, cx));
+    }
+    if let (Some(port), Some(refresh)) = (refs_port, refresh_of(main)) {
+        refresh.refs_read = Some(cx.spawn(async move |main, cx| {
+            let read = cx
+                .background_executor()
+                .spawn(async move {
+                    let refs = port.read_refs(origin)?;
+                    let record = port.read_stash_record()?;
+                    Ok((refs, record))
+                })
+                .await;
+            main.update(cx, |main, cx| refs_read(main, read, cx)).ok();
+        }));
     }
     if done {
         finish(main, cx);
@@ -435,7 +441,13 @@ fn refs_read(main: &mut MainView, read: Result<RefsAndRecord>, cx: &mut Context<
         refresh.record_at_rest = Some(record.clone());
     }
     let mut read_status = false;
-    if !same {
+    // Git stopped (this read, or the status read of the same refresh): the refresh ends as
+    // stopped, and nothing more is read until the next change on disk or a manual refresh.
+    if matches!(read, Err(Error::GitStopped { .. })) {
+        run.outcome = Outcome::GitStopped;
+    }
+    let stopped = run.outcome == Outcome::GitStopped;
+    if !same && !stopped {
         if read.is_ok() && run.heard.is_some() && run.heard == refresh.heard() {
             // The watch heard nothing of a change of refs or stashes: it is deaf.
             refresh.rewatch_now();

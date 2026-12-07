@@ -934,8 +934,10 @@ fn the_reads_of_a_window_return_are_the_refreshs(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
     rig.origins();
     rig.reactivate();
+    let (mut reads, loads) = rig.origins();
+    reads.sort_by_key(|(what, _)| *what);
     assert_eq!(
-        rig.origins(),
+        (reads, loads),
         (vec![("refs", Auto), ("status", Auto)], vec![])
     );
     // Refs that moved: the history is loaded too.
