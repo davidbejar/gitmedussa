@@ -336,7 +336,10 @@ fn refs_read(main: &mut MainView, read: Result<Vec<GitRef>>, cx: &mut Context<Ma
         return;
     };
     refresh.refs_read = None;
-    let Some(mut run) = refresh.run.take().filter(|run| run.refs) else {
+    if !refresh.run.as_ref().is_some_and(|run| run.refs) {
+        return;
+    }
+    let Some(mut run) = refresh.run.take() else {
         return;
     };
     run.refs = false;
@@ -392,7 +395,7 @@ pub(crate) fn status_read(main: &mut MainView, error: Option<&Error>, cx: &mut C
         Some(_) if run.outcome == Outcome::Done => run.outcome = Outcome::Failed,
         _ => {}
     }
-    if !run.history {
+    if !run.history && !run.refs {
         finish(main, cx);
     }
 }
@@ -471,7 +474,7 @@ pub(crate) fn graph_refreshed(
     }
     run.history = false;
     refresh.schedule.history_load_finished();
-    if !run.status {
+    if !run.status && !run.refs {
         finish(main, cx);
     }
 }
