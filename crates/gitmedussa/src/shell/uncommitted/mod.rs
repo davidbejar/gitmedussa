@@ -182,6 +182,17 @@ impl UncommittedPanel {
     }
 
     fn apply_snapshot(&mut self, snapshot: Option<Snapshot>, cx: &mut Context<Self>) {
+        if snapshot == self.snapshot && !self.stopped {
+            // What is shown is what was read: nothing to redraw. Opened untracked folders are
+            // listed again (their files do not show in the status), and the owner is told, so an
+            // open working-file diff is read again too.
+            let opened: Vec<Box<[u8]>> = self.folders.keys().cloned().collect();
+            for path in opened {
+                self.list_folder(path, cx);
+            }
+            cx.emit(StatusApplied { changed: false });
+            return;
+        }
         // Opened folders stay opened when they are still untracked folders; their files are
         // listed again, and the old listing stays on screen until the new one arrives.
         let still_there: Vec<Box<[u8]>> = match &snapshot {
