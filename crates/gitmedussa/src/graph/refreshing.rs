@@ -490,6 +490,19 @@ pub(crate) fn graph_refreshed(
             }
         }
         RefreshEvent::Labels | RefreshEvent::Rebuilt => {
+            // A stash shown in the details panel follows its new number and message.
+            let panel = main.stash_panel();
+            let renamed = panel.read(cx).shown_stash().and_then(|shown| {
+                graph
+                    .read(cx)
+                    .stashes()
+                    .iter()
+                    .find(|s| s.id == shown.id)
+                    .cloned()
+            });
+            if let Some(stash) = renamed {
+                panel.update(cx, |panel, cx| panel.retitle(&stash, cx));
+            }
             let Some(refresh) = refresh_of(main) else {
                 return;
             };
