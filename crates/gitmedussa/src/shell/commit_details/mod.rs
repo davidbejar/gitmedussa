@@ -195,6 +195,11 @@ impl CommitDetailsPanel {
         }
     }
 
+    /// The scroll position of the file list (for tests).
+    pub fn files_scroll(&self) -> &UniformListScrollHandle {
+        &self.files_scroll
+    }
+
     /// The note above the commit shown, if any.
     pub fn note(&self) -> Option<&str> {
         self.note

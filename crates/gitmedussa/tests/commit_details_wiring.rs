@@ -238,6 +238,51 @@ fn rebuild_as(rig: &Rig, cx: &mut VisualTestContext, first: u32, total: u32) {
 }
 
 #[gpui::test]
+fn a_rebuild_that_keeps_the_selected_commit_keeps_the_file_list_where_it_was(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    click(cx, "graph-row-3");
+    let mut raw = String::new();
+    for i in 0..200 {
+        raw.push_str(&format!(
+            ":100644 100644 {} {} M\0src/file-{i:03}.rs\0",
+            "1".repeat(40),
+            "2".repeat(40)
+        ));
+    }
+    let many = FileListing::new(changed_files_from_output(raw.as_bytes(), None).unwrap());
+    reply(&rig, cx, 1, DetailsReply::Files(many));
+    let offset = |rig: &Rig, cx: &mut VisualTestContext| {
+        rig.panel.read_with(cx, |p, _| {
+            f32::from(p.files_scroll().0.borrow().base_handle.offset().y)
+        })
+    };
+    rig.panel.read_with(cx, |p, _| {
+        p.files_scroll()
+            .0
+            .borrow()
+            .base_handle
+            .set_offset(gpui::point(gpui::px(0.), gpui::px(-280.)));
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert_eq!(offset(&rig, cx), -280.);
+    rebuild_as(&rig, cx, 2, 50);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert_eq!(offset(&rig, cx), -280., "the file list stays where it was");
+    assert!(
+        rig.panel.read_with(cx, |p, _| matches!(
+            p.shown().map(|s| &s.files),
+            Some(gitmedussa::Files::Listed { .. })
+        )),
+        "the files listed stay listed"
+    );
+    assert!(drawn(cx, "details-files-area"));
+}
+
+#[gpui::test]
 fn a_rebuild_that_keeps_the_selected_commit_moves_its_rows_without_asking_again(
     cx: &mut TestAppContext,
 ) {
