@@ -8,7 +8,7 @@ use std::time::Duration;
 use gitmedussa_core::*;
 
 /// How long a test waits for the next event before it fails.
-pub const WAIT: Duration = Duration::from_secs(60);
+pub const WAIT: Duration = Duration::from_secs(30);
 
 /// What one event was, with a batch reduced to its size.
 #[derive(Clone, Debug, PartialEq)]
@@ -16,7 +16,8 @@ pub enum Ev {
     Opened(RepositoryInfo),
     Batch(usize),
     Refs(Vec<GitRef>),
-    Finished(RowIndex),
+    Stashes(Vec<Stash>),
+    Finished(RowIndex, bool),
     Failed(Error),
 }
 
@@ -36,7 +37,16 @@ impl Load {
 
     pub fn total(&self) -> Option<RowIndex> {
         match self.events.last() {
-            Some(Ev::Finished(n)) => Some(*n),
+            Some(Ev::Finished(n, _)) => Some(*n),
+            _ => None,
+        }
+    }
+
+    /// What the end event said about the stashes: `Some(true)` when the load left them
+    /// unresolved, `None` when the load did not finish.
+    pub fn stashes_unresolved(&self) -> Option<bool> {
+        match self.events.last() {
+            Some(Ev::Finished(_, unresolved)) => Some(*unresolved),
             _ => None,
         }
     }
@@ -58,6 +68,21 @@ impl Load {
         })
     }
 
+    /// The stashes as announced last (the load may announce a growing list more than once).
+    pub fn stashes(&self) -> Option<&Vec<Stash>> {
+        self.events.iter().rev().find_map(|e| match e {
+            Ev::Stashes(s) => Some(s),
+            _ => None,
+        })
+    }
+
+    /// The ids of the rows, top to bottom.
+    pub fn row_ids(&self) -> Vec<ObjectId> {
+        (0..self.store.row_count())
+            .map(|row| self.store.commit(row).unwrap().id)
+            .collect()
+    }
+
     pub fn refs(&self) -> Vec<&Vec<GitRef>> {
         self.events
             .iter()
@@ -76,7 +101,8 @@ impl Load {
                 Ev::Opened(_) => "opened",
                 Ev::Batch(_) => "commits",
                 Ev::Refs(_) => "refs",
-                Ev::Finished(_) => "finished",
+                Ev::Stashes(_) => "stashes",
+                Ev::Finished(..) => "finished",
                 Ev::Failed(_) => "failed",
             })
             .collect()
@@ -99,9 +125,9 @@ pub fn load(folder: &Path, options: LoadOptions) -> Load {
     let mut events = Vec::new();
     let mut store = CommitTable::new();
     loop {
-        let ev = rx
-            .recv_timeout(WAIT)
-            .expect("the load ends with Finished or Failed, and the sender is not dropped first");
+        let ev = rx.recv_timeout(WAIT).unwrap_or_else(|e| {
+            panic!("no event from the load for {WAIT:?} ({e}): a run of Git is waiting for input, or the load hangs")
+        });
         match ev {
             LoadEvent::Opened(i) => events.push(Ev::Opened(i)),
             LoadEvent::Commits(b) => {
@@ -113,9 +139,13 @@ pub fn load(folder: &Path, options: LoadOptions) -> Load {
                 store.set_refs(r.clone());
                 events.push(Ev::Refs(r));
             }
-            LoadEvent::Finished { total } => {
+            LoadEvent::StashesKnown(s) => events.push(Ev::Stashes(s)),
+            LoadEvent::Finished {
+                total,
+                stashes_unresolved,
+            } => {
                 assert_eq!(store.row_count(), total);
-                events.push(Ev::Finished(total));
+                events.push(Ev::Finished(total, stashes_unresolved));
                 break;
             }
             LoadEvent::Failed(e) => {

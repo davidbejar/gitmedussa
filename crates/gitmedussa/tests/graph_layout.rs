@@ -208,8 +208,11 @@ fn at_the_default_window_size_the_first_frame_needs_no_second_draw(cx: &mut Test
         .unwrap();
     tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 50, 50)))
         .unwrap();
-    tx.unbounded_send(LoadEvent::Finished { total: 50 })
-        .unwrap();
+    tx.unbounded_send(LoadEvent::Finished {
+        total: 50,
+        stashes_unresolved: false,
+    })
+    .unwrap();
     let notified = Rc::new(std::cell::Cell::new(0));
     let counter = notified.clone();
     let (window, _subscription) = cx.update(|cx| {

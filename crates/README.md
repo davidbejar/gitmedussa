@@ -69,10 +69,15 @@ fixed in core; the app uses an unbounded `futures` channel (see "Graph view and 
 | `GitRef`, `RefKind` | A label: kind (`Head` for a detached HEAD, `LocalBranch`, `RemoteBranch`, `Tag`, `Stash`), short name, target commit (a tag's peeled commit), `is_checked_out` for the branch HEAD is on. `RefKind` sorts in display order. | owned, a few hundred per repository |
 | `Edge`, `EdgeKind`, `GraphRow<'a>`, `RowWindow` | The row geometry the layout emits and the view paints: node lane, colour index, merge flag and edges `Through` / `ToNode` / `FromNode`, each with explicit from and to lanes (`u16`, at most `MAX_LANE`) and a colour index the view reduces modulo its palette. Rows join up: the lanes leaving the bottom of a row are the lanes entering the top of the next, so each row paints in isolation. `RowWindow` is the reusable buffer for the visible rows. | `Edge` 6 bytes; `RowWindow` 8 bytes per row plus 6 per edge |
 | `GraphLayout` | The incremental layout trait, on the main thread: `push_commit(id, parents)` in display order (children before parents, while commits still stream in), `fill_window(range, &mut RowWindow)` (both `&mut self`). Rows never change once emitted. Keeps a few bytes per row (no parent ids) plus checkpoints, and replays a window from the nearest checkpoint. | about 4 to 10 bytes per row |
-| `LoadEvent<B>` | Loader to main thread, `Send` when the batch type `B` is: `Opened(RepositoryInfo)` (once, first), `Commits(B)`, `RefsKnown(Vec<GitRef>)` (any time after `Opened`; a later one replaces an earlier one), `Finished { total }`, `Failed(Error)`. | small, plus the batch |
+| `LoadEvent<B>` | Loader to main thread, `Send` when the batch type `B` is: `Opened(RepositoryInfo)` (once, first), `Commits(B)`, `RefsKnown(Vec<GitRef>)` (any time after `Opened`; a later one replaces an earlier one), `StashesKnown(Vec<Stash>)`, `Finished { total, stashes_unresolved }` (see the note below the table), `Failed(Error)`. | small, plus the batch |
 | `RepositoryInfo` | What the window wants before the first row, sent in `Opened`: work tree (none for a bare repository), git dir, `is_bare`, and `commit_graph: CommitGraph` (`Missing` means the first rows come late; the window shows its hint only for a history of 10,000 commits or more). | small |
 | `Error`, `UnsupportedReason` | What the user must be told: Git not found, Git too old, not a repository, a repository Git refuses because another user owns it (`DubiousOwnership`, with the path for `safe.directory`), Git failed (exit code and stderr excerpt), Git could not be run (`git_io`), unreadable output (`malformed_output`), unsupported repository. `Error::object_id` maps a SHA-256 id to the unsupported repository and any other bad id to unreadable output. `Display` is plain English. | |
 | `GitVersion` | Parsed `git --version` (Apple and Windows suffixes dropped), ordered by major, minor, patch. | 12 bytes |
+
+`Finished::stashes_unresolved` is true when the load could not decide which commits are the
+helpers of a stash: the refs were late or unresolvable, or the log was run again without the
+stashes. Nothing is hidden or rewritten then, so the rows are the plain history. It is false in
+every ordinary load, a repository without stashes included.
 
 ## Git engine
 
@@ -189,7 +194,7 @@ graph view's model owns the channel and the store; the loader knows neither.
 | Item | What it does |
 |---|---|
 | `start_load(folder, LoadOptions, sink) -> io::Result<LoadHandle>` | Starts the load on a new thread (`gitmedussa-loader`) and returns at once. Callable before any window or GPUI application exists. `sink` is `FnMut(LoadEvent<CommitBatch>) -> bool + Send + 'static`: it runs on the loader's threads and should only hand the event over (send it on a channel, wake the view); returning `false` stops the load. The error is only for a thread that could not be started. |
-| `LoadOptions { git, first_batch, batch }` | `git`: explicit path, else `PATH`. `first_batch` (default 64): rows in the first batch. `batch` (default 4096): rows in later batches. |
+| `LoadOptions { git, first_batch, batch, stash_wait }` | `git`: explicit path, else `PATH`. `first_batch` (default 64): rows in the first batch. `batch` (default 4096): rows in later batches. `stash_wait` (default 250 ms): with stashes, how long in all the log reader waits for the refs; past it nothing is hidden or rewritten and no entry is a stash, for the rest of the load. |
 | `LoadHandle` | `cancel()` (kills `git`, the thread ends promptly, no further event), `is_finished()`, `join()` (waits for the thread). Dropping it cancels. |
 | `CommitBatch` | The owned, `Send`, compact chunk in `LoadEvent::Commits`: `len()`, `id(i)`, `heap_bytes()`. Not `Clone`; it moves into the store. |
 | `CommitBatchBuilder` | Builds batches: `push(CommitView)`, `len()`, `take_batch()`. It interns authors across the batches it makes, so one builder serves one load. The loader uses it; tests and the view's own tests can too. |
@@ -197,7 +202,7 @@ graph view's model owns the channel and the store; the loader knows neither.
 
 **Events, in order.** `Opened(RepositoryInfo)`; then commit batches and one `RefsKnown` (either
 may come first, and `RefsKnown` goes out the moment it is ready after `Opened`); then one
-`Finished { total }` or one `Failed(error)`. Every failure is a `Failed`: Git missing or too old,
+`Finished { total, stashes_unresolved }` or one `Failed(error)`. Every failure is a `Failed`: Git missing or too old,
 not a repository, dubious ownership, SHA-256, Git dying mid-stream (the rows sent before stay
 valid), unreadable output. A load that is stopped sends no final event.
 

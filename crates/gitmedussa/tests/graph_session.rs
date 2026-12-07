@@ -211,7 +211,11 @@ fn a_load_we_stopped_ourselves_is_stopped_not_failed() {
 #[test]
 fn events_after_the_final_one_are_ignored() {
     let (tx, mut session) = Session::injected();
-    tx.unbounded_send(LoadEvent::Finished { total: 0 }).unwrap();
+    tx.unbounded_send(LoadEvent::Finished {
+        total: 0,
+        stashes_unresolved: false,
+    })
+    .unwrap();
     let mut builder = CommitBatchBuilder::new();
     tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 3, 3)))
         .unwrap();
@@ -223,7 +227,12 @@ fn events_after_the_final_one_are_ignored() {
 fn dropping_a_session_closes_its_channel_so_the_sink_learns_to_stop() {
     let (tx, session) = Session::injected();
     drop(session);
-    assert!(tx.unbounded_send(LoadEvent::Finished { total: 0 }).is_err());
+    assert!(tx
+        .unbounded_send(LoadEvent::Finished {
+            total: 0,
+            stashes_unresolved: false
+        })
+        .is_err());
 }
 
 #[test]
@@ -280,4 +289,91 @@ fn tempdir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("gitmedussa-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
+}
+
+/// Commits 0 (a stash on commit 2), 1 and 2 (main), as one batch.
+fn stash_history() -> Vec<LoadEvent<gitmedussa_core::CommitBatch>> {
+    let mut events = history_from(&[&[2], &[2], &[]], true);
+    events.push(LoadEvent::RefsKnown(vec![branch("main", 1, true)]));
+    events
+}
+
+fn stash_label(session: &Session, row: u32) -> Option<String> {
+    session
+        .store()
+        .labels(row)
+        .iter()
+        .find(|l| l.kind == gitmedussa_core::RefKind::Stash)
+        .map(|l| l.name.clone())
+}
+
+#[test]
+fn a_stash_row_carries_a_stash_label_whichever_event_comes_first() {
+    for stashes_first in [true, false] {
+        let (tx, mut session) = Session::injected();
+        let mut events = stash_history();
+        let known = LoadEvent::StashesKnown(vec![stash(0, 2, 0, "WIP on main: x")]);
+        if stashes_first {
+            events.insert(1, known);
+        } else {
+            events.push(known);
+        }
+        for event in events {
+            tx.unbounded_send(event).unwrap();
+        }
+        assert!(session.drain_now());
+        assert_eq!(stash_label(&session, 0).as_deref(), Some("stash@{0}"));
+        assert_eq!(stash_label(&session, 1), None);
+        // The branch label is still there.
+        assert_eq!(session.store().labels(1)[0].name, "main");
+        assert_eq!(session.stashes().len(), 1);
+    }
+}
+
+#[test]
+fn refs_sent_again_keep_the_stash_labels() {
+    let (tx, mut session) = Session::injected();
+    for event in stash_history() {
+        tx.unbounded_send(event).unwrap();
+    }
+    tx.unbounded_send(LoadEvent::StashesKnown(vec![stash(0, 2, 0, "On main: y")]))
+        .unwrap();
+    tx.unbounded_send(LoadEvent::RefsKnown(vec![branch("main", 2, true)]))
+        .unwrap();
+    session.drain_now();
+    assert_eq!(stash_label(&session, 0).as_deref(), Some("stash@{0}"));
+    assert_eq!(session.store().labels(2)[0].name, "main");
+}
+
+#[test]
+fn the_stash_list_arriving_counts_as_a_change_of_refs() {
+    let (tx, mut session) = Session::injected();
+    for event in stash_history() {
+        tx.unbounded_send(event).unwrap();
+    }
+    session.drain_now();
+    let before = (session.refs_version(), session.stashes_version());
+    assert!(session.stashes().is_empty());
+    tx.unbounded_send(LoadEvent::StashesKnown(vec![stash(0, 2, 0, "On main: y")]))
+        .unwrap();
+    assert!(session.drain_now());
+    assert!(session.refs_version() > before.0, "labels must be redrawn");
+    assert!(session.stashes_version() > before.1);
+}
+
+#[test]
+fn a_stash_label_names_the_stashs_own_number() {
+    let (tx, mut session) = Session::injected();
+    // Rows 0 and 1 are stashes: stash@{0} on commit 3 and stash@{3} on commit 2.
+    let mut events = history_from(&[&[3], &[2], &[3], &[]], true);
+    events.push(LoadEvent::StashesKnown(vec![
+        stash(0, 3, 0, "WIP on main: newest"),
+        stash(1, 2, 3, "On main: older"),
+    ]));
+    for event in events {
+        tx.unbounded_send(event).unwrap();
+    }
+    session.drain_now();
+    assert_eq!(stash_label(&session, 0).as_deref(), Some("stash@{0}"));
+    assert_eq!(stash_label(&session, 1).as_deref(), Some("stash@{3}"));
 }

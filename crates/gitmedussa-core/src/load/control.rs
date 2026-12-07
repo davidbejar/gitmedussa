@@ -172,6 +172,7 @@ mod tests {
                 LoadEvent::Opened(_) => "opened",
                 LoadEvent::Commits(_) => "commits",
                 LoadEvent::RefsKnown(_) => "refs",
+                LoadEvent::StashesKnown(_) => "stashes",
                 LoadEvent::Finished { .. } => "finished",
                 LoadEvent::Failed(_) => "failed",
             };
@@ -193,7 +194,10 @@ mod tests {
         assert!(sink.send_opened(info()));
         assert!(sink.send(LoadEvent::Commits(CommitBatch::default())));
         assert!(sink.send_refs(Vec::new()));
-        assert!(sink.send(LoadEvent::Finished { total: 0 }));
+        assert!(sink.send(LoadEvent::Finished {
+            total: 0,
+            stashes_unresolved: false
+        }));
         assert_eq!(
             rx.try_iter().collect::<Vec<_>>(),
             ["opened", "refs", "commits", "refs", "finished"]
@@ -206,7 +210,10 @@ mod tests {
         assert!(sink.send(LoadEvent::Failed(crate::error::Error::GitNotFound)));
         assert!(!sink.send(LoadEvent::Commits(CommitBatch::default())));
         assert!(!sink.send_refs(Vec::new()));
-        assert!(!sink.send(LoadEvent::Finished { total: 0 }));
+        assert!(!sink.send(LoadEvent::Finished {
+            total: 0,
+            stashes_unresolved: false
+        }));
         assert_eq!(rx.try_iter().collect::<Vec<_>>(), ["failed"]);
     }
 
@@ -216,7 +223,10 @@ mod tests {
         assert!(!sink.send_opened(info()));
         assert!(control.is_cancelled());
         assert!(control.is_halted());
-        assert!(!sink.send(LoadEvent::Finished { total: 0 }));
+        assert!(!sink.send(LoadEvent::Finished {
+            total: 0,
+            stashes_unresolved: false
+        }));
         assert_eq!(rx.try_iter().collect::<Vec<_>>(), ["opened"]);
     }
 
