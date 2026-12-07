@@ -60,6 +60,11 @@ impl PanelBackend for RealBackend {
         Some(remotes)
     }
 
+    fn remotes(&self, folder: &Path, origin: RunOrigin) -> Option<Vec<String>> {
+        let repository = self.repositories.lock().ok()?.get(folder)?.clone();
+        list_remotes(&repository.with_origin(origin)).ok()
+    }
+
     fn start_tracking(
         &self,
         folder: &Path,

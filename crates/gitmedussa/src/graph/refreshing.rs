@@ -316,8 +316,11 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
     let origin = run.origin;
     // `Reads::STASHES` needs no read of its own: the stash list comes with each history load,
     // and a stash change compares the history.
-    // SEAM: `Reads::REMOTES` (the left panel's remote names) is read again by the panel when
-    // its refs change; no read of its own here.
+    if plan.reads.contains(Reads::REMOTES) {
+        // The left panel's remote names: the panel reads them only when it opens otherwise.
+        main.left_panel()
+            .update(cx, |panel, cx| panel.read_remotes_again(origin, cx));
+    }
     let port = main
         .scope_mut()
         .and_then(|scope| scope.work_tree_mut().map(|tree| tree.port.clone()));
