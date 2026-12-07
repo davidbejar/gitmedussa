@@ -892,6 +892,25 @@ fn rebuilt_from_an_unresolved_load(rig: &mut Rig<'_>) {
 }
 
 #[gpui::test]
+fn a_signal_heard_during_an_unresolved_rebuild_compares_in_the_refresh_right_after_it(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    rig.signal(Changes::REFS);
+    // The rows differ from the first batch: a rebuild. A change is heard while it loads.
+    let mut events = unresolved(chain(1, 100, main_at(1)));
+    let end = events.split_off(2);
+    rig.feed(events);
+    rig.signal(Changes::WORK_FILES);
+    rig.feed(end);
+    assert_eq!(
+        rig.history_loads(),
+        2,
+        "the refresh right after the unresolved rebuild compares again"
+    );
+}
+
+#[gpui::test]
 fn a_rebuild_from_an_unresolved_load_is_compared_again_at_the_next_signal(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
     rebuilt_from_an_unresolved_load(&mut rig);
