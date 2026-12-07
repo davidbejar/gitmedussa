@@ -1,7 +1,13 @@
-//! The one invariant of the loader with stashes: everything a load without the stashes shows is
-//! shown by the load with them, as the same rows in the same relative order with the same
-//! parents. Every repository below is loaded twice (see `assert_invariant`), and each also has
-//! what it must show.
+//! The invariant of the loader with stashes, as `assert_invariant` (in `stash_repos`) states and
+//! checks it for every repository below, each loaded twice, with and without the stash record:
+//!
+//! 1. every row of the load without the record is a row of the load with it, with the same parents;
+//! 2. the load with the record never fails where the other succeeds, and has no row whose parent
+//!    is not a row unless the other has it too;
+//! 3. the rows are in exactly the order of a filter-free `git log --date-order` from the same
+//!    starts, with some rows left out and none moved. That order is Git's, not the order of the
+//!    load without the record: a stash dated before its base moves unrelated rows, as it does in
+//!    `git log`.
 //!
 //! Hiding a commit and changing a row's parents may only happen to a commit no ref names (`HEAD`
 //! included) and no row has as a parent, and only when the refs are known and can be used.
@@ -255,15 +261,17 @@ fn commits_of_one_second_may_swap_and_nothing_else_changes() {
     assert_eq!(stash_count(&with), 1);
 }
 
-/// Rule 7: a line that names a history no ref reaches shows that history as ordinary rows. That
-/// shows more and hides nothing, and the real stash is still a stash.
+/// Rule 7: a line that names a history no ref reaches. Its tip (named by no ref, no row's parent)
+/// is no row; the commits below it are rows, as the plain history of the log makes them, and the
+/// real stash is still a stash.
 #[test]
-fn a_reflog_line_naming_an_unreachable_history_shows_it_as_ordinary_rows() {
+fn a_reflog_line_naming_an_unreachable_history_shows_its_commits_but_not_its_tip() {
     let dir = TempDir::new("inv-dangling");
     let root = dangling(&dir);
     let (with, without) = check("dangling", &root);
     assert_eq!(without.total(), Some(2));
-    assert_eq!(with.total(), Some(123), "{:?}", with.shape());
+    // The two of the repository, the stash's row and the 119 commits below the tip of the 120.
+    assert_eq!(with.total(), Some(122), "{:?}", with.shape());
     assert_eq!(stash_count(&with), 1);
 }
 

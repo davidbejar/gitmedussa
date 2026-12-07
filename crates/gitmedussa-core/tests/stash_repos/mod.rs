@@ -241,7 +241,8 @@ pub fn starts_of(root: &Path) -> Vec<ObjectId> {
 /// history run is without the filter.
 pub fn filter_free_order(root: &Path) -> Vec<ObjectId> {
     let starts = starts_of(root);
-    let run = |with_head: bool| {
+    let run = |with_head: bool, with_starts: bool| {
+        let starts: &[ObjectId] = if with_starts { &starts } else { &[] };
         let mut cmd = Command::new(system_git());
         for (k, _) in std::env::vars_os() {
             if k.to_string_lossy().to_ascii_uppercase().starts_with("GIT_") {
@@ -277,9 +278,17 @@ pub fn filter_free_order(root: &Path) -> Vec<ObjectId> {
         writer.join().unwrap();
         out
     };
-    let mut out = run(true);
+    // As the loader runs it: `HEAD` and the starts first; if Git refuses (an unborn `HEAD`, a
+    // start whose ancestry is broken) the same without `HEAD`, then without the starts.
+    let mut out = run(true, true);
     if !out.status.success() {
-        out = run(false);
+        out = run(false, true);
+    }
+    if !out.status.success() {
+        out = run(true, false);
+    }
+    if !out.status.success() {
+        out = run(false, false);
     }
     assert!(
         out.status.success(),
