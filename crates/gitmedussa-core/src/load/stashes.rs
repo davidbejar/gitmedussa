@@ -376,6 +376,10 @@ impl StashFilter {
         if self.unseen.is_empty() && self.queue.is_empty() {
             return emit(commit);
         }
+        // The record may be a helper of a stash that waits for it, and that stash may turn out to
+        // be no stash: its helpers are then its parents, rows' parents, and in the set. So this
+        // comes before the decision whether the record is a stash itself.
+        self.check_helper(commit);
         let mut candidate = None;
         // A row has this commit as a parent: it is in the set, so it is no stash.
         if self.unseen.remove(&commit.id)
@@ -384,7 +388,6 @@ impl StashFilter {
         {
             candidate = Some(self.add_candidate(commit));
         }
-        self.check_helper(commit);
         // A stash commit counts for its first parent only (its row's only parent); the others
         // count if it turns out to be no stash (see `reject`).
         let counted = if candidate.is_some() {
@@ -535,7 +538,10 @@ impl StashFilter {
                     Verdict::Waiting => break,
                     Verdict::Shaped => {
                         let (id, time) = (front.id, front.time);
-                        if facts.usable(stop) && !facts.names(&id) {
+                        if facts.usable(stop)
+                            && !facts.names(&id)
+                            && !self.row_parents.contains(&prefix(&id))
+                        {
                             self.accept(idx, id, time);
                         } else {
                             self.reject(idx);
