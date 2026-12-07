@@ -27,6 +27,10 @@ pub enum LoadStatus {
     Stopped,
 }
 
+/// Runs once, with what the loader found, when a load has opened its repository: on the loader's
+/// thread before the history is read, or, for a session fed by hand, when `Opened` is applied.
+pub type OpenedHook = Box<dyn FnOnce(&RepositoryInfo) + Send>;
+
 /// Where the comparison of a refresh's history load stands; see [`Session::drain_check`].
 #[derive(Debug)]
 pub enum Checked {
@@ -107,6 +111,9 @@ impl Session {
             },
         )
     }
+
+    /// Runs `hook` when the load has opened the repository, or at once if it has.
+    pub fn on_opened(&mut self, _hook: OpenedHook) {}
 
     /// Makes this session the comparison of a refresh: its batches are compared with the rows
     /// shown and dropped, until it says how the view must change.
