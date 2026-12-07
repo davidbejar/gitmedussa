@@ -302,6 +302,13 @@ fn keys_do_nothing_while_frozen(cx: &mut TestAppContext) {
     t.rebuild(s);
     t.cx.run_until_parked();
     t.cx.simulate_keystrokes("down down");
+    assert!(t.frozen());
+    assert_eq!(
+        t.graph.read_with(t.cx, |g, _| g.selection()),
+        None,
+        "no row of the store is selected while frozen"
+    );
+    assert!(t.selections.borrow().is_empty(), "no selection goes out");
     // A send to a load that was dropped fails; the assertions below say what went wrong.
     let _ = tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut b, 64, 236, 300)));
     t.cx.run_until_parked();
@@ -473,4 +480,73 @@ fn the_refs_version_goes_on_growing_across_a_rebuild(cx: &mut TestAppContext) {
             .read_with(t.cx, |g, _| g.refs().first().map(|r| r.kind)),
         Some(RefKind::LocalBranch)
     );
+}
+
+/// A rebuild with five new commits on top of the chain `5..305` whose first 100 rows are in
+/// (the screen's rows, so the freeze ends); the rest of its load is kept back. The commit
+/// selected before (row 250, far below the screen) is not loaded yet.
+struct Thawed {
+    tx: Tx,
+    rest: Vec<LoadEvent<CommitBatch>>,
+}
+
+fn thawed_before_the_selection_loads(t: &mut Shown<'_>) -> Thawed {
+    t.scroll_to(250);
+    t.select(250);
+    t.scroll_to(0);
+    let mut events = load(0, 305, 50, main_at(0));
+    let rest = events.split_off(3); // Opened and two batches of 50
+    let (tx, s) = session(events);
+    t.rebuild(s);
+    t.cx.run_until_parked();
+    assert!(!t.frozen(), "the screen's rows are in: the freeze ended");
+    Thawed { tx, rest }
+}
+
+impl Thawed {
+    fn send_rest(self, t: &mut Shown<'_>) {
+        for e in self.rest {
+            self.tx.unbounded_send(e).unwrap();
+        }
+        t.cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn a_click_after_the_thaw_is_not_undone_by_the_old_selection(cx: &mut TestAppContext) {
+    let mut t = show(cx, 5, 305);
+    let rest = thawed_before_the_selection_loads(&mut t);
+    t.select(10);
+    let clicked = t.selected_id();
+    rest.send_rest(&mut t);
+    assert_eq!(t.selected_id(), clicked, "the user's click stands");
+    assert!(t.selections.borrow().is_empty(), "nothing selects again");
+}
+
+#[gpui::test]
+fn a_key_after_the_thaw_is_not_undone_by_the_old_selection(cx: &mut TestAppContext) {
+    let mut t = show(cx, 5, 305);
+    let rest = thawed_before_the_selection_loads(&mut t);
+    t.cx.simulate_keystrokes("down");
+    let moved = t.selected_id();
+    assert!(moved.is_some());
+    t.selections.borrow_mut().clear();
+    rest.send_rest(&mut t);
+    assert_eq!(t.selected_id(), moved, "the user's key stands");
+    assert!(t.selections.borrow().is_empty(), "nothing selects again");
+}
+
+#[gpui::test]
+fn a_jump_after_the_thaw_is_not_undone_by_the_old_selection(cx: &mut TestAppContext) {
+    let mut t = show(cx, 5, 305);
+    let rest = thawed_before_the_selection_loads(&mut t);
+    let g = t.graph.clone();
+    let taken =
+        t.cx.update(|window, cx| g.update(cx, |g, cx| g.select_commit_id(&oid(20), window, cx)));
+    assert!(taken);
+    t.cx.run_until_parked();
+    t.selections.borrow_mut().clear();
+    rest.send_rest(&mut t);
+    assert_eq!(t.selected_id(), Some(oid(20)), "the user's jump stands");
+    assert!(t.selections.borrow().is_empty(), "nothing selects again");
 }
