@@ -5,7 +5,9 @@ mod support;
 
 use std::path::{Path, PathBuf};
 
-use gitmedussa_core::{ignored_folders, Git, IgnoredFolders, Repository, MAX_IGNORED_FOLDERS};
+use gitmedussa_core::{
+    ignored_folders, read_status, Git, IgnoredFolders, Repository, MAX_IGNORED_FOLDERS,
+};
 use support::*;
 
 fn repository(root: &Path) -> Repository {
@@ -158,7 +160,9 @@ fn info_exclude_and_the_excludes_file_are_honoured() {
     let root = repo(&dir, "");
     let excludes = dir.path().join("global-ignore");
     std::fs::write(&excludes, "global-out/\n").unwrap();
-    std::fs::write(root.join(".git").join("info").join("exclude"), "cache/\n").unwrap();
+    let info = root.join(".git").join("info");
+    std::fs::create_dir_all(&info).unwrap();
+    std::fs::write(info.join("exclude"), "cache/\n").unwrap();
     git(
         &root,
         [
@@ -199,9 +203,9 @@ fn an_excludes_file_that_ignores_everything_still_cannot_hide_a_tracked_folder()
     let list = read(&root);
     assert_eq!(list.folders(), [rel("untracked"), rel("src/deep/gen")]);
 
-    // A missing excludes file is no rules. One that is a folder makes Git stop on macOS (the
-    // status read fails the same way); Git for Windows may warn and read no rules. Either way no
-    // folder is reported.
+    // A missing excludes file is no rules. One that is a folder can make Git stop (Git 2.54 on
+    // macOS does, for a plain status too): then the status read fails as well. Whatever Git
+    // does, no folder is reported.
     let set_excludes = |target: &Path| {
         git(
             &root,
@@ -216,7 +220,7 @@ fn an_excludes_file_that_ignores_everything_still_cannot_hide_a_tracked_folder()
     assert!(read(&root).folders().is_empty());
     set_excludes(dir.path());
     match ignored_folders(&repository(&root)) {
-        Err(_) => {}
+        Err(_) => assert!(read_status(&repository(&root)).is_err()),
         Ok(list) => assert!(list.expect("a work tree").folders().is_empty()),
     }
 }
