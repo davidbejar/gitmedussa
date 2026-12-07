@@ -131,8 +131,9 @@ mod tests {
     }
 
     #[test]
-    fn a_stash_change_reads_only_the_stashes() {
-        assert_eq!(reads_for(Changes::STASH), Reads::STASHES);
+    fn a_stash_change_reads_the_refs_and_the_stashes() {
+        // The stash entries are refs of their own (labels and, once the stash rows land, rows).
+        assert_eq!(reads_for(Changes::STASH), Reads::REFS | Reads::STASHES);
     }
 
     #[test]
@@ -145,7 +146,7 @@ mod tests {
     fn classes_together_need_the_union_of_their_reads() {
         assert_eq!(
             reads_for(Changes::STASH | Changes::WORK_FILES),
-            Reads::STASHES | Reads::STATUS
+            Reads::REFS | Reads::STASHES | Reads::STATUS
         );
     }
 

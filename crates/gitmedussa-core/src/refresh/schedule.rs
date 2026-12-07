@@ -359,22 +359,22 @@ mod tests {
 
     #[test]
     fn the_activation_at_launch_is_not_a_comeback() {
+        // The window opens before the system says it is active; the first load reads everything
+        // as it is then, so an activation during it needs no refresh of its own.
         for rule in [RefreshRule::WhileVisible, RefreshRule::WhileActive] {
-            // The window opens before the system says it is active.
             let mut s = RefreshSchedule::new(rule, BEHIND);
-            assert_eq!(
-                s.window_changed(SHOWN),
-                None,
-                "{rule:?}: during the first load"
-            );
+            assert_eq!(s.window_changed(SHOWN), None, "{rule:?}");
             assert_eq!(s.first_load_finished(), None, "{rule:?}");
+            assert_eq!(s.window_changed(SHOWN), None, "{rule:?}: the same facts again");
+        }
+    }
+
+    #[test]
+    fn a_window_that_opened_inactive_refreshes_on_its_first_activation_after_the_first_load() {
+        for rule in [RefreshRule::WhileVisible, RefreshRule::WhileActive] {
             let mut s = RefreshSchedule::new(rule, BEHIND);
             assert_eq!(s.first_load_finished(), None, "{rule:?}");
-            assert_eq!(
-                s.window_changed(SHOWN),
-                None,
-                "{rule:?}: after the first load"
-            );
+            assert_eq!(s.window_changed(SHOWN), start(Changes::RESCAN), "{rule:?}");
         }
     }
 
