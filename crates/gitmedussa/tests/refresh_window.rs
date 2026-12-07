@@ -405,6 +405,24 @@ fn a_return_that_finds_other_refs_compares_the_history_and_reads_everything(
     assert_eq!(refs, main_at(1), "main moved to commit 1");
 }
 
+#[gpui::test]
+fn a_first_load_that_left_its_stashes_unresolved_is_compared_at_the_next_signal(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, true);
+    let mut events = chain(0, 100, main_at(0));
+    events.remove(0);
+    if let Some(LoadEvent::Finished {
+        stashes_unresolved, ..
+    }) = events.last_mut()
+    {
+        *stashes_unresolved = true;
+    }
+    rig.feed(events);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.history_loads(), 1, "the history is owed");
+}
+
 #[gpui::test(iterations = 20)]
 fn a_status_read_beside_the_refs_read_waits_for_it(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
