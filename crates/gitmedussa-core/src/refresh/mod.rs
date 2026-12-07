@@ -6,7 +6,7 @@
 //!   held while the window does not allow a refresh, one refresh when the window comes back.
 //! - [`refresh_allowed`]: the platform's window rule, with the platform as an input so both
 //!   rules are tested on every platform.
-//! - [`same_refs`] and [`rows_match_refs`]: what moved, so that only that is rebuilt.
+//! - [`same_refs`]: whether the refs listing moved, for a catch-up the watch heard nothing for.
 //!
 //! The window code feeds these with the watcher's signals and the window's facts, and does the
 //! reads they ask for through the existing typed reads.
@@ -16,7 +16,7 @@ mod plan;
 mod schedule;
 mod window;
 
-pub use fingerprint::{rows_match_refs, same_refs};
+pub use fingerprint::same_refs;
 pub use plan::{plan, History, Plan, Reads, WatchState};
 pub use schedule::{Outcome, RefreshSchedule, Start};
 pub use window::{refresh_allowed, RefreshRule, WindowFacts};

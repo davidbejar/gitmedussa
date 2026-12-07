@@ -46,8 +46,6 @@ pub struct LaneLayout {
     replay_pos: usize,
     /// Rows replayed by `fill_window` so far, emitted or not (for tests and measurements).
     replayed: u64,
-    /// The rows no row above names as a parent, in row order (see [`LaneLayout::tips`]).
-    tips: Vec<RowIndex>,
 }
 
 impl Default for LaneLayout {
@@ -75,7 +73,6 @@ impl LaneLayout {
             replay_row: 0,
             replay_pos: 0,
             replayed: 0,
-            tips: Vec::new(),
         }
     }
 
@@ -127,13 +124,6 @@ impl LaneLayout {
         self.replay.next_color = checkpoint.next_color;
         self.replay_row = index as RowIndex * self.interval;
         self.replay_pos = checkpoint.stream_pos;
-    }
-
-    /// The rows whose commit no row above names as a parent: the tips of the history loaded so
-    /// far, in row order. A refresh compares them with the refs (see
-    /// `refresh::rows_match_refs`). Hundreds of rows, not one entry per commit.
-    pub fn tips(&self) -> &[RowIndex] {
-        &self.tips
     }
 
     /// The widest row among the rows `0..=row`, in lanes (0 for an empty layout; a row past the
@@ -220,9 +210,6 @@ impl GraphLayout for LaneLayout {
     fn push_commit(&mut self, id: ObjectId, parents: &[ObjectId]) -> RowIndex {
         self.checkpoint();
         self.plan_row(id, parents);
-        if !self.ops.node_waited {
-            self.tips.push(self.rows);
-        }
         self.ops.encode(self.state.prev_node, &mut self.stream);
         let (_, width) = apply(&mut self.state, &self.ops, self.max_lane, None);
         self.max_width = self.max_width.max(width);
@@ -774,33 +761,6 @@ impl Hasher for IdHasher {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-
-    #[test]
-    fn the_tips_are_the_rows_no_row_above_names_as_a_parent() {
-        let mut layout = LaneLayout::new();
-        // 5 merges 4 and 3; 2 is a branch of its own; 4 and 3 both come from 1.
-        for (id, parents) in [
-            (5, vec![4, 3]),
-            (2, vec![1]),
-            (4, vec![1]),
-            (3, vec![1]),
-            (1, vec![]),
-            (9, vec![]),
-        ] {
-            let parents: Vec<ObjectId> = parents.into_iter().map(oid).collect();
-            layout.push_commit(oid(id), &parents);
-        }
-        assert_eq!(layout.tips(), &[0, 1, 5]);
-        assert_eq!(LaneLayout::new().tips(), &[] as &[RowIndex]);
-    }
-
-    #[test]
-    fn a_repeated_commit_is_a_tip_again() {
-        let mut layout = LaneLayout::new();
-        layout.push_commit(oid(1), &[]);
-        layout.push_commit(oid(1), &[]);
-        assert_eq!(layout.tips(), &[0, 1]);
-    }
     use crate::graph::{EdgeKind, GraphRow};
     use crate::layout::check_layout;
 
