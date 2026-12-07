@@ -6,131 +6,19 @@
 //! "contains", never "equals", except for the classes that must be absent.
 mod support;
 
-use std::path::{Path, PathBuf};
+#[path = "support/watching.rs"]
+mod watching;
+
+use std::path::Path;
 use std::process::Command;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use gitmedussa_core::{read_status, CannotWatch, Changes, Git, WatchRoots, WatchSignal, Watcher};
+use gitmedussa_core::{read_status, CannotWatch, Changes, Git, WatchRoots, Watcher};
 use support::*;
-
-const TIMEOUT: Duration = Duration::from_secs(30);
-/// How long without a signal counts as quiet. Longer than the quiet window plus the FSEvents
-/// latency.
-const SETTLE: Duration = Duration::from_millis(800);
-
-struct Watched {
-    watcher: Watcher,
-    rx: Receiver<WatchSignal>,
-}
-
-impl Watched {
-    fn start(roots: &WatchRoots) -> Watched {
-        let (tx, rx) = mpsc::channel();
-        let watcher = Watcher::start(roots, move |s| {
-            let _ = tx.send(s);
-        })
-        .expect("the watcher starts");
-        Watched { watcher, rx }
-    }
-
-    /// The next signal's classes.
-    fn next(&self) -> Changes {
-        match self.rx.recv_timeout(TIMEOUT) {
-            Ok(WatchSignal::Changed(c)) => c,
-            Ok(WatchSignal::Lost(why)) => panic!("the watch was lost: {why}"),
-            Err(e) => panic!("no signal: {e:?}"),
-        }
-    }
-
-    /// Waits until no signal came for [`SETTLE`]; returns what came meanwhile.
-    fn settle(&self) -> Changes {
-        let end = Instant::now() + TIMEOUT;
-        let mut seen = Changes::NONE;
-        loop {
-            match self.rx.recv_timeout(SETTLE) {
-                Ok(WatchSignal::Changed(c)) => seen |= c,
-                Ok(WatchSignal::Lost(why)) => panic!("the watch was lost: {why}"),
-                Err(RecvTimeoutError::Timeout) => return seen,
-                Err(RecvTimeoutError::Disconnected) => panic!("the watcher is gone"),
-            }
-            assert!(Instant::now() < end, "never quiet");
-        }
-    }
-
-    /// Collects signals until their classes together contain `want`, or a rescan (which stands
-    /// for every class); returns them all, with the number of signals.
-    fn until(&self, want: Changes) -> (Changes, usize) {
-        let end = Instant::now() + TIMEOUT;
-        let mut seen = Changes::NONE;
-        let mut count = 0;
-        while !seen.contains(want) && !seen.contains(Changes::RESCAN) {
-            let left = end.saturating_duration_since(Instant::now());
-            match self.rx.recv_timeout(left) {
-                Ok(WatchSignal::Changed(c)) => {
-                    seen |= c;
-                    count += 1;
-                }
-                Ok(WatchSignal::Lost(why)) => panic!("the watch was lost: {why}"),
-                Err(_) => panic!("timed out waiting for {want:?}; saw {seen:?}"),
-            }
-        }
-        (seen, count)
-    }
-
-    /// Like [`Watched::until`], then waits for quiet and adds what came after.
-    fn until_quiet(&self, want: Changes) -> (Changes, usize) {
-        let (seen, count) = self.until(want);
-        (seen | self.settle(), count)
-    }
-}
-
-/// A repository with one commit holding `a.txt`.
-fn repo(dir: &TempDir) -> PathBuf {
-    let root = dir.path().join("repo");
-    std::fs::create_dir_all(&root).unwrap();
-    git(&root, ["init", "-q"]);
-    std::fs::write(root.join("a.txt"), "a\n").unwrap();
-    git(&root, ["add", "a.txt"]);
-    git(&root, ["commit", "-q", "-m", "one"]);
-    root
-}
-
-fn roots_of(root: &Path) -> WatchRoots {
-    let out = git(
-        root,
-        [
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-dir",
-            "--git-common-dir",
-        ],
-    );
-    let mut lines = out.lines();
-    WatchRoots {
-        work_tree: Some(root.to_path_buf()),
-        git_dir: PathBuf::from(lines.next().unwrap()),
-        common_dir: PathBuf::from(lines.next().unwrap()),
-    }
-}
-
-/// Starts watching `root` and waits until the watch is live: a probe file is written and its
-/// change must arrive, then the watcher must go quiet. Set-up events can come in the same batch
-/// as the probe; a rescan among them stands for every class and hides the probe's work files.
-/// Then the probe is written again: the set-up events are out by then, so it arrives on its own.
-fn watch(root: &Path) -> Watched {
-    let w = Watched::start(&roots_of(root));
-    let end = Instant::now() + TIMEOUT;
-    let mut probe = 0;
-    loop {
-        probe += 1;
-        std::fs::write(root.join(".watch-probe"), format!("{probe}\n")).unwrap();
-        if (w.next() | w.settle()).contains(Changes::WORK_FILES) {
-            return w;
-        }
-        assert!(Instant::now() < end, "no probe arrived on its own");
-    }
-}
+use watching::*;
 
 #[test]
 fn editing_a_working_file_is_work_files() {
@@ -246,6 +134,9 @@ fn a_rebase_with_apply_is_refs_not_a_rescan() {
 /// Git stores a symbolic link as the link itself and never follows it, and neither watch
 /// follows one: a change behind a link to a folder elsewhere is not reported, and needs not be.
 /// The link itself, created, retargeted or removed, is a working file.
+///
+/// Unix only because the test makes the link with `std::os::unix`. Its Windows twin, with
+/// `symlink_dir` (which needs a privilege and skips without it), is in `watch_real_windows.rs`.
 #[cfg(unix)]
 #[test]
 fn a_symbolic_link_is_a_working_file_and_is_not_followed() {
@@ -398,6 +289,11 @@ fn pause_remembers_a_real_change_for_resume() {
     assert!(w.watcher.resume().contains(Changes::REFS));
 }
 
+/// Deleting the watched folder is a rescan, and a folder made again at its path is watched again.
+///
+/// macOS only: it is FSEvents that reports the folder's own path and watches the path again. The
+/// Windows watch ends with `Lost` instead, and its test is
+/// `deleting_the_watched_folder_loses_the_watch` in `watch_real_windows.rs`.
 #[cfg(target_os = "macos")]
 #[test]
 fn deleting_the_watched_folder_is_a_rescan() {
@@ -414,7 +310,9 @@ fn deleting_the_watched_folder_is_a_rescan() {
 }
 
 /// The stream has no WatchRoot flag (it would hold a descriptor per ancestor folder), so moving
-/// the watched folder itself is seen as an event on its own path.
+/// the watched folder itself is seen as an event on its own path. On Windows the rename is not
+/// reported at all (`renaming_the_watched_folder_is_silent_but_not_valid` in
+/// `watch_real_windows.rs`).
 #[cfg(target_os = "macos")]
 #[test]
 fn renaming_the_watched_folder_is_a_rescan() {
@@ -451,6 +349,10 @@ fn folders_that_cannot_be_watched_say_so() {
     );
 }
 
+/// Unix only: it takes a folder whose permissions forbid listing it. Windows has no simple
+/// equivalent (a folder that an access control list hides from the account would need another
+/// account to set up and to run as), so there is no twin; `folders_that_cannot_be_watched_say_so`
+/// covers the missing and not-a-folder refusals on every platform.
 #[cfg(unix)]
 #[test]
 fn an_unreadable_folder_cannot_be_watched() {
@@ -470,4 +372,349 @@ fn an_unreadable_folder_cannot_be_watched() {
     if !readable {
         assert_eq!(result.unwrap_err(), CannotWatch::Unreadable(locked));
     }
+}
+
+/// `Watcher::pause` waits for a sink call that is running on another thread, so that no signal
+/// is sent once it has returned. A reviewer showed that without this test nothing failed when
+/// `pause` stopped taking the sink lock.
+///
+/// The sink is held in a gate while another thread calls `pause`. Once the sink returns it sets
+/// a flag, and the pause must not have returned before that. The short wait before the sink is
+/// released only gives a `pause` that does not wait time to return early; a correct `pause`
+/// cannot fail because of it.
+///
+/// Mutation that makes it fail: in `Hub::pause` (`hub.rs`) do not take the sink lock
+/// (`let _sink = None::<std::sync::MutexGuard<'_, Option<Sink>>>;`).
+#[test]
+fn pause_waits_for_a_sink_call_running_on_another_thread() {
+    let dir = TempDir::new("watch-pause-waits");
+    let root = repo(&dir);
+    let w = watch_gated(&root);
+    w.gate().arm();
+    std::fs::write(root.join("a.txt"), "edited\n").unwrap();
+    w.gate().wait_entered();
+    // The signal that held the sink is in the channel already.
+    w.next();
+    let finished = w.gate().finished_flag();
+    let watcher = &w.watcher;
+
+    let sink_was_done = std::thread::scope(|scope| {
+        let pauser = scope.spawn(|| {
+            watcher.pause();
+            finished.load(Ordering::SeqCst)
+        });
+        let end = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < end && !pauser.is_finished() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let early = pauser.is_finished();
+        w.gate().release();
+        let done = pauser.join().unwrap();
+        assert!(!early, "pause returned while the sink was still running");
+        done
+    });
+    assert!(sink_was_done, "pause returned before the sink did");
+
+    // Signals sent before the pause returned may be in the channel; a change now is remembered,
+    // not sent.
+    while w.rx.try_recv().is_ok() {}
+    let heard = w.watcher.events_heard();
+    std::fs::write(root.join("c.txt"), "c\n").unwrap();
+    let end = Instant::now() + TIMEOUT;
+    while w.watcher.events_heard() == heard {
+        assert!(Instant::now() < end, "the change was never heard");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(w.settle().is_empty(), "nothing is sent while paused");
+    assert!(w.watcher.resume().contains(Changes::WORK_FILES));
+}
+
+/// The sink is called on a thread of the watcher, never on the caller's. On Windows it is the
+/// watcher's own thread, named `gitmedussa-watch`, whose stack is 256 KiB: a sink that sends on
+/// a channel and formats a string, as here, is far inside it. This test does not try to
+/// overflow the stack.
+///
+/// Mutation: none that is small; it pins the documented contract.
+#[test]
+fn the_sink_runs_on_a_thread_that_is_not_the_callers() {
+    let dir = TempDir::new("watch-sink-thread");
+    let root = repo(&dir);
+    let caller = std::thread::current().id();
+    let (tx, rx) = mpsc::channel();
+    let watcher = Watcher::start(&roots_of(&root), move |s| {
+        // A realistic amount of work: format, a small buffer, a send.
+        let text = format!("{s:?}");
+        let buffer = [text.len() as u8; 4096];
+        let here = std::thread::current();
+        let _ = tx.send((here.id(), here.name().map(String::from), text, buffer[0]));
+    })
+    .expect("the watcher starts");
+    let end = Instant::now() + TIMEOUT;
+    let mut n = 0;
+    let (id, name, text, _) = loop {
+        n += 1;
+        std::fs::write(root.join("probe.txt"), format!("{n}\n")).unwrap();
+        if let Ok(heard) = rx.recv_timeout(Duration::from_secs(2)) {
+            break heard;
+        }
+        assert!(Instant::now() < end, "the sink was never called");
+    };
+    assert_ne!(id, caller, "the sink ran on the caller's thread");
+    assert!(text.contains("Changed"), "{text}");
+    #[cfg(windows)]
+    assert_eq!(name.as_deref(), Some("gitmedussa-watch"));
+    let _ = name;
+    drop(watcher);
+}
+
+/// Dropping the watcher from inside its own sink, with real files, returns and ends the sink
+/// calls: the unit tests do it with injected events only. On Windows the drop must not join the
+/// watcher's own thread.
+///
+/// Mutation that makes it fail: Windows, `Backend::drop` (`windows.rs`), `let inside = false;`
+/// (the thread joins itself and the drop never returns); macOS, `Backend`'s `Drop` in
+/// `macos.rs`, call the wait even when `in_callback_of` is true.
+#[test]
+fn the_watcher_can_be_dropped_from_inside_its_sink_on_real_files() {
+    let dir = TempDir::new("watch-drop-inside");
+    let root = repo(&dir);
+    let slot: Arc<Mutex<Option<Watcher>>> = Arc::new(Mutex::new(None));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (done_tx, done_rx) = mpsc::channel();
+    let watcher = {
+        let slot = Arc::clone(&slot);
+        let calls = Arc::clone(&calls);
+        let done_tx = Mutex::new(done_tx);
+        Watcher::start(&roots_of(&root), move |_| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            let taken = slot.lock().unwrap().take();
+            let had = taken.is_some();
+            drop(taken); // the drop, on the sink's own thread
+            if had {
+                let _ = done_tx.lock().unwrap().send(());
+            }
+        })
+        .expect("the watcher starts")
+    };
+    *slot.lock().unwrap() = Some(watcher);
+
+    let end = Instant::now() + TIMEOUT;
+    let mut n = 0;
+    loop {
+        n += 1;
+        std::fs::write(root.join("probe.txt"), format!("{n}\n")).unwrap();
+        if done_rx.recv_timeout(Duration::from_secs(2)).is_ok() {
+            break;
+        }
+        assert!(
+            Instant::now() < end,
+            "the watcher was never dropped from its sink"
+        );
+    }
+    assert!(slot.lock().unwrap().is_none());
+    let at_drop = calls.load(Ordering::SeqCst);
+    // Changes after the drop reach nobody.
+    for i in 0..2 {
+        std::fs::write(root.join(format!("after{i}.txt")), "x\n").unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    std::thread::sleep(SETTLE);
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        at_drop,
+        "a sink call followed"
+    );
+}
+
+/// While the sink is busy nothing reads the folder's events: on Windows the 64 KiB buffer of the
+/// folder overflows, on macOS the queue holds them. Either way the burst ends in a signal that
+/// covers it (a rescan, or the class itself), never in silence. `burst` makes the changes while
+/// the sink is held.
+///
+/// Mutation that makes it fail (Windows): in `read_one` (`windows.rs`), `Completion::Overflow =>
+/// (Changes::NONE, 1)`; the lost events then give no rescan.
+fn burst_while_the_sink_is_busy(root: &Path, want: Changes, burst: impl FnOnce()) {
+    let w = watch_gated(root);
+    w.gate().arm();
+    std::fs::write(root.join("first.txt"), "1\n").unwrap();
+    w.gate().wait_entered();
+    // The signal that held the sink is in the channel already.
+    w.next();
+    burst();
+    w.gate().release();
+    let (seen, _) = w.until_quiet(want);
+    eprintln!("a burst while the sink was busy gave {seen:?}");
+    #[cfg(windows)]
+    assert!(
+        seen.contains(Changes::RESCAN),
+        "the buffer should have overflowed into a rescan: {seen:?}"
+    );
+}
+
+#[test]
+fn a_burst_of_files_while_the_sink_is_busy_is_never_lost() {
+    let dir = TempDir::new("watch-busy-sink");
+    let root = repo(&dir);
+    burst_while_the_sink_is_busy(&root, Changes::WORK_FILES, || {
+        let out = root.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        for i in 0..3_000 {
+            std::fs::write(out.join(format!("file-number-{i}.txt")), "x").unwrap();
+        }
+    });
+}
+
+/// The same with refs: a fetch that writes thousands of them.
+#[test]
+fn a_burst_of_refs_while_the_sink_is_busy_is_never_lost() {
+    let dir = TempDir::new("watch-busy-sink-refs");
+    let root = repo(&dir);
+    burst_while_the_sink_is_busy(&root, Changes::REFS, || {
+        let heads = root.join(".git").join("refs").join("heads").join("burst");
+        std::fs::create_dir_all(&heads).unwrap();
+        for i in 0..3_000 {
+            std::fs::write(heads.join(format!("branch-number-{i}")), "0\n").unwrap();
+        }
+    });
+}
+
+/// A big commit writes thousands of loose objects, then moves the branch and the index. On
+/// Windows the object store is watched too, so its records can overflow the buffer: the answer
+/// is then a rescan. It must never be nothing, and where the refs are read from their own
+/// records they must be there.
+///
+/// Mutation that makes it fail (macOS, which sees the refs): in `classify.rs`, `git_path`, a
+/// path under `refs/` gives `Changes::NONE`.
+#[test]
+fn a_commit_of_thousands_of_objects_still_reports_the_moved_ref() {
+    let dir = TempDir::new("watch-many-objects");
+    let root = repo(&dir);
+    let bulk = root.join("bulk");
+    std::fs::create_dir_all(&bulk).unwrap();
+    for i in 0..1_000 {
+        std::fs::write(bulk.join(format!("file-{i}.txt")), format!("content {i}\n")).unwrap();
+    }
+    let w = watch(&root);
+    git(&root, ["add", "-A"]);
+    git(&root, ["commit", "-q", "-m", "bulk"]);
+    let (seen, _) = w.until_quiet(Changes::REFS | Changes::INDEX);
+    eprintln!("a commit of 1000 new objects gave {seen:?}");
+    assert!(
+        seen.contains(Changes::RESCAN) || seen.contains(Changes::REFS | Changes::INDEX),
+        "{seen:?}"
+    );
+}
+
+/// Work in a repository whose git dir is outside its work tree, so that two folders are
+/// watched. `stream_in_work_tree` says which folder gets the constant stream of writes. The
+/// busy folder sorts first, which is the one the Windows wait always reports first: if the
+/// watcher did not take turns, the other folder would starve. The other folder gets one change
+/// (a new ref, or a new working file) that must arrive as its own class within the time-out,
+/// while the stream is still running. A rescan, which an overflow of the busy folder can
+/// cause, does not count: the class bit itself must arrive.
+fn fairness(stream_in_work_tree: bool) {
+    let dir = TempDir::new("watch-fairness");
+    let (work, gitdir) = if stream_in_work_tree {
+        (dir.path().join("a-work"), dir.path().join("b-git"))
+    } else {
+        (dir.path().join("b-work"), dir.path().join("a-git"))
+    };
+    std::fs::create_dir_all(&work).unwrap();
+    git(
+        dir.path(),
+        [
+            "init".as_ref(),
+            "-q".as_ref(),
+            "--separate-git-dir".as_ref(),
+            gitdir.as_os_str(),
+            work.as_os_str(),
+        ],
+    );
+    let roots = roots_of(&work);
+    assert_ne!(roots.git_dir, work, "two folders are watched");
+    let w = watch_roots(&roots, &work, || {});
+
+    let (busy_dir, busy_name) = if stream_in_work_tree {
+        (work.join("stream"), "s")
+    } else {
+        (gitdir.join("refs").join("heads").join("stream"), "r")
+    };
+    std::fs::create_dir_all(&busy_dir).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let written = Arc::new(AtomicUsize::new(0));
+    // Two writers keep the busy folder busier than one does. A watcher that did not take turns
+    // is still not starved on the runners, however: a watcher is faster than its writers.
+    let writers: Vec<_> = (0..2)
+        .map(|t| {
+            let (stop, written) = (Arc::clone(&stop), Arc::clone(&written));
+            let busy_dir = busy_dir.clone();
+            std::thread::spawn(move || {
+                let mut i = 0usize;
+                while !stop.load(Ordering::SeqCst) {
+                    let name = format!("{busy_name}{t}-{}", i % 400);
+                    let _ = std::fs::write(busy_dir.join(name), format!("{i}\n"));
+                    i += 1;
+                    written.fetch_add(1, Ordering::SeqCst);
+                    std::thread::yield_now();
+                }
+            })
+        })
+        .collect();
+    let end = Instant::now() + TIMEOUT;
+    while written.load(Ordering::SeqCst) < 200 {
+        assert!(Instant::now() < end, "the stream never started");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    let (target, want) = if stream_in_work_tree {
+        (gitdir.join("refs").join("heads"), Changes::REFS)
+    } else {
+        (work.clone(), Changes::WORK_FILES)
+    };
+    let mut n = 0;
+    let started = written.load(Ordering::SeqCst);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut last = Instant::now() - Duration::from_secs(1);
+        w.until_class(want, || {
+            // The change is made again from time to time: a rescan caused by the busy folder
+            // can swallow one.
+            if last.elapsed() >= Duration::from_millis(500) {
+                n += 1;
+                std::fs::write(target.join(format!("target-{n}")), format!("{n}\n")).unwrap();
+                last = Instant::now();
+            }
+        })
+    }));
+    let still_streaming = written.load(Ordering::SeqCst) > started;
+    stop.store(true, Ordering::SeqCst);
+    for writer in writers {
+        writer.join().unwrap();
+    }
+    let seen = match result {
+        Ok(seen) => seen,
+        Err(e) => std::panic::resume_unwind(e),
+    };
+    assert!(still_streaming, "the stream had stopped");
+    eprintln!("fairness (stream in work tree: {stream_in_work_tree}): saw {seen:?}");
+}
+
+/// A constant stream of writes in the work tree does not keep a new ref in the git dir from
+/// being reported.
+///
+/// NOT shown to fail: with `for i in [woke] {` in place of the `in_turn` call in `watch`
+/// (`windows.rs`), which reads only the folder the wait reported, this test and its twin still
+/// passed on both Windows runners with three writer threads. The watcher walks a read in
+/// microseconds, so the busy folder's event is not set at every wait and the other folder gets
+/// its turn anyway. The turn order itself is tested in `turns.rs`; this test guards that two
+/// folders both deliver while one is busy.
+#[test]
+fn a_stream_in_the_work_tree_does_not_starve_the_git_dir() {
+    fairness(true);
+}
+
+/// The same the other way round: a stream of ref writes does not starve the working files.
+/// Not shown to fail either (see above).
+#[test]
+fn a_stream_in_the_git_dir_does_not_starve_the_work_tree() {
+    fairness(false);
 }
