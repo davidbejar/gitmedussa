@@ -175,7 +175,7 @@ impl Volume {
         std::fs::write(
             &script,
             format!(
-                "create vdisk file=\"{}\" maximum=1024 type=expandable\nselect vdisk file=\"{}\"\n\
+                "create vdisk file=\"{}\" maximum=2048 type=expandable\nselect vdisk file=\"{}\"\n\
                  attach vdisk\ncreate partition primary\nformat fs={file_system} quick\n\
                  assign letter={letter}\n",
                 disk.display(),
@@ -183,7 +183,8 @@ impl Volume {
             ),
         )
         .unwrap();
-        let (_, text) = run("diskpart", &["/s".as_ref(), script.as_os_str()]);
+        let log = folder.path().join("make.log");
+        let text = diskpart(&script, &log);
         eprintln!("FACT diskpart: {text}");
         // The volume can show up a moment after diskpart returns.
         let end = Instant::now() + Duration::from_secs(20);
@@ -218,8 +219,23 @@ impl Drop for Volume {
                 self.disk.display()
             ),
         );
-        let _ = run("diskpart", &["/s".as_ref(), script.as_os_str()]);
+        let _ = diskpart(&script, &self.disk.with_file_name("remove.log"));
     }
+}
+
+/// Runs a `diskpart` script. Its output only reaches a file, so it is redirected to `log`.
+fn diskpart(script: &Path, log: &Path) -> String {
+    use std::os::windows::process::CommandExt;
+    let status = Command::new("cmd")
+        .arg("/c")
+        .raw_arg(format!(
+            "diskpart /s \"{}\" > \"{}\" 2>&1",
+            script.display(),
+            log.display()
+        ))
+        .status();
+    let text = std::fs::read_to_string(log).unwrap_or_default();
+    format!("{status:?}\n{text}")
 }
 
 /// A drive letter made with `subst` or `net use`, removed when dropped.

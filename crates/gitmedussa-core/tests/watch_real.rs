@@ -134,6 +134,9 @@ fn a_rebase_with_apply_is_refs_not_a_rescan() {
 /// Git stores a symbolic link as the link itself and never follows it, and neither watch
 /// follows one: a change behind a link to a folder elsewhere is not reported, and needs not be.
 /// The link itself, created, retargeted or removed, is a working file.
+///
+/// Unix only because the test makes the link with `std::os::unix`. Its Windows twin, with
+/// `symlink_dir` (which needs a privilege and skips without it), is in `watch_real_windows.rs`.
 #[cfg(unix)]
 #[test]
 fn a_symbolic_link_is_a_working_file_and_is_not_followed() {
@@ -286,6 +289,10 @@ fn pause_remembers_a_real_change_for_resume() {
     assert!(w.watcher.resume().contains(Changes::REFS));
 }
 
+///
+/// macOS only: it is FSEvents that reports the folder's own path and watches the path again. The
+/// Windows watch ends with `Lost` instead, and its test is
+/// `deleting_the_watched_folder_loses_the_watch` in `watch_real_windows.rs`.
 #[cfg(target_os = "macos")]
 #[test]
 fn deleting_the_watched_folder_is_a_rescan() {
@@ -302,7 +309,9 @@ fn deleting_the_watched_folder_is_a_rescan() {
 }
 
 /// The stream has no WatchRoot flag (it would hold a descriptor per ancestor folder), so moving
-/// the watched folder itself is seen as an event on its own path.
+/// the watched folder itself is seen as an event on its own path. On Windows the rename is not
+/// reported at all (`renaming_the_watched_folder_is_silent_but_not_valid` in
+/// `watch_real_windows.rs`).
 #[cfg(target_os = "macos")]
 #[test]
 fn renaming_the_watched_folder_is_a_rescan() {
@@ -339,6 +348,10 @@ fn folders_that_cannot_be_watched_say_so() {
     );
 }
 
+/// Unix only: it takes a folder whose permissions forbid listing it. Windows has no simple
+/// equivalent (a folder that an access control list hides from the account would need another
+/// account to set up and to run as), so there is no twin; `folders_that_cannot_be_watched_say_so`
+/// covers the missing and not-a-folder refusals on every platform.
 #[cfg(unix)]
 #[test]
 fn an_unreadable_folder_cannot_be_watched() {
@@ -607,19 +620,24 @@ fn fairness(stream_in_work_tree: bool) {
     std::fs::create_dir_all(&busy_dir).unwrap();
     let stop = Arc::new(AtomicBool::new(false));
     let written = Arc::new(AtomicUsize::new(0));
-    let writer = {
-        let (stop, written) = (Arc::clone(&stop), Arc::clone(&written));
-        std::thread::spawn(move || {
-            let mut i = 0usize;
-            while !stop.load(Ordering::SeqCst) {
-                let name = format!("{busy_name}{}", i % 400);
-                let _ = std::fs::write(busy_dir.join(name), format!("{i}\n"));
-                i += 1;
-                written.store(i, Ordering::SeqCst);
-                std::thread::yield_now();
-            }
+    // Three writers: with one, the busy folder's buffer is empty at times when the watcher comes
+    // back to the wait, and a watcher that does not take turns would still see the other folder.
+    let writers: Vec<_> = (0..3)
+        .map(|t| {
+            let (stop, written) = (Arc::clone(&stop), Arc::clone(&written));
+            let busy_dir = busy_dir.clone();
+            std::thread::spawn(move || {
+                let mut i = 0usize;
+                while !stop.load(Ordering::SeqCst) {
+                    let name = format!("{busy_name}{t}-{}", i % 400);
+                    let _ = std::fs::write(busy_dir.join(name), format!("{i}\n"));
+                    i += 1;
+                    written.fetch_add(1, Ordering::SeqCst);
+                    std::thread::yield_now();
+                }
+            })
         })
-    };
+        .collect();
     let end = Instant::now() + TIMEOUT;
     while written.load(Ordering::SeqCst) < 200 {
         assert!(Instant::now() < end, "the stream never started");
@@ -647,7 +665,9 @@ fn fairness(stream_in_work_tree: bool) {
     }));
     let still_streaming = written.load(Ordering::SeqCst) > started;
     stop.store(true, Ordering::SeqCst);
-    writer.join().unwrap();
+    for writer in writers {
+        writer.join().unwrap();
+    }
     let seen = match result {
         Ok(seen) => seen,
         Err(e) => std::panic::resume_unwind(e),

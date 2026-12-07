@@ -68,9 +68,12 @@ fn one_cycle(roots: &WatchRoots, root: &std::path::Path, n: usize) {
     *slot.lock().unwrap() = Some(watcher);
     let end = Instant::now() + Duration::from_secs(60);
     let mut writes = 0;
-    while done_rx.recv_timeout(Duration::from_millis(1500)).is_err() {
+    loop {
         writes += 1;
         std::fs::write(root.join("f.txt"), format!("{n} {writes}\n")).unwrap();
+        if done_rx.recv_timeout(Duration::from_millis(1000)).is_ok() {
+            return;
+        }
         assert!(
             Instant::now() < end,
             "cycle {n}: never dropped from the sink"
