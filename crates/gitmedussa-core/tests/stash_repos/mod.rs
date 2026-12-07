@@ -20,7 +20,7 @@ use crate::support::*;
 pub const LONG_WAIT: Duration = Duration::from_secs(120);
 
 /// How long a load of one of these small repositories may take before the test fails.
-pub const BOUND: u64 = 45;
+pub const BOUND: u64 = 30;
 
 pub fn rev(root: &Path, spec: &str) -> ObjectId {
     ObjectId::from_hex(&git(root, ["rev-parse", spec])).unwrap()

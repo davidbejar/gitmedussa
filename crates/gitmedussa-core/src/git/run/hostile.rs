@@ -302,7 +302,7 @@ fn check<T>(armed: &Armed, label: &str, what: impl FnOnce() -> crate::Result<T>)
 #[test]
 fn no_typed_run_starts_a_program_or_writes_whatever_the_data() {
     crate::test_support::within(
-        180,
+        60,
         "the runs of every kind on hostile data (a run is waiting for its input)",
         every_typed_run_on_hostile_data,
     );

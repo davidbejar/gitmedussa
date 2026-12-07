@@ -135,7 +135,8 @@ fn open_then_send(
     // The window opens with the first event of a load only; the graph view exists after it.
     let seen = Seen::default();
     let mut events = events.into_iter();
-    tx.unbounded_send(events.next().expect("an Opened event")).unwrap();
+    tx.unbounded_send(events.next().expect("an Opened event"))
+        .unwrap();
     cx.run_until_parked();
     let graph = main.read_with(cx, |m, _| m.graph().expect("the graph exists once opened"));
     let log = Rc::clone(&seen);
@@ -143,7 +144,8 @@ fn open_then_send(
         let sink = Rc::clone(&log);
         cx.observe(&graph, move |graph, cx| {
             let view = graph.read(cx);
-            sink.borrow_mut().push((view.row_count(), view.stashes().len()));
+            sink.borrow_mut()
+                .push((view.row_count(), view.stashes().len()));
         })
         .detach();
     });
@@ -180,7 +182,8 @@ fn a_stash_row_is_drawn_as_a_stash_in_the_frame_of_its_batch(cx: &mut TestAppCon
     let seen = seen.borrow();
     assert!(!seen.is_empty(), "the view told the window nothing");
     assert!(
-        seen.iter().all(|&(rows, stashes)| rows == 0 || stashes == 1),
+        seen.iter()
+            .all(|&(rows, stashes)| rows == 0 || stashes == 1),
         "a frame showed the rows without the stash: {seen:?}"
     );
 }
@@ -191,7 +194,8 @@ fn a_stash_row_is_drawn_as_a_stash_when_the_stashes_came_first(cx: &mut TestAppC
     assert!(cx.debug_bounds("graph-row-5-stash").is_some());
     let seen = seen.borrow();
     assert!(
-        seen.iter().all(|&(rows, stashes)| rows == 0 || stashes == 1),
+        seen.iter()
+            .all(|&(rows, stashes)| rows == 0 || stashes == 1),
         "a frame showed the rows without the stash: {seen:?}"
     );
 }

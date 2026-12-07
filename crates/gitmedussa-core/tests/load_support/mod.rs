@@ -8,7 +8,7 @@ use std::time::Duration;
 use gitmedussa_core::*;
 
 /// How long a test waits for the next event before it fails.
-pub const WAIT: Duration = Duration::from_secs(60);
+pub const WAIT: Duration = Duration::from_secs(30);
 
 /// What one event was, with a batch reduced to its size.
 #[derive(Clone, Debug, PartialEq)]
