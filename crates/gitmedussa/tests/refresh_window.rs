@@ -588,9 +588,45 @@ fn a_return_that_finds_another_status_restarts_a_deaf_watch(cx: &mut TestAppCont
     assert_eq!(rig.starts(), 2, "nothing more changed");
 }
 
+#[gpui::test]
+fn a_status_change_heard_before_a_return_but_not_yet_signalled_is_no_deaf_watch(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    // The watcher heard a file after the last refresh; its signal is still being gathered.
+    rig.watches.heard.fetch_add(1, Ordering::SeqCst);
+    *rig.status.status.lock().unwrap() = Some(untracked_status());
+    rig.reactivate();
+    assert_eq!(
+        rig.starts(),
+        1,
+        "the watch heard it: it is not started again"
+    );
+}
+
+#[gpui::test]
+fn the_rest_after_a_refresh_is_the_count_at_its_end(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    // A refresh whose watch heard its change.
+    rig.watches.heard.fetch_add(3, Ordering::SeqCst);
+    rig.signal(Changes::REFS);
+    rig.feed(chain(0, 100, main_at(0)));
+    // Then the refs move and the watch hears nothing more: it is deaf.
+    *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    rig.reactivate();
+    assert_eq!(
+        rig.starts(),
+        2,
+        "nothing heard since the end of the last refresh"
+    );
+}
+
 /// A real status with one untracked file, read once from a temporary repository.
 fn untracked_status() -> WorkTreeStatus {
-    let dir = std::env::temp_dir().join(format!("gitmedussa-status-{}", std::process::id()));
+    // Each call its own folder: tests run at once.
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    let call = CALLS.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("gitmedussa-status-{}-{call}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let ok = std::process::Command::new("git")

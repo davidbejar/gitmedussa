@@ -209,6 +209,44 @@ fn new_commits_on_top_keep_the_selected_commit_and_its_place_on_screen(cx: &mut 
 }
 
 #[gpui::test]
+fn the_selected_row_keeps_its_place_on_screen_when_rows_come_between_it_and_the_top(
+    cx: &mut TestAppContext,
+) {
+    let mut t = show(cx, 3, 300);
+    t.scroll_to(150);
+    // Commit 158, five rows below the top row (commit 153).
+    t.select(155);
+    let id = t.selected_id();
+    let on_screen = 5. * ROW_H;
+    // The new graph puts ten other commits between commit 153 and commit 158.
+    let mut b = CommitBatchBuilder::new();
+    let (_tx, s) = session(vec![
+        LoadEvent::Opened(info(false, CommitGraph::Single)),
+        LoadEvent::Commits(chain_batch(&mut b, 0, 156, 300)),
+        LoadEvent::Commits(chain_batch(&mut b, 1000, 10, 1010)),
+        LoadEvent::Commits(chain_batch(&mut b, 156, 144, 300)),
+        LoadEvent::RefsKnown(main_at(0)),
+        LoadEvent::Finished {
+            total: 310,
+            stashes_unresolved: false,
+        },
+    ]);
+    t.rebuild(s);
+    t.cx.run_until_parked();
+    assert_eq!(t.selected_id(), id);
+    let row = t.graph.read_with(t.cx, |g, _| match g.selection() {
+        Some(Selection::Commit(row)) => row,
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(row, 168);
+    assert_eq!(
+        row as f32 * ROW_H - t.top(),
+        on_screen,
+        "the selected row stays where it was on screen"
+    );
+}
+
+#[gpui::test]
 fn without_a_selection_the_top_visible_commit_stays_where_it_was(cx: &mut TestAppContext) {
     let mut t = show(cx, 3, 300);
     t.scroll_to(50);

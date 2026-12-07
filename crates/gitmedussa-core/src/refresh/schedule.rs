@@ -397,6 +397,30 @@ mod tests {
     }
 
     #[test]
+    fn a_catch_up_that_ended_is_not_run_again() {
+        let mut s = ready(RefreshRule::WhileVisible);
+        assert_eq!(s.window_changed(HIDDEN), None);
+        assert_eq!(s.window_changed(SHOWN), catch_up(Changes::NONE));
+        assert_eq!(s.refresh_finished(Outcome::Done), None);
+    }
+
+    #[test]
+    fn after_git_was_stopped_a_signal_runs_and_the_window_catches_up_again_after_it() {
+        let mut s = ready(RefreshRule::WhileVisible);
+        assert!(s.window_changed(HIDDEN).is_none());
+        assert!(s.window_changed(SHOWN).is_some());
+        assert_eq!(s.refresh_finished(Outcome::GitStopped), None);
+        assert_eq!(s.signal(Changes::INDEX), start(Changes::INDEX));
+        assert_eq!(s.refresh_finished(Outcome::Done), None);
+        assert_eq!(s.window_changed(HIDDEN), None);
+        assert_eq!(
+            s.window_changed(SHOWN),
+            catch_up(Changes::NONE),
+            "the change on disk ended the stop"
+        );
+    }
+
+    #[test]
     fn after_git_was_stopped_a_manual_refresh_starts_one() {
         let mut s = ready(RefreshRule::WhileVisible);
         assert!(s.signal(Changes::INDEX).is_some());
