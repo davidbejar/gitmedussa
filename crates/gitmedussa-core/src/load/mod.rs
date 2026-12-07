@@ -117,7 +117,7 @@ use fields::FieldReader;
 pub(crate) use record::RawCommit;
 use record::{RecordError, RecordReader};
 use refs::{parse_for_each_ref, parse_head};
-use stashes::{prefix, reflog_entries, Entry, Facts, Prefixes, StashFilter};
+use stashes::{reflog_entries, Entry, Facts, Ids, StashFilter};
 
 use crate::commit::RowIndex;
 use crate::error::Error;
@@ -395,7 +395,7 @@ fn read_history(
     // With stash starts a run may die after rows were sent: the ones sent are known, so that the
     // run that goes on without the starts sends the rest and no row twice.
     if !stashes.filter.is_empty() {
-        progress.seen = Some(Prefixes::default());
+        progress.seen = Some(Ids::default());
     }
     let mut next = Some(first);
     let mut with_head = true;
@@ -416,11 +416,18 @@ fn read_history(
             LogEnd::Stopped => return Ok(None),
             // Git refuses `HEAD` when it is unborn; try again without it. Any other failure
             // is reported as it is.
+            // The run that goes on after a walk from the stashes died has no starts to make Git
+            // skip an unborn `HEAD`, so it has the same retry (its output is none: Git refuses
+            // `HEAD` before it prints a row, and the rows already sent are skipped anyway).
             LogEnd::Failed(Error::GitFailed { ref stderr, .. })
-                if with_head && progress.total == 0 && stderr.contains("HEAD") =>
+                if with_head
+                    && (progress.total == 0 || progress.skipping)
+                    && stderr.contains("HEAD") =>
             {
                 with_head = false;
-                stashes.restart(true);
+                if !progress.skipping {
+                    stashes.restart(true);
+                }
             }
             // A stash commit Git cannot walk (its base is gone) costs the stashes' rows, not
             // the history: the log is started again without them.
@@ -448,9 +455,9 @@ struct Progress {
     total: u64,
     first_sent: bool,
     last_sent: Instant,
-    /// The commits that were given to the builder, when a run may be followed by another that
+    /// The ids of the commits that were given to the builder, when a run may be followed by another that
     /// goes on where it died.
-    seen: Option<Prefixes>,
+    seen: Option<Ids>,
     /// The run is the second one: commits already seen are not given again.
     skipping: bool,
 }
@@ -470,7 +477,7 @@ impl Progress {
     /// Adds one commit of the log, unless a run before this one gave it already.
     fn push(&mut self, commit: &record::RawCommit<'_>) {
         if let Some(seen) = &mut self.seen {
-            let first = seen.insert(prefix(&commit.id));
+            let first = seen.insert(commit.id);
             if self.skipping && !first {
                 return;
             }

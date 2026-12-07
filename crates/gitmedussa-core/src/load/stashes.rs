@@ -252,7 +252,12 @@ pub(super) const HOLD_LIMIT: usize = 1024;
 /// are the hash). Two ids with the same eight bytes are the same member: the set then says a
 /// commit has a child when it does not, which only ever keeps a commit that could have been
 /// dropped.
-pub(super) type Prefixes = HashSet<u64, BuildHasherDefault<Identity>>;
+type Prefixes = HashSet<u64, BuildHasherDefault<Identity>>;
+
+/// A set of whole ids, hashed by their first bytes: what a load that has starts keeps of the rows it
+/// sent, so that a run that goes on where another died sends none twice. Whole ids, not
+/// prefixes: a collision there would hide a row.
+pub(super) type Ids = HashSet<ObjectId, BuildHasherDefault<Identity>>;
 
 #[derive(Default)]
 pub(super) struct Identity(u64);
@@ -322,7 +327,7 @@ struct Candidate {
     passed: [bool; 2],
 }
 
-pub(super) fn prefix(id: &ObjectId) -> u64 {
+fn prefix(id: &ObjectId) -> u64 {
     let bytes = id.as_bytes();
     u64::from_le_bytes([
         bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
