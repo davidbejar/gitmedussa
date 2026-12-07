@@ -18,7 +18,9 @@ pub struct Stash {
     /// The message as `git stash list` shows it, for example `WIP on main: 1a2b3c4 subject` or
     /// `On main: my message`. Bytes, not necessarily UTF-8.
     pub message: Box<[u8]>,
-    /// When it was made: the stash commit's committer time, seconds since 1970.
+    /// When it was made, seconds since 1970: the stash commit's author time when the load
+    /// announces it (what its row shows), its committer time from [`list_stashes`]. They are the
+    /// same second for a stash that `git stash` made.
     pub time: i64,
     /// The branch the message names; `None` for a stash made on a detached `HEAD` (`(no
     /// branch)`) or a message of another shape.

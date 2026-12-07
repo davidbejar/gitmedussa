@@ -355,7 +355,10 @@ impl StashFilter {
 
     /// The entries that proved to be stashes, newest first.
     pub(super) fn stashes(&self) -> Vec<Stash> {
-        self.stashes.clone()
+        // Sorted when announced, not as each one is accepted: that would be a sort per stash.
+        let mut stashes = self.stashes.clone();
+        stashes.sort_by_key(|stash| stash.index);
+        stashes
     }
 
     /// How many ids the checks keep for rows' parents now (zero once everything is decided).
@@ -520,7 +523,6 @@ impl StashFilter {
                 untracked_commit: parents.get(2).copied(),
             });
         }
-        self.stashes.sort_by_key(|stash| stash.index);
     }
 
     /// Lets out the held records from the front, up to a stash that is still waiting for its
