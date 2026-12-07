@@ -14,9 +14,12 @@ fn silent(commands: &[&str]) -> SilenceEvent {
     }
 }
 
+/// The answers the window sent, each with the commands it named.
+type Answers = Rc<RefCell<Vec<(SilenceAnswer, Vec<String>)>>>;
+
 struct Window {
     handle: WindowHandle<MainView>,
-    answers: Rc<RefCell<Vec<(SilenceAnswer, Vec<String>)>>>,
+    answers: Answers,
 }
 
 fn open(cx: &mut TestAppContext) -> (Window, &mut VisualTestContext) {

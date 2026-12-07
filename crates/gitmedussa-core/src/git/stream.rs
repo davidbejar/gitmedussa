@@ -27,7 +27,7 @@ const STUCK_LIMIT: Duration = Duration::from_secs(30);
 /// that, up to a quarter of a second: a process that never ends is not looked at 50 times a
 /// second for ever.
 fn poll_pause(waited: Duration) -> Duration {
-    (waited / 8).clamp(Duration::from_micros(200), Duration::from_millis(250))
+    (waited / 8).clamp(Duration::from_micros(50), Duration::from_millis(250))
 }
 
 /// Stack of the stderr reader thread: it only copies bytes.
@@ -335,7 +335,11 @@ impl GitStream {
     fn wait(&self) -> Result<ExitStatus> {
         if let Some(watch) = &self.watch {
             // A watched run is polled: the watchdog must always be able to take the lock to stop
-            // a `git` that closed its output and then never exits.
+            // a `git` that closed its output and then never exits, and a blocking `wait` cannot
+            // be interrupted without a signal handler or a platform call (no new `unsafe`).
+            // Measured on one-shot runs of a fake `git` (about 3 ms each): the first pause is
+            // 50 microseconds, and the difference to the blocking wait is below the noise (a
+            // few hundredths of a millisecond per run).
             watch.blocked();
             let status = self.poll_exit();
             watch.unblocked();
@@ -545,7 +549,7 @@ mod tests {
     #[test]
     fn the_pause_between_looks_grows_with_the_wait_and_is_capped() {
         let ms = Duration::from_millis;
-        assert_eq!(poll_pause(Duration::ZERO), Duration::from_micros(200));
+        assert_eq!(poll_pause(Duration::ZERO), Duration::from_micros(50));
         assert!(poll_pause(ms(16)) >= ms(2) && poll_pause(ms(16)) <= ms(3));
         assert!(poll_pause(ms(800)) >= ms(100));
         assert_eq!(poll_pause(Duration::from_secs(5)), ms(250));

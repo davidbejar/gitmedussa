@@ -194,6 +194,13 @@ fn variants_of(source: &str, header: &str) -> usize {
     panic!("the enum at {header} does not end");
 }
 
+#[test]
+fn variants_are_counted_at_brace_depth_one() {
+    let source = "enum E<'a> {\n    /// A doc, with a comma, and a } brace.\n    A,\n    #[allow(dead_code)]\n    B(Vec<u8>, &'a str),\n    C {\n        x: u8,\n        y: [u8; 4],\n    },\n    D { z: u8 },\n}\nenum F { G }";
+    assert_eq!(variants_of(source, "enum E<'a> {"), 4);
+    assert_eq!(variants_of(source, "enum F {"), 1);
+}
+
 fn first_sample<'a>(v: &Values<'a>) -> Row<'a> {
     Row::In(v.repo, Run::History { with_head: true })
 }
@@ -743,11 +750,4 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
             "the stdin pipe of {name}"
         );
     }
-}
-
-#[test]
-fn variants_are_counted_at_brace_depth_one() {
-    let source = "enum E<'a> {\n    /// A doc, with a comma, and a } brace.\n    A,\n    #[allow(dead_code)]\n    B(Vec<u8>, &'a str),\n    C {\n        x: u8,\n        y: [u8; 4],\n    },\n    D { z: u8 },\n}\nenum F { G }";
-    assert_eq!(variants_of(source, "enum E<'a> {"), 4);
-    assert_eq!(variants_of(source, "enum F {"), 1);
 }

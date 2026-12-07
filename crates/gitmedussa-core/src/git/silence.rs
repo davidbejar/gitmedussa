@@ -13,13 +13,27 @@
 //!   application hears [`SilenceEvent::RefreshStopped`], and the run ends with
 //!   [`Error::GitStopped`].
 //! - **One question for all silent runs.** Opening a repository runs several `git` processes at
-//!   once. The event lists every silent command; one answer applies to all of them. The list is
-//!   empty when nothing is silent any more (Git answered, the run ended, or the user answered).
+//!   once. The event lists every silent command; one answer applies to the commands the question
+//!   named (the answer carries the list the user was looking at), so a run that turned silent
+//!   after the question was drawn is not stopped unseen: it is asked about, with the next list.
+//!   The list is empty when nothing is silent any more (Git answered, the run ended, or the
+//!   user answered).
 //! - **Keep waiting** starts a new silent period for every run that was silent: the question
 //!   comes again after another full period without output.
 //! - **Stopping** kills the process group (macOS) or the job object (Windows) of the run, see
 //!   `tree.rs`: `SIGKILL` and `TerminateJobObject` cannot be ignored. The run's reader then
 //!   sees the end of its output and reaps the process when it finishes or drops the run.
+//!
+//! # For the refresh package
+//!
+//! Nothing in the product starts a run with [`RunOrigin::Refresh`] yet, and
+//! `MainView::clear_status_note` is only called by tests. The automatic refresh must:
+//!
+//! - start its runs with `repository.with_origin(RunOrigin::Refresh)` (or `Git::with_origin`),
+//!   so that Git being silent stops them after [`REFRESH_SILENCE`] instead of asking the user;
+//! - clear the status bar note (`MainView::clear_status_note`) when a refresh starts again;
+//! - not retry by itself after [`Error::GitStopped`] with the Refresh origin: the next change on
+//!   disk or a manual refresh starts the next one.
 //!
 //! # The cost
 //!
@@ -42,7 +56,9 @@
 //!   (a lazy `git fetch` of an old partial clone, the real `git.exe` behind Git for Windows'
 //!   wrapper) stay in the group or the job.
 //! - A process stuck in the kernel (an unreachable network share) dies only when the system lets
-//!   it; the reader then waits as before.
+//!   it. A run waiting for its exit looks at it less and less often (up to four times a second),
+//!   and gives up after 30 seconds: the run ends with [`Error::GitStopped`], told once to a
+//!   refresh's listener, and the process is left to the system.
 //! - A grandchild that holds our end of stdout open after Git was killed would keep the reader
 //!   from seeing the end; the group kill reaches it too.
 
@@ -105,8 +121,10 @@ pub fn set_silence_listener(listener: impl Fn(SilenceEvent) + Send + Sync + 'sta
     Hub::global().listen(listener);
 }
 
-/// Answers the question the last [`SilenceEvent::Silent`] asked. Returns at once: a stop is
-/// carried out by the watchdog's thread. Does nothing when no run is silent.
+/// Answers the question a [`SilenceEvent::Silent`] asked. `shown` is the list of commands the
+/// user was looking at when choosing: the answer applies to those runs only (a run that turned
+/// silent after the question was drawn is asked about next). Returns at once: a stop is carried
+/// out by the watchdog's thread. Does nothing when `shown` names no silent run.
 pub fn answer_silence(answer: SilenceAnswer, shown: &[String]) {
     Hub::global().answer(answer, shown);
 }

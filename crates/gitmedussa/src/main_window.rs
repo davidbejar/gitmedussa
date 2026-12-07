@@ -173,7 +173,7 @@ pub struct MainView {
     /// What the watchdog said about Git not answering: the question and the status bar note.
     silence: GitSilence,
     /// How an answer to the question reaches the watchdog.
-    answer: Rc<dyn Fn(SilenceAnswer, &[String])>,
+    answer: SilenceAnswerFn,
 }
 
 impl EventEmitter<OpenRequested> for MainView {}
@@ -234,6 +234,7 @@ impl MainView {
         self.tab_title = tab_bar::folder_title(&path).into();
         self.repository_label = path.display().to_string().into();
         self.repository = Some(path);
+        self.silence.clear_note(); // the note belongs to the repository before
         self.error = None;
         self.commits_loaded = 0;
         self.load_finished = false;
@@ -243,7 +244,6 @@ impl MainView {
         self.diff = None;
         self.branch = SharedString::new_static(NO_BRANCH);
         self.show_uncommitted = false;
-        self.silence.clear_note();
         self.rebuild_status();
     }
 
@@ -445,7 +445,7 @@ impl MainView {
     }
 
     /// Replaces how the user's answer reaches the watchdog (the tests record it instead).
-    pub fn set_silence_answer(&mut self, answer: Rc<dyn Fn(SilenceAnswer, &[String])>) {
+    pub fn set_silence_answer(&mut self, answer: SilenceAnswerFn) {
         self.answer = answer;
     }
 
@@ -708,6 +708,9 @@ impl MainView {
 /// The branch text when none is known.
 const NO_BRANCH: &str = "No branch";
 /// The tab title with no repository.
+/// How the user's answer reaches the watchdog: the answer and the commands the strip named.
+pub type SilenceAnswerFn = Rc<dyn Fn(SilenceAnswer, &[String])>;
+
 const WELCOME_TITLE: &str = "Welcome";
 /// The status bar's repository text with no repository.
 const NO_REPOSITORY: &str = "No repository";
