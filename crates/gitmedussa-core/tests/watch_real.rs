@@ -527,33 +527,54 @@ fn the_watcher_can_be_dropped_from_inside_its_sink_on_real_files() {
 
 /// While the sink is busy nothing reads the folder's events: on Windows the 64 KiB buffer of the
 /// folder overflows, on macOS the queue holds them. Either way the burst ends in a signal that
-/// covers it (a rescan, or the working files), never in silence.
+/// covers it (a rescan, or the class itself), never in silence. `burst` makes the changes while
+/// the sink is held.
 ///
 /// Mutation that makes it fail (Windows): in `read_one` (`windows.rs`), `Completion::Overflow =>
-/// (Changes::NONE, 1)`; the lost events then give no signal at all.
-#[test]
-fn a_burst_while_the_sink_is_busy_is_never_lost() {
-    let dir = TempDir::new("watch-busy-sink");
-    let root = repo(&dir);
-    let w = watch_gated(&root);
+/// (Changes::NONE, 1)`; the lost events then give no rescan.
+fn burst_while_the_sink_is_busy(root: &Path, want: Changes, burst: impl FnOnce()) {
+    let w = watch_gated(root);
     w.gate().arm();
     std::fs::write(root.join("first.txt"), "1\n").unwrap();
     w.gate().wait_entered();
     // The signal that held the sink is in the channel already.
     w.next();
-    let out = root.join("out");
-    std::fs::create_dir_all(&out).unwrap();
-    for i in 0..4_000 {
-        std::fs::write(out.join(format!("file-number-{i}.txt")), "x").unwrap();
-    }
+    burst();
     w.gate().release();
-    let (seen, _) = w.until_quiet(Changes::WORK_FILES);
+    let (seen, _) = w.until_quiet(want);
     eprintln!("a burst while the sink was busy gave {seen:?}");
     #[cfg(windows)]
     assert!(
         seen.contains(Changes::RESCAN),
         "the buffer should have overflowed into a rescan: {seen:?}"
     );
+}
+
+#[test]
+fn a_burst_of_files_while_the_sink_is_busy_is_never_lost() {
+    let dir = TempDir::new("watch-busy-sink");
+    let root = repo(&dir);
+    burst_while_the_sink_is_busy(&root, Changes::WORK_FILES, || {
+        let out = root.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        for i in 0..4_000 {
+            std::fs::write(out.join(format!("file-number-{i}.txt")), "x").unwrap();
+        }
+    });
+}
+
+/// The same with refs: a fetch that writes thousands of them.
+#[test]
+fn a_burst_of_refs_while_the_sink_is_busy_is_never_lost() {
+    let dir = TempDir::new("watch-busy-sink-refs");
+    let root = repo(&dir);
+    burst_while_the_sink_is_busy(&root, Changes::REFS, || {
+        let heads = root.join(".git").join("refs").join("heads").join("burst");
+        std::fs::create_dir_all(&heads).unwrap();
+        for i in 0..4_000 {
+            std::fs::write(heads.join(format!("branch-number-{i}")), "0\n").unwrap();
+        }
+    });
 }
 
 /// A big commit writes thousands of loose objects, then moves the branch and the index. On

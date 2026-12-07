@@ -20,7 +20,7 @@ env:
   CARGO_INCREMENTAL: "0"
   RUST_TOOLCHAIN: "1.100.1"
   # How many times the tests run in a row; the loop job sets it higher.
-  LOOPS: "1"
+  LOOPS: "20"
 
 jobs:
   tests:
@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, windows-11-arm]
+        os: [windows-latest, windows-11-arm, xcode-27]
     defaults:
       run:
         shell: bash
