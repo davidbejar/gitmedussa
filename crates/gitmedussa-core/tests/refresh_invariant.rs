@@ -54,7 +54,15 @@ impl Graph {
                 self.label();
                 false
             }
-            LoadEvent::Finished { .. } => true,
+            LoadEvent::Finished {
+                stashes_unresolved, ..
+            } => {
+                assert!(
+                    !stashes_unresolved,
+                    "a load of these fixtures resolves its stashes"
+                );
+                true
+            }
             LoadEvent::Failed(e) => panic!("load failed: {e}"),
         }
     }
@@ -77,6 +85,16 @@ impl Graph {
     }
 }
 
+/// The options of every load here: a stash wait no busy machine reaches, so each load resolves
+/// its stashes and a fresh open is the view to compare with. (A load past its wait is the
+/// refresh's `Retry`, tested on its own.)
+fn options() -> LoadOptions {
+    LoadOptions {
+        stash_wait: std::time::Duration::from_secs(120),
+        ..LoadOptions::default()
+    }
+}
+
 fn next(rx: &Receiver<LoadEvent<CommitBatch>>) -> LoadEvent<CommitBatch> {
     rx.recv_timeout(std::time::Duration::from_secs(60))
         .expect("the load goes on")
@@ -84,7 +102,7 @@ fn next(rx: &Receiver<LoadEvent<CommitBatch>>) -> LoadEvent<CommitBatch> {
 
 /// A fresh open of `repo`.
 fn open(repo: &Path) -> Graph {
-    let (handle, rx) = start(repo, LoadOptions::default());
+    let (handle, rx) = start(repo, options());
     let mut g = Graph::new();
     g.drain(&rx);
     handle.join();
@@ -101,7 +119,7 @@ enum Took {
 
 /// Refreshes `shown` as the window does, and says how.
 fn refresh(repo: &Path, shown: &mut Graph) -> Took {
-    let (handle, rx) = start(repo, LoadOptions::default());
+    let (handle, rx) = start(repo, options());
     let mut check = HistoryCheck::new();
     let took = loop {
         match check.feed(&shown.store, next(&rx)) {
@@ -518,7 +536,7 @@ fn a_change_made_while_the_first_load_runs_is_caught_by_the_next_refresh() {
     warm_up(&program);
     let options = LoadOptions {
         git: Some(program),
-        ..LoadOptions::default()
+        ..options()
     };
     let (handle, rx) = start(&repo, options);
     let mut shown = Graph::new();
