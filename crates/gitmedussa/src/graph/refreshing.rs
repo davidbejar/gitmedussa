@@ -506,6 +506,11 @@ fn refs_read(main: &mut MainView, read: Result<RefsAndRecord>, cx: &mut Context<
     if read_status {
         ask_status(main, &uncommitted, origin, cx);
     }
+    if !same && !stopped {
+        // The refs moved: the remote names may have too.
+        main.left_panel()
+            .update(cx, |panel, cx| panel.read_remotes_again(origin, cx));
+    }
     if done {
         finish(main, cx);
     }
