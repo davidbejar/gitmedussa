@@ -79,6 +79,9 @@ pub struct UncommittedPanel {
     /// The folders asked to be listed again while their listing was in flight: they are listed
     /// once more when it ends, however many times they were asked.
     relist: std::collections::HashSet<Box<[u8]>>,
+    /// Set when a read of the status was stopped because Git did not answer; what is shown is
+    /// the state before. Cleared by the next state that is applied.
+    stopped: bool,
 }
 
 impl EventEmitter<FileChosen> for UncommittedPanel {}
@@ -101,7 +104,14 @@ impl UncommittedPanel {
             read_again: false,
             listings: Default::default(),
             relist: Default::default(),
+            stopped: false,
         }
+    }
+
+    /// Whether the last read of the status was stopped because Git did not answer. The panel then
+    /// says so above the lists and keeps what it showed before.
+    pub fn stopped(&self) -> bool {
+        self.stopped
     }
 
     /// Gives the panel the port of the repository now open (or `None` when none is): everything
@@ -117,6 +127,7 @@ impl UncommittedPanel {
         self.listings.clear();
         self.relist.clear();
         self.scrolls = Default::default();
+        self.stopped = false;
         cx.notify();
     }
 
@@ -145,7 +156,12 @@ impl UncommittedPanel {
                 // A failed read leaves what is shown as it is, and says so.
                 match read {
                     Ok(snapshot) => this.apply_snapshot(snapshot, cx),
-                    Err(error) => cx.emit(StatusFailed(error)),
+                    Err(error) => {
+                        // A read that Git did not answer stays on the panel until the next one.
+                        this.stopped = matches!(error, gitmedussa_core::Error::GitStopped { .. });
+                        cx.emit(StatusFailed(error));
+                        cx.notify();
+                    }
                 }
                 if std::mem::take(&mut this.read_again) {
                     this.refresh(cx);
@@ -183,6 +199,7 @@ impl UncommittedPanel {
                 .map(|list| (list, path));
         }
         self.snapshot = snapshot;
+        self.stopped = false;
         for path in still_there {
             self.list_folder(path, cx);
         }

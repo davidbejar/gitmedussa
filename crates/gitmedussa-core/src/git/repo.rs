@@ -52,6 +52,16 @@ impl Repository {
         &self.git
     }
 
+    /// The same repository for runs that `origin` started: see [`Git::with_origin`](crate::Git).
+    /// A refresh uses `repo.with_origin(RunOrigin::Refresh)` for everything it runs, readers
+    /// included.
+    pub fn with_origin(&self, origin: crate::git::RunOrigin) -> Repository {
+        Repository {
+            git: self.git.with_origin(origin),
+            ..self.clone()
+        }
+    }
+
     /// The top folder of the work tree; `None` for a bare repository or when a folder inside the
     /// `.git` folder was opened.
     pub fn work_tree(&self) -> Option<&Path> {
@@ -92,6 +102,15 @@ impl Repository {
 }
 
 impl Repository {
+    /// The same repository run by another `git` (a fake, for the tests of what a run does).
+    #[cfg(test)]
+    pub(crate) fn with_git(&self, git: Git) -> Repository {
+        Repository {
+            git,
+            ..self.clone()
+        }
+    }
+
     /// A repository at fixed paths that need not exist, for the tests of the typed runs.
     #[cfg(test)]
     pub(crate) fn for_tests(git: &Git, git_dir: &Path, work_tree: Option<&Path>) -> Repository {

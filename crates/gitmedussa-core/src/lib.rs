@@ -51,8 +51,10 @@ pub use error::{Error, Result, UnsupportedReason};
 pub use event::{LoadEvent, RepositoryInfo};
 pub use file_list::{folder_of, split_path, FileListing, TreeIndex, TreeRow};
 pub use git::{
-    find_git, CommitGraph, Git, GitCancel, GitStream, ObjectCancel, ObjectInfo, ObjectKind,
-    ObjectRead, ObjectReader, ObjectStream, Repository, DRAIN_LIMIT, MINIMUM_GIT_VERSION,
+    answer_silence, find_git, set_silence_listener, CommitGraph, Git, GitCancel, GitStream,
+    ObjectCancel, ObjectInfo, ObjectKind, ObjectRead, ObjectReader, ObjectStream, Repository,
+    RunOrigin, SilenceAnswer, SilenceEvent, DRAIN_LIMIT, MINIMUM_GIT_VERSION, REFRESH_SILENCE,
+    USER_SILENCE,
 };
 pub use graph::{ColorIndex, Edge, EdgeKind, GraphLayout, GraphRow, RowWindow, MAX_LANE};
 pub use layout::{check_layout, check_window, LaneLayout, LayoutViolation, LANE_COLORS};

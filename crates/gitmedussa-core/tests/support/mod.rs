@@ -84,6 +84,12 @@ pub fn install_fake_git(dir: &Path, mode: &str) -> PathBuf {
     target
 }
 
+/// Starts the program once, so that the first start of a new program (which can be slow on some
+/// systems) is not measured by the test that follows.
+pub fn warm_up(program: &Path) {
+    let _ = Command::new(program).arg("--version").output();
+}
+
 /// Runs `f` on another thread and fails the test if it takes longer than `secs` seconds.
 pub fn within<T: Send + 'static>(
     secs: u64,
@@ -119,7 +125,8 @@ pub fn heartbeat_stops(file: &Path) -> bool {
 
 /// Waits until a heartbeat file exists (the process has started beating).
 pub fn wait_for_file(file: &Path) {
-    for _ in 0..250 {
+    // An upper bound only: a loaded machine may take a long time to start a program.
+    for _ in 0..1500 {
         if file.exists() {
             return;
         }

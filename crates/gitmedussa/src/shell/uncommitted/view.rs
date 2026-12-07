@@ -86,6 +86,10 @@ fn glyph(mark: Mark) -> gpui::Div {
     }
 }
 
+/// What the panel says when its last read of Git's status was stopped for not answering.
+const STOPPED_NOTE: &str =
+    "Git did not answer, so these changes may be out of date. They show as they were.";
+
 impl Render for UncommittedPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let snapshot = self.snapshot.as_ref();
@@ -139,6 +143,20 @@ impl Render for UncommittedPanel {
                     .text_color(theme::modified())
                     .child(notice)
             }))
+            .when(self.stopped, |panel| {
+                panel.child(
+                    div()
+                        .debug_selector(|| "uncommitted-stopped".into())
+                        .flex_none()
+                        .px(px(PAD))
+                        .py(px(10.))
+                        .border_b_1()
+                        .border_color(theme::border())
+                        .text_size(px(12.5))
+                        .text_color(theme::modified())
+                        .child(STOPPED_NOTE),
+                )
+            })
             .children(sections)
             .when_some(filtered, |panel, filtered| {
                 panel.child(

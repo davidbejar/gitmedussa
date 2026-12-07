@@ -78,8 +78,9 @@ use std::path::Path;
 
 use crate::error::{Error, Result};
 use crate::git::batch::Mode;
+use crate::git::silence::Policy;
 use crate::git::stream::GitStream;
-use crate::git::{ConversionConfig, Git, RefName, Repository};
+use crate::git::{ConversionConfig, Git, RefName, Repository, RunOrigin};
 use crate::oid::ObjectId;
 
 mod command;
@@ -391,11 +392,17 @@ impl Run<'_> {
 }
 
 impl OutsideRun<'_> {
-    /// The command for this run with the `git` at `program`.
+    /// The command for this run with the `git` at `program`, watched as a run of the user's. A
+    /// run of an opened `git` is watched under that `git`'s own policy instead.
     fn command(&self, program: &Path) -> GitCommand {
         match self {
-            OutsideRun::Version => GitCommand::new(program).arg("--version"),
-            OutsideRun::Open { folder } => GitCommand::new(program).current_dir(folder).args(OPEN),
+            OutsideRun::Version => GitCommand::new(program)
+                .watched(&Policy::new(RunOrigin::User))
+                .arg("--version"),
+            OutsideRun::Open { folder } => GitCommand::new(program)
+                .watched(&Policy::new(RunOrigin::User))
+                .current_dir(folder)
+                .args(OPEN),
         }
     }
 }
@@ -413,7 +420,10 @@ pub(crate) fn version_stream(program: &Path) -> Result<GitStream> {
 
 /// Starts the `rev-parse` that opens the repository containing `folder`.
 pub(crate) fn open_stream(git: &Git, folder: &Path) -> Result<GitStream> {
-    OutsideRun::Open { folder }.command(git.program()).stream()
+    OutsideRun::Open { folder }
+        .command(git.program())
+        .watched(git.policy())
+        .stream()
 }
 
 /// [`open_stream`] with variables for Git's own test switches, after the engine's.
@@ -423,7 +433,9 @@ pub(crate) fn open_stream_with_env(
     folder: &Path,
     env: &[(&str, &str)],
 ) -> Result<GitStream> {
-    let mut cmd = OutsideRun::Open { folder }.command(git.program());
+    let mut cmd = OutsideRun::Open { folder }
+        .command(git.program())
+        .watched(git.policy());
     for (key, value) in env {
         cmd = cmd.env(key, value);
     }
@@ -452,7 +464,9 @@ pub(crate) fn open_stream_with_env(
 fn in_repository(repo: &Repository) -> GitCommand {
     let mut git_dir = OsString::from("--git-dir=");
     git_dir.push(repo.git_dir());
-    let cmd = GitCommand::new(repo.git().program()).arg(git_dir);
+    let cmd = GitCommand::new(repo.git().program())
+        .watched(repo.git().policy())
+        .arg(git_dir);
     match repo.work_tree() {
         Some(work_tree) => {
             let mut arg = OsString::from("--work-tree=");
@@ -539,3 +553,5 @@ mod hostile;
 mod open_tests;
 #[cfg(test)]
 mod pinning;
+#[cfg(test)]
+mod silence_tests;

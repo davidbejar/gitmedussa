@@ -480,6 +480,17 @@ mod tests {
     }
 
     #[test]
+    fn a_stopped_diff_says_git_did_not_answer() {
+        let stopped = Error::git_stopped("git cat-file --batch", gitmedussa_core::RunOrigin::User);
+        let doc = document_for(header(), &modified(), DiffOutcome::Failed(stopped));
+        let DiffBody::Error(text) = &doc.body else {
+            panic!("{:?}", doc.body)
+        };
+        assert!(text.contains("did not answer"), "{text}");
+        assert!(text.contains("stopped"), "{text}");
+    }
+
+    #[test]
     fn md5_answers_become_a_digest_or_a_reason() {
         let digest = gitmedussa_core::diff::md5_of_reader(&b"abc"[..]).unwrap();
         assert_eq!(md5_state(Ok(Some(digest))), Md5State::Digest(digest));
