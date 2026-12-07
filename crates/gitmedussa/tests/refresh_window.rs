@@ -14,8 +14,8 @@ use gitmedussa::{
 };
 use gitmedussa_core::{
     CannotWatch, Changes, CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent,
-    Result, RunOrigin, UntrackedFolder, WatchRoots, WatchSignal, WorkTreeDiff, WorkTreeFileRequest,
-    WorkTreeStatus,
+    ObjectId, Result, RunOrigin, UntrackedFolder, WatchRoots, WatchSignal, WorkTreeDiff,
+    WorkTreeFileRequest, WorkTreeStatus,
 };
 use gpui::{Entity, TestAppContext, VisualTestContext, WindowVisibility};
 use std::cell::RefCell;
@@ -63,6 +63,10 @@ struct Status {
     stops: AtomicBool,
     refs: Mutex<Option<Vec<GitRef>>>,
     refs_reads: AtomicUsize,
+    /// The stash record the catch-up reads (none by default, as in the first load).
+    record: Mutex<Vec<(ObjectId, usize)>>,
+    /// The status the next reads find (`None`: no work tree state).
+    status: Mutex<Option<WorkTreeStatus>>,
 }
 
 impl Default for Status {
@@ -72,6 +76,8 @@ impl Default for Status {
             stops: AtomicBool::new(false),
             refs: Mutex::new(Some(main_at(0))),
             refs_reads: AtomicUsize::new(0),
+            record: Mutex::new(Vec::new()),
+            status: Mutex::new(None),
         }
     }
 }
@@ -82,7 +88,7 @@ impl WorkTreePort for Status {
         if self.stops.load(Ordering::SeqCst) {
             return Err(Error::git_stopped("git status", RunOrigin::Refresh));
         }
-        Ok(None)
+        Ok(self.status.lock().unwrap().clone())
     }
 
     fn untracked_files(&self, _: &[u8], _: usize) -> Result<Option<UntrackedFolder>> {
@@ -91,6 +97,10 @@ impl WorkTreePort for Status {
 
     fn diff(&self, _: &WorkTreeFileRequest) -> WorkTreeDiff {
         WorkTreeDiff::UsesFilter
+    }
+
+    fn read_stash_record(&self) -> Result<Vec<(ObjectId, usize)>> {
+        Ok(self.record.lock().unwrap().clone())
     }
 
     fn read_refs(&self) -> Result<Vec<GitRef>> {
@@ -470,6 +480,54 @@ fn a_change_heard_before_a_return_but_not_yet_signalled_is_no_deaf_watch(cx: &mu
         1,
         "the watch heard it: it is not started again"
     );
+}
+
+#[gpui::test]
+fn a_return_that_finds_another_stash_record_compares_the_history_and_restarts_a_deaf_watch(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    *rig.status.record.lock().unwrap() = vec![(oid(500), 0)];
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "a stash was made: the history is compared"
+    );
+    assert_eq!(rig.starts(), 2, "the watch missed it: it starts again");
+}
+
+#[gpui::test]
+fn a_return_that_finds_another_status_restarts_a_deaf_watch(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    *rig.status.status.lock().unwrap() = Some(untracked_status());
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), 0, "the refs did not move");
+    assert_eq!(rig.starts(), 2, "the watch missed a file: it starts again");
+    rig.reactivate();
+    assert_eq!(rig.starts(), 2, "nothing more changed");
+}
+
+/// A real status with one untracked file, read once from a temporary repository.
+fn untracked_status() -> WorkTreeStatus {
+    let dir = std::env::temp_dir().join(format!("gitmedussa-status-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ok = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&dir)
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok);
+    std::fs::write(dir.join("new.txt"), "new\n").unwrap();
+    let repo = gitmedussa_core::Git::start(None)
+        .unwrap()
+        .open(&dir)
+        .unwrap();
+    let status = gitmedussa_core::read_status(&repo).unwrap().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    status
 }
 
 #[gpui::test]

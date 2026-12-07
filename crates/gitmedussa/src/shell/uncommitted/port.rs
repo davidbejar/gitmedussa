@@ -8,7 +8,7 @@
 
 use gitmedussa_core::{
     read_refs, read_status, stash_files, untracked_files, work_tree_diff, DiffOutcome, Git, GitRef,
-    ObjectReader, Repository, Result, Stash, StashFiles, UntrackedFolder, WorkTreeDiff,
+    ObjectId, ObjectReader, Repository, Result, Stash, StashFiles, UntrackedFolder, WorkTreeDiff,
     WorkTreeFileRequest, WorkTreeStatus,
 };
 use std::path::{Path, PathBuf};
@@ -30,6 +30,15 @@ pub trait WorkTreePort: Send + Sync {
         Err(gitmedussa_core::Error::malformed_output(
             "git diff-tree",
             "this port does not read stashes",
+        ))
+    }
+
+    /// [`read_stash_record`]: the stash record as the history load reads it, for the same
+    /// catch-up. A port that does not read it says so, and the refresh compares the history.
+    fn read_stash_record(&self) -> Result<Vec<(ObjectId, usize)>> {
+        Err(gitmedussa_core::Error::malformed_output(
+            "logs/refs/stash",
+            "this port does not read the stash record",
         ))
     }
 
