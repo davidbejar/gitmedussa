@@ -65,6 +65,8 @@ struct Status {
     refs_reads: AtomicUsize,
     /// The stash record the catch-up reads (none by default, as in the first load).
     record: Mutex<Vec<(ObjectId, usize)>>,
+    /// The reads of the stash record fail.
+    record_fails: AtomicBool,
     /// The status the next reads find (`None`: no work tree state).
     status: Mutex<Option<WorkTreeStatus>>,
 }
@@ -77,6 +79,7 @@ impl Default for Status {
             refs: Mutex::new(Some(main_at(0))),
             refs_reads: AtomicUsize::new(0),
             record: Mutex::new(Vec::new()),
+            record_fails: AtomicBool::new(false),
             status: Mutex::new(None),
         }
     }
@@ -100,6 +103,9 @@ impl WorkTreePort for Status {
     }
 
     fn read_stash_record(&self) -> Result<Vec<(ObjectId, usize)>> {
+        if self.record_fails.load(Ordering::SeqCst) {
+            return Err(Error::GitNotFound);
+        }
         Ok(self.record.lock().unwrap().clone())
     }
 
@@ -660,6 +666,27 @@ fn a_record_entry_the_load_does_not_take_for_a_stash_is_no_change_on_later_retur
         "the record did not change again: no history load"
     );
     assert_eq!(rig.starts(), starts, "and no restart of the watch");
+}
+
+#[gpui::test]
+fn without_a_record_at_rest_a_return_compares_the_record_with_the_stashes_shown(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, true);
+    // The read of the record at the end of the first load fails: there is no record at rest.
+    rig.status.record_fails.store(true, Ordering::SeqCst);
+    let mut rest = chain(0, 100, main_at(0));
+    rest.remove(0);
+    rig.feed(rest);
+    rig.status.record_fails.store(false, Ordering::SeqCst);
+    // A stash the graph does not show.
+    *rig.status.record.lock().unwrap() = vec![(oid(5), 0)];
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "the record differs from the stashes shown"
+    );
 }
 
 #[gpui::test]
