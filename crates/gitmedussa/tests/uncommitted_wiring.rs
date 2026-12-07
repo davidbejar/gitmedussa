@@ -562,6 +562,14 @@ fn a_file_that_moves_to_another_list_keeps_its_diff_open_in_the_new_list(cx: &mu
         panel.read_with(cx, |p, _| p.selected().map(|(l, path)| (l, path.to_vec()))),
         Some((List::Staged, b"edit.txt".to_vec()))
     );
+    // The open file follows its list: staged and unchanged, the next refresh keeps its diff.
+    let reads = rig.requests().len();
+    refresh(&rig, cx);
+    assert_eq!(
+        rig.requests().len(),
+        reads,
+        "it is now a staged file with the same ids"
+    );
     // And back: unstaged again.
     repo.git(&["reset", "-q", "edit.txt"]);
     refresh(&rig, cx);
@@ -663,13 +671,7 @@ fn closing_the_repository_lets_go_of_the_port_and_the_panel_reads_nothing_more(
 #[cfg(unix)]
 #[gpui::test]
 fn the_program_a_filter_names_is_never_run_by_the_panel_or_any_diff(cx: &mut TestAppContext) {
-    let trap_dir = {
-        // The trap is built inside the repository's own temporary folder, next to the repository.
-        let seed = Repo::new("filter-trap-dir");
-        seed.folder().join("trap")
-    };
-    let (program, marker) = marker_program(&trap_dir);
-    let repo = filtered_with("filter-trap", &["big.bin"], Some(&program));
+    let (repo, marker) = filtered_trap("filter-trap", &["big.bin"]);
     repo.write("new-untracked.txt", "x\n");
     repo.write("staged.txt", "s\n");
     repo.git(&["-c", "filter.lfsish.clean=cat", "add", "staged.txt"]);
@@ -692,5 +694,132 @@ fn the_program_a_filter_names_is_never_run_by_the_panel_or_any_diff(cx: &mut Tes
     assert!(
         marker.exists(),
         "the trap is not armed, so this proves nothing"
+    );
+    drop(repo);
+    assert_eq!(
+        leftovers("filter-trap"),
+        Vec::<String>::new(),
+        "the fixture cleans up"
+    );
+}
+
+// ---- what a refresh does to the header and the document --------------------------------------
+
+fn old_path_shown(rig: &Rig, cx: &mut VisualTestContext) -> Option<String> {
+    let view = rig.diff(cx).expect("a diff is shown");
+    view.read_with(cx, |v, _| {
+        v.document()
+            .unwrap()
+            .header
+            .old_path
+            .as_ref()
+            .map(|p| p.to_string())
+    })
+}
+
+#[gpui::test]
+fn a_refresh_updates_where_a_renamed_staged_file_came_from(cx: &mut TestAppContext) {
+    // Two committed files with the very same content, so the same blob: renaming either one to
+    // `moved.txt` gives a staged request with the same ids, and only the old path tells them apart.
+    let repo = Repo::new("rename-source");
+    repo.write("a.txt", "same content\n");
+    repo.write("b.txt", "same content\n");
+    repo.commit_all("two");
+    repo.git(&["mv", "a.txt", "moved.txt"]);
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Staged, 0));
+    assert_eq!(shown_path(&rig, cx), "moved.txt");
+    assert_eq!(old_path_shown(&rig, cx).as_deref(), Some("a.txt"));
+    let reads = rig.requests().len();
+    repo.git(&["reset", "-q"]);
+    std::fs::remove_file(repo.root.join("moved.txt")).unwrap();
+    repo.git(&["mv", "b.txt", "moved.txt"]);
+    // a.txt is now deleted in the work tree and b.txt moved: the staged entry is moved.txt again.
+    refresh(&rig, cx);
+    assert_eq!(shown_path(&rig, cx), "moved.txt");
+    assert_eq!(old_path_shown(&rig, cx).as_deref(), Some("b.txt"));
+    assert!(
+        rig.requests().len() > reads,
+        "the header came from a new read"
+    );
+}
+
+fn text_identity(rig: &Rig, cx: &mut VisualTestContext) -> (usize, f64) {
+    let view = rig.diff(cx).expect("a diff is shown");
+    view.read_with(cx, |v, _| {
+        let Some(DiffBody::Text(text)) = v.document().map(|d| &d.body) else {
+            panic!("a text diff");
+        };
+        (Arc::as_ptr(&text.diff_shared()) as usize, v.scroll_top())
+    })
+}
+
+#[gpui::test]
+fn a_read_that_finds_the_same_text_leaves_the_document_alone_and_a_changed_one_replaces_it(
+    cx: &mut TestAppContext,
+) {
+    let repo = messy("same-text");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Unstaged, 0));
+    assert_eq!(shown_path(&rig, cx), "edit.txt");
+    let (first, scroll) = text_identity(&rig, cx);
+    let reads = rig.requests().len();
+    // Nothing changed on disk: the working file is read again, and the document stays.
+    refresh(&rig, cx);
+    assert!(rig.requests().len() > reads, "it was read again");
+    let (again, still) = text_identity(&rig, cx);
+    assert_eq!(again, first, "the same document, not a rebuilt one");
+    assert_eq!(still, scroll);
+    // Changed on disk: the document is replaced.
+    repo.write("edit.txt", "edited and longer, and then some\n");
+    refresh(&rig, cx);
+    let (changed, _) = text_identity(&rig, cx);
+    assert_ne!(changed, first);
+}
+
+#[gpui::test]
+fn the_md5_of_a_working_file_says_exactly_why_it_is_missing(cx: &mut TestAppContext) {
+    let repo = base("md5-text");
+    std::fs::write(repo.root.join("pic.dat"), [0u8, 1, 2, 0, 255, 0]).unwrap();
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Untracked, 0));
+    let view = rig.diff(cx).unwrap();
+    view.update(cx, |_, cx| cx.emit(DiffEvent::ComputeMd5(Side::Old)));
+    view.update(cx, |_, cx| cx.emit(DiffEvent::ComputeMd5(Side::New)));
+    cx.run_until_parked();
+    let state = view.read_with(cx, |v, _| match v.document().map(|d| &d.body) {
+        Some(DiffBody::Binary(binary)) => binary.new.as_ref().map(|s| s.md5.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        state,
+        Some(Md5State::Failed(
+            "The MD5 of an uncommitted file is not available.".into()
+        ))
+    );
+}
+
+#[gpui::test]
+fn a_repository_without_commits_reads_its_state_once_however_often_the_graph_changes(
+    cx: &mut TestAppContext,
+) {
+    let repo = Repo::new("started-empty");
+    repo.write("a.txt", "a\n");
+    let (rig, cx) = open(cx, &repo.root, 0, false);
+    rig.tx.unbounded_send(LoadEvent::Finished { total: 0 }).ok();
+    cx.run_until_parked();
+    assert_eq!(rig.statuses(), 1);
+    let graph = rig.main.read_with(cx, |m, _| m.graph().unwrap());
+    for _ in 0..3 {
+        graph.update(cx, |_, cx| cx.emit(gitmedussa::GraphEvent));
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        rig.statuses(),
+        1,
+        "the read of this repository was started once"
     );
 }
