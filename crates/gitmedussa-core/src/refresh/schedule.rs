@@ -11,7 +11,8 @@
 //!   [`refresh_allowed`]), signals are merged and held here; the watcher is not paused. One
 //!   refresh runs when the window comes back, with what was held, and always at least a rescan:
 //!   a watch that hears nothing must not leave the view stale.
-//! - **Each activation refreshes once**, watched or not, except the activation at launch.
+//! - **Each activation refreshes once**, watched or not, except an activation during the first
+//!   load (the one at launch): the first load reads everything as it is then.
 //! - **Signals heard during a history load are reported** with the refresh that takes them
 //!   ([`Start::heard_during_load`]): the refs were read beside the log, so a ref change heard
 //!   then may not show in what the graph was built from.
@@ -52,8 +53,6 @@ pub struct RefreshSchedule {
     allowed: bool,
     /// The window has let a refresh run at least once: only then is allowing again a comeback.
     ever_allowed: bool,
-    /// The window has been active at least once: only then is an activation a new one.
-    ever_active: bool,
     /// The repository's first load still runs.
     first_load: bool,
     /// A history load runs (the first load, or one a refresh started).
@@ -82,7 +81,6 @@ impl RefreshSchedule {
             facts,
             allowed,
             ever_allowed: allowed,
-            ever_active: facts.active,
             first_load: true,
             loading: true,
             running: false,
@@ -122,9 +120,10 @@ impl RefreshSchedule {
         self.facts = facts;
         self.allowed = refresh_allowed(self.rule, facts);
         let comeback = self.ever_allowed && !was_allowed && self.allowed;
-        let activated = self.ever_active && !was_active && facts.active;
+        // An activation during the first load (the one at launch) needs no refresh: the first
+        // load reads everything as it is then.
+        let activated = !self.first_load && !was_active && facts.active;
         self.ever_allowed |= self.allowed;
-        self.ever_active |= facts.active;
         if (comeback || activated) && !self.stopped {
             self.merge(Changes::RESCAN);
         }
@@ -365,7 +364,11 @@ mod tests {
             let mut s = RefreshSchedule::new(rule, BEHIND);
             assert_eq!(s.window_changed(SHOWN), None, "{rule:?}");
             assert_eq!(s.first_load_finished(), None, "{rule:?}");
-            assert_eq!(s.window_changed(SHOWN), None, "{rule:?}: the same facts again");
+            assert_eq!(
+                s.window_changed(SHOWN),
+                None,
+                "{rule:?}: the same facts again"
+            );
         }
     }
 

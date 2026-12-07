@@ -81,7 +81,8 @@ impl fmt::Debug for Reads {
 ///   the uncommitted row's link change although the index may not have been written. It reads
 ///   the remotes (their groups in the left panel) and the inputs of the history outside the
 ///   listing (`shallow` and replace refs are refs to the watcher).
-/// - A stash change reads the stash list only.
+/// - A stash change reads the refs and `HEAD` and the stash list: the stash entries are labels
+///   (and, once the stash rows land, rows) compared like the other refs.
 /// - A rescan reads everything, whatever other classes come with it.
 pub fn reads_for(changes: Changes) -> Reads {
     if changes.contains(Changes::RESCAN) {
@@ -95,7 +96,7 @@ pub fn reads_for(changes: Changes) -> Reads {
         reads |= Reads::REFS | Reads::REMOTES | Reads::HISTORY_INPUTS | Reads::STATUS;
     }
     if changes.contains(Changes::STASH) {
-        reads |= Reads::STASHES;
+        reads |= Reads::REFS | Reads::STASHES;
     }
     reads
 }

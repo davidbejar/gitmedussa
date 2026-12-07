@@ -39,6 +39,10 @@ pub fn same_refs(a: &[GitRef], b: &[GitRef]) -> bool {
 /// True when the rows of `rows` are exactly the commits `refs` reach. `tips` are the rows no
 /// loaded row names as a parent (`LaneLayout::tips`). One pass over the loaded ids, with a set of
 /// the ref targets (hundreds); nothing per row is kept.
+///
+/// Only meaningful for a load that finished: a load that failed or was stopped has not got
+/// every row, and must be loaded again. `refs` must hold every start of the log, so with stash
+/// rows the stash entries are among them (a stash row is a tip).
 pub fn rows_match_refs(rows: &impl CommitRows, tips: &[RowIndex], refs: &[GitRef]) -> bool {
     let targets: HashSet<ObjectId> = refs.iter().map(|r| r.target).collect();
     let tips_named = tips.iter().all(|&row| {
