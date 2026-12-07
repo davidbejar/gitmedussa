@@ -14,10 +14,13 @@ use gitmedussa_testrepo::make_small_repo;
 use load_support::start;
 use support::*;
 
-/// What the view holds of one load: the store and the lanes.
+/// What the view holds of one load: the store, the lanes and the stashes. The store's refs are
+/// the listed refs plus one label per stash, as the window's session sets them.
 struct Graph {
     store: CommitTable,
     layout: LaneLayout,
+    listed: Vec<GitRef>,
+    stashes: Vec<Stash>,
 }
 
 impl Graph {
@@ -25,13 +28,20 @@ impl Graph {
         Graph {
             store: CommitTable::new(),
             layout: LaneLayout::new(),
+            listed: Vec::new(),
+            stashes: Vec::new(),
         }
     }
 
     /// Applies one event as the graph view's session does. True at the last event.
     fn apply(&mut self, event: LoadEvent<CommitBatch>) -> bool {
         match event {
-            LoadEvent::Opened(_) | LoadEvent::StashesKnown(_) => false,
+            LoadEvent::Opened(_) => false,
+            LoadEvent::StashesKnown(stashes) => {
+                self.stashes = stashes;
+                self.label();
+                false
+            }
             LoadEvent::Commits(batch) => {
                 for row in self.store.append(batch) {
                     let c = self.store.commit(row).unwrap();
@@ -40,12 +50,25 @@ impl Graph {
                 false
             }
             LoadEvent::RefsKnown(refs) => {
-                self.store.set_refs(refs);
+                self.listed = refs;
+                self.label();
                 false
             }
             LoadEvent::Finished { .. } => true,
             LoadEvent::Failed(e) => panic!("load failed: {e}"),
         }
+    }
+
+    /// Sets the store's refs: the listed ones and a `stash@{n}` label per stash.
+    fn label(&mut self) {
+        let mut refs = self.listed.clone();
+        refs.extend(self.stashes.iter().map(|s| GitRef {
+            kind: RefKind::Stash,
+            name: format!("stash@{{{}}}", s.index),
+            target: s.id,
+            is_checked_out: false,
+        }));
+        self.store.set_refs(refs);
     }
 
     /// Applies the events of `rx` to the last.
@@ -84,11 +107,18 @@ fn refresh(repo: &Path, shown: &mut Graph) -> Took {
         match check.feed(&shown.store, next(&rx)) {
             Step::Continue => {}
             Step::Same(refs) => {
-                shown.store.set_refs(refs);
+                shown.apply(LoadEvent::RefsKnown(refs));
                 break Took::Labels;
             }
-            Step::Rebuild { first, refs } => {
+            Step::Rebuild {
+                first,
+                refs,
+                stashes,
+            } => {
                 let mut fresh = Graph::new();
+                if let Some(stashes) = stashes {
+                    fresh.apply(LoadEvent::StashesKnown(stashes));
+                }
                 if let Some(refs) = refs {
                     fresh.apply(LoadEvent::RefsKnown(refs));
                 }
@@ -102,7 +132,7 @@ fn refresh(repo: &Path, shown: &mut Graph) -> Took {
                 *shown = open(repo);
                 break Took::Restarted;
             }
-            Step::Retry => panic!("no load leaves stashes unresolved yet"),
+            Step::Retry => panic!("no fixture leaves its stashes unresolved"),
             Step::Failed(e) => panic!("the refresh failed: {e}"),
         }
     };
@@ -131,6 +161,7 @@ fn assert_same_view(a: &mut Graph, b: &mut Graph, what: &str) {
         refs.sort_by(|x, y| (x.kind, &x.name).cmp(&(y.kind, &y.name)));
     }
     assert_eq!(refs_a, refs_b, "{what}: refs");
+    assert_eq!(a.stashes, b.stashes, "{what}: stashes");
     let n = a.store.row_count();
     let (mut wa, mut wb) = (RowWindow::new(), RowWindow::new());
     a.layout.fill_window(0..n, &mut wa);
@@ -365,6 +396,63 @@ fn a_config_only_change_and_a_tag_of_a_tag_are_refreshed_exactly() {
         git(r, ["tag", "-a", "-m", "inner", "inner", "HEAD~4"]);
         git(r, ["tag", "-a", "-m", "outer", "outer", "inner"]);
     });
+}
+
+/// Changes the first tracked file and stashes the change (and an untracked file with `-u`).
+fn stash(repo: &Path, message: &str, untracked: bool) {
+    let file = git(repo, ["ls-files"]).lines().next().unwrap().to_string();
+    let path = repo.join(&file);
+    let mut text = std::fs::read(&path).unwrap();
+    text.extend_from_slice(message.as_bytes());
+    std::fs::write(&path, text).unwrap();
+    let mut args = vec!["stash", "push", "-q", "-m", message];
+    if untracked {
+        std::fs::write(repo.join("untracked.txt"), message).unwrap();
+        args.push("-u");
+    }
+    git(repo, args);
+}
+
+#[test]
+fn a_stash_made_dropped_or_popped_is_refreshed_exactly() {
+    let made = case("stash-made", nothing, |r| stash(r, "first", false));
+    assert_ne!(made, Took::Labels, "a stash is a new row");
+    case("stash-made-untracked", nothing, |r| {
+        stash(r, "with new", true)
+    });
+    case(
+        "stash-made-on-another",
+        |r| stash(r, "older", false),
+        |r| stash(r, "newer", true),
+    );
+    let dropped = case(
+        "stash-dropped",
+        |r| {
+            stash(r, "older", false);
+            stash(r, "newer", false);
+        },
+        |r| {
+            git(r, ["stash", "drop", "-q", "stash@{1}"]);
+        },
+    );
+    assert_ne!(dropped, Took::Labels, "the dropped stash's row is gone");
+    case(
+        "stash-popped",
+        |r| stash(r, "kept", true),
+        |r| {
+            git(r, ["stash", "pop", "-q"]);
+        },
+    );
+    case(
+        "stash-cleared",
+        |r| {
+            stash(r, "one", false);
+            stash(r, "two", false);
+        },
+        |r| {
+            git(r, ["stash", "clear"]);
+        },
+    );
 }
 
 #[test]
