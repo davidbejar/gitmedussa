@@ -22,11 +22,11 @@ use super::wiring::StartLoad;
 use crate::main_window::MainView;
 use crate::refresh::{lock, RefreshReason, Tagged, WatchHandoff, WatchSink};
 use futures::StreamExt;
-use gitmedussa_core::refresh::same_refs;
 use gitmedussa_core::refresh::{
     plan, History, Outcome, Reads, RefreshRule, RefreshSchedule, Start, WatchState, WindowFacts,
 };
-use gitmedussa_core::{Changes, Error, GitRef, RefKind, Result, WatchSignal};
+use gitmedussa_core::refresh::{same_refs, same_stashes};
+use gitmedussa_core::{Changes, Error, GitRef, ObjectId, RefKind, Result, WatchSignal};
 use gpui::{Context, Entity, Task, Window};
 use std::path::Path;
 
@@ -286,7 +286,11 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
             refresh.refs_read = Some(cx.spawn(async move |main, cx| {
                 let read = cx
                     .background_executor()
-                    .spawn(async move { port.read_refs() })
+                    .spawn(async move {
+                        let refs = port.read_refs()?;
+                        let record = port.read_stash_record()?;
+                        Ok((refs, record))
+                    })
                     .await;
                 main.update(cx, |main, cx| refs_read(main, read, cx)).ok();
             }));
@@ -333,10 +337,13 @@ fn compare(
     }
 }
 
-/// The refs-only read of the running refresh ended. Refs that equal the graph's end it; refs
-/// that moved (a watch that missed them) or a failed read compare the history and read
-/// everything.
-fn refs_read(main: &mut MainView, read: Result<Vec<GitRef>>, cx: &mut Context<MainView>) {
+/// What a catch-up reads instead of the history: the refs and the stash record.
+type RefsAndRecord = (Vec<GitRef>, Vec<(ObjectId, usize)>);
+
+/// The refs-only read of the running refresh ended. Refs and a stash record that equal the
+/// graph's end it; any that moved (a watch that missed them) or a failed read compare the
+/// history and read everything.
+fn refs_read(main: &mut MainView, read: Result<RefsAndRecord>, cx: &mut Context<MainView>) {
     let Some((graph, path)) = parts(main) else {
         return;
     };
@@ -355,20 +362,20 @@ fn refs_read(main: &mut MainView, read: Result<Vec<GitRef>>, cx: &mut Context<Ma
         return;
     };
     run.refs = false;
-    let same = read.as_ref().is_ok_and(|refs| {
+    let same = read.as_ref().is_ok_and(|(refs, record)| {
+        let graph = graph.read(cx);
         let shown: Vec<GitRef> = graph
-            .read(cx)
             .refs()
             .iter()
             .filter(|r| r.kind != RefKind::Stash)
             .cloned()
             .collect();
-        same_refs(refs, &shown)
+        same_refs(refs, &shown) && same_stashes(record, graph.stashes())
     });
     let mut read_status = false;
     if !same {
         if read.is_ok() && run.heard.is_some() && run.heard == refresh.heard() {
-            // The watch heard nothing of a change of refs: it is deaf.
+            // The watch heard nothing of a change of refs or stashes: it is deaf.
             refresh.rewatch_now();
             run.quiet_catch_up = false;
         }
@@ -393,14 +400,29 @@ fn refs_read(main: &mut MainView, read: Result<Vec<GitRef>>, cx: &mut Context<Ma
 }
 
 /// The status read of the running refresh ended; `error` when it failed.
-pub(crate) fn status_read(main: &mut MainView, error: Option<&Error>, cx: &mut Context<MainView>) {
-    let Some(run) = refresh_of(main).and_then(|r| r.run.as_mut()) else {
+pub(crate) fn status_read(
+    main: &mut MainView,
+    read: std::result::Result<bool, &Error>,
+    cx: &mut Context<MainView>,
+) {
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    let heard_now = refresh.heard();
+    let mut deaf = false;
+    let Some(run) = refresh.run.as_mut() else {
         return;
     };
     if !run.status {
         return;
     }
     run.status = false;
+    if read == Ok(true) && run.quiet_catch_up && run.heard.is_some() && run.heard == heard_now {
+        // The work tree changed although the watch heard nothing since the last rest.
+        deaf = true;
+        run.quiet_catch_up = false;
+    }
+    let error = read.err();
     // SEAM(p10c): the typed status does not report ignored folders yet. When it does, hand them
     // to the watcher here (`WatchPort::set_ignored_dirs`) after each status read.
     match error {
@@ -408,7 +430,11 @@ pub(crate) fn status_read(main: &mut MainView, error: Option<&Error>, cx: &mut C
         Some(_) if run.outcome == Outcome::Done => run.outcome = Outcome::Failed,
         _ => {}
     }
-    if !run.history && !run.refs {
+    let done = !run.history && !run.refs;
+    if deaf {
+        refresh.rewatch_now();
+    }
+    if done {
         finish(main, cx);
     }
 }

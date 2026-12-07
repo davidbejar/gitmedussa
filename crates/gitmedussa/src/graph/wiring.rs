@@ -491,12 +491,12 @@ fn connect_refresh(
     })
     .detach();
     let uncommitted = main.uncommitted();
-    cx.subscribe(&uncommitted, |main, _, _: &StatusApplied, cx| {
-        refreshing::status_read(main, None, cx)
+    cx.subscribe(&uncommitted, |main, _, applied: &StatusApplied, cx| {
+        refreshing::status_read(main, Ok(applied.changed), cx)
     })
     .detach();
     cx.subscribe(&uncommitted, |main, _, failed: &StatusFailed, cx| {
-        refreshing::status_read(main, Some(&failed.0), cx)
+        refreshing::status_read(main, Err(&failed.0), cx)
     })
     .detach();
     cx.observe_window_activation(window, |main, window, cx| {

@@ -7,9 +7,9 @@
 //! are called.
 
 use gitmedussa_core::{
-    read_refs, read_status, stash_files, untracked_files, work_tree_diff, DiffOutcome, Git, GitRef,
-    ObjectId, ObjectReader, Repository, Result, Stash, StashFiles, UntrackedFolder, WorkTreeDiff,
-    WorkTreeFileRequest, WorkTreeStatus,
+    read_refs, read_stash_record, read_status, stash_files, untracked_files, work_tree_diff,
+    DiffOutcome, Git, GitRef, ObjectId, ObjectReader, Repository, Result, Stash, StashFiles,
+    UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -111,5 +111,9 @@ impl WorkTreePort for RealWorkTree {
 
     fn read_refs(&self) -> Result<Vec<GitRef>> {
         read_refs(&self.repository()?)
+    }
+
+    fn read_stash_record(&self) -> Result<Vec<(ObjectId, usize)>> {
+        Ok(read_stash_record(&self.repository()?))
     }
 }
