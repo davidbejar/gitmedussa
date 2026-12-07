@@ -833,3 +833,31 @@ fn the_real_port_reads_the_refs() {
     names.sort();
     assert_eq!(names, ["main", "topic"]);
 }
+
+/// A status read that finds what is shown redraws nothing, and says it found no change; a
+/// different one is applied and says so.
+#[gpui::test]
+fn an_unchanged_status_redraws_nothing(cx: &mut TestAppContext) {
+    let repo = messy("same-status");
+    let (panel, cx) = open_panel(cx, &repo.root);
+    let notified = Rc::new(RefCell::new(0usize));
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    let (n, c) = (Rc::clone(&notified), Rc::clone(&changes));
+    let _subscriptions = cx.update(|_, cx| {
+        (
+            cx.observe(&panel, move |_, _| *n.borrow_mut() += 1),
+            cx.subscribe(&panel, move |_, event: &gitmedussa::StatusApplied, _| {
+                c.borrow_mut().push(event.changed)
+            }),
+        )
+    });
+    panel.update(cx, |p, cx| p.refresh(cx));
+    cx.run_until_parked();
+    assert_eq!(*notified.borrow(), 0, "nothing to redraw");
+    assert_eq!(*changes.borrow(), [false]);
+    repo.write("brand-new.txt", "new\n");
+    panel.update(cx, |p, cx| p.refresh(cx));
+    cx.run_until_parked();
+    assert!(*notified.borrow() > 0);
+    assert_eq!(*changes.borrow(), [false, true]);
+}

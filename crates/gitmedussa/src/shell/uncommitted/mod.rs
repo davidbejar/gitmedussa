@@ -40,7 +40,10 @@ pub struct FileChosen {
 /// A new state was installed (a read finished, or a status was handed in). The owner reads the
 /// summary for the graph's row and checks that the open diff's file is still listed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StatusApplied;
+pub struct StatusApplied {
+    /// False when the state read is the one shown: nothing was redrawn.
+    pub changed: bool,
+}
 
 /// The user pressed the mouse in the panel, on anything: the owner gives the keys back to the
 /// graph (or to the open diff).
@@ -204,7 +207,7 @@ impl UncommittedPanel {
             self.list_folder(path, cx);
         }
         self.rebuild_rows();
-        cx.emit(StatusApplied);
+        cx.emit(StatusApplied { changed: true });
         cx.notify();
     }
 
