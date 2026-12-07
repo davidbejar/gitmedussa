@@ -122,7 +122,7 @@ use stashes::{reflog_entries, Entry, Facts, Ids, StashFilter};
 use crate::commit::RowIndex;
 use crate::error::Error;
 use crate::event::{LoadEvent, RepositoryInfo};
-use crate::git::{find_git, Git, GitStream, Repository, Run};
+use crate::git::{find_git, Git, GitStream, Repository, Run, RunOrigin};
 use crate::refs::{GitRef, RefKind};
 use crate::store::{CommitBatch, CommitBatchBuilder};
 
@@ -140,6 +140,9 @@ pub struct LoadOptions {
     /// they point) before it goes on without them. Past this nothing is hidden or rewritten and
     /// no entry is a stash, for the rest of the load.
     pub stash_wait: Duration,
+    /// Who started the load: a refresh's load is stopped by itself when Git does not answer,
+    /// the user's asks the user (see [`RunOrigin`]).
+    pub origin: RunOrigin,
 }
 
 impl Default for LoadOptions {
@@ -149,6 +152,7 @@ impl Default for LoadOptions {
             first_batch: 64,
             batch: 4096,
             stash_wait: STASH_WAIT,
+            origin: RunOrigin::User,
         }
     }
 }
@@ -256,9 +260,14 @@ struct Loaded {
     stashes_unresolved: bool,
 }
 
+/// The `git` a load with `options` runs.
+fn git_of(options: &LoadOptions) -> Result<Git, Error> {
+    Git::at(find_git(options.git.as_deref())?)
+}
+
 /// The whole load. `Some` when it finished, `None` when it was stopped.
 fn load(job: &Job) -> Result<Option<Loaded>, Error> {
-    let git = Git::at(find_git(job.options.git.as_deref())?)?;
+    let git = git_of(&job.options)?;
     let repo = git.open(&job.folder)?;
     let info = RepositoryInfo {
         work_tree: repo.work_tree().map(Path::to_path_buf),
@@ -666,4 +675,20 @@ fn list_refs(job: &Job, repo: &Repository, facts: Option<&Facts>) -> Result<(), 
         facts.publish_refs(tips, complete);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_load_runs_git_with_the_origin_it_was_given() {
+        for origin in [RunOrigin::User, RunOrigin::Refresh] {
+            let options = LoadOptions {
+                origin,
+                ..LoadOptions::default()
+            };
+            assert_eq!(git_of(&options).expect("git").origin(), origin);
+        }
+    }
 }

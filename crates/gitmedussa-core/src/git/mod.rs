@@ -118,6 +118,12 @@ impl Git {
         })
     }
 
+    /// Who starts the runs of this `git`.
+    #[cfg(test)]
+    pub(crate) fn origin(&self) -> RunOrigin {
+        self.policy.origin()
+    }
+
     /// The absolute path of the `git` program.
     pub fn program(&self) -> &Path {
         &self.program
