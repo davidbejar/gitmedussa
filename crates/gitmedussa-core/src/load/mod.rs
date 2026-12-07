@@ -622,8 +622,6 @@ fn run_to_end(job: &Job, repo: &Repository, run: Run<'_>) -> Result<Vec<u8>, Run
     Ok(out)
 }
 
-/// The refs thread: lists the refs and sends them, and tells `facts` (when the log reader needs
-/// them) where they point. An error stops the log too.
 /// The stash record as a load reads it to find its starts (`reflog_entries`): `(id, n)` for
 /// each entry of `stash@{n}`. For the refresh's catch-up; no Git run.
 pub(crate) fn stash_record(common_dir: &Path) -> Vec<(crate::oid::ObjectId, usize)> {
@@ -633,6 +631,8 @@ pub(crate) fn stash_record(common_dir: &Path) -> Vec<(crate::oid::ObjectId, usiz
         .collect()
 }
 
+/// The refs thread: lists the refs and sends them, and tells `facts` (when the log reader needs
+/// them) where they point. An error stops the log too.
 fn list_refs(job: &Job, repo: &Repository, facts: Option<&Facts>) -> Result<(), Error> {
     let fail = |error: Error| {
         job.control.halt();
