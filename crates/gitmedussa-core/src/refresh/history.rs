@@ -205,6 +205,24 @@ mod tests {
     }
 
     #[test]
+    fn a_load_that_left_its_stashes_unresolved_is_not_used() {
+        let table = shown(0, 30);
+        let mut check = HistoryCheck::new();
+        for batch in batches(0, 30, 7) {
+            assert!(matches!(
+                check.feed(&table, LoadEvent::Commits(batch)),
+                Step::Continue
+            ));
+        }
+        let end = LoadEvent::Finished {
+            total: 30,
+            stashes_unresolved: true,
+        };
+        assert!(matches!(check.feed(&table, end), Step::Retry));
+        assert!(check.has_ended());
+    }
+
+    #[test]
     fn new_commits_on_top_rebuild_from_the_same_load() {
         let table = shown(5, 30);
         let mut check = HistoryCheck::new();

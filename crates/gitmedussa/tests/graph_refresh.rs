@@ -417,6 +417,27 @@ fn a_rebuild_that_fails_keeps_what_it_loaded_and_says_so(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn a_rebuild_whose_load_left_its_stashes_unresolved_asks_for_another_comparison(
+    cx: &mut TestAppContext,
+) {
+    let mut t = show(cx, 3, 300);
+    let mut events = load(0, 300, 64, main_at(0));
+    if let Some(LoadEvent::Finished {
+        stashes_unresolved, ..
+    }) = events.last_mut()
+    {
+        *stashes_unresolved = true;
+    }
+    let (_tx, s) = session(events);
+    t.check(s);
+    assert_eq!(
+        *t.refresh.borrow(),
+        vec![RefreshEvent::Rebuilt, RefreshEvent::Retry],
+        "what was loaded is shown; the next refresh compares again"
+    );
+}
+
+#[gpui::test]
 fn the_refs_version_goes_on_growing_across_a_rebuild(cx: &mut TestAppContext) {
     let mut t = show(cx, 3, 300);
     let before = t.graph.read_with(t.cx, |g, _| g.refs_version());
