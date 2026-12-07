@@ -764,8 +764,8 @@ impl GraphView {
     fn select(&mut self, selection: Selection, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(frozen) = self.frozen.as_mut() {
             frozen.selected = None;
-            self.wanted = None;
         }
+        self.drop_wanted();
         let changed = self.selected != Some(selection);
         self.selected = Some(selection);
         window.focus(&self.focus, cx);
@@ -798,6 +798,7 @@ impl GraphView {
             Item::Wip => Selection::Wip,
             Item::Commit(row) => Selection::Commit(row),
         };
+        self.drop_wanted();
         let changed = self.selected != Some(selection);
         self.selected = Some(selection);
         self.scroll.scroll_to_item(next, ScrollStrategy::Nearest);
@@ -805,6 +806,13 @@ impl GraphView {
             cx.emit(SelectionChanged(self.selected));
         }
         cx.notify();
+    }
+
+    /// The user chose a row: a commit still wanted from before a rebuild is no longer looked
+    /// for, and the summary is the new row's.
+    fn drop_wanted(&mut self) {
+        self.wanted = None;
+        self.summary_stale = false;
     }
 
     fn select_next(&mut self, _: &SelectNext, _window: &mut Window, cx: &mut Context<Self>) {
