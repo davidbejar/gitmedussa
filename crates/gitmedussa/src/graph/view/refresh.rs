@@ -159,6 +159,9 @@ impl GraphView {
         let Some(session) = self.session.as_mut() else {
             return;
         };
+        if gitmedussa_core::refresh::same_refs(session.refs(), &refs) {
+            return; // nothing moved: nothing is rebuilt or redrawn
+        }
         session.set_refs(refs);
         self.refs_seen = session.refs_version();
         self.texts.clear();

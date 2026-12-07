@@ -172,6 +172,9 @@ pub struct MainView {
     panel: Entity<PanelView>,
     /// What the watchdog said about Git not answering: the question and the status bar note.
     silence: GitSilence,
+    /// The note of the last automatic refresh, when it has something to say (it failed, the
+    /// selected commit is gone); taken away when the next refresh starts.
+    refresh_note: Option<SharedString>,
     /// How an answer to the question reaches the watchdog.
     answer: SilenceAnswerFn,
 }
@@ -217,6 +220,7 @@ impl MainView {
             show_uncommitted: false,
             panel: cx.new(PanelView::new),
             silence: GitSilence::default(),
+            refresh_note: None,
             answer: Rc::new(gitmedussa_core::answer_silence),
         };
         if let StartState::Repository(path) = start {
@@ -235,6 +239,7 @@ impl MainView {
         self.repository_label = path.display().to_string().into();
         self.repository = Some(path);
         self.silence.clear_note(); // the note belongs to the repository before
+        self.refresh_note = None;
         self.error = None;
         self.commits_loaded = 0;
         self.load_finished = false;
@@ -434,26 +439,41 @@ impl MainView {
 
     /// The status bar note, if any ("Git did not answer. Refresh stopped.").
     pub fn status_note(&self) -> Option<&str> {
-        self.silence.note().map(|note| note.as_ref())
+        self.note().map(|note| note.as_ref())
     }
 
     /// Refreshes the open repository now: everything is read, whether the window allows an
     /// automatic refresh or not, once the refresh running (if any) has ended.
-    pub fn refresh_now(&mut self, _reason: crate::refresh::RefreshReason, _cx: &mut Context<Self>) {
+    pub fn refresh_now(&mut self, reason: crate::refresh::RefreshReason, cx: &mut Context<Self>) {
+        crate::graph::refresh_now(self, reason, cx);
     }
 
     /// True when the open repository is not watched (its watcher could not start, or was lost
     /// and could not start again): changes on disk show only after a manual refresh or when the
     /// window comes back.
     pub fn automatic_refresh_off(&self) -> bool {
-        false
+        self.scope
+            .as_ref()
+            .is_some_and(|scope| scope.automatic_refresh_off())
     }
 
     /// Takes the status bar note away. The refresh calls it when it starts again.
     pub fn clear_status_note(&mut self, cx: &mut Context<Self>) {
-        if self.silence.clear_note() {
+        let refresh = self.refresh_note.take().is_some();
+        if self.silence.clear_note() || refresh {
             cx.notify();
         }
+    }
+
+    /// The status bar note: Git's silence first, else the last refresh's.
+    fn note(&self) -> Option<&SharedString> {
+        self.silence.note().or(self.refresh_note.as_ref())
+    }
+
+    /// Shows `note` in the status bar until the next refresh starts.
+    pub(crate) fn set_refresh_note(&mut self, note: &'static str, cx: &mut Context<Self>) {
+        self.refresh_note = Some(SharedString::new_static(note));
+        cx.notify();
     }
 
     /// Replaces how the user's answer reaches the watchdog (the tests record it instead).
@@ -884,7 +904,7 @@ impl Render for MainView {
                 self.repository_label.clone(),
                 self.branch.clone(),
                 self.status.clone(),
-                self.silence.note().cloned(),
+                self.note().cloned(),
             ))
     }
 }

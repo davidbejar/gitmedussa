@@ -6,6 +6,7 @@ mod columns;
 pub(crate) mod file_diff;
 mod geometry;
 mod paint;
+mod refreshing;
 mod rowtext;
 pub(crate) mod scrollbar;
 pub(crate) mod scrollbar_view;
@@ -17,6 +18,7 @@ mod view;
 pub(crate) mod wip_diff;
 mod wiring;
 
+pub(crate) use refreshing::refresh_now;
 pub use session::{Checked, LoadStatus, OpenedHook, Session};
 pub use summary::{CommitSummary, ParentLink};
 #[allow(unused_imports)]

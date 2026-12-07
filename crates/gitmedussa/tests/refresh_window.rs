@@ -103,6 +103,23 @@ fn chain(first: u32, total: u32, refs: Vec<GitRef>) -> Vec<LoadEvent<CommitBatch
     ]
 }
 
+/// [`chain`] in batches of `cut` rows.
+fn cut_chain(first: u32, total: u32, cut: u32, refs: Vec<GitRef>) -> Vec<LoadEvent<CommitBatch>> {
+    let mut b = CommitBatchBuilder::new();
+    let mut events = vec![LoadEvent::Opened(info(true, CommitGraph::Single))];
+    let mut at = first;
+    while at < total {
+        let n = cut.min(total - at);
+        events.push(LoadEvent::Commits(chain_batch(&mut b, at, n, total)));
+        at += n;
+    }
+    events.push(LoadEvent::RefsKnown(refs));
+    events.push(LoadEvent::Finished {
+        total: total - first,
+    });
+    events
+}
+
 fn main_at(k: u32) -> Vec<GitRef> {
     vec![branch("main", k, true)]
 }
@@ -322,8 +339,10 @@ fn each_activation_refreshes_once_but_the_one_at_launch_does_not(cx: &mut TestAp
     let reads = rig.reads();
     assert_eq!(rig.history_loads(), 0, "no refresh after the launch");
     rig.reactivate();
-    assert_eq!(rig.reads(), reads + 1);
-    assert_eq!(rig.history_loads(), 1, "a catch-up compares the history");
+    // A catch-up with a trusted watch and nothing heard reads the refs alone, and compares the
+    // history when they differ. SEAM(p8): until the refs-only read lands it compares at once.
+    assert_eq!(rig.reads(), reads);
+    assert_eq!(rig.history_loads(), 1);
 }
 
 #[gpui::test]
@@ -345,9 +364,16 @@ fn a_watch_that_cannot_start_leaves_the_automatic_refresh_off(cx: &mut TestAppCo
     assert!(rig.off());
     let loads = rig.history_loads();
     rig.reactivate();
-    assert_eq!(rig.history_loads(), loads + 1, "every return compares everything");
+    assert_eq!(
+        rig.history_loads(),
+        loads + 1,
+        "every return compares everything"
+    );
     rig.feed(chain(0, 100, main_at(0)));
-    assert!(rig.off(), "each history load tries again, and it is refused again");
+    assert!(
+        rig.off(),
+        "each history load tries again, and it is refused again"
+    );
 }
 
 /// [`open`] with a watcher that refuses to start.
@@ -418,7 +444,8 @@ fn a_selected_commit_that_is_gone_says_so(cx: &mut TestAppContext) {
 fn a_deep_difference_loads_the_history_again(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
     rig.signal(Changes::REFS);
-    rig.feed(chain(0, 300, main_at(0)));
+    // The first 64 rows are the same; the difference (row 99 has a parent now) is past them.
+    rig.feed(cut_chain(0, 300, 64, main_at(0)));
     assert_eq!(rig.history_loads(), 2, "the comparison, then a new load");
     rig.feed(chain(0, 300, main_at(0)));
     assert_eq!(rig.graph.read_with(rig.cx, |g, _| g.row_count()), 300);

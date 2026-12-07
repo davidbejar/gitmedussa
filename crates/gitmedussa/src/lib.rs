@@ -96,7 +96,12 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
     // window opens; the receiving end moves into the `run` closure, and the window's first frame
     // already shows what has arrived (GPUI rules S7 and S8).
     let first_load = match &start {
-        StartState::Repository(path) => Some(Session::start(path, LoadOptions::default())),
+        StartState::Repository(path) => {
+            let mut session = Session::start(path, LoadOptions::default());
+            // The watcher starts when the load has opened the repository, before the history.
+            session.watch_with(real_watch());
+            Some(session)
+        }
         StartState::Welcome => None,
     };
     let is_bench = bench.is_some();

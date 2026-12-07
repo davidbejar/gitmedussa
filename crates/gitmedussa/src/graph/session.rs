@@ -97,6 +97,8 @@ pub struct Session {
     check: Option<HistoryCheck>,
     /// The hook to run when the repository is opened; shared with the loader's sink.
     opened: Arc<Mutex<OpenedSlot>>,
+    /// The watcher this load starts when it opens the repository, for the window to take.
+    watch: Option<crate::refresh::WatchHandoff>,
 }
 
 impl Session {
@@ -138,6 +140,7 @@ impl Session {
                 refs_version: 0,
                 check: None,
                 opened: Arc::new(Mutex::new(OpenedSlot::Waiting(None))),
+                watch: None,
             },
         )
     }
@@ -158,6 +161,21 @@ impl Session {
             }
         };
         hook(&opened);
+    }
+
+    /// Starts a watcher with `start` when this load opens the repository, before it reads the
+    /// history (see [`Session::on_opened`]). The window takes it with the session. Call it right
+    /// after the start: a load that has opened its repository already starts the watcher at
+    /// once.
+    pub fn watch_with(&mut self, start: crate::refresh::StartWatch) {
+        let handoff = crate::refresh::WatchHandoff::new(start);
+        self.on_opened(handoff.hook());
+        self.watch = Some(handoff);
+    }
+
+    /// The watcher this load was asked to start, for the window to keep.
+    pub(crate) fn take_watch(&mut self) -> Option<crate::refresh::WatchHandoff> {
+        self.watch.take()
     }
 
     /// Makes this session the comparison of a refresh: its batches are compared with the rows
@@ -190,6 +208,10 @@ impl Session {
                 Poll::Pending => return Checked::Pending,
             };
             if let LoadEvent::Opened(info) = &event {
+                // A session fed by hand runs its hook here; a loader's sink has already.
+                if let Some(hook) = take_opened(&self.opened, info) {
+                    hook(info);
+                }
                 self.info = Some(info.clone());
             }
             match check.feed(shown, event) {
