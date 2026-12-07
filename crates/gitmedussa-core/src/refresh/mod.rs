@@ -12,11 +12,13 @@
 //! reads they ask for through the existing typed reads.
 
 mod fingerprint;
+mod history;
 mod plan;
 mod schedule;
 mod window;
 
 pub use fingerprint::same_refs;
+pub use history::{HistoryCheck, Step};
 pub use plan::{plan, History, Plan, Reads, WatchState};
 pub use schedule::{Outcome, RefreshSchedule, Start};
 pub use window::{refresh_allowed, RefreshRule, WindowFacts};

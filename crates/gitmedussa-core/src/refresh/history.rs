@@ -1,0 +1,262 @@
+//! The history load of a refresh, consumed by comparing it with the rows shown instead of
+//! filling a new store: see [`HistoryCheck`].
+
+use crate::commit::{CommitRows, RowIndex};
+use crate::error::Error;
+use crate::event::LoadEvent;
+use crate::refs::GitRef;
+use crate::store::{CommitBatch, CommitTable, LoadComparison};
+
+/// What one event of the refresh's history load means for the view.
+#[derive(Debug)]
+pub enum Step {
+    /// Nothing to do yet.
+    Continue,
+    /// The load ended with every row equal to the rows shown, and as many: only the labels
+    /// change. The refs the load listed (empty when it listed none).
+    Same(Vec<GitRef>),
+    /// The first batch already differs: nothing of the load was dropped, so the same load can
+    /// fill a new store. The caller drops the graph shown, appends `first`, applies `refs` (when
+    /// the load listed them before), and goes on with the rest of the same load.
+    Rebuild {
+        /// The batch that differs, the first of the load.
+        first: CommitBatch,
+        /// The refs listed before it, if any.
+        refs: Option<Vec<GitRef>>,
+    },
+    /// The rows differ after rows of the load were already dropped: the caller stops this load
+    /// and starts a new one that fills a new store.
+    Restart,
+    /// The load says nothing may be built from it (the seam for a load whose stashes could not
+    /// be resolved): the view stays as it is and the next refresh compares again.
+    Retry,
+    /// The load failed; the view stays as it is.
+    Failed(Error),
+}
+
+/// The comparison of a refresh's history load with the rows shown. It keeps a position, the
+/// count of batches compared and the refs the load listed; every batch is dropped after it is
+/// compared, so it holds no rows.
+#[derive(Debug, Default)]
+pub struct HistoryCheck {
+    comparison: LoadComparison,
+    batches: u32,
+    refs: Option<Vec<GitRef>>,
+    ended: bool,
+}
+
+impl HistoryCheck {
+    /// A check at the start of a load.
+    pub fn new() -> HistoryCheck {
+        HistoryCheck::default()
+    }
+
+    /// Takes the next event of the load, comparing against `shown`.
+    pub fn feed(&mut self, _shown: &CommitTable, _event: LoadEvent<CommitBatch>) -> Step {
+        Step::Continue
+    }
+
+    /// True once a final step was given; later events are ignored.
+    pub fn has_ended(&self) -> bool {
+        self.ended
+    }
+
+    /// The rows of the load found equal to the rows shown so far.
+    pub fn rows_equal(&self) -> RowIndex {
+        self.comparison.rows_equal()
+    }
+}
+
+/// True when a load's end says nothing may be built from it. The seam for the stash load's flag
+/// (`stashes_unresolved` on the end event, once that branch has landed): always false today.
+fn unusable_end(_event: &LoadEvent<CommitBatch>) -> bool {
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commit::{CommitStore, CommitView};
+    use crate::oid::ObjectId;
+    use crate::refs::RefKind;
+    use crate::store::CommitBatchBuilder;
+
+    fn oid(n: u32) -> ObjectId {
+        let mut a = [0u8; 20];
+        a[..4].copy_from_slice(&n.to_be_bytes());
+        ObjectId::from_bytes(a)
+    }
+
+    /// The batches of a load of the line `top..top + n` (newest first), cut every `cut` rows.
+    fn batches(top: u32, n: u32, cut: u32) -> Vec<CommitBatch> {
+        let mut b = CommitBatchBuilder::new();
+        let mut out = Vec::new();
+        for i in top..top + n {
+            let parents: Vec<ObjectId> = if i + 1 < top + n {
+                vec![oid(i + 1)]
+            } else {
+                vec![]
+            };
+            b.push(CommitView {
+                id: oid(i),
+                parents: &parents,
+                author_name: "A",
+                author_email: "a@example.com",
+                author_time: 1_700_000_000 - i64::from(i),
+                author_utc_offset_minutes: 0,
+                subject: "s",
+            });
+            if (i - top + 1) % cut == 0 {
+                out.push(b.take_batch());
+            }
+        }
+        if !b.is_empty() {
+            out.push(b.take_batch());
+        }
+        out
+    }
+
+    fn shown(top: u32, n: u32) -> CommitTable {
+        let mut t = CommitTable::new();
+        for batch in batches(top, n, 10) {
+            t.append(batch);
+        }
+        t
+    }
+
+    fn refs(target: u32) -> Vec<GitRef> {
+        vec![GitRef {
+            kind: RefKind::LocalBranch,
+            name: "main".into(),
+            target: oid(target),
+            is_checked_out: true,
+        }]
+    }
+
+    /// Feeds a whole load: refs first, then the batches, then the end. The steps that were not
+    /// `Continue`, by name.
+    fn run(check: &mut HistoryCheck, shown: &CommitTable, top: u32, n: u32) -> Vec<String> {
+        let mut events = vec![LoadEvent::RefsKnown(refs(top))];
+        events.extend(batches(top, n, 7).into_iter().map(LoadEvent::Commits));
+        events.push(LoadEvent::Finished { total: n });
+        events
+            .into_iter()
+            .map(|e| check.feed(shown, e))
+            .filter(|s| !matches!(s, Step::Continue))
+            .map(|s| match s {
+                Step::Same(r) => format!("same {}", r.len()),
+                Step::Rebuild { first, refs } => {
+                    format!("rebuild {} {}", first.len(), refs.map_or(0, |r| r.len()))
+                }
+                Step::Restart => "restart".into(),
+                Step::Retry => "retry".into(),
+                Step::Failed(_) => "failed".into(),
+                Step::Continue => unreachable!(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_same_rows_to_the_end_change_only_the_labels() {
+        let table = shown(0, 30);
+        let mut check = HistoryCheck::new();
+        assert_eq!(run(&mut check, &table, 0, 30), ["same 1"]);
+        assert!(check.has_ended());
+    }
+
+    #[test]
+    fn new_commits_on_top_rebuild_from_the_same_load() {
+        let table = shown(5, 30);
+        let mut check = HistoryCheck::new();
+        assert_eq!(run(&mut check, &table, 0, 35), ["rebuild 7 1"]);
+        assert!(check.has_ended(), "the rest of the load is the caller's");
+    }
+
+    #[test]
+    fn a_difference_after_a_dropped_batch_restarts_the_load() {
+        let table = shown(0, 30);
+        let mut check = HistoryCheck::new();
+        // The same top, but the history is longer below row 20.
+        let steps = run(&mut check, &table, 0, 40);
+        assert_eq!(steps, ["restart"]);
+        assert_eq!(check.rows_equal(), 29, "row 29 now has a parent");
+    }
+
+    #[test]
+    fn rows_removed_at_the_end_restart_the_load() {
+        let table = shown(0, 30);
+        let mut check = HistoryCheck::new();
+        let mut events = vec![LoadEvent::RefsKnown(refs(0))];
+        // 20 of the same rows, the last one now a root: its parent row is gone.
+        let mut b = CommitBatchBuilder::new();
+        for i in 0..20u32 {
+            let parents: Vec<ObjectId> = if i < 19 { vec![oid(i + 1)] } else { vec![] };
+            b.push(CommitView {
+                id: oid(i),
+                parents: &parents,
+                author_name: "A",
+                author_email: "a@example.com",
+                author_time: 1_700_000_000 - i64::from(i),
+                author_utc_offset_minutes: 0,
+                subject: "s",
+            });
+            if i == 9 {
+                events.push(LoadEvent::Commits(b.take_batch()));
+            }
+        }
+        events.push(LoadEvent::Commits(b.take_batch()));
+        events.push(LoadEvent::Finished { total: 20 });
+        let last = events
+            .into_iter()
+            .map(|e| check.feed(&table, e))
+            .last()
+            .unwrap();
+        assert!(matches!(last, Step::Restart), "{last:?}");
+    }
+
+    #[test]
+    fn a_failed_load_leaves_the_view_and_ends_the_check() {
+        let table = shown(0, 30);
+        let mut check = HistoryCheck::new();
+        let step = check.feed(
+            &table,
+            LoadEvent::Failed(Error::GitIo {
+                command: "git log".into(),
+                detail: "gone".into(),
+            }),
+        );
+        assert!(matches!(step, Step::Failed(_)), "{step:?}");
+        assert!(check.has_ended());
+        assert!(matches!(
+            check.feed(&table, LoadEvent::Finished { total: 0 }),
+            Step::Continue
+        ));
+    }
+
+    #[test]
+    fn an_empty_history_against_no_rows_is_the_same() {
+        let table = CommitTable::new();
+        let mut check = HistoryCheck::new();
+        let step = check.feed(&table, LoadEvent::Finished { total: 0 });
+        assert!(
+            matches!(step, Step::Same(ref r) if r.is_empty()),
+            "{step:?}"
+        );
+    }
+
+    #[test]
+    fn the_last_refs_listed_are_the_ones_reported() {
+        let table = shown(0, 5);
+        let mut check = HistoryCheck::new();
+        check.feed(&table, LoadEvent::RefsKnown(refs(3)));
+        for batch in batches(0, 5, 10) {
+            check.feed(&table, LoadEvent::Commits(batch));
+        }
+        check.feed(&table, LoadEvent::RefsKnown(refs(0)));
+        let step = check.feed(&table, LoadEvent::Finished { total: 5 });
+        assert!(
+            matches!(step, Step::Same(ref r) if r[0].target == oid(0)),
+            "{step:?}"
+        );
+    }
+}
