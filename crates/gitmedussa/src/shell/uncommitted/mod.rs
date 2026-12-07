@@ -77,6 +77,10 @@ pub struct UncommittedPanel {
     /// The read of the status in flight, and whether another was asked for meanwhile.
     reading: Option<Task<()>>,
     read_again: Option<RunOrigin>,
+    /// The number of the last read started, and of the last read that ended: a caller can tell
+    /// the read that answers it ([`Self::refresh_as`]) from an earlier one.
+    reads_started: u64,
+    reads_ended: u64,
     /// The listings of opened folders in flight: at most one per folder.
     listings: std::collections::HashMap<Box<[u8]>, Task<()>>,
     /// The folders asked to be listed again while their listing was in flight: they are listed
@@ -105,6 +109,8 @@ impl UncommittedPanel {
             scrolls: Default::default(),
             reading: None,
             read_again: None,
+            reads_started: 0,
+            reads_ended: 0,
             listings: Default::default(),
             relist: Default::default(),
             stopped: false,
@@ -141,18 +147,22 @@ impl UncommittedPanel {
     }
 
     /// [`Self::refresh`] with Git's runs started by `origin`: the entry point of a refresh. A read
-    /// asked for meanwhile is the user's when any of the requests was.
-    pub fn refresh_as(&mut self, origin: RunOrigin, cx: &mut Context<Self>) {
+    /// asked for meanwhile is the user's when any of the requests was. Returns the number of the
+    /// read that answers this request: its result is applied when [`Self::reads_ended`] reaches
+    /// it.
+    pub fn refresh_as(&mut self, origin: RunOrigin, cx: &mut Context<Self>) -> u64 {
         let Some(port) = self.port.clone() else {
-            return;
+            return self.reads_ended;
         };
         if self.reading.is_some() {
             self.read_again = Some(match self.read_again {
                 Some(RunOrigin::User) => RunOrigin::User,
                 _ => origin,
             });
-            return;
+            return self.reads_started + 1;
         }
+        self.reads_started += 1;
+        let number = self.reads_started;
         self.reading = Some(cx.spawn(async move |this, cx| {
             let read = cx
                 .background_executor()
@@ -163,6 +173,7 @@ impl UncommittedPanel {
                 .await;
             this.update(cx, |this, cx| {
                 this.reading = None;
+                this.reads_ended = number;
                 // A failed read leaves what is shown as it is, and says so.
                 match read {
                     Ok(snapshot) => this.apply_snapshot(snapshot, cx),
@@ -179,6 +190,12 @@ impl UncommittedPanel {
             })
             .ok();
         }));
+        number
+    }
+
+    /// The number of the last read that ended (see [`Self::refresh_as`]).
+    pub fn reads_ended(&self) -> u64 {
+        self.reads_ended
     }
 
     /// Installs a status that was read elsewhere (`None`: no work tree is readable).

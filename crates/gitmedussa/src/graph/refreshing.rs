@@ -76,6 +76,8 @@ struct Run {
     refs: bool,
     /// The status was read (or is being read) in this refresh.
     status_asked: bool,
+    /// The number of the panel's read that answers this refresh's status read.
+    status_read: u64,
     /// This refresh loaded the history.
     compared: bool,
     outcome: Outcome,
@@ -283,6 +285,7 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
         history: false,
         refs: false,
         status_asked: false,
+        status_read: 0,
         compared: false,
         outcome: Outcome::Done,
         quiet_catch_up: start.catch_up && start.changes.is_empty(),
@@ -324,7 +327,7 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
     // The status read first: when Git stops it, the refs read that ends after it starts no
     // history load.
     if read_status {
-        uncommitted.update(cx, |panel, cx| panel.refresh_as(origin, cx));
+        ask_status(main, &uncommitted, origin, cx);
     }
     if let (Some(port), Some(refresh)) = (refs_port, refresh_of(main)) {
         refresh.refs_read = Some(cx.spawn(async move |main, cx| {
@@ -341,6 +344,20 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
     }
     if done {
         finish(main, cx);
+    }
+}
+
+/// Starts the status read of the running refresh through the panel, and notes which read
+/// answers it.
+fn ask_status(
+    main: &mut MainView,
+    uncommitted: &Entity<crate::shell::uncommitted::UncommittedPanel>,
+    origin: RunOrigin,
+    cx: &mut Context<MainView>,
+) {
+    let number = uncommitted.update(cx, |panel, cx| panel.refresh_as(origin, cx));
+    if let Some(run) = refresh_of(main).and_then(|refresh| refresh.run.as_mut()) {
+        run.status_read = number;
     }
 }
 
@@ -467,7 +484,7 @@ fn refs_read(main: &mut MainView, read: Result<RefsAndRecord>, cx: &mut Context<
     let origin = run.origin;
     refresh.run = Some(run);
     if read_status {
-        uncommitted.update(cx, |panel, cx| panel.refresh_as(origin, cx));
+        ask_status(main, &uncommitted, origin, cx);
     }
     if done {
         finish(main, cx);
@@ -480,6 +497,7 @@ pub(crate) fn status_read(
     read: std::result::Result<bool, &Error>,
     cx: &mut Context<MainView>,
 ) {
+    let ended = main.uncommitted().read(cx).reads_ended();
     let Some(refresh) = refresh_of(main) else {
         return;
     };
@@ -488,8 +506,8 @@ pub(crate) fn status_read(
     let Some(run) = refresh.run.as_mut() else {
         return;
     };
-    if !run.status {
-        return;
+    if !run.status || ended < run.status_read {
+        return; // not this refresh's read, or an earlier one
     }
     run.status = false;
     if read == Ok(true) && run.quiet_catch_up && run.heard.is_some() && run.heard == heard_now {
