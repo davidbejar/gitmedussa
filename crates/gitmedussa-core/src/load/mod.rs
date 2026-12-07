@@ -103,7 +103,7 @@
 mod control;
 mod fields;
 mod record;
-mod refs;
+pub(crate) mod refs;
 mod stashes;
 
 use std::io;
