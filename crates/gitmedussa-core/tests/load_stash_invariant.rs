@@ -755,3 +755,85 @@ fn two_loads_of_an_unchanged_repository_give_the_same_rows() {
         }
     }
 }
+
+// ---- the reviewer's attacks, rebuilt (r1 to r7) and the remote HEAD --------------------------------
+
+/// r1: a stash dated before its base. Git puts the unrelated tip before the base, because the base
+/// must wait for its new child; the filter moves nothing of what Git did, hides nothing.
+#[test]
+fn a_stash_dated_before_its_base_changes_only_what_git_changes() {
+    let dir = TempDir::new("inv-skew");
+    let root = skew(&dir);
+    let (with, without) = check("skew", &root);
+    // Nothing is hidden: the two loads have the same rows, plus the stash row.
+    assert!(with.total() > without.total(), "{:?}", with.shape());
+    assert_eq!(stash_count(&with), 1);
+}
+
+/// r2: `HEAD` at a tag object that names a helper. The head run says the tag object's id, the log
+/// walks the commit: the load must not hide the helper on the strength of an id it cannot see.
+#[test]
+fn a_head_at_a_tag_object_of_a_helper_keeps_the_helper_as_a_row() {
+    let dir = TempDir::new("inv-head-tag");
+    let root = head_at_a_tag_object(&dir);
+    let helper = rev(&root, "stash@{0}^2");
+    let (with, _) = assert_invariant("head at a tag object", &root, patient());
+    assert!(is_row(&with, helper), "{:?}", with.shape());
+}
+
+/// r3: a planted start whose parent object is missing, in a repository with a commit-graph.
+#[test]
+fn a_planted_start_with_a_missing_parent_and_a_commit_graph_breaks_nothing() {
+    let dir = TempDir::new("inv-broken-graph");
+    let root = broken_start(&dir, true);
+    assert_invariant("broken start, commit-graph", &root, patient());
+}
+
+/// r4: the same without a commit-graph.
+#[test]
+fn a_planted_start_with_a_missing_parent_breaks_nothing() {
+    let dir = TempDir::new("inv-broken");
+    let root = broken_start(&dir, false);
+    assert_invariant("broken start", &root, patient());
+}
+
+/// r5: a branch that points at a tag object of a helper.
+#[test]
+fn a_branch_at_a_tag_object_of_a_helper_keeps_the_helper_as_a_row() {
+    let dir = TempDir::new("inv-branch-tag");
+    let root = branch_at_a_tag_object(&dir);
+    let helper = rev(&root, "stash@{0}^2");
+    let (with, _) = assert_invariant("branch at a tag object", &root, patient());
+    assert!(is_row(&with, helper), "{:?}", with.shape());
+}
+
+/// r6: `HEAD` symbolic to a tag of a helper.
+#[test]
+fn a_head_on_a_tag_of_a_helper_keeps_the_helper_as_a_row() {
+    let dir = TempDir::new("inv-head-symtag");
+    let root = head_on_a_tag(&dir);
+    let helper = rev(&root, "stash@{0}^2");
+    let (with, _) = assert_invariant("HEAD on a tag", &root, patient());
+    assert!(is_row(&with, helper), "{:?}", with.shape());
+}
+
+/// r7: a remote-tracking branch on a child of a helper.
+#[test]
+fn a_remote_branch_on_a_child_of_a_helper_keeps_the_helper_as_a_row() {
+    let dir = TempDir::new("inv-remote-child");
+    let root = remote_child_of_a_helper(&dir);
+    let helper = rev(&root, "stash@{0}^2");
+    let (with, _) = check("remote child", &root);
+    assert!(is_row(&with, helper), "{:?}", with.shape());
+}
+
+/// A remote's `HEAD` that is an ordinary ref on a helper: the log walks it (`--remotes`), so the
+/// helper is a row. The listing leaves such a ref out of the labels, and must still count it.
+#[test]
+fn a_remote_head_that_is_not_symbolic_on_a_helper_keeps_the_helper_as_a_row() {
+    let dir = TempDir::new("inv-remote-head");
+    let root = remote_head_on_a_helper(&dir);
+    let helper = rev(&root, "stash@{0}^2");
+    let (with, _) = check("remote HEAD on a helper", &root);
+    assert!(is_row(&with, helper), "{:?}", with.shape());
+}

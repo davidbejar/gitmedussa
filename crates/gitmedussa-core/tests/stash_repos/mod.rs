@@ -1,6 +1,17 @@
 //! Repositories with stashes for the loader's tests, and the one check every one of them must
-//! pass: **everything a load without the stashes shows is shown by the load with them**, as the
-//! same rows in the same relative order with the same parents.
+//! pass, [`assert_invariant`]. **The invariant**, for a repository and its record of stashes:
+//!
+//! 1. *What is shown.* Every row of the load without the record is a row of the load with it,
+//!    with the same parents. Nothing a ref, `HEAD` or a row needs is hidden, and no row of the
+//!    load without the record has its parents rewritten.
+//! 2. *Nothing breaks.* A load with the record never fails where the load without it succeeds,
+//!    and has no row whose parent is not a row unless the load without it has that row too.
+//! 3. *The filter never reorders.* The rows of the load with the record are in exactly the order
+//!    of a filter-free history run (`git log --date-order` with the same starts, `HEAD` and refs),
+//!    with some rows left out and none moved. The order is Git's; it is **not** the order of the
+//!    load without the record: a stash dated before its base (a clock that was ahead) makes Git
+//!    itself put unrelated commits in another order, because the base must wait for its new
+//!    child. Equal dates are no excuse: the run is compared as it is, with no tolerance.
 //!
 //! Needs `mod support;` and `mod load_support;` in the test file that uses it.
 #![allow(dead_code)]
@@ -15,6 +26,61 @@ use gitmedussa_core::*;
 
 use crate::load_support::{load, Load};
 use crate::support::*;
+
+/// The commit dates of the fixtures: every `git` run of this module has its own, 100 seconds
+/// after the one before, so that the dates of the commits are all different and Git's order of
+/// them is the order of their dates, not of an accident of the walk. The date of a fixture's
+/// commit is a few hundred seconds after the ones made before it.
+static CLOCK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1_700_000_000);
+
+/// `git` as the tests' [`crate::support::git`], with a date of its own for the author and the
+/// committer (see [`CLOCK`]).
+fn git<I, S>(cwd: &Path, args: I) -> String
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<std::ffi::OsStr>,
+{
+    let date = CLOCK.fetch_add(100, std::sync::atomic::Ordering::Relaxed);
+    git_on(cwd, date, args)
+}
+
+/// The same with the date given: `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE` are `date` seconds.
+pub fn git_on<I, S>(cwd: &Path, date: u64, args: I) -> String
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<std::ffi::OsStr>,
+{
+    let mut cmd = Command::new(system_git());
+    for (k, _) in std::env::vars_os() {
+        if k.to_string_lossy().to_ascii_uppercase().starts_with("GIT_") {
+            cmd.env_remove(k);
+        }
+    }
+    let stamp = format!("{date} +0000");
+    cmd.current_dir(cwd)
+        .env("GIT_AUTHOR_DATE", &stamp)
+        .env("GIT_COMMITTER_DATE", &stamp)
+        .args([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "init.defaultBranch=main",
+            "-c",
+            "core.autocrlf=false",
+        ])
+        .args(args);
+    let out = cmd.output().expect("run git");
+    assert!(
+        out.status.success(),
+        "git failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
 
 /// A wait the tests never reach, even on a machine that is very busy.
 pub const LONG_WAIT: Duration = Duration::from_secs(120);
@@ -127,13 +193,121 @@ pub fn copy_without_the_stash(root: &Path, to: &Path) {
     }
 }
 
-/// The invariant. Loads the repository at `root` with `options`, and a copy of it without the
-/// stash record with the default options and the real `git`; the rows of the second must be a
-/// subsequence of the rows of the first, each with the parents it has there, and every parent of
-/// every row of the first must be a row. Returns both loads.
+/// The ids the loader starts the log from, as the reflog file names them: what the loader reads
+/// (a regular file in real folders, no link, no reftable, no malformed line, at most 16 MiB), in
+/// the order of first appearance.
+pub fn starts_of(root: &Path) -> Vec<ObjectId> {
+    let git_dir = root.join(".git");
+    if git_dir.join("reftable").exists() {
+        return Vec::new();
+    }
+    let real = |path: &Path, dir: bool| {
+        std::fs::symlink_metadata(path)
+            .map(|m| {
+                if dir {
+                    m.is_dir()
+                } else {
+                    m.is_file() && m.len() <= 16 * 1024 * 1024
+                }
+            })
+            .unwrap_or(false)
+    };
+    let logs = git_dir.join("logs");
+    let refs = logs.join("refs");
+    let file = refs.join("stash");
+    if !(real(&logs, true) && real(&refs, true) && real(&file, false)) {
+        return Vec::new();
+    }
+    let Ok(text) = std::fs::read(&file) else {
+        return Vec::new();
+    };
+    let mut ids = Vec::new();
+    for line in text.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
+        let new = line
+            .get(41..81)
+            .and_then(|h| ObjectId::from_hex_bytes(h).ok());
+        let Some(new) = new else {
+            return Vec::new();
+        };
+        if !ids.contains(&new) {
+            ids.push(new);
+        }
+    }
+    ids
+}
+
+/// The commits of a filter-free `git log --date-order` of the repository, in Git's order: the
+/// branches, remotes, tags and `HEAD`, and the stash starts of the reflog. What the loader's
+/// history run is without the filter.
+pub fn filter_free_order(root: &Path) -> Vec<ObjectId> {
+    let starts = starts_of(root);
+    let run = |with_head: bool| {
+        let mut cmd = Command::new(system_git());
+        for (k, _) in std::env::vars_os() {
+            if k.to_string_lossy().to_ascii_uppercase().starts_with("GIT_") {
+                cmd.env_remove(k);
+            }
+        }
+        cmd.current_dir(root)
+            .args([
+                "log",
+                "--date-order",
+                "--format=%H",
+                "--branches",
+                "--remotes",
+                "--tags",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if !starts.is_empty() {
+            cmd.args(["--ignore-missing", "--stdin"]);
+        }
+        if with_head {
+            cmd.arg("HEAD");
+        }
+        cmd.arg("--");
+        let mut child = cmd.spawn().expect("git log starts");
+        let mut stdin = child.stdin.take().unwrap();
+        let input: String = starts.iter().map(|id| format!("{}\n", hex(*id))).collect();
+        let writer = std::thread::spawn(move || {
+            let _ = stdin.write_all(input.as_bytes());
+        });
+        let out = child.wait_with_output().unwrap();
+        writer.join().unwrap();
+        out
+    };
+    let mut out = run(true);
+    if !out.status.success() {
+        out = run(false);
+    }
+    assert!(
+        out.status.success(),
+        "the filter-free run: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|l| ObjectId::from_hex(l).unwrap())
+        .collect()
+}
+
+/// The rows of `l` whose parent is not a row, as (row, parent).
+pub fn rows_without_a_parent(l: &Load) -> Vec<(ObjectId, ObjectId)> {
+    let all = rows(l);
+    let ids: std::collections::HashSet<ObjectId> = all.iter().map(|(id, _)| *id).collect();
+    all.iter()
+        .flat_map(|(id, parents)| parents.iter().map(move |p| (*id, *p)))
+        .filter(|(_, p)| !ids.contains(p))
+        .collect()
+}
+
+/// The invariant (see the head of this file). Loads the repository at `root` with `options`, and
+/// a copy of it without the stash record with the default options and the real `git`. Returns
+/// both loads.
 pub fn assert_invariant(what: &str, root: &Path, options: LoadOptions) -> (Load, Load) {
     let with = load_bounded(root, options, what);
-    assert!(with.failure().is_none(), "{what}: {:?}", with.failure());
     let scratch = TempDir::new("invariant-copy");
     let copy = scratch.path().join("copy");
     copy_without_the_stash(root, &copy);
@@ -143,8 +317,24 @@ pub fn assert_invariant(what: &str, root: &Path, options: LoadOptions) -> (Load,
         "{what}: the copy: {:?}",
         without.failure()
     );
-    assert_closed(&with);
+    // 2. Nothing breaks.
+    assert!(
+        with.failure().is_none(),
+        "{what}: the load with the record fails where the load without it succeeds: {:?}",
+        with.failure()
+    );
     let (with_rows, without_rows) = (rows(&with), rows(&without));
+    let known = rows_without_a_parent(&without);
+    for pair in rows_without_a_parent(&with) {
+        assert!(
+            known.contains(&pair),
+            "{what}: the row {} has the parent {} that is no row, and the load without the \
+             record has no such row",
+            hex(pair.0),
+            hex(pair.1)
+        );
+    }
+    // 1. What is shown.
     let with_at: HashMap<ObjectId, usize> = with_rows
         .iter()
         .enumerate()
@@ -167,31 +357,21 @@ pub fn assert_invariant(what: &str, root: &Path, options: LoadOptions) -> (Load,
             hex(*id)
         );
     }
-    // The same relative order, with one allowance: Git orders commits of the same date by what
-    // it walked first, which depends on where the walk starts, so two commits of one second that
-    // are not each other's ancestors may swap (see the module documentation of the loader).
-    // Every other pair keeps its order.
-    let times = |l: &Load| -> HashMap<ObjectId, i64> {
-        (0..l.store.row_count())
-            .map(|row| {
-                let commit = l.store.commit(row).unwrap();
-                (commit.id, commit.author_time)
-            })
-            .collect()
-    };
-    let times = times(&with);
-    for (i, (a, _)) in without_rows.iter().enumerate() {
-        for (b, _) in &without_rows[i + 1..] {
-            if with_at[a] > with_at[b] {
-                assert_eq!(
-                    times[a],
-                    times[b],
-                    "{what}: the rows {} and {} changed their order, and their dates differ",
-                    hex(*a),
-                    hex(*b)
-                );
-            }
-        }
+    // 3. The filter never reorders: the rows are a subsequence of the filter-free run.
+    let reference = filter_free_order(root);
+    let mut at = 0;
+    for (id, _) in &with_rows {
+        let found = reference[at..].iter().position(|other| other == id);
+        let Some(found) = found else {
+            panic!(
+                "{what}: the row {} is not in the filter-free run after the rows before it (or \
+                 not in it at all): {} rows, the run has {}",
+                hex(*id),
+                with_rows.len(),
+                reference.len()
+            );
+        };
+        at += found + 1;
     }
     (with, without)
 }
@@ -755,5 +935,135 @@ pub fn same_second(dir: &TempDir) -> PathBuf {
         .unwrap();
     }
     fast_import(&root, &input);
+    root
+}
+
+// ---- the reviewer's attacks (clock skew, odd HEADs, planted starts, remote HEAD) -----------------
+
+/// `git` at the date `date` seconds after a fixed start, the test identity.
+pub fn git_at(root: &Path, date: u64, args: &[&str]) -> String {
+    git_on(root, 1_700_000_000 + date, args.iter().copied())
+}
+
+pub fn commit_at(root: &Path, date: u64, file: &str) {
+    std::fs::write(root.join(file), format!("{date}\n")).unwrap();
+    git_at(root, date, &["add", "."]);
+    git_at(root, date, &["commit", "-q", "-m", &format!("at {date}")]);
+}
+
+pub fn new_repo_at(dir: &TempDir) -> PathBuf {
+    let root = dir.path().join("repo");
+    std::fs::create_dir_all(&root).unwrap();
+    git_at(&root, 1, &["init", "-q", "-b", "main"]);
+    root
+}
+
+/// `skew`: a stash dated before the commit it was made on (the base came from a clock that was
+/// ahead), and a branch tip whose date lies between the two. Git itself puts the tip before the
+/// base, because the base must wait for its new child.
+pub fn skew(dir: &TempDir) -> PathBuf {
+    let root = new_repo_at(dir);
+    commit_at(&root, 1000, "a.txt"); // R
+    commit_at(&root, 2000, "b.txt"); // B, main
+    git_at(&root, 2000, &["checkout", "-q", "-b", "x"]);
+    commit_at(&root, 3000, "x.txt"); // X on B
+    git_at(&root, 2000, &["checkout", "-q", "-b", "y", "main~1"]);
+    commit_at(&root, 1500, "y.txt"); // Y on R
+    git_at(&root, 2000, &["checkout", "-q", "main"]);
+    std::fs::write(root.join("b.txt"), "dirty\n").unwrap();
+    git_at(&root, 1200, &["stash", "push", "-q"]);
+    root
+}
+
+/// `head_at_a_tag_object`: `HEAD` detached at an annotated tag object that names a stash's index
+/// commit, with no tag ref left (a hand-written `.git/HEAD`: Git refuses to write it, and reads
+/// it). `git log HEAD` walks the commit the tag names.
+pub fn head_at_a_tag_object(dir: &TempDir) -> PathBuf {
+    let root = base_repo(dir);
+    stash(&root, &[]);
+    let helper = hex(rev(&root, "stash@{0}^2"));
+    git(&root, ["tag", "-a", "-m", "t", "t", &helper]);
+    let tag = git(&root, ["rev-parse", "t"]);
+    git(&root, ["tag", "-d", "t"]);
+    std::fs::write(root.join(".git/HEAD"), format!("{tag}\n")).unwrap();
+    root
+}
+
+/// `broken_start`: a reflog line naming an old commit whose parent object is missing, in a
+/// repository with a commit-graph or without.
+pub fn broken_start(dir: &TempDir, graph: bool) -> PathBuf {
+    let root = base_repo(dir);
+    if graph {
+        git(&root, ["commit-graph", "write", "--reachable"]);
+    }
+    let tree = git(&root, ["rev-parse", "HEAD^{tree}"]);
+    let body = format!(
+        "tree {tree}\nparent {}\nauthor x <x@e> 100 +0000\ncommitter x <x@e> 100 +0000\n\nbroken\n",
+        "1".repeat(40)
+    );
+    let path = root.join(".git").join("broken.txt");
+    std::fs::write(&path, body).unwrap();
+    let id = git(
+        &root,
+        [
+            "hash-object",
+            "-t",
+            "commit",
+            "-w",
+            "--literally",
+            path.to_str().unwrap(),
+        ],
+    );
+    std::fs::remove_file(&path).unwrap();
+    write_reflog(&root, &reflog_line(ZERO, &id, 1, "WIP on main: planted"));
+    root
+}
+
+/// `branch_at_a_tag_object`: a branch that points straight at an annotated tag object of a
+/// helper (`--branches` walks it).
+pub fn branch_at_a_tag_object(dir: &TempDir) -> PathBuf {
+    let root = base_repo(dir);
+    stash(&root, &[]);
+    let helper = hex(rev(&root, "stash@{0}^2"));
+    git(&root, ["tag", "-a", "-m", "t", "t", &helper]);
+    let tag = git(&root, ["rev-parse", "t"]);
+    git(&root, ["tag", "-d", "t"]);
+    std::fs::write(root.join(".git/refs/heads/odd"), format!("{tag}\n")).unwrap();
+    root
+}
+
+/// `head_on_a_tag`: `HEAD` symbolic to a tag ref outside `refs/heads`, a tag of a helper.
+pub fn head_on_a_tag(dir: &TempDir) -> PathBuf {
+    let root = base_repo(dir);
+    stash(&root, &[]);
+    let helper = hex(rev(&root, "stash@{0}^2"));
+    git(&root, ["tag", "-a", "-m", "t", "t", &helper]);
+    git(&root, ["symbolic-ref", "HEAD", "refs/tags/t"]);
+    root
+}
+
+/// `remote_child_of_a_helper`: a commit made on a stash's index commit, reached only from a
+/// remote-tracking branch.
+pub fn remote_child_of_a_helper(dir: &TempDir) -> PathBuf {
+    let root = base_repo(dir);
+    stash(&root, &[]);
+    let helper = hex(rev(&root, "stash@{0}^2"));
+    git(&root, ["checkout", "-q", "--detach", &helper]);
+    std::fs::write(root.join("c.txt"), "c\n").unwrap();
+    git(&root, ["add", "c.txt"]);
+    git(&root, ["commit", "-q", "-m", "child of the helper"]);
+    let child = git(&root, ["rev-parse", "HEAD"]);
+    git(&root, ["update-ref", "refs/remotes/origin/c", &child]);
+    git(&root, ["checkout", "-q", "main"]);
+    root
+}
+
+/// `remote_head_on_a_helper`: `refs/remotes/origin/HEAD` as an ordinary ref (not symbolic) that
+/// points at a stash's index commit: `git log --remotes` walks it, so the helper is a row.
+pub fn remote_head_on_a_helper(dir: &TempDir) -> PathBuf {
+    let root = base_repo(dir);
+    stash(&root, &[]);
+    let helper = hex(rev(&root, "stash@{0}^2"));
+    git(&root, ["update-ref", "refs/remotes/origin/HEAD", &helper]);
     root
 }
