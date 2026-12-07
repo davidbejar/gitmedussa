@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::error::{Error, Result};
-use crate::git::batch::{BatchProcess, FrameError, Mode};
+use crate::git::batch::{BatchProcess, Ended, FrameError, Mode};
 use crate::git::object::{Header, ObjectInfo, ObjectKind};
 use crate::git::stream::stderr_excerpt;
 use crate::git::{GitCancel, Repository};
@@ -72,8 +72,13 @@ pub enum ObjectRead {
 ///   reply, the request in flight fails with an error that names the command (and, for a dead
 ///   process, its exit code and the head of its stderr), the process is killed and reaped, and
 ///   the next request starts a fresh one. No request waits forever on a dead process (its
-///   output ends), and stderr is drained all the time so a chatty `git` never blocks. A
-///   `git` that stays alive and silent can only be ended by the canceller.
+///   output ends), and stderr is drained all the time so a chatty `git` never blocks.
+/// - **A `git` that stays alive and silent** is the silence watchdog's business (see
+///   [`USER_SILENCE`](crate::USER_SILENCE)): a request that gets no answer for the whole period
+///   is asked about (a user's reader) or stopped (a refresh's reader, see
+///   [`Repository::with_origin`]); a stop kills the process and fails the request with
+///   [`Error::GitStopped`], and the next request starts a fresh process. A reader that is idle
+///   between requests is never silent. The canceller still works at any time.
 /// - **Shutdown.** Dropping the reader closes both stdins, waits up to 200 ms in all for the
 ///   processes to leave, then kills what remains: no zombie, nothing left running.
 pub struct ObjectReader {
@@ -277,9 +282,10 @@ impl ObjectReader {
     /// The kind and size of an object, without its content. `None` if the repository has no such
     /// object.
     ///
-    /// Blocks until `git` answers. A `git` that stays alive and silent blocks it for good (there
-    /// is no timeout): only the [`ObjectCancel`] from [`ObjectReader::canceller`] ends it, with
-    /// [`Error::Cancelled`]. A `git` that dies is an error at once.
+    /// Blocks until `git` answers. A `git` that stays alive and silent is stopped when the user
+    /// says so (or by itself for a refresh's reader), with [`Error::GitStopped`]; the
+    /// [`ObjectCancel`] from [`ObjectReader::canceller`] ends it with [`Error::Cancelled`]. A
+    /// `git` that dies is an error at once.
     pub fn info(&mut self, id: ObjectId) -> Result<Option<ObjectInfo>> {
         match self.request(Mode::Check, id)? {
             Header::Missing => Ok(None),
@@ -291,9 +297,10 @@ impl ObjectReader {
     /// if the repository has no such object.
     ///
     /// Blocks until `git` has answered with the header, and each read of the stream blocks until
-    /// `git` sends more. A `git` that stays alive and silent blocks them for good (there is no
-    /// timeout): only the [`ObjectCancel`] from [`ObjectReader::canceller`] ends it, with
-    /// [`Error::Cancelled`]. A `git` that dies is an error at once.
+    /// `git` sends more. A `git` that stays alive and silent is stopped when the user says so (or
+    /// by itself for a refresh's reader), with [`Error::GitStopped`]; the [`ObjectCancel`] from
+    /// [`ObjectReader::canceller`] ends it with [`Error::Cancelled`]. A `git` that dies is an
+    /// error at once.
     pub fn open(&mut self, id: ObjectId) -> Result<Option<ObjectStream<'_>>> {
         match self.request(Mode::Batch, id)? {
             Header::Missing => Ok(None),
@@ -312,10 +319,10 @@ impl ObjectReader {
     /// killed and the next read pays its start-up: ask [`ObjectReader::info`] first when the
     /// size is likely to be over the cap.
     ///
-    /// Blocks until the whole object has arrived. A `git` that stays alive and silent blocks it
-    /// for good (there is no timeout): only the [`ObjectCancel`] from
-    /// [`ObjectReader::canceller`] ends it, with [`Error::Cancelled`]. A `git` that dies is an
-    /// error at once.
+    /// Blocks until the whole object has arrived. A `git` that stays alive and silent is stopped
+    /// when the user says so (or by itself for a refresh's reader), with [`Error::GitStopped`];
+    /// the [`ObjectCancel`] from [`ObjectReader::canceller`] ends it with [`Error::Cancelled`].
+    /// A `git` that dies is an error at once.
     pub fn read(&mut self, id: ObjectId, cap: u64) -> Result<ObjectRead> {
         let Some(mut stream) = self.open(id)? else {
             return Ok(ObjectRead::Missing);
@@ -421,9 +428,17 @@ impl ObjectReader {
         let Some(process) = self.slot(mode).take() else {
             return Error::malformed_output(label, "the process is gone");
         };
-        let (status, stderr) = process.kill_and_report();
+        let Ended {
+            status,
+            stderr,
+            stopped,
+        } = process.kill_and_report();
         if cancelled {
             return Error::cancelled(label);
+        }
+        if let Some(origin) = stopped {
+            // The watchdog killed it: the next request starts a fresh process.
+            return Error::git_stopped(label, origin);
         }
         let excerpt = stderr_excerpt(&stderr);
         let died = status.and_then(|s| s.code()).filter(|&code| code != 0);
@@ -773,5 +788,116 @@ mod tests {
         assert!(!control.end());
         control.cancel();
         assert!(!control.end());
+    }
+
+    // ---- silence: a request that gets no answer -------------------------------------------
+
+    use crate::git::silence::{Hub, Limits, RunOrigin, SilenceAnswer, SilenceEvent};
+    use crate::test_support::{install_fake_git, TempDir};
+
+    type Watched = (
+        TempDir,
+        Folder,
+        ObjectReader,
+        Arc<Hub>,
+        Arc<Mutex<Vec<SilenceEvent>>>,
+    );
+
+    /// A reader whose `cat-file` is the fake in `mode`, and the hub that watches it.
+    fn watched_reader(label: &str, mode: &str, user: Duration) -> Watched {
+        let (folder, real) = empty_repository(label);
+        let dir = TempDir::new(label);
+        let program = install_fake_git(&dir.path().join("bin"), mode);
+        // Start it once first: the first start of a new program can be slow on some systems.
+        crate::test_support::warm_up(&program);
+        // The clock moves only when the test moves it: silence never depends on the machine.
+        let hub = Hub::with_manual_clock(Limits {
+            user,
+            refresh: Duration::from_secs(600),
+        });
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&events);
+        hub.listen(move |event| sink.lock().unwrap().push(event));
+        let git = Git::watched_by(program, &hub, RunOrigin::User);
+        let reader = ObjectReader::new(&real.with_git(git));
+        (dir, folder, reader, hub, events)
+    }
+
+    /// Moves the hub's clock by `step` again and again until `done` holds. Upper-bounded by a
+    /// real wait only.
+    fn advance_until(hub: &Arc<Hub>, step: Duration, what: &str, done: impl Fn() -> bool) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !done() {
+            assert!(Instant::now() < end, "never: {what}");
+            hub.advance(step);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn a_request_without_an_answer_asks_and_stop_restarts_the_reader_on_next_use() {
+        let (dir, _folder, mut reader, hub, events) = watched_reader(
+            "silent-request",
+            "cat-silent-once",
+            Duration::from_millis(300),
+        );
+        let nowhere = ObjectId::from_bytes([0x5a; 20]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = reader.info(nowhere);
+            let _ = tx.send((reader, result));
+        });
+        // The first process must have started (it leaves its marker, then beats): a stop that
+        // lands before that would leave nothing behind for the restarted reader to find.
+        crate::test_support::wait_for_file(&dir.path().join("bin").join("heartbeat"));
+        advance_until(&hub, Duration::from_millis(300), "the question", || {
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| matches!(e, SilenceEvent::Silent { commands } if !commands.is_empty()))
+        });
+        // The user answers what the question named.
+        let named = events
+            .lock()
+            .unwrap()
+            .iter()
+            .find_map(|e| match e {
+                SilenceEvent::Silent { commands } if !commands.is_empty() => Some(commands.clone()),
+                _ => None,
+            })
+            .unwrap();
+        hub.answer(SilenceAnswer::Stop, &named);
+        let (mut reader, result) = rx
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the request ended");
+        let err = result.unwrap_err();
+        assert_eq!(
+            err,
+            Error::git_stopped("git cat-file --batch-check", RunOrigin::User)
+        );
+        assert!(reader.check.is_none(), "the stopped process is dropped");
+        assert_eq!(
+            reader.info(nowhere).unwrap(),
+            None,
+            "the next request works"
+        );
+    }
+
+    #[test]
+    fn a_reader_that_is_idle_is_not_silent() {
+        let (dir, _folder, mut reader, hub, events) =
+            watched_reader("idle-reader", "cat-silent-once", Duration::from_millis(200));
+        std::fs::write(dir.path().join("bin").join("cat-once"), b"x").unwrap();
+        let nowhere = ObjectId::from_bytes([0x5a; 20]);
+        // The first request pays for starting the process, which may take a while on a loaded
+        // machine; what matters is what happens while the reader is idle after it.
+        assert_eq!(reader.info(nowhere).unwrap(), None);
+        events.lock().unwrap().clear();
+        // A long time passes with no request outstanding: that is not Git being silent.
+        hub.advance(Duration::from_secs(60));
+        assert_eq!(*events.lock().unwrap(), Vec::new());
+        assert_eq!(reader.info(nowhere).unwrap(), None);
+        assert_eq!(*events.lock().unwrap(), Vec::new());
     }
 }

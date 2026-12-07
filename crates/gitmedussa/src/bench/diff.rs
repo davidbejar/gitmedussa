@@ -236,7 +236,7 @@ fn listing(details: &Entity<CommitDetailsPanel>, app: &App, id: Option<ObjectId>
     }
     match &shown.files {
         Files::Loading => Listing::Pending,
-        Files::Failed(_) => Listing::Failed,
+        Files::Failed(_) | Files::Stopped => Listing::Failed,
         Files::Listed { counts, .. } => Listing::Listed(*counts),
     }
 }

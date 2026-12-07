@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::error::{Error, Result};
+use crate::git::silence::Policy;
 use crate::git::stream::GitStream;
 
 /// Global options put before the run's own arguments on every run. Command-line `-c` settings
@@ -109,6 +110,8 @@ pub(super) struct GitCommand {
     args: Vec<OsString>,
     env: Vec<(OsString, OsString)>,
     piped_stdin: bool,
+    /// What the run is watched under; `None` only for a command built by a test.
+    policy: Option<Policy>,
 }
 
 impl GitCommand {
@@ -119,7 +122,20 @@ impl GitCommand {
             args: Vec::new(),
             env: Vec::new(),
             piped_stdin: false,
+            policy: None,
         }
+    }
+
+    /// Watches the run for silence (see `silence.rs`) under `policy`. Every typed run does.
+    pub(super) fn watched(mut self, policy: &Policy) -> GitCommand {
+        self.policy = Some(policy.clone());
+        self
+    }
+
+    /// Whether the run is watched for silence.
+    #[cfg(test)]
+    pub(super) fn is_watched(&self) -> bool {
+        self.policy.is_some()
     }
 
     /// Gives the run a piped stdin, which [`GitStream::take_stdin`] hands over, instead of
@@ -243,7 +259,7 @@ impl GitCommand {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        GitStream::spawn(cmd, label).map_err(|(label, e)| {
+        GitStream::spawn(cmd, label, self.policy.as_ref()).map_err(|(label, e)| {
             if e.kind() == std::io::ErrorKind::NotFound && !self.program.is_file() {
                 Error::GitNotFound
             } else {

@@ -28,6 +28,7 @@ struct Counting {
     statuses: AtomicUsize,
     listings: AtomicUsize,
     status_fails: AtomicBool,
+    status_stops: AtomicBool,
     listing_fails: AtomicBool,
 }
 
@@ -38,6 +39,7 @@ impl Counting {
             statuses: AtomicUsize::new(0),
             listings: AtomicUsize::new(0),
             status_fails: AtomicBool::new(false),
+            status_stops: AtomicBool::new(false),
             listing_fails: AtomicBool::new(false),
         })
     }
@@ -48,6 +50,12 @@ impl WorkTreePort for Counting {
         self.statuses.fetch_add(1, Ordering::SeqCst);
         if self.status_fails.load(Ordering::SeqCst) {
             return Err(Error::GitNotFound);
+        }
+        if self.status_stops.load(Ordering::SeqCst) {
+            return Err(Error::git_stopped(
+                "git status",
+                gitmedussa_core::RunOrigin::Refresh,
+            ));
         }
         self.real.read_status()
     }
@@ -783,4 +791,32 @@ fn open_folders_are_listed_again_once_not_once_per_refresh(cx: &mut TestAppConte
         3,
         "one in flight, one after it"
     );
+}
+
+#[gpui::test]
+fn a_stopped_status_read_says_so_keeps_the_state_and_is_forgotten_by_the_next_read(
+    cx: &mut TestAppContext,
+) {
+    let repo = messy("read-stopped");
+    let (port, panel, cx) = counting_panel(cx, &repo.root);
+    let failures = Rc::new(RefCell::new(Vec::new()));
+    let sink = Rc::clone(&failures);
+    let _subscription = cx.update(|_, cx| {
+        cx.subscribe(&panel, move |_, event: &StatusFailed, _| {
+            sink.borrow_mut().push(event.clone())
+        })
+    });
+    assert!(!panel.read_with(cx, |p, _| p.stopped()));
+    port.status_stops.store(true, Ordering::SeqCst);
+    panel.update(cx, |p, cx| p.refresh(cx));
+    cx.run_until_parked();
+    assert_eq!(failures.borrow().len(), 1, "the owner is told");
+    assert!(panel.read_with(cx, |p, _| p.stopped()), "the panel says so");
+    assert!(cx.debug_bounds("uncommitted-stopped").is_some());
+    assert_eq!(shown(&panel, cx, List::Unstaged), ["edit.txt", "gone.txt"]);
+    port.status_stops.store(false, Ordering::SeqCst);
+    panel.update(cx, |p, cx| p.refresh(cx));
+    cx.run_until_parked();
+    assert!(!panel.read_with(cx, |p, _| p.stopped()));
+    assert!(cx.debug_bounds("uncommitted-stopped").is_none());
 }

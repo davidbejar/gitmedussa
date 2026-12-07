@@ -7,7 +7,7 @@
 //! column cannot hold 20,000 file rows without drawing them all.)
 
 use super::glyph::{folder_icon, status_glyph};
-use super::model::{Files, Shown};
+use super::model::{Files, Shown, FILES_STOPPED};
 use super::rows::{self, BadgeText, FileRowText, RowText};
 use super::text::{CountsText, Derived, HeaderText};
 use super::tooltip::text_tip;
@@ -194,6 +194,7 @@ impl CommitDetailsPanel {
                 "details-files-note",
                 "The changed files could not be listed.",
             ),
+            Files::Stopped => note("details-files-note", FILES_STOPPED),
             Files::Listed { listing, .. } if listing.files().is_empty() => {
                 note("details-files-note", "This commit changes no files.")
             }

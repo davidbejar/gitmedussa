@@ -23,6 +23,16 @@
 //! - `hang`: create a `heartbeat` file beside the program, print `started`, then beat the file
 //!   forever.
 //! - `silent-hang`: beat the `heartbeat` file forever without printing.
+//! - `trickle` + milliseconds: print a line, wait that long, and again, forever.
+//! - `rows-then-silent` + count: print that many lines, then beat the `heartbeat` file forever
+//!   without printing more.
+//! - `late-line` + milliseconds: print nothing for that long, then print `late` and exit 0.
+//! - `answer-on-go`: write the `heartbeat` file once, wait until a `go` file exists beside the
+//!   program, then print `late` and exit 0. The test decides when Git "answers".
+//! - `ignore-term`: like `silent-hang`, but on unix it first ignores `SIGTERM`, `SIGINT` and
+//!   `SIGHUP`, so only `SIGKILL` ends it.
+//! - `cat-silent-once`: the first `cat-file` run beats `heartbeat` forever and answers nothing;
+//!   later runs answer every request line on stdin with `<line> missing`, and end with stdin.
 //! - `wrapper`: start a copy of itself as a grandchild (like Git for Windows' `cmd\git.exe`),
 //!   which prints `started` and beats `grandchild-heartbeat`; wait for it.
 //! - `marker`: create a `marker` file beside the program (to show it was run) and exit 0.
@@ -118,6 +128,34 @@ fn beat_forever(file: &Path) -> ! {
     }
 }
 
+/// Ignores the signals a polite stop would send (unix); `SIGKILL` cannot be ignored.
+#[cfg(unix)]
+fn ignore_polite_signals() {
+    extern "C" {
+        fn signal(sig: i32, handler: usize) -> usize;
+    }
+    const SIG_IGN: usize = 1;
+    for sig in [1, 2, 15] {
+        // SAFETY: `signal` takes two integers and the handler value `SIG_IGN`; this stand-in
+        // program has no other threads and no state the call could touch.
+        unsafe {
+            signal(sig, SIG_IGN);
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn ignore_polite_signals() {}
+
+/// Sleeps `ms` milliseconds in short steps, ending the process if it was abandoned.
+fn sleep_checking(ms: u64) {
+    let end = Instant::now() + Duration::from_millis(ms);
+    while Instant::now() < end {
+        exit_if_abandoned();
+        std::thread::sleep(Duration::from_millis(10).min(end - Instant::now()));
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     remember_origin(args.first().map(String::as_str) != Some("--fake-grandchild"));
@@ -204,6 +242,52 @@ fn main() {
             beat_forever(&beside("heartbeat"));
         }
         "silent-hang" => beat_forever(&beside("heartbeat")),
+        "ignore-term" => {
+            ignore_polite_signals();
+            beat_forever(&beside("heartbeat"))
+        }
+        "trickle" => {
+            let ms: u64 = param.parse().unwrap_or(50);
+            loop {
+                if writeln!(out, "row").is_err() || out.flush().is_err() {
+                    exit(141);
+                }
+                sleep_checking(ms);
+            }
+        }
+        "rows-then-silent" => {
+            let n: u64 = param.parse().unwrap_or(0);
+            for i in 0..n {
+                writeln!(out, "row {i}").unwrap();
+            }
+            out.flush().unwrap();
+            beat_forever(&beside("heartbeat"))
+        }
+        "late-line" => {
+            sleep_checking(param.parse().unwrap_or(0));
+            writeln!(out, "late").unwrap();
+        }
+        "answer-on-go" => {
+            let _ = std::fs::write(beside("heartbeat"), "0");
+            while !beside("go").exists() {
+                sleep_checking(10);
+            }
+            writeln!(out, "late").unwrap();
+        }
+        "cat-silent-once" => {
+            let marker = beside("cat-once");
+            if !marker.exists() {
+                std::fs::write(&marker, b"x").unwrap();
+                beat_forever(&beside("heartbeat"));
+            }
+            let mut line = String::new();
+            let stdin = std::io::stdin();
+            while stdin.read_line(&mut line).unwrap_or(0) > 0 {
+                writeln!(out, "{} missing", line.trim_end()).unwrap();
+                out.flush().unwrap();
+                line.clear();
+            }
+        }
         "wrapper" => {
             let exe = std::env::current_exe().unwrap();
             let status = Command::new(exe)

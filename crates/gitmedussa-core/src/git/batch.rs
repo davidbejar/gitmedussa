@@ -12,10 +12,10 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::process::{ChildStdin, ExitStatus};
 use std::time::Duration;
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::git::object::{parse_header, Header, HeaderError, MAX_HEADER_LEN};
 use crate::git::stream::GitStream;
-use crate::git::{GitCancel, Repository, Run};
+use crate::git::{GitCancel, Repository, Run, RunOrigin};
 use crate::oid::ObjectId;
 
 /// Which `cat-file` program a process runs.
@@ -52,6 +52,14 @@ impl Mode {
             Mode::Check => 256,
         }
     }
+}
+
+/// How a killed process ended.
+pub(crate) struct Ended {
+    pub(crate) status: Option<ExitStatus>,
+    pub(crate) stderr: Vec<u8>,
+    /// Set, with who started the run, when the silence watchdog had stopped the process.
+    pub(crate) stopped: Option<RunOrigin>,
 }
 
 /// What went wrong while talking to the process.
@@ -216,15 +224,27 @@ impl BatchProcess {
 
     /// Kills the process and everything it started, reaps it, and returns how it ended and the
     /// head of what it wrote on stderr. A process that had already exited keeps its real exit
-    /// status. The exit status is `None` if it could not be read.
-    pub(crate) fn kill_and_report(self) -> (Option<ExitStatus>, Vec<u8>) {
+    /// status. The exit status is `None` if it could not be read, or if the process had been
+    /// stopped for not answering (then [`Ended::stopped`] holds the error).
+    pub(crate) fn kill_and_report(self) -> Ended {
         let BatchProcess { stdin, out } = self;
         drop(stdin);
         let stream = out.into_inner();
         stream.kill();
         match stream.finish_with_stderr() {
-            Ok((status, stderr)) => (Some(status), stderr),
-            Err(_) => (None, Vec::new()),
+            Ok((status, stderr)) => Ended {
+                status: Some(status),
+                stderr,
+                stopped: None,
+            },
+            Err(error) => Ended {
+                status: None,
+                stderr: Vec::new(),
+                stopped: match error {
+                    Error::GitStopped { origin, .. } => Some(origin),
+                    _ => None,
+                },
+            },
         }
     }
 }
