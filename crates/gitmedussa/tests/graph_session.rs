@@ -351,3 +351,20 @@ fn the_stash_list_arriving_counts_as_a_change_of_refs() {
     assert!(session.refs_version() > before.0, "labels must be redrawn");
     assert!(session.stashes_version() > before.1);
 }
+
+#[test]
+fn a_stash_label_names_the_stashs_own_number() {
+    let (tx, mut session) = Session::injected();
+    // Rows 0 and 1 are stashes: stash@{0} on commit 3 and stash@{3} on commit 2.
+    let mut events = history_from(&[&[3], &[2], &[3], &[]], true);
+    events.push(LoadEvent::StashesKnown(vec![
+        stash(0, 3, 0, "WIP on main: newest"),
+        stash(1, 2, 3, "On main: older"),
+    ]));
+    for event in events {
+        tx.unbounded_send(event).unwrap();
+    }
+    session.drain_now();
+    assert_eq!(stash_label(&session, 0).as_deref(), Some("stash@{0}"));
+    assert_eq!(stash_label(&session, 1).as_deref(), Some("stash@{3}"));
+}

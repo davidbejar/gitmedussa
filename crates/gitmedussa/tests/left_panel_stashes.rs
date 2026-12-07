@@ -202,3 +202,23 @@ fn a_click_on_a_stash_selects_its_row_in_the_graph(cx: &mut TestAppContext) {
         Some(Selection::Commit(1))
     );
 }
+
+#[gpui::test]
+fn no_stash_is_listed_before_the_graph_has_rows_and_all_are_once_it_has(cx: &mut TestAppContext) {
+    let mut events = history(main_ref());
+    let rest = events.split_off(2);
+    // The load announced the stashes before any commit: the panel has nothing to jump to yet.
+    let (rig, cx) = open(cx, repository(), events);
+    assert_eq!(rig.panel.read_with(cx, |p, _| p.counts().stashes), 0);
+    for event in rest {
+        rig.tx.unbounded_send(event).unwrap();
+    }
+    cx.run_until_parked();
+    assert_eq!(rig.panel.read_with(cx, |p, _| p.counts().stashes), 2);
+    click_row(&rig, cx, "STASHES");
+    click_row(&rig, cx, "On dev: older");
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selection()),
+        Some(Selection::Commit(3))
+    );
+}

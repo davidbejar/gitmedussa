@@ -280,3 +280,64 @@ impl StashPanel {
         text.chars().take(7).collect::<String>().into()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gitmedussa_core::{changed_files_from_output, StashFiles};
+    use gpui::{AppContext as _, TestAppContext};
+
+    fn id(n: u8) -> ObjectId {
+        ObjectId::from_bytes([n; 20])
+    }
+
+    fn stash(n: u8) -> Stash {
+        Stash {
+            id: id(n),
+            index: 0,
+            message: b"WIP on main: x"[..].into(),
+            time: 1_700_000_000,
+            branch: Some(b"main"[..].into()),
+            base: id(9),
+            index_commit: id(10),
+            untracked_commit: None,
+        }
+    }
+
+    fn listing(of: &Stash) -> Listing {
+        let blob = "3".repeat(40);
+        let raw = format!(":100644 100644 {blob} {blob} M\0a.txt\0");
+        let tracked = changed_files_from_output(raw.as_bytes(), None).unwrap();
+        Listing::new(
+            of,
+            StashFiles {
+                tracked,
+                untracked: None,
+            },
+        )
+    }
+
+    /// An answer that is for another stash than the one shown (a read that was not stopped in
+    /// time) is not taken for the shown one's.
+    #[gpui::test]
+    fn an_answer_for_another_stash_than_the_one_shown_is_dropped(cx: &mut TestAppContext) {
+        let panel = cx.new(StashPanel::new);
+        panel.update(cx, |panel, cx| panel.show(stash(1), 0, cx));
+        // Without a port the read fails at once: nothing is listed.
+        assert!(panel.read_with(cx, |p, _| p.entry_paths().is_empty()));
+        panel.update(cx, |panel, cx| {
+            panel.apply(id(2), Some(listing(&stash(2))), cx)
+        });
+        assert!(
+            panel.read_with(cx, |p, _| p.entry_paths().is_empty()),
+            "the answer of stash 2 is not the list of stash 1"
+        );
+        panel.update(cx, |panel, cx| {
+            panel.apply(id(1), Some(listing(&stash(1))), cx)
+        });
+        assert_eq!(
+            panel.read_with(cx, |p, _| p.entry_paths()),
+            ["a.txt".to_string()]
+        );
+    }
+}
