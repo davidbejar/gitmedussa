@@ -3,12 +3,13 @@
 //!
 //! Every method blocks, so the callers run them on a background thread. The real port opens the
 //! repository on first use (on that thread), and nothing here runs a `git` command of its own:
-//! only [`read_status`], [`untracked_files`], [`work_tree_diff`] and [`stash_files`] are called.
+//! only [`read_status`], [`untracked_files`], [`work_tree_diff`], [`stash_files`] and [`read_refs`]
+//! are called.
 
 use gitmedussa_core::{
-    read_status, stash_files, untracked_files, work_tree_diff, DiffOutcome, Git, ObjectReader,
-    Repository, Result, Stash, StashFiles, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest,
-    WorkTreeStatus,
+    read_refs, read_status, stash_files, untracked_files, work_tree_diff, DiffOutcome, Git, GitRef,
+    ObjectReader, Repository, Result, Stash, StashFiles, UntrackedFolder, WorkTreeDiff,
+    WorkTreeFileRequest, WorkTreeStatus,
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -29,6 +30,15 @@ pub trait WorkTreePort: Send + Sync {
         Err(gitmedussa_core::Error::malformed_output(
             "git diff-tree",
             "this port does not read stashes",
+        ))
+    }
+
+    /// [`read_refs`]: the refs alone, for a refresh that compares the history only when they
+    /// moved. A port that does not read refs says so, and the refresh compares the history.
+    fn read_refs(&self) -> Result<Vec<GitRef>> {
+        Err(gitmedussa_core::Error::malformed_output(
+            "git for-each-ref",
+            "this port does not read refs",
         ))
     }
 }

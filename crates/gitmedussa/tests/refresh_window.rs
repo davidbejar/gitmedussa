@@ -56,11 +56,24 @@ impl Drop for Hand {
     }
 }
 
-/// The status port: counts the reads, and can fail them.
-#[derive(Default)]
+/// The status port: counts the reads, and can fail them. It also answers the refs-only read
+/// with `refs` (the first load's refs unless changed), or fails it when `refs` is `None`.
 struct Status {
     reads: AtomicUsize,
     stops: AtomicBool,
+    refs: Mutex<Option<Vec<GitRef>>>,
+    refs_reads: AtomicUsize,
+}
+
+impl Default for Status {
+    fn default() -> Status {
+        Status {
+            reads: AtomicUsize::new(0),
+            stops: AtomicBool::new(false),
+            refs: Mutex::new(Some(main_at(0))),
+            refs_reads: AtomicUsize::new(0),
+        }
+    }
 }
 
 impl WorkTreePort for Status {
@@ -78,6 +91,15 @@ impl WorkTreePort for Status {
 
     fn diff(&self, _: &WorkTreeFileRequest) -> WorkTreeDiff {
         WorkTreeDiff::UsesFilter
+    }
+
+    fn read_refs(&self) -> Result<Vec<GitRef>> {
+        self.refs_reads.fetch_add(1, Ordering::SeqCst);
+        self.refs
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| Error::git_stopped("git for-each-ref", RunOrigin::Refresh))
     }
 }
 
@@ -203,6 +225,10 @@ impl Rig<'_> {
 
     fn reads(&self) -> usize {
         self.status.reads.load(Ordering::SeqCst)
+    }
+
+    fn refs_reads(&self) -> usize {
+        self.status.refs_reads.load(Ordering::SeqCst)
     }
 
     /// The loads started by refreshes.
@@ -341,9 +367,45 @@ fn each_activation_refreshes_once_but_the_one_at_launch_does_not(cx: &mut TestAp
     let reads = rig.reads();
     assert_eq!(rig.history_loads(), 0, "no refresh after the launch");
     rig.reactivate();
-    // A catch-up with a trusted watch and nothing heard reads the refs alone, and compares the
-    // history when they differ. SEAM(p8): until the refs-only read lands it compares at once.
+    // A catch-up with a trusted watch and nothing heard reads the refs alone.
+    assert_eq!(rig.refs_reads(), 1);
     assert_eq!(rig.reads(), reads);
+    assert_eq!(rig.history_loads(), 0, "the refs did not move");
+    rig.reactivate();
+    assert_eq!(rig.refs_reads(), 2, "once per return");
+}
+
+#[gpui::test]
+fn a_return_that_finds_other_refs_compares_the_history_and_reads_everything(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    let reads = rig.reads();
+    *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    rig.reactivate();
+    assert_eq!(rig.refs_reads(), 1);
+    assert_eq!(rig.history_loads(), 1);
+    assert_eq!(
+        rig.reads(),
+        reads + 1,
+        "a watch that missed refs may have missed files"
+    );
+    assert_eq!(
+        rig.starts(),
+        2,
+        "the watch missed a change: it starts again"
+    );
+    rig.feed(chain(0, 100, main_at(1)));
+    let refs = rig.graph.read_with(rig.cx, |g, _| g.refs().to_vec());
+    assert_eq!(refs, main_at(1), "main moved to commit 1");
+}
+
+#[gpui::test]
+fn a_refs_read_that_fails_compares_the_history(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    *rig.status.refs.lock().unwrap() = None;
+    rig.reactivate();
+    assert_eq!(rig.refs_reads(), 1);
     assert_eq!(rig.history_loads(), 1);
 }
 
