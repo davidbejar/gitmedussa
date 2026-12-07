@@ -24,12 +24,27 @@ use std::sync::Arc;
 #[derive(Default)]
 struct Fake {
     opened: AtomicUsize,
+    /// The remote names a second read finds (`None`: the same as the first).
+    later: std::sync::Mutex<Option<Vec<String>>>,
+    /// The second reads, with their origins.
+    reread: std::sync::Mutex<Vec<gitmedussa_core::RunOrigin>>,
 }
 
 impl PanelBackend for Fake {
     fn open(&self, _folder: &Path) -> Option<Vec<String>> {
         self.opened.fetch_add(1, Ordering::SeqCst);
         Some(vec!["origin".to_string()])
+    }
+
+    fn remotes(&self, _folder: &Path, origin: gitmedussa_core::RunOrigin) -> Option<Vec<String>> {
+        self.reread.lock().unwrap().push(origin);
+        Some(
+            self.later
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or_else(|| vec!["origin".to_string()]),
+        )
     }
 
     fn start_tracking(
@@ -134,6 +149,41 @@ fn click_row(rig: &Rig, cx: &mut VisualTestContext, label: &str) {
         .center();
     cx.simulate_click(at, Modifiers::none());
     cx.run_until_parked();
+}
+
+#[gpui::test]
+fn remote_names_read_again_regroup_the_remote_branches(cx: &mut TestAppContext) {
+    let refs = vec![
+        git_ref(RefKind::LocalBranch, "main", 0, true),
+        git_ref(RefKind::RemoteBranch, "team/one/main", 3, false),
+    ];
+    let (rig, cx) = open(cx, repository(), history(refs));
+    click_row(&rig, cx, "REMOTE");
+    let before = labels(&rig, cx);
+    // A remote whose name has a slash was added: its branches group under it.
+    *rig.fake.later.lock().unwrap() = Some(vec!["origin".into(), "team/one".into()]);
+    rig.panel.update(cx, |p, cx| {
+        p.read_remotes_again(gitmedussa_core::RunOrigin::Refresh, cx)
+    });
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let after = labels(&rig, cx);
+    assert!(before.iter().any(|l| l == "team"), "{before:?}");
+    assert!(after.iter().any(|l| l == "team/one"), "{after:?}");
+    assert_eq!(
+        *rig.fake.reread.lock().unwrap(),
+        [gitmedussa_core::RunOrigin::Refresh]
+    );
+    let builds = rig.panel.read_with(cx, |p, _| p.model_builds());
+    // The same names again: nothing is built again.
+    rig.panel.update(cx, |p, cx| {
+        p.read_remotes_again(gitmedussa_core::RunOrigin::Refresh, cx)
+    });
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert_eq!(rig.panel.read_with(cx, |p, _| p.model_builds()), builds);
 }
 
 #[gpui::test]

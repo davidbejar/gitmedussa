@@ -140,6 +140,33 @@ impl WorkTreePort for Status {
     }
 }
 
+/// The left panel's Git work: the remote names, read again with their origins.
+#[derive(Default)]
+struct Remotes {
+    reread: Mutex<Vec<RunOrigin>>,
+}
+
+impl gitmedussa::PanelBackend for Remotes {
+    fn open(&self, _folder: &Path) -> Option<Vec<String>> {
+        Some(vec!["origin".to_string()])
+    }
+
+    fn remotes(&self, _folder: &Path, origin: RunOrigin) -> Option<Vec<String>> {
+        self.reread.lock().unwrap().push(origin);
+        Some(vec!["origin".to_string()])
+    }
+
+    fn start_tracking(
+        &self,
+        _: &Path,
+        _: Option<String>,
+        _: gitmedussa_core::panel::TrackingPolicy,
+        _: gitmedussa::TrackingSink,
+    ) -> Option<Box<dyn std::any::Any>> {
+        None
+    }
+}
+
 struct Rig<'a> {
     main: Entity<MainView>,
     graph: Entity<GraphView>,
@@ -150,6 +177,7 @@ struct Rig<'a> {
     loads: Rc<RefCell<Vec<Tx>>>,
     /// The origin of each load a refresh started.
     load_origins: Rc<RefCell<Vec<RunOrigin>>>,
+    remotes: Arc<Remotes>,
 }
 
 fn chain(first: u32, total: u32, refs: Vec<GitRef>) -> Vec<LoadEvent<CommitBatch>> {
@@ -233,6 +261,9 @@ fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
     });
     let main: Entity<MainView> = window.root(cx).expect("the window is open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    let remotes = Arc::new(Remotes::default());
+    let backend = Arc::clone(&remotes);
+    main.update(cx, |m, cx| m.set_panel_backend(backend, cx));
     // The test platform's window is never active by itself. As at launch, it becomes active
     // while the first load runs (Windows refreshes only an active window).
     cx.update(|window, _| window.activate_window());
@@ -250,6 +281,7 @@ fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
         status,
         loads,
         load_origins,
+        remotes,
     }
 }
 
@@ -751,6 +783,16 @@ fn a_change_heard_and_not_yet_signalled_is_no_deaf_watch_and_is_not_lost(cx: &mu
         (reads + 1, 2),
         "the classes heard run in the refresh after"
     );
+}
+
+#[gpui::test]
+fn a_change_of_refs_reads_the_remote_names_again_and_a_work_file_does_not(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.signal(Changes::WORK_FILES);
+    assert!(rig.remotes.reread.lock().unwrap().is_empty());
+    rig.signal(Changes::REFS);
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(*rig.remotes.reread.lock().unwrap(), [RunOrigin::Refresh]);
 }
 
 #[gpui::test]

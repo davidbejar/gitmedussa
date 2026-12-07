@@ -25,7 +25,7 @@ use gitmedussa_core::panel::{
     filter_model, flatten_into, FilterResult, FoldKey, FoldState, PanelCounts, PanelEntry,
     PanelModel, PanelRow, RowKind, Tracking, TrackingMode, TrackingPolicy,
 };
-use gitmedussa_core::{GitRef, ObjectId, RefKind, Result};
+use gitmedussa_core::{GitRef, ObjectId, RefKind, Result, RunOrigin};
 use gpui::{
     AppContext as _, ClickEvent, Context, Entity, EventEmitter, Subscription, Task,
     UniformListScrollHandle, WeakEntity,
@@ -220,6 +220,11 @@ impl PanelView {
         self.scroll_to_top();
         cx.notify();
     }
+
+    /// Reads the remote names again in the background (a refresh heard a change of refs), with
+    /// Git's runs started by `origin`. When they changed, the panel is built again from the
+    /// graph's refs after the next frame.
+    pub fn read_remotes_again(&mut self, _origin: RunOrigin, _cx: &mut Context<Self>) {}
 
     /// Says that the graph has refs to show, as `version` of them (see
     /// [`GraphView::refs_version`]); the same version twice is one request. They are read after

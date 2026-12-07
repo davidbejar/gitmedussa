@@ -2,7 +2,7 @@
 //! names of the remotes (which need the repository opened) and the ahead and behind step.
 
 use gitmedussa_core::panel::{list_remotes, start_tracking, Tracking, TrackingPolicy};
-use gitmedussa_core::{Git, Repository, Result};
+use gitmedussa_core::{Git, Repository, Result, RunOrigin};
 use std::any::Any;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -29,6 +29,13 @@ pub trait PanelBackend: Send + Sync {
         policy: TrackingPolicy,
         sink: TrackingSink,
     ) -> Option<Box<dyn Any>>;
+
+    /// Lists the remotes of the repository that [`PanelBackend::open`] opened again, with Git's
+    /// runs started by `origin` (a refresh's). Blocking. `None` when it was not opened or the
+    /// list cannot be read.
+    fn remotes(&self, _folder: &Path, _origin: RunOrigin) -> Option<Vec<String>> {
+        None
+    }
 
     /// Lets go of what [`PanelBackend::open`] kept for `folder`. Called when the panel no longer
     /// shows that repository. Does nothing for a folder that was not opened.
