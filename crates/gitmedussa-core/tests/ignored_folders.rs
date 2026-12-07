@@ -39,6 +39,10 @@ fn repo(dir: &TempDir, gitignore: &str) -> PathBuf {
     let root = dir.path().join("repo");
     std::fs::create_dir_all(&root).unwrap();
     git(&root, ["init", "-q"]);
+    // No automatic maintenance after the commit: it runs detached and may still be writing
+    // (`objects/maintenance.lock`) while a test checks that the read writes nothing.
+    git(&root, ["config", "maintenance.auto", "false"]);
+    git(&root, ["config", "gc.auto", "0"]);
     write(&root, ".gitignore", gitignore);
     write(&root, "src/a.rs", "a\n");
     git(&root, ["add", "."]);
