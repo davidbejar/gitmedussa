@@ -63,7 +63,7 @@ pub use load::{start_load, LoadHandle, LoadOptions};
 pub use oid::{Hex, ObjectId, ParseObjectIdError};
 pub use refs::{GitRef, RefKind};
 pub use stash::{list_stashes, stash_file_diff, stash_files, Stash, StashFiles};
-pub use store::{CommitBatch, CommitBatchBuilder, CommitTable};
+pub use store::{CommitBatch, CommitBatchBuilder, CommitTable, LoadComparison};
 pub use version::{GitVersion, ParseVersionError};
 pub use watch::{CannotWatch, Changes, WatchRoots, WatchSignal, Watcher};
 pub use work_tree::{
