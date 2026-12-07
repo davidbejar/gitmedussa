@@ -9,6 +9,7 @@ use gitmedussa_core::{
     LaneLayout, LoadEvent, LoadHandle, LoadOptions, RefKind, RepositoryInfo,
 };
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 use std::task::{Context as TaskContext, Poll, Waker};
 
 /// How far a load has got.
@@ -30,6 +31,25 @@ pub enum LoadStatus {
 /// Runs once, with what the loader found, when a load has opened its repository: on the loader's
 /// thread before the history is read, or, for a session fed by hand, when `Opened` is applied.
 pub type OpenedHook = Box<dyn FnOnce(&RepositoryInfo) + Send>;
+
+/// Whether the repository was opened yet, and the hook waiting for it.
+enum OpenedSlot {
+    Waiting(Option<OpenedHook>),
+    Opened(RepositoryInfo),
+}
+
+/// Takes the opening of the repository: the slot remembers it, and a waiting hook is returned to
+/// be run (outside the lock).
+fn take_opened(slot: &Mutex<OpenedSlot>, info: &RepositoryInfo) -> Option<OpenedHook> {
+    let mut slot = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    match std::mem::replace(&mut *slot, OpenedSlot::Opened(info.clone())) {
+        OpenedSlot::Waiting(hook) => hook,
+        opened @ OpenedSlot::Opened(_) => {
+            *slot = opened;
+            None
+        }
+    }
+}
 
 /// Where the comparison of a refresh's history load stands; see [`Session::drain_check`].
 #[derive(Debug)]
@@ -75,6 +95,8 @@ pub struct Session {
     refs_version: u32,
     /// Set while this session is a refresh's comparison rather than a load that fills a store.
     check: Option<HistoryCheck>,
+    /// The hook to run when the repository is opened; shared with the loader's sink.
+    opened: Arc<Mutex<OpenedSlot>>,
 }
 
 impl Session {
@@ -83,7 +105,14 @@ impl Session {
     /// returns `false` when the receiving end is gone, which stops the load.
     pub fn start(folder: &Path, options: LoadOptions) -> Session {
         let (tx, mut session) = Session::injected();
+        let slot = Arc::clone(&session.opened);
         match start_load(folder, options, move |event| {
+            // On the loader's thread, before the history is read.
+            if let LoadEvent::Opened(info) = &event {
+                if let Some(hook) = take_opened(&slot, info) {
+                    hook(info);
+                }
+            }
             tx.unbounded_send(event).is_ok()
         }) {
             Ok(handle) => session.handle = Some(handle),
@@ -108,12 +137,28 @@ impl Session {
                 status: LoadStatus::Loading,
                 refs_version: 0,
                 check: None,
+                opened: Arc::new(Mutex::new(OpenedSlot::Waiting(None))),
             },
         )
     }
 
     /// Runs `hook` when the load has opened the repository, or at once if it has.
-    pub fn on_opened(&mut self, _hook: OpenedHook) {}
+    pub fn on_opened(&mut self, hook: OpenedHook) {
+        let opened = {
+            let mut slot = self
+                .opened
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            match &mut *slot {
+                OpenedSlot::Waiting(waiting) => {
+                    *waiting = Some(hook);
+                    return;
+                }
+                OpenedSlot::Opened(info) => info.clone(),
+            }
+        };
+        hook(&opened);
+    }
 
     /// Makes this session the comparison of a refresh: its batches are compared with the rows
     /// shown and dropped, until it says how the view must change.
@@ -222,7 +267,13 @@ impl Session {
 
     fn apply(&mut self, event: LoadEvent<CommitBatch>) -> bool {
         match event {
-            LoadEvent::Opened(info) => self.info = Some(info),
+            LoadEvent::Opened(info) => {
+                // A session fed by hand runs its hook here; a loader's sink has already.
+                if let Some(hook) = take_opened(&self.opened, &info) {
+                    hook(&info);
+                }
+                self.info = Some(info);
+            }
             LoadEvent::Commits(batch) => {
                 let rows = self.store.append(batch);
                 if rows.is_empty() {
