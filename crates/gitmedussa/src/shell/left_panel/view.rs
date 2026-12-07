@@ -327,6 +327,11 @@ impl PanelView {
         self.model.counts()
     }
 
+    /// The scroll position of the list (for tests).
+    pub fn scroll_handle(&self) -> &UniformListScrollHandle {
+        &self.scroll
+    }
+
     /// The filter text.
     pub fn filter_text(&self) -> &str {
         &self.filter_text
