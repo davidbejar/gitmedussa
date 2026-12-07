@@ -38,6 +38,18 @@ const ROW_HEIGHT: f32 = 28.;
 /// The left padding of the panel's rows.
 const PAD: f32 = 16.;
 
+/// The note above the commit shown.
+fn note_line(note: &'static str) -> impl IntoElement {
+    div()
+        .debug_selector(|| "details-note".into())
+        .flex_none()
+        .px(px(PAD))
+        .py(px(6.))
+        .text_size(px(12.))
+        .text_color(theme::muted())
+        .child(note)
+}
+
 impl CommitDetailsPanel {
     /// The panel with a commit selected.
     pub(super) fn details_view(
@@ -60,6 +72,7 @@ impl CommitDetailsPanel {
             .flex_1()
             .min_h_0()
             .child(header_bar(header))
+            .when_some(self.note, |panel, note| panel.child(note_line(note)))
             .child(
                 div()
                     .id("details-top")

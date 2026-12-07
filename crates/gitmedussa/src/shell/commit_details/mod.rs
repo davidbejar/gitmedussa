@@ -177,6 +177,7 @@ impl CommitDetailsPanel {
     /// Shows nothing selected again (the work-tree row, or no selection, or the repository
     /// closed).
     pub fn clear(&mut self, cx: &mut Context<Self>) {
+        self.note = None;
         self.header = None;
         self.derived = None;
         self.committer_text = None;
@@ -197,6 +198,14 @@ impl CommitDetailsPanel {
     /// The note above the commit shown, if any.
     pub fn note(&self) -> Option<&str> {
         self.note
+    }
+
+    /// Puts `note` above the commit shown (`None`: takes it away).
+    pub(crate) fn set_note(&mut self, note: Option<&'static str>, cx: &mut Context<Self>) {
+        if self.note != note {
+            self.note = note;
+            cx.notify();
+        }
     }
 
     /// The commit that is shown, with the worker's replies so far.

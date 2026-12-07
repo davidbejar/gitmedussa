@@ -615,6 +615,9 @@ fn connect_details(
         graph,
         window,
         |main, graph, event: &SelectionChanged, window, cx| {
+            // A note of the commit shown before goes with it.
+            main.details()
+                .update(cx, |panel, cx| panel.set_note(None, cx));
             main.set_uncommitted_shown(matches!(event.0, Some(Selection::Wip)), cx);
             let summary = match event.0 {
                 Some(Selection::Commit(row)) => {

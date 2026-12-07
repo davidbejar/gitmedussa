@@ -568,7 +568,9 @@ pub(crate) fn graph_refreshed(
     };
     match event {
         RefreshEvent::SelectedGone => {
-            main.set_refresh_note(COMMIT_GONE_NOTE, cx);
+            // Beside `HEAD`'s commit, selected in its place, until the user selects something.
+            main.details()
+                .update(cx, |panel, cx| panel.set_note(Some(COMMIT_GONE_NOTE), cx));
             return;
         }
         RefreshEvent::RowsMoved => return,
