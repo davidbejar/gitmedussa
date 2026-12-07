@@ -24,7 +24,7 @@
 //!    also typed runs. The result is sent as `RefsKnown` when it is ready.
 //! 5. The history is read from the `git log` stream and sent in batches: the first as soon as it
 //!    is parsed, the rest every few thousand commits.
-//! 6. `Finished { total }` goes out after the refs have been sent.
+//! 6. `Finished { total, stashes_unresolved }` goes out after the refs have been sent.
 //!
 //! # The log
 //!
@@ -49,6 +49,16 @@
 //! object fails the load with or without stashes, as it did before; an unborn `HEAD` is skipped
 //! by it instead of refused. A stash made on a commit no branch reaches still has its row and
 //! its base.
+//!
+//! `Finished::stashes_unresolved` is true when a stash had the shape and the refs that would say
+//! whether it is one were late, failed (as an unresolvable entry) or the log had to be run again
+//! without the stashes: nothing was hidden or rewritten for it, so the rows are the plain history
+//! and not what an ordinary load of the same repository gives. It is set once, at the end, and is
+//! false in every ordinary load, a repository without stashes included. While it is false the
+//! rows (their order, their parents) and the final list of stashes are a function of the
+//! repository alone: no decision depends on the timing of the threads, on the size of a batch or
+//! on the order in which the refs and the log finish, because a decision that needs the refs
+//! waits for them, and refs that come too late turn the flag on instead.
 //!
 //! The one rule is in `stashes.rs`: everything a load without stashes shows is shown by the load
 //! with them, as the same rows in the same order with the same parents. A commit that a ref or
@@ -221,9 +231,12 @@ struct Job {
 /// The loader thread: does the load and sends its last event.
 fn run(job: &Job) {
     let last = match load(job) {
-        Ok(Some(total)) => LoadEvent::Finished {
+        Ok(Some(Loaded {
             total,
-            stashes_unresolved: false,
+            stashes_unresolved,
+        })) => LoadEvent::Finished {
+            total,
+            stashes_unresolved,
         },
         Ok(None) => return, // stopped: nobody is listening
         Err(error) => LoadEvent::Failed(error),
@@ -231,8 +244,14 @@ fn run(job: &Job) {
     job.sink.send(last);
 }
 
-/// The whole load. `Some(total)` when it finished, `None` when it was stopped.
-fn load(job: &Job) -> Result<Option<RowIndex>, Error> {
+/// How a load ended well.
+struct Loaded {
+    total: RowIndex,
+    stashes_unresolved: bool,
+}
+
+/// The whole load. `Some` when it finished, `None` when it was stopped.
+fn load(job: &Job) -> Result<Option<Loaded>, Error> {
     let git = Git::at(find_git(job.options.git.as_deref())?)?;
     let repo = git.open(&job.folder)?;
     let info = RepositoryInfo {
@@ -283,7 +302,12 @@ fn load(job: &Job) -> Result<Option<RowIndex>, Error> {
         match (history, refs) {
             // A failing ref listing halts the log, so it is the better explanation.
             (_, Err(refs_error)) => Err(refs_error),
-            (history, Ok(())) => history,
+            (history, Ok(())) => history.map(|done| {
+                done.map(|total| Loaded {
+                    total,
+                    stashes_unresolved: stashes.unresolved(),
+                })
+            }),
         }
     })
 }
@@ -300,6 +324,9 @@ struct Stashes<'a> {
     filter: StashFilter,
     facts: &'a Facts,
     announced: usize,
+    /// A decision was refused for want of usable refs, or the stashes were given up with the
+    /// run that failed: see `LoadEvent::Finished`.
+    unresolved: bool,
 }
 
 impl<'a> Stashes<'a> {
@@ -308,17 +335,24 @@ impl<'a> Stashes<'a> {
             filter: StashFilter::new(entries),
             facts,
             announced: 0,
+            unresolved: false,
         }
     }
 
     /// The run is started again from scratch: the checks begin anew. With `keep_starts` false the
     /// stashes are given up (no stash commit is a start any more).
     fn restart(&mut self, keep_starts: bool) {
+        self.unresolved |= self.filter.unresolved() || !keep_starts;
         self.filter = if keep_starts {
             self.filter.restarted()
         } else {
             StashFilter::default()
         };
+    }
+
+    /// Whether the load left the stashes unresolved (see `LoadEvent::Finished`).
+    fn unresolved(&self) -> bool {
+        self.unresolved || self.filter.unresolved()
     }
 
     /// Announces the stashes that have proved to be stashes, when there are more than before.

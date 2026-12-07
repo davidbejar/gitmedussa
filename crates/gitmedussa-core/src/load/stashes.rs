@@ -279,6 +279,8 @@ pub(super) struct StashFilter {
     row_parents: Prefixes,
     helpers: HashMap<ObjectId, Vec<usize>>,
     candidates: Vec<Candidate>,
+    /// A stash had the shape, and the refs that would say whether it is one could not be used.
+    unresolved: bool,
 }
 
 /// A record kept back until the stashes before it are decided.
@@ -346,6 +348,13 @@ impl StashFilter {
     /// The commits the log is started from.
     pub(super) fn starts(&self) -> &[ObjectId] {
         &self.starts
+    }
+
+    /// True when a decision was refused for want of usable refs: some entry had the shape of a
+    /// stash, and nothing was hidden or rewritten for it because the refs were late, failed or
+    /// could not be resolved. Everything else a filter decides depends on the repository alone.
+    pub(super) fn unresolved(&self) -> bool {
+        self.unresolved
     }
 
     /// How many entries proved to be stashes.
@@ -540,10 +549,9 @@ impl StashFilter {
                     Verdict::Waiting => break,
                     Verdict::Shaped => {
                         let (id, time) = (front.id, front.time);
-                        if facts.usable(stop)
-                            && !facts.names(&id)
-                            && !self.row_parents.contains(&prefix(&id))
-                        {
+                        let usable = facts.usable(stop);
+                        self.unresolved |= !usable;
+                        if usable && !facts.names(&id) && !self.row_parents.contains(&prefix(&id)) {
                             self.accept(idx, id, time);
                         } else {
                             self.reject(idx);

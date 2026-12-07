@@ -33,10 +33,13 @@ fn stash_count(l: &Load) -> usize {
 
 /// A fake `git` that runs the real one and does what its directives say.
 fn proxy(dir: &TempDir, directives: &str) -> PathBuf {
-    install_fake_git(
+    let program = install_fake_git(
         &dir.path().join("proxy"),
         &format!("proxy\n{}\n{directives}\n", system_git().display()),
-    )
+    );
+    // The first start of a new program can fail or be slow on some systems: not the load's.
+    warm_up(&program);
+    program
 }
 
 fn with_git(git: PathBuf, wait: std::time::Duration) -> LoadOptions {
@@ -665,22 +668,42 @@ fn an_unborn_head_with_stashes_loads_and_shows_them() {
 
 // ---- the end event's flag ------------------------------------------------------------------------
 
-/// A repository without stashes, and one whose stashes were all dropped, never says "unresolved",
-/// even when the refs are late or cannot be resolved: nothing waited for them.
-#[test]
-fn a_repository_without_stashes_is_never_unresolved() {
+/// A repository without stashes never says "unresolved", even when the refs are late or cannot
+/// be resolved: nothing waited for them.
+fn no_stashes_with(directives: &str) {
     let dir = TempDir::new("inv-flag-none");
     let root = base_repo(&dir);
-    for directives in ["", "delay-refs 4000", "refs-unresolved"] {
-        let options = with_git(
-            proxy(&dir, directives),
-            std::time::Duration::from_millis(150),
-        );
-        let l = load_bounded(&root, options, "no stashes");
-        assert_eq!(l.stashes_unresolved(), Some(false), "{directives:?}");
-    }
-    let l = load_bounded(&root, patient(), "no stashes");
+    let options = with_git(
+        proxy(&dir, directives),
+        std::time::Duration::from_millis(150),
+    );
+    let l = load_bounded(&root, options, "no stashes");
+    assert_eq!(
+        l.stashes_unresolved(),
+        Some(false),
+        "{directives:?}: {:?} {:?}",
+        l.shape(),
+        l.failure()
+    );
+}
+
+#[test]
+fn a_repository_without_stashes_is_never_unresolved() {
+    no_stashes_with("");
+    let dir = TempDir::new("inv-flag-none-plain");
+    let root = base_repo(&dir);
+    let l = load_bounded(&root, patient(), "no stashes, the real git");
     assert_eq!(l.stashes_unresolved(), Some(false));
+}
+
+#[test]
+fn a_repository_without_stashes_is_not_unresolved_when_its_refs_are_late() {
+    no_stashes_with("delay-refs 4000");
+}
+
+#[test]
+fn a_repository_without_stashes_is_not_unresolved_when_its_refs_cannot_be_resolved() {
+    no_stashes_with("refs-unresolved");
 }
 
 /// Late refs with stashes that would have needed them: unresolved. Late refs when every entry
