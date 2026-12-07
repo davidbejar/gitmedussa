@@ -229,18 +229,33 @@ impl Hub {
         });
     }
 
-    /// The user's answer, for every run that is silent now.
-    pub(crate) fn answer(&self, answer: SilenceAnswer, _shown: &[String]) {
+    /// The user's answer, for the silent runs that the question named: `shown` is the list of
+    /// commands the user was looking at (a label counts once for each time it is named). A run
+    /// that turned silent after the question was drawn is not among them: it stays asked about,
+    /// and the new list goes out.
+    pub(crate) fn answer(&self, answer: SilenceAnswer, shown: &[String]) {
         let mut silent = lock(&self.silent);
-        if silent.is_empty() {
-            return;
-        }
+        let mut named: Vec<&str> = shown.iter().map(String::as_str).collect();
+        let mut kept = Vec::with_capacity(silent.len());
+        let mut answered = false;
         for entry in std::mem::take(&mut *silent) {
-            entry.asked.store(false, SeqCst);
+            let Some(at) = named.iter().position(|label| *label == entry.label) else {
+                kept.push(entry);
+                continue;
+            };
+            named.swap_remove(at);
+            answered = true;
+            // The choice is recorded before the question is let go of, so a look of the timer in
+            // between finds the run chosen, never silent and unanswered.
             match answer {
                 SilenceAnswer::KeepWaiting => entry.restart_wait(),
                 SilenceAnswer::Stop => entry.stop_asked.store(true, SeqCst),
             }
+            entry.asked.store(false, SeqCst);
+        }
+        *silent = kept;
+        if !answered {
+            return;
         }
         self.publish(&silent);
         drop(silent);
@@ -251,6 +266,9 @@ impl Hub {
     /// `entry` has been silent since `since` (a value of its `since`): asks the user about it,
     /// unless Git has answered in the meantime.
     fn ask(&self, entry: &Arc<Entry>, since: u64) {
+        if entry.stop_asked.load(SeqCst) {
+            return; // the user has chosen to stop it: the question must not come back
+        }
         let mut silent = lock(&self.silent);
         if silent.iter().any(|e| Arc::ptr_eq(e, entry)) {
             return;
@@ -519,8 +537,7 @@ impl Watch {
         self.entry.mark_stopped();
     }
 
-    /// Whether the run was stopped (for the tests that look at the flag).
-    #[cfg(test)]
+    /// Whether the run was stopped for not answering.
     pub(crate) fn was_stopped(&self) -> bool {
         self.entry.stopped.load(SeqCst)
     }
@@ -649,9 +666,11 @@ impl Timer {
                     match action {
                         Action::Ask(since) => entry.hub.ask(&entry, since),
                         Action::Stop(since) => {
-                            entry.stop();
-                            entry.stop_asked.store(false, SeqCst);
+                            // Recorded before the stop is tried, whatever it finds: a run that
+                            // ended meanwhile (nothing to kill) must not be found due again.
                             entry.handled.store(since, SeqCst);
+                            entry.stop_asked.store(false, SeqCst);
+                            entry.stop();
                         }
                     }
                 }

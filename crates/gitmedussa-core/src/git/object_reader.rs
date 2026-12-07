@@ -857,10 +857,17 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, SilenceEvent::Silent { commands } if !commands.is_empty()))
         });
-        hub.answer(
-            SilenceAnswer::Stop,
-            &["git cat-file --batch-check".to_string()],
-        );
+        // The user answers what the question named.
+        let named = events
+            .lock()
+            .unwrap()
+            .iter()
+            .find_map(|e| match e {
+                SilenceEvent::Silent { commands } if !commands.is_empty() => Some(commands.clone()),
+                _ => None,
+            })
+            .unwrap();
+        hub.answer(SilenceAnswer::Stop, &named);
         let (mut reader, result) = rx
             .recv_timeout(Duration::from_secs(20))
             .expect("the request ended");

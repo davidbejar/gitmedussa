@@ -26,10 +26,8 @@ const STUCK_LIMIT: Duration = Duration::from_secs(30);
 /// at first, so a run that ends at once is noticed at once, and an eighth of the wait after
 /// that, up to a quarter of a second: a process that never ends is not looked at 50 times a
 /// second for ever.
-#[allow(dead_code)] // stub until it is used
 fn poll_pause(waited: Duration) -> Duration {
-    let _ = waited;
-    Duration::from_micros(200)
+    (waited / 8).clamp(Duration::from_micros(200), Duration::from_millis(250))
 }
 
 /// Stack of the stderr reader thread: it only copies bytes.
@@ -123,7 +121,6 @@ pub struct GitStream {
     /// Watches the run for silence (see `silence.rs`); `None` for a run no policy covers.
     watch: Option<Watch>,
     /// How long a run that was stopped may stay unreaped before `finish` gives up on it.
-    #[allow(dead_code)] // stub until it is read
     reap_limit: Duration,
     finished: bool,
 }
@@ -351,9 +348,14 @@ impl GitStream {
         self.poll_exit()
     }
 
-    /// Polls for the exit of the child without holding the lock between polls.
+    /// Polls for the exit of the child without holding the lock between polls, with a pause that
+    /// grows with the wait ([`poll_pause`]). A run the watchdog has stopped is given up on after
+    /// `reap_limit` when its process still has not ended: a process stuck in the kernel is not
+    /// polled for ever. The run then ends with [`Error::GitStopped`] (told to a refresh's
+    /// listener once), and the process is left to the system.
     fn poll_exit(&self) -> Result<ExitStatus> {
-        let mut pause = Duration::from_micros(200);
+        let start = std::time::Instant::now();
+        let mut stopped_since: Option<std::time::Instant> = None;
         loop {
             {
                 let mut state = self.shared.lock();
@@ -369,8 +371,15 @@ impl GitStream {
                     Err(e) => return Err(Error::git_io(self.label.as_str(), &e)),
                 }
             }
-            std::thread::sleep(pause);
-            pause = (pause * 2).min(Duration::from_millis(20));
+            if let Some(watch) = self.watch.as_ref().filter(|w| w.was_stopped()) {
+                let since = *stopped_since.get_or_insert_with(std::time::Instant::now);
+                if since.elapsed() >= self.reap_limit {
+                    if let Some(stopped) = watch.stopped_error(None) {
+                        return Err(stopped);
+                    }
+                }
+            }
+            std::thread::sleep(poll_pause(start.elapsed()));
         }
     }
 }
