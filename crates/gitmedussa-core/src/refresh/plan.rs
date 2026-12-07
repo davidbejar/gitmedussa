@@ -25,8 +25,8 @@ impl Reads {
     /// The status of the work tree: the uncommitted row, its lists and counts, the notice of an
     /// operation in progress, and the commit `HEAD` names.
     pub const STATUS: Reads = Reads(1);
-    /// The refs alone (the ref listing, and `HEAD` when it is detached), compared with the refs
-    /// the graph was built from. A history load lists the refs itself.
+    /// The refs alone (the ref listing, and `HEAD` when it is detached) and the stash record,
+    /// compared with what the graph was built from. A history load lists them itself.
     pub const REFS: Reads = Reads(1 << 1);
     /// The names of the remotes (the remote groups of the left panel).
     pub const REMOTES: Reads = Reads(1 << 2);
@@ -140,7 +140,9 @@ pub fn plan(start: &Start, watch: WatchState, history_owed: bool) -> Plan {
     {
         History::Compare
     } else if start.catch_up {
-        reads |= Reads::REFS;
+        // The catch-up covers a deaf or missing watch: what it may have missed in the work
+        // tree (the status) and in the history (the refs and the stash record).
+        reads |= Reads::REFS | Reads::STATUS;
         History::IfRefsDiffer
     } else {
         History::Skip

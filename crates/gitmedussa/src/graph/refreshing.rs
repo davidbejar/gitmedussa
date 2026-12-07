@@ -67,6 +67,8 @@ struct Run {
     history: bool,
     /// The refs-only read runs.
     refs: bool,
+    /// The status was read (or is being read) in this refresh.
+    status_asked: bool,
     outcome: Outcome,
     /// A catch-up with nothing heard: a new history then suggests a deaf watch.
     quiet_catch_up: bool,
@@ -262,6 +264,7 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
         status: false,
         history: false,
         refs: false,
+        status_asked: false,
         outcome: Outcome::Done,
         quiet_catch_up: start.catch_up && start.changes.is_empty(),
         heard: refresh.heard_at_rest,
@@ -295,6 +298,7 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
     }
     let read_status = with_status && plan.reads.contains(Reads::STATUS);
     run.status = read_status;
+    run.status_asked = read_status;
     let done = !run.status && !run.history && !run.refs;
     refresh.run = Some(run);
     if read_status {
@@ -374,8 +378,9 @@ fn refs_read(main: &mut MainView, read: Result<Vec<GitRef>>, cx: &mut Context<Ma
             WatchState::Watching
         };
         compare(refresh, &graph, &path, watch, &mut run, cx);
-        read_status = with_status && !run.status;
+        read_status = with_status && !run.status_asked;
         run.status |= read_status;
+        run.status_asked |= read_status;
     }
     let done = !run.status && !run.history;
     refresh.run = Some(run);
