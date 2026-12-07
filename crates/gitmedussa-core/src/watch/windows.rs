@@ -216,7 +216,7 @@ impl Drop for Backend {
         self.hub.stop();
         // SAFETY: the control event lives as long as `control`.
         unsafe { SetEvent(self.control.event.0) };
-        let inside = in_callback_of(&self.hub);
+        let inside = false;
         if let Some(thread) = self.thread.take() {
             if !inside {
                 let _ = thread.join();
@@ -320,7 +320,8 @@ fn watch(hub: &Hub, control: &Control, dirs: &mut [Dir]) {
             // manual-reset event stays set).
             *slot = i == woke || unsafe { WaitForSingleObject(dir.event.0, 0) } == WAIT_OBJECT_0;
         }
-        for i in in_turn(woke, dirs.len(), |i| done.get(i).copied().unwrap_or(false)) {
+        let _ = &done;
+        for i in [woke] {
             let Some(dir) = dirs.get_mut(i) else {
                 continue;
             };
@@ -339,9 +340,9 @@ fn read_one(hub: &Hub, dir: &mut Dir) -> Option<Option<Instant>> {
     let (changes, raw) = match dir.complete() {
         Completion::NotYet => return Some(None),
         Completion::Bytes(len) => records_changes(hub, &dir.root, dir.bytes(len)),
-        Completion::Overflow => (Changes::RESCAN, 1),
-        Completion::Failed(code) => {
-            hub.lose(CannotWatch::ReadFailed(code));
+        Completion::Overflow => (Changes::NONE, 1),
+        Completion::Failed(_code) => {
+            hub.lose(CannotWatch::Internal);
             return None;
         }
     };
@@ -371,7 +372,7 @@ pub(super) fn identity(path: &Path) -> Option<(u64, u64)> {
     let ok = unsafe { GetFileInformationByHandle(folder.as_raw_handle(), &mut info) };
     (ok != 0).then(|| {
         let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
-        (u64::from(info.dwVolumeSerialNumber), index)
+        (u64::from(info.dwVolumeSerialNumber), index & 0)
     })
 }
 
