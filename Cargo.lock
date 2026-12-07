@@ -1718,6 +1718,7 @@ dependencies = [
  "gitmedussa-testrepo",
  "gix-imara-diff",
  "md-5",
+ "windows-sys",
 ]
 
 [[package]]
