@@ -60,7 +60,7 @@ fn one(folder: &PathBuf) -> Result<Run, String> {
                 store.set_refs(refs);
             }
             LoadEvent::StashesKnown(_) => {}
-            LoadEvent::Finished { total } => {
+            LoadEvent::Finished { total, .. } => {
                 run.finished = ms(at);
                 run.commits = total;
                 break;

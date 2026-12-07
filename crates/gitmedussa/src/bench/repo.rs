@@ -764,7 +764,10 @@ mod tests {
         let out = temp_path("first-rows-mismatch");
         let exits = Exits::default();
         let mut events = load_events(0, 500, 100, 500, false);
-        events.push(LoadEvent::Finished { total: 600 });
+        events.push(LoadEvent::Finished {
+            total: 600,
+            stashes_unresolved: false,
+        });
         let (window, _tx) = open_repo_window(cx, events);
         cx.update(|cx| first_rows(repo_run("first-rows", None, &out), window, cx, exits.exit()));
         cx.run_until_parked();

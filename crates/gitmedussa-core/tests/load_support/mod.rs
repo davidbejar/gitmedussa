@@ -131,7 +131,7 @@ pub fn load(folder: &Path, options: LoadOptions) -> Load {
                 events.push(Ev::Refs(r));
             }
             LoadEvent::StashesKnown(s) => events.push(Ev::Stashes(s)),
-            LoadEvent::Finished { total } => {
+            LoadEvent::Finished { total, .. } => {
                 assert_eq!(store.row_count(), total);
                 events.push(Ev::Finished(total));
                 break;

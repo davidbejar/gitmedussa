@@ -211,7 +211,11 @@ fn a_load_we_stopped_ourselves_is_stopped_not_failed() {
 #[test]
 fn events_after_the_final_one_are_ignored() {
     let (tx, mut session) = Session::injected();
-    tx.unbounded_send(LoadEvent::Finished { total: 0 }).unwrap();
+    tx.unbounded_send(LoadEvent::Finished {
+        total: 0,
+        stashes_unresolved: false,
+    })
+    .unwrap();
     let mut builder = CommitBatchBuilder::new();
     tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 3, 3)))
         .unwrap();
@@ -223,7 +227,12 @@ fn events_after_the_final_one_are_ignored() {
 fn dropping_a_session_closes_its_channel_so_the_sink_learns_to_stop() {
     let (tx, session) = Session::injected();
     drop(session);
-    assert!(tx.unbounded_send(LoadEvent::Finished { total: 0 }).is_err());
+    assert!(tx
+        .unbounded_send(LoadEvent::Finished {
+            total: 0,
+            stashes_unresolved: false
+        })
+        .is_err());
 }
 
 #[test]

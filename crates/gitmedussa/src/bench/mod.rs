@@ -620,7 +620,10 @@ pub(crate) mod test_support {
                 target: oid(0),
                 is_checked_out: true,
             }]));
-            events.push(LoadEvent::Finished { total });
+            events.push(LoadEvent::Finished {
+                total,
+                stashes_unresolved: false,
+            });
         }
         events
     }

@@ -30,8 +30,11 @@ fn open(cx: &mut TestAppContext) -> (Entity<MainView>, Entity<GraphView>, &mut V
         "WIP on main: half done",
     )]))
     .unwrap();
-    tx.unbounded_send(LoadEvent::Finished { total: 50 })
-        .unwrap();
+    tx.unbounded_send(LoadEvent::Finished {
+        total: 50,
+        stashes_unresolved: false,
+    })
+    .unwrap();
     let window = cx.update(|cx| {
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),

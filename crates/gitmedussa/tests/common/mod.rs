@@ -81,7 +81,10 @@ pub fn whole_load(total: u32, per_batch: u32, work_tree: bool) -> Vec<LoadEvent<
         first += count;
     }
     events.push(LoadEvent::RefsKnown(vec![branch("main", 0, true)]));
-    events.push(LoadEvent::Finished { total });
+    events.push(LoadEvent::Finished {
+        total,
+        stashes_unresolved: false,
+    });
     events
 }
 

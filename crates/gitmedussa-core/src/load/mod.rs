@@ -221,7 +221,10 @@ struct Job {
 /// The loader thread: does the load and sends its last event.
 fn run(job: &Job) {
     let last = match load(job) {
-        Ok(Some(total)) => LoadEvent::Finished { total },
+        Ok(Some(total)) => LoadEvent::Finished {
+            total,
+            stashes_unresolved: false,
+        },
         Ok(None) => return, // stopped: nobody is listening
         Err(error) => LoadEvent::Failed(error),
     };

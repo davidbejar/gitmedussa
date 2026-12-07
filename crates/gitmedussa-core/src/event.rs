@@ -85,6 +85,14 @@ pub enum LoadEvent<B> {
         /// The total number of commits (rows): the sum of the sizes of all batches, which the
         /// store's `row_count()` equals once this event is handled.
         total: RowIndex,
+        /// True when this load could not decide which commits are the helpers of a stash, so
+        /// it hid none and rewrote no row: it came from a state in which the refs were late
+        /// (or are not all commits Git could resolve), or the log had to be run again without
+        /// the stashes. The rows are then the plain history, helper commits included, and
+        /// they are not what an ordinary load of the same repository gives. Set once, at the
+        /// end; false in every ordinary load, a repository without stashes included. While it
+        /// is false, the rows are a function of the repository's state alone.
+        stashes_unresolved: bool,
     },
     /// Loading stopped. Rows received before stay valid.
     Failed(Error),
@@ -128,7 +136,11 @@ mod tests {
                 count: 2,
             }))
             .unwrap();
-            tx.send(LoadEvent::Finished { total: 2 }).unwrap();
+            tx.send(LoadEvent::Finished {
+                total: 2,
+                stashes_unresolved: false,
+            })
+            .unwrap();
         });
         let events: Vec<_> = rx.iter().collect();
         assert_eq!(
@@ -138,7 +150,10 @@ mod tests {
                     subjects: "a\nb".into(),
                     count: 2
                 }),
-                LoadEvent::Finished { total: 2 }
+                LoadEvent::Finished {
+                    total: 2,
+                    stashes_unresolved: false
+                }
             ]
         );
     }

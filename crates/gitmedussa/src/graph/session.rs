@@ -173,7 +173,7 @@ impl Session {
                     self.refs_version += 1;
                 }
             }
-            LoadEvent::Finished { total } => self.status = LoadStatus::Finished { total },
+            LoadEvent::Finished { total, .. } => self.status = LoadStatus::Finished { total },
             LoadEvent::Failed(error) => self.status = LoadStatus::Failed(error),
         }
         true
