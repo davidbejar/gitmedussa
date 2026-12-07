@@ -3,8 +3,9 @@
 //! once the sink returns, and closes its folder handles and events then. Its own test binary with
 //! one test: handle counts are per process.
 //!
-//! Mutation that makes it fail (Windows): in `Backend::drop` (`windows.rs`), do not set the
-//! control event when called from inside the sink (the thread would never end).
+//! Shown to fail (CI, both Windows runners): `let inside = false;` in `Backend::drop`
+//! (`windows.rs`); the drop then joins its own thread and the first cycle never finishes. The
+//! handle count assertion itself (a thread that never ends) is not shown to fail.
 #[path = "support/process_counts.rs"]
 mod process_counts;
 mod support;

@@ -326,12 +326,13 @@ impl Drop for DriveLetter {
 // ---------------------------------------------------------------------------------------------
 
 /// Deleting the watched folder ends the watch: its pending read fails with `ERROR_ACCESS_DENIED`
-/// (5), and the sink gets one `Lost`. No rescan comes first, and the macOS behaviour (a rescan,
-/// and the same path watched again once it exists) does not apply: a new folder at the path is
-/// not watched. `still_valid` says so.
+/// (5), and the sink gets a `Lost` as its last signal. Only changes may come before it (the
+/// deletion of the files inside, if the quiet window ended in between), and nothing follows. The
+/// macOS behaviour (a rescan, and the same path watched again once it exists) does not apply: a
+/// new folder at the path is not watched. `still_valid` says so.
 ///
-/// Mutation that makes it fail: in `read_one` (`windows.rs`), a failed read is a rescan,
-/// `Completion::Failed(_) => (Changes::RESCAN, 1)`.
+/// Shown to fail (CI, both runners): in `read_one` (`windows.rs`), `hub.lose(CannotWatch::Internal)`
+/// in place of `ReadFailed(code)`.
 #[test]
 fn deleting_the_watched_folder_loses_the_watch() {
     let dir = TempDir::new("watch-win-delete");
@@ -346,10 +347,20 @@ fn deleting_the_watched_folder_loses_the_watch() {
         ),
         "{signals:?}"
     );
-    assert_eq!(signals.len(), 1, "{signals:?}");
+    assert!(
+        signals[..signals.len() - 1]
+            .iter()
+            .all(|s| matches!(s, WatchSignal::Changed(_))),
+        "{signals:?}"
+    );
     assert!(!w.watcher.still_valid());
     // A folder made again at the same path is not watched: the signal said so.
-    std::fs::create_dir_all(&root).unwrap();
+    let end = Instant::now() + TIMEOUT;
+    while std::fs::create_dir_all(&root).is_err() {
+        // The deleted folder can stay "delete pending" for a moment.
+        assert!(Instant::now() < end, "the folder could not be made again");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     std::fs::write(root.join("new.txt"), "n\n").unwrap();
     assert!(w.collect_raw(SETTLE, Duration::from_secs(5)).is_empty());
 }
@@ -360,7 +371,8 @@ fn deleting_the_watched_folder_loses_the_watch() {
 /// Only `still_valid` knows that the path no longer leads there, so the owner must call it on
 /// each window activation, as the module documentation says.
 ///
-/// Mutation that makes it fail: none small (it pins what the system does).
+/// Mutation that makes it fail (stated, not shown): in `read_one` (`windows.rs`), report a
+/// rescan for every completed read, `(Changes::RESCAN, 1)` in place of the walked records.
 #[test]
 fn renaming_the_watched_folder_is_silent_but_not_valid() {
     let dir = TempDir::new("watch-win-rename");
@@ -446,12 +458,24 @@ fn validity(base: &Path, label: &str) {
     }
 }
 
+///
+/// Shown to fail (CI, both runners, NTFS and ReFS): in `identity` (`windows.rs`), the index
+/// returned as a constant, `(u64::from(info.dwVolumeSerialNumber), 0)`.
 #[test]
 fn still_valid_on_ntfs() {
     let dir = TempDir::new("watch-win-valid");
     validity(dir.path(), "ntfs");
 }
 
+/// On ReFS the 64-bit file index the product compares is the head of a 128-bit id, which is not
+/// guaranteed unique. Measured on a fresh volume: the folders made here differ in the 64-bit
+/// index (`3000000000000704`, `3000000000000713`, `300000000000072c`), the low half of the 128-bit
+/// id is zero, so no collision could be made; the replaced `.git` and root are called invalid.
+/// This is "no collision reproduced", not a proof that none exists. The volume is a 2 GiB
+/// virtual disk (1 GiB failed to format). Skips unless it may change the machine (see the top of
+/// this file) and says so.
+///
+/// Mutation: as for `still_valid_on_ntfs`.
 #[test]
 fn still_valid_on_refs() {
     let Some(volume) = Volume::new("refs") else {
@@ -466,6 +490,10 @@ fn still_valid_on_refs() {
 // Item 4: 8.3 short names
 // ---------------------------------------------------------------------------------------------
 
+///
+/// Mutation that makes it fail (stated, not shown): in `canonical_local_dir` (`windows.rs`),
+/// return `path` itself and not its canonical form; the short names then do not match the long
+/// names of the records and the commit below becomes a rescan.
 #[test]
 fn short_names() {
     let dir = TempDir::new("watch-win-short");
@@ -564,6 +592,9 @@ fn verbatim(path: &Path) -> PathBuf {
     canonical
 }
 
+///
+/// Mutation (stated, not shown): in `record_path` (`records.rs`), drop the first character of
+/// every name; the classes are then wrong and the assertions on them fail.
 #[test]
 fn a_repository_reached_through_a_verbatim_path() {
     let dir = TempDir::new("watch-win-verbatim");
@@ -584,6 +615,8 @@ fn a_repository_reached_through_a_verbatim_path() {
     assert!(w.watcher.still_valid());
 }
 
+///
+/// Mutation: as for the verbatim path (stated, not shown).
 #[test]
 fn a_repository_reached_through_a_subst_drive() {
     let dir = TempDir::new("watch-win-subst");
@@ -633,6 +666,9 @@ fn network_roots(work: &Path) -> WatchRoots {
 
 /// A network volume is refused when the watch starts, by design (changes made by other machines
 /// would not be reported): `NotLocal`, not a panic and not a watch that hears nothing.
+///
+/// Mutation (stated, not shown): in `is_remote` (`windows.rs`), return `false`; the start then
+/// succeeds and the `NotLocal` assertions fail.
 #[test]
 fn a_repository_on_a_network_path_is_refused() {
     let dir = TempDir::new("watch-win-network");
@@ -669,6 +705,9 @@ fn a_repository_on_a_network_path_is_refused() {
 
 /// A symbolic link to a folder is a working file and is not followed. Creating one needs a
 /// privilege (an administrator, or developer mode): without it the test skips.
+///
+/// Mutation (stated, not shown): the watch has no hook for it; it pins what the system does
+/// (`ReadDirectoryChangesW` does not cross a reparse point).
 #[test]
 fn a_symbolic_link_is_a_working_file_and_is_not_followed() {
     let dir = TempDir::new("watch-win-symlink");
