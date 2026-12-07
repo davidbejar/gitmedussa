@@ -2,6 +2,7 @@
 mod load_support;
 mod support;
 
+use gitmedussa_core::refresh::same_stashes;
 use gitmedussa_core::*;
 use load_support::*;
 use support::*;
@@ -83,4 +84,23 @@ fn a_head_written_at_a_tag_object_is_read_as_the_commit_it_names() {
         .expect("a HEAD label");
     assert_eq!(head.target.to_string(), commit);
     assert_eq!(refs, loaded_refs(&repo));
+}
+
+#[test]
+fn the_stash_record_is_read_as_the_load_reads_it() {
+    let dir = TempDir::new("refs-read-stashes");
+    let repo = repo_with_refs(&dir);
+    let opened = Git::start(None).unwrap().open(&repo).unwrap();
+    assert_eq!(read_stash_record(&opened), Vec::new());
+    for text in ["one", "two"] {
+        std::fs::write(repo.join("file.txt"), text).unwrap();
+        git(&repo, ["add", "file.txt"]);
+        git(&repo, ["stash", "push", "-q", "-m", text]);
+    }
+    let loaded = load(&repo, LoadOptions::default());
+    let stashes = loaded.stashes().expect("the load announced its stashes");
+    assert_eq!(stashes.len(), 2);
+    let record = read_stash_record(&opened);
+    assert!(same_stashes(&record, stashes), "{record:?}");
+    assert_eq!(record.len(), 2);
 }

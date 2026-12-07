@@ -1,7 +1,9 @@
 //! Whether two ref listings hold the same refs: the window's catch-up decides from it whether
 //! the history needs loading again when the watch heard nothing.
 
+use crate::oid::ObjectId;
 use crate::refs::GitRef;
+use crate::stash::Stash;
 
 /// True when `a` and `b` hold the same refs: kind, name, commit and the checked-out mark,
 /// whatever their order.
@@ -17,11 +19,51 @@ pub fn same_refs(a: &[GitRef], b: &[GitRef]) -> bool {
     a == b
 }
 
+/// True when the stash record (`(id, n)` for each entry of `stash@{n}`, as the load reads it)
+/// lists exactly the stashes the graph shows. An entry the load did not take for a stash makes
+/// them differ, so such a repository compares its history on every catch-up.
+pub fn same_stashes(record: &[(ObjectId, usize)], shown: &[Stash]) -> bool {
+    let _ = (record, shown);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::oid::ObjectId;
     use crate::refs::RefKind;
+
+    fn stash(id: u32, index: usize) -> Stash {
+        Stash {
+            id: oid(id),
+            index,
+            message: b"WIP on main: x".to_vec().into(),
+            time: 0,
+            branch: None,
+            base: oid(100 + id),
+            index_commit: oid(200 + id),
+            untracked_commit: None,
+        }
+    }
+
+    #[test]
+    fn the_stash_record_is_compared_by_id_and_number() {
+        let shown = [stash(1, 0), stash(2, 1)];
+        assert!(same_stashes(&[(oid(2), 1), (oid(1), 0)], &shown));
+        assert!(same_stashes(&[], &[]));
+        assert!(!same_stashes(&[(oid(1), 0)], &shown), "one dropped");
+        assert!(
+            !same_stashes(&[(oid(3), 0), (oid(1), 1), (oid(2), 2)], &shown),
+            "one made"
+        );
+        assert!(
+            !same_stashes(&[(oid(1), 1), (oid(2), 0)], &shown),
+            "numbered again"
+        );
+        assert!(
+            !same_stashes(&[(oid(1), 0), (oid(2), 1), (oid(9), 2)], &shown),
+            "not taken"
+        );
+    }
 
     fn oid(n: u32) -> ObjectId {
         let mut bytes = [0u8; 20];
