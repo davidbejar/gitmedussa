@@ -664,3 +664,38 @@ pub fn long_way_to_the_helpers(dir: &TempDir) -> PathBuf {
     plant_stash(&root, marks[&3], "WIP on main: x");
     root
 }
+
+/// `merge_of_merge`: the tip of main, `top`, is a merge whose second parent `inner` is a
+/// `--no-ff` merge of a one-commit branch (since deleted): `inner` has the shape of a stash
+/// commit. The reflog names `inner` and `top`, in the order `inner_first` says.
+pub fn merge_of_merge(dir: &TempDir, inner_first: bool) -> PathBuf {
+    let root = one_commit_repo(dir);
+    git(&root, ["checkout", "-q", "-b", "f"]);
+    std::fs::write(root.join("f.txt"), "f\n").unwrap();
+    git(&root, ["add", "."]);
+    git(&root, ["commit", "-q", "-m", "feature commit"]);
+    git(&root, ["checkout", "-q", "main"]);
+    git(&root, ["merge", "-q", "--no-ff", "--no-edit", "f"]);
+    git(&root, ["branch", "-q", "-D", "f"]);
+    let inner = rev(&root, "HEAD");
+    git(&root, ["branch", "h"]);
+    git(&root, ["reset", "-q", "--hard", "HEAD~1"]);
+    std::fs::write(root.join("z.txt"), "z\n").unwrap();
+    git(&root, ["add", "."]);
+    git(&root, ["commit", "-q", "-m", "main commit"]);
+    git(&root, ["merge", "-q", "--no-ff", "--no-edit", "h"]);
+    git(&root, ["branch", "-q", "-D", "h"]);
+    let top = rev(&root, "HEAD");
+    let mut ids = [(inner, "inner"), (top, "top")];
+    if !inner_first {
+        ids.reverse();
+    }
+    let text: String = ids
+        .iter()
+        .enumerate()
+        .map(|(n, (id, name))| reflog_line(ZERO, &hex(*id), n + 1, &format!("WIP on main: {name}")))
+        .collect();
+    git(&root, ["update-ref", "refs/stash", &hex(ids[1].0)]);
+    write_reflog(&root, &text);
+    root
+}

@@ -221,6 +221,20 @@ fn a_merge_whose_branch_was_deleted_and_the_reflog_names_is_no_stash() {
     assert_eq!(stash_count(&with), 0);
 }
 
+/// Rule 1 against the order of the reflog: a merge that is the parent of the tip of main is in
+/// the set, whether the reflog names it before or after the tip, so it is no stash and the
+/// commit it merged is not hidden.
+#[test]
+fn a_merge_that_the_tip_of_main_has_as_a_parent_is_no_stash_in_either_order() {
+    for inner_first in [true, false] {
+        let dir = TempDir::new("inv-mm");
+        let root = merge_of_merge(&dir, inner_first);
+        let (with, without) = check(&format!("merge of merge, inner first {inner_first}"), &root);
+        assert_eq!(with.total(), without.total(), "{:?}", with.shape());
+        assert_eq!(stash_count(&with), 0, "inner first {inner_first}");
+    }
+}
+
 /// Rule 7: a line that names a history no ref reaches shows that history as ordinary rows. That
 /// shows more and hides nothing, and the real stash is still a stash.
 #[test]
