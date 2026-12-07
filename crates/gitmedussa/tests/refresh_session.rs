@@ -68,7 +68,7 @@ fn the_same_history_gives_the_new_refs_and_keeps_no_rows() {
         vec![branch("main", 0, true), branch("new", 5, false)],
     );
     match check.drain_check_now(live.store()) {
-        Checked::Labels(refs) => assert_eq!(refs.len(), 2),
+        Checked::Labels { refs, .. } => assert_eq!(refs.len(), 2),
         other => panic!("{other:?}"),
     }
     assert_eq!(

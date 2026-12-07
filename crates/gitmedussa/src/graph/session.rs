@@ -56,8 +56,13 @@ fn take_opened(slot: &Mutex<OpenedSlot>, info: &RepositoryInfo) -> Option<Opened
 pub enum Checked {
     /// The load goes on.
     Pending,
-    /// The history is the same, row for row: only these refs are new.
-    Labels(Vec<GitRef>),
+    /// The history is the same, row for row: only the labels and the stash list may be new.
+    Labels {
+        /// The refs the load listed.
+        refs: Vec<GitRef>,
+        /// The stashes the load announced last.
+        stashes: Vec<Stash>,
+    },
     /// The first batch differs: this session is now an ordinary load of the new graph, with that
     /// batch in it; it goes on with [`Session::drain`].
     Rebuild,
@@ -244,12 +249,12 @@ impl Session {
             }
             match check.feed(shown, event) {
                 Step::Continue => {}
-                Step::Same { refs, .. } => {
+                Step::Same { refs, stashes } => {
                     self.check = None;
                     self.status = LoadStatus::Finished {
                         total: shown.row_count(),
                     };
-                    return Checked::Labels(refs);
+                    return Checked::Labels { refs, stashes };
                 }
                 Step::Rebuild {
                     first,

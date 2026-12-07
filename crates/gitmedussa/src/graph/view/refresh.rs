@@ -138,7 +138,7 @@ impl GraphView {
         let session = self.checking.take();
         match outcome {
             Checked::Pending => {}
-            Checked::Labels(refs) => {
+            Checked::Labels { refs, .. } => {
                 self.put_refs(refs, cx);
                 cx.emit(RefreshEvent::Labels);
             }

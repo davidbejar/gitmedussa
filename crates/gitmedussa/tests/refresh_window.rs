@@ -530,6 +530,93 @@ fn untracked_status() -> WorkTreeStatus {
     status
 }
 
+fn a_stash(id: u32, index: usize, message: &str) -> gitmedussa_core::Stash {
+    gitmedussa_core::Stash {
+        id: oid(id),
+        index,
+        message: message.as_bytes().to_vec().into(),
+        time: 0,
+        branch: None,
+        base: oid(id + 1),
+        index_commit: oid(900 + id),
+        untracked_commit: None,
+    }
+}
+
+/// The chain `0..100` with `stashes` announced after its batch.
+fn chain_with(stashes: Vec<gitmedussa_core::Stash>) -> Vec<LoadEvent<CommitBatch>> {
+    let mut events = chain(0, 100, main_at(0));
+    events.insert(2, LoadEvent::StashesKnown(stashes));
+    events
+}
+
+/// A window whose first load showed two stashes.
+fn open_with_stashes(cx: &mut TestAppContext) -> Rig<'_> {
+    let mut rig = open(cx, true);
+    let mut first = chain_with(vec![a_stash(5, 0, "a"), a_stash(7, 1, "b")]);
+    first.remove(0);
+    rig.feed(first);
+    rig
+}
+
+#[gpui::test]
+fn nothing_moved_with_a_stash_shown_changes_nothing(cx: &mut TestAppContext) {
+    let mut rig = open_with_stashes(cx);
+    let events = Rc::new(std::cell::Cell::new(0usize));
+    let counted = Rc::clone(&events);
+    let graph = rig.graph.clone();
+    let _counting = rig.cx.update(|_, cx| {
+        cx.subscribe(&graph, move |_, _: &gitmedussa::GraphEvent, _| {
+            counted.set(counted.get() + 1)
+        })
+    });
+    let before = rig
+        .graph
+        .read_with(rig.cx, |g, _| (g.refs_version(), g.stashes_epoch()));
+    rig.signal(Changes::REFS);
+    rig.feed(chain_with(vec![a_stash(5, 0, "a"), a_stash(7, 1, "b")]));
+    let after = rig
+        .graph
+        .read_with(rig.cx, |g, _| (g.refs_version(), g.stashes_epoch()));
+    assert_eq!(
+        after, before,
+        "the labels and the panel's stashes are not set again"
+    );
+    assert_eq!(events.get(), 0, "no graph event");
+}
+
+#[gpui::test]
+fn renumbered_or_renamed_stashes_with_the_same_rows_are_shown(cx: &mut TestAppContext) {
+    let mut rig = open_with_stashes(cx);
+    let epoch = rig.graph.read_with(rig.cx, |g, _| g.stashes_epoch());
+    rig.signal(Changes::STASH);
+    rig.feed(chain_with(vec![a_stash(5, 1, "a"), a_stash(7, 0, "b2")]));
+    let (shown, labels, now) = rig.graph.read_with(rig.cx, |g, _| {
+        let shown: Vec<(usize, Vec<u8>)> = g
+            .stashes()
+            .iter()
+            .map(|s| (s.index, s.message.to_vec()))
+            .collect();
+        let mut labels: Vec<String> = g
+            .refs()
+            .iter()
+            .filter(|r| r.kind == gitmedussa_core::RefKind::Stash)
+            .map(|r| format!("{} {}", r.name, r.target.to_hex()))
+            .collect();
+        labels.sort();
+        (shown, labels, g.stashes_epoch())
+    });
+    assert_eq!(shown, vec![(1, b"a".to_vec()), (0, b"b2".to_vec())]);
+    assert_eq!(
+        labels,
+        vec![
+            format!("stash@{{0}} {}", oid(7).to_hex()),
+            format!("stash@{{1}} {}", oid(5).to_hex())
+        ]
+    );
+    assert!(now > epoch, "the panel takes the new list");
+}
+
 #[gpui::test]
 fn a_refs_read_that_fails_compares_the_history(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
