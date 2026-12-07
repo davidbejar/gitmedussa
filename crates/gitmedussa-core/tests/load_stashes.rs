@@ -161,10 +161,11 @@ fn a_helper_commit_with_a_child_among_the_rows_is_a_row() {
     assert!(l.row_ids().contains(&index_commit));
 }
 
-/// A branch on the stash commit itself: one row, a stash row (its helper is still not a row), and
-/// the branch is among the refs.
+/// A branch on the stash commit itself makes it an ordinary commit (a ref names it): both its
+/// parents are drawn, its index commit is a row, and no stash is announced. The conservative side:
+/// a commit a ref names is never changed.
 #[test]
-fn a_branch_on_the_stash_commit_is_still_one_stash_row() {
+fn a_branch_on_the_stash_commit_makes_it_an_ordinary_commit_with_its_helper_shown() {
     let dir = TempDir::new("load-stash-branch-on-stash");
     let root = base_repo(&dir);
     std::fs::write(root.join("a.txt"), "changed\n").unwrap();
@@ -173,16 +174,16 @@ fn a_branch_on_the_stash_commit_is_still_one_stash_row() {
     let index_commit = rev(&root, "stash@{0}^2");
     git(&root, ["branch", "on-stash", &stash.to_hex().to_string()]);
     let l = load_patiently(&root);
-    assert_eq!(l.total(), Some(3), "{:?}", l.shape());
-    assert!(!l.row_ids().contains(&index_commit));
+    assert_eq!(l.total(), Some(4), "{:?}", l.shape());
+    assert!(l.row_ids().contains(&index_commit));
     let row = row_of(&l, stash).unwrap();
-    assert_eq!(l.store.commit(row).unwrap().parents.len(), 1);
+    assert_eq!(l.store.commit(row).unwrap().parents.len(), 2);
     let refs = l.refs();
     assert!(refs
         .iter()
         .flat_map(|r| r.iter())
         .any(|r| r.name.contains("on-stash") && r.target == stash));
-    assert_eq!(l.stashes().map(Vec::len), Some(1));
+    assert!(l.stashes().is_none());
 }
 
 #[test]
@@ -377,10 +378,10 @@ fn a_listing_that_is_too_slow_leaves_the_stash_as_plain_rows() {
     assert_closed(&l);
 }
 
-/// Refs that are not there within the wait: the stash is a row of its base, and its index commit,
-/// which may be what a ref points at, is kept as a row.
+/// Refs that are not there within the wait: nothing is hidden or rewritten, and no entry is a
+/// stash (the decision is final for the load).
 #[test]
-fn refs_that_are_too_slow_keep_the_helpers_as_rows() {
+fn refs_that_are_too_slow_hide_and_rewrite_nothing() {
     let dir = TempDir::new("load-stash-refs-late");
     let root = base_repo(&dir);
     std::fs::write(root.join("a.txt"), "changed\n").unwrap();
@@ -394,15 +395,16 @@ fn refs_that_are_too_slow_keep_the_helpers_as_rows() {
         },
     );
     assert!(l.failure().is_none(), "{:?}", l.failure());
-    assert_eq!(l.stashes().map(Vec::len), Some(1));
+    assert!(l.stashes().is_none());
     assert_eq!(l.total(), Some(4), "{:?}", l.shape());
     assert_closed(&l);
 }
 
-/// Where the reflog file cannot say (here: the newer ref storage's folder is there), the listing
-/// is run first, and the stashes load as they do otherwise.
+/// Where the reflog file cannot say (here: the newer ref storage's folder is there), no run is
+/// made for the stashes before the history, and the load shows none: a stash row needs its commit
+/// as a start of the log, and the start cannot wait for a run.
 #[test]
-fn stashes_load_when_the_reflog_file_cannot_say() {
+fn a_repository_with_the_newer_ref_storage_shows_no_stashes() {
     let dir = TempDir::new("load-stash-reftable");
     let root = base_repo(&dir);
     std::fs::write(root.join("a.txt"), "changed\n").unwrap();
@@ -410,10 +412,8 @@ fn stashes_load_when_the_reflog_file_cannot_say() {
     std::fs::create_dir(root.join(".git").join("reftable")).unwrap();
     let l = load_patiently(&root);
     assert!(l.failure().is_none(), "{:?}", l.failure());
-    assert_eq!(l.total(), Some(3), "{:?}", l.shape());
-    assert_eq!(l.stashes().map(Vec::len), Some(1));
-    let shape = l.shape();
-    assert_eq!(shape.iter().filter(|w| **w == "stashes").count(), 1);
+    assert_eq!(l.total(), Some(2), "{:?}", l.shape());
+    assert!(l.stashes().is_none());
 }
 
 /// A stash whose index commit is gone cannot be walked: the history is run again without it, and
@@ -496,21 +496,6 @@ fn a_detached_head_on_a_helper_keeps_the_helper_as_a_row() {
     assert!(l.failure().is_none(), "{:?}", l.failure());
     assert!(row_of(&l, helper).is_some(), "{:?}", l.shape());
     assert_closed(&l);
-}
-
-#[test]
-fn a_ref_on_the_stash_commit_does_not_make_a_second_row() {
-    let dir = TempDir::new("load-stash-ref");
-    let root = base_repo(&dir);
-    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
-    git(&root, ["stash", "push", "-q"]);
-    let stash = rev(&root, "stash@{0}");
-    git(&root, ["branch", "on-stash", &stash.to_hex().to_string()]);
-    let l = load_patiently(&root);
-    assert_eq!(l.total(), Some(3));
-    assert_eq!(l.row_ids().iter().filter(|id| **id == stash).count(), 1);
-    let row = row_of(&l, stash).unwrap();
-    assert_eq!(l.store.commit(row).unwrap().parents.len(), 1);
 }
 
 #[test]

@@ -1,0 +1,504 @@
+//! The one invariant of the loader with stashes: everything a load without the stashes shows is
+//! shown by the load with them, as the same rows in the same relative order with the same
+//! parents. Every repository below is loaded twice (see `assert_invariant`), and each also has
+//! what it must show.
+//!
+//! Hiding a commit and changing a row's parents may only happen to a commit no ref names (`HEAD`
+//! included) and no row has as a parent, and only when the refs are known and can be used.
+mod load_support;
+mod stash_repos;
+mod support;
+
+use std::path::{Path, PathBuf};
+
+use gitmedussa_core::*;
+use load_support::*;
+use stash_repos::*;
+use support::*;
+
+fn parents_of(l: &Load, id: ObjectId) -> Option<Vec<ObjectId>> {
+    rows(l)
+        .into_iter()
+        .find(|(row, _)| *row == id)
+        .map(|(_, parents)| parents)
+}
+
+fn is_row(l: &Load, id: ObjectId) -> bool {
+    parents_of(l, id).is_some()
+}
+
+fn stash_count(l: &Load) -> usize {
+    l.stashes().map_or(0, Vec::len)
+}
+
+/// A fake `git` that runs the real one and does what its directives say.
+fn proxy(dir: &TempDir, directives: &str) -> PathBuf {
+    install_fake_git(
+        &dir.path().join("proxy"),
+        &format!("proxy\n{}\n{directives}\n", system_git().display()),
+    )
+}
+
+fn with_git(git: PathBuf, wait: std::time::Duration) -> LoadOptions {
+    LoadOptions {
+        git: Some(git),
+        stash_wait: wait,
+        ..LoadOptions::default()
+    }
+}
+
+/// Every fixture of the real repositories: loaded with and without the stash record.
+fn check(what: &str, root: &Path) -> (Load, Load) {
+    assert_invariant(what, root, patient())
+}
+
+// ---- repositories made with `git stash` ---------------------------------------------------------
+
+#[test]
+fn a_single_stash() {
+    let dir = TempDir::new("inv-one");
+    let root = one_stash(&dir);
+    let stash = rev(&root, "stash@{0}");
+    let (with, without) = check("one stash", &root);
+    assert_eq!((with.total(), without.total()), (Some(3), Some(2)));
+    assert_eq!(parents_of(&with, stash), Some(vec![rev(&root, "HEAD")]));
+    assert_eq!(stash_count(&with), 1);
+}
+
+#[test]
+fn stashes_with_untracked_files_and_a_kept_index() {
+    let dir = TempDir::new("inv-helpers");
+    let root = stashes_with_helpers(&dir);
+    let (with, _) = check("helpers", &root);
+    assert_eq!(with.total(), Some(4));
+    assert_eq!(stash_count(&with), 2);
+    for spec in ["stash@{0}^2", "stash@{1}^2", "stash@{1}^3"] {
+        assert!(!is_row(&with, rev(&root, spec)), "{spec} is a row");
+    }
+}
+
+#[test]
+fn a_hundred_stashes_with_untracked_files() {
+    let dir = TempDir::new("inv-hundred");
+    let root = hundred_with_untracked(&dir);
+    let (with, _) = check("a hundred stashes", &root);
+    assert_eq!(with.total(), Some(102));
+    assert_eq!(stash_count(&with), 100);
+}
+
+#[test]
+fn a_stash_on_a_commit_no_branch_reaches() {
+    let dir = TempDir::new("inv-lost");
+    let root = stash_on_a_lost_commit(&dir);
+    let stash = rev(&root, "stash@{0}");
+    let (with, _) = check("a lost base", &root);
+    assert_eq!(with.total(), Some(4));
+    assert_eq!(
+        parents_of(&with, stash),
+        Some(vec![rev(&root, "stash@{0}^1")])
+    );
+}
+
+#[test]
+fn a_branch_and_a_tag_on_the_helpers_keep_them_as_rows() {
+    let dir = TempDir::new("inv-refs-on-helpers");
+    let root = refs_on_helpers(&dir);
+    let (with, _) = check("refs on helpers", &root);
+    assert_eq!(with.total(), Some(5));
+    assert!(is_row(&with, rev(&root, "stash@{0}^2")));
+    assert!(is_row(&with, rev(&root, "stash@{0}^3")));
+    assert_eq!(
+        parents_of(&with, rev(&root, "stash@{0}")),
+        Some(vec![rev(&root, "HEAD")])
+    );
+}
+
+#[test]
+fn a_commit_on_a_helper_keeps_the_helper_as_a_row() {
+    let dir = TempDir::new("inv-commit-on-helper");
+    let root = commit_on_a_helper(&dir);
+    let (with, _) = check("a commit on a helper", &root);
+    assert_eq!(with.total(), Some(5));
+    assert!(is_row(&with, rev(&root, "stash@{0}^2")));
+    assert_eq!(stash_count(&with), 1);
+}
+
+#[test]
+fn a_stash_on_a_helper_has_the_helper_as_its_parent_row() {
+    let dir = TempDir::new("inv-stash-on-helper");
+    let root = stash_on_a_helper(&dir);
+    let newest = rev(&root, "stash@{0}");
+    let (with, _) = check("a stash on a helper", &root);
+    assert_eq!(with.total(), Some(5));
+    assert_eq!(
+        parents_of(&with, newest),
+        Some(vec![rev(&root, "stash@{1}^2")])
+    );
+    assert_eq!(stash_count(&with), 2);
+}
+
+#[test]
+fn a_detached_head_on_a_helper_keeps_it_as_a_row() {
+    let dir = TempDir::new("inv-head-on-helper");
+    let root = detached_head_on_a_helper(&dir);
+    let (with, _) = check("a detached head on a helper", &root);
+    assert_eq!(with.total(), Some(4));
+    assert!(is_row(&with, rev(&root, "HEAD")));
+}
+
+/// Rule 1: a stash commit that a ref names is an ordinary commit, with all its parents.
+#[test]
+fn a_branch_on_the_stash_commit_makes_it_an_ordinary_commit_with_its_helper_shown() {
+    let dir = TempDir::new("inv-branch-on-stash");
+    let root = branch_on_the_stash_commit(&dir);
+    let stash = rev(&root, "stash@{0}");
+    let (with, _) = check("a branch on the stash commit", &root);
+    assert_eq!(with.total(), Some(4), "{:?}", with.shape());
+    assert_eq!(parents_of(&with, stash).map(|p| p.len()), Some(2));
+    assert!(is_row(&with, rev(&root, "stash@{0}^2")));
+    assert_eq!(stash_count(&with), 0);
+}
+
+#[test]
+fn a_tag_of_a_tag_on_a_helper_keeps_the_helper_as_a_row() {
+    let dir = TempDir::new("inv-tag-of-tag");
+    let root = tag_of_a_tag_on_a_helper(&dir);
+    let (with, _) = check("a tag of a tag", &root);
+    assert_eq!(with.total(), Some(4));
+    assert!(is_row(&with, rev(&root, "stash@{0}^2")));
+}
+
+// ---- the reviewers' repositories ----------------------------------------------------------------
+
+#[test]
+fn many_stashes_are_all_rows() {
+    let dir = TempDir::new("inv-many");
+    let root = many(&dir);
+    let (with, _) = check("many", &root);
+    assert_eq!(with.total(), Some(301));
+    assert_eq!(stash_count(&with), 300);
+}
+
+/// A blob, a missing object and a tree in the reflog do not cost the one real stash.
+#[test]
+fn odd_lines_in_the_reflog_do_not_cost_the_real_stash() {
+    let dir = TempDir::new("inv-odd");
+    let root = odd(&dir);
+    let (with, _) = check("odd", &root);
+    assert_eq!(with.total(), Some(3), "{:?}", with.shape());
+    assert_eq!(stash_count(&with), 1);
+}
+
+/// One id naming a missing object among healthy stashes costs only itself.
+#[test]
+fn one_missing_object_among_healthy_stashes_costs_only_itself() {
+    let dir = TempDir::new("inv-missing");
+    let root = one_missing_among_healthy(&dir);
+    let (with, _) = check("one missing", &root);
+    assert_eq!(with.total(), Some(7), "{:?}", with.shape());
+    assert_eq!(stash_count(&with), 6);
+}
+
+#[test]
+fn an_ordinary_merge_in_the_stash_reflog_hides_nothing() {
+    let dir = TempDir::new("inv-hide");
+    let root = hide(&dir);
+    let (with, _) = check("hide", &root);
+    assert_eq!(with.total(), Some(4));
+    assert_eq!(stash_count(&with), 0);
+}
+
+/// Rule 1: the merge is named by a row below it (the commit after the merge), so it is no stash
+/// whatever the reflog says, and the commit it merged is not hidden.
+#[test]
+fn a_merge_whose_branch_was_deleted_and_the_reflog_names_is_no_stash() {
+    let dir = TempDir::new("inv-hide2");
+    let root = hide2(&dir);
+    let merge = rev(&root, "HEAD^");
+    let (with, without) = check("hide2", &root);
+    assert_eq!((with.total(), without.total()), (Some(4), Some(4)));
+    assert_eq!(parents_of(&with, merge).map(|p| p.len()), Some(2));
+    assert_eq!(stash_count(&with), 0);
+}
+
+/// Rule 7: a line that names a history no ref reaches shows that history as ordinary rows. That
+/// shows more and hides nothing, and the real stash is still a stash.
+#[test]
+fn a_reflog_line_naming_an_unreachable_history_shows_it_as_ordinary_rows() {
+    let dir = TempDir::new("inv-dangling");
+    let root = dangling(&dir);
+    let (with, without) = check("dangling", &root);
+    assert_eq!(without.total(), Some(2));
+    assert_eq!(with.total(), Some(123), "{:?}", with.shape());
+    assert_eq!(stash_count(&with), 1);
+}
+
+#[test]
+fn tags_on_helpers_keep_them_as_rows() {
+    let dir = TempDir::new("inv-tagged");
+    let root = tagged(&dir);
+    let (with, _) = check("tagged", &root);
+    assert_eq!(with.total(), Some(6));
+    assert!(is_row(&with, rev(&root, "stash@{0}^2")));
+    assert!(is_row(&with, rev(&root, "stash@{1}^2")));
+}
+
+/// A pipe where the reflog file should be: no stash rows, and nothing waits for a writer.
+#[cfg(unix)]
+#[test]
+fn a_pipe_where_the_reflog_file_should_be_means_no_stash_rows() {
+    let dir = TempDir::new("inv-fifo");
+    let root = fifo(&dir);
+    // After the bound a reader that is stuck on the pipe gets its end of file, so that a load
+    // that hangs on it leaves no `git` behind.
+    let pipe = root.join(".git/logs/refs/stash");
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(BOUND + 3));
+        let _ = std::fs::OpenOptions::new().write(true).open(pipe);
+    });
+    let (with, without) = check("fifo", &root);
+    assert_eq!(rows(&with), rows(&without));
+    assert_eq!(stash_count(&with), 0);
+}
+
+/// `.git/logs` a link to a folder outside the git dir: nothing is read through it.
+#[cfg(unix)]
+#[test]
+fn a_linked_logs_folder_is_not_read() {
+    let dir = TempDir::new("inv-linkdir");
+    let root = linkdir(&dir);
+    let (with, without) = check("linkdir", &root);
+    assert_eq!(rows(&with), rows(&without));
+    assert_eq!(stash_count(&with), 0);
+}
+
+/// The link is not the first folder on the way.
+#[cfg(unix)]
+#[test]
+fn a_linked_logs_refs_folder_is_not_read() {
+    let dir = TempDir::new("inv-linked-refs");
+    let root = linked_refs_folder(&dir);
+    let (with, without) = check("linked logs/refs", &root);
+    assert_eq!(rows(&with), rows(&without));
+    assert_eq!(stash_count(&with), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_reflog_file_is_not_read() {
+    let dir = TempDir::new("inv-linkfile");
+    let root = one_stash(&dir);
+    let file = root.join(".git/logs/refs/stash");
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::rename(&file, &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &file).unwrap();
+    let (with, without) = check("linked file", &root);
+    assert_eq!(rows(&with), rows(&without));
+    assert_eq!(stash_count(&with), 0);
+}
+
+#[test]
+fn a_folder_where_the_reflog_file_should_be_means_no_stash_rows() {
+    let dir = TempDir::new("inv-folder");
+    let root = one_stash(&dir);
+    let file = root.join(".git/logs/refs/stash");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    let (with, without) = check("folder", &root);
+    assert_eq!(rows(&with), rows(&without));
+    assert_eq!(stash_count(&with), 0);
+}
+
+#[test]
+fn a_reflog_file_over_the_cap_means_no_stash_rows() {
+    let dir = TempDir::new("inv-large");
+    let root = one_stash(&dir);
+    let file = root.join(".git/logs/refs/stash");
+    let line = std::fs::read_to_string(&file).unwrap();
+    // 17 MiB of the same line.
+    std::fs::write(&file, line.repeat(17 * 1024 * 1024 / line.len() + 1)).unwrap();
+    let (with, without) = check("large", &root);
+    assert_eq!(rows(&with), rows(&without));
+    assert_eq!(stash_count(&with), 0);
+}
+
+/// An empty or fake `reftable` folder in a repository of the files backend: no stash rows, and
+/// the load does not wait for anything.
+#[test]
+fn a_reftable_folder_means_no_stash_rows_and_no_wait() {
+    let dir = TempDir::new("inv-reftable");
+    let root = one_stash(&dir);
+    std::fs::create_dir(root.join(".git").join("reftable")).unwrap();
+    let (with, without) = check("reftable", &root);
+    assert_eq!(rows(&with), rows(&without));
+    assert_eq!(stash_count(&with), 0);
+}
+
+/// The hold limit: 1,100 commits come between the stash and its helpers.
+#[test]
+fn a_stash_whose_helpers_are_further_away_than_the_hold_limit_is_no_stash() {
+    let dir = TempDir::new("inv-long-way");
+    let root = long_way_to_the_helpers(&dir);
+    let (with, _) = check("the hold limit", &root);
+    assert_eq!(with.total(), Some(1_103), "{:?}", with.shape());
+    assert_eq!(stash_count(&with), 0);
+}
+
+// ---- the refs ------------------------------------------------------------------------------------
+
+/// Rule 3: refs that come after the wait: nothing is hidden or rewritten, and no entry is a stash.
+#[test]
+fn refs_past_the_deadline_hide_and_rewrite_nothing() {
+    let dir = TempDir::new("inv-refs-late");
+    let root = one_stash(&dir);
+    let stash = rev(&root, "stash@{0}");
+    let options = with_git(
+        proxy(&dir, "delay-refs 4000"),
+        std::time::Duration::from_millis(150),
+    );
+    let (with, _) = assert_invariant("refs late", &root, options);
+    assert_eq!(with.total(), Some(4), "{:?}", with.shape());
+    assert_eq!(stash_count(&with), 0);
+    assert_eq!(parents_of(&with, stash).map(|p| p.len()), Some(2));
+    assert!(is_row(&with, rev(&root, "stash@{0}^2")));
+}
+
+/// Rule 3: an entry of the refs that could not be turned into a commit (a tag of a tag, as Git
+/// 2.31 lists it) means the refs are not the tips the log walks: nothing is hidden or rewritten.
+#[test]
+fn refs_with_an_entry_that_is_no_commit_hide_and_rewrite_nothing() {
+    let dir = TempDir::new("inv-refs-unresolved");
+    let root = one_stash(&dir);
+    let stash = rev(&root, "stash@{0}");
+    let options = with_git(proxy(&dir, "refs-unresolved"), LONG_WAIT);
+    let (with, _) = assert_invariant("refs unresolved", &root, options);
+    assert_eq!(with.total(), Some(4), "{:?}", with.shape());
+    assert_eq!(stash_count(&with), 0);
+    assert_eq!(parents_of(&with, stash).map(|p| p.len()), Some(2));
+}
+
+/// Rule 3: refs that fail end the load with the error; no row was changed on the way.
+#[test]
+fn refs_that_fail_end_the_load_and_no_row_was_changed() {
+    let dir = TempDir::new("inv-refs-fail");
+    let root = one_stash(&dir);
+    let stash = rev(&root, "stash@{0}");
+    let l = load_bounded(
+        &root,
+        with_git(proxy(&dir, "fail-refs"), LONG_WAIT),
+        "refs that fail",
+    );
+    assert!(l.failure().is_some(), "{:?}", l.shape());
+    assert_eq!(stash_count(&l), 0);
+    if let Some(parents) = parents_of(&l, stash) {
+        assert_eq!(parents.len(), 2);
+    }
+}
+
+/// Rule 3: the decision is made once. A slow ref listing that comes later in the same load does
+/// not make a later entry a stash: of many stashes none is, or all are.
+#[test]
+fn a_late_ref_listing_is_all_or_nothing_for_many_stashes() {
+    let dir = TempDir::new("inv-all-or-nothing");
+    let root = one_commit_repo(&dir);
+    many_stashes(&root, 3_000);
+    let options = with_git(
+        proxy(&dir, "delay-refs 400"),
+        std::time::Duration::from_millis(150),
+    );
+    let (with, _) = assert_invariant("all or nothing", &root, options);
+    // Nothing is hidden: every stash commit and every index commit is a row.
+    assert_eq!(with.total(), Some(6_001));
+    assert_eq!(stash_count(&with), 0, "{:?}", with.shape());
+}
+
+// ---- the runs -------------------------------------------------------------------------------------
+
+/// What the recording fake `git` saw: the arguments of each run, in the order they started.
+fn runs(dir: &TempDir) -> Vec<Vec<String>> {
+    let text = std::fs::read_to_string(dir.path().join("proxy").join("record.txt")).unwrap();
+    text.split("--run--\n")
+        .skip(1)
+        .map(|run| {
+            run.split("--env--\n")
+                .next()
+                .unwrap()
+                .lines()
+                .map(str::to_string)
+                .collect()
+        })
+        .collect()
+}
+
+fn is_history(run: &[String]) -> bool {
+    run.iter().any(|a| a == "--branches")
+}
+
+/// Rules 4 and 5: no run lists the stashes for a repository with a reflog file, and no run for
+/// stashes comes before the history.
+#[test]
+fn no_run_lists_the_stashes_and_none_comes_before_the_history() {
+    let dir = TempDir::new("inv-runs");
+    let root = one_stash(&dir);
+    let l = load_bounded(
+        &root,
+        with_git(proxy(&dir, "record"), LONG_WAIT),
+        "recorded",
+    );
+    assert_eq!(stash_count(&l), 1);
+    let all = runs(&dir);
+    assert!(
+        all.iter().all(|run| !run.iter().any(|a| a == "-g")),
+        "a stash listing ran: {all:?}"
+    );
+    let first = all.iter().position(|run| is_history(run)).unwrap();
+    for run in &all[..first] {
+        assert!(
+            run.iter().any(|a| a == "rev-parse" || a == "--version"),
+            "a run before the history: {run:?}"
+        );
+    }
+}
+
+/// Rule 5: a pipe, a link or a reftable folder cause no run before the history either.
+#[cfg(unix)]
+#[test]
+fn a_reflog_file_that_cannot_be_read_causes_no_run_before_the_history() {
+    let dir = TempDir::new("inv-no-fallback");
+    let root = one_stash(&dir);
+    let file = root.join(".git/logs/refs/stash");
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::rename(&file, &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &file).unwrap();
+    let l = load_bounded(
+        &root,
+        with_git(proxy(&dir, "record"), LONG_WAIT),
+        "recorded",
+    );
+    assert_eq!(stash_count(&l), 0);
+    let all = runs(&dir);
+    let first = all.iter().position(|run| is_history(run)).unwrap();
+    for run in &all[..first] {
+        assert!(
+            run.iter().any(|a| a == "rev-parse" || a == "--version"),
+            "a run before the history: {run:?}"
+        );
+    }
+    assert!(
+        all.iter().all(|run| !run.iter().any(|a| a == "-g")),
+        "{all:?}"
+    );
+}
+
+/// What a stash announced by the loader says, against what `git stash list` and the object
+/// store say: the id, the number, the message, the time and the three parents.
+#[test]
+fn the_announced_stashes_are_what_git_stash_list_says() {
+    let dir = TempDir::new("inv-oracle");
+    let root = stashes_with_helpers(&dir);
+    let l = check("the oracle", &root).0;
+    let announced = l.stashes().unwrap();
+    let git = Git::at(system_git()).unwrap();
+    let listed = list_stashes(&git.open(&root).unwrap()).unwrap();
+    assert_eq!(announced, &listed);
+}

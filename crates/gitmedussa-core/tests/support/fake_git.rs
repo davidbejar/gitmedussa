@@ -43,7 +43,10 @@
 //!   cannot start it would), `fail-listing` (a stash listing run, `-g`, fails at once),
 //!   `fail-after-history` (a history run, `--branches`, prints what the real `git` prints and
 //!   then exits with an error), `delay-listing <ms>` (a stash listing run waits that long
-//!   first), `delay-refs <ms>` (the `for-each-ref` run does). It answers `--version` like the real `git`.
+//!   first), `delay-refs <ms>` (the `for-each-ref` run does), `fail-refs` (the `for-each-ref`
+//!   run fails at once), `refs-unresolved` (the `for-each-ref` run prints what the real `git`
+//!   prints and one more line: a tag whose tag is no commit, as Git 2.31 prints for a tag of a
+//!   tag, which `git log --tags` still walks). It answers `--version` like the real `git`.
 //! - `record`: append every argument and then every environment variable (`NAME=value`, sorted)
 //!   to `record.txt` beside the program, each on its own line, after a `--run--` line; `--version`
 //!   included. Prints nothing else and exits 0.
@@ -335,6 +338,21 @@ fn main() {
                 .and_then(|ms| ms.trim().parse::<u64>().ok());
             if let (Some(ms), true) = (refs_delay, has("for-each-ref")) {
                 std::thread::sleep(Duration::from_millis(ms));
+            }
+            if directives.contains(&"fail-refs") && has("for-each-ref") {
+                eprintln!("fatal: refused by the fake git");
+                exit(3);
+            }
+            if directives.contains(&"refs-unresolved") && has("for-each-ref") {
+                let output = Command::new(&param)
+                    .args(&args)
+                    .output()
+                    .expect("start the real git");
+                out.write_all(&output.stdout).unwrap();
+                let id = "1".repeat(40);
+                write!(out, "refs/tags/outer\0tag\0{id}\0tag\0{id}\0 \n").unwrap();
+                out.flush().unwrap();
+                exit(output.status.code().unwrap_or(1));
             }
             let status = Command::new(&param)
                 .args(&args)
