@@ -9,8 +9,9 @@ mod common;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_refresh, GraphView, MainView, RefreshReason, Selection, Session,
-    StartState, StartWatch, StartWorkTree, WatchPort, WatchSink, WorkTreePort,
+    open_main_window_with_refresh, DetailsPort, GraphView, MainView, RefreshReason, Selection,
+    Session, StartState, StartWatch, StartWorkTree, StartWorker, WatchPort, WatchSink,
+    WorkTreePort,
 };
 use gitmedussa_core::{
     CannotWatch, Changes, CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent,
@@ -215,6 +216,36 @@ fn main_at(k: u32) -> Vec<GitRef> {
     vec![branch("main", k, true)]
 }
 
+/// A details worker that takes each request and never answers: the panel shows what the graph
+/// knows of the commit.
+struct Silent(AtomicU64);
+
+impl DetailsPort for Silent {
+    fn request(&self, _: gitmedussa_core::DetailsRequest) -> gitmedussa_core::Generation {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn supersede(&self) -> gitmedussa_core::Generation {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn request_file(&self, _: gitmedussa_core::FileRequest) -> gitmedussa_core::Generation {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn request_md5(&self, _: ObjectId) -> Option<gitmedussa_core::Generation> {
+        None
+    }
+
+    fn release_file(&self) -> gitmedussa_core::Generation {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+}
+
+fn silent_details() -> StartWorker {
+    Rc::new(|_: &Path, _, _| Box::new(Silent(AtomicU64::new(0))) as Box<dyn DetailsPort>)
+}
+
 /// A window on a repository whose first load is the chain `0..100`, given all at once unless
 /// `held` (then only `Opened` is sent).
 fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
@@ -255,7 +286,7 @@ fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
                 origins.borrow_mut().push(origin);
                 session
             }),
-            None,
+            Some(silent_details()),
             Some(start_work_tree),
             start_watch,
             cx,
@@ -546,6 +577,38 @@ fn a_status_read_beside_the_refs_read_waits_for_it(cx: &mut TestAppContext) {
     let reads = rig.reads();
     rig.signal(Changes::INDEX);
     assert_eq!(rig.reads(), reads + 1, "the next signal still refreshes");
+}
+
+#[gpui::test]
+fn a_selected_commit_that_is_gone_says_so_in_the_details_of_heads_commit(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let g = rig.graph.clone();
+    // Commit 5, not `HEAD`'s.
+    rig.cx
+        .update(|window, cx| g.update(cx, |g, cx| g.select_commit_row(5, window, cx)));
+    rig.cx.run_until_parked();
+    // Commits 0 to 5 are gone; `HEAD` is commit 6, on the top row.
+    rig.signal(Changes::REFS);
+    rig.feed(chain(6, 100, main_at(6)));
+    rig.cx.update(|window, _| window.refresh());
+    rig.cx.run_until_parked();
+    assert_eq!(
+        rig.graph.read_with(rig.cx, |g, _| g.selection()),
+        Some(Selection::Commit(0))
+    );
+    let (shown, note) = rig.main.read_with(rig.cx, |m, cx| {
+        let panel = m.details().read(cx);
+        (
+            panel.shown().map(|shown| shown.summary.id),
+            panel.note().map(str::to_string),
+        )
+    });
+    assert_eq!(shown, Some(oid(6)), "the details show HEAD's commit");
+    assert_eq!(note.as_deref(), Some("This commit no longer exists."));
+    assert!(
+        rig.cx.debug_bounds("details-note").is_some(),
+        "the note is drawn"
+    );
 }
 
 #[gpui::test]
