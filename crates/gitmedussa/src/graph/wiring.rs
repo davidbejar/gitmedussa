@@ -4,7 +4,7 @@ use super::file_diff::{self, OpenFile};
 use super::session::{LoadStatus, Session};
 use super::summary::CommitSummary;
 use super::view::{
-    unix_now, DiffCloseRequested, GraphEvent, GraphView, Selection, SelectionChanged,
+    unix_now, DiffCloseRequested, GraphEvent, GraphView, RefreshEvent, Selection, SelectionChanged,
 };
 use super::wip_diff::{self, OpenWipFile};
 use crate::main_window::{main_window_options, MainView, OpenRequested, StartState};
@@ -518,6 +518,33 @@ fn connect_details(
         },
     )
     .detach();
+    // After a rebuild that kept the selected commit, the rows the panel holds are taken again
+    // from the new graph; the commit is not asked for again.
+    let moved = graph.clone();
+    cx.subscribe(graph, move |main, _, event: &RefreshEvent, cx| {
+        if *event != RefreshEvent::RowsMoved {
+            return;
+        }
+        let Some(Selection::Commit(row)) = moved.read(cx).selection() else {
+            return;
+        };
+        let Some(summary) = moved.update(cx, |graph, _| graph.commit_summary(row)) else {
+            return;
+        };
+        main.details().update(cx, |panel, cx| {
+            panel.update_parents(
+                |shown| {
+                    let same = shown.id == summary.id;
+                    if same {
+                        *shown = summary;
+                    }
+                    same
+                },
+                cx,
+            )
+        });
+    })
+    .detach();
     // A parent that was not loaded when the commit was selected may be by now.
     let watched = graph.clone();
     cx.subscribe(graph, move |main, _, _: &GraphEvent, cx| {
@@ -592,8 +619,9 @@ fn connect_details(
         &panel,
         window,
         move |_, _, event: &ParentSelected, window, cx| {
+            // By id: the row the panel holds may belong to the graph before a rebuild.
             jump_graph.update(cx, |graph, cx| {
-                graph.select_commit_row(event.row, window, cx)
+                graph.select_commit_id(&event.id, window, cx);
             });
         },
     )
