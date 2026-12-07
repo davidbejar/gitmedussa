@@ -173,8 +173,10 @@ Not done in iteration 2, now decided for iteration 3 (see "Iteration 3: left pan
 changes, automatic refresh" below): protection of working-tree diffs against clean filters;
 `stash` and `reflog` have no safe builder. Still open, not decided there: signature display would
 start `gpg.program`; the work-tree check and replacing `GIT_IMPLICIT_WORK_TREE` with `--bare`.
-Open: a hung `git --version` or `git rev-parse` in the open step cannot be cancelled. (A silent
-live `git` getting a time-out is decided for iteration 3.) `DRAIN_LIMIT` (1 MiB) is an estimate.
+A hung `git --version` or `git rev-parse` in the open step cannot be cancelled by the program,
+but since iteration 3 it is stopped like every other run: one-shot, streamed or on a long-lived
+reader, a run has a silence watchdog (the user is asked after 30 seconds without output, a
+refresh is stopped after 45; see `git/silence.rs`). `DRAIN_LIMIT` (1 MiB) is an estimate.
 
 Since then, in iteration 3 (package 2): the work-tree check is done (see "Which work tree is
 read" below); replacing `GIT_IMPLICIT_WORK_TREE` with `--bare` was not needed by the iteration 3
@@ -338,8 +340,12 @@ and no feature flag. The engine guarantees, for every run:
   at risk of breaking Git for Windows, which CI covers and this Mac cannot.
 
 A table test pins the exact command line, environment, starting folder and stdin of every run. A
-new run does not compile until the test's chain of samples names it, and its sample then needs a
-pinned row of its own kind with the command line it builds. Another test runs each run against a
+new run does not compile until the test's chain of samples and its list of kinds have an arm for
+it; an arm that ends the chain early would hide it, so the test also counts the variants declared
+in `run.rs` and fails unless the chain reaches every one. Its sample then needs a pinned row of
+its own kind with the command line it builds. A second test scans the product sources for
+`Command::new`, `process::Command` and `process::{..Command..}` and compares the files that name
+them with an exact list. Another test runs each run against a
 repository armed with trap programs (textconv, external diff, merge driver, signature programs,
 pager, clean, smudge and process filters, fsmonitor, an ssh command and an upload-pack) and hostile
 data (a branch `--output=x`, a tag `-t`, a remote `--upload-pack=x`, a branch `evil` beside a

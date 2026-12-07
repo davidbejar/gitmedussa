@@ -1,8 +1,9 @@
 //! The pinning table: the exact command line, engine environment, starting folder and stdin of
 //! every typed run. Adding a run, or changing an option of one, fails this test until the table
-//! says the same: a new run does not compile until [`next_sample`] names it, and its sample then
-//! needs a row of its own kind with the same command line. Review a change here as a change of
-//! what gitMedussa lets Git do.
+//! says the same: a new run does not compile until [`next_sample`] and [`kind`] have an arm for
+//! it, the test fails unless the chain of samples reaches it (it counts the variants declared
+//! in `run.rs`), and its sample then needs a row of its own kind with the same command line.
+//! Review a change here as a change of what gitMedussa lets Git do.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -141,6 +142,67 @@ fn next_sample<'a>(row: &Row<'a>, v: &Values<'a>) -> Option<Row<'a>> {
     Some(Row::In(repo, next))
 }
 
+/// How many variants the enum that starts at `header` in `source` declares: the comma-separated
+/// items at brace depth one, once comments and attributes are left out. A variant may hold
+/// fields in braces or parentheses over several lines; those are one item.
+fn variants_of(source: &str, header: &str) -> usize {
+    let start = source.find(header).expect("the enum is in run.rs") + header.len();
+    let mut code = String::new();
+    for line in source[start..].lines() {
+        code.push_str(line.split("//").next().unwrap_or(""));
+        code.push('\n');
+    }
+    // Leave out attributes: `#[` up to its matching `]`.
+    while let Some(at) = code.find("#[") {
+        let mut level = 0usize;
+        let mut end = at;
+        for (i, c) in code[at..].char_indices() {
+            match c {
+                '[' => level += 1,
+                ']' => {
+                    level -= 1;
+                    if level == 0 {
+                        end = at + i + 1;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(end > at, "an attribute does not end");
+        code.replace_range(at..end, "");
+    }
+    let (mut depth, mut item, mut count) = (1usize, String::new(), 0usize);
+    for c in code.chars() {
+        match c {
+            '{' | '(' | '[' => {
+                depth += 1;
+                item.push(c);
+            }
+            '}' | ')' | ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return count + usize::from(!item.trim().is_empty());
+                }
+                item.push(c);
+            }
+            ',' if depth == 1 => {
+                count += usize::from(!item.trim().is_empty());
+                item.clear();
+            }
+            _ => item.push(c),
+        }
+    }
+    panic!("the enum at {header} does not end");
+}
+
+#[test]
+fn variants_are_counted_at_brace_depth_one() {
+    let source = "enum E<'a> {\n    /// A doc, with a comma, and a } brace.\n    A,\n    #[allow(dead_code)]\n    B(Vec<u8>, &'a str),\n    C {\n        x: u8,\n        y: [u8; 4],\n    },\n    D { z: u8 },\n}\nenum F { G }";
+    assert_eq!(variants_of(source, "enum E<'a> {"), 4);
+    assert_eq!(variants_of(source, "enum F {"), 1);
+}
+
 fn first_sample<'a>(v: &Values<'a>) -> Row<'a> {
     Row::In(
         v.repo,
@@ -226,6 +288,7 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
     let git = Git {
         program: PathBuf::from("/pin/bin/git"),
         version: GitVersion::new(2, 31, 0),
+        policy: crate::git::silence::Policy::new(crate::git::RunOrigin::User),
     };
     let repo = Repository::for_tests(
         &git,
@@ -696,8 +759,8 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
     };
 
     // One sample of every kind of run: each needs a row of its own kind whose command line is
-    // the one the sample builds (two rows may share it and differ in their environment), so a new run can neither go without a row nor borrow
-    // the row of another kind.
+    // the one the sample builds (two rows may share it and differ in their environment), so a
+    // new run can neither go without a row nor borrow the row of another kind.
     let values = Values {
         repo: &repo,
         config: &config,
@@ -712,6 +775,18 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
         assert!(samples.len() < 100, "the chain of samples never ends");
         samples.push(next);
     }
+    // The chain is only as long as its arms lead on, so an arm that ends it early (or leaves a
+    // variant out) would hide a run. The number of variants in `run.rs` is the check.
+    let source = include_str!("../run.rs");
+    let declared = variants_of(source, "pub(crate) enum Run<'a> {")
+        + variants_of(source, "pub(crate) enum OutsideRun<'a> {");
+    assert_eq!(
+        samples.len(),
+        declared,
+        "`Run` and `OutsideRun` declare {declared} variants, the chain of samples reaches {}: a \
+         variant is not in the chain, so it has no sample and no pinned row",
+        samples.len()
+    );
     let mut kinds: Vec<&str> = samples.iter().map(kind).collect();
     kinds.sort_unstable();
     let count = kinds.len();
@@ -737,6 +812,7 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
     for (row, want) in &rows {
         let name = kind(row);
         let (argv, stdin, cmd) = built(row, &git);
+        assert!(cmd.is_watched(), "{name} is not watched for silence");
         assert_eq!(argv, expected_argv(want), "the command line of {name}");
         for arg in argv.iter().filter(|a| a.starts_with("--format=")) {
             // `pretty.c` reads a format with a `%` as a format of its own and never looks it up

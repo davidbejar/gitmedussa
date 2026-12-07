@@ -216,3 +216,62 @@ fn folded_layouts_keep_the_contract_and_replay_the_same_rows() {
         }
     }
 }
+
+/// The widest row among rows `0..=row`, found by laying the rows out.
+fn brute_width(layout: &mut LaneLayout, row: u32) -> u32 {
+    let mut window = RowWindow::new();
+    layout.fill_window(0..row + 1, &mut window);
+    window.max_width()
+}
+
+#[test]
+fn the_width_through_a_row_equals_a_scan_for_every_interval() {
+    for interval in [1u32, 3, 7, 64, 256] {
+        for seed in 0..40u64 {
+            let history = history(seed);
+            let mut layout = LaneLayout::new().with_checkpoint_interval(interval);
+            push_all(&mut layout, &history);
+            let rows = layout.row_count();
+            let mut rng = Rng::new(seed ^ u64::from(interval));
+            let mut probes = vec![0, rows - 1, rows / 2];
+            probes.extend((0..12).map(|_| rng.below(rows as usize) as u32));
+            // The rows just around every checkpoint boundary.
+            probes.extend([interval - 1, interval, interval + 1].map(|r| r.min(rows - 1)));
+            for row in probes {
+                let exact = brute_width(&mut layout, row);
+                assert_eq!(
+                    layout.max_width_through(row),
+                    exact,
+                    "seed {seed}, interval {interval}, row {row}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_width_through_a_row_is_exact_while_commits_stream_in() {
+    for interval in [1u32, 3, 7, 64, 256] {
+        for seed in 0..12u64 {
+            let history = history(seed);
+            let mut layout = LaneLayout::new().with_checkpoint_interval(interval);
+            let mut rng = Rng::new(seed + 1000);
+            for chunk in history.chunks(97) {
+                push_all(&mut layout, chunk);
+                let rows = layout.row_count();
+                for _ in 0..4 {
+                    let row = rng.below(rows as usize) as u32;
+                    let exact = brute_width(&mut layout, row);
+                    assert_eq!(
+                        layout.max_width_through(row),
+                        exact,
+                        "seed {seed}, interval {interval}, {rows} rows, row {row}"
+                    );
+                }
+                let last = rows - 1;
+                let exact = brute_width(&mut layout, last);
+                assert_eq!(layout.max_width_through(last), exact);
+            }
+        }
+    }
+}

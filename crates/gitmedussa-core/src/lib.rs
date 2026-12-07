@@ -28,6 +28,7 @@ pub mod refs;
 pub mod stash;
 pub mod store;
 pub mod version;
+pub mod watch;
 pub mod work_tree;
 
 pub use changes::{
@@ -50,8 +51,10 @@ pub use error::{Error, Result, UnsupportedReason};
 pub use event::{LoadEvent, RepositoryInfo};
 pub use file_list::{folder_of, split_path, FileListing, TreeIndex, TreeRow};
 pub use git::{
-    find_git, CommitGraph, Git, GitCancel, GitStream, ObjectCancel, ObjectInfo, ObjectKind,
-    ObjectRead, ObjectReader, ObjectStream, Repository, DRAIN_LIMIT, MINIMUM_GIT_VERSION,
+    answer_silence, find_git, set_silence_listener, CommitGraph, Git, GitCancel, GitStream,
+    ObjectCancel, ObjectInfo, ObjectKind, ObjectRead, ObjectReader, ObjectStream, Repository,
+    RunOrigin, SilenceAnswer, SilenceEvent, DRAIN_LIMIT, MINIMUM_GIT_VERSION, REFRESH_SILENCE,
+    USER_SILENCE,
 };
 pub use graph::{ColorIndex, Edge, EdgeKind, GraphLayout, GraphRow, RowWindow, MAX_LANE};
 pub use layout::{check_layout, check_window, LaneLayout, LayoutViolation, LANE_COLORS};
@@ -61,6 +64,7 @@ pub use refs::{GitRef, RefKind};
 pub use stash::{list_stashes, stash_file_diff, stash_files, Stash, StashFiles};
 pub use store::{CommitBatch, CommitBatchBuilder, CommitTable};
 pub use version::{GitVersion, ParseVersionError};
+pub use watch::{CannotWatch, Changes, WatchRoots, WatchSignal, Watcher};
 pub use work_tree::{
     read_status, untracked_files, work_tree_diff, Conflict, Operation, StatusChange, StatusCounts,
     StatusEntry, UntrackedEntry, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeSide,
