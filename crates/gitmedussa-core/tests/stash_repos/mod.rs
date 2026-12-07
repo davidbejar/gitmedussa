@@ -145,26 +145,53 @@ pub fn assert_invariant(what: &str, root: &Path, options: LoadOptions) -> (Load,
     );
     assert_closed(&with);
     let (with_rows, without_rows) = (rows(&with), rows(&without));
-    let mut at = 0;
+    let with_at: HashMap<ObjectId, usize> = with_rows
+        .iter()
+        .enumerate()
+        .map(|(at, (id, _))| (*id, at))
+        .collect();
     for (id, parents) in &without_rows {
-        let found = with_rows[at..].iter().position(|(other, _)| other == id);
-        let Some(found) = found else {
+        let Some(&at) = with_at.get(id) else {
             panic!(
-                "{what}: the row {} of the load without the stashes is not in the load with them \
-                 (or not after the rows before it): with {} rows, without {}",
+                "{what}: the row {} of the load without the stashes is not in the load with them: \
+                 with {} rows, without {}",
                 hex(*id),
                 with_rows.len(),
                 without_rows.len()
             );
         };
-        at += found;
         assert_eq!(
             &with_rows[at].1,
             parents,
             "{what}: the row {} has other parents in the load with the stashes",
             hex(*id)
         );
-        at += 1;
+    }
+    // The same relative order, with one allowance: Git orders commits of the same date by what
+    // it walked first, which depends on where the walk starts, so two commits of one second that
+    // are not each other's ancestors may swap (see the module documentation of the loader).
+    // Every other pair keeps its order.
+    let times = |l: &Load| -> HashMap<ObjectId, i64> {
+        (0..l.store.row_count())
+            .map(|row| {
+                let commit = l.store.commit(row).unwrap();
+                (commit.id, commit.author_time)
+            })
+            .collect()
+    };
+    let times = times(&with);
+    for (i, (a, _)) in without_rows.iter().enumerate() {
+        for (b, _) in &without_rows[i + 1..] {
+            if with_at[a] > with_at[b] {
+                assert_eq!(
+                    times[a],
+                    times[b],
+                    "{what}: the rows {} and {} changed their order, and their dates differ",
+                    hex(*a),
+                    hex(*b)
+                );
+            }
+        }
     }
     (with, without)
 }
@@ -533,9 +560,8 @@ pub fn tagged(dir: &TempDir) -> PathBuf {
             &hex(rev(&root, "stash@{0}^2")),
         ],
     );
-    // Commits of the same second are in an order of Git's own making (it depends on the starts
-    // of the walk), and this repository has two that are not one above the other.
-    std::thread::sleep(Duration::from_millis(1_100));
+    // The two stashes are made in the same second, and their commits are not one above the other:
+    // Git's order of them depends on the starts of the walk, which the invariant allows.
     // A staged file, so that this stash's index commit is not the first one's.
     std::fs::write(root.join("staged.txt"), "staged\n").unwrap();
     git(&root, ["add", "staged.txt"]);
@@ -697,5 +723,37 @@ pub fn merge_of_merge(dir: &TempDir, inner_first: bool) -> PathBuf {
         .collect();
     git(&root, ["update-ref", "refs/stash", &hex(ids[1].0)]);
     write_reflog(&root, &text);
+    root
+}
+
+/// `same_second`: eight branches of one commit each, all of the same second and none the
+/// ancestor of another, and a stash. Git's order of commits of one date depends on where the walk
+/// started, so the stash's start may reorder them: that is the one reordering the invariant
+/// allows (see `assert_invariant`).
+pub fn same_second(dir: &TempDir) -> PathBuf {
+    let root = base_repo(dir);
+    stash(&root, &[]);
+    let second = String::from_utf8(
+        Command::new(system_git())
+            .current_dir(&root)
+            .args(["log", "-1", "--format=%ct", "refs/stash"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap()
+    .trim()
+    .to_string();
+    let mut input = Vec::new();
+    for i in 1..=8 {
+        let message = format!("same second {i}");
+        write!(
+            input,
+            "commit refs/heads/s{i}\nmark :{i}\ncommitter x <x@example.com> {second} +0000\ndata {}\n{message}\nfrom refs/heads/main\n\n",
+            message.len()
+        )
+        .unwrap();
+    }
+    fast_import(&root, &input);
     root
 }

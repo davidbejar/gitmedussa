@@ -235,6 +235,18 @@ fn a_merge_that_the_tip_of_main_has_as_a_parent_is_no_stash_in_either_order() {
     }
 }
 
+/// Commits of one second that no one is the ancestor of: the load with the stashes may order
+/// them differently from the load without (Git breaks the tie by what it walked first), and
+/// nothing else may change.
+#[test]
+fn commits_of_one_second_may_swap_and_nothing_else_changes() {
+    let dir = TempDir::new("inv-same-second");
+    let root = same_second(&dir);
+    let (with, without) = check("same second", &root);
+    assert_eq!(with.total().unwrap(), without.total().unwrap() + 1);
+    assert_eq!(stash_count(&with), 1);
+}
+
 /// Rule 7: a line that names a history no ref reaches shows that history as ordinary rows. That
 /// shows more and hides nothing, and the real stash is still a stash.
 #[test]
