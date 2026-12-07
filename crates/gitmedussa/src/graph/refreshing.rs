@@ -348,7 +348,6 @@ fn compare(
         refresh.history_owed = false;
         run.history = true;
         run.compared = true;
-        refresh.schedule.history_load_started();
     } else {
         refresh.history_owed = true;
     }
@@ -579,7 +578,6 @@ pub(crate) fn graph_refreshed(
         return;
     }
     run.history = false;
-    refresh.schedule.history_load_finished();
     if !run.status && !run.refs {
         finish(main, cx);
     }

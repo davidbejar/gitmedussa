@@ -13,9 +13,9 @@
 //!   ([`Start::catch_up`]): a watch that hears nothing must not leave the view stale.
 //! - **Each activation refreshes once**, watched or not, except an activation during the first
 //!   load (the one at launch): the first load reads everything as it is then.
-//! - **Signals heard during a history load are reported** with the refresh that takes them
-//!   ([`Start::heard_during_load`]): the refs were read beside the log, so a ref change heard
-//!   then may not show in what the graph was built from.
+//! - **Signals heard during a history load** are merged like any other: the refresh after it
+//!   compares the history again when one of them can change it, so a ref change that the load's
+//!   listing missed is not lost.
 //! - **Git stopped by its silence** ([`Outcome::GitStopped`]): nothing starts by itself until the
 //!   next change on disk or a manual refresh; the window coming back or being activated does not
 //!   start one.
@@ -29,8 +29,6 @@ use super::window::{refresh_allowed, RefreshRule, WindowFacts};
 pub struct Start {
     /// Every class to refresh, merged since the last refresh started.
     pub changes: Changes,
-    /// The part of `changes` that was heard while a history load ran.
-    pub heard_during_load: Changes,
     /// The window came back or was activated since the last refresh started: a catch-up is due,
     /// whatever the watcher heard (a watch can be deaf).
     pub catch_up: bool,
@@ -58,14 +56,10 @@ pub struct RefreshSchedule {
     ever_allowed: bool,
     /// The repository's first load still runs.
     first_load: bool,
-    /// A history load runs (the first load, or one a refresh started).
-    loading: bool,
     /// A refresh runs.
     running: bool,
     /// The classes waiting for the next refresh.
     pending: Changes,
-    /// The part of `pending` heard while a history load ran.
-    heard_during_load: Changes,
     /// The next refresh runs even if the window does not allow one (the user asked for it).
     forced: bool,
     /// The last refresh was stopped by Git's silence: the window starts nothing by itself.
@@ -87,10 +81,8 @@ impl RefreshSchedule {
             allowed,
             ever_allowed: allowed,
             first_load: true,
-            loading: true,
             running: false,
             pending: Changes::NONE,
-            heard_during_load: Changes::NONE,
             forced: false,
             stopped: false,
             asked: false,
@@ -105,7 +97,7 @@ impl RefreshSchedule {
         }
         self.stopped = false;
         self.asked = true;
-        self.merge(changes);
+        self.pending |= changes;
         self.try_start()
     }
 
@@ -115,7 +107,7 @@ impl RefreshSchedule {
         self.stopped = false;
         self.asked = true;
         self.forced = true;
-        self.merge(Changes::RESCAN);
+        self.pending |= Changes::RESCAN;
         self.try_start()
     }
 
@@ -139,29 +131,16 @@ impl RefreshSchedule {
     /// The repository's first load ended (finished, failed or stopped).
     pub fn first_load_finished(&mut self) -> Option<Start> {
         self.first_load = false;
-        self.loading = false;
         self.try_start()
-    }
-
-    /// A refresh started a history load.
-    pub fn history_load_started(&mut self) {
-        self.loading = true;
-    }
-
-    /// The history load of a refresh ended.
-    pub fn history_load_finished(&mut self) {
-        self.loading = false;
     }
 
     /// The refresh that was started ended.
     pub fn refresh_finished(&mut self, outcome: Outcome) -> Option<Start> {
         self.running = false;
-        self.loading = self.first_load;
         if outcome == Outcome::GitStopped && !self.asked {
             // Only the window's catch-up came meanwhile: it is not run by itself.
             self.stopped = true;
             self.pending = Changes::NONE;
-            self.heard_during_load = Changes::NONE;
             self.catch_up = false;
         }
         self.try_start()
@@ -175,13 +154,6 @@ impl RefreshSchedule {
     /// The classes waiting for the next refresh.
     pub fn pending(&self) -> Changes {
         self.pending
-    }
-
-    fn merge(&mut self, changes: Changes) {
-        self.pending |= changes;
-        if self.loading {
-            self.heard_during_load |= changes;
-        }
     }
 
     /// Starts the pending refresh when nothing stands in the way.
@@ -198,12 +170,10 @@ impl RefreshSchedule {
         self.asked = false;
         let start = Start {
             changes: self.pending,
-            heard_during_load: self.heard_during_load,
             catch_up: self.catch_up,
         };
         self.catch_up = false;
         self.pending = Changes::NONE;
-        self.heard_during_load = Changes::NONE;
         Some(start)
     }
 }
@@ -235,7 +205,6 @@ mod tests {
     fn start(changes: Changes) -> Option<Start> {
         Some(Start {
             changes,
-            heard_during_load: Changes::NONE,
             catch_up: false,
         })
     }
@@ -244,7 +213,6 @@ mod tests {
     fn catch_up(changes: Changes) -> Option<Start> {
         Some(Start {
             changes,
-            heard_during_load: Changes::NONE,
             catch_up: true,
         })
     }
@@ -264,18 +232,11 @@ mod tests {
     }
 
     #[test]
-    fn a_signal_during_the_first_load_waits_for_it_and_is_reported_as_heard_during_a_load() {
+    fn a_signal_during_the_first_load_waits_for_it() {
         let mut s = RefreshSchedule::new(RefreshRule::WhileVisible, SHOWN);
         assert_eq!(s.signal(Changes::RESCAN), None);
         assert_eq!(s.refresh_now(), None, "not even a manual one");
-        assert_eq!(
-            s.first_load_finished(),
-            Some(Start {
-                changes: Changes::RESCAN,
-                heard_during_load: Changes::RESCAN,
-                catch_up: false,
-            })
-        );
+        assert_eq!(s.first_load_finished(), start(Changes::RESCAN));
     }
 
     #[test]
@@ -301,24 +262,6 @@ mod tests {
         s.signal(Changes::STASH);
         let next = s.refresh_finished(Outcome::Done).expect("one more");
         assert!(next.changes.contains(Changes::RESCAN));
-    }
-
-    #[test]
-    fn a_ref_signal_heard_during_a_history_load_is_reported_with_the_next_refresh() {
-        let mut s = ready(RefreshRule::WhileVisible);
-        assert!(s.signal(Changes::REFS).is_some());
-        s.history_load_started();
-        assert_eq!(s.signal(Changes::REFS), None);
-        s.history_load_finished();
-        assert_eq!(s.signal(Changes::WORK_FILES), None, "after the load");
-        assert_eq!(
-            s.refresh_finished(Outcome::Done),
-            Some(Start {
-                changes: Changes::REFS | Changes::WORK_FILES,
-                heard_during_load: Changes::REFS,
-                catch_up: false,
-            })
-        );
     }
 
     #[test]

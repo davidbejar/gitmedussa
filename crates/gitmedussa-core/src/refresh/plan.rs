@@ -2,9 +2,8 @@
 //! correct.
 //!
 //! The history is loaded and compared with the rows shown only when something that can change
-//! it may have changed: a ref or stash change, a rescan, a class of those heard while a history
-//! load ran, a window catch-up whose refs listing differs, or any refresh of a repository that is
-//! not watched. The comparison is exact (see `LoadComparison`); the refs listing alone is not
+//! it may have changed: a ref or stash change, a rescan, a window catch-up whose refs listing
+//! differs, or any refresh of a repository that is not watched. The comparison is exact (see `LoadComparison`); the refs listing alone is not
 //! (replace refs, `shallow` and grafts change the history without changing it), so it only
 //! decides when the watch says nothing changed.
 
@@ -134,10 +133,7 @@ pub fn plan(start: &Start, watch: WatchState, history_owed: bool) -> Plan {
     if start.changes.contains(Changes::STASH) {
         reads |= Reads::STASHES;
     }
-    let history = if start.changes.intersects(history_classes)
-        || start.heard_during_load.intersects(history_classes)
-        || history_owed
-    {
+    let history = if start.changes.intersects(history_classes) || history_owed {
         History::Compare
     } else if start.catch_up {
         // The catch-up covers a deaf or missing watch: what it may have missed in the work
@@ -157,7 +153,6 @@ mod tests {
     fn changes(changes: Changes) -> Start {
         Start {
             changes,
-            heard_during_load: Changes::NONE,
             catch_up: false,
         }
     }
@@ -270,19 +265,6 @@ mod tests {
             changes(Changes::WORK_FILES),
         ] {
             assert_eq!(plan(&start, WatchState::Off, false), everything);
-        }
-    }
-
-    #[test]
-    fn a_history_class_heard_during_a_load_compares_the_history() {
-        // The refs were listed beside the log: what the graph was built from may not show it.
-        for class in [Changes::REFS, Changes::STASH, Changes::RESCAN] {
-            let start = Start {
-                changes: Changes::WORK_FILES | class,
-                heard_during_load: class,
-                catch_up: false,
-            };
-            assert_eq!(watched(start).history, History::Compare, "{class:?}");
         }
     }
 
