@@ -45,6 +45,7 @@ pub struct HistoryCheck {
     comparison: LoadComparison,
     batches: u32,
     refs: Option<Vec<GitRef>>,
+    stashes: Option<Vec<Stash>>,
     ended: bool,
 }
 
@@ -61,9 +62,13 @@ impl HistoryCheck {
         }
         let unusable = unusable_end(&event);
         let step = match event {
-            // Stash rows are rows of the batches, so the comparison covers them; the list itself
-            // follows the batch holding them, and a rebuild takes it from the same stream.
-            LoadEvent::Opened(_) | LoadEvent::StashesKnown(_) => Step::Continue,
+            // Stash rows are rows of the batches, so the comparison covers them. A list announced
+            // before the first batch goes with a rebuild; a later one comes in the same stream.
+            LoadEvent::Opened(_) => Step::Continue,
+            LoadEvent::StashesKnown(stashes) => {
+                self.stashes = Some(stashes);
+                Step::Continue
+            }
             LoadEvent::RefsKnown(refs) => {
                 self.refs = Some(refs);
                 Step::Continue
@@ -77,7 +82,7 @@ impl HistoryCheck {
                     Step::Rebuild {
                         first: batch,
                         refs: self.refs.take(),
-                        stashes: None,
+                        stashes: self.stashes.take(),
                     }
                 } else {
                     Step::Restart

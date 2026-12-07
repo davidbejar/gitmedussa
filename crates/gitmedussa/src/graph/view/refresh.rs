@@ -199,6 +199,8 @@ impl GraphView {
         self.rebuilding = true;
         session.drain_now();
         self.refs_seen = session.refs_version();
+        self.stashes_seen = session.stashes_version();
+        self.stashes_epoch += 1;
         self.session = Some(session);
         self.after_drain(cx);
         if self.session.as_ref().is_some_and(Session::is_open) {

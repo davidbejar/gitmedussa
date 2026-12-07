@@ -254,9 +254,12 @@ impl Session {
                 Step::Rebuild {
                     first,
                     refs,
-                    stashes: _,
+                    stashes,
                 } => {
                     self.check = None;
+                    if let Some(stashes) = stashes {
+                        self.apply(LoadEvent::StashesKnown(stashes));
+                    }
                     if let Some(refs) = refs {
                         self.apply(LoadEvent::RefsKnown(refs));
                     }
