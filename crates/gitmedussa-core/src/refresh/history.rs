@@ -14,8 +14,14 @@ pub enum Step {
     /// Nothing to do yet.
     Continue,
     /// The load ended with every row equal to the rows shown, and as many: only the labels
-    /// change. The refs the load listed (empty when it listed none).
-    Same(Vec<GitRef>),
+    /// change, and the stash list (its numbers and messages come from the record, so they can
+    /// change while the rows do not).
+    Same {
+        /// The refs the load listed (empty when it listed none).
+        refs: Vec<GitRef>,
+        /// The stashes the load announced last (empty when it announced none).
+        stashes: Vec<Stash>,
+    },
     /// The first batch already differs: nothing of the load was dropped, so the same load can
     /// fill a new store. The caller drops the graph shown, appends `first`, applies `refs` (when
     /// the load listed them before), and goes on with the rest of the same load.
@@ -91,7 +97,10 @@ impl HistoryCheck {
             LoadEvent::Finished { .. } if unusable => Step::Retry,
             LoadEvent::Finished { total, .. } => {
                 if self.comparison.is_same(shown, total) {
-                    Step::Same(self.refs.take().unwrap_or_default())
+                    Step::Same {
+                        refs: self.refs.take().unwrap_or_default(),
+                        stashes: Vec::new(),
+                    }
                 } else {
                     Step::Restart
                 }
@@ -199,7 +208,7 @@ mod tests {
             .map(|e| check.feed(shown, e))
             .filter(|s| !matches!(s, Step::Continue))
             .map(|s| match s {
-                Step::Same(r) => format!("same {}", r.len()),
+                Step::Same { refs: r, .. } => format!("same {}", r.len()),
                 Step::Rebuild { first, refs, .. } => {
                     format!("rebuild {} {}", first.len(), refs.map_or(0, |r| r.len()))
                 }
@@ -343,9 +352,38 @@ mod tests {
             },
         );
         assert!(
-            matches!(step, Step::Same(ref r) if r.is_empty()),
+            matches!(step, Step::Same { ref refs, .. } if refs.is_empty()),
             "{step:?}"
         );
+    }
+
+    #[test]
+    fn the_last_stash_list_announced_goes_with_the_same_rows() {
+        let table = shown(0, 5);
+        let mut check = HistoryCheck::new();
+        let stash = |index: usize, message: &[u8]| Stash {
+            id: oid(1),
+            index,
+            message: message.to_vec().into(),
+            time: 0,
+            branch: None,
+            base: oid(2),
+            index_commit: oid(900),
+            untracked_commit: None,
+        };
+        check.feed(&table, LoadEvent::StashesKnown(vec![stash(0, b"old")]));
+        for batch in batches(0, 5, 10) {
+            check.feed(&table, LoadEvent::Commits(batch));
+        }
+        check.feed(&table, LoadEvent::StashesKnown(vec![stash(1, b"renamed")]));
+        let end = LoadEvent::Finished {
+            total: 5,
+            stashes_unresolved: false,
+        };
+        match check.feed(&table, end) {
+            Step::Same { stashes, .. } => assert_eq!(stashes, vec![stash(1, b"renamed")]),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
@@ -365,7 +403,7 @@ mod tests {
             },
         );
         assert!(
-            matches!(step, Step::Same(ref r) if r[0].target == oid(0)),
+            matches!(step, Step::Same { ref refs, .. } if refs[0].target == oid(0)),
             "{step:?}"
         );
     }

@@ -244,7 +244,7 @@ impl Session {
             }
             match check.feed(shown, event) {
                 Step::Continue => {}
-                Step::Same(refs) => {
+                Step::Same { refs, .. } => {
                     self.check = None;
                     self.status = LoadStatus::Finished {
                         total: shown.row_count(),

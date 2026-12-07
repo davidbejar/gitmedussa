@@ -106,7 +106,8 @@ fn refresh(repo: &Path, shown: &mut Graph) -> Took {
     let took = loop {
         match check.feed(&shown.store, next(&rx)) {
             Step::Continue => {}
-            Step::Same(refs) => {
+            Step::Same { refs, stashes } => {
+                shown.apply(LoadEvent::StashesKnown(stashes));
                 shown.apply(LoadEvent::RefsKnown(refs));
                 break Took::Labels;
             }
@@ -453,6 +454,37 @@ fn a_stash_made_dropped_or_popped_is_refreshed_exactly() {
             git(r, ["stash", "clear"]);
         },
     );
+}
+
+#[test]
+fn stashes_renumbered_or_renamed_with_the_same_rows_are_refreshed_exactly() {
+    // Drop the older stash and store it again: it becomes stash@{0}, the rows stay the same.
+    let reorder = case(
+        "stash-reorder",
+        |r| {
+            stash(r, "older", false);
+            stash(r, "newer", false);
+        },
+        |r| {
+            let id = git(r, ["rev-parse", "stash@{1}"]);
+            git(r, ["stash", "drop", "-q", "stash@{1}"]);
+            git(r, ["stash", "store", "-m", "older", &id]);
+        },
+    );
+    // Two stashes of the same second are walked in the order of the record, so their rows may
+    // swap: either way the view must equal a fresh open.
+    eprintln!("stash-reorder took {reorder:?}");
+    // The same stash stored again under another message.
+    let message = case(
+        "stash-message",
+        |r| stash(r, "first words", false),
+        |r| {
+            let id = git(r, ["rev-parse", "stash@{0}"]);
+            git(r, ["stash", "drop", "-q"]);
+            git(r, ["stash", "store", "-m", "other words", &id]);
+        },
+    );
+    assert_eq!(message, Took::Labels, "the same rows");
 }
 
 #[test]
