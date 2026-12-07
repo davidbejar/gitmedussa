@@ -128,17 +128,27 @@ fn load(main: &mut MainView, cx: &mut Context<MainView>) {
         return;
     };
     let (port, request) = (port.clone(), open.request.clone());
+    let (header, status) = (open.header.clone(), open.status);
+    // The texts are shared, so this copy is cheap; the comparison runs with the read.
+    let shown = open.view.read(cx).document().cloned();
     open.task = Some(cx.spawn(async move |main, cx| {
-        let diff = cx
+        let document = cx
             .background_executor()
-            .spawn(async move { port.diff(&request) })
+            .spawn(async move {
+                let diff = port.diff(&request);
+                let document = work_tree_document(header, &request, status, diff);
+                // A read that finds exactly what is shown leaves the document, and so the
+                // reading position, as it is: a refresh on every file change does not rebuild it.
+                let same = shown.is_some_and(|shown| same_document(&shown, &document));
+                (!same).then_some(document)
+            })
             .await;
-        main.update(cx, |main, cx| apply(main, diff, cx)).ok();
+        main.update(cx, |main, cx| apply(main, document, cx)).ok();
     }));
 }
 
-/// The answer arrived: it becomes the view's document.
-fn apply(main: &mut MainView, diff: gitmedussa_core::WorkTreeDiff, cx: &mut Context<MainView>) {
+/// The answer arrived: it becomes the view's document, unless it is what is shown (`None`).
+fn apply(main: &mut MainView, document: Option<DiffDocument>, cx: &mut Context<MainView>) {
     let Some(open) = main
         .scope_mut()
         .and_then(|scope| scope.work_tree_mut())
@@ -147,17 +157,9 @@ fn apply(main: &mut MainView, diff: gitmedussa_core::WorkTreeDiff, cx: &mut Cont
         return;
     };
     open.task = None;
-    let document = work_tree_document(open.header.clone(), &open.request, open.status, diff);
-    // A read that finds exactly what is shown leaves the document, and so the reading position,
-    // as it is: a refresh on every file change does not rebuild it.
-    if open
-        .view
-        .read(cx)
-        .document()
-        .is_some_and(|shown| same_document(shown, &document))
-    {
+    let Some(document) = document else {
         return;
-    }
+    };
     let held = hold_large_text(&open.view, cx);
     open.view
         .update(cx, |view, cx| view.set_document(document, cx));
@@ -166,7 +168,8 @@ fn apply(main: &mut MainView, diff: gitmedussa_core::WorkTreeDiff, cx: &mut Cont
 
 /// Whether `new` shows exactly what `shown` shows: the same header, and the same two texts read
 /// with the same options (the lengths are compared first, then the bytes), or the same line of
-/// "not available". Any other kind of body is always replaced.
+/// "not available". Any other kind of body is always replaced. Runs on the background thread
+/// with the read, never on the UI thread.
 fn same_document(shown: &DiffDocument, new: &DiffDocument) -> bool {
     if shown.header != new.header {
         return false;
