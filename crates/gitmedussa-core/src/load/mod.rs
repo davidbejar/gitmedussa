@@ -263,7 +263,7 @@ fn load(job: &Job) -> Result<Option<Loaded>, Error> {
     let info = RepositoryInfo {
         work_tree: repo.work_tree().map(Path::to_path_buf),
         git_dir: repo.git_dir().to_path_buf(),
-        common_dir: repo.git_dir().to_path_buf(),
+        common_dir: repo.common_dir().to_path_buf(),
         is_bare: repo.is_bare(),
         commit_graph: repo.commit_graph(),
     };

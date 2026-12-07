@@ -58,9 +58,7 @@ pub(crate) fn roots_of(info: &RepositoryInfo) -> WatchRoots {
     WatchRoots {
         work_tree: info.work_tree.clone(),
         git_dir: info.git_dir.clone(),
-        // SEAM(p8): `RepositoryInfo` gains `common_dir` with the stash package; until then a
-        // linked worktree's shared refs are heard only through its own git dir.
-        common_dir: info.git_dir.clone(),
+        common_dir: info.common_dir.clone(),
     }
 }
 
