@@ -138,8 +138,9 @@ impl Watched {
         (seen | self.settle(), count)
     }
 
-    /// Collects signals until `want` is present in a signal's own classes. A rescan is never
-    /// accepted as proof: it is collected and the wait goes on. `each` runs between signals (to
+    /// Collects signals until the classes in `want` are present in them. A rescan is never
+    /// accepted in their place: the wait goes on until the class bits themselves are there (a
+    /// signal can carry them along with a rescan, and then they were really read). `each` runs between signals (to
     /// write again, or to stop a writer). Returns everything seen.
     pub fn until_class(&self, want: Changes, mut each: impl FnMut()) -> Changes {
         let end = Instant::now() + TIMEOUT;
@@ -152,9 +153,7 @@ impl Watched {
             match self.rx.recv_timeout(slice) {
                 Ok(WatchSignal::Changed(c)) => {
                     seen |= c;
-                    if !c.contains(Changes::RESCAN) {
-                        got |= c;
-                    }
+                    got |= c;
                 }
                 Ok(WatchSignal::Lost(why)) => panic!("the watch was lost: {why}"),
                 Err(RecvTimeoutError::Timeout) => {

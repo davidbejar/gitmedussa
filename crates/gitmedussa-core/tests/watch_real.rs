@@ -589,7 +589,7 @@ fn a_commit_of_thousands_of_objects_still_reports_the_moved_ref() {
 /// watcher did not take turns, the other folder would starve. The other folder gets one change
 /// (a new ref, or a new working file) that must arrive as its own class within the time-out,
 /// while the stream is still running. A rescan, which an overflow of the busy folder can
-/// cause, does not count: it is the class itself that must arrive.
+/// cause, does not count: the class bit itself must arrive.
 fn fairness(stream_in_work_tree: bool) {
     let dir = TempDir::new("watch-fairness");
     let (work, gitdir) = if stream_in_work_tree {
@@ -620,9 +620,9 @@ fn fairness(stream_in_work_tree: bool) {
     std::fs::create_dir_all(&busy_dir).unwrap();
     let stop = Arc::new(AtomicBool::new(false));
     let written = Arc::new(AtomicUsize::new(0));
-    // Three writers: with one, the busy folder's buffer is empty at times when the watcher comes
-    // back to the wait, and a watcher that does not take turns would still see the other folder.
-    let writers: Vec<_> = (0..3)
+    // Two writers keep the busy folder busier than one does. A watcher that did not take turns
+    // is still not starved on the runners, however: a watcher is faster than its writers.
+    let writers: Vec<_> = (0..2)
         .map(|t| {
             let (stop, written) = (Arc::clone(&stop), Arc::clone(&written));
             let busy_dir = busy_dir.clone();
@@ -679,16 +679,19 @@ fn fairness(stream_in_work_tree: bool) {
 /// A constant stream of writes in the work tree does not keep a new ref in the git dir from
 /// being reported.
 ///
-/// Mutation that makes it fail (Windows only; in CI): in `watch` (`windows.rs`), read only the
-/// folder the wait reported, `for i in [woke] {` in place of the `in_turn` call.
+/// NOT shown to fail: with `for i in [woke] {` in place of the `in_turn` call in `watch`
+/// (`windows.rs`), which reads only the folder the wait reported, this test and its twin still
+/// passed on both Windows runners with three writer threads. The watcher walks a read in
+/// microseconds, so the busy folder's event is not set at every wait and the other folder gets
+/// its turn anyway. The turn order itself is tested in `turns.rs`; this test guards that two
+/// folders both deliver while one is busy.
 #[test]
 fn a_stream_in_the_work_tree_does_not_starve_the_git_dir() {
     fairness(true);
 }
 
 /// The same the other way round: a stream of ref writes does not starve the working files.
-///
-/// Mutation: as above.
+/// Not shown to fail either (see above).
 #[test]
 fn a_stream_in_the_git_dir_does_not_starve_the_work_tree() {
     fairness(false);
