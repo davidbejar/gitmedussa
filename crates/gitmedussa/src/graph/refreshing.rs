@@ -52,6 +52,10 @@ pub(crate) struct RefreshScope {
     run: Option<Run>,
     /// The refs-only read of the running refresh; dropped with the scope.
     refs_read: Option<Task<()>>,
+    /// The watcher's raw event count when the repository was last at rest (the end of the first
+    /// load or of the last refresh): a catch-up that finds a change although it has not moved
+    /// since means a deaf watch. A change heard but not yet signalled has moved it.
+    heard_at_rest: Option<u64>,
     /// Applies the watchers' signals; dropped with the scope.
     _signals: Task<()>,
 }
@@ -66,7 +70,7 @@ struct Run {
     outcome: Outcome,
     /// A catch-up with nothing heard: a new history then suggests a deaf watch.
     quiet_catch_up: bool,
-    /// The watcher's raw event count when the refresh started.
+    /// The watcher's raw event count when the repository was last at rest.
     heard: Option<u64>,
 }
 
@@ -99,6 +103,7 @@ impl RefreshScope {
             history_owed: false,
             run: None,
             refs_read: None,
+            heard_at_rest: None,
             _signals: signals.unwrap_or_else(|| Task::ready(())),
         }
     }
@@ -226,6 +231,7 @@ pub(crate) fn graph_changed(
     refresh.first_load_done = true;
     // A first load that could not settle its stashes is compared again at the next refresh.
     refresh.history_owed |= graph.read(cx).stashes_unresolved();
+    refresh.heard_at_rest = refresh.heard();
     let start = refresh.schedule.first_load_finished();
     begin(main, start, cx);
 }
@@ -258,7 +264,7 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
         refs: false,
         outcome: Outcome::Done,
         quiet_catch_up: start.catch_up && start.changes.is_empty(),
-        heard: refresh.heard(),
+        heard: refresh.heard_at_rest,
     };
     // `Reads::STASHES` needs no read of its own: the stash list comes with each history load,
     // and a stash change compares the history.
@@ -491,6 +497,7 @@ fn finish(main: &mut MainView, cx: &mut Context<MainView>) {
         return;
     };
     let moved = std::mem::take(&mut lock(&refresh.handoff.slot).moved);
+    refresh.heard_at_rest = refresh.heard();
     let next = refresh.schedule.refresh_finished(run.outcome);
     cx.notify();
     if moved {
