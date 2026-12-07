@@ -422,6 +422,14 @@ fn no_typed_run_starts_a_program_or_writes_whatever_the_data() {
         repo.run(Run::Status { config: &config })
     });
     assert!(String::from_utf8_lossy(&status).contains("-x.txt"));
+    // `status.showUntrackedFiles=all` and the untracked cache are set: the run's own
+    // `--untracked-files=normal` wins, so `-dir` stays one entry.
+    let ignored = check(&armed, "ignored folders", || {
+        repo.run(Run::IgnoredFolders { config: &config })
+    });
+    let ignored = String::from_utf8_lossy(&ignored);
+    assert!(ignored.contains("-x.txt"), "{ignored}");
+    assert!(ignored.contains("? -dir/\0"), "{ignored}");
     let sizes = check(&armed, "index sizes", || {
         repo.run(Run::IndexSizes {
             config: &config,

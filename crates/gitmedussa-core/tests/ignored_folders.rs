@@ -1,0 +1,263 @@
+//! The folders Git ignores as a whole, read from real repositories: what is reported, what must
+//! never be (a folder holding a tracked file or a submodule), and what a hostile excludes file
+//! can and cannot do.
+mod support;
+
+use std::path::{Path, PathBuf};
+
+use gitmedussa_core::{ignored_folders, Git, IgnoredFolders, Repository, MAX_IGNORED_FOLDERS};
+use support::*;
+
+fn repository(root: &Path) -> Repository {
+    Git::start(None)
+        .expect("tests need git on PATH")
+        .open(root)
+        .unwrap()
+}
+
+fn read(root: &Path) -> IgnoredFolders {
+    ignored_folders(&repository(root))
+        .unwrap()
+        .expect("a work tree")
+}
+
+/// A relative path from `/`-separated parts, with this system's separators.
+fn rel(path: &str) -> PathBuf {
+    path.split('/').collect()
+}
+
+fn write(root: &Path, path: &str, text: &str) {
+    let file = root.join(rel(path));
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, text).unwrap();
+}
+
+/// A repository with one commit holding `src/a.rs` and the `.gitignore` given.
+fn repo(dir: &TempDir, gitignore: &str) -> PathBuf {
+    let root = dir.path().join("repo");
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, ["init", "-q"]);
+    write(&root, ".gitignore", gitignore);
+    write(&root, "src/a.rs", "a\n");
+    git(&root, ["add", "."]);
+    git(&root, ["commit", "-q", "-m", "one"]);
+    root
+}
+
+#[test]
+fn only_folders_ignored_as_a_whole_are_reported() {
+    let dir = TempDir::new("ignored-whole");
+    let root = repo(
+        &dir,
+        "build/\n/target\n*.log\nonly-logs/*.log\nnode_modules/\nempty/\n",
+    );
+    write(&root, "build/debug/a.o", "o");
+    write(&root, "target/x", "x");
+    write(&root, "src/x.log", "l");
+    write(&root, "only-logs/1.log", "l");
+    write(&root, "web/node_modules/pkg/index.js", "j");
+    write(&root, "web/app.js", "j");
+    write(&root, "mixed/a.log", "l");
+    write(&root, "mixed/u.txt", "u");
+    write(&root, "newproj/a.txt", "a");
+    write(&root, "newproj/node_modules/x/y", "y");
+    std::fs::create_dir_all(root.join("empty")).unwrap();
+
+    let list = read(&root);
+    assert_eq!(
+        list.folders(),
+        [
+            rel("build"),
+            rel("empty"),
+            rel("target"),
+            rel("newproj/node_modules"),
+            rel("web/node_modules"),
+        ]
+    );
+    assert_eq!(list.more(), 0);
+}
+
+#[test]
+fn a_folder_holding_a_force_added_file_is_never_reported_at_any_depth() {
+    let dir = TempDir::new("ignored-forced");
+    let root = repo(&dir, "gen/\n");
+    write(&root, "gen/a/b/keep.txt", "k");
+    git(&root, ["add", "-f", "gen/a/b/keep.txt"]);
+    git(&root, ["commit", "-q", "-m", "forced"]);
+    write(&root, "gen/a/b/out.o", "o");
+    write(&root, "gen/a/c/x.o", "x");
+    write(&root, "gen/top.o", "t");
+    write(&root, "gen/other/y.o", "y");
+
+    let list = read(&root);
+    assert_eq!(list.folders(), [rel("gen/other"), rel("gen/a/c")]);
+    for held in ["gen", "gen/a", "gen/a/b"] {
+        assert!(
+            !list.folders().contains(&rel(held)),
+            "{held} holds a tracked file"
+        );
+    }
+}
+
+#[test]
+fn a_force_added_file_only_staged_keeps_its_folders_unreported_too() {
+    let dir = TempDir::new("ignored-staged");
+    let root = repo(&dir, "gen/\n");
+    write(&root, "gen/a/keep.txt", "k");
+    write(&root, "gen/b/x.o", "x");
+    assert_eq!(read(&root).folders(), [rel("gen")]);
+    git(&root, ["add", "-f", "gen/a/keep.txt"]);
+    assert_eq!(read(&root).folders(), [rel("gen/b")]);
+}
+
+#[test]
+fn a_submodule_under_an_ignored_folder_is_not_reported() {
+    let dir = TempDir::new("ignored-submodule");
+    let root = repo(&dir, "vendor/\n");
+    let sub = root.join("vendor").join("lib");
+    std::fs::create_dir_all(&sub).unwrap();
+    git(&sub, ["init", "-q"]);
+    write(&sub, "s.txt", "s");
+    git(&sub, ["add", "s.txt"]);
+    git(&sub, ["commit", "-q", "-m", "sub"]);
+    let head = git(&sub, ["rev-parse", "HEAD"]);
+    git(
+        &root,
+        [
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{head},vendor/lib"),
+        ],
+    );
+    git(&root, ["commit", "-q", "-m", "submodule"]);
+    write(&root, "vendor/other/o.txt", "o");
+    write(&sub, "build/x.o", "x");
+
+    let list = read(&root);
+    assert_eq!(list.folders(), [rel("vendor/other")]);
+}
+
+#[test]
+fn an_ignored_nested_repository_is_one_folder() {
+    let dir = TempDir::new("ignored-nested");
+    let root = repo(&dir, "nested/\n");
+    let nested = root.join("nested");
+    std::fs::create_dir_all(&nested).unwrap();
+    git(&nested, ["init", "-q"]);
+    write(&nested, "n.txt", "n");
+    git(&nested, ["add", "n.txt"]);
+    git(&nested, ["commit", "-q", "-m", "n"]);
+
+    assert_eq!(read(&root).folders(), [rel("nested")]);
+}
+
+#[test]
+fn info_exclude_and_the_excludes_file_are_honoured() {
+    let dir = TempDir::new("ignored-exclude");
+    let root = repo(&dir, "");
+    let excludes = dir.path().join("global-ignore");
+    std::fs::write(&excludes, "global-out/\n").unwrap();
+    std::fs::write(root.join(".git").join("info").join("exclude"), "cache/\n").unwrap();
+    git(
+        &root,
+        [
+            "config",
+            "core.excludesFile",
+            &excludes.to_string_lossy().replace('\\', "/"),
+        ],
+    );
+    write(&root, "cache/c", "c");
+    write(&root, "global-out/g", "g");
+    write(&root, "plain/p", "p");
+
+    assert_eq!(read(&root).folders(), [rel("cache"), rel("global-out")]);
+}
+
+#[test]
+fn an_excludes_file_that_ignores_everything_still_cannot_hide_a_tracked_folder() {
+    // A hostile `core.excludesFile` only makes Git read a file. Ignoring every path is what an
+    // ignore rule may do; claiming a folder that holds a tracked file would be a lie.
+    let dir = TempDir::new("ignored-hostile");
+    let root = repo(&dir, "");
+    write(&root, "src/deep/b.rs", "b");
+    git(&root, ["add", "src/deep/b.rs"]);
+    git(&root, ["commit", "-q", "-m", "deep"]);
+    let excludes = dir.path().join("everything");
+    std::fs::write(&excludes, "*\n!src/\n*\n").unwrap();
+    git(
+        &root,
+        [
+            "config",
+            "core.excludesFile",
+            &excludes.to_string_lossy().replace('\\', "/"),
+        ],
+    );
+    write(&root, "src/deep/gen/x", "x");
+    write(&root, "untracked/u", "u");
+
+    let list = read(&root);
+    assert_eq!(list.folders(), [rel("untracked"), rel("src/deep/gen")]);
+
+    // An excludes file that is missing, or is a folder, is read as no rules.
+    for target in [dir.path().join("missing"), dir.path().to_path_buf()] {
+        git(
+            &root,
+            [
+                "config",
+                "core.excludesFile",
+                &target.to_string_lossy().replace('\\', "/"),
+            ],
+        );
+        assert!(read(&root).folders().is_empty(), "{}", target.display());
+    }
+}
+
+#[test]
+fn past_the_limit_the_shallowest_folders_are_kept_and_the_rest_counted() {
+    let dir = TempDir::new("ignored-limit");
+    let root = repo(&dir, "out*/\n");
+    for i in 0..MAX_IGNORED_FOLDERS {
+        write(&root, &format!("out{i:04}/f"), "f");
+    }
+    write(&root, "deep/a/out-deep/f", "f");
+    write(&root, "deep/b/out-deeper/f", "f");
+
+    let list = read(&root);
+    assert_eq!(list.folders().len(), MAX_IGNORED_FOLDERS);
+    assert_eq!(list.more(), 2);
+    assert!(list.folders().iter().all(|f| f.components().count() == 1));
+    assert_eq!(list.folders()[0], rel("out0000"));
+}
+
+#[test]
+fn a_bare_repository_has_no_folders_to_report() {
+    let dir = TempDir::new("ignored-bare");
+    let root = dir.path().join("bare.git");
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, ["init", "-q", "--bare"]);
+    assert_eq!(ignored_folders(&repository(&root)).unwrap(), None);
+}
+
+#[test]
+fn reading_writes_nothing() {
+    let dir = TempDir::new("ignored-no-write");
+    let root = repo(&dir, "build/\n");
+    write(&root, "build/x", "x");
+    write(&root, "src/a.rs", "changed\n");
+    age_file(&root.join("src").join("a.rs"));
+    let before = snapshot(dir.path());
+    let list = read(&root);
+    assert_eq!(list.folders(), [rel("build")]);
+    assert_eq!(snapshot(dir.path()), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_ignored_symlink_to_a_folder_is_not_a_folder() {
+    let dir = TempDir::new("ignored-symlink");
+    let root = repo(&dir, "link\nreal/\n");
+    write(&root, "real/x", "x");
+    std::os::unix::fs::symlink("real", root.join("link")).unwrap();
+    assert_eq!(read(&root).folders(), [rel("real")]);
+}
