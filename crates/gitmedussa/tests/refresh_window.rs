@@ -560,6 +560,28 @@ fn open_with_stashes(cx: &mut TestAppContext) -> Rig<'_> {
 }
 
 #[gpui::test]
+fn the_details_of_a_selected_stash_follow_its_new_number_and_message(cx: &mut TestAppContext) {
+    let mut rig = open_with_stashes(cx);
+    let g = rig.graph.clone();
+    rig.cx.update(|window, cx| {
+        g.update(cx, |g, cx| g.select_commit_id(&oid(7), window, cx));
+    });
+    rig.cx.run_until_parked();
+    let shown = |rig: &mut Rig<'_>| {
+        rig.main.read_with(rig.cx, |m, cx| {
+            m.stash_panel()
+                .read(cx)
+                .shown_stash()
+                .map(|s| (s.index, s.message.to_vec()))
+        })
+    };
+    assert_eq!(shown(&mut rig), Some((1, b"b".to_vec())));
+    rig.signal(Changes::STASH);
+    rig.feed(chain_with(vec![a_stash(5, 1, "a"), a_stash(7, 0, "b2")]));
+    assert_eq!(shown(&mut rig), Some((0, b"b2".to_vec())));
+}
+
+#[gpui::test]
 fn nothing_moved_with_a_stash_shown_changes_nothing(cx: &mut TestAppContext) {
     let mut rig = open_with_stashes(cx);
     let events = Rc::new(std::cell::Cell::new(0usize));
