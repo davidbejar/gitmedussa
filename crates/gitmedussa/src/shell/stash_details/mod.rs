@@ -162,7 +162,7 @@ impl StashPanel {
         let Files::Listed { listing, .. } = &shown.files else {
             return;
         };
-        let Some((commit, request)) = listing.request(&shown.stash, entry) else {
+        let Some((commit, request)) = listing.request(entry) else {
             return;
         };
         let old_path = listing.entries()[entry].old_path.clone();

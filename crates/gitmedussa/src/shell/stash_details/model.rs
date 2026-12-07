@@ -2,8 +2,9 @@
 //! holds (the tracked ones, then the untracked ones it saved), and the rows of that list in the
 //! Path and Tree layouts. Plain data and pure functions, no GPUI.
 //!
-//! The list keeps at most [`LIST_LIMIT`] entries, so that a stash of 50,000 files costs the view
-//! 1,000 small entries; the exact total is kept for the "and N more" row.
+//! The list keeps at most [`LIST_LIMIT`] entries, each with the request for its own diff, and
+//! nothing else of the files: a stash of 50,000 files, or one that saved a whole ignored folder,
+//! costs the view 1,000 small entries. The exact total is kept for the "and N more" row.
 
 use crate::shell::commit_details::format::{long_date, lossy};
 use crate::shell::commit_details::FileLayout;
@@ -37,50 +38,51 @@ pub struct Entry {
     pub old_path: Option<Box<[u8]>>,
 }
 
-/// The files of a stash: the capped entries and what they came from.
+/// The files of a stash: the capped entries and the totals. The files themselves are not kept:
+/// each entry holds the request for its own diff, so a stash that saved a whole ignored folder
+/// costs the view 1,000 small entries, whatever it holds.
 #[derive(Clone, Debug)]
 pub struct Listing {
-    files: StashFiles,
     entries: Vec<Entry>,
+    /// The request for the diff of each entry, in the entries' order; `None` where there is
+    /// nothing to ask (a saved untracked file of a stash that has no untracked commit).
+    requests: Vec<Option<(ObjectId, FileRequest)>>,
     total: usize,
 }
 
 impl Listing {
-    /// The first [`LIST_LIMIT`] files of `files`, tracked ones first.
-    pub fn new(_stash: &Stash, files: StashFiles) -> Listing {
+    /// The first [`LIST_LIMIT`] files of `files`, tracked ones first. A tracked file is asked of
+    /// the stash commit against the commit the stash was made on (the stash commit holds the
+    /// work tree), and a saved untracked one of the stash's commit of untracked files, where it
+    /// is a whole added file.
+    pub fn new(stash: &Stash, files: StashFiles) -> Listing {
         let tracked = files.tracked.len();
         let untracked = files.untracked.as_ref().map_or(0, |u| u.len());
-        let entry = |part, index, file: gitmedussa_core::ChangedFile<'_>| Entry {
-            part,
-            index,
-            status: file.status(),
-            path: file.path().into(),
-            old_path: file.old_path().map(Box::from),
-        };
-        let mut entries = Vec::with_capacity((tracked + untracked).min(LIST_LIMIT));
-        entries.extend(
-            files
-                .tracked
-                .iter()
-                .enumerate()
-                .take(LIST_LIMIT)
-                .map(|(i, f)| entry(Part::Tracked, i, f)),
-        );
-        if let Some(saved) = &files.untracked {
-            let room = LIST_LIMIT.saturating_sub(entries.len());
-            entries.extend(
-                saved
-                    .iter()
-                    .enumerate()
-                    .take(room)
-                    .map(|(i, f)| entry(Part::Untracked, i, f)),
-            );
-        }
-        Listing {
-            files,
-            entries,
+        let mut listing = Listing {
+            entries: Vec::with_capacity((tracked + untracked).min(LIST_LIMIT)),
+            requests: Vec::with_capacity((tracked + untracked).min(LIST_LIMIT)),
             total: tracked + untracked,
+        };
+        let mut add = |part, commit: Option<ObjectId>, list: &gitmedussa_core::ChangedFiles| {
+            let room = LIST_LIMIT.saturating_sub(listing.entries.len());
+            for (index, file) in list.iter().enumerate().take(room) {
+                listing.entries.push(Entry {
+                    part,
+                    index,
+                    status: file.status(),
+                    path: file.path().into(),
+                    old_path: file.old_path().map(Box::from),
+                });
+                listing
+                    .requests
+                    .push(commit.map(|commit| (commit, FileRequest::new(commit, &file))));
+            }
+        };
+        add(Part::Tracked, Some(stash.id), &files.tracked);
+        if let Some(saved) = &files.untracked {
+            add(Part::Untracked, stash.untracked_commit, saved);
         }
+        listing
     }
 
     /// The kept entries.
@@ -104,13 +106,13 @@ impl Listing {
                     + e.old_path.as_ref().map_or(0, |p| p.len())
             })
             .sum();
-        entries
-            + self.files.tracked.retained_bytes()
-            + self
-                .files
-                .untracked
-                .as_ref()
-                .map_or(0, |u| u.retained_bytes())
+        let requests: usize = self
+            .requests
+            .iter()
+            .flatten()
+            .map(|(_, r)| std::mem::size_of::<FileRequest>() + r.path.len())
+            .sum();
+        entries + requests
     }
 
     /// How many files are not kept: the "and N more" of the list.
@@ -118,17 +120,10 @@ impl Listing {
         self.total.saturating_sub(self.entries.len())
     }
 
-    /// The request for the diff of entry `entry` of the list of `stash`: against the commit the
-    /// stash was made on for a tracked file (the stash commit holds the work tree), and against
-    /// nothing for a saved untracked one. Returns the commit it is asked of too.
-    pub fn request(&self, stash: &Stash, entry: usize) -> Option<(ObjectId, FileRequest)> {
-        let entry = self.entries.get(entry)?;
-        let (commit, files) = match entry.part {
-            Part::Tracked => (stash.id, &self.files.tracked),
-            Part::Untracked => (stash.untracked_commit?, self.files.untracked.as_ref()?),
-        };
-        let file = files.get(entry.index)?;
-        Some((commit, FileRequest::new(commit, &file)))
+    /// The request for the diff of entry `entry` of the list: the commit it is asked of and the
+    /// request itself.
+    pub fn request(&self, entry: usize) -> Option<(ObjectId, FileRequest)> {
+        self.requests.get(entry)?.clone()
     }
 }
 
@@ -258,9 +253,8 @@ mod tests {
             listing.retained_bytes()
         );
         // Entries beyond the cap have no request, and the kept ones still have theirs.
-        let stash = stash(true);
-        assert!(listing.request(&stash, LIST_LIMIT).is_none());
-        let (commit, request) = listing.request(&stash, 5).unwrap();
+        assert!(listing.request(LIST_LIMIT).is_none());
+        let (commit, request) = listing.request(5).unwrap();
         assert_eq!(commit, id(4));
         assert_eq!(&*request.path, b"ignored/deep/folder/file-000004.o");
     }
@@ -339,15 +333,22 @@ mod tests {
     fn a_tracked_file_is_asked_of_the_stash_and_an_untracked_one_of_its_own_commit() {
         let listing = held(&["a.txt"], Some(&["loose.txt"]));
         let stash = stash(true);
-        let (commit, request) = listing.request(&stash, 0).unwrap();
+        let (commit, request) = listing.request(0).unwrap();
         assert_eq!((commit, &*request.path), (stash.id, &b"a.txt"[..]));
-        let (commit, request) = listing.request(&stash, 1).unwrap();
+        let (commit, request) = listing.request(1).unwrap();
         assert_eq!((commit, &*request.path), (id(4), &b"loose.txt"[..]));
         assert_eq!(request.status, ChangeStatus::Added);
         assert_eq!(request.old_blob, None);
-        assert!(listing.request(&stash, 2).is_none());
+        assert!(listing.request(2).is_none());
         // An untracked entry of a stash that has no untracked commit has no request.
-        assert!(listing.request(&self::stash(false), 1).is_none());
+        let without = Listing::new(
+            &self::stash(false),
+            StashFiles {
+                tracked: files(&["a.txt"], 'M'),
+                untracked: Some(files(&["loose.txt"], 'A')),
+            },
+        );
+        assert!(without.request(1).is_none());
     }
 
     #[test]
