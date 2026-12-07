@@ -215,6 +215,62 @@ fn clicking_a_parent_selects_it_in_the_graph_and_the_keys_go_on_from_there(
     );
 }
 
+/// Shows the chain `first..total` (with `main` on its first commit) as a rebuild of the graph.
+fn rebuild_as(rig: &Rig, cx: &mut VisualTestContext, first: u32, total: u32) {
+    let (tx, session) = gitmedussa::Session::injected();
+    let mut builder = CommitBatchBuilder::new();
+    tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Single)))
+        .unwrap();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(
+        &mut builder,
+        first,
+        total - first,
+        total,
+    )))
+    .unwrap();
+    tx.unbounded_send(LoadEvent::Finished {
+        total: total - first,
+    })
+    .unwrap();
+    rig.graph.update(cx, |g, cx| g.rebuild(session, cx));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_rebuild_that_keeps_the_selected_commit_moves_its_rows_without_asking_again(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    click(cx, "graph-row-3");
+    let asked = generation(&rig, cx);
+    // Commits 0 and 1 are gone: commit 3 is at row 1 now, its parent at row 2.
+    rebuild_as(&rig, cx, 2, 50);
+    assert_eq!(
+        generation(&rig, cx),
+        asked,
+        "the same commit is not asked for again"
+    );
+    let summary = rig
+        .panel
+        .read_with(cx, |p, _| p.shown().map(|s| s.summary.clone()))
+        .unwrap();
+    assert_eq!((summary.id, summary.row), (oid(3), 1));
+    assert_eq!(summary.parents[0].row, Some(2));
+}
+
+#[gpui::test]
+fn a_parent_clicked_after_a_rebuild_selects_that_commit(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    click(cx, "graph-row-3");
+    rebuild_as(&rig, cx, 2, 50);
+    click(cx, "details-parent-0");
+    assert_eq!(shown_id(&rig, cx), Some(oid(4)));
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selection()),
+        Some(Selection::Commit(2))
+    );
+}
+
 #[gpui::test]
 fn a_parent_far_below_is_scrolled_to(cx: &mut TestAppContext) {
     // Commit 0 has a parent 1500 rows down, far off the screen.
