@@ -28,6 +28,7 @@ pub mod refs;
 pub mod stash;
 pub mod store;
 pub mod version;
+pub mod watch;
 pub mod work_tree;
 
 pub use changes::{
@@ -63,6 +64,7 @@ pub use refs::{GitRef, RefKind};
 pub use stash::{list_stashes, stash_file_diff, stash_files, Stash, StashFiles};
 pub use store::{CommitBatch, CommitBatchBuilder, CommitTable};
 pub use version::{GitVersion, ParseVersionError};
+pub use watch::{CannotWatch, Changes, WatchRoots, WatchSignal, Watcher};
 pub use work_tree::{
     read_status, untracked_files, work_tree_diff, Conflict, Operation, StatusChange, StatusCounts,
     StatusEntry, UntrackedEntry, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeSide,
