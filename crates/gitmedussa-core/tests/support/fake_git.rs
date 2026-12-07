@@ -33,7 +33,7 @@
 //!   cannot start it would), `fail-listing` (a stash listing run, `-g`, fails at once),
 //!   `fail-after-history` (a history run, `--branches`, prints what the real `git` prints and
 //!   then exits with an error), `delay-listing <ms>` (a stash listing run waits that long
-//!   first). It answers `--version` like the real `git`.
+//!   first), `delay-refs <ms>` (the `for-each-ref` run does). It answers `--version` like the real `git`.
 //! - `record`: append every argument and then every environment variable (`NAME=value`, sorted)
 //!   to `record.txt` beside the program, each on its own line, after a `--run--` line; `--version`
 //!   included. Prints nothing else and exits 0.
@@ -243,6 +243,13 @@ fn main() {
                 .find_map(|d| d.strip_prefix("delay-listing "))
                 .and_then(|ms| ms.trim().parse::<u64>().ok());
             if let (Some(ms), true) = (delay, has("-g")) {
+                std::thread::sleep(Duration::from_millis(ms));
+            }
+            let refs_delay = directives
+                .iter()
+                .find_map(|d| d.strip_prefix("delay-refs "))
+                .and_then(|ms| ms.trim().parse::<u64>().ok());
+            if let (Some(ms), true) = (refs_delay, has("for-each-ref")) {
                 std::thread::sleep(Duration::from_millis(ms));
             }
             let status = Command::new(&param)

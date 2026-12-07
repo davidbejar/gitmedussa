@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use super::record::RawCommit;
 use crate::oid::ObjectId;
 use crate::stash::Stash;
+use crate::work_tree::disk::{open_regular, read_bounded, Bounded};
 
 /// What the reflog file of `refs/stash` says.
 #[derive(Debug, PartialEq, Eq)]
@@ -40,8 +41,54 @@ pub(super) const REFLOG_CAP: u64 = 16 * 1024 * 1024;
 
 /// Reads the start ids from `logs/refs/stash` in the shared git dir: one `stat` for a repository
 /// without stashes.
-pub(super) fn reflog_starts(_common_dir: &Path) -> Reflog {
-    Reflog::Unreadable
+pub(super) fn reflog_starts(common_dir: &Path) -> Reflog {
+    // The newer ref storage keeps its reflogs elsewhere.
+    if common_dir.join("reftable").is_dir() {
+        return Reflog::Unreadable;
+    }
+    let path = common_dir.join("logs").join("refs").join("stash");
+    match std::fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Reflog::Absent,
+        // A plain file only: a link, a folder or anything else is for the listing to say.
+        Ok(meta) if meta.is_file() => read_starts(&path),
+        _ => Reflog::Unreadable,
+    }
+}
+
+/// The ids of the reflog file `path`: opened without following a link or blocking, read up to
+/// [`REFLOG_CAP`] bytes, every line `<old> <new> <who>...` with two 40-digit ids.
+fn read_starts(path: &Path) -> Reflog {
+    let Ok(file) = open_regular(path) else {
+        return Reflog::Unreadable;
+    };
+    let Ok(Bounded::Data(bytes)) = read_bounded(file, REFLOG_CAP) else {
+        return Reflog::Unreadable;
+    };
+    let mut seen = HashSet::new();
+    let mut starts = Vec::new();
+    for line in bytes.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
+        match new_id(line) {
+            Some(id) => {
+                if seen.insert(id) {
+                    starts.push(id);
+                }
+            }
+            None => return Reflog::Unreadable,
+        }
+    }
+    Reflog::Starts(starts)
+}
+
+/// The id the reflog line moved the ref to.
+fn new_id(line: &[u8]) -> Option<ObjectId> {
+    let rest = line.get(41..)?;
+    let old = line.get(..40)?;
+    let new = rest.get(..40)?;
+    if line[40] != b' ' || rest.get(40) != Some(&b' ') {
+        return None;
+    }
+    ObjectId::from_hex_bytes(old).ok()?;
+    ObjectId::from_hex_bytes(new).ok()
 }
 
 /// How the facts the load waits for stand.
@@ -89,33 +136,102 @@ impl Facts {
         }
     }
 
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Waits while `pending` says a fact is not there, until the load stops or the wait is over.
+    fn wait_while(
+        &self,
+        pending: fn(&State) -> bool,
+        stop: &dyn Fn() -> bool,
+    ) -> std::sync::MutexGuard<'_, State> {
+        let mut state = self.lock();
+        while pending(&state) {
+            let now = Instant::now();
+            if stop() || now >= self.deadline {
+                break;
+            }
+            let step = (self.deadline - now).min(Duration::from_millis(20));
+            state = self
+                .ready
+                .wait_timeout(state, step)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+        state
+    }
+
     /// The refs are known: `targets` are the commits they point at.
-    pub(super) fn publish_refs(&self, _targets: Vec<ObjectId>) {}
+    pub(super) fn publish_refs(&self, mut targets: Vec<ObjectId>) {
+        targets.sort_unstable();
+        targets.dedup();
+        let mut state = self.lock();
+        if matches!(state.refs, Slot::Pending) {
+            state.refs = Slot::Known(targets);
+            self.ready.notify_all();
+        }
+    }
 
     /// The refs will not come (a failure, or the load was stopped). Does nothing when they did.
-    pub(super) fn refs_unknown(&self) {}
+    pub(super) fn refs_unknown(&self) {
+        let mut state = self.lock();
+        if matches!(state.refs, Slot::Pending) {
+            state.refs = Slot::Unknown;
+            self.ready.notify_all();
+        }
+    }
 
     /// The listing is known.
-    pub(super) fn publish_listing(&self, _stashes: Vec<Stash>) {}
+    pub(super) fn publish_listing(&self, stashes: Vec<Stash>) {
+        let ids = stashes.iter().map(|s| s.id).collect();
+        let mut state = self.lock();
+        if matches!(state.listing, Slot::Pending) {
+            state.listing = Slot::Known(Listing { stashes, ids });
+            self.ready.notify_all();
+        }
+    }
 
     /// The listing will not come. Does nothing when it did.
-    pub(super) fn listing_unknown(&self) {}
+    pub(super) fn listing_unknown(&self) {
+        let mut state = self.lock();
+        if matches!(state.listing, Slot::Pending) {
+            state.listing = Slot::Unknown;
+            self.ready.notify_all();
+        }
+    }
 
     /// Whether a ref points at `id`; true when that cannot be told, so that nothing is hidden on a
     /// guess. Waits for the refs while they are not known and `stop` says no.
-    pub(super) fn names(&self, _id: &ObjectId, _stop: &dyn Fn() -> bool) -> bool {
-        false
+    pub(super) fn names(&self, id: &ObjectId, stop: &dyn Fn() -> bool) -> bool {
+        let state = self.wait_while(|s| matches!(s.refs, Slot::Pending), stop);
+        match &state.refs {
+            Slot::Known(targets) => targets.binary_search(id).is_ok(),
+            _ => true,
+        }
     }
 
     /// Whether the listing has `id`; false when that cannot be told. Waits for the listing while
     /// it is not known and `stop` says no.
-    pub(super) fn confirms(&self, _id: &ObjectId, _stop: &dyn Fn() -> bool) -> bool {
-        true
+    pub(super) fn confirms(&self, id: &ObjectId, stop: &dyn Fn() -> bool) -> bool {
+        let state = self.wait_while(|s| matches!(s.listing, Slot::Pending), stop);
+        match &state.listing {
+            Slot::Known(listing) => listing.ids.contains(id),
+            _ => false,
+        }
     }
 
     /// The listing's entries whose commit is in `accepted`, in the listing's order.
-    pub(super) fn accepted_list(&self, _accepted: &HashSet<ObjectId>) -> Vec<Stash> {
-        Vec::new()
+    pub(super) fn accepted_list(&self, accepted: &HashSet<ObjectId>) -> Vec<Stash> {
+        match &self.lock().listing {
+            Slot::Known(listing) => listing
+                .stashes
+                .iter()
+                .filter(|s| accepted.contains(&s.id))
+                .cloned()
+                .collect(),
+            _ => Vec::new(),
+        }
     }
 }
 
@@ -192,6 +308,13 @@ struct Candidate {
     passed: [bool; 2],
 }
 
+fn prefix(id: &ObjectId) -> u64 {
+    let bytes = id.as_bytes();
+    u64::from_le_bytes([
+        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+    ])
+}
+
 impl StashFilter {
     pub(super) fn new(starts: &[ObjectId]) -> StashFilter {
         StashFilter {
@@ -210,26 +333,6 @@ impl StashFilter {
         &self.starts
     }
 
-    /// Takes the next record of the log; `emit` is called for each row that is ready.
-    pub(super) fn feed(
-        &mut self,
-        commit: &RawCommit<'_>,
-        _facts: &Facts,
-        _stop: &dyn Fn() -> bool,
-        emit: &mut dyn FnMut(&RawCommit<'_>),
-    ) {
-        emit(commit);
-    }
-
-    /// The log ended: what is held is decided and let out.
-    pub(super) fn finish(
-        &mut self,
-        _facts: &Facts,
-        _stop: &dyn Fn() -> bool,
-        _emit: &mut dyn FnMut(&RawCommit<'_>),
-    ) {
-    }
-
     /// The stash commits that proved to be stashes: they have the shape, the listing has them,
     /// and their row was let out as a stash row.
     pub(super) fn accepted(&self) -> &HashSet<ObjectId> {
@@ -237,8 +340,222 @@ impl StashFilter {
     }
 
     /// How many ids the checks keep for rows' parents now (zero once everything is decided).
+    #[cfg(test)]
     pub(super) fn tracked(&self) -> usize {
         self.row_parents.len()
+    }
+
+    /// Takes the next record of the log; `emit` is called for each row that is ready, in the
+    /// order of the log.
+    pub(super) fn feed(
+        &mut self,
+        commit: &RawCommit<'_>,
+        facts: &Facts,
+        stop: &dyn Fn() -> bool,
+        emit: &mut dyn FnMut(&RawCommit<'_>),
+    ) {
+        if self.unseen.is_empty() && self.queue.is_empty() {
+            return emit(commit);
+        }
+        let mut candidate = None;
+        if self.unseen.remove(&commit.id) && (2..=3).contains(&commit.parents.len()) {
+            candidate = Some(self.add_candidate(commit));
+        }
+        self.check_helper(commit);
+        // A stash commit counts for its first parent only (its row's only parent); the others
+        // count if it turns out to be no stash (see `reject`).
+        let counted = if candidate.is_some() {
+            1
+        } else {
+            commit.parents.len()
+        };
+        for parent in &commit.parents[..counted] {
+            self.row_parents.insert(prefix(parent));
+        }
+        if self.queue.is_empty() && candidate.is_none() {
+            emit(commit);
+        } else {
+            self.queue.push_back(Held {
+                id: commit.id,
+                parents: commit.parents.to_vec(),
+                time: commit.time,
+                utc_offset_minutes: commit.utc_offset_minutes,
+                name: commit.name.into(),
+                email: commit.email.into(),
+                subject: commit.subject.into(),
+                candidate,
+            });
+            self.pump(facts, stop, emit);
+            // A stash whose helpers do not come soon is given up, with what waited for it.
+            while self.queue.len() > HOLD_LIMIT {
+                match self.queue.front().and_then(|held| held.candidate) {
+                    Some(idx) if self.candidates[idx].verdict == Verdict::Waiting => {
+                        self.reject(idx);
+                        self.pump(facts, stop, emit);
+                    }
+                    _ => break,
+                }
+            }
+        }
+        self.clean();
+    }
+
+    /// The log ended: what is held is decided and let out.
+    pub(super) fn finish(
+        &mut self,
+        facts: &Facts,
+        stop: &dyn Fn() -> bool,
+        emit: &mut dyn FnMut(&RawCommit<'_>),
+    ) {
+        for idx in 0..self.candidates.len() {
+            if self.candidates[idx].verdict == Verdict::Waiting {
+                self.reject(idx);
+            }
+        }
+        self.pump(facts, stop, emit);
+        self.unseen.clear();
+        self.clean();
+    }
+
+    fn add_candidate(&mut self, commit: &RawCommit<'_>) -> usize {
+        let idx = self.candidates.len();
+        self.candidates.push(Candidate {
+            parents: commit.parents.to_vec(),
+            verdict: Verdict::Waiting,
+            passed: [false; 2],
+        });
+        for helper in &commit.parents[1..] {
+            let owners = self.helpers.entry(*helper).or_default();
+            if !owners.contains(&idx) {
+                owners.push(idx);
+            }
+        }
+        idx
+    }
+
+    /// The record is a helper of a stash that waits for it: does it have the helper's shape?
+    fn check_helper(&mut self, commit: &RawCommit<'_>) {
+        let Some(owners) = self.helpers.get(&commit.id) else {
+            return;
+        };
+        for idx in owners.clone() {
+            let candidate = &mut self.candidates[idx];
+            if candidate.verdict != Verdict::Waiting {
+                continue;
+            }
+            let mut failed = false;
+            for slot in 0..candidate.parents.len() - 1 {
+                if candidate.parents[slot + 1] != commit.id {
+                    continue;
+                }
+                // The index commit's only parent is the base; the untracked commit has none.
+                let shaped = if slot == 0 {
+                    commit.parents == [candidate.parents[0]]
+                } else {
+                    commit.parents.is_empty()
+                };
+                if shaped {
+                    candidate.passed[slot] = true;
+                } else {
+                    failed = true;
+                }
+            }
+            if failed {
+                self.reject(idx);
+            } else if candidate.passed[0] && (candidate.parents.len() == 2 || candidate.passed[1]) {
+                candidate.verdict = Verdict::Shaped;
+            }
+        }
+    }
+
+    /// The entry is no stash: its helpers are its parents, which are real commits now.
+    fn reject(&mut self, idx: usize) {
+        let candidate = &mut self.candidates[idx];
+        candidate.verdict = Verdict::Rejected;
+        for parent in &candidate.parents[1..] {
+            self.row_parents.insert(prefix(parent));
+        }
+    }
+
+    /// Lets out the held records from the front, up to a stash that is still waiting for its
+    /// helpers. A stash that has the shape is accepted when the listing has it.
+    fn pump(
+        &mut self,
+        facts: &Facts,
+        stop: &dyn Fn() -> bool,
+        emit: &mut dyn FnMut(&RawCommit<'_>),
+    ) {
+        while let Some(front) = self.queue.front() {
+            if let Some(idx) = front.candidate {
+                match self.candidates[idx].verdict {
+                    Verdict::Waiting => break,
+                    Verdict::Shaped => {
+                        if facts.confirms(&front.id, stop) {
+                            self.candidates[idx].verdict = Verdict::Accepted;
+                            self.accepted.insert(front.id);
+                        } else {
+                            self.reject(idx);
+                        }
+                    }
+                    Verdict::Accepted | Verdict::Rejected => {}
+                }
+            }
+            let Some(held) = self.queue.pop_front() else {
+                break;
+            };
+            self.let_out(&held, facts, stop, emit);
+        }
+    }
+
+    /// One held record becomes a row, or none.
+    fn let_out(
+        &self,
+        held: &Held,
+        facts: &Facts,
+        stop: &dyn Fn() -> bool,
+        emit: &mut dyn FnMut(&RawCommit<'_>),
+    ) {
+        let mut parents = held.parents.as_slice();
+        match held.candidate {
+            // A stash is a row of the commit it was made on.
+            Some(idx) if self.candidates[idx].verdict == Verdict::Accepted => {
+                parents = &held.parents[..1];
+            }
+            // A helper of a stash is no row unless a ref or a row has it.
+            _ if self.is_dropped_helper(&held.id, facts, stop) => return,
+            _ => {}
+        }
+        emit(&RawCommit {
+            id: held.id,
+            parents,
+            time: held.time,
+            utc_offset_minutes: held.utc_offset_minutes,
+            name: &held.name,
+            email: &held.email,
+            subject: &held.subject,
+        });
+    }
+
+    /// Whether `id` is a helper of a stash that nothing in the history needs: no row has it as a
+    /// parent and no ref points at it.
+    fn is_dropped_helper(&self, id: &ObjectId, facts: &Facts, stop: &dyn Fn() -> bool) -> bool {
+        self.helpers.get(id).is_some_and(|owners| {
+            owners
+                .iter()
+                .any(|&idx| self.candidates[idx].verdict == Verdict::Accepted)
+        }) && !self.row_parents.contains(&prefix(id))
+            && !facts.names(id, stop)
+    }
+
+    /// Everything is decided: the working state is let go, and later records pass straight.
+    fn clean(&mut self) {
+        if self.unseen.is_empty() && self.queue.is_empty() {
+            self.unseen = HashSet::new();
+            self.row_parents = Prefixes::default();
+            self.helpers = HashMap::new();
+            self.candidates = Vec::new();
+            self.queue = VecDeque::new();
+        }
     }
 }
 

@@ -10,16 +10,18 @@
 //! 1. `git --version` is checked and the repository is opened (one `git rev-parse`); then
 //!    `Opened` is sent. Nothing else runs on the folder before both have passed: an unchecked
 //!    `git` never runs there, and a folder Git refuses is never read.
-//! 2. When the repository's reflog of `refs/stash` exists (one `stat`, no `git` run), the stashes
-//!    are read with one typed run and announced as `StashesKnown`; their commits become more
-//!    starts of the log (see "Stashes" below). A repository without stashes skips this.
+//! 2. The stash commits are read from the reflog file of `refs/stash` (one `stat`, and no `git`
+//!    run, for a repository without stashes); they become more starts of the log (see "Stashes"
+//!    below). Only where that file cannot say (the newer ref storage, a file that is no plain
+//!    file, too large or not in the usual shape) does one typed run list the stashes first.
 //! 3. `git log` is started as a typed run of the Git engine, so it reads the repository that
 //!    was opened and no other, whatever that repository's config says, and so it can never start
 //!    an external diff or textconv program (the history prints no patches, but its run starts
 //!    with `--no-ext-diff --no-textconv --submodule=short` like every patch-printing run).
 //! 4. On a second thread, in parallel with the log, `git for-each-ref` lists the refs (and, only
 //!    when HEAD is on no branch, `git rev-parse --verify --quiet HEAD` finds the detached head),
-//!    also typed runs. The result is sent as `RefsKnown` when it is ready.
+//!    also typed runs. The result is sent as `RefsKnown` when it is ready. With stashes, a third
+//!    thread runs the stash listing (messages, dates, numbers) beside the log.
 //! 5. The history is read from the `git log` stream and sent in batches: the first as soon as it
 //!    is parsed, the rest every few thousand commits.
 //! 6. `Finished { total }` goes out after the refs have been sent.
@@ -40,23 +42,32 @@
 //!
 //! # Stashes
 //!
-//! The listing keeps only entries with the shape of a stash: the index commit's only parent is
-//! the stash's base, and the untracked commit, if any, has no parent (one more typed run reads
-//! the helpers' parents). Anything else in the reflog, a merge for example, is no stash: it gets
-//! no stash row and nothing is dropped for it. If the listing or this check fails, the load has
-//! no stashes.
-//!
 //! The log is started from the stash commits too: their ids are written to its stdin, one per
 //! line (`--stdin`), never put on the command line, so any number of stashes works. A stash made
-//! on a commit no branch reaches still has its row and its base. A stash commit is one row with
-//! the commit it was made on as its only parent. The helper commits Git makes for it are walked
-//! by Git and dropped here by id, unless they are real commits: a helper that a branch, a tag or
-//! `HEAD` points at, or that is the parent of a row, is an ordinary row. (The refs come from the
-//! refs thread; a record that may be a helper waits for them if they are not there yet, so with
-//! stashes the first rows may wait for the ref listing.) The rows sort by Git's own date order.
-//! If the log run cannot be started with the stash commits, or fails before any row was read,
-//! it is run again without them: the load still ends, and the stashes, announced or not, have no
-//! rows.
+//! on a commit no branch reaches still has its row and its base.
+//!
+//! Which of them is a stash is decided from the log's own records, as they come (see
+//! `stashes.rs`). A start with two or three parents is a stash when the record of its second
+//! parent (the index commit) has only the first parent as its parent, and the record of its
+//! third (the untracked files), if there is one, has no parent; and when the stash listing has
+//! it. A stash is one row with the commit it was made on as its only parent. The records of its
+//! helper commits are not rows, unless a ref points at one (`HEAD` included) or a row has one as
+//! a parent: nothing a user can see in the history is hidden, and no row's parent is missing.
+//! Anything else in the reflog, a merge for example, is no stash: it is a row with its own
+//! parents.
+//!
+//! The records from a stash commit on are held back until its helpers' records have come (right
+//! after it, as the log is in date order and a parent comes after its child), at most 1,024 of
+//! them: a stash whose helpers are not there by then is no stash. A helper is dropped only once
+//! the refs are known, so the first rows of a repository with stashes can wait for the ref
+//! listing and the stash listing, in all at most `LoadOptions::stash_wait`; past it nothing is
+//! dropped and no entry is a stash. A repository without stashes pays nothing for any of this.
+//!
+//! `StashesKnown` is sent after the batch that holds the rows of the stashes it lists, and sent
+//! again, longer, after a later batch if more stashes proved to be stashes. It lists only the
+//! stashes that have a row. If the log cannot be run with the stash commits, or fails before any
+//! row was read, it is run again without them: the load still ends, and no stash is announced.
+//! A listing that fails costs the stashes, never the history.
 //!
 //! # Stopping
 //!
@@ -103,6 +114,11 @@ pub struct LoadOptions {
     pub first_batch: usize,
     /// The most commits in each later batch.
     pub batch: usize,
+    /// In a repository with stashes: how long in all the log reader waits for what other threads
+    /// find out (where the refs point, which entries the stash listing has) before it goes on
+    /// without it. Past this a commit is kept as it is, so nothing is ever hidden on a guess; a
+    /// stash that was not confirmed then has no stash row.
+    pub stash_wait: Duration,
 }
 
 impl Default for LoadOptions {
@@ -111,6 +127,7 @@ impl Default for LoadOptions {
             git: None,
             first_batch: 64,
             batch: 4096,
+            stash_wait: STASH_WAIT,
         }
     }
 }
@@ -231,7 +248,7 @@ fn load(job: &Job) -> Result<Option<RowIndex>, Error> {
             Err(RunEnd::Failed(_)) => (Vec::new(), Some(Err(()))),
         },
     };
-    let facts = Facts::new(FACTS_WAIT);
+    let facts = Facts::new(job.options.stash_wait);
     let list_beside = !starts.is_empty() && early.is_none();
     match early {
         Some(Ok(listed)) => facts.publish_listing(listed),
@@ -299,9 +316,8 @@ fn load(job: &Job) -> Result<Option<RowIndex>, Error> {
     })
 }
 
-/// How long the log reader waits for what the other threads find out (the refs, the stash
-/// listing) before it goes on without it, in all: past this nothing is hidden on a guess.
-const FACTS_WAIT: Duration = Duration::from_millis(1000);
+/// The default [`LoadOptions::stash_wait`].
+const STASH_WAIT: Duration = Duration::from_millis(1000);
 
 /// The stashes of one load as the log reader holds them: the checks of the stream, what the
 /// other threads found out, and how much of it has been announced.
@@ -324,7 +340,7 @@ impl<'a> Stashes<'a> {
     /// stashes are given up (no stash commit is a start any more).
     fn restart(&mut self, keep_starts: bool) {
         self.filter = if keep_starts {
-            StashFilter::new(&self.filter.starts().to_vec())
+            StashFilter::new(self.filter.starts())
         } else {
             StashFilter::default()
         };
