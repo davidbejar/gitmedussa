@@ -37,9 +37,9 @@ struct Spy {
 }
 
 impl WorkTreePort for Spy {
-    fn read_status(&self) -> Result<Option<WorkTreeStatus>> {
+    fn read_status(&self, origin: gitmedussa_core::RunOrigin) -> Result<Option<WorkTreeStatus>> {
         self.statuses.fetch_add(1, Ordering::SeqCst);
-        self.real.read_status()
+        self.real.read_status(origin)
     }
 
     fn untracked_files(&self, folder: &[u8], limit: usize) -> Result<Option<UntrackedFolder>> {
@@ -115,7 +115,7 @@ fn open<'a>(
         open_main_window_with_work_tree(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),
-            Rc::new(|_| Session::injected().1),
+            Rc::new(|_, _| Session::injected().1),
             None,
             start,
             |_, _| {},

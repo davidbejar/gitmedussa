@@ -30,6 +30,8 @@ struct Counting {
     status_fails: AtomicBool,
     status_stops: AtomicBool,
     listing_fails: AtomicBool,
+    /// The origin of each status read.
+    origins: std::sync::Mutex<Vec<gitmedussa_core::RunOrigin>>,
 }
 
 impl Counting {
@@ -41,13 +43,15 @@ impl Counting {
             status_fails: AtomicBool::new(false),
             status_stops: AtomicBool::new(false),
             listing_fails: AtomicBool::new(false),
+            origins: Default::default(),
         })
     }
 }
 
 impl WorkTreePort for Counting {
-    fn read_status(&self) -> Result<Option<WorkTreeStatus>> {
+    fn read_status(&self, origin: gitmedussa_core::RunOrigin) -> Result<Option<WorkTreeStatus>> {
         self.statuses.fetch_add(1, Ordering::SeqCst);
+        self.origins.lock().unwrap().push(origin);
         if self.status_fails.load(Ordering::SeqCst) {
             return Err(Error::GitNotFound);
         }
@@ -57,7 +61,7 @@ impl WorkTreePort for Counting {
                 gitmedussa_core::RunOrigin::Refresh,
             ));
         }
-        self.real.read_status()
+        self.real.read_status(origin)
     }
 
     fn untracked_files(&self, folder: &[u8], limit: usize) -> Result<Option<UntrackedFolder>> {
@@ -544,6 +548,32 @@ fn refreshes_asked_for_together_make_one_read_and_one_after_it(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn a_read_runs_with_the_origin_asked_for_and_a_read_asked_meanwhile_is_the_users_if_any_was(
+    cx: &mut TestAppContext,
+) {
+    use gitmedussa_core::RunOrigin::{Refresh, User};
+    let repo = messy("origins");
+    let port = Counting::new(&repo.root);
+    let (panel, cx) = cx.add_window_view(|_, cx| UncommittedPanel::new(cx));
+    panel.update(cx, |p, cx| {
+        p.set_port(Some(port.clone()), cx);
+        p.refresh_as(Refresh, cx);
+        p.refresh_as(Refresh, cx);
+    });
+    cx.run_until_parked();
+    panel.update(cx, |p, cx| {
+        p.refresh_as(Refresh, cx);
+        p.refresh_as(User, cx);
+        p.refresh_as(Refresh, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        *port.origins.lock().unwrap(),
+        [Refresh, Refresh, Refresh, User]
+    );
+}
+
+#[gpui::test]
 fn a_new_port_drops_what_the_old_one_was_still_reading(cx: &mut TestAppContext) {
     let first = messy("old");
     let second = base("new");
@@ -827,7 +857,7 @@ fn a_stopped_status_read_says_so_keeps_the_state_and_is_forgotten_by_the_next_re
 fn the_real_port_reads_the_refs() {
     let repo = base("port-refs");
     git(&repo.root, &["branch", "topic"]);
-    let read = RealWorkTree::new(&repo.root).read_refs();
+    let read = RealWorkTree::new(&repo.root).read_refs(gitmedussa_core::RunOrigin::User);
     assert!(read.is_ok(), "{read:?}");
     let mut names: Vec<String> = read.unwrap().into_iter().map(|r| r.name).collect();
     names.sort();

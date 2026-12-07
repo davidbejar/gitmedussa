@@ -20,7 +20,7 @@ pub use port::{real_work_tree, RealWorkTree, StartWorkTree, WorkTreePort};
 
 use crate::graph::UncommittedSummary;
 use crate::shell::commit_details::FileLayout;
-use gitmedussa_core::{ChangeStatus, WorkTreeFileRequest, WorkTreeStatus};
+use gitmedussa_core::{ChangeStatus, RunOrigin, WorkTreeFileRequest, WorkTreeStatus};
 use gpui::{Context, EventEmitter, Task, UniformListScrollHandle};
 use std::sync::Arc;
 
@@ -134,11 +134,15 @@ impl UncommittedPanel {
         cx.notify();
     }
 
-    /// Reads the status in the background and applies it when it arrives. At most one read runs:
-    /// one asked for meanwhile runs when it is done. Does nothing without a port.
-    ///
-    /// This is the entry point a refresh calls.
+    /// Reads the status for the user in the background and applies it when it arrives. At most
+    /// one read runs: one asked for meanwhile runs when it is done. Does nothing without a port.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.refresh_as(RunOrigin::User, cx);
+    }
+
+    /// [`Self::refresh`] with Git's runs started by `origin`: the entry point of a refresh. A read
+    /// asked for meanwhile is the user's when any of the requests was.
+    pub fn refresh_as(&mut self, _origin: RunOrigin, cx: &mut Context<Self>) {
         let Some(port) = self.port.clone() else {
             return;
         };
@@ -150,7 +154,7 @@ impl UncommittedPanel {
             let read = cx
                 .background_executor()
                 .spawn(async move {
-                    port.read_status()
+                    port.read_status(RunOrigin::User)
                         .map(|status| status.map(|status| Snapshot::from_status(&status)))
                 })
                 .await;

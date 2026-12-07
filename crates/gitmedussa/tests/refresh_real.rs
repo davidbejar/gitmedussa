@@ -65,9 +65,9 @@ struct Counting {
 }
 
 impl WorkTreePort for Counting {
-    fn read_status(&self) -> Result<Option<WorkTreeStatus>> {
+    fn read_status(&self, origin: gitmedussa_core::RunOrigin) -> Result<Option<WorkTreeStatus>> {
         self.statuses.fetch_add(1, Ordering::SeqCst);
-        self.real.read_status()
+        self.real.read_status(origin)
     }
 
     fn untracked_files(&self, folder: &[u8], limit: usize) -> Result<Option<UntrackedFolder>> {
@@ -82,8 +82,8 @@ impl WorkTreePort for Counting {
         self.real.stash_files(stash)
     }
 
-    fn read_refs(&self) -> Result<Vec<GitRef>> {
-        self.real.read_refs()
+    fn read_refs(&self, origin: gitmedussa_core::RunOrigin) -> Result<Vec<GitRef>> {
+        self.real.read_refs(origin)
     }
 }
 
@@ -110,9 +110,15 @@ fn open<'a>(cx: &'a mut TestAppContext, base: PathBuf, repo: &Path) -> Rig<'a> {
     let start_work_tree: StartWorkTree = Rc::new(move |_| p.clone() as Arc<dyn WorkTreePort>);
     let loads = Arc::new(AtomicUsize::new(0));
     let l = Arc::clone(&loads);
-    let start_load: StartLoad = Rc::new(move |folder: &Path| {
+    let start_load: StartLoad = Rc::new(move |folder: &Path, origin| {
         l.fetch_add(1, Ordering::SeqCst);
-        Session::start(folder, LoadOptions::default())
+        Session::start(
+            folder,
+            LoadOptions {
+                origin,
+                ..LoadOptions::default()
+            },
+        )
     });
     let first = Session::start(repo, LoadOptions::default());
     let window = cx.update(|cx| {

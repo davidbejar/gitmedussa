@@ -69,6 +69,8 @@ struct Status {
     record_fails: AtomicBool,
     /// The status the next reads find (`None`: no work tree state).
     status: Mutex<Option<WorkTreeStatus>>,
+    /// Each status read (`"status"`) and refs read (`"refs"`), with its origin.
+    origins: Mutex<Vec<(&'static str, RunOrigin)>>,
 }
 
 impl Default for Status {
@@ -81,13 +83,15 @@ impl Default for Status {
             record: Mutex::new(Vec::new()),
             record_fails: AtomicBool::new(false),
             status: Mutex::new(None),
+            origins: Mutex::new(Vec::new()),
         }
     }
 }
 
 impl WorkTreePort for Status {
-    fn read_status(&self) -> Result<Option<WorkTreeStatus>> {
+    fn read_status(&self, origin: RunOrigin) -> Result<Option<WorkTreeStatus>> {
         self.reads.fetch_add(1, Ordering::SeqCst);
+        self.origins.lock().unwrap().push(("status", origin));
         if self.stops.load(Ordering::SeqCst) {
             return Err(Error::git_stopped("git status", RunOrigin::Refresh));
         }
@@ -109,8 +113,9 @@ impl WorkTreePort for Status {
         Ok(self.record.lock().unwrap().clone())
     }
 
-    fn read_refs(&self) -> Result<Vec<GitRef>> {
+    fn read_refs(&self, origin: RunOrigin) -> Result<Vec<GitRef>> {
         self.refs_reads.fetch_add(1, Ordering::SeqCst);
+        self.origins.lock().unwrap().push(("refs", origin));
         self.refs
             .lock()
             .unwrap()
@@ -127,6 +132,8 @@ struct Rig<'a> {
     status: Arc<Status>,
     /// The sender of the first load, then of each load a refresh started.
     loads: Rc<RefCell<Vec<Tx>>>,
+    /// The origin of each load a refresh started.
+    load_origins: Rc<RefCell<Vec<RunOrigin>>>,
 }
 
 fn chain(first: u32, total: u32, refs: Vec<GitRef>) -> Vec<LoadEvent<CommitBatch>> {
@@ -176,6 +183,8 @@ fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
     let first = tx.clone();
     let loads: Rc<RefCell<Vec<Tx>>> = Rc::new(RefCell::new(vec![tx]));
     let made = Rc::clone(&loads);
+    let load_origins = Rc::new(RefCell::new(Vec::new()));
+    let origins = Rc::clone(&load_origins);
     let watches = Arc::new(Watches {
         valid: AtomicBool::new(true),
         ..Watches::default()
@@ -195,9 +204,10 @@ fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
         open_main_window_with_refresh(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),
-            Rc::new(move |_: &Path| {
+            Rc::new(move |_: &Path, origin| {
                 let (tx, session) = Session::injected();
                 made.borrow_mut().push(tx);
+                origins.borrow_mut().push(origin);
                 session
             }),
             Some(start_work_tree),
@@ -223,6 +233,7 @@ fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
         watches,
         status,
         loads,
+        load_origins,
     }
 }
 
@@ -283,6 +294,20 @@ impl Rig<'_> {
         let window = self.cx.update(|window, _| window.window_handle());
         self.cx
             .simulate_window_visibility_change(window, visibility);
+        self.cx.run_until_parked();
+    }
+
+    /// The origins of the status and refs reads and of the history loads since the last call.
+    fn origins(&mut self) -> (Vec<(&'static str, RunOrigin)>, Vec<RunOrigin>) {
+        (
+            std::mem::take(&mut *self.status.origins.lock().unwrap()),
+            std::mem::take(&mut *self.load_origins.borrow_mut()),
+        )
+    }
+
+    fn refresh_now(&mut self) {
+        self.main
+            .update(self.cx, |m, cx| m.refresh_now(RefreshReason::Manual, cx));
         self.cx.run_until_parked();
     }
 
@@ -857,6 +882,59 @@ fn a_deep_difference_loads_the_history_again(cx: &mut TestAppContext) {
     assert_eq!(rig.history_loads(), 2, "the comparison, then a new load");
     rig.feed(chain(0, 300, main_at(0)));
     assert_eq!(rig.graph.read_with(rig.cx, |g, _| g.row_count()), 300);
+}
+
+use RunOrigin::{Refresh as Auto, User};
+
+#[gpui::test]
+fn the_reads_of_a_signalled_refresh_are_the_refreshs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.origins();
+    rig.signal(Changes::REFS);
+    assert_eq!(rig.origins(), (vec![("status", Auto)], vec![Auto]));
+}
+
+#[gpui::test]
+fn the_reads_of_a_window_return_are_the_refreshs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.origins();
+    rig.reactivate();
+    assert_eq!(
+        rig.origins(),
+        (vec![("refs", Auto), ("status", Auto)], vec![])
+    );
+    // Refs that moved: the history is loaded too.
+    *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    rig.reactivate();
+    let (reads, loads) = rig.origins();
+    assert!(reads.iter().all(|(_, origin)| *origin == Auto), "{reads:?}");
+    assert_eq!(loads, vec![Auto]);
+}
+
+#[gpui::test]
+fn the_reads_of_a_manual_refresh_are_the_users_also_after_a_running_one(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.origins();
+    rig.refresh_now();
+    assert_eq!(rig.origins(), (vec![("status", User)], vec![User]));
+    rig.feed(chain(0, 100, main_at(0)));
+    // Asked while a signalled refresh runs: it runs after it, still the user's.
+    rig.signal(Changes::REFS);
+    rig.origins();
+    rig.refresh_now();
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(rig.origins(), (vec![("status", User)], vec![User]));
+}
+
+#[gpui::test]
+fn the_new_load_after_a_late_difference_keeps_the_refreshs_origin(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.signal(Changes::REFS);
+    rig.origins();
+    // The first 64 rows are the same; the difference (row 99 has a parent now) is past them.
+    rig.feed(cut_chain(0, 300, 64, main_at(0)));
+    assert_eq!(rig.history_loads(), 2, "the comparison, then a new load");
+    assert_eq!(rig.origins().1, vec![Auto]);
 }
 
 #[gpui::test]

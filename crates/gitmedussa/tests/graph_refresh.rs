@@ -70,7 +70,7 @@ fn show(cx: &mut TestAppContext, first: u32, total: u32) -> Shown<'_> {
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(s),
-            Rc::new(|_| Session::injected().1),
+            Rc::new(|_, _| Session::injected().1),
             cx,
         )
     });

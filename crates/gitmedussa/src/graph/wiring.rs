@@ -26,7 +26,7 @@ use futures::StreamExt;
 use gitmedussa_core::refresh::WindowFacts;
 use gitmedussa_core::{
     DetailsEvent, DetailsRequest, DetailsWorker, FileEvent, FileRequest, Generation, Git,
-    LoadOptions, ObjectId,
+    LoadOptions, ObjectId, RunOrigin,
 };
 use gpui::{
     App, AppContext, Context, Entity, Focusable, Task, Window, WindowHandle, WindowOptions,
@@ -37,7 +37,7 @@ use std::sync::Arc;
 
 /// How a load is started for a folder. The application uses [`real_loader`]; tests inject one
 /// that returns a session fed by hand.
-pub type StartLoad = Rc<dyn Fn(&Path) -> Session>;
+pub type StartLoad = Rc<dyn Fn(&Path, RunOrigin) -> Session>;
 
 /// What the window asks of the details worker of a repository: the commit details and the file
 /// contents of the diff view. [`DetailsWorker`] is the one the application uses; tests put a hand
@@ -207,7 +207,15 @@ impl RepositoryScope {
 
 /// The loader that runs the installed `git`.
 pub fn real_loader() -> StartLoad {
-    Rc::new(|folder| Session::start(folder, LoadOptions::default()))
+    Rc::new(|folder, origin| {
+        Session::start(
+            folder,
+            LoadOptions {
+                origin,
+                ..LoadOptions::default()
+            },
+        )
+    })
 }
 
 /// The details worker that reads the repository with the installed `git`, with the file
@@ -407,7 +415,7 @@ fn attach(
         &cx.entity(),
         window,
         move |main, _, request: &OpenRequested, window, cx| {
-            let mut session = start_load(&request.0);
+            let mut session = start_load(&request.0, RunOrigin::User);
             let refresh = watched(&mut session, &start_watch, &start_load, window, cx);
             let mut scope = open_scope(
                 &request.0,

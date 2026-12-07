@@ -8,8 +8,8 @@
 
 use gitmedussa_core::{
     read_refs, read_stash_record, read_status, stash_files, untracked_files, work_tree_diff,
-    DiffOutcome, Git, GitRef, ObjectId, ObjectReader, Repository, Result, Stash, StashFiles,
-    UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
+    DiffOutcome, Git, GitRef, ObjectId, ObjectReader, Repository, Result, RunOrigin, Stash,
+    StashFiles, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -17,8 +17,8 @@ use std::sync::{Arc, Mutex};
 
 /// The reads of the work tree of one repository.
 pub trait WorkTreePort: Send + Sync {
-    /// [`read_status`].
-    fn read_status(&self) -> Result<Option<WorkTreeStatus>>;
+    /// [`read_status`], with Git's runs started by `origin`.
+    fn read_status(&self, origin: RunOrigin) -> Result<Option<WorkTreeStatus>>;
     /// [`untracked_files`]: the files of one untracked folder, at most `limit`.
     fn untracked_files(&self, folder: &[u8], limit: usize) -> Result<Option<UntrackedFolder>>;
     /// [`work_tree_diff`] of one file.
@@ -43,8 +43,9 @@ pub trait WorkTreePort: Send + Sync {
     }
 
     /// [`read_refs`]: the refs alone, for a refresh that compares the history only when they
-    /// moved. A port that does not read refs says so, and the refresh compares the history.
-    fn read_refs(&self) -> Result<Vec<GitRef>> {
+    /// moved, with Git's runs started by `origin`. A port that does not read refs says so, and
+    /// the refresh compares the history.
+    fn read_refs(&self, _origin: RunOrigin) -> Result<Vec<GitRef>> {
         Err(gitmedussa_core::Error::malformed_output(
             "git for-each-ref",
             "this port does not read refs",
@@ -88,8 +89,8 @@ impl RealWorkTree {
 }
 
 impl WorkTreePort for RealWorkTree {
-    fn read_status(&self) -> Result<Option<WorkTreeStatus>> {
-        read_status(&self.repository()?)
+    fn read_status(&self, origin: RunOrigin) -> Result<Option<WorkTreeStatus>> {
+        read_status(&self.repository()?.with_origin(origin))
     }
 
     fn untracked_files(&self, folder: &[u8], limit: usize) -> Result<Option<UntrackedFolder>> {
@@ -109,8 +110,8 @@ impl WorkTreePort for RealWorkTree {
         stash_files(&self.repository()?, stash)
     }
 
-    fn read_refs(&self) -> Result<Vec<GitRef>> {
-        read_refs(&self.repository()?)
+    fn read_refs(&self, origin: RunOrigin) -> Result<Vec<GitRef>> {
+        read_refs(&self.repository()?.with_origin(origin))
     }
 
     fn read_stash_record(&self) -> Result<Vec<(ObjectId, usize)>> {

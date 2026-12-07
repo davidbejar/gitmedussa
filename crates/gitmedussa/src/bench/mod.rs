@@ -653,7 +653,7 @@ pub(crate) mod test_support {
             open_main_window_with_loader(
                 StartState::from_command_line(Some(fake_repo())),
                 Some(session),
-                Rc::new(|_| Session::injected().1),
+                Rc::new(|_, _| Session::injected().1),
                 cx,
             )
         });

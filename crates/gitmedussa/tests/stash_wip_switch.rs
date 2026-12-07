@@ -22,8 +22,8 @@ struct Mixed {
 }
 
 impl WorkTreePort for Mixed {
-    fn read_status(&self) -> Result<Option<WorkTreeStatus>> {
-        self.real.read_status()
+    fn read_status(&self, origin: gitmedussa_core::RunOrigin) -> Result<Option<WorkTreeStatus>> {
+        self.real.read_status(origin)
     }
     fn untracked_files(&self, folder: &[u8], limit: usize) -> Result<Option<UntrackedFolder>> {
         self.real.untracked_files(folder, limit)

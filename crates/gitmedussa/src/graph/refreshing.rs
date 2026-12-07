@@ -26,7 +26,7 @@ use gitmedussa_core::refresh::{
     plan, History, Outcome, Reads, RefreshRule, RefreshSchedule, Start, WatchState, WindowFacts,
 };
 use gitmedussa_core::refresh::{same_refs, same_stashes};
-use gitmedussa_core::{Changes, Error, GitRef, ObjectId, RefKind, Result, WatchSignal};
+use gitmedussa_core::{Changes, Error, GitRef, ObjectId, RefKind, Result, RunOrigin, WatchSignal};
 use gpui::{Context, Entity, Task, Window};
 use std::path::Path;
 
@@ -303,7 +303,7 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
                 let read = cx
                     .background_executor()
                     .spawn(async move {
-                        let refs = port.read_refs()?;
+                        let refs = port.read_refs(RunOrigin::User)?;
                         let record = port.read_stash_record()?;
                         Ok((refs, record))
                     })
@@ -338,7 +338,7 @@ fn compare(
     run: &mut Run,
     cx: &mut Context<MainView>,
 ) {
-    let mut session = (refresh.start_load)(path);
+    let mut session = (refresh.start_load)(path, RunOrigin::User);
     if watch == WatchState::Off {
         // The load opens the repository again: the watcher starts there.
         session.on_opened(refresh.handoff.hook());
@@ -511,7 +511,7 @@ pub(crate) fn graph_refreshed(
             let Some(refresh) = refresh_of(main) else {
                 return;
             };
-            let session: Session = (refresh.start_load)(&path);
+            let session: Session = (refresh.start_load)(&path, RunOrigin::User);
             graph.update(cx, |graph, cx| graph.rebuild(session, cx));
             return;
         }

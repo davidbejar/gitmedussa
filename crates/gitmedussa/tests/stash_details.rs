@@ -25,7 +25,7 @@ struct Hand {
 }
 
 impl WorkTreePort for Hand {
-    fn read_status(&self) -> Result<Option<WorkTreeStatus>> {
+    fn read_status(&self, _origin: gitmedussa_core::RunOrigin) -> Result<Option<WorkTreeStatus>> {
         Ok(None)
     }
     fn untracked_files(&self, _: &[u8], _: usize) -> Result<Option<UntrackedFolder>> {

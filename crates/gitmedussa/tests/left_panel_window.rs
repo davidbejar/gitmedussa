@@ -70,7 +70,12 @@ fn open(
     cx.update(gitmedussa::bind_filter_keys);
     let (tx, session) = Session::injected();
     let window = cx.update(|cx| {
-        open_main_window_with_loader(start, Some(session), Rc::new(|_| Session::injected().1), cx)
+        open_main_window_with_loader(
+            start,
+            Some(session),
+            Rc::new(|_, _| Session::injected().1),
+            cx,
+        )
     });
     let main: Entity<MainView> = window.root(cx).expect("the window is open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();

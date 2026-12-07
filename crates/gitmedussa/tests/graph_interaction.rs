@@ -33,7 +33,7 @@ fn open(
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),
-            Rc::new(|_| Session::injected().1),
+            Rc::new(|_, _| Session::injected().1),
             cx,
         )
     });
@@ -61,7 +61,7 @@ fn open_again(
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("other")),
             Some(session),
-            Rc::new(|_| Session::injected().1),
+            Rc::new(|_, _| Session::injected().1),
             cx,
         )
     });
@@ -646,7 +646,7 @@ fn arming_in_the_same_update_that_opened_the_window_runs_the_hook_once_after_the
         let window = open_main_window_with_loader(
             StartState::Repository(PathBuf::from("x")),
             Some(session),
-            Rc::new(|_| Session::injected().1),
+            Rc::new(|_, _| Session::injected().1),
             cx,
         );
         let graph = window
