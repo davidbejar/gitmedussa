@@ -15,9 +15,11 @@
 //! volume (or a Dev Drive) can be made in about three seconds with `diskpart` on a virtual disk;
 //! WSL is installed without any distribution, so there is no WSL share. Git 2.56, four cores.
 //!
-//! Machine-wide things (drive letters, virtual disks) are made only when the `CI` environment
-//! variable is set, or `GITMEDUSSA_TEST_MACHINE_WIDE` is: the tests that need them skip with a
-//! message otherwise, so a developer's machine is not changed by a plain `cargo test`.
+//! Machine-wide things (drive letters, virtual disks) are made only when the environment
+//! variable `GITMEDUSSA_TEST_MACHINE_WIDE` is set to something: the Windows jobs of
+//! `.github/workflows/ci.yml` set it. The tests that need them skip with a message otherwise, so
+//! a developer's machine is not changed by a plain `cargo test`, whatever else is in their
+//! environment.
 //!
 //! Each test that can only fail on Windows names, in its comment, the one-line change to the
 //! watcher that makes it fail.
@@ -48,8 +50,7 @@ use watching::*;
 static MACHINE: Mutex<()> = Mutex::new(());
 
 fn machine_wide_allowed(what: &str) -> bool {
-    let allowed = std::env::var_os("CI").is_some()
-        || std::env::var_os("GITMEDUSSA_TEST_MACHINE_WIDE").is_some();
+    let allowed = std::env::var("GITMEDUSSA_TEST_MACHINE_WIDE").is_ok_and(|v| !v.is_empty());
     if !allowed {
         eprintln!(
             "skipped: {what} changes the machine; set GITMEDUSSA_TEST_MACHINE_WIDE to run it"
@@ -331,15 +332,16 @@ impl Drop for DriveLetter {
 /// macOS behaviour (a rescan, and the same path watched again once it exists) does not apply: a
 /// new folder at the path is not watched. `still_valid` says so.
 ///
-/// Shown to fail (CI, both runners): in `read_one` (`windows.rs`), `hub.lose(CannotWatch::Internal)`
-/// in place of `ReadFailed(code)`.
+/// Shown to fail (CI, both runners): in `read_one` (`windows.rs`),
+/// `hub.lose(CannotWatch::Internal)` in place of `ReadFailed(code)`.
 #[test]
 fn deleting_the_watched_folder_loses_the_watch() {
     let dir = TempDir::new("watch-win-delete");
     let root = repo(&dir);
     let w = watch(&root);
     std::fs::remove_dir_all(&root).expect("a watched folder can be deleted");
-    let signals = w.collect_raw(Duration::from_secs(5), TIMEOUT);
+    // Waits for the `Lost` itself, up to the time-out: a stalled runner may be slow to send it.
+    let signals = w.until_lost();
     assert!(
         matches!(
             signals.last(),
@@ -385,14 +387,18 @@ fn renaming_the_watched_folder_is_silent_but_not_valid() {
     assert!(signals.is_empty(), "{signals:?}");
     assert!(!w.watcher.still_valid());
     // The watch still hears the moved folder.
-    std::fs::write(moved.join("a.txt"), "edited\n").unwrap();
-    let signals = w.collect_raw(Duration::from_secs(3), TIMEOUT);
-    eprintln!("FACT rename: signals for a change in the moved folder = {signals:?}");
-    let any_class = signals.iter().fold(Changes::NONE, |all, s| match s {
-        WatchSignal::Changed(c) => all | *c,
-        WatchSignal::Lost(_) => all,
+    // Polls up to the time-out, writing again now and then.
+    let mut n = 0;
+    let mut last = Instant::now() - Duration::from_secs(1);
+    let seen = w.until_class(Changes::WORK_FILES, || {
+        if last.elapsed() >= Duration::from_millis(500) {
+            n += 1;
+            std::fs::write(moved.join("a.txt"), format!("edited {n}\n")).unwrap();
+            last = Instant::now();
+        }
     });
-    assert!(any_class.contains(Changes::WORK_FILES), "{signals:?}");
+    eprintln!("FACT rename: classes for a change in the moved folder = {seen:?}");
+    assert!(seen.contains(Changes::WORK_FILES), "{seen:?}");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -458,6 +464,7 @@ fn validity(base: &Path, label: &str) {
     }
 }
 
+/// What `still_valid` says on NTFS for a replaced `.git`, a moved root and a moved ancestor.
 ///
 /// Shown to fail (CI, both runners, NTFS and ReFS): in `identity` (`windows.rs`), the index
 /// returned as a constant, `(u64::from(info.dwVolumeSerialNumber), 0)`.
@@ -490,6 +497,7 @@ fn still_valid_on_refs() {
 // Item 4: 8.3 short names
 // ---------------------------------------------------------------------------------------------
 
+/// A repository opened through its 8.3 short path, and files changed through short names.
 ///
 /// Mutation that makes it fail (stated, not shown): in `canonical_local_dir` (`windows.rs`),
 /// return `path` itself and not its canonical form; the short names then do not match the long
@@ -560,7 +568,7 @@ fn short_names() {
     assert!(!seen.contains(Changes::RESCAN), "{seen:?}");
 }
 
-/// A ref written through the 8.3 name of the git dir (`GIT~1\\refs\\heads\\x`) is reported as a
+/// A ref written through the 8.3 name of the git dir (`GIT~1\refs\heads\x`) is reported as a
 /// working file only: the record names `GIT~1`, which the classifier does not know as `.git`.
 /// Measured on both runners. Git itself always uses `.git`, so this needs another program that
 /// writes refs by short name; it would leave the branch list stale until the next refresh.
@@ -592,6 +600,7 @@ fn verbatim(path: &Path) -> PathBuf {
     canonical
 }
 
+/// A repository whose roots are given with the verbatim prefix is watched like any other.
 ///
 /// Mutation (stated, not shown): in `record_path` (`records.rs`), drop the first character of
 /// every name; the classes are then wrong and the assertions on them fail.
@@ -615,6 +624,7 @@ fn a_repository_reached_through_a_verbatim_path() {
     assert!(w.watcher.still_valid());
 }
 
+/// A repository reached through a `subst` drive is watched, whichever path a change is made by.
 ///
 /// Mutation: as for the verbatim path (stated, not shown).
 #[test]

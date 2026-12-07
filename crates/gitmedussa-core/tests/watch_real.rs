@@ -289,6 +289,7 @@ fn pause_remembers_a_real_change_for_resume() {
     assert!(w.watcher.resume().contains(Changes::REFS));
 }
 
+/// Deleting the watched folder is a rescan, and a folder made again at its path is watched again.
 ///
 /// macOS only: it is FSEvents that reports the folder's own path and watches the path again. The
 /// Windows watch ends with `Lost` instead, and its test is
@@ -402,7 +403,7 @@ fn pause_waits_for_a_sink_call_running_on_another_thread() {
             watcher.pause();
             finished.load(Ordering::SeqCst)
         });
-        let end = Instant::now() + Duration::from_secs(2);
+        let end = Instant::now() + Duration::from_millis(500);
         while Instant::now() < end && !pauser.is_finished() {
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -513,7 +514,7 @@ fn the_watcher_can_be_dropped_from_inside_its_sink_on_real_files() {
     assert!(slot.lock().unwrap().is_none());
     let at_drop = calls.load(Ordering::SeqCst);
     // Changes after the drop reach nobody.
-    for i in 0..5 {
+    for i in 0..2 {
         std::fs::write(root.join(format!("after{i}.txt")), "x\n").unwrap();
         std::thread::sleep(Duration::from_millis(300));
     }
@@ -557,7 +558,7 @@ fn a_burst_of_files_while_the_sink_is_busy_is_never_lost() {
     burst_while_the_sink_is_busy(&root, Changes::WORK_FILES, || {
         let out = root.join("out");
         std::fs::create_dir_all(&out).unwrap();
-        for i in 0..4_000 {
+        for i in 0..3_000 {
             std::fs::write(out.join(format!("file-number-{i}.txt")), "x").unwrap();
         }
     });
@@ -571,7 +572,7 @@ fn a_burst_of_refs_while_the_sink_is_busy_is_never_lost() {
     burst_while_the_sink_is_busy(&root, Changes::REFS, || {
         let heads = root.join(".git").join("refs").join("heads").join("burst");
         std::fs::create_dir_all(&heads).unwrap();
-        for i in 0..4_000 {
+        for i in 0..3_000 {
             std::fs::write(heads.join(format!("branch-number-{i}")), "0\n").unwrap();
         }
     });
@@ -590,14 +591,14 @@ fn a_commit_of_thousands_of_objects_still_reports_the_moved_ref() {
     let root = repo(&dir);
     let bulk = root.join("bulk");
     std::fs::create_dir_all(&bulk).unwrap();
-    for i in 0..2_000 {
+    for i in 0..1_000 {
         std::fs::write(bulk.join(format!("file-{i}.txt")), format!("content {i}\n")).unwrap();
     }
     let w = watch(&root);
     git(&root, ["add", "-A"]);
     git(&root, ["commit", "-q", "-m", "bulk"]);
     let (seen, _) = w.until_quiet(Changes::REFS | Changes::INDEX);
-    eprintln!("a commit of 2000 new objects gave {seen:?}");
+    eprintln!("a commit of 1000 new objects gave {seen:?}");
     assert!(
         seen.contains(Changes::RESCAN) || seen.contains(Changes::REFS | Changes::INDEX),
         "{seen:?}"

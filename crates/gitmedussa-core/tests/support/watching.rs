@@ -97,6 +97,26 @@ impl Watched {
         seen
     }
 
+    /// Collects signals until a `Lost` arrives, waiting up to [`TIMEOUT`] for it. Panics if none
+    /// does. `Lost` is the last signal a watcher sends, so it ends the list.
+    pub fn until_lost(&self) -> Vec<WatchSignal> {
+        let end = Instant::now() + TIMEOUT;
+        let mut seen = Vec::new();
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            match self.rx.recv_timeout(left) {
+                Ok(s) => {
+                    let lost = matches!(s, WatchSignal::Lost(_));
+                    seen.push(s);
+                    if lost {
+                        return seen;
+                    }
+                }
+                Err(_) => panic!("no Lost came; saw {seen:?}"),
+            }
+        }
+    }
+
     /// Waits until no signal came for [`SETTLE`]; returns what came meanwhile.
     pub fn settle(&self) -> Changes {
         let end = Instant::now() + TIMEOUT;
@@ -140,8 +160,8 @@ impl Watched {
 
     /// Collects signals until the classes in `want` are present in them. A rescan is never
     /// accepted in their place: the wait goes on until the class bits themselves are there (a
-    /// signal can carry them along with a rescan, and then they were really read). `each` runs between signals (to
-    /// write again, or to stop a writer). Returns everything seen.
+    /// signal can carry them along with a rescan, and then they were really read). `each` runs
+    /// between signals (to write again, or to stop a writer). Returns everything seen.
     pub fn until_class(&self, want: Changes, mut each: impl FnMut()) -> Changes {
         let end = Instant::now() + TIMEOUT;
         let mut seen = Changes::NONE;
