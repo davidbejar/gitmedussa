@@ -77,6 +77,32 @@ pub struct PaintedRows {
     pub window: RowWindow,
 }
 
+/// What a refresh did to the view, for whoever runs the refreshes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RefreshEvent {
+    /// The history was the same: only the labels changed.
+    Labels,
+    /// The history differs after rows that were compared and dropped: the owner starts a new
+    /// load and gives it to [`GraphView::rebuild`]. The view is unchanged.
+    Restart,
+    /// The load said nothing may be built from it: the view is unchanged, and the next signal
+    /// compares again.
+    Retry,
+    /// The refresh's load failed. A comparison leaves the view unchanged; a rebuild keeps the
+    /// rows it loaded.
+    Failed(gitmedussa_core::Error),
+    /// The selected commit is at another row of the new graph. The selection was not changed,
+    /// so [`SelectionChanged`] is not emitted: whoever holds rows of the old graph (the details
+    /// panel) takes them again from the commit's id.
+    RowsMoved,
+    /// The selected commit is not in the new graph: `HEAD`'s commit is selected instead.
+    SelectedGone,
+    /// The load of a rebuild ended.
+    Rebuilt,
+}
+
+impl EventEmitter<RefreshEvent> for GraphView {}
+
 /// The selected row of the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Selection {
@@ -245,6 +271,29 @@ impl GraphView {
         } else {
             Poll::Ready(())
         }
+    }
+
+    /// Compares the load of `session` (a refresh's history load) with the rows shown, keeping
+    /// none of its rows, and changes the view as it says: the labels only, or a rebuild from
+    /// the same load. Emits [`RefreshEvent`]. False, and `session` dropped, when the rows shown
+    /// are still loading or another refresh runs.
+    pub fn check(&mut self, _session: Session, _cx: &mut Context<Self>) -> bool {
+        false
+    }
+
+    /// Shows the load of `session` as the new graph of the same repository. The visible rows
+    /// stay frozen as they were until the new load reaches the row the user's place is anchored
+    /// to; the selection, the scroll position and the uncommitted row are kept.
+    pub fn rebuild(&mut self, _session: Session, _cx: &mut Context<Self>) {}
+
+    /// True while the visible rows are the frozen copy of the graph before a rebuild.
+    pub fn is_frozen(&self) -> bool {
+        false
+    }
+
+    /// True while a comparison or a rebuild's load runs.
+    pub fn is_refreshing(&self) -> bool {
+        false
     }
 
     /// The number of commits loaded so far.
