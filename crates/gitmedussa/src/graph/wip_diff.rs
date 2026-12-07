@@ -305,6 +305,80 @@ mod tests {
         }
     }
 
+    fn text_doc(path: &str, old: &str, new: &str, ignore_whitespace: bool) -> DiffDocument {
+        let options = gitmedussa_core::DiffOptions {
+            ignore_whitespace,
+            ..Default::default()
+        };
+        let text = crate::diff::TextDiff::compute(
+            Some(old.as_bytes().to_vec()),
+            Some(new.as_bytes().to_vec()),
+            options,
+        )
+        .unwrap();
+        DiffDocument::text(
+            header_of(path.as_bytes(), ChangeStatus::Modified, &None),
+            text,
+        )
+    }
+
+    fn unavailable(line: &'static str) -> DiffDocument {
+        DiffDocument::new(
+            header_of(b"a.txt", ChangeStatus::Modified, &None),
+            DiffBody::Unavailable(line.into()),
+        )
+    }
+
+    #[test]
+    fn the_same_texts_with_the_same_options_and_header_are_the_same_document() {
+        let shown = text_doc("a.txt", "one\n", "two\n", false);
+        assert!(same_document(
+            &shown,
+            &text_doc("a.txt", "one\n", "two\n", false)
+        ));
+    }
+
+    #[test]
+    fn another_header_is_another_document() {
+        let shown = text_doc("a.txt", "one\n", "two\n", false);
+        assert!(!same_document(
+            &shown,
+            &text_doc("b.txt", "one\n", "two\n", false)
+        ));
+    }
+
+    #[test]
+    fn other_options_make_another_document() {
+        let shown = text_doc("a.txt", "one\n", "two\n", false);
+        assert!(!same_document(
+            &shown,
+            &text_doc("a.txt", "one\n", "two\n", true)
+        ));
+    }
+
+    #[test]
+    fn another_old_side_or_new_side_is_another_document() {
+        let shown = text_doc("a.txt", "one\n", "two\n", false);
+        assert!(!same_document(
+            &shown,
+            &text_doc("a.txt", "uno\n", "two\n", false)
+        ));
+        assert!(!same_document(
+            &shown,
+            &text_doc("a.txt", "one\n", "dos\n", false)
+        ));
+    }
+
+    #[test]
+    fn unavailable_lines_are_the_same_only_when_equal() {
+        let shown = unavailable("Uses a filter.");
+        assert!(same_document(&shown, &unavailable("Uses a filter.")));
+        assert!(!same_document(&shown, &unavailable("Not on disk.")));
+        let text = text_doc("a.txt", "one\n", "two\n", false);
+        assert!(!same_document(&shown, &text));
+        assert!(!same_document(&text, &shown));
+    }
+
     #[test]
     fn an_unchanged_staged_file_keeps_its_diff() {
         assert!(can_keep(&staged(), &staged()));
