@@ -193,6 +193,38 @@ fn a_list_of_many_files_is_cut_at_a_thousand_with_a_row_for_the_rest(cx: &mut Te
     assert!((3..60).contains(&drawn_rows), "{drawn_rows}");
 }
 
+/// The core read keeps a capped list and counts the rest (`omitted`); the panel's total and its
+/// "and N more" row come from those counts, not from what was kept. A real stash of 12 tracked
+/// files and 8 saved ones, read with a cap of 5 per list: 10 are kept, 20 are held.
+#[gpui::test]
+fn the_total_and_the_rest_of_a_capped_core_read_reach_the_panel(cx: &mut TestAppContext) {
+    use gitmedussa_core::{list_stashes, stash_files_capped, Git};
+    let repo = uncommitted_common::Repo::new("stash-capped");
+    for n in 0..12 {
+        repo.write(&format!("f{n:02}.txt"), "one\n");
+    }
+    repo.commit_all("files");
+    for n in 0..12 {
+        repo.write(&format!("f{n:02}.txt"), "two\n");
+    }
+    for n in 0..8 {
+        repo.write(&format!("u{n:02}.txt"), "loose\n");
+    }
+    repo.git(&["stash", "push", "-q", "-u"]);
+    let opened = Git::start(None).unwrap().open(&repo.root).unwrap();
+    let stash = list_stashes(&opened).unwrap().remove(0);
+    let files = stash_files_capped(&opened, &stash, 5).unwrap();
+    assert_eq!(files.tracked.omitted(), 7);
+
+    let (stage, cx) = open(cx, stash_events(), Some(files));
+    click(cx, "graph-row-1");
+    let (total, kept, more) = stage.panel(cx).read_with(cx, |p, _| {
+        (p.total_text(), p.entry_paths().len(), p.more_text())
+    });
+    assert_eq!((total.as_str(), kept), ("20 files", 10));
+    assert_eq!(more.as_deref(), Some("and 10 more"));
+}
+
 #[gpui::test]
 fn a_click_on_a_file_opens_its_diff_against_the_stash(cx: &mut TestAppContext) {
     let (stage, cx) = open(cx, stash_events(), Some(the_files()));

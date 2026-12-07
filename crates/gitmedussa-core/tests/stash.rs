@@ -279,3 +279,9 @@ fn a_list_past_the_cap_keeps_the_cap_and_counts_the_rest() {
     let outcome = stash_file_diff(&mut reader, &FileRequest::new(stash.id, &first));
     assert!(matches!(outcome, DiffOutcome::Text(_)), "{outcome:?}");
 }
+
+/// The cap is a number the details panel's list limit is built on: both are a thousand files.
+#[test]
+fn the_cap_of_the_files_a_stash_read_keeps_is_a_thousand() {
+    assert_eq!(gitmedussa_core::STASH_FILES_CAP, 1_000);
+}

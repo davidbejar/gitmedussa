@@ -295,6 +295,12 @@ mod tests {
         assert_eq!(listing.entries()[0].part, Part::Untracked);
     }
 
+    /// The list the panel keeps and the read the core keeps are cut at the same place.
+    #[test]
+    fn the_limit_of_the_list_is_the_cap_of_the_core_read() {
+        assert_eq!(LIST_LIMIT, gitmedussa_core::STASH_FILES_CAP);
+    }
+
     #[test]
     fn the_list_is_cut_at_the_limit_and_says_how_many_more() {
         let names: Vec<String> = (0..LIST_LIMIT - 2).map(|i| format!("d/f{i}.txt")).collect();
