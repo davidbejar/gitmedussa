@@ -36,6 +36,19 @@
 //! - `wrapper`: start a copy of itself as a grandchild (like Git for Windows' `cmd\git.exe`),
 //!   which prints `started` and beats `grandchild-heartbeat`; wait for it.
 //! - `marker`: create a `marker` file beside the program (to show it was run) and exit 0.
+//! - `proxy` + the path of the real `git`, then one directive per line: runs the real `git` with
+//!   the same arguments, standard input and output (so a test can watch or disturb one kind of
+//!   run of a real repository), after the directives: `record` (as the `record` mode),
+//!   `refuse-stdin` (a history run with `--stdin` fails at once with an error, as a `git` that
+//!   cannot start it would), `fail-after-history` (a history run, `--branches`, prints what the
+//!   real `git` prints and then exits with an error), `fail-starts-after-history` (the same for a history run that has `--stdin`
+//!   only: Git dying in the middle of a walk that began at the stash commits), `cut-starts-after <n>` (a history run that has
+//!   `--stdin` prints the first `n` records of what the real `git` prints, and fails: Git dying
+//!   in the middle of a walk that began at the stash commits), `delay-refs <ms>`
+//!   (the `for-each-ref` run waits that long first), `fail-refs` (the `for-each-ref`
+//!   run fails at once), `refs-unresolved` (the `for-each-ref` run prints what the real `git`
+//!   prints and one more line: a tag whose tag is no commit, as Git 2.31 prints for a tag of a
+//!   tag, which `git log --tags` still walks). It answers `--version` like the real `git`.
 //! - `record`: append every argument and then every environment variable (`NAME=value`, sorted)
 //!   to `record.txt` beside the program, each on its own line, after a `--run--` line; `--version`
 //!   included. Prints nothing else and exits 0.
@@ -175,7 +188,7 @@ fn main() {
     if mode == "record" {
         record(&args);
     }
-    let start_up_modes = ["version", "garbage", "fail", "xcrun"];
+    let start_up_modes = ["version", "garbage", "fail", "xcrun", "proxy"];
     if !start_up_modes.contains(&mode.as_str()) && args.iter().any(|a| a == "--version") {
         writeln!(out, "git version 2.99.0").unwrap();
         return;
@@ -300,6 +313,82 @@ fn main() {
             std::fs::write(beside("marker"), b"run").unwrap();
         }
         "record" => {}
+        "proxy" => {
+            let directives: Vec<&str> = mode_text.lines().skip(2).map(str::trim).collect();
+            if directives.contains(&"record") {
+                record(&args);
+            }
+            let has = |word: &str| args.iter().any(|a| a == word);
+            if directives.contains(&"refuse-stdin") && has("--stdin") && has("--branches") {
+                eprintln!("fatal: refused by the fake git");
+                exit(3);
+            }
+            let refs_delay = directives
+                .iter()
+                .find_map(|d| d.strip_prefix("delay-refs "))
+                .and_then(|ms| ms.trim().parse::<u64>().ok());
+            if let (Some(ms), true) = (refs_delay, has("for-each-ref")) {
+                std::thread::sleep(Duration::from_millis(ms));
+            }
+            if directives.contains(&"fail-refs") && has("for-each-ref") {
+                eprintln!("fatal: refused by the fake git");
+                exit(3);
+            }
+            if directives.contains(&"refs-unresolved") && has("for-each-ref") {
+                let output = Command::new(&param)
+                    .args(&args)
+                    .output()
+                    .expect("start the real git");
+                out.write_all(&output.stdout).unwrap();
+                let id = "1".repeat(40);
+                writeln!(out, "refs/tags/outer\0tag\0{id}\0tag\0{id}\0 ").unwrap();
+                out.flush().unwrap();
+                exit(output.status.code().unwrap_or(1));
+            }
+            let cut = directives
+                .iter()
+                .find_map(|d| d.strip_prefix("cut-starts-after "))
+                .and_then(|n| n.trim().parse::<usize>().ok());
+            if let (Some(records), true, true) = (cut, has("--stdin"), has("--branches")) {
+                let output = Command::new(&param)
+                    .args(&args)
+                    .stdin(std::process::Stdio::inherit())
+                    .output()
+                    .expect("start the real git");
+                // A record is six fields, each ended by a NUL.
+                let mut fields = 0;
+                let mut end = output.stdout.len();
+                for (at, byte) in output.stdout.iter().enumerate() {
+                    if *byte == 0 {
+                        fields += 1;
+                        if fields == 6 * records {
+                            end = at + 1;
+                            break;
+                        }
+                    }
+                }
+                out.write_all(&output.stdout[..end]).unwrap();
+                out.flush().unwrap();
+                eprintln!("fatal: Failed to traverse parents of commit (cut by the fake git)");
+                exit(128);
+            }
+            let status = Command::new(&param)
+                .args(&args)
+                .status()
+                .expect("start the real git");
+            if directives.contains(&"fail-starts-after-history")
+                && has("--branches")
+                && has("--stdin")
+            {
+                eprintln!("fatal: the fake git failed after its output (a walk from starts)");
+                exit(3);
+            }
+            if directives.contains(&"fail-after-history") && has("--branches") {
+                eprintln!("fatal: the fake git failed after its output");
+                exit(3);
+            }
+            exit(status.code().unwrap_or(1));
+        }
         other => {
             eprintln!("fake git: unknown mode {other:?}");
             exit(99);

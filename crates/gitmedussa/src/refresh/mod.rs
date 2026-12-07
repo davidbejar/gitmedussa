@@ -42,8 +42,7 @@ pub type StartWatch =
 /// The watcher of the installed operating system.
 pub fn real_watch() -> StartWatch {
     Arc::new(|roots, sink| {
-        Watcher::start(roots, sink)
-            .map(|watcher| Box::new(watcher) as Box<dyn WatchPort>)
+        Watcher::start(roots, sink).map(|watcher| Box::new(watcher) as Box<dyn WatchPort>)
     })
 }
 

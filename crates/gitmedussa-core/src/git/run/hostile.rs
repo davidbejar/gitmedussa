@@ -297,8 +297,18 @@ fn check<T>(armed: &Armed, label: &str, what: impl FnOnce() -> crate::Result<T>)
     result.unwrap()
 }
 
+/// A run that waits for input that never comes (a stdin left open, ids never written) is a
+/// failure with a message, not a test that never ends.
 #[test]
 fn no_typed_run_starts_a_program_or_writes_whatever_the_data() {
+    crate::test_support::within(
+        60,
+        "the runs of every kind on hostile data (a run is waiting for its input)",
+        every_typed_run_on_hostile_data,
+    );
+}
+
+fn every_typed_run_on_hostile_data() {
     let armed = armed();
     assert_armed(&armed);
     let repo = repository(&armed);
@@ -315,7 +325,12 @@ fn no_typed_run_starts_a_program_or_writes_whatever_the_data() {
         .run()
     });
     for with_head in [true, false] {
-        let out = check(&armed, "history", || repo.run(Run::History { with_head }));
+        let out = check(&armed, "history", || {
+            repo.run(Run::History {
+                with_head,
+                starts: &[],
+            })
+        });
         assert!(!out.is_empty());
     }
     let refs = check(&armed, "refs", || repo.run(Run::Refs));
@@ -343,6 +358,26 @@ fn no_typed_run_starts_a_program_or_writes_whatever_the_data() {
     let head = git_text(&armed.root, &["rev-parse", "HEAD"]);
     let blob = git_text(&armed.root, &["rev-parse", "HEAD:a.txt"]);
     let signed = git_text(&armed.root, &["rev-parse", "signed"]);
+    // Start ids go in the command line after `HEAD`: the same hostile data, and the start is
+    // read as a commit, never as an option.
+    let start = ObjectId::from_hex(&head).unwrap();
+    let out = check(&armed, "history with a start", || {
+        repo.run(Run::History {
+            with_head: true,
+            starts: &[start],
+        })
+    });
+    assert!(!out.is_empty());
+    // One id whose object is not there costs only itself (`--ignore-missing` before `--stdin`),
+    // and the history is still all there.
+    let missing = ObjectId::from_hex(&"1".repeat(40)).unwrap();
+    let with_missing = check(&armed, "history with a missing start", || {
+        repo.run(Run::History {
+            with_head: true,
+            starts: &[missing, start, missing],
+        })
+    });
+    assert_eq!(with_missing, out);
     for mode in [Mode::Batch, Mode::Check] {
         let out = check(&armed, "objects", || {
             let mut stream = repo.stream(Run::Objects(mode))?;

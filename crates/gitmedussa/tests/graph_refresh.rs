@@ -36,6 +36,7 @@ fn load(first: u32, total: u32, cut: u32, refs: Vec<GitRef>) -> Vec<LoadEvent<Co
     events.push(LoadEvent::RefsKnown(refs));
     events.push(LoadEvent::Finished {
         total: total - first,
+        stashes_unresolved: false,
     });
     events
 }
@@ -349,8 +350,11 @@ fn send_rest(tx: &Tx) {
     tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut b, 64, 236, 300)))
         .unwrap();
     tx.unbounded_send(LoadEvent::RefsKnown(main_at(0))).unwrap();
-    tx.unbounded_send(LoadEvent::Finished { total: 300 })
-        .unwrap();
+    tx.unbounded_send(LoadEvent::Finished {
+        total: 300,
+        stashes_unresolved: false,
+    })
+    .unwrap();
 }
 
 #[gpui::test]

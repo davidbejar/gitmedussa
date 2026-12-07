@@ -230,6 +230,7 @@ fn rebuild_as(rig: &Rig, cx: &mut VisualTestContext, first: u32, total: u32) {
     .unwrap();
     tx.unbounded_send(LoadEvent::Finished {
         total: total - first,
+        stashes_unresolved: false,
     })
     .unwrap();
     rig.graph.update(cx, |g, cx| g.rebuild(session, cx));

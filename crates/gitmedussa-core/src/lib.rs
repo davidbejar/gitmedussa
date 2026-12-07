@@ -33,8 +33,8 @@ pub mod watch;
 pub mod work_tree;
 
 pub use changes::{
-    changed_files, changed_files_from_output, ChangeStatus, ChangeSummary, ChangedFile,
-    ChangedFiles, ChangedFilesRun, ChangesCancel, LineCounts,
+    changed_files, changed_files_capped, changed_files_from_output, ChangeStatus, ChangeSummary,
+    ChangedFile, ChangedFiles, ChangedFilesRun, ChangesCancel, LineCounts,
 };
 pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
 pub use commit_object::{
@@ -62,7 +62,10 @@ pub use layout::{check_layout, check_window, LaneLayout, LayoutViolation, LANE_C
 pub use load::{start_load, LoadHandle, LoadOptions};
 pub use oid::{Hex, ObjectId, ParseObjectIdError};
 pub use refs::{GitRef, RefKind};
-pub use stash::{list_stashes, stash_file_diff, stash_files, Stash, StashFiles};
+pub use stash::{
+    list_stashes, stash_file_diff, stash_files, stash_files_capped, Stash, StashFiles,
+    STASH_FILES_CAP,
+};
 pub use store::{CommitBatch, CommitBatchBuilder, CommitTable, LoadComparison};
 pub use version::{GitVersion, ParseVersionError};
 pub use watch::{CannotWatch, Changes, WatchRoots, WatchSignal, Watcher};

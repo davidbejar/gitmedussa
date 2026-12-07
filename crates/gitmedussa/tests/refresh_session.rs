@@ -22,6 +22,7 @@ fn shown(first: u32, total: u32) -> Session {
         .unwrap();
     tx.unbounded_send(LoadEvent::Finished {
         total: total - first,
+        stashes_unresolved: false,
     })
     .unwrap();
     s.drain_now();
@@ -49,6 +50,7 @@ fn send_load(
     tx.unbounded_send(LoadEvent::RefsKnown(refs)).unwrap();
     tx.unbounded_send(LoadEvent::Finished {
         total: total - first,
+        stashes_unresolved: false,
     })
     .unwrap();
 }

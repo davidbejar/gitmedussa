@@ -6,7 +6,7 @@ use futures::StreamExt;
 use gitmedussa_core::refresh::{HistoryCheck, Step};
 use gitmedussa_core::{
     start_load, CommitBatch, CommitRows, CommitStore, CommitTable, Error, GitRef, GraphLayout,
-    LaneLayout, LoadEvent, LoadHandle, LoadOptions, RefKind, RepositoryInfo,
+    LaneLayout, LoadEvent, LoadHandle, LoadOptions, RefKind, RepositoryInfo, Stash,
 };
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -83,6 +83,16 @@ fn head_text(refs: &[GitRef]) -> Option<String> {
     })
 }
 
+/// The label of a stash row: `stash@{n}`, on the stash commit.
+fn stash_ref(stash: &Stash) -> GitRef {
+    GitRef {
+        kind: RefKind::Stash,
+        name: format!("stash@{{{}}}", stash.index),
+        target: stash.id,
+        is_checked_out: false,
+    }
+}
+
 /// Everything of one load. See the module documentation.
 pub struct Session {
     handle: Option<LoadHandle>,
@@ -99,6 +109,12 @@ pub struct Session {
     opened: Arc<Mutex<OpenedSlot>>,
     /// The watcher this load starts when it opens the repository, for the window to take.
     watch: Option<crate::refresh::WatchHandoff>,
+    /// The stashes announced, newest first. Each is a row of the store, marked by a label of kind
+    /// [`RefKind::Stash`] that is merged into every set of refs.
+    stashes: Vec<Stash>,
+    stashes_version: u32,
+    /// `RefsKnown` has arrived.
+    refs_known: bool,
 }
 
 impl Session {
@@ -141,6 +157,9 @@ impl Session {
                 check: None,
                 opened: Arc::new(Mutex::new(OpenedSlot::Waiting(None))),
                 watch: None,
+                stashes: Vec::new(),
+                stashes_version: 0,
+                refs_known: false,
             },
         )
     }
@@ -308,12 +327,31 @@ impl Session {
                     }
                 }
             }
-            LoadEvent::RefsKnown(refs) => {
+            LoadEvent::RefsKnown(mut refs) => {
                 self.head = head_text(&refs);
+                refs.extend(self.stashes.iter().map(stash_ref));
                 self.store.set_refs(refs);
                 self.refs_version += 1;
+                self.refs_known = true;
             }
-            LoadEvent::Finished { total } => self.status = LoadStatus::Finished { total },
+            LoadEvent::StashesKnown(stashes) => {
+                self.stashes = stashes;
+                self.stashes_version += 1;
+                let mut refs: Vec<GitRef> = self
+                    .store
+                    .refs()
+                    .iter()
+                    .filter(|r| r.kind != RefKind::Stash)
+                    .cloned()
+                    .collect();
+                refs.extend(self.stashes.iter().map(stash_ref));
+                self.store.set_refs(refs);
+                // Before the refs, nothing is drawn from them yet: their own event counts.
+                if self.refs_known {
+                    self.refs_version += 1;
+                }
+            }
+            LoadEvent::Finished { total, .. } => self.status = LoadStatus::Finished { total },
             LoadEvent::Failed(error) => self.status = LoadStatus::Failed(error),
         }
         true
@@ -347,6 +385,16 @@ impl Session {
     /// What the loader said about the repository, once it has.
     pub fn info(&self) -> Option<&RepositoryInfo> {
         self.info.as_ref()
+    }
+
+    /// The stashes the loader announced, newest first.
+    pub fn stashes(&self) -> &[gitmedussa_core::Stash] {
+        &self.stashes
+    }
+
+    /// How many times the stash list was set so far.
+    pub fn stashes_version(&self) -> u32 {
+        self.stashes_version
     }
 
     /// How many times refs were set so far: when it changes, labels drawn before are stale.

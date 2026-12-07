@@ -1,7 +1,7 @@
 //! The stashes of a repository: every entry of the `refs/stash` reflog, its helper commits, the
 //! files it holds and their diffs.
 
-use crate::changes::{changed_files, ChangedFiles};
+use crate::changes::{changed_files_capped, ChangedFiles};
 use crate::details::{diff_blobs, DiffOutcome, FileRequest};
 use crate::error::{Error, Result};
 use crate::git::{ObjectReader, Repository, Run};
@@ -18,7 +18,9 @@ pub struct Stash {
     /// The message as `git stash list` shows it, for example `WIP on main: 1a2b3c4 subject` or
     /// `On main: my message`. Bytes, not necessarily UTF-8.
     pub message: Box<[u8]>,
-    /// When it was made: the stash commit's committer time, seconds since 1970.
+    /// When it was made, seconds since 1970: the stash commit's author time when the load
+    /// announces it (what its row shows), its committer time from [`list_stashes`]. They are the
+    /// same second for a stash that `git stash` made.
     pub time: i64,
     /// The branch the message names; `None` for a stash made on a detached `HEAD` (`(no
     /// branch)`) or a message of another shape.
@@ -57,16 +59,20 @@ pub struct StashFiles {
 /// An entry whose commit does not have two or three parents is not a stash (anything can be
 /// written to that reflog): it is left out, and the others keep their number. So does an entry
 /// whose commit is missing, which Git skips: each number is read from `%gd`.
+///
+/// This is Git's own list, and no more: it does not check that an entry has the shape of a stash
+/// (the loader does, from the records of its own log, and takes its stashes from the reflog file
+/// without a run), so an ordinary merge written to the reflog is listed. Nothing in the product
+/// calls it; the tests use it as the list `git stash list` gives.
 pub fn list_stashes(repo: &Repository) -> Result<Vec<Stash>> {
-    let out = repo.run(Run::Stashes)?;
-    parse_list(&out)
+    parse_list(&repo.run(Run::Stashes)?)
 }
 
 /// The words for errors of the listing.
 const COMMAND: &str = "git log -g refs/stash";
 
 /// Parses the listing: five NUL-ended fields per entry.
-fn parse_list(out: &[u8]) -> Result<Vec<Stash>> {
+pub(crate) fn parse_list(out: &[u8]) -> Result<Vec<Stash>> {
     let bad = |detail: &str| Error::malformed_output(COMMAND, detail);
     let fields: Vec<&[u8]> = out.split(|&b| b == 0).collect();
     // The output ends with a NUL, so the last piece is empty.
@@ -124,16 +130,30 @@ fn parse_id(text: &[u8]) -> Result<ObjectId> {
     ObjectId::from_hex_bytes(text).map_err(|e| Error::object_id(COMMAND, e))
 }
 
+/// The most files of each list [`stash_files`] keeps: a stash can hold a whole ignored folder
+/// (500,000 files would be 50 MB of paths and records), and the details panel shows a thousand.
+pub const STASH_FILES_CAP: usize = 1_000;
+
 /// The files `stash` holds: the tracked ones against the commit it was made on (the stash
 /// commit holds the work tree, staged changes included), and the untracked ones it saved, all
-/// added. Two lists from the same safe `git diff-tree` runs as a commit's changed files
-/// ([`changed_files`]); a file that the stash both deleted from the index and saved as untracked
-/// is in both. Each file diffs with [`stash_file_diff`] (or the details worker) from
-/// [`FileRequest::new`]`(stash.id, &file)`.
+/// added. Each list is the list run of a commit's changed files ([`changed_files_capped`], one
+/// safe `git diff-tree` run, no line counts) and keeps at most [`STASH_FILES_CAP`] files: the
+/// rest are counted ([`ChangedFiles::omitted`]), not kept. A file that the stash both deleted
+/// from the index and saved as untracked is in both. Each file diffs with [`stash_file_diff`] (or
+/// the details worker) from [`FileRequest::new`]`(stash.id, &file)`.
+///
+/// [`changed_files_capped`]: crate::changed_files_capped
+/// [`ChangedFiles::omitted`]: crate::ChangedFiles::omitted
 pub fn stash_files(repo: &Repository, stash: &Stash) -> Result<StashFiles> {
-    let tracked = changed_files(repo, stash.id, Some(stash.base))?;
+    stash_files_capped(repo, stash, STASH_FILES_CAP)
+}
+
+/// [`stash_files`] with another cap. For tests of the cap only.
+#[doc(hidden)]
+pub fn stash_files_capped(repo: &Repository, stash: &Stash, cap: usize) -> Result<StashFiles> {
+    let tracked = changed_files_capped(repo, stash.id, Some(stash.base), cap)?;
     let untracked = match stash.untracked_commit {
-        Some(commit) => Some(changed_files(repo, commit, None)?),
+        Some(commit) => Some(changed_files_capped(repo, commit, None, cap)?),
         None => None,
     };
     Ok(StashFiles { tracked, untracked })
@@ -149,7 +169,7 @@ pub fn stash_file_diff(reader: &mut ObjectReader, request: &FileRequest) -> Diff
 /// The branch a stash message names: `WIP on <branch>: ...` (`git stash`) or
 /// `On <branch>: ...` (`git stash push -m`). A ref name cannot hold a `:`, so the first one ends
 /// it. `(no branch)` is a detached `HEAD`.
-fn branch_of(message: &[u8]) -> Option<&[u8]> {
+pub(crate) fn branch_of(message: &[u8]) -> Option<&[u8]> {
     let rest = message
         .strip_prefix(b"WIP on ")
         .or_else(|| message.strip_prefix(b"On "))?;

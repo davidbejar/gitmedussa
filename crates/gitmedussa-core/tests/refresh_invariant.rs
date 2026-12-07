@@ -31,7 +31,7 @@ impl Graph {
     /// Applies one event as the graph view's session does. True at the last event.
     fn apply(&mut self, event: LoadEvent<CommitBatch>) -> bool {
         match event {
-            LoadEvent::Opened(_) => false,
+            LoadEvent::Opened(_) | LoadEvent::StashesKnown(_) => false,
             LoadEvent::Commits(batch) => {
                 for row in self.store.append(batch) {
                     let c = self.store.commit(row).unwrap();

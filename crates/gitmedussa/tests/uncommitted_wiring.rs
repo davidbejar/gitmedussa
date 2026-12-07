@@ -200,7 +200,12 @@ fn a_repository_without_commits_still_reads_its_state(cx: &mut TestAppContext) {
     repo.write("a.txt", "a\n");
     let (rig, cx) = open(cx, &repo.root, 0, false);
     assert_eq!(rig.statuses(), 0);
-    rig.tx.unbounded_send(LoadEvent::Finished { total: 0 }).ok();
+    rig.tx
+        .unbounded_send(LoadEvent::Finished {
+            total: 0,
+            stashes_unresolved: false,
+        })
+        .ok();
     cx.run_until_parked();
     assert_eq!(rig.statuses(), 1);
     assert!(drawn(cx, "wip-row"), "the row is the only row");
@@ -633,7 +638,10 @@ fn the_first_read_is_made_once_for_a_repository_with_commits(cx: &mut TestAppCon
     let (rig, cx) = open(cx, &repo.root, 30, true);
     assert_eq!(rig.statuses(), 1);
     rig.tx
-        .unbounded_send(LoadEvent::Finished { total: 30 })
+        .unbounded_send(LoadEvent::Finished {
+            total: 30,
+            stashes_unresolved: false,
+        })
         .ok();
     cx.run_until_parked();
     assert_eq!(
@@ -809,7 +817,12 @@ fn a_repository_without_commits_reads_its_state_once_however_often_the_graph_cha
     let repo = Repo::new("started-empty");
     repo.write("a.txt", "a\n");
     let (rig, cx) = open(cx, &repo.root, 0, false);
-    rig.tx.unbounded_send(LoadEvent::Finished { total: 0 }).ok();
+    rig.tx
+        .unbounded_send(LoadEvent::Finished {
+            total: 0,
+            stashes_unresolved: false,
+        })
+        .ok();
     cx.run_until_parked();
     assert_eq!(rig.statuses(), 1);
     let graph = rig.main.read_with(cx, |m, _| m.graph().unwrap());

@@ -15,7 +15,7 @@ use crate::graph::geometry::{Item, ROW_H};
 use crate::graph::rowtext::RowText;
 use crate::graph::uncommitted::link_of_commit_row;
 use crate::theme;
-use gitmedussa_core::{CommitRows, GraphLayout, RefKind, RowIndex};
+use gitmedussa_core::{CommitRows, GraphLayout, RowIndex};
 use gpui::{div, prelude::*, px, uniform_list, AnyElement, Context, Hsla, MouseButton, Window};
 use std::ops::Range;
 use std::rc::Rc;
@@ -161,7 +161,7 @@ impl GraphView {
                                     .map(|r| (r.node_color, r.is_merge))
                             };
                             let (color, merge) = lane.unwrap_or((0, false));
-                            let stash = text.labels.iter().any(|l| l.kind == RefKind::Stash);
+                            let stash = text.is_stash;
                             let kind = if stash {
                                 Kind::Stash
                             } else if merge {

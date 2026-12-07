@@ -171,6 +171,10 @@ pub struct GraphView {
     wanted_from: RowIndex,
     /// True while the details panel's summary holds rows of the graph before a rebuild.
     summary_stale: bool,
+    /// See [`GraphView::stashes_epoch`], and the session's stash list version it was last made
+    /// for.
+    stashes_epoch: u32,
+    stashes_seen: u32,
 }
 
 impl EventEmitter<GraphEvent> for GraphView {}
@@ -211,6 +215,8 @@ impl GraphView {
             wanted: None,
             wanted_from: 0,
             summary_stale: false,
+            stashes_epoch: 0,
+            stashes_seen: 0,
         }
     }
 
@@ -225,6 +231,8 @@ impl GraphView {
         self.clear();
         session.drain_now();
         self.refs_seen = session.refs_version();
+        self.stashes_seen = session.stashes_version();
+        self.stashes_epoch += 1;
         let still_open = session.is_open();
         self.session = Some(session);
         if still_open {
@@ -280,6 +288,8 @@ impl GraphView {
         self.uncommitted = None;
         self.head = None;
         self.place = None;
+        self.stashes_seen = 0;
+        self.stashes_epoch += 1;
     }
 
     /// Applies what is queued and registers the task's waker for the next event. `Ready` when
@@ -294,8 +304,13 @@ impl GraphView {
         };
         let drained = session.drain(task_cx);
         let refs = session.refs_version();
+        let stashes = session.stashes_version();
         let open = session.is_open();
         if drained {
+            if stashes != self.stashes_seen {
+                self.stashes_seen = stashes;
+                self.stashes_epoch += 1;
+            }
             if refs != self.refs_seen {
                 self.refs_seen = refs;
                 self.texts.clear();
@@ -319,6 +334,31 @@ impl GraphView {
     /// The number of commits loaded so far.
     pub fn row_count(&self) -> u32 {
         self.session.as_ref().map_or(0, |s| s.store().row_count())
+    }
+
+    /// The stashes the loader announced, newest first; empty when there are none.
+    pub fn stashes(&self) -> &[gitmedussa_core::Stash] {
+        self.session.as_ref().map_or(&[], |s| s.stashes())
+    }
+
+    /// A number that changes whenever the stash list to show may have changed: a load starts or
+    /// stops, or the loader announced stashes. It never goes back to an earlier value.
+    pub fn stashes_epoch(&self) -> u32 {
+        self.stashes_epoch
+    }
+
+    /// The number of commits loaded so far, the stash rows left out.
+    pub fn commit_count(&self) -> u32 {
+        let Some(session) = self.session.as_ref() else {
+            return 0;
+        };
+        let store = session.store();
+        let stash_rows = session
+            .stashes()
+            .iter()
+            .filter(|stash| store.row_of_commit(&stash.id).is_some())
+            .count() as u32;
+        store.row_count().saturating_sub(stash_rows)
     }
 
     /// True once the loader has said it finished.
@@ -1316,6 +1356,9 @@ struct Node {
     merge: bool,
 }
 
+/// The side of the dashed square of a stash row.
+const STASH_MARK: f32 = 14.;
+
 /// What a commit row is made from.
 struct CommitRow<'a> {
     row: RowIndex,
@@ -1355,8 +1398,14 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
     let avatar = p
         .node
         .as_ref()
-        .filter(|n| !n.merge && lane_center(n.lane) - NODE / 2. < graph_w)
+        .filter(|n| !n.merge && !text.is_stash && lane_center(n.lane) - NODE / 2. < graph_w)
         .map(|n| node_square(n.lane, NODE, p.scale));
+    // A stash is a small dashed square in the lane colour (the mockup's `mark`, 14 px).
+    let stash_mark = p
+        .node
+        .as_ref()
+        .filter(|n| text.is_stash && lane_center(n.lane) - STASH_MARK / 2. < graph_w)
+        .map(|n| node_square(n.lane, STASH_MARK, p.scale));
     row_shell()
         .id(("graph-row", row as usize))
         .debug_selector(move || format!("graph-row-{row}"))
@@ -1422,6 +1471,21 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                         p.link_color,
                     ))
                 })
+                .when_some(stash_mark, |cell, square| {
+                    cell.child(
+                        div()
+                            .debug_selector(move || format!("graph-row-{row}-stash"))
+                            .absolute()
+                            .left(px(square.x))
+                            .top(px(square.y))
+                            .size(px(square.w))
+                            .rounded(px(4.))
+                            .border_2()
+                            .border_dashed()
+                            .border_color(lane_color)
+                            .bg(theme::centre()),
+                    )
+                })
                 .when_some(avatar, |cell, square| {
                     cell.child(
                         div()
@@ -1451,11 +1515,13 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                 .min_w_0()
                 .pl(px(12.))
                 .truncate()
-                .text_color(if p.node.as_ref().is_some_and(|n| n.merge) {
-                    theme::muted()
-                } else {
-                    theme::text()
-                })
+                .text_color(
+                    if p.node.as_ref().is_some_and(|n| n.merge) || text.is_stash {
+                        theme::muted()
+                    } else {
+                        theme::text()
+                    },
+                )
                 .child(text.subject.clone()),
         )
         .children(match p.plan.mode {

@@ -58,7 +58,9 @@ impl HistoryCheck {
         }
         let unusable = unusable_end(&event);
         let step = match event {
-            LoadEvent::Opened(_) => Step::Continue,
+            // Stash rows are rows of the batches, so the comparison covers them; the list itself
+            // follows the batch holding them, and a rebuild takes it from the same stream.
+            LoadEvent::Opened(_) | LoadEvent::StashesKnown(_) => Step::Continue,
             LoadEvent::RefsKnown(refs) => {
                 self.refs = Some(refs);
                 Step::Continue
@@ -78,7 +80,7 @@ impl HistoryCheck {
                 }
             }
             LoadEvent::Finished { .. } if unusable => Step::Retry,
-            LoadEvent::Finished { total } => {
+            LoadEvent::Finished { total, .. } => {
                 if self.comparison.is_same(shown, total) {
                     Step::Same(self.refs.take().unwrap_or_default())
                 } else {
@@ -173,7 +175,10 @@ mod tests {
     fn run(check: &mut HistoryCheck, shown: &CommitTable, top: u32, n: u32) -> Vec<String> {
         let mut events = vec![LoadEvent::RefsKnown(refs(top))];
         events.extend(batches(top, n, 7).into_iter().map(LoadEvent::Commits));
-        events.push(LoadEvent::Finished { total: n });
+        events.push(LoadEvent::Finished {
+            total: n,
+            stashes_unresolved: false,
+        });
         events
             .into_iter()
             .map(|e| check.feed(shown, e))
@@ -259,7 +264,13 @@ mod tests {
         assert!(matches!(step, Step::Failed(_)), "{step:?}");
         assert!(check.has_ended());
         assert!(matches!(
-            check.feed(&table, LoadEvent::Finished { total: 0 }),
+            check.feed(
+                &table,
+                LoadEvent::Finished {
+                    total: 0,
+                    stashes_unresolved: false
+                }
+            ),
             Step::Continue
         ));
     }
@@ -268,7 +279,13 @@ mod tests {
     fn an_empty_history_against_no_rows_is_the_same() {
         let table = CommitTable::new();
         let mut check = HistoryCheck::new();
-        let step = check.feed(&table, LoadEvent::Finished { total: 0 });
+        let step = check.feed(
+            &table,
+            LoadEvent::Finished {
+                total: 0,
+                stashes_unresolved: false,
+            },
+        );
         assert!(
             matches!(step, Step::Same(ref r) if r.is_empty()),
             "{step:?}"
@@ -284,7 +301,13 @@ mod tests {
             check.feed(&table, LoadEvent::Commits(batch));
         }
         check.feed(&table, LoadEvent::RefsKnown(refs(0)));
-        let step = check.feed(&table, LoadEvent::Finished { total: 5 });
+        let step = check.feed(
+            &table,
+            LoadEvent::Finished {
+                total: 5,
+                stashes_unresolved: false,
+            },
+        );
         assert!(
             matches!(step, Step::Same(ref r) if r[0].target == oid(0)),
             "{step:?}"

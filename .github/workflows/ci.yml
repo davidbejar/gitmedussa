@@ -42,10 +42,12 @@ jobs:
             os: windows-latest
             target: x86_64-pc-windows-msvc
             ext: ".exe"
+            machine_wide: "1"
           - artifact: gitmedussa-windows-arm64
             os: windows-11-arm
             target: aarch64-pc-windows-msvc
             ext: ".exe"
+            machine_wide: "1"
     defaults:
       run:
         shell: bash
@@ -68,6 +70,10 @@ jobs:
       # Debug profile on purpose: the window tests find elements through debug selectors, which
       # GPUI records only with debug assertions. They run on GPUI's headless test platform.
       - name: Test
+        # On the Windows runners, which are disposable, the watcher tests may make a virtual disk
+        # and drive letters (tests/watch_real_windows.rs).
+        env:
+          GITMEDUSSA_TEST_MACHINE_WIDE: ${{ matrix.machine_wide }}
         run: cargo test --workspace --locked --target ${{ matrix.target }}
       # The tests' fake git programs must end with their test binary (they watch their parent).
       - name: No test fixture process left

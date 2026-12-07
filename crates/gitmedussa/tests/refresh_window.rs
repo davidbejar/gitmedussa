@@ -99,6 +99,7 @@ fn chain(first: u32, total: u32, refs: Vec<GitRef>) -> Vec<LoadEvent<CommitBatch
         LoadEvent::RefsKnown(refs),
         LoadEvent::Finished {
             total: total - first,
+            stashes_unresolved: false,
         },
     ]
 }
@@ -116,6 +117,7 @@ fn cut_chain(first: u32, total: u32, cut: u32, refs: Vec<GitRef>) -> Vec<LoadEve
     events.push(LoadEvent::RefsKnown(refs));
     events.push(LoadEvent::Finished {
         total: total - first,
+        stashes_unresolved: false,
     });
     events
 }

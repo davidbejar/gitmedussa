@@ -32,6 +32,7 @@ use crate::commit::RowIndex;
 use crate::error::Error;
 use crate::git::CommitGraph;
 use crate::refs::GitRef;
+use crate::stash::Stash;
 
 /// Facts about the opened repository that the window wants before the first row: sent once, as
 /// [`LoadEvent::Opened`], before any commit batch.
@@ -72,12 +73,26 @@ pub enum LoadEvent<B> {
     /// The refs of the repository, all of them. A later `RefsKnown` replaces an earlier one. It
     /// may come before, between or after commit batches; the store resolves labels either way.
     RefsKnown(Vec<GitRef>),
+    /// The stashes of the repository that have a row, newest first. Sent only when there is at
+    /// least one, after the batch that holds their rows, and again (longer) after a later batch if
+    /// more of them proved to be stashes; each replaces the one before. Each stash commit is also
+    /// a row of the batches (with the commit it was made on as its only parent); the helper
+    /// commits Git makes for a stash are not, unless a ref or a row needs them.
+    StashesKnown(Vec<Stash>),
     /// The history is complete. Every batch has been sent before it (refs may have been sent
     /// before or between batches, never after this).
     Finished {
         /// The total number of commits (rows): the sum of the sizes of all batches, which the
         /// store's `row_count()` equals once this event is handled.
         total: RowIndex,
+        /// True when this load could not decide which commits are the helpers of a stash, so
+        /// it hid none and rewrote no row: it came from a state in which the refs were late
+        /// (or are not all commits Git could resolve), or the log had to be run again without
+        /// the stashes. The rows are then the plain history, helper commits included, and
+        /// they are not what an ordinary load of the same repository gives. Set once, at the
+        /// end; false in every ordinary load, a repository without stashes included. While it
+        /// is false, the rows are a function of the repository's state alone.
+        stashes_unresolved: bool,
     },
     /// Loading stopped. Rows received before stay valid.
     Failed(Error),
@@ -121,7 +136,11 @@ mod tests {
                 count: 2,
             }))
             .unwrap();
-            tx.send(LoadEvent::Finished { total: 2 }).unwrap();
+            tx.send(LoadEvent::Finished {
+                total: 2,
+                stashes_unresolved: false,
+            })
+            .unwrap();
         });
         let events: Vec<_> = rx.iter().collect();
         assert_eq!(
@@ -131,7 +150,10 @@ mod tests {
                     subjects: "a\nb".into(),
                     count: 2
                 }),
-                LoadEvent::Finished { total: 2 }
+                LoadEvent::Finished {
+                    total: 2,
+                    stashes_unresolved: false
+                }
             ]
         );
     }

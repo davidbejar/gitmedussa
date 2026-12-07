@@ -50,6 +50,10 @@ pub use shell::left_panel::{
     PanelView, RealBackend, TrackingSink,
 };
 pub use shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
+pub use shell::stash_details::{
+    model::{Entry as StashEntry, Listing as StashListing, Part as StashPart},
+    StashFileChosen, StashPanel, StashPressed,
+};
 pub use shell::uncommitted::{
     build_rows as build_uncommitted_rows, real_work_tree, FileChosen, FileFound, FolderState,
     List as UncommittedList, Mark as UncommittedMark, RealWorkTree, Row as UncommittedRow,
