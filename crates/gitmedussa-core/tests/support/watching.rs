@@ -159,7 +159,7 @@ impl Watched {
                 Err(RecvTimeoutError::Timeout) => {
                     assert!(
                         Instant::now() < end,
-                        "timed out waiting for {want:?} without a rescan; saw {seen:?}"
+                        "timed out waiting for {want:?} in a signal's own classes, a rescan not counting; saw {seen:?}"
                     );
                 }
                 Err(RecvTimeoutError::Disconnected) => panic!("the watcher is gone"),
