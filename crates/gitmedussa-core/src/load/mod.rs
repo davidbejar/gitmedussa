@@ -44,8 +44,11 @@
 //!
 //! The log is started from the stash commits too: their ids are written to its stdin, one per
 //! line (`--stdin`, after `--ignore-missing` so that one id whose object is gone costs only
-//! itself), never put on the command line, so any number of stashes works. A stash made on a
-//! commit no branch reaches still has its row and its base.
+//! itself), never put on the command line, so any number of stashes works. The option comes
+//! after `--branches --remotes --tags`, which Git has read by then: a ref that names a missing
+//! object fails the load with or without stashes, as it did before; an unborn `HEAD` is skipped
+//! by it instead of refused. A stash made on a commit no branch reaches still has its row and
+//! its base.
 //!
 //! The one rule is in `stashes.rs`: everything a load without stashes shows is shown by the load
 //! with them, as the same rows in the same order with the same parents. A commit that a ref or

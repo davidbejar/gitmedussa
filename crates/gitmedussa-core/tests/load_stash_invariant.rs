@@ -591,3 +591,41 @@ fn an_entry_whose_helpers_do_not_have_the_stash_shape_is_no_stash() {
         assert_eq!(stash_count(&with), stashes, "{what}");
     }
 }
+
+// ---- the history run with start ids: what `--ignore-missing --stdin` does and does not do ------
+
+/// The option comes after `--branches --remotes --tags` in the run, and Git reads those first: a
+/// ref that names a missing object still fails the load, exactly as it does without any stash
+/// (the start ids add nothing to that, and the error is the one Git gives).
+#[test]
+fn a_ref_naming_a_missing_object_fails_the_load_with_or_without_stashes() {
+    let dir = TempDir::new("inv-brokenref");
+    let root = one_stash(&dir);
+    std::fs::write(
+        root.join(".git/refs/heads/broken"),
+        format!("{}\n", "1".repeat(40)),
+    )
+    .unwrap();
+    let with = load_bounded(&root, patient(), "broken ref with stashes");
+    let scratch = TempDir::new("inv-brokenref-copy");
+    let copy = scratch.path().join("copy");
+    copy_without_the_stash(&root, &copy);
+    let without = load_bounded(&copy, LoadOptions::default(), "broken ref without stashes");
+    assert!(
+        without.failure().is_some(),
+        "Git fails on that ref by itself"
+    );
+    assert!(with.failure().is_some(), "{:?}", with.shape());
+    assert_eq!(stash_count(&with), 0);
+}
+
+/// An unborn `HEAD` (a new orphan branch) with stashes on other branches: the start ids make the
+/// run skip `HEAD` instead of failing on it, and the stash is a row.
+#[test]
+fn an_unborn_head_with_stashes_loads_and_shows_them() {
+    let dir = TempDir::new("inv-unborn");
+    let root = one_stash(&dir);
+    git(&root, ["checkout", "-q", "--orphan", "fresh"]);
+    let (with, _) = check("unborn head", &root);
+    assert_eq!(stash_count(&with), 1);
+}
