@@ -316,8 +316,11 @@ fn load(job: &Job) -> Result<Option<RowIndex>, Error> {
     })
 }
 
-/// The default [`LoadOptions::stash_wait`].
-const STASH_WAIT: Duration = Duration::from_millis(1000);
+/// The default [`LoadOptions::stash_wait`]. On a 100,000-commit repository with 1,500 refs and
+/// stashes the refs and the listing are known 40 ms before the first rows (the wait is zero);
+/// on a machine loaded to a load average of 50 the waits seen were 2 to 45 ms. This leaves five
+/// times the longest of them, and caps what a slow ref listing can add to the first rows.
+const STASH_WAIT: Duration = Duration::from_millis(250);
 
 /// The stashes of one load as the log reader holds them: the checks of the stream, what the
 /// other threads found out, and how much of it has been announced.
