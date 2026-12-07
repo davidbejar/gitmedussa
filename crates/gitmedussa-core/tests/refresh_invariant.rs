@@ -197,6 +197,15 @@ fn commit(repo: &Path, message: &str) {
 /// A commit object on `parent`, dated `date`, made without moving any ref.
 fn commit_tree(repo: &Path, parent: &str, date: &str, message: &str) -> String {
     let tree = git(repo, ["rev-parse", &format!("{parent}^{{tree}}")]);
+    git_dated(
+        repo,
+        date,
+        &["commit-tree", &tree, "-p", parent, "-m", message],
+    )
+}
+
+/// Runs `git` in `repo` with every new commit dated `date`.
+fn git_dated(repo: &Path, date: &str, args: &[&str]) -> String {
     let mut cmd = std::process::Command::new(system_git());
     for (k, _) in std::env::vars_os() {
         if k.to_string_lossy().to_ascii_uppercase().starts_with("GIT_") {
@@ -211,7 +220,7 @@ fn commit_tree(repo: &Path, parent: &str, date: &str, message: &str) -> String {
         .env("GIT_COMMITTER_EMAIL", "t@example.com")
         .env("GIT_AUTHOR_DATE", date)
         .env("GIT_COMMITTER_DATE", date)
-        .args(["commit-tree", &tree, "-p", parent, "-m", message])
+        .args(args)
         .output()
         .unwrap();
     assert!(out.status.success());
@@ -400,6 +409,16 @@ fn a_config_only_change_and_a_tag_of_a_tag_are_refreshed_exactly() {
 }
 
 /// Changes the first tracked file and stashes the change (and an untracked file with `-u`).
+/// A stash of a change to the first file, dated `date`.
+fn stash_dated(repo: &Path, message: &str, date: &str) {
+    let file = git(repo, ["ls-files"]).lines().next().unwrap().to_string();
+    let path = repo.join(&file);
+    let mut text = std::fs::read(&path).unwrap();
+    text.extend_from_slice(message.as_bytes());
+    std::fs::write(&path, text).unwrap();
+    git_dated(repo, date, &["stash", "push", "-q", "-m", message]);
+}
+
 fn stash(repo: &Path, message: &str, untracked: bool) {
     let file = git(repo, ["ls-files"]).lines().next().unwrap().to_string();
     let path = repo.join(&file);
@@ -462,8 +481,8 @@ fn stashes_renumbered_or_renamed_with_the_same_rows_are_refreshed_exactly() {
     let reorder = case(
         "stash-reorder",
         |r| {
-            stash(r, "older", false);
-            stash(r, "newer", false);
+            stash_dated(r, "older", "2030-01-01T10:00:00Z");
+            stash_dated(r, "newer", "2030-01-01T11:00:00Z");
         },
         |r| {
             let id = git(r, ["rev-parse", "stash@{1}"]);
@@ -471,9 +490,7 @@ fn stashes_renumbered_or_renamed_with_the_same_rows_are_refreshed_exactly() {
             git(r, ["stash", "store", "-m", "older", &id]);
         },
     );
-    // Two stashes of the same second are walked in the order of the record, so their rows may
-    // swap: either way the view must equal a fresh open.
-    eprintln!("stash-reorder took {reorder:?}");
+    assert_eq!(reorder, Took::Labels, "the same rows, in the same order");
     // The same stash stored again under another message.
     let message = case(
         "stash-message",
