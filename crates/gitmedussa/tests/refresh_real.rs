@@ -1,0 +1,250 @@
+//! The automatic refresh end to end, on real files: the real watcher, the real loader and the
+//! real Git behind the uncommitted panel and the left panel, in the window. A change made
+//! outside reaches the view; a refresh with no outside change makes no further one. The window
+//! is polled while the threads work, with a long time-out; no sleep is an assertion except the
+//! quiet period of the last test, which can only be shown by waiting.
+
+use gitmedussa::{
+    open_main_window_with_refresh, real_watch, GraphView, MainView, PanelView, RealWorkTree,
+    RefreshReason, Session, StartLoad, StartState, StartWorkTree, WorkTreePort,
+};
+use gitmedussa_core::{
+    GitRef, LoadOptions, ObjectId, Result, Stash, StashFiles, UntrackedFolder, WorkTreeDiff,
+    WorkTreeFileRequest, WorkTreeStatus,
+};
+use gpui::{Entity, TestAppContext, VisualTestContext};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const TIME_OUT: Duration = Duration::from_secs(30);
+
+fn git(folder: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .args([
+            "-c",
+            "user.name=Ada Lovelace",
+            "-c",
+            "user.email=ada@example.org",
+        ])
+        .args(["-c", "commit.gpgsign=false", "-c", "core.hooksPath="])
+        .args(args)
+        .current_dir(folder)
+        .output()
+        .expect("git runs");
+    assert!(out.status.success(), "git {args:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+fn commit(folder: &Path, file: &str) {
+    std::fs::write(folder.join(file), file).unwrap();
+    git(folder, &["add", "."]);
+    git(folder, &["commit", "-q", "-m", file]);
+}
+
+/// A repository with three commits on `main`, in a folder of its own.
+fn repository(name: &str) -> (PathBuf, PathBuf) {
+    let base =
+        std::env::temp_dir().join(format!("gitmedussa-refresh-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let repo = base.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    for file in ["one", "two", "three"] {
+        commit(&repo, file);
+    }
+    (base, repo)
+}
+
+/// The real port, counting the status reads.
+struct Counting {
+    real: RealWorkTree,
+    statuses: AtomicUsize,
+}
+
+impl WorkTreePort for Counting {
+    fn read_status(&self) -> Result<Option<WorkTreeStatus>> {
+        self.statuses.fetch_add(1, Ordering::SeqCst);
+        self.real.read_status()
+    }
+
+    fn untracked_files(&self, folder: &[u8], limit: usize) -> Result<Option<UntrackedFolder>> {
+        self.real.untracked_files(folder, limit)
+    }
+
+    fn diff(&self, request: &WorkTreeFileRequest) -> WorkTreeDiff {
+        self.real.diff(request)
+    }
+
+    fn stash_files(&self, stash: &Stash) -> Result<StashFiles> {
+        self.real.stash_files(stash)
+    }
+
+    fn read_refs(&self) -> Result<Vec<GitRef>> {
+        self.real.read_refs()
+    }
+}
+
+struct Rig<'a> {
+    main: Entity<MainView>,
+    graph: Entity<GraphView>,
+    cx: &'a mut VisualTestContext,
+    port: Arc<Counting>,
+    loads: Arc<AtomicUsize>,
+    base: PathBuf,
+}
+
+/// The window on `repo` as the application opens it, with the real watcher, after its first
+/// load and its first status read.
+fn open<'a>(cx: &'a mut TestAppContext, base: PathBuf, repo: &Path) -> Rig<'a> {
+    cx.update(gitmedussa::bind_graph_keys);
+    cx.update(gitmedussa::bind_filter_keys);
+    cx.executor().allow_parking();
+    let port = Arc::new(Counting {
+        real: RealWorkTree::new(repo),
+        statuses: AtomicUsize::new(0),
+    });
+    let p = Arc::clone(&port);
+    let start_work_tree: StartWorkTree = Rc::new(move |_| p.clone() as Arc<dyn WorkTreePort>);
+    let loads = Arc::new(AtomicUsize::new(0));
+    let l = Arc::clone(&loads);
+    let start_load: StartLoad = Rc::new(move |folder: &Path| {
+        l.fetch_add(1, Ordering::SeqCst);
+        Session::start(folder, LoadOptions::default())
+    });
+    let first = Session::start(repo, LoadOptions::default());
+    let window = cx.update(|cx| {
+        open_main_window_with_refresh(
+            StartState::Repository(repo.to_path_buf()),
+            Some(first),
+            start_load,
+            Some(start_work_tree),
+            real_watch(),
+            cx,
+        )
+    });
+    let main: Entity<MainView> = window.root(cx).expect("open");
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    cx.update(|window, _| window.activate_window());
+    let graph = main.read_with(cx, |m, _| m.graph().unwrap());
+    let mut rig = Rig {
+        main,
+        graph,
+        cx,
+        port,
+        loads,
+        base,
+    };
+    rig.poll("the first load and the first status", |rig| {
+        rig.graph.read_with(rig.cx, |g, _| g.load_finished())
+            && rig.port.statuses.load(Ordering::SeqCst) > 0
+    });
+    rig
+}
+
+impl Rig<'_> {
+    fn poll(&mut self, what: &str, mut done: impl FnMut(&mut Self) -> bool) {
+        let start = Instant::now();
+        loop {
+            self.cx.run_until_parked();
+            self.cx.update(|window, _| window.refresh());
+            if done(self) {
+                return;
+            }
+            assert!(start.elapsed() < TIME_OUT, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn row_count(&mut self) -> u32 {
+        self.graph.read_with(self.cx, |g, _| g.row_count())
+    }
+
+    fn untracked(&mut self) -> Option<usize> {
+        self.graph
+            .read_with(self.cx, |g, _| g.uncommitted().map(|u| u.counts.untracked))
+    }
+
+    fn reads(&self) -> (usize, usize) {
+        (
+            self.port.statuses.load(Ordering::SeqCst),
+            self.loads.load(Ordering::SeqCst),
+        )
+    }
+
+    fn close(self) {
+        self.main.update(self.cx, |m, cx| m.close_repository(cx));
+        self.cx.run_until_parked();
+        let _ = std::fs::remove_dir_all(&self.base);
+    }
+}
+
+#[gpui::test]
+fn an_edit_to_a_working_file_reaches_the_uncommitted_lists(cx: &mut TestAppContext) {
+    let (base, repo) = repository("edit");
+    let mut rig = open(cx, base, &repo);
+    assert_eq!(rig.untracked(), None, "a clean work tree has no row");
+    std::fs::write(repo.join("new.txt"), "new\n").unwrap();
+    rig.poll("the new file in the uncommitted lists", |rig| {
+        rig.untracked() == Some(1)
+    });
+    rig.close();
+}
+
+#[gpui::test]
+fn a_commit_made_outside_reaches_the_graph_and_keeps_the_selection(cx: &mut TestAppContext) {
+    let (base, repo) = repository("commit");
+    let mut rig = open(cx, base, &repo);
+    assert_eq!(rig.row_count(), 3);
+    let second = ObjectId::from_hex(&git(&repo, &["rev-parse", "HEAD~1"])).unwrap();
+    rig.graph.update_in(rig.cx, |g, window, cx| {
+        assert!(g.select_commit_id(&second, window, cx));
+    });
+    commit(&repo, "four");
+    rig.poll("the new commit in the graph", |rig| rig.row_count() == 4);
+    let selected = rig.graph.read_with(rig.cx, |g, _| g.selected_commit_id());
+    assert_eq!(selected, Some(second));
+    rig.close();
+}
+
+#[gpui::test]
+fn a_branch_created_outside_appears_in_the_left_panel(cx: &mut TestAppContext) {
+    let (base, repo) = repository("branch");
+    let mut rig = open(cx, base, &repo);
+    let panel: Entity<PanelView> = rig.main.read_with(rig.cx, |m, _| m.left_panel());
+    rig.poll("the panel's first sections", |rig| {
+        panel.read_with(rig.cx, |p, _| p.counts().local == 1)
+    });
+    git(&repo, &["branch", "topic", "HEAD~1"]);
+    rig.poll("the new branch in the left panel", |rig| {
+        panel.read_with(rig.cx, |p, _| p.counts().local == 2)
+    });
+    rig.close();
+}
+
+#[gpui::test]
+fn a_refresh_with_no_outside_change_makes_no_further_refresh(cx: &mut TestAppContext) {
+    let (base, repo) = repository("quiet");
+    let mut rig = open(cx, base, &repo);
+    let (statuses, loads) = rig.reads();
+    rig.main
+        .update(rig.cx, |m, cx| m.refresh_now(RefreshReason::Manual, cx));
+    rig.poll("the refresh's reads", |rig| {
+        let (s, l) = rig.reads();
+        s > statuses && l > loads
+    });
+    rig.poll("the refresh's end", |rig| {
+        rig.graph.read_with(rig.cx, |g, _| !g.is_refreshing())
+    });
+    let after = rig.reads();
+    // The watcher's own debounce is well under this; its reads cause no signal.
+    let quiet = Instant::now();
+    while quiet.elapsed() < Duration::from_secs(2) {
+        rig.cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(rig.reads(), after, "no refresh loop");
+    rig.close();
+}
