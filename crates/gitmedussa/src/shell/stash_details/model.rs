@@ -47,7 +47,7 @@ pub struct Listing {
 
 impl Listing {
     /// The first [`LIST_LIMIT`] files of `files`, tracked ones first.
-    pub fn new(files: StashFiles) -> Listing {
+    pub fn new(_stash: &Stash, files: StashFiles) -> Listing {
         let tracked = files.tracked.len();
         let untracked = files.untracked.as_ref().map_or(0, |u| u.len());
         let entry = |part, index, file: gitmedussa_core::ChangedFile<'_>| Entry {
@@ -91,6 +91,26 @@ impl Listing {
     /// The exact number of files the stash holds.
     pub fn total(&self) -> usize {
         self.total
+    }
+
+    /// About how many bytes the listing holds on to.
+    pub fn retained_bytes(&self) -> usize {
+        let entries: usize = self
+            .entries
+            .iter()
+            .map(|e| {
+                std::mem::size_of::<Entry>()
+                    + e.path.len()
+                    + e.old_path.as_ref().map_or(0, |p| p.len())
+            })
+            .sum();
+        entries
+            + self.files.tracked.retained_bytes()
+            + self
+                .files
+                .untracked
+                .as_ref()
+                .map_or(0, |u| u.retained_bytes())
     }
 
     /// How many files are not kept: the "and N more" of the list.
@@ -210,10 +230,39 @@ mod tests {
     }
 
     fn held(tracked: &[&str], untracked: Option<&[&str]>) -> Listing {
-        Listing::new(StashFiles {
-            tracked: files(tracked, 'M'),
-            untracked: untracked.map(|u| files(u, 'A')),
-        })
+        Listing::new(
+            &stash(untracked.is_some()),
+            StashFiles {
+                tracked: files(tracked, 'M'),
+                untracked: untracked.map(|u| files(u, 'A')),
+            },
+        )
+    }
+
+    /// A stash made with `-a` that saved a huge ignored folder: the listing keeps the capped
+    /// entries and the totals, not the files.
+    #[test]
+    fn a_listing_of_a_huge_stash_keeps_only_the_capped_entries_and_the_totals() {
+        let names: Vec<String> = (0..50_000)
+            .map(|i| format!("ignored/deep/folder/file-{i:06}.o"))
+            .collect();
+        let paths: Vec<&str> = names.iter().map(String::as_str).collect();
+        let listing = held(&["a.txt"], Some(&paths));
+        assert_eq!(listing.entries().len(), LIST_LIMIT);
+        assert_eq!(listing.total(), 50_001);
+        assert_eq!(listing.more(), 50_001 - LIST_LIMIT);
+        let capped = LIST_LIMIT * (std::mem::size_of::<Entry>() + 200);
+        assert!(
+            listing.retained_bytes() < capped,
+            "holds {} bytes, more than the {capped} of the capped entries",
+            listing.retained_bytes()
+        );
+        // Entries beyond the cap have no request, and the kept ones still have theirs.
+        let stash = stash(true);
+        assert!(listing.request(&stash, LIST_LIMIT).is_none());
+        let (commit, request) = listing.request(&stash, 5).unwrap();
+        assert_eq!(commit, id(4));
+        assert_eq!(&*request.path, b"ignored/deep/folder/file-000004.o");
     }
 
     #[test]

@@ -103,12 +103,13 @@ impl StashPanel {
             Some(port) => Some(cx.spawn(async move |this, cx| {
                 let read = cx
                     .background_executor()
-                    .spawn(async move { port.stash_files(&stash) })
+                    .spawn(async move {
+                        port.stash_files(&stash)
+                            .map(|files| Listing::new(&stash, files))
+                    })
                     .await;
-                this.update(cx, |this, cx| {
-                    this.apply(id, read.ok().map(Listing::new), cx)
-                })
-                .ok();
+                this.update(cx, |this, cx| this.apply(id, read.ok(), cx))
+                    .ok();
             })),
             None => {
                 self.apply(id, None, cx);
