@@ -45,6 +45,9 @@ pub struct RepositoryInfo {
     pub work_tree: Option<PathBuf>,
     /// This checkout's git dir.
     pub git_dir: PathBuf,
+    /// The common dir: refs, objects and configuration shared by every worktree. The git dir
+    /// itself, except in a linked worktree.
+    pub common_dir: PathBuf,
     /// True for a bare repository.
     pub is_bare: bool,
     /// Whether a commit-graph file exists. When it is [`CommitGraph::Missing`] the first rows come
@@ -114,6 +117,7 @@ mod tests {
         let info = RepositoryInfo {
             work_tree: Some(std::path::PathBuf::from("/work/repo")),
             git_dir: std::path::PathBuf::from("/work/repo/.git"),
+            common_dir: std::path::PathBuf::from("/work/repo/.git"),
             is_bare: false,
             commit_graph: CommitGraph::Missing,
         };

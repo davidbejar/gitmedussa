@@ -51,6 +51,7 @@ pub fn info(work_tree: bool, commit_graph: CommitGraph) -> RepositoryInfo {
     RepositoryInfo {
         work_tree: work_tree.then(|| PathBuf::from("/work/repo")),
         git_dir: PathBuf::from("/work/repo/.git"),
+        common_dir: PathBuf::from("/work/repo/.git"),
         is_bare: !work_tree,
         commit_graph,
     }

@@ -582,6 +582,7 @@ pub(crate) mod test_support {
             events.push(LoadEvent::Opened(RepositoryInfo {
                 work_tree: Some(PathBuf::from("/work/repo")),
                 git_dir: PathBuf::from("/work/repo/.git"),
+                common_dir: PathBuf::from("/work/repo/.git"),
                 is_bare: false,
                 commit_graph: CommitGraph::Single,
             }));
