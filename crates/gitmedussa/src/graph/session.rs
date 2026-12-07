@@ -3,6 +3,7 @@
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use futures::StreamExt;
+use gitmedussa_core::refresh::{HistoryCheck, Step};
 use gitmedussa_core::{
     start_load, CommitBatch, CommitRows, CommitStore, CommitTable, Error, GitRef, GraphLayout,
     LaneLayout, LoadEvent, LoadHandle, LoadOptions, RefKind, RepositoryInfo,
@@ -68,6 +69,8 @@ pub struct Session {
     head: Option<String>,
     status: LoadStatus,
     refs_version: u32,
+    /// Set while this session is a refresh's comparison rather than a load that fills a store.
+    check: Option<HistoryCheck>,
 }
 
 impl Session {
@@ -100,22 +103,85 @@ impl Session {
                 head: None,
                 status: LoadStatus::Loading,
                 refs_version: 0,
+                check: None,
             },
         )
     }
 
     /// Makes this session the comparison of a refresh: its batches are compared with the rows
     /// shown and dropped, until it says how the view must change.
-    pub fn begin_check(&mut self) {}
+    pub fn begin_check(&mut self) {
+        self.check = Some(HistoryCheck::new());
+    }
 
     /// [`Session::drain_check`] without waiting.
-    pub fn drain_check_now(&mut self, _shown: &CommitTable) -> Checked {
+    pub fn drain_check_now(&mut self, shown: &CommitTable) -> Checked {
+        self.drain_check(shown, &mut TaskContext::from_waker(Waker::noop()))
+    }
+
+    /// Takes every queued event of a comparison (see [`Session::begin_check`]), comparing it with
+    /// `shown`, and registers `cx`'s waker for the next. Keeps no compared row. Once it has said
+    /// anything but [`Checked::Pending`], the comparison is over.
+    pub fn drain_check(&mut self, shown: &CommitTable, cx: &mut TaskContext<'_>) -> Checked {
+        while let Some(check) = self.check.as_mut() {
+            let event = match self.rx.poll_next_unpin(cx) {
+                Poll::Ready(Some(event)) => event,
+                Poll::Ready(None) => {
+                    self.check = None;
+                    let error = Error::GitIo {
+                        command: "git log".to_string(),
+                        detail: "the loader ended without saying it had finished".to_string(),
+                    };
+                    self.status = LoadStatus::Failed(error.clone());
+                    return Checked::Failed(error);
+                }
+                Poll::Pending => return Checked::Pending,
+            };
+            if let LoadEvent::Opened(info) = &event {
+                self.info = Some(info.clone());
+            }
+            match check.feed(shown, event) {
+                Step::Continue => {}
+                Step::Same(refs) => {
+                    self.check = None;
+                    self.status = LoadStatus::Finished {
+                        total: shown.row_count(),
+                    };
+                    return Checked::Labels(refs);
+                }
+                Step::Rebuild { first, refs } => {
+                    self.check = None;
+                    if let Some(refs) = refs {
+                        self.apply(LoadEvent::RefsKnown(refs));
+                    }
+                    self.apply(LoadEvent::Commits(first));
+                    return Checked::Rebuild;
+                }
+                Step::Restart => {
+                    self.check = None;
+                    self.stop();
+                    return Checked::Restart;
+                }
+                Step::Retry => {
+                    self.check = None;
+                    self.stop();
+                    return Checked::Retry;
+                }
+                Step::Failed(error) => {
+                    self.check = None;
+                    self.status = LoadStatus::Failed(error.clone());
+                    return Checked::Failed(error);
+                }
+            }
+        }
         Checked::Pending
     }
 
     /// Puts `refs` on the rows of this session in place of the refs it had: the labels change,
     /// the rows do not.
-    pub fn set_refs(&mut self, _refs: Vec<GitRef>) {}
+    pub fn set_refs(&mut self, refs: Vec<GitRef>) {
+        self.apply(LoadEvent::RefsKnown(refs));
+    }
 
     /// Applies every event that is queued, without waiting. True when anything changed.
     pub fn drain_now(&mut self) -> bool {
