@@ -154,6 +154,7 @@ mod tests {
         Start {
             changes,
             catch_up: false,
+            manual: false,
         }
     }
 

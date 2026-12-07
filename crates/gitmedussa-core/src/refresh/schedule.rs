@@ -32,6 +32,9 @@ pub struct Start {
     /// The window came back or was activated since the last refresh started: a catch-up is due,
     /// whatever the watcher heard (a watch can be deaf).
     pub catch_up: bool,
+    /// The user asked for it (a manual refresh, alone or merged with signals): its runs are the
+    /// user's, so Git being silent asks the user instead of stopping them.
+    pub manual: bool,
 }
 
 /// How a refresh ended.
@@ -171,6 +174,7 @@ impl RefreshSchedule {
         let start = Start {
             changes: self.pending,
             catch_up: self.catch_up,
+            manual: false,
         };
         self.catch_up = false;
         self.pending = Changes::NONE;
@@ -206,6 +210,16 @@ mod tests {
         Some(Start {
             changes,
             catch_up: false,
+            manual: false,
+        })
+    }
+
+    /// A refresh the user asked for, with the classes merged into it.
+    fn manual(changes: Changes) -> Option<Start> {
+        Some(Start {
+            changes,
+            catch_up: false,
+            manual: true,
         })
     }
 
@@ -214,6 +228,7 @@ mod tests {
         Some(Start {
             changes,
             catch_up: true,
+            manual: false,
         })
     }
 
@@ -236,7 +251,7 @@ mod tests {
         let mut s = RefreshSchedule::new(RefreshRule::WhileVisible, SHOWN);
         assert_eq!(s.signal(Changes::RESCAN), None);
         assert_eq!(s.refresh_now(), None, "not even a manual one");
-        assert_eq!(s.first_load_finished(), start(Changes::RESCAN));
+        assert_eq!(s.first_load_finished(), manual(Changes::RESCAN));
     }
 
     #[test]
@@ -382,7 +397,7 @@ mod tests {
         let mut s = ready(RefreshRule::WhileVisible);
         assert!(s.signal(Changes::INDEX).is_some());
         assert_eq!(s.refresh_finished(Outcome::GitStopped), None);
-        assert_eq!(s.refresh_now(), start(Changes::RESCAN));
+        assert_eq!(s.refresh_now(), manual(Changes::RESCAN));
         assert_eq!(s.refresh_finished(Outcome::Done), None);
         assert_eq!(s.window_changed(HIDDEN), None);
         assert_eq!(
@@ -440,7 +455,7 @@ mod tests {
         let mut s = ready(RefreshRule::WhileActive);
         assert_eq!(s.window_changed(BEHIND), None);
         assert_eq!(s.signal(Changes::INDEX), None);
-        assert_eq!(s.refresh_now(), start(Changes::INDEX | Changes::RESCAN));
+        assert_eq!(s.refresh_now(), manual(Changes::INDEX | Changes::RESCAN));
     }
 
     #[test]
@@ -449,7 +464,21 @@ mod tests {
         assert!(s.signal(Changes::INDEX).is_some());
         assert_eq!(s.refresh_now(), None);
         assert_eq!(s.refresh_now(), None);
-        assert_eq!(s.refresh_finished(Outcome::Done), start(Changes::RESCAN));
+        assert_eq!(s.refresh_finished(Outcome::Done), manual(Changes::RESCAN));
         assert_eq!(s.refresh_finished(Outcome::Done), None);
+    }
+
+    #[test]
+    fn a_manual_refresh_merged_with_signals_is_the_users_and_the_next_one_is_not() {
+        let mut s = ready(RefreshRule::WhileVisible);
+        assert!(s.signal(Changes::INDEX).is_some());
+        s.refresh_now();
+        s.signal(Changes::WORK_FILES);
+        assert_eq!(
+            s.refresh_finished(Outcome::Done),
+            manual(Changes::RESCAN | Changes::WORK_FILES)
+        );
+        s.signal(Changes::INDEX);
+        assert_eq!(s.refresh_finished(Outcome::Done), start(Changes::INDEX));
     }
 }
