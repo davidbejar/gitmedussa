@@ -34,6 +34,8 @@ struct Watches {
     heard: AtomicU64,
     dropped: AtomicUsize,
     refuse: AtomicBool,
+    /// The classes heard and not signalled yet.
+    pending: Mutex<Changes>,
 }
 
 struct Hand(Arc<Watches>);
@@ -48,6 +50,10 @@ impl WatchPort for Hand {
     }
 
     fn set_ignored_dirs(&self, _dirs: Vec<PathBuf>) {}
+
+    fn take_pending(&self) -> Changes {
+        std::mem::replace(&mut *self.0.pending.lock().unwrap(), Changes::NONE)
+    }
 }
 
 impl Drop for Hand {
@@ -721,6 +727,29 @@ fn without_a_record_at_rest_a_return_compares_the_record_with_the_stashes_shown(
         rig.history_loads(),
         1,
         "the record differs from the stashes shown"
+    );
+}
+
+#[gpui::test]
+fn a_change_heard_and_not_yet_signalled_is_no_deaf_watch_and_is_not_lost(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let starts = rig.starts();
+    // A commit was made just before the rest: heard, still in the debounce.
+    *rig.watches.pending.lock().unwrap() = Changes::REFS | Changes::WORK_FILES;
+    *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "the refs moved: the history is compared"
+    );
+    let reads = rig.reads();
+    rig.feed(chain(0, 100, main_at(1)));
+    assert_eq!(rig.starts(), starts, "the watch heard it: no restart");
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads + 1, 2),
+        "the classes heard run in the refresh after"
     );
 }
 

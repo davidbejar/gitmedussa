@@ -2,7 +2,7 @@
 
 use crate::graph::OpenedHook;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
-use gitmedussa_core::{CannotWatch, RepositoryInfo, WatchRoots, WatchSignal, Watcher};
+use gitmedussa_core::{CannotWatch, Changes, RepositoryInfo, WatchRoots, WatchSignal, Watcher};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -15,6 +15,9 @@ pub trait WatchPort: Send {
     fn events_heard(&self) -> u64;
     /// [`Watcher::set_ignored_dirs`].
     fn set_ignored_dirs(&self, dirs: Vec<PathBuf>);
+    /// Takes the classes heard but not signalled yet (still in the debounce): they will not be
+    /// signalled. [`Watcher::pause`] then [`Watcher::resume`].
+    fn take_pending(&self) -> Changes;
 }
 
 impl WatchPort for Watcher {
@@ -28,6 +31,11 @@ impl WatchPort for Watcher {
 
     fn set_ignored_dirs(&self, dirs: Vec<PathBuf>) {
         Watcher::set_ignored_dirs(self, dirs)
+    }
+
+    fn take_pending(&self) -> Changes {
+        self.pause();
+        self.resume()
     }
 }
 
