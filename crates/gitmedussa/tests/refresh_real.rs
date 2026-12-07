@@ -257,7 +257,13 @@ fn a_refresh_with_no_outside_change_makes_no_further_refresh(cx: &mut TestAppCon
     rig.close();
 }
 
+/// Windows refuses to delete a folder that a running program holds open (the watcher and the
+/// long-lived `git` do), so a repository cannot be deleted while it is open there.
 #[gpui::test]
+#[cfg_attr(
+    windows,
+    ignore = "Windows refuses to delete a folder the program holds open"
+)]
 fn a_repository_deleted_while_open_keeps_the_last_view_and_says_so(cx: &mut TestAppContext) {
     let (base, repo) = repository("deleted");
     let mut rig = open(cx, base, &repo);
