@@ -19,7 +19,11 @@
 //!
 //! - `Version`: `--version`. No input.
 //! - `Open`: [`OPEN`] (`rev-parse`). No input; the folder is the starting folder.
-//! - `History`: `log`, the diff-safe options, [`HISTORY`], `HEAD` when asked, `--`. No input.
+//! - `History`: `log`, the diff-safe options, [`HISTORY`], `--stdin` when there are start ids,
+//!   `HEAD` when asked, `--`. The start ids (stash commits) go through stdin, one per line, 40
+//!   hex digits each: Git reads a line as a revision and refuses any line that starts with `-`,
+//!   so an id can never be an option, and a stdin with no `--` line holds no path. Without
+//!   starts: no input.
 //! - `Refs`: `for-each-ref` with [`REFS_FORMAT`] on `refs/heads refs/remotes refs/tags`.
 //!   No input.
 //! - `Head`: `rev-parse --verify --quiet HEAD`. No input.
@@ -94,11 +98,16 @@ use command::GitCommand;
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Run<'a> {
     /// The whole history, date-ordered, streamed (the commit loader). `with_head` adds `HEAD`
-    /// to the branches, remote-tracking branches and tags; Git refuses an unborn one.
-    History { with_head: bool },
+    /// to the branches, remote-tracking branches and tags; Git refuses an unborn one. `starts`
+    /// are more commits to walk from (the stash commits); they go to stdin, not to the command
+    /// line, so their number is not limited by it.
+    History {
+        with_head: bool,
+        starts: &'a [ObjectId],
+    },
     /// The branches, remote-tracking branches and tags with what they point at.
     Refs,
-    /// The commit `HEAD` names.
+    /// The commit `HEAD` names, with an annotated tag peeled to its commit.
     Head,
     /// The names of the configured remotes.
     Remotes,
@@ -202,6 +211,8 @@ pub(crate) enum Stdin {
     Piped,
     /// The paths of the run, each ended by NUL, written by the engine.
     Paths,
+    /// Object ids, 40 hex digits and a newline each, written by the engine.
+    Ids,
 }
 
 /// The `log` format of the history: id, parents, author date, author name and email, subject.
@@ -290,12 +301,22 @@ impl Run<'_> {
     /// not fit in the environment.
     fn command(&self, repo: &Repository) -> Result<GitCommand> {
         Ok(match *self {
-            Run::History { with_head } => {
+            Run::History { with_head, starts } => {
                 let cmd = in_repository(repo)
                     .env("GIT_FLUSH", "0")
                     .arg("log")
                     .args(DIFF_SAFE)
                     .args(HISTORY);
+                // The start ids go to stdin, never to the command line: thousands of stashes
+                // would not fit in it. Git reads each line as a revision, and an id of 40 hex
+                // digits cannot be read as an option. `--ignore-missing` comes before
+                // `--stdin`, because Git reads stdin where it meets that option: an id whose
+                // object is gone (one bad line of a reflog) then costs only itself.
+                let cmd = if starts.is_empty() {
+                    cmd
+                } else {
+                    cmd.args(["--ignore-missing", "--stdin"]).piped_stdin()
+                };
                 let cmd = if with_head { cmd.arg("HEAD") } else { cmd };
                 cmd.arg("--")
             }
@@ -306,7 +327,13 @@ impl Run<'_> {
                 "refs/remotes",
                 "refs/tags",
             ]),
-            Run::Head => in_repository(repo).args(["rev-parse", "--verify", "--quiet", "HEAD"]),
+            // The commit `HEAD` names, peeled: a `HEAD` that names an annotated tag (a hand-written
+            // `.git/HEAD`; Git itself refuses to write one) walks the commit the tag names, and
+            // that commit is what the graph labels and what the log starts from. A `HEAD` that
+            // names no commit (an unborn branch, a tag of a tree) prints nothing.
+            Run::Head => {
+                in_repository(repo).args(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
+            }
             Run::Remotes => in_repository(repo).arg("remote"),
             Run::TrackingAll => {
                 in_repository(repo).args(["for-each-ref", COUNTING_FORMAT, "refs/heads"])
@@ -391,22 +418,33 @@ impl Run<'_> {
         match self {
             Run::Objects(_) => Stdin::Piped,
             Run::Attributes { .. } => Stdin::Paths,
+            Run::History { starts, .. } if !starts.is_empty() => Stdin::Ids,
             _ => Stdin::Null,
         }
     }
 
-    /// The bytes the engine writes to stdin for [`Stdin::Paths`]: each path ended by NUL.
+    /// The bytes the engine writes to stdin: for [`Stdin::Paths`] each path ended by NUL, for
+    /// [`Stdin::Ids`] each id as 40 hex digits and a newline, and nothing else.
     fn input(&self) -> Vec<u8> {
-        let paths = match self {
-            Run::Attributes { paths, .. } => *paths,
-            _ => &[],
-        };
-        let mut input = Vec::with_capacity(paths.iter().map(|p| p.len() + 1).sum());
-        for path in paths {
-            input.extend_from_slice(path);
-            input.push(0);
+        match self {
+            Run::Attributes { paths, .. } => {
+                let mut input = Vec::with_capacity(paths.iter().map(|p| p.len() + 1).sum());
+                for path in *paths {
+                    input.extend_from_slice(path);
+                    input.push(0);
+                }
+                input
+            }
+            Run::History { starts: ids, .. } => {
+                let mut input = Vec::with_capacity(ids.len() * 41);
+                for id in *ids {
+                    input.extend_from_slice(id.to_hex().as_str().as_bytes());
+                    input.push(b'\n');
+                }
+                input
+            }
+            _ => Vec::new(),
         }
-        input
     }
 }
 
@@ -530,27 +568,17 @@ fn path_arg(path: &[u8]) -> Result<OsString> {
 }
 
 impl Repository {
-    /// Runs `run` to the end and returns its stdout. A run whose input is paths gets them on
-    /// stdin, written by a thread of its own while the answer is read, so any number of paths
+    /// Runs `run` to the end and returns its stdout. A run whose input is paths or ids gets them
+    /// on stdin, written by a thread of its own while the answer is read, so any number of them
     /// works without a deadlock.
     pub(crate) fn run(&self, run: Run<'_>) -> Result<Vec<u8>> {
         let cmd = run.command(self)?;
-        if run.stdin() != Stdin::Paths {
+        if !matches!(run.stdin(), Stdin::Paths | Stdin::Ids) {
             return cmd.run();
         }
-        let input = run.input();
         let label = cmd.label();
         let mut stream = cmd.stream()?;
-        let mut stdin = stream
-            .take_stdin()
-            .ok_or_else(|| Error::malformed_output(label.as_str(), "no stdin"))?;
-        let writer = std::thread::Builder::new()
-            .name("git-input".to_string())
-            .spawn(move || {
-                // A failed write shows up as a short answer or a failing exit.
-                let _ = stdin.write_all(&input);
-            })
-            .map_err(|e| Error::git_io(label.as_str(), &e))?;
+        let writer = feed(&mut stream, run.input(), &label)?;
         let mut out = Vec::new();
         let read = stream.read_to_end(&mut out);
         let _ = writer.join();
@@ -559,11 +587,39 @@ impl Repository {
         Ok(out)
     }
 
-    /// Starts `run` and hands back its output as it arrives. For a run whose input is paths,
-    /// use [`Repository::run`].
+    /// Starts `run` and hands back its output as it arrives. A run whose input is ids has them
+    /// written by a thread of its own, which ends when everything is written or when Git has
+    /// gone. For a run whose input is paths, use [`Repository::run`].
     pub(crate) fn stream(&self, run: Run<'_>) -> Result<GitStream> {
-        run.command(self)?.stream()
+        let cmd = run.command(self)?;
+        if run.stdin() != Stdin::Ids {
+            return cmd.stream();
+        }
+        let label = cmd.label();
+        let mut stream = cmd.stream()?;
+        // The writer ends by itself (all written, or Git gone), so nothing waits for it.
+        drop(feed(&mut stream, run.input(), &label)?);
+        Ok(stream)
     }
+}
+
+/// Writes `input` to the stdin of `stream` from a thread of its own, then closes it, so that a
+/// full output pipe can never stop the writing (and the reading never waits for it). A failed
+/// write shows up as a short answer or a failing exit.
+fn feed(
+    stream: &mut GitStream,
+    input: Vec<u8>,
+    label: &str,
+) -> Result<std::thread::JoinHandle<()>> {
+    let mut stdin = stream
+        .take_stdin()
+        .ok_or_else(|| Error::malformed_output(label, "no stdin"))?;
+    std::thread::Builder::new()
+        .name("git-input".to_string())
+        .spawn(move || {
+            let _ = stdin.write_all(&input);
+        })
+        .map_err(|e| Error::git_io(label, &e))
 }
 
 #[cfg(test)]

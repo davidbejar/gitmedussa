@@ -81,7 +81,7 @@ impl PanelEntry {
     }
 
     /// A stash entry, for [`PanelModel::set_stashes`]: `full_name` is `stash@{0}` and the like,
-    /// `message` is what the row shows, `target` is the commit the stash was made on.
+    /// `message` is what the row shows, `target` is the stash's own commit (its row in the graph).
     pub fn stash(full_name: String, message: String, target: ObjectId) -> PanelEntry {
         PanelEntry::new(RefKind::Stash, full_name, message, target, false)
     }

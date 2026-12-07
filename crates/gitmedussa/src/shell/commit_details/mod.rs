@@ -15,7 +15,7 @@
 
 mod choices;
 pub mod format;
-mod glyph;
+pub(crate) mod glyph;
 pub mod model;
 pub mod rows;
 pub mod text;

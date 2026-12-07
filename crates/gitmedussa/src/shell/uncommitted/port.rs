@@ -3,11 +3,12 @@
 //!
 //! Every method blocks, so the callers run them on a background thread. The real port opens the
 //! repository on first use (on that thread), and nothing here runs a `git` command of its own:
-//! only [`read_status`], [`untracked_files`] and [`work_tree_diff`] are called.
+//! only [`read_status`], [`untracked_files`], [`work_tree_diff`] and [`stash_files`] are called.
 
 use gitmedussa_core::{
-    read_status, untracked_files, work_tree_diff, DiffOutcome, Git, ObjectReader, Repository,
-    Result, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
+    read_status, stash_files, untracked_files, work_tree_diff, DiffOutcome, Git, ObjectReader,
+    Repository, Result, Stash, StashFiles, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest,
+    WorkTreeStatus,
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -21,6 +22,15 @@ pub trait WorkTreePort: Send + Sync {
     fn untracked_files(&self, folder: &[u8], limit: usize) -> Result<Option<UntrackedFolder>>;
     /// [`work_tree_diff`] of one file.
     fn diff(&self, request: &WorkTreeFileRequest) -> WorkTreeDiff;
+    /// [`stash_files`]: what one stash holds. The stash details panel reads it through the same
+    /// port as the uncommitted state, because both are reads of one repository that run in the
+    /// background; a port that does not read stashes says so.
+    fn stash_files(&self, _stash: &Stash) -> Result<StashFiles> {
+        Err(gitmedussa_core::Error::malformed_output(
+            "git diff-tree",
+            "this port does not read stashes",
+        ))
+    }
 }
 
 /// How the port of a folder is made. The application uses [`real_work_tree`]; tests inject one.
@@ -74,5 +84,9 @@ impl WorkTreePort for RealWorkTree {
         };
         let mut reader = ObjectReader::new(&repository);
         work_tree_diff(&repository, &mut reader, request)
+    }
+
+    fn stash_files(&self, stash: &Stash) -> Result<StashFiles> {
+        stash_files(&self.repository()?, stash)
     }
 }

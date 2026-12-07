@@ -2,6 +2,7 @@
 
 use super::file_diff::{self, OpenFile};
 use super::session::{LoadStatus, Session};
+use super::stash_diff;
 use super::summary::CommitSummary;
 use super::view::{
     unix_now, DiffCloseRequested, GraphEvent, GraphView, Selection, SelectionChanged,
@@ -13,6 +14,7 @@ use crate::shell::commit_details::{
 };
 use crate::shell::left_panel::connect_panel;
 use crate::shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
+use crate::shell::stash_details::{StashFileChosen, StashPressed};
 use crate::shell::uncommitted::{
     real_work_tree, FileChosen, StartWorkTree, StatusApplied, UncommittedPanel, UncommittedPressed,
     WorkTreePort,
@@ -397,6 +399,8 @@ fn open_scope(
         let port = start(path);
         main.uncommitted()
             .update(cx, |panel, cx| panel.set_port(Some(port.clone()), cx));
+        main.stash_panel()
+            .update(cx, |panel, cx| panel.set_port(Some(port.clone()), cx));
         WorkTreeScope {
             port,
             file: None,
@@ -479,9 +483,33 @@ fn connect_details(
         window,
         |main, graph, event: &SelectionChanged, window, cx| {
             main.set_uncommitted_shown(matches!(event.0, Some(Selection::Wip)), cx);
+            let summary = match event.0 {
+                Some(Selection::Commit(row)) => {
+                    graph.update(cx, |graph, _| graph.commit_summary(row))
+                }
+                _ => None,
+            };
+            // A stash row shows the stash panel, never the commit details.
+            let stash = summary.as_ref().and_then(|summary| {
+                let graph = graph.read(cx);
+                graph.stashes().iter().find(|s| s.id == summary.id).cloned()
+            });
+            main.set_stash_shown(stash.is_some(), cx);
+            if let Some(stash) = stash {
+                main.clear_diff(window, cx);
+                if let Some(details) = main.scope().and_then(|scope| scope.details.as_ref()) {
+                    details.worker.supersede();
+                    details.panel.update(cx, |panel, cx| panel.clear(cx));
+                }
+                let offset = summary.map_or(0, |s| s.author_utc_offset_minutes);
+                main.stash_panel()
+                    .update(cx, |panel, cx| panel.show(stash, offset, cx));
+                return;
+            }
+            main.stash_panel().update(cx, |panel, cx| panel.clear(cx));
             // The file shown belongs to the commit that was selected. Another commit keeps the
             // diff open, waiting for that commit's list to open the same path in it; the
-            // work-tree row and no selection close it.
+            // work-tree row, a stash and no selection close it.
             let following =
                 matches!(event.0, Some(Selection::Commit(_))) && file_diff::follow(main, cx);
             if !following {
@@ -489,12 +517,6 @@ fn connect_details(
             }
             let Some(details) = main.scope().and_then(|scope| scope.details.as_ref()) else {
                 return;
-            };
-            let summary = match event.0 {
-                Some(Selection::Commit(row)) => {
-                    graph.update(cx, |graph, _| graph.commit_summary(row))
-                }
-                _ => None,
             };
             match summary {
                 Some(summary) => {
@@ -567,6 +589,26 @@ fn connect_details(
         |main, _, chosen: &FileChosen, window, cx| wip_diff::open(main, chosen, window, cx),
     )
     .detach();
+    let stashes = main.stash_panel();
+    cx.subscribe_in(
+        &stashes,
+        window,
+        |main, _, chosen: &StashFileChosen, window, cx| stash_diff::open(main, chosen, window, cx),
+    )
+    .detach();
+    let stash_graph = graph.clone();
+    cx.subscribe_in(
+        &stashes,
+        window,
+        move |main, _, _: &StashPressed, window, cx| {
+            let focus = match main.diff_view() {
+                Some(diff) => diff.focus_handle(cx),
+                None => stash_graph.read(cx).focus_handle(cx),
+            };
+            window.focus(&focus, cx);
+        },
+    )
+    .detach();
     let press_graph = graph.clone();
     cx.subscribe_in(
         &uncommitted,
@@ -637,7 +679,7 @@ fn sync(main: &mut MainView, graph: &Entity<GraphView>, cx: &mut Context<MainVie
     let (count, missing, status, head, work_tree) = {
         let graph = graph.read(cx);
         (
-            graph.row_count() as usize,
+            graph.commit_count() as usize,
             graph.commit_graph_missing(),
             graph.load_status().clone(),
             graph.head_label().map(str::to_string),
