@@ -41,8 +41,9 @@
 //!   run of a real repository), after the directives: `record` (as the `record` mode),
 //!   `refuse-stdin` (a history run with `--stdin` fails at once with an error, as a `git` that
 //!   cannot start it would), `fail-after-history` (a history run, `--branches`, prints what the
-//!   real `git` prints and then exits with an error), `delay-refs <ms>` (the `for-each-ref` run
-//!   waits that long first), `fail-refs` (the `for-each-ref`
+//!   real `git` prints and then exits with an error), `fail-starts-after-history` (the same for a history run that has `--stdin`
+//!   only: Git dying in the middle of a walk that began at the stash commits), `delay-refs <ms>`
+//!   (the `for-each-ref` run waits that long first), `fail-refs` (the `for-each-ref`
 //!   run fails at once), `refs-unresolved` (the `for-each-ref` run prints what the real `git`
 //!   prints and one more line: a tag whose tag is no commit, as Git 2.31 prints for a tag of a
 //!   tag, which `git log --tags` still walks). It answers `--version` like the real `git`.
@@ -346,6 +347,13 @@ fn main() {
                 .args(&args)
                 .status()
                 .expect("start the real git");
+            if directives.contains(&"fail-starts-after-history")
+                && has("--branches")
+                && has("--stdin")
+            {
+                eprintln!("fatal: the fake git failed after its output (a walk from starts)");
+                exit(3);
+            }
             if directives.contains(&"fail-after-history") && has("--branches") {
                 eprintln!("fatal: the fake git failed after its output");
                 exit(3);

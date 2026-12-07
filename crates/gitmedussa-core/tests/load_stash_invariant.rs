@@ -844,3 +844,32 @@ fn a_remote_head_that_is_not_symbolic_on_a_helper_keeps_the_helper_as_a_row() {
     let (with, _) = check("remote HEAD on a helper", &root);
     assert!(is_row(&with, helper), "{:?}", with.shape());
 }
+
+// ---- Git dying in a walk that began at the stashes --------------------------------------------
+
+/// A walk from the stash commits that dies after rows were sent (Git 2.31 with a commit-graph and a
+/// start whose parent is missing): the load goes on with the plain history, skipping the rows it
+/// has sent, and says it left the stashes unresolved. Nothing is sent twice, nothing fails.
+#[test]
+fn a_walk_from_the_starts_that_dies_after_rows_goes_on_without_them() {
+    let dir = TempDir::new("inv-dies");
+    let root = one_stash(&dir);
+    let options = with_git(proxy(&dir, "fail-starts-after-history"), LONG_WAIT);
+    let l = load_bounded(&root, options, "a walk that dies");
+    assert!(l.failure().is_none(), "{:?} {:?}", l.failure(), l.shape());
+    assert_eq!(l.stashes_unresolved(), Some(true));
+    let ids = l.row_ids();
+    let unique: std::collections::HashSet<_> = ids.iter().collect();
+    assert_eq!(unique.len(), ids.len(), "a row was sent twice");
+    assert_closed(&l);
+    // Every row of the plain history is there, and the stash row that was sent stays.
+    let scratch = TempDir::new("inv-dies-copy");
+    let copy = scratch.path().join("copy");
+    copy_without_the_stash(&root, &copy);
+    let plain = load_bounded(&copy, LoadOptions::default(), "plain");
+    for (id, parents) in rows(&plain) {
+        let mine = rows(&l).into_iter().find(|(other, _)| *other == id);
+        assert_eq!(mine.map(|(_, p)| p), Some(parents), "{}", hex(id));
+    }
+    assert_eq!(stash_count(&l), 1, "the stash that was announced stays");
+}
