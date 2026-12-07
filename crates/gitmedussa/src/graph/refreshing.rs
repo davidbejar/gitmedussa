@@ -224,6 +224,8 @@ pub(crate) fn graph_changed(
         return;
     }
     refresh.first_load_done = true;
+    // A first load that could not settle its stashes is compared again at the next refresh.
+    refresh.history_owed |= graph.read(cx).stashes_unresolved();
     let start = refresh.schedule.first_load_finished();
     begin(main, start, cx);
 }

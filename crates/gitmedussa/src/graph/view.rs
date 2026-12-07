@@ -366,6 +366,12 @@ impl GraphView {
         matches!(self.load_status(), LoadStatus::Finished { .. })
     }
 
+    /// True when the load shown ended without deciding which commits are stash helpers: its
+    /// rows may differ from another load of the same repository.
+    pub fn stashes_unresolved(&self) -> bool {
+        self.session.as_ref().is_some_and(Session::stashes_unresolved)
+    }
+
     /// Where the load stands. `Loading` when there is no session yet.
     pub fn load_status(&self) -> &LoadStatus {
         const LOADING: LoadStatus = LoadStatus::Loading;
