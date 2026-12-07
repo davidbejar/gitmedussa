@@ -80,7 +80,7 @@ impl CommitTable {
     }
 
     /// The name and the email of author number `n`; empty for a number not in the list.
-    fn author(&self, n: u32) -> (&str, &str) {
+    pub(super) fn author(&self, n: u32) -> (&str, &str) {
         let Some([name_start, email_start]) = self.authors.get(n as usize).copied() else {
             return ("", "");
         };
@@ -93,6 +93,19 @@ impl CommitTable {
             text(name_start, email_start as usize),
             text(email_start, end),
         )
+    }
+}
+
+impl CommitTable {
+    /// The batch that holds `row`, and the row's place in it.
+    pub(super) fn locate(&self, row: RowIndex) -> Option<(&CommitBatch, usize)> {
+        let k = self
+            .chunks
+            .partition_point(|c| c.first <= row)
+            .checked_sub(1)?;
+        let chunk = self.chunks.get(k)?;
+        let i = (row - chunk.first) as usize;
+        (i < chunk.batch.len()).then_some((&chunk.batch, i))
     }
 }
 

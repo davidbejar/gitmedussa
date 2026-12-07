@@ -31,9 +31,51 @@ impl LoadComparison {
 
     /// Compares the next batch of the new load with the rows of `store` at the same places. True
     /// while every row so far is equal; false from the first difference on.
-    pub fn compare(&mut self, _store: &CommitTable, _batch: &CommitBatch) -> bool {
-        self.differs = true;
-        false
+    pub fn compare(&mut self, store: &CommitTable, batch: &CommitBatch) -> bool {
+        if batch.author_base != self.authors {
+            self.differs = true;
+        }
+        let mut i = 0;
+        while !self.differs && i < batch.len() {
+            let same = match (batch.raw(i), store.locate(self.rows)) {
+                (Some(new), Some((old, j))) => {
+                    self.authors_known(store, batch, new.author)
+                        && old.raw(j).is_some_and(|old| old == new)
+                }
+                _ => false,
+            };
+            if same {
+                self.rows += 1;
+                i += 1;
+            } else {
+                self.differs = true;
+            }
+        }
+        let every_author = batch
+            .author_base
+            .saturating_add(batch.author_starts.len() as u32);
+        if !self.differs && !self.authors_known(store, batch, every_author.wrapping_sub(1)) {
+            self.differs = true;
+        }
+        !self.differs
+    }
+
+    /// True when every author of the new load up to number `upto` has the text of the store's
+    /// author of the same number, checking the ones `batch` brings that were not checked yet.
+    /// Authors are numbered as they are first met, so then an equal number is an equal author.
+    fn authors_known(&mut self, store: &CommitTable, batch: &CommitBatch, upto: u32) -> bool {
+        while upto != u32::MAX && self.authors <= upto {
+            let Some(j) = self.authors.checked_sub(batch.author_base) else {
+                return false;
+            };
+            let known = (self.authors as usize) < store.author_count()
+                && batch.new_author(j as usize) == Some(store.author(self.authors));
+            if !known {
+                return false;
+            }
+            self.authors += 1;
+        }
+        true
     }
 
     /// The rows of the new load found equal so far: the place of the first difference once
