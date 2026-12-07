@@ -99,4 +99,8 @@ impl WorkTreePort for RealWorkTree {
     fn stash_files(&self, stash: &Stash) -> Result<StashFiles> {
         stash_files(&self.repository()?, stash)
     }
+
+    fn read_refs(&self) -> Result<Vec<GitRef>> {
+        read_refs(&self.repository()?)
+    }
 }
