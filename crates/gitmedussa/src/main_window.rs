@@ -419,7 +419,8 @@ impl MainView {
 
     /// The user chose: tells the watchdog and takes the question away at once.
     fn answer_silence(&mut self, answer: SilenceAnswer, cx: &mut Context<Self>) {
-        (self.answer)(answer, &[]);
+        // The commands the strip names: the watchdog applies the answer to those runs only.
+        (self.answer)(answer, self.silence.asking());
         if self.silence.answered() {
             cx.notify();
         }
