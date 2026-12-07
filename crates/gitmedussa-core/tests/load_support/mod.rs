@@ -17,7 +17,7 @@ pub enum Ev {
     Batch(usize),
     Refs(Vec<GitRef>),
     Stashes(Vec<Stash>),
-    Finished(RowIndex),
+    Finished(RowIndex, bool),
     Failed(Error),
 }
 
@@ -37,7 +37,16 @@ impl Load {
 
     pub fn total(&self) -> Option<RowIndex> {
         match self.events.last() {
-            Some(Ev::Finished(n)) => Some(*n),
+            Some(Ev::Finished(n, _)) => Some(*n),
+            _ => None,
+        }
+    }
+
+    /// What the end event said about the stashes: `Some(true)` when the load left them
+    /// unresolved, `None` when the load did not finish.
+    pub fn stashes_unresolved(&self) -> Option<bool> {
+        match self.events.last() {
+            Some(Ev::Finished(_, unresolved)) => Some(*unresolved),
             _ => None,
         }
     }
@@ -93,7 +102,7 @@ impl Load {
                 Ev::Batch(_) => "commits",
                 Ev::Refs(_) => "refs",
                 Ev::Stashes(_) => "stashes",
-                Ev::Finished(_) => "finished",
+                Ev::Finished(..) => "finished",
                 Ev::Failed(_) => "failed",
             })
             .collect()
@@ -131,9 +140,12 @@ pub fn load(folder: &Path, options: LoadOptions) -> Load {
                 events.push(Ev::Refs(r));
             }
             LoadEvent::StashesKnown(s) => events.push(Ev::Stashes(s)),
-            LoadEvent::Finished { total, .. } => {
+            LoadEvent::Finished {
+                total,
+                stashes_unresolved,
+            } => {
                 assert_eq!(store.row_count(), total);
-                events.push(Ev::Finished(total));
+                events.push(Ev::Finished(total, stashes_unresolved));
                 break;
             }
             LoadEvent::Failed(e) => {

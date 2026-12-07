@@ -49,7 +49,12 @@ fn with_git(git: PathBuf, wait: std::time::Duration) -> LoadOptions {
 
 /// Every fixture of the real repositories: loaded with and without the stash record.
 fn check(what: &str, root: &Path) -> (Load, Load) {
-    assert_invariant(what, root, patient())
+    let loads = assert_invariant(what, root, patient());
+    // An ordinary load, timely refs, decides everything: it never says it left stashes
+    // unresolved, whatever the repository holds.
+    assert_eq!(loads.0.stashes_unresolved(), Some(false), "{what}");
+    assert_eq!(loads.1.stashes_unresolved(), Some(false), "{what}: without");
+    loads
 }
 
 // ---- repositories made with `git stash` ---------------------------------------------------------
@@ -383,6 +388,11 @@ fn refs_past_the_deadline_hide_and_rewrite_nothing() {
         std::time::Duration::from_millis(150),
     );
     let (with, _) = assert_invariant("refs late", &root, options);
+    assert_eq!(
+        with.stashes_unresolved(),
+        Some(true),
+        "the end event says so"
+    );
     assert_eq!(with.total(), Some(4), "{:?}", with.shape());
     assert_eq!(stash_count(&with), 0);
     assert_eq!(parents_of(&with, stash).map(|p| p.len()), Some(2));
@@ -398,6 +408,11 @@ fn refs_with_an_entry_that_is_no_commit_hide_and_rewrite_nothing() {
     let stash = rev(&root, "stash@{0}");
     let options = with_git(proxy(&dir, "refs-unresolved"), LONG_WAIT);
     let (with, _) = assert_invariant("refs unresolved", &root, options);
+    assert_eq!(
+        with.stashes_unresolved(),
+        Some(true),
+        "the end event says so"
+    );
     assert_eq!(with.total(), Some(4), "{:?}", with.shape());
     assert_eq!(stash_count(&with), 0);
     assert_eq!(parents_of(&with, stash).map(|p| p.len()), Some(2));
@@ -415,6 +430,11 @@ fn refs_that_fail_end_the_load_and_no_row_was_changed() {
         "refs that fail",
     );
     assert!(l.failure().is_some(), "{:?}", l.shape());
+    assert_eq!(
+        l.stashes_unresolved(),
+        None,
+        "a failed load has no flag: it has no end event"
+    );
     assert_eq!(stash_count(&l), 0);
     if let Some(parents) = parents_of(&l, stash) {
         assert_eq!(parents.len(), 2);
@@ -433,6 +453,7 @@ fn a_late_ref_listing_is_all_or_nothing_for_many_stashes() {
         std::time::Duration::from_millis(150),
     );
     let (with, _) = assert_invariant("all or nothing", &root, options);
+    assert_eq!(with.stashes_unresolved(), Some(true));
     // Nothing is hidden: every stash commit and every index commit is a row.
     assert_eq!(with.total(), Some(6_001));
     assert_eq!(stash_count(&with), 0, "{:?}", with.shape());
@@ -640,4 +661,74 @@ fn an_unborn_head_with_stashes_loads_and_shows_them() {
     git(&root, ["checkout", "-q", "--orphan", "fresh"]);
     let (with, _) = check("unborn head", &root);
     assert_eq!(stash_count(&with), 1);
+}
+
+// ---- the end event's flag ------------------------------------------------------------------------
+
+/// A repository without stashes, and one whose stashes were all dropped, never says "unresolved",
+/// even when the refs are late or cannot be resolved: nothing waited for them.
+#[test]
+fn a_repository_without_stashes_is_never_unresolved() {
+    let dir = TempDir::new("inv-flag-none");
+    let root = base_repo(&dir);
+    for directives in ["", "delay-refs 4000", "refs-unresolved"] {
+        let options = with_git(
+            proxy(&dir, directives),
+            std::time::Duration::from_millis(150),
+        );
+        let l = load_bounded(&root, options, "no stashes");
+        assert_eq!(l.stashes_unresolved(), Some(false), "{directives:?}");
+    }
+    let l = load_bounded(&root, patient(), "no stashes");
+    assert_eq!(l.stashes_unresolved(), Some(false));
+}
+
+/// Late refs with stashes that would have needed them: unresolved. Late refs when every entry
+/// is no stash by its shape (an ordinary merge): the answer does not depend on the refs, so no.
+#[test]
+fn late_refs_only_matter_when_a_stash_needed_them() {
+    let dir = TempDir::new("inv-flag-needed");
+    let root = hide(&dir);
+    let options = with_git(
+        proxy(&dir, "delay-refs 4000"),
+        std::time::Duration::from_millis(150),
+    );
+    let l = load_bounded(&root, options, "late refs, no shape");
+    assert_eq!(l.stashes_unresolved(), Some(false), "{:?}", l.shape());
+}
+
+/// The log run again without the stashes (Git refused the starts) is a load that left them
+/// unresolved.
+#[test]
+fn a_log_run_again_without_the_stashes_is_unresolved() {
+    let dir = TempDir::new("inv-flag-retry");
+    let root = one_stash(&dir);
+    let options = with_git(proxy(&dir, "refuse-stdin"), LONG_WAIT);
+    let l = load_bounded(&root, options, "refused starts");
+    assert!(l.failure().is_none(), "{:?}", l.failure());
+    assert_eq!(l.stashes_unresolved(), Some(true));
+}
+
+/// Two loads of an unchanged repository give the same rows, in the same order, when the flag is
+/// false: nothing in a load depends on the timing of its threads or on batch sizes.
+#[test]
+fn two_loads_of_an_unchanged_repository_give_the_same_rows() {
+    for (what, make) in [
+        ("stashes", stashes_with_helpers as fn(&TempDir) -> PathBuf),
+        ("tagged", tagged),
+        ("refs on helpers", refs_on_helpers),
+        ("same second", same_second),
+        ("hundred", hundred_with_untracked),
+    ] {
+        let dir = TempDir::new("inv-determinism");
+        let root = make(&dir);
+        let first = load_bounded(&root, patient(), what);
+        assert_eq!(first.stashes_unresolved(), Some(false), "{what}");
+        for _ in 0..4 {
+            let again = load_bounded(&root, patient(), what);
+            assert_eq!(again.stashes_unresolved(), Some(false), "{what}");
+            assert_eq!(rows(&again), rows(&first), "{what}");
+            assert_eq!(again.stashes(), first.stashes(), "{what}");
+        }
+    }
 }
