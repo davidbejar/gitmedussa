@@ -104,10 +104,16 @@ impl HistoryCheck {
     }
 }
 
-/// True when a load's end says nothing may be built from it. The seam for the stash load's flag
-/// (`stashes_unresolved` on the end event, once that branch has landed): always false today.
-fn unusable_end(_event: &LoadEvent<CommitBatch>) -> bool {
-    false
+/// True when a load's end says nothing may be built from it: the load could not decide which
+/// commits are stash helpers, so its rows may differ from a load of the same repository.
+fn unusable_end(event: &LoadEvent<CommitBatch>) -> bool {
+    matches!(
+        event,
+        LoadEvent::Finished {
+            stashes_unresolved: true,
+            ..
+        }
+    )
 }
 
 #[cfg(test)]

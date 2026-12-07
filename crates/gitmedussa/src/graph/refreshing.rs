@@ -262,6 +262,8 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
             session.on_opened(refresh.handoff.hook());
         }
         if graph.update(cx, |graph, cx| graph.check(session, cx)) {
+            // Paid now; a load that cannot be used owes it again (`Retry`, `Failed`).
+            refresh.history_owed = false;
             run.history = true;
             refresh.schedule.history_load_started();
         } else {
@@ -353,7 +355,6 @@ pub(crate) fn graph_refreshed(
             let Some(refresh) = refresh_of(main) else {
                 return;
             };
-            refresh.history_owed = false;
             let deaf = *event == RefreshEvent::Rebuilt
                 && refresh.run.as_ref().is_some_and(|run| {
                     run.quiet_catch_up && run.heard.is_some() && run.heard == refresh.heard()

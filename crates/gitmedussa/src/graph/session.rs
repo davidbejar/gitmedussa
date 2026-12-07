@@ -109,6 +109,8 @@ pub struct Session {
     opened: Arc<Mutex<OpenedSlot>>,
     /// The watcher this load starts when it opens the repository, for the window to take.
     watch: Option<crate::refresh::WatchHandoff>,
+    /// The load ended without deciding which commits are stash helpers.
+    stashes_unresolved: bool,
     /// The stashes announced, newest first. Each is a row of the store, marked by a label of kind
     /// [`RefKind::Stash`] that is merged into every set of refs.
     stashes: Vec<Stash>,
@@ -157,6 +159,7 @@ impl Session {
                 check: None,
                 opened: Arc::new(Mutex::new(OpenedSlot::Waiting(None))),
                 watch: None,
+                stashes_unresolved: false,
                 stashes: Vec::new(),
                 stashes_version: 0,
                 refs_known: false,
@@ -190,6 +193,12 @@ impl Session {
         let handoff = crate::refresh::WatchHandoff::new(start);
         self.on_opened(handoff.hook());
         self.watch = Some(handoff);
+    }
+
+    /// True when the load ended without deciding which commits are stash helpers: its rows may
+    /// differ from another load of the same repository, so a refresh compares again.
+    pub fn stashes_unresolved(&self) -> bool {
+        self.stashes_unresolved
     }
 
     /// The watcher this load was asked to start, for the window to keep.
@@ -351,7 +360,13 @@ impl Session {
                     self.refs_version += 1;
                 }
             }
-            LoadEvent::Finished { total, .. } => self.status = LoadStatus::Finished { total },
+            LoadEvent::Finished {
+                total,
+                stashes_unresolved,
+            } => {
+                self.status = LoadStatus::Finished { total };
+                self.stashes_unresolved = stashes_unresolved;
+            }
             LoadEvent::Failed(error) => self.status = LoadStatus::Failed(error),
         }
         true

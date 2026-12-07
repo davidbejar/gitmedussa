@@ -274,10 +274,17 @@ impl GraphView {
                 Some(LoadStatus::Failed(error)) => Some(error.clone()),
                 _ => None,
             };
+            let unresolved = self
+                .session
+                .as_ref()
+                .is_some_and(Session::stashes_unresolved);
             cx.emit(match failed {
                 Some(error) => RefreshEvent::Failed(error),
                 None => RefreshEvent::Rebuilt,
             });
+            if unresolved {
+                cx.emit(RefreshEvent::Retry);
+            }
         }
     }
 
