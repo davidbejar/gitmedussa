@@ -1,0 +1,136 @@
+name: P15 runner facts
+
+# Throwaway: prints facts about the Windows runners for the watcher tests. Runs no product code.
+on:
+  push:
+    branches:
+      - "it3/p15-watch-real"
+    paths:
+      - ".github/workflows/p15-runner-facts.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  facts:
+    name: facts-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Machine
+        continue-on-error: true
+        run: |
+          [System.Environment]::OSVersion | Format-List
+          "cores: $([Environment]::ProcessorCount)"
+          "arch: $env:PROCESSOR_ARCHITECTURE"
+          git --version
+          "workspace: $env:GITHUB_WORKSPACE"
+          "temp: $env:TEMP"
+          "runner temp: $env:RUNNER_TEMP"
+          "admin: " + ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+      - name: Volumes and file systems
+        continue-on-error: true
+        run: |
+          Get-Volume | Format-Table DriveLetter, FileSystemType, DriveType, Size, SizeRemaining -AutoSize
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Root, Used, Free -AutoSize
+          fsutil fsinfo volumeinfo C:\
+          if (Test-Path D:\) { fsutil fsinfo volumeinfo D:\ }
+          $ws = (Get-Item $env:GITHUB_WORKSPACE).PSDrive.Name
+          "workspace drive: $ws"
+          fsutil fsinfo volumeinfo "${ws}:\"
+          $t = (Get-Item $env:TEMP).PSDrive.Name
+          "temp drive: $t"
+          fsutil fsinfo volumeinfo "${t}:\"
+          "devdrv query:"
+          fsutil devdrv query
+          "ReFS formatting available?"
+          Get-Command Format-Volume, New-VHD, Get-Disk, New-Partition -ErrorAction SilentlyContinue | Format-Table Name, Source
+      - name: 8.3 short names
+        continue-on-error: true
+        run: |
+          fsutil 8dot3name query C:\
+          $d = Join-Path $env:TEMP "A long folder name for short test"
+          New-Item -ItemType Directory $d | Out-Null
+          Set-Content (Join-Path $d "a long file name for short test.txt") "x"
+          cmd /c "dir /x `"$env:TEMP`" | findstr /i long"
+          cmd /c "dir /x `"$d`""
+          fsutil file queryfileid $d
+          $ws = $env:GITHUB_WORKSPACE
+          cmd /c "dir /x `"$(Split-Path $ws)`""
+      - name: subst, UNC, mapped drives, symlinks
+        continue-on-error: true
+        run: |
+          $dir = Join-Path $env:TEMP "substtarget"
+          New-Item -ItemType Directory $dir | Out-Null
+          "--- subst"
+          subst Z: $dir
+          "subst exit: $LASTEXITCODE"
+          subst
+          Set-Content Z:\f.txt hi
+          Get-ChildItem $dir
+          subst Z: /d
+          "--- admin share"
+          $c = "\\localhost\c$\"
+          "Test-Path ${c}: $(Test-Path $c)"
+          "--- net use (mapped)"
+          net use Y: \\localhost\c$ 2>&1
+          "net use exit: $LASTEXITCODE"
+          net use
+          if (Test-Path Y:\) { fsutil fsinfo drivetype Y:\ ; fsutil fsinfo volumeinfo Y:\ }
+          net use Y: /delete 2>&1
+          "--- symlink"
+          $t = Join-Path $env:TEMP "symtarget"
+          New-Item -ItemType Directory $t | Out-Null
+          try { New-Item -ItemType SymbolicLink -Path (Join-Path $env:TEMP "symlink") -Target $t | Out-Null; "dir symlink: ok" } catch { "dir symlink failed: $_" }
+          cmd /c "mklink `"$env:TEMP\symlink2`" `"$t`"" 
+          "--- junction"
+          cmd /c "mklink /J `"$env:TEMP\junc`" `"$t`""
+          "--- long path setting"
+          Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled
+      - name: WSL
+        continue-on-error: true
+        run: |
+          Get-Command wsl -ErrorAction SilentlyContinue | Format-List Source
+          wsl --status 2>&1
+          "wsl exit: $LASTEXITCODE"
+          wsl -l -v 2>&1
+          Test-Path "\\wsl$\"
+          Test-Path "\\wsl.localhost\"
+      - name: Try a ReFS or Dev Drive volume without admin tricks
+        continue-on-error: true
+        run: |
+          # A VHDX needs Hyper-V cmdlets; diskpart can create a VHD without them.
+          $vhd = Join-Path $env:RUNNER_TEMP "p15.vhdx"
+          $script = @"
+          create vdisk file="$vhd" maximum=2048 type=expandable
+          select vdisk file="$vhd"
+          attach vdisk
+          create partition primary
+          format fs=refs quick label=P15REFS
+          assign letter=R
+          "@
+          $sp = Join-Path $env:RUNNER_TEMP "dp.txt"
+          Set-Content $sp $script
+          Measure-Command { diskpart /s $sp } | Format-List TotalSeconds
+          Get-Volume | Format-Table DriveLetter, FileSystemType, DriveType -AutoSize
+          if (Test-Path R:\) { fsutil fsinfo volumeinfo R:\ ; New-Item -ItemType Directory R:\t | Out-Null; fsutil file queryfileid R:\t }
+          "--- try Dev Drive format"
+          $vhd2 = Join-Path $env:RUNNER_TEMP "p15dev.vhdx"
+          $script2 = @"
+          create vdisk file="$vhd2" maximum=2048 type=expandable
+          select vdisk file="$vhd2"
+          attach vdisk
+          create partition primary
+          format fs=refs quick label=P15DEV
+          assign letter=S
+          "@
+          Set-Content $sp $script2
+          diskpart /s $sp
+          if (Test-Path S:\) { Format-Volume -DriveLetter S -DevDrive -Confirm:$false 2>&1; fsutil devdrv query S:\ 2>&1 }
