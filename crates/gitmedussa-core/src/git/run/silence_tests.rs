@@ -756,3 +756,52 @@ fn the_timer_is_not_woken_by_the_reads_of_a_stream() {
         hub.looks()
     );
 }
+
+#[test]
+fn an_answer_naming_a_label_once_stops_one_of_two_runs_with_that_label() {
+    let dir = TempDir::new("silence-same-label");
+    let git = fake(&dir, "silent-hang");
+    let (hub, events) = manual(SHORT, NEVER);
+    let first = on_thread({
+        let (git, hub) = (git.clone(), Arc::clone(&hub));
+        move || command(&git, &hub, RunOrigin::User).run()
+    });
+    wait_for_file(&heartbeat(&dir));
+    advance_until(&hub, &events, SHORT, "the first question", |e| {
+        e.contains(&silent(&["git log"]))
+    });
+    // A second `git log` (another package's run of the same command) turns silent later.
+    let second = on_thread({
+        let hub = Arc::clone(&hub);
+        move || command(&git, &hub, RunOrigin::User).run()
+    });
+    advance_until(&hub, &events, SHORT, "both silent", |e| {
+        e.contains(&silent(&["git log", "git log"]))
+    });
+    hub.answer(SilenceAnswer::Stop, &["git log".to_string()]);
+    assert_eq!(
+        first.result().unwrap_err(),
+        Error::git_stopped("git log", RunOrigin::User),
+        "the one asked about first is the one stopped"
+    );
+    assert_eq!(events.all().last(), Some(&silent(&["git log"])));
+    assert!(second.0.try_recv().is_err(), "the other runs on");
+    hub.answer(SilenceAnswer::Stop, &["git log".to_string()]);
+    assert!(second.result().is_err());
+}
+
+#[test]
+fn dropping_a_stream_whose_process_will_not_die_returns_after_the_limit() {
+    let dir = TempDir::new("silence-drop-stuck");
+    let git = fake(&dir, "silent-hang");
+    let (hub, _events) = hub(NEVER, NEVER);
+    let mut stream = command(&git, &hub, RunOrigin::User).stream().unwrap();
+    let cancel = stream.canceller();
+    wait_for_file(&heartbeat(&dir));
+    stream.pretend_unkillable();
+    stream.set_reap_limit(Duration::from_millis(300));
+    on_thread(move || drop(stream)).result(); // it must not wait for ever
+    assert!(!cancel.was_reaped(), "it was given up on, not reaped");
+    cancel.cancel(); // the fake was never really killed
+    assert!(heartbeat_stops(&heartbeat(&dir)));
+}

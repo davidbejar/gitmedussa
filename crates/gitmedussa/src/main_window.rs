@@ -707,10 +707,10 @@ impl MainView {
 
 /// The branch text when none is known.
 const NO_BRANCH: &str = "No branch";
-/// The tab title with no repository.
 /// How the user's answer reaches the watchdog: the answer and the commands the strip named.
 pub type SilenceAnswerFn = Rc<dyn Fn(SilenceAnswer, &[String])>;
 
+/// The tab title with no repository.
 const WELCOME_TITLE: &str = "Welcome";
 /// The status bar's repository text with no repository.
 const NO_REPOSITORY: &str = "No repository";

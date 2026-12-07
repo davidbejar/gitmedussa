@@ -44,6 +44,10 @@ struct State {
     tree: ProcessTree,
     /// Set once the child has been reaped; after that its pid and group are never signalled.
     exit: Option<ExitStatus>,
+    /// A test's stand-in for a process the system will not let die: dropping the stream then
+    /// kills nothing.
+    #[cfg(test)]
+    unkillable: bool,
 }
 
 impl Shared {
@@ -176,6 +180,8 @@ impl GitStream {
                 child,
                 tree,
                 exit: None,
+                #[cfg(test)]
+                unkillable: false,
             }),
         });
         let watch = policy.and_then(|policy| {
@@ -466,6 +472,11 @@ impl GitStream {
             std::thread::sleep(Duration::from_millis(2));
         }
         false
+    }
+
+    /// Makes the process behave, for this stream's drop, as one the system will not let die.
+    pub(crate) fn pretend_unkillable(&self) {
+        self.shared.lock().unkillable = true;
     }
 
     /// Sets how long `finish` waits for a stopped process before it gives up on it.
