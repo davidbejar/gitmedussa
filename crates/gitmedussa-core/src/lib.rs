@@ -24,6 +24,7 @@ pub mod layout;
 pub mod load;
 pub mod oid;
 pub mod panel;
+pub mod refresh;
 pub mod refs;
 pub mod stash;
 pub mod store;

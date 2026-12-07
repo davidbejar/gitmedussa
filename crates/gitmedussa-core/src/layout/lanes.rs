@@ -126,6 +126,13 @@ impl LaneLayout {
         self.replay_pos = checkpoint.stream_pos;
     }
 
+    /// The rows whose commit no row above names as a parent: the tips of the history loaded so
+    /// far, in row order. A refresh compares them with the refs (see
+    /// `refresh::rows_match_refs`). Hundreds of rows, not one entry per commit.
+    pub fn tips(&self) -> &[RowIndex] {
+        &[]
+    }
+
     /// The widest row among the rows `0..=row`, in lanes (0 for an empty layout; a row past the
     /// last is the last).
     ///
@@ -761,6 +768,33 @@ impl Hasher for IdHasher {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn the_tips_are_the_rows_no_row_above_names_as_a_parent() {
+        let mut layout = LaneLayout::new();
+        // 5 merges 4 and 3; 2 is a branch of its own; 4 and 3 both come from 1.
+        for (id, parents) in [
+            (5, vec![4, 3]),
+            (2, vec![1]),
+            (4, vec![1]),
+            (3, vec![1]),
+            (1, vec![]),
+            (9, vec![]),
+        ] {
+            let parents: Vec<ObjectId> = parents.into_iter().map(oid).collect();
+            layout.push_commit(oid(id), &parents);
+        }
+        assert_eq!(layout.tips(), &[0, 1, 5]);
+        assert_eq!(LaneLayout::new().tips(), &[] as &[RowIndex]);
+    }
+
+    #[test]
+    fn a_repeated_commit_is_a_tip_again() {
+        let mut layout = LaneLayout::new();
+        layout.push_commit(oid(1), &[]);
+        layout.push_commit(oid(1), &[]);
+        assert_eq!(layout.tips(), &[0, 1]);
+    }
     use crate::graph::{EdgeKind, GraphRow};
     use crate::layout::check_layout;
 
