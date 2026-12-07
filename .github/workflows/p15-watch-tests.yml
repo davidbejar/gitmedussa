@@ -43,13 +43,13 @@ jobs:
         with:
           key: p15-${{ matrix.os }}
       - name: Build the tests
-        run: cargo test -p gitmedussa-core --test watch_real --test watch_real_windows --test watch_cycles --no-run
+        run: cargo test -p gitmedussa-core --test watch_real --test watch_real_windows --test watch_cycles --test watch_cycles_in_sink --no-run
       - name: Run the tests
         run: |
           fails=0
           for i in $(seq 1 "$LOOPS"); do
             echo "=== round $i"
-            cargo test -p gitmedussa-core --test watch_real --test watch_real_windows --test watch_cycles --no-fail-fast -- --nocapture || fails=$((fails+1))
+            cargo test -p gitmedussa-core --test watch_real --test watch_real_windows --test watch_cycles --test watch_cycles_in_sink --no-fail-fast -- --nocapture || fails=$((fails+1))
           done
           echo "ROUNDS=$LOOPS FAILED_ROUNDS=$fails"
           [ "$fails" -eq 0 ]

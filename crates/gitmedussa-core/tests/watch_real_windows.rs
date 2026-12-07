@@ -70,9 +70,11 @@ fn free_letter() -> char {
 fn run(program: &str, args: &[&OsStr]) -> (bool, String) {
     let out = Command::new(program)
         .args(args)
+        .stdin(std::process::Stdio::null())
         .output()
         .unwrap_or_else(|e| panic!("run {program}: {e}"));
-    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let mut text = format!("exit {:?}\n", out.status.code());
+    text.push_str(&String::from_utf8_lossy(&out.stdout));
     text.push_str(&String::from_utf8_lossy(&out.stderr));
     (out.status.success(), text)
 }
@@ -182,6 +184,12 @@ impl Volume {
         )
         .unwrap();
         let (_, text) = run("diskpart", &["/s".as_ref(), script.as_os_str()]);
+        eprintln!("FACT diskpart: {text}");
+        // The volume can show up a moment after diskpart returns.
+        let end = Instant::now() + Duration::from_secs(20);
+        while !Path::new(&format!("{letter}:\\")).exists() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(200));
+        }
         let volume = Volume {
             letter,
             disk,
@@ -301,28 +309,62 @@ impl Drop for DriveLetter {
 // Item 1: the watched folder deleted or renamed
 // ---------------------------------------------------------------------------------------------
 
+/// Deleting the watched folder ends the watch: its pending read fails with `ERROR_ACCESS_DENIED`
+/// (5), and the sink gets one `Lost`. No rescan comes first, and the macOS behaviour (a rescan,
+/// and the same path watched again once it exists) does not apply: a new folder at the path is
+/// not watched. `still_valid` says so.
+///
+/// Mutation that makes it fail: in `read_one` (`windows.rs`), a failed read is a rescan,
+/// `Completion::Failed(_) => (Changes::RESCAN, 1)`.
 #[test]
-fn deleting_the_watched_folder() {
+fn deleting_the_watched_folder_loses_the_watch() {
     let dir = TempDir::new("watch-win-delete");
     let root = repo(&dir);
     let w = watch(&root);
-    let removed = std::fs::remove_dir_all(&root);
-    eprintln!("FACT delete: remove_dir_all = {removed:?}");
-    let signals = w.collect_raw(Duration::from_secs(5), Duration::from_secs(20));
-    eprintln!("FACT delete: signals = {signals:?}");
-    eprintln!("FACT delete: still_valid = {}", w.watcher.still_valid());
+    std::fs::remove_dir_all(&root).expect("a watched folder can be deleted");
+    let signals = w.collect_raw(Duration::from_secs(5), TIMEOUT);
+    assert!(
+        matches!(
+            signals.last(),
+            Some(WatchSignal::Lost(CannotWatch::ReadFailed(5)))
+        ),
+        "{signals:?}"
+    );
+    assert_eq!(signals.len(), 1, "{signals:?}");
+    assert!(!w.watcher.still_valid());
+    // A folder made again at the same path is not watched: the signal said so.
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("new.txt"), "n\n").unwrap();
+    assert!(w.collect_raw(SETTLE, Duration::from_secs(5)).is_empty());
 }
 
+/// Renaming the watched folder is not reported at all on Windows (on macOS it is a rescan): the
+/// handle follows the folder to its new name, the read keeps running, and nothing tells the
+/// sink. Changes inside the moved folder are still heard, classified by the names inside it.
+/// Only `still_valid` knows that the path no longer leads there, so the owner must call it on
+/// each window activation, as the module documentation says.
+///
+/// Mutation that makes it fail: none small (it pins what the system does).
 #[test]
-fn renaming_the_watched_folder() {
+fn renaming_the_watched_folder_is_silent_but_not_valid() {
     let dir = TempDir::new("watch-win-rename");
     let root = repo(&dir);
     let w = watch(&root);
-    let renamed = std::fs::rename(&root, dir.path().join("moved"));
-    eprintln!("FACT rename: rename = {renamed:?}");
-    let signals = w.collect_raw(Duration::from_secs(5), Duration::from_secs(20));
-    eprintln!("FACT rename: signals = {signals:?}");
-    eprintln!("FACT rename: still_valid = {}", w.watcher.still_valid());
+    let moved = dir.path().join("moved");
+    std::fs::rename(&root, &moved).expect("a watched folder can be renamed");
+    let signals = w.collect_raw(SETTLE, Duration::from_secs(10));
+    eprintln!("FACT rename: signals after the rename = {signals:?}");
+    assert!(signals.is_empty(), "{signals:?}");
+    assert!(!w.watcher.still_valid());
+    // The watch still hears the moved folder.
+    std::fs::write(moved.join("a.txt"), "edited\n").unwrap();
+    let signals = w.collect_raw(Duration::from_secs(3), TIMEOUT);
+    eprintln!("FACT rename: signals for a change in the moved folder = {signals:?}");
+    let any_class = signals.iter().fold(Changes::NONE, |all, s| match s {
+        WatchSignal::Changed(c) => all | *c,
+        WatchSignal::Lost(_) => all,
+    });
+    assert!(any_class.contains(Changes::WORK_FILES), "{signals:?}");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -332,9 +374,6 @@ fn renaming_the_watched_folder() {
 /// What `still_valid` says after each way a path can stop leading to the folder the watch
 /// started on. `base` is a folder on the volume under test.
 fn validity(base: &Path, label: &str) {
-    let dir = TempDir::new("unused");
-    drop(dir);
-
     // A `.git` replaced by another.
     let root = repo_at(&base.join("replaced-git"));
     let w = watch(&root);
@@ -466,20 +505,37 @@ fn short_names() {
     let seen = w.settle();
     assert!(seen.is_empty(), "an ignored folder gave {seen:?}");
 
-    // The same folder through its short name: record what comes.
+    // The same folder through its short name. Measured on both runners: the system names the
+    // folder as it was opened, so the record says `NODE_M~1\\c.js`, which is not the ignored name
+    // and counts as a working file. One extra refresh, never a missed one, and never a rescan.
     let heard = w.watcher.events_heard();
     std::fs::write(short_modules.join("c.js"), "x\n").unwrap();
     wait_heard(&w, heard);
     let seen = w.settle();
     eprintln!("FACT short: the ignored folder through its short name: {seen:?}");
+    assert!(!seen.contains(Changes::RESCAN), "{seen:?}");
+}
 
-    // A ref written through the short name of the git dir.
-    let heard = w.watcher.events_heard();
+/// A ref written through the 8.3 name of the git dir (`GIT~1\\refs\\heads\\x`) is reported as a
+/// working file only: the record names `GIT~1`, which the classifier does not know as `.git`.
+/// Measured on both runners. Git itself always uses `.git`, so this needs another program that
+/// writes refs by short name; it would leave the branch list stale until the next refresh.
+/// Kept out of the normal run until the watcher resolves short names (a fix in `classify.rs` or
+/// `windows.rs`, not here).
+#[test]
+#[ignore = "a ref written through the 8.3 name of .git is seen only as a working file"]
+fn a_ref_written_through_the_short_name_of_the_git_dir_is_refs() {
+    let dir = TempDir::new("watch-win-short-git");
+    let root = repo_at(&dir.path().join("a repository with a long name"));
+    let short_git = short_path(&root.join(".git")).expect("8.3 names on this volume");
+    assert_ne!(short_git, root.join(".git"), "8.3 names on this volume");
+    let w = watch(&root);
     let refs = short_git.join("refs").join("heads");
-    std::fs::write(refs.join("written-through-the-short-git-name"), "0\n").unwrap();
-    wait_heard(&w, heard);
-    let seen = w.settle();
-    eprintln!("FACT short: a ref through the short name of .git: {seen:?}");
+    let mut n = 0;
+    w.until_class(Changes::REFS, || {
+        n += 1;
+        std::fs::write(refs.join(format!("through-the-short-name-{n}")), "0\n").unwrap();
+    });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -623,6 +679,3 @@ fn a_symbolic_link_is_a_working_file_and_is_not_followed() {
     eprintln!("FACT symlink: {delta} events for 20 writes behind the link and one beside it");
     assert!(delta < 20, "{delta} events: the link was followed");
 }
-
-#[allow(dead_code)]
-fn unused(_: WatchSignal) {}
