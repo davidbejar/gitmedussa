@@ -68,6 +68,8 @@ pub struct RefreshSchedule {
     forced: bool,
     /// The last refresh was stopped by Git's silence: the window starts nothing by itself.
     stopped: bool,
+    /// `pending` holds a change on disk or the user's request, not only the window's catch-up.
+    asked: bool,
 }
 
 impl RefreshSchedule {
@@ -88,6 +90,7 @@ impl RefreshSchedule {
             heard_during_load: Changes::NONE,
             forced: false,
             stopped: false,
+            asked: false,
         }
     }
 
@@ -97,6 +100,7 @@ impl RefreshSchedule {
             return None;
         }
         self.stopped = false;
+        self.asked = true;
         self.merge(changes);
         self.try_start()
     }
@@ -105,6 +109,7 @@ impl RefreshSchedule {
     /// or not, once the first load is done and the refresh running has ended.
     pub fn refresh_now(&mut self) -> Option<Start> {
         self.stopped = false;
+        self.asked = true;
         self.forced = true;
         self.merge(Changes::RESCAN);
         self.try_start()
@@ -147,8 +152,11 @@ impl RefreshSchedule {
     pub fn refresh_finished(&mut self, outcome: Outcome) -> Option<Start> {
         self.running = false;
         self.loading = self.first_load;
-        if outcome == Outcome::GitStopped {
+        if outcome == Outcome::GitStopped && !self.asked {
+            // Only the window's catch-up came meanwhile: it is not run by itself.
             self.stopped = true;
+            self.pending = Changes::NONE;
+            self.heard_during_load = Changes::NONE;
         }
         self.try_start()
     }
@@ -181,6 +189,7 @@ impl RefreshSchedule {
         }
         self.running = true;
         self.forced = false;
+        self.asked = false;
         let start = Start {
             changes: self.pending,
             heard_during_load: self.heard_during_load,
