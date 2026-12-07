@@ -796,6 +796,19 @@ fn a_change_of_refs_reads_the_remote_names_again_and_a_work_file_does_not(cx: &m
 }
 
 #[gpui::test]
+fn a_return_that_finds_the_refs_moved_reads_the_remote_names_again(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.reactivate();
+    assert!(
+        rig.remotes.reread.lock().unwrap().is_empty(),
+        "nothing moved"
+    );
+    *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    rig.reactivate();
+    assert_eq!(*rig.remotes.reread.lock().unwrap(), [RunOrigin::Refresh]);
+}
+
+#[gpui::test]
 fn a_refs_read_that_fails_compares_the_history(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
     *rig.status.refs.lock().unwrap() = None;
