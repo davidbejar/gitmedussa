@@ -48,58 +48,146 @@ pub enum Outcome {
 pub struct RefreshSchedule {
     rule: RefreshRule,
     facts: WindowFacts,
+    /// The window's facts let a refresh run.
+    allowed: bool,
+    /// The window has let a refresh run at least once: only then is allowing again a comeback.
+    ever_allowed: bool,
+    /// The window has been active at least once: only then is an activation a new one.
+    ever_active: bool,
+    /// The repository's first load still runs.
+    first_load: bool,
+    /// A history load runs (the first load, or one a refresh started).
+    loading: bool,
+    /// A refresh runs.
+    running: bool,
+    /// The classes waiting for the next refresh.
+    pending: Changes,
+    /// The part of `pending` heard while a history load ran.
+    heard_during_load: Changes,
+    /// The next refresh runs even if the window does not allow one (the user asked for it).
+    forced: bool,
+    /// The last refresh was stopped by Git's silence: the window starts nothing by itself.
+    stopped: bool,
 }
 
 impl RefreshSchedule {
     /// The state when a repository is opened: its first load runs, nothing is pending. `facts`
     /// is what the window says at that moment.
     pub fn new(rule: RefreshRule, facts: WindowFacts) -> RefreshSchedule {
-        RefreshSchedule { rule, facts }
+        let allowed = refresh_allowed(rule, facts);
+        RefreshSchedule {
+            rule,
+            facts,
+            allowed,
+            ever_allowed: allowed,
+            ever_active: facts.active,
+            first_load: true,
+            loading: true,
+            running: false,
+            pending: Changes::NONE,
+            heard_during_load: Changes::NONE,
+            forced: false,
+            stopped: false,
+        }
     }
 
     /// The watcher heard `changes`.
     pub fn signal(&mut self, changes: Changes) -> Option<Start> {
-        let _ = changes;
-        None
+        if changes.is_empty() {
+            return None;
+        }
+        self.stopped = false;
+        self.merge(changes);
+        self.try_start()
     }
 
     /// A refresh the user asked for: everything is read, whether the window allows a refresh
     /// or not, once the first load is done and the refresh running has ended.
     pub fn refresh_now(&mut self) -> Option<Start> {
-        None
+        self.stopped = false;
+        self.forced = true;
+        self.merge(Changes::RESCAN);
+        self.try_start()
     }
 
     /// The window's facts changed (or were read again).
     pub fn window_changed(&mut self, facts: WindowFacts) -> Option<Start> {
-        let _ = (facts, self.rule, refresh_allowed);
-        None
+        let was_allowed = self.allowed;
+        let was_active = self.facts.active;
+        self.facts = facts;
+        self.allowed = refresh_allowed(self.rule, facts);
+        let comeback = self.ever_allowed && !was_allowed && self.allowed;
+        let activated = self.ever_active && !was_active && facts.active;
+        self.ever_allowed |= self.allowed;
+        self.ever_active |= facts.active;
+        if (comeback || activated) && !self.stopped {
+            self.merge(Changes::RESCAN);
+        }
+        self.try_start()
     }
 
     /// The repository's first load ended (finished, failed or stopped).
     pub fn first_load_finished(&mut self) -> Option<Start> {
-        None
+        self.first_load = false;
+        self.loading = false;
+        self.try_start()
     }
 
     /// A refresh started a history load.
-    pub fn history_load_started(&mut self) {}
+    pub fn history_load_started(&mut self) {
+        self.loading = true;
+    }
 
     /// The history load of a refresh ended.
-    pub fn history_load_finished(&mut self) {}
+    pub fn history_load_finished(&mut self) {
+        self.loading = false;
+    }
 
     /// The refresh that was started ended.
     pub fn refresh_finished(&mut self, outcome: Outcome) -> Option<Start> {
-        let _ = outcome;
-        None
+        self.running = false;
+        self.loading = self.first_load;
+        if outcome == Outcome::GitStopped {
+            self.stopped = true;
+        }
+        self.try_start()
     }
 
     /// True while a refresh runs.
     pub fn is_running(&self) -> bool {
-        false
+        self.running
     }
 
     /// The classes waiting for the next refresh.
     pub fn pending(&self) -> Changes {
-        Changes::NONE
+        self.pending
+    }
+
+    fn merge(&mut self, changes: Changes) {
+        self.pending |= changes;
+        if self.loading {
+            self.heard_during_load |= changes;
+        }
+    }
+
+    /// Starts the pending refresh when nothing stands in the way.
+    fn try_start(&mut self) -> Option<Start> {
+        if self.running
+            || self.first_load
+            || self.pending.is_empty()
+            || !(self.allowed || self.forced)
+        {
+            return None;
+        }
+        self.running = true;
+        self.forced = false;
+        let start = Start {
+            changes: self.pending,
+            heard_during_load: self.heard_during_load,
+        };
+        self.pending = Changes::NONE;
+        self.heard_during_load = Changes::NONE;
+        Some(start)
     }
 }
 
@@ -241,14 +329,22 @@ mod tests {
             let mut s = ready(rule);
             assert_eq!(s.window_changed(HIDDEN), None);
             assert_eq!(s.window_changed(SHOWN), start(Changes::RESCAN), "{rule:?}");
-            assert_eq!(s.window_changed(SHOWN), None, "{rule:?}: the same facts again");
+            assert_eq!(
+                s.window_changed(SHOWN),
+                None,
+                "{rule:?}: the same facts again"
+            );
         }
     }
 
     #[test]
     fn each_activation_refreshes_once_on_macos_too() {
         let mut s = ready(RefreshRule::WhileVisible);
-        assert_eq!(s.window_changed(BEHIND), None, "still visible: nothing to catch up");
+        assert_eq!(
+            s.window_changed(BEHIND),
+            None,
+            "still visible: nothing to catch up"
+        );
         assert_eq!(s.window_changed(SHOWN), start(Changes::RESCAN));
     }
 
@@ -257,11 +353,19 @@ mod tests {
         for rule in [RefreshRule::WhileVisible, RefreshRule::WhileActive] {
             // The window opens before the system says it is active.
             let mut s = RefreshSchedule::new(rule, BEHIND);
-            assert_eq!(s.window_changed(SHOWN), None, "{rule:?}: during the first load");
+            assert_eq!(
+                s.window_changed(SHOWN),
+                None,
+                "{rule:?}: during the first load"
+            );
             assert_eq!(s.first_load_finished(), None, "{rule:?}");
             let mut s = RefreshSchedule::new(rule, BEHIND);
             assert_eq!(s.first_load_finished(), None, "{rule:?}");
-            assert_eq!(s.window_changed(SHOWN), None, "{rule:?}: after the first load");
+            assert_eq!(
+                s.window_changed(SHOWN),
+                None,
+                "{rule:?}: after the first load"
+            );
         }
     }
 
@@ -290,7 +394,11 @@ mod tests {
         assert!(s.signal(Changes::INDEX).is_some());
         assert_eq!(s.refresh_finished(Outcome::GitStopped), None);
         assert_eq!(s.window_changed(HIDDEN), None);
-        assert_eq!(s.window_changed(SHOWN), None, "coming back is not a change on disk");
+        assert_eq!(
+            s.window_changed(SHOWN),
+            None,
+            "coming back is not a change on disk"
+        );
         assert_eq!(s.window_changed(BEHIND), None);
         assert_eq!(s.window_changed(SHOWN), None, "nor is an activation");
         assert_eq!(s.signal(Changes::WORK_FILES), start(Changes::WORK_FILES));
@@ -304,7 +412,11 @@ mod tests {
         assert_eq!(s.refresh_now(), start(Changes::RESCAN));
         assert_eq!(s.refresh_finished(Outcome::Done), None);
         assert_eq!(s.window_changed(HIDDEN), None);
-        assert_eq!(s.window_changed(SHOWN), start(Changes::RESCAN), "back to normal");
+        assert_eq!(
+            s.window_changed(SHOWN),
+            start(Changes::RESCAN),
+            "back to normal"
+        );
     }
 
     #[test]

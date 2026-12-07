@@ -46,6 +46,8 @@ pub struct LaneLayout {
     replay_pos: usize,
     /// Rows replayed by `fill_window` so far, emitted or not (for tests and measurements).
     replayed: u64,
+    /// The rows no row above names as a parent, in row order (see [`LaneLayout::tips`]).
+    tips: Vec<RowIndex>,
 }
 
 impl Default for LaneLayout {
@@ -73,6 +75,7 @@ impl LaneLayout {
             replay_row: 0,
             replay_pos: 0,
             replayed: 0,
+            tips: Vec::new(),
         }
     }
 
@@ -130,7 +133,7 @@ impl LaneLayout {
     /// far, in row order. A refresh compares them with the refs (see
     /// `refresh::rows_match_refs`). Hundreds of rows, not one entry per commit.
     pub fn tips(&self) -> &[RowIndex] {
-        &[]
+        &self.tips
     }
 
     /// The widest row among the rows `0..=row`, in lanes (0 for an empty layout; a row past the
@@ -217,6 +220,9 @@ impl GraphLayout for LaneLayout {
     fn push_commit(&mut self, id: ObjectId, parents: &[ObjectId]) -> RowIndex {
         self.checkpoint();
         self.plan_row(id, parents);
+        if !self.ops.node_waited {
+            self.tips.push(self.rows);
+        }
         self.ops.encode(self.state.prev_node, &mut self.stream);
         let (_, width) = apply(&mut self.state, &self.ops, self.max_lane, None);
         self.max_width = self.max_width.max(width);

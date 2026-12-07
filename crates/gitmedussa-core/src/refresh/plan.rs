@@ -75,9 +75,29 @@ impl fmt::Debug for Reads {
 }
 
 /// The reads that the classes in `changes` need.
+///
+/// - The working files, the index and an operation's markers change only the status.
+/// - A ref change also reads the status: `HEAD` is a ref, and when it moves the staged list and
+///   the uncommitted row's link change although the index may not have been written. It reads
+///   the remotes (their groups in the left panel) and the inputs of the history outside the
+///   listing (`shallow` and replace refs are refs to the watcher).
+/// - A stash change reads the stash list only.
+/// - A rescan reads everything, whatever other classes come with it.
 pub fn reads_for(changes: Changes) -> Reads {
-    let _ = changes;
-    Reads::NONE
+    if changes.contains(Changes::RESCAN) {
+        return Reads::ALL;
+    }
+    let mut reads = Reads::NONE;
+    if changes.intersects(Changes::WORK_FILES | Changes::INDEX | Changes::OPERATION) {
+        reads |= Reads::STATUS;
+    }
+    if changes.contains(Changes::REFS) {
+        reads |= Reads::REFS | Reads::REMOTES | Reads::HISTORY_INPUTS | Reads::STATUS;
+    }
+    if changes.contains(Changes::STASH) {
+        reads |= Reads::STASHES;
+    }
+    reads
 }
 
 #[cfg(test)]

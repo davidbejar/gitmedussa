@@ -25,16 +25,39 @@ use crate::refs::GitRef;
 /// True when `a` and `b` hold the same refs: kind, name, commit and the checked-out mark,
 /// whatever their order.
 pub fn same_refs(a: &[GitRef], b: &[GitRef]) -> bool {
-    let _ = (a, b);
-    false
+    if a.len() != b.len() {
+        return false;
+    }
+    let key = |r: &GitRef| (r.target, r.kind, r.is_checked_out, r.name.clone());
+    let mut a: Vec<_> = a.iter().map(key).collect();
+    let mut b: Vec<_> = b.iter().map(key).collect();
+    a.sort_unstable();
+    b.sort_unstable();
+    a == b
 }
 
 /// True when the rows of `rows` are exactly the commits `refs` reach. `tips` are the rows no
 /// loaded row names as a parent (`LaneLayout::tips`). One pass over the loaded ids, with a set of
 /// the ref targets (hundreds); nothing per row is kept.
 pub fn rows_match_refs(rows: &impl CommitRows, tips: &[RowIndex], refs: &[GitRef]) -> bool {
-    let _ = (rows, tips, refs, HashSet::<ObjectId>::new());
-    false
+    let targets: HashSet<ObjectId> = refs.iter().map(|r| r.target).collect();
+    let tips_named = tips.iter().all(|&row| {
+        rows.commit(row)
+            .is_some_and(|commit| targets.contains(&commit.id))
+    });
+    if !tips_named {
+        return false;
+    }
+    let mut unseen = targets;
+    for row in 0..rows.row_count() {
+        if unseen.is_empty() {
+            break;
+        }
+        if let Some(commit) = rows.commit(row) {
+            unseen.remove(&commit.id);
+        }
+    }
+    unseen.is_empty()
 }
 
 #[cfg(test)]
@@ -180,7 +203,10 @@ mod tests {
     #[test]
     fn a_moved_renamed_added_removed_or_checked_out_ref_is_a_change() {
         let base = [branch("main", 4), branch("feature", 2)];
-        assert!(!same_refs(&base, &[branch("main", 3), branch("feature", 2)]));
+        assert!(!same_refs(
+            &base,
+            &[branch("main", 3), branch("feature", 2)]
+        ));
         assert!(!same_refs(&base, &[branch("main", 4), branch("topic", 2)]));
         assert!(!same_refs(&base, &[branch("main", 4)]));
         assert!(!same_refs(

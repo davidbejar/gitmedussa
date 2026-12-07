@@ -19,7 +19,11 @@ impl RefreshRule {
     /// The rule of the platform this program was built for: [`RefreshRule::WhileVisible`] on
     /// macOS, [`RefreshRule::WhileActive`] everywhere else.
     pub const fn for_this_platform() -> RefreshRule {
-        RefreshRule::WhileActive
+        if cfg!(target_os = "macos") {
+            RefreshRule::WhileVisible
+        } else {
+            RefreshRule::WhileActive
+        }
     }
 }
 
@@ -32,10 +36,13 @@ pub struct WindowFacts {
     pub active: bool,
 }
 
-/// True when `rule` lets a refresh run in a window with these `facts`.
+/// True when `rule` lets a refresh run in a window with these `facts`. A window that is not
+/// presented at all never does, whatever it says about being active.
 pub fn refresh_allowed(rule: RefreshRule, facts: WindowFacts) -> bool {
-    let _ = (rule, facts);
-    true
+    match rule {
+        RefreshRule::WhileVisible => facts.visible,
+        RefreshRule::WhileActive => facts.visible && facts.active,
+    }
 }
 
 #[cfg(test)]
