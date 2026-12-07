@@ -122,6 +122,33 @@ fn now_ms() -> u64 {
     EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
 }
 
+/// What tells the time to the watchdog: the real clock, or (in tests) one that only moves when
+/// the test moves it, so that no test depends on how fast a thread or a process gets going.
+enum Clock {
+    Real,
+    #[cfg(test)]
+    Manual(AtomicU64),
+}
+
+impl Clock {
+    fn now(&self) -> u64 {
+        match self {
+            Clock::Real => now_ms(),
+            #[cfg(test)]
+            Clock::Manual(at) => at.load(SeqCst) + 1,
+        }
+    }
+
+    /// Whether the timer must be woken to see time pass (it cannot sleep until a real deadline).
+    fn is_manual(&self) -> bool {
+        match self {
+            Clock::Real => false,
+            #[cfg(test)]
+            Clock::Manual(_) => true,
+        }
+    }
+}
+
 /// The silent periods.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Limits {
@@ -146,26 +173,41 @@ impl Hub {
     pub(crate) fn global() -> Arc<Hub> {
         static GLOBAL: OnceLock<Arc<Hub>> = OnceLock::new();
         Arc::clone(GLOBAL.get_or_init(|| {
-            Hub::with_limits_inner(Limits {
-                user: USER_SILENCE,
-                refresh: REFRESH_SILENCE,
-            })
+            Hub::with_limits_inner(
+                Limits {
+                    user: USER_SILENCE,
+                    refresh: REFRESH_SILENCE,
+                },
+                Clock::Real,
+            )
         }))
     }
 
     /// A hub with its own periods and timer, for tests.
     #[cfg(test)]
     pub(crate) fn with_limits(limits: Limits) -> Arc<Hub> {
-        Hub::with_limits_inner(limits)
+        Hub::with_limits_inner(limits, Clock::Real)
     }
 
-    fn with_limits_inner(limits: Limits) -> Arc<Hub> {
+    /// A hub whose clock stands still until [`Hub::advance`] moves it: silence is decided by the
+    /// test, not by how long a process or a thread takes to start.
+    #[cfg(test)]
+    pub(crate) fn with_manual_clock(limits: Limits) -> Arc<Hub> {
+        Hub::with_limits_inner(limits, Clock::Manual(AtomicU64::new(0)))
+    }
+
+    fn with_limits_inner(limits: Limits, clock: Clock) -> Arc<Hub> {
         Arc::new(Hub {
             limits,
             listener: Mutex::new(None),
             silent: Mutex::new(Vec::new()),
-            timer: Timer::new(),
+            timer: Timer::new(clock),
         })
+    }
+
+    /// The time in milliseconds, on this hub's clock.
+    fn now(&self) -> u64 {
+        self.timer.clock.now()
     }
 
     pub(crate) fn listen(&self, listener: impl Fn(SilenceEvent) + Send + Sync + 'static) {
@@ -354,7 +396,7 @@ impl Entry {
         if current != 0 {
             let _ = self
                 .since
-                .compare_exchange(current, now_ms(), SeqCst, SeqCst);
+                .compare_exchange(current, self.hub.now(), SeqCst, SeqCst);
         }
     }
 
@@ -421,7 +463,7 @@ impl Watch {
     /// The reader starts waiting for Git (a read, or the process's exit).
     pub(crate) fn blocked(&self) {
         let entry = &self.entry;
-        let now = now_ms();
+        let now = entry.hub.now();
         entry.since.store(now, SeqCst);
         if entry.asked.load(SeqCst) {
             entry.hub.withdraw(entry); // a question about an earlier wait
@@ -484,6 +526,7 @@ impl Drop for Watch {
 
 /// The one thread that watches every run of a hub.
 struct Timer {
+    clock: Clock,
     state: Mutex<TimerState>,
     wake: Condvar,
     /// When the thread will next look, in [`now_ms`] time; `u64::MAX` while it is parked or
@@ -492,6 +535,9 @@ struct Timer {
     /// How many times the thread has looked at the runs.
     #[cfg(test)]
     looks: AtomicU64,
+    /// The value of `looks` when the thread last went to sleep: every look up to it is done.
+    #[cfg(test)]
+    settled: AtomicU64,
 }
 
 struct TimerState {
@@ -501,8 +547,9 @@ struct TimerState {
 }
 
 impl Timer {
-    fn new() -> Arc<Timer> {
+    fn new(clock: Clock) -> Arc<Timer> {
         Arc::new(Timer {
+            clock,
             state: Mutex::new(TimerState {
                 entries: Vec::new(),
                 started: false,
@@ -512,6 +559,8 @@ impl Timer {
             next_wake: AtomicU64::new(u64::MAX),
             #[cfg(test)]
             looks: AtomicU64::new(0),
+            #[cfg(test)]
+            settled: AtomicU64::new(0),
         })
     }
 
@@ -560,7 +609,7 @@ impl Timer {
             #[cfg(test)]
             self.looks.fetch_add(1, SeqCst);
             self.next_wake.store(u64::MAX, SeqCst);
-            let now = now_ms();
+            let now = self.clock.now();
             let mut earliest: Option<u64> = None;
             let mut due: Vec<(Arc<Entry>, Action)> = Vec::new();
             state.entries.retain(|weak| {
@@ -589,11 +638,18 @@ impl Timer {
                 state = lock(&self.state);
                 continue;
             }
+            #[cfg(test)]
+            self.settled.store(self.looks.load(SeqCst), SeqCst);
             state = match earliest {
                 None => self.wake.wait(state).unwrap_or_else(|e| e.into_inner()),
+                // A clock that only the test moves has no real deadline to sleep until.
+                Some(at) if self.clock.is_manual() => {
+                    self.next_wake.store(at, SeqCst);
+                    self.wake.wait(state).unwrap_or_else(|e| e.into_inner())
+                }
                 Some(at) => {
                     self.next_wake.store(at, SeqCst);
-                    let wait = Duration::from_millis(at.saturating_sub(now_ms()));
+                    let wait = Duration::from_millis(at.saturating_sub(self.clock.now()));
                     self.wake
                         .wait_timeout(state, wait)
                         .unwrap_or_else(|e| e.into_inner())
@@ -609,5 +665,25 @@ impl Hub {
     /// How many times the timer thread has looked at the runs.
     pub(crate) fn looks(&self) -> u64 {
         self.timer.looks.load(SeqCst)
+    }
+
+    /// Moves a manual clock forward and returns once the timer has looked at the runs again with
+    /// the new time (and done what it found to do): what a test asserts next is settled.
+    pub(crate) fn advance(&self, by: Duration) {
+        let Clock::Manual(at) = &self.timer.clock else {
+            panic!("only a hub with a manual clock can be advanced");
+        };
+        at.fetch_add(by.as_millis() as u64, SeqCst);
+        // Read after the clock moved: a look counted past this value began after the move.
+        let before = self.timer.looks.load(SeqCst);
+        if !lock(&self.timer.state).started {
+            return; // no run was ever watched: nothing looks
+        }
+        self.timer.poke();
+        let end = Instant::now() + Duration::from_secs(20);
+        while self.timer.settled.load(SeqCst) <= before {
+            assert!(Instant::now() < end, "the timer never looked again");
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 }

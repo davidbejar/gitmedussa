@@ -27,6 +27,8 @@
 //! - `rows-then-silent` + count: print that many lines, then beat the `heartbeat` file forever
 //!   without printing more.
 //! - `late-line` + milliseconds: print nothing for that long, then print `late` and exit 0.
+//! - `answer-on-go`: write the `heartbeat` file once, wait until a `go` file exists beside the
+//!   program, then print `late` and exit 0. The test decides when Git "answers".
 //! - `ignore-term`: like `silent-hang`, but on unix it first ignores `SIGTERM`, `SIGINT` and
 //!   `SIGHUP`, so only `SIGKILL` ends it.
 //! - `cat-silent-once`: the first `cat-file` run beats `heartbeat` forever and answers nothing;
@@ -263,6 +265,13 @@ fn main() {
         }
         "late-line" => {
             sleep_checking(param.parse().unwrap_or(0));
+            writeln!(out, "late").unwrap();
+        }
+        "answer-on-go" => {
+            let _ = std::fs::write(beside("heartbeat"), "0");
+            while !beside("go").exists() {
+                sleep_checking(10);
+            }
             writeln!(out, "late").unwrap();
         }
         "cat-silent-once" => {

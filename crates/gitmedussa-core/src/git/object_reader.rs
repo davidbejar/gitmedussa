@@ -810,7 +810,8 @@ mod tests {
         let program = install_fake_git(&dir.path().join("bin"), mode);
         // Start it once first: the first start of a new program can be slow on some systems.
         crate::test_support::warm_up(&program);
-        let hub = Hub::with_limits(Limits {
+        // The clock moves only when the test moves it: silence never depends on the machine.
+        let hub = Hub::with_manual_clock(Limits {
             user,
             refresh: Duration::from_secs(600),
         });
@@ -822,17 +823,20 @@ mod tests {
         (dir, folder, reader, hub, events)
     }
 
-    fn wait_until(what: &str, done: impl Fn() -> bool) {
+    /// Moves the hub's clock by `step` again and again until `done` holds. Upper-bounded by a
+    /// real wait only.
+    fn advance_until(hub: &Arc<Hub>, step: Duration, what: &str, done: impl Fn() -> bool) {
         let end = Instant::now() + Duration::from_secs(20);
         while !done() {
             assert!(Instant::now() < end, "never: {what}");
-            std::thread::sleep(Duration::from_millis(10));
+            hub.advance(step);
+            std::thread::sleep(Duration::from_millis(2));
         }
     }
 
     #[test]
     fn a_request_without_an_answer_asks_and_stop_restarts_the_reader_on_next_use() {
-        let (_dir, _folder, mut reader, hub, events) = watched_reader(
+        let (dir, _folder, mut reader, hub, events) = watched_reader(
             "silent-request",
             "cat-silent-once",
             Duration::from_millis(300),
@@ -843,7 +847,10 @@ mod tests {
             let result = reader.info(nowhere);
             let _ = tx.send((reader, result));
         });
-        wait_until("the question", || {
+        // The first process must have started (it leaves its marker, then beats): a stop that
+        // lands before that would leave nothing behind for the restarted reader to find.
+        crate::test_support::wait_for_file(&dir.path().join("bin").join("heartbeat"));
+        advance_until(&hub, Duration::from_millis(300), "the question", || {
             events
                 .lock()
                 .unwrap()
@@ -869,7 +876,7 @@ mod tests {
 
     #[test]
     fn a_reader_that_is_idle_is_not_silent() {
-        let (dir, _folder, mut reader, _hub, events) =
+        let (dir, _folder, mut reader, hub, events) =
             watched_reader("idle-reader", "cat-silent-once", Duration::from_millis(200));
         std::fs::write(dir.path().join("bin").join("cat-once"), b"x").unwrap();
         let nowhere = ObjectId::from_bytes([0x5a; 20]);
@@ -877,7 +884,9 @@ mod tests {
         // machine; what matters is what happens while the reader is idle after it.
         assert_eq!(reader.info(nowhere).unwrap(), None);
         events.lock().unwrap().clear();
-        std::thread::sleep(Duration::from_millis(900));
+        // A long time passes with no request outstanding: that is not Git being silent.
+        hub.advance(Duration::from_secs(60));
+        assert_eq!(*events.lock().unwrap(), Vec::new());
         assert_eq!(reader.info(nowhere).unwrap(), None);
         assert_eq!(*events.lock().unwrap(), Vec::new());
     }

@@ -1,7 +1,10 @@
 //! The silence watchdog against the fake `git`: what is asked, what is stopped, what is kept.
 //!
-//! Every wait is an upper bound (a slow runner only makes a test longer), and no test asserts
-//! that something took exactly as long as a sleep.
+//! No test depends on a program starting, or a thread running, within a real-time bound. What
+//! decides that Git is silent is the hub's clock, and a test that needs silence uses a hub whose
+//! clock only moves when the test moves it (`manual`, [`Hub::advance`]). Real waits are upper
+//! bounds only (a slow runner makes a test longer, never wrong), and no test asserts that
+//! something took as long as a sleep.
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
@@ -71,6 +74,41 @@ fn hub(user: Duration, refresh: Duration) -> (Arc<Hub>, Events) {
     (hub, events)
 }
 
+/// A hub whose clock only moves when the test moves it.
+fn manual(user: Duration, refresh: Duration) -> (Arc<Hub>, Events) {
+    let hub = Hub::with_manual_clock(Limits { user, refresh });
+    let events = Events::default();
+    let sink = events.clone();
+    hub.listen(move |event| {
+        sink.log.0.lock().unwrap().push(event);
+        sink.log.1.notify_all();
+    });
+    (hub, events)
+}
+
+/// Moves the hub's clock by `step` again and again, until `done` holds for what the listener has
+/// heard. A reader that has not started waiting yet does not count the time before it, so the
+/// first steps may change nothing; the real pause between steps only keeps the loop from
+/// spinning, and the bound is an upper one.
+fn advance_until(
+    hub: &Arc<Hub>,
+    events: &Events,
+    step: Duration,
+    what: &str,
+    done: impl Fn(&[SilenceEvent]) -> bool,
+) {
+    let end = Instant::now() + PATIENCE;
+    while !done(&events.all()) {
+        assert!(
+            Instant::now() < end,
+            "no event for: {what}; got {:?}",
+            events.all()
+        );
+        hub.advance(step);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
 fn silent(commands: &[&str]) -> SilenceEvent {
     SilenceEvent::Silent {
         commands: commands.iter().map(|c| c.to_string()).collect(),
@@ -113,12 +151,15 @@ impl<T> Running<T> {
 fn a_silent_run_of_the_user_asks_and_stop_ends_it() {
     let dir = TempDir::new("silence-stop");
     let git = fake(&dir, "silent-hang");
-    let (hub, events) = hub(SHORT, NEVER);
+    let (hub, events) = manual(SHORT, NEVER);
     let run = on_thread({
         let hub = Arc::clone(&hub);
         move || command(&git, &hub, RunOrigin::User).run()
     });
-    events.wait_for("the question", |e| e.contains(&silent(&["git log"])));
+    wait_for_file(&heartbeat(&dir)); // it is running: stopping it is a real stop
+    advance_until(&hub, &events, SHORT, "the question", |e| {
+        e.contains(&silent(&["git log"]))
+    });
     hub.answer(SilenceAnswer::Stop);
     events.wait_for("the question goes", |e| e.last() == Some(&silent(&[])));
     assert_eq!(
@@ -139,21 +180,22 @@ fn a_silent_run_of_the_user_asks_and_stop_ends_it() {
 fn keep_waiting_asks_again_after_another_silent_period() {
     let dir = TempDir::new("silence-keep");
     let git = fake(&dir, "silent-hang");
-    let (hub, events) = hub(SHORT, NEVER);
+    let (hub, events) = manual(SHORT, NEVER);
     let run = on_thread({
         let hub = Arc::clone(&hub);
         move || command(&git, &hub, RunOrigin::User).run()
     });
-    events.wait_for("the first question", |e| asked(e) == 1);
-    let kept = Instant::now();
+    wait_for_file(&heartbeat(&dir));
+    advance_until(&hub, &events, SHORT, "the first question", |e| {
+        asked(e) == 1
+    });
     hub.answer(SilenceAnswer::KeepWaiting);
-    events.wait_for("the question goes", |e| e.last() == Some(&silent(&[])));
-    events.wait_for("the second question", |e| asked(e) == 2);
-    assert!(
-        kept.elapsed() >= SHORT - Duration::from_millis(50),
-        "asked again after {:?}",
-        kept.elapsed()
-    );
+    assert_eq!(events.all().last(), Some(&silent(&[])), "the question goes");
+    // A whole period must pass again, to the millisecond of the hub's clock.
+    hub.advance(SHORT - Duration::from_millis(1));
+    assert_eq!(asked(&events.all()), 1, "not yet");
+    hub.advance(Duration::from_millis(2));
+    assert_eq!(asked(&events.all()), 2, "asked again");
     hub.answer(SilenceAnswer::Stop);
     assert!(run.result().is_err());
 }
@@ -169,13 +211,15 @@ fn an_answer_with_no_question_does_nothing() {
 #[test]
 fn the_question_goes_by_itself_when_git_answers() {
     let dir = TempDir::new("silence-late");
-    let git = fake(&dir, "late-line\n1200");
-    let (hub, events) = hub(SHORT, NEVER);
+    let git = fake(&dir, "answer-on-go");
+    let (hub, events) = manual(SHORT, NEVER);
     let run = on_thread({
         let hub = Arc::clone(&hub);
         move || command(&git, &hub, RunOrigin::User).run()
     });
-    events.wait_for("the question", |e| asked(e) == 1);
+    wait_for_file(&heartbeat(&dir));
+    advance_until(&hub, &events, SHORT, "the question", |e| asked(e) == 1);
+    std::fs::write(dir.path().join("bin").join("go"), b"x").unwrap(); // Git answers
     events.wait_for("the question goes", |e| e.last() == Some(&silent(&[])));
     assert_eq!(run.result().unwrap(), b"late\n");
 }
@@ -184,7 +228,7 @@ fn the_question_goes_by_itself_when_git_answers() {
 fn two_silent_runs_are_one_question_and_stop_stops_both() {
     let dir = TempDir::new("silence-two");
     let git = fake(&dir, "silent-hang");
-    let (hub, events) = hub(SHORT, NEVER);
+    let (hub, events) = manual(SHORT, NEVER);
     let first = on_thread({
         let (git, hub) = (git.clone(), Arc::clone(&hub));
         move || command(&git, &hub, RunOrigin::User).run()
@@ -198,7 +242,7 @@ fn two_silent_runs_are_one_question_and_stop_stops_both() {
                 .run()
         }
     });
-    events.wait_for("both silent", |e| {
+    advance_until(&hub, &events, SHORT, "both silent", |e| {
         e.iter().any(|e| {
             matches!(e, SilenceEvent::Silent { commands }
                 if commands.len() == 2
@@ -221,43 +265,50 @@ fn two_silent_runs_are_one_question_and_stop_stops_both() {
 #[test]
 fn a_stream_that_keeps_producing_rows_never_trips() {
     let dir = TempDir::new("silence-trickle");
-    let git = fake(&dir, "trickle\n50");
-    let (hub, events) = hub(Duration::from_millis(1000), NEVER);
-    let mut stream = command(&git, &hub, RunOrigin::User).stream().unwrap();
-    let mut rows = BufReader::new(&mut stream).lines();
-    let end = Instant::now() + Duration::from_millis(2500);
-    let mut seen = 0;
-    while Instant::now() < end {
-        assert_eq!(rows.next().unwrap().unwrap(), "row");
-        seen += 1;
+    let git = fake(&dir, "trickle\n20");
+    let period = Duration::from_millis(1000);
+    let (hub, events) = manual(period, NEVER);
+    let stream = command(&git, &hub, RunOrigin::User).stream().unwrap();
+    let (rows, arrived) = mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        for row in BufReader::new(stream).lines() {
+            if rows.send(row.unwrap()).is_err() {
+                break; // the test is done: the stream is dropped, which kills the fake
+            }
+        }
+    });
+    // Time passes while the reader waits for the next row, 19 periods of it in all, but never
+    // a whole period between two rows.
+    for _ in 0..20 {
+        assert_eq!(arrived.recv_timeout(PATIENCE).unwrap(), "row");
+        hub.advance(period * 9 / 10);
     }
-    assert!(seen > 5, "only {seen} rows");
-    drop(rows);
-    drop(stream); // kills and reaps the fake
     assert_eq!(events.all(), Vec::new());
+    drop(arrived);
+    reader.join().unwrap();
 }
 
 #[test]
 fn a_stream_that_goes_silent_after_some_rows_trips_and_keeps_them() {
     let dir = TempDir::new("silence-rows");
     let git = fake(&dir, "rows-then-silent\n3");
-    let (hub, events) = hub(SHORT, NEVER);
-    let run = on_thread({
-        let hub = Arc::clone(&hub);
-        move || {
-            let mut stream = command(&git, &hub, RunOrigin::User).stream().unwrap();
-            let mut text = String::new();
-            stream.read_to_string(&mut text).unwrap();
-            (text, stream.finish())
-        }
+    let (hub, events) = manual(SHORT, NEVER);
+    let mut reader = BufReader::new(command(&git, &hub, RunOrigin::User).stream().unwrap());
+    // The rows come first: whatever the machine's speed, the question is about what follows.
+    let mut text = String::new();
+    for _ in 0..3 {
+        reader.read_line(&mut text).unwrap();
+    }
+    assert_eq!(text, "row 0\nrow 1\nrow 2\n");
+    let run = on_thread(move || {
+        let mut rest = String::new();
+        reader.read_to_string(&mut rest).unwrap();
+        (rest, reader.into_inner().finish())
     });
-    events.wait_for("the question", |e| asked(e) == 1);
+    advance_until(&hub, &events, SHORT, "the question", |e| asked(e) == 1);
     hub.answer(SilenceAnswer::Stop);
-    let (text, finished) = run.result();
-    assert_eq!(
-        text, "row 0\nrow 1\nrow 2\n",
-        "the rows already delivered stay"
-    );
+    let (rest, finished) = run.result();
+    assert_eq!(rest, "", "nothing more came");
     assert_eq!(
         finished.unwrap_err(),
         Error::git_stopped("git log", RunOrigin::User)
@@ -268,9 +319,11 @@ fn a_stream_that_goes_silent_after_some_rows_trips_and_keeps_them() {
 fn a_consumer_that_does_not_read_is_not_blamed_on_git() {
     let dir = TempDir::new("silence-slow-consumer");
     let git = fake(&dir, "lines\n400000"); // far more than a pipe holds
-    let (hub, events) = hub(SHORT, SHORT);
+    let (hub, events) = manual(SHORT, SHORT);
     let mut stream = command(&git, &hub, RunOrigin::User).stream().unwrap();
-    std::thread::sleep(SHORT * 4); // git is blocked writing: we are not reading
+    // Git is blocked writing and we are not reading: a long time passes, and it is not Git's.
+    hub.advance(SHORT * 4);
+    assert_eq!(events.all(), Vec::new());
     let mut bytes = 0;
     let mut block = vec![0u8; 64 * 1024];
     loop {
@@ -288,11 +341,13 @@ fn a_consumer_that_does_not_read_is_not_blamed_on_git() {
 fn a_run_of_a_refresh_is_stopped_by_itself_at_its_own_limit() {
     let dir = TempDir::new("silence-refresh");
     let git = fake(&dir, "silent-hang");
-    let (hub, events) = hub(NEVER, SHORT);
+    let (hub, events) = manual(NEVER, SHORT);
     let run = on_thread({
         let hub = Arc::clone(&hub);
         move || command(&git, &hub, RunOrigin::Refresh).run()
     });
+    wait_for_file(&heartbeat(&dir));
+    advance_until(&hub, &events, SHORT, "the stop", |e| !e.is_empty());
     assert_eq!(
         run.result().unwrap_err(),
         Error::git_stopped("git log", RunOrigin::Refresh)
@@ -333,7 +388,7 @@ fn a_run_that_the_user_cancels_is_not_asked_about() {
 fn a_process_that_ignores_polite_signals_is_killed_and_reaped() {
     let dir = TempDir::new("silence-ignore-term");
     let git = fake(&dir, "ignore-term");
-    let (hub, events) = hub(SHORT, NEVER);
+    let (hub, events) = manual(SHORT, NEVER);
     let run = on_thread({
         let hub = Arc::clone(&hub);
         move || {
@@ -343,7 +398,8 @@ fn a_process_that_ignores_polite_signals_is_killed_and_reaped() {
             stream
         }
     });
-    events.wait_for("the question", |e| asked(e) == 1);
+    wait_for_file(&heartbeat(&dir));
+    advance_until(&hub, &events, SHORT, "the question", |e| asked(e) == 1);
     hub.answer(SilenceAnswer::Stop);
     let stream = run.result();
     assert!(heartbeat_stops(&heartbeat(&dir)), "the process is gone");
@@ -395,7 +451,7 @@ fn the_default_periods_are_thirty_and_forty_five_seconds() {
 fn the_question_goes_when_the_user_cancels_the_run_that_was_silent() {
     let dir = TempDir::new("silence-cancel-asked");
     let git = fake(&dir, "silent-hang");
-    let (hub, events) = hub(SHORT, NEVER);
+    let (hub, events) = manual(SHORT, NEVER);
     let mut stream = command(&git, &hub, RunOrigin::User).stream().unwrap();
     let cancel = stream.canceller();
     let run = on_thread(move || {
@@ -403,7 +459,7 @@ fn the_question_goes_when_the_user_cancels_the_run_that_was_silent() {
         stream.read_to_end(&mut out).unwrap();
         stream.finish()
     });
-    events.wait_for("the question", |e| asked(e) == 1);
+    advance_until(&hub, &events, SHORT, "the question", |e| asked(e) == 1);
     cancel.cancel();
     events.wait_for("the question goes", |e| e.last() == Some(&silent(&[])));
     let error = run.result().unwrap_err();
@@ -414,11 +470,11 @@ fn the_question_goes_when_the_user_cancels_the_run_that_was_silent() {
 fn a_watchdog_with_nothing_to_watch_does_not_wake_up() {
     let dir = TempDir::new("silence-idle");
     let git = fake(&dir, "marker");
-    let (hub, _events) = hub(Duration::from_millis(200), Duration::from_millis(200));
+    let (hub, _events) = manual(Duration::from_millis(200), Duration::from_millis(200));
     command(&git, &hub, RunOrigin::User).run().unwrap();
-    std::thread::sleep(Duration::from_millis(800)); // past the leftover deadline
+    hub.advance(Duration::from_secs(10)); // far past the run's deadline, with the run gone
     let before = hub.looks();
-    std::thread::sleep(Duration::from_millis(800));
+    std::thread::sleep(Duration::from_millis(300)); // a spinning thread would show in this
     assert_eq!(hub.looks(), before, "it looked while nothing was running");
     assert!(before <= 6, "it looked {before} times for one short run");
 }
@@ -427,7 +483,7 @@ fn a_watchdog_with_nothing_to_watch_does_not_wake_up() {
 fn a_run_that_ended_just_before_the_limit_is_not_stopped_nor_reported() {
     let dir = TempDir::new("silence-ended-first");
     let git = fake(&dir, "marker");
-    let (hub, events) = hub(NEVER, Duration::from_millis(100));
+    let (hub, events) = hub(NEVER, NEVER); // the limit is "hit" by hand below, not by the timer
     let mut stream = command(&git, &hub, RunOrigin::Refresh).stream().unwrap();
     let mut out = Vec::new();
     stream.read_to_end(&mut out).unwrap();
