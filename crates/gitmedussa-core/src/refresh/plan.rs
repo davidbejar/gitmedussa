@@ -217,7 +217,9 @@ mod tests {
     }
 
     #[test]
-    fn a_catch_up_with_a_trusted_watch_and_nothing_heard_reads_the_refs_alone() {
+    fn a_catch_up_with_a_trusted_watch_and_nothing_heard_reads_the_status_and_the_refs() {
+        // The catch-up covers a deaf watch: the status and the refs (with the stash record),
+        // never the history unless they moved.
         let start = Start {
             catch_up: true,
             ..changes(Changes::NONE)
@@ -225,7 +227,7 @@ mod tests {
         assert_eq!(
             watched(start),
             Plan {
-                reads: Reads::REFS,
+                reads: Reads::REFS | Reads::STATUS,
                 history: History::IfRefsDiffer
             }
         );

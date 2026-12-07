@@ -372,12 +372,14 @@ fn each_activation_refreshes_once_but_the_one_at_launch_does_not(cx: &mut TestAp
     let reads = rig.reads();
     assert_eq!(rig.history_loads(), 0, "no refresh after the launch");
     rig.reactivate();
-    // A catch-up with a trusted watch and nothing heard reads the refs alone.
+    // A catch-up with a trusted watch and nothing heard reads the status and the refs: one
+    // run each (the fake counts the port's reads), and no history.
     assert_eq!(rig.refs_reads(), 1);
-    assert_eq!(rig.reads(), reads);
+    assert_eq!(rig.reads(), reads + 1);
     assert_eq!(rig.history_loads(), 0, "the refs did not move");
     rig.reactivate();
     assert_eq!(rig.refs_reads(), 2, "once per return");
+    assert_eq!(rig.reads(), reads + 2);
 }
 
 #[gpui::test]
