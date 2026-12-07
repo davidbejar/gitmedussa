@@ -459,21 +459,45 @@ fn a_stash_made_dropped_or_popped_is_refreshed_exactly() {
 fn a_change_made_while_the_first_load_runs_is_caught_by_the_next_refresh() {
     let dir = TempDir::new("during-load");
     let repo = fixture(&dir);
-    let (handle, rx) = start(&repo, LoadOptions::default());
+    // The fake git holds the ref listing back, so the change surely lands after the log has
+    // walked the old tips and before the refs are listed: the graph's refs are newer than its
+    // rows.
+    let program = install_fake_git(
+        &dir.path().join("proxy"),
+        &format!("proxy\n{}\ndelay-refs 1500\n", system_git().display()),
+    );
+    warm_up(&program);
+    let options = LoadOptions {
+        git: Some(program),
+        ..LoadOptions::default()
+    };
+    let (handle, rx) = start(&repo, options);
     let mut shown = Graph::new();
-    let mut changed = false;
+    let mut new_tip = None;
     loop {
         let event = next(&rx);
-        if !changed && matches!(event, LoadEvent::Commits(_)) {
+        if new_tip.is_none() && matches!(event, LoadEvent::Commits(_)) {
             commit(&repo, "made during the load");
             git(&repo, ["branch", "-f", "topic", "HEAD"]);
-            changed = true;
+            new_tip = Some(git(&repo, ["rev-parse", "HEAD"]));
+        }
+        if let LoadEvent::RefsKnown(refs) = &event {
+            let tip = new_tip.as_deref().expect("the change came before the refs");
+            assert!(
+                refs.iter()
+                    .any(|r| r.name == "topic" && r.target.to_string() == tip),
+                "the listing has the change: it landed during the load"
+            );
         }
         if shown.apply(event) {
             break;
         }
     }
     handle.join();
-    refresh(&repo, &mut shown);
+    let new_row = (0..shown.store.row_count())
+        .any(|row| Some(shown.store.commit(row).unwrap().id.to_string()) == new_tip);
+    assert!(!new_row, "the log walked the old tips");
+    let took = refresh(&repo, &mut shown);
+    assert_ne!(took, Took::Labels, "the rows were stale");
     assert_same_view(&mut shown, &mut open(&repo), "during-load");
 }
