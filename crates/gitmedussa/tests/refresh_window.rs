@@ -1066,7 +1066,28 @@ fn a_selected_commit_that_is_gone_says_so(cx: &mut TestAppContext) {
         rig.graph.read_with(rig.cx, |g, _| g.selection()),
         Some(Selection::Commit(0))
     );
-    assert_eq!(rig.note().as_deref(), Some("This commit no longer exists."));
+    let details_note = |rig: &mut Rig<'_>| {
+        rig.main.read_with(rig.cx, |m, cx| {
+            m.details().read(cx).note().map(str::to_string)
+        })
+    };
+    // In the details panel, beside HEAD's commit; not in the status bar.
+    assert_eq!(
+        details_note(&mut rig).as_deref(),
+        Some("This commit no longer exists.")
+    );
+    assert_eq!(rig.note(), None);
+    // It stays through a refresh that changes nothing, until the user selects something.
+    rig.signal(Changes::REFS);
+    rig.feed(chain(1, 100, main_at(1)));
+    assert_eq!(
+        details_note(&mut rig).as_deref(),
+        Some("This commit no longer exists.")
+    );
+    rig.cx
+        .update(|window, cx| g.update(cx, |g, cx| g.select_commit_row(5, window, cx)));
+    rig.cx.run_until_parked();
+    assert_eq!(details_note(&mut rig), None);
 }
 
 #[gpui::test]

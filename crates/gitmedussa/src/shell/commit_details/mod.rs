@@ -94,6 +94,9 @@ pub struct CommitDetailsPanel {
     choices: DetailsChoices,
     /// The scroll position of the file list.
     files_scroll: UniformListScrollHandle,
+    /// A note above the commit shown ("This commit no longer exists." after a refresh that
+    /// selected `HEAD`'s commit in its place), until the user selects something.
+    note: Option<&'static str>,
 }
 
 impl EventEmitter<ParentSelected> for CommitDetailsPanel {}
@@ -111,6 +114,7 @@ impl CommitDetailsPanel {
             committer_text: None,
             choices: DetailsChoices::default(),
             files_scroll: UniformListScrollHandle::new(),
+            note: None,
         }
     }
 
@@ -188,6 +192,11 @@ impl CommitDetailsPanel {
                 cx.notify();
             }
         }
+    }
+
+    /// The note above the commit shown, if any.
+    pub fn note(&self) -> Option<&str> {
+        self.note
     }
 
     /// The commit that is shown, with the worker's replies so far.
