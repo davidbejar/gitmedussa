@@ -485,7 +485,7 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
             Row::In(&repo, Run::Head),
             expect(
                 IN_WORK_TREE,
-                &["rev-parse", "--verify", "--quiet", "HEAD"],
+                &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
                 &[],
                 cwd,
                 Stdin::Null,

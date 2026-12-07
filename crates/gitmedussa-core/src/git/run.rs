@@ -106,7 +106,7 @@ pub(crate) enum Run<'a> {
     },
     /// The branches, remote-tracking branches and tags with what they point at.
     Refs,
-    /// The commit `HEAD` names.
+    /// The commit `HEAD` names, with an annotated tag peeled to its commit.
     Head,
     /// The names of the configured remotes.
     Remotes,
@@ -311,7 +311,13 @@ impl Run<'_> {
                 "refs/remotes",
                 "refs/tags",
             ]),
-            Run::Head => in_repository(repo).args(["rev-parse", "--verify", "--quiet", "HEAD"]),
+            // The commit `HEAD` names, peeled: a `HEAD` that names an annotated tag (a hand-written
+            // `.git/HEAD`; Git itself refuses to write one) walks the commit the tag names, and
+            // that commit is what the graph labels and what the log starts from. A `HEAD` that
+            // names no commit (an unborn branch, a tag of a tree) prints nothing.
+            Run::Head => {
+                in_repository(repo).args(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
+            }
             Run::Remotes => in_repository(repo).arg("remote"),
             Run::TrackingAll => {
                 in_repository(repo).args(["for-each-ref", COUNTING_FORMAT, "refs/heads"])

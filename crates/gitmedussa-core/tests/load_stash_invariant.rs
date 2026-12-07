@@ -779,6 +779,13 @@ fn a_head_at_a_tag_object_of_a_helper_keeps_the_helper_as_a_row() {
     let helper = rev(&root, "stash@{0}^2");
     let (with, _) = assert_invariant("head at a tag object", &root, patient());
     assert!(is_row(&with, helper), "{:?}", with.shape());
+    // The label of `HEAD` is on the commit the log walks, not on the tag object.
+    let on_the_helper = with
+        .refs()
+        .iter()
+        .flat_map(|refs| refs.iter())
+        .any(|r| r.kind == RefKind::Head && r.target == helper);
+    assert!(on_the_helper, "{:?}", with.refs());
 }
 
 /// r3: a planted start whose parent object is missing, in a repository with a commit-graph.
