@@ -405,6 +405,34 @@ fn a_return_that_finds_other_refs_compares_the_history_and_reads_everything(
     assert_eq!(refs, main_at(1), "main moved to commit 1");
 }
 
+#[gpui::test(iterations = 20)]
+fn a_status_read_beside_the_refs_read_waits_for_it(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    // The window leaves in the way this platform's rule holds signals for.
+    let macos = cfg!(target_os = "macos");
+    if macos {
+        rig.visibility(WindowVisibility::Hidden);
+    } else {
+        rig.cx.deactivate_window();
+        rig.cx.run_until_parked();
+    }
+    rig.signal(Changes::WORK_FILES);
+    *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    // It comes back: one catch-up reads the status and the refs at once.
+    if macos {
+        rig.visibility(WindowVisibility::Visible);
+    } else {
+        rig.cx.update(|window, _| window.activate_window());
+        rig.cx.run_until_parked();
+    }
+    assert_eq!(rig.refs_reads(), 1);
+    assert_eq!(rig.history_loads(), 1, "the refs moved: the history is compared");
+    rig.feed(chain(0, 100, main_at(1)));
+    let reads = rig.reads();
+    rig.signal(Changes::INDEX);
+    assert_eq!(rig.reads(), reads + 1, "the next signal still refreshes");
+}
+
 #[gpui::test]
 fn a_refs_read_that_fails_compares_the_history(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
