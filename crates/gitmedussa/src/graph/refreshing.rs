@@ -22,10 +22,10 @@ use super::wiring::StartLoad;
 use crate::main_window::MainView;
 use crate::refresh::{lock, RefreshReason, Tagged, WatchHandoff, WatchSink};
 use futures::StreamExt;
-use gitmedussa_core::refresh::same_refs;
 use gitmedussa_core::refresh::{
     plan, History, Outcome, Reads, RefreshRule, RefreshSchedule, Start, WatchState, WindowFacts,
 };
+use gitmedussa_core::refresh::{same_refs, same_stashes};
 use gitmedussa_core::{Changes, Error, GitRef, ObjectId, RefKind, Result, WatchSignal};
 use gpui::{Context, Entity, Task, Window};
 use std::path::Path;
@@ -414,13 +414,16 @@ fn refs_read(main: &mut MainView, read: Result<RefsAndRecord>, cx: &mut Context<
             .filter(|r| r.kind != RefKind::Stash)
             .cloned()
             .collect();
-        let same_record = refresh
-            .record_at_rest
-            .as_ref()
-            .is_none_or(|at_rest| at_rest == record);
+        // Without a record at rest (its read failed or has not ended), the stashes shown.
+        let same_record = match &refresh.record_at_rest {
+            Some(at_rest) => at_rest == record,
+            None => same_stashes(record, graph.stashes()),
+        };
         same_refs(refs, &shown) && same_record
     });
     if let Ok((_, record)) = &read {
+        // This read is newer than an at-rest read still running: that one is dropped.
+        refresh.record_read = None;
         refresh.record_at_rest = Some(record.clone());
     }
     let mut read_status = false;
