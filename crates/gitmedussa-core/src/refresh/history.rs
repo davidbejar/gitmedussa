@@ -5,6 +5,7 @@ use crate::commit::RowIndex;
 use crate::error::Error;
 use crate::event::LoadEvent;
 use crate::refs::GitRef;
+use crate::stash::Stash;
 use crate::store::{CommitBatch, CommitTable, LoadComparison};
 
 /// What one event of the refresh's history load means for the view.
@@ -23,6 +24,8 @@ pub enum Step {
         first: CommitBatch,
         /// The refs listed before it, if any.
         refs: Option<Vec<GitRef>>,
+        /// The stashes announced before it, if any.
+        stashes: Option<Vec<Stash>>,
     },
     /// The rows differ after rows of the load were already dropped: the caller stops this load
     /// and starts a new one that fills a new store.
@@ -74,6 +77,7 @@ impl HistoryCheck {
                     Step::Rebuild {
                         first: batch,
                         refs: self.refs.take(),
+                        stashes: None,
                     }
                 } else {
                     Step::Restart
@@ -191,7 +195,7 @@ mod tests {
             .filter(|s| !matches!(s, Step::Continue))
             .map(|s| match s {
                 Step::Same(r) => format!("same {}", r.len()),
-                Step::Rebuild { first, refs } => {
+                Step::Rebuild { first, refs, .. } => {
                     format!("rebuild {} {}", first.len(), refs.map_or(0, |r| r.len()))
                 }
                 Step::Restart => "restart".into(),
@@ -226,6 +230,29 @@ mod tests {
         };
         assert!(matches!(check.feed(&table, end), Step::Retry));
         assert!(check.has_ended());
+    }
+
+    #[test]
+    fn a_stash_list_announced_before_the_rows_goes_with_the_rebuild() {
+        let table = shown(5, 30);
+        let mut check = HistoryCheck::new();
+        let stash = Stash {
+            id: oid(0),
+            index: 0,
+            message: b"WIP on main: top".to_vec().into(),
+            time: 0,
+            branch: None,
+            base: oid(1),
+            index_commit: oid(900),
+            untracked_commit: None,
+        };
+        let step = check.feed(&table, LoadEvent::StashesKnown(vec![stash.clone()]));
+        assert!(matches!(step, Step::Continue));
+        let first = batches(0, 35, 7).remove(0);
+        match check.feed(&table, LoadEvent::Commits(first)) {
+            Step::Rebuild { stashes, .. } => assert_eq!(stashes, Some(vec![stash])),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

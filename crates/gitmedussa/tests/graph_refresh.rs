@@ -438,6 +438,26 @@ fn a_rebuild_whose_load_left_its_stashes_unresolved_asks_for_another_comparison(
 }
 
 #[gpui::test]
+fn the_stash_list_is_handed_over_again_after_a_rebuild(cx: &mut TestAppContext) {
+    let mut t = show(cx, 3, 300);
+    let epoch = t.graph.read_with(t.cx, |g, _| g.stashes_epoch());
+    let mut events = load(0, 300, 64, main_at(1));
+    events.insert(
+        1,
+        LoadEvent::StashesKnown(vec![stash(0, 1, 0, "WIP on main: top")]),
+    );
+    let (_tx, s) = session(events);
+    t.check(s);
+    t.graph.read_with(t.cx, |g, _| {
+        assert!(
+            g.stashes_epoch() > epoch,
+            "the left panel takes the new list"
+        );
+        assert_eq!(g.stashes().len(), 1);
+    });
+}
+
+#[gpui::test]
 fn the_refs_version_goes_on_growing_across_a_rebuild(cx: &mut TestAppContext) {
     let mut t = show(cx, 3, 300);
     let before = t.graph.read_with(t.cx, |g, _| g.refs_version());

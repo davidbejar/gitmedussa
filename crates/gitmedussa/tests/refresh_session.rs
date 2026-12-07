@@ -162,3 +162,29 @@ fn new_refs_can_be_put_on_the_rows_shown() {
     assert_eq!(live.refs_version(), version + 1);
     assert_eq!(live.store().labels(3)[0].name, "other");
 }
+
+#[test]
+fn a_stash_list_announced_before_the_rows_is_kept_in_the_new_graph() {
+    let live = shown(2, 200);
+    let (tx, mut check) = Session::injected();
+    check.begin_check();
+    tx.unbounded_send(LoadEvent::StashesKnown(vec![stash(
+        0,
+        1,
+        0,
+        "WIP on main: top",
+    )]))
+    .unwrap();
+    send_load(&tx, 0, 200, 64, vec![branch("main", 1, true)]);
+    assert!(matches!(
+        check.drain_check_now(live.store()),
+        Checked::Rebuild
+    ));
+    check.drain_now();
+    assert_eq!(check.stashes().len(), 1);
+    assert!(check
+        .store()
+        .labels(0)
+        .iter()
+        .any(|l| l.kind == gitmedussa_core::RefKind::Stash));
+}

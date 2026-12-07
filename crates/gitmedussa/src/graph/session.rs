@@ -251,7 +251,11 @@ impl Session {
                     };
                     return Checked::Labels(refs);
                 }
-                Step::Rebuild { first, refs } => {
+                Step::Rebuild {
+                    first,
+                    refs,
+                    stashes: _,
+                } => {
                     self.check = None;
                     if let Some(refs) = refs {
                         self.apply(LoadEvent::RefsKnown(refs));
