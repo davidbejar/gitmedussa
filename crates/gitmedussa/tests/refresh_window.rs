@@ -62,6 +62,8 @@ impl Drop for Hand {
 struct Status {
     reads: AtomicUsize,
     stops: AtomicBool,
+    /// The next this many status reads say Git was stopped.
+    stop_next: AtomicUsize,
     refs: Mutex<Option<Vec<GitRef>>>,
     refs_reads: AtomicUsize,
     refs_stop: AtomicBool,
@@ -80,6 +82,7 @@ impl Default for Status {
         Status {
             reads: AtomicUsize::new(0),
             stops: AtomicBool::new(false),
+            stop_next: AtomicUsize::new(0),
             refs: Mutex::new(Some(main_at(0))),
             refs_reads: AtomicUsize::new(0),
             refs_stop: AtomicBool::new(false),
@@ -95,6 +98,11 @@ impl WorkTreePort for Status {
     fn read_status(&self, origin: RunOrigin) -> Result<Option<WorkTreeStatus>> {
         self.reads.fetch_add(1, Ordering::SeqCst);
         self.origins.lock().unwrap().push(("status", origin));
+        let next = self.stop_next.load(Ordering::SeqCst);
+        if next > 0 {
+            self.stop_next.store(next - 1, Ordering::SeqCst);
+            return Err(Error::git_stopped("git status", RunOrigin::User));
+        }
         if self.stops.load(Ordering::SeqCst) {
             return Err(Error::git_stopped("git status", RunOrigin::Refresh));
         }
@@ -742,6 +750,27 @@ fn a_refs_read_that_git_stopped_ends_the_refresh_as_stopped(cx: &mut TestAppCont
     );
     rig.signal(Changes::WORK_FILES);
     assert_eq!(rig.reads(), reads + 1, "the next change does");
+}
+
+#[gpui::test]
+fn a_status_read_the_refresh_did_not_start_is_not_taken_for_its_own(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    // The user's read runs when the refresh starts, and Git is stopped in it; the refresh's own
+    // read, queued after it, goes well.
+    rig.status.stop_next.store(1, Ordering::SeqCst);
+    rig.main.update(rig.cx, |m, cx| {
+        m.uncommitted().update(cx, |p, cx| p.refresh(cx));
+        m.refresh_now(RefreshReason::Manual, cx);
+    });
+    rig.cx.run_until_parked();
+    rig.feed(chain(0, 100, main_at(0)));
+    let refs_reads = rig.refs_reads();
+    rig.reactivate();
+    assert_eq!(
+        rig.refs_reads(),
+        refs_reads + 1,
+        "the refresh was not stopped: a return catches up"
+    );
 }
 
 #[gpui::test]
