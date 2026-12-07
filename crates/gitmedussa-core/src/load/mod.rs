@@ -262,7 +262,7 @@ struct Loaded {
 
 /// The `git` a load with `options` runs.
 fn git_of(options: &LoadOptions) -> Result<Git, Error> {
-    Git::at(find_git(options.git.as_deref())?)
+    Ok(Git::at(find_git(options.git.as_deref())?)?.with_origin(options.origin))
 }
 
 /// The whole load. `Some` when it finished, `None` when it was stopped.
