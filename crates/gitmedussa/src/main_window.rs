@@ -437,6 +437,18 @@ impl MainView {
         self.silence.note().map(|note| note.as_ref())
     }
 
+    /// Refreshes the open repository now: everything is read, whether the window allows an
+    /// automatic refresh or not, once the refresh running (if any) has ended.
+    pub fn refresh_now(&mut self, _reason: crate::refresh::RefreshReason, _cx: &mut Context<Self>) {
+    }
+
+    /// True when the open repository is not watched (its watcher could not start, or was lost
+    /// and could not start again): changes on disk show only after a manual refresh or when the
+    /// window comes back.
+    pub fn automatic_refresh_off(&self) -> bool {
+        false
+    }
+
     /// Takes the status bar note away. The refresh calls it when it starts again.
     pub fn clear_status_note(&mut self, cx: &mut Context<Self>) {
         if self.silence.clear_note() {

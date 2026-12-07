@@ -30,6 +30,7 @@ pub use view::{
 };
 pub(crate) use wiring::RepositoryScope;
 pub use wiring::{
-    open_main_window_with_loader, open_main_window_with_options, open_main_window_with_work_tree,
-    open_main_window_with_worker, real_loader, real_worker, DetailsPort, StartLoad, StartWorker,
+    open_main_window_with_loader, open_main_window_with_options, open_main_window_with_refresh,
+    open_main_window_with_work_tree, open_main_window_with_worker, real_loader, real_worker,
+    DetailsPort, StartLoad, StartWorker,
 };

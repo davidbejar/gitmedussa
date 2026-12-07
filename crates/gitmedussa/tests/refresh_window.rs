@@ -1,0 +1,457 @@
+//! The automatic refresh in the main window: the watcher of the open repository, what each kind
+//! of change reads, one refresh at a time, the window's visibility and activation, errors, and the
+//! entry point of the manual refresh. Everything is injected: the watcher is a hand that the test
+//! signals through, each history load is a session fed by the test, and the status read is a
+//! counting port. No real file, no real Git, no real time.
+
+mod common;
+
+use common::*;
+use futures::channel::mpsc::UnboundedSender;
+use gitmedussa::{
+    open_main_window_with_refresh, GraphView, MainView, RefreshReason, Selection, Session,
+    StartState, StartWatch, StartWorkTree, WatchPort, WatchSink, WorkTreePort,
+};
+use gitmedussa_core::{
+    CannotWatch, Changes, CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent,
+    Result, RunOrigin, UntrackedFolder, WatchRoots, WatchSignal, WorkTreeDiff, WorkTreeFileRequest,
+    WorkTreeStatus,
+};
+use gpui::{Entity, TestAppContext, VisualTestContext, WindowVisibility};
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+type Tx = UnboundedSender<LoadEvent<CommitBatch>>;
+
+/// The watchers the window started: their roots, their sinks, and what each says.
+#[derive(Default)]
+struct Watches {
+    started: Mutex<Vec<(WatchRoots, WatchSink)>>,
+    valid: AtomicBool,
+    heard: AtomicU64,
+    dropped: AtomicUsize,
+    refuse: AtomicBool,
+}
+
+struct Hand(Arc<Watches>);
+
+impl WatchPort for Hand {
+    fn still_valid(&self) -> bool {
+        self.0.valid.load(Ordering::SeqCst)
+    }
+
+    fn events_heard(&self) -> u64 {
+        self.0.heard.load(Ordering::SeqCst)
+    }
+
+    fn set_ignored_dirs(&self, _dirs: Vec<PathBuf>) {}
+}
+
+impl Drop for Hand {
+    fn drop(&mut self) {
+        self.0.dropped.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// The status port: counts the reads, and can fail them.
+#[derive(Default)]
+struct Status {
+    reads: AtomicUsize,
+    stops: AtomicBool,
+}
+
+impl WorkTreePort for Status {
+    fn read_status(&self) -> Result<Option<WorkTreeStatus>> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        if self.stops.load(Ordering::SeqCst) {
+            return Err(Error::git_stopped("git status", RunOrigin::Refresh));
+        }
+        Ok(None)
+    }
+
+    fn untracked_files(&self, _: &[u8], _: usize) -> Result<Option<UntrackedFolder>> {
+        Ok(None)
+    }
+
+    fn diff(&self, _: &WorkTreeFileRequest) -> WorkTreeDiff {
+        WorkTreeDiff::UsesFilter
+    }
+}
+
+struct Rig<'a> {
+    main: Entity<MainView>,
+    graph: Entity<GraphView>,
+    cx: &'a mut VisualTestContext,
+    watches: Arc<Watches>,
+    status: Arc<Status>,
+    /// The sender of the first load, then of each load a refresh started.
+    loads: Rc<RefCell<Vec<Tx>>>,
+}
+
+fn chain(first: u32, total: u32, refs: Vec<GitRef>) -> Vec<LoadEvent<CommitBatch>> {
+    let mut b = CommitBatchBuilder::new();
+    vec![
+        LoadEvent::Opened(info(true, CommitGraph::Single)),
+        LoadEvent::Commits(chain_batch(&mut b, first, total - first, total)),
+        LoadEvent::RefsKnown(refs),
+        LoadEvent::Finished {
+            total: total - first,
+        },
+    ]
+}
+
+fn main_at(k: u32) -> Vec<GitRef> {
+    vec![branch("main", k, true)]
+}
+
+/// A window on a repository whose first load is the chain `0..100`, given all at once unless
+/// `held` (then only `Opened` is sent).
+fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
+    cx.update(gitmedussa::bind_graph_keys);
+    let (tx, session) = Session::injected();
+    let mut events = chain(0, 100, main_at(0));
+    if held {
+        events.truncate(1);
+    }
+    for e in events {
+        tx.unbounded_send(e).unwrap();
+    }
+    let loads: Rc<RefCell<Vec<Tx>>> = Rc::new(RefCell::new(vec![tx]));
+    let made = Rc::clone(&loads);
+    let watches = Arc::new(Watches {
+        valid: AtomicBool::new(true),
+        ..Watches::default()
+    });
+    let w = Arc::clone(&watches);
+    let start_watch: StartWatch = Arc::new(move |roots: &WatchRoots, sink: WatchSink| {
+        if w.refuse.load(Ordering::SeqCst) {
+            return Err(CannotWatch::Unsupported);
+        }
+        w.started.lock().unwrap().push((roots.clone(), sink));
+        Ok(Box::new(Hand(Arc::clone(&w))) as Box<dyn WatchPort>)
+    });
+    let status = Arc::new(Status::default());
+    let s = Arc::clone(&status);
+    let start_work_tree: StartWorkTree = Rc::new(move |_| s.clone() as Arc<dyn WorkTreePort>);
+    let window = cx.update(|cx| {
+        open_main_window_with_refresh(
+            StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
+            Some(session),
+            Rc::new(move |_: &Path| {
+                let (tx, session) = Session::injected();
+                made.borrow_mut().push(tx);
+                session
+            }),
+            Some(start_work_tree),
+            start_watch,
+            cx,
+        )
+    });
+    let main: Entity<MainView> = window.root(cx).expect("the window is open");
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    cx.run_until_parked();
+    let graph = main.read_with(cx, |m, _| m.graph().unwrap());
+    Rig {
+        main,
+        graph,
+        cx,
+        watches,
+        status,
+        loads,
+    }
+}
+
+impl Rig<'_> {
+    fn signal(&mut self, changes: Changes) {
+        self.send(WatchSignal::Changed(changes));
+    }
+
+    fn send(&mut self, signal: WatchSignal) {
+        {
+            let started = self.watches.started.lock().unwrap();
+            let (_, sink) = started.last().expect("a watcher was started");
+            sink(signal);
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn starts(&self) -> usize {
+        self.watches.started.lock().unwrap().len()
+    }
+
+    fn reads(&self) -> usize {
+        self.status.reads.load(Ordering::SeqCst)
+    }
+
+    /// The loads started by refreshes.
+    fn history_loads(&self) -> usize {
+        self.loads.borrow().len() - 1
+    }
+
+    /// Feeds the last load `events`.
+    fn feed(&mut self, events: Vec<LoadEvent<CommitBatch>>) {
+        {
+            let loads = self.loads.borrow();
+            let tx = loads.last().unwrap();
+            for e in events {
+                tx.unbounded_send(e).unwrap();
+            }
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn note(&mut self) -> Option<String> {
+        self.main
+            .read_with(self.cx, |m, _| m.status_note().map(str::to_string))
+    }
+
+    fn off(&mut self) -> bool {
+        self.main
+            .read_with(self.cx, |m, _| m.automatic_refresh_off())
+    }
+
+    fn visibility(&mut self, visibility: WindowVisibility) {
+        let window = self.cx.update(|window, _| window.window_handle());
+        self.cx
+            .simulate_window_visibility_change(window, visibility);
+        self.cx.run_until_parked();
+    }
+
+    fn reactivate(&mut self) {
+        self.cx.deactivate_window();
+        self.cx.run_until_parked();
+        self.cx.update(|window, _| window.activate_window());
+        self.cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn the_watcher_starts_when_the_first_load_opens_the_repository(cx: &mut TestAppContext) {
+    let rig = open(cx, true);
+    assert_eq!(rig.starts(), 1, "at `Opened`, before any commit");
+    let roots = rig.watches.started.lock().unwrap()[0].0.clone();
+    assert_eq!(roots.work_tree, Some(PathBuf::from("/work/repo")));
+    assert_eq!(roots.git_dir, PathBuf::from("/work/repo/.git"));
+}
+
+#[gpui::test]
+fn a_change_of_working_files_reads_the_status_and_not_the_history(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let reads = rig.reads();
+    rig.signal(Changes::WORK_FILES | Changes::INDEX);
+    assert_eq!(rig.reads(), reads + 1);
+    assert_eq!(rig.history_loads(), 0);
+}
+
+#[gpui::test]
+fn a_change_of_refs_compares_the_history_and_moves_the_labels(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let reads = rig.reads();
+    rig.signal(Changes::REFS);
+    assert_eq!(rig.history_loads(), 1);
+    assert_eq!(rig.reads(), reads + 1);
+    rig.feed(chain(
+        0,
+        100,
+        vec![branch("main", 0, true), branch("new", 7, false)],
+    ));
+    let refs = rig.graph.read_with(rig.cx, |g, _| g.refs().len());
+    assert_eq!(refs, 2);
+}
+
+#[gpui::test]
+fn nothing_moved_changes_nothing(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let version = rig.graph.read_with(rig.cx, |g, _| g.refs_version());
+    rig.signal(Changes::RESCAN);
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(
+        rig.graph.read_with(rig.cx, |g, _| g.refs_version()),
+        version
+    );
+    assert_eq!(rig.history_loads(), 1);
+}
+
+#[gpui::test]
+fn signals_during_a_refresh_make_one_more_refresh_after_it(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let reads = rig.reads();
+    rig.signal(Changes::REFS);
+    rig.signal(Changes::WORK_FILES);
+    rig.signal(Changes::INDEX);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.reads(), reads + 1, "nothing more while the first runs");
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(rig.reads(), reads + 2, "one more, for all three");
+    assert_eq!(rig.history_loads(), 1, "it reads no history");
+}
+
+#[gpui::test]
+fn nothing_is_refreshed_while_the_first_load_runs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, true);
+    rig.signal(Changes::REFS);
+    assert_eq!(rig.history_loads(), 0);
+    let mut events = chain(0, 100, main_at(0));
+    events.remove(0);
+    rig.feed(events);
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "the signal waited for the first load"
+    );
+}
+
+#[gpui::test]
+fn a_hidden_window_holds_the_signals_and_refreshes_once_when_seen(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.visibility(WindowVisibility::Hidden);
+    let reads = rig.reads();
+    rig.signal(Changes::REFS);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!((rig.reads(), rig.history_loads()), (reads, 0));
+    rig.visibility(WindowVisibility::Visible);
+    assert_eq!((rig.reads(), rig.history_loads()), (reads + 1, 1));
+}
+
+#[gpui::test]
+fn each_activation_refreshes_once_but_the_one_at_launch_does_not(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let reads = rig.reads();
+    assert_eq!(rig.history_loads(), 0, "no refresh after the launch");
+    rig.reactivate();
+    assert_eq!(rig.reads(), reads + 1);
+    assert_eq!(rig.history_loads(), 1, "a catch-up compares the history");
+}
+
+#[gpui::test]
+fn a_lost_watch_turns_the_automatic_refresh_off_and_watches_again(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.send(WatchSignal::Lost(CannotWatch::Internal));
+    assert!(rig.off());
+    assert_eq!(rig.history_loads(), 1, "one refresh of everything");
+    // The refresh's load opens the repository again: a new watcher starts there.
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(rig.starts(), 2);
+    assert!(!rig.off());
+}
+
+#[gpui::test]
+fn a_watch_that_cannot_start_leaves_the_automatic_refresh_off(cx: &mut TestAppContext) {
+    cx.update(gitmedussa::bind_graph_keys);
+    let mut rig = open_refused(cx);
+    assert!(rig.off());
+    let loads = rig.history_loads();
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), loads + 1, "every return compares everything");
+    rig.feed(chain(0, 100, main_at(0)));
+    assert!(rig.off(), "each history load tries again, and it is refused again");
+}
+
+/// [`open`] with a watcher that refuses to start.
+fn open_refused(cx: &mut TestAppContext) -> Rig<'_> {
+    // The refusal must be set before the first load opens: hold it, refuse, then let it go.
+    let rig = open(cx, true);
+    rig.watches.refuse.store(true, Ordering::SeqCst);
+    let mut rig = rig;
+    // The first watcher started already (at `Opened`); losing it with a refused restart leaves
+    // the window without one.
+    rig.send(WatchSignal::Lost(CannotWatch::Internal));
+    let mut events = chain(0, 100, main_at(0));
+    events.remove(0);
+    rig.feed(events);
+    rig.feed(chain(0, 100, main_at(0)));
+    rig
+}
+
+#[gpui::test]
+fn a_watch_no_longer_valid_on_activation_is_started_again(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.watches.valid.store(false, Ordering::SeqCst);
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), 1);
+    assert_eq!(rig.watches.dropped.load(Ordering::SeqCst), 1);
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(
+        rig.starts(),
+        2,
+        "started again where the load opened the repository"
+    );
+}
+
+#[gpui::test]
+fn a_failed_history_keeps_the_view_with_a_note_until_the_next_refresh(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.signal(Changes::REFS);
+    rig.feed(vec![LoadEvent::Failed(Error::GitIo {
+        command: "git log".into(),
+        detail: "gone".into(),
+    })]);
+    assert_eq!(rig.graph.read_with(rig.cx, |g, _| g.row_count()), 100);
+    assert!(rig.note().is_some());
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(
+        rig.note(),
+        None,
+        "a refresh that starts takes the note away"
+    );
+}
+
+#[gpui::test]
+fn a_selected_commit_that_is_gone_says_so(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let g = rig.graph.clone();
+    rig.cx
+        .update(|window, cx| g.update(cx, |g, cx| g.select_commit_row(0, window, cx)));
+    rig.signal(Changes::REFS);
+    rig.feed(chain(1, 100, main_at(1)));
+    assert_eq!(
+        rig.graph.read_with(rig.cx, |g, _| g.selection()),
+        Some(Selection::Commit(0))
+    );
+    assert_eq!(rig.note().as_deref(), Some("This commit no longer exists."));
+}
+
+#[gpui::test]
+fn a_deep_difference_loads_the_history_again(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.signal(Changes::REFS);
+    rig.feed(chain(0, 300, main_at(0)));
+    assert_eq!(rig.history_loads(), 2, "the comparison, then a new load");
+    rig.feed(chain(0, 300, main_at(0)));
+    assert_eq!(rig.graph.read_with(rig.cx, |g, _| g.row_count()), 300);
+}
+
+#[gpui::test]
+fn a_manual_refresh_reads_everything_even_when_hidden(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.visibility(WindowVisibility::Hidden);
+    let reads = rig.reads();
+    rig.main
+        .update(rig.cx, |m, cx| m.refresh_now(RefreshReason::Manual, cx));
+    rig.cx.run_until_parked();
+    assert_eq!((rig.reads(), rig.history_loads()), (reads + 1, 1));
+}
+
+#[gpui::test]
+fn git_stopped_in_a_refresh_starts_nothing_by_itself(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.status.stops.store(true, Ordering::SeqCst);
+    rig.signal(Changes::WORK_FILES);
+    let reads = rig.reads();
+    rig.reactivate();
+    assert_eq!(rig.reads(), reads, "the activation does not retry");
+    rig.status.stops.store(false, Ordering::SeqCst);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.reads(), reads + 1, "the next change does");
+}
+
+#[gpui::test]
+fn closing_the_repository_drops_its_watcher(cx: &mut TestAppContext) {
+    let rig = open(cx, false);
+    rig.main.update(rig.cx, |m, cx| m.close_repository(cx));
+    rig.cx.run_until_parked();
+    assert_eq!(rig.watches.dropped.load(Ordering::SeqCst), 1);
+}

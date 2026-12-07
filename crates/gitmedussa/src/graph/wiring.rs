@@ -292,6 +292,29 @@ pub fn open_main_window_with_work_tree(
     )
 }
 
+/// A window with the automatic refresh wired in: watchers started by `start_watch`, history
+/// loads by `start_load`, the uncommitted state read by `start_work_tree`, no details worker.
+/// What a test of the refresh in the window uses; the application's window refreshes with
+/// [`crate::refresh::real_watch`].
+pub fn open_main_window_with_refresh(
+    start: StartState,
+    first_load: Option<Session>,
+    start_load: StartLoad,
+    start_work_tree: Option<StartWorkTree>,
+    _start_watch: crate::refresh::StartWatch,
+    cx: &mut App,
+) -> WindowHandle<MainView> {
+    open_window(
+        start,
+        first_load,
+        start_load,
+        None,
+        start_work_tree,
+        |_, _| {},
+        cx,
+    )
+}
+
 fn open_window(
     start: StartState,
     first_load: Option<Session>,
