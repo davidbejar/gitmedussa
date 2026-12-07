@@ -20,7 +20,7 @@ use super::{GraphEvent, GraphView, RefreshEvent, Selection, SelectionChanged};
 use crate::graph::geometry::{ListMap, ROW_H};
 use crate::graph::rowtext::RowText;
 use crate::graph::session::{Checked, LoadStatus, Session};
-use gitmedussa_core::{CommitRows, GitRef, ObjectId, RefKind, RowIndex};
+use gitmedussa_core::{CommitRows, GitRef, ObjectId, RefKind, RowIndex, Stash};
 use gpui::{Context, ScrollStrategy, Window};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -138,8 +138,8 @@ impl GraphView {
         let session = self.checking.take();
         match outcome {
             Checked::Pending => {}
-            Checked::Labels { refs, .. } => {
-                self.put_refs(refs, cx);
+            Checked::Labels { refs, stashes } => {
+                self.put_refs(refs, stashes, cx);
                 cx.emit(RefreshEvent::Labels);
             }
             Checked::Rebuild => {
@@ -155,14 +155,30 @@ impl GraphView {
     }
 
     /// Puts new refs on the rows shown.
-    fn put_refs(&mut self, refs: Vec<GitRef>, cx: &mut Context<Self>) {
+    fn put_refs(&mut self, refs: Vec<GitRef>, stashes: Vec<Stash>, cx: &mut Context<Self>) {
         let Some(session) = self.session.as_mut() else {
             return;
         };
-        if gitmedussa_core::refresh::same_refs(session.refs(), &refs) {
+        // Like with like: the session's refs hold a label per stash, the load's listing none.
+        let listed: Vec<GitRef> = session
+            .refs()
+            .iter()
+            .filter(|r| r.kind != RefKind::Stash)
+            .cloned()
+            .collect();
+        let refs_moved = !gitmedussa_core::refresh::same_refs(&listed, &refs);
+        let stashes_moved = session.stashes() != stashes.as_slice();
+        if !refs_moved && !stashes_moved {
             return; // nothing moved: nothing is rebuilt or redrawn
         }
-        session.set_refs(refs);
+        if stashes_moved {
+            session.set_stashes(stashes);
+            self.stashes_seen = session.stashes_version();
+            self.stashes_epoch += 1;
+        }
+        if refs_moved {
+            session.set_refs(refs);
+        }
         self.refs_seen = session.refs_version();
         self.texts.clear();
         cx.emit(GraphEvent);

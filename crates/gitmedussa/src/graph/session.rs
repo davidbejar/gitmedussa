@@ -291,6 +291,12 @@ impl Session {
         Checked::Pending
     }
 
+    /// Puts `stashes` in place of the stash list this session had: their labels change with
+    /// them, the rows do not.
+    pub fn set_stashes(&mut self, stashes: Vec<Stash>) {
+        self.apply(LoadEvent::StashesKnown(stashes));
+    }
+
     /// Puts `refs` on the rows of this session in place of the refs it had: the labels change,
     /// the rows do not.
     pub fn set_refs(&mut self, refs: Vec<GitRef>) {
