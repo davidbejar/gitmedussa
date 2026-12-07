@@ -16,7 +16,7 @@ fn silent(commands: &[&str]) -> SilenceEvent {
 
 struct Window {
     handle: WindowHandle<MainView>,
-    answers: Rc<RefCell<Vec<SilenceAnswer>>>,
+    answers: Rc<RefCell<Vec<(SilenceAnswer, Vec<String>)>>>,
 }
 
 fn open(cx: &mut TestAppContext) -> (Window, &mut VisualTestContext) {
@@ -25,7 +25,9 @@ fn open(cx: &mut TestAppContext) -> (Window, &mut VisualTestContext) {
     let sink = Rc::clone(&answers);
     handle
         .update(cx, |main, _, _| {
-            main.set_silence_answer(Rc::new(move |answer| sink.borrow_mut().push(answer)))
+            main.set_silence_answer(Rc::new(move |answer, shown| {
+                sink.borrow_mut().push((answer, shown.to_vec()))
+            }))
         })
         .unwrap();
     let cx = VisualTestContext::from_window(handle.into(), cx).into_mut();
@@ -74,7 +76,11 @@ fn keep_waiting_answers_and_takes_the_question_away(cx: &mut TestAppContext) {
     say(&window, cx, silent(&["git log"]));
     let keep = cx.debug_bounds("git-prompt-keep").unwrap();
     cx.simulate_click(keep.center(), gpui::Modifiers::none());
-    assert_eq!(*window.answers.borrow(), [SilenceAnswer::KeepWaiting]);
+    assert_eq!(
+        *window.answers.borrow(),
+        [(SilenceAnswer::KeepWaiting, vec!["git log".to_string()])],
+        "the answer names the command the strip named"
+    );
     assert!(question(&window, cx).is_empty());
     assert!(cx.debug_bounds("git-prompt").is_none());
 }
@@ -85,7 +91,14 @@ fn stop_answers_and_takes_the_question_away(cx: &mut TestAppContext) {
     say(&window, cx, silent(&["git log", "git for-each-ref"]));
     let stop = cx.debug_bounds("git-prompt-stop").unwrap();
     cx.simulate_click(stop.center(), gpui::Modifiers::none());
-    assert_eq!(*window.answers.borrow(), [SilenceAnswer::Stop]);
+    assert_eq!(
+        *window.answers.borrow(),
+        [(
+            SilenceAnswer::Stop,
+            vec!["git log".to_string(), "git for-each-ref".to_string()]
+        )],
+        "the answer names what the strip named"
+    );
     assert!(cx.debug_bounds("git-prompt").is_none());
 }
 

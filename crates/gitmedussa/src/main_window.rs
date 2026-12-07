@@ -173,7 +173,7 @@ pub struct MainView {
     /// What the watchdog said about Git not answering: the question and the status bar note.
     silence: GitSilence,
     /// How an answer to the question reaches the watchdog.
-    answer: Rc<dyn Fn(SilenceAnswer)>,
+    answer: Rc<dyn Fn(SilenceAnswer, &[String])>,
 }
 
 impl EventEmitter<OpenRequested> for MainView {}
@@ -419,7 +419,7 @@ impl MainView {
 
     /// The user chose: tells the watchdog and takes the question away at once.
     fn answer_silence(&mut self, answer: SilenceAnswer, cx: &mut Context<Self>) {
-        (self.answer)(answer);
+        (self.answer)(answer, &[]);
         if self.silence.answered() {
             cx.notify();
         }
@@ -444,7 +444,7 @@ impl MainView {
     }
 
     /// Replaces how the user's answer reaches the watchdog (the tests record it instead).
-    pub fn set_silence_answer(&mut self, answer: Rc<dyn Fn(SilenceAnswer)>) {
+    pub fn set_silence_answer(&mut self, answer: Rc<dyn Fn(SilenceAnswer, &[String])>) {
         self.answer = answer;
     }
 
