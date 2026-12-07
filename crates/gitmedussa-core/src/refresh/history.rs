@@ -99,7 +99,7 @@ impl HistoryCheck {
                 if self.comparison.is_same(shown, total) {
                     Step::Same {
                         refs: self.refs.take().unwrap_or_default(),
-                        stashes: Vec::new(),
+                        stashes: self.stashes.take().unwrap_or_default(),
                     }
                 } else {
                     Step::Restart
