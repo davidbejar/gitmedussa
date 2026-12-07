@@ -77,11 +77,10 @@
 //! - The records from a stash commit on are held back until its helpers' records have come
 //!   (right after it, as the log is in date order and a parent comes after its child), at most
 //!   1,024 of them: a stash whose helpers are not there by then is no stash.
-//! - A start that is no stash by its parents (none, one, or more than three) and that no ref and
-//!   no row names is no row: only the reflog reaches it. Its ancestors are rows as the log makes
-//!   them. (A start that is a planted commit whose parent object is missing would otherwise be a
-//!   row whose parent never comes.) A start with two or three parents that is no stash stays an
-//!   ordinary row with all its parents.
+//! - A start that is no stash is an ordinary row with all its parents, whatever names it: a
+//!   planted or damaged record line can show history no ref reaches, and a parent of it that is
+//!   missing is an open line, which the layout draws to the last row. The only commits a load
+//!   leaves out are the helpers of accepted stashes and the rows a restart does not send twice.
 //! - A log run that dies after rows were sent while it was started from the stashes (Git dying
 //!   on a missing parent in the middle of a walk) is followed by a run without the starts, which
 //!   sends the rest and not the rows that were sent; the load then says its stashes are

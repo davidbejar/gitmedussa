@@ -261,17 +261,15 @@ fn commits_of_one_second_may_swap_and_nothing_else_changes() {
     assert_eq!(stash_count(&with), 1);
 }
 
-/// Rule 7: a line that names a history no ref reaches. Its tip (named by no ref, no row's parent)
-/// is no row; the commits below it are rows, as the plain history of the log makes them, and the
-/// real stash is still a stash.
+/// Rule 7: a line that names a history no ref reaches shows that history as ordinary rows. That
+/// shows more and hides nothing, and the real stash is still a stash.
 #[test]
-fn a_reflog_line_naming_an_unreachable_history_shows_its_commits_but_not_its_tip() {
+fn a_reflog_line_naming_an_unreachable_history_shows_it_as_ordinary_rows() {
     let dir = TempDir::new("inv-dangling");
     let root = dangling(&dir);
     let (with, without) = check("dangling", &root);
     assert_eq!(without.total(), Some(2));
-    // The two of the repository, the stash's row and the 119 commits below the tip of the 120.
-    assert_eq!(with.total(), Some(122), "{:?}", with.shape());
+    assert_eq!(with.total(), Some(123), "{:?}", with.shape());
     assert_eq!(stash_count(&with), 1);
 }
 

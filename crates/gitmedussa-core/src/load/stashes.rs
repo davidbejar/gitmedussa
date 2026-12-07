@@ -39,10 +39,11 @@
 //!    entry that is no commit (a tag of a tag on Git 2.31), nothing is hidden or rewritten, and
 //!    that is final for the load: no entry is accepted later.
 //!
-//! 5. A start that has no stash shape (none, one, or more than three parents) and that is named
-//!    by no ref and no row is no row: only the reflog reaches it, and an ancestor of it that is
-//!    missing would be a row's parent that is no row. Its ancestors are rows as the log makes
-//!    them. (A start with two or three parents that is no stash stays an ordinary row.)
+//! 5. A start that is no stash is an ordinary row with all its parents, whatever names it. The
+//!    only commits a load leaves out are the helpers of accepted stashes (and, when a log run
+//!    died after rows were sent, the rows the next run does not send again because they were
+//!    sent). So a planted or damaged record line can show history that no ref reaches, and a
+//!    parent of such a row that is missing stays an open line (see below).
 //!
 //! The rows are never moved by the filter: they come in the order of a `git log --date-order`
 //! started from the same starts and left out some. That order is not the order of a load without
@@ -311,18 +312,10 @@ enum Verdict {
     Shaped,
     Accepted,
     Rejected,
-    /// A start with no stash shape that nothing names (see [`Candidate::plain`]): no row.
-    Dropped,
 }
 
 #[derive(Debug)]
 struct Candidate {
-    /// A start that has not the shape of a stash (no parent, one parent, or more than three)
-    /// and is named by no ref and no row: a commit only the reflog reaches. It is no row
-    /// (nothing is below it that a ref or a row does not reach too, but the commit's own
-    /// ancestry is unchecked: a parent of it that is missing would be a row's parent that is
-    /// no row).
-    plain: bool,
     parents: Vec<ObjectId>,
     verdict: Verdict,
     /// Which helpers (the second parent, the third) have come and passed.
@@ -419,16 +412,15 @@ impl StashFilter {
         self.check_helper(commit);
         let mut candidate = None;
         // A row has this commit as a parent: it is in the set, so it is no stash.
-        if self.unseen.remove(&commit.id) && !self.row_parents.contains(&prefix(&commit.id)) {
-            candidate = Some(if (2..=3).contains(&commit.parents.len()) {
-                self.add_candidate(commit)
-            } else {
-                self.add_plain(commit)
-            });
+        if self.unseen.remove(&commit.id)
+            && (2..=3).contains(&commit.parents.len())
+            && !self.row_parents.contains(&prefix(&commit.id))
+        {
+            candidate = Some(self.add_candidate(commit));
         }
         // A stash commit counts for its first parent only (its row's only parent); the others
         // count if it turns out to be no stash (see `reject`).
-        let counted = if candidate.is_some_and(|idx| !self.candidates[idx].plain) {
+        let counted = if candidate.is_some() {
             1
         } else {
             commit.parents.len()
@@ -484,7 +476,6 @@ impl StashFilter {
     fn add_candidate(&mut self, commit: &RawCommit<'_>) -> usize {
         let idx = self.candidates.len();
         self.candidates.push(Candidate {
-            plain: false,
             parents: commit.parents.to_vec(),
             verdict: Verdict::Waiting,
             passed: [false; 2],
@@ -495,18 +486,6 @@ impl StashFilter {
                 owners.push(idx);
             }
         }
-        idx
-    }
-
-    /// A start with no shape of a stash: it waits for the refs only.
-    fn add_plain(&mut self, commit: &RawCommit<'_>) -> usize {
-        let idx = self.candidates.len();
-        self.candidates.push(Candidate {
-            plain: true,
-            parents: commit.parents.to_vec(),
-            verdict: Verdict::Shaped,
-            passed: [false; 2],
-        });
         idx
     }
 
@@ -586,17 +565,6 @@ impl StashFilter {
             if let Some(idx) = front.candidate {
                 match self.candidates[idx].verdict {
                     Verdict::Waiting => break,
-                    Verdict::Shaped if self.candidates[idx].plain => {
-                        let id = front.id;
-                        let usable = facts.usable(stop);
-                        self.unresolved |= !usable;
-                        // Named by a ref, or the refs cannot say: it is a row as it was.
-                        self.candidates[idx].verdict = if usable && !facts.names(&id) {
-                            Verdict::Dropped
-                        } else {
-                            Verdict::Rejected
-                        };
-                    }
                     Verdict::Shaped => {
                         let (id, time) = (front.id, front.time);
                         let usable = facts.usable(stop);
@@ -607,7 +575,7 @@ impl StashFilter {
                             self.reject(idx);
                         }
                     }
-                    Verdict::Accepted | Verdict::Rejected | Verdict::Dropped => {}
+                    Verdict::Accepted | Verdict::Rejected => {}
                 }
             }
             let Some(held) = self.queue.pop_front() else {
@@ -625,8 +593,6 @@ impl StashFilter {
             Some(idx) if self.candidates[idx].verdict == Verdict::Accepted => {
                 parents = &held.parents[..1];
             }
-            // A start that is no stash and that nothing names is no row.
-            Some(idx) if self.candidates[idx].verdict == Verdict::Dropped => return,
             // A helper of a stash is no row unless a ref or a row has it.
             _ if self.is_dropped_helper(&held.id, facts) => return,
             _ => {}
@@ -828,35 +794,16 @@ mod tests {
         assert!(out.stashes.is_empty());
     }
 
-    /// A start that is no stash by its parents and that no ref and no row names is no row: only
-    /// the reflog reaches it, and a missing parent of it would be a row's parent that is no row.
+    /// A start that is no stash by its parents is an ordinary row, whatever names it: the only
+    /// commits a load leaves out are the helpers of accepted stashes.
     #[test]
-    fn a_start_with_other_than_two_or_three_parents_that_nothing_names_is_no_row() {
+    fn a_start_with_other_than_two_or_three_parents_is_a_plain_commit() {
         for parents in [vec![], vec![id(1)], vec![id(1), id(12), id(22), id(30)]] {
             let input = [record(2, &parents), record(1, &[])];
             let out = run_filter(vec![entry(2, 0)], &known(&[]), &input);
-            assert_eq!(out.rows, [record(1, &[])]);
+            assert_eq!(out.rows, input);
             assert!(out.stashes.is_empty());
         }
-    }
-
-    #[test]
-    fn such_a_start_is_a_row_when_a_ref_names_it_or_a_row_has_it_as_a_parent() {
-        let input = [record(2, &[id(1)]), record(1, &[])];
-        let named = run_filter(vec![entry(2, 0)], &known(&[id(2)]), &input);
-        assert_eq!(named.rows, input);
-        let child = [record(3, &[id(2)]), record(2, &[id(1)]), record(1, &[])];
-        let wanted = run_filter(vec![entry(2, 0)], &known(&[id(3)]), &child);
-        assert_eq!(wanted.rows, child);
-    }
-
-    #[test]
-    fn such_a_start_is_a_row_when_the_refs_cannot_say() {
-        let input = [record(2, &[id(1)]), record(1, &[])];
-        let facts = Facts::new(std::time::Duration::from_secs(60));
-        facts.refs_unknown();
-        let out = run_filter(vec![entry(2, 0)], &facts, &input);
-        assert_eq!(out.rows, input);
     }
 
     #[test]
