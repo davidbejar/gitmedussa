@@ -61,7 +61,7 @@ impl GraphView {
     }
 
     pub(super) fn render_narrow(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let len = self.list_map().len(self.row_count());
+        let len = self.list_len();
         let list = uniform_list(
             "graph-narrow-rows",
             len,
@@ -108,7 +108,7 @@ impl GraphView {
         let Some(session) = self.session.as_mut() else {
             return Vec::new();
         };
-        {
+        if self.frozen.is_none() {
             let rows = map.commit_rows(range.clone(), session.store().row_count());
             let mut painted = self.painted.borrow_mut();
             painted.first = rows.start;
@@ -151,69 +151,75 @@ impl GraphView {
                         )
                         .into_any_element()
                 }
-                Item::Commit(row) => match store.commit(row) {
-                    Some(commit) => {
-                        let text = self.texts.get(row, &commit, store.labels(row), now);
-                        let lane = {
-                            let painted = self.painted.borrow();
-                            row.checked_sub(painted.first)
-                                .and_then(|i| painted.window.get(i as usize))
-                                .map(|r| (r.node_color, r.is_merge))
-                        };
-                        let (color, merge) = lane.unwrap_or((0, false));
-                        let stash = text.labels.iter().any(|l| l.kind == RefKind::Stash);
-                        let kind = if stash {
-                            Kind::Stash
-                        } else if merge {
-                            Kind::Merge
-                        } else {
-                            Kind::Commit
-                        };
-                        // The dashed link from the uncommitted row runs down to `HEAD`'s row.
-                        let link = link_of_commit_row(row, head_row, pending);
-                        let strip = Strip {
-                            up: index > 0,
-                            up_dashed: link.up,
-                            down_dashed: link.down,
-                            link_color,
-                        };
-                        let selected = self.selected == Some(Selection::Commit(row));
-                        let lane_color: Hsla = theme::lane_color(color).into();
-                        let element = strip_row(
-                            div().debug_selector(move || format!("narrow-row-{row}")),
-                            strip,
-                            Name::Row(row),
-                            selected,
-                            hoverable,
-                        )
-                        .when(selected, |r| {
-                            r.child(
-                                div()
-                                    .debug_selector(move || format!("narrow-row-{row}-selected"))
-                                    .absolute()
-                                    .size_full()
-                                    .bg(selected_background()),
+                Item::Commit(row) => {
+                    match super::row_text(&self.frozen, &mut self.texts, store, row, now) {
+                        Some(text) => {
+                            let lane = {
+                                let painted = self.painted.borrow();
+                                row.checked_sub(painted.first)
+                                    .and_then(|i| painted.window.get(i as usize))
+                                    .map(|r| (r.node_color, r.is_merge))
+                            };
+                            let (color, merge) = lane.unwrap_or((0, false));
+                            let stash = text.labels.iter().any(|l| l.kind == RefKind::Stash);
+                            let kind = if stash {
+                                Kind::Stash
+                            } else if merge {
+                                Kind::Merge
+                            } else {
+                                Kind::Commit
+                            };
+                            // The dashed link from the uncommitted row runs down to `HEAD`'s row.
+                            let link = link_of_commit_row(row, head_row, pending);
+                            let strip = Strip {
+                                up: index > 0,
+                                up_dashed: link.up,
+                                down_dashed: link.down,
+                                link_color,
+                            };
+                            let selected = match &self.frozen {
+                                Some(frozen) => frozen.selected == Some(row),
+                                None => self.selected == Some(Selection::Commit(row)),
+                            };
+                            let lane_color: Hsla = theme::lane_color(color).into();
+                            let element = strip_row(
+                                div().debug_selector(move || format!("narrow-row-{row}")),
+                                strip,
+                                Name::Row(row),
+                                selected,
+                                hoverable,
                             )
-                        })
-                        .child(node(
-                            kind,
-                            lane_color,
-                            Some(&text),
-                            Name::Row(row),
-                            Some(row),
-                        ));
-                        element
-                            .id(("narrow-row", row as usize))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _, window, cx| {
-                                    this.select(Selection::Commit(row), window, cx)
-                                }),
-                            )
-                            .into_any_element()
+                            .when(selected, |r| {
+                                r.child(
+                                    div()
+                                        .debug_selector(move || {
+                                            format!("narrow-row-{row}-selected")
+                                        })
+                                        .absolute()
+                                        .size_full()
+                                        .bg(selected_background()),
+                                )
+                            })
+                            .child(node(
+                                kind,
+                                lane_color,
+                                Some(&text),
+                                Name::Row(row),
+                                Some(row),
+                            ));
+                            element
+                                .id(("narrow-row", row as usize))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, _, window, cx| {
+                                        this.click_commit(row, window, cx)
+                                    }),
+                                )
+                                .into_any_element()
+                        }
+                        None => div().h(px(ROW_H)).into_any_element(),
                     }
-                    None => div().h(px(ROW_H)).into_any_element(),
-                },
+                }
             };
             elements.push(element);
         }
