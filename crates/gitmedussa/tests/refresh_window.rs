@@ -157,9 +157,7 @@ fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
     if held {
         events.truncate(1);
     }
-    for e in events {
-        tx.unbounded_send(e).unwrap();
-    }
+    let first = tx.clone();
     let loads: Rc<RefCell<Vec<Tx>>> = Rc::new(RefCell::new(vec![tx]));
     let made = Rc::clone(&loads);
     let watches = Arc::new(Watches {
@@ -193,6 +191,13 @@ fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
     });
     let main: Entity<MainView> = window.root(cx).expect("the window is open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    // The test platform's window is never active by itself. As at launch, it becomes active
+    // while the first load runs (Windows refreshes only an active window).
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    for e in events {
+        first.unbounded_send(e).unwrap();
+    }
     cx.run_until_parked();
     let graph = main.read_with(cx, |m, _| m.graph().unwrap());
     Rig {

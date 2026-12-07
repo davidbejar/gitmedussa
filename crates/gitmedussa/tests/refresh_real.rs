@@ -127,6 +127,7 @@ fn open<'a>(cx: &'a mut TestAppContext, base: PathBuf, repo: &Path) -> Rig<'a> {
     });
     let main: Entity<MainView> = window.root(cx).expect("open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    // The test platform's window is never active by itself; Windows refreshes only an active one.
     cx.update(|window, _| window.activate_window());
     let graph = main.read_with(cx, |m, _| m.graph().unwrap());
     let mut rig = Rig {
