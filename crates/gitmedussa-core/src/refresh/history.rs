@@ -1,7 +1,7 @@
 //! The history load of a refresh, consumed by comparing it with the rows shown instead of
 //! filling a new store: see [`HistoryCheck`].
 
-use crate::commit::{CommitRows, RowIndex};
+use crate::commit::RowIndex;
 use crate::error::Error;
 use crate::event::LoadEvent;
 use crate::refs::GitRef;
@@ -52,8 +52,43 @@ impl HistoryCheck {
     }
 
     /// Takes the next event of the load, comparing against `shown`.
-    pub fn feed(&mut self, _shown: &CommitTable, _event: LoadEvent<CommitBatch>) -> Step {
-        Step::Continue
+    pub fn feed(&mut self, shown: &CommitTable, event: LoadEvent<CommitBatch>) -> Step {
+        if self.ended {
+            return Step::Continue;
+        }
+        let unusable = unusable_end(&event);
+        let step = match event {
+            LoadEvent::Opened(_) => Step::Continue,
+            LoadEvent::RefsKnown(refs) => {
+                self.refs = Some(refs);
+                Step::Continue
+            }
+            LoadEvent::Commits(batch) => {
+                let first = self.batches == 0;
+                self.batches += 1;
+                if self.comparison.compare(shown, &batch) {
+                    Step::Continue
+                } else if first {
+                    Step::Rebuild {
+                        first: batch,
+                        refs: self.refs.take(),
+                    }
+                } else {
+                    Step::Restart
+                }
+            }
+            LoadEvent::Finished { .. } if unusable => Step::Retry,
+            LoadEvent::Finished { total } => {
+                if self.comparison.is_same(shown, total) {
+                    Step::Same(self.refs.take().unwrap_or_default())
+                } else {
+                    Step::Restart
+                }
+            }
+            LoadEvent::Failed(error) => Step::Failed(error),
+        };
+        self.ended = !matches!(step, Step::Continue);
+        step
     }
 
     /// True once a final step was given; later events are ignored.
@@ -106,7 +141,7 @@ mod tests {
                 author_utc_offset_minutes: 0,
                 subject: "s",
             });
-            if (i - top + 1) % cut == 0 {
+            if (i - top + 1).is_multiple_of(cut) {
                 out.push(b.take_batch());
             }
         }
@@ -184,13 +219,14 @@ mod tests {
 
     #[test]
     fn rows_removed_at_the_end_restart_the_load() {
-        let table = shown(0, 30);
-        let mut check = HistoryCheck::new();
-        let mut events = vec![LoadEvent::RefsKnown(refs(0))];
-        // 20 of the same rows, the last one now a root: its parent row is gone.
+        // Shown: the line 0..20 and below it a branch of its own, 100..110, which a deleted
+        // branch reached. The new load lists the line alone: equal rows, fewer of them.
         let mut b = CommitBatchBuilder::new();
-        for i in 0..20u32 {
-            let parents: Vec<ObjectId> = if i < 19 { vec![oid(i + 1)] } else { vec![] };
+        for (i, parent) in (0..20u32)
+            .map(|i| (i, (i < 19).then_some(i + 1)))
+            .chain((100..110u32).map(|i| (i, (i < 109).then_some(i + 1))))
+        {
+            let parents: Vec<ObjectId> = parent.map(oid).into_iter().collect();
             b.push(CommitView {
                 id: oid(i),
                 parents: &parents,
@@ -200,18 +236,13 @@ mod tests {
                 author_utc_offset_minutes: 0,
                 subject: "s",
             });
-            if i == 9 {
-                events.push(LoadEvent::Commits(b.take_batch()));
-            }
         }
-        events.push(LoadEvent::Commits(b.take_batch()));
-        events.push(LoadEvent::Finished { total: 20 });
-        let last = events
-            .into_iter()
-            .map(|e| check.feed(&table, e))
-            .last()
-            .unwrap();
-        assert!(matches!(last, Step::Restart), "{last:?}");
+        let mut table = CommitTable::new();
+        table.append(b.take_batch());
+        let mut check = HistoryCheck::new();
+        let steps = run(&mut check, &table, 0, 20);
+        assert_eq!(steps, ["restart"]);
+        assert_eq!(check.rows_equal(), 20);
     }
 
     #[test]
