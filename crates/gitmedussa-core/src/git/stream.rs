@@ -50,6 +50,18 @@ struct State {
     unkillable: bool,
 }
 
+impl State {
+    /// Kills the process and everything it started (what dropping a stream does).
+    fn kill_group(&mut self) {
+        #[cfg(test)]
+        if self.unkillable {
+            return; // a test's process that will not die
+        }
+        self.tree.kill();
+        let _ = self.child.kill();
+    }
+}
+
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, State> {
         // A panic while holding this lock leaves nothing half-done worth refusing.
@@ -101,7 +113,8 @@ impl Stop for Shared {
 ///   non-zero exit into [`Error::GitFailed`]. Finishing early closes our end of stdout first, so
 ///   a `git` still writing stops with a broken pipe instead of blocking.
 /// - **Stopping.** Dropping the stream without finishing kills `git` and everything it started
-///   (see `tree.rs`) and reaps it: no zombie and no orphan. To stop a read that is blocked on
+///   (see `tree.rs`) and reaps it: no zombie and no orphan. The wait for the exit is bounded (30 s): a
+///   process the system will not let die is left to it, so a drop never hangs. To stop a read that is blocked on
 ///   another thread (the loader waits half a second for the first line without a commit-graph),
 ///   call [`GitCancel::cancel`] from a [`GitStream::canceller`]: the blocked read then returns
 ///   end of file and the stream's owner drops or finishes it.
@@ -419,24 +432,45 @@ impl Read for GitStream {
 }
 
 impl Drop for GitStream {
+    /// Kills `git` and what it started and reaps it. The wait is bounded like `finish`'s: a
+    /// process the system will not let die (stuck in the kernel) is given up on after
+    /// `reap_limit`, and left to the system, so that dropping a stream cannot hang a thread for
+    /// ever. The lock is not held between polls.
     fn drop(&mut self) {
         if self.finished {
             return;
         }
+        // The stderr thread is not joined: it ends by itself when the last writer is gone.
         drop(self.stdout.take());
-        let mut state = self.shared.lock();
-        if state.exit.is_none() {
-            state.tree.kill();
-            let _ = state.child.kill();
-            if let Ok(status) = state.child.wait() {
-                state.exit = Some(status);
-                if let Some(watch) = &self.watch {
-                    // Tells a refresh's listener, once, that its run was stopped.
-                    let _ = watch.stopped_error(Some(status));
+        {
+            let mut state = self.shared.lock();
+            if state.exit.is_some() {
+                return;
+            }
+            state.kill_group();
+        }
+        let start = std::time::Instant::now();
+        loop {
+            {
+                let mut state = self.shared.lock();
+                match state.child.try_wait() {
+                    Ok(Some(status)) => {
+                        state.exit = Some(status);
+                        if let Some(watch) = &self.watch {
+                            // Tells a refresh's listener, once, that its run was stopped.
+                            let _ = watch.stopped_error(Some(status));
+                        }
+                        return;
+                    }
+                    Ok(None) => {}
+                    Err(_) => return,
                 }
             }
+            if start.elapsed() >= self.reap_limit {
+                return; // given up on: the process is left to the system
+            }
+            std::thread::sleep(poll_pause(start.elapsed()));
         }
-        // The stderr thread is not joined: it ends by itself when the last writer is gone.
     }
 }
 
