@@ -199,8 +199,10 @@ fn an_excludes_file_that_ignores_everything_still_cannot_hide_a_tracked_folder()
     let list = read(&root);
     assert_eq!(list.folders(), [rel("untracked"), rel("src/deep/gen")]);
 
-    // An excludes file that is missing, or is a folder, is read as no rules.
-    for target in [dir.path().join("missing"), dir.path().to_path_buf()] {
+    // A missing excludes file is no rules. One that is a folder makes Git stop on macOS (the
+    // status read fails the same way); Git for Windows may warn and read no rules. Either way no
+    // folder is reported.
+    let set_excludes = |target: &Path| {
         git(
             &root,
             [
@@ -209,7 +211,13 @@ fn an_excludes_file_that_ignores_everything_still_cannot_hide_a_tracked_folder()
                 &target.to_string_lossy().replace('\\', "/"),
             ],
         );
-        assert!(read(&root).folders().is_empty(), "{}", target.display());
+    };
+    set_excludes(&dir.path().join("missing"));
+    assert!(read(&root).folders().is_empty());
+    set_excludes(dir.path());
+    match ignored_folders(&repository(&root)) {
+        Err(_) => {}
+        Ok(list) => assert!(list.expect("a work tree").folders().is_empty()),
     }
 }
 

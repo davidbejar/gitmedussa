@@ -257,6 +257,18 @@ const STATUS: &[&str] = &[
     "--find-renames",
 ];
 
+/// The ignored entries Git matched by a rule: a folder is one entry, and Git never looks inside
+/// it; a folder holding a tracked file is walked instead. `traditional` would also print a folder
+/// whose files only happen to be ignored now, and walks every ignored folder to find out. No
+/// `--branch` and `--no-renames`: every NUL-ended field is a record of its own.
+const IGNORED_FOLDERS: &[&str] = &[
+    "--porcelain=v2",
+    "-z",
+    "--untracked-files=normal",
+    "--ignored=matching",
+    "--no-renames",
+];
+
 /// The one `rev-parse` run that opens a repository. Its answers come one per line, in this
 /// order; `--show-toplevel` is last because it fails when there is no work tree, after the
 /// others have been printed.
@@ -351,7 +363,9 @@ impl Run<'_> {
             Run::Status { config } => reading_work_tree(repo, config)?
                 .args(["status", "--ignore-submodules=dirty"])
                 .args(STATUS),
-            Run::IgnoredFolders { config } => reading_work_tree(repo, config)?.arg("status"),
+            Run::IgnoredFolders { config } => reading_work_tree(repo, config)?
+                .args(["status", "--ignore-submodules=dirty"])
+                .args(IGNORED_FOLDERS),
             Run::IndexSizes { config, paths } => {
                 let mut cmd = reading_work_tree(repo, config)?
                     .arg("ls-files")
