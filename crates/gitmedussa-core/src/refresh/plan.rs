@@ -1,4 +1,12 @@
-//! Which reads a change on disk needs: the smallest refresh that is correct.
+//! Which reads a refresh makes, and whether it loads the history: the smallest refresh that is
+//! correct.
+//!
+//! The history is loaded and compared with the rows shown only when something that can change
+//! it may have changed: a ref or stash change, a rescan, a class of those heard while a history
+//! load ran, a window catch-up whose refs listing differs, or any refresh of a repository that is
+//! not watched. The comparison is exact (see `LoadComparison`); the refs listing alone is not
+//! (replace refs, `shallow` and grafts change the history without changing it), so it only
+//! decides when the watch says nothing changed.
 
 use std::fmt;
 use std::ops::{BitOr, BitOrAssign};
@@ -17,25 +25,19 @@ impl Reads {
     /// The status of the work tree: the uncommitted row, its lists and counts, the notice of an
     /// operation in progress, and the commit `HEAD` names.
     pub const STATUS: Reads = Reads(1);
-    /// The refs and `HEAD`, compared with what the graph was built from: labels move in place
-    /// when that is exact, else the history is loaded again.
+    /// The refs alone (the ref listing, and `HEAD` when it is detached), compared with the refs
+    /// the graph was built from. A history load lists the refs itself.
     pub const REFS: Reads = Reads(1 << 1);
     /// The names of the remotes (the remote groups of the left panel).
     pub const REMOTES: Reads = Reads(1 << 2);
-    /// The stash list. The seam for the stash rows: a changed list needs a new history load.
+    /// The stash list (the left panel's stashes). The seam for the stash package.
     pub const STASHES: Reads = Reads(1 << 3);
-    /// The inputs of the history that the ref listing does not show (`shallow`, grafts, replace
-    /// refs): when one changed, the history is loaded again.
-    pub const HISTORY_INPUTS: Reads = Reads(1 << 4);
-    /// Every read.
-    pub const ALL: Reads = Reads(0b1_1111);
 
-    const NAMES: [(Reads, &'static str); 5] = [
+    const NAMES: [(Reads, &'static str); 4] = [
         (Reads::STATUS, "STATUS"),
         (Reads::REFS, "REFS"),
         (Reads::REMOTES, "REMOTES"),
         (Reads::STASHES, "STASHES"),
-        (Reads::HISTORY_INPUTS, "HISTORY_INPUTS"),
     ];
 
     /// True when nothing is to be read.
@@ -110,89 +112,45 @@ pub struct Plan {
 /// The plan for `start`, with the watch in `watch`. `history_owed` is true when an earlier
 /// refresh could not use its history load (a load that left stashes unresolved): the next one
 /// compares again.
-pub fn plan(_start: &Start, _watch: WatchState, _history_owed: bool) -> Plan {
-    Plan {
-        reads: Reads::NONE,
-        history: History::Skip,
-    }
-}
-
-/// The reads that the classes in `changes` need.
-///
-/// - The working files, the index and an operation's markers change only the status.
-/// - A ref change also reads the status: `HEAD` is a ref, and when it moves the staged list and
-///   the uncommitted row's link change although the index may not have been written. It reads
-///   the remotes (their groups in the left panel) and the inputs of the history outside the
-///   listing (`shallow` and replace refs are refs to the watcher).
-/// - A stash change reads the refs and `HEAD` and the stash list: the stash entries are labels
-///   (and, once the stash rows land, rows) compared like the other refs.
-/// - A rescan reads everything, whatever other classes come with it.
-pub fn reads_for(changes: Changes) -> Reads {
-    if changes.contains(Changes::RESCAN) {
-        return Reads::ALL;
+pub fn plan(start: &Start, watch: WatchState, history_owed: bool) -> Plan {
+    let history_classes = Changes::REFS | Changes::STASH | Changes::RESCAN;
+    let everything = Plan {
+        reads: Reads::STATUS | Reads::REMOTES | Reads::STASHES,
+        history: History::Compare,
+    };
+    if watch == WatchState::Off || start.changes.contains(Changes::RESCAN) {
+        return everything;
     }
     let mut reads = Reads::NONE;
-    if changes.intersects(Changes::WORK_FILES | Changes::INDEX | Changes::OPERATION) {
+    if start
+        .changes
+        .intersects(Changes::WORK_FILES | Changes::INDEX | Changes::OPERATION | Changes::REFS)
+    {
         reads |= Reads::STATUS;
     }
-    if changes.contains(Changes::REFS) {
-        reads |= Reads::REFS | Reads::REMOTES | Reads::HISTORY_INPUTS | Reads::STATUS;
+    if start.changes.contains(Changes::REFS) {
+        reads |= Reads::REMOTES;
     }
-    if changes.contains(Changes::STASH) {
-        reads |= Reads::REFS | Reads::STASHES;
+    if start.changes.contains(Changes::STASH) {
+        reads |= Reads::STASHES;
     }
-    reads
+    let history = if start.changes.intersects(history_classes)
+        || start.heard_during_load.intersects(history_classes)
+        || history_owed
+    {
+        History::Compare
+    } else if start.catch_up {
+        reads |= Reads::REFS;
+        History::IfRefsDiffer
+    } else {
+        History::Skip
+    };
+    Plan { reads, history }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn nothing_changed_reads_nothing() {
-        assert_eq!(reads_for(Changes::NONE), Reads::NONE);
-    }
-
-    #[test]
-    fn working_files_the_index_and_an_operation_need_only_a_new_status() {
-        for class in [Changes::WORK_FILES, Changes::INDEX, Changes::OPERATION] {
-            assert_eq!(reads_for(class), Reads::STATUS, "{class:?}");
-        }
-        assert_eq!(
-            reads_for(Changes::WORK_FILES | Changes::INDEX | Changes::OPERATION),
-            Reads::STATUS
-        );
-    }
-
-    #[test]
-    fn a_ref_change_reads_the_refs_the_remotes_the_history_inputs_and_the_status() {
-        // `HEAD` is a ref: when it moves, the staged list and the uncommitted row's link change
-        // although the index may not have been written.
-        assert_eq!(
-            reads_for(Changes::REFS),
-            Reads::REFS | Reads::REMOTES | Reads::HISTORY_INPUTS | Reads::STATUS
-        );
-    }
-
-    #[test]
-    fn a_stash_change_reads_the_refs_and_the_stashes() {
-        // The stash entries are refs of their own (labels and, once the stash rows land, rows).
-        assert_eq!(reads_for(Changes::STASH), Reads::REFS | Reads::STASHES);
-    }
-
-    #[test]
-    fn a_rescan_reads_everything_whatever_comes_with_it() {
-        assert_eq!(reads_for(Changes::RESCAN), Reads::ALL);
-        assert_eq!(reads_for(Changes::RESCAN | Changes::INDEX), Reads::ALL);
-    }
-
-    #[test]
-    fn classes_together_need_the_union_of_their_reads() {
-        assert_eq!(
-            reads_for(Changes::STASH | Changes::WORK_FILES),
-            Reads::REFS | Reads::STASHES | Reads::STATUS
-        );
-    }
 
     fn changes(changes: Changes) -> Start {
         Start {
@@ -338,6 +296,6 @@ mod tests {
             format!("{:?}", Reads::STATUS | Reads::STASHES),
             "STATUS|STASHES"
         );
-        assert!(Reads::ALL.contains(Reads::HISTORY_INPUTS));
+        assert!((Reads::STATUS | Reads::REFS).contains(Reads::REFS));
     }
 }

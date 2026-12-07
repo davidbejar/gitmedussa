@@ -9,8 +9,8 @@
 //!   runs waits for it.
 //! - **Held while not allowed.** While the window does not allow a refresh (see
 //!   [`refresh_allowed`]), signals are merged and held here; the watcher is not paused. One
-//!   refresh runs when the window comes back, with what was held, and always at least a rescan:
-//!   a watch that hears nothing must not leave the view stale.
+//!   refresh runs when the window comes back, with what was held, and always as a catch-up
+//!   ([`Start::catch_up`]): a watch that hears nothing must not leave the view stale.
 //! - **Each activation refreshes once**, watched or not, except an activation during the first
 //!   load (the one at launch): the first load reads everything as it is then.
 //! - **Signals heard during a history load are reported** with the refresh that takes them
@@ -131,7 +131,7 @@ impl RefreshSchedule {
         let activated = !self.first_load && !was_active && facts.active;
         self.ever_allowed |= self.allowed;
         if (comeback || activated) && !self.stopped {
-            self.merge(Changes::RESCAN);
+            self.catch_up = true;
         }
         self.try_start()
     }
@@ -162,6 +162,7 @@ impl RefreshSchedule {
             self.stopped = true;
             self.pending = Changes::NONE;
             self.heard_during_load = Changes::NONE;
+            self.catch_up = false;
         }
         self.try_start()
     }
@@ -187,7 +188,7 @@ impl RefreshSchedule {
     fn try_start(&mut self) -> Option<Start> {
         if self.running
             || self.first_load
-            || self.pending.is_empty()
+            || (self.pending.is_empty() && !self.catch_up)
             || !(self.allowed || self.forced)
         {
             return None;
@@ -198,8 +199,9 @@ impl RefreshSchedule {
         let start = Start {
             changes: self.pending,
             heard_during_load: self.heard_during_load,
-            catch_up: false,
+            catch_up: self.catch_up,
         };
+        self.catch_up = false;
         self.pending = Changes::NONE;
         self.heard_during_load = Changes::NONE;
         Some(start)

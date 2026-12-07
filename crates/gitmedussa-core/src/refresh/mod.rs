@@ -1,6 +1,7 @@
 //! The automatic refresh, in pure parts: no window, no thread, no Git run.
 //!
-//! - [`reads_for`]: which reads a set of changed classes needs, so a refresh stays small.
+//! - [`plan`]: which reads a refresh makes and whether it compares the history, so a refresh
+//!   stays small.
 //! - [`RefreshSchedule`]: when a refresh starts. One at a time, signals merged while one runs,
 //!   held while the window does not allow a refresh, one refresh when the window comes back.
 //! - [`refresh_allowed`]: the platform's window rule, with the platform as an input so both
@@ -16,6 +17,6 @@ mod schedule;
 mod window;
 
 pub use fingerprint::{rows_match_refs, same_refs};
-pub use plan::{plan, reads_for, History, Plan, Reads, WatchState};
+pub use plan::{plan, History, Plan, Reads, WatchState};
 pub use schedule::{Outcome, RefreshSchedule, Start};
 pub use window::{refresh_allowed, RefreshRule, WindowFacts};
