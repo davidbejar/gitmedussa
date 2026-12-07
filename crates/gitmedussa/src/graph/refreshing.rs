@@ -145,6 +145,23 @@ impl RefreshScope {
         drop(old);
     }
 
+    /// A change was found that the watch did not signal since the last rest. When the watch
+    /// has heard a change and not signalled it yet (it is in its debounce), it is not deaf: the
+    /// classes it holds are taken and merged for the refresh after this one. Otherwise the
+    /// watch is deaf and starts again.
+    fn deaf_watch(&mut self) {
+        let pending = lock(&self.handoff.slot)
+            .watch
+            .as_ref()
+            .map_or(Changes::NONE, |watch| watch.take_pending());
+        if pending.is_empty() {
+            self.rewatch_now();
+        } else {
+            // A refresh runs now: the classes wait for the next one.
+            let _ = self.schedule.signal(pending);
+        }
+    }
+
     /// Starts a watcher again at once, on the folders the last one watched.
     fn rewatch_now(&mut self) {
         let Some(roots) = lock(&self.handoff.slot).roots.clone() else {
@@ -466,8 +483,8 @@ fn refs_read(main: &mut MainView, read: Result<RefsAndRecord>, cx: &mut Context<
     let stopped = run.outcome == Outcome::GitStopped;
     if !same && !stopped {
         if read.is_ok() && run.heard.is_some() && run.heard == refresh.heard() {
-            // The watch heard nothing of a change of refs or stashes: it is deaf.
-            refresh.rewatch_now();
+            // The watch heard nothing of a change of refs or stashes: it may be deaf.
+            refresh.deaf_watch();
             run.quiet_catch_up = false;
         }
         let watch = if refresh.is_off() {
@@ -525,7 +542,7 @@ pub(crate) fn status_read(
     }
     let done = !run.history && !run.refs;
     if deaf {
-        refresh.rewatch_now();
+        refresh.deaf_watch();
     }
     if done {
         finish(main, cx);
@@ -613,7 +630,7 @@ pub(crate) fn graph_refreshed(
                     run.quiet_catch_up && run.heard.is_some() && run.heard == refresh.heard()
                 });
             if deaf {
-                refresh.rewatch_now();
+                refresh.deaf_watch();
             }
         }
     }
