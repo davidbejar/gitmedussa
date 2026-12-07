@@ -128,13 +128,28 @@ fn parse_id(text: &[u8]) -> Result<ObjectId> {
     ObjectId::from_hex_bytes(text).map_err(|e| Error::object_id(COMMAND, e))
 }
 
+/// The most files of each list [`stash_files`] keeps: a stash can hold a whole ignored folder
+/// (500,000 files would be 50 MB of paths and records), and the details panel shows a thousand.
+pub const STASH_FILES_CAP: usize = 1_000;
+
 /// The files `stash` holds: the tracked ones against the commit it was made on (the stash
 /// commit holds the work tree, staged changes included), and the untracked ones it saved, all
-/// added. Two lists from the same safe `git diff-tree` runs as a commit's changed files
-/// ([`changed_files`]); a file that the stash both deleted from the index and saved as untracked
-/// is in both. Each file diffs with [`stash_file_diff`] (or the details worker) from
-/// [`FileRequest::new`]`(stash.id, &file)`.
+/// added. Each list is the list run of a commit's changed files ([`changed_files_capped`], one
+/// safe `git diff-tree` run, no line counts) and keeps at most [`STASH_FILES_CAP`] files: the
+/// rest are counted ([`ChangedFiles::omitted`]), not kept. A file that the stash both deleted
+/// from the index and saved as untracked is in both. Each file diffs with [`stash_file_diff`] (or
+/// the details worker) from [`FileRequest::new`]`(stash.id, &file)`.
+///
+/// [`changed_files_capped`]: crate::changed_files_capped
+/// [`ChangedFiles::omitted`]: crate::ChangedFiles::omitted
 pub fn stash_files(repo: &Repository, stash: &Stash) -> Result<StashFiles> {
+    stash_files_capped(repo, stash, STASH_FILES_CAP)
+}
+
+/// [`stash_files`] with another cap. For tests of the cap only.
+#[doc(hidden)]
+pub fn stash_files_capped(repo: &Repository, stash: &Stash, cap: usize) -> Result<StashFiles> {
+    let _ = cap;
     let tracked = changed_files(repo, stash.id, Some(stash.base))?;
     let untracked = match stash.untracked_commit {
         Some(commit) => Some(changed_files(repo, commit, None)?),

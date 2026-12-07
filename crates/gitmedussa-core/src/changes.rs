@@ -230,6 +230,9 @@ pub struct ChangedFiles {
     list: Arc<FileList>,
     counts: Option<Arc<Vec<Count>>>,
     summary: ChangeSummary,
+    /// Files counted in the summary but not kept: the list ran past its cap (see
+    /// [`changed_files_capped`]). Zero for every list that is not capped.
+    omitted: usize,
 }
 
 impl ChangedFiles {
@@ -249,9 +252,20 @@ impl ChangedFiles {
         Arc::ptr_eq(&self.list, &other.list)
     }
 
-    /// Number of changed files.
+    /// Number of changed files kept in the list: all of them, unless the list was capped.
     pub fn len(&self) -> usize {
         self.list.entries.len()
+    }
+
+    /// How many more files the commit changed than the list keeps (zero unless the list was
+    /// capped, see [`changed_files_capped`]). They are in the summary's counts.
+    pub fn omitted(&self) -> usize {
+        self.omitted
+    }
+
+    /// The number of files the commit changed: those kept and those omitted.
+    pub fn total(&self) -> usize {
+        self.list.entries.len() + self.omitted
     }
 
     /// True when the commit changed nothing (an empty commit).
@@ -576,6 +590,30 @@ pub fn changed_files(
     ChangedFilesRun::start(repo, commit, first_parent)?.collect()
 }
 
+/// The first `cap` files `commit` changed against `first_parent`, from the list run alone (no line
+/// counts: [`ChangedFiles::counts_known`] is false), on the calling thread. The run is read to
+/// its end, but past `cap` files only their statuses are counted: [`ChangedFiles::omitted`] says
+/// how many more there were, and the summary counts all of them. So a commit that changed
+/// 500,000 files costs `cap` records and paths in memory, not 500,000. No other run is made:
+/// this is the list run of [`changed_files`] and nothing more.
+pub fn changed_files_capped(
+    repo: &Repository,
+    commit: ObjectId,
+    first_parent: Option<ObjectId>,
+    cap: usize,
+) -> Result<ChangedFiles> {
+    let mut stream = repo.stream(run(commit, first_parent, TreeDiffOutput::Raw, RENAME_LIMIT))?;
+    let label = stream.label().to_string();
+    let mut parser = RawParser::with_limit(label.clone(), cap);
+    let never = AtomicBool::new(false);
+    let mut block = vec![0u8; READ_BLOCK];
+    drain(&mut stream, &never, &label, &mut block, |chunk| {
+        parser.feed(chunk)
+    })?;
+    end(stream, &never, &label)?;
+    parser.finish()
+}
+
 /// The typed run of one of the two groups.
 fn run(
     commit: ObjectId,
@@ -637,10 +675,19 @@ struct RawParser {
     paths: Vec<u8>,
     entries: Vec<Entry>,
     summary: ChangeSummary,
+    /// The most records kept; the rest are only counted.
+    limit: usize,
+    omitted: usize,
+    /// The record being read is one that is not kept: its paths are dropped.
+    skipping: bool,
 }
 
 impl RawParser {
     fn new(label: String) -> RawParser {
+        RawParser::with_limit(label, usize::MAX)
+    }
+
+    fn with_limit(label: String, limit: usize) -> RawParser {
         RawParser {
             label,
             state: RawState::Header,
@@ -649,6 +696,9 @@ impl RawParser {
             paths: Vec::with_capacity(4096),
             entries: Vec::new(),
             summary: ChangeSummary::default(),
+            limit,
+            omitted: 0,
+            skipping: false,
         }
     }
 
@@ -677,7 +727,7 @@ impl RawParser {
         }
         self.paths.shrink_to_fit();
         self.entries.shrink_to_fit();
-        let none = self.entries.is_empty();
+        let none = self.entries.is_empty() && self.omitted == 0;
         let mut summary = self.summary;
         summary.lines_final = none;
         Ok(ChangedFiles {
@@ -687,6 +737,7 @@ impl RawParser {
             }),
             counts: none.then(|| Arc::new(Vec::new())),
             summary,
+            omitted: self.omitted,
         })
     }
 
@@ -696,6 +747,20 @@ impl RawParser {
                 Some((b':', header)) => self.header(header),
                 _ => Err(self.bad("a record that does not start with `:`")),
             },
+            RawState::Path if self.skipping => {
+                self.skipping = false;
+                self.state = RawState::Header;
+                Ok(())
+            }
+            RawState::OldPath if self.skipping => {
+                self.state = RawState::NewPath;
+                Ok(())
+            }
+            RawState::NewPath if self.skipping => {
+                self.skipping = false;
+                self.state = RawState::Header;
+                Ok(())
+            }
             RawState::Path => {
                 self.set_path(field)?;
                 self.state = RawState::Header;
@@ -778,17 +843,23 @@ impl RawParser {
         if self.paths.len() > u32::MAX as usize - 2 * MAX_FIELD {
             return Err(self.bad("more path bytes than gitMedussa can hold"));
         }
-        self.entries.push(Entry {
-            old_id,
-            new_id,
-            path_start: self.paths.len() as u32,
-            path_len: 0,
-            old_path_len: 0,
-            old_mode,
-            new_mode,
-            status,
-            score,
-        });
+        if self.entries.len() >= self.limit {
+            // Past the cap: counted, not kept.
+            self.omitted += 1;
+            self.skipping = true;
+        } else {
+            self.entries.push(Entry {
+                old_id,
+                new_id,
+                path_start: self.paths.len() as u32,
+                path_len: 0,
+                old_path_len: 0,
+                old_mode,
+                new_mode,
+                status,
+                score,
+            });
+        }
         match status {
             ChangeStatus::Added => self.summary.added += 1,
             ChangeStatus::Modified => self.summary.modified += 1,
@@ -903,6 +974,7 @@ impl CountParser {
             list: first.list,
             counts: Some(Arc::new(self.counts)),
             summary,
+            omitted: first.omitted,
         })
     }
 

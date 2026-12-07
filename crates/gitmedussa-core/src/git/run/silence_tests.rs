@@ -805,3 +805,61 @@ fn dropping_a_stream_whose_process_will_not_die_returns_after_the_limit() {
     cancel.cancel(); // the fake was never really killed
     assert!(heartbeat_stops(&heartbeat(&dir)));
 }
+
+/// A history run with a long list of start ids, written to its stdin by the `git-input` thread,
+/// that Git never reads: the watchdog stops the run, and the writer, which was blocked on a full
+/// pipe, ends with it. Nothing is left blocked, and nothing waits for it.
+#[test]
+fn a_history_run_stopped_by_the_watchdog_ends_its_stdin_writer() {
+    use super::{feed, Run};
+    use std::io::Read as _;
+
+    let dir = TempDir::new("silence-writer");
+    let git = fake(&dir, "silent-hang");
+    let (hub, events) = manual(NEVER, SHORT);
+    // 200,000 ids are 8 MB: far more than a pipe holds, and the fake never reads its stdin.
+    let ids: Vec<crate::oid::ObjectId> = (0..200_000u32)
+        .map(|n| {
+            let mut bytes = [7u8; 20];
+            bytes[..4].copy_from_slice(&n.to_be_bytes());
+            crate::oid::ObjectId::from_bytes(bytes)
+        })
+        .collect();
+    let input = Run::History {
+        with_head: true,
+        starts: &ids,
+    }
+    .input();
+    assert!(input.len() > 8_000_000);
+    let mut stream = command(&git, &hub, RunOrigin::Refresh)
+        .piped_stdin()
+        .stream()
+        .unwrap();
+    let writer = feed(&mut stream, input, "git log").unwrap();
+    wait_for_file(&heartbeat(&dir));
+    assert!(
+        !writer.is_finished(),
+        "the writer cannot be done: nothing reads what it writes"
+    );
+    let reader = on_thread(move || {
+        let mut out = Vec::new();
+        let read = stream.read_to_end(&mut out);
+        (read, stream.finish())
+    });
+    advance_until(&hub, &events, SHORT, "the stop", |e| !e.is_empty());
+    let (_, finished) = reader.result();
+    assert_eq!(
+        finished.unwrap_err(),
+        Error::git_stopped("git log", RunOrigin::Refresh)
+    );
+    let end = Instant::now() + PATIENCE;
+    while !writer.is_finished() {
+        assert!(
+            Instant::now() < end,
+            "the stdin writer is still blocked after the run was stopped"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    writer.join().expect("the writer did not panic");
+    assert!(heartbeat_stops(&heartbeat(&dir)), "the process is gone");
+}

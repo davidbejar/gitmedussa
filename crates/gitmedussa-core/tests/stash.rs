@@ -218,3 +218,64 @@ fn a_stash_whose_commit_is_missing_does_not_shift_the_others() {
     assert_eq!(numbers, [0, 2]);
     assert_eq!(stashes[1].id, rev(&root, "stash@{2}"));
 }
+
+/// A stash of 12 tracked files and 8 saved untracked ones.
+fn big_stash(dir: &TempDir) -> PathBuf {
+    let root = dir.path().join("repo");
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, ["init", "-q", "-b", "main"]);
+    for n in 0..12 {
+        std::fs::write(root.join(format!("f{n:02}.txt")), "one\n").unwrap();
+    }
+    git(&root, ["add", "."]);
+    git(&root, ["commit", "-q", "-m", "files"]);
+    for n in 0..12 {
+        std::fs::write(root.join(format!("f{n:02}.txt")), "two\n").unwrap();
+    }
+    for n in 0..8 {
+        std::fs::write(root.join(format!("u{n:02}.txt")), "loose\n").unwrap();
+    }
+    git(&root, ["stash", "push", "-q", "-u"]);
+    root
+}
+
+/// The core read keeps the cap and counts the rest: a stash of 500,000 files is not 500,000
+/// records in memory.
+#[test]
+fn a_list_past_the_cap_keeps_the_cap_and_counts_the_rest() {
+    let dir = TempDir::new("stash-cap");
+    let root = big_stash(&dir);
+    let repo = repository(&root);
+    let stash = list_stashes(&repo).unwrap().remove(0);
+
+    let all = stash_files(&repo, &stash).unwrap();
+    assert_eq!(all.tracked.len(), 12);
+    assert_eq!(all.tracked.omitted(), 0);
+
+    let capped = gitmedussa_core::stash_files_capped(&repo, &stash, 5).unwrap();
+    assert_eq!(
+        names(&capped.tracked),
+        ["f00.txt", "f01.txt", "f02.txt", "f03.txt", "f04.txt"]
+    );
+    assert_eq!((capped.tracked.omitted(), capped.tracked.total()), (7, 12));
+    assert_eq!(capped.tracked.summary().modified, 12, "all are counted");
+    let untracked = capped.untracked.as_ref().unwrap();
+    assert_eq!(
+        names(untracked),
+        ["u00.txt", "u01.txt", "u02.txt", "u03.txt", "u04.txt"]
+    );
+    assert_eq!((untracked.omitted(), untracked.total()), (3, 8));
+    assert_eq!(untracked.summary().added, 8);
+    // What is kept is the cap's worth: less than the uncapped lists keep.
+    assert!(
+        capped.tracked.retained_bytes() < all.tracked.retained_bytes(),
+        "{} against {}",
+        capped.tracked.retained_bytes(),
+        all.tracked.retained_bytes()
+    );
+    // A file that is kept still diffs.
+    let mut reader = ObjectReader::new(&repo);
+    let first = capped.tracked.iter().next().unwrap();
+    let outcome = stash_file_diff(&mut reader, &FileRequest::new(stash.id, &first));
+    assert!(matches!(outcome, DiffOutcome::Text(_)), "{outcome:?}");
+}
