@@ -297,8 +297,18 @@ fn check<T>(armed: &Armed, label: &str, what: impl FnOnce() -> crate::Result<T>)
     result.unwrap()
 }
 
+/// A run that waits for input that never comes (a stdin left open, ids never written) is a
+/// failure with a message, not a test that never ends.
 #[test]
 fn no_typed_run_starts_a_program_or_writes_whatever_the_data() {
+    crate::test_support::within(
+        180,
+        "the runs of every kind on hostile data (a run is waiting for its input)",
+        every_typed_run_on_hostile_data,
+    );
+}
+
+fn every_typed_run_on_hostile_data() {
     let armed = armed();
     assert_armed(&armed);
     let repo = repository(&armed);

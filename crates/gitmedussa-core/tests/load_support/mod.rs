@@ -116,9 +116,9 @@ pub fn load(folder: &Path, options: LoadOptions) -> Load {
     let mut events = Vec::new();
     let mut store = CommitTable::new();
     loop {
-        let ev = rx
-            .recv_timeout(WAIT)
-            .expect("the load ends with Finished or Failed, and the sender is not dropped first");
+        let ev = rx.recv_timeout(WAIT).unwrap_or_else(|e| {
+            panic!("no event from the load for {WAIT:?} ({e}): a run of Git is waiting for input, or the load hangs")
+        });
         match ev {
             LoadEvent::Opened(i) => events.push(Ev::Opened(i)),
             LoadEvent::Commits(b) => {

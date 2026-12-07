@@ -222,3 +222,56 @@ fn no_stash_is_listed_before_the_graph_has_rows_and_all_are_once_it_has(cx: &mut
         Some(Selection::Commit(3))
     );
 }
+
+/// The loader announces the stashes again, longer, when a later batch holds more of their rows:
+/// the panel lists them all, the count is the new one, and the stash that was selected stays
+/// selected (the second announcement does not move the selection).
+#[gpui::test]
+fn a_second_longer_announcement_adds_to_the_panel_and_keeps_the_selected_stash(
+    cx: &mut TestAppContext,
+) {
+    let mut events = history(main_ref());
+    events[1] = LoadEvent::StashesKnown(vec![stash(1, 2, 0, "WIP on main: newest")]);
+    let (rig, cx) = open(cx, repository(), events);
+    assert_eq!(rig.panel.read_with(cx, |p, _| p.counts().stashes), 1);
+    click_row(&rig, cx, "STASHES");
+    click_row(&rig, cx, "WIP on main: newest");
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selection()),
+        Some(Selection::Commit(1))
+    );
+    assert!(cx.debug_bounds("graph-row-1-stash").is_some());
+    assert!(cx.debug_bounds("graph-row-3-stash").is_none());
+
+    rig.tx
+        .unbounded_send(LoadEvent::StashesKnown(vec![
+            stash(1, 2, 0, "WIP on main: newest"),
+            stash(3, 6, 1, "On dev: older"),
+        ]))
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(rig.panel.read_with(cx, |p, _| p.counts().stashes), 2);
+    assert_eq!(
+        labels(&rig, cx),
+        [
+            "LOCAL",
+            "main",
+            "REMOTE",
+            "STASHES",
+            "WIP on main: newest",
+            "On dev: older",
+            "TAGS"
+        ]
+    );
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selection()),
+        Some(Selection::Commit(1)),
+        "the selected stash stays selected"
+    );
+    assert!(cx.debug_bounds("graph-row-3-stash").is_some());
+    click_row(&rig, cx, "On dev: older");
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selection()),
+        Some(Selection::Commit(3))
+    );
+}

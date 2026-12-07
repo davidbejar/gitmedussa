@@ -108,3 +108,58 @@ fn with_a_stash_row_and_the_uncommitted_row_selection_keys_and_jumps_land_right(
     assert!(cx.debug_bounds(row(5)).is_some());
     assert!(cx.debug_bounds("graph-row-5-stash").is_some());
 }
+
+/// The window is open and has drawn nothing of the load; `events` are then queued all at once and
+/// the next frame is drawn.
+fn open_then_send(
+    cx: &mut TestAppContext,
+    events: Vec<LoadEvent<gitmedussa_core::CommitBatch>>,
+) -> &mut VisualTestContext {
+    cx.update(gitmedussa::bind_graph_keys);
+    let (tx, session) = Session::injected();
+    let window = cx.update(|cx| {
+        open_main_window_with_loader(
+            StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
+            Some(session),
+            Rc::new(|_| Session::injected().1),
+            cx,
+        )
+    });
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    for event in events {
+        tx.unbounded_send(event).unwrap();
+    }
+    cx.run_until_parked();
+    // Keep the sender: a closed channel ends the session.
+    std::mem::forget(tx);
+    cx
+}
+
+fn batch_and_stash(stash_first: bool) -> Vec<LoadEvent<gitmedussa_core::CommitBatch>> {
+    let mut builder = CommitBatchBuilder::new();
+    let mut events = vec![
+        LoadEvent::Opened(info(true, CommitGraph::Single)),
+        LoadEvent::Commits(chain_batch(&mut builder, 0, 50, 50)),
+    ];
+    let stashes = LoadEvent::StashesKnown(vec![stash(5, 6, 0, "WIP on main: half done")]);
+    if stash_first {
+        events.insert(1, stashes);
+    } else {
+        events.push(stashes);
+    }
+    events
+}
+
+/// The loader sends the batch and then the stashes it holds; the session applies everything that
+/// is queued before a frame is drawn, so the row is never drawn as a plain commit first.
+#[gpui::test]
+fn a_stash_row_is_drawn_as_a_stash_in_the_frame_of_its_batch(cx: &mut TestAppContext) {
+    let cx = open_then_send(cx, batch_and_stash(false));
+    assert!(cx.debug_bounds("graph-row-5-stash").is_some());
+}
+
+#[gpui::test]
+fn a_stash_row_is_drawn_as_a_stash_when_the_stashes_came_first(cx: &mut TestAppContext) {
+    let cx = open_then_send(cx, batch_and_stash(true));
+    assert!(cx.debug_bounds("graph-row-5-stash").is_some());
+}
