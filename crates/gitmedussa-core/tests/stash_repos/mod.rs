@@ -4,8 +4,12 @@
 //! 1. *What is shown.* Every row of the load without the record is a row of the load with it,
 //!    with the same parents. Nothing a ref, `HEAD` or a row needs is hidden, and no row of the
 //!    load without the record has its parents rewritten.
-//! 2. *Nothing breaks.* A load with the record never fails where the load without it succeeds,
-//!    and has no row whose parent is not a row unless the load without it has that row too.
+//! 2. *Nothing breaks.* A load with the record never fails where the load without it succeeds.
+//!    It has no row with a parent that is not a row, **except** rows reached only through the
+//!    record: a planted or damaged line whose ancestry is missing, and a stash kept after a
+//!    restart whose base or helper the second run does not reach. Those open lines are drawn by
+//!    the layout as a line to the last row. A row of the load without the record is never one
+//!    of them: it has the same open parent there or none.
 //! 3. *The filter never reorders.* The rows of the load with the record are in exactly the order
 //!    of a filter-free history run (`git log --date-order` with the same starts, `HEAD` and refs),
 //!    with some rows left out and none moved. The order is Git's; it is **not** the order of the
@@ -316,6 +320,18 @@ pub fn rows_without_a_parent(l: &Load) -> Vec<(ObjectId, ObjectId)> {
 /// a copy of it without the stash record with the default options and the real `git`. Returns
 /// both loads.
 pub fn assert_invariant(what: &str, root: &Path, options: LoadOptions) -> (Load, Load) {
+    assert_invariant_with(what, root, options, true)
+}
+
+/// [`assert_invariant`], with the order clause optional: a load whose walk from the stashes died
+/// and went on without them is the rows of the walk that died, then the rows of the one that did
+/// not, and no single run gives that order.
+pub fn assert_invariant_with(
+    what: &str,
+    root: &Path,
+    options: LoadOptions,
+    order: bool,
+) -> (Load, Load) {
     let with = load_bounded(root, options, what);
     let scratch = TempDir::new("invariant-copy");
     let copy = scratch.path().join("copy");
@@ -333,12 +349,18 @@ pub fn assert_invariant(what: &str, root: &Path, options: LoadOptions) -> (Load,
         with.failure()
     );
     let (with_rows, without_rows) = (rows(&with), rows(&without));
+    // An open parent is allowed only on a row that the load without the record does not have: a
+    // row reached only through the record (a planted or damaged line whose ancestry is missing, a
+    // stash kept after a restart whose base the second run does not reach). A row of the load
+    // without the record keeps its parents or the load without it has the same open parent.
     let known = rows_without_a_parent(&without);
+    let without_ids: std::collections::HashSet<ObjectId> =
+        without_rows.iter().map(|(id, _)| *id).collect();
     for pair in rows_without_a_parent(&with) {
         assert!(
-            known.contains(&pair),
-            "{what}: the row {} has the parent {} that is no row, and the load without the \
-             record has no such row",
+            known.contains(&pair) || !without_ids.contains(&pair.0),
+            "{what}: the row {}, a row of the load without the record, has the parent {} that is \
+             no row",
             hex(pair.0),
             hex(pair.1)
         );
@@ -367,6 +389,9 @@ pub fn assert_invariant(what: &str, root: &Path, options: LoadOptions) -> (Load,
         );
     }
     // 3. The filter never reorders: the rows are a subsequence of the filter-free run.
+    if !order {
+        return (with, without);
+    }
     let reference = filter_free_order(root);
     let mut at = 0;
     for (id, _) in &with_rows {
@@ -1074,5 +1099,46 @@ pub fn remote_head_on_a_helper(dir: &TempDir) -> PathBuf {
     stash(&root, &[]);
     let helper = hex(rev(&root, "stash@{0}^2"));
     git(&root, ["update-ref", "refs/remotes/origin/HEAD", &helper]);
+    root
+}
+
+/// `seam_lost`: main has R (1000) and a tip (5000); a lost commit L (2000) on R, and a stash S
+/// (4000) made on L. No branch reaches L.
+pub fn seam_lost(dir: &TempDir) -> PathBuf {
+    let root = new_repo_at(dir);
+    commit_at(&root, 1000, "a.txt");
+    git_at(&root, 1000, &["checkout", "-q", "-b", "lost"]);
+    commit_at(&root, 2000, "l.txt");
+    std::fs::write(root.join("a.txt"), "dirty\n").unwrap();
+    git_at(&root, 4000, &["stash", "push", "-q"]);
+    git_at(&root, 4000, &["checkout", "-q", "main"]);
+    git_at(&root, 4000, &["branch", "-q", "-D", "lost"]);
+    commit_at(&root, 5000, "m.txt");
+    root
+}
+
+/// `merge_and_its_second_parent`: main's tip is a `--no-ff` merge M of a one-commit branch X
+/// (the branch is deleted). The reflog names M and X, in the order `x_first` says. M has the
+/// shape of a stash and a ref names it; X has one parent and is M's second parent.
+pub fn merge_and_its_second_parent(dir: &TempDir, x_first: bool) -> PathBuf {
+    let root = new_repo_at(dir);
+    commit_at(&root, 1000, "a.txt");
+    git_at(&root, 1000, &["checkout", "-q", "-b", "f"]);
+    commit_at(&root, 2000, "f.txt");
+    let x = git_at(&root, 2000, &["rev-parse", "HEAD"]);
+    git_at(&root, 3000, &["checkout", "-q", "main"]);
+    git_at(&root, 3000, &["merge", "-q", "--no-ff", "--no-edit", "f"]);
+    git_at(&root, 3000, &["branch", "-q", "-D", "f"]);
+    let m = git_at(&root, 3000, &["rev-parse", "HEAD"]);
+    let mut ids = vec![(x, "x"), (m, "m")];
+    if !x_first {
+        ids.reverse();
+    }
+    let text: String = ids
+        .iter()
+        .enumerate()
+        .map(|(n, (id, name))| reflog_line(ZERO, id, n + 1, &format!("WIP on main: {name}")))
+        .collect();
+    write_reflog(&root, &text);
     root
 }

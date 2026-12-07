@@ -42,7 +42,9 @@
 //!   `refuse-stdin` (a history run with `--stdin` fails at once with an error, as a `git` that
 //!   cannot start it would), `fail-after-history` (a history run, `--branches`, prints what the
 //!   real `git` prints and then exits with an error), `fail-starts-after-history` (the same for a history run that has `--stdin`
-//!   only: Git dying in the middle of a walk that began at the stash commits), `delay-refs <ms>`
+//!   only: Git dying in the middle of a walk that began at the stash commits), `cut-starts-after <n>` (a history run that has
+//!   `--stdin` prints the first `n` records of what the real `git` prints, and fails: Git dying
+//!   in the middle of a walk that began at the stash commits), `delay-refs <ms>`
 //!   (the `for-each-ref` run waits that long first), `fail-refs` (the `for-each-ref`
 //!   run fails at once), `refs-unresolved` (the `for-each-ref` run prints what the real `git`
 //!   prints and one more line: a tag whose tag is no commit, as Git 2.31 prints for a tag of a
@@ -342,6 +344,33 @@ fn main() {
                 writeln!(out, "refs/tags/outer\0tag\0{id}\0tag\0{id}\0 ").unwrap();
                 out.flush().unwrap();
                 exit(output.status.code().unwrap_or(1));
+            }
+            let cut = directives
+                .iter()
+                .find_map(|d| d.strip_prefix("cut-starts-after "))
+                .and_then(|n| n.trim().parse::<usize>().ok());
+            if let (Some(records), true, true) = (cut, has("--stdin"), has("--branches")) {
+                let output = Command::new(&param)
+                    .args(&args)
+                    .stdin(std::process::Stdio::inherit())
+                    .output()
+                    .expect("start the real git");
+                // A record is six fields, each ended by a NUL.
+                let mut fields = 0;
+                let mut end = output.stdout.len();
+                for (at, byte) in output.stdout.iter().enumerate() {
+                    if *byte == 0 {
+                        fields += 1;
+                        if fields == 6 * records {
+                            end = at + 1;
+                            break;
+                        }
+                    }
+                }
+                out.write_all(&output.stdout[..end]).unwrap();
+                out.flush().unwrap();
+                eprintln!("fatal: Failed to traverse parents of commit (cut by the fake git)");
+                exit(128);
             }
             let status = Command::new(&param)
                 .args(&args)

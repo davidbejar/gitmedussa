@@ -881,3 +881,57 @@ fn a_walk_from_the_starts_that_dies_after_rows_goes_on_without_them() {
     }
     assert_eq!(stash_count(&l), 1, "the stash that was announced stays");
 }
+
+// ---- round 4: a start that is a real commit, and the seam of a walk that died -----------------
+
+/// s3: main's tip M is a `--no-ff` merge of a one-commit branch X (deleted); the reflog names M
+/// and X. X is a real commit of main's history: whatever the order of the record, it is a row,
+/// and so is M with both parents.
+#[test]
+fn a_start_that_a_rejected_stash_has_as_a_parent_stays_a_row_in_either_order() {
+    for x_first in [true, false] {
+        let dir = TempDir::new("inv-second-parent");
+        let root = merge_and_its_second_parent(&dir, x_first);
+        let x = rev(&root, "HEAD^2");
+        let (with, _) = check(&format!("s3, x first {x_first}"), &root);
+        assert!(is_row(&with, x), "x first {x_first}: {:?}", with.shape());
+    }
+}
+
+/// A walk from the stashes that dies after `records` records, then the run without them: the
+/// load never fails, nothing is sent twice, and a row that is left with an open parent is not a
+/// row of the load without the record.
+fn the_walk_dies_after(records: usize, root: &Path, dir: &TempDir) -> (Load, Load) {
+    let git = proxy(dir, &format!("cut-starts-after {records}"));
+    let (with, without) = assert_invariant_with(
+        &format!("cut after {records}"),
+        root,
+        with_git(git, LONG_WAIT),
+        false,
+    );
+    let ids = with.row_ids();
+    let unique: std::collections::HashSet<_> = ids.iter().collect();
+    assert_eq!(unique.len(), ids.len(), "a row was sent twice");
+    (with, without)
+}
+
+/// s1: a stash on a lost commit; the walk dies after the first, second, third, fourth record.
+#[test]
+fn a_walk_that_dies_at_any_record_leaves_every_real_row_and_no_open_parent_but_the_stash_ones() {
+    for records in 1..=4 {
+        let dir = TempDir::new("inv-seam-lost");
+        let root = seam_lost(&dir);
+        the_walk_dies_after(records, &root, &dir);
+    }
+}
+
+/// s2: the same with `HEAD` unborn (`checkout --orphan`): the run without the starts must not
+/// name `HEAD` either.
+#[test]
+fn a_walk_that_dies_with_an_unborn_head_goes_on_without_head() {
+    let dir = TempDir::new("inv-seam-unborn");
+    let root = seam_lost(&dir);
+    git_at(&root, 6000, &["checkout", "-q", "--orphan", "fresh"]);
+    let (with, _) = the_walk_dies_after(1, &root, &dir);
+    assert!(with.failure().is_none(), "{:?}", with.failure());
+}
