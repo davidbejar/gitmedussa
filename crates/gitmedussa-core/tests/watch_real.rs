@@ -505,7 +505,11 @@ fn the_watcher_can_be_dropped_from_inside_its_sink_on_real_files() {
         std::thread::sleep(Duration::from_millis(300));
     }
     std::thread::sleep(SETTLE);
-    assert_eq!(calls.load(Ordering::SeqCst), at_drop, "a sink call followed");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        at_drop,
+        "a sink call followed"
+    );
 }
 
 /// While the sink is busy nothing reads the folder's events: on Windows the 64 KiB buffer of the

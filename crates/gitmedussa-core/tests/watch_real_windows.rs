@@ -51,7 +51,9 @@ fn machine_wide_allowed(what: &str) -> bool {
     let allowed = std::env::var_os("CI").is_some()
         || std::env::var_os("GITMEDUSSA_TEST_MACHINE_WIDE").is_some();
     if !allowed {
-        eprintln!("skipped: {what} changes the machine; set GITMEDUSSA_TEST_MACHINE_WIDE to run it");
+        eprintln!(
+            "skipped: {what} changes the machine; set GITMEDUSSA_TEST_MACHINE_WIDE to run it"
+        );
     }
     allowed
 }
@@ -85,7 +87,9 @@ fn short_path(path: &Path) -> Option<PathBuf> {
     if n == 0 || n as usize >= out.len() {
         return None;
     }
-    Some(PathBuf::from(std::ffi::OsString::from_wide(&out[..n as usize])))
+    Some(PathBuf::from(std::ffi::OsString::from_wide(
+        &out[..n as usize],
+    )))
 }
 
 /// The file index the product compares (`nFileIndex`, 64 bits) and the 128-bit file id of the
@@ -201,7 +205,10 @@ impl Drop for Volume {
         let script = self.disk.with_file_name("remove.txt");
         let _ = std::fs::write(
             &script,
-            format!("select vdisk file=\"{}\"\ndetach vdisk\n", self.disk.display()),
+            format!(
+                "select vdisk file=\"{}\"\ndetach vdisk\n",
+                self.disk.display()
+            ),
         );
         let _ = run("diskpart", &["/s".as_ref(), script.as_os_str()]);
     }
@@ -221,7 +228,10 @@ impl DriveLetter {
         }
         let lock = MACHINE.lock().unwrap_or_else(|e| e.into_inner());
         let letter = free_letter();
-        let (ok, text) = run("subst", &[format!("{letter}:").as_ref(), target.as_os_str()]);
+        let (ok, text) = run(
+            "subst",
+            &[format!("{letter}:").as_ref(), target.as_os_str()],
+        );
         if !ok {
             eprintln!("skipped: subst failed: {text}");
             return None;
@@ -239,10 +249,25 @@ impl DriveLetter {
         }
         let lock = MACHINE.lock().unwrap_or_else(|e| e.into_inner());
         let letter = free_letter();
-        let (ok, text) = run("net", &["use".as_ref(), format!("{letter}:").as_ref(), share.as_ref()]);
+        let (ok, text) = run(
+            "net",
+            &[
+                "use".as_ref(),
+                format!("{letter}:").as_ref(),
+                share.as_ref(),
+            ],
+        );
         if !ok || !Path::new(&format!("{letter}:\\")).exists() {
             eprintln!("skipped: net use failed: {text}");
-            let _ = run("net", &["use".as_ref(), format!("{letter}:").as_ref(), "/delete".as_ref(), "/y".as_ref()]);
+            let _ = run(
+                "net",
+                &[
+                    "use".as_ref(),
+                    format!("{letter}:").as_ref(),
+                    "/delete".as_ref(),
+                    "/y".as_ref(),
+                ],
+            );
             return None;
         }
         Some(DriveLetter {
@@ -257,7 +282,15 @@ impl Drop for DriveLetter {
     fn drop(&mut self) {
         let drive = format!("{}:", self.letter);
         if self.network {
-            let _ = run("net", &["use".as_ref(), drive.as_ref(), "/delete".as_ref(), "/y".as_ref()]);
+            let _ = run(
+                "net",
+                &[
+                    "use".as_ref(),
+                    drive.as_ref(),
+                    "/delete".as_ref(),
+                    "/y".as_ref(),
+                ],
+            );
         } else {
             let _ = run("subst", &[drive.as_ref(), "/d".as_ref()]);
         }
@@ -322,7 +355,11 @@ fn validity(base: &Path, label: &str) {
     let moved = base.join("moved-root-away");
     let renamed = std::fs::rename(&root, &moved);
     eprintln!("FACT {label}: rename of the root = {renamed:?}");
-    assert_eq!(w.watcher.still_valid(), renamed.is_err(), "{label}: moved root");
+    assert_eq!(
+        w.watcher.still_valid(),
+        renamed.is_err(),
+        "{label}: moved root"
+    );
     if renamed.is_ok() {
         // A new folder at the old path.
         std::fs::create_dir(&root).unwrap();
@@ -382,14 +419,22 @@ fn short_names() {
         eprintln!("skipped: this volume makes no 8.3 names");
         return;
     };
-    eprintln!("FACT short: root {} is {}", root.display(), short_root.display());
+    eprintln!(
+        "FACT short: root {} is {}",
+        root.display(),
+        short_root.display()
+    );
     let long_file = root.join("a file with a long name.txt");
     std::fs::write(&long_file, "x\n").unwrap();
     let short_file = short_path(&long_file).unwrap();
     std::fs::create_dir_all(root.join("node_modules")).unwrap();
     std::fs::write(root.join("node_modules").join("a.js"), "x\n").unwrap();
     let short_modules = short_path(&root.join("node_modules")).unwrap();
-    eprintln!("FACT short: {} and {}", short_file.display(), short_modules.display());
+    eprintln!(
+        "FACT short: {} and {}",
+        short_file.display(),
+        short_modules.display()
+    );
     let short_git = short_path(&root.join(".git")).unwrap();
     eprintln!("FACT short: .git is {}", short_git.display());
 
