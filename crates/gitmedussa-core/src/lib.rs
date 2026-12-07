@@ -61,6 +61,7 @@ pub use graph::{ColorIndex, Edge, EdgeKind, GraphLayout, GraphRow, RowWindow, MA
 pub use layout::{check_layout, check_window, LaneLayout, LayoutViolation, LANE_COLORS};
 pub use load::{start_load, LoadHandle, LoadOptions};
 pub use oid::{Hex, ObjectId, ParseObjectIdError};
+pub use refresh::read_refs;
 pub use refs::{GitRef, RefKind};
 pub use stash::{
     list_stashes, stash_file_diff, stash_files, stash_files_capped, Stash, StashFiles,
