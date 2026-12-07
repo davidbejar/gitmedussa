@@ -580,7 +580,8 @@ fn a_rebuild_that_fails_before_the_selected_commit_says_nothing_gone_and_keeps_i
     let (_tx, s) = session(load(0, 305, 50, main_at(0)));
     t.rebuild(s);
     t.cx.run_until_parked();
-    assert_eq!(t.selected_id(), Some(oid(250)));
+    // Row 250 of the chain 5.. was commit 255.
+    assert_eq!(t.selected_id(), Some(oid(255)));
     assert!(
         t.selections.borrow().is_empty(),
         "the same commit, not a new selection"

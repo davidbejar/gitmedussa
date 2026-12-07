@@ -354,6 +354,9 @@ impl GraphView {
                 }
                 cx.notify();
             }
+            // A load that failed part way may not have reached it: it stays wanted, for the
+            // next refresh, and nothing is said to be gone.
+            None if !open && matches!(session.status(), LoadStatus::Failed(_)) => {}
             None if !open => {
                 self.wanted = None;
                 self.summary_stale = false;
