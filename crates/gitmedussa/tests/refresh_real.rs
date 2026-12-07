@@ -255,3 +255,43 @@ fn a_refresh_with_no_outside_change_makes_no_further_refresh(cx: &mut TestAppCon
     assert_eq!(rig.reads(), after, "no refresh loop");
     rig.close();
 }
+
+#[gpui::test]
+fn a_repository_deleted_while_open_keeps_the_last_view_and_says_so(cx: &mut TestAppContext) {
+    let (base, repo) = repository("deleted");
+    let mut rig = open(cx, base, &repo);
+    assert_eq!(rig.row_count(), 3);
+    std::fs::remove_dir_all(&repo).unwrap();
+    // The watch hears it or is lost; a window return refreshes in any case.
+    rig.cx.deactivate_window();
+    rig.cx.run_until_parked();
+    rig.cx.update(|window, _| window.activate_window());
+    rig.poll("the note", |rig| {
+        rig.main
+            .read_with(rig.cx, |m, _| m.status_note().map(str::to_string))
+            == Some("This repository is no longer there.".to_string())
+    });
+    assert_eq!(rig.row_count(), 3, "the last view stays");
+    rig.close();
+}
+
+#[gpui::test]
+fn a_git_folder_replaced_while_open_shows_the_new_history(cx: &mut TestAppContext) {
+    let (base, repo) = repository("replaced");
+    let other = base.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    git(&other, &["init", "-q", "-b", "main"]);
+    for file in ["a", "b", "c", "d", "e"] {
+        commit(&other, file);
+    }
+    let mut rig = open(cx, base.clone(), &repo);
+    assert_eq!(rig.row_count(), 3);
+    std::fs::rename(repo.join(".git"), base.join("old.git")).unwrap();
+    std::fs::rename(other.join(".git"), repo.join(".git")).unwrap();
+    // The window comes back: the watch is checked, and the history read again.
+    rig.cx.deactivate_window();
+    rig.cx.run_until_parked();
+    rig.cx.update(|window, _| window.activate_window());
+    rig.poll("the new history", |rig| rig.row_count() == 5);
+    rig.close();
+}
