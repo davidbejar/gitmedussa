@@ -24,16 +24,14 @@
 //!   `tree.rs`: `SIGKILL` and `TerminateJobObject` cannot be ignored. The run's reader then
 //!   sees the end of its output and reaps the process when it finishes or drops the run.
 //!
-//! # For the refresh package
+//! # The automatic refresh
 //!
-//! Nothing in the product starts a run with [`RunOrigin::Refresh`] yet, and
-//! `MainView::clear_status_note` is only called by tests. The automatic refresh must:
-//!
-//! - start its runs with `repository.with_origin(RunOrigin::Refresh)` (or `Git::with_origin`),
-//!   so that Git being silent stops them after [`REFRESH_SILENCE`] instead of asking the user;
-//! - clear the status bar note (`MainView::clear_status_note`) when a refresh starts again;
-//! - not retry by itself after [`Error::GitStopped`] with the Refresh origin: the next change on
-//!   disk or a manual refresh starts the next one.
+//! The application's automatic refresh (a change on disk, the window coming back) starts its
+//! status read, its refs read and its history load with [`RunOrigin::Refresh`]
+//! (`LoadOptions::origin`, `Repository::with_origin`): Git being silent stops them after
+//! [`REFRESH_SILENCE`] without asking. The window then shows a note in the status bar, which the
+//! next refresh clears, and nothing is retried after [`Error::GitStopped`] until the next change
+//! on disk or a manual refresh. The first open and a manual refresh are the user's.
 //!
 //! # The cost
 //!

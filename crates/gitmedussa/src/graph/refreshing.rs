@@ -83,6 +83,9 @@ struct Run {
     quiet_catch_up: bool,
     /// The watcher's raw event count when the repository was last at rest.
     heard: Option<u64>,
+    /// Who started it: the user (a manual refresh) or the refresh itself. Every read it makes
+    /// runs with it, so a silent Git stops an automatic refresh and asks about the user's.
+    origin: RunOrigin,
 }
 
 impl RefreshScope {
@@ -284,7 +287,13 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
         outcome: Outcome::Done,
         quiet_catch_up: start.catch_up && start.changes.is_empty(),
         heard: refresh.heard_at_rest,
+        origin: if start.manual {
+            RunOrigin::User
+        } else {
+            RunOrigin::Refresh
+        },
     };
+    let origin = run.origin;
     // `Reads::STASHES` needs no read of its own: the stash list comes with each history load,
     // and a stash change compares the history.
     // SEAM: `Reads::REMOTES` (the left panel's remote names) is read again by the panel when
@@ -303,7 +312,7 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
                 let read = cx
                     .background_executor()
                     .spawn(async move {
-                        let refs = port.read_refs(RunOrigin::User)?;
+                        let refs = port.read_refs(origin)?;
                         let record = port.read_stash_record()?;
                         Ok((refs, record))
                     })
@@ -322,7 +331,7 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
     let done = !run.status && !run.history && !run.refs;
     refresh.run = Some(run);
     if read_status {
-        uncommitted.update(cx, |panel, cx| panel.refresh(cx));
+        uncommitted.update(cx, |panel, cx| panel.refresh_as(origin, cx));
     }
     if done {
         finish(main, cx);
@@ -338,7 +347,7 @@ fn compare(
     run: &mut Run,
     cx: &mut Context<MainView>,
 ) {
-    let mut session = (refresh.start_load)(path, RunOrigin::User);
+    let mut session = (refresh.start_load)(path, run.origin);
     if watch == WatchState::Off {
         // The load opens the repository again: the watcher starts there.
         session.on_opened(refresh.handoff.hook());
@@ -443,9 +452,10 @@ fn refs_read(main: &mut MainView, read: Result<RefsAndRecord>, cx: &mut Context<
         run.status_asked |= read_status;
     }
     let done = !run.status && !run.history;
+    let origin = run.origin;
     refresh.run = Some(run);
     if read_status {
-        uncommitted.update(cx, |panel, cx| panel.refresh(cx));
+        uncommitted.update(cx, |panel, cx| panel.refresh_as(origin, cx));
     }
     if done {
         finish(main, cx);
@@ -511,7 +521,11 @@ pub(crate) fn graph_refreshed(
             let Some(refresh) = refresh_of(main) else {
                 return;
             };
-            let session: Session = (refresh.start_load)(&path, RunOrigin::User);
+            let origin = refresh
+                .run
+                .as_ref()
+                .map_or(RunOrigin::User, |run| run.origin);
+            let session: Session = (refresh.start_load)(&path, origin);
             graph.update(cx, |graph, cx| graph.rebuild(session, cx));
             return;
         }

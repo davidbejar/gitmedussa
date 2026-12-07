@@ -76,7 +76,7 @@ pub struct UncommittedPanel {
     scrolls: [UniformListScrollHandle; 3],
     /// The read of the status in flight, and whether another was asked for meanwhile.
     reading: Option<Task<()>>,
-    read_again: bool,
+    read_again: Option<RunOrigin>,
     /// The listings of opened folders in flight: at most one per folder.
     listings: std::collections::HashMap<Box<[u8]>, Task<()>>,
     /// The folders asked to be listed again while their listing was in flight: they are listed
@@ -104,7 +104,7 @@ impl UncommittedPanel {
             selected: None,
             scrolls: Default::default(),
             reading: None,
-            read_again: false,
+            read_again: None,
             listings: Default::default(),
             relist: Default::default(),
             stopped: false,
@@ -126,7 +126,7 @@ impl UncommittedPanel {
         self.folders.clear();
         self.selected = None;
         self.reading = None;
-        self.read_again = false;
+        self.read_again = None;
         self.listings.clear();
         self.relist.clear();
         self.scrolls = Default::default();
@@ -142,19 +142,22 @@ impl UncommittedPanel {
 
     /// [`Self::refresh`] with Git's runs started by `origin`: the entry point of a refresh. A read
     /// asked for meanwhile is the user's when any of the requests was.
-    pub fn refresh_as(&mut self, _origin: RunOrigin, cx: &mut Context<Self>) {
+    pub fn refresh_as(&mut self, origin: RunOrigin, cx: &mut Context<Self>) {
         let Some(port) = self.port.clone() else {
             return;
         };
         if self.reading.is_some() {
-            self.read_again = true;
+            self.read_again = Some(match self.read_again {
+                Some(RunOrigin::User) => RunOrigin::User,
+                _ => origin,
+            });
             return;
         }
         self.reading = Some(cx.spawn(async move |this, cx| {
             let read = cx
                 .background_executor()
                 .spawn(async move {
-                    port.read_status(RunOrigin::User)
+                    port.read_status(origin)
                         .map(|status| status.map(|status| Snapshot::from_status(&status)))
                 })
                 .await;
@@ -170,8 +173,8 @@ impl UncommittedPanel {
                         cx.notify();
                     }
                 }
-                if std::mem::take(&mut this.read_again) {
-                    this.refresh(cx);
+                if let Some(origin) = this.read_again.take() {
+                    this.refresh_as(origin, cx);
                 }
             })
             .ok();
