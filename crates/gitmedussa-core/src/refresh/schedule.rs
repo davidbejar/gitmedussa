@@ -431,6 +431,29 @@ mod tests {
     }
 
     #[test]
+    fn a_comeback_during_a_refresh_that_git_stopped_is_not_run_by_itself() {
+        let mut s = ready(RefreshRule::WhileVisible);
+        assert!(s.signal(Changes::INDEX).is_some());
+        assert_eq!(s.window_changed(HIDDEN), None);
+        assert_eq!(s.window_changed(SHOWN), None);
+        assert_eq!(s.refresh_finished(Outcome::GitStopped), None);
+        assert_eq!(s.pending(), Changes::NONE);
+        assert_eq!(s.window_changed(HIDDEN), None);
+        assert_eq!(s.window_changed(SHOWN), None, "still stopped");
+    }
+
+    #[test]
+    fn after_a_change_ran_once_git_being_stopped_before_is_forgotten() {
+        let mut s = ready(RefreshRule::WhileVisible);
+        assert!(s.signal(Changes::INDEX).is_some());
+        assert_eq!(s.signal(Changes::WORK_FILES), None);
+        assert!(s.refresh_finished(Outcome::GitStopped).is_some());
+        assert_eq!(s.refresh_finished(Outcome::Done), None);
+        assert_eq!(s.window_changed(HIDDEN), None);
+        assert_eq!(s.window_changed(SHOWN), start(Changes::RESCAN));
+    }
+
+    #[test]
     fn a_failed_refresh_is_not_retried_by_itself() {
         let mut s = ready(RefreshRule::WhileVisible);
         assert!(s.signal(Changes::INDEX).is_some());
