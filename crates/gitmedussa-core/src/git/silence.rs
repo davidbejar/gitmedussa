@@ -107,8 +107,8 @@ pub fn set_silence_listener(listener: impl Fn(SilenceEvent) + Send + Sync + 'sta
 
 /// Answers the question the last [`SilenceEvent::Silent`] asked. Returns at once: a stop is
 /// carried out by the watchdog's thread. Does nothing when no run is silent.
-pub fn answer_silence(answer: SilenceAnswer) {
-    Hub::global().answer(answer);
+pub fn answer_silence(answer: SilenceAnswer, shown: &[String]) {
+    Hub::global().answer(answer, shown);
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -230,7 +230,7 @@ impl Hub {
     }
 
     /// The user's answer, for every run that is silent now.
-    pub(crate) fn answer(&self, answer: SilenceAnswer) {
+    pub(crate) fn answer(&self, answer: SilenceAnswer, _shown: &[String]) {
         let mut silent = lock(&self.silent);
         if silent.is_empty() {
             return;
@@ -497,6 +497,26 @@ impl Watch {
             });
         }
         Some(Error::git_stopped(entry.label.as_str(), entry.origin))
+    }
+
+    /// The state between the user's choice to stop and the timer carrying it out.
+    #[cfg(test)]
+    pub(crate) fn choose_to_stop(&self) {
+        self.entry.stop_asked.store(true, SeqCst);
+    }
+
+    /// What the timer does when it finds the run silent and the run is the user's.
+    #[cfg(test)]
+    pub(crate) fn ask_now(&self) {
+        self.entry
+            .hub
+            .ask(&self.entry, self.entry.since.load(SeqCst));
+    }
+
+    /// Flags the run stopped without killing anything (a process that will not die).
+    #[cfg(test)]
+    pub(crate) fn mark_stopped(&self) {
+        self.entry.mark_stopped();
     }
 
     /// Whether the run was stopped (for the tests that look at the flag).

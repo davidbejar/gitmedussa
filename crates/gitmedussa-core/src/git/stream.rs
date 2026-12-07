@@ -18,6 +18,20 @@ const STDERR_KEEP_BYTES: usize = 16 * 1024;
 /// process that `git` started and that still holds stderr open can make it wait that long.
 const STDERR_WAIT: Duration = Duration::from_secs(2);
 
+/// How long [`GitStream::finish`] waits for a process that was stopped for not answering to end
+/// before it gives up on it (a process stuck in the kernel, on an unreachable share).
+const STUCK_LIMIT: Duration = Duration::from_secs(30);
+
+/// How long to pause between two looks at whether `git` has exited, after `waited` so far. Short
+/// at first, so a run that ends at once is noticed at once, and an eighth of the wait after
+/// that, up to a quarter of a second: a process that never ends is not looked at 50 times a
+/// second for ever.
+#[allow(dead_code)] // stub until it is used
+fn poll_pause(waited: Duration) -> Duration {
+    let _ = waited;
+    Duration::from_micros(200)
+}
+
 /// Stack of the stderr reader thread: it only copies bytes.
 const STDERR_THREAD_STACK: usize = 64 * 1024;
 
@@ -108,6 +122,9 @@ pub struct GitStream {
     stderr_thread: Option<std::thread::JoinHandle<()>>,
     /// Watches the run for silence (see `silence.rs`); `None` for a run no policy covers.
     watch: Option<Watch>,
+    /// How long a run that was stopped may stay unreaped before `finish` gives up on it.
+    #[allow(dead_code)] // stub until it is read
+    reap_limit: Duration,
     finished: bool,
 }
 
@@ -179,6 +196,7 @@ impl GitStream {
             stderr: Some(rx),
             stderr_thread: None,
             watch,
+            reap_limit: STUCK_LIMIT,
             finished: false,
         };
         match started {
@@ -415,6 +433,11 @@ impl GitStream {
         Arc::downgrade(&self.shared)
     }
 
+    /// Sets how long `finish` waits for a stopped process before it gives up on it.
+    pub(crate) fn set_reap_limit(&mut self, limit: Duration) {
+        self.reap_limit = limit;
+    }
+
     /// Waits (up to a generous limit) until the stderr thread has ended; false if it has not.
     pub(crate) fn stderr_thread_ends(&self) -> bool {
         let end = std::time::Instant::now() + Duration::from_secs(20);
@@ -486,6 +509,22 @@ mod tests {
         let big = vec![b'x'; 5 * 1024 * 1024];
         let kept = collect_stderr(&big[..]);
         assert_eq!(kept.len(), STDERR_KEEP_BYTES);
+    }
+
+    #[test]
+    fn the_pause_between_looks_grows_with_the_wait_and_is_capped() {
+        let ms = Duration::from_millis;
+        assert_eq!(poll_pause(Duration::ZERO), Duration::from_micros(200));
+        assert!(poll_pause(ms(16)) >= ms(2) && poll_pause(ms(16)) <= ms(3));
+        assert!(poll_pause(ms(800)) >= ms(100));
+        assert_eq!(poll_pause(Duration::from_secs(5)), ms(250));
+        assert_eq!(poll_pause(Duration::from_secs(3600)), ms(250));
+        let mut before = Duration::ZERO;
+        for waited in 0..3000 {
+            let pause = poll_pause(ms(waited));
+            assert!(pause >= before, "the pause never shrinks");
+            before = pause;
+        }
     }
 
     #[test]

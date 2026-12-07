@@ -160,7 +160,7 @@ fn a_silent_run_of_the_user_asks_and_stop_ends_it() {
     advance_until(&hub, &events, SHORT, "the question", |e| {
         e.contains(&silent(&["git log"]))
     });
-    hub.answer(SilenceAnswer::Stop);
+    hub.answer(SilenceAnswer::Stop, &["git log".to_string()]);
     events.wait_for("the question goes", |e| e.last() == Some(&silent(&[])));
     assert_eq!(
         run.result().unwrap_err(),
@@ -189,22 +189,22 @@ fn keep_waiting_asks_again_after_another_silent_period() {
     advance_until(&hub, &events, SHORT, "the first question", |e| {
         asked(e) == 1
     });
-    hub.answer(SilenceAnswer::KeepWaiting);
+    hub.answer(SilenceAnswer::KeepWaiting, &["git log".to_string()]);
     assert_eq!(events.all().last(), Some(&silent(&[])), "the question goes");
     // A whole period must pass again, to the millisecond of the hub's clock.
     hub.advance(SHORT - Duration::from_millis(1));
     assert_eq!(asked(&events.all()), 1, "not yet");
     hub.advance(Duration::from_millis(2));
     assert_eq!(asked(&events.all()), 2, "asked again");
-    hub.answer(SilenceAnswer::Stop);
+    hub.answer(SilenceAnswer::Stop, &["git log".to_string()]);
     assert!(run.result().is_err());
 }
 
 #[test]
 fn an_answer_with_no_question_does_nothing() {
     let (hub, events) = hub(SHORT, NEVER);
-    hub.answer(SilenceAnswer::Stop);
-    hub.answer(SilenceAnswer::KeepWaiting);
+    hub.answer(SilenceAnswer::Stop, &["git log".to_string()]);
+    hub.answer(SilenceAnswer::KeepWaiting, &["git log".to_string()]);
     assert_eq!(events.all(), Vec::new());
 }
 
@@ -250,7 +250,10 @@ fn two_silent_runs_are_one_question_and_stop_stops_both() {
                     && commands.contains(&"git status".to_string()))
         })
     });
-    hub.answer(SilenceAnswer::Stop);
+    hub.answer(
+        SilenceAnswer::Stop,
+        &["git log".to_string(), "git status".to_string()],
+    );
     assert_eq!(
         first.result().unwrap_err(),
         Error::git_stopped("git log", RunOrigin::User)
@@ -306,7 +309,7 @@ fn a_stream_that_goes_silent_after_some_rows_trips_and_keeps_them() {
         (rest, reader.into_inner().finish())
     });
     advance_until(&hub, &events, SHORT, "the question", |e| asked(e) == 1);
-    hub.answer(SilenceAnswer::Stop);
+    hub.answer(SilenceAnswer::Stop, &["git log".to_string()]);
     let (rest, finished) = run.result();
     assert_eq!(rest, "", "nothing more came");
     assert_eq!(
@@ -400,7 +403,7 @@ fn a_process_that_ignores_polite_signals_is_killed_and_reaped() {
     });
     wait_for_file(&heartbeat(&dir));
     advance_until(&hub, &events, SHORT, "the question", |e| asked(e) == 1);
-    hub.answer(SilenceAnswer::Stop);
+    hub.answer(SilenceAnswer::Stop, &["git log".to_string()]);
     let stream = run.result();
     assert!(heartbeat_stops(&heartbeat(&dir)), "the process is gone");
     let process = stream.weak_shared();
@@ -494,4 +497,112 @@ fn a_run_that_ended_just_before_the_limit_is_not_stopped_nor_reported() {
     assert!(!watch.was_stopped());
     stream.finish().expect("it ended well, and says so");
     assert_eq!(events.all(), Vec::new());
+}
+
+#[test]
+fn stop_stops_only_the_runs_the_question_named() {
+    let dir = TempDir::new("silence-named");
+    let git = fake(&dir, "silent-hang");
+    let (hub, events) = manual(SHORT, NEVER);
+    let first = on_thread({
+        let (git, hub) = (git.clone(), Arc::clone(&hub));
+        move || command(&git, &hub, RunOrigin::User).run()
+    });
+    wait_for_file(&heartbeat(&dir));
+    advance_until(&hub, &events, SHORT, "the first question", |e| {
+        e.contains(&silent(&["git log"]))
+    });
+    // A second run turns silent after the question was drawn: the user has not seen it named.
+    let second = on_thread({
+        let hub = Arc::clone(&hub);
+        move || {
+            GitCommand::new(&git)
+                .arg("status")
+                .watched(&Policy::on(&hub, RunOrigin::User))
+                .run()
+        }
+    });
+    advance_until(&hub, &events, SHORT, "both silent", |e| {
+        e.iter()
+            .any(|e| matches!(e, SilenceEvent::Silent { commands } if commands.len() == 2))
+    });
+    hub.answer(SilenceAnswer::Stop, &["git log".to_string()]);
+    assert_eq!(
+        first.result().unwrap_err(),
+        Error::git_stopped("git log", RunOrigin::User)
+    );
+    assert_eq!(
+        events.all().last(),
+        Some(&silent(&["git status"])),
+        "the one the user did not see is asked about, still"
+    );
+    assert!(
+        second.0.try_recv().is_err(),
+        "the run that was not named runs on"
+    );
+    hub.answer(SilenceAnswer::Stop, &["git status".to_string()]);
+    assert_eq!(
+        second.result().unwrap_err(),
+        Error::git_stopped("git status", RunOrigin::User)
+    );
+}
+
+#[test]
+fn an_answer_that_names_nothing_that_is_silent_changes_nothing() {
+    let dir = TempDir::new("silence-unnamed");
+    let git = fake(&dir, "silent-hang");
+    let (hub, events) = manual(SHORT, NEVER);
+    let run = on_thread({
+        let hub = Arc::clone(&hub);
+        move || command(&git, &hub, RunOrigin::User).run()
+    });
+    wait_for_file(&heartbeat(&dir));
+    advance_until(&hub, &events, SHORT, "the question", |e| asked(e) == 1);
+    let heard = events.all();
+    hub.answer(SilenceAnswer::Stop, &[]);
+    hub.answer(SilenceAnswer::Stop, &["git push".to_string()]);
+    assert_eq!(events.all(), heard, "nothing was answered");
+    assert!(run.0.try_recv().is_err(), "the run goes on");
+    hub.answer(SilenceAnswer::Stop, &["git log".to_string()]);
+    assert!(run.result().is_err());
+}
+
+#[test]
+fn a_run_the_user_chose_to_stop_is_not_asked_about_again() {
+    let dir = TempDir::new("silence-no-flash");
+    let git = fake(&dir, "silent-hang");
+    let (hub, events) = manual(SHORT, NEVER);
+    let stream = command(&git, &hub, RunOrigin::User).stream().unwrap();
+    let watch = stream.watch_of().unwrap();
+    // The moment between the answer clearing "asked" and the timer carrying the stop out: a look
+    // of the timer that finds the run silent must not put the question back.
+    watch.choose_to_stop();
+    watch.ask_now();
+    assert_eq!(events.all(), Vec::new());
+}
+
+#[test]
+fn a_stopped_process_that_does_not_end_is_given_up_on_and_reported_once() {
+    let dir = TempDir::new("silence-stuck");
+    let git = fake(&dir, "silent-hang");
+    let (hub, events) = manual(NEVER, SHORT);
+    let mut stream = command(&git, &hub, RunOrigin::Refresh).stream().unwrap();
+    let cancel = stream.canceller();
+    wait_for_file(&heartbeat(&dir));
+    // As if it had been killed and the system keeps it: flagged stopped, still alive.
+    stream.watch_of().unwrap().mark_stopped();
+    stream.set_reap_limit(Duration::from_millis(300));
+    let run = on_thread(move || stream.finish());
+    assert_eq!(
+        run.result().unwrap_err(),
+        Error::git_stopped("git log", RunOrigin::Refresh)
+    );
+    assert_eq!(
+        events.all(),
+        vec![SilenceEvent::RefreshStopped {
+            command: "git log".into()
+        }]
+    );
+    cancel.cancel(); // the fake was never really killed
+    assert!(heartbeat_stops(&heartbeat(&dir)));
 }
