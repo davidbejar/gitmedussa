@@ -1130,7 +1130,7 @@ pub fn merge_and_its_second_parent(dir: &TempDir, x_first: bool) -> PathBuf {
     git_at(&root, 3000, &["merge", "-q", "--no-ff", "--no-edit", "f"]);
     git_at(&root, 3000, &["branch", "-q", "-D", "f"]);
     let m = git_at(&root, 3000, &["rev-parse", "HEAD"]);
-    let mut ids = vec![(x, "x"), (m, "m")];
+    let mut ids = [(x, "x"), (m, "m")];
     if !x_first {
         ids.reverse();
     }
