@@ -619,6 +619,61 @@ fn a_failed_history_keeps_the_view_with_a_note_until_the_next_refresh(cx: &mut T
     );
 }
 
+/// `events` with the end saying the load left its stashes unresolved.
+fn unresolved(mut events: Vec<LoadEvent<CommitBatch>>) -> Vec<LoadEvent<CommitBatch>> {
+    if let Some(LoadEvent::Finished {
+        stashes_unresolved, ..
+    }) = events.last_mut()
+    {
+        *stashes_unresolved = true;
+    }
+    events
+}
+
+/// A refresh rebuilds from the first batch that differs; its load then ends unresolved. What it
+/// gave is shown (the accepted working choice), and the comparison is owed.
+fn rebuilt_from_an_unresolved_load(rig: &mut Rig<'_>) {
+    rig.signal(Changes::REFS);
+    rig.feed(unresolved(chain(1, 100, main_at(1))));
+    assert_eq!(rig.history_loads(), 1);
+    assert_eq!(
+        rig.graph.read_with(rig.cx, |g, _| g.row_count()),
+        99,
+        "what it gave"
+    );
+}
+
+#[gpui::test]
+fn a_rebuild_from_an_unresolved_load_is_compared_again_at_the_next_signal(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rebuilt_from_an_unresolved_load(&mut rig);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(
+        rig.history_loads(),
+        2,
+        "the next signal, whatever its class"
+    );
+    rig.feed(chain(1, 100, main_at(1)));
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(
+        rig.history_loads(),
+        2,
+        "paid: a file change reads no history"
+    );
+}
+
+#[gpui::test]
+fn a_rebuild_from_an_unresolved_load_is_compared_again_at_the_next_return(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rebuilt_from_an_unresolved_load(&mut rig);
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        2,
+        "the next return compares, not only the refs"
+    );
+}
+
 #[gpui::test]
 fn a_selected_commit_that_is_gone_says_so(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
