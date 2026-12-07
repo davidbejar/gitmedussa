@@ -255,6 +255,7 @@ fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
                 origins.borrow_mut().push(origin);
                 session
             }),
+            None,
             Some(start_work_tree),
             start_watch,
             cx,

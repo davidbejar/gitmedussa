@@ -157,6 +157,7 @@ fn a_silent_git_stops_an_automatic_refresh_by_itself_and_asks_about_a_manual_one
             StartState::Repository(repo.clone()),
             Some(first),
             real_loader(),
+            None,
             Some(real_work_tree()),
             real_watch(),
             cx,

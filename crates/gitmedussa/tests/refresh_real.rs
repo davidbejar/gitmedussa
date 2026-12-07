@@ -126,6 +126,7 @@ fn open<'a>(cx: &'a mut TestAppContext, base: PathBuf, repo: &Path) -> Rig<'a> {
             StartState::Repository(repo.to_path_buf()),
             Some(first),
             start_load,
+            None,
             Some(start_work_tree),
             real_watch(),
             cx,
