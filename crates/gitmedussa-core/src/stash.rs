@@ -6,7 +6,6 @@ use crate::details::{diff_blobs, DiffOutcome, FileRequest};
 use crate::error::{Error, Result};
 use crate::git::{ObjectReader, Repository, Run};
 use crate::oid::ObjectId;
-use std::collections::HashMap;
 
 /// One stash.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,21 +58,12 @@ pub struct StashFiles {
 /// written to that reflog): it is left out, and the others keep their number. So does an entry
 /// whose commit is missing, which Git skips: each number is read from `%gd`.
 ///
-/// An entry must also have the shape of a stash: a second parent whose only parent is the first
-/// parent (the index commit), and, if there is a third, a commit with no parent (the untracked
-/// files). The parents of these helpers are read with one more run of the safe `git log`
-/// (`--no-walk --stdin`). An ordinary commit someone wrote to the reflog, a merge for example, is
-/// no stash, so it gets no stash row and none of its parents is taken for a helper. A helper that
-/// Git cannot read makes that run, and so this function, fail.
+/// This is Git's own list, and no more: it does not check that an entry has the shape of a stash
+/// (the loader does, from the records of its own log, and takes its stashes from the reflog file
+/// without a run), so an ordinary merge written to the reflog is listed. Nothing in the product
+/// calls it; the tests use it as the list `git stash list` gives.
 pub fn list_stashes(repo: &Repository) -> Result<Vec<Stash>> {
-    let out = repo.run(Run::Stashes)?;
-    let listed = parse_list(&out)?;
-    if listed.is_empty() {
-        return Ok(listed);
-    }
-    let helpers = helper_ids(&listed);
-    let out = repo.run(Run::Parents { ids: &helpers })?;
-    Ok(keep_shaped(listed, &parse_parents(&out)?))
+    parse_list(&repo.run(Run::Stashes)?)
 }
 
 /// The words for errors of the listing.
@@ -121,58 +111,6 @@ pub(crate) fn parse_list(out: &[u8]) -> Result<Vec<Stash>> {
     Ok(stashes)
 }
 
-/// The helper commits of `stashes` (index and untracked commits), each once, in order.
-pub(crate) fn helper_ids(stashes: &[Stash]) -> Vec<ObjectId> {
-    let mut seen = std::collections::HashSet::new();
-    stashes
-        .iter()
-        .flat_map(|stash| std::iter::once(stash.index_commit).chain(stash.untracked_commit))
-        .filter(|id| seen.insert(*id))
-        .collect()
-}
-
-/// Reads the output of [`Run::Parents`]: two NUL-ended fields per commit, its id and its
-/// parents separated by spaces.
-pub(crate) fn parse_parents(out: &[u8]) -> Result<HashMap<ObjectId, Vec<ObjectId>>> {
-    const WORDS: &str = "git log --no-walk";
-    let bad = |detail: &str| Error::malformed_output(WORDS, detail);
-    let fields: Vec<&[u8]> = out.split(|&b| b == 0).collect();
-    let (last, fields) = fields.split_last().ok_or_else(|| bad("no output"))?;
-    if !last.is_empty() || fields.len() % 2 != 0 {
-        return Err(bad("a commit with a missing field"));
-    }
-    let mut parents = HashMap::with_capacity(fields.len() / 2);
-    for [id, list] in fields.as_chunks::<2>().0 {
-        let parse =
-            |text: &[u8]| ObjectId::from_hex_bytes(text).map_err(|e| Error::object_id(WORDS, e));
-        let list = list
-            .split(|&b| b == b' ')
-            .filter(|p| !p.is_empty())
-            .map(parse)
-            .collect::<Result<Vec<_>>>()?;
-        parents.insert(parse(id)?, list);
-    }
-    Ok(parents)
-}
-
-/// Keeps the stashes that have the stash shape: the index commit's only parent is the stash's
-/// base, and the untracked commit, if any, has no parent. `parents` holds the parents of the
-/// helper commits; a helper that is not in it cannot be checked, so its stash is not kept.
-pub(crate) fn keep_shaped(
-    stashes: Vec<Stash>,
-    parents: &HashMap<ObjectId, Vec<ObjectId>>,
-) -> Vec<Stash> {
-    stashes
-        .into_iter()
-        .filter(|stash| {
-            let index = parents.get(&stash.index_commit);
-            let untracked = stash.untracked_commit.map(|id| parents.get(&id));
-            index.is_some_and(|p| p[..] == [stash.base])
-                && untracked.is_none_or(|p| p.is_some_and(|p| p.is_empty()))
-        })
-        .collect()
-}
-
 /// The `n` of `stash@{n}` (or `refs/stash@{n}`), as `%gd` prints it. Git skips a reflog entry
 /// whose commit is missing without renumbering the others, so the row position is not `n`.
 fn stash_number(selector: &[u8]) -> Option<usize> {
@@ -215,7 +153,7 @@ pub fn stash_file_diff(reader: &mut ObjectReader, request: &FileRequest) -> Diff
 /// The branch a stash message names: `WIP on <branch>: ...` (`git stash`) or
 /// `On <branch>: ...` (`git stash push -m`). A ref name cannot hold a `:`, so the first one ends
 /// it. `(no branch)` is a detached `HEAD`.
-fn branch_of(message: &[u8]) -> Option<&[u8]> {
+pub(crate) fn branch_of(message: &[u8]) -> Option<&[u8]> {
     let rest = message
         .strip_prefix(b"WIP on ")
         .or_else(|| message.strip_prefix(b"On "))?;
@@ -300,65 +238,5 @@ mod tests {
         assert_eq!(branch_of(b"On (no branch): msg"), None);
         assert_eq!(branch_of(b"something else"), None);
         assert_eq!(branch_of(b"On : empty"), None);
-    }
-
-    fn id(n: u8) -> ObjectId {
-        ObjectId::from_bytes([n; 20])
-    }
-
-    fn stash(n: u8, untracked: bool) -> Stash {
-        Stash {
-            id: id(n),
-            index: usize::from(n),
-            message: b"On main: x"[..].into(),
-            time: 1,
-            branch: None,
-            base: id(1),
-            index_commit: id(n + 10),
-            untracked_commit: untracked.then(|| id(n + 20)),
-        }
-    }
-
-    #[test]
-    fn the_helpers_are_listed_once_each() {
-        let mut shared = stash(3, false);
-        shared.index_commit = id(12);
-        let helpers = helper_ids(&[stash(2, true), shared]);
-        assert_eq!(helpers, [id(12), id(22)]);
-    }
-
-    #[test]
-    fn the_parents_output_is_read_as_pairs() {
-        let hex = |n: u8| id(n).to_hex().to_string();
-        let out = format!("{}\0{} {}\0{}\0\0", hex(1), hex(2), hex(3), hex(4));
-        let parsed = parse_parents(out.as_bytes()).unwrap();
-        assert_eq!(parsed[&id(1)], [id(2), id(3)]);
-        assert_eq!(parsed[&id(4)], []);
-        assert!(parse_parents(b"abc\0").is_err());
-    }
-
-    #[test]
-    fn only_a_stash_with_the_shape_is_kept() {
-        let mut parents = HashMap::new();
-        // Stash 2: a good index commit and an untracked root commit.
-        parents.insert(id(12), vec![id(1)]);
-        parents.insert(id(22), vec![]);
-        // Stash 3: an index commit on another commit.
-        parents.insert(id(13), vec![id(9)]);
-        // Stash 4: an untracked commit with a parent.
-        parents.insert(id(14), vec![id(1)]);
-        parents.insert(id(24), vec![id(1)]);
-        // Stash 5: an index commit that is a merge.
-        parents.insert(id(15), vec![id(1), id(9)]);
-        // Stash 6: its index commit is not known.
-        let all = vec![
-            stash(2, true),
-            stash(3, false),
-            stash(4, true),
-            stash(5, false),
-            stash(6, false),
-        ];
-        let kept = keep_shaped(all, &parents);
-        assert_eq!(kept.iter().map(|s| s.id).collect::<Vec<_>>(), [id(2)]);
     }
 }

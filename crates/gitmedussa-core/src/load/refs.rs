@@ -11,6 +11,13 @@ pub(crate) struct ParsedRefs {
     pub(crate) refs: Vec<GitRef>,
     /// True when one of the branches is the one HEAD is on.
     pub(crate) head_on_branch: bool,
+    /// The commits the log walks from because of these refs: every branch, remote-tracking
+    /// branch and tag that points at a commit or at a tag of one, `refs/remotes/<remote>/HEAD`
+    /// included (it has no label, but `git log --remotes` walks it).
+    pub(crate) tips: Vec<ObjectId>,
+    /// False when an entry names no commit that could be found (a tag of a tag, as Git 2.31
+    /// lists it, of a tree or of a blob): then `tips` may lack a tip the log walks.
+    pub(crate) complete: bool,
 }
 
 /// Parses the output of the ref listing ([`Run::Refs`](crate::git::Run), whose format is
@@ -22,13 +29,16 @@ pub(crate) struct ParsedRefs {
 /// - `refs/heads/x` is a local branch (checked out when HEAD is on it), `refs/remotes/x` a
 ///   remote-tracking branch, `refs/tags/x` a tag; names are the part after those prefixes.
 /// - An annotated tag is peeled one level, to the commit it names. A tag of a tag, of a tree or of
-///   a blob has no commit to label and is left out, as is anything else that is not a commit.
+///   a blob has no commit to label and is left out, as is anything else that is not a commit; the
+///   result says it is not [`complete`](ParsedRefs::complete).
 /// - `refs/remotes/<remote>/HEAD` (which only repeats another remote branch) is left out.
 pub(crate) fn parse_for_each_ref(output: &[u8]) -> Result<ParsedRefs, Error> {
     let command = "git for-each-ref";
     let mut parsed = ParsedRefs {
         refs: Vec::new(),
         head_on_branch: false,
+        tips: Vec::new(),
+        complete: true,
     };
     for line in output.split(|&b| b == b'\n') {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
@@ -54,9 +64,6 @@ pub(crate) fn parse_for_each_ref(output: &[u8]) -> Result<ParsedRefs, Error> {
         let (kind_of_ref, short) = if let Some(short) = name.strip_prefix("refs/heads/") {
             (RefKind::LocalBranch, short)
         } else if let Some(short) = name.strip_prefix("refs/remotes/") {
-            if is_remote_head(short) {
-                continue;
-            }
             (RefKind::RemoteBranch, short)
         } else if let Some(short) = name.strip_prefix("refs/tags/") {
             (RefKind::Tag, short)
@@ -66,9 +73,16 @@ pub(crate) fn parse_for_each_ref(output: &[u8]) -> Result<ParsedRefs, Error> {
         let target = match (kind, peeled_kind) {
             (b"commit", _) => id,
             (b"tag", b"commit") => peeled,
-            _ => continue,
+            _ => {
+                parsed.complete = false;
+                continue;
+            }
         };
         let target = ObjectId::from_hex_bytes(target).map_err(|e| Error::object_id(command, e))?;
+        parsed.tips.push(target);
+        if kind_of_ref == RefKind::RemoteBranch && is_remote_head(short) {
+            continue;
+        }
         let is_checked_out = kind_of_ref == RefKind::LocalBranch && head.first() == Some(&b'*');
         parsed.head_on_branch |= is_checked_out;
         parsed.refs.push(GitRef {

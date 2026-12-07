@@ -327,57 +327,6 @@ fn a_history_run_that_fails_after_its_output_is_not_run_again() {
     assert_eq!(unique.len(), ids.len(), "a row was sent twice");
 }
 
-/// A listing that fails costs the stashes, never the history: nothing is taken for a stash that
-/// the listing did not confirm, so the commits stay as they are.
-#[test]
-fn a_failed_listing_does_not_fail_the_load_and_hides_nothing() {
-    let dir = TempDir::new("load-stash-listing-fails");
-    let root = base_repo(&dir);
-    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
-    git(&root, ["stash", "push", "-q"]);
-    let l = load_with(&root, proxy(&dir, "fail-listing"));
-    assert!(l.failure().is_none(), "{:?}", l.failure());
-    assert!(l.stashes().is_none());
-    // The stash commit, its index commit and the two commits of the history.
-    assert_eq!(l.total(), Some(4), "{:?}", l.shape());
-    assert_closed(&l);
-}
-
-/// A listing that is late (not past the wait) still confirms the stash.
-#[test]
-fn a_slow_listing_still_confirms_the_stash() {
-    let dir = TempDir::new("load-stash-listing-slow");
-    let root = base_repo(&dir);
-    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
-    git(&root, ["stash", "push", "-q"]);
-    let l = load_with(&root, proxy(&dir, "delay-listing 300"));
-    assert!(l.failure().is_none(), "{:?}", l.failure());
-    assert_eq!(l.total(), Some(3), "{:?}", l.shape());
-    assert_eq!(l.stashes().map(Vec::len), Some(1));
-    assert_closed(&l);
-}
-
-/// A listing that is not there within the wait: the stash is no stash, and nothing is hidden.
-#[test]
-fn a_listing_that_is_too_slow_leaves_the_stash_as_plain_rows() {
-    let dir = TempDir::new("load-stash-listing-late");
-    let root = base_repo(&dir);
-    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
-    git(&root, ["stash", "push", "-q"]);
-    let l = load(
-        &root,
-        LoadOptions {
-            git: Some(proxy(&dir, "delay-listing 2500")),
-            stash_wait: std::time::Duration::from_millis(150),
-            ..LoadOptions::default()
-        },
-    );
-    assert!(l.failure().is_none(), "{:?}", l.failure());
-    assert!(l.stashes().is_none());
-    assert_eq!(l.total(), Some(4), "{:?}", l.shape());
-    assert_closed(&l);
-}
-
 /// Refs that are not there within the wait: nothing is hidden or rewritten, and no entry is a
 /// stash (the decision is final for the load).
 #[test]

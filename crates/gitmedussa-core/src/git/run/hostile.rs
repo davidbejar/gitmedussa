@@ -358,10 +358,16 @@ fn no_typed_run_starts_a_program_or_writes_whatever_the_data() {
         })
     });
     assert!(!out.is_empty());
-    let out = check(&armed, "parents", || {
-        repo.run(Run::Parents { ids: &[start] })
+    // One id whose object is not there costs only itself (`--ignore-missing` before `--stdin`),
+    // and the history is still all there.
+    let missing = ObjectId::from_hex(&"1".repeat(40)).unwrap();
+    let with_missing = check(&armed, "history with a missing start", || {
+        repo.run(Run::History {
+            with_head: true,
+            starts: &[missing, start, missing],
+        })
     });
-    assert!(String::from_utf8_lossy(&out).starts_with(&head));
+    assert_eq!(with_missing, out);
     for mode in [Mode::Batch, Mode::Check] {
         let out = check(&armed, "objects", || {
             let mut stream = repo.stream(Run::Objects(mode))?;

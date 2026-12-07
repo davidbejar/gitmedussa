@@ -93,15 +93,13 @@ use fields::FieldReader;
 pub(crate) use record::RawCommit;
 use record::{RecordError, RecordReader};
 use refs::{parse_for_each_ref, parse_head};
-use stashes::{reflog_starts, Facts, Reflog, StashFilter};
+use stashes::{reflog_entries, Entry, Facts, StashFilter};
 
 use crate::commit::RowIndex;
 use crate::error::Error;
 use crate::event::{LoadEvent, RepositoryInfo};
 use crate::git::{find_git, Git, GitStream, Repository, Run};
-use crate::oid::ObjectId;
-use crate::refs::GitRef;
-use crate::stash::{parse_list, Stash};
+use crate::refs::{GitRef, RefKind};
 use crate::store::{CommitBatch, CommitBatchBuilder};
 
 /// What to load and how to cut it into batches.
@@ -236,27 +234,10 @@ fn load(job: &Job) -> Result<Option<RowIndex>, Error> {
     if !job.sink.send_opened(info) {
         return Ok(None);
     }
-    // The commits the stashes are, as the log's extra starts. Read from a file: no run, and no
-    // wait, unless the file cannot say (see `reflog_starts`).
-    let (starts, early) = match reflog_starts(repo.common_dir()) {
-        Reflog::Absent => (Vec::new(), None),
-        Reflog::Starts(starts) => (starts, None),
-        Reflog::Unreadable => match read_stashes(job, &repo) {
-            Ok(listed) => (listed.iter().map(|s| s.id).collect(), Some(Ok(listed))),
-            Err(RunEnd::Halted) => return Ok(None),
-            // A listing that fails costs the stashes, never the history.
-            Err(RunEnd::Failed(_)) => (Vec::new(), Some(Err(()))),
-        },
-    };
+    // The stashes, as the log's extra starts: read from a file, never from a run (see
+    // `reflog_entries`).
     let facts = Facts::new(job.options.stash_wait);
-    let list_beside = !starts.is_empty() && early.is_none();
-    match early {
-        Some(Ok(listed)) => facts.publish_listing(listed),
-        Some(Err(())) => facts.listing_unknown(),
-        None if starts.is_empty() => facts.listing_unknown(),
-        None => {}
-    }
-    let mut stashes = Stashes::new(starts, &facts);
+    let mut stashes = Stashes::new(reflog_entries(repo.common_dir()), &facts);
     // The log first, so its start is not behind the other threads'.
     let log = repo.stream(Run::History {
         with_head: true,
@@ -279,28 +260,9 @@ fn load(job: &Job) -> Result<Option<RowIndex>, Error> {
                 return Err(Error::git_io("git for-each-ref", &e));
             }
         };
-        // The listing beside the log: a thread that cannot be started, or a run that fails, costs
-        // the stashes (nothing is taken for one that the listing did not confirm).
-        let listing = list_beside
-            .then(|| {
-                std::thread::Builder::new()
-                    .name("gitmedussa-stashes".into())
-                    .spawn_scoped(scope, || match read_stashes(job, &repo) {
-                        Ok(listed) => facts.publish_listing(listed),
-                        Err(_) => facts.listing_unknown(),
-                    })
-                    .ok()
-            })
-            .flatten();
-        if list_beside && listing.is_none() {
-            facts.listing_unknown();
-        }
         let history = read_history(job, &repo, log, &mut stashes);
         if !matches!(history, Ok(Some(_))) {
             job.control.halt(); // the refs run is no longer wanted
-        }
-        if let Some(listing) = listing {
-            let _ = listing.join();
         }
         let refs = refs.join().unwrap_or_else(|_| {
             Err(Error::malformed_output(
@@ -322,8 +284,8 @@ fn load(job: &Job) -> Result<Option<RowIndex>, Error> {
 /// times the longest of them, and caps what a slow ref listing can add to the first rows.
 const STASH_WAIT: Duration = Duration::from_millis(250);
 
-/// The stashes of one load as the log reader holds them: the checks of the stream, what the
-/// other threads found out, and how much of it has been announced.
+/// The stashes of one load as the log reader holds them: the checks of the stream, what the refs
+/// listing found out, and how much of it has been announced.
 struct Stashes<'a> {
     filter: StashFilter,
     facts: &'a Facts,
@@ -331,9 +293,9 @@ struct Stashes<'a> {
 }
 
 impl<'a> Stashes<'a> {
-    fn new(starts: Vec<ObjectId>, facts: &'a Facts) -> Stashes<'a> {
+    fn new(entries: Vec<Entry>, facts: &'a Facts) -> Stashes<'a> {
         Stashes {
-            filter: StashFilter::new(&starts),
+            filter: StashFilter::new(entries),
             facts,
             announced: 0,
         }
@@ -343,7 +305,7 @@ impl<'a> Stashes<'a> {
     /// stashes are given up (no stash commit is a start any more).
     fn restart(&mut self, keep_starts: bool) {
         self.filter = if keep_starts {
-            StashFilter::new(self.filter.starts())
+            self.filter.restarted()
         } else {
             StashFilter::default()
         };
@@ -354,14 +316,13 @@ impl<'a> Stashes<'a> {
     /// announced before its row, and never in a run that is then repeated (a run is repeated only
     /// when no row went out).
     fn announce(&mut self, job: &Job) -> bool {
-        let count = self.filter.accepted().len();
+        let count = self.filter.accepted_len();
         if count == self.announced {
             return true;
         }
         self.announced = count;
-        job.sink.send(LoadEvent::StashesKnown(
-            self.facts.accepted_list(self.filter.accepted()),
-        ))
+        job.sink
+            .send(LoadEvent::StashesKnown(self.filter.stashes()))
     }
 }
 
@@ -556,12 +517,6 @@ fn run_to_end(job: &Job, repo: &Repository, run: Run<'_>) -> Result<Vec<u8>, Run
     Ok(out)
 }
 
-/// The stashes the listing run names, newest first.
-fn read_stashes(job: &Job, repo: &Repository) -> Result<Vec<Stash>, RunEnd> {
-    let out = run_to_end(job, repo, Run::Stashes)?;
-    parse_list(&out).map_err(RunEnd::Failed)
-}
-
 /// The refs thread: lists the refs and sends them, and tells `facts` (when the log reader needs
 /// them) where they point. An error stops the log too.
 fn list_refs(job: &Job, repo: &Repository, facts: Option<&Facts>) -> Result<(), Error> {
@@ -578,6 +533,7 @@ fn list_refs(job: &Job, repo: &Repository, facts: Option<&Facts>) -> Result<(), 
         Ok(parsed) => parsed,
         Err(e) => return fail(e),
     };
+    let (complete, parsed_tips) = (parsed.complete, parsed.tips);
     let mut refs: Vec<GitRef> = parsed.refs;
     if !parsed.head_on_branch {
         match run_to_end(job, repo, Run::Head) {
@@ -591,14 +547,18 @@ fn list_refs(job: &Job, repo: &Repository, facts: Option<&Facts>) -> Result<(), 
             Err(RunEnd::Failed(e)) => return fail(e),
         }
     }
-    let targets: Vec<ObjectId> = if facts.is_some() {
-        refs.iter().map(|r| r.target).collect()
-    } else {
-        Vec::new()
-    };
+    let tips = facts.map(|_| {
+        let mut tips = parsed_tips;
+        tips.extend(
+            refs.iter()
+                .filter(|r| r.kind == RefKind::Head)
+                .map(|r| r.target),
+        );
+        tips
+    });
     job.sink.send_refs(refs);
-    if let Some(facts) = facts {
-        facts.publish_refs(targets);
+    if let (Some(facts), Some(tips)) = (facts, tips) {
+        facts.publish_refs(tips, complete);
     }
     Ok(())
 }

@@ -502,7 +502,7 @@ pub fn dangling(dir: &TempDir) -> PathBuf {
         )
         .unwrap();
         if i > 1 {
-            write!(input, "from :{}\n", i - 1).unwrap();
+            writeln!(input, "from :{}", i - 1).unwrap();
         }
         input.extend_from_slice(b"\n");
     }

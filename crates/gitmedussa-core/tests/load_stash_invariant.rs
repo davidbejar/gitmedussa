@@ -430,12 +430,50 @@ fn runs(dir: &TempDir) -> Vec<Vec<String>> {
         .collect()
 }
 
-fn is_history(run: &[String]) -> bool {
-    run.iter().any(|a| a == "--branches")
+/// What kind of run it was: only these are made for a load, and none of them is for the stashes.
+fn kind(run: &[String]) -> &'static str {
+    let has = |word: &str| run.iter().any(|a| a == word);
+    if has("--branches") {
+        "history"
+    } else if has("for-each-ref") {
+        "refs"
+    } else if has("rev-parse") {
+        "open"
+    } else if has("--version") {
+        "version"
+    } else {
+        "other"
+    }
 }
 
-/// Rules 4 and 5: no run lists the stashes for a repository with a reflog file, and no run for
-/// stashes comes before the history.
+/// Rules 4 and 5: the runs of a load are the check of `git`, the opening of the repository, the
+/// history and the refs: none lists the stashes, none reads their helpers, and (as a run for a
+/// stash would have been) none comes before the history that is not the opening.
+fn assert_only_the_runs_of_a_load(dir: &TempDir) {
+    let all = runs(dir);
+    for run in &all {
+        assert_ne!(kind(run), "other", "a run for something else: {run:?}");
+        assert!(
+            !run.iter().any(|a| a == "-g"),
+            "a stash listing ran: {run:?}"
+        );
+    }
+    let history = all.iter().filter(|run| kind(run) == "history").count();
+    assert_eq!(history, 1, "{all:?}");
+    let refs = all.iter().filter(|run| kind(run) == "refs").count();
+    assert_eq!(refs, 1, "{all:?}");
+    // Everything that starts before the history is the check and the opening.
+    let first = all.iter().position(|run| kind(run) == "history").unwrap();
+    for run in &all[..first] {
+        assert!(
+            matches!(kind(run), "open" | "version" | "refs"),
+            "a run before the history: {run:?}"
+        );
+    }
+}
+
+/// Rules 4 and 5: no run lists the stashes for a repository with a reflog file, and none is made
+/// for them before the history.
 #[test]
 fn no_run_lists_the_stashes_and_none_comes_before_the_history() {
     let dir = TempDir::new("inv-runs");
@@ -446,24 +484,13 @@ fn no_run_lists_the_stashes_and_none_comes_before_the_history() {
         "recorded",
     );
     assert_eq!(stash_count(&l), 1);
-    let all = runs(&dir);
-    assert!(
-        all.iter().all(|run| !run.iter().any(|a| a == "-g")),
-        "a stash listing ran: {all:?}"
-    );
-    let first = all.iter().position(|run| is_history(run)).unwrap();
-    for run in &all[..first] {
-        assert!(
-            run.iter().any(|a| a == "rev-parse" || a == "--version"),
-            "a run before the history: {run:?}"
-        );
-    }
+    assert_only_the_runs_of_a_load(&dir);
 }
 
 /// Rule 5: a pipe, a link or a reftable folder cause no run before the history either.
 #[cfg(unix)]
 #[test]
-fn a_reflog_file_that_cannot_be_read_causes_no_run_before_the_history() {
+fn a_reflog_file_that_cannot_be_read_causes_no_run_for_the_stashes() {
     let dir = TempDir::new("inv-no-fallback");
     let root = one_stash(&dir);
     let file = root.join(".git/logs/refs/stash");
@@ -476,18 +503,7 @@ fn a_reflog_file_that_cannot_be_read_causes_no_run_before_the_history() {
         "recorded",
     );
     assert_eq!(stash_count(&l), 0);
-    let all = runs(&dir);
-    let first = all.iter().position(|run| is_history(run)).unwrap();
-    for run in &all[..first] {
-        assert!(
-            run.iter().any(|a| a == "rev-parse" || a == "--version"),
-            "a run before the history: {run:?}"
-        );
-    }
-    assert!(
-        all.iter().all(|run| !run.iter().any(|a| a == "-g")),
-        "{all:?}"
-    );
+    assert_only_the_runs_of_a_load(&dir);
 }
 
 /// What a stash announced by the loader says, against what `git stash list` and the object
@@ -501,4 +517,63 @@ fn the_announced_stashes_are_what_git_stash_list_says() {
     let git = Git::at(system_git()).unwrap();
     let listed = list_stashes(&git.open(&root).unwrap()).unwrap();
     assert_eq!(announced, &listed);
+}
+
+/// A reflog entry made by hand: a commit with `parents` on the tree of `HEAD`, the only entry of
+/// the stash reflog. Git never checks that the reflog holds stashes.
+fn by_hand(root: &Path, parents: &[&str]) -> ObjectId {
+    let mut args = vec!["commit-tree".to_string(), "HEAD^{tree}".to_string()];
+    for parent in parents {
+        args.push("-p".into());
+        args.push((*parent).to_string());
+    }
+    args.extend(["-m".into(), "made by hand".into()]);
+    let commit = rev(root, &git(root, args));
+    plant_stash(root, commit, "WIP on main: by hand");
+    commit
+}
+
+/// A stash has the stash shape: its index commit has the stash's base as its only parent, and its
+/// untracked commit has no parent. Anything else in the reflog is not a stash, whatever it hides.
+#[test]
+fn an_entry_whose_helpers_do_not_have_the_stash_shape_is_no_stash() {
+    let dir = TempDir::new("inv-shape");
+    let root = base_repo(&dir);
+    let (head, first) = (hex(rev(&root, "HEAD")), hex(rev(&root, "HEAD~1")));
+    let wrong_index = git(
+        &root,
+        ["commit-tree", "HEAD^{tree}", "-p", &first, "-m", "index"],
+    );
+    let index = git(
+        &root,
+        ["commit-tree", "HEAD^{tree}", "-p", &head, "-m", "index"],
+    );
+    let untracked = git(&root, ["commit-tree", "HEAD^{tree}", "-m", "untracked"]);
+    // Each variant is a repository of its own, loaded as the others are.
+    let variants: [(&str, Vec<&str>, usize); 4] = [
+        (
+            "the index commit sits on another commit",
+            vec![&head, &wrong_index],
+            0,
+        ),
+        (
+            "the index commit is the base's parent",
+            vec![&head, &first],
+            0,
+        ),
+        (
+            "the untracked commit has a parent",
+            vec![&head, &index, &wrong_index],
+            0,
+        ),
+        ("the right shape", vec![&head, &index, &untracked], 1),
+    ];
+    for (what, parents, stashes) in variants {
+        let copy = TempDir::new("inv-shape-copy");
+        copy_without_the_stash(&root, &copy.path().join("repo"));
+        let root = copy.path().join("repo");
+        by_hand(&root, &parents);
+        let (with, _) = assert_invariant(what, &root, patient());
+        assert_eq!(stash_count(&with), stashes, "{what}");
+    }
 }

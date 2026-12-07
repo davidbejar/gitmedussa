@@ -40,10 +40,9 @@
 //!   the same arguments, standard input and output (so a test can watch or disturb one kind of
 //!   run of a real repository), after the directives: `record` (as the `record` mode),
 //!   `refuse-stdin` (a history run with `--stdin` fails at once with an error, as a `git` that
-//!   cannot start it would), `fail-listing` (a stash listing run, `-g`, fails at once),
-//!   `fail-after-history` (a history run, `--branches`, prints what the real `git` prints and
-//!   then exits with an error), `delay-listing <ms>` (a stash listing run waits that long
-//!   first), `delay-refs <ms>` (the `for-each-ref` run does), `fail-refs` (the `for-each-ref`
+//!   cannot start it would), `fail-after-history` (a history run, `--branches`, prints what the
+//!   real `git` prints and then exits with an error), `delay-refs <ms>` (the `for-each-ref` run
+//!   waits that long first), `fail-refs` (the `for-each-ref`
 //!   run fails at once), `refs-unresolved` (the `for-each-ref` run prints what the real `git`
 //!   prints and one more line: a tag whose tag is no commit, as Git 2.31 prints for a tag of a
 //!   tag, which `git log --tags` still walks). It answers `--version` like the real `git`.
@@ -321,17 +320,6 @@ fn main() {
                 eprintln!("fatal: refused by the fake git");
                 exit(3);
             }
-            if directives.contains(&"fail-listing") && has("-g") {
-                eprintln!("fatal: refused by the fake git");
-                exit(3);
-            }
-            let delay = directives
-                .iter()
-                .find_map(|d| d.strip_prefix("delay-listing "))
-                .and_then(|ms| ms.trim().parse::<u64>().ok());
-            if let (Some(ms), true) = (delay, has("-g")) {
-                std::thread::sleep(Duration::from_millis(ms));
-            }
             let refs_delay = directives
                 .iter()
                 .find_map(|d| d.strip_prefix("delay-refs "))
@@ -350,7 +338,7 @@ fn main() {
                     .expect("start the real git");
                 out.write_all(&output.stdout).unwrap();
                 let id = "1".repeat(40);
-                write!(out, "refs/tags/outer\0tag\0{id}\0tag\0{id}\0 \n").unwrap();
+                writeln!(out, "refs/tags/outer\0tag\0{id}\0tag\0{id}\0 ").unwrap();
                 out.flush().unwrap();
                 exit(output.status.code().unwrap_or(1));
             }

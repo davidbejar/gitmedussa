@@ -24,8 +24,6 @@
 //!   hex digits each: Git reads a line as a revision and refuses any line that starts with `-`,
 //!   so an id can never be an option, and a stdin with no `--` line holds no path. Without
 //!   starts: no input.
-//! - `Parents`: `log`, the diff-safe options, `--no-walk=unsorted --stdin -z`, a fixed format
-//!   (id and parents) and `--`. The commits go through stdin like the history's starts.
 //! - `Refs`: `for-each-ref` with [`REFS_FORMAT`] on `refs/heads refs/remotes refs/tags`.
 //!   No input.
 //! - `Head`: `rev-parse --verify --quiet HEAD`. No input.
@@ -106,9 +104,6 @@ pub(crate) enum Run<'a> {
         with_head: bool,
         starts: &'a [ObjectId],
     },
-    /// The parents of each of `ids` (commits), without walking: the stash helper commits whose
-    /// shape is checked. The ids go to stdin.
-    Parents { ids: &'a [ObjectId] },
     /// The branches, remote-tracking branches and tags with what they point at.
     Refs,
     /// The commit `HEAD` names.
@@ -259,14 +254,6 @@ const STASHES: &[&str] = &[
     "--",
 ];
 
-const PARENTS: &[&str] = &[
-    "--no-walk=unsorted",
-    "--stdin",
-    "-z",
-    "--format=%H%x00%P",
-    "--",
-];
-
 const STATUS: &[&str] = &[
     "--porcelain=v2",
     "-z",
@@ -306,11 +293,13 @@ impl Run<'_> {
                     .args(HISTORY);
                 // The start ids go to stdin, never to the command line: thousands of stashes
                 // would not fit in it. Git reads each line as a revision, and an id of 40 hex
-                // digits cannot be read as an option.
+                // digits cannot be read as an option. `--ignore-missing` comes before
+                // `--stdin`, because Git reads stdin where it meets that option: an id whose
+                // object is gone (one bad line of a reflog) then costs only itself.
                 let cmd = if starts.is_empty() {
                     cmd
                 } else {
-                    cmd.arg("--stdin").piped_stdin()
+                    cmd.args(["--ignore-missing", "--stdin"]).piped_stdin()
                 };
                 let cmd = if with_head { cmd.arg("HEAD") } else { cmd };
                 cmd.arg("--")
@@ -375,11 +364,6 @@ impl Run<'_> {
                 };
                 cmd.arg(commit.to_hex().as_str()).arg("--")
             }
-            Run::Parents { .. } => in_repository(repo)
-                .arg("log")
-                .args(DIFF_SAFE)
-                .args(PARENTS)
-                .piped_stdin(),
             Run::Stashes => in_repository(repo).arg("log").args(DIFF_SAFE).args(STASHES),
             Run::Status { config } => reading_work_tree(repo, config)?
                 .args(["status", "--ignore-submodules=dirty"])
@@ -410,7 +394,6 @@ impl Run<'_> {
             Run::Objects(_) => Stdin::Piped,
             Run::Attributes { .. } => Stdin::Paths,
             Run::History { starts, .. } if !starts.is_empty() => Stdin::Ids,
-            Run::Parents { .. } => Stdin::Ids,
             _ => Stdin::Null,
         }
     }
@@ -427,7 +410,7 @@ impl Run<'_> {
                 }
                 input
             }
-            Run::History { starts: ids, .. } | Run::Parents { ids } => {
+            Run::History { starts: ids, .. } => {
                 let mut input = Vec::with_capacity(ids.len() * 41);
                 for id in *ids {
                     input.extend_from_slice(id.to_hex().as_str().as_bytes());
