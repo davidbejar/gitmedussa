@@ -452,6 +452,19 @@ fn a_status_read_beside_the_refs_read_waits_for_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_change_heard_before_a_return_but_not_yet_signalled_is_no_deaf_watch(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    // The watcher heard a change after the last refresh; its signal is still being gathered.
+    rig.watches.heard.fetch_add(1, Ordering::SeqCst);
+    *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), 1);
+    assert_eq!(rig.starts(), 1, "the watch heard it: it is not started again");
+}
+
+#[gpui::test]
 fn a_refs_read_that_fails_compares_the_history(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
     *rig.status.refs.lock().unwrap() = None;
