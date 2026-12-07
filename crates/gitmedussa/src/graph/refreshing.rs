@@ -385,6 +385,8 @@ pub(crate) fn status_read(main: &mut MainView, error: Option<&Error>, cx: &mut C
         return;
     }
     run.status = false;
+    // SEAM(p10c): the typed status does not report ignored folders yet. When it does, hand them
+    // to the watcher here (`WatchPort::set_ignored_dirs`) after each status read.
     match error {
         Some(Error::GitStopped { .. }) => run.outcome = Outcome::GitStopped,
         Some(_) if run.outcome == Outcome::Done => run.outcome = Outcome::Failed,
