@@ -65,6 +65,8 @@ pub struct RefreshSchedule {
     pending: Changes,
     /// The next refresh runs even if the window does not allow one (the user asked for it).
     forced: bool,
+    /// The next refresh is the user's.
+    manual: bool,
     /// The last refresh was stopped by Git's silence: the window starts nothing by itself.
     stopped: bool,
     /// `pending` holds a change on disk or the user's request, not only the window's catch-up.
@@ -87,6 +89,7 @@ impl RefreshSchedule {
             running: false,
             pending: Changes::NONE,
             forced: false,
+            manual: false,
             stopped: false,
             asked: false,
             catch_up: false,
@@ -110,6 +113,7 @@ impl RefreshSchedule {
         self.stopped = false;
         self.asked = true;
         self.forced = true;
+        self.manual = true;
         self.pending |= Changes::RESCAN;
         self.try_start()
     }
@@ -174,7 +178,7 @@ impl RefreshSchedule {
         let start = Start {
             changes: self.pending,
             catch_up: self.catch_up,
-            manual: false,
+            manual: std::mem::take(&mut self.manual),
         };
         self.catch_up = false;
         self.pending = Changes::NONE;
