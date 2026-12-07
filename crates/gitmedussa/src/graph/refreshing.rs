@@ -22,10 +22,10 @@ use super::wiring::StartLoad;
 use crate::main_window::MainView;
 use crate::refresh::{lock, RefreshReason, Tagged, WatchHandoff, WatchSink};
 use futures::StreamExt;
+use gitmedussa_core::refresh::same_refs;
 use gitmedussa_core::refresh::{
     plan, History, Outcome, Reads, RefreshRule, RefreshSchedule, Start, WatchState, WindowFacts,
 };
-use gitmedussa_core::refresh::{same_refs, same_stashes};
 use gitmedussa_core::{Changes, Error, GitRef, ObjectId, RefKind, Result, WatchSignal};
 use gpui::{Context, Entity, Task, Window};
 use std::path::Path;
@@ -56,6 +56,13 @@ pub(crate) struct RefreshScope {
     /// load or of the last refresh): a catch-up that finds a change although it has not moved
     /// since means a deaf watch. A change heard but not yet signalled has moved it.
     heard_at_rest: Option<u64>,
+    /// The stash record as read when the graph was last built or compared (at the end of the
+    /// first load and of each refresh that loaded the history, and by each catch-up): a
+    /// catch-up compares the record with it, not with the stashes shown, so an entry the load
+    /// does not take for a stash is no change while it stays.
+    record_at_rest: Option<Vec<(ObjectId, usize)>>,
+    /// The read of the record at rest; dropped with the scope.
+    record_read: Option<Task<()>>,
     /// Applies the watchers' signals; dropped with the scope.
     _signals: Task<()>,
 }
@@ -69,6 +76,8 @@ struct Run {
     refs: bool,
     /// The status was read (or is being read) in this refresh.
     status_asked: bool,
+    /// This refresh loaded the history.
+    compared: bool,
     outcome: Outcome,
     /// A catch-up with nothing heard: a new history then suggests a deaf watch.
     quiet_catch_up: bool,
@@ -106,6 +115,8 @@ impl RefreshScope {
             run: None,
             refs_read: None,
             heard_at_rest: None,
+            record_at_rest: None,
+            record_read: None,
             _signals: signals.unwrap_or_else(|| Task::ready(())),
         }
     }
@@ -234,6 +245,10 @@ pub(crate) fn graph_changed(
     // A first load that could not settle its stashes is compared again at the next refresh.
     refresh.history_owed |= graph.read(cx).stashes_unresolved();
     refresh.heard_at_rest = refresh.heard();
+    read_record_at_rest(main, cx);
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
     let start = refresh.schedule.first_load_finished();
     begin(main, start, cx);
 }
@@ -265,6 +280,7 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
         history: false,
         refs: false,
         status_asked: false,
+        compared: false,
         outcome: Outcome::Done,
         quiet_catch_up: start.catch_up && start.changes.is_empty(),
         heard: refresh.heard_at_rest,
@@ -331,6 +347,7 @@ fn compare(
         // Paid now; a load that cannot be used owes it again (`Retry`, `Failed`).
         refresh.history_owed = false;
         run.history = true;
+        run.compared = true;
         refresh.schedule.history_load_started();
     } else {
         refresh.history_owed = true;
@@ -339,6 +356,33 @@ fn compare(
 
 /// What a catch-up reads instead of the history: the refs and the stash record.
 type RefsAndRecord = (Vec<GitRef>, Vec<(ObjectId, usize)>);
+
+/// Reads the stash record in the background as the record at rest: what a later catch-up
+/// compares its own read with.
+fn read_record_at_rest(main: &mut MainView, cx: &mut Context<MainView>) {
+    let port = main
+        .scope_mut()
+        .and_then(|scope| scope.work_tree_mut().map(|tree| tree.port.clone()));
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    let Some(port) = port else {
+        return;
+    };
+    refresh.record_read = Some(cx.spawn(async move |main, cx| {
+        let read = cx
+            .background_executor()
+            .spawn(async move { port.read_stash_record() })
+            .await;
+        main.update(cx, |main, _| {
+            if let (Ok(record), Some(refresh)) = (read, refresh_of(main)) {
+                refresh.record_at_rest = Some(record);
+                refresh.record_read = None;
+            }
+        })
+        .ok();
+    }));
+}
 
 /// The refs-only read of the running refresh ended. Refs and a stash record that equal the
 /// graph's end it; any that moved (a watch that missed them) or a failed read compare the
@@ -370,8 +414,15 @@ fn refs_read(main: &mut MainView, read: Result<RefsAndRecord>, cx: &mut Context<
             .filter(|r| r.kind != RefKind::Stash)
             .cloned()
             .collect();
-        same_refs(refs, &shown) && same_stashes(record, graph.stashes())
+        let same_record = refresh
+            .record_at_rest
+            .as_ref()
+            .is_none_or(|at_rest| at_rest == record);
+        same_refs(refs, &shown) && same_record
     });
+    if let Ok((_, record)) = &read {
+        refresh.record_at_rest = Some(record.clone());
+    }
     let mut read_status = false;
     if !same {
         if read.is_ok() && run.heard.is_some() && run.heard == refresh.heard() {
@@ -542,6 +593,12 @@ fn finish(main: &mut MainView, cx: &mut Context<MainView>) {
     };
     let moved = std::mem::take(&mut lock(&refresh.handoff.slot).moved);
     refresh.heard_at_rest = refresh.heard();
+    if run.compared {
+        read_record_at_rest(main, cx);
+    }
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
     let next = refresh.schedule.refresh_finished(run.outcome);
     cx.notify();
     if moved {
