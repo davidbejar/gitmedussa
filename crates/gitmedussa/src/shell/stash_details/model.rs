@@ -56,8 +56,9 @@ impl Listing {
     /// work tree), and a saved untracked one of the stash's commit of untracked files, where it
     /// is a whole added file.
     pub fn new(stash: &Stash, files: StashFiles) -> Listing {
-        let tracked = files.tracked.len();
-        let untracked = files.untracked.as_ref().map_or(0, |u| u.len());
+        // The core read keeps a capped list and counts the rest: the total is what the stash holds.
+        let tracked = files.tracked.total();
+        let untracked = files.untracked.as_ref().map_or(0, |u| u.total());
         let mut listing = Listing {
             entries: Vec::with_capacity((tracked + untracked).min(LIST_LIMIT)),
             requests: Vec::with_capacity((tracked + untracked).min(LIST_LIMIT)),

@@ -1114,6 +1114,53 @@ mod tests {
         out
     }
 
+    #[test]
+    fn a_list_past_its_limit_counts_the_rest_and_keeps_what_follows_the_renames_intact() {
+        // 3,000 records, every third a rename; only the first 100 are kept.
+        let mut bytes = Vec::new();
+        for n in 0..3_000 {
+            if n % 3 == 0 {
+                bytes.extend(raw(
+                    "100644",
+                    "100644",
+                    "R090",
+                    &[&format!("old{n:04}"), &format!("new{n:04}")],
+                ));
+            } else {
+                bytes.extend(raw("000000", "100644", "A", &[&format!("added{n:04}")]));
+            }
+        }
+        let mut parser = RawParser::with_limit("git diff-tree".to_string(), 100);
+        for chunk in bytes.chunks(777) {
+            parser.feed(chunk).unwrap();
+        }
+        let list = parser.finish().unwrap();
+        assert_eq!(
+            (list.len(), list.omitted(), list.total()),
+            (100, 2_900, 3_000)
+        );
+        assert_eq!(list.summary().renamed, 1_000);
+        assert_eq!(list.summary().added, 2_000);
+        let kept: Vec<_> = list.iter().collect();
+        assert_eq!(kept[0].old_path(), Some(&b"old0000"[..]));
+        assert_eq!(kept[0].path(), b"new0000");
+        assert_eq!(kept[99].path(), b"new0099");
+        assert_eq!(kept[98].path(), b"added0098");
+        // The memory is the cap's worth, not the list's.
+        let all = {
+            let mut parser = RawParser::new("git diff-tree".to_string());
+            parser.feed(&bytes).unwrap();
+            parser.finish().unwrap()
+        };
+        assert_eq!(all.omitted(), 0);
+        assert!(
+            list.retained_bytes() * 10 < all.retained_bytes(),
+            "{} against {}",
+            list.retained_bytes(),
+            all.retained_bytes()
+        );
+    }
+
     fn list_bytes() -> Vec<u8> {
         let mut out = Vec::new();
         out.extend(raw("100644", "100644", "M", &["a b.txt"]));

@@ -1,7 +1,7 @@
 //! The stashes of a repository: every entry of the `refs/stash` reflog, its helper commits, the
 //! files it holds and their diffs.
 
-use crate::changes::{changed_files, ChangedFiles};
+use crate::changes::{changed_files_capped, ChangedFiles};
 use crate::details::{diff_blobs, DiffOutcome, FileRequest};
 use crate::error::{Error, Result};
 use crate::git::{ObjectReader, Repository, Run};
@@ -149,10 +149,9 @@ pub fn stash_files(repo: &Repository, stash: &Stash) -> Result<StashFiles> {
 /// [`stash_files`] with another cap. For tests of the cap only.
 #[doc(hidden)]
 pub fn stash_files_capped(repo: &Repository, stash: &Stash, cap: usize) -> Result<StashFiles> {
-    let _ = cap;
-    let tracked = changed_files(repo, stash.id, Some(stash.base))?;
+    let tracked = changed_files_capped(repo, stash.id, Some(stash.base), cap)?;
     let untracked = match stash.untracked_commit {
-        Some(commit) => Some(changed_files(repo, commit, None)?),
+        Some(commit) => Some(changed_files_capped(repo, commit, None, cap)?),
         None => None,
     };
     Ok(StashFiles { tracked, untracked })

@@ -32,8 +32,8 @@ pub mod watch;
 pub mod work_tree;
 
 pub use changes::{
-    changed_files, changed_files_from_output, ChangeStatus, ChangeSummary, ChangedFile,
-    ChangedFiles, ChangedFilesRun, ChangesCancel, LineCounts,
+    changed_files, changed_files_capped, changed_files_from_output, ChangeStatus, ChangeSummary,
+    ChangedFile, ChangedFiles, ChangedFilesRun, ChangesCancel, LineCounts,
 };
 pub use commit::{CommitRows, CommitStore, CommitView, RowIndex};
 pub use commit_object::{
