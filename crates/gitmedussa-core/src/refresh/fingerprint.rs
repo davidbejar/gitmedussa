@@ -23,8 +23,14 @@ pub fn same_refs(a: &[GitRef], b: &[GitRef]) -> bool {
 /// lists exactly the stashes the graph shows. An entry the load did not take for a stash makes
 /// them differ, so such a repository compares its history on every catch-up.
 pub fn same_stashes(record: &[(ObjectId, usize)], shown: &[Stash]) -> bool {
-    let _ = (record, shown);
-    true
+    if record.len() != shown.len() {
+        return false;
+    }
+    let mut a: Vec<(ObjectId, usize)> = record.to_vec();
+    let mut b: Vec<(ObjectId, usize)> = shown.iter().map(|s| (s.id, s.index)).collect();
+    a.sort_unstable();
+    b.sort_unstable();
+    a == b
 }
 
 #[cfg(test)]
