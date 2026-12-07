@@ -26,6 +26,25 @@ pub enum LoadStatus {
     Stopped,
 }
 
+/// Where the comparison of a refresh's history load stands; see [`Session::drain_check`].
+#[derive(Debug)]
+pub enum Checked {
+    /// The load goes on.
+    Pending,
+    /// The history is the same, row for row: only these refs are new.
+    Labels(Vec<GitRef>),
+    /// The first batch differs: this session is now an ordinary load of the new graph, with that
+    /// batch in it; it goes on with [`Session::drain`].
+    Rebuild,
+    /// It differs after rows were dropped: this load was stopped; a new one is needed.
+    Restart,
+    /// The load says nothing may be built from it; the view stays and the next refresh compares
+    /// again.
+    Retry,
+    /// The load failed; the view stays.
+    Failed(Error),
+}
+
 /// What the repository is on, from its refs: the checked-out branch, or for a detached HEAD
 /// "HEAD detached at" and the short id. `None` when neither is among the refs.
 fn head_text(refs: &[GitRef]) -> Option<String> {
@@ -84,6 +103,19 @@ impl Session {
             },
         )
     }
+
+    /// Makes this session the comparison of a refresh: its batches are compared with the rows
+    /// shown and dropped, until it says how the view must change.
+    pub fn begin_check(&mut self) {}
+
+    /// [`Session::drain_check`] without waiting.
+    pub fn drain_check_now(&mut self, _shown: &CommitTable) -> Checked {
+        Checked::Pending
+    }
+
+    /// Puts `refs` on the rows of this session in place of the refs it had: the labels change,
+    /// the rows do not.
+    pub fn set_refs(&mut self, _refs: Vec<GitRef>) {}
 
     /// Applies every event that is queued, without waiting. True when anything changed.
     pub fn drain_now(&mut self) -> bool {

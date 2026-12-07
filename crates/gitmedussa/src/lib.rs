@@ -26,7 +26,7 @@ pub use diff::{
 pub use graph::{
     bind_keys as bind_graph_keys, open_main_window_with_loader, open_main_window_with_options,
     open_main_window_with_work_tree, open_main_window_with_worker, real_loader, real_worker,
-    CommitSummary, DetailsPort, GraphEvent, GraphView, HeadPos, LoadStatus, PaintedRows,
+    Checked, CommitSummary, DetailsPort, GraphEvent, GraphView, HeadPos, LoadStatus, PaintedRows,
     ParentLink, Selection, SelectionChanged, Session, StartLoad, StartWorker, UncommittedPlace,
     UncommittedSummary,
 };

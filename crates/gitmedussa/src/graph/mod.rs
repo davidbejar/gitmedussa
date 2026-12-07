@@ -17,7 +17,7 @@ mod view;
 pub(crate) mod wip_diff;
 mod wiring;
 
-pub use session::{LoadStatus, Session};
+pub use session::{Checked, LoadStatus, Session};
 pub use summary::{CommitSummary, ParentLink};
 #[allow(unused_imports)]
 pub(crate) use uncommitted::{
