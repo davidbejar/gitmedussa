@@ -6,6 +6,7 @@ mod columns;
 pub(crate) mod file_diff;
 mod geometry;
 mod paint;
+mod record_at_rest;
 mod refreshing;
 mod rowtext;
 pub(crate) mod scrollbar;

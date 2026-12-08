@@ -16,6 +16,7 @@
 //!   deaf watch: everything is read, and the watcher starts again on the same folders.
 //! - Errors keep what is shown and put a note in the status bar; the next refresh takes it away.
 
+use super::record_at_rest::RecordAtRest;
 use super::session::Session;
 use super::view::{GraphView, RefreshEvent};
 use super::wiring::StartLoad;
@@ -60,7 +61,7 @@ pub(crate) struct RefreshScope {
     /// first load and of each refresh that loaded the history, and by each catch-up): a
     /// catch-up compares the record with it, not with the stashes shown, so an entry the load
     /// does not take for a stash is no change while it stays.
-    record_at_rest: Option<Vec<(ObjectId, usize)>>,
+    record_at_rest: RecordAtRest,
     /// The read of the record at rest; dropped with the scope.
     record_read: Option<Task<()>>,
     /// Applies the watchers' signals; dropped with the scope.
@@ -120,7 +121,7 @@ impl RefreshScope {
             run: None,
             refs_read: None,
             heard_at_rest: None,
-            record_at_rest: None,
+            record_at_rest: RecordAtRest::default(),
             record_read: None,
             _signals: signals.unwrap_or_else(|| Task::ready(())),
         }
@@ -350,6 +351,7 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
         ask_status(main, &uncommitted, origin, cx);
     }
     if let (Some(port), Some(refresh)) = (refs_port, refresh_of(main)) {
+        let record_read = refresh.record_at_rest.start();
         refresh.refs_read = Some(cx.spawn(async move |main, cx| {
             let read = cx
                 .background_executor()
@@ -359,7 +361,8 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
                     Ok((refs, record))
                 })
                 .await;
-            main.update(cx, |main, cx| refs_read(main, read, cx)).ok();
+            main.update(cx, |main, cx| refs_read(main, read, record_read, cx))
+                .ok();
         }));
     }
     if done {
@@ -420,6 +423,7 @@ fn read_record_at_rest(main: &mut MainView, cx: &mut Context<MainView>) {
     let Some(port) = port else {
         return;
     };
+    let number = refresh.record_at_rest.start();
     refresh.record_read = Some(cx.spawn(async move |main, cx| {
         let read = cx
             .background_executor()
@@ -427,7 +431,7 @@ fn read_record_at_rest(main: &mut MainView, cx: &mut Context<MainView>) {
             .await;
         main.update(cx, |main, _| {
             if let (Ok(record), Some(refresh)) = (read, refresh_of(main)) {
-                refresh.record_at_rest = Some(record);
+                refresh.record_at_rest.ended(number, record);
                 refresh.record_read = None;
             }
         })
@@ -435,10 +439,15 @@ fn read_record_at_rest(main: &mut MainView, cx: &mut Context<MainView>) {
     }));
 }
 
-/// The refs-only read of the running refresh ended. Refs and a stash record that equal the
-/// graph's end it; any that moved (a watch that missed them) or a failed read compare the
-/// history and read everything.
-fn refs_read(main: &mut MainView, read: Result<RefsAndRecord>, cx: &mut Context<MainView>) {
+/// The refs-only read of the running refresh ended (its record read numbered `record_read`).
+/// Refs and a stash record that equal the graph's end it; any that moved (a watch that missed
+/// them) or a failed read compare the history and read everything.
+fn refs_read(
+    main: &mut MainView,
+    read: Result<RefsAndRecord>,
+    record_read: u64,
+    cx: &mut Context<MainView>,
+) {
     let Some((graph, path)) = parts(main) else {
         return;
     };
@@ -466,7 +475,7 @@ fn refs_read(main: &mut MainView, read: Result<RefsAndRecord>, cx: &mut Context<
             .cloned()
             .collect();
         // Without a record at rest (its read failed or has not ended), the stashes shown.
-        let same_record = match &refresh.record_at_rest {
+        let same_record = match refresh.record_at_rest.record() {
             Some(at_rest) => at_rest == record,
             None => same_stashes(record, graph.stashes()),
         };
@@ -475,7 +484,7 @@ fn refs_read(main: &mut MainView, read: Result<RefsAndRecord>, cx: &mut Context<
     if let Ok((_, record)) = &read {
         // This read is newer than an at-rest read still running: that one is dropped.
         refresh.record_read = None;
-        refresh.record_at_rest = Some(record.clone());
+        refresh.record_at_rest.ended(record_read, record.clone());
     }
     let mut read_status = false;
     // Git stopped (this read, or the status read of the same refresh): the refresh ends as
