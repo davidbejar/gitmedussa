@@ -49,6 +49,11 @@ impl IgnoredDirs {
         }
     }
 
+    /// True when `rel` is one of the folders itself.
+    pub(crate) fn lists(&self, rel: &Path) -> bool {
+        self.dirs.contains(rel)
+    }
+
     /// True when `rel` is one of the folders or lies below one. Compares whole components.
     pub(crate) fn covers(&self, rel: &Path) -> bool {
         !self.dirs.is_empty()
@@ -140,6 +145,15 @@ impl Classifier {
         };
         let mut it = names(rel);
         it.next().is_some_and(|n| n == "worktrees") && it.nth(1).is_none()
+    }
+
+    /// True when `path` is one of the ignored folders itself (not a path inside one).
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
+    pub(crate) fn is_ignored_dir(&self, path: &Path, ignored: &IgnoredDirs) -> bool {
+        self.work
+            .as_ref()
+            .and_then(|work| path.strip_prefix(work).ok())
+            .is_some_and(|rel| ignored.lists(rel))
     }
 
     /// True when nothing below `path` can matter: the object store, a nested repository's object
@@ -682,7 +696,6 @@ mod tests {
         let c = normal();
         let ignored = IgnoredDirs::new([p("target"), p("web/node_modules")]);
         let cases = [
-            ("/r/target", Changes::NONE),
             ("/r/target/debug/foo", Changes::NONE),
             ("/r/web/node_modules/a/b.js", Changes::NONE),
             ("/r/targets/x", Changes::WORK_FILES),
@@ -693,6 +706,29 @@ mod tests {
         for (path, want) in cases {
             assert_eq!(c.classify(&p(path), &ignored), want, "{path}");
         }
+    }
+
+    /// A listed folder deleted and replaced by a file of the same name (or by another folder)
+    /// changes the status: events on its own path are heard, only those strictly inside it
+    /// are dropped.
+    #[test]
+    fn a_listed_folder_itself_is_heard_and_only_its_contents_are_dropped() {
+        let c = normal();
+        let ignored = IgnoredDirs::new([p("target"), p("web/node_modules")]);
+        let cases = [
+            ("/r/target", Changes::WORK_FILES),
+            ("/r/web/node_modules", Changes::WORK_FILES),
+            ("/r/target/x", Changes::NONE),
+            ("/r/web/node_modules/a", Changes::NONE),
+            ("/r/web", Changes::WORK_FILES),
+        ];
+        for (path, want) in cases {
+            assert_eq!(c.classify(&p(path), &ignored), want, "{path}");
+        }
+        assert!(ignored.lists(Path::new("target")));
+        assert!(!ignored.lists(Path::new("target/x")));
+        assert!(!ignored.covers(Path::new("target")));
+        assert!(ignored.covers(Path::new("target/x")));
     }
 
     #[test]

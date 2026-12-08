@@ -34,6 +34,9 @@ pub(crate) const ITEM_REMOVED: u32 = 0x0000_0200;
 /// `kFSEventStreamEventFlagItemRenamed`.
 #[cfg(test)]
 pub(crate) const ITEM_RENAMED: u32 = 0x0000_0800;
+/// `kFSEventStreamEventFlagItemIsDir`.
+#[cfg(test)]
+pub(crate) const ITEM_IS_DIR: u32 = 0x0002_0000;
 /// `kFSEventStreamEventFlagItemModified`.
 #[cfg(test)]
 pub(crate) const ITEM_MODIFIED: u32 = 0x0000_1000;
@@ -118,6 +121,32 @@ mod tests {
         );
         assert_eq!(changes(MUST_SCAN_SUB_DIRS, "/r/src"), Changes::RESCAN);
         assert_eq!(changes(MUST_SCAN_SUB_DIRS, "/r/.git/refs"), Changes::RESCAN);
+    }
+
+    #[test]
+    fn a_listed_folder_deleted_or_replaced_is_heard() {
+        assert_eq!(
+            changes(ITEM_REMOVED | ITEM_IS_DIR, "/r/target"),
+            Changes::WORK_FILES
+        );
+        assert_eq!(
+            changes(ITEM_CREATED | ITEM_IS_FILE, "/r/target"),
+            Changes::WORK_FILES
+        );
+        assert_eq!(
+            changes(ITEM_RENAMED | ITEM_IS_DIR, "/r/target"),
+            Changes::WORK_FILES
+        );
+        // Below it everything is noise, but the folder itself may have changed: its own class,
+        // never a rescan.
+        assert_eq!(
+            changes(MUST_SCAN_SUB_DIRS, "/r/target"),
+            Changes::WORK_FILES
+        );
+        assert_eq!(
+            changes(ITEM_CREATED | ITEM_IS_FILE, "/r/target/x.o"),
+            Changes::NONE
+        );
     }
 
     #[test]

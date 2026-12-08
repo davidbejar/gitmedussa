@@ -110,3 +110,19 @@ fn a_linked_worktree_hears_the_common_exclude_file_and_its_own_rules() {
     write(&linked, "src/.gitignore", "*.o\n");
     expect_rules(&w, "its own .gitignore");
 }
+
+/// Item 17: a folder on the ignored list, deleted and replaced by a file of the same name, is a
+/// change of the status and must be heard; writes inside it stay silent.
+#[test]
+fn a_listed_folder_replaced_by_a_file_is_heard() {
+    let dir = TempDir::new("rules-replaced");
+    let root = repo(&dir);
+    write(&root, "target/debug/x.o", "o");
+    let w = watch(&root);
+    w.watcher.set_ignored_dirs([PathBuf::from("target")]);
+
+    std::fs::remove_dir_all(root.join("target")).unwrap();
+    std::fs::write(root.join("target"), "now a file\n").unwrap();
+    let seen = w.until_class(Changes::WORK_FILES, || {});
+    assert!(seen.contains(Changes::WORK_FILES), "{seen:?}");
+}

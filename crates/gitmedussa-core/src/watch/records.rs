@@ -81,14 +81,17 @@ pub(crate) fn walk(buf: &[u8], mut each: impl FnMut(u32, &[u8])) -> Result<(), M
 /// The classes one record changes. A git folder reported as modified only means that an entry
 /// inside it was added or removed (its last-write time moved), and that entry has a record of its
 /// own: it is dropped. Without this every lock file Git creates in the git dir would make a
-/// record naming the git dir itself, which is a rescan.
+/// record naming the git dir itself, which is a rescan. The same holds for an ignored folder:
+/// a build adding files to it would otherwise be heard through the folder's own record.
 pub(crate) fn record_changes(
     action: u32,
     path: &Path,
     classifier: &Classifier,
     ignored: &IgnoredDirs,
 ) -> Changes {
-    if action == ACTION_MODIFIED && classifier.is_git_folder(path) {
+    if action == ACTION_MODIFIED
+        && (classifier.is_git_folder(path) || classifier.is_ignored_dir(path, ignored))
+    {
         return Changes::NONE;
     }
     classifier.classify(path, ignored)
@@ -356,6 +359,27 @@ pub(crate) mod tests {
         .unwrap();
         let both = Changes::WORK_FILES | Changes::IGNORE_RULES;
         assert_eq!(seen, [both, both]);
+    }
+
+    /// Windows reports a folder as modified when an entry is added to or removed from it; for a
+    /// listed folder that entry is inside it and dropped. Added, removed and renamed are the
+    /// folder's own change and are heard.
+    #[test]
+    fn a_listed_folder_is_heard_except_when_only_its_entries_changed() {
+        let [normal, _] = classifiers();
+        let ignored = IgnoredDirs::new([PathBuf::from("target")]);
+        let at = |action, path: &str| record_changes(action, Path::new(path), &normal, &ignored);
+        assert_eq!(at(ACTION_MODIFIED, "/r/target"), Changes::NONE);
+        for action in [
+            ACTION_ADDED,
+            ACTION_REMOVED,
+            ACTION_RENAMED_OLD,
+            ACTION_RENAMED_NEW,
+        ] {
+            assert_eq!(at(action, "/r/target"), Changes::WORK_FILES, "{action}");
+            assert_eq!(at(action, "/r/target/x.o"), Changes::NONE, "{action}");
+        }
+        assert_eq!(at(ACTION_MODIFIED, "/r/src"), Changes::WORK_FILES);
     }
 
     #[test]
