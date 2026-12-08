@@ -54,7 +54,8 @@
 //!
 //! Renaming or moving a folder that holds a `.gitignore` is reported only as the folder's own
 //! change (measured on macOS: work files, no rules class), so the list can stay stale until one
-//! of the reads above.
+//! of the reads above. A listed folder that is itself deleted, renamed or replaced by a file is
+//! still heard, as a work-file change.
 //!
 //! Read the status first and the folders after it, so the view is not later. If the new list
 //! no longer holds a folder the old one held (a rule was removed), read the status once more:

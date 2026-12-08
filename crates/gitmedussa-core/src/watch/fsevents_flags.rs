@@ -49,8 +49,10 @@ pub(crate) const ITEM_IS_FILE: u32 = 0x0001_0000;
 /// - Events dropped by the user-space daemon or the kernel: a rescan, wherever they are (Apple:
 ///   the path of a dropped event says nothing about where the lost events were).
 /// - The watched folder itself changed (deleted, moved) or its volume went away: a rescan.
-/// - "Rescan below this folder" alone: dropped when nothing below it can matter (the object store,
-///   an ignored folder), a rescan otherwise.
+/// - "Rescan below this folder" alone: when nothing below it can matter (the object store, an
+///   ignored folder), the class of the folder's own path (nothing for the object store, the
+///   work files for a listed ignored folder, which may itself have been replaced); a rescan
+///   otherwise.
 /// - Event ids wrapping and the end of a history replay: nothing (no history is asked for).
 /// - Anything else: the class of its path.
 pub(crate) fn event_changes(
@@ -64,7 +66,7 @@ pub(crate) fn event_changes(
     }
     if flags & MUST_SCAN_SUB_DIRS != 0 {
         return if classifier.subtree_is_noise(path, ignored) {
-            Changes::NONE
+            classifier.classify(path, ignored)
         } else {
             Changes::RESCAN
         };

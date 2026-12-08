@@ -54,11 +54,14 @@ impl IgnoredDirs {
         self.dirs.contains(rel)
     }
 
-    /// True when `rel` is one of the folders or lies below one. Compares whole components.
+    /// True when `rel` lies strictly below one of the folders. Compares whole components. The
+    /// folder's own path is not covered: deleting it, or replacing it with a file of the same
+    /// name, changes the status.
     pub(crate) fn covers(&self, rel: &Path) -> bool {
         !self.dirs.is_empty()
             && rel
                 .ancestors()
+                .skip(1)
                 .take_while(|a| !a.as_os_str().is_empty())
                 .any(|a| self.dirs.contains(a))
     }
@@ -157,8 +160,8 @@ impl Classifier {
     }
 
     /// True when nothing below `path` can matter: the object store, a nested repository's object
-    /// store, or an ignored folder. Used when the operating system says "rescan below this
-    /// folder".
+    /// store, or an ignored folder (itself or a folder inside one). Used when the operating
+    /// system says "rescan below this folder"; the path itself still has its own class.
     pub(crate) fn subtree_is_noise(&self, path: &Path, ignored: &IgnoredDirs) -> bool {
         for dir in [&self.git, &self.common] {
             if let Ok(rel) = path.strip_prefix(dir) {
@@ -167,7 +170,7 @@ impl Classifier {
         }
         if let Some(work) = &self.work {
             if let Ok(rel) = path.strip_prefix(work) {
-                if ignored.covers(rel) {
+                if ignored.lists(rel) || ignored.covers(rel) {
                     return true;
                 }
                 let mut it = names(rel).skip_while(|n| *n != ".git");
