@@ -23,8 +23,8 @@
 //! - A repository that cannot be watched takes no catch-up on a window return when a refresh
 //!   ended less than [`UNWATCHED_CATCH_UP_QUIET`] ago. The refresh that was skipped is handed
 //!   back to the schedule unread; a manual refresh and a start with changes are never skipped.
-//! - An automatic refresh that Git's silence stopped is retried once, after [`STOPPED_RETRY_AFTER`],
-//!   as a rescan signal. A change on disk, a lost watch or a manual refresh in the meantime
+//! - An automatic refresh that Git's silence stopped is retried once, after
+//!   [`STOPPED_RETRY_AFTER`], as a rescan signal. A change on disk, a lost watch or a manual refresh in the meantime
 //!   replaces it. A retry that is stopped too is not followed by another. A retry that falls due
 //!   while the window does not allow a refresh is held by the schedule and runs once when it
 //!   does. The timer is a task of the scope: closing the repository or dropping the window ends
@@ -190,12 +190,14 @@ impl RefreshScope {
 
     /// True when `start` is only the window's catch-up of a repository that cannot be watched
     /// and a refresh ended less than [`UNWATCHED_CATCH_UP_QUIET`] before `now`: nothing is read.
-    /// A manual refresh, and a start that carries a change (a lost watch's rescan), never are.
+    /// A manual refresh, a start that carries a change (a lost watch's rescan) and a comparison
+    /// that is owed never are.
     fn catch_up_is_quiet(&self, start: &Start, now: Instant) -> bool {
         self.is_off()
             && start.catch_up
             && start.changes.is_empty()
             && !start.manual
+            && !self.history_owed
             && self.last_done.is_some_and(|ended| {
                 now.saturating_duration_since(ended) < UNWATCHED_CATCH_UP_QUIET
             })
