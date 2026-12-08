@@ -1538,7 +1538,7 @@ fn the_ahead_and_behind_counts_of_a_manual_refresh_are_the_users(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn a_later_change_that_is_not_a_refresh_goes_back_to_the_users(cx: &mut TestAppContext) {
+fn an_automatic_refresh_does_not_make_the_next_manual_one_automatic(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
     rig.tracked();
     rig.signal(Changes::REFS);

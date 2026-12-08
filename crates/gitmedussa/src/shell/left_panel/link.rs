@@ -33,13 +33,17 @@ pub(crate) fn connect_panel(
     // The refs: once the graph has rows and has been told its refs, the panel is told to read
     // them after the next frame. Nothing of the panel comes before the first rows.
     let target = panel.clone();
-    cx.subscribe(graph, move |_, graph, _: &GraphEvent, cx| {
+    cx.subscribe(graph, move |main, graph, _: &GraphEvent, cx| {
         let (rows, version) = {
             let graph = graph.read(cx);
             (graph.row_count(), graph.refs_version())
         };
         if rows > 0 && version > 0 {
-            target.update(cx, |panel, cx| panel.refs_available(&graph, version, cx));
+            // The refs of a refresh that is running are its own: the counts run as it does.
+            let origin = crate::graph::running_origin(main);
+            target.update(cx, |panel, cx| {
+                panel.refs_available(&graph, version, origin, cx)
+            });
         }
     })
     .detach();

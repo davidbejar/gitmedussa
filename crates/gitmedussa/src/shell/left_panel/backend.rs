@@ -86,7 +86,19 @@ impl PanelBackend for RealBackend {
         policy: TrackingPolicy,
         sink: TrackingSink,
     ) -> Option<Box<dyn Any>> {
+        self.start_tracking_as(folder, checked_out, policy, RunOrigin::User, sink)
+    }
+
+    fn start_tracking_as(
+        &self,
+        folder: &Path,
+        checked_out: Option<String>,
+        policy: TrackingPolicy,
+        origin: RunOrigin,
+        sink: TrackingSink,
+    ) -> Option<Box<dyn Any>> {
         let repository = self.repositories.lock().ok()?.get(folder)?.clone();
+        let repository = repository.with_origin(origin);
         let handle = start_tracking(repository, checked_out, policy, sink).ok()?;
         Some(Box::new(handle))
     }

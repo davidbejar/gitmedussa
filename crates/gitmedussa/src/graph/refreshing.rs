@@ -223,6 +223,14 @@ fn refresh_of(main: &mut MainView) -> Option<&mut RefreshScope> {
     main.scope_mut()?.refresh.as_mut()
 }
 
+/// Who started the refresh that runs now: the user for a manual one, the refresh itself for an
+/// automatic one. The user's when none runs (a first load, a load the user asked for).
+pub(crate) fn running_origin(main: &mut MainView) -> RunOrigin {
+    refresh_of(main)
+        .and_then(|refresh| refresh.run.as_ref())
+        .map_or(RunOrigin::User, |run| run.origin)
+}
+
 /// A watcher sent `signal`.
 fn on_signal(main: &mut MainView, (generation, signal): Tagged, cx: &mut Context<MainView>) {
     let Some(refresh) = refresh_of(main) else {

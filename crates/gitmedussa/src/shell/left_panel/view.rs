@@ -110,6 +110,9 @@ pub struct PanelView {
     /// The version of the graph's refs that was asked for last.
     refs_seen: u32,
     tracking_due: bool,
+    /// Who started the refresh that brought the refs the next ahead and behind step counts for:
+    /// the user (a first open, a manual refresh) or the automatic refresh. Taken by the step.
+    tracking_origin: RunOrigin,
     /// How many models were built since the program started (tests read it).
     model_builds: u32,
     tracking_log: Vec<(TrackingPolicy, bool)>,
@@ -164,6 +167,7 @@ impl PanelView {
             refs_from: None,
             refs_seen: 0,
             tracking_due: false,
+            tracking_origin: RunOrigin::User,
             model_builds: 0,
             tracking_log: Vec::new(),
             tracking_guard: None,
@@ -215,6 +219,7 @@ impl PanelView {
         self.checked_out = None;
         self.tracking = Tracking::empty();
         self.tracking_due = false;
+        self.tracking_origin = RunOrigin::User;
         self.tracking_guard = None;
         self.tracking_task = None;
         self.open_task = None;
@@ -262,19 +267,24 @@ impl PanelView {
     }
 
     /// Says that the graph has refs to show, as `version` of them (see
-    /// [`GraphView::refs_version`]); the same version twice is one request. They are read after
+    /// [`GraphView::refs_version`]); the same version twice is one request. `origin` is who
+    /// started the load or refresh that brought them: the ahead and behind step that follows
+    /// runs with it (an automatic refresh's counts stop by themselves when Git is silent). They
+    /// are read after
     /// the next frame has been drawn, so that the panel's work never comes between the graph's
     /// first rows and the screen.
     pub fn refs_available(
         &mut self,
         graph: &Entity<GraphView>,
         version: u32,
+        origin: RunOrigin,
         cx: &mut Context<Self>,
     ) {
         if version == self.refs_seen {
             return;
         }
         self.refs_seen = version;
+        self.tracking_origin = origin;
         self.refs_from = Some(graph.downgrade());
         self.refs_graph = Some(graph.downgrade());
         cx.notify();
@@ -484,11 +494,12 @@ impl PanelView {
             TrackingPolicy::DEFAULT
         };
         let (tx, rx) = futures::channel::oneshot::channel::<Result<Tracking>>();
+        let origin = std::mem::replace(&mut self.tracking_origin, RunOrigin::User);
         let guard = self.backend.start_tracking_as(
             &folder,
             self.checked_out.clone(),
             policy,
-            RunOrigin::User,
+            origin,
             Box::new(move |result| {
                 tx.send(result).ok();
             }),

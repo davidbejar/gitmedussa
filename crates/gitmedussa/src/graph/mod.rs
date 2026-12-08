@@ -20,8 +20,8 @@ mod view;
 pub(crate) mod wip_diff;
 mod wiring;
 
-pub(crate) use refreshing::refresh_now;
 pub use refreshing::UNWATCHED_CATCH_UP_QUIET;
+pub(crate) use refreshing::{refresh_now, running_origin};
 pub use session::{Checked, LoadStatus, OpenedHook, Session};
 pub use summary::{CommitSummary, ParentLink};
 #[allow(unused_imports)]
