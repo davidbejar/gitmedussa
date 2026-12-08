@@ -19,11 +19,16 @@
 //! The ids, the numbers (`stash@{n}`) and the messages come from the reflog file of `refs/stash`
 //! ([`reflog_entries`]): one line per entry, the second id the stash commit, the text after the
 //! tab its message, its position from the end its number. The date, the base and the helpers
-//! come from the log's own records. No `git` run is made for any of it, before the history or
-//! beside it. A file that is not a plain file in plain folders (a link, a pipe, a device, a
-//! folder, or one that is too large) and a repository with the newer ref storage have no
-//! stashes in the load. A line Git cannot read is skipped and not counted, as Git skips it, so
-//! the numbers are the ones `git stash list` shows.
+//! come from the log's own records. No `git` run is made for any of it in a repository of the
+//! files format, before the history or beside it. A file that is not a plain file in plain
+//! folders (a link, a pipe, a device, a folder, or one that is too large) has no stashes in the
+//! load, and is never handed to Git. A line Git cannot read is skipped and not counted, as Git
+//! skips it, so the numbers are the ones `git stash list` shows.
+//!
+//! A repository in the reftable format has no such file. Where the common dir holds an entry
+//! named `reftable` ([`may_be_reftable`]), Git says whether it is that format, and then lists
+//! the stashes itself ([`listing_entries`]), after the history run has started. Either way the
+//! list only names extra starts: it takes no part in deciding what is hidden.
 //!
 //! # Which entry is a stash
 //!

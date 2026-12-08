@@ -275,6 +275,26 @@ only `--branches --remotes --tags`, so such a base is not in the graph unless th
 added as extra starting points of the walk (the base ids, not `refs/stash`, which would also bring
 in the helper commits for the index and the untracked files).
 
+How the history load finds its stashes (decided 2026-12-09, see the decisions of that day):
+
+- **Files format.** No Git run, before the history or beside it. The ids, numbers and messages
+  come from the reflog file `logs/refs/stash`, read only as a plain file in plain folders (a link,
+  a pipe, a folder or a file over 16 MiB means no stashes, and none of them is handed to Git). A
+  line is read as Git's files backend reads it (`show_one_reflog_ent` in `refs/files-backend.c`,
+  the same in 2.31.0 and 2.56.1): a line Git cannot read is skipped and not counted, so the list
+  and the `stash@{n}` numbers are the ones `git stash list` shows.
+- **Reftable format.** It has no reflog file. When the common dir holds an entry named `reftable`,
+  the history run starts first with `--stdin` and waits; then one `rev-parse --show-ref-format`
+  run; only when Git answers `reftable`, one listing run (the typed run above), whose ids go to the
+  history's stdin. Any other answer, the option printed back by Git before 2.45 or a failure, means
+  the files format: the reflog file is read as above, so a planted `reftable` folder costs one run
+  and never makes Git read a pipe. The history waits for the list as long as it takes, past the
+  250 ms stash wait, so the stashes are right when first shown; the bound is the silence watchdog
+  of the load's origin and the stopping of the load. A list that fails or is stopped: the stdin is
+  closed and the load goes on with no stash rows.
+- In both, the list only names the extra starts of the walk: what is hidden is decided by the
+  log's own records and the refs, never by the list (see the invariant in `load/stashes.rs`).
+
 ## PROPOSAL, for the maintainer: threat model for reading a repository
 
 Proposed in iteration 3 (package 2). Not yet confirmed. The maintainer did not accept the residual
@@ -313,8 +333,10 @@ dir does.
 product makes: `--version`, the open (`rev-parse`), the history (`log`), the refs, `HEAD`, the
 remotes, three tracking listings (`for-each-ref`), the two object readers (`cat-file --batch`
 and `--batch-check`), `check-attr`, the conversion config read (`config`), the changed files
-(`diff-tree`, two runs), the stashes (`log -g`), `status`, the ignored folders for the file
-watcher (`status --ignored=matching`), the index sizes and the untracked folder (`ls-files`). It builds every command line from a fixed template; a caller passes typed
+(`diff-tree`, two runs), the stashes (`log -g`, which the history load runs in a reftable
+repository only), the ref format (`rev-parse --show-ref-format`), `status`, the ignored folders
+for the file watcher (`status --ignored=matching`), the index sizes and the untracked folder
+(`ls-files`). It builds every command line from a fixed template; a caller passes typed
 values only: object ids (hex by construction), a ref name checked like `git check-ref-format`
 and never starting with `-` (the one ref name on a command line starts with `refs/heads/` by
 construction), paths (after `--`, with `--literal-pathspecs`, or through stdin), numbers and
@@ -486,3 +508,23 @@ or approved.
 34. Left panel deviations from the mockup (uniform 28 px rows, chevrons, "gone" text, Escape in two
     steps). Accepted for now.
 35. One-column graph: the diff follows the selection; a renamed file is not followed. Accepted.
+
+## Decisions of 2026-12-09 (iteration 3, stash gaps)
+
+Answered by the maintainer on the design of the fixes package for items 11 and 13 above.
+
+1. Repositories in the reftable format: the history run starts first; one listing run (`git log
+   -g refs/stash`) starts right after it, only in reftable repositories; the ids go to the
+   history's stdin when the listing ends. The rule becomes "no Git run for stashes in a files
+   repository; one listing after the history starts in a reftable repository".
+2. Which repository is in the reftable format is Git's answer to a separate typed run, `rev-parse
+   --show-ref-format`, started only when an entry named `reftable` exists in the common dir. The
+   open run of ordinary repositories stays as it was. Any answer other than `reftable` (the option
+   printed back by a Git before 2.45, or a failure) means the files format, handled as before.
+3. In a reftable repository the history rows wait for the listing, also past the 250 ms stash
+   wait, so the stashes are right when first shown. The bound is the silence watchdog of the run's
+   origin and the stopping of the load. A listing that is stopped or fails: its stdin is closed,
+   and the load goes on with no stash rows.
+4. An unusual stash record line: Git's own line rule is followed exactly (`show_one_reflog_ent`):
+   what Git skips is skipped, the rest kept, so the list and the `stash@{n}` numbers match `git
+   stash list`.

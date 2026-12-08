@@ -10,15 +10,19 @@
 //! 1. `git --version` is checked and the repository is opened (one `git rev-parse`); then
 //!    `Opened` is sent. Nothing else runs on the folder before both have passed: an unchecked
 //!    `git` never runs there, and a folder Git refuses is never read.
-//! 2. The stashes are read from the reflog file of `refs/stash` (a few `stat`s and one read, no
-//!    `git` run, ever, for the stashes); they become more starts of the log (see "Stashes"
-//!    below). A file that cannot be read plainly (a link, a pipe, a folder, too large, a link
-//!    on the way, the newer ref storage) means no stashes in this load, and no run in its
-//!    place. A line Git cannot read is skipped as Git skips it.
+//! 2. The stashes become more starts of the log (see "Stashes" below). In a repository of the
+//!    files format they are read from the reflog file of `refs/stash` (a few `stat`s and one
+//!    read, no `git` run for the stashes, before the history or beside it). A file that cannot
+//!    be read plainly (a link, a pipe, a folder, too large, a link on the way) means no stashes
+//!    in this load, and no run in its place. A line Git cannot read is skipped as Git skips it.
 //! 3. `git log` is started as a typed run of the Git engine, so it reads the repository that
 //!    was opened and no other, whatever that repository's config says, and so it can never start
 //!    an external diff or textconv program (the history prints no patches, but its run starts
 //!    with `--no-ext-diff --no-textconv --submodule=short` like every patch-printing run).
+//!    When the common dir holds an entry named `reftable`, it starts with `--stdin` and waits:
+//!    the loader thread then runs `git rev-parse --show-ref-format`, and only on the answer
+//!    `reftable` (which has no reflog file) Git's own stash list, `git log -g refs/stash`, and
+//!    writes the ids to the log's stdin. Any other answer reads the reflog file as in 2.
 //! 4. On a second thread, in parallel with the log, `git for-each-ref` lists the refs (and, only
 //!    when HEAD is on no branch, `git rev-parse --verify --quiet HEAD` finds the detached head),
 //!    also typed runs. The result is sent as `RefsKnown` when it is ready.
@@ -49,6 +53,12 @@
 //! object fails the load with or without stashes, as it did before; an unborn `HEAD` is skipped
 //! by it instead of refused. A stash made on a commit no branch reaches still has its row and
 //! its base.
+//!
+//! In a reftable repository the log waits for its starts as long as Git's list takes, past
+//! `stash_wait`, so that the stashes are right when first shown: the bound is the silence
+//! watchdog of the load's origin and the stopping of the load. A list that fails or is stopped
+//! closes the stdin, and the load goes on with no stash rows; it is not unresolved, since it
+//! would only fail again.
 //!
 //! `Finished::stashes_unresolved` is true when a stash had the shape and the refs that would say
 //! whether it is one were late, failed (as an unresolvable entry) or the log had to be run again
@@ -88,10 +98,10 @@
 //!
 //! `StashesKnown` is sent after the batch that holds the rows of the stashes it lists, and sent
 //! again, longer, after a later batch if more stashes proved to be stashes. It lists only the
-//! stashes that have a row; their numbers and messages are the reflog's, their dates and
-//! commits the log's own. If the log cannot be run with the stash commits (a stash whose base
-//! is gone), or fails before any row was read, it is run again without them: the load still ends,
-//! and no stash is announced.
+//! stashes that have a row; their numbers and messages are the reflog's (Git's list in a
+//! reftable repository), their dates and commits the log's own. If the log cannot be run with
+//! the stash commits (a stash whose base is gone), or fails before any row was read, it is run
+//! again without them: the load still ends, and no stash is announced.
 //!
 //! # Stopping
 //!
