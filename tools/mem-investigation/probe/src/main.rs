@@ -228,8 +228,11 @@ fn load(repo: &Path, refreshes: u32) {
         let base = alloc::LIVE.load(Relaxed);
         eprintln!("PHASE refresh {r}");
         if std::env::var_os("REBUILD").is_some() {
-            // `REBUILD=1`: every refresh is a rebuild: the same kind of load fills a new store and
-            // layout, then the old ones are dropped (what the window does when the rows differ).
+            // `REBUILD=1`: every refresh is a rebuild: the old store and layout are dropped and the
+            // same kind of load fills new ones (what the window does when the rows differ).
+            // The window drops the graph shown when the first batch differs, then fills a new one.
+            drop(std::mem::replace(&mut table, CommitTable::new()));
+            drop(std::mem::replace(&mut layout, LaneLayout::new()));
             let (t, l) = full_load(repo, RunOrigin::Refresh, &format!("refresh {r} (rebuild)"));
             table = t;
             layout = l;
