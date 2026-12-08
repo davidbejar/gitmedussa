@@ -334,20 +334,20 @@ fn a_repository_deleted_while_open_keeps_the_last_view_and_says_so(cx: &mut Test
 
 /// A repository folder renamed while open (decision item 18): the watch is no longer valid and
 /// the path leads nowhere, so the note shows and nothing is read for it. On Windows the watch
-/// follows the folder to its new name and says nothing; only the check on the return finds out.
-/// A rename may be refused there while the program holds the folder open: the test then says so
-/// and ends (the answer is in the CI log).
+/// would follow the folder to its new name and say nothing, but the system refuses the rename
+/// while the program holds the folder open (measured in CI on x64: "being used by another
+/// process"), so the case cannot be made there; the fake port's tests cover the logic on every
+/// platform.
 #[gpui::test]
+#[cfg_attr(
+    windows,
+    ignore = "Windows refuses to rename a folder the program holds open"
+)]
 fn a_repository_renamed_while_open_keeps_the_last_view_and_says_so(cx: &mut TestAppContext) {
     let (base, repo) = repository("renamed");
     let mut rig = open(cx, base.clone(), &repo);
     assert_eq!(rig.row_count(), 3);
-    if let Err(error) = std::fs::rename(&repo, base.join("moved")) {
-        if !cfg!(windows) {
-            panic!("the rename failed: {error}");
-        }
-        panic!("FACT rename: refused while the repository is open: {error}");
-    }
+    std::fs::rename(&repo, base.join("moved")).unwrap();
     rig.cx.deactivate_window();
     rig.cx.run_until_parked();
     rig.cx.update(|window, _| window.activate_window());
