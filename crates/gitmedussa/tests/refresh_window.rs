@@ -151,6 +151,8 @@ impl WorkTreePort for Status {
 #[derive(Default)]
 struct Remotes {
     reread: Mutex<Vec<RunOrigin>>,
+    /// The origin of each ahead and behind step the panel started.
+    tracked: Mutex<Vec<RunOrigin>>,
 }
 
 impl gitmedussa::PanelBackend for Remotes {
@@ -170,6 +172,18 @@ impl gitmedussa::PanelBackend for Remotes {
         _: gitmedussa_core::panel::TrackingPolicy,
         _: gitmedussa::TrackingSink,
     ) -> Option<Box<dyn std::any::Any>> {
+        None
+    }
+
+    fn start_tracking_as(
+        &self,
+        _: &Path,
+        _: Option<String>,
+        _: gitmedussa_core::panel::TrackingPolicy,
+        origin: RunOrigin,
+        _: gitmedussa::TrackingSink,
+    ) -> Option<Box<dyn std::any::Any>> {
+        self.tracked.lock().unwrap().push(origin);
         None
     }
 }
@@ -1466,4 +1480,76 @@ fn a_watch_that_is_no_longer_valid_is_read_again_even_just_after_a_refresh(
         1,
         "the quiet period is for repositories never watched"
     );
+}
+
+// The origin of the ahead and behind step (decision item 8).
+
+impl Rig<'_> {
+    /// The origins of the ahead and behind steps the panel started since the last call.
+    fn tracked(&mut self) -> Vec<RunOrigin> {
+        // The panel starts the step after a frame has been drawn.
+        self.cx.run_until_parked();
+        self.cx.update(|window, _| window.refresh());
+        self.cx.run_until_parked();
+        std::mem::take(&mut *self.remotes.tracked.lock().unwrap())
+    }
+}
+
+#[gpui::test]
+fn the_ahead_and_behind_counts_of_the_first_open_are_the_users(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    assert_eq!(rig.tracked(), vec![User]);
+}
+
+#[gpui::test]
+fn the_ahead_and_behind_counts_of_a_signalled_refresh_are_the_refreshs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tracked();
+    rig.signal(Changes::REFS);
+    rig.feed(chain(
+        0,
+        100,
+        vec![branch("main", 0, true), branch("new", 7, false)],
+    ));
+    assert_eq!(rig.tracked(), vec![Auto]);
+}
+
+#[gpui::test]
+fn the_ahead_and_behind_counts_of_a_window_return_are_the_refreshs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tracked();
+    *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    rig.reactivate();
+    rig.feed(chain(0, 100, main_at(1)));
+    assert_eq!(rig.tracked(), vec![Auto]);
+}
+
+#[gpui::test]
+fn the_ahead_and_behind_counts_of_a_manual_refresh_are_the_users(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tracked();
+    rig.refresh_now();
+    rig.feed(chain(
+        0,
+        100,
+        vec![branch("main", 0, true), branch("new", 7, false)],
+    ));
+    assert_eq!(rig.tracked(), vec![User]);
+}
+
+#[gpui::test]
+fn a_later_change_that_is_not_a_refresh_goes_back_to_the_users(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tracked();
+    rig.signal(Changes::REFS);
+    rig.feed(chain(
+        0,
+        100,
+        vec![branch("main", 0, true), branch("new", 7, false)],
+    ));
+    assert_eq!(rig.tracked(), vec![Auto]);
+    // A manual refresh after an automatic one: the origin does not stay.
+    rig.refresh_now();
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(rig.tracked(), vec![User]);
 }

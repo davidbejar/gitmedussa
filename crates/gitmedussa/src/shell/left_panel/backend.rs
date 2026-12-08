@@ -30,6 +30,20 @@ pub trait PanelBackend: Send + Sync {
         sink: TrackingSink,
     ) -> Option<Box<dyn Any>>;
 
+    /// [`PanelBackend::start_tracking`] with Git's runs started by `origin`: an automatic
+    /// refresh's counts stop by themselves after the refresh's period of silence, the user's
+    /// ask the user. A backend that does not tell the origins apart need not implement it.
+    fn start_tracking_as(
+        &self,
+        folder: &Path,
+        checked_out: Option<String>,
+        policy: TrackingPolicy,
+        _origin: RunOrigin,
+        sink: TrackingSink,
+    ) -> Option<Box<dyn Any>> {
+        self.start_tracking(folder, checked_out, policy, sink)
+    }
+
     /// Lists the remotes of the repository that [`PanelBackend::open`] opened again, with Git's
     /// runs started by `origin` (a refresh's). Blocking. `None` when it was not opened or the
     /// list cannot be read.

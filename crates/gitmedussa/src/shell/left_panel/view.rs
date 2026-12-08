@@ -484,10 +484,11 @@ impl PanelView {
             TrackingPolicy::DEFAULT
         };
         let (tx, rx) = futures::channel::oneshot::channel::<Result<Tracking>>();
-        let guard = self.backend.start_tracking(
+        let guard = self.backend.start_tracking_as(
             &folder,
             self.checked_out.clone(),
             policy,
+            RunOrigin::User,
             Box::new(move |result| {
                 tx.send(result).ok();
             }),
