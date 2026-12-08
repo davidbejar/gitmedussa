@@ -270,8 +270,9 @@ fn git_path(rel: &Path, scope: Scope) -> Changes {
 fn info_path<'a>(mut rest: impl Iterator<Item = &'a OsStr>, ours: bool) -> Changes {
     match rest.next().and_then(OsStr::to_str) {
         None => Changes::NONE,
-        Some("exclude" | "attributes") => Changes::WORK_FILES,
-        Some("sparse-checkout") if ours => Changes::WORK_FILES,
+        Some("exclude") => Changes::WORK_FILES | Changes::IGNORE_RULES,
+        Some("attributes") => Changes::WORK_FILES,
+        Some("sparse-checkout") if ours => Changes::WORK_FILES | Changes::IGNORE_RULES,
         Some("sparse-checkout") => Changes::NONE,
         // Written by `update-server-info` from the refs, through a temporary `refs_*` file.
         Some("refs") => Changes::NONE,
@@ -289,6 +290,12 @@ fn other_worktree<'a>(rest: impl Iterator<Item = &'a OsStr> + Clone) -> Changes 
         Some("refs" | "reftable") => Changes::REFS,
         Some(_) => Changes::NONE,
     }
+}
+
+/// A `.gitignore`, in any case: on a case-insensitive volume Git's open of `.gitignore` finds it
+/// whatever its case, and on another volume the extra signal costs one read.
+fn is_ignore_file(name: &OsStr) -> bool {
+    name.as_encoded_bytes().eq_ignore_ascii_case(b".gitignore")
 }
 
 /// True when `rel` is exactly the given components.
@@ -313,7 +320,11 @@ fn work_path(rel: &Path, ignored: &IgnoredDirs) -> Changes {
         }
     }
     let Some(i) = position else {
-        return Changes::WORK_FILES;
+        return if names(rel).last().is_some_and(is_ignore_file) {
+            Changes::WORK_FILES | Changes::IGNORE_RULES
+        } else {
+            Changes::WORK_FILES
+        };
     };
     let mut after = names(rel).skip(i + 1);
     match after.next() {

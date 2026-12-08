@@ -37,18 +37,24 @@
 //!
 //! # When to read again
 //!
-//! The watcher reports classes of change, not paths, so it cannot say that an ignore rule
-//! changed: an edit of a `.gitignore` or of `info/exclude` arrives as plain
+//! An edit, creation, deletion or rename of a `.gitignore` in the work tree, of `info/exclude`
+//! or of `info/sparse-checkout` arrives as
+//! [`Changes::IGNORE_RULES`](crate::Changes::IGNORE_RULES), with
 //! [`Changes::WORK_FILES`](crate::Changes::WORK_FILES). Read the folders, and pass them to
 //! `set_ignored_dirs`:
 //!
 //! 1. once after the repository is opened, before or right after the first status read;
-//! 2. again on every signal that holds [`Changes::WORK_FILES`](crate::Changes::WORK_FILES),
+//! 2. again on every signal that holds
+//!    [`Changes::IGNORE_RULES`](crate::Changes::IGNORE_RULES),
 //!    [`Changes::INDEX`](crate::Changes::INDEX) (a `git add --force` inside a listed folder)
 //!    or [`Changes::RESCAN`](crate::Changes::RESCAN) (the config, and so `core.excludesFile`,
-//!    may have changed). Signals of refs or the stash alone do not need it;
+//!    may have changed). Work files, refs or the stash alone do not need it;
 //! 3. again on the catch-up refresh when the window becomes active, and on a manual refresh:
 //!    a global excludes file outside the repository is never watched.
+//!
+//! Renaming or moving a folder that holds a `.gitignore` is reported only as the folder's own
+//! change (measured on macOS: work files, no rules class), so the list can stay stale until one
+//! of the reads above.
 //!
 //! Read the status first and the folders after it, so the view is not later. If the new list
 //! no longer holds a folder the old one held (a rule was removed), read the status once more:

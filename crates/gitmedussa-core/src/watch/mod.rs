@@ -32,6 +32,9 @@
 //!   a rescan. On an idle repository nothing arrives (measured: 0 signals in 25 starts on the
 //!   100,000-commit benchmark repository).
 //! - Treat [`Changes::RESCAN`] as "anything may have changed".
+//! - [`Changes::IGNORE_RULES`] comes with [`Changes::WORK_FILES`]: read the status as for any
+//!   work-file change, and read the ignored folders again for [`Watcher::set_ignored_dirs`]. A
+//!   rescan stands for it too.
 //! - After the repository folder is renamed or a folder above it moves, the watch is not
 //!   reliable: on macOS it hears nothing more (no WatchRoot flag, see `budget.rs`). Moving or
 //!   deleting a watched folder itself is reported as a rescan, but nothing after it. The catch-up
@@ -110,7 +113,8 @@ impl Changes {
     /// The stash: `refs/stash` or its reflog `logs/refs/stash` (dropping an older stash changes
     /// only the reflog).
     pub const STASH: Changes = Changes(1 << 3);
-    /// The working files, and what decides which of them are untracked (`info/exclude`).
+    /// The working files, and what decides which of them are untracked (`.gitignore` files,
+    /// `info/exclude`, `info/sparse-checkout`, `info/attributes`).
     pub const WORK_FILES: Changes = Changes(1 << 4);
     /// Read everything again: events were dropped or overflowed, the watched folder itself
     /// changed (deleted, moved, unmounted), the configuration changed, or a path in the git dir
