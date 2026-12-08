@@ -25,7 +25,7 @@ mod scratch_mmap {
             off: i64,
         ) -> *mut c_void;
         fn munmap(a: *mut c_void, len: usize) -> i32;
-        fn getenv(name: *const u8) -> *const u8;
+        fn getenv(name: *const std::ffi::c_char) -> *const u8;
     }
 
     /// 0: not read yet; usize::MAX: off.
@@ -38,7 +38,7 @@ mod scratch_mmap {
             return m;
         }
         // SAFETY: a NUL-terminated name; the value, if any, is a NUL-terminated C string.
-        let v = unsafe { getenv(b"MEMPROBE_MMAP_MIN\0".as_ptr()) };
+        let v = unsafe { getenv(c"MEMPROBE_MMAP_MIN".as_ptr()) };
         let mut n = usize::MAX;
         if !v.is_null() {
             let mut x = 0usize;
