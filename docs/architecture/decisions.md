@@ -66,12 +66,14 @@ Waiting for the maintainer's confirmation:
   maintainer's confirmation.
 - `panic = "abort"` in the release profile: in use, and a panic in our own background code ends
   the app.
-- The minimum Git version: Git 2.31.0, proposed by iteration 1's package 4 (Git engine) and in
-  use (`MINIMUM_GIT_VERSION`), awaiting the maintainer's confirmation. Evidence below.
+- The minimum Git version: Git 2.31.0, proposed by iteration 1's package 4 (Git engine), in use
+  (`MINIMUM_GIT_VERSION`) and kept by the maintainer on 2026-12-08. Evidence below.
 
-## PROPOSAL, in use: minimum Git version 2.31.0
+## Decided: minimum Git version 2.31.0
 
-Proposed 2026-12-04 by the Git engine package of iteration 1. gitMedussa refuses an older Git at
+Proposed 2026-12-04 by the Git engine package of iteration 1. Kept by the maintainer on
+2026-12-08: no change was proposed, and the engine's use of `GIT_CONFIG_COUNT` means it cannot go
+lower. gitMedussa refuses an older Git at
 start-up with "Git X is installed, but gitMedussa needs Git 2.31.0 or newer".
 
 **What the engine and the loader use, and since when.** Hard requirements fail on an older Git;
@@ -273,9 +275,9 @@ only `--branches --remotes --tags`, so such a base is not in the graph unless th
 added as extra starting points of the walk (the base ids, not `refs/stash`, which would also bring
 in the helper commits for the index and the untracked files).
 
-## PROPOSAL, for the maintainer: threat model for reading a repository
+## Decided: threat model for reading a repository
 
-Proposed in iteration 3 (package 2). Not yet confirmed.
+Proposed in iteration 3 (package 2). Accepted by the maintainer on 2026-12-08.
 
 **Defended.** Opening and refreshing a repository someone else made (cloned, downloaded,
 unpacked) must not:
@@ -335,9 +337,9 @@ and no feature flag. The engine guarantees, for every run:
   `APPDATA`), `PATH`, the temporary folder, the loader variables (`DYLD_*`, `LD_PRELOAD`) and the
   proxy variables. Because every `GIT_*` variable goes, a user's `GIT_CONFIG_GLOBAL`,
   `GIT_CONFIG_SYSTEM` or `GIT_CONFIG_NOSYSTEM` goes too: Git then reads the default user and system
-  config even if the user redirected them. PROPOSAL, for the maintainer: inherit and remove, as
-  above. The open alternative is an allow-list of inherited variables, closer to "a fixed list" but
-  at risk of breaking Git for Windows, which CI covers and this Mac cannot.
+  config even if the user redirected them. Decided 2026-12-08: inherit and remove, as above. The
+  alternative that was not chosen is an allow-list of inherited variables, closer to "a fixed list"
+  but at risk of breaking Git for Windows, which CI covers and this Mac cannot.
 
 A table test pins the exact command line, environment, starting folder and stdin of every run. A
 new run does not compile until the test's chain of samples and its list of kinds have an arm for
@@ -366,3 +368,107 @@ repository's.
 **Known gap.** In a reftable repository (Git 2.45 and newer), `CHERRY_PICK_HEAD` and
 `REVERT_HEAD` are not files. A single-commit cherry-pick or revert that stops then shows no notice;
 one of several commits is still found through `sequencer/todo`.
+
+## Decisions of 2026-12-08 (iteration 3)
+
+Answered by the maintainer in an interview after packages 8, 10b, 10c and 15. These are decisions,
+not proposals. Items marked "fixes package" are new packages inside iteration 3, before its
+close-out. They are listed as pending in the [roadmap](../roadmap.md): they are not yet explained
+or approved.
+
+**Memory**
+
+1. The one-time memory step after the first refresh that reads history (about 2 to 4.5 MB, kept by
+   the allocator): look for the cause in the loader and reduce it if possible; in any case give the
+   loader its own memory zone.
+2. Memory kept after closing a large diff (about 40 MB, partly returned after 20 s): one
+   investigation covers the loader and the diff path together. Find where the pages are kept,
+   measure what a separate zone for each returns to the system, and build it where it measurably
+   works. If a zone cannot capture a dependency's allocations, the measured options go back to the
+   maintainer.
+
+**Refresh behaviour**
+
+3. A minimised window never refreshes; a manual Refresh runs even when the window is hidden.
+   Accepted.
+4. Visible rows freeze during a rebuild until the anchor row arrives again. Accepted.
+5. A rebuild that fails part way keeps the partial rows and shows "Refresh failed. What is shown
+   may be out of date."; it cannot keep the old view. Kept as it is.
+6. A repository that cannot be watched: no catch-up refresh on window return when a refresh ran in
+   the last 1.5 minutes. The period is a parameter in code (90 s for now). It applies only to
+   unwatched repositories; a watched repository keeps its cheap catch-up on every return. (Fixes
+   package.)
+7. A labels-only change waits for the full comparison (about 0.6 s on 100,000 commits). The faster
+   path (labels at once, verify afterwards) goes to a later optimisation round.
+8. Ahead/behind counts started by an automatic refresh run with the Refresh origin (they stop by
+   themselves after 45 s with a note); at first open and on a manual Refresh they stay the user's.
+   (Fixes package.)
+9. Signal-to-view times (edit about 350 ms, new branch about 960 ms, commit about 935 ms, manual
+   refresh about 605 ms): left as they are. An optimisation round is to be considered in the
+   roadmap for milestone 2 or 3.
+
+**Stashes**
+
+10. The 250 ms stash wait and its behaviour when exceeded (stashes drawn as ordinary commits for
+    that load, history compared again until resolved). Accepted.
+11. Repositories in the reftable format show no stashes: accepted for now; fixes package.
+12. A branch or tag pointing at a stash's own commit draws that stash as an ordinary commit with
+    its helper commits visible. Known issue. (Research found no source for how GitKraken or other
+    clients draw this case.)
+13. An unusual stash record (a link, a FIFO, oversize, malformed) shows no stash rows. Known
+    issue; to consider in a fixes package.
+14. A hand-edited or crafted stash record line can show a commit no branch reaches. It shows more,
+    never hides, and Git's own stash list would list it. Accepted and documented (threat model
+    residual).
+15. Stash details are capped at 1,000 files. Accepted.
+
+**Watcher**
+
+16. Ignored folders: the list is connected through a small watcher change: a separate class for
+    changes to ignore-rule files (`.gitignore` anywhere, `info/exclude`, `info/sparse-checkout`).
+    The folder read runs after open, on INDEX, on that class, on RESCAN, on the window-return
+    catch-up and on a manual refresh; an ordinary file edit costs one status read. (Fixes
+    package.)
+17. A deleted ignored folder replaced by a file of the same name is missed until the next change
+    (`IgnoredDirs::covers` matches the folder's own path). Known issue; fixed in the same watcher
+    change as item 16.
+18. Windows: a renamed or moved repository folder is detected by checking `still_valid()` on window
+    return and on each refresh, then showing "This repository is no longer there."; the
+    documentation is corrected. (Fixes package.)
+19. Windows 8.3 short names of `.git` are misclassified as working files. Known limitation; nothing
+    built.
+20. A repository with `core.ignoreCase=false` on a case-insensitive volume: guard (report no
+    ignored folders). (Fixes package.)
+21. Network volumes are refused by the watcher. Accepted; goes into the documentation of
+    limitations.
+22. A change to `config` causes a full rescan. Accepted.
+23. A needless rescan when the repository was written about 100 ms before opening. Documented as a
+    known behaviour; nothing built.
+24. On Windows a repository folder cannot be deleted while gitMedussa has it open. Accepted.
+
+**Git time-out**
+
+25. Texts accepted as written: "Git is not answering. Keep waiting or stop?" with "Keep waiting"
+    and "Stop"; "Git did not answer. Refresh stopped."; "Git did not answer, so the changed files
+    were not read. Select the commit again to try once more."; "Git did not answer, so these
+    changes may be out of date. They show as they were."
+26. A stopped history load keeps the rows already loaded visible and keeps the error page. (Fixes
+    package; how both are shown together is to be designed and explained before it is built.)
+27. A Git process that cannot be killed is given up after 30 s and stays a zombie until exit on
+    macOS. Accepted; documented.
+28. Only a real Windows machine can show that Stop kills the real `git.exe`. Accepted.
+
+**Earlier packages**
+
+29. Ahead/behind default is Auto: count for all branches; past 500 ms, show counts only for the
+    checked-out branch for the rest of the session.
+30. Filtered (Git LFS) files: a same-size change cannot be judged; it is counted and the count is
+    shown. Accepted.
+31. The Git engine's environment rule and the threat-model section: accepted, no longer proposals
+    (see "Decided: threat model for reading a repository").
+32. Minimum Git stays 2.31.0 (no change was proposed; the engine's use of `GIT_CONFIG_COUNT` means
+    it cannot go lower).
+33. Uncommitted row: its own free column, a solid ring, the four "not available" texts. Accepted.
+34. Left panel deviations from the mockup (uniform 28 px rows, chevrons, "gone" text, Escape in two
+    steps). Accepted for now.
+35. One-column graph: the diff follows the selection; a renamed file is not followed. Accepted.
