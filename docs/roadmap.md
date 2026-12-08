@@ -1053,11 +1053,16 @@ Settled before iteration 1 (the interview of 2026-12-04):
 | Exceptions to test-first | Code that GPUI's test platform cannot observe, listed in each end-of-iteration report | [CLAUDE.md](../CLAUDE.md) |
 | Commit order, avatars, how a repository is opened, what the iteration 1 window draws | See the design decisions | [design decisions](design/decisions.md) |
 
+Settled in the interview of 2026-12-08:
+
+| Point | Settled as | Where |
+|---|---|---|
+| Minimum Git version | Stays 2.31.0 (the engine's use of `GIT_CONFIG_COUNT` means it cannot go lower) | [architecture decisions](architecture/decisions.md) |
+
 Still open, for the maintainer:
 
 | Point | Where it gets settled |
 |---|---|
-| PROPOSAL, in use: minimum Git version 2.31.0 (see the [architecture decisions](architecture/decisions.md)) | The maintainer confirms |
 | Syntax colouring in diffs: which later milestone, and whether it fits the memory budget | After milestone 1 |
 | PROPOSAL, in use: crate layout (`gitmedussa-core`, `gitmedussa`) | The maintainer confirms |
 | PROPOSAL, in use: macOS bundle identifier `io.github.davidbejar.gitmedussa` (minimum macOS is decided: 27.0, 2026-12-05) | The maintainer confirms |
