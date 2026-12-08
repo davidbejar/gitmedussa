@@ -30,6 +30,7 @@ use gitmedussa_core::refresh::{same_refs, same_stashes};
 use gitmedussa_core::{Changes, Error, GitRef, ObjectId, RefKind, Result, RunOrigin, WatchSignal};
 use gpui::{Context, Entity, Task, Window};
 use std::path::Path;
+use std::time::Duration;
 
 /// PROPOSAL: the note when the selected commit is not in the refreshed graph.
 pub(crate) const COMMIT_GONE_NOTE: &str = "This commit no longer exists.";
@@ -37,6 +38,12 @@ pub(crate) const COMMIT_GONE_NOTE: &str = "This commit no longer exists.";
 pub(crate) const REFRESH_FAILED_NOTE: &str = "Refresh failed. What is shown may be out of date.";
 /// PROPOSAL: the note when the repository's folder is gone; the last view stays.
 pub(crate) const REPOSITORY_GONE_NOTE: &str = "This repository is no longer there.";
+
+/// A repository that cannot be watched takes no catch-up refresh on a window return when a
+/// refresh ended less than this long ago (decision item 6). A parameter in code, 90 seconds for
+/// now. A watched repository keeps its cheap catch-up on every return, and a manual Refresh is
+/// never skipped.
+pub const UNWATCHED_CATCH_UP_QUIET: Duration = Duration::from_secs(90);
 
 /// The automatic refresh of one repository. Held by its scope; dropping it drops the watcher.
 pub(crate) struct RefreshScope {

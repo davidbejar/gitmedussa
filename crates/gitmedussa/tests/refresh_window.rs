@@ -11,7 +11,7 @@ use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
     open_main_window_with_refresh, DetailsPort, GraphView, MainView, RefreshReason, Selection,
     Session, StartState, StartWatch, StartWorkTree, StartWorker, WatchPort, WatchSink,
-    WorkTreePort,
+    WorkTreePort, UNWATCHED_CATCH_UP_QUIET,
 };
 use gitmedussa_core::{
     CannotWatch, Changes, CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent,
@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 type Tx = UnboundedSender<LoadEvent<CommitBatch>>;
 
@@ -254,6 +255,11 @@ fn silent_details() -> StartWorker {
 /// A window on a repository whose first load is the chain `0..100`, given all at once unless
 /// `held` (then only `Opened` is sent).
 fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
+    open_with(cx, held, std::env::temp_dir(), false)
+}
+
+/// [`open`] on `folder`; the watcher refuses to start from the first load on when `refuse`.
+fn open_with(cx: &mut TestAppContext, held: bool, folder: PathBuf, refuse: bool) -> Rig<'_> {
     cx.update(gitmedussa::bind_graph_keys);
     let (tx, session) = Session::injected();
     let mut events = chain(0, 100, main_at(0));
@@ -267,6 +273,7 @@ fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
     let origins = Rc::clone(&load_origins);
     let watches = Arc::new(Watches {
         valid: AtomicBool::new(true),
+        refuse: AtomicBool::new(refuse),
         ..Watches::default()
     });
     let w = Arc::clone(&watches);
@@ -282,8 +289,8 @@ fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
     let start_work_tree: StartWorkTree = Rc::new(move |_| s.clone() as Arc<dyn WorkTreePort>);
     let window = cx.update(|cx| {
         open_main_window_with_refresh(
-            // A folder that exists: a failed refresh then says so, not that it is gone.
-            StartState::Repository(std::env::temp_dir()),
+            // By default a folder that exists: a failed refresh then says so, not that it is gone.
+            StartState::Repository(folder),
             Some(session),
             Rc::new(move |_: &Path, origin| {
                 let (tx, session) = Session::injected();
@@ -394,6 +401,12 @@ impl Rig<'_> {
     fn refresh_now(&mut self) {
         self.main
             .update(self.cx, |m, cx| m.refresh_now(RefreshReason::Manual, cx));
+        self.cx.run_until_parked();
+    }
+
+    /// Moves the test clock on and lets what falls due run.
+    fn advance(&mut self, by: Duration) {
+        self.cx.executor().advance_clock(by);
         self.cx.run_until_parked();
     }
 
@@ -1328,4 +1341,111 @@ fn closing_the_repository_drops_its_watcher(cx: &mut TestAppContext) {
     rig.main.update(rig.cx, |m, cx| m.close_repository(cx));
     rig.cx.run_until_parked();
     assert_eq!(rig.watches.dropped.load(Ordering::SeqCst), 1);
+}
+
+// The quiet period of a repository that cannot be watched (decision item 6).
+
+/// The unwatched window, its refresh ended just now (the lost watch's refresh).
+fn unwatched(cx: &mut TestAppContext) -> Rig<'_> {
+    let mut rig = open_refused(cx);
+    assert!(rig.off());
+    rig
+}
+
+#[gpui::test]
+fn an_unwatched_return_within_the_quiet_period_refreshes_nothing(cx: &mut TestAppContext) {
+    let mut rig = unwatched(cx);
+    let (loads, reads) = (rig.history_loads(), rig.reads());
+    rig.advance(UNWATCHED_CATCH_UP_QUIET - Duration::from_millis(1));
+    rig.reactivate();
+    assert_eq!((rig.history_loads(), rig.reads()), (loads, reads));
+    rig.visibility(WindowVisibility::Hidden);
+    rig.visibility(WindowVisibility::Visible);
+    assert_eq!((rig.history_loads(), rig.reads()), (loads, reads));
+}
+
+#[gpui::test]
+fn an_unwatched_return_after_the_quiet_period_catches_up(cx: &mut TestAppContext) {
+    let mut rig = unwatched(cx);
+    let loads = rig.history_loads();
+    rig.advance(UNWATCHED_CATCH_UP_QUIET);
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        loads + 1,
+        "every return compares everything"
+    );
+}
+
+#[gpui::test]
+fn the_quiet_period_counts_from_the_end_of_the_last_refresh_not_from_the_return(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = unwatched(cx);
+    let loads = rig.history_loads();
+    rig.advance(UNWATCHED_CATCH_UP_QUIET / 2);
+    rig.reactivate();
+    rig.advance(UNWATCHED_CATCH_UP_QUIET / 2);
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        loads + 1,
+        "a skipped return starts no new period"
+    );
+}
+
+#[gpui::test]
+fn a_manual_refresh_is_never_skipped_and_the_refreshes_go_on_after_a_skip(cx: &mut TestAppContext) {
+    let mut rig = unwatched(cx);
+    let loads = rig.history_loads();
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), loads, "the return was skipped");
+    rig.refresh_now();
+    assert_eq!(
+        rig.history_loads(),
+        loads + 1,
+        "the user's refresh runs at once"
+    );
+    rig.feed(chain(0, 100, main_at(0)));
+    // The skip left the schedule free: a refresh after it starts, and so does another return
+    // once the period is over.
+    rig.advance(UNWATCHED_CATCH_UP_QUIET);
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), loads + 2);
+}
+
+#[gpui::test]
+fn a_refresh_that_failed_does_not_start_the_quiet_period(cx: &mut TestAppContext) {
+    let mut rig = unwatched(cx);
+    rig.advance(UNWATCHED_CATCH_UP_QUIET);
+    rig.refresh_now();
+    rig.feed(vec![LoadEvent::Failed(Error::GitIo {
+        command: "git log".into(),
+        detail: "gone".into(),
+    })]);
+    let loads = rig.history_loads();
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        loads + 1,
+        "what is shown may be out of date"
+    );
+}
+
+#[gpui::test]
+fn the_first_load_does_not_start_the_quiet_period(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, false, std::env::temp_dir(), true);
+    assert!(rig.off());
+    assert_eq!(rig.history_loads(), 0);
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), 1, "the first return catches up");
+}
+
+#[gpui::test]
+fn a_watched_return_catches_up_every_time_whatever_the_period(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.reactivate();
+    rig.reactivate();
+    rig.reactivate();
+    assert_eq!(rig.refs_reads(), 3, "the cheap catch-up on every return");
 }
