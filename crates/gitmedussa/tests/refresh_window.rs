@@ -1897,3 +1897,19 @@ fn a_second_step_in_the_same_refresh_keeps_its_origin(cx: &mut TestAppContext) {
     assert!(!origins.is_empty());
     assert!(origins.iter().all(|o| *o == Auto), "{origins:?}");
 }
+
+#[gpui::test]
+fn an_unwatched_return_compares_at_once_when_a_comparison_is_owed(cx: &mut TestAppContext) {
+    let mut rig = unwatched(cx);
+    rig.advance(UNWATCHED_CATCH_UP_QUIET);
+    rig.refresh_now();
+    // The load ended with its stashes unresolved: what it gave is shown, the comparison is owed.
+    rig.feed(unresolved(chain(1, 100, main_at(1))));
+    let loads = rig.history_loads();
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        loads + 1,
+        "the quiet period does not hold back a debt"
+    );
+}
