@@ -538,6 +538,16 @@ impl MainView {
         cx.notify();
     }
 
+    /// Whether the partial graph is shown in place of the error page ("Show the rows loaded").
+    pub fn partial_graph_shown(&self) -> bool {
+        false
+    }
+
+    /// The note the partial graph carries, while it is shown.
+    pub fn incomplete_note(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Removes the error: the centre content shows again.
     pub fn clear_error(&mut self, cx: &mut Context<Self>) {
         if self.error.take().is_some() {
