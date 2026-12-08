@@ -50,4 +50,20 @@ mod tests {
         at_rest.ended(read, vec![(id(1), 0)]);
         assert_eq!(at_rest.record(), Some(&vec![(id(1), 0)]));
     }
+
+    #[test]
+    fn a_read_that_ends_after_a_newer_one_was_kept_is_not_kept() {
+        let mut at_rest = RecordAtRest::default();
+        // The at-rest read at the end of a refresh, then a catch-up's read; the catch-up's ends
+        // first.
+        let older = at_rest.start();
+        let newer = at_rest.start();
+        at_rest.ended(newer, Vec::new());
+        at_rest.ended(older, vec![(id(1), 0)]);
+        assert_eq!(at_rest.record(), Some(&Vec::new()));
+        // A read that starts later is kept.
+        let later = at_rest.start();
+        at_rest.ended(later, vec![(id(2), 0)]);
+        assert_eq!(at_rest.record(), Some(&vec![(id(2), 0)]));
+    }
 }
