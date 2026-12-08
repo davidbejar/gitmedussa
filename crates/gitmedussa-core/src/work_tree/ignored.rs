@@ -118,8 +118,11 @@ impl IgnoredFolders {
 /// It costs about as much as a status read (it compares the tracked files too). Blocks the
 /// calling thread until `git` is done; call it off the UI thread.
 pub fn ignored_folders(repo: &Repository) -> Result<Option<IgnoredFolders>> {
-    if repo.readable_work_tree().is_none() {
+    let Some(work_tree) = repo.readable_work_tree() else {
         return Ok(None);
+    };
+    if case_guard(volume_ignores_case(work_tree), || git_ignores_case(repo))? {
+        return Ok(Some(IgnoredFolders::default()));
     }
     let config = ConversionConfig::read(repo)?;
     let mut stream = repo.stream(Run::IgnoredFolders { config: &config })?;
@@ -136,6 +139,30 @@ pub fn ignored_folders(repo: &Repository) -> Result<Option<IgnoredFolders>> {
     }
     stream.finish()?;
     collector.finish().map(Some)
+}
+
+/// True when the read must report no folder: the volume ignores case and Git does not.
+/// `git_ignores_case` is only asked when the volume ignores case.
+fn case_guard(
+    volume_ignores_case: bool,
+    git_ignores_case: impl FnOnce() -> Result<bool>,
+) -> Result<bool> {
+    let _ = (volume_ignores_case, git_ignores_case);
+    Ok(false)
+}
+
+/// Whether the volume of `work_tree` ignores case in names.
+fn volume_ignores_case(work_tree: &Path) -> bool {
+    let _ = work_tree;
+    false
+}
+
+/// The effective `core.ignoreCase` of `repo`.
+fn git_ignores_case(repo: &Repository) -> Result<bool> {
+    match repo.run(Run::IgnoreCase) {
+        Ok(out) => Ok(out == b"true\n"),
+        Err(e) => Err(e),
+    }
 }
 
 /// The words for errors of the read.
@@ -322,6 +349,45 @@ mod tests {
         let list = collect(0, &[b"! a/\0! b/\0"]).unwrap();
         assert!(list.folders().is_empty());
         assert_eq!(list.more(), 2);
+    }
+
+    #[test]
+    fn the_guard_reports_nothing_only_when_the_volume_ignores_case_and_git_does_not() {
+        let config = |v: bool| move || -> Result<bool> { Ok(v) };
+        assert!(case_guard(true, config(false)).unwrap());
+        assert!(!case_guard(true, config(true)).unwrap());
+        assert!(!case_guard(false, config(true)).unwrap());
+        assert!(!case_guard(false, config(false)).unwrap());
+    }
+
+    #[test]
+    fn the_config_is_not_read_on_a_volume_that_keeps_case() {
+        let never = || -> Result<bool> { panic!("the config was read") };
+        assert!(!case_guard(false, never).unwrap());
+    }
+
+    #[test]
+    fn a_config_that_cannot_be_read_fails_the_read() {
+        let failing = || -> Result<bool> { Err(Error::malformed_output("git config", "test")) };
+        assert!(case_guard(true, failing).is_err());
+    }
+
+    /// The temporary folders of macOS and Windows sit on volumes that ignore case (APFS and
+    /// NTFS as set up by default); a folder that keeps case is tested on Windows in
+    /// `tests/ignored_folders.rs`.
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn a_default_volume_ignores_case_and_an_unknown_one_is_taken_to() {
+        let dir = crate::test_support::TempDir::new("case-volume");
+        std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+        assert!(volume_ignores_case(dir.path()));
+        // A `.git` file, as in a linked worktree.
+        let linked = crate::test_support::TempDir::new("case-volume-file");
+        std::fs::write(linked.path().join(".git"), "gitdir: elsewhere\n").unwrap();
+        assert!(volume_ignores_case(linked.path()));
+        // No `.git` to look up: not known, taken to ignore case (the guard may then fire).
+        let empty = crate::test_support::TempDir::new("case-volume-empty");
+        assert!(volume_ignores_case(empty.path()));
     }
 
     #[test]

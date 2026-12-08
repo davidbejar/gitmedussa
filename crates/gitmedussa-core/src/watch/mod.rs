@@ -280,11 +280,15 @@ pub struct Watcher {
 /// What a folder is, whatever path leads to it: its device (volume) and its file number.
 type Identity = (u64, u64);
 
+/// What the file or folder at `path` is (see [`Identity`]), or `None` when it cannot be read.
+/// Also used to tell whether a volume ignores case (`work_tree/ignored.rs`).
 #[cfg(windows)]
-use platform::identity;
+pub(crate) use platform::identity;
 
+/// What the file or folder at `path` is (see [`Identity`]), or `None` when it cannot be read.
+/// Also used to tell whether a volume ignores case (`work_tree/ignored.rs`).
 #[cfg(not(windows))]
-fn identity(path: &Path) -> Option<Identity> {
+pub(crate) fn identity(path: &Path) -> Option<Identity> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
