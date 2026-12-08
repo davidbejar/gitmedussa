@@ -1194,6 +1194,24 @@ mod tests {
         assert!(facts.names(&id(9)));
     }
 
+    // ---- the ref format ----------------------------------------------------------------------
+
+    #[test]
+    fn only_the_answer_reftable_is_the_reftable_format() {
+        for yes in [&b"reftable\n"[..], b"reftable\r\n", b"reftable"] {
+            assert!(says_reftable(yes), "{yes:?}");
+        }
+        for no in [
+            &b"files\n"[..],
+            b"--show-ref-format\n",
+            b"",
+            b"reftables\n",
+            b"reftable\nfiles\n",
+        ] {
+            assert!(!says_reftable(no), "{no:?}");
+        }
+    }
+
     // ---- Git's stash list ------------------------------------------------------------------
 
     /// One entry of the list as `Run::Stashes` prints it.

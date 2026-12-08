@@ -271,3 +271,122 @@ fn the_record_of_a_reftable_repository_is_what_git_lists() {
     let expected: Vec<(ObjectId, usize)> = listed(&root).iter().map(|s| (s.id, s.index)).collect();
     assert_eq!(record, expected);
 }
+
+// ---- the waiting history in repositories that are not healthy ---------------------------------
+
+/// Removes the loose object of `id`, so that what names it names a missing object.
+fn remove_object(root: &Path, id: ObjectId) {
+    let hex = id.to_string();
+    let path = root.join(".git/objects").join(&hex[..2]).join(&hex[2..]);
+    let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&path, permissions).unwrap();
+    std::fs::remove_file(path).unwrap();
+}
+
+/// A repository in `format` made by `make` (in its folder, after `git init`).
+fn made(dir: &TempDir, name: &str, format: &str, make: fn(&Path)) -> PathBuf {
+    let root = dir.path().join(name);
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, ["init", "-q", &format!("--ref-format={format}")]);
+    make(&root);
+    root
+}
+
+fn one_commit(root: &Path) {
+    std::fs::write(root.join("a.txt"), "one\n").unwrap();
+    git(root, ["add", "."]);
+    git(root, ["commit", "-q", "-m", "first"]);
+}
+
+/// What a load ends with, beyond the ids, which differ between twins.
+fn outcome(l: &Load) -> (bool, Option<RowIndex>, Option<bool>, Option<usize>) {
+    (
+        l.failure().is_some(),
+        l.total(),
+        l.stashes_unresolved(),
+        l.stashes().map(Vec::len),
+    )
+}
+
+/// The same repository in the files format, in the files format with a planted `reftable`
+/// folder, and in the reftable format: the history that waits for its starts (always with
+/// `--stdin`, even with no stashes) ends as the plain history ends.
+fn twins_end_alike(what: &str, make: fn(&Path)) {
+    if !reftable_or_skip(what) {
+        return;
+    }
+    let dir = TempDir::new("reftable-twins");
+    let files = made(&dir, "files", "files", make);
+    let planted = made(&dir, "planted", "files", make);
+    std::fs::create_dir(planted.join(".git").join("reftable")).unwrap();
+    let reftable = made(&dir, "reftable", "reftable", make);
+    let plain = load(&files, patient());
+    assert_eq!(
+        outcome(&load(&planted, patient())),
+        outcome(&plain),
+        "{what}: planted, {:?}",
+        plain.shape()
+    );
+    assert_eq!(
+        outcome(&load(&reftable, patient())),
+        outcome(&plain),
+        "{what}: reftable, {:?}",
+        plain.shape()
+    );
+}
+
+#[test]
+fn an_empty_repository_loads_alike_in_both_formats() {
+    twins_end_alike("an empty repository", |_| {});
+}
+
+#[test]
+fn an_unborn_head_beside_a_branch_loads_alike_in_both_formats() {
+    twins_end_alike("an unborn head", |root| {
+        one_commit(root);
+        git(root, ["symbolic-ref", "HEAD", "refs/heads/nothing"]);
+    });
+}
+
+#[test]
+fn a_branch_at_a_missing_object_loads_alike_in_both_formats() {
+    twins_end_alike("a branch at a missing object", |root| {
+        one_commit(root);
+        git(root, ["switch", "-q", "-c", "side"]);
+        std::fs::write(root.join("a.txt"), "side\n").unwrap();
+        git(root, ["commit", "-q", "-am", "side"]);
+        let side = rev(root, "HEAD");
+        git(root, ["switch", "-q", "-"]);
+        remove_object(root, side);
+    });
+}
+
+#[test]
+fn a_detached_head_at_a_missing_object_loads_alike_in_both_formats() {
+    twins_end_alike("a head at a missing object", |root| {
+        one_commit(root);
+        git(root, ["switch", "-q", "--detach"]);
+        std::fs::write(root.join("a.txt"), "detached\n").unwrap();
+        git(root, ["commit", "-q", "-am", "detached"]);
+        let detached = rev(root, "HEAD");
+        remove_object(root, detached);
+    });
+}
+
+#[test]
+fn a_stash_whose_base_is_gone_loads_alike_in_both_formats() {
+    twins_end_alike("a stash whose base is gone", |root| {
+        one_commit(root);
+        git(root, ["switch", "-q", "-c", "side"]);
+        std::fs::write(root.join("a.txt"), "side\n").unwrap();
+        git(root, ["commit", "-q", "-am", "side"]);
+        std::fs::write(root.join("a.txt"), "stashed\n").unwrap();
+        git(root, ["stash", "push", "-q"]);
+        let side = rev(root, "HEAD");
+        git(root, ["switch", "-q", "-"]);
+        git(root, ["branch", "-q", "-D", "side"]);
+        remove_object(root, side);
+    });
+}
