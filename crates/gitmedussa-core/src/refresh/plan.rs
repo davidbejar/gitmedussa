@@ -3,9 +3,9 @@
 //!
 //! The history is loaded and compared with the rows shown only when something that can change
 //! it may have changed: a ref or stash change, a rescan, a window catch-up whose refs listing
-//! differs, or any refresh of a repository that is not watched. The comparison is exact (see `LoadComparison`); the refs listing alone is not
-//! (replace refs, `shallow` and grafts change the history without changing it), so it only
-//! decides when the watch says nothing changed.
+//! differs, or any refresh of a repository that is not watched. The comparison is exact (see
+//! `LoadComparison`); the refs listing alone is not (replace refs, `shallow` and grafts change
+//! the history without changing it), so it only decides when the watch says nothing changed.
 
 use std::fmt;
 use std::ops::{BitOr, BitOrAssign};

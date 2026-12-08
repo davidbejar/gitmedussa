@@ -426,7 +426,6 @@ fn a_config_only_change_and_a_tag_of_a_tag_are_refreshed_exactly() {
     });
 }
 
-/// Changes the first tracked file and stashes the change (and an untracked file with `-u`).
 /// A stash of a change to the first file, dated `date`.
 fn stash_dated(repo: &Path, message: &str, date: &str) {
     let file = git(repo, ["ls-files"]).lines().next().unwrap().to_string();
@@ -437,6 +436,7 @@ fn stash_dated(repo: &Path, message: &str, date: &str) {
     git_dated(repo, date, &["stash", "push", "-q", "-m", message]);
 }
 
+/// Changes the first tracked file and stashes the change (and an untracked file with `-u`).
 fn stash(repo: &Path, message: &str, untracked: bool) {
     let file = git(repo, ["ls-files"]).lines().next().unwrap().to_string();
     let path = repo.join(&file);
