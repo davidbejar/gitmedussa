@@ -317,7 +317,7 @@ fn the_guarded_read_writes_nothing() {
 
 /// A Windows folder made case-sensitive (`fsutil file setCaseSensitiveInfo`, as WSL does) keeps
 /// case: Git there keeps case too, and the folders are reported. Skips where the switch is not
-/// available.
+/// available, except on the CI runners (`GITMEDUSSA_TEST_MACHINE_WIDE` set), where it must be.
 #[cfg(windows)]
 #[test]
 fn a_windows_folder_that_keeps_case_is_not_guarded() {
@@ -332,6 +332,10 @@ fn a_windows_folder_that_keeps_case_is_not_guarded() {
     match &switched {
         Ok(out) if out.status.success() => {}
         other => {
+            assert!(
+                std::env::var_os("GITMEDUSSA_TEST_MACHINE_WIDE").is_none(),
+                "the CI runners can make a case-sensitive folder: {other:?}"
+            );
             eprintln!("SKIP: no case-sensitive folder here: {other:?}");
             return;
         }
