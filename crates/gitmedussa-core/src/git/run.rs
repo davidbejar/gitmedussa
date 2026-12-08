@@ -40,6 +40,7 @@
 //!   parent or `--root`, the commit and `--`. Ids are hex by construction; `n` is a number.
 //! - `Stashes`: `log`, the diff-safe options, [`STASHES`]. No input.
 //! - `Status`: `status --ignore-submodules=dirty` and [`STATUS`]. No input.
+//! - `IgnoredFolders`: `status --ignore-submodules=dirty` and [`IGNORED_FOLDERS`]. No input.
 //! - `IndexSizes`: `ls-files --debug -z --` and paths. After `--`, literal pathspecs.
 //! - `Untracked`: `ls-files --others --exclude-standard -z --` and `<folder>/`. After `--`,
 //!   literal pathspecs.
@@ -136,6 +137,9 @@ pub(crate) enum Run<'a> {
     Stashes,
     /// The status of the work tree, every filter switched off.
     Status { config: &'a ConversionConfig },
+    /// The status of the work tree with the ignored entries Git matched by a rule, every filter
+    /// switched off: the source of the folders the watcher may ignore.
+    IgnoredFolders { config: &'a ConversionConfig },
     /// The index entries of `paths` with their recorded sizes, every filter switched off.
     IndexSizes {
         config: &'a ConversionConfig,
@@ -264,6 +268,18 @@ const STATUS: &[&str] = &[
     "--find-renames",
 ];
 
+/// The ignored entries Git matched by a rule: a folder is one entry, and Git never looks inside
+/// it; a folder holding a tracked file is walked instead. `traditional` would also print a folder
+/// whose files only happen to be ignored now, and walks every ignored folder to find out. No
+/// `--branch` and `--no-renames`: every NUL-ended field is a record of its own.
+const IGNORED_FOLDERS: &[&str] = &[
+    "--porcelain=v2",
+    "-z",
+    "--untracked-files=normal",
+    "--ignored=matching",
+    "--no-renames",
+];
+
 /// The one `rev-parse` run that opens a repository. Its answers come one per line, in this
 /// order; `--show-toplevel` is last because it fails when there is no work tree, after the
 /// others have been printed.
@@ -374,6 +390,9 @@ impl Run<'_> {
             Run::Status { config } => reading_work_tree(repo, config)?
                 .args(["status", "--ignore-submodules=dirty"])
                 .args(STATUS),
+            Run::IgnoredFolders { config } => reading_work_tree(repo, config)?
+                .args(["status", "--ignore-submodules=dirty"])
+                .args(IGNORED_FOLDERS),
             Run::IndexSizes { config, paths } => {
                 let mut cmd = reading_work_tree(repo, config)?
                     .arg("ls-files")

@@ -118,7 +118,8 @@ fn next_sample<'a>(row: &Row<'a>, v: &Values<'a>) -> Option<Row<'a>> {
             },
             Run::ChangedFiles { .. } => Run::Stashes,
             Run::Stashes => Run::Status { config: v.config },
-            Run::Status { .. } => Run::IndexSizes {
+            Run::Status { .. } => Run::IgnoredFolders { config: v.config },
+            Run::IgnoredFolders { .. } => Run::IndexSizes {
                 config: v.config,
                 paths: v.paths,
             },
@@ -237,6 +238,7 @@ fn kind(run: &Row) -> &'static str {
             Run::ChangedFiles { .. } => "ChangedFiles",
             Run::Stashes => "Stashes",
             Run::Status { .. } => "Status",
+            Run::IgnoredFolders { .. } => "IgnoredFolders",
             Run::IndexSizes { .. } => "IndexSizes",
             Run::Untracked { .. } => "Untracked",
         },
@@ -383,6 +385,15 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
         "--untracked-files=normal",
         "--ignored=no",
         "--find-renames",
+    ];
+    let ignored_folders = [
+        "status",
+        "--ignore-submodules=dirty",
+        "--porcelain=v2",
+        "-z",
+        "--untracked-files=normal",
+        "--ignored=matching",
+        "--no-renames",
     ];
     let config_off = [
         "GIT_CONFIG_COUNT=1",
@@ -657,6 +668,25 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
                 },
             ),
             expect(READS_WORK_TREE, &status, &config_off, cwd, Stdin::Null),
+        ),
+        (
+            Row::In(&repo, Run::IgnoredFolders { config: &config }),
+            expect(READS_WORK_TREE, &ignored_folders, LFS_OFF, cwd, Stdin::Null),
+        ),
+        (
+            Row::In(
+                &repo,
+                Run::IgnoredFolders {
+                    config: &no_filters,
+                },
+            ),
+            expect(
+                READS_WORK_TREE,
+                &ignored_folders,
+                &config_off,
+                cwd,
+                Stdin::Null,
+            ),
         ),
         (
             Row::In(
