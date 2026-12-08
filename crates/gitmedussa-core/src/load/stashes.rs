@@ -1170,15 +1170,110 @@ mod tests {
         done(dir);
     }
 
-    /// A line that is no reflog line would make the numbers of the others wrong: the file says
-    /// nothing.
+    /// The ids and numbers of the entries read from `text`.
+    fn read(label: &str, text: &str) -> Vec<(ObjectId, usize, String)> {
+        let dir = temp(label);
+        write(&dir, text);
+        let entries = reflog_entries(&dir)
+            .into_iter()
+            .map(|e| {
+                (
+                    e.id,
+                    e.number,
+                    String::from_utf8_lossy(&e.message).into_owned(),
+                )
+            })
+            .collect();
+        done(dir);
+        entries
+    }
+
+    fn oid(hex: &str) -> ObjectId {
+        ObjectId::from_hex(hex).unwrap()
+    }
+
+    const C: &str = "cccccccccccccccccccccccccccccccccccccccc";
+
+    /// Git skips a line it cannot read (`show_one_reflog_ent` in `refs/files-backend.c`, the same
+    /// in 2.31.0 and 2.56.1) and does not count it: the others keep the numbers Git gives them.
     #[test]
-    fn a_line_that_is_no_reflog_line_means_no_entries() {
-        for bad in ["garbage\n", &format!("{ZERO} bbbb x\n")] {
-            let dir = temp("odd");
-            write(&dir, &(line(ZERO, A, "m") + bad + &line(A, B, "last")));
-            assert!(reflog_entries(&dir).is_empty(), "{bad:?}");
-            done(dir);
+    fn a_line_git_cannot_read_is_skipped_and_not_counted() {
+        let good = |old, new, m| line(old, new, m);
+        for bad in [
+            "garbage\n".to_string(),
+            format!("{ZERO} bbbb x\n"),
+            "\n".to_string(),
+            format!("{ZERO}{A} A <a@b> 1700000000 +0000\tm\n"),
+            format!("{ZERO} {A}x A <a@b> 1700000000 +0000\tm\n"),
+            format!("{} {A} A <a@b> 1700000000 +0000\tm\n", "g".repeat(40)),
+            format!("{ZERO} {A} A a@b 1700000000 +0000\tm\n"),
+            format!("{ZERO} {A} A <a@b>1700000000 +0000\tm\n"),
+            format!("{ZERO} {A} A <a@b> 0 +0000\tm\n"),
+            format!("{ZERO} {A} A <a@b> 000 +0000\tm\n"),
+            format!("{ZERO} {A} A <a@b> x +0000\tm\n"),
+            format!("{ZERO} {A} A <a@b> 1700000000\tm\n"),
+            format!("{ZERO} {A} A <a@b> 1700000000 0000\tm\n"),
+            format!("{ZERO} {A} A <a@b> 1700000000 +00a0\tm\n"),
+            format!("{ZERO} {A} A <a@b> 1700000000 +000\n"),
+            format!("{ZERO} {A} A <a@b> 1700000000  +0000\tm\n"),
+            format!("{ZERO} {A} A <a\0@b> 1700000000 +0000\tm\n"),
+            // The first `>` ends the address: the time is then `b>`.
+            format!("{ZERO} {A} A <a> b> 1700000000 +0000\tm\n"),
+        ] {
+            let text = good(ZERO, B, "first") + &bad + &good(B, C, "last");
+            assert_eq!(
+                read("skip", &text),
+                [
+                    (oid(B), 1, "first".to_string()),
+                    (oid(C), 0, "last".to_string())
+                ],
+                "{bad:?}"
+            );
+        }
+    }
+
+    /// A last line without its line feed (a write cut short) is skipped by Git.
+    #[test]
+    fn a_last_line_without_a_line_feed_is_skipped() {
+        let mut text = line(ZERO, B, "first") + &line(B, C, "last");
+        text.pop();
+        assert_eq!(read("cut", &text), [(oid(B), 0, "first".to_string())]);
+    }
+
+    /// The time is read as C's `strtoumax` reads it: blanks and a sign before the digits, and
+    /// any value but zero.
+    #[test]
+    fn the_time_is_read_as_git_reads_it() {
+        for time in ["-5", "+7", " 12", "\t12", "99999999999999999999999", "007"] {
+            let text = format!("{ZERO} {B} A <a@b> {time} +0130\tm\n");
+            assert_eq!(
+                read("time", &text),
+                [(oid(B), 0, "m".to_string())],
+                "{time:?}"
+            );
+        }
+    }
+
+    /// Upper-case ids are ids. The message is what follows the tab after the zone; without a
+    /// tab, what follows the zone; it ends at a NUL; a CR before the line feed is not shown.
+    #[test]
+    fn the_message_and_the_ids_are_read_as_git_reads_them() {
+        let upper = format!("{ZERO} {} A <a@b> 1 -0800\tUp\n", B.to_uppercase());
+        assert_eq!(read("upper", &upper), [(oid(B), 0, "Up".to_string())]);
+        for (tail, message) in [
+            ("\tOn main: x", "On main: x"),
+            ("", ""),
+            (" junk", " junk"),
+            ("\tbefore\0after", "before"),
+            ("\tcr\r", "cr"),
+            ("\t\tdouble", "\tdouble"),
+        ] {
+            let text = format!("{ZERO} {B} A <a@b> 1700000000 +0000{tail}\n");
+            assert_eq!(
+                read("message", &text),
+                [(oid(B), 0, message.to_string())],
+                "{tail:?}"
+            );
         }
     }
 
