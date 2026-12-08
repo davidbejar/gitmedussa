@@ -42,11 +42,20 @@ impl WorkTreePort for Spy {
         self.real.read_status(origin)
     }
 
-    fn untracked_files(&self, folder: &[u8], limit: usize) -> Result<Option<UntrackedFolder>> {
-        self.real.untracked_files(folder, limit)
+    fn untracked_files(
+        &self,
+        folder: &[u8],
+        limit: usize,
+        origin: gitmedussa_core::RunOrigin,
+    ) -> Result<Option<UntrackedFolder>> {
+        self.real.untracked_files(folder, limit, origin)
     }
 
-    fn diff(&self, request: &WorkTreeFileRequest) -> WorkTreeDiff {
+    fn diff(
+        &self,
+        request: &WorkTreeFileRequest,
+        origin: gitmedussa_core::RunOrigin,
+    ) -> WorkTreeDiff {
         self.diffs.lock().unwrap().push(request.path.to_vec());
         self.requests.lock().unwrap().push(request.clone());
         self.flags
@@ -55,7 +64,7 @@ impl WorkTreePort for Spy {
             .push((request.ignore_whitespace, request.force));
         match *self.fixed.lock().unwrap() {
             Some(fixed) => fixed(),
-            None => self.real.diff(request),
+            None => self.real.diff(request, origin),
         }
     }
 }

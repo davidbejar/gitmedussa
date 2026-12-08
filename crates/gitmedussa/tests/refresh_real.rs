@@ -70,12 +70,21 @@ impl WorkTreePort for Counting {
         self.real.read_status(origin)
     }
 
-    fn untracked_files(&self, folder: &[u8], limit: usize) -> Result<Option<UntrackedFolder>> {
-        self.real.untracked_files(folder, limit)
+    fn untracked_files(
+        &self,
+        folder: &[u8],
+        limit: usize,
+        origin: gitmedussa_core::RunOrigin,
+    ) -> Result<Option<UntrackedFolder>> {
+        self.real.untracked_files(folder, limit, origin)
     }
 
-    fn diff(&self, request: &WorkTreeFileRequest) -> WorkTreeDiff {
-        self.real.diff(request)
+    fn diff(
+        &self,
+        request: &WorkTreeFileRequest,
+        origin: gitmedussa_core::RunOrigin,
+    ) -> WorkTreeDiff {
+        self.real.diff(request, origin)
     }
 
     fn stash_files(&self, stash: &Stash) -> Result<StashFiles> {

@@ -308,7 +308,7 @@ impl UncommittedPanel {
             let folder = path.clone();
             let read = cx
                 .background_executor()
-                .spawn(async move { port.untracked_files(&folder, LIST_LIMIT) })
+                .spawn(async move { port.untracked_files(&folder, LIST_LIMIT, RunOrigin::User) })
                 .await;
             this.update(cx, |this, cx| {
                 this.listings.remove(&path);

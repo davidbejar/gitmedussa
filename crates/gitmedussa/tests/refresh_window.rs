@@ -116,11 +116,16 @@ impl WorkTreePort for Status {
         Ok(self.status.lock().unwrap().clone())
     }
 
-    fn untracked_files(&self, _: &[u8], _: usize) -> Result<Option<UntrackedFolder>> {
+    fn untracked_files(
+        &self,
+        _: &[u8],
+        _: usize,
+        _origin: gitmedussa_core::RunOrigin,
+    ) -> Result<Option<UntrackedFolder>> {
         Ok(None)
     }
 
-    fn diff(&self, _: &WorkTreeFileRequest) -> WorkTreeDiff {
+    fn diff(&self, _: &WorkTreeFileRequest, _origin: gitmedussa_core::RunOrigin) -> WorkTreeDiff {
         WorkTreeDiff::UsesFilter
     }
 

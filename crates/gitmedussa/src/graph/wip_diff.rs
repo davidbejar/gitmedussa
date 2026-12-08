@@ -17,7 +17,7 @@ use crate::diff::{
 };
 use crate::main_window::MainView;
 use crate::shell::uncommitted::{FileChosen, List};
-use gitmedussa_core::WorkTreeFileRequest;
+use gitmedussa_core::{RunOrigin, WorkTreeFileRequest};
 use gpui::{AppContext, Context, Entity, Subscription, Task, Window};
 
 /// The working-tree file whose diff is shown.
@@ -135,7 +135,7 @@ fn load(main: &mut MainView, cx: &mut Context<MainView>) {
         let document = cx
             .background_executor()
             .spawn(async move {
-                let diff = port.diff(&request);
+                let diff = port.diff(&request, RunOrigin::User);
                 let document = work_tree_document(header, &request, status, diff);
                 // A read that finds exactly what is shown leaves the document, and so the
                 // reading position, as it is: a refresh on every file change does not rebuild it.

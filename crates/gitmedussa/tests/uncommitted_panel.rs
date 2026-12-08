@@ -64,16 +64,25 @@ impl WorkTreePort for Counting {
         self.real.read_status(origin)
     }
 
-    fn untracked_files(&self, folder: &[u8], limit: usize) -> Result<Option<UntrackedFolder>> {
+    fn untracked_files(
+        &self,
+        folder: &[u8],
+        limit: usize,
+        origin: gitmedussa_core::RunOrigin,
+    ) -> Result<Option<UntrackedFolder>> {
         self.listings.fetch_add(1, Ordering::SeqCst);
         if self.listing_fails.load(Ordering::SeqCst) {
             return Err(Error::GitNotFound);
         }
-        self.real.untracked_files(folder, limit)
+        self.real.untracked_files(folder, limit, origin)
     }
 
-    fn diff(&self, request: &WorkTreeFileRequest) -> WorkTreeDiff {
-        self.real.diff(request)
+    fn diff(
+        &self,
+        request: &WorkTreeFileRequest,
+        origin: gitmedussa_core::RunOrigin,
+    ) -> WorkTreeDiff {
+        self.real.diff(request, origin)
     }
 }
 
@@ -548,7 +557,7 @@ fn refreshes_asked_for_together_make_one_read_and_one_after_it(cx: &mut TestAppC
 }
 
 #[gpui::test]
-fn a_read_runs_with_the_origin_asked_for_and_a_read_asked_meanwhile_is_the_users_if_any_was(
+fn a_read_runs_with_theorigin_asked_for_and_a_read_asked_meanwhile_is_the_users_if_any_was(
     cx: &mut TestAppContext,
 ) {
     use gitmedussa_core::RunOrigin::{Refresh, User};
