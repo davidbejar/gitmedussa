@@ -491,10 +491,132 @@ mod tests {
         check(
             &normal(),
             &[
-                ("/r/.git/info/exclude", Changes::WORK_FILES),
+                ("/r/.git/info/exclude", WORK_AND_RULES),
                 ("/r/.git/info/attributes", Changes::WORK_FILES),
-                ("/r/.git/info/sparse-checkout", Changes::WORK_FILES),
+                ("/r/.git/info/sparse-checkout", WORK_AND_RULES),
             ],
+        );
+    }
+
+    /// An ignore-rule file is a working file too: its class is added, never instead.
+    const WORK_AND_RULES: Changes = Changes(Changes::WORK_FILES.0 | Changes::IGNORE_RULES.0);
+
+    #[test]
+    fn a_gitignore_anywhere_in_the_work_tree_is_an_ignore_rule() {
+        check(
+            &normal(),
+            &[
+                ("/r/.gitignore", WORK_AND_RULES),
+                ("/r/src/.gitignore", WORK_AND_RULES),
+                ("/r/src/deep/er/.gitignore", WORK_AND_RULES),
+                // Git opens `.gitignore` by name, which a case-insensitive volume also matches
+                // in another case; the extra read costs little.
+                ("/r/.GITIGNORE", WORK_AND_RULES),
+                ("/r/sub/.GitIgnore", WORK_AND_RULES),
+                // A nested repository cannot be told from a folder by its path.
+                ("/r/vendor/lib/.gitignore", WORK_AND_RULES),
+                // Only that exact name.
+                ("/r/.gitignore.swp", Changes::WORK_FILES),
+                ("/r/.gitignore~", Changes::WORK_FILES),
+                ("/r/x.gitignore", Changes::WORK_FILES),
+                ("/r/gitignore", Changes::WORK_FILES),
+                ("/r/.gitignore/inner", Changes::WORK_FILES),
+                ("/r/.gitattributes", Changes::WORK_FILES),
+                // A git dir's files are not work-tree rules: a nested repository's own
+                // exclude file and a `.gitignore` inside a git dir change nothing here.
+                ("/r/vendor/lib/.git/info/exclude", Changes::WORK_FILES),
+                ("/r/vendor/lib/.git/.gitignore", Changes::WORK_FILES),
+                ("/r/.git/.gitignore", Changes::RESCAN),
+            ],
+        );
+    }
+
+    #[test]
+    fn ignore_rule_files_of_a_linked_worktree_and_its_common_dir() {
+        check(
+            &linked(),
+            &[
+                ("/w/.gitignore", WORK_AND_RULES),
+                ("/w/src/.gitignore", WORK_AND_RULES),
+                // Git reads `info/exclude` from the common dir for every worktree.
+                ("/r/.git/info/exclude", WORK_AND_RULES),
+                // Git does not read a per-worktree one; it raised work files before and keeps
+                // them, with the rules class (an extra read, never a missed one).
+                ("/r/.git/worktrees/w/info/exclude", WORK_AND_RULES),
+                // The sparse checkout is per worktree: ours counts, the main checkout's not.
+                ("/r/.git/worktrees/w/info/sparse-checkout", WORK_AND_RULES),
+                ("/r/.git/info/sparse-checkout", Changes::NONE),
+                ("/r/.git/info/attributes", Changes::WORK_FILES),
+                // The main checkout's own `.gitignore` is not in this worktree's folders.
+                ("/r/.gitignore", Changes::RESCAN),
+            ],
+        );
+    }
+
+    #[test]
+    fn ignore_rule_files_of_a_submodule_checkout_and_a_bare_repository() {
+        let sub = Classifier::new(
+            Some(p("/r/sub")),
+            p("/r/.git/modules/sub"),
+            p("/r/.git/modules/sub"),
+        );
+        check(
+            &sub,
+            &[
+                ("/r/.git/modules/sub/info/exclude", WORK_AND_RULES),
+                ("/r/.git/modules/sub/info/sparse-checkout", WORK_AND_RULES),
+                ("/r/sub/.gitignore", WORK_AND_RULES),
+            ],
+        );
+        let bare = Classifier::new(None, p("/b.git"), p("/b.git"));
+        check(&bare, &[("/b.git/info/exclude", WORK_AND_RULES)]);
+    }
+
+    #[test]
+    fn a_gitignore_inside_an_ignored_folder_stays_silent() {
+        // Git never looks inside a folder it ignores as a whole, so rules there change nothing
+        // it reports; the folder stops being ignored only through a rule outside it.
+        let c = normal();
+        let ignored = IgnoredDirs::new([p("target"), p("web/node_modules")]);
+        for path in [
+            "/r/target/.gitignore",
+            "/r/target/debug/.gitignore",
+            "/r/web/node_modules/pkg/.gitignore",
+        ] {
+            assert_eq!(c.classify(&p(path), &ignored), Changes::NONE, "{path}");
+        }
+        assert_eq!(
+            c.classify(&p("/r/web/.gitignore"), &ignored),
+            WORK_AND_RULES
+        );
+    }
+
+    /// The same files as Windows reports them: a verbatim drive path, names joined one by one
+    /// (a `\\?\` path does not split on `/`).
+    #[cfg(windows)]
+    #[test]
+    fn ignore_rule_files_in_windows_path_forms() {
+        let root = p(r"\\?\C:\r");
+        let at = |rel: &[&str]| rel.iter().fold(root.clone(), |path, name| path.join(name));
+        let c = Classifier::new(Some(root.clone()), at(&[".git"]), at(&[".git"]));
+        for (rel, want) in [
+            (&[".gitignore"][..], WORK_AND_RULES),
+            (&["src", "deep", ".gitignore"][..], WORK_AND_RULES),
+            (&[".git", "info", "exclude"][..], WORK_AND_RULES),
+            (&[".git", "info", "sparse-checkout"][..], WORK_AND_RULES),
+            (&[".git", "info", "attributes"][..], Changes::WORK_FILES),
+            (&["src", "a.rs"][..], Changes::WORK_FILES),
+        ] {
+            assert_eq!(c.classify(&at(rel), &none()), want, "{rel:?}");
+        }
+        // A record name holds `\` between its names; joined, it splits as the system's own.
+        assert_eq!(
+            c.classify(&root.join(r"src\.gitignore"), &none()),
+            WORK_AND_RULES
+        );
+        assert_eq!(
+            c.classify(&root.join(r".git\info\exclude"), &none()),
+            WORK_AND_RULES
         );
     }
 
@@ -525,7 +647,7 @@ mod tests {
                 ("/r/main.rs~", Changes::WORK_FILES),
                 ("/r/notes.lock", Changes::WORK_FILES),
                 ("/r/objects/file", Changes::WORK_FILES),
-                ("/r/.gitignore", Changes::WORK_FILES),
+                ("/r/.gitignore", WORK_AND_RULES),
             ],
         );
     }

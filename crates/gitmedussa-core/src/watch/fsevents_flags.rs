@@ -28,6 +28,12 @@ pub(crate) const UNMOUNT: u32 = 0x0000_0080;
 /// `kFSEventStreamEventFlagItemCreated`.
 #[cfg(test)]
 pub(crate) const ITEM_CREATED: u32 = 0x0000_0100;
+/// `kFSEventStreamEventFlagItemRemoved`.
+#[cfg(test)]
+pub(crate) const ITEM_REMOVED: u32 = 0x0000_0200;
+/// `kFSEventStreamEventFlagItemRenamed`.
+#[cfg(test)]
+pub(crate) const ITEM_RENAMED: u32 = 0x0000_0800;
 /// `kFSEventStreamEventFlagItemModified`.
 #[cfg(test)]
 pub(crate) const ITEM_MODIFIED: u32 = 0x0000_1000;
@@ -129,6 +135,31 @@ mod tests {
             Changes::WORK_FILES
         );
         assert_eq!(changes(MOUNT, "/r/mnt"), Changes::WORK_FILES);
+    }
+
+    #[test]
+    fn an_ignore_rule_file_created_changed_removed_or_renamed_adds_its_class() {
+        let both = Changes::WORK_FILES | Changes::IGNORE_RULES;
+        for flags in [ITEM_CREATED, ITEM_MODIFIED, ITEM_REMOVED, ITEM_RENAMED] {
+            for path in ["/r/.gitignore", "/r/src/.gitignore", "/r/.git/info/exclude"] {
+                assert_eq!(
+                    changes(flags | ITEM_IS_FILE, path),
+                    both,
+                    "{path} {flags:#x}"
+                );
+            }
+            assert_eq!(
+                changes(flags | ITEM_IS_FILE, "/r/.git/info/sparse-checkout"),
+                both
+            );
+            // Inside an ignored folder: silent.
+            assert_eq!(
+                changes(flags | ITEM_IS_FILE, "/r/target/.gitignore"),
+                Changes::NONE
+            );
+        }
+        // Dropped events stay a rescan, which stands for every class.
+        assert_eq!(changes(KERNEL_DROPPED, "/r/.gitignore"), Changes::RESCAN);
     }
 
     #[test]

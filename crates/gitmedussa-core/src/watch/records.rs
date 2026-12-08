@@ -21,6 +21,12 @@ pub(crate) const ACTION_ADDED: u32 = 1;
 pub(crate) const ACTION_REMOVED: u32 = 2;
 /// `FILE_ACTION_MODIFIED`.
 pub(crate) const ACTION_MODIFIED: u32 = 3;
+/// `FILE_ACTION_RENAMED_OLD_NAME`.
+#[cfg(test)]
+pub(crate) const ACTION_RENAMED_OLD: u32 = 4;
+/// `FILE_ACTION_RENAMED_NEW_NAME`.
+#[cfg(test)]
+pub(crate) const ACTION_RENAMED_NEW: u32 = 5;
 
 /// The bytes before the name.
 const HEADER: usize = 12;
@@ -293,6 +299,63 @@ pub(crate) mod tests {
             changes(&linked, ACTION_MODIFIED, "/w/src"),
             Changes::WORK_FILES
         );
+    }
+
+    #[test]
+    fn an_ignore_rule_file_adds_its_class_for_every_action() {
+        let both = Changes::WORK_FILES | Changes::IGNORE_RULES;
+        let [normal, linked] = classifiers();
+        for action in [
+            ACTION_ADDED,
+            ACTION_REMOVED,
+            ACTION_MODIFIED,
+            ACTION_RENAMED_OLD,
+            ACTION_RENAMED_NEW,
+        ] {
+            for path in ["/r/.gitignore", "/r/a/b/.gitignore", "/r/.git/info/exclude"] {
+                assert_eq!(changes(&normal, action, path), both, "{path} {action}");
+            }
+            assert_eq!(changes(&linked, action, "/w/.gitignore"), both);
+            assert_eq!(changes(&linked, action, "/r/.git/info/exclude"), both);
+            assert_eq!(
+                changes(&linked, action, "/r/.git/worktrees/w/info/sparse-checkout"),
+                both
+            );
+        }
+    }
+
+    /// Records walked from a buffer and joined to the watched folder, as the thread does: on
+    /// Windows the names hold `\` between folders.
+    #[test]
+    fn walked_records_of_ignore_rule_files_add_their_class() {
+        let sep = std::path::MAIN_SEPARATOR;
+        let nested = format!("src{sep}.gitignore");
+        let exclude = format!(".git{sep}info{sep}exclude");
+        let buf = chain(&[(ACTION_MODIFIED, nested.as_str())]);
+        let [normal, _] = classifiers();
+        let root = PathBuf::from("/r");
+        let mut seen = Vec::new();
+        walk(&buf, |action, name| {
+            seen.push(record_changes(
+                action,
+                &root.join(record_path(name)),
+                &normal,
+                &IgnoredDirs::default(),
+            ))
+        })
+        .unwrap();
+        let buf = chain(&[(ACTION_RENAMED_NEW, exclude.as_str())]);
+        walk(&buf, |action, name| {
+            seen.push(record_changes(
+                action,
+                &root.join(record_path(name)),
+                &normal,
+                &IgnoredDirs::default(),
+            ))
+        })
+        .unwrap();
+        let both = Changes::WORK_FILES | Changes::IGNORE_RULES;
+        assert_eq!(seen, [both, both]);
     }
 
     #[test]

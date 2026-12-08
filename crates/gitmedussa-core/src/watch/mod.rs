@@ -117,14 +117,19 @@ impl Changes {
     /// was not recognised. It stands for every other class: a signal holding it may lack the
     /// classes of the changes that came with it.
     pub const RESCAN: Changes = Changes(1 << 5);
+    /// A file of ignore rules changed, was created, deleted or renamed: a `.gitignore` anywhere
+    /// in the work tree, `info/exclude` or `info/sparse-checkout`. The folders Git ignores may
+    /// have changed, so read them again. Always comes with [`Changes::WORK_FILES`], never alone.
+    pub const IGNORE_RULES: Changes = Changes(1 << 6);
 
-    const NAMES: [(Changes, &'static str); 6] = [
+    const NAMES: [(Changes, &'static str); 7] = [
         (Changes::REFS, "REFS"),
         (Changes::INDEX, "INDEX"),
         (Changes::OPERATION, "OPERATION"),
         (Changes::STASH, "STASH"),
         (Changes::WORK_FILES, "WORK_FILES"),
         (Changes::RESCAN, "RESCAN"),
+        (Changes::IGNORE_RULES, "IGNORE_RULES"),
     ];
 
     /// True when no class is present.
