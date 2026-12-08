@@ -17,7 +17,7 @@ use crate::diff::{
 };
 use crate::main_window::MainView;
 use crate::shell::uncommitted::{FileChosen, List};
-use gitmedussa_core::WorkTreeFileRequest;
+use gitmedussa_core::{RunOrigin, WorkTreeFileRequest};
 use gpui::{AppContext, Context, Entity, Subscription, Task, Window};
 
 /// The working-tree file whose diff is shown.
@@ -112,14 +112,15 @@ pub(super) fn open(
         task: None,
         _events: events,
     });
-    load(main, cx);
+    load(main, RunOrigin::User, cx);
     if new_view {
         main.set_diff(view, window, cx);
     }
 }
 
-/// Starts reading the diff of the open file, as its request now stands.
-fn load(main: &mut MainView, cx: &mut Context<MainView>) {
+/// Starts reading the diff of the open file, as its request now stands, with Git's runs started
+/// by `origin`.
+fn load(main: &mut MainView, origin: RunOrigin, cx: &mut Context<MainView>) {
     let Some(work_tree) = main.scope_mut().and_then(|scope| scope.work_tree_mut()) else {
         return;
     };
@@ -128,17 +129,27 @@ fn load(main: &mut MainView, cx: &mut Context<MainView>) {
         return;
     };
     let (port, request) = (port.clone(), open.request.clone());
+    let (header, status) = (open.header.clone(), open.status);
+    // The texts are shared, so this copy is cheap; the comparison runs with the read.
+    let shown = open.view.read(cx).document().cloned();
     open.task = Some(cx.spawn(async move |main, cx| {
-        let diff = cx
+        let document = cx
             .background_executor()
-            .spawn(async move { port.diff(&request) })
+            .spawn(async move {
+                let diff = port.diff(&request, origin);
+                let document = work_tree_document(header, &request, status, diff);
+                // A read that finds exactly what is shown leaves the document, and so the
+                // reading position, as it is: a refresh on every file change does not rebuild it.
+                let same = shown.is_some_and(|shown| same_document(&shown, &document));
+                (!same).then_some(document)
+            })
             .await;
-        main.update(cx, |main, cx| apply(main, diff, cx)).ok();
+        main.update(cx, |main, cx| apply(main, document, cx)).ok();
     }));
 }
 
-/// The answer arrived: it becomes the view's document.
-fn apply(main: &mut MainView, diff: gitmedussa_core::WorkTreeDiff, cx: &mut Context<MainView>) {
+/// The answer arrived: it becomes the view's document, unless it is what is shown (`None`).
+fn apply(main: &mut MainView, document: Option<DiffDocument>, cx: &mut Context<MainView>) {
     let Some(open) = main
         .scope_mut()
         .and_then(|scope| scope.work_tree_mut())
@@ -147,17 +158,9 @@ fn apply(main: &mut MainView, diff: gitmedussa_core::WorkTreeDiff, cx: &mut Cont
         return;
     };
     open.task = None;
-    let document = work_tree_document(open.header.clone(), &open.request, open.status, diff);
-    // A read that finds exactly what is shown leaves the document, and so the reading position,
-    // as it is: a refresh on every file change does not rebuild it.
-    if open
-        .view
-        .read(cx)
-        .document()
-        .is_some_and(|shown| same_document(shown, &document))
-    {
+    let Some(document) = document else {
         return;
-    }
+    };
     let held = hold_large_text(&open.view, cx);
     open.view
         .update(cx, |view, cx| view.set_document(document, cx));
@@ -166,7 +169,8 @@ fn apply(main: &mut MainView, diff: gitmedussa_core::WorkTreeDiff, cx: &mut Cont
 
 /// Whether `new` shows exactly what `shown` shows: the same header, and the same two texts read
 /// with the same options (the lengths are compared first, then the bytes), or the same line of
-/// "not available". Any other kind of body is always replaced.
+/// "not available". Any other kind of body is always replaced. Runs on the background thread
+/// with the read, never on the UI thread.
 fn same_document(shown: &DiffDocument, new: &DiffDocument) -> bool {
     if shown.header != new.header {
         return false;
@@ -215,7 +219,7 @@ fn on_diff_event(main: &mut MainView, event: &DiffEvent, cx: &mut Context<MainVi
     open.view
         .update(cx, |view, cx| view.set_document(loading, cx));
     free_in_background(held, cx);
-    load(main, cx);
+    load(main, RunOrigin::User, cx);
 }
 
 /// What decides whether the diff shown still tells the truth after a refresh.
@@ -239,8 +243,14 @@ fn can_keep(was: &Seen, now: &Seen) -> bool {
 /// from, or in the list it moved to (it is then shown with that list's diff). Its diff is read
 /// again, except for a staged file whose ids, status and flags are the same: those ids say what
 /// both sides are. A working file's side is read again each time, because nothing in its request
-/// says whether the file on disk changed. When the file is gone the diff closes.
-pub(super) fn status_changed(main: &mut MainView, window: &mut Window, cx: &mut Context<MainView>) {
+/// says whether the file on disk changed. When the file is gone the diff closes. The read runs as
+/// the status read's (`origin`).
+pub(super) fn status_changed(
+    main: &mut MainView,
+    origin: RunOrigin,
+    window: &mut Window,
+    cx: &mut Context<MainView>,
+) {
     let panel = main.uncommitted();
     let Some(open) = main
         .scope_mut()
@@ -277,7 +287,7 @@ pub(super) fn status_changed(main: &mut MainView, window: &mut Window, cx: &mut 
     open.old_path = found.old_path;
     open.header = header_of(&open.path, open.status, &open.old_path);
     if !unchanged {
-        load(main, cx);
+        load(main, origin, cx);
     }
 }
 
@@ -303,6 +313,80 @@ mod tests {
             status: ChangeStatus::Modified,
             old_path: None,
         }
+    }
+
+    fn text_doc(path: &str, old: &str, new: &str, ignore_whitespace: bool) -> DiffDocument {
+        let options = gitmedussa_core::DiffOptions {
+            ignore_whitespace,
+            ..Default::default()
+        };
+        let text = crate::diff::TextDiff::compute(
+            Some(old.as_bytes().to_vec()),
+            Some(new.as_bytes().to_vec()),
+            options,
+        )
+        .unwrap();
+        DiffDocument::text(
+            header_of(path.as_bytes(), ChangeStatus::Modified, &None),
+            text,
+        )
+    }
+
+    fn unavailable(line: &'static str) -> DiffDocument {
+        DiffDocument::new(
+            header_of(b"a.txt", ChangeStatus::Modified, &None),
+            DiffBody::Unavailable(line.into()),
+        )
+    }
+
+    #[test]
+    fn the_same_texts_with_the_same_options_and_header_are_the_same_document() {
+        let shown = text_doc("a.txt", "one\n", "two\n", false);
+        assert!(same_document(
+            &shown,
+            &text_doc("a.txt", "one\n", "two\n", false)
+        ));
+    }
+
+    #[test]
+    fn another_header_is_another_document() {
+        let shown = text_doc("a.txt", "one\n", "two\n", false);
+        assert!(!same_document(
+            &shown,
+            &text_doc("b.txt", "one\n", "two\n", false)
+        ));
+    }
+
+    #[test]
+    fn other_options_make_another_document() {
+        let shown = text_doc("a.txt", "one\n", "two\n", false);
+        assert!(!same_document(
+            &shown,
+            &text_doc("a.txt", "one\n", "two\n", true)
+        ));
+    }
+
+    #[test]
+    fn another_old_side_or_new_side_is_another_document() {
+        let shown = text_doc("a.txt", "one\n", "two\n", false);
+        assert!(!same_document(
+            &shown,
+            &text_doc("a.txt", "uno\n", "two\n", false)
+        ));
+        assert!(!same_document(
+            &shown,
+            &text_doc("a.txt", "one\n", "dos\n", false)
+        ));
+    }
+
+    #[test]
+    fn unavailable_lines_are_the_same_only_when_equal() {
+        let shown = unavailable("Uses a filter.");
+        assert!(same_document(&shown, &unavailable("Uses a filter.")));
+        assert!(!same_document(&shown, &unavailable("Not on disk.")));
+        let text = text_doc("a.txt", "one\n", "two\n", false);
+        assert!(!same_document(&shown, &text));
+        assert!(!same_document(&text, &shown));
     }
 
     #[test]

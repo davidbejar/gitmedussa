@@ -10,6 +10,7 @@ use gitmedussa::{
     FileChosen, RealWorkTree, StatusFailed, UncommittedList as List, UncommittedMark as Mark,
     UncommittedPanel, UncommittedRow as Row, WorkTreePort,
 };
+use gitmedussa_core::RunOrigin;
 use gitmedussa_core::{
     read_status, Conflict, Error, Git, Result, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest,
     WorkTreeSide, WorkTreeStatus,
@@ -30,6 +31,10 @@ struct Counting {
     status_fails: AtomicBool,
     status_stops: AtomicBool,
     listing_fails: AtomicBool,
+    /// The origin of each folder listing.
+    listing_origins: std::sync::Mutex<Vec<RunOrigin>>,
+    /// The origin of each status read.
+    origins: std::sync::Mutex<Vec<gitmedussa_core::RunOrigin>>,
 }
 
 impl Counting {
@@ -41,13 +46,16 @@ impl Counting {
             status_fails: AtomicBool::new(false),
             status_stops: AtomicBool::new(false),
             listing_fails: AtomicBool::new(false),
+            listing_origins: Default::default(),
+            origins: Default::default(),
         })
     }
 }
 
 impl WorkTreePort for Counting {
-    fn read_status(&self) -> Result<Option<WorkTreeStatus>> {
+    fn read_status(&self, origin: gitmedussa_core::RunOrigin) -> Result<Option<WorkTreeStatus>> {
         self.statuses.fetch_add(1, Ordering::SeqCst);
+        self.origins.lock().unwrap().push(origin);
         if self.status_fails.load(Ordering::SeqCst) {
             return Err(Error::GitNotFound);
         }
@@ -57,19 +65,29 @@ impl WorkTreePort for Counting {
                 gitmedussa_core::RunOrigin::Refresh,
             ));
         }
-        self.real.read_status()
+        self.real.read_status(origin)
     }
 
-    fn untracked_files(&self, folder: &[u8], limit: usize) -> Result<Option<UntrackedFolder>> {
+    fn untracked_files(
+        &self,
+        folder: &[u8],
+        limit: usize,
+        origin: gitmedussa_core::RunOrigin,
+    ) -> Result<Option<UntrackedFolder>> {
         self.listings.fetch_add(1, Ordering::SeqCst);
+        self.listing_origins.lock().unwrap().push(origin);
         if self.listing_fails.load(Ordering::SeqCst) {
             return Err(Error::GitNotFound);
         }
-        self.real.untracked_files(folder, limit)
+        self.real.untracked_files(folder, limit, origin)
     }
 
-    fn diff(&self, request: &WorkTreeFileRequest) -> WorkTreeDiff {
-        self.real.diff(request)
+    fn diff(
+        &self,
+        request: &WorkTreeFileRequest,
+        origin: gitmedussa_core::RunOrigin,
+    ) -> WorkTreeDiff {
+        self.real.diff(request, origin)
     }
 }
 
@@ -481,7 +499,9 @@ fn a_refresh_keeps_the_selected_file_the_opened_folders_and_the_scroll(cx: &mut 
     let status = read_status(&Git::start(None).unwrap().open(&repo.root).unwrap())
         .unwrap()
         .unwrap();
-    panel.update(cx, |p, cx| p.apply_status(Some(status), cx));
+    panel.update(cx, |p, cx| {
+        p.apply_status(Some(status), RunOrigin::User, cx)
+    });
     cx.run_until_parked();
     assert_eq!(
         panel.read_with(cx, |p, _| p.snapshot().unwrap().counts.untracked),
@@ -541,6 +561,32 @@ fn refreshes_asked_for_together_make_one_read_and_one_after_it(cx: &mut TestAppC
     });
     cx.run_until_parked();
     assert_eq!(port.statuses.load(Ordering::SeqCst), 2);
+}
+
+#[gpui::test]
+fn a_read_runs_with_theorigin_asked_for_and_a_read_asked_meanwhile_is_the_users_if_any_was(
+    cx: &mut TestAppContext,
+) {
+    use gitmedussa_core::RunOrigin::{Refresh, User};
+    let repo = messy("origins");
+    let port = Counting::new(&repo.root);
+    let (panel, cx) = cx.add_window_view(|_, cx| UncommittedPanel::new(cx));
+    panel.update(cx, |p, cx| {
+        p.set_port(Some(port.clone()), cx);
+        p.refresh_as(Refresh, cx);
+        p.refresh_as(Refresh, cx);
+    });
+    cx.run_until_parked();
+    panel.update(cx, |p, cx| {
+        p.refresh_as(Refresh, cx);
+        p.refresh_as(User, cx);
+        p.refresh_as(Refresh, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        *port.origins.lock().unwrap(),
+        [Refresh, Refresh, Refresh, User]
+    );
 }
 
 #[gpui::test]
@@ -783,13 +829,47 @@ fn open_folders_are_listed_again_once_not_once_per_refresh(cx: &mut TestAppConte
     };
     for _ in 0..4 {
         let status = status(&repo);
-        panel.update(cx, |p, cx| p.apply_status(Some(status), cx));
+        panel.update(cx, |p, cx| {
+            p.apply_status(Some(status), RunOrigin::User, cx)
+        });
     }
     cx.run_until_parked();
     assert_eq!(
         port.listings.load(Ordering::SeqCst),
         3,
         "one in flight, one after it"
+    );
+}
+
+#[gpui::test]
+fn a_folder_listed_again_for_the_user_and_a_refresh_is_listed_as_the_users(
+    cx: &mut TestAppContext,
+) {
+    let repo = messy("relist-origin");
+    let (port, panel, cx) = counting_panel(cx, &repo.root);
+    panel.update(cx, |p, cx| p.toggle_folder(b"folder", cx));
+    cx.run_until_parked();
+    let status = |repo: &Repo| {
+        read_status(&Git::start(None).unwrap().open(&repo.root).unwrap())
+            .unwrap()
+            .unwrap()
+    };
+    port.listing_origins.lock().unwrap().clear();
+    // A refresh's state: its listing starts. Another refresh's, the user's and a third
+    // refresh's come while it is in flight: the one listing after it is the user's.
+    for origin in [
+        RunOrigin::Refresh,
+        RunOrigin::Refresh,
+        RunOrigin::User,
+        RunOrigin::Refresh,
+    ] {
+        let status = status(&repo);
+        panel.update(cx, |p, cx| p.apply_status(Some(status), origin, cx));
+    }
+    cx.run_until_parked();
+    assert_eq!(
+        *port.listing_origins.lock().unwrap(),
+        [RunOrigin::Refresh, RunOrigin::User]
     );
 }
 
@@ -819,4 +899,57 @@ fn a_stopped_status_read_says_so_keeps_the_state_and_is_forgotten_by_the_next_re
     cx.run_until_parked();
     assert!(!panel.read_with(cx, |p, _| p.stopped()));
     assert!(cx.debug_bounds("uncommitted-stopped").is_none());
+}
+
+/// The real port reads the refs with the same runs as the history load: the refresh's refs-only
+/// read of a catch-up.
+#[test]
+fn the_real_port_reads_the_refs() {
+    let repo = base("port-refs");
+    git(&repo.root, &["branch", "topic"]);
+    let read = RealWorkTree::new(&repo.root).read_refs(gitmedussa_core::RunOrigin::User);
+    assert!(read.is_ok(), "{read:?}");
+    let mut names: Vec<String> = read.unwrap().into_iter().map(|r| r.name).collect();
+    names.sort();
+    assert_eq!(names, ["main", "topic"]);
+}
+
+/// A status read that finds what is shown redraws nothing, and says it found no change; a
+/// different one is applied and says so.
+#[gpui::test]
+fn an_unchanged_status_redraws_nothing(cx: &mut TestAppContext) {
+    let repo = messy("same-status");
+    let (panel, cx) = open_panel(cx, &repo.root);
+    let notified = Rc::new(RefCell::new(0usize));
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    let (n, c) = (Rc::clone(&notified), Rc::clone(&changes));
+    let _subscriptions = cx.update(|_, cx| {
+        (
+            cx.observe(&panel, move |_, _| *n.borrow_mut() += 1),
+            cx.subscribe(&panel, move |_, event: &gitmedussa::StatusApplied, _| {
+                c.borrow_mut().push(event.changed)
+            }),
+        )
+    });
+    panel.update(cx, |p, cx| p.refresh(cx));
+    cx.run_until_parked();
+    assert_eq!(*notified.borrow(), 0, "nothing to redraw");
+    assert_eq!(*changes.borrow(), [false]);
+    repo.write("brand-new.txt", "new\n");
+    panel.update(cx, |p, cx| p.refresh(cx));
+    cx.run_until_parked();
+    assert!(*notified.borrow() > 0);
+    assert_eq!(*changes.borrow(), [false, true]);
+}
+
+/// The real port reads the stash record as the load does, for the same catch-up.
+#[test]
+fn the_real_port_reads_the_stash_record() {
+    let repo = base("port-stash-record");
+    let port = RealWorkTree::new(&repo.root);
+    assert_eq!(port.read_stash_record().ok(), Some(Vec::new()));
+    repo.write("edit.txt", "changed\n");
+    git(&repo.root, &["stash", "push", "-q"]);
+    let read = port.read_stash_record();
+    assert!(read.as_ref().is_ok_and(|r| r.len() == 1), "{read:?}");
 }

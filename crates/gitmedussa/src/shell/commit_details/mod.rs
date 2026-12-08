@@ -94,6 +94,9 @@ pub struct CommitDetailsPanel {
     choices: DetailsChoices,
     /// The scroll position of the file list.
     files_scroll: UniformListScrollHandle,
+    /// A note above the commit shown ("This commit no longer exists." after a refresh that
+    /// selected `HEAD`'s commit in its place), until the user selects something.
+    note: Option<&'static str>,
 }
 
 impl EventEmitter<ParentSelected> for CommitDetailsPanel {}
@@ -111,6 +114,7 @@ impl CommitDetailsPanel {
             committer_text: None,
             choices: DetailsChoices::default(),
             files_scroll: UniformListScrollHandle::new(),
+            note: None,
         }
     }
 
@@ -173,6 +177,7 @@ impl CommitDetailsPanel {
     /// Shows nothing selected again (the work-tree row, or no selection, or the repository
     /// closed).
     pub fn clear(&mut self, cx: &mut Context<Self>) {
+        self.note = None;
         self.header = None;
         self.derived = None;
         self.committer_text = None;
@@ -187,6 +192,24 @@ impl CommitDetailsPanel {
             if shown.selected_file.take().is_some() {
                 cx.notify();
             }
+        }
+    }
+
+    /// The scroll position of the file list (for tests).
+    pub fn files_scroll(&self) -> &UniformListScrollHandle {
+        &self.files_scroll
+    }
+
+    /// The note above the commit shown, if any.
+    pub fn note(&self) -> Option<&str> {
+        self.note
+    }
+
+    /// Puts `note` above the commit shown (`None`: takes it away).
+    pub(crate) fn set_note(&mut self, note: Option<&'static str>, cx: &mut Context<Self>) {
+        if self.note != note {
+            self.note = note;
+            cx.notify();
         }
     }
 

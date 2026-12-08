@@ -1,0 +1,1331 @@
+//! The automatic refresh in the main window: the watcher of the open repository, what each kind
+//! of change reads, one refresh at a time, the window's visibility and activation, errors, and the
+//! entry point of the manual refresh. Everything is injected: the watcher is a hand that the test
+//! signals through, each history load is a session fed by the test, and the status read is a
+//! counting port. No real file, no real Git, no real time.
+
+mod common;
+
+use common::*;
+use futures::channel::mpsc::UnboundedSender;
+use gitmedussa::{
+    open_main_window_with_refresh, DetailsPort, GraphView, MainView, RefreshReason, Selection,
+    Session, StartState, StartWatch, StartWorkTree, StartWorker, WatchPort, WatchSink,
+    WorkTreePort,
+};
+use gitmedussa_core::{
+    CannotWatch, Changes, CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent,
+    ObjectId, Result, RunOrigin, UntrackedFolder, WatchRoots, WatchSignal, WorkTreeDiff,
+    WorkTreeFileRequest, WorkTreeStatus,
+};
+use gpui::{Entity, TestAppContext, VisualTestContext, WindowVisibility};
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+type Tx = UnboundedSender<LoadEvent<CommitBatch>>;
+
+/// The watchers the window started: their roots, their sinks, and what each says.
+#[derive(Default)]
+struct Watches {
+    started: Mutex<Vec<(WatchRoots, WatchSink)>>,
+    valid: AtomicBool,
+    heard: AtomicU64,
+    dropped: AtomicUsize,
+    refuse: AtomicBool,
+    /// The classes heard and not signalled yet.
+    pending: Mutex<Changes>,
+}
+
+struct Hand(Arc<Watches>);
+
+impl WatchPort for Hand {
+    fn still_valid(&self) -> bool {
+        self.0.valid.load(Ordering::SeqCst)
+    }
+
+    fn events_heard(&self) -> u64 {
+        self.0.heard.load(Ordering::SeqCst)
+    }
+
+    fn set_ignored_dirs(&self, _dirs: Vec<PathBuf>) {}
+
+    fn take_pending(&self) -> Changes {
+        std::mem::replace(&mut *self.0.pending.lock().unwrap(), Changes::NONE)
+    }
+}
+
+impl Drop for Hand {
+    fn drop(&mut self) {
+        self.0.dropped.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// The status port: counts the reads, and can fail them. It also answers the refs-only read
+/// with `refs` (the first load's refs unless changed), fails it when `refs` is `None`, and
+/// says Git was stopped when `refs_stop` is set.
+struct Status {
+    reads: AtomicUsize,
+    stops: AtomicBool,
+    /// The next this many status reads say Git was stopped.
+    stop_next: AtomicUsize,
+    refs: Mutex<Option<Vec<GitRef>>>,
+    refs_reads: AtomicUsize,
+    refs_stop: AtomicBool,
+    /// The stash record the catch-up reads (none by default, as in the first load).
+    record: Mutex<Vec<(ObjectId, usize)>>,
+    /// The reads of the stash record fail.
+    record_fails: AtomicBool,
+    /// The status the next reads find (`None`: no work tree state).
+    status: Mutex<Option<WorkTreeStatus>>,
+    /// Each status read (`"status"`) and refs read (`"refs"`), with its origin.
+    origins: Mutex<Vec<(&'static str, RunOrigin)>>,
+}
+
+impl Default for Status {
+    fn default() -> Status {
+        Status {
+            reads: AtomicUsize::new(0),
+            stops: AtomicBool::new(false),
+            stop_next: AtomicUsize::new(0),
+            refs: Mutex::new(Some(main_at(0))),
+            refs_reads: AtomicUsize::new(0),
+            refs_stop: AtomicBool::new(false),
+            record: Mutex::new(Vec::new()),
+            record_fails: AtomicBool::new(false),
+            status: Mutex::new(None),
+            origins: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl WorkTreePort for Status {
+    fn read_status(&self, origin: RunOrigin) -> Result<Option<WorkTreeStatus>> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.origins.lock().unwrap().push(("status", origin));
+        let next = self.stop_next.load(Ordering::SeqCst);
+        if next > 0 {
+            self.stop_next.store(next - 1, Ordering::SeqCst);
+            return Err(Error::git_stopped("git status", RunOrigin::User));
+        }
+        if self.stops.load(Ordering::SeqCst) {
+            return Err(Error::git_stopped("git status", RunOrigin::Refresh));
+        }
+        Ok(self.status.lock().unwrap().clone())
+    }
+
+    fn untracked_files(
+        &self,
+        _: &[u8],
+        _: usize,
+        _origin: gitmedussa_core::RunOrigin,
+    ) -> Result<Option<UntrackedFolder>> {
+        Ok(None)
+    }
+
+    fn diff(&self, _: &WorkTreeFileRequest, _origin: gitmedussa_core::RunOrigin) -> WorkTreeDiff {
+        WorkTreeDiff::UsesFilter
+    }
+
+    fn read_stash_record(&self) -> Result<Vec<(ObjectId, usize)>> {
+        if self.record_fails.load(Ordering::SeqCst) {
+            return Err(Error::GitNotFound);
+        }
+        Ok(self.record.lock().unwrap().clone())
+    }
+
+    fn read_refs(&self, origin: RunOrigin) -> Result<Vec<GitRef>> {
+        self.refs_reads.fetch_add(1, Ordering::SeqCst);
+        self.origins.lock().unwrap().push(("refs", origin));
+        if self.refs_stop.load(Ordering::SeqCst) {
+            return Err(Error::git_stopped("git for-each-ref", RunOrigin::Refresh));
+        }
+        self.refs.lock().unwrap().clone().ok_or(Error::GitNotFound)
+    }
+}
+
+/// The left panel's Git work: the remote names, read again with their origins.
+#[derive(Default)]
+struct Remotes {
+    reread: Mutex<Vec<RunOrigin>>,
+}
+
+impl gitmedussa::PanelBackend for Remotes {
+    fn open(&self, _folder: &Path) -> Option<Vec<String>> {
+        Some(vec!["origin".to_string()])
+    }
+
+    fn remotes(&self, _folder: &Path, origin: RunOrigin) -> Option<Vec<String>> {
+        self.reread.lock().unwrap().push(origin);
+        Some(vec!["origin".to_string()])
+    }
+
+    fn start_tracking(
+        &self,
+        _: &Path,
+        _: Option<String>,
+        _: gitmedussa_core::panel::TrackingPolicy,
+        _: gitmedussa::TrackingSink,
+    ) -> Option<Box<dyn std::any::Any>> {
+        None
+    }
+}
+
+struct Rig<'a> {
+    main: Entity<MainView>,
+    graph: Entity<GraphView>,
+    cx: &'a mut VisualTestContext,
+    watches: Arc<Watches>,
+    status: Arc<Status>,
+    /// The sender of the first load, then of each load a refresh started.
+    loads: Rc<RefCell<Vec<Tx>>>,
+    /// The origin of each load a refresh started.
+    load_origins: Rc<RefCell<Vec<RunOrigin>>>,
+    remotes: Arc<Remotes>,
+}
+
+fn chain(first: u32, total: u32, refs: Vec<GitRef>) -> Vec<LoadEvent<CommitBatch>> {
+    let mut b = CommitBatchBuilder::new();
+    vec![
+        LoadEvent::Opened(info(true, CommitGraph::Single)),
+        LoadEvent::Commits(chain_batch(&mut b, first, total - first, total)),
+        LoadEvent::RefsKnown(refs),
+        LoadEvent::Finished {
+            total: total - first,
+            stashes_unresolved: false,
+        },
+    ]
+}
+
+/// [`chain`] in batches of `cut` rows.
+fn cut_chain(first: u32, total: u32, cut: u32, refs: Vec<GitRef>) -> Vec<LoadEvent<CommitBatch>> {
+    let mut b = CommitBatchBuilder::new();
+    let mut events = vec![LoadEvent::Opened(info(true, CommitGraph::Single))];
+    let mut at = first;
+    while at < total {
+        let n = cut.min(total - at);
+        events.push(LoadEvent::Commits(chain_batch(&mut b, at, n, total)));
+        at += n;
+    }
+    events.push(LoadEvent::RefsKnown(refs));
+    events.push(LoadEvent::Finished {
+        total: total - first,
+        stashes_unresolved: false,
+    });
+    events
+}
+
+fn main_at(k: u32) -> Vec<GitRef> {
+    vec![branch("main", k, true)]
+}
+
+/// A details worker that takes each request and never answers: the panel shows what the graph
+/// knows of the commit.
+struct Silent(AtomicU64);
+
+impl DetailsPort for Silent {
+    fn request(&self, _: gitmedussa_core::DetailsRequest) -> gitmedussa_core::Generation {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn supersede(&self) -> gitmedussa_core::Generation {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn request_file(&self, _: gitmedussa_core::FileRequest) -> gitmedussa_core::Generation {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn request_md5(&self, _: ObjectId) -> Option<gitmedussa_core::Generation> {
+        None
+    }
+
+    fn release_file(&self) -> gitmedussa_core::Generation {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+}
+
+fn silent_details() -> StartWorker {
+    Rc::new(|_: &Path, _, _| Box::new(Silent(AtomicU64::new(0))) as Box<dyn DetailsPort>)
+}
+
+/// A window on a repository whose first load is the chain `0..100`, given all at once unless
+/// `held` (then only `Opened` is sent).
+fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
+    cx.update(gitmedussa::bind_graph_keys);
+    let (tx, session) = Session::injected();
+    let mut events = chain(0, 100, main_at(0));
+    if held {
+        events.truncate(1);
+    }
+    let first = tx.clone();
+    let loads: Rc<RefCell<Vec<Tx>>> = Rc::new(RefCell::new(vec![tx]));
+    let made = Rc::clone(&loads);
+    let load_origins = Rc::new(RefCell::new(Vec::new()));
+    let origins = Rc::clone(&load_origins);
+    let watches = Arc::new(Watches {
+        valid: AtomicBool::new(true),
+        ..Watches::default()
+    });
+    let w = Arc::clone(&watches);
+    let start_watch: StartWatch = Arc::new(move |roots: &WatchRoots, sink: WatchSink| {
+        if w.refuse.load(Ordering::SeqCst) {
+            return Err(CannotWatch::Unsupported);
+        }
+        w.started.lock().unwrap().push((roots.clone(), sink));
+        Ok(Box::new(Hand(Arc::clone(&w))) as Box<dyn WatchPort>)
+    });
+    let status = Arc::new(Status::default());
+    let s = Arc::clone(&status);
+    let start_work_tree: StartWorkTree = Rc::new(move |_| s.clone() as Arc<dyn WorkTreePort>);
+    let window = cx.update(|cx| {
+        open_main_window_with_refresh(
+            // A folder that exists: a failed refresh then says so, not that it is gone.
+            StartState::Repository(std::env::temp_dir()),
+            Some(session),
+            Rc::new(move |_: &Path, origin| {
+                let (tx, session) = Session::injected();
+                made.borrow_mut().push(tx);
+                origins.borrow_mut().push(origin);
+                session
+            }),
+            Some(silent_details()),
+            Some(start_work_tree),
+            start_watch,
+            cx,
+        )
+    });
+    let main: Entity<MainView> = window.root(cx).expect("the window is open");
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    let remotes = Arc::new(Remotes::default());
+    let backend = Arc::clone(&remotes);
+    main.update(cx, |m, cx| m.set_panel_backend(backend, cx));
+    // The test platform's window is never active by itself. As at launch, it becomes active
+    // while the first load runs (Windows refreshes only an active window).
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    for e in events {
+        first.unbounded_send(e).unwrap();
+    }
+    cx.run_until_parked();
+    let graph = main.read_with(cx, |m, _| m.graph().unwrap());
+    Rig {
+        main,
+        graph,
+        cx,
+        watches,
+        status,
+        loads,
+        load_origins,
+        remotes,
+    }
+}
+
+impl Rig<'_> {
+    fn signal(&mut self, changes: Changes) {
+        self.send(WatchSignal::Changed(changes));
+    }
+
+    fn send(&mut self, signal: WatchSignal) {
+        {
+            let started = self.watches.started.lock().unwrap();
+            let (_, sink) = started.last().expect("a watcher was started");
+            sink(signal);
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn starts(&self) -> usize {
+        self.watches.started.lock().unwrap().len()
+    }
+
+    fn reads(&self) -> usize {
+        self.status.reads.load(Ordering::SeqCst)
+    }
+
+    fn refs_reads(&self) -> usize {
+        self.status.refs_reads.load(Ordering::SeqCst)
+    }
+
+    /// The loads started by refreshes.
+    fn history_loads(&self) -> usize {
+        self.loads.borrow().len() - 1
+    }
+
+    /// Feeds the last load `events`.
+    fn feed(&mut self, events: Vec<LoadEvent<CommitBatch>>) {
+        {
+            let loads = self.loads.borrow();
+            let tx = loads.last().unwrap();
+            for e in events {
+                tx.unbounded_send(e).unwrap();
+            }
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn note(&mut self) -> Option<String> {
+        self.main
+            .read_with(self.cx, |m, _| m.status_note().map(str::to_string))
+    }
+
+    fn off(&mut self) -> bool {
+        self.main
+            .read_with(self.cx, |m, _| m.automatic_refresh_off())
+    }
+
+    fn visibility(&mut self, visibility: WindowVisibility) {
+        let window = self.cx.update(|window, _| window.window_handle());
+        self.cx
+            .simulate_window_visibility_change(window, visibility);
+        self.cx.run_until_parked();
+    }
+
+    /// The origins of the status and refs reads and of the history loads since the last call.
+    fn origins(&mut self) -> (Vec<(&'static str, RunOrigin)>, Vec<RunOrigin>) {
+        (
+            std::mem::take(&mut *self.status.origins.lock().unwrap()),
+            std::mem::take(&mut *self.load_origins.borrow_mut()),
+        )
+    }
+
+    fn refresh_now(&mut self) {
+        self.main
+            .update(self.cx, |m, cx| m.refresh_now(RefreshReason::Manual, cx));
+        self.cx.run_until_parked();
+    }
+
+    fn reactivate(&mut self) {
+        self.cx.deactivate_window();
+        self.cx.run_until_parked();
+        self.cx.update(|window, _| window.activate_window());
+        self.cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn the_watcher_starts_when_the_first_load_opens_the_repository(cx: &mut TestAppContext) {
+    let rig = open(cx, true);
+    assert_eq!(rig.starts(), 1, "at `Opened`, before any commit");
+    let roots = rig.watches.started.lock().unwrap()[0].0.clone();
+    assert_eq!(roots.work_tree, Some(PathBuf::from("/work/repo")));
+    assert_eq!(roots.git_dir, PathBuf::from("/work/repo/.git"));
+}
+
+#[gpui::test]
+fn a_change_of_working_files_reads_the_status_and_not_the_history(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let reads = rig.reads();
+    rig.signal(Changes::WORK_FILES | Changes::INDEX);
+    assert_eq!(rig.reads(), reads + 1);
+    assert_eq!(rig.history_loads(), 0);
+}
+
+#[gpui::test]
+fn a_change_of_refs_compares_the_history_and_moves_the_labels(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let reads = rig.reads();
+    rig.signal(Changes::REFS);
+    assert_eq!(rig.history_loads(), 1);
+    assert_eq!(rig.reads(), reads + 1);
+    rig.feed(chain(
+        0,
+        100,
+        vec![branch("main", 0, true), branch("new", 7, false)],
+    ));
+    let refs = rig.graph.read_with(rig.cx, |g, _| g.refs().len());
+    assert_eq!(refs, 2);
+}
+
+#[gpui::test]
+fn nothing_moved_changes_nothing(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let version = rig.graph.read_with(rig.cx, |g, _| g.refs_version());
+    rig.signal(Changes::RESCAN);
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(
+        rig.graph.read_with(rig.cx, |g, _| g.refs_version()),
+        version
+    );
+    assert_eq!(rig.history_loads(), 1);
+}
+
+#[gpui::test]
+fn signals_during_a_refresh_make_one_more_refresh_after_it(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let reads = rig.reads();
+    rig.signal(Changes::REFS);
+    rig.signal(Changes::WORK_FILES);
+    rig.signal(Changes::INDEX);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.reads(), reads + 1, "nothing more while the first runs");
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(rig.reads(), reads + 2, "one more, for all three");
+    assert_eq!(rig.history_loads(), 1, "it reads no history");
+}
+
+#[gpui::test]
+fn nothing_is_refreshed_while_the_first_load_runs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, true);
+    rig.signal(Changes::REFS);
+    assert_eq!(rig.history_loads(), 0);
+    let mut events = chain(0, 100, main_at(0));
+    events.remove(0);
+    rig.feed(events);
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "the signal waited for the first load"
+    );
+}
+
+#[gpui::test]
+fn a_hidden_window_holds_the_signals_and_refreshes_once_when_seen(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.visibility(WindowVisibility::Hidden);
+    let reads = rig.reads();
+    rig.signal(Changes::REFS);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!((rig.reads(), rig.history_loads()), (reads, 0));
+    rig.visibility(WindowVisibility::Visible);
+    assert_eq!((rig.reads(), rig.history_loads()), (reads + 1, 1));
+}
+
+#[gpui::test]
+fn each_activation_refreshes_once_but_the_one_at_launch_does_not(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let reads = rig.reads();
+    assert_eq!(rig.history_loads(), 0, "no refresh after the launch");
+    rig.reactivate();
+    // A catch-up with a trusted watch and nothing heard reads the status and the refs: one
+    // run each (the fake counts the port's reads), and no history.
+    assert_eq!(rig.refs_reads(), 1);
+    assert_eq!(rig.reads(), reads + 1);
+    assert_eq!(rig.history_loads(), 0, "the refs did not move");
+    rig.reactivate();
+    assert_eq!(rig.refs_reads(), 2, "once per return");
+    assert_eq!(rig.reads(), reads + 2);
+}
+
+#[gpui::test]
+fn a_return_that_finds_other_refs_compares_the_history_and_reads_everything(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    let reads = rig.reads();
+    *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    rig.reactivate();
+    assert_eq!(rig.refs_reads(), 1);
+    assert_eq!(rig.history_loads(), 1);
+    assert_eq!(
+        rig.reads(),
+        reads + 1,
+        "a watch that missed refs may have missed files"
+    );
+    assert_eq!(
+        rig.starts(),
+        2,
+        "the watch missed a change: it starts again"
+    );
+    rig.feed(chain(0, 100, main_at(1)));
+    let refs = rig.graph.read_with(rig.cx, |g, _| g.refs().to_vec());
+    assert_eq!(refs, main_at(1), "main moved to commit 1");
+}
+
+#[gpui::test]
+fn a_first_load_that_left_its_stashes_unresolved_is_compared_at_the_next_signal(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, true);
+    let mut events = chain(0, 100, main_at(0));
+    events.remove(0);
+    if let Some(LoadEvent::Finished {
+        stashes_unresolved, ..
+    }) = events.last_mut()
+    {
+        *stashes_unresolved = true;
+    }
+    rig.feed(events);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.history_loads(), 1, "the history is owed");
+}
+
+#[gpui::test(iterations = 20)]
+fn a_status_read_beside_the_refs_read_waits_for_it(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    // The window leaves in the way this platform's rule holds signals for.
+    let macos = cfg!(target_os = "macos");
+    if macos {
+        rig.visibility(WindowVisibility::Hidden);
+    } else {
+        rig.cx.deactivate_window();
+        rig.cx.run_until_parked();
+    }
+    rig.signal(Changes::WORK_FILES);
+    *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    // It comes back: one catch-up reads the status and the refs at once.
+    if macos {
+        rig.visibility(WindowVisibility::Visible);
+    } else {
+        rig.cx.update(|window, _| window.activate_window());
+        rig.cx.run_until_parked();
+    }
+    assert_eq!(rig.refs_reads(), 1);
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "the refs moved: the history is compared"
+    );
+    rig.feed(chain(0, 100, main_at(1)));
+    let reads = rig.reads();
+    rig.signal(Changes::INDEX);
+    assert_eq!(rig.reads(), reads + 1, "the next signal still refreshes");
+}
+
+#[gpui::test]
+fn a_selected_commit_that_is_gone_says_so_in_the_details_of_heads_commit(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let g = rig.graph.clone();
+    // Commit 5, not `HEAD`'s.
+    rig.cx
+        .update(|window, cx| g.update(cx, |g, cx| g.select_commit_row(5, window, cx)));
+    rig.cx.run_until_parked();
+    // Commits 0 to 5 are gone; `HEAD` is commit 6, on the top row.
+    rig.signal(Changes::REFS);
+    rig.feed(chain(6, 100, main_at(6)));
+    rig.cx.update(|window, _| window.refresh());
+    rig.cx.run_until_parked();
+    assert_eq!(
+        rig.graph.read_with(rig.cx, |g, _| g.selection()),
+        Some(Selection::Commit(0))
+    );
+    let (shown, note) = rig.main.read_with(rig.cx, |m, cx| {
+        let panel = m.details().read(cx);
+        (
+            panel.shown().map(|shown| shown.summary.id),
+            panel.note().map(str::to_string),
+        )
+    });
+    assert_eq!(shown, Some(oid(6)), "the details show HEAD's commit");
+    assert_eq!(note.as_deref(), Some("This commit no longer exists."));
+    assert!(
+        rig.cx.debug_bounds("details-note").is_some(),
+        "the note is drawn"
+    );
+}
+
+#[gpui::test]
+fn a_change_heard_before_a_return_but_not_yet_signalled_is_no_deaf_watch(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    // The watcher heard a change after the last refresh; its signal is still being gathered.
+    rig.watches.heard.fetch_add(1, Ordering::SeqCst);
+    *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), 1);
+    assert_eq!(
+        rig.starts(),
+        1,
+        "the watch heard it: it is not started again"
+    );
+}
+
+#[gpui::test]
+fn a_return_that_finds_another_stash_record_compares_the_history_and_restarts_a_deaf_watch(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    *rig.status.record.lock().unwrap() = vec![(oid(500), 0)];
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "a stash was made: the history is compared"
+    );
+    assert_eq!(rig.starts(), 2, "the watch missed it: it starts again");
+}
+
+#[gpui::test]
+fn a_catch_up_that_git_stopped_keeps_the_record_at_rest_it_did_not_compare(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    // A stash made outside, which the watch did not hear; the return's status read is stopped.
+    *rig.status.record.lock().unwrap() = vec![(oid(500), 0)];
+    rig.status.stop_next.store(1, Ordering::SeqCst);
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), 0, "stopped: nothing compared");
+    // A change on disk ends the stop; the next return compares the record it did not compare.
+    rig.signal(Changes::WORK_FILES);
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "the stash found by the stopped return is compared"
+    );
+}
+
+#[gpui::test]
+fn a_return_that_finds_another_status_restarts_a_deaf_watch(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    *rig.status.status.lock().unwrap() = Some(untracked_status());
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), 0, "the refs did not move");
+    assert_eq!(rig.starts(), 2, "the watch missed a file: it starts again");
+    rig.reactivate();
+    assert_eq!(rig.starts(), 2, "nothing more changed");
+}
+
+#[gpui::test]
+fn a_status_change_heard_before_a_return_but_not_yet_signalled_is_no_deaf_watch(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    // The watcher heard a file after the last refresh; its signal is still being gathered.
+    rig.watches.heard.fetch_add(1, Ordering::SeqCst);
+    *rig.status.status.lock().unwrap() = Some(untracked_status());
+    rig.reactivate();
+    assert_eq!(
+        rig.starts(),
+        1,
+        "the watch heard it: it is not started again"
+    );
+}
+
+#[gpui::test]
+fn the_rest_after_a_refresh_is_the_count_at_its_end(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    // A refresh whose watch heard its change.
+    rig.watches.heard.fetch_add(3, Ordering::SeqCst);
+    rig.signal(Changes::REFS);
+    rig.feed(chain(0, 100, main_at(0)));
+    // Then the refs move and the watch hears nothing more: it is deaf.
+    *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    rig.reactivate();
+    assert_eq!(
+        rig.starts(),
+        2,
+        "nothing heard since the end of the last refresh"
+    );
+}
+
+/// A real status with one untracked file, read once from a temporary repository.
+fn untracked_status() -> WorkTreeStatus {
+    // Each call its own folder: tests run at once.
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    let call = CALLS.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("gitmedussa-status-{}-{call}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ok = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&dir)
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok);
+    std::fs::write(dir.join("new.txt"), "new\n").unwrap();
+    let repo = gitmedussa_core::Git::start(None)
+        .unwrap()
+        .open(&dir)
+        .unwrap();
+    let status = gitmedussa_core::read_status(&repo).unwrap().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    status
+}
+
+fn a_stash(id: u32, index: usize, message: &str) -> gitmedussa_core::Stash {
+    gitmedussa_core::Stash {
+        id: oid(id),
+        index,
+        message: message.as_bytes().to_vec().into(),
+        time: 0,
+        branch: None,
+        base: oid(id + 1),
+        index_commit: oid(900 + id),
+        untracked_commit: None,
+    }
+}
+
+/// The chain `0..100` with `stashes` announced after its batch.
+fn chain_with(stashes: Vec<gitmedussa_core::Stash>) -> Vec<LoadEvent<CommitBatch>> {
+    let mut events = chain(0, 100, main_at(0));
+    events.insert(2, LoadEvent::StashesKnown(stashes));
+    events
+}
+
+/// A window whose first load showed two stashes.
+fn open_with_stashes(cx: &mut TestAppContext) -> Rig<'_> {
+    let mut rig = open(cx, true);
+    let mut first = chain_with(vec![a_stash(5, 0, "a"), a_stash(7, 1, "b")]);
+    first.remove(0);
+    rig.feed(first);
+    rig
+}
+
+#[gpui::test]
+fn the_details_of_a_selected_stash_follow_its_new_number_and_message(cx: &mut TestAppContext) {
+    let mut rig = open_with_stashes(cx);
+    let g = rig.graph.clone();
+    rig.cx.update(|window, cx| {
+        g.update(cx, |g, cx| g.select_commit_id(&oid(7), window, cx));
+    });
+    rig.cx.run_until_parked();
+    let shown = |rig: &mut Rig<'_>| {
+        rig.main.read_with(rig.cx, |m, cx| {
+            m.stash_panel()
+                .read(cx)
+                .shown_stash()
+                .map(|s| (s.index, s.message.to_vec()))
+        })
+    };
+    assert_eq!(shown(&mut rig), Some((1, b"b".to_vec())));
+    rig.signal(Changes::STASH);
+    rig.feed(chain_with(vec![a_stash(5, 1, "a"), a_stash(7, 0, "b2")]));
+    assert_eq!(shown(&mut rig), Some((0, b"b2".to_vec())));
+}
+
+#[gpui::test]
+fn nothing_moved_with_a_stash_shown_changes_nothing(cx: &mut TestAppContext) {
+    let mut rig = open_with_stashes(cx);
+    let events = Rc::new(std::cell::Cell::new(0usize));
+    let counted = Rc::clone(&events);
+    let graph = rig.graph.clone();
+    let _counting = rig.cx.update(|_, cx| {
+        cx.subscribe(&graph, move |_, _: &gitmedussa::GraphEvent, _| {
+            counted.set(counted.get() + 1)
+        })
+    });
+    let before = rig
+        .graph
+        .read_with(rig.cx, |g, _| (g.refs_version(), g.stashes_epoch()));
+    rig.signal(Changes::REFS);
+    rig.feed(chain_with(vec![a_stash(5, 0, "a"), a_stash(7, 1, "b")]));
+    let after = rig
+        .graph
+        .read_with(rig.cx, |g, _| (g.refs_version(), g.stashes_epoch()));
+    assert_eq!(
+        after, before,
+        "the labels and the panel's stashes are not set again"
+    );
+    assert_eq!(events.get(), 0, "no graph event");
+}
+
+#[gpui::test]
+fn renumbered_or_renamed_stashes_with_the_same_rows_are_shown(cx: &mut TestAppContext) {
+    let mut rig = open_with_stashes(cx);
+    let epoch = rig.graph.read_with(rig.cx, |g, _| g.stashes_epoch());
+    rig.signal(Changes::STASH);
+    rig.feed(chain_with(vec![a_stash(5, 1, "a"), a_stash(7, 0, "b2")]));
+    let (shown, labels, now) = rig.graph.read_with(rig.cx, |g, _| {
+        let shown: Vec<(usize, Vec<u8>)> = g
+            .stashes()
+            .iter()
+            .map(|s| (s.index, s.message.to_vec()))
+            .collect();
+        let mut labels: Vec<String> = g
+            .refs()
+            .iter()
+            .filter(|r| r.kind == gitmedussa_core::RefKind::Stash)
+            .map(|r| format!("{} {}", r.name, r.target.to_hex()))
+            .collect();
+        labels.sort();
+        (shown, labels, g.stashes_epoch())
+    });
+    assert_eq!(shown, vec![(1, b"a".to_vec()), (0, b"b2".to_vec())]);
+    assert_eq!(
+        labels,
+        vec![
+            format!("stash@{{0}} {}", oid(7).to_hex()),
+            format!("stash@{{1}} {}", oid(5).to_hex())
+        ]
+    );
+    assert!(now > epoch, "the panel takes the new list");
+}
+
+#[gpui::test]
+fn a_record_entry_the_load_does_not_take_for_a_stash_is_no_change_on_later_returns(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    // The record names commit 3, an ordinary row: the load lists no stash for it. It came while
+    // the watch heard nothing, so the first return compares (and finds a deaf watch).
+    *rig.status.record.lock().unwrap() = vec![(oid(3), 0)];
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), 1);
+    rig.feed(chain(0, 100, main_at(0)));
+    let starts = rig.starts();
+    for _ in 0..3 {
+        rig.reactivate();
+    }
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "the record did not change again: no history load"
+    );
+    assert_eq!(rig.starts(), starts, "and no restart of the watch");
+}
+
+#[gpui::test]
+fn without_a_record_at_rest_a_return_compares_the_record_with_the_stashes_shown(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, true);
+    // The read of the record at the end of the first load fails: there is no record at rest.
+    rig.status.record_fails.store(true, Ordering::SeqCst);
+    let mut rest = chain(0, 100, main_at(0));
+    rest.remove(0);
+    rig.feed(rest);
+    rig.status.record_fails.store(false, Ordering::SeqCst);
+    // A stash the graph does not show.
+    *rig.status.record.lock().unwrap() = vec![(oid(5), 0)];
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "the record differs from the stashes shown"
+    );
+}
+
+#[gpui::test]
+fn a_change_heard_and_not_yet_signalled_is_no_deaf_watch_and_is_not_lost(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let starts = rig.starts();
+    // A commit was made just before the rest: heard, still in the debounce.
+    *rig.watches.pending.lock().unwrap() = Changes::REFS | Changes::WORK_FILES;
+    *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "the refs moved: the history is compared"
+    );
+    let reads = rig.reads();
+    rig.feed(chain(0, 100, main_at(1)));
+    assert_eq!(rig.starts(), starts, "the watch heard it: no restart");
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads + 1, 2),
+        "the classes heard run in the refresh after"
+    );
+}
+
+#[gpui::test]
+fn a_change_of_refs_reads_the_remote_names_again_and_a_work_file_does_not(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.signal(Changes::WORK_FILES);
+    assert!(rig.remotes.reread.lock().unwrap().is_empty());
+    rig.signal(Changes::REFS);
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(*rig.remotes.reread.lock().unwrap(), [RunOrigin::Refresh]);
+}
+
+#[gpui::test]
+fn a_return_that_finds_the_refs_moved_reads_the_remote_names_again(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.reactivate();
+    assert!(
+        rig.remotes.reread.lock().unwrap().is_empty(),
+        "nothing moved"
+    );
+    *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    rig.reactivate();
+    assert_eq!(*rig.remotes.reread.lock().unwrap(), [RunOrigin::Refresh]);
+}
+
+#[gpui::test]
+fn a_refs_read_that_fails_compares_the_history(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    *rig.status.refs.lock().unwrap() = None;
+    rig.reactivate();
+    assert_eq!(rig.refs_reads(), 1);
+    assert_eq!(rig.history_loads(), 1);
+}
+
+#[gpui::test]
+fn a_refs_read_that_git_stopped_ends_the_refresh_as_stopped(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.status.refs_stop.store(true, Ordering::SeqCst);
+    rig.reactivate();
+    assert_eq!(rig.refs_reads(), 1);
+    assert_eq!(rig.history_loads(), 0, "no history load after a stop");
+    rig.status.refs_stop.store(false, Ordering::SeqCst);
+    let reads = rig.reads();
+    rig.reactivate();
+    assert_eq!(
+        (rig.refs_reads(), rig.reads(), rig.history_loads()),
+        (1, reads, 0),
+        "a return does not try again"
+    );
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.reads(), reads + 1, "the next change does");
+}
+
+#[gpui::test]
+fn a_status_read_the_refresh_did_not_start_is_not_taken_for_its_own(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    // The user's read runs when the refresh starts, and Git is stopped in it; the refresh's own
+    // read, queued after it, goes well.
+    rig.status.stop_next.store(1, Ordering::SeqCst);
+    rig.main.update(rig.cx, |m, cx| {
+        m.uncommitted().update(cx, |p, cx| p.refresh(cx));
+        m.refresh_now(RefreshReason::Manual, cx);
+    });
+    rig.cx.run_until_parked();
+    rig.feed(chain(0, 100, main_at(0)));
+    let refs_reads = rig.refs_reads();
+    rig.reactivate();
+    assert_eq!(
+        rig.refs_reads(),
+        refs_reads + 1,
+        "the refresh was not stopped: a return catches up"
+    );
+}
+
+#[gpui::test]
+fn a_status_read_that_git_stopped_in_a_return_loads_no_history(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.status.stops.store(true, Ordering::SeqCst);
+    // Refs that moved would load the history; the stopped status read ends the refresh first.
+    *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), 0, "no history load after a stop");
+    rig.status.stops.store(false, Ordering::SeqCst);
+    let refs_reads = rig.refs_reads();
+    rig.reactivate();
+    assert_eq!(rig.refs_reads(), refs_reads, "a return does not try again");
+}
+
+#[gpui::test]
+fn a_lost_watch_turns_the_automatic_refresh_off_and_watches_again(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.send(WatchSignal::Lost(CannotWatch::Internal));
+    assert!(rig.off());
+    assert_eq!(rig.history_loads(), 1, "one refresh of everything");
+    // The refresh's load opens the repository again: a new watcher starts there.
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(rig.starts(), 2);
+    assert!(!rig.off());
+}
+
+#[gpui::test]
+fn a_watch_that_cannot_start_leaves_the_automatic_refresh_off(cx: &mut TestAppContext) {
+    cx.update(gitmedussa::bind_graph_keys);
+    let mut rig = open_refused(cx);
+    assert!(rig.off());
+    let loads = rig.history_loads();
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        loads + 1,
+        "every return compares everything"
+    );
+    rig.feed(chain(0, 100, main_at(0)));
+    assert!(
+        rig.off(),
+        "each history load tries again, and it is refused again"
+    );
+}
+
+/// [`open`] with a watcher that refuses to start.
+fn open_refused(cx: &mut TestAppContext) -> Rig<'_> {
+    // The refusal must be set before the first load opens: hold it, refuse, then let it go.
+    let rig = open(cx, true);
+    rig.watches.refuse.store(true, Ordering::SeqCst);
+    let mut rig = rig;
+    // The first watcher started already (at `Opened`); losing it with a refused restart leaves
+    // the window without one.
+    rig.send(WatchSignal::Lost(CannotWatch::Internal));
+    let mut events = chain(0, 100, main_at(0));
+    events.remove(0);
+    rig.feed(events);
+    rig.feed(chain(0, 100, main_at(0)));
+    rig
+}
+
+#[gpui::test]
+fn a_watch_no_longer_valid_on_activation_is_started_again(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.watches.valid.store(false, Ordering::SeqCst);
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), 1);
+    assert_eq!(rig.watches.dropped.load(Ordering::SeqCst), 1);
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(
+        rig.starts(),
+        2,
+        "started again where the load opened the repository"
+    );
+}
+
+#[gpui::test]
+fn a_failed_history_keeps_the_view_with_a_note_until_the_next_refresh(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.signal(Changes::REFS);
+    rig.feed(vec![LoadEvent::Failed(Error::GitIo {
+        command: "git log".into(),
+        detail: "gone".into(),
+    })]);
+    assert_eq!(rig.graph.read_with(rig.cx, |g, _| g.row_count()), 100);
+    assert!(rig.note().is_some());
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(
+        rig.note(),
+        None,
+        "a refresh that starts takes the note away"
+    );
+}
+
+/// `events` with the end saying the load left its stashes unresolved.
+fn unresolved(mut events: Vec<LoadEvent<CommitBatch>>) -> Vec<LoadEvent<CommitBatch>> {
+    if let Some(LoadEvent::Finished {
+        stashes_unresolved, ..
+    }) = events.last_mut()
+    {
+        *stashes_unresolved = true;
+    }
+    events
+}
+
+/// A refresh rebuilds from the first batch that differs; its load then ends unresolved. What it
+/// gave is shown (the accepted working choice), and the comparison is owed.
+fn rebuilt_from_an_unresolved_load(rig: &mut Rig<'_>) {
+    rig.signal(Changes::REFS);
+    rig.feed(unresolved(chain(1, 100, main_at(1))));
+    assert_eq!(rig.history_loads(), 1);
+    assert_eq!(
+        rig.graph.read_with(rig.cx, |g, _| g.row_count()),
+        99,
+        "what it gave"
+    );
+}
+
+#[gpui::test]
+fn a_signal_heard_during_an_unresolved_rebuild_compares_in_the_refresh_right_after_it(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    rig.signal(Changes::REFS);
+    // The rows differ from the first batch: a rebuild. A change is heard while it loads.
+    let mut events = unresolved(chain(1, 100, main_at(1)));
+    let end = events.split_off(2);
+    rig.feed(events);
+    rig.signal(Changes::WORK_FILES);
+    rig.feed(end);
+    assert_eq!(
+        rig.history_loads(),
+        2,
+        "the refresh right after the unresolved rebuild compares again"
+    );
+}
+
+#[gpui::test]
+fn a_comparison_whose_load_ends_unresolved_is_compared_again_at_the_next_signal(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    rig.signal(Changes::REFS);
+    // The same rows to the end, but the stashes unresolved: nothing is taken from it.
+    rig.feed(unresolved(chain(0, 100, main_at(0))));
+    assert_eq!(rig.history_loads(), 1);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(
+        rig.history_loads(),
+        2,
+        "the next signal, whatever its class, compares again"
+    );
+}
+
+#[gpui::test]
+fn a_rebuild_from_an_unresolved_load_is_compared_again_at_the_next_signal(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rebuilt_from_an_unresolved_load(&mut rig);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(
+        rig.history_loads(),
+        2,
+        "the next signal, whatever its class"
+    );
+    rig.feed(chain(1, 100, main_at(1)));
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(
+        rig.history_loads(),
+        2,
+        "paid: a file change reads no history"
+    );
+}
+
+#[gpui::test]
+fn a_rebuild_from_an_unresolved_load_is_compared_again_at_the_next_return(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rebuilt_from_an_unresolved_load(&mut rig);
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        2,
+        "the next return compares, not only the refs"
+    );
+}
+
+#[gpui::test]
+fn a_rebuild_that_fails_part_way_says_so_moves_nothing_and_owes_a_full_refresh(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    let g = rig.graph.clone();
+    rig.cx
+        .update(|window, cx| g.update(cx, |g, cx| g.select_commit_row(90, window, cx)));
+    rig.signal(Changes::REFS);
+    // Commit 0 is gone: a rebuild; its load fails before it reaches the selected commit.
+    let mut events = cut_chain(1, 120, 20, main_at(1));
+    events.truncate(3); // Opened and two batches of 20
+    events.push(LoadEvent::RefsKnown(main_at(1)));
+    events.push(LoadEvent::Failed(Error::GitIo {
+        command: "git log".into(),
+        detail: "gone".into(),
+    }));
+    rig.feed(events);
+    assert_eq!(
+        rig.note().as_deref(),
+        Some("Refresh failed. What is shown may be out of date.")
+    );
+    assert_eq!(rig.graph.read_with(rig.cx, |g, _| g.selection()), None);
+    let loads = rig.history_loads();
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.history_loads(), loads + 1, "the next signal compares");
+}
+
+#[gpui::test]
+fn a_selected_commit_that_is_gone_says_so(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let g = rig.graph.clone();
+    rig.cx
+        .update(|window, cx| g.update(cx, |g, cx| g.select_commit_row(0, window, cx)));
+    rig.signal(Changes::REFS);
+    rig.feed(chain(1, 100, main_at(1)));
+    assert_eq!(
+        rig.graph.read_with(rig.cx, |g, _| g.selection()),
+        Some(Selection::Commit(0))
+    );
+    let details_note = |rig: &mut Rig<'_>| {
+        rig.main.read_with(rig.cx, |m, cx| {
+            m.details().read(cx).note().map(str::to_string)
+        })
+    };
+    // In the details panel, beside HEAD's commit; not in the status bar.
+    assert_eq!(
+        details_note(&mut rig).as_deref(),
+        Some("This commit no longer exists.")
+    );
+    assert_eq!(rig.note(), None);
+    // It stays through a refresh that changes nothing, until the user selects something.
+    rig.signal(Changes::REFS);
+    rig.feed(chain(1, 100, main_at(1)));
+    assert_eq!(
+        details_note(&mut rig).as_deref(),
+        Some("This commit no longer exists.")
+    );
+    rig.cx
+        .update(|window, cx| g.update(cx, |g, cx| g.select_commit_row(5, window, cx)));
+    rig.cx.run_until_parked();
+    assert_eq!(details_note(&mut rig), None);
+}
+
+#[gpui::test]
+fn a_deep_difference_loads_the_history_again(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.signal(Changes::REFS);
+    // The first 64 rows are the same; the difference (row 99 has a parent now) is past them.
+    rig.feed(cut_chain(0, 300, 64, main_at(0)));
+    assert_eq!(rig.history_loads(), 2, "the comparison, then a new load");
+    rig.feed(chain(0, 300, main_at(0)));
+    assert_eq!(rig.graph.read_with(rig.cx, |g, _| g.row_count()), 300);
+}
+
+use RunOrigin::{Refresh as Auto, User};
+
+#[gpui::test]
+fn the_reads_of_a_signalled_refresh_are_the_refreshs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.origins();
+    rig.signal(Changes::REFS);
+    assert_eq!(rig.origins(), (vec![("status", Auto)], vec![Auto]));
+}
+
+#[gpui::test]
+fn the_reads_of_a_window_return_are_the_refreshs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.origins();
+    rig.reactivate();
+    let (mut reads, loads) = rig.origins();
+    reads.sort_by_key(|(what, _)| *what);
+    assert_eq!(
+        (reads, loads),
+        (vec![("refs", Auto), ("status", Auto)], vec![])
+    );
+    // Refs that moved: the history is loaded too.
+    *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    rig.reactivate();
+    let (reads, loads) = rig.origins();
+    assert!(reads.iter().all(|(_, origin)| *origin == Auto), "{reads:?}");
+    assert_eq!(loads, vec![Auto]);
+}
+
+#[gpui::test]
+fn the_reads_of_a_manual_refresh_are_the_users_also_after_a_running_one(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.origins();
+    rig.refresh_now();
+    assert_eq!(rig.origins(), (vec![("status", User)], vec![User]));
+    rig.feed(chain(0, 100, main_at(0)));
+    // Asked while a signalled refresh runs: it runs after it, still the user's.
+    rig.signal(Changes::REFS);
+    rig.origins();
+    rig.refresh_now();
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(rig.origins(), (vec![("status", User)], vec![User]));
+}
+
+#[gpui::test]
+fn the_new_load_after_a_late_difference_keeps_the_refreshs_origin(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.signal(Changes::REFS);
+    rig.origins();
+    // The first 64 rows are the same; the difference (row 99 has a parent now) is past them.
+    rig.feed(cut_chain(0, 300, 64, main_at(0)));
+    assert_eq!(rig.history_loads(), 2, "the comparison, then a new load");
+    assert_eq!(rig.origins().1, vec![Auto]);
+}
+
+#[gpui::test]
+fn a_manual_refresh_reads_everything_even_when_hidden(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.visibility(WindowVisibility::Hidden);
+    let reads = rig.reads();
+    rig.main
+        .update(rig.cx, |m, cx| m.refresh_now(RefreshReason::Manual, cx));
+    rig.cx.run_until_parked();
+    assert_eq!((rig.reads(), rig.history_loads()), (reads + 1, 1));
+}
+
+#[gpui::test]
+fn git_stopped_in_a_refresh_starts_nothing_by_itself(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.status.stops.store(true, Ordering::SeqCst);
+    rig.signal(Changes::WORK_FILES);
+    let reads = rig.reads();
+    rig.reactivate();
+    assert_eq!(rig.reads(), reads, "the activation does not retry");
+    rig.status.stops.store(false, Ordering::SeqCst);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.reads(), reads + 1, "the next change does");
+}
+
+#[gpui::test]
+fn closing_the_repository_drops_its_watcher(cx: &mut TestAppContext) {
+    let rig = open(cx, false);
+    rig.main.update(rig.cx, |m, cx| m.close_repository(cx));
+    rig.cx.run_until_parked();
+    assert_eq!(rig.watches.dropped.load(Ordering::SeqCst), 1);
+}

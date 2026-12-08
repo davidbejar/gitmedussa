@@ -158,6 +158,7 @@ mod tests {
         RepositoryInfo {
             work_tree: None,
             git_dir: "/x/.git".into(),
+            common_dir: "/x/.git".into(),
             is_bare: true,
             commit_graph: crate::git::CommitGraph::Missing,
         }

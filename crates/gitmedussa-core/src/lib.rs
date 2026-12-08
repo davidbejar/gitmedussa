@@ -24,6 +24,7 @@ pub mod layout;
 pub mod load;
 pub mod oid;
 pub mod panel;
+pub mod refresh;
 pub mod refs;
 pub mod stash;
 pub mod store;
@@ -50,6 +51,8 @@ pub use diff::{
 pub use error::{Error, Result, UnsupportedReason};
 pub use event::{LoadEvent, RepositoryInfo};
 pub use file_list::{folder_of, split_path, FileListing, TreeIndex, TreeRow};
+#[cfg(feature = "test-support")]
+pub use git::set_test_silence_limits;
 pub use git::{
     answer_silence, find_git, set_silence_listener, CommitGraph, Git, GitCancel, GitStream,
     ObjectCancel, ObjectInfo, ObjectKind, ObjectRead, ObjectReader, ObjectStream, Repository,
@@ -60,12 +63,13 @@ pub use graph::{ColorIndex, Edge, EdgeKind, GraphLayout, GraphRow, RowWindow, MA
 pub use layout::{check_layout, check_window, LaneLayout, LayoutViolation, LANE_COLORS};
 pub use load::{start_load, LoadHandle, LoadOptions};
 pub use oid::{Hex, ObjectId, ParseObjectIdError};
+pub use refresh::{read_refs, read_stash_record};
 pub use refs::{GitRef, RefKind};
 pub use stash::{
     list_stashes, stash_file_diff, stash_files, stash_files_capped, Stash, StashFiles,
     STASH_FILES_CAP,
 };
-pub use store::{CommitBatch, CommitBatchBuilder, CommitTable};
+pub use store::{CommitBatch, CommitBatchBuilder, CommitTable, LoadComparison};
 pub use version::{GitVersion, ParseVersionError};
 pub use watch::{CannotWatch, Changes, WatchRoots, WatchSignal, Watcher};
 pub use work_tree::{ignored_folders, IgnoredFolders, MAX_IGNORED_FOLDERS};

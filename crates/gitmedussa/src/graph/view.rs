@@ -31,6 +31,7 @@ use std::task::Poll;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod narrow;
+mod refresh;
 pub(crate) use narrow::NARROW_W;
 
 actions!(graph_view, [SelectPrevious, SelectNext, CloseOpenDiff]);
@@ -76,6 +77,32 @@ pub struct PaintedRows {
     /// The geometry of the visible commit rows.
     pub window: RowWindow,
 }
+
+/// What a refresh did to the view, for whoever runs the refreshes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RefreshEvent {
+    /// The history was the same: only the labels changed.
+    Labels,
+    /// The history differs after rows that were compared and dropped: the owner starts a new
+    /// load and gives it to [`GraphView::rebuild`]. The view is unchanged.
+    Restart,
+    /// The load said nothing may be built from it: the view is unchanged, and the next signal
+    /// compares again.
+    Retry,
+    /// The refresh's load failed. A comparison leaves the view unchanged; a rebuild keeps the
+    /// rows it loaded.
+    Failed(gitmedussa_core::Error),
+    /// The selected commit is at another row of the new graph. The selection was not changed,
+    /// so [`SelectionChanged`] is not emitted: whoever holds rows of the old graph (the details
+    /// panel) takes them again from the commit's id.
+    RowsMoved,
+    /// The selected commit is not in the new graph: `HEAD`'s commit is selected instead.
+    SelectedGone,
+    /// The load of a rebuild ended.
+    Rebuilt,
+}
+
+impl EventEmitter<RefreshEvent> for GraphView {}
 
 /// The selected row of the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,6 +155,22 @@ pub struct GraphView {
     head: Option<HeadPos>,
     /// Where the uncommitted row's ring and link are drawn; worked out with `head`.
     place: Option<UncommittedPlace>,
+    /// A refresh's comparison, and the task that takes its events.
+    checking: Option<Session>,
+    check_task: Option<Task<()>>,
+    /// The visible rows before a rebuild, drawn until the new load reaches them (see
+    /// [`refresh`]).
+    frozen: Option<refresh::Frozen>,
+    /// True from a rebuild until its load ends.
+    rebuilding: bool,
+    /// The refs versions of the loads of this repository before the one shown, so that
+    /// [`GraphView::refs_version`] only grows across a rebuild.
+    refs_base: u32,
+    /// A commit to select once the new graph has it, and the first row not searched for it.
+    wanted: Option<refresh::Wanted>,
+    wanted_from: RowIndex,
+    /// True while the details panel's summary holds rows of the graph before a rebuild.
+    summary_stale: bool,
     /// See [`GraphView::stashes_epoch`], and the session's stash list version it was last made
     /// for.
     stashes_epoch: u32,
@@ -164,6 +207,14 @@ impl GraphView {
             uncommitted: None,
             head: None,
             place: None,
+            checking: None,
+            check_task: None,
+            frozen: None,
+            rebuilding: false,
+            refs_base: 0,
+            wanted: None,
+            wanted_from: 0,
+            summary_stale: false,
             stashes_epoch: 0,
             stashes_seen: 0,
         }
@@ -185,18 +236,23 @@ impl GraphView {
         let still_open = session.is_open();
         self.session = Some(session);
         if still_open {
-            self.drain_task = Some(cx.spawn(async move |this, cx| {
-                std::future::poll_fn(|task_cx| {
-                    match this.update(cx, |view, cx| view.poll_session(task_cx, cx)) {
-                        Ok(poll) => poll,
-                        Err(_) => Poll::Ready(()),
-                    }
-                })
-                .await
-            }));
+            self.spawn_drain(cx);
         }
         cx.emit(GraphEvent);
         cx.notify();
+    }
+
+    /// Starts the task that takes the session's events as they come.
+    fn spawn_drain(&mut self, cx: &mut Context<Self>) {
+        self.drain_task = Some(cx.spawn(async move |this, cx| {
+            std::future::poll_fn(|task_cx| {
+                match this.update(cx, |view, cx| view.poll_session(task_cx, cx)) {
+                    Ok(poll) => poll,
+                    Err(_) => Poll::Ready(()),
+                }
+            })
+            .await
+        }));
     }
 
     /// Stops showing a repository: the session's loader is stopped (its `git` process is killed
@@ -212,6 +268,16 @@ impl GraphView {
     /// drops the session.
     fn clear(&mut self) {
         self.drain_task = None;
+        self.check_task = None;
+        if let Some(mut check) = self.checking.take() {
+            check.stop();
+        }
+        self.frozen = None;
+        self.rebuilding = false;
+        self.refs_base = 0;
+        self.wanted = None;
+        self.wanted_from = 0;
+        self.summary_stale = false;
         if let Some(mut session) = self.session.take() {
             session.stop();
         }
@@ -249,7 +315,10 @@ impl GraphView {
                 self.refs_seen = refs;
                 self.texts.clear();
             }
-            if self.uncommitted.is_some() && self.head.is_none() {
+            if self.rebuilding || self.wanted.is_some() {
+                self.after_drain(cx);
+            }
+            if self.uncommitted.is_some() && self.head.is_none() && self.frozen.is_none() {
                 self.resolve_head();
             }
             cx.emit(GraphEvent);
@@ -295,6 +364,14 @@ impl GraphView {
     /// True once the loader has said it finished.
     pub fn load_finished(&self) -> bool {
         matches!(self.load_status(), LoadStatus::Finished { .. })
+    }
+
+    /// True when the load shown ended without deciding which commits are stash helpers: its
+    /// rows may differ from another load of the same repository.
+    pub fn stashes_unresolved(&self) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(Session::stashes_unresolved)
     }
 
     /// Where the load stands. `Loading` when there is no session yet.
@@ -346,6 +423,15 @@ impl GraphView {
         let head_changed = summary.map(|s| s.head) != self.uncommitted.map(|s| s.head);
         let old_head = self.head;
         self.uncommitted = summary;
+        if self.frozen.is_some() {
+            // The frozen rows keep their own list rows; the end of the freeze places the row.
+            if self.uncommitted.is_none() && self.selected == Some(Selection::Wip) {
+                self.selected = None;
+                cx.emit(SelectionChanged(None));
+            }
+            cx.notify();
+            return;
+        }
         if head_changed {
             self.head = None;
         }
@@ -455,11 +541,14 @@ impl GraphView {
     /// How many times refs were set in the current load; 0 before the first. Starts again at 0
     /// with each load.
     pub fn refs_version(&self) -> u32 {
-        self.session.as_ref().map_or(0, |s| s.refs_version())
+        self.refs_base + self.session.as_ref().map_or(0, |s| s.refs_version())
     }
 
     /// The id of the selected commit, if a commit (not the work-tree row) is selected.
     pub fn selected_commit_id(&self) -> Option<gitmedussa_core::ObjectId> {
+        if self.frozen.is_some() {
+            return self.wanted.map(|wanted| wanted.id);
+        }
         let Some(Selection::Commit(row)) = self.selected else {
             return None;
         };
@@ -479,6 +568,10 @@ impl GraphView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.frozen.is_some() {
+            self.jump_while_frozen(id, window, cx);
+            return true;
+        }
         let Some(row) = self
             .session
             .as_ref()
@@ -527,6 +620,9 @@ impl GraphView {
     /// Looks again for the parents of `summary` that were not found, among the rows loaded since.
     /// True when one was found.
     pub fn resolve_parents(&self, summary: &mut CommitSummary) -> bool {
+        if self.frozen.is_some() || self.summary_stale {
+            return false; // the summary's rows belong to the graph before a rebuild
+        }
         let Some(session) = self.session.as_ref() else {
             return false;
         };
@@ -542,7 +638,7 @@ impl GraphView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if row >= self.row_count() {
+        if row >= self.row_count() || self.frozen.is_some() {
             return;
         }
         let on_screen = {
@@ -607,8 +703,19 @@ impl GraphView {
     }
 
     fn list_map(&self) -> ListMap {
-        ListMap {
-            has_wip: self.has_wip_row(),
+        match &self.frozen {
+            Some(frozen) => frozen.map,
+            None => ListMap {
+                has_wip: self.has_wip_row(),
+            },
+        }
+    }
+
+    /// The number of list rows: the frozen graph's while frozen.
+    fn list_len(&self) -> usize {
+        match &self.frozen {
+            Some(frozen) => frozen.len,
+            None => self.list_map().len(self.row_count()),
         }
     }
 
@@ -628,7 +735,10 @@ impl GraphView {
     /// The lanes the graph column has to show: the widest row, and the uncommitted row's column
     /// when it lies further right.
     fn lanes(&self) -> u32 {
-        let widest = self.session.as_ref().map_or(0, |s| s.max_width());
+        let widest = match &self.frozen {
+            Some(frozen) => frozen.lanes,
+            None => self.session.as_ref().map_or(0, |s| s.max_width()),
+        };
         let column = self.place.map_or(0, |place| u32::from(place.column) + 1);
         widest.max(column)
     }
@@ -652,6 +762,10 @@ impl GraphView {
 
     /// Makes `selection` the selected row and takes the keyboard.
     fn select(&mut self, selection: Selection, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(frozen) = self.frozen.as_mut() {
+            frozen.selected = None;
+        }
+        self.drop_wanted();
         let changed = self.selected != Some(selection);
         self.selected = Some(selection);
         window.focus(&self.focus, cx);
@@ -664,6 +778,9 @@ impl GraphView {
     /// Moves the selection `delta` list rows, keeping it in view. With nothing selected, the
     /// first list row is selected.
     fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        if self.frozen.is_some() {
+            return; // the rows on screen are not the rows of the store
+        }
         let map = self.list_map();
         let len = map.len(self.row_count());
         if len == 0 {
@@ -681,6 +798,7 @@ impl GraphView {
             Item::Wip => Selection::Wip,
             Item::Commit(row) => Selection::Commit(row),
         };
+        self.drop_wanted();
         let changed = self.selected != Some(selection);
         self.selected = Some(selection);
         self.scroll.scroll_to_item(next, ScrollStrategy::Nearest);
@@ -688,6 +806,13 @@ impl GraphView {
             cx.emit(SelectionChanged(self.selected));
         }
         cx.notify();
+    }
+
+    /// The user chose a row: a commit still wanted from before a rebuild is no longer looked
+    /// for, and the summary is the new row's.
+    fn drop_wanted(&mut self) {
+        self.wanted = None;
+        self.summary_stale = false;
     }
 
     fn select_next(&mut self, _: &SelectNext, _window: &mut Window, cx: &mut Context<Self>) {
@@ -730,7 +855,8 @@ impl GraphView {
         // The lane geometry of the commit rows in `range`, into the one reused buffer. The list
         // calls this more than once per frame (it measures one row first); the last call, for
         // the visible rows, is the one the canvases paint from.
-        {
+        // While frozen it keeps the geometry of the frozen rows, which the last frame painted.
+        if self.frozen.is_none() {
             let rows = map.commit_rows(range.clone(), session.store().row_count());
             let mut painted = self.painted.borrow_mut();
             painted.first = rows.start;
@@ -763,9 +889,9 @@ impl GraphView {
                         )
                         .into_any_element()
                 }
-                Item::Commit(row) => match store.commit(row) {
-                    Some(commit) => {
-                        let text = self.texts.get(row, &commit, store.labels(row), now);
+                Item::Commit(row) => match row_text(&self.frozen, &mut self.texts, store, row, now)
+                {
+                    Some(text) => {
                         let node = {
                             let painted = self.painted.borrow();
                             row.checked_sub(painted.first)
@@ -776,7 +902,10 @@ impl GraphView {
                                     merge: r.is_merge,
                                 })
                         };
-                        let selected = self.selected == Some(Selection::Commit(row));
+                        let selected = match &self.frozen {
+                            Some(frozen) => frozen.selected == Some(row),
+                            None => self.selected == Some(Selection::Commit(row)),
+                        };
                         commit_row(&CommitRow {
                             row,
                             text: &text,
@@ -797,7 +926,7 @@ impl GraphView {
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, window, cx| {
-                                this.select(Selection::Commit(row), window, cx)
+                                this.click_commit(row, window, cx)
                             }),
                         )
                         .into_any_element()
@@ -808,6 +937,24 @@ impl GraphView {
             elements.push(element);
         }
         elements
+    }
+}
+
+/// The text of commit row `row`: from the frozen copy while there is one (`None` outside it),
+/// else from the store through the cache.
+fn row_text(
+    frozen: &Option<refresh::Frozen>,
+    texts: &mut TextCache,
+    store: &gitmedussa_core::CommitTable,
+    row: RowIndex,
+    now: i64,
+) -> Option<Rc<RowText>> {
+    match frozen {
+        Some(frozen) => frozen.text(row).cloned(),
+        None => {
+            let commit = store.commit(row)?;
+            Some(texts.get(row, &commit, store.labels(row), now))
+        }
     }
 }
 
@@ -857,8 +1004,7 @@ impl GraphView {
         self.plan(window);
         let plan = self.budget;
         let measured = Rc::clone(&self.measured_width);
-        let map = self.list_map();
-        let len = map.len(self.row_count());
+        let len = self.list_len();
         if self.row_count() > 0 && !self.first_rows_hooks.is_empty() {
             // Deferred effects run after the frame has been presented (GPUI rules A6).
             for hook in self.first_rows_hooks.drain(..) {

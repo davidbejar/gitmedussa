@@ -1,14 +1,16 @@
 //! Puts the graph view into the main window and connects the commit loader to it.
 
 use super::file_diff::{self, OpenFile};
+use super::refreshing::{self, RefreshScope};
 use super::session::{LoadStatus, Session};
 use super::stash_diff;
 use super::summary::CommitSummary;
 use super::view::{
-    unix_now, DiffCloseRequested, GraphEvent, GraphView, Selection, SelectionChanged,
+    unix_now, DiffCloseRequested, GraphEvent, GraphView, RefreshEvent, Selection, SelectionChanged,
 };
 use super::wip_diff::{self, OpenWipFile};
 use crate::main_window::{main_window_options, MainView, OpenRequested, StartState};
+use crate::refresh::StartWatch;
 use crate::shell::commit_details::{
     CommitDetailsPanel, FileSelected, FilesArrived, PanelPressed, ParentSelected,
 };
@@ -16,14 +18,15 @@ use crate::shell::left_panel::connect_panel;
 use crate::shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
 use crate::shell::stash_details::{StashFileChosen, StashPressed};
 use crate::shell::uncommitted::{
-    real_work_tree, FileChosen, StartWorkTree, StatusApplied, UncommittedPanel, UncommittedPressed,
-    WorkTreePort,
+    real_work_tree, FileChosen, StartWorkTree, StatusApplied, StatusFailed, UncommittedPanel,
+    UncommittedPressed, WorkTreePort,
 };
 use futures::channel::mpsc::UnboundedSender;
 use futures::StreamExt;
+use gitmedussa_core::refresh::WindowFacts;
 use gitmedussa_core::{
     DetailsEvent, DetailsRequest, DetailsWorker, FileEvent, FileRequest, Generation, Git,
-    LoadOptions, ObjectId,
+    LoadOptions, ObjectId, RunOrigin,
 };
 use gpui::{
     App, AppContext, Context, Entity, Focusable, Task, Window, WindowHandle, WindowOptions,
@@ -34,7 +37,7 @@ use std::sync::Arc;
 
 /// How a load is started for a folder. The application uses [`real_loader`]; tests inject one
 /// that returns a session fed by hand.
-pub type StartLoad = Rc<dyn Fn(&Path) -> Session>;
+pub type StartLoad = Rc<dyn Fn(&Path, RunOrigin) -> Session>;
 
 /// What the window asks of the details worker of a repository: the commit details and the file
 /// contents of the diff view. [`DetailsWorker`] is the one the application uses; tests put a hand
@@ -99,7 +102,7 @@ pub(crate) struct RepositoryScope {
     /// The folder of the repository.
     path: PathBuf,
     /// The window's graph view, which owns the commit loader's session while the scope lives.
-    graph: Entity<GraphView>,
+    pub(super) graph: Entity<GraphView>,
     /// The commit details worker of the repository and the task that carries its replies to the
     /// window's details panel.
     /// `None` when the window was opened without a details worker (the tests of the graph).
@@ -108,6 +111,9 @@ pub(crate) struct RepositoryScope {
     /// shown. `None` when the window was opened without a work-tree port (the tests of the
     /// graph).
     work_tree: Option<WorkTreeScope>,
+    /// The automatic refresh: the watcher and what each change reads. `None` when the window was
+    /// opened without watching (the tests of other parts).
+    pub(super) refresh: Option<RefreshScope>,
 }
 
 /// The per-repository part of the uncommitted changes: how Git is read for them, whether the first
@@ -160,6 +166,11 @@ impl RepositoryScope {
         }
     }
 
+    /// True when the repository is refreshed automatically but no watcher runs.
+    pub(crate) fn automatic_refresh_off(&self) -> bool {
+        self.refresh.as_ref().is_some_and(RefreshScope::is_off)
+    }
+
     /// The uncommitted-changes part, when the window has a work-tree port.
     pub(super) fn work_tree_mut(&mut self) -> Option<&mut WorkTreeScope> {
         self.work_tree.as_mut()
@@ -196,7 +207,15 @@ impl RepositoryScope {
 
 /// The loader that runs the installed `git`.
 pub fn real_loader() -> StartLoad {
-    Rc::new(|folder| Session::start(folder, LoadOptions::default()))
+    Rc::new(|folder, origin| {
+        Session::start(
+            folder,
+            LoadOptions {
+                origin,
+                ..LoadOptions::default()
+            },
+        )
+    })
 }
 
 /// The details worker that reads the repository with the installed `git`, with the file
@@ -226,7 +245,16 @@ pub fn open_main_window_with_loader(
     start_load: StartLoad,
     cx: &mut App,
 ) -> WindowHandle<MainView> {
-    open_window(start, first_load, start_load, None, None, |_, _| {}, cx)
+    open_window(
+        start,
+        first_load,
+        start_load,
+        None,
+        None,
+        None,
+        |_, _| {},
+        cx,
+    )
 }
 
 /// [`open_main_window_with_loader`], where `adjust` may change the window options
@@ -245,6 +273,7 @@ pub fn open_main_window_with_options(
         start_load,
         Some(real_worker()),
         Some(real_work_tree()),
+        Some(crate::refresh::real_watch()),
         adjust,
         cx,
     )
@@ -265,6 +294,7 @@ pub fn open_main_window_with_worker(
         first_load,
         start_load,
         Some(start_worker),
+        None,
         None,
         adjust,
         cx,
@@ -289,17 +319,45 @@ pub fn open_main_window_with_work_tree(
         start_load,
         start_worker,
         Some(start_work_tree),
+        None,
         adjust,
         cx,
     )
 }
 
+/// A window with the automatic refresh wired in: watchers started by `start_watch`, history
+/// loads by `start_load`, the uncommitted state read by `start_work_tree`, the details worker
+/// made by `start_details` if any. What a test of the refresh in the window uses; the
+/// application's window refreshes with [`crate::refresh::real_watch`].
+pub fn open_main_window_with_refresh(
+    start: StartState,
+    first_load: Option<Session>,
+    start_load: StartLoad,
+    start_details: Option<StartWorker>,
+    start_work_tree: Option<StartWorkTree>,
+    start_watch: crate::refresh::StartWatch,
+    cx: &mut App,
+) -> WindowHandle<MainView> {
+    open_window(
+        start,
+        first_load,
+        start_load,
+        start_details,
+        start_work_tree,
+        Some(start_watch),
+        |_, _| {},
+        cx,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn open_window(
     start: StartState,
     first_load: Option<Session>,
     start_load: StartLoad,
     start_details: Option<StartWorker>,
     start_work_tree: Option<StartWorkTree>,
+    start_watch: Option<StartWatch>,
     adjust: impl FnOnce(&mut WindowOptions, &App),
     cx: &mut App,
 ) -> WindowHandle<MainView> {
@@ -316,6 +374,7 @@ fn open_window(
                 start_load,
                 start_details,
                 start_work_tree,
+                start_watch,
                 window,
                 cx,
             )
@@ -335,10 +394,12 @@ fn attach(
     start_load: StartLoad,
     start_details: Option<StartWorker>,
     start_work_tree: Option<StartWorkTree>,
+    start_watch: Option<StartWatch>,
     window: &mut Window,
     cx: &mut Context<MainView>,
 ) {
     main.set_graph(graph.clone());
+    connect_refresh(main, &graph, window, cx);
     connect_details(main, &graph, window, cx);
     connect_panel(&main.left_panel(), &graph, window, cx);
     let graph_for_scope = graph.clone();
@@ -349,12 +410,15 @@ fn attach(
     let graph_for_opens = graph.clone();
     let start_details_first = start_details.clone();
     let start_work_tree_first = start_work_tree.clone();
+    let start_watch_first = start_watch.clone();
+    let start_load_first = start_load.clone();
     cx.subscribe_in(
         &cx.entity(),
         window,
         move |main, _, request: &OpenRequested, window, cx| {
-            let session = start_load(&request.0);
-            let scope = open_scope(
+            let mut session = start_load(&request.0, RunOrigin::User);
+            let refresh = watched(&mut session, &start_watch, &start_load, window, cx);
+            let mut scope = open_scope(
                 &request.0,
                 &graph_for_opens,
                 &start_details,
@@ -362,15 +426,23 @@ fn attach(
                 main,
                 cx,
             );
+            scope.refresh = refresh;
             main.set_scope(scope);
             show_load(main, &graph_for_opens, session, window, cx);
             arm_status_read(&graph_for_opens, cx);
         },
     )
     .detach();
-    if let Some(session) = first_load {
+    if let Some(mut session) = first_load {
+        let refresh = watched(
+            &mut session,
+            &start_watch_first,
+            &start_load_first,
+            window,
+            cx,
+        );
         if let Some(path) = main.repository_path().map(Path::to_path_buf) {
-            let scope = open_scope(
+            let mut scope = open_scope(
                 &path,
                 &graph_for_scope,
                 &start_details_first,
@@ -378,11 +450,72 @@ fn attach(
                 main,
                 cx,
             );
+            scope.refresh = refresh;
             main.set_scope(scope);
         }
         show_load(main, &graph, session, window, cx);
         arm_status_read(&graph, cx);
     }
+}
+
+/// The automatic refresh of the repository `session` loads, when the window watches: the
+/// session starts the watcher when it opens the repository (one started before the window, by
+/// the command line, has been asked to already).
+fn watched(
+    session: &mut Session,
+    start_watch: &Option<StartWatch>,
+    start_load: &StartLoad,
+    window: &Window,
+    cx: &mut Context<MainView>,
+) -> Option<RefreshScope> {
+    let start_watch = start_watch.as_ref()?;
+    let handoff = match session.take_watch() {
+        Some(handoff) => handoff,
+        None => {
+            session.watch_with(start_watch.clone());
+            session.take_watch()?
+        }
+    };
+    let facts = WindowFacts {
+        visible: window.is_visible(),
+        active: window.is_window_active(),
+    };
+    Some(RefreshScope::new(handoff, start_load.clone(), facts, cx))
+}
+
+/// Feeds the refresh of the open repository: the graph's loads and refreshes, the status reads,
+/// and the window's visibility and activation.
+fn connect_refresh(
+    main: &mut MainView,
+    graph: &Entity<GraphView>,
+    window: &mut Window,
+    cx: &mut Context<MainView>,
+) {
+    cx.subscribe(graph, |main, graph, _: &GraphEvent, cx| {
+        refreshing::graph_changed(main, &graph, cx)
+    })
+    .detach();
+    cx.subscribe(graph, |main, _, event: &RefreshEvent, cx| {
+        refreshing::graph_refreshed(main, event, cx)
+    })
+    .detach();
+    let uncommitted = main.uncommitted();
+    cx.subscribe(&uncommitted, |main, _, applied: &StatusApplied, cx| {
+        refreshing::status_read(main, Ok(applied.changed), cx)
+    })
+    .detach();
+    cx.subscribe(&uncommitted, |main, _, failed: &StatusFailed, cx| {
+        refreshing::status_read(main, Err(&failed.0), cx)
+    })
+    .detach();
+    cx.observe_window_activation(window, |main, window, cx| {
+        refreshing::window_changed(main, window, cx)
+    })
+    .detach();
+    cx.observe_window_visibility(window, |main, _, window, cx| {
+        refreshing::window_changed(main, window, cx)
+    })
+    .detach();
 }
 
 /// The owner of the repository at `path`, whose loader runs in `graph`, with a details worker
@@ -443,6 +576,7 @@ fn open_scope(
         graph: graph.clone(),
         details,
         work_tree,
+        refresh: None,
     }
 }
 
@@ -482,6 +616,9 @@ fn connect_details(
         graph,
         window,
         |main, graph, event: &SelectionChanged, window, cx| {
+            // A note of the commit shown before goes with it.
+            main.details()
+                .update(cx, |panel, cx| panel.set_note(None, cx));
             main.set_uncommitted_shown(matches!(event.0, Some(Selection::Wip)), cx);
             let summary = match event.0 {
                 Some(Selection::Commit(row)) => {
@@ -540,6 +677,33 @@ fn connect_details(
         },
     )
     .detach();
+    // After a rebuild that kept the selected commit, the rows the panel holds are taken again
+    // from the new graph; the commit is not asked for again.
+    let moved = graph.clone();
+    cx.subscribe(graph, move |main, _, event: &RefreshEvent, cx| {
+        if *event != RefreshEvent::RowsMoved {
+            return;
+        }
+        let Some(Selection::Commit(row)) = moved.read(cx).selection() else {
+            return;
+        };
+        let Some(summary) = moved.update(cx, |graph, _| graph.commit_summary(row)) else {
+            return;
+        };
+        main.details().update(cx, |panel, cx| {
+            panel.update_parents(
+                |shown| {
+                    let same = shown.id == summary.id;
+                    if same {
+                        *shown = summary;
+                    }
+                    same
+                },
+                cx,
+            )
+        });
+    })
+    .detach();
     // A parent that was not loaded when the commit was selected may be by now.
     let watched = graph.clone();
     cx.subscribe(graph, move |main, _, _: &GraphEvent, cx| {
@@ -576,10 +740,10 @@ fn connect_details(
     cx.subscribe_in(
         &uncommitted,
         window,
-        move |main, panel, _: &StatusApplied, window, cx| {
+        move |main, panel, applied: &StatusApplied, window, cx| {
             let summary = panel.read(cx).summary();
             row_graph.update(cx, |graph, cx| graph.set_uncommitted(summary, cx));
-            wip_diff::status_changed(main, window, cx);
+            wip_diff::status_changed(main, applied.origin, window, cx);
         },
     )
     .detach();
@@ -634,8 +798,9 @@ fn connect_details(
         &panel,
         window,
         move |_, _, event: &ParentSelected, window, cx| {
+            // By id: the row the panel holds may belong to the graph before a rebuild.
             jump_graph.update(cx, |graph, cx| {
-                graph.select_commit_row(event.row, window, cx)
+                graph.select_commit_id(&event.id, window, cx);
             });
         },
     )

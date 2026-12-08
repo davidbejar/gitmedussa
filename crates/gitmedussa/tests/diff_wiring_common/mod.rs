@@ -200,7 +200,7 @@ pub fn open_full(
         None => open_main_window_with_worker(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),
-            Rc::new(|_| Session::injected().1),
+            Rc::new(|_, _| Session::injected().1),
             start_worker,
             |_, _| {},
             cx,
@@ -208,7 +208,7 @@ pub fn open_full(
         Some(start_work_tree) => gitmedussa::open_main_window_with_work_tree(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),
-            Rc::new(|_| Session::injected().1),
+            Rc::new(|_, _| Session::injected().1),
             Some(start_worker),
             start_work_tree,
             |_, _| {},

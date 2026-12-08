@@ -103,7 +103,7 @@
 mod control;
 mod fields;
 mod record;
-mod refs;
+pub(crate) mod refs;
 mod stashes;
 
 use std::io;
@@ -122,7 +122,7 @@ use stashes::{reflog_entries, Entry, Facts, Ids, StashFilter};
 use crate::commit::RowIndex;
 use crate::error::Error;
 use crate::event::{LoadEvent, RepositoryInfo};
-use crate::git::{find_git, Git, GitStream, Repository, Run};
+use crate::git::{find_git, Git, GitStream, Repository, Run, RunOrigin};
 use crate::refs::{GitRef, RefKind};
 use crate::store::{CommitBatch, CommitBatchBuilder};
 
@@ -140,6 +140,9 @@ pub struct LoadOptions {
     /// they point) before it goes on without them. Past this nothing is hidden or rewritten and
     /// no entry is a stash, for the rest of the load.
     pub stash_wait: Duration,
+    /// Who started the load: a refresh's load is stopped by itself when Git does not answer,
+    /// the user's asks the user (see [`RunOrigin`]).
+    pub origin: RunOrigin,
 }
 
 impl Default for LoadOptions {
@@ -149,6 +152,7 @@ impl Default for LoadOptions {
             first_batch: 64,
             batch: 4096,
             stash_wait: STASH_WAIT,
+            origin: RunOrigin::User,
         }
     }
 }
@@ -256,13 +260,19 @@ struct Loaded {
     stashes_unresolved: bool,
 }
 
+/// The `git` a load with `options` runs.
+fn git_of(options: &LoadOptions) -> Result<Git, Error> {
+    Ok(Git::at(find_git(options.git.as_deref())?)?.with_origin(options.origin))
+}
+
 /// The whole load. `Some` when it finished, `None` when it was stopped.
 fn load(job: &Job) -> Result<Option<Loaded>, Error> {
-    let git = Git::at(find_git(job.options.git.as_deref())?)?;
+    let git = git_of(&job.options)?;
     let repo = git.open(&job.folder)?;
     let info = RepositoryInfo {
         work_tree: repo.work_tree().map(Path::to_path_buf),
         git_dir: repo.git_dir().to_path_buf(),
+        common_dir: repo.common_dir().to_path_buf(),
         is_bare: repo.is_bare(),
         commit_graph: repo.commit_graph(),
     };
@@ -612,6 +622,15 @@ fn run_to_end(job: &Job, repo: &Repository, run: Run<'_>) -> Result<Vec<u8>, Run
     Ok(out)
 }
 
+/// The stash record as a load reads it to find its starts (`reflog_entries`): `(id, n)` for
+/// each entry of `stash@{n}`. For the refresh's catch-up; no Git run.
+pub(crate) fn stash_record(common_dir: &Path) -> Vec<(crate::oid::ObjectId, usize)> {
+    reflog_entries(common_dir)
+        .into_iter()
+        .map(|entry| (entry.id, entry.number))
+        .collect()
+}
+
 /// The refs thread: lists the refs and sends them, and tells `facts` (when the log reader needs
 /// them) where they point. An error stops the log too.
 fn list_refs(job: &Job, repo: &Repository, facts: Option<&Facts>) -> Result<(), Error> {
@@ -656,4 +675,20 @@ fn list_refs(job: &Job, repo: &Repository, facts: Option<&Facts>) -> Result<(), 
         facts.publish_refs(tips, complete);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_load_runs_git_with_the_origin_it_was_given() {
+        for origin in [RunOrigin::User, RunOrigin::Refresh] {
+            let options = LoadOptions {
+                origin,
+                ..LoadOptions::default()
+            };
+            assert_eq!(git_of(&options).expect("git").origin(), origin);
+        }
+    }
 }

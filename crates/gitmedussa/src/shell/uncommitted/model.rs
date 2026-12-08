@@ -69,7 +69,7 @@ impl List {
 }
 
 /// An entry of the staged or the unstaged list.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrackedEntry {
     /// What the diff of the file is asked with (it holds the path).
     pub request: WorkTreeFileRequest,
@@ -160,7 +160,7 @@ pub fn status_of(change: StatusChange) -> ChangeStatus {
 }
 
 /// An entry of the untracked list: a file, or a folder whose files are all untracked.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UntrackedItem {
     /// The path, without a trailing `/`.
     pub path: Box<[u8]>,
@@ -169,7 +169,7 @@ pub struct UntrackedItem {
 }
 
 /// The work tree's state as the panel keeps it.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
     /// The exact counts, whatever the lists are cut to.
     pub counts: StatusCounts,

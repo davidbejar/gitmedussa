@@ -1,0 +1,700 @@
+//! The automatic refresh of the open repository, in the window: the watcher's signals, the
+//! window's facts and the ends of reads go into the repository's [`RefreshSchedule`]; each refresh
+//! it starts reads what its [`plan`] says: the status through the uncommitted panel, the history
+//! through a comparison in the graph view.
+//!
+//! - The watcher is started by the repository's first load when it has opened the repository,
+//!   before the history is read ([`Session::watch_with`]). Signals come tagged with the number of
+//!   the watcher that sent them; a signal of a watcher that was replaced is dropped.
+//! - A watcher that is lost, could not start, or is no longer on the folders it started on
+//!   ([`WatchPort::still_valid`], checked on each activation) is dropped: the automatic refresh
+//!   is off, and the next history load starts a new one where it opens the repository. If that
+//!   finds other folders than before, the repository is opened again at the same path.
+//! - A catch-up with nothing heard reads the refs alone, in the background through the work
+//!   tree's port, and loads the history only when they moved (or the read failed). Refs that
+//!   moved, or a new history, although the watcher heard nothing since the last refresh, mean a
+//!   deaf watch: everything is read, and the watcher starts again on the same folders.
+//! - Errors keep what is shown and put a note in the status bar; the next refresh takes it away.
+
+use super::record_at_rest::RecordAtRest;
+use super::session::Session;
+use super::view::{GraphView, RefreshEvent};
+use super::wiring::StartLoad;
+use crate::main_window::MainView;
+use crate::refresh::{lock, RefreshReason, Tagged, WatchHandoff, WatchSink};
+use futures::StreamExt;
+use gitmedussa_core::refresh::{
+    plan, History, Outcome, Reads, RefreshRule, RefreshSchedule, Start, WatchState, WindowFacts,
+};
+use gitmedussa_core::refresh::{same_refs, same_stashes};
+use gitmedussa_core::{Changes, Error, GitRef, ObjectId, RefKind, Result, RunOrigin, WatchSignal};
+use gpui::{Context, Entity, Task, Window};
+use std::path::Path;
+
+/// PROPOSAL: the note when the selected commit is not in the refreshed graph.
+pub(crate) const COMMIT_GONE_NOTE: &str = "This commit no longer exists.";
+/// PROPOSAL: the note when a refresh could not read the repository.
+pub(crate) const REFRESH_FAILED_NOTE: &str = "Refresh failed. What is shown may be out of date.";
+/// PROPOSAL: the note when the repository's folder is gone; the last view stays.
+pub(crate) const REPOSITORY_GONE_NOTE: &str = "This repository is no longer there.";
+
+/// The automatic refresh of one repository. Held by its scope; dropping it drops the watcher.
+pub(crate) struct RefreshScope {
+    schedule: RefreshSchedule,
+    handoff: WatchHandoff,
+    start_load: StartLoad,
+    /// The graph's first load has ended.
+    first_load_done: bool,
+    /// The window was active when last told.
+    active: bool,
+    /// The last history compare could not be used: the next refresh compares again.
+    history_owed: bool,
+    /// The refresh running, if any.
+    run: Option<Run>,
+    /// The refs-only read of the running refresh; dropped with the scope.
+    refs_read: Option<Task<()>>,
+    /// The watcher's raw event count when the repository was last at rest (the end of the first
+    /// load or of the last refresh): a catch-up that finds a change although it has not moved
+    /// since means a deaf watch. A change heard but not yet signalled has moved it.
+    heard_at_rest: Option<u64>,
+    /// The stash record as read when the graph was last built or compared (at the end of the
+    /// first load and of each refresh that loaded the history, and by each catch-up): a
+    /// catch-up compares the record with it, not with the stashes shown, so an entry the load
+    /// does not take for a stash is no change while it stays.
+    record_at_rest: RecordAtRest,
+    /// The read of the record at rest; dropped with the scope.
+    record_read: Option<Task<()>>,
+    /// Applies the watchers' signals; dropped with the scope.
+    _signals: Task<()>,
+}
+
+/// What a running refresh still waits for.
+#[derive(Debug)]
+struct Run {
+    status: bool,
+    history: bool,
+    /// The refs-only read runs.
+    refs: bool,
+    /// The status was read (or is being read) in this refresh.
+    status_asked: bool,
+    /// The number of the panel's read that answers this refresh's status read.
+    status_read: u64,
+    /// This refresh loaded the history.
+    compared: bool,
+    outcome: Outcome,
+    /// A catch-up with nothing heard: a new history then suggests a deaf watch.
+    quiet_catch_up: bool,
+    /// The watcher's raw event count when the repository was last at rest.
+    heard: Option<u64>,
+    /// Who started it: the user (a manual refresh) or the refresh itself. Every read it makes
+    /// runs with it, so a silent Git stops an automatic refresh and asks about the user's.
+    origin: RunOrigin,
+}
+
+impl RefreshScope {
+    /// The refresh of the repository whose first load took `handoff`, in a window with `facts`.
+    pub(crate) fn new(
+        mut handoff: WatchHandoff,
+        start_load: StartLoad,
+        facts: WindowFacts,
+        cx: &mut Context<MainView>,
+    ) -> RefreshScope {
+        let signals = handoff.rx.take().map(|mut rx| {
+            cx.spawn(async move |main, cx| {
+                while let Some(tagged) = rx.next().await {
+                    if main
+                        .update(cx, |main, cx| on_signal(main, tagged, cx))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+        });
+        RefreshScope {
+            schedule: RefreshSchedule::new(RefreshRule::for_this_platform(), facts),
+            handoff,
+            start_load,
+            first_load_done: false,
+            active: facts.active,
+            history_owed: false,
+            run: None,
+            refs_read: None,
+            heard_at_rest: None,
+            record_at_rest: RecordAtRest::default(),
+            record_read: None,
+            _signals: signals.unwrap_or_else(|| Task::ready(())),
+        }
+    }
+
+    /// True when no watcher runs.
+    pub(crate) fn is_off(&self) -> bool {
+        lock(&self.handoff.slot).watch.is_none()
+    }
+
+    /// The watcher's raw event count, when one runs.
+    fn heard(&self) -> Option<u64> {
+        lock(&self.handoff.slot)
+            .watch
+            .as_ref()
+            .map(|watch| watch.events_heard())
+    }
+
+    /// Drops the watcher, if any (it no longer hears what it should).
+    fn drop_watch(&mut self) {
+        let old = lock(&self.handoff.slot).watch.take();
+        drop(old);
+    }
+
+    /// A change was found that the watch did not signal since the last rest. When the watch
+    /// has heard a change and not signalled it yet (it is in its debounce), it is not deaf: the
+    /// classes it holds are taken and merged for the refresh after this one. Otherwise the
+    /// watch is deaf and starts again.
+    fn deaf_watch(&mut self) {
+        let pending = lock(&self.handoff.slot)
+            .watch
+            .as_ref()
+            .map_or(Changes::NONE, |watch| watch.take_pending());
+        if pending.is_empty() {
+            self.rewatch_now();
+        } else {
+            // A refresh runs now: the classes wait for the next one.
+            let _ = self.schedule.signal(pending);
+        }
+    }
+
+    /// Starts a watcher again at once, on the folders the last one watched.
+    fn rewatch_now(&mut self) {
+        let Some(roots) = lock(&self.handoff.slot).roots.clone() else {
+            return;
+        };
+        let generation = {
+            let mut slot = lock(&self.handoff.slot);
+            slot.generation += 1;
+            slot.generation
+        };
+        let tx = self.handoff.tx.clone();
+        let sink: WatchSink = Box::new(move |signal| {
+            let _ = tx.unbounded_send((generation, signal));
+        });
+        let started = (self.handoff.start)(&roots, sink).ok();
+        let old = std::mem::replace(&mut lock(&self.handoff.slot).watch, started);
+        drop(old);
+    }
+}
+
+/// The scope's refresh, the graph and the repository's folder, when a repository with a refresh
+/// is open.
+fn parts(main: &mut MainView) -> Option<(Entity<GraphView>, std::path::PathBuf)> {
+    let scope = main.scope_mut()?;
+    scope.refresh.as_ref()?;
+    Some((scope.graph.clone(), scope.path().to_path_buf()))
+}
+
+fn refresh_of(main: &mut MainView) -> Option<&mut RefreshScope> {
+    main.scope_mut()?.refresh.as_mut()
+}
+
+/// A watcher sent `signal`.
+fn on_signal(main: &mut MainView, (generation, signal): Tagged, cx: &mut Context<MainView>) {
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    if lock(&refresh.handoff.slot).generation != generation {
+        return; // from a watcher that was replaced
+    }
+    let start = match signal {
+        WatchSignal::Changed(changes) => refresh.schedule.signal(changes),
+        WatchSignal::Lost(_) => {
+            refresh.drop_watch();
+            cx.notify();
+            refresh.schedule.signal(Changes::RESCAN)
+        }
+    };
+    begin(main, start, cx);
+}
+
+/// The user asked for a refresh.
+pub(crate) fn refresh_now(main: &mut MainView, _reason: RefreshReason, cx: &mut Context<MainView>) {
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    let start = refresh.schedule.refresh_now();
+    begin(main, start, cx);
+}
+
+/// The window's facts may have changed: on activation the watcher is checked first.
+pub(crate) fn window_changed(main: &mut MainView, window: &Window, cx: &mut Context<MainView>) {
+    let facts = WindowFacts {
+        visible: window.is_visible(),
+        active: window.is_window_active(),
+    };
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    let activated = facts.active && !refresh.active;
+    refresh.active = facts.active;
+    if activated {
+        let invalid = lock(&refresh.handoff.slot)
+            .watch
+            .as_ref()
+            .is_some_and(|watch| !watch.still_valid());
+        if invalid {
+            refresh.drop_watch();
+            cx.notify();
+        }
+    }
+    let start = refresh.schedule.window_changed(facts);
+    begin(main, start, cx);
+}
+
+/// The graph's load may have ended: the first one lets the refreshes start.
+pub(crate) fn graph_changed(
+    main: &mut MainView,
+    graph: &Entity<GraphView>,
+    cx: &mut Context<MainView>,
+) {
+    let ended = !matches!(
+        graph.read(cx).load_status(),
+        super::session::LoadStatus::Loading
+    );
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    if refresh.first_load_done || !ended {
+        return;
+    }
+    refresh.first_load_done = true;
+    // A first load that could not settle its stashes is compared again at the next refresh.
+    refresh.history_owed |= graph.read(cx).stashes_unresolved();
+    refresh.heard_at_rest = refresh.heard();
+    read_record_at_rest(main, cx);
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    let start = refresh.schedule.first_load_finished();
+    begin(main, start, cx);
+}
+
+/// Starts the refresh `start`, when there is one.
+fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) {
+    let Some(start) = start else {
+        return;
+    };
+    let Some((graph, path)) = parts(main) else {
+        return;
+    };
+    main.clear_status_note(cx);
+    let with_status = main
+        .scope_mut()
+        .is_some_and(|scope| scope.work_tree_mut().is_some());
+    let uncommitted = main.uncommitted();
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    let watch = if refresh.is_off() {
+        WatchState::Off
+    } else {
+        WatchState::Watching
+    };
+    let plan = plan(&start, watch, refresh.history_owed);
+    let mut run = Run {
+        status: false,
+        history: false,
+        refs: false,
+        status_asked: false,
+        status_read: 0,
+        compared: false,
+        outcome: Outcome::Done,
+        quiet_catch_up: start.catch_up && start.changes.is_empty(),
+        heard: refresh.heard_at_rest,
+        origin: if start.manual {
+            RunOrigin::User
+        } else {
+            RunOrigin::Refresh
+        },
+    };
+    let origin = run.origin;
+    // `Reads::STASHES` needs no read of its own: the stash list comes with each history load,
+    // and a stash change compares the history.
+    if plan.reads.contains(Reads::REMOTES) {
+        // The left panel's remote names: the panel reads them only when it opens otherwise.
+        main.left_panel()
+            .update(cx, |panel, cx| panel.read_remotes_again(origin, cx));
+    }
+    let port = main
+        .scope_mut()
+        .and_then(|scope| scope.work_tree_mut().map(|tree| tree.port.clone()));
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    let mut refs_port = None;
+    match (plan.history, port) {
+        (History::Skip, _) => {}
+        (History::IfRefsDiffer, Some(port)) => {
+            run.refs = true;
+            refs_port = Some(port);
+        }
+        // No port to read the refs with: the history load lists them.
+        (History::IfRefsDiffer, None) | (History::Compare, _) => {
+            compare(refresh, &graph, &path, watch, &mut run, cx);
+        }
+    }
+    let read_status = with_status && plan.reads.contains(Reads::STATUS);
+    run.status = read_status;
+    run.status_asked = read_status;
+    let done = !run.status && !run.history && !run.refs;
+    refresh.run = Some(run);
+    // The status read first: when Git stops it, the refs read that ends after it starts no
+    // history load.
+    if read_status {
+        ask_status(main, &uncommitted, origin, cx);
+    }
+    if let (Some(port), Some(refresh)) = (refs_port, refresh_of(main)) {
+        let record_read = refresh.record_at_rest.start();
+        refresh.refs_read = Some(cx.spawn(async move |main, cx| {
+            let read = cx
+                .background_executor()
+                .spawn(async move {
+                    let refs = port.read_refs(origin)?;
+                    let record = port.read_stash_record()?;
+                    Ok((refs, record))
+                })
+                .await;
+            main.update(cx, |main, cx| refs_read(main, read, record_read, cx))
+                .ok();
+        }));
+    }
+    if done {
+        finish(main, cx);
+    }
+}
+
+/// Starts the status read of the running refresh through the panel, and notes which read
+/// answers it.
+fn ask_status(
+    main: &mut MainView,
+    uncommitted: &Entity<crate::shell::uncommitted::UncommittedPanel>,
+    origin: RunOrigin,
+    cx: &mut Context<MainView>,
+) {
+    let number = uncommitted.update(cx, |panel, cx| panel.refresh_as(origin, cx));
+    if let Some(run) = refresh_of(main).and_then(|refresh| refresh.run.as_mut()) {
+        run.status_read = number;
+    }
+}
+
+/// Starts the history load of `run` and its comparison with the rows shown.
+fn compare(
+    refresh: &mut RefreshScope,
+    graph: &Entity<GraphView>,
+    path: &Path,
+    watch: WatchState,
+    run: &mut Run,
+    cx: &mut Context<MainView>,
+) {
+    let mut session = (refresh.start_load)(path, run.origin);
+    if watch == WatchState::Off {
+        // The load opens the repository again: the watcher starts there.
+        session.on_opened(refresh.handoff.hook());
+    }
+    if graph.update(cx, |graph, cx| graph.check(session, cx)) {
+        // Paid now; a load that cannot be used owes it again (`Retry`, `Failed`).
+        refresh.history_owed = false;
+        run.history = true;
+        run.compared = true;
+    } else {
+        refresh.history_owed = true;
+    }
+}
+
+/// What a catch-up reads instead of the history: the refs and the stash record.
+type RefsAndRecord = (Vec<GitRef>, Vec<(ObjectId, usize)>);
+
+/// Reads the stash record in the background as the record at rest: what a later catch-up
+/// compares its own read with.
+fn read_record_at_rest(main: &mut MainView, cx: &mut Context<MainView>) {
+    let port = main
+        .scope_mut()
+        .and_then(|scope| scope.work_tree_mut().map(|tree| tree.port.clone()));
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    let Some(port) = port else {
+        return;
+    };
+    let number = refresh.record_at_rest.start();
+    refresh.record_read = Some(cx.spawn(async move |main, cx| {
+        let read = cx
+            .background_executor()
+            .spawn(async move { port.read_stash_record() })
+            .await;
+        main.update(cx, |main, _| {
+            if let (Ok(record), Some(refresh)) = (read, refresh_of(main)) {
+                refresh.record_at_rest.ended(number, record);
+                refresh.record_read = None;
+            }
+        })
+        .ok();
+    }));
+}
+
+/// The refs-only read of the running refresh ended (its record read numbered `record_read`).
+/// Refs and a stash record that equal the graph's end it; any that moved (a watch that missed
+/// them) or a failed read compare the history and read everything.
+fn refs_read(
+    main: &mut MainView,
+    read: Result<RefsAndRecord>,
+    record_read: u64,
+    cx: &mut Context<MainView>,
+) {
+    let Some((graph, path)) = parts(main) else {
+        return;
+    };
+    let with_status = main
+        .scope_mut()
+        .is_some_and(|scope| scope.work_tree_mut().is_some());
+    let uncommitted = main.uncommitted();
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    refresh.refs_read = None;
+    if !refresh.run.as_ref().is_some_and(|run| run.refs) {
+        return;
+    }
+    let Some(mut run) = refresh.run.take() else {
+        return;
+    };
+    run.refs = false;
+    let same = read.as_ref().is_ok_and(|(refs, record)| {
+        let graph = graph.read(cx);
+        let shown: Vec<GitRef> = graph
+            .refs()
+            .iter()
+            .filter(|r| r.kind != RefKind::Stash)
+            .cloned()
+            .collect();
+        // Without a record at rest (its read failed or has not ended), the stashes shown.
+        let same_record = match refresh.record_at_rest.record() {
+            Some(at_rest) => at_rest == record,
+            None => same_stashes(record, graph.stashes()),
+        };
+        same_refs(refs, &shown) && same_record
+    });
+    let mut read_status = false;
+    // Git stopped (this read, or the status read of the same refresh): the refresh ends as
+    // stopped, and nothing more is read until the next change on disk or a manual refresh.
+    if matches!(read, Err(Error::GitStopped { .. })) {
+        run.outcome = Outcome::GitStopped;
+    }
+    let stopped = run.outcome == Outcome::GitStopped;
+    if let Some((_, record)) = read.as_ref().ok().filter(|_| same && !stopped) {
+        // Compared and found the same: the record at rest. (A record that differs is compared
+        // by the history load, whose end reads the record at rest again; a stopped refresh
+        // compared nothing.) This read is newer than an at-rest read still running: that one
+        // is dropped.
+        refresh.record_read = None;
+        refresh.record_at_rest.ended(record_read, record.clone());
+    }
+    if !same && !stopped {
+        if read.is_ok() && run.heard.is_some() && run.heard == refresh.heard() {
+            // The watch heard nothing of a change of refs or stashes: it may be deaf.
+            refresh.deaf_watch();
+            run.quiet_catch_up = false;
+        }
+        let watch = if refresh.is_off() {
+            WatchState::Off
+        } else {
+            WatchState::Watching
+        };
+        compare(refresh, &graph, &path, watch, &mut run, cx);
+        read_status = with_status && !run.status_asked;
+        run.status |= read_status;
+        run.status_asked |= read_status;
+    }
+    let done = !run.status && !run.history;
+    let origin = run.origin;
+    refresh.run = Some(run);
+    if read_status {
+        ask_status(main, &uncommitted, origin, cx);
+    }
+    if !same && !stopped {
+        // The refs moved: the remote names may have too.
+        main.left_panel()
+            .update(cx, |panel, cx| panel.read_remotes_again(origin, cx));
+    }
+    if done {
+        finish(main, cx);
+    }
+}
+
+/// The status read of the running refresh ended; `error` when it failed.
+pub(crate) fn status_read(
+    main: &mut MainView,
+    read: std::result::Result<bool, &Error>,
+    cx: &mut Context<MainView>,
+) {
+    let ended = main.uncommitted().read(cx).reads_ended();
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    let heard_now = refresh.heard();
+    let mut deaf = false;
+    let Some(run) = refresh.run.as_mut() else {
+        return;
+    };
+    if !run.status || ended < run.status_read {
+        return; // not this refresh's read, or an earlier one
+    }
+    run.status = false;
+    if read == Ok(true) && run.quiet_catch_up && run.heard.is_some() && run.heard == heard_now {
+        // The work tree changed although the watch heard nothing since the last rest.
+        deaf = true;
+        run.quiet_catch_up = false;
+    }
+    let error = read.err();
+    // SEAM(p10c): the typed status does not report ignored folders yet. When it does, hand them
+    // to the watcher here (`WatchPort::set_ignored_dirs`) after each status read.
+    match error {
+        Some(Error::GitStopped { .. }) => run.outcome = Outcome::GitStopped,
+        Some(_) if run.outcome == Outcome::Done => run.outcome = Outcome::Failed,
+        _ => {}
+    }
+    let done = !run.history && !run.refs;
+    if deaf {
+        refresh.deaf_watch();
+    }
+    if done {
+        finish(main, cx);
+    }
+}
+
+/// The graph said what a refresh did to it.
+pub(crate) fn graph_refreshed(
+    main: &mut MainView,
+    event: &RefreshEvent,
+    cx: &mut Context<MainView>,
+) {
+    let Some((graph, path)) = parts(main) else {
+        return;
+    };
+    match event {
+        RefreshEvent::SelectedGone => {
+            // Beside `HEAD`'s commit, selected in its place, until the user selects something.
+            main.details()
+                .update(cx, |panel, cx| panel.set_note(Some(COMMIT_GONE_NOTE), cx));
+            return;
+        }
+        RefreshEvent::RowsMoved => return,
+        RefreshEvent::Restart => {
+            let Some(refresh) = refresh_of(main) else {
+                return;
+            };
+            let origin = refresh
+                .run
+                .as_ref()
+                .map_or(RunOrigin::User, |run| run.origin);
+            let session: Session = (refresh.start_load)(&path, origin);
+            graph.update(cx, |graph, cx| graph.rebuild(session, cx));
+            return;
+        }
+        RefreshEvent::Failed(error) => {
+            let gone = !path.exists();
+            main.set_refresh_note(
+                if gone {
+                    REPOSITORY_GONE_NOTE
+                } else {
+                    REFRESH_FAILED_NOTE
+                },
+                cx,
+            );
+            let stopped = matches!(error, Error::GitStopped { .. });
+            if let Some(refresh) = refresh_of(main) {
+                refresh.history_owed = true;
+                if let Some(run) = refresh.run.as_mut() {
+                    run.outcome = if stopped {
+                        Outcome::GitStopped
+                    } else {
+                        Outcome::Failed
+                    };
+                }
+            }
+        }
+        RefreshEvent::Retry => {
+            if let Some(refresh) = refresh_of(main) {
+                refresh.history_owed = true;
+            }
+        }
+        RefreshEvent::Labels | RefreshEvent::Rebuilt => {
+            // A stash shown in the details panel follows its new number and message.
+            let panel = main.stash_panel();
+            let renamed = panel.read(cx).shown_stash().and_then(|shown| {
+                graph
+                    .read(cx)
+                    .stashes()
+                    .iter()
+                    .find(|s| s.id == shown.id)
+                    .cloned()
+            });
+            if let Some(stash) = renamed {
+                panel.update(cx, |panel, cx| panel.retitle(&stash, cx));
+            }
+            let Some(refresh) = refresh_of(main) else {
+                return;
+            };
+            // A rebuild whose load left its stashes unresolved owes a comparison: owed before
+            // the end of this refresh can start the next one.
+            if *event == RefreshEvent::Rebuilt && graph.read(cx).stashes_unresolved() {
+                refresh.history_owed = true;
+            }
+            let deaf = *event == RefreshEvent::Rebuilt
+                && refresh.run.as_ref().is_some_and(|run| {
+                    run.quiet_catch_up && run.heard.is_some() && run.heard == refresh.heard()
+                });
+            if deaf {
+                refresh.deaf_watch();
+            }
+        }
+    }
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    let Some(run) = refresh.run.as_mut() else {
+        return;
+    };
+    if !run.history {
+        return;
+    }
+    run.history = false;
+    if !run.status && !run.refs {
+        finish(main, cx);
+    }
+}
+
+/// The running refresh has read everything it had to: the next one may start. A watcher started
+/// again on other folders opens the repository again.
+fn finish(main: &mut MainView, cx: &mut Context<MainView>) {
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    let Some(run) = refresh.run.take() else {
+        return;
+    };
+    let moved = std::mem::take(&mut lock(&refresh.handoff.slot).moved);
+    refresh.heard_at_rest = refresh.heard();
+    if run.compared {
+        read_record_at_rest(main, cx);
+    }
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    let next = refresh.schedule.refresh_finished(run.outcome);
+    cx.notify();
+    if moved {
+        if let Some(path) = main.repository_path().map(Path::to_path_buf) {
+            main.open_repository(path, cx);
+        }
+        return;
+    }
+    begin(main, next, cx);
+}

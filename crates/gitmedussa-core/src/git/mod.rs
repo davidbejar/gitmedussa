@@ -54,6 +54,8 @@ pub use repo::{CommitGraph, Repository};
 pub(crate) use run::{Attribute, Run, TreeDiffOutput};
 #[cfg(test)]
 pub(crate) use run::{LOG_FORMAT, REFS_FORMAT};
+#[cfg(feature = "test-support")]
+pub use silence::set_test_silence_limits;
 pub use silence::{
     answer_silence, set_silence_listener, RunOrigin, SilenceAnswer, SilenceEvent, REFRESH_SILENCE,
     USER_SILENCE,
@@ -116,6 +118,12 @@ impl Git {
             version,
             policy: silence::Policy::new(RunOrigin::User),
         })
+    }
+
+    /// Who starts the runs of this `git`.
+    #[cfg(test)]
+    pub(crate) fn origin(&self) -> RunOrigin {
+        self.policy.origin()
     }
 
     /// The absolute path of the `git` program.

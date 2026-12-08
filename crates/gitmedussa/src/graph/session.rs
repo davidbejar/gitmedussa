@@ -3,11 +3,13 @@
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use futures::StreamExt;
+use gitmedussa_core::refresh::{HistoryCheck, Step};
 use gitmedussa_core::{
     start_load, CommitBatch, CommitRows, CommitStore, CommitTable, Error, GitRef, GraphLayout,
     LaneLayout, LoadEvent, LoadHandle, LoadOptions, RefKind, RepositoryInfo, Stash,
 };
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 use std::task::{Context as TaskContext, Poll, Waker};
 
 /// How far a load has got.
@@ -24,6 +26,53 @@ pub enum LoadStatus {
     Failed(Error),
     /// This side stopped the load.
     Stopped,
+}
+
+/// Runs once, with what the loader found, when a load has opened its repository: on the loader's
+/// thread before the history is read, or, for a session fed by hand, when `Opened` is applied.
+pub type OpenedHook = Box<dyn FnOnce(&RepositoryInfo) + Send>;
+
+/// Whether the repository was opened yet, and the hook waiting for it.
+enum OpenedSlot {
+    Waiting(Option<OpenedHook>),
+    Opened(RepositoryInfo),
+}
+
+/// Takes the opening of the repository: the slot remembers it, and a waiting hook is returned to
+/// be run (outside the lock).
+fn take_opened(slot: &Mutex<OpenedSlot>, info: &RepositoryInfo) -> Option<OpenedHook> {
+    let mut slot = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    match std::mem::replace(&mut *slot, OpenedSlot::Opened(info.clone())) {
+        OpenedSlot::Waiting(hook) => hook,
+        opened @ OpenedSlot::Opened(_) => {
+            *slot = opened;
+            None
+        }
+    }
+}
+
+/// Where the comparison of a refresh's history load stands; see [`Session::drain_check`].
+#[derive(Debug)]
+pub enum Checked {
+    /// The load goes on.
+    Pending,
+    /// The history is the same, row for row: only the labels and the stash list may be new.
+    Labels {
+        /// The refs the load listed.
+        refs: Vec<GitRef>,
+        /// The stashes the load announced last.
+        stashes: Vec<Stash>,
+    },
+    /// The first batch differs: this session is now an ordinary load of the new graph, with that
+    /// batch in it; it goes on with [`Session::drain`].
+    Rebuild,
+    /// It differs after rows were dropped: this load was stopped; a new one is needed.
+    Restart,
+    /// The load says nothing may be built from it; the view stays and the next refresh compares
+    /// again.
+    Retry,
+    /// The load failed; the view stays.
+    Failed(Error),
 }
 
 /// What the repository is on, from its refs: the checked-out branch, or for a detached HEAD
@@ -59,6 +108,14 @@ pub struct Session {
     head: Option<String>,
     status: LoadStatus,
     refs_version: u32,
+    /// Set while this session is a refresh's comparison rather than a load that fills a store.
+    check: Option<HistoryCheck>,
+    /// The hook to run when the repository is opened; shared with the loader's sink.
+    opened: Arc<Mutex<OpenedSlot>>,
+    /// The watcher this load starts when it opens the repository, for the window to take.
+    watch: Option<crate::refresh::WatchHandoff>,
+    /// The load ended without deciding which commits are stash helpers.
+    stashes_unresolved: bool,
     /// The stashes announced, newest first. Each is a row of the store, marked by a label of kind
     /// [`RefKind::Stash`] that is merged into every set of refs.
     stashes: Vec<Stash>,
@@ -73,7 +130,14 @@ impl Session {
     /// returns `false` when the receiving end is gone, which stops the load.
     pub fn start(folder: &Path, options: LoadOptions) -> Session {
         let (tx, mut session) = Session::injected();
+        let slot = Arc::clone(&session.opened);
         match start_load(folder, options, move |event| {
+            // On the loader's thread, before the history is read.
+            if let LoadEvent::Opened(info) = &event {
+                if let Some(hook) = take_opened(&slot, info) {
+                    hook(info);
+                }
+            }
             tx.unbounded_send(event).is_ok()
         }) {
             Ok(handle) => session.handle = Some(handle),
@@ -97,11 +161,146 @@ impl Session {
                 head: None,
                 status: LoadStatus::Loading,
                 refs_version: 0,
+                check: None,
+                opened: Arc::new(Mutex::new(OpenedSlot::Waiting(None))),
+                watch: None,
+                stashes_unresolved: false,
                 stashes: Vec::new(),
                 stashes_version: 0,
                 refs_known: false,
             },
         )
+    }
+
+    /// Runs `hook` when the load has opened the repository, or at once if it has.
+    pub fn on_opened(&mut self, hook: OpenedHook) {
+        let opened = {
+            let mut slot = self
+                .opened
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            match &mut *slot {
+                OpenedSlot::Waiting(waiting) => {
+                    *waiting = Some(hook);
+                    return;
+                }
+                OpenedSlot::Opened(info) => info.clone(),
+            }
+        };
+        hook(&opened);
+    }
+
+    /// Starts a watcher with `start` when this load opens the repository, before it reads the
+    /// history (see [`Session::on_opened`]). The window takes it with the session. Call it right
+    /// after the start: a load that has opened its repository already starts the watcher at
+    /// once.
+    pub fn watch_with(&mut self, start: crate::refresh::StartWatch) {
+        let handoff = crate::refresh::WatchHandoff::new(start);
+        self.on_opened(handoff.hook());
+        self.watch = Some(handoff);
+    }
+
+    /// True when the load ended without deciding which commits are stash helpers: its rows may
+    /// differ from another load of the same repository, so a refresh compares again.
+    pub fn stashes_unresolved(&self) -> bool {
+        self.stashes_unresolved
+    }
+
+    /// The watcher this load was asked to start, for the window to keep.
+    pub(crate) fn take_watch(&mut self) -> Option<crate::refresh::WatchHandoff> {
+        self.watch.take()
+    }
+
+    /// Makes this session the comparison of a refresh: its batches are compared with the rows
+    /// shown and dropped, until it says how the view must change.
+    pub fn begin_check(&mut self) {
+        self.check = Some(HistoryCheck::new());
+    }
+
+    /// [`Session::drain_check`] without waiting.
+    pub fn drain_check_now(&mut self, shown: &CommitTable) -> Checked {
+        self.drain_check(shown, &mut TaskContext::from_waker(Waker::noop()))
+    }
+
+    /// Takes every queued event of a comparison (see [`Session::begin_check`]), comparing it with
+    /// `shown`, and registers `cx`'s waker for the next. Keeps no compared row. Once it has said
+    /// anything but [`Checked::Pending`], the comparison is over.
+    pub fn drain_check(&mut self, shown: &CommitTable, cx: &mut TaskContext<'_>) -> Checked {
+        while let Some(check) = self.check.as_mut() {
+            let event = match self.rx.poll_next_unpin(cx) {
+                Poll::Ready(Some(event)) => event,
+                Poll::Ready(None) => {
+                    self.check = None;
+                    let error = Error::GitIo {
+                        command: "git log".to_string(),
+                        detail: "the loader ended without saying it had finished".to_string(),
+                    };
+                    self.status = LoadStatus::Failed(error.clone());
+                    return Checked::Failed(error);
+                }
+                Poll::Pending => return Checked::Pending,
+            };
+            if let LoadEvent::Opened(info) = &event {
+                // A session fed by hand runs its hook here; a loader's sink has already.
+                if let Some(hook) = take_opened(&self.opened, info) {
+                    hook(info);
+                }
+                self.info = Some(info.clone());
+            }
+            match check.feed(shown, event) {
+                Step::Continue => {}
+                Step::Same { refs, stashes } => {
+                    self.check = None;
+                    self.status = LoadStatus::Finished {
+                        total: shown.row_count(),
+                    };
+                    return Checked::Labels { refs, stashes };
+                }
+                Step::Rebuild {
+                    first,
+                    refs,
+                    stashes,
+                } => {
+                    self.check = None;
+                    if let Some(stashes) = stashes {
+                        self.apply(LoadEvent::StashesKnown(stashes));
+                    }
+                    if let Some(refs) = refs {
+                        self.apply(LoadEvent::RefsKnown(refs));
+                    }
+                    self.apply(LoadEvent::Commits(first));
+                    return Checked::Rebuild;
+                }
+                Step::Restart => {
+                    self.check = None;
+                    self.stop();
+                    return Checked::Restart;
+                }
+                Step::Retry => {
+                    self.check = None;
+                    self.stop();
+                    return Checked::Retry;
+                }
+                Step::Failed(error) => {
+                    self.check = None;
+                    self.status = LoadStatus::Failed(error.clone());
+                    return Checked::Failed(error);
+                }
+            }
+        }
+        Checked::Pending
+    }
+
+    /// Puts `stashes` in place of the stash list this session had: their labels change with
+    /// them, the rows do not.
+    pub fn set_stashes(&mut self, stashes: Vec<Stash>) {
+        self.apply(LoadEvent::StashesKnown(stashes));
+    }
+
+    /// Puts `refs` on the rows of this session in place of the refs it had: the labels change,
+    /// the rows do not.
+    pub fn set_refs(&mut self, refs: Vec<GitRef>) {
+        self.apply(LoadEvent::RefsKnown(refs));
     }
 
     /// Applies every event that is queued, without waiting. True when anything changed.
@@ -136,7 +335,13 @@ impl Session {
 
     fn apply(&mut self, event: LoadEvent<CommitBatch>) -> bool {
         match event {
-            LoadEvent::Opened(info) => self.info = Some(info),
+            LoadEvent::Opened(info) => {
+                // A session fed by hand runs its hook here; a loader's sink has already.
+                if let Some(hook) = take_opened(&self.opened, &info) {
+                    hook(&info);
+                }
+                self.info = Some(info);
+            }
             LoadEvent::Commits(batch) => {
                 let rows = self.store.append(batch);
                 if rows.is_empty() {
@@ -173,7 +378,13 @@ impl Session {
                     self.refs_version += 1;
                 }
             }
-            LoadEvent::Finished { total, .. } => self.status = LoadStatus::Finished { total },
+            LoadEvent::Finished {
+                total,
+                stashes_unresolved,
+            } => {
+                self.status = LoadStatus::Finished { total };
+                self.stashes_unresolved = stashes_unresolved;
+            }
             LoadEvent::Failed(error) => self.status = LoadStatus::Failed(error),
         }
         true

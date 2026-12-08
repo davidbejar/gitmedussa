@@ -20,7 +20,7 @@ pub use port::{real_work_tree, RealWorkTree, StartWorkTree, WorkTreePort};
 
 use crate::graph::UncommittedSummary;
 use crate::shell::commit_details::FileLayout;
-use gitmedussa_core::{ChangeStatus, WorkTreeFileRequest, WorkTreeStatus};
+use gitmedussa_core::{ChangeStatus, RunOrigin, WorkTreeFileRequest, WorkTreeStatus};
 use gpui::{Context, EventEmitter, Task, UniformListScrollHandle};
 use std::sync::Arc;
 
@@ -40,7 +40,12 @@ pub struct FileChosen {
 /// A new state was installed (a read finished, or a status was handed in). The owner reads the
 /// summary for the graph's row and checks that the open diff's file is still listed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StatusApplied;
+pub struct StatusApplied {
+    /// False when the state read is the one shown: nothing was redrawn.
+    pub changed: bool,
+    /// Who started the read: what it causes to be read again (the open diff) runs as theirs.
+    pub origin: RunOrigin,
+}
 
 /// The user pressed the mouse in the panel, on anything: the owner gives the keys back to the
 /// graph (or to the open diff).
@@ -73,12 +78,17 @@ pub struct UncommittedPanel {
     scrolls: [UniformListScrollHandle; 3],
     /// The read of the status in flight, and whether another was asked for meanwhile.
     reading: Option<Task<()>>,
-    read_again: bool,
+    read_again: Option<RunOrigin>,
+    /// The number of the last read started, and of the last read that ended: a caller can tell
+    /// the read that answers it ([`Self::refresh_as`]) from an earlier one.
+    reads_started: u64,
+    reads_ended: u64,
     /// The listings of opened folders in flight: at most one per folder.
     listings: std::collections::HashMap<Box<[u8]>, Task<()>>,
     /// The folders asked to be listed again while their listing was in flight: they are listed
-    /// once more when it ends, however many times they were asked.
-    relist: std::collections::HashSet<Box<[u8]>>,
+    /// once more when it ends, however many times they were asked, as the user's when any of
+    /// the requests was.
+    relist: std::collections::HashMap<Box<[u8]>, RunOrigin>,
     /// Set when a read of the status was stopped because Git did not answer; what is shown is
     /// the state before. Cleared by the next state that is applied.
     stopped: bool,
@@ -101,7 +111,9 @@ impl UncommittedPanel {
             selected: None,
             scrolls: Default::default(),
             reading: None,
-            read_again: false,
+            read_again: None,
+            reads_started: 0,
+            reads_ended: 0,
             listings: Default::default(),
             relist: Default::default(),
             stopped: false,
@@ -123,7 +135,7 @@ impl UncommittedPanel {
         self.folders.clear();
         self.selected = None;
         self.reading = None;
-        self.read_again = false;
+        self.read_again = None;
         self.listings.clear();
         self.relist.clear();
         self.scrolls = Default::default();
@@ -131,31 +143,43 @@ impl UncommittedPanel {
         cx.notify();
     }
 
-    /// Reads the status in the background and applies it when it arrives. At most one read runs:
-    /// one asked for meanwhile runs when it is done. Does nothing without a port.
-    ///
-    /// This is the entry point a refresh calls.
+    /// Reads the status for the user in the background and applies it when it arrives. At most
+    /// one read runs: one asked for meanwhile runs when it is done. Does nothing without a port.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.refresh_as(RunOrigin::User, cx);
+    }
+
+    /// [`Self::refresh`] with Git's runs started by `origin`: the entry point of a refresh. A read
+    /// asked for meanwhile is the user's when any of the requests was. Returns the number of the
+    /// read that answers this request: its result is applied when [`Self::reads_ended`] reaches
+    /// it.
+    pub fn refresh_as(&mut self, origin: RunOrigin, cx: &mut Context<Self>) -> u64 {
         let Some(port) = self.port.clone() else {
-            return;
+            return self.reads_ended;
         };
         if self.reading.is_some() {
-            self.read_again = true;
-            return;
+            self.read_again = Some(match self.read_again {
+                Some(RunOrigin::User) => RunOrigin::User,
+                _ => origin,
+            });
+            return self.reads_started + 1;
         }
+        self.reads_started += 1;
+        let number = self.reads_started;
         self.reading = Some(cx.spawn(async move |this, cx| {
             let read = cx
                 .background_executor()
                 .spawn(async move {
-                    port.read_status()
+                    port.read_status(origin)
                         .map(|status| status.map(|status| Snapshot::from_status(&status)))
                 })
                 .await;
             this.update(cx, |this, cx| {
                 this.reading = None;
+                this.reads_ended = number;
                 // A failed read leaves what is shown as it is, and says so.
                 match read {
-                    Ok(snapshot) => this.apply_snapshot(snapshot, cx),
+                    Ok(snapshot) => this.apply_snapshot(snapshot, origin, cx),
                     Err(error) => {
                         // A read that Git did not answer stays on the panel until the next one.
                         this.stopped = matches!(error, gitmedussa_core::Error::GitStopped { .. });
@@ -163,22 +187,54 @@ impl UncommittedPanel {
                         cx.notify();
                     }
                 }
-                if std::mem::take(&mut this.read_again) {
-                    this.refresh(cx);
+                if let Some(origin) = this.read_again.take() {
+                    this.refresh_as(origin, cx);
                 }
             })
             .ok();
         }));
+        number
     }
 
-    /// Installs a status that was read elsewhere (`None`: no work tree is readable).
+    /// The number of the last read that ended (see [`Self::refresh_as`]).
+    pub fn reads_ended(&self) -> u64 {
+        self.reads_ended
+    }
+
+    /// Installs a status that was read elsewhere (`None`: no work tree is readable), by
+    /// `origin`.
     ///
     /// The other entry point of a refresh: the lists, the counts and the graph's row follow.
-    pub fn apply_status(&mut self, status: Option<WorkTreeStatus>, cx: &mut Context<Self>) {
-        self.apply_snapshot(status.as_ref().map(Snapshot::from_status), cx);
+    pub fn apply_status(
+        &mut self,
+        status: Option<WorkTreeStatus>,
+        origin: RunOrigin,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_snapshot(status.as_ref().map(Snapshot::from_status), origin, cx);
     }
 
-    fn apply_snapshot(&mut self, snapshot: Option<Snapshot>, cx: &mut Context<Self>) {
+    /// Installs `snapshot`, read by `origin`: the opened folders are listed again as its reads.
+    fn apply_snapshot(
+        &mut self,
+        snapshot: Option<Snapshot>,
+        origin: RunOrigin,
+        cx: &mut Context<Self>,
+    ) {
+        if snapshot == self.snapshot && !self.stopped {
+            // What is shown is what was read: nothing to redraw. Opened untracked folders are
+            // listed again (their files do not show in the status), and the owner is told, so an
+            // open working-file diff is read again too.
+            let opened: Vec<Box<[u8]>> = self.folders.keys().cloned().collect();
+            for path in opened {
+                self.list_folder(path, origin, cx);
+            }
+            cx.emit(StatusApplied {
+                changed: false,
+                origin,
+            });
+            return;
+        }
         // Opened folders stay opened when they are still untracked folders; their files are
         // listed again, and the old listing stays on screen until the new one arrives.
         let still_there: Vec<Box<[u8]>> = match &snapshot {
@@ -192,7 +248,7 @@ impl UncommittedPanel {
         };
         self.folders.retain(|path, _| still_there.contains(path));
         self.listings.retain(|path, _| still_there.contains(path));
-        self.relist.retain(|path| still_there.contains(path));
+        self.relist.retain(|path, _| still_there.contains(path));
         // The marked file stays marked, in the list it is in now (the one it was in first).
         if let Some((list, path)) = self.selected.take() {
             self.selected = Self::locate(snapshot.as_ref(), &self.folders, list, &path)
@@ -201,10 +257,13 @@ impl UncommittedPanel {
         self.snapshot = snapshot;
         self.stopped = false;
         for path in still_there {
-            self.list_folder(path, cx);
+            self.list_folder(path, origin, cx);
         }
         self.rebuild_rows();
-        cx.emit(StatusApplied);
+        cx.emit(StatusApplied {
+            changed: true,
+            origin,
+        });
         cx.notify();
     }
 
@@ -251,9 +310,10 @@ impl UncommittedPanel {
         }
     }
 
-    /// Starts listing the files of the untracked folder `path` in the background; the answer
-    /// replaces the folder's state if the folder is still opened.
-    fn list_folder(&mut self, path: Box<[u8]>, cx: &mut Context<Self>) {
+    /// Starts listing the files of the untracked folder `path` in the background, with Git's
+    /// runs started by `origin`; the answer replaces the folder's state if the folder is still
+    /// opened.
+    fn list_folder(&mut self, path: Box<[u8]>, origin: RunOrigin, cx: &mut Context<Self>) {
         let Some(port) = self.port.clone() else {
             return;
         };
@@ -262,7 +322,10 @@ impl UncommittedPanel {
             .or_insert(FolderState::Loading);
         if self.listings.contains_key(&path) {
             // One listing per folder at a time: this one runs when the one in flight ends.
-            self.relist.insert(path);
+            let again = self.relist.entry(path).or_insert(origin);
+            if origin == RunOrigin::User {
+                *again = RunOrigin::User;
+            }
             return;
         }
         let key = path.clone();
@@ -270,7 +333,7 @@ impl UncommittedPanel {
             let folder = path.clone();
             let read = cx
                 .background_executor()
-                .spawn(async move { port.untracked_files(&folder, LIST_LIMIT) })
+                .spawn(async move { port.untracked_files(&folder, LIST_LIMIT, origin) })
                 .await;
             this.update(cx, |this, cx| {
                 this.listings.remove(&path);
@@ -284,8 +347,8 @@ impl UncommittedPanel {
                 };
                 this.folders.insert(path.clone(), state);
                 this.rebuild_rows();
-                if this.relist.remove(&path) {
-                    this.list_folder(path, cx);
+                if let Some(origin) = this.relist.remove(&path) {
+                    this.list_folder(path, origin, cx);
                 }
                 cx.notify();
             })
@@ -307,7 +370,7 @@ impl UncommittedPanel {
             if !is_folder {
                 return;
             }
-            self.list_folder(path.into(), cx);
+            self.list_folder(path.into(), RunOrigin::User, cx);
         }
         self.rebuild_rows();
         cx.notify();

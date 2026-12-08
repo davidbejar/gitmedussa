@@ -20,8 +20,10 @@
 //! [`CommitTable::heap_bytes`].
 
 mod batch;
+mod compare;
 mod labels;
 mod table;
 
 pub use batch::{CommitBatch, CommitBatchBuilder};
+pub use compare::LoadComparison;
 pub use table::CommitTable;

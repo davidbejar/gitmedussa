@@ -15,7 +15,7 @@ use std::rc::Rc;
 const ROW_H: f32 = 34.;
 
 fn nothing_else() -> StartLoad {
-    Rc::new(|_| Session::injected().1)
+    Rc::new(|_, _| Session::injected().1)
 }
 
 /// A window with the graph view showing an injected load made of `events`.

@@ -582,6 +582,7 @@ pub(crate) mod test_support {
             events.push(LoadEvent::Opened(RepositoryInfo {
                 work_tree: Some(PathBuf::from("/work/repo")),
                 git_dir: PathBuf::from("/work/repo/.git"),
+                common_dir: PathBuf::from("/work/repo/.git"),
                 is_bare: false,
                 commit_graph: CommitGraph::Single,
             }));
@@ -652,7 +653,7 @@ pub(crate) mod test_support {
             open_main_window_with_loader(
                 StartState::from_command_line(Some(fake_repo())),
                 Some(session),
-                Rc::new(|_| Session::injected().1),
+                Rc::new(|_, _| Session::injected().1),
                 cx,
             )
         });

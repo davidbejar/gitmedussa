@@ -6,6 +6,8 @@ mod columns;
 pub(crate) mod file_diff;
 mod geometry;
 mod paint;
+mod record_at_rest;
+mod refreshing;
 mod rowtext;
 pub(crate) mod scrollbar;
 pub(crate) mod scrollbar_view;
@@ -18,7 +20,8 @@ mod view;
 pub(crate) mod wip_diff;
 mod wiring;
 
-pub use session::{LoadStatus, Session};
+pub(crate) use refreshing::refresh_now;
+pub use session::{Checked, LoadStatus, OpenedHook, Session};
 pub use summary::{CommitSummary, ParentLink};
 #[allow(unused_imports)]
 pub(crate) use uncommitted::{
@@ -26,9 +29,12 @@ pub(crate) use uncommitted::{
 };
 pub use uncommitted::{HeadPos, UncommittedPlace, UncommittedSummary};
 pub(crate) use view::NARROW_W;
-pub use view::{bind_keys, GraphEvent, GraphView, PaintedRows, Selection, SelectionChanged};
+pub use view::{
+    bind_keys, GraphEvent, GraphView, PaintedRows, RefreshEvent, Selection, SelectionChanged,
+};
 pub(crate) use wiring::RepositoryScope;
 pub use wiring::{
-    open_main_window_with_loader, open_main_window_with_options, open_main_window_with_work_tree,
-    open_main_window_with_worker, real_loader, real_worker, DetailsPort, StartLoad, StartWorker,
+    open_main_window_with_loader, open_main_window_with_options, open_main_window_with_refresh,
+    open_main_window_with_work_tree, open_main_window_with_worker, real_loader, real_worker,
+    DetailsPort, StartLoad, StartWorker,
 };

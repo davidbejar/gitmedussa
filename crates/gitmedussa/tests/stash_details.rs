@@ -25,13 +25,18 @@ struct Hand {
 }
 
 impl WorkTreePort for Hand {
-    fn read_status(&self) -> Result<Option<WorkTreeStatus>> {
+    fn read_status(&self, _origin: gitmedussa_core::RunOrigin) -> Result<Option<WorkTreeStatus>> {
         Ok(None)
     }
-    fn untracked_files(&self, _: &[u8], _: usize) -> Result<Option<UntrackedFolder>> {
+    fn untracked_files(
+        &self,
+        _: &[u8],
+        _: usize,
+        _origin: gitmedussa_core::RunOrigin,
+    ) -> Result<Option<UntrackedFolder>> {
         Ok(None)
     }
-    fn diff(&self, _: &WorkTreeFileRequest) -> WorkTreeDiff {
+    fn diff(&self, _: &WorkTreeFileRequest, _origin: gitmedussa_core::RunOrigin) -> WorkTreeDiff {
         unreachable!("no working file is opened here")
     }
     fn stash_files(&self, _: &Stash) -> Result<StashFiles> {

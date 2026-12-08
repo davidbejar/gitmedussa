@@ -25,7 +25,7 @@ use gitmedussa_core::panel::{
     filter_model, flatten_into, FilterResult, FoldKey, FoldState, PanelCounts, PanelEntry,
     PanelModel, PanelRow, RowKind, Tracking, TrackingMode, TrackingPolicy,
 };
-use gitmedussa_core::{GitRef, ObjectId, RefKind, Result};
+use gitmedussa_core::{GitRef, ObjectId, RefKind, Result, RunOrigin};
 use gpui::{
     AppContext as _, ClickEvent, Context, Entity, EventEmitter, Subscription, Task,
     UniformListScrollHandle, WeakEntity,
@@ -116,6 +116,10 @@ pub struct PanelView {
     tracking_guard: Option<Box<dyn Any>>,
     tracking_task: Option<Task<()>>,
     open_task: Option<Task<()>>,
+    /// The graph that last offered refs: a change of remote names builds again from its refs.
+    refs_graph: Option<WeakEntity<GraphView>>,
+    /// The second read of the remote names in flight.
+    remotes_task: Option<Task<()>>,
     input: Entity<FilterInput>,
     pub(super) scroll: UniformListScrollHandle,
     pub(super) scrollbar: Rc<ScrollbarState>,
@@ -165,6 +169,8 @@ impl PanelView {
             tracking_guard: None,
             tracking_task: None,
             open_task: None,
+            refs_graph: None,
+            remotes_task: None,
             input,
             scroll: UniformListScrollHandle::new(),
             scrollbar: Rc::default(),
@@ -212,12 +218,46 @@ impl PanelView {
         self.tracking_guard = None;
         self.tracking_task = None;
         self.open_task = None;
+        self.refs_graph = None;
+        self.remotes_task = None;
         self.selected = None;
         self.filter_text.clear();
         self.filter = FilterResult::inactive();
         self.input.update(cx, |input, cx| input.clear(cx));
         self.reflatten();
         self.scroll_to_top();
+        cx.notify();
+    }
+
+    /// Reads the remote names again in the background (a refresh heard a change of refs), with
+    /// Git's runs started by `origin`. When they changed, the panel is built again from the
+    /// graph's refs after the next frame.
+    pub fn read_remotes_again(&mut self, origin: RunOrigin, cx: &mut Context<Self>) {
+        let Some(folder) = self.folder.clone() else {
+            return;
+        };
+        let backend = Arc::clone(&self.backend);
+        let epoch = self.epoch;
+        let work = cx.background_spawn(async move { backend.remotes(&folder, origin) });
+        self.remotes_task = Some(cx.spawn(async move |this, cx| {
+            let remotes = work.await;
+            this.update(cx, |this, cx| this.remotes_read(epoch, remotes, cx))
+                .ok();
+        }));
+    }
+
+    /// The second read of the remote names ended.
+    fn remotes_read(&mut self, epoch: u64, remotes: Option<Vec<String>>, cx: &mut Context<Self>) {
+        self.remotes_task = None;
+        let Some(remotes) = remotes else {
+            return;
+        };
+        if epoch != self.epoch || remotes == self.remotes {
+            return;
+        }
+        self.remotes = remotes;
+        // Built again from the graph's refs after the next frame, like any change of refs.
+        self.refs_from = self.refs_graph.clone();
         cx.notify();
     }
 
@@ -236,6 +276,7 @@ impl PanelView {
         }
         self.refs_seen = version;
         self.refs_from = Some(graph.downgrade());
+        self.refs_graph = Some(graph.downgrade());
         cx.notify();
     }
 
@@ -284,6 +325,11 @@ impl PanelView {
     /// The totals of the four sections.
     pub fn counts(&self) -> PanelCounts {
         self.model.counts()
+    }
+
+    /// The scroll position of the list (for tests).
+    pub fn scroll_handle(&self) -> &UniformListScrollHandle {
+        &self.scroll
     }
 
     /// The filter text.

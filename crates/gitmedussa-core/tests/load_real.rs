@@ -494,6 +494,25 @@ fn a_core_worktree_inside_another_repository_does_not_change_what_is_loaded() {
         .all(|refs| refs.iter().all(|r| r.name != "inside")));
 }
 
+/// `Opened` names the common dir beside the git dir: the same folder for an ordinary repository,
+/// the main checkout's `.git` for a linked worktree (whose refs live there).
+#[test]
+fn opened_names_the_common_dir_of_a_linked_worktree() {
+    let dir = TempDir::new("commondir");
+    let root = make_repo(&dir.path().join("main"), 2);
+    git(&root, ["worktree", "add", "-q", "-b", "side", "../linked"]);
+    let main = load(&root, LoadOptions::default());
+    let info = main.opened().unwrap();
+    assert!(same_folder(&info.common_dir, &info.git_dir), "{info:?}");
+    let linked = load(&dir.path().join("linked"), LoadOptions::default());
+    let info = linked.opened().unwrap();
+    assert!(
+        same_folder(&info.common_dir, &root.join(".git")),
+        "{info:?}"
+    );
+    assert!(!same_folder(&info.git_dir, &info.common_dir), "{info:?}");
+}
+
 /// A file called `HEAD` in the work tree and a branch called `HEAD` (`refs/heads/HEAD`) change
 /// nothing: every commit loads and the branch is a label like any other.
 #[test]

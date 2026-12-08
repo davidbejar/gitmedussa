@@ -1,0 +1,627 @@
+//! A refresh in the graph view: the comparison, labels only, and the rebuild behind a frozen copy
+//! of the visible rows that keeps the user's place. On GPUI's test platform, with histories built
+//! in memory: commit `k` of a chain is `oid(k)`, so `chain(first, total)` with a smaller `first`
+//! is the same history with new commits on top.
+
+mod common;
+
+use common::*;
+use futures::channel::mpsc::UnboundedSender;
+use gitmedussa::{
+    open_main_window_with_loader, GraphView, MainView, RefreshEvent, Selection, SelectionChanged,
+    Session, StartState,
+};
+use gitmedussa_core::{
+    CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent, RefKind,
+};
+use gpui::{Entity, TestAppContext, VisualTestContext};
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+const ROW_H: f32 = 34.;
+
+type Tx = UnboundedSender<LoadEvent<CommitBatch>>;
+
+/// The events of a whole load of the chain `first..total`, cut every `cut` rows, with `refs`.
+fn load(first: u32, total: u32, cut: u32, refs: Vec<GitRef>) -> Vec<LoadEvent<CommitBatch>> {
+    let mut b = CommitBatchBuilder::new();
+    let mut events = vec![LoadEvent::Opened(info(false, CommitGraph::Single))];
+    let mut at = first;
+    while at < total {
+        let n = cut.min(total - at);
+        events.push(LoadEvent::Commits(chain_batch(&mut b, at, n, total)));
+        at += n;
+    }
+    events.push(LoadEvent::RefsKnown(refs));
+    events.push(LoadEvent::Finished {
+        total: total - first,
+        stashes_unresolved: false,
+    });
+    events
+}
+
+fn main_at(k: u32) -> Vec<GitRef> {
+    vec![branch("main", k, true)]
+}
+
+/// A session with `events` queued and its sender kept, for sending more.
+fn session(events: Vec<LoadEvent<CommitBatch>>) -> (Tx, Session) {
+    let (tx, s) = Session::injected();
+    for e in events {
+        tx.unbounded_send(e).unwrap();
+    }
+    (tx, s)
+}
+
+struct Shown<'a> {
+    graph: Entity<GraphView>,
+    cx: &'a mut VisualTestContext,
+    refresh: Rc<RefCell<Vec<RefreshEvent>>>,
+    selections: Rc<RefCell<Vec<Option<Selection>>>>,
+}
+
+/// A window showing the finished load of the chain `first..total`, with `main` on its top.
+fn show(cx: &mut TestAppContext, first: u32, total: u32) -> Shown<'_> {
+    cx.update(gitmedussa::bind_graph_keys);
+    let (tx, s) = session(load(first, total, total, main_at(first)));
+    std::mem::forget(tx);
+    let window = cx.update(|cx| {
+        open_main_window_with_loader(
+            StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
+            Some(s),
+            Rc::new(|_, _| Session::injected().1),
+            cx,
+        )
+    });
+    let view: Entity<MainView> = window.root(cx).expect("the window is open");
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    cx.run_until_parked();
+    let graph = view.read_with(cx, |m, _| m.graph().unwrap());
+    let refresh = Rc::new(RefCell::new(Vec::new()));
+    let selections = Rc::new(RefCell::new(Vec::new()));
+    let (r, s) = (refresh.clone(), selections.clone());
+    cx.update(|_, cx| {
+        cx.subscribe(&graph, move |_, e: &RefreshEvent, _| {
+            r.borrow_mut().push(e.clone())
+        })
+        .detach();
+        cx.subscribe(&graph, move |_, e: &SelectionChanged, _| {
+            s.borrow_mut().push(e.0)
+        })
+        .detach();
+    });
+    Shown {
+        graph,
+        cx,
+        refresh,
+        selections,
+    }
+}
+
+impl Shown<'_> {
+    fn select(&mut self, row: u32) {
+        let g = self.graph.clone();
+        self.cx
+            .update(|window, cx| g.update(cx, |g, cx| g.select_commit_row(row, window, cx)));
+        self.cx.run_until_parked();
+        self.selections.borrow_mut().clear();
+    }
+
+    fn scroll_to(&mut self, row: u32) {
+        self.graph.update(self.cx, |g, cx| g.scroll_to_row(row, cx));
+        self.cx.run_until_parked();
+    }
+
+    fn top(&mut self) -> f32 {
+        self.graph.read_with(self.cx, |g, _| g.scroll_top())
+    }
+
+    fn selected_id(&mut self) -> Option<gitmedussa_core::ObjectId> {
+        self.graph.read_with(self.cx, |g, _| g.selected_commit_id())
+    }
+
+    fn frozen(&mut self) -> bool {
+        self.graph.read_with(self.cx, |g, _| g.is_frozen())
+    }
+
+    fn rebuild(&mut self, s: Session) {
+        self.graph.update(self.cx, |g, cx| g.rebuild(s, cx));
+    }
+
+    fn check(&mut self, s: Session) -> bool {
+        let started = self.graph.update(self.cx, |g, cx| g.check(s, cx));
+        self.cx.run_until_parked();
+        started
+    }
+}
+
+#[gpui::test]
+fn the_same_history_changes_only_the_labels_and_keeps_the_place(cx: &mut TestAppContext) {
+    let mut t = show(cx, 0, 300);
+    t.scroll_to(40);
+    t.select(45);
+    let top = t.top();
+    let version = t.graph.read_with(t.cx, |g, _| g.refs_version());
+    let refs = vec![branch("main", 0, true), branch("feature", 50, false)];
+    let (_tx, s) = session(load(0, 300, 100, refs));
+    assert!(t.check(s));
+    assert_eq!(*t.refresh.borrow(), vec![RefreshEvent::Labels]);
+    t.graph.read_with(t.cx, |g, _| {
+        assert_eq!(g.row_count(), 300);
+        assert_eq!(g.refs().len(), 2);
+        assert!(g.refs_version() > version, "the panel sees new refs");
+        assert_eq!(g.selection(), Some(Selection::Commit(45)));
+    });
+    assert_eq!(t.top(), top);
+    assert!(t.selections.borrow().is_empty());
+    assert!(!t.graph.read_with(t.cx, |g, _| g.is_refreshing()));
+}
+
+#[gpui::test]
+fn a_check_is_refused_while_the_shown_load_goes_on(cx: &mut TestAppContext) {
+    let mut t = show(cx, 0, 300);
+    let (_tx, s) = session(load(0, 300, 100, main_at(0)));
+    assert!(t.check(s), "the first is taken");
+    // A load still running (a rebuild) refuses a comparison.
+    let (_keep, filling) = session(vec![LoadEvent::Commits(chain_batch(
+        &mut CommitBatchBuilder::new(),
+        0,
+        10,
+        300,
+    ))]);
+    t.rebuild(filling);
+    let (_tx, s) = session(load(0, 300, 100, main_at(0)));
+    assert!(!t.check(s));
+}
+
+#[gpui::test]
+fn new_commits_on_top_keep_the_selected_commit_and_its_place_on_screen(cx: &mut TestAppContext) {
+    let mut t = show(cx, 3, 300);
+    t.scroll_to(30);
+    t.select(35);
+    let id = t.selected_id();
+    let top = t.top();
+    let (_tx, s) = session(load(0, 300, 64, main_at(0)));
+    assert!(t.check(s));
+    assert!(
+        !t.frozen(),
+        "the anchor was in the queued rows: no frozen frame"
+    );
+    assert_eq!(t.selected_id(), id);
+    t.graph.read_with(t.cx, |g, _| {
+        assert_eq!(g.selection(), Some(Selection::Commit(38)));
+        assert_eq!(g.row_count(), 300);
+    });
+    assert_eq!(
+        t.top(),
+        top + 3. * ROW_H,
+        "the selected row stays where it was"
+    );
+    assert!(
+        t.selections.borrow().is_empty(),
+        "the same commit is not selected again (the details and the diff stay)"
+    );
+    assert_eq!(
+        *t.refresh.borrow(),
+        vec![RefreshEvent::RowsMoved, RefreshEvent::Rebuilt]
+    );
+}
+
+#[gpui::test]
+fn the_selected_row_keeps_its_place_on_screen_when_rows_come_between_it_and_the_top(
+    cx: &mut TestAppContext,
+) {
+    let mut t = show(cx, 3, 300);
+    t.scroll_to(150);
+    // Commit 158, five rows below the top row (commit 153).
+    t.select(155);
+    let id = t.selected_id();
+    let on_screen = 5. * ROW_H;
+    // The new graph puts ten other commits between commit 153 and commit 158.
+    let mut b = CommitBatchBuilder::new();
+    let (_tx, s) = session(vec![
+        LoadEvent::Opened(info(false, CommitGraph::Single)),
+        LoadEvent::Commits(chain_batch(&mut b, 0, 156, 300)),
+        LoadEvent::Commits(chain_batch(&mut b, 1000, 10, 1010)),
+        LoadEvent::Commits(chain_batch(&mut b, 156, 144, 300)),
+        LoadEvent::RefsKnown(main_at(0)),
+        LoadEvent::Finished {
+            total: 310,
+            stashes_unresolved: false,
+        },
+    ]);
+    t.rebuild(s);
+    t.cx.run_until_parked();
+    assert_eq!(t.selected_id(), id);
+    let row = t.graph.read_with(t.cx, |g, _| match g.selection() {
+        Some(Selection::Commit(row)) => row,
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(row, 168);
+    assert_eq!(
+        row as f32 * ROW_H - t.top(),
+        on_screen,
+        "the selected row stays where it was on screen"
+    );
+}
+
+#[gpui::test]
+fn without_a_selection_the_top_visible_commit_stays_where_it_was(cx: &mut TestAppContext) {
+    let mut t = show(cx, 3, 300);
+    t.scroll_to(50);
+    let top = t.top();
+    let (_tx, s) = session(load(0, 300, 64, main_at(0)));
+    t.check(s);
+    assert_eq!(t.top(), top + 3. * ROW_H);
+    assert_eq!(t.selected_id(), None);
+}
+
+/// Freezes the view of `t` behind a rebuild whose first rows do not reach row 150 yet, and
+/// returns the sender for the rest of the chain `0..300`.
+fn freeze_at_150(t: &mut Shown<'_>) -> Tx {
+    let mut b = CommitBatchBuilder::new();
+    let (tx, s) = session(vec![
+        LoadEvent::Opened(info(false, CommitGraph::Single)),
+        LoadEvent::Commits(chain_batch(&mut b, 0, 64, 300)),
+    ]);
+    t.rebuild(s);
+    t.cx.run_until_parked();
+    assert!(t.frozen());
+    let rest = chain_batch(&mut b, 64, 236, 300);
+    // The batch is built with the same builder, so it goes out in the same load.
+    tx.unbounded_send(LoadEvent::Commits(rest)).unwrap();
+    tx
+}
+
+#[gpui::test]
+fn the_frozen_rows_are_drawn_until_the_anchor_loads(cx: &mut TestAppContext) {
+    let mut t = show(cx, 3, 300);
+    t.scroll_to(150);
+    t.select(152);
+    let top = t.top();
+    let mut b = CommitBatchBuilder::new();
+    let (tx, s) = session(vec![
+        LoadEvent::Opened(info(false, CommitGraph::Single)),
+        LoadEvent::Commits(chain_batch(&mut b, 0, 64, 300)),
+    ]);
+    t.rebuild(s);
+    t.cx.run_until_parked();
+    assert!(t.frozen());
+    assert_eq!(t.top(), top, "nothing moves while frozen");
+    // The frozen rows are the old rows 150.. at the old place: row 152 is drawn and selected.
+    assert!(t.cx.debug_bounds("graph-row-152").is_some());
+    assert!(t.selections.borrow().is_empty());
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut b, 64, 236, 300)))
+        .unwrap();
+    t.cx.run_until_parked();
+    assert!(!t.frozen());
+    assert_eq!(t.top(), top + 3. * ROW_H);
+    t.graph.read_with(t.cx, |g, _| {
+        assert_eq!(g.selection(), Some(Selection::Commit(155)))
+    });
+}
+
+#[gpui::test]
+fn clicking_a_frozen_row_selects_that_commit_once_it_is_loaded(cx: &mut TestAppContext) {
+    let mut t = show(cx, 3, 300);
+    t.scroll_to(150);
+    let mut b = CommitBatchBuilder::new();
+    let (tx, s) = session(vec![
+        LoadEvent::Opened(info(false, CommitGraph::Single)),
+        LoadEvent::Commits(chain_batch(&mut b, 0, 64, 300)),
+    ]);
+    t.rebuild(s);
+    t.cx.run_until_parked();
+    let row = t.cx.debug_bounds("graph-row-154").expect("a frozen row");
+    t.cx.simulate_click(row.center(), gpui::Modifiers::none());
+    assert!(
+        t.selections.borrow().is_empty(),
+        "no old row index goes out"
+    );
+    assert_eq!(t.graph.read_with(t.cx, |g, _| g.selection()), None);
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut b, 64, 236, 300)))
+        .unwrap();
+    t.cx.run_until_parked();
+    // Old row 154 of the chain 3.. is commit 157, now at row 157.
+    assert_eq!(*t.selections.borrow(), vec![Some(Selection::Commit(157))]);
+}
+
+#[gpui::test]
+fn keys_do_nothing_while_frozen(cx: &mut TestAppContext) {
+    let mut t = show(cx, 3, 300);
+    t.scroll_to(150);
+    t.select(152);
+    let mut b = CommitBatchBuilder::new();
+    let (tx, s) = session(vec![
+        LoadEvent::Opened(info(false, CommitGraph::Single)),
+        LoadEvent::Commits(chain_batch(&mut b, 0, 64, 300)),
+    ]);
+    t.rebuild(s);
+    t.cx.run_until_parked();
+    t.cx.simulate_keystrokes("down down");
+    assert!(t.frozen());
+    assert_eq!(
+        t.graph.read_with(t.cx, |g, _| g.selection()),
+        None,
+        "no row of the store is selected while frozen"
+    );
+    assert!(t.selections.borrow().is_empty(), "no selection goes out");
+    // A send to a load that was dropped fails; the assertions below say what went wrong.
+    let _ = tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut b, 64, 236, 300)));
+    t.cx.run_until_parked();
+    t.graph.read_with(t.cx, |g, _| {
+        assert_eq!(g.selection(), Some(Selection::Commit(155)))
+    });
+    // And they work again after.
+    t.cx.simulate_keystrokes("down");
+    t.graph.read_with(t.cx, |g, _| {
+        assert_eq!(g.selection(), Some(Selection::Commit(156)))
+    });
+}
+
+#[gpui::test]
+fn a_jump_while_frozen_selects_its_commit_once_it_is_loaded(cx: &mut TestAppContext) {
+    let mut t = show(cx, 3, 300);
+    t.scroll_to(150);
+    let tx = freeze_at_150_without_rest(&mut t);
+    let g = t.graph.clone();
+    let taken =
+        t.cx.update(|window, cx| g.update(cx, |g, cx| g.select_commit_id(&oid(250), window, cx)));
+    assert!(taken, "a jump during the freeze is kept");
+    send_rest(&tx);
+    t.cx.run_until_parked();
+    assert_eq!(t.selected_id(), Some(oid(250)));
+    assert_eq!(*t.selections.borrow(), vec![Some(Selection::Commit(250))]);
+}
+
+fn freeze_at_150_without_rest(t: &mut Shown<'_>) -> Tx {
+    let mut b = CommitBatchBuilder::new();
+    let (tx, s) = session(vec![
+        LoadEvent::Opened(info(false, CommitGraph::Single)),
+        LoadEvent::Commits(chain_batch(&mut b, 0, 64, 300)),
+    ]);
+    t.rebuild(s);
+    t.cx.run_until_parked();
+    assert!(t.frozen());
+    tx
+}
+
+/// The rest of the chain `0..300` after its first 64 rows, and the end of the load.
+fn send_rest(tx: &Tx) {
+    // A new builder numbers authors afresh, as a batch of the same load would carry them.
+    let mut b = CommitBatchBuilder::new();
+    let _ = chain_batch(&mut b, 0, 64, 300);
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut b, 64, 236, 300)))
+        .unwrap();
+    tx.unbounded_send(LoadEvent::RefsKnown(main_at(0))).unwrap();
+    tx.unbounded_send(LoadEvent::Finished {
+        total: 300,
+        stashes_unresolved: false,
+    })
+    .unwrap();
+}
+
+#[gpui::test]
+fn a_selected_commit_that_is_gone_moves_the_selection_to_head(cx: &mut TestAppContext) {
+    let mut t = show(cx, 0, 300);
+    t.select(0);
+    // `reset --hard HEAD~1`: commit 0 is gone and main is on commit 1.
+    let (_tx, s) = session(load(1, 300, 64, main_at(1)));
+    t.check(s);
+    assert_eq!(t.selected_id(), Some(oid(1)));
+    assert_eq!(*t.selections.borrow(), vec![Some(Selection::Commit(0))]);
+    assert_eq!(
+        *t.refresh.borrow(),
+        vec![RefreshEvent::SelectedGone, RefreshEvent::Rebuilt]
+    );
+}
+
+#[gpui::test]
+fn a_deep_difference_asks_for_a_new_load_and_keeps_the_view(cx: &mut TestAppContext) {
+    let mut t = show(cx, 0, 300);
+    t.select(5);
+    // Longer: the last commit has a parent now, past the first batch.
+    let (_tx, s) = session(load(0, 400, 64, main_at(0)));
+    t.check(s);
+    assert_eq!(*t.refresh.borrow(), vec![RefreshEvent::Restart]);
+    t.graph.read_with(t.cx, |g, _| {
+        assert_eq!(g.row_count(), 300);
+        assert_eq!(g.selection(), Some(Selection::Commit(5)));
+        assert!(!g.is_refreshing());
+    });
+}
+
+#[gpui::test]
+fn a_failed_comparison_keeps_the_view(cx: &mut TestAppContext) {
+    let mut t = show(cx, 0, 300);
+    let error = Error::GitIo {
+        command: "git log".into(),
+        detail: "gone".into(),
+    };
+    let (_tx, s) = session(vec![LoadEvent::Failed(error.clone())]);
+    t.check(s);
+    assert_eq!(*t.refresh.borrow(), vec![RefreshEvent::Failed(error)]);
+    assert_eq!(t.graph.read_with(t.cx, |g, _| g.row_count()), 300);
+}
+
+#[gpui::test]
+fn a_rebuild_that_fails_keeps_what_it_loaded_and_says_so(cx: &mut TestAppContext) {
+    let mut t = show(cx, 3, 300);
+    t.scroll_to(150);
+    let tx = freeze_at_150(&mut t);
+    let error = Error::GitIo {
+        command: "git log".into(),
+        detail: "gone".into(),
+    };
+    tx.unbounded_send(LoadEvent::Failed(error.clone())).unwrap();
+    t.cx.run_until_parked();
+    assert!(!t.frozen());
+    assert_eq!(t.graph.read_with(t.cx, |g, _| g.row_count()), 300);
+    assert_eq!(*t.refresh.borrow(), vec![RefreshEvent::Failed(error)]);
+}
+
+#[gpui::test]
+fn a_rebuild_whose_load_left_its_stashes_unresolved_asks_for_another_comparison(
+    cx: &mut TestAppContext,
+) {
+    let mut t = show(cx, 3, 300);
+    let mut events = load(0, 300, 64, main_at(0));
+    if let Some(LoadEvent::Finished {
+        stashes_unresolved, ..
+    }) = events.last_mut()
+    {
+        *stashes_unresolved = true;
+    }
+    let (_tx, s) = session(events);
+    t.check(s);
+    assert_eq!(
+        *t.refresh.borrow(),
+        vec![RefreshEvent::Rebuilt, RefreshEvent::Retry],
+        "what was loaded is shown; the next refresh compares again"
+    );
+}
+
+#[gpui::test]
+fn the_stash_list_is_handed_over_again_after_a_rebuild(cx: &mut TestAppContext) {
+    let mut t = show(cx, 3, 300);
+    let epoch = t.graph.read_with(t.cx, |g, _| g.stashes_epoch());
+    let mut events = load(0, 300, 64, main_at(1));
+    events.insert(
+        1,
+        LoadEvent::StashesKnown(vec![stash(0, 1, 0, "WIP on main: top")]),
+    );
+    let (_tx, s) = session(events);
+    t.check(s);
+    t.graph.read_with(t.cx, |g, _| {
+        assert!(
+            g.stashes_epoch() > epoch,
+            "the left panel takes the new list"
+        );
+        assert_eq!(g.stashes().len(), 1);
+    });
+}
+
+#[gpui::test]
+fn the_refs_version_goes_on_growing_across_a_rebuild(cx: &mut TestAppContext) {
+    let mut t = show(cx, 3, 300);
+    let before = t.graph.read_with(t.cx, |g, _| g.refs_version());
+    let (_tx, s) = session(load(0, 300, 64, main_at(0)));
+    t.check(s);
+    let after = t.graph.read_with(t.cx, |g, _| g.refs_version());
+    assert!(
+        after > before,
+        "{after} > {before}: the left panel takes the new refs"
+    );
+    assert_eq!(
+        t.graph
+            .read_with(t.cx, |g, _| g.refs().first().map(|r| r.kind)),
+        Some(RefKind::LocalBranch)
+    );
+}
+
+/// A rebuild with five new commits on top of the chain `5..305` whose first 100 rows are in
+/// (the screen's rows, so the freeze ends); the rest of its load is kept back. The commit
+/// selected before (row 250, far below the screen) is not loaded yet.
+struct Thawed {
+    tx: Tx,
+    rest: Vec<LoadEvent<CommitBatch>>,
+}
+
+fn thawed_before_the_selection_loads(t: &mut Shown<'_>) -> Thawed {
+    t.scroll_to(250);
+    t.select(250);
+    t.scroll_to(0);
+    let mut events = load(0, 305, 50, main_at(0));
+    let rest = events.split_off(3); // Opened and two batches of 50
+    let (tx, s) = session(events);
+    t.rebuild(s);
+    t.cx.run_until_parked();
+    assert!(!t.frozen(), "the screen's rows are in: the freeze ended");
+    Thawed { tx, rest }
+}
+
+impl Thawed {
+    fn send_rest(self, t: &mut Shown<'_>) {
+        for e in self.rest {
+            self.tx.unbounded_send(e).unwrap();
+        }
+        t.cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn a_click_after_the_thaw_is_not_undone_by_the_old_selection(cx: &mut TestAppContext) {
+    let mut t = show(cx, 5, 305);
+    let rest = thawed_before_the_selection_loads(&mut t);
+    t.select(10);
+    let clicked = t.selected_id();
+    rest.send_rest(&mut t);
+    assert_eq!(t.selected_id(), clicked, "the user's click stands");
+    assert!(t.selections.borrow().is_empty(), "nothing selects again");
+}
+
+#[gpui::test]
+fn a_key_after_the_thaw_is_not_undone_by_the_old_selection(cx: &mut TestAppContext) {
+    let mut t = show(cx, 5, 305);
+    let rest = thawed_before_the_selection_loads(&mut t);
+    t.cx.simulate_keystrokes("down");
+    let moved = t.selected_id();
+    assert!(moved.is_some());
+    t.selections.borrow_mut().clear();
+    rest.send_rest(&mut t);
+    assert_eq!(t.selected_id(), moved, "the user's key stands");
+    assert!(t.selections.borrow().is_empty(), "nothing selects again");
+}
+
+#[gpui::test]
+fn a_jump_after_the_thaw_is_not_undone_by_the_old_selection(cx: &mut TestAppContext) {
+    let mut t = show(cx, 5, 305);
+    let rest = thawed_before_the_selection_loads(&mut t);
+    let g = t.graph.clone();
+    let taken =
+        t.cx.update(|window, cx| g.update(cx, |g, cx| g.select_commit_id(&oid(20), window, cx)));
+    assert!(taken);
+    t.cx.run_until_parked();
+    t.selections.borrow_mut().clear();
+    rest.send_rest(&mut t);
+    assert_eq!(t.selected_id(), Some(oid(20)), "the user's jump stands");
+    assert!(t.selections.borrow().is_empty(), "nothing selects again");
+}
+
+#[gpui::test]
+fn a_rebuild_that_fails_before_the_selected_commit_says_nothing_gone_and_keeps_it_wanted(
+    cx: &mut TestAppContext,
+) {
+    let mut t = show(cx, 5, 305);
+    let thawed = thawed_before_the_selection_loads(&mut t);
+    let error = Error::GitIo {
+        command: "git log".into(),
+        detail: "gone".into(),
+    };
+    thawed
+        .tx
+        .unbounded_send(LoadEvent::Failed(error.clone()))
+        .unwrap();
+    t.cx.run_until_parked();
+    assert_eq!(
+        *t.refresh.borrow(),
+        vec![RefreshEvent::Failed(error)],
+        "nothing is said to be gone"
+    );
+    assert!(
+        t.selections.borrow().is_empty(),
+        "the selection does not move"
+    );
+    assert_eq!(t.graph.read_with(t.cx, |g, _| g.selection()), None);
+    // The next refresh's rebuild finds it, as it was.
+    let (_tx, s) = session(load(0, 305, 50, main_at(0)));
+    t.rebuild(s);
+    t.cx.run_until_parked();
+    // Row 250 of the chain 5.. was commit 255.
+    assert_eq!(t.selected_id(), Some(oid(255)));
+    assert!(
+        t.selections.borrow().is_empty(),
+        "the same commit, not a new selection"
+    );
+}

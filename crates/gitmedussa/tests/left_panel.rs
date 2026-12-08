@@ -425,6 +425,54 @@ fn typing_in_the_filter_keeps_the_matches_forces_folders_open_and_keeps_the_tota
 }
 
 #[gpui::test]
+fn the_filter_and_the_scroll_survive_a_change_of_refs(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    let mut many = refs();
+    for i in 0..80 {
+        many.push(git_ref(
+            RefKind::LocalBranch,
+            &format!("topic-{i:02}"),
+            1,
+            false,
+        ));
+    }
+    rig.view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/one")), cx);
+        v.set_refs(&many, cx);
+    });
+    cx.run_until_parked();
+    let offset = |rig: &Rig, cx: &mut VisualTestContext| {
+        rig.view.read_with(cx, |v, _| {
+            f32::from(v.scroll_handle().0.borrow().base_handle.offset().y)
+        })
+    };
+    rig.view.read_with(cx, |v, _| {
+        v.scroll_handle()
+            .0
+            .borrow()
+            .base_handle
+            .set_offset(gpui::point(gpui::px(0.), gpui::px(-100.)));
+    });
+    // A refresh brings one more branch.
+    many.push(git_ref(RefKind::LocalBranch, "topic-99", 2, false));
+    rig.view.update(cx, |v, cx| v.set_refs(&many, cx));
+    cx.run_until_parked();
+    assert_eq!(offset(&rig, cx), -100., "the scroll stays");
+    focus_filter(cx);
+    cx.simulate_input("topic-9");
+    many.push(git_ref(RefKind::LocalBranch, "topic-98", 2, false));
+    rig.view.update(cx, |v, cx| v.set_refs(&many, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        rig.view.read_with(cx, |v, _| v.filter_text().to_string()),
+        "topic-9"
+    );
+    let shown = labels(&rig, cx);
+    assert!(shown.iter().any(|l| l == "topic-98"), "{shown:?}");
+    assert!(!shown.iter().any(|l| l == "topic-00"), "{shown:?}");
+}
+
+#[gpui::test]
 fn the_filter_looks_across_all_sections(cx: &mut TestAppContext) {
     let (rig, cx) = loaded(cx);
     focus_filter(cx);

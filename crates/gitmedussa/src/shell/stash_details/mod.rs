@@ -50,6 +50,8 @@ enum Files {
 struct Shown {
     stash: Stash,
     header: Header,
+    /// The zone of the date in the header.
+    utc_offset_minutes: i16,
     files: Files,
     /// The entry whose diff is open.
     selected: Option<usize>,
@@ -93,6 +95,7 @@ impl StashPanel {
         let id = stash.id;
         self.shown = Some(Shown {
             header: header(&stash, utc_offset_minutes),
+            utc_offset_minutes,
             stash: stash.clone(),
             files: Files::Loading,
             selected: None,
@@ -194,7 +197,21 @@ impl StashPanel {
         cx.notify();
     }
 
-    /// The stash shown.
+    /// The stash shown has a new number or message (the record changed, its files did not):
+    /// the header follows, the files and the selection stay.
+    pub fn retitle(&mut self, stash: &Stash, cx: &mut Context<Self>) {
+        let Some(shown) = self.shown.as_mut() else {
+            return;
+        };
+        if shown.stash.id != stash.id || shown.stash == *stash {
+            return;
+        }
+        shown.header = header(stash, shown.utc_offset_minutes);
+        shown.stash = stash.clone();
+        cx.notify();
+    }
+
+    /// The stash shown, if any.
     pub fn shown_stash(&self) -> Option<&Stash> {
         self.shown.as_ref().map(|shown| &shown.stash)
     }

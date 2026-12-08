@@ -5,6 +5,7 @@ mod cli;
 mod diff;
 mod graph;
 mod main_window;
+mod refresh;
 mod shell;
 mod theme;
 
@@ -25,15 +26,16 @@ pub use diff::{
 };
 pub use graph::{
     bind_keys as bind_graph_keys, open_main_window_with_loader, open_main_window_with_options,
-    open_main_window_with_work_tree, open_main_window_with_worker, real_loader, real_worker,
-    CommitSummary, DetailsPort, GraphEvent, GraphView, HeadPos, LoadStatus, PaintedRows,
-    ParentLink, Selection, SelectionChanged, Session, StartLoad, StartWorker, UncommittedPlace,
-    UncommittedSummary,
+    open_main_window_with_refresh, open_main_window_with_work_tree, open_main_window_with_worker,
+    real_loader, real_worker, Checked, CommitSummary, DetailsPort, GraphEvent, GraphView, HeadPos,
+    LoadStatus, OpenedHook, PaintedRows, ParentLink, RefreshEvent, Selection, SelectionChanged,
+    Session, StartLoad, StartWorker, UncommittedPlace, UncommittedSummary,
 };
 pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
     open_main_window, CloseRepository, MainView, OpenRepository, OpenRequested, Quit, StartState,
 };
+pub use refresh::{real_watch, RefreshReason, StartWatch, WatchPort, WatchSink};
 pub use shell::commit_details::{
     format as details_format,
     model::{Counts, Files, Part, Shown},
@@ -98,7 +100,12 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
     // window opens; the receiving end moves into the `run` closure, and the window's first frame
     // already shows what has arrived (GPUI rules S7 and S8).
     let first_load = match &start {
-        StartState::Repository(path) => Some(Session::start(path, LoadOptions::default())),
+        StartState::Repository(path) => {
+            let mut session = Session::start(path, LoadOptions::default());
+            // The watcher starts when the load has opened the repository, before the history.
+            session.watch_with(real_watch());
+            Some(session)
+        }
         StartState::Welcome => None,
     };
     let is_bench = bench.is_some();

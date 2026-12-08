@@ -25,7 +25,7 @@ struct Starts(Rc<RefCell<Vec<(PathBuf, Tx)>>>);
 impl Starts {
     fn loader(&self) -> StartLoad {
         let starts = self.0.clone();
-        Rc::new(move |folder| {
+        Rc::new(move |folder, _| {
             let (tx, session) = Session::injected();
             starts.borrow_mut().push((folder.to_path_buf(), tx));
             session

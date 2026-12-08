@@ -7,7 +7,7 @@ use gpui::{point, px, size, Bounds, TestAppContext, WindowBounds};
 use std::rc::Rc;
 
 fn loader() -> gitmedussa::StartLoad {
-    Rc::new(|_| Session::injected().1)
+    Rc::new(|_, _| Session::injected().1)
 }
 
 #[gpui::test]

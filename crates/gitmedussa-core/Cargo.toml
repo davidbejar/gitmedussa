@@ -29,6 +29,11 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_System_Threading",
 ] }
 
+[features]
+# Seams for the application's tests (set the watchdog's periods of a test process). The product's
+# build never enables it: only the application's dev-dependency does.
+test-support = []
+
 [dev-dependencies]
 gitmedussa-testrepo = { path = "../gitmedussa-testrepo" }
 

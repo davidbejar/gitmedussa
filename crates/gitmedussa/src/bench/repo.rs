@@ -734,7 +734,7 @@ mod tests {
             open_main_window_with_loader(
                 StartState::Welcome,
                 None,
-                Rc::new(|_| Session::injected().1),
+                Rc::new(|_, _| Session::injected().1),
                 cx,
             )
         });
