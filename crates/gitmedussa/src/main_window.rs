@@ -574,10 +574,10 @@ impl MainView {
         cx.notify();
     }
 
-    /// Goes back from the partial graph to the error page. The rows are not dropped.
+    /// Goes back from the partial graph to the error page. The rows are not dropped. The click
+    /// that asked for it has put the keys on the window already.
     fn show_error_page(&mut self, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.partial_shown) {
-            self.refocus = true;
             cx.notify();
         }
     }
@@ -687,7 +687,7 @@ impl MainView {
     }
 
     /// Puts `view` in the centre slot (the graph view). It is drawn at the size of the slot, and
-    /// hidden while an error is shown and on the welcome screen (it shows once there is a
+    /// hidden while the error page is shown and on the welcome screen (it shows once there is a
     /// repository and no error). [`MainView::open_repository`] empties the slot: set the
     /// view of the new load again after it.
     pub fn set_centre(&mut self, view: impl Into<AnyView>, cx: &mut Context<Self>) {

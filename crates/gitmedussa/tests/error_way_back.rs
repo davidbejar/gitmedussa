@@ -8,20 +8,23 @@ mod common;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_refresh, GraphView, MainView, PanelBackend, PanelEvent, RefreshReason,
-    Selection, Session, StartState, StartWatch, TrackingSink, WatchPort, WatchSink,
+    open_main_window_with_refresh, DetailsPort, GraphView, MainView, PanelBackend, PanelEvent,
+    RefreshReason, Selection, Session, StartState, StartWatch, StartWorkTree, StartWorker,
+    TrackingSink, WatchPort, WatchSink, WorkTreePort,
 };
 use gitmedussa_core::panel::{Tracking, TrackingPolicy};
 use gitmedussa_core::{
-    Changes, CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent, RefKind,
-    RunOrigin, WatchRoots,
+    Changes, CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent, ObjectId,
+    RefKind, Result, RunOrigin, WatchRoots, WatchSignal, WorkTreeDiff, WorkTreeFileRequest,
+    WorkTreeStatus,
 };
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Entity, Focusable, Modifiers, TestAppContext, VisualTestContext};
 use std::any::Any;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 type Tx = UnboundedSender<LoadEvent<CommitBatch>>;
 
@@ -64,6 +67,66 @@ impl PanelBackend for Quiet {
     }
 }
 
+/// The work tree's Git work, with nothing in the work tree and the refs of the partial load
+/// (`far` is a branch whose commit was not loaded). The refs can be changed to make a catch-up
+/// compare the history.
+struct Port {
+    refs: Mutex<Vec<GitRef>>,
+}
+
+impl WorkTreePort for Port {
+    fn read_status(&self, _: RunOrigin) -> Result<Option<WorkTreeStatus>> {
+        Ok(None)
+    }
+
+    fn untracked_files(
+        &self,
+        _: &[u8],
+        _: usize,
+        _: RunOrigin,
+    ) -> Result<Option<gitmedussa_core::UntrackedFolder>> {
+        Ok(None)
+    }
+
+    fn diff(&self, _: &WorkTreeFileRequest, _: RunOrigin) -> WorkTreeDiff {
+        WorkTreeDiff::UsesFilter
+    }
+
+    fn read_stash_record(&self) -> Result<Vec<(ObjectId, usize)>> {
+        Ok(Vec::new())
+    }
+
+    fn read_refs(&self, _: RunOrigin) -> Result<Vec<GitRef>> {
+        Ok(self.refs.lock().unwrap().clone())
+    }
+}
+
+/// A details worker that takes each request and never answers: the panel shows what the graph
+/// knows of the commit.
+struct Silent(AtomicU64);
+
+impl DetailsPort for Silent {
+    fn request(&self, _: gitmedussa_core::DetailsRequest) -> gitmedussa_core::Generation {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn supersede(&self) -> gitmedussa_core::Generation {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn request_file(&self, _: gitmedussa_core::FileRequest) -> gitmedussa_core::Generation {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn request_md5(&self, _: ObjectId) -> Option<gitmedussa_core::Generation> {
+        None
+    }
+
+    fn release_file(&self) -> gitmedussa_core::Generation {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+}
+
 /// How the first load ends after its rows.
 fn broke() -> Error {
     Error::git_failed("git log", Some(128), "fatal: bad object")
@@ -96,6 +159,9 @@ struct Rig<'a> {
     /// The folder and the sender of each load started: the first one, then those of refreshes
     /// and retries.
     loads: Rc<RefCell<Vec<(PathBuf, Tx)>>>,
+    /// The sink of the watcher the window started, to signal changes through.
+    sink: Arc<Mutex<Option<WatchSink>>>,
+    port: Arc<Port>,
 }
 
 /// A window on a repository whose first load is `events`.
@@ -107,8 +173,19 @@ fn open(cx: &mut TestAppContext, events: Vec<LoadEvent<CommitBatch>>) -> Rig<'_>
     let first = tx.clone();
     let loads = Rc::new(RefCell::new(vec![(folder.clone(), tx)]));
     let made = Rc::clone(&loads);
-    let start_watch: StartWatch =
-        Arc::new(|_: &WatchRoots, _: WatchSink| Ok(Box::new(Deaf) as Box<dyn WatchPort>));
+    let sink: Arc<Mutex<Option<WatchSink>>> = Arc::new(Mutex::new(None));
+    let kept = Arc::clone(&sink);
+    let start_watch: StartWatch = Arc::new(move |_: &WatchRoots, watch_sink: WatchSink| {
+        *kept.lock().unwrap() = Some(watch_sink);
+        Ok(Box::new(Deaf) as Box<dyn WatchPort>)
+    });
+    let port = Arc::new(Port {
+        refs: Mutex::new(vec![branch("main", 0, true), branch("far", 900, false)]),
+    });
+    let shared = Arc::clone(&port);
+    let start_work_tree: StartWorkTree = Rc::new(move |_| shared.clone() as Arc<dyn WorkTreePort>);
+    let start_details: StartWorker =
+        Rc::new(|_: &Path, _, _| Box::new(Silent(AtomicU64::new(0))) as Box<dyn DetailsPort>);
     let window = cx.update(|cx| {
         open_main_window_with_refresh(
             StartState::Repository(folder),
@@ -118,8 +195,8 @@ fn open(cx: &mut TestAppContext, events: Vec<LoadEvent<CommitBatch>>) -> Rig<'_>
                 made.borrow_mut().push((folder.to_path_buf(), tx));
                 session
             }),
-            None,
-            None,
+            Some(start_details),
+            Some(start_work_tree),
             start_watch,
             cx,
         )
@@ -139,6 +216,8 @@ fn open(cx: &mut TestAppContext, events: Vec<LoadEvent<CommitBatch>>) -> Rig<'_>
         graph,
         cx,
         loads,
+        sink,
+        port,
     }
 }
 
@@ -194,6 +273,26 @@ impl Rig<'_> {
         self.main
             .update(self.cx, |m, cx| m.refresh_now(RefreshReason::Manual, cx));
         self.cx.run_until_parked();
+    }
+
+    /// The watcher hears `changes`.
+    fn signal(&mut self, changes: Changes) {
+        {
+            let sink = self.sink.lock().unwrap();
+            (sink.as_ref().expect("a watcher was started"))(WatchSignal::Changed(changes));
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn graph_has_focus(&mut self) -> bool {
+        let focus = self.graph.read_with(self.cx, |g, cx| g.focus_handle(cx));
+        self.cx.update(|window, _| focus.is_focused(window))
+    }
+
+    fn shown_in_details(&mut self) -> Option<ObjectId> {
+        self.main.read_with(self.cx, |m, cx| {
+            m.details().read(cx).shown().map(|shown| shown.summary.id)
+        })
     }
 
     /// The user presses "Show the rows loaded".
@@ -446,4 +545,111 @@ fn a_tag_that_is_not_loaded_is_still_a_ref(cx: &mut TestAppContext) {
     assert!(refs
         .iter()
         .any(|r| r.kind == RefKind::LocalBranch && r.target == oid(900)));
+}
+
+#[gpui::test]
+fn the_graph_takes_the_keys_when_the_rows_are_shown_and_the_page_when_it_comes_back(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, partial(40, Some(broke())));
+    assert!(!rig.graph_has_focus(), "the page is drawn, not the graph");
+    rig.show_rows();
+    assert!(rig.graph_has_focus());
+    rig.cx.simulate_keystrokes("down");
+    let selection = rig.graph.read_with(rig.cx, |g, _| g.selection());
+    assert!(selection.is_some(), "an arrow key reaches the graph");
+    rig.click("status-incomplete");
+    assert!(!rig.graph_has_focus());
+    let root = rig.main.read_with(rig.cx, |m, cx| m.focus_handle(cx));
+    assert!(
+        rig.cx.update(|window, _| root.is_focused(window)),
+        "the window keeps the keys for the page"
+    );
+}
+
+#[gpui::test]
+fn closing_the_repository_takes_the_note_away(cx: &mut TestAppContext) {
+    let mut rig = open(cx, partial(40, Some(broke())));
+    rig.show_rows();
+    rig.main.update(rig.cx, |m, cx| m.close_repository(cx));
+    rig.cx.run_until_parked();
+    assert!(!rig.partial_shown());
+    assert!(!rig.present("status-incomplete"));
+    assert!(rig.present("welcome"));
+}
+
+#[gpui::test]
+fn the_details_follow_a_selection_in_the_partial_graph(cx: &mut TestAppContext) {
+    let mut rig = open(cx, partial(40, Some(broke())));
+    rig.show_rows();
+    rig.click("graph-row-3");
+    assert_eq!(rig.shown_in_details(), Some(oid(3)));
+    // The last row loaded: its parent was not.
+    rig.graph.update_in(rig.cx, |g, window, cx| {
+        g.select_commit_id(&oid(39), window, cx)
+    });
+    rig.cx.run_until_parked();
+    assert_eq!(rig.shown_in_details(), Some(oid(39)));
+}
+
+#[gpui::test]
+fn an_automatic_refresh_that_finds_the_rest_replaces_the_partial_graph(cx: &mut TestAppContext) {
+    let mut rig = open(cx, partial(40, Some(broke())));
+    rig.show_rows();
+    // The refs moved: the refresh compares the history.
+    *rig.port.refs.lock().unwrap() = vec![branch("main", 1, true)];
+    rig.signal(Changes::REFS);
+    assert_eq!(rig.loads(), 2);
+    rig.feed(whole());
+    assert_eq!(rig.rows(), 100);
+    assert!(!rig.partial_shown());
+    assert!(!rig.present("status-incomplete"));
+    assert_eq!(rig.error(), None);
+}
+
+#[gpui::test]
+fn an_automatic_refresh_that_fails_keeps_the_partial_graph(cx: &mut TestAppContext) {
+    let mut rig = open(cx, partial(40, Some(broke())));
+    rig.show_rows();
+    *rig.port.refs.lock().unwrap() = vec![branch("main", 1, true)];
+    rig.signal(Changes::REFS);
+    rig.feed(vec![LoadEvent::Failed(broke())]);
+    assert!(rig.partial_shown());
+    assert_eq!(rig.rows(), 40);
+    assert!(rig.present("status-incomplete"));
+}
+
+#[gpui::test]
+fn a_refresh_whose_load_comes_in_many_batches_replaces_the_partial_graph(cx: &mut TestAppContext) {
+    let mut rig = open(cx, partial(40, Some(broke())));
+    rig.show_rows();
+    rig.refresh_now();
+    assert_eq!(rig.loads(), 2);
+    // Batches of 20 rows: the first 40 are the same, the rest differs from what is shown: the
+    // comparison ends as a restart, and a new load fills the new graph.
+    rig.feed(whole_load(100, 20, true));
+    assert_eq!(rig.loads(), 3, "a new load was started");
+    rig.feed(whole_load(100, 20, true));
+    assert_eq!(rig.rows(), 100);
+    assert!(!rig.partial_shown());
+    assert!(!rig.present("status-incomplete"));
+    assert_eq!(rig.error(), None);
+}
+
+#[gpui::test]
+fn a_restarted_refresh_that_fails_keeps_the_partial_graph(cx: &mut TestAppContext) {
+    let mut rig = open(cx, partial(40, Some(broke())));
+    rig.show_rows();
+    rig.refresh_now();
+    rig.feed(whole_load(100, 20, true));
+    assert_eq!(rig.loads(), 3);
+    let again = Error::git_failed("git log", Some(128), "fatal: again");
+    let mut events = whole_load(100, 20, true);
+    events.truncate(3);
+    events.push(LoadEvent::Failed(again.clone()));
+    rig.feed(events);
+    assert!(rig.partial_shown(), "the graph stays");
+    assert!(rig.present("status-incomplete"));
+    assert!(!rig.present("error-message"));
+    assert_eq!(rig.error(), Some(again));
 }
