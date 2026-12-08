@@ -227,6 +227,31 @@ fn a_commit_made_outside_reaches_the_graph_and_keeps_the_selection(cx: &mut Test
 }
 
 #[gpui::test]
+fn a_stash_made_outside_reaches_the_graph_and_the_left_panel(cx: &mut TestAppContext) {
+    let (base, repo) = repository("stash");
+    // The loads keep the product's stash wait.
+    let mut rig = open(cx, base, &repo);
+    let panel: Entity<PanelView> = rig.main.read_with(rig.cx, |m, _| m.left_panel());
+    assert_eq!(rig.row_count(), 3);
+    std::fs::write(repo.join("one"), "changed, then stashed").unwrap();
+    git(&repo, &["stash", "push", "-q", "-m", "made outside"]);
+    let id = ObjectId::from_hex(&git(&repo, &["rev-parse", "stash@{0}"])).unwrap();
+    rig.poll("the stash in the graph and the panel", |rig| {
+        let in_graph = rig.graph.read_with(rig.cx, |g, _| {
+            g.stashes().iter().map(|s| s.id).collect::<Vec<_>>() == [id]
+        });
+        in_graph && panel.read_with(rig.cx, |p, _| p.counts().stashes == 1)
+    });
+    assert_eq!(
+        rig.row_count(),
+        4,
+        "the stash's row; its index commit is hidden"
+    );
+    assert!(!rig.graph.read_with(rig.cx, |g, _| g.stashes_unresolved()));
+    rig.close();
+}
+
+#[gpui::test]
 fn a_branch_created_outside_appears_in_the_left_panel(cx: &mut TestAppContext) {
     let (base, repo) = repository("branch");
     let mut rig = open(cx, base, &repo);
