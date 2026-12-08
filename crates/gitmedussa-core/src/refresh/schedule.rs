@@ -20,7 +20,8 @@
 //!   listing missed is not lost.
 //! - **Git stopped by its silence** ([`Outcome::GitStopped`]): nothing starts by itself until the
 //!   next change on disk or a manual refresh; the window coming back or being activated does not
-//!   start one.
+//!   start one. The window's scope asks for one retry after a pause (as a rescan signal, which
+//!   clears the stop); the schedule has no timer.
 
 use crate::watch::Changes;
 

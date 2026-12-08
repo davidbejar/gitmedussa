@@ -1741,8 +1741,12 @@ fn dropping_the_window_cancels_the_pending_retry(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
     rig.stopped_by_silence();
     let (reads, loads) = (rig.reads(), rig.history_loads());
+    // The rig's own handles keep the view alive: let them go with the window.
     rig.cx.update(|window, _| window.remove_window());
+    drop((rig.main, rig.graph));
     rig.cx.run_until_parked();
-    rig.advance(STOPPED_RETRY_AFTER * 2);
-    assert_eq!((rig.reads(), rig.history_loads()), (reads, loads));
+    rig.cx.executor().advance_clock(STOPPED_RETRY_AFTER * 2);
+    rig.cx.run_until_parked();
+    assert_eq!(rig.status.reads.load(Ordering::SeqCst), reads);
+    assert_eq!(rig.loads.borrow().len() - 1, loads);
 }

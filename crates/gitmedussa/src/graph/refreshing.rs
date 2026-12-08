@@ -17,6 +17,12 @@
 //! - A repository that cannot be watched takes no catch-up on a window return when a refresh
 //!   ended less than [`UNWATCHED_CATCH_UP_QUIET`] ago. The refresh that was skipped is handed
 //!   back to the schedule unread; a manual refresh and a start with changes are never skipped.
+//! - An automatic refresh that Git's silence stopped is retried once, after [`STOPPED_RETRY_AFTER`],
+//!   as a rescan signal. A change on disk, a lost watch or a manual refresh in the meantime
+//!   replaces it. A retry that is stopped too is not followed by another. A retry that falls due
+//!   while the window does not allow a refresh is held by the schedule and runs once when it
+//!   does. The timer is a task of the scope: closing the repository or dropping the window ends
+//!   it.
 //! - Errors keep what is shown and put a note in the status bar; the next refresh takes it away.
 
 use super::record_at_rest::RecordAtRest;
@@ -69,6 +75,12 @@ pub(crate) struct RefreshScope {
     /// test clock in tests). The first load is not a refresh. A refresh that failed or was
     /// stopped by Git's silence does not count: what is shown may be out of date.
     last_done: Option<Instant>,
+    /// The pause before the one retry of an automatic refresh that Git's silence stopped. The
+    /// timer is this task: dropping it (a change on disk, a manual refresh, the scope) cancels it.
+    retry_wait: Option<Task<()>>,
+    /// The pause is over: the next refresh that starts is the retry. If it is stopped too, no
+    /// other is tried.
+    retry_attempt: bool,
     /// The refs-only read of the running refresh; dropped with the scope.
     refs_read: Option<Task<()>>,
     /// The watcher's raw event count when the repository was last at rest (the end of the first
@@ -107,6 +119,8 @@ struct Run {
     /// Who started it: the user (a manual refresh) or the refresh itself. Every read it makes
     /// runs with it, so a silent Git stops an automatic refresh and asks about the user's.
     origin: RunOrigin,
+    /// This refresh is the one retry after a stopped one.
+    retry: bool,
 }
 
 impl RefreshScope {
@@ -138,6 +152,8 @@ impl RefreshScope {
             history_owed: false,
             run: None,
             last_done: None,
+            retry_wait: None,
+            retry_attempt: false,
             refs_read: None,
             heard_at_rest: None,
             record_at_rest: RecordAtRest::default(),
@@ -170,6 +186,21 @@ impl RefreshScope {
             && self.last_done.is_some_and(|ended| {
                 now.saturating_duration_since(ended) < UNWATCHED_CATCH_UP_QUIET
             })
+    }
+
+    /// A change on disk or the user's request replaces the retry that waits or is due: it is
+    /// not run on top of the refresh they start.
+    fn cancel_retry(&mut self) {
+        self.retry_wait = None;
+        self.retry_attempt = false;
+    }
+
+    /// Starts the pause after which the stopped refresh is tried once more.
+    fn wait_to_retry(&mut self, cx: &mut Context<MainView>) {
+        self.retry_wait = Some(cx.spawn(async move |main, cx| {
+            cx.background_executor().timer(STOPPED_RETRY_AFTER).await;
+            main.update(cx, retry_due).ok();
+        }));
     }
 
     /// Drops the watcher, if any (it no longer hears what it should).
@@ -244,8 +275,14 @@ fn on_signal(main: &mut MainView, (generation, signal): Tagged, cx: &mut Context
         return; // from a watcher that was replaced
     }
     let start = match signal {
-        WatchSignal::Changed(changes) => refresh.schedule.signal(changes),
+        WatchSignal::Changed(changes) => {
+            if !changes.is_empty() {
+                refresh.cancel_retry();
+            }
+            refresh.schedule.signal(changes)
+        }
         WatchSignal::Lost(_) => {
+            refresh.cancel_retry();
             refresh.drop_watch();
             cx.notify();
             refresh.schedule.signal(Changes::RESCAN)
@@ -259,7 +296,21 @@ pub(crate) fn refresh_now(main: &mut MainView, _reason: RefreshReason, cx: &mut 
     let Some(refresh) = refresh_of(main) else {
         return;
     };
+    refresh.cancel_retry();
     let start = refresh.schedule.refresh_now();
+    begin(main, start, cx);
+}
+
+/// The pause after a stopped automatic refresh is over: everything is read again, once. In a
+/// window that does not allow a refresh the schedule holds it, and it runs when the window is
+/// back; nothing forces it.
+fn retry_due(main: &mut MainView, cx: &mut Context<MainView>) {
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    refresh.retry_wait = None;
+    refresh.retry_attempt = true;
+    let start = refresh.schedule.signal(Changes::RESCAN);
     begin(main, start, cx);
 }
 
@@ -365,7 +416,9 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
         } else {
             RunOrigin::Refresh
         },
+        retry: std::mem::take(&mut refresh.retry_attempt),
     };
+    refresh.retry_wait = None;
     let origin = run.origin;
     // `Reads::STASHES` needs no read of its own: the stash list comes with each history load,
     // and a stash change compares the history.
@@ -744,6 +797,16 @@ fn finish(main: &mut MainView, cx: &mut Context<MainView>) {
         return;
     };
     let next = refresh.schedule.refresh_finished(run.outcome);
+    // An automatic refresh that Git's silence stopped is retried once, unless a change that came
+    // meanwhile starts the next refresh, or this was the retry.
+    if run.outcome == Outcome::GitStopped
+        && run.origin == RunOrigin::Refresh
+        && !run.retry
+        && next.is_none()
+        && !moved
+    {
+        refresh.wait_to_retry(cx);
+    }
     cx.notify();
     if moved {
         if let Some(path) = main.repository_path().map(Path::to_path_buf) {
