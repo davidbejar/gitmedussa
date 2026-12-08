@@ -492,6 +492,44 @@ fn origins(rig: &Rig) -> Vec<(&'static str, RunOrigin)> {
 }
 
 #[gpui::test]
+fn the_reads_that_follow_a_status_read_that_changed_run_with_its_origin(cx: &mut TestAppContext) {
+    let repo = messy("follow-origin-changed");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    click(cx, row(List::Unstaged, 0));
+    let panel = rig.panel(cx);
+    panel.update(cx, |p, cx| p.toggle_folder(b"folder", cx));
+    cx.run_until_parked();
+    origins(&rig);
+    // A new file outside: the automatic refresh's status read finds another status.
+    repo.write("another.txt", "another\n");
+    let changed = Rc::new(std::cell::Cell::new(None));
+    let seen = Rc::clone(&changed);
+    let _watch = cx.update(|_, cx| {
+        cx.subscribe(&panel, move |_, applied: &gitmedussa::StatusApplied, _| {
+            seen.set(Some(applied.changed))
+        })
+    });
+    panel.update(cx, |p, cx| p.refresh_as(RunOrigin::Refresh, cx));
+    cx.run_until_parked();
+    assert_eq!(changed.get(), Some(true), "another status");
+    assert_eq!(
+        origins(&rig),
+        [("diff", RunOrigin::Refresh), ("list", RunOrigin::Refresh)]
+    );
+    // Another new file, and the user's refresh (a manual one).
+    repo.write("third.txt", "third\n");
+    changed.set(None);
+    panel.update(cx, |p, cx| p.refresh_as(RunOrigin::User, cx));
+    cx.run_until_parked();
+    assert_eq!(changed.get(), Some(true), "another status");
+    assert_eq!(
+        origins(&rig),
+        [("diff", RunOrigin::User), ("list", RunOrigin::User)]
+    );
+}
+
+#[gpui::test]
 fn the_reads_that_follow_a_status_read_run_with_its_origin(cx: &mut TestAppContext) {
     let repo = messy("follow-origin");
     let (rig, cx) = open(cx, &repo.root, 30, true);
