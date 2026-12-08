@@ -46,7 +46,8 @@
 //!   `--stdin` prints the first `n` records of what the real `git` prints, and fails: Git dying
 //!   in the middle of a walk that began at the stash commits), `delay-refs <ms>`
 //!   (the `for-each-ref` run waits that long first), `fail-refs` (the `for-each-ref`
-//!   run fails at once), `slow-counting <ms>` (the `for-each-ref` run that counts every
+//!   run fails at once), `fail-after-status` (a `status` run prints what the real `git` prints
+//!   and then exits with an error), `slow-counting <ms>` (the `for-each-ref` run that counts every
 //!   local branch (`refs/heads` and a format with `upstream:track`, not the count of one branch)
 //!   sleeps that long first: a count that only a kill can end in time), `refs-unresolved` (the `for-each-ref` run prints what the real `git`
 //!   prints and one more line: a tag whose tag is no commit, as Git 2.31 prints for a tag of a
@@ -395,6 +396,10 @@ fn main() {
                 && has("--stdin")
             {
                 eprintln!("fatal: the fake git failed after its output (a walk from starts)");
+                exit(3);
+            }
+            if directives.contains(&"fail-after-status") && has("status") {
+                eprintln!("fatal: the fake git failed after its output");
                 exit(3);
             }
             if directives.contains(&"fail-after-history") && has("--branches") {
