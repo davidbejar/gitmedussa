@@ -24,7 +24,10 @@ pub fn read_refs(repo: &Repository) -> Result<Vec<GitRef>> {
 }
 
 /// The stash record of `repo` as the history load reads it to find its starts: `(id, n)` for
-/// each entry of `stash@{n}`, read from the reflog file in the common dir. No Git run.
+/// each entry of `stash@{n}`. Read from the reflog file in the common dir with no Git run; in a
+/// repository whose common dir holds an entry named `reftable`, a `rev-parse
+/// --show-ref-format` run and, in the reftable format, Git's own stash list, both run in
+/// `repo`'s origin. An error makes the refresh compare the history.
 pub fn read_stash_record(repo: &Repository) -> Result<Vec<(ObjectId, usize)>> {
-    Ok(crate::load::stash_record(repo.common_dir()))
+    crate::load::stash_record(repo)
 }

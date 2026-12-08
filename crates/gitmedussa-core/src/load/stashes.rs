@@ -59,7 +59,7 @@ use std::time::{Duration, Instant};
 
 use super::record::RawCommit;
 use crate::oid::ObjectId;
-use crate::stash::{branch_of, Stash};
+use crate::stash::{branch_of, stash_number, Stash};
 use crate::work_tree::disk::{open_regular, read_bounded, Bounded};
 
 /// One entry of the stash reflog.
@@ -93,14 +93,22 @@ pub(super) fn reflog_entries(common_dir: &Path) -> Vec<Entry> {
     }
 }
 
+/// Whether the repository may be in the reftable format, which keeps its reflogs in its own
+/// tables, not in files: its common dir holds an entry named `reftable`. Only Git can say
+/// whether it is (`Run::RefFormat`); the repository controls this name.
+pub(super) fn may_be_reftable(common_dir: &Path) -> bool {
+    std::fs::symlink_metadata(common_dir.join("reftable")).is_ok()
+}
+
+/// Whether the answer of `Run::RefFormat` is the reftable format. Git before 2.45 prints the
+/// option back, and it can only open repositories of the files format.
+pub(super) fn says_reftable(out: &[u8]) -> bool {
+    out.trim_ascii() == b"reftable"
+}
+
 /// The path of the reflog file, when it and every folder on the way are what they should be:
-/// plain folders (not links) and a plain file (not a link, a pipe or a folder), in a repository
-/// of the files ref storage.
+/// plain folders (not links) and a plain file (not a link, a pipe or a folder).
 fn plain_reflog(common_dir: &Path) -> Option<PathBuf> {
-    // The newer ref storage keeps its reflogs elsewhere. Anything at that name is taken for it.
-    if std::fs::symlink_metadata(common_dir.join("reftable")).is_ok() {
-        return None;
-    }
     let mut path = common_dir.to_path_buf();
     for folder in ["logs", "refs"] {
         path.push(folder);
@@ -196,12 +204,32 @@ fn read_line(whole: &[u8]) -> Option<(ObjectId, &[u8])> {
 /// The entries of Git's stash list (`Run::Stashes`, newest first), oldest first as the reflog
 /// file has them: every entry, whatever its parents, its number from `%gd`, its message from
 /// `%gs` without a CR at its end. `None` for output of another shape.
-// Used by the loader from a later commit on.
-#[allow(dead_code)]
 pub(super) fn listing_entries(out: &[u8]) -> Option<Vec<Entry>> {
-    let _ = out;
-    None
+    if out.is_empty() {
+        return Some(Vec::new());
+    }
+    let fields: Vec<&[u8]> = out.split(|&b| b == 0).collect();
+    // Each field ends with a NUL, so the last piece is empty.
+    let (last, fields) = fields.split_last()?;
+    if !last.is_empty() || fields.len() % 5 != 0 {
+        return None;
+    }
+    let mut entries = Vec::with_capacity(fields.len() / 5);
+    for entry in fields.as_chunks::<5>().0 {
+        let message = entry[4];
+        entries.push(Entry {
+            id: ObjectId::from_hex_bytes(entry[0]).ok()?,
+            number: stash_number(entry[3])?,
+            message: message.strip_suffix(b"\r").unwrap_or(message).into(),
+        });
+    }
+    entries.reverse();
+    Some(entries)
 }
+
+/// The most that is read of Git's stash list (`Run::Stashes`): an entry takes about 250 bytes,
+/// so this is room for about 60,000 stashes; a longer list has no stashes in the load.
+pub(super) const LISTING_CAP: u64 = 16 * 1024 * 1024;
 
 /// How the refs stand.
 #[derive(Debug)]

@@ -117,12 +117,15 @@ use fields::FieldReader;
 pub(crate) use record::RawCommit;
 use record::{RecordError, RecordReader};
 use refs::{parse_for_each_ref, parse_head};
-use stashes::{reflog_entries, Entry, Facts, Ids, StashFilter};
+use stashes::{
+    listing_entries, may_be_reftable, reflog_entries, says_reftable, Facts, Ids, StashFilter,
+    LISTING_CAP,
+};
 
 use crate::commit::RowIndex;
 use crate::error::Error;
 use crate::event::{LoadEvent, RepositoryInfo};
-use crate::git::{find_git, Git, GitStream, Repository, Run, RunOrigin};
+use crate::git::{find_git, Git, GitStream, LaterStarts, Repository, Run, RunOrigin};
 use crate::refs::{GitRef, RefKind};
 use crate::store::{CommitBatch, CommitBatchBuilder};
 
@@ -279,16 +282,28 @@ fn load(job: &Job) -> Result<Option<Loaded>, Error> {
     if !job.sink.send_opened(info) {
         return Ok(None);
     }
-    // The stashes, as the log's extra starts: read from a file, never from a run (see
-    // `reflog_entries`).
     let facts = Facts::new(job.options.stash_wait);
-    let mut stashes = Stashes::new(reflog_entries(repo.common_dir()), &facts);
-    // The log first, so its start is not behind the other threads'.
-    let log = repo.stream(Run::History {
-        with_head: true,
-        starts: stashes.filter.starts(),
-    })?;
-    let with_stashes = !stashes.filter.is_empty();
+    // The log first, so its start is not behind the other threads'. Its extra starts are the
+    // stashes: read from the reflog file before it starts, with no run; or, when the common dir
+    // may be in the reftable format (which has no such file), asked of Git after it started,
+    // while it waits for them (see `asked_filter`).
+    let (log, starts) = if may_be_reftable(repo.common_dir()) {
+        let (log, later) = repo.stream_waiting_for_starts(true)?;
+        (log, Starts::Asked(later))
+    } else {
+        let filter = StashFilter::new(reflog_entries(repo.common_dir()));
+        let log = repo.stream(Run::History {
+            with_head: true,
+            starts: filter.starts(),
+        })?;
+        (log, Starts::Read(Box::new(filter)))
+    };
+    // Whether the log reader may need to know where the refs point: not known yet when Git is
+    // asked for the stashes.
+    let with_stashes = match &starts {
+        Starts::Read(filter) => !filter.is_empty(),
+        Starts::Asked(_) => true,
+    };
     std::thread::scope(|scope| {
         let refs = match std::thread::Builder::new()
             .name("gitmedussa-refs".into())
@@ -305,7 +320,19 @@ fn load(job: &Job) -> Result<Option<Loaded>, Error> {
                 return Err(Error::git_io("git for-each-ref", &e));
             }
         };
-        let history = read_history(job, &repo, log, &mut stashes);
+        let filter = match starts {
+            Starts::Read(filter) => Some(*filter),
+            Starts::Asked(later) => asked_filter(job, &repo, later),
+        };
+        // No filter: the load was stopped while Git was asked; `log` is dropped below.
+        let (history, unresolved) = match filter {
+            Some(filter) => {
+                let mut stashes = Stashes::new(filter, &facts);
+                let history = read_history(job, &repo, log, &mut stashes);
+                (history, stashes.unresolved())
+            }
+            None => (Ok(None), false),
+        };
         if !matches!(history, Ok(Some(_))) {
             job.control.halt(); // the refs run is no longer wanted
         }
@@ -321,11 +348,52 @@ fn load(job: &Job) -> Result<Option<Loaded>, Error> {
             (history, Ok(())) => history.map(|done| {
                 done.map(|total| Loaded {
                     total,
-                    stashes_unresolved: stashes.unresolved(),
+                    stashes_unresolved: unresolved,
                 })
             }),
         }
     })
+}
+
+/// Where the starts of the log come from.
+enum Starts {
+    /// The reflog file, read before the log started.
+    Read(Box<StashFilter>),
+    /// Git, asked after the log started; the log waits for them.
+    Asked(LaterStarts),
+}
+
+/// The stashes of a repository whose common dir holds an entry named `reftable`, sent to the
+/// history run that waits for them: Git says which format it is (`Run::RefFormat`, a failure is
+/// the files format), then lists the stashes in the reftable format (`Run::Stashes`), and the
+/// reflog file is read in the files format. The history waits for them as long as the runs take:
+/// the bound is the silence watchdog of the load's origin and the stopping of the load, not the
+/// stash wait. A list that fails, is stopped by the watchdog, is cut at [`LISTING_CAP`] or has
+/// another shape means no stashes, decided for good: the history goes on without them, and the
+/// load is not unresolved (it would only fail again). `None` when the load was stopped.
+fn asked_filter(job: &Job, repo: &Repository, later: LaterStarts) -> Option<StashFilter> {
+    let reftable = match run_to_end(job, repo, Run::RefFormat, None) {
+        Ok(out) => says_reftable(&out),
+        Err(RunEnd::Halted) => return None,
+        Err(RunEnd::Failed(_)) => false,
+    };
+    let entries = if reftable {
+        match run_to_end(job, repo, Run::Stashes, Some(LISTING_CAP)) {
+            Ok(out) => listing_entries(&out).unwrap_or_default(),
+            Err(RunEnd::Halted) => return None,
+            Err(RunEnd::Failed(_)) => Vec::new(),
+        }
+    } else {
+        // A planted name in a repository of the files format: its file, read as always, never
+        // handed to Git.
+        reflog_entries(repo.common_dir())
+    };
+    let filter = StashFilter::new(entries);
+    match later.send(filter.starts()) {
+        Ok(()) => Some(filter),
+        // The ids could not be handed over: the stdin is closed, and the history has none.
+        Err(_) => Some(StashFilter::default()),
+    }
 }
 
 /// The default [`LoadOptions::stash_wait`]. On a 100,000-commit repository with 1,500 refs and
@@ -346,9 +414,9 @@ struct Stashes<'a> {
 }
 
 impl<'a> Stashes<'a> {
-    fn new(entries: Vec<Entry>, facts: &'a Facts) -> Stashes<'a> {
+    fn new(filter: StashFilter, facts: &'a Facts) -> Stashes<'a> {
         Stashes {
-            filter: StashFilter::new(entries),
+            filter,
             facts,
             announced: 0,
             unresolved: false,
@@ -605,30 +673,80 @@ enum RunEnd {
     Failed(Error),
 }
 
-/// Runs `run` to the end and returns its output, stoppable from outside.
-fn run_to_end(job: &Job, repo: &Repository, run: Run<'_>) -> Result<Vec<u8>, RunEnd> {
+/// Runs `run` to the end and returns its output, stoppable from outside. With a `cap`, output
+/// longer than it is a failure, and Git is killed rather than read further.
+fn run_to_end(
+    job: &Job,
+    repo: &Repository,
+    run: Run<'_>,
+    cap: Option<u64>,
+) -> Result<Vec<u8>, RunEnd> {
     let mut stream = repo.stream(run).map_err(RunEnd::Failed)?;
     let run = job.control.register(stream.canceller());
-    let mut out = Vec::new();
-    let read = io::Read::read_to_end(&mut stream, &mut out);
+    let read = read_capped(&mut stream, cap);
     job.control.release(run);
     if job.control.is_halted() {
         return Err(RunEnd::Halted);
     }
-    if let Err(e) = read {
-        return Err(RunEnd::Failed(Error::git_io(stream.label(), &e)));
+    match read {
+        Err(e) => Err(RunEnd::Failed(Error::git_io(stream.label(), &e))),
+        // Dropping the stream kills Git, which may be blocked on a full pipe.
+        Ok(None) => Err(RunEnd::Failed(Error::malformed_output(
+            stream.label(),
+            "more output than gitMedussa reads",
+        ))),
+        Ok(Some(out)) => {
+            stream.finish().map_err(RunEnd::Failed)?;
+            Ok(out)
+        }
     }
-    stream.finish().map_err(RunEnd::Failed)?;
-    Ok(out)
 }
 
-/// The stash record as a load reads it to find its starts (`reflog_entries`): `(id, n)` for
-/// each entry of `stash@{n}`. For the refresh's catch-up; no Git run.
-pub(crate) fn stash_record(common_dir: &Path) -> Vec<(crate::oid::ObjectId, usize)> {
-    reflog_entries(common_dir)
+/// All of `stream`'s output, or `None` when it is longer than `cap`.
+fn read_capped(stream: &mut GitStream, cap: Option<u64>) -> io::Result<Option<Vec<u8>>> {
+    let mut out = Vec::new();
+    match cap {
+        None => {
+            io::Read::read_to_end(stream, &mut out)?;
+        }
+        Some(cap) => {
+            io::Read::read_to_end(&mut io::Read::take(&mut *stream, cap + 1), &mut out)?;
+            if out.len() as u64 > cap {
+                return Ok(None);
+            }
+        }
+    }
+    Ok(Some(out))
+}
+
+/// The stash record as a load reads it to find its starts: `(id, n)` for each entry of
+/// `stash@{n}`, for the refresh's catch-up. From the reflog file with no Git run; where the
+/// common dir holds an entry named `reftable`, the same two runs as the load's (`asked_filter`)
+/// in `repo`'s origin. A list that fails or has another shape is an error here, so that the
+/// refresh compares the history.
+pub(crate) fn stash_record(repo: &Repository) -> Result<Vec<(crate::oid::ObjectId, usize)>, Error> {
+    let common_dir = repo.common_dir();
+    let reftable = may_be_reftable(common_dir)
+        && repo
+            .run(Run::RefFormat)
+            .is_ok_and(|out| says_reftable(&out));
+    let entries = if reftable {
+        let mut stream = repo.stream(Run::Stashes)?;
+        let out = read_capped(&mut stream, Some(LISTING_CAP))
+            .map_err(|e| Error::git_io(stream.label(), &e))?
+            .ok_or_else(|| {
+                Error::malformed_output(stream.label(), "more output than gitMedussa reads")
+            })?;
+        stream.finish()?;
+        listing_entries(&out)
+            .ok_or_else(|| Error::malformed_output("git log -g refs/stash", "an odd entry"))?
+    } else {
+        reflog_entries(common_dir)
+    };
+    Ok(entries
         .into_iter()
         .map(|entry| (entry.id, entry.number))
-        .collect()
+        .collect())
 }
 
 /// The refs thread: lists the refs and sends them, and tells `facts` (when the log reader needs
@@ -638,7 +756,7 @@ fn list_refs(job: &Job, repo: &Repository, facts: Option<&Facts>) -> Result<(), 
         job.control.halt();
         Err(error)
     };
-    let output = match run_to_end(job, repo, Run::Refs) {
+    let output = match run_to_end(job, repo, Run::Refs, None) {
         Ok(output) => output,
         Err(RunEnd::Halted) => return Ok(()),
         Err(RunEnd::Failed(e)) => return fail(e),
@@ -650,7 +768,7 @@ fn list_refs(job: &Job, repo: &Repository, facts: Option<&Facts>) -> Result<(), 
     let (complete, parsed_tips) = (parsed.complete, parsed.tips);
     let mut refs: Vec<GitRef> = parsed.refs;
     if !parsed.head_on_branch {
-        match run_to_end(job, repo, Run::Head) {
+        match run_to_end(job, repo, Run::Head, None) {
             Ok(output) => match parse_head(&output) {
                 Ok(head) => refs.extend(head),
                 Err(e) => return fail(e),

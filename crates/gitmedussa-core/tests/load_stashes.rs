@@ -349,11 +349,10 @@ fn refs_that_are_too_slow_hide_and_rewrite_nothing() {
     assert_closed(&l);
 }
 
-/// Where the reflog file cannot say (here: the newer ref storage's folder is there), no run is
-/// made for the stashes before the history, and the load shows none: a stash row needs its commit
-/// as a start of the log, and the start cannot wait for a run.
+/// A folder named `reftable` in a repository of the files format: Git says which format it is
+/// (`tests/load_stash_reftable.rs`), and the reflog file is read as always.
 #[test]
-fn a_repository_with_the_newer_ref_storage_shows_no_stashes() {
+fn a_planted_reftable_folder_in_a_files_repository_still_shows_its_stashes() {
     let dir = TempDir::new("load-stash-reftable");
     let root = base_repo(&dir);
     std::fs::write(root.join("a.txt"), "changed\n").unwrap();
@@ -361,8 +360,8 @@ fn a_repository_with_the_newer_ref_storage_shows_no_stashes() {
     std::fs::create_dir(root.join(".git").join("reftable")).unwrap();
     let l = load_patiently(&root);
     assert!(l.failure().is_none(), "{:?}", l.failure());
-    assert_eq!(l.total(), Some(2), "{:?}", l.shape());
-    assert!(l.stashes().is_none());
+    assert_eq!(l.total(), Some(3), "{:?}", l.shape());
+    assert_eq!(l.stashes().map(Vec::len), Some(1));
 }
 
 /// A stash whose index commit is gone cannot be walked: the history is run again without it, and

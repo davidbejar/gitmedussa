@@ -198,13 +198,10 @@ pub fn copy_without_the_stash(root: &Path, to: &Path) {
 }
 
 /// The ids the loader starts the log from, as the reflog file names them: what the loader reads
-/// (a regular file in real folders, no link, no reftable, no malformed line, at most 16 MiB), in
-/// the order of first appearance.
+/// (a regular file in real folders, no link, no malformed line, at most 16 MiB), in the order of
+/// first appearance. A planted `reftable` folder does not change it: Git says the format.
 pub fn starts_of(root: &Path) -> Vec<ObjectId> {
     let git_dir = root.join(".git");
-    if git_dir.join("reftable").exists() {
-        return Vec::new();
-    }
     let real = |path: &Path, dir: bool| {
         std::fs::symlink_metadata(path)
             .map(|m| {

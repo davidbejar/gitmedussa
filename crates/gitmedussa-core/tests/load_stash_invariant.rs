@@ -362,16 +362,15 @@ fn a_reflog_file_over_the_cap_means_no_stash_rows() {
     assert_eq!(stash_count(&with), 0);
 }
 
-/// An empty or fake `reftable` folder in a repository of the files backend: no stash rows, and
-/// the load does not wait for anything.
+/// An empty or fake `reftable` folder in a repository of the files backend: Git says it is the
+/// files format, and the reflog file is read as always.
 #[test]
-fn a_reftable_folder_means_no_stash_rows_and_no_wait() {
+fn a_planted_reftable_folder_is_read_as_the_files_format() {
     let dir = TempDir::new("inv-reftable");
     let root = one_stash(&dir);
     std::fs::create_dir(root.join(".git").join("reftable")).unwrap();
-    let (with, without) = check("reftable", &root);
-    assert_eq!(rows(&with), rows(&without));
-    assert_eq!(stash_count(&with), 0);
+    let (with, _) = check("reftable", &root);
+    assert_eq!(stash_count(&with), 1);
 }
 
 /// The hold limit: 1,100 commits come between the stash and its helpers.
