@@ -992,13 +992,11 @@ them. Their number and content are decided when iteration 5 is done, in an inter
 them is milestone 1 complete. The maintainer then tries it on the Mac and in the Windows virtual
 machine before milestone 2 is planned.
 
+Decided 2026-12-08: one task of this iteration is a security pass. It decides the threat model
+for reading a repository, which stays a proposal until then.
+
 Decided 2026-12-08: this documentation work includes a list of known issues and limitations, from
 the decisions of 2026-12-08 in the [architecture decisions](architecture/decisions.md):
-
-- A security pass, where the threat model for reading a repository stays a proposal until the
-  maintainer decides it (decided 2026-12-08).
-
-The known issues and limitations list holds:
 
 - A branch or tag pointing at a stash's own commit draws that stash as an ordinary commit with its
   helper commits visible (item 12).

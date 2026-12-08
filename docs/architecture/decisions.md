@@ -377,7 +377,7 @@ one of several commits is still found through `sequencer/todo`.
 ## Decisions of 2026-12-08 (iteration 3)
 
 Answered by the maintainer in an interview after packages 8, 10b, 10c and 15. These are decisions,
-not proposals. Items marked "fixes package" are new packages inside iteration 3, before its
+except where an item says it stays a proposal (the threat model, item 31). Items marked "fixes package" are new packages inside iteration 3, before its
 close-out. They are listed as pending in the [roadmap](../roadmap.md): they are not yet explained
 or approved.
 
