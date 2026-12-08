@@ -7,9 +7,15 @@
 //!   before the history is read ([`Session::watch_with`]). Signals come tagged with the number of
 //!   the watcher that sent them; a signal of a watcher that was replaced is dropped.
 //! - A watcher that is lost, could not start, or is no longer on the folders it started on
-//!   ([`WatchPort::still_valid`], checked on each activation) is dropped: the automatic refresh
-//!   is off, and the next history load starts a new one where it opens the repository. If that
-//!   finds other folders than before, the repository is opened again at the same path.
+//!   ([`WatchPort::still_valid`], checked on each activation and at the start of each refresh) is
+//!   dropped: the automatic refresh is off, and the next history load starts a new one where it
+//!   opens the repository. If that finds other folders than before, the repository is opened
+//!   again at the same path.
+//! - A watcher that is no longer valid while the repository's folder is not at its path any more
+//!   (it was renamed or moved) shows [`REPOSITORY_GONE_NOTE`] and stops the automatic refreshes
+//!   until the folder is there again; a manual refresh still runs. On Windows this is the only
+//!   way to find out: the watch follows the folder to its new name and reports nothing. A
+//!   repository with no watcher has nothing to ask: its next read that fails says it is gone.
 //! - A catch-up with nothing heard reads the refs alone, in the background through the work
 //!   tree's port, and loads the history only when they moved (or the read failed). Refs that
 //!   moved, or a new history, although the watcher heard nothing since the last refresh, mean a
@@ -69,6 +75,8 @@ pub(crate) struct RefreshScope {
     active: bool,
     /// The last history compare could not be used: the next refresh compares again.
     history_owed: bool,
+    /// The folder is no longer at the repository's path: no automatic refresh runs.
+    gone: bool,
     /// The refresh running, if any.
     run: Option<Run>,
     /// When the last refresh that read everything it had to ended, on the executor's clock (the
@@ -150,6 +158,7 @@ impl RefreshScope {
             first_load_done: false,
             active: facts.active,
             history_owed: false,
+            gone: false,
             run: None,
             last_done: None,
             retry_wait: None,
@@ -186,6 +195,29 @@ impl RefreshScope {
             && self.last_done.is_some_and(|ended| {
                 now.saturating_duration_since(ended) < UNWATCHED_CATCH_UP_QUIET
             })
+    }
+
+    /// Asks the watcher, when one runs, whether its folders still lead where it started
+    /// ([`WatchPort::still_valid`]). One that does not is dropped: the next load opens the
+    /// repository again and starts a new one, on the same folders or on other ones. When the
+    /// repository's folder is no longer at `path` either (it was renamed or moved: on Windows the
+    /// watch follows the folder to its new name and says nothing), the repository is gone: false
+    /// until it is there again. A repository with no watcher has nothing to ask; a failed read
+    /// finds out that it is gone (see [`graph_refreshed`]).
+    fn still_there(&mut self, path: &Path) -> bool {
+        let invalid = lock(&self.handoff.slot)
+            .watch
+            .as_ref()
+            .is_some_and(|watch| !watch.still_valid());
+        if invalid {
+            self.drop_watch();
+            // What the watch did not hear is unknown: the quiet period does not apply.
+            self.last_done = None;
+            self.gone |= !path.exists();
+        } else if self.gone && path.exists() {
+            self.gone = false;
+        }
+        !self.gone
     }
 
     /// A change on disk or the user's request replaces the retry that waits or is due: it is
@@ -326,20 +358,34 @@ pub(crate) fn window_changed(main: &mut MainView, window: &Window, cx: &mut Cont
     let activated = facts.active && !refresh.active;
     refresh.active = facts.active;
     if activated {
-        let invalid = lock(&refresh.handoff.slot)
-            .watch
-            .as_ref()
-            .is_some_and(|watch| !watch.still_valid());
-        if invalid {
-            refresh.drop_watch();
-            // The paths no longer lead where the watch was: what it did not hear is unknown, so
-            // the quiet period does not apply to this return.
-            refresh.last_done = None;
-            cx.notify();
-        }
+        check_folder(main, cx);
     }
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
     let start = refresh.schedule.window_changed(facts);
     begin(main, start, cx);
+}
+
+/// Asks the watcher whether the repository's folder is still where it was, on a window return
+/// and at the start of each refresh (decision item 18). Returns false when the repository is
+/// gone: the note says so, and the automatic refreshes stop (see [`RefreshScope::still_there`]).
+fn check_folder(main: &mut MainView, cx: &mut Context<MainView>) -> bool {
+    let Some(path) = main.scope_mut().map(|scope| scope.path().to_path_buf()) else {
+        return true;
+    };
+    let Some(refresh) = refresh_of(main) else {
+        return true;
+    };
+    let was_off = refresh.is_off();
+    let there = refresh.still_there(&path);
+    if refresh.is_off() != was_off {
+        cx.notify();
+    }
+    if !there {
+        main.set_refresh_note(REPOSITORY_GONE_NOTE, cx);
+    }
+    there
 }
 
 /// The graph's load may have ended: the first one lets the refreshes start.
@@ -378,6 +424,16 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
     let Some((graph, path)) = parts(main) else {
         return;
     };
+    // A manual refresh runs whatever this says; it then finds out for itself.
+    if !check_folder(main, cx) && !start.manual {
+        let Some(refresh) = refresh_of(main) else {
+            return;
+        };
+        // Not run: handed back to the schedule at once. The note says why.
+        let next = refresh.schedule.refresh_finished(Outcome::Failed);
+        begin(main, next, cx);
+        return;
+    }
     let now = cx.background_executor().now();
     if let Some(refresh) = refresh_of(main) {
         if refresh.catch_up_is_quiet(&start, now) {
