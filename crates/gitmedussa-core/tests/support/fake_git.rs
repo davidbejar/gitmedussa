@@ -46,7 +46,9 @@
 //!   `--stdin` prints the first `n` records of what the real `git` prints, and fails: Git dying
 //!   in the middle of a walk that began at the stash commits), `delay-refs <ms>`
 //!   (the `for-each-ref` run waits that long first), `fail-refs` (the `for-each-ref`
-//!   run fails at once), `refs-unresolved` (the `for-each-ref` run prints what the real `git`
+//!   run fails at once), `slow-counting <ms>` (the `for-each-ref` run that counts every
+//!   local branch (`refs/heads` and a format with `upstream:track`, not the count of one branch)
+//!   sleeps that long first: a count that only a kill can end in time), `refs-unresolved` (the `for-each-ref` run prints what the real `git`
 //!   prints and one more line: a tag whose tag is no commit, as Git 2.31 prints for a tag of a
 //!   tag, which `git log --tags` still walks). It answers `--version` like the real `git`.
 //! - `record`: append every argument and then every environment variable (`NAME=value`, sorted)
@@ -328,6 +330,18 @@ fn main() {
                 .find_map(|d| d.strip_prefix("delay-refs "))
                 .and_then(|ms| ms.trim().parse::<u64>().ok());
             if let (Some(ms), true) = (refs_delay, has("for-each-ref")) {
+                std::thread::sleep(Duration::from_millis(ms));
+            }
+            let counting_delay = directives
+                .iter()
+                .find_map(|d| d.strip_prefix("slow-counting "))
+                .and_then(|ms| ms.trim().parse::<u64>().ok());
+            if let (Some(ms), true) = (
+                counting_delay,
+                has("for-each-ref")
+                    && has("refs/heads")
+                    && args.iter().any(|a| a.contains("upstream:track")),
+            ) {
                 std::thread::sleep(Duration::from_millis(ms));
             }
             if directives.contains(&"fail-refs") && has("for-each-ref") {

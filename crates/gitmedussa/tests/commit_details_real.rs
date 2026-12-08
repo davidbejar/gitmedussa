@@ -17,6 +17,7 @@ fn git(folder: &Path, args: &[&str]) {
             "user.email=ada@example.org",
         ])
         .args(["-c", "commit.gpgsign=false"])
+        .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
         .args(args)
         .current_dir(folder)
         .env("GIT_AUTHOR_DATE", "2023-11-14T22:13:20+01:00")
