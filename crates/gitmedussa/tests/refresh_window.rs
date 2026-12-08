@@ -1750,3 +1750,88 @@ fn dropping_the_window_cancels_the_pending_retry(cx: &mut TestAppContext) {
     assert_eq!(rig.status.reads.load(Ordering::SeqCst), reads);
     assert_eq!(rig.loads.borrow().len() - 1, loads);
 }
+
+// A repository folder that was renamed or moved (decision item 18). The watcher's `still_valid`
+// says the path no longer leads where the watch started; the folder is gone when it also does
+// not exist at the path any more. A fake answers for the watcher, on every platform.
+
+const GONE_NOTE: &str = "This repository is no longer there.";
+
+/// A folder that does not exist (and is made when a test says so).
+fn nowhere(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "gitmedussa-refresh-rules-{name}-{}",
+        std::process::id()
+    ))
+}
+
+#[gpui::test]
+fn a_renamed_folder_shows_the_note_on_return_and_reads_nothing(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, false, nowhere("renamed"), false);
+    rig.watches.valid.store(false, Ordering::SeqCst);
+    let (reads, refs, loads) = (rig.reads(), rig.refs_reads(), rig.history_loads());
+    rig.reactivate();
+    assert_eq!(rig.note().as_deref(), Some(GONE_NOTE));
+    assert_eq!(
+        (rig.reads(), rig.refs_reads(), rig.history_loads()),
+        (reads, refs, loads),
+        "no refresh runs"
+    );
+    assert_eq!(
+        rig.watches.dropped.load(Ordering::SeqCst),
+        1,
+        "the watch is let go"
+    );
+}
+
+#[gpui::test]
+fn a_refresh_that_starts_checks_the_folder_again(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, false, nowhere("at-start"), false);
+    rig.watches.valid.store(false, Ordering::SeqCst);
+    let reads = rig.reads();
+    // A change signalled by the watcher that follows the folder to its new name.
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.note().as_deref(), Some(GONE_NOTE));
+    assert_eq!((rig.reads(), rig.history_loads()), (reads, 0));
+}
+
+#[gpui::test]
+fn after_the_note_nothing_refreshes_by_itself_but_a_manual_refresh_runs(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, false, nowhere("stays"), false);
+    rig.watches.valid.store(false, Ordering::SeqCst);
+    rig.reactivate();
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    rig.reactivate();
+    rig.advance(UNWATCHED_CATCH_UP_QUIET * 2);
+    rig.reactivate();
+    assert_eq!((rig.reads(), rig.history_loads()), (reads, loads));
+    assert_eq!(rig.note().as_deref(), Some(GONE_NOTE), "the note stays");
+    rig.refresh_now();
+    assert_eq!(rig.history_loads(), loads + 1, "the user's refresh runs");
+}
+
+#[gpui::test]
+fn a_folder_that_is_there_again_is_read_again(cx: &mut TestAppContext) {
+    let folder = nowhere("returns");
+    let mut rig = open_with(cx, false, folder.clone(), false);
+    rig.watches.valid.store(false, Ordering::SeqCst);
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), 0);
+    std::fs::create_dir_all(&folder).unwrap();
+    rig.reactivate();
+    std::fs::remove_dir_all(&folder).ok();
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "the folder is there: everything is read"
+    );
+}
+
+#[gpui::test]
+fn an_unwatched_repository_has_no_watcher_to_ask(cx: &mut TestAppContext) {
+    // Today's behaviour is kept: the catch-up loads the history, and it is that load which fails.
+    let mut rig = open_with(cx, false, nowhere("unwatched"), true);
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), 1);
+    assert_eq!(rig.note(), None, "nothing says gone before a read fails");
+}
