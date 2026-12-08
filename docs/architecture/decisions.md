@@ -433,7 +433,8 @@ or approved.
 16. Ignored folders: the list is connected through a small watcher change: a separate class for
     changes to ignore-rule files: any `.gitignore` in the work tree, `.git/info/exclude` and
     `.git/info/sparse-checkout`. The global ignore file outside the repository is not watched; the
-    window-return catch-up and a manual Refresh cover it. The folder read runs after open, on INDEX, on that class, on RESCAN, on the window-return
+    window-return catch-up and a manual Refresh cover it. The folder read runs after open, on
+    INDEX, on that class, on RESCAN, on the window-return
     catch-up and on a manual refresh; an ordinary file edit costs one status read. (Fixes
     package.)
 17. A deleted ignored folder replaced by a file of the same name is missed until the next change
