@@ -1028,6 +1028,8 @@ fn a_watch_that_cannot_start_leaves_the_automatic_refresh_off(cx: &mut TestAppCo
     let mut rig = open_refused(cx);
     assert!(rig.off());
     let loads = rig.history_loads();
+    // The refresh of the lost watch just ended: a return after the quiet period.
+    rig.advance(UNWATCHED_CATCH_UP_QUIET);
     rig.reactivate();
     assert_eq!(
         rig.history_loads(),
@@ -1448,4 +1450,20 @@ fn a_watched_return_catches_up_every_time_whatever_the_period(cx: &mut TestAppCo
     rig.reactivate();
     rig.reactivate();
     assert_eq!(rig.refs_reads(), 3, "the cheap catch-up on every return");
+}
+
+#[gpui::test]
+fn a_watch_that_is_no_longer_valid_is_read_again_even_just_after_a_refresh(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.history_loads(), 0);
+    rig.watches.valid.store(false, Ordering::SeqCst);
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "the quiet period is for repositories never watched"
+    );
 }

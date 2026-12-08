@@ -14,6 +14,9 @@
 //!   tree's port, and loads the history only when they moved (or the read failed). Refs that
 //!   moved, or a new history, although the watcher heard nothing since the last refresh, mean a
 //!   deaf watch: everything is read, and the watcher starts again on the same folders.
+//! - A repository that cannot be watched takes no catch-up on a window return when a refresh
+//!   ended less than [`UNWATCHED_CATCH_UP_QUIET`] ago. The refresh that was skipped is handed
+//!   back to the schedule unread; a manual refresh and a start with changes are never skipped.
 //! - Errors keep what is shown and put a note in the status bar; the next refresh takes it away.
 
 use super::record_at_rest::RecordAtRest;
@@ -30,7 +33,7 @@ use gitmedussa_core::refresh::{same_refs, same_stashes};
 use gitmedussa_core::{Changes, Error, GitRef, ObjectId, RefKind, Result, RunOrigin, WatchSignal};
 use gpui::{Context, Entity, Task, Window};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// PROPOSAL: the note when the selected commit is not in the refreshed graph.
 pub(crate) const COMMIT_GONE_NOTE: &str = "This commit no longer exists.";
@@ -58,6 +61,10 @@ pub(crate) struct RefreshScope {
     history_owed: bool,
     /// The refresh running, if any.
     run: Option<Run>,
+    /// When the last refresh that read everything it had to ended, on the executor's clock (the
+    /// test clock in tests). The first load is not a refresh. A refresh that failed or was
+    /// stopped by Git's silence does not count: what is shown may be out of date.
+    last_done: Option<Instant>,
     /// The refs-only read of the running refresh; dropped with the scope.
     refs_read: Option<Task<()>>,
     /// The watcher's raw event count when the repository was last at rest (the end of the first
@@ -126,6 +133,7 @@ impl RefreshScope {
             active: facts.active,
             history_owed: false,
             run: None,
+            last_done: None,
             refs_read: None,
             heard_at_rest: None,
             record_at_rest: RecordAtRest::default(),
@@ -145,6 +153,19 @@ impl RefreshScope {
             .watch
             .as_ref()
             .map(|watch| watch.events_heard())
+    }
+
+    /// True when `start` is only the window's catch-up of a repository that cannot be watched
+    /// and a refresh ended less than [`UNWATCHED_CATCH_UP_QUIET`] before `now`: nothing is read.
+    /// A manual refresh, and a start that carries a change (a lost watch's rescan), never are.
+    fn catch_up_is_quiet(&self, start: &Start, now: Instant) -> bool {
+        self.is_off()
+            && start.catch_up
+            && start.changes.is_empty()
+            && !start.manual
+            && self.last_done.is_some_and(|ended| {
+                now.saturating_duration_since(ended) < UNWATCHED_CATCH_UP_QUIET
+            })
     }
 
     /// Drops the watcher, if any (it no longer hears what it should).
@@ -248,6 +269,9 @@ pub(crate) fn window_changed(main: &mut MainView, window: &Window, cx: &mut Cont
             .is_some_and(|watch| !watch.still_valid());
         if invalid {
             refresh.drop_watch();
+            // The paths no longer lead where the watch was: what it did not hear is unknown, so
+            // the quiet period does not apply to this return.
+            refresh.last_done = None;
             cx.notify();
         }
     }
@@ -291,6 +315,15 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
     let Some((graph, path)) = parts(main) else {
         return;
     };
+    let now = cx.background_executor().now();
+    if let Some(refresh) = refresh_of(main) {
+        if refresh.catch_up_is_quiet(&start, now) {
+            // Not run: handed back to the schedule at once, and the note stays as it is.
+            let next = refresh.schedule.refresh_finished(Outcome::Done);
+            begin(main, next, cx);
+            return;
+        }
+    }
     main.clear_status_note(cx);
     let with_status = main
         .scope_mut()
@@ -689,6 +722,9 @@ fn finish(main: &mut MainView, cx: &mut Context<MainView>) {
     };
     let moved = std::mem::take(&mut lock(&refresh.handoff.slot).moved);
     refresh.heard_at_rest = refresh.heard();
+    if run.outcome == Outcome::Done {
+        refresh.last_done = Some(cx.background_executor().now());
+    }
     if run.compared {
         read_record_at_rest(main, cx);
     }
