@@ -647,6 +647,26 @@ fn a_return_that_finds_another_stash_record_compares_the_history_and_restarts_a_
 }
 
 #[gpui::test]
+fn a_catch_up_that_git_stopped_keeps_the_record_at_rest_it_did_not_compare(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    // A stash made outside, which the watch did not hear; the return's status read is stopped.
+    *rig.status.record.lock().unwrap() = vec![(oid(500), 0)];
+    rig.status.stop_next.store(1, Ordering::SeqCst);
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), 0, "stopped: nothing compared");
+    // A change on disk ends the stop; the next return compares the record it did not compare.
+    rig.signal(Changes::WORK_FILES);
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "the stash found by the stopped return is compared"
+    );
+}
+
+#[gpui::test]
 fn a_return_that_finds_another_status_restarts_a_deaf_watch(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
     *rig.status.status.lock().unwrap() = Some(untracked_status());
