@@ -232,8 +232,8 @@ runs nothing makes Git stop with "clean filter failed"), through `GIT_CONFIG_COU
 Environment pairs are not split at `=`, so any driver name passes. `core.useBuiltinFSMonitor` is
 also set to `false`. Submodules: `--ignore-submodules=dirty` stops Git from running `status`
 inside them; a new commit checked out in a submodule is still shown. These are fixed parts of the
-typed runs `Status`, `IndexSizes` and `Untracked` (package 2b): no caller can add an option or a
-variable to them, and a `ConversionConfig` can only come from the config read itself.
+typed runs `Status`, `IgnoredFolders`, `IndexSizes` and `Untracked` (package 2b; `IgnoredFolders`
+from iteration 3): no caller can add an option or a variable to them, and a `ConversionConfig` can only come from the config read itself.
 Proven by tests that first show plain Git running each trap (`tests/work_tree_runs.rs`,
 `tests/work_tree_traps.rs`, and the engine's `git/run/hostile.rs`).
 
@@ -308,8 +308,8 @@ dir does.
 product makes: `--version`, the open (`rev-parse`), the history (`log`), the refs, `HEAD`, the
 remotes, three tracking listings (`for-each-ref`), the two object readers (`cat-file --batch`
 and `--batch-check`), `check-attr`, the conversion config read (`config`), the changed files
-(`diff-tree`, two runs), the stashes (`log -g`), `status`, the index sizes and the untracked
-folder (`ls-files`). It builds every command line from a fixed template; a caller passes typed
+(`diff-tree`, two runs), the stashes (`log -g`), `status`, the ignored folders for the file
+watcher (`status --ignored=matching`), the index sizes and the untracked folder (`ls-files`). It builds every command line from a fixed template; a caller passes typed
 values only: object ids (hex by construction), a ref name checked like `git check-ref-format`
 and never starting with `-` (the one ref name on a command line starts with `refs/heads/` by
 construction), paths (after `--`, with `--literal-pathspecs`, or through stdin), numbers and

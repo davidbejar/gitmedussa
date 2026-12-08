@@ -9,6 +9,7 @@
 //!   print it: gitMedussa reads the index blob through the [`ObjectReader`](crate::ObjectReader)
 //!   and the file from disk itself, and converts line endings as Git would.
 //! - [`untracked_files`]: the files inside one untracked folder, on demand, with a limit.
+//! - [`ignored_folders`]: the folders Git ignores as a whole, for the file watcher.
 //!
 //! # What runs
 //!
@@ -32,11 +33,13 @@ mod diff;
 pub(crate) mod disk;
 mod eol;
 mod folder;
+mod ignored;
 mod operation;
 mod status;
 
 pub use diff::{work_tree_diff, WorkTreeDiff, WorkTreeFileRequest, WorkTreeSide};
 pub use folder::{untracked_files, UntrackedFolder};
+pub use ignored::{ignored_folders, IgnoredFolders, MAX_IGNORED_FOLDERS};
 pub use operation::Operation;
 pub use status::{
     read_status, Conflict, StatusChange, StatusCounts, StatusEntry, UntrackedEntry, WorkTreeStatus,

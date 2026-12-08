@@ -68,6 +68,7 @@ pub use stash::{
 pub use store::{CommitBatch, CommitBatchBuilder, CommitTable};
 pub use version::{GitVersion, ParseVersionError};
 pub use watch::{CannotWatch, Changes, WatchRoots, WatchSignal, Watcher};
+pub use work_tree::{ignored_folders, IgnoredFolders, MAX_IGNORED_FOLDERS};
 pub use work_tree::{
     read_status, untracked_files, work_tree_diff, Conflict, Operation, StatusChange, StatusCounts,
     StatusEntry, UntrackedEntry, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeSide,
