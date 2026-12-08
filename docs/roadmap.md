@@ -916,7 +916,7 @@ and the watcher adds to it.
 10b, 10c and 15, the maintainer decided that iteration 3 gains fixes packages before its
 close-out. They are pending: each is to be explained to the maintainer before a go. They come from
 the decisions of 2026-12-08 in the [architecture decisions](architecture/decisions.md), items 1, 2,
-6, 8, 11, 13, 16, 17, 18, 20 and 26:
+6, 8, 11, 13, 16, 17, 18, 20 and 26, and from the second interview round of the same day:
 
 - Memory: the one-time step after the first refresh that reads history, and the memory kept after a
   large diff (items 1 and 2).
@@ -928,8 +928,17 @@ the decisions of 2026-12-08 in the [architecture decisions](architecture/decisio
   for an ignored folder replaced by a file of the same name (items 16 and 17).
 - Windows: detect a renamed or moved repository folder (item 18).
 - A guard for `core.ignoreCase=false` on a case-insensitive volume (item 20).
-- A stopped history load keeps its rows and the error page, with the design explained first (item
-  26).
+- A stopped or failed history load keeps the full error page, which gains a second button next to
+  "Retry", "Show the rows loaded" (working label), switching to the partial graph with a small
+  "incomplete" note (item 26).
+- An automatic refresh that was stopped (45 seconds without output) is retried once by itself
+  after a pause of 3 minutes, a parameter in code; if that retry is stopped too, nothing more is
+  tried until the next change on disk or a manual Refresh. This is new behaviour.
+- A test-only package: Git's background maintenance switched off in the shared test helpers; an
+  owner and a fix for the flaky test `panel_tracking::the_budget_kills_a_slow_full_count...`; tests
+  for three surviving mutants in the ignored-folders read; a hard failure when the Windows
+  machine-wide watcher tests cannot set up their drive; one more order check in the stash test
+  harness.
 
 ### Iteration 4: search and filter, fuzzy finder, repository tabs
 
@@ -985,6 +994,11 @@ machine before milestone 2 is planned.
 
 Decided 2026-12-08: this documentation work includes a list of known issues and limitations, from
 the decisions of 2026-12-08 in the [architecture decisions](architecture/decisions.md):
+
+- A security pass, where the threat model for reading a repository stays a proposal until the
+  maintainer decides it (decided 2026-12-08).
+
+The known issues and limitations list holds:
 
 - A branch or tag pointing at a stash's own commit draws that stash as an ordinary commit with its
   helper commits visible (item 12).
@@ -1057,7 +1071,10 @@ Settled in the interview of 2026-12-08:
 
 | Point | Settled as | Where |
 |---|---|---|
-| Minimum Git version | Stays 2.31.0 (the engine's use of `GIT_CONFIG_COUNT` means it cannot go lower) | [architecture decisions](architecture/decisions.md) |
+| Minimum Git version | Stays 2.31.0, confirmed (the engine's use of `GIT_CONFIG_COUNT` means it cannot go lower) | [architecture decisions](architecture/decisions.md) |
+| Git engine environment rule | Git inherits the environment except every `GIT_*` variable and the pager and editor variables, which are removed; gitMedussa then sets its own fixed ones | [architecture decisions](architecture/decisions.md) |
+| Git time-out for the user's command | Loading a large history is not cut off while rows keep arriving; only 30 seconds without any output asks the question | [architecture decisions](architecture/decisions.md) |
+| Git time-out for an automatic refresh | Stopped after 45 seconds without output; retried once after a pause of 3 minutes; then nothing until the next change on disk or a manual Refresh | [architecture decisions](architecture/decisions.md) |
 
 Still open, for the maintainer:
 

@@ -199,8 +199,8 @@ confirms them; items marked TO VERIFY are settled by a package and reported.
 | A folder that cannot be watched | The manual Refresh still works, and the window still refreshes once each time it becomes active. The user sees a note in the status bar (see the design decisions). | 2026-12-06 |
 | Watcher library comparison | A first package measures the Rust `notify` crate against calling macOS and Windows directly, for memory and threads, on the benchmark repository against the 100 MB idle-memory gate. The subagent picks and reports. | 2026-12-06 |
 | Pick rule | PROPOSAL: lower idle memory wins; within 1 MB, the option with fewer dependencies. | 2026-12-06 |
-| Git time-out, user's command | After 30 seconds without output the user is asked "Git is not answering. Keep waiting or stop?"; nothing is stopped without the user's click. PROPOSAL: loading a large history is not cut off while rows keep arriving (it follows from counting seconds without output). | 2026-12-06 |
-| Git time-out, automatic refresh | A command started by the automatic refresh is stopped by itself after 45 seconds without output, with a note in the status bar. PROPOSAL: it is not retried by itself until the next change on disk or a manual Refresh. | 2026-12-06 |
+| Git time-out, user's command | After 30 seconds without output the user is asked "Git is not answering. Keep waiting or stop?"; nothing is stopped without the user's click. Decided 2026-12-08: loading a large history is not cut off while rows keep arriving; only 30 seconds without any output asks the question. | 2026-12-06 |
+| Git time-out, automatic refresh | A command started by the automatic refresh is stopped by itself after 45 seconds without output, with a note in the status bar. Decided 2026-12-08, changed from the first proposal: it is retried once by itself after a pause of 3 minutes (a parameter in code, 3 minutes for now); if that retry is stopped too, nothing more is tried until the next change on disk or a manual Refresh. | 2026-12-06 |
 | Repository-configured programs | Programs named by the repository's configuration (clean filters, Git LFS for example) are never run. Sensitive code: Opus writes it, tests first, and a second Opus reviews it. | 2026-12-06 |
 | To verify | TO VERIFY, settled by the first Opus package and reported: whether `git status` itself runs a repository's filters for some files; how older stashes are listed safely, since the safe command builder refuses `stash` and `reflog` today. | 2026-12-06 |
 | To verify, settled: filters | Settled by package 2: yes, `git status` and a working-tree diff run a repository's clean filter (and process filter) for a file whose stat data changed but whose size did not, or that is racily clean. Experiment on Git 2.54 and the 2.31 source (`ie_modified` → `ce_modified_check_fs` → `ce_compare_data` → `index_fd` → `convert_to_git` → `apply_filter`). Stopped by switching every driver off through `GIT_CONFIG_COUNT`; details in "PROPOSAL, in use: iteration 3 safe reads of the work tree and the stashes" below. | 2026-12-07 |
@@ -275,9 +275,12 @@ only `--branches --remotes --tags`, so such a base is not in the graph unless th
 added as extra starting points of the walk (the base ids, not `refs/stash`, which would also bring
 in the helper commits for the index and the untracked files).
 
-## Decided: threat model for reading a repository
+## PROPOSAL, for the maintainer: threat model for reading a repository
 
-Proposed in iteration 3 (package 2). Accepted by the maintainer on 2026-12-08.
+Proposed in iteration 3 (package 2). Not yet confirmed. The maintainer did not accept the residual
+cases as decided on 2026-12-08: it stays a proposal until the security pass in the code review and
+documentation iteration at the end of milestone 1, where it is decided. The environment rule inside
+it is decided (see below).
 
 **Defended.** Opening and refreshing a repository someone else made (cloned, downloaded,
 unpacked) must not:
@@ -337,9 +340,11 @@ and no feature flag. The engine guarantees, for every run:
   `APPDATA`), `PATH`, the temporary folder, the loader variables (`DYLD_*`, `LD_PRELOAD`) and the
   proxy variables. Because every `GIT_*` variable goes, a user's `GIT_CONFIG_GLOBAL`,
   `GIT_CONFIG_SYSTEM` or `GIT_CONFIG_NOSYSTEM` goes too: Git then reads the default user and system
-  config even if the user redirected them. Decided 2026-12-08: inherit and remove, as above. The
-  alternative that was not chosen is an allow-list of inherited variables, closer to "a fixed list"
-  but at risk of breaking Git for Windows, which CI covers and this Mac cannot.
+  config even if the user redirected them. Decided 2026-12-08: Git inherits the environment except
+  every `GIT_*` variable and the pager and editor variables, which are removed; gitMedussa then
+  sets its own fixed ones. The alternative, an allow-list of inherited variables, closer to "a
+  fixed list" but at risk of breaking Git for Windows, which CI covers and this Mac cannot, was
+  refused.
 
 A table test pins the exact command line, environment, starting folder and stdin of every run. A
 new run does not compile until the test's chain of samples and its list of kinds have an arm for
@@ -405,7 +410,8 @@ or approved.
    (Fixes package.)
 9. Signal-to-view times (edit about 350 ms, new branch about 960 ms, commit about 935 ms, manual
    refresh about 605 ms): left as they are. An optimisation round is to be considered in the
-   roadmap for milestone 2 or 3.
+   roadmap for milestone 2 or 3. (Data set not confirmed; package 14b measures a small and a large
+   repository.)
 
 **Stashes**
 
@@ -425,8 +431,9 @@ or approved.
 **Watcher**
 
 16. Ignored folders: the list is connected through a small watcher change: a separate class for
-    changes to ignore-rule files (`.gitignore` anywhere, `info/exclude`, `info/sparse-checkout`).
-    The folder read runs after open, on INDEX, on that class, on RESCAN, on the window-return
+    changes to ignore-rule files: any `.gitignore` in the work tree, `.git/info/exclude` and
+    `.git/info/sparse-checkout`. The global ignore file outside the repository is not watched; the
+    window-return catch-up and a manual Refresh cover it. The folder read runs after open, on INDEX, on that class, on RESCAN, on the window-return
     catch-up and on a manual refresh; an ordinary file edit costs one status read. (Fixes
     package.)
 17. A deleted ignored folder replaced by a file of the same name is missed until the next change
@@ -452,8 +459,10 @@ or approved.
     and "Stop"; "Git did not answer. Refresh stopped."; "Git did not answer, so the changed files
     were not read. Select the commit again to try once more."; "Git did not answer, so these
     changes may be out of date. They show as they were."
-26. A stopped history load keeps the rows already loaded visible and keeps the error page. (Fixes
-    package; how both are shown together is to be designed and explained before it is built.)
+26. A stopped or failed history load keeps the full error page. The page gains a second button
+    next to "Retry", "Show the rows loaded" (working label), which switches to the partial graph;
+    the partial graph carries a small "incomplete" note. (Chosen over an error bar above the
+    rows.) Still a fixes package of iteration 3.
 27. A Git process that cannot be killed is given up after 30 s and stays a zombie until exit on
     macOS. Accepted; documented.
 28. Only a real Windows machine can show that Stop kills the real `git.exe`. Accepted.
@@ -464,10 +473,13 @@ or approved.
     checked-out branch for the rest of the session.
 30. Filtered (Git LFS) files: a same-size change cannot be judged; it is counted and the count is
     shown. Accepted.
-31. The Git engine's environment rule and the threat-model section: accepted, no longer proposals
-    (see "Decided: threat model for reading a repository").
-32. Minimum Git stays 2.31.0 (no change was proposed; the engine's use of `GIT_CONFIG_COUNT` means
-    it cannot go lower).
+31. The Git engine's environment rule is decided: Git inherits the environment except every
+    `GIT_*` variable and the pager and editor variables, which are removed; gitMedussa then sets
+    its own fixed ones. The threat model for reading a repository stays a proposal until the
+    security pass at the end of milestone 1 (see "PROPOSAL, for the maintainer: threat model for
+    reading a repository").
+32. Minimum Git stays 2.31.0, confirmed by the maintainer (no change was proposed; the engine's use
+    of `GIT_CONFIG_COUNT` means it cannot go lower).
 33. Uncommitted row: its own free column, a solid ring, the four "not available" texts. Accepted.
 34. Left panel deviations from the mockup (uniform 28 px rows, chevrons, "gone" text, Escape in two
     steps). Accepted for now.
