@@ -24,11 +24,11 @@
 //!   ended less than [`UNWATCHED_CATCH_UP_QUIET`] ago. The refresh that was skipped is handed
 //!   back to the schedule unread; a manual refresh and a start with changes are never skipped.
 //! - An automatic refresh that Git's silence stopped is retried once, after
-//!   [`STOPPED_RETRY_AFTER`], as a rescan signal. A change on disk, a lost watch or a manual refresh in the meantime
-//!   replaces it. A retry that is stopped too is not followed by another. A retry that falls due
-//!   while the window does not allow a refresh is held by the schedule and runs once when it
-//!   does. The timer is a task of the scope: closing the repository or dropping the window ends
-//!   it.
+//!   [`STOPPED_RETRY_AFTER`], as a rescan signal. A change on disk, a lost watch or a manual
+//!   refresh in the meantime replaces it. A retry that is stopped too is not followed by
+//!   another. A retry that falls due while the window does not allow a refresh is held by the
+//!   schedule and runs once when it does. The timer is a task of the scope: closing the
+//!   repository or dropping the window ends it.
 //! - Errors keep what is shown and put a note in the status bar; the next refresh takes it away.
 
 use super::record_at_rest::RecordAtRest;
