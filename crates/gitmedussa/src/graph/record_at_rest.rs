@@ -14,6 +14,8 @@ pub(super) struct RecordAtRest {
     record: Option<Record>,
     /// The number of the last read started.
     started: u64,
+    /// The number of the read whose record is kept (0: none).
+    kept: u64,
 }
 
 impl RecordAtRest {
@@ -24,7 +26,11 @@ impl RecordAtRest {
     }
 
     /// The read numbered `read` found `record`.
-    pub(super) fn ended(&mut self, _read: u64, record: Record) {
+    pub(super) fn ended(&mut self, read: u64, record: Record) {
+        if read < self.kept {
+            return; // older than what is kept
+        }
+        self.kept = read;
         self.record = Some(record);
     }
 
