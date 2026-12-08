@@ -14,7 +14,7 @@
 //!    `git` run, ever, for the stashes); they become more starts of the log (see "Stashes"
 //!    below). A file that cannot be read plainly (a link, a pipe, a folder, too large, a link
 //!    on the way, the newer ref storage) means no stashes in this load, and no run in its
-//!    place.
+//!    place. A line Git cannot read is skipped as Git skips it.
 //! 3. `git log` is started as a typed run of the Git engine, so it reads the repository that
 //!    was opened and no other, whatever that repository's config says, and so it can never start
 //!    an external diff or textconv program (the history prints no patches, but its run starts

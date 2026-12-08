@@ -21,8 +21,9 @@
 //! tab its message, its position from the end its number. The date, the base and the helpers
 //! come from the log's own records. No `git` run is made for any of it, before the history or
 //! beside it. A file that is not a plain file in plain folders (a link, a pipe, a device, a
-//! folder, one that is too large or one with a line that is not a reflog line) and a repository
-//! with the newer ref storage have no stashes in the load.
+//! folder, or one that is too large) and a repository with the newer ref storage have no
+//! stashes in the load. A line Git cannot read is skipped and not counted, as Git skips it, so
+//! the numbers are the ones `git stash list` shows.
 //!
 //! # Which entry is a stash
 //!
@@ -116,40 +117,80 @@ fn plain_reflog(common_dir: &Path) -> Option<PathBuf> {
         .then_some(path)
 }
 
-/// The entries of a reflog file. A line that is not `<old> <new> <who>...` with two 40-digit ids
-/// makes the whole file unreadable: it would number the entries wrongly.
+/// The entries of a reflog file, read as Git's files backend reads them (`show_one_reflog_ent`
+/// in `refs/files-backend.c`, the same in Git 2.31.0 and 2.56.1): a line Git cannot read is
+/// skipped and not counted, so the others keep the numbers `git stash list` gives them. A last
+/// line without its line feed (a write cut short) is one of them.
 fn parse_entries(bytes: &[u8]) -> Vec<Entry> {
-    let lines: Vec<&[u8]> = bytes
-        .split(|&b| b == b'\n')
-        .filter(|l| !l.is_empty())
+    let read: Vec<(ObjectId, &[u8])> = bytes
+        .split_inclusive(|&b| b == b'\n')
+        .filter(|line| line.ends_with(b"\n"))
+        .filter_map(read_line)
         .collect();
-    let mut entries = Vec::with_capacity(lines.len());
-    for (position, line) in lines.iter().enumerate() {
-        let Some(id) = new_id(line) else {
-            return Vec::new();
-        };
-        let message = line
-            .iter()
-            .position(|&b| b == b'\t')
-            .map_or(&line[line.len()..], |tab| &line[tab + 1..]);
-        entries.push(Entry {
+    let count = read.len();
+    read.into_iter()
+        .enumerate()
+        .map(|(position, (id, message))| Entry {
             id,
-            number: lines.len() - 1 - position,
+            number: count - 1 - position,
             message: message.strip_suffix(b"\r").unwrap_or(message).into(),
-        });
-    }
-    entries
+        })
+        .collect()
 }
 
-/// The id the reflog line moved the ref to.
-fn new_id(line: &[u8]) -> Option<ObjectId> {
-    let old = line.get(..40)?;
-    let new = line.get(41..81)?;
+/// One line with its line feed, as Git reads it: `<old> SP <new> SP <who> <address>> SP <time>
+/// SP <zone>`, then a tab and the message. The new id and the message, or `None` for a line Git
+/// skips. Git works on a C string, so a NUL ends the line where it looks for the end of the
+/// address and where it takes the message.
+fn read_line(whole: &[u8]) -> Option<(ObjectId, &[u8])> {
+    let line = &whole[..whole.len() - 1];
+    ObjectId::from_hex_bytes(line.get(..40)?).ok()?;
+    let new = ObjectId::from_hex_bytes(line.get(41..81)?).ok()?;
     if line[40] != b' ' || line.get(81) != Some(&b' ') {
         return None;
     }
-    ObjectId::from_hex_bytes(old).ok()?;
-    ObjectId::from_hex_bytes(new).ok()
+    // The first `>` (`strchr`), followed by a space.
+    let rest = &line[82..];
+    let before_nul = rest.split(|&b| b == 0).next().unwrap_or(rest);
+    let mut at = 82 + before_nul.iter().position(|&b| b == b'>')? + 1;
+    if line.get(at) != Some(&b' ') {
+        return None;
+    }
+    at += 1;
+    // The time as `strtoumax` reads it: blanks, a sign, digits. No digit, or a value of zero,
+    // is no time.
+    while line
+        .get(at)
+        .is_some_and(|&b| matches!(b, b' ' | b'\t' | 0x0b | 0x0c | b'\r'))
+    {
+        at += 1;
+    }
+    if matches!(line.get(at), Some(b'+' | b'-')) {
+        at += 1;
+    }
+    let digits = line[at..].iter().take_while(|b| b.is_ascii_digit()).count();
+    if line[at..at + digits].iter().all(|&b| b == b'0') {
+        return None;
+    }
+    at += digits;
+    // A space, a sign and four digits.
+    let zone = line.get(at..at + 6)?;
+    if zone[0] != b' '
+        || !matches!(zone[1], b'+' | b'-')
+        || !zone[2..].iter().all(u8::is_ascii_digit)
+    {
+        return None;
+    }
+    at += 6;
+    // After a tab the message; without one, the rest of the line. Git keeps it up to a NUL, with
+    // the line feed, and shows it without its last byte (`get_reflog_message` in
+    // `reflog-walk.c`): the line feed, or the byte before a NUL.
+    let message = match line.get(at) {
+        Some(b'\t') => &whole[at + 1..],
+        _ => &whole[at..],
+    };
+    let message = message.split(|&b| b == 0).next().unwrap_or(message);
+    Some((new, &message[..message.len().saturating_sub(1)]))
 }
 
 /// How the refs stand.
@@ -1255,7 +1296,8 @@ mod tests {
     }
 
     /// Upper-case ids are ids. The message is what follows the tab after the zone; without a
-    /// tab, what follows the zone; it ends at a NUL; a CR before the line feed is not shown.
+    /// tab, what follows the zone; it ends before the byte before a NUL; a CR before the line
+    /// feed is not shown.
     #[test]
     fn the_message_and_the_ids_are_read_as_git_reads_them() {
         let upper = format!("{ZERO} {} A <a@b> 1 -0800\tUp\n", B.to_uppercase());
@@ -1264,7 +1306,9 @@ mod tests {
             ("\tOn main: x", "On main: x"),
             ("", ""),
             (" junk", " junk"),
-            ("\tbefore\0after", "before"),
+            // Git drops the last byte of what it keeps, which is the line feed unless a NUL
+            // came first.
+            ("\tbefore\0after", "befor"),
             ("\tcr\r", "cr"),
             ("\t\tdouble", "\tdouble"),
         ] {
