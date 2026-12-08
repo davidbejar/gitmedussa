@@ -1101,6 +1101,23 @@ fn a_signal_heard_during_an_unresolved_rebuild_compares_in_the_refresh_right_aft
 }
 
 #[gpui::test]
+fn a_comparison_whose_load_ends_unresolved_is_compared_again_at_the_next_signal(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    rig.signal(Changes::REFS);
+    // The same rows to the end, but the stashes unresolved: nothing is taken from it.
+    rig.feed(unresolved(chain(0, 100, main_at(0))));
+    assert_eq!(rig.history_loads(), 1);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(
+        rig.history_loads(),
+        2,
+        "the next signal, whatever its class, compares again"
+    );
+}
+
+#[gpui::test]
 fn a_rebuild_from_an_unresolved_load_is_compared_again_at_the_next_signal(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
     rebuilt_from_an_unresolved_load(&mut rig);
