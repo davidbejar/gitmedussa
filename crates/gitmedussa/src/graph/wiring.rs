@@ -740,10 +740,10 @@ fn connect_details(
     cx.subscribe_in(
         &uncommitted,
         window,
-        move |main, panel, _: &StatusApplied, window, cx| {
+        move |main, panel, applied: &StatusApplied, window, cx| {
             let summary = panel.read(cx).summary();
             row_graph.update(cx, |graph, cx| graph.set_uncommitted(summary, cx));
-            wip_diff::status_changed(main, window, cx);
+            wip_diff::status_changed(main, applied.origin, window, cx);
         },
     )
     .detach();

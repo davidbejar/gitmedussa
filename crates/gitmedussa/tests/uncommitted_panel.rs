@@ -10,6 +10,7 @@ use gitmedussa::{
     FileChosen, RealWorkTree, StatusFailed, UncommittedList as List, UncommittedMark as Mark,
     UncommittedPanel, UncommittedRow as Row, WorkTreePort,
 };
+use gitmedussa_core::RunOrigin;
 use gitmedussa_core::{
     read_status, Conflict, Error, Git, Result, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest,
     WorkTreeSide, WorkTreeStatus,
@@ -30,6 +31,8 @@ struct Counting {
     status_fails: AtomicBool,
     status_stops: AtomicBool,
     listing_fails: AtomicBool,
+    /// The origin of each folder listing.
+    listing_origins: std::sync::Mutex<Vec<RunOrigin>>,
     /// The origin of each status read.
     origins: std::sync::Mutex<Vec<gitmedussa_core::RunOrigin>>,
 }
@@ -43,6 +46,7 @@ impl Counting {
             status_fails: AtomicBool::new(false),
             status_stops: AtomicBool::new(false),
             listing_fails: AtomicBool::new(false),
+            listing_origins: Default::default(),
             origins: Default::default(),
         })
     }
@@ -71,6 +75,7 @@ impl WorkTreePort for Counting {
         origin: gitmedussa_core::RunOrigin,
     ) -> Result<Option<UntrackedFolder>> {
         self.listings.fetch_add(1, Ordering::SeqCst);
+        self.listing_origins.lock().unwrap().push(origin);
         if self.listing_fails.load(Ordering::SeqCst) {
             return Err(Error::GitNotFound);
         }
@@ -494,7 +499,9 @@ fn a_refresh_keeps_the_selected_file_the_opened_folders_and_the_scroll(cx: &mut 
     let status = read_status(&Git::start(None).unwrap().open(&repo.root).unwrap())
         .unwrap()
         .unwrap();
-    panel.update(cx, |p, cx| p.apply_status(Some(status), cx));
+    panel.update(cx, |p, cx| {
+        p.apply_status(Some(status), RunOrigin::User, cx)
+    });
     cx.run_until_parked();
     assert_eq!(
         panel.read_with(cx, |p, _| p.snapshot().unwrap().counts.untracked),
@@ -822,13 +829,47 @@ fn open_folders_are_listed_again_once_not_once_per_refresh(cx: &mut TestAppConte
     };
     for _ in 0..4 {
         let status = status(&repo);
-        panel.update(cx, |p, cx| p.apply_status(Some(status), cx));
+        panel.update(cx, |p, cx| {
+            p.apply_status(Some(status), RunOrigin::User, cx)
+        });
     }
     cx.run_until_parked();
     assert_eq!(
         port.listings.load(Ordering::SeqCst),
         3,
         "one in flight, one after it"
+    );
+}
+
+#[gpui::test]
+fn a_folder_listed_again_for_the_user_and_a_refresh_is_listed_as_the_users(
+    cx: &mut TestAppContext,
+) {
+    let repo = messy("relist-origin");
+    let (port, panel, cx) = counting_panel(cx, &repo.root);
+    panel.update(cx, |p, cx| p.toggle_folder(b"folder", cx));
+    cx.run_until_parked();
+    let status = |repo: &Repo| {
+        read_status(&Git::start(None).unwrap().open(&repo.root).unwrap())
+            .unwrap()
+            .unwrap()
+    };
+    port.listing_origins.lock().unwrap().clear();
+    // A refresh's state: its listing starts. Another refresh's, the user's and a third
+    // refresh's come while it is in flight: the one listing after it is the user's.
+    for origin in [
+        RunOrigin::Refresh,
+        RunOrigin::Refresh,
+        RunOrigin::User,
+        RunOrigin::Refresh,
+    ] {
+        let status = status(&repo);
+        panel.update(cx, |p, cx| p.apply_status(Some(status), origin, cx));
+    }
+    cx.run_until_parked();
+    assert_eq!(
+        *port.listing_origins.lock().unwrap(),
+        [RunOrigin::Refresh, RunOrigin::User]
     );
 }
 

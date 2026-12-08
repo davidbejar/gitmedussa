@@ -112,14 +112,15 @@ pub(super) fn open(
         task: None,
         _events: events,
     });
-    load(main, cx);
+    load(main, RunOrigin::User, cx);
     if new_view {
         main.set_diff(view, window, cx);
     }
 }
 
-/// Starts reading the diff of the open file, as its request now stands.
-fn load(main: &mut MainView, cx: &mut Context<MainView>) {
+/// Starts reading the diff of the open file, as its request now stands, with Git's runs started
+/// by `origin`.
+fn load(main: &mut MainView, origin: RunOrigin, cx: &mut Context<MainView>) {
     let Some(work_tree) = main.scope_mut().and_then(|scope| scope.work_tree_mut()) else {
         return;
     };
@@ -135,7 +136,7 @@ fn load(main: &mut MainView, cx: &mut Context<MainView>) {
         let document = cx
             .background_executor()
             .spawn(async move {
-                let diff = port.diff(&request, RunOrigin::User);
+                let diff = port.diff(&request, origin);
                 let document = work_tree_document(header, &request, status, diff);
                 // A read that finds exactly what is shown leaves the document, and so the
                 // reading position, as it is: a refresh on every file change does not rebuild it.
@@ -218,7 +219,7 @@ fn on_diff_event(main: &mut MainView, event: &DiffEvent, cx: &mut Context<MainVi
     open.view
         .update(cx, |view, cx| view.set_document(loading, cx));
     free_in_background(held, cx);
-    load(main, cx);
+    load(main, RunOrigin::User, cx);
 }
 
 /// What decides whether the diff shown still tells the truth after a refresh.
@@ -242,8 +243,14 @@ fn can_keep(was: &Seen, now: &Seen) -> bool {
 /// from, or in the list it moved to (it is then shown with that list's diff). Its diff is read
 /// again, except for a staged file whose ids, status and flags are the same: those ids say what
 /// both sides are. A working file's side is read again each time, because nothing in its request
-/// says whether the file on disk changed. When the file is gone the diff closes.
-pub(super) fn status_changed(main: &mut MainView, window: &mut Window, cx: &mut Context<MainView>) {
+/// says whether the file on disk changed. When the file is gone the diff closes. The read runs as
+/// the status read's (`origin`).
+pub(super) fn status_changed(
+    main: &mut MainView,
+    origin: RunOrigin,
+    window: &mut Window,
+    cx: &mut Context<MainView>,
+) {
     let panel = main.uncommitted();
     let Some(open) = main
         .scope_mut()
@@ -280,7 +287,7 @@ pub(super) fn status_changed(main: &mut MainView, window: &mut Window, cx: &mut 
     open.old_path = found.old_path;
     open.header = header_of(&open.path, open.status, &open.old_path);
     if !unchanged {
-        load(main, cx);
+        load(main, origin, cx);
     }
 }
 
