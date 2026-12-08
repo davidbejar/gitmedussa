@@ -153,6 +153,8 @@ struct Remotes {
     reread: Mutex<Vec<RunOrigin>>,
     /// The origin of each ahead and behind step the panel started.
     tracked: Mutex<Vec<RunOrigin>>,
+    /// The names the next re-reads find (`origin` alone when none are set).
+    names: Mutex<Option<Vec<String>>>,
 }
 
 impl gitmedussa::PanelBackend for Remotes {
@@ -162,7 +164,8 @@ impl gitmedussa::PanelBackend for Remotes {
 
     fn remotes(&self, _folder: &Path, origin: RunOrigin) -> Option<Vec<String>> {
         self.reread.lock().unwrap().push(origin);
-        Some(vec!["origin".to_string()])
+        let names = self.names.lock().unwrap().clone();
+        Some(names.unwrap_or_else(|| vec!["origin".to_string()]))
     }
 
     fn start_tracking(
@@ -1834,4 +1837,63 @@ fn an_unwatched_repository_has_no_watcher_to_ask(cx: &mut TestAppContext) {
     rig.reactivate();
     assert_eq!(rig.history_loads(), 1);
     assert_eq!(rig.note(), None, "nothing says gone before a read fails");
+}
+
+#[gpui::test]
+fn the_counts_after_a_rebuild_are_the_refreshs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tracked();
+    // A commit made outside: the rows differ from the first, and the graph is rebuilt.
+    rig.signal(Changes::REFS);
+    rig.feed(chain(1, 100, main_at(1)));
+    assert_eq!(rig.tracked(), vec![Auto]);
+}
+
+#[gpui::test]
+fn the_counts_after_a_late_difference_are_the_refreshs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tracked();
+    rig.signal(Changes::REFS);
+    rig.feed(cut_chain(0, 300, 64, main_at(0)));
+    rig.feed(chain(
+        0,
+        300,
+        vec![branch("main", 0, true), branch("new", 7, false)],
+    ));
+    assert_eq!(rig.tracked(), vec![Auto]);
+}
+
+#[gpui::test]
+fn the_counts_after_a_manual_rebuild_are_the_users(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tracked();
+    rig.refresh_now();
+    rig.feed(chain(1, 100, main_at(1)));
+    assert_eq!(rig.tracked(), vec![User]);
+}
+
+#[gpui::test]
+fn the_counts_after_a_change_of_remote_names_alone_are_the_refreshs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tracked();
+    *rig.remotes.names.lock().unwrap() = Some(vec!["origin".into(), "upstream".into()]);
+    rig.signal(Changes::REFS);
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(rig.tracked(), vec![Auto]);
+}
+
+#[gpui::test]
+fn a_second_step_in_the_same_refresh_keeps_its_origin(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tracked();
+    *rig.remotes.names.lock().unwrap() = Some(vec!["origin".into(), "upstream".into()]);
+    rig.signal(Changes::REFS);
+    rig.feed(chain(
+        0,
+        100,
+        vec![branch("main", 0, true), branch("new", 7, false)],
+    ));
+    let origins = rig.tracked();
+    assert!(!origins.is_empty());
+    assert!(origins.iter().all(|o| *o == Auto), "{origins:?}");
 }
