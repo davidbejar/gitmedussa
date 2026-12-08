@@ -481,11 +481,6 @@ fn refs_read(
         };
         same_refs(refs, &shown) && same_record
     });
-    if let Ok((_, record)) = &read {
-        // This read is newer than an at-rest read still running: that one is dropped.
-        refresh.record_read = None;
-        refresh.record_at_rest.ended(record_read, record.clone());
-    }
     let mut read_status = false;
     // Git stopped (this read, or the status read of the same refresh): the refresh ends as
     // stopped, and nothing more is read until the next change on disk or a manual refresh.
@@ -493,6 +488,14 @@ fn refs_read(
         run.outcome = Outcome::GitStopped;
     }
     let stopped = run.outcome == Outcome::GitStopped;
+    if let Some((_, record)) = read.as_ref().ok().filter(|_| same && !stopped) {
+        // Compared and found the same: the record at rest. (A record that differs is compared
+        // by the history load, whose end reads the record at rest again; a stopped refresh
+        // compared nothing.) This read is newer than an at-rest read still running: that one
+        // is dropped.
+        refresh.record_read = None;
+        refresh.record_at_rest.ended(record_read, record.clone());
+    }
     if !same && !stopped {
         if read.is_ok() && run.heard.is_some() && run.heard == refresh.heard() {
             // The watch heard nothing of a change of refs or stashes: it may be deaf.
