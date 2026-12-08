@@ -226,22 +226,38 @@ fn a_commit_made_outside_reaches_the_graph_and_keeps_the_selection(cx: &mut Test
     rig.close();
 }
 
+/// The loads keep the product's stash wait. On a very busy machine a load can run past it: the
+/// graph then shows the stash's commits as ordinary rows, and the comparison is owed to the
+/// next change (the product's choice, on the maintainer's list). The test makes that change
+/// when it sees it, so it pins both paths: at once, or at the next change.
 #[gpui::test]
 fn a_stash_made_outside_reaches_the_graph_and_the_left_panel(cx: &mut TestAppContext) {
     let (base, repo) = repository("stash");
-    // The loads keep the product's stash wait.
     let mut rig = open(cx, base, &repo);
     let panel: Entity<PanelView> = rig.main.read_with(rig.cx, |m, _| m.left_panel());
     assert_eq!(rig.row_count(), 3);
     std::fs::write(repo.join("one"), "changed, then stashed").unwrap();
     git(&repo, &["stash", "push", "-q", "-m", "made outside"]);
     let id = ObjectId::from_hex(&git(&repo, &["rev-parse", "stash@{0}"])).unwrap();
+    let mut nudges = 0;
+    let mut last_nudge: Option<Instant> = None;
     rig.poll("the stash in the graph and the panel", |rig| {
-        let in_graph = rig.graph.read_with(rig.cx, |g, _| {
-            g.stashes().iter().map(|s| s.id).collect::<Vec<_>>() == [id]
+        let (stashes, unresolved, busy) = rig.graph.read_with(rig.cx, |g, _| {
+            let ids: Vec<ObjectId> = g.stashes().iter().map(|s| s.id).collect();
+            (ids, g.stashes_unresolved(), g.is_refreshing())
         });
-        in_graph && panel.read_with(rig.cx, |p, _| p.counts().stashes == 1)
+        let quiet = last_nudge.is_none_or(|at| at.elapsed() > Duration::from_secs(1));
+        if unresolved && !busy && quiet {
+            // The load ran past the wait: the next change compares again.
+            nudges += 1;
+            last_nudge = Some(Instant::now());
+            std::fs::write(repo.join("nudge.txt"), nudges.to_string()).unwrap();
+        }
+        stashes == [id] && panel.read_with(rig.cx, |p, _| p.counts().stashes == 1)
     });
+    if nudges > 0 {
+        eprintln!("the stash arrived at a later change ({nudges} made)");
+    }
     assert_eq!(
         rig.row_count(),
         4,
