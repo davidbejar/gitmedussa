@@ -27,6 +27,16 @@
 //! Windows, a `\` or `:` or bytes that are not UTF-8). Every check fails towards "not ignored",
 //! which only costs an extra refresh.
 //!
+//! # Git that keeps case on a volume that ignores it
+//!
+//! When the work tree's folder ignores case in names (the default on macOS and Windows) but
+//! Git does not (`core.ignoreCase` false, or not set, which Git reads as false), Git matches
+//! rules and names by their exact case and the watcher's paths may carry another. The read
+//! then reports no folder at all, before any status run: nothing is silenced, which only costs
+//! extra refreshes. Whether the folder ignores case is found by looking up its `.git` again as
+//! `.GIT`, which writes nothing; `core.ignoreCase` by one more typed run (`IgnoreCase`), made
+//! only when the folder ignores case.
+//!
 //! # The bound
 //!
 //! At most [`MAX_IGNORED_FOLDERS`] are kept, the shallowest first (then in byte order); the rest
@@ -73,6 +83,7 @@ use crate::error::{Error, Result};
 use crate::git::{ConversionConfig, Repository, Run};
 
 use super::disk::join;
+use crate::watch::identity;
 
 /// The most folders [`ignored_folders`] keeps (see the module documentation).
 pub const MAX_IGNORED_FOLDERS: usize = 1_000;
@@ -115,8 +126,9 @@ impl IgnoredFolders {
 ///     --untracked-files=normal --ignored=matching --no-renames
 /// ```
 ///
-/// It costs about as much as a status read (it compares the tracked files too). Blocks the
-/// calling thread until `git` is done; call it off the UI thread.
+/// It costs about as much as a status read (it compares the tracked files too), plus one short
+/// `git config` run on a volume that ignores case (see "Git that keeps case" above). Blocks
+/// the calling thread until `git` is done; call it off the UI thread.
 pub fn ignored_folders(repo: &Repository) -> Result<Option<IgnoredFolders>> {
     let Some(work_tree) = repo.readable_work_tree() else {
         return Ok(None);
@@ -141,26 +153,47 @@ pub fn ignored_folders(repo: &Repository) -> Result<Option<IgnoredFolders>> {
     collector.finish().map(Some)
 }
 
-/// True when the read must report no folder: the volume ignores case and Git does not.
-/// `git_ignores_case` is only asked when the volume ignores case.
+/// True when the read must report no folder: the volume ignores case and Git does not
+/// (`core.ignoreCase` false or not set). Git then matches rules and names by their exact case
+/// while the volume, and so the watcher's paths, may not, and a folder could be silenced under
+/// the wrong name. `git_ignores_case` is only asked when the volume ignores case.
 fn case_guard(
     volume_ignores_case: bool,
     git_ignores_case: impl FnOnce() -> Result<bool>,
 ) -> Result<bool> {
-    let _ = (volume_ignores_case, git_ignores_case);
-    Ok(false)
+    Ok(volume_ignores_case && !git_ignores_case()?)
 }
 
-/// Whether the volume of `work_tree` ignores case in names.
+/// Whether the folder `work_tree` ignores case in names, found without writing anything: its
+/// `.git` (a folder, or a file in a linked worktree; a readable work tree always has one) is
+/// looked up again as `.GIT`. The same file means case is ignored; "not found" means it is
+/// kept. This asks the folder itself, so it holds for a volume of either kind, for a Windows
+/// folder made case-sensitive, and on any file system. Anything else (no `.git`, an error) is
+/// not known and is taken as "ignores case": the guard may then report no folder, which only
+/// costs extra refreshes.
 fn volume_ignores_case(work_tree: &Path) -> bool {
-    let _ = work_tree;
-    false
+    let Some(lower) = identity(&work_tree.join(".git")) else {
+        return true;
+    };
+    let upper = work_tree.join(".GIT");
+    match std::fs::metadata(&upper) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => true,
+        // A `.GIT` of its own is a volume that keeps case; one that cannot be identified is not
+        // known.
+        Ok(_) => identity(&upper).is_none_or(|upper| upper == lower),
+    }
 }
 
-/// The effective `core.ignoreCase` of `repo`.
+/// The effective `core.ignoreCase` of `repo`, as Git reads it from every scope; not set is
+/// false, Git's own default.
 fn git_ignores_case(repo: &Repository) -> Result<bool> {
     match repo.run(Run::IgnoreCase) {
-        Ok(out) => Ok(out == b"true\n"),
+        Ok(out) => Ok(out.trim_ascii() == b"true"),
+        // Exit code 1: the key is not set.
+        Err(Error::GitFailed {
+            exit_code: Some(1), ..
+        }) => Ok(false),
         Err(e) => Err(e),
     }
 }
