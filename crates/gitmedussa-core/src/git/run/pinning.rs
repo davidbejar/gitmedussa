@@ -117,7 +117,8 @@ fn next_sample<'a>(row: &Row<'a>, v: &Values<'a>) -> Option<Row<'a>> {
                 rename_limit: 7,
             },
             Run::ChangedFiles { .. } => Run::Stashes,
-            Run::Stashes => Run::Status { config: v.config },
+            Run::Stashes => Run::RefFormat,
+            Run::RefFormat => Run::Status { config: v.config },
             Run::Status { .. } => Run::IgnoredFolders { config: v.config },
             Run::IgnoredFolders { .. } => Run::IndexSizes {
                 config: v.config,
@@ -237,6 +238,7 @@ fn kind(run: &Row) -> &'static str {
             Run::ConversionConfig => "ConversionConfig",
             Run::ChangedFiles { .. } => "ChangedFiles",
             Run::Stashes => "Stashes",
+            Run::RefFormat => "RefFormat",
             Run::Status { .. } => "Status",
             Run::IgnoredFolders { .. } => "IgnoredFolders",
             Run::IndexSizes { .. } => "IndexSizes",
@@ -656,6 +658,27 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
                 Stdin::Null,
             ),
         ),
+        // Started only where the common dir holds an entry named `reftable`, after the history.
+        (
+            Row::In(&repo, Run::RefFormat),
+            expect(
+                IN_WORK_TREE,
+                &["rev-parse", "--show-ref-format"],
+                &[],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(&bare, Run::RefFormat),
+            expect(
+                BARE,
+                &["rev-parse", "--show-ref-format"],
+                &["GIT_IMPLICIT_WORK_TREE=0"],
+                bare_cwd,
+                Stdin::Null,
+            ),
+        ),
         (
             Row::In(&repo, Run::Status { config: &config }),
             expect(READS_WORK_TREE, &status, LFS_OFF, cwd, Stdin::Null),
@@ -869,4 +892,52 @@ fn the_starts_are_written_to_stdin_as_hex_lines_and_nothing_else() {
     };
     assert_eq!(none.stdin(), Stdin::Null);
     assert!(none.input().is_empty());
+}
+
+/// The history run that is started before its starts are known (a reftable repository, whose
+/// stash list comes from Git) builds exactly the command of the pinned history run with starts:
+/// the same arguments, environment and starting folder, and a piped stdin.
+#[test]
+fn the_history_that_waits_for_its_starts_is_the_pinned_history_with_starts() {
+    let git = Git {
+        program: PathBuf::from("/pin/bin/git"),
+        version: GitVersion::new(2, 31, 0),
+        policy: crate::git::silence::Policy::new(crate::git::RunOrigin::User),
+    };
+    let repo = Repository::for_tests(
+        &git,
+        Path::new("/pin/repo/.git"),
+        Some(Path::new("/pin/repo")),
+    );
+    let bare = Repository::for_tests(&git, Path::new("/pin/bare.git"), None);
+    let commit = ObjectId::from_hex(COMMIT).unwrap();
+    let starts = [commit];
+    let env = |cmd: &super::command::GitCommand| -> Vec<String> {
+        cmd.engine_env()
+            .iter()
+            .map(|(k, v)| format!("{}={}", text(k), text(v)))
+            .collect()
+    };
+    for repo in [&repo, &bare] {
+        for with_head in [true, false] {
+            let waiting = super::history_waiting_command(repo, with_head).unwrap();
+            let given = Run::History {
+                with_head,
+                starts: &starts,
+            };
+            let pinned = given.command(repo).unwrap();
+            let argv = |cmd: &super::command::GitCommand| -> Vec<String> {
+                cmd.argv().iter().map(text).collect()
+            };
+            assert_eq!(argv(&waiting), argv(&pinned), "with_head {with_head}");
+            assert!(
+                argv(&waiting).iter().any(|a| a == "--stdin"),
+                "it reads its starts from stdin"
+            );
+            assert_eq!(env(&waiting), env(&pinned));
+            assert_eq!(waiting.cwd(), pinned.cwd());
+            assert!(waiting.has_piped_stdin(), "its stdin is a pipe");
+            assert!(waiting.is_watched(), "it is watched for silence");
+        }
+    }
 }

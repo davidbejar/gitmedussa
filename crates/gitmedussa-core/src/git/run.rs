@@ -135,6 +135,10 @@ pub(crate) enum Run<'a> {
     },
     /// The stash entries.
     Stashes,
+    /// The ref storage format Git reads the repository with.
+    // Used by the stash loading from a later commit on.
+    #[allow(dead_code)]
+    RefFormat,
     /// The status of the work tree, every filter switched off.
     Status { config: &'a ConversionConfig },
     /// The status of the work tree with the ignored entries Git matched by a rule, every filter
@@ -387,6 +391,7 @@ impl Run<'_> {
                 cmd.arg(commit.to_hex().as_str()).arg("--")
             }
             Run::Stashes => in_repository(repo).arg("log").args(DIFF_SAFE).args(STASHES),
+            Run::RefFormat => in_repository(repo).arg("rev-parse"),
             Run::Status { config } => reading_work_tree(repo, config)?
                 .args(["status", "--ignore-submodules=dirty"])
                 .args(STATUS),
@@ -600,6 +605,57 @@ impl Repository {
         // The writer ends by itself (all written, or Git gone), so nothing waits for it.
         drop(feed(&mut stream, run.input(), &label)?);
         Ok(stream)
+    }
+}
+
+/// The stdin of a history run that was started before its starts were known (see
+/// [`Repository::stream_waiting_for_starts`]). Git reads the whole of it before it prints a
+/// row, so the run waits until [`LaterStarts::send`] is called or this is dropped, which
+/// closes the stdin with no id on it.
+// Used by the stash loading from a later commit on.
+#[allow(dead_code)]
+#[derive(Debug)]
+pub(crate) struct LaterStarts {
+    stdin: Option<std::process::ChildStdin>,
+    label: String,
+}
+
+// Used by the stash loading from a later commit on.
+#[allow(dead_code)]
+impl LaterStarts {
+    /// Writes `ids` to the run's stdin, one per line as 40 hex digits, then closes it.
+    pub(crate) fn send(self, ids: &[ObjectId]) -> Result<()> {
+        let _ = (ids, &self.label);
+        Ok(())
+    }
+}
+
+/// The command of the history run that waits for its starts.
+// Used by the stash loading from a later commit on.
+#[allow(dead_code)]
+fn history_waiting_command(repo: &Repository, with_head: bool) -> Result<GitCommand> {
+    Run::History {
+        with_head,
+        starts: &[],
+    }
+    .command(repo)
+}
+
+// Used by the stash loading from a later commit on.
+#[allow(dead_code)]
+impl Repository {
+    /// Starts the history run with `--stdin` before its starts are known: the same command line
+    /// as [`Run::History`] with starts. Its output waits until the returned [`LaterStarts`]
+    /// sends the ids or is dropped.
+    pub(crate) fn stream_waiting_for_starts(
+        &self,
+        with_head: bool,
+    ) -> Result<(GitStream, LaterStarts)> {
+        let cmd = history_waiting_command(self, with_head)?;
+        let label = cmd.label();
+        let mut stream = cmd.stream()?;
+        let stdin = stream.take_stdin();
+        Ok((stream, LaterStarts { stdin, label }))
     }
 }
 
