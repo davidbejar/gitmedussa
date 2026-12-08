@@ -208,13 +208,20 @@ impl RepositoryScope {
 /// The loader that runs the installed `git`.
 pub fn real_loader() -> StartLoad {
     Rc::new(|folder, origin| {
-        Session::start(
-            folder,
-            LoadOptions {
-                origin,
-                ..LoadOptions::default()
-            },
-        )
+        let mut options = LoadOptions {
+            origin,
+            ..LoadOptions::default()
+        };
+        // SCRATCH (memory investigation, never merged): the batch size of refresh loads.
+        if origin == RunOrigin::Refresh {
+            if let Some(n) = std::env::var("MEMPROBE_REFRESH_BATCH")
+                .ok()
+                .and_then(|s| s.parse().ok())
+            {
+                options.batch = n;
+            }
+        }
+        Session::start(folder, options)
     })
 }
 

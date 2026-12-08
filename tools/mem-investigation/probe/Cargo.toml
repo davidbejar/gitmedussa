@@ -1,0 +1,19 @@
+# Scratch measurement probe of the memory investigation (iteration 3, package A). Not product code,
+# not a workspace member: it has its own lock file and target folder, so the product's dependencies
+# and lock file are untouched. The optional `mimalloc` feature is the only crate it adds, and only
+# here, to measure option (e) "a different global allocator".
+[package]
+name = "mem-probe"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+gitmedussa-core = { path = "../../../crates/gitmedussa-core" }
+mimalloc = { version = "0.1", optional = true, default-features = false }
+
+[profile.release]
+opt-level = 3
+debug = "line-tables-only"

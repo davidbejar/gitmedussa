@@ -108,7 +108,18 @@ impl Plan {
 }
 
 fn run_diff(run: Run, window: WindowHandle<MainView>, cx: &mut App) {
-    diff(run, window, cx, super::real_exit(), Plan::official());
+    let mut plan = Plan::official();
+    // SCRATCH (memory investigation, never merged): a longer rest before each memory reading and
+    // fewer cycles, so the footprint can be read 20 s and more after a large diff is closed.
+    let env = |name: &str| std::env::var(name).ok().and_then(|s| s.parse::<u64>().ok());
+    if let Some(seconds) = env("MEMPROBE_DIFF_SETTLE_S") {
+        plan.settle = Duration::from_secs(seconds);
+        plan.total_limit = Duration::from_secs(1800);
+    }
+    if let Some(cycles) = env("MEMPROBE_DIFF_CYCLES") {
+        plan.cycles = cycles as usize;
+    }
+    diff(run, window, cx, super::real_exit(), plan);
 }
 
 const NO_FIXTURES: Failure = Failure {
