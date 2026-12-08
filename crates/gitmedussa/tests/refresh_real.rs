@@ -346,9 +346,7 @@ fn a_repository_renamed_while_open_keeps_the_last_view_and_says_so(cx: &mut Test
         if !cfg!(windows) {
             panic!("the rename failed: {error}");
         }
-        eprintln!("FACT rename: refused while the repository is open: {error}");
-        rig.close();
-        return;
+        panic!("FACT rename: refused while the repository is open: {error}");
     }
     rig.cx.deactivate_window();
     rig.cx.run_until_parked();
