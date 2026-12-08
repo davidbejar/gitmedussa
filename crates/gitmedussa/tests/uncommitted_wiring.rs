@@ -14,8 +14,8 @@ use gitmedussa::{
     UncommittedPanel, WorkTreePort,
 };
 use gitmedussa_core::{
-    CommitBatch, CommitBatchBuilder, CommitGraph, LoadEvent, Result, UntrackedFolder, WorkTreeDiff,
-    WorkTreeFileRequest, WorkTreeSide, WorkTreeStatus,
+    CommitBatch, CommitBatchBuilder, CommitGraph, LoadEvent, Result, RunOrigin, UntrackedFolder,
+    WorkTreeDiff, WorkTreeFileRequest, WorkTreeSide, WorkTreeStatus,
 };
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use std::path::{Path, PathBuf};
@@ -34,6 +34,8 @@ struct Spy {
     /// The `ignore_whitespace` and `force` flags of each request.
     flags: Mutex<Vec<(bool, bool)>>,
     fixed: Mutex<Option<fn() -> WorkTreeDiff>>,
+    /// The origin of each folder listing ("list") and diff read ("diff"), in order.
+    origins: Mutex<Vec<(&'static str, RunOrigin)>>,
 }
 
 impl WorkTreePort for Spy {
@@ -48,6 +50,7 @@ impl WorkTreePort for Spy {
         limit: usize,
         origin: gitmedussa_core::RunOrigin,
     ) -> Result<Option<UntrackedFolder>> {
+        self.origins.lock().unwrap().push(("list", origin));
         self.real.untracked_files(folder, limit, origin)
     }
 
@@ -56,6 +59,7 @@ impl WorkTreePort for Spy {
         request: &WorkTreeFileRequest,
         origin: gitmedussa_core::RunOrigin,
     ) -> WorkTreeDiff {
+        self.origins.lock().unwrap().push(("diff", origin));
         self.diffs.lock().unwrap().push(request.path.to_vec());
         self.requests.lock().unwrap().push(request.clone());
         self.flags
@@ -117,6 +121,7 @@ fn open<'a>(
         requests: Mutex::new(Vec::new()),
         flags: Mutex::new(Vec::new()),
         fixed: Mutex::new(None),
+        origins: Mutex::new(Vec::new()),
     });
     let made = Arc::clone(&spy);
     let start: StartWorkTree = Rc::new(move |_| made.clone() as Arc<dyn WorkTreePort>);
@@ -478,6 +483,46 @@ fn the_md5_of_a_working_file_is_said_to_be_unavailable(cx: &mut TestAppContext) 
 }
 
 // ---- what a refresh does to the open diff ------------------------------------------------------
+
+/// The origins of the reads made since the last call.
+fn origins(rig: &Rig) -> Vec<(&'static str, RunOrigin)> {
+    let mut seen = std::mem::take(&mut *rig.spy.origins.lock().unwrap());
+    seen.sort_by_key(|(read, _)| *read);
+    seen
+}
+
+#[gpui::test]
+fn the_reads_that_follow_a_status_read_run_with_its_origin(cx: &mut TestAppContext) {
+    let repo = messy("follow-origin");
+    let (rig, cx) = open(cx, &repo.root, 30, true);
+    click(cx, "wip-row");
+    // What the user opens is the user's.
+    click(cx, row(List::Unstaged, 0));
+    let panel = rig.panel(cx);
+    panel.update(cx, |p, cx| p.toggle_folder(b"folder", cx));
+    cx.run_until_parked();
+    assert_eq!(
+        origins(&rig),
+        [("diff", RunOrigin::User), ("list", RunOrigin::User)]
+    );
+    // The automatic refresh's status read: the open file's diff and the opened folder are read
+    // again as the refresh's.
+    repo.write("edit.txt", "edited again by another program\n");
+    panel.update(cx, |p, cx| p.refresh_as(RunOrigin::Refresh, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        origins(&rig),
+        [("diff", RunOrigin::Refresh), ("list", RunOrigin::Refresh)]
+    );
+    // The user's (a manual refresh): the user's.
+    repo.write("edit.txt", "and once more\n");
+    panel.update(cx, |p, cx| p.refresh_as(RunOrigin::User, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        origins(&rig),
+        [("diff", RunOrigin::User), ("list", RunOrigin::User)]
+    );
+}
 
 fn refresh(rig: &Rig, cx: &mut VisualTestContext) {
     let panel = rig.panel(cx);
