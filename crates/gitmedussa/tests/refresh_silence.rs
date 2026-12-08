@@ -2,11 +2,12 @@
 //! watcher and the process's watchdog, with a stand-in `git` first on `PATH` that runs the real
 //! Git, except that `git status` says nothing while a `silent` file lies beside it.
 //!
-//! An automatic refresh is stopped by itself after `REFRESH_SILENCE` (45 s) with the status bar
-//! note, and the user is never asked; a manual refresh asks after `USER_SILENCE` (30 s). The
-//! periods are the product's, so this test takes about 80 s. It is alone in its binary because
-//! `PATH` and the watchdog's listener belong to the process. Unix only: the stand-in is a shell
-//! script.
+//! An automatic refresh is stopped by itself after the refresh's period with the status bar
+//! note, and the user is never asked; a manual refresh asks after the user's period. The process
+//! runs with short periods of the same order as the product's (the user's shorter), set through
+//! the core's `test-support` seam before any `git` runs. It is alone in its binary because
+//! `PATH`, the watchdog's periods and its listener belong to the process. Unix only: the
+//! stand-in is a shell script.
 //!
 //! The test platform runs a background read on the test's own thread, so the window cannot be
 //! polled while Git is silent: the watchdog's events are recorded by the listener as they come,
@@ -18,12 +19,18 @@ use gitmedussa::{
     RefreshReason, Session, StartState, REFRESH_STOPPED_NOTE,
 };
 use gitmedussa_core::SilenceEvent;
-use gitmedussa_core::{LoadOptions, SilenceAnswer, REFRESH_SILENCE, USER_SILENCE};
+use gitmedussa_core::{LoadOptions, SilenceAnswer};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// The user's period of this process (the product's is 30 s).
+const USER_SILENCE: Duration = Duration::from_secs(2);
+
+/// The refresh's period of this process (the product's is 45 s).
+const REFRESH_SILENCE: Duration = Duration::from_secs(3);
 
 /// What the watchdog said, with when.
 type Heard = Arc<Mutex<Vec<(Instant, SilenceEvent)>>>;
@@ -134,6 +141,10 @@ impl Rig<'_> {
 fn a_silent_git_stops_an_automatic_refresh_by_itself_and_asks_about_a_manual_one(
     cx: &mut TestAppContext,
 ) {
+    assert!(
+        gitmedussa_core::set_test_silence_limits(USER_SILENCE, REFRESH_SILENCE),
+        "the periods are set before the watchdog starts"
+    );
     let real = real_git();
     let base = std::env::temp_dir().join(format!("gitmedussa-silence-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
@@ -197,13 +208,18 @@ fn a_silent_git_stops_an_automatic_refresh_by_itself_and_asks_about_a_manual_one
         },
     );
 
+    assert!(
+        !gitmedussa_core::set_test_silence_limits(USER_SILENCE, REFRESH_SILENCE),
+        "once the watchdog runs, its periods stay"
+    );
+
     // An edit outside: the watcher's refresh reads the status, and Git says nothing.
     std::fs::write(fake.join("silent"), "").unwrap();
     let edited = Instant::now();
     std::fs::write(repo.join("two"), "two").unwrap();
     rig.poll(
         "the automatic refresh to stop",
-        REFRESH_SILENCE + Duration::from_secs(30),
+        REFRESH_SILENCE + Duration::from_secs(20),
         |_| {},
         |rig| rig.note().as_deref() == Some(REFRESH_STOPPED_NOTE),
     );
@@ -214,7 +230,7 @@ fn a_silent_git_stops_an_automatic_refresh_by_itself_and_asks_about_a_manual_one
     );
     assert_eq!(stopped.len(), 1, "stopped by itself");
     assert!(
-        stopped[0] >= REFRESH_SILENCE - Duration::from_secs(1),
+        stopped[0] >= REFRESH_SILENCE - Duration::from_millis(500),
         "stopped by its silence, after {:?}",
         stopped[0]
     );
@@ -226,7 +242,7 @@ fn a_silent_git_stops_an_automatic_refresh_by_itself_and_asks_about_a_manual_one
         .update(rig.cx, |m, cx| m.refresh_now(RefreshReason::Manual, cx));
     rig.poll(
         "the question",
-        USER_SILENCE + Duration::from_secs(30),
+        USER_SILENCE + Duration::from_secs(20),
         |_| {},
         |_| !heard_since(&heard, manual).0.is_empty(),
     );
@@ -236,7 +252,7 @@ fn a_silent_git_stops_an_automatic_refresh_by_itself_and_asks_about_a_manual_one
         "a manual refresh is not stopped by itself"
     );
     assert!(
-        asked[0].0 >= USER_SILENCE - Duration::from_secs(1),
+        asked[0].0 >= USER_SILENCE - Duration::from_millis(500),
         "{asked:?}"
     );
     assert!(

@@ -114,6 +114,21 @@ pub enum SilenceEvent {
     },
 }
 
+/// The silent periods of the process's watchdog: the product's, unless a test of the
+/// application set its own first (see `set_test_silence_limits`, behind `test-support`).
+static PROCESS_LIMITS: OnceLock<Limits> = OnceLock::new();
+
+/// Gives this test process's watchdog the periods `user` and `refresh` instead of
+/// [`USER_SILENCE`] and [`REFRESH_SILENCE`], so a test of the application can run the real
+/// silence path without waiting the product's periods. Must come before the first `git` run
+/// and the first listener: returns false, and changes nothing, once the watchdog started (or
+/// the periods were set already). Only built with the `test-support` feature, which the
+/// product's build never enables.
+#[cfg(feature = "test-support")]
+pub fn set_test_silence_limits(user: Duration, refresh: Duration) -> bool {
+    PROCESS_LIMITS.set(Limits { user, refresh }).is_ok()
+}
+
 /// Sets where the watchdog's events go (one listener for the process; a later call replaces it).
 pub fn set_silence_listener(listener: impl Fn(SilenceEvent) + Send + Sync + 'static) {
     Hub::global().listen(listener);
@@ -185,17 +200,16 @@ pub(crate) struct Hub {
 }
 
 impl Hub {
-    /// The hub of the process, with the real periods.
+    /// The hub of the process, with the product's periods (a test process may have set its
+    /// own first).
     pub(crate) fn global() -> Arc<Hub> {
         static GLOBAL: OnceLock<Arc<Hub>> = OnceLock::new();
         Arc::clone(GLOBAL.get_or_init(|| {
-            Hub::with_limits_inner(
-                Limits {
-                    user: USER_SILENCE,
-                    refresh: REFRESH_SILENCE,
-                },
-                Clock::Real,
-            )
+            let limits = PROCESS_LIMITS.get_or_init(|| Limits {
+                user: USER_SILENCE,
+                refresh: REFRESH_SILENCE,
+            });
+            Hub::with_limits_inner(*limits, Clock::Real)
         }))
     }
 

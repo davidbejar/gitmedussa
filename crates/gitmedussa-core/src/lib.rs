@@ -51,6 +51,8 @@ pub use diff::{
 pub use error::{Error, Result, UnsupportedReason};
 pub use event::{LoadEvent, RepositoryInfo};
 pub use file_list::{folder_of, split_path, FileListing, TreeIndex, TreeRow};
+#[cfg(feature = "test-support")]
+pub use git::set_test_silence_limits;
 pub use git::{
     answer_silence, find_git, set_silence_listener, CommitGraph, Git, GitCancel, GitStream,
     ObjectCancel, ObjectInfo, ObjectKind, ObjectRead, ObjectReader, ObjectStream, Repository,
