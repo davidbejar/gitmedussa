@@ -111,7 +111,9 @@ pub struct PanelView {
     refs_seen: u32,
     tracking_due: bool,
     /// Who started the refresh that brought the refs the next ahead and behind step counts for:
-    /// the user (a first open, a manual refresh) or the automatic refresh. Taken by the step.
+    /// the user (a first open, a manual refresh) or the automatic refresh. Each new version of
+    /// the refs sets it, and so does each re-read of the remote names, which may start a second
+    /// step in the same refresh.
     tracking_origin: RunOrigin,
     /// How many models were built since the program started (tests read it).
     model_builds: u32,
@@ -241,6 +243,7 @@ impl PanelView {
         let Some(folder) = self.folder.clone() else {
             return;
         };
+        self.tracking_origin = origin;
         let backend = Arc::clone(&self.backend);
         let epoch = self.epoch;
         let work = cx.background_spawn(async move { backend.remotes(&folder, origin) });
@@ -494,12 +497,11 @@ impl PanelView {
             TrackingPolicy::DEFAULT
         };
         let (tx, rx) = futures::channel::oneshot::channel::<Result<Tracking>>();
-        let origin = std::mem::replace(&mut self.tracking_origin, RunOrigin::User);
         let guard = self.backend.start_tracking_as(
             &folder,
             self.checked_out.clone(),
             policy,
-            origin,
+            self.tracking_origin,
             Box::new(move |result| {
                 tx.send(result).ok();
             }),

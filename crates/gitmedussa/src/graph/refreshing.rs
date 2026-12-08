@@ -75,6 +75,9 @@ pub(crate) struct RefreshScope {
     active: bool,
     /// The last history compare could not be used: the next refresh compares again.
     history_owed: bool,
+    /// Who started the refresh that ended in the round of effects now running; cleared when it
+    /// is over (see [`running_origin`]).
+    just_ended: Option<RunOrigin>,
     /// The folder is no longer at the repository's path: no automatic refresh runs.
     gone: bool,
     /// The refresh running, if any.
@@ -158,6 +161,7 @@ impl RefreshScope {
             first_load_done: false,
             active: facts.active,
             history_owed: false,
+            just_ended: None,
             gone: false,
             run: None,
             last_done: None,
@@ -290,12 +294,20 @@ fn refresh_of(main: &mut MainView) -> Option<&mut RefreshScope> {
     main.scope_mut()?.refresh.as_mut()
 }
 
-/// Who started the refresh that runs now: the user for a manual one, the refresh itself for an
-/// automatic one. The user's when none runs (a first load, a load the user asked for).
+/// Who started the refresh that runs now, or that ended a moment ago in the same round of
+/// effects (a rebuild that has loaded everything says so before it tells the panel its refs):
+/// the user for a manual one, the refresh itself for an automatic one. The user's when none
+/// does (a first load, a load the user asked for).
 pub(crate) fn running_origin(main: &mut MainView) -> RunOrigin {
     refresh_of(main)
-        .and_then(|refresh| refresh.run.as_ref())
-        .map_or(RunOrigin::User, |run| run.origin)
+        .and_then(|refresh| {
+            refresh
+                .run
+                .as_ref()
+                .map(|run| run.origin)
+                .or(refresh.just_ended)
+        })
+        .unwrap_or(RunOrigin::User)
 }
 
 /// A watcher sent `signal`.
@@ -841,6 +853,17 @@ fn finish(main: &mut MainView, cx: &mut Context<MainView>) {
     let Some(run) = refresh.run.take() else {
         return;
     };
+    refresh.just_ended = Some(run.origin);
+    let main_view = cx.weak_entity();
+    cx.defer(move |cx| {
+        main_view
+            .update(cx, |main, _| {
+                if let Some(refresh) = refresh_of(main) {
+                    refresh.just_ended = None;
+                }
+            })
+            .ok();
+    });
     let moved = std::mem::take(&mut lock(&refresh.handoff.slot).moved);
     refresh.heard_at_rest = refresh.heard();
     if run.outcome == Outcome::Done {
