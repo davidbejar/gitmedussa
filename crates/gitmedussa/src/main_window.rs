@@ -9,15 +9,16 @@ use crate::shell::panels::Edge;
 use crate::shell::stash_details::StashPanel;
 use crate::shell::uncommitted::UncommittedPanel;
 use crate::shell::{
-    git_prompt, left_panel, notices, panels, right_panel, status_bar, tab_bar, toolbar, welcome,
+    git_prompt, left_panel, messages, notices, panels, right_panel, status_bar, tab_bar, toolbar,
+    welcome,
 };
 use crate::theme;
 use futures::StreamExt as _;
 use gitmedussa_core::{Error, SilenceAnswer, SilenceEvent, PRODUCT_NAME};
 use gpui::PathPromptOptions;
 use gpui::{
-    actions, div, prelude::*, px, size, AnyView, App, Bounds, Context, DragMoveEvent, Entity,
-    EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, SharedString,
+    actions, div, prelude::*, px, size, AnyView, App, Bounds, ClickEvent, Context, DragMoveEvent,
+    Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, SharedString,
     Subscription, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
 };
 use std::path::{Path, PathBuf};
@@ -131,6 +132,9 @@ pub struct MainView {
     repository_label: SharedString,
     /// The error shown in place of the centre content.
     error: Option<Error>,
+    /// The user chose "Show the rows loaded": the graph of the rows that arrived before `error`
+    /// is shown, with a note, in place of the error page. Only ever true while `error` is set.
+    partial_shown: bool,
     commits_loaded: usize,
     load_finished: bool,
     /// The status bar text for the commit count, rebuilt when its inputs change.
@@ -204,6 +208,7 @@ impl MainView {
             tab_title: SharedString::new_static(WELCOME_TITLE),
             repository_label: SharedString::new_static(NO_REPOSITORY),
             error: None,
+            partial_shown: false,
             commits_loaded: 0,
             load_finished: false,
             status: SharedString::default(),
@@ -248,6 +253,7 @@ impl MainView {
         self.silence.clear_note(); // the note belongs to the repository before
         self.refresh_note = None;
         self.error = None;
+        self.partial_shown = false;
         self.commits_loaded = 0;
         self.load_finished = false;
         self.hint_visible = false;
@@ -529,27 +535,63 @@ impl MainView {
         .detach();
     }
 
-    /// Shows `error` in place of the centre content. The status bar stops saying "loading".
+    /// Shows `error` in place of the centre content. The status bar stops saying "loading". When
+    /// the partial graph is shown already, it stays: a later error only replaces the record.
     pub fn show_error(&mut self, error: Error, cx: &mut Context<Self>) {
         self.error = Some(error);
-        // The graph view, which may have held the focus, is not drawn while the error shows.
-        self.refocus = true;
+        // The graph view, which may have held the focus, is not drawn while the page shows.
+        self.refocus |= !self.partial_shown;
         self.rebuild_status();
         cx.notify();
     }
 
     /// Whether the partial graph is shown in place of the error page ("Show the rows loaded").
     pub fn partial_graph_shown(&self) -> bool {
-        false
+        self.partial_shown
     }
 
-    /// The note the partial graph carries, while it is shown.
+    /// The note the partial graph carries while it is shown.
     pub fn incomplete_note(&self) -> Option<&'static str> {
-        None
+        self.partial_shown.then_some(messages::HISTORY_INCOMPLETE)
+    }
+
+    /// Whether the error page offers "Show the rows loaded": it does while the page is shown and
+    /// at least one row arrived before the failure.
+    fn can_show_rows(&self) -> bool {
+        self.error.is_some() && !self.partial_shown && self.commits_loaded > 0
+    }
+
+    /// Shows the rows that arrived before the error, with the incomplete note, and gives the
+    /// graph the keyboard. Does nothing unless the page offers the button.
+    fn show_rows_loaded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_show_rows() {
+            return;
+        }
+        self.partial_shown = true;
+        if let Some(graph) = &self.graph {
+            window.focus(&graph.focus_handle(cx), cx);
+        }
+        cx.notify();
+    }
+
+    /// Goes back from the partial graph to the error page. The rows are not dropped.
+    fn show_error_page(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.partial_shown) {
+            self.refocus = true;
+            cx.notify();
+        }
+    }
+
+    /// Loads the open repository again, as if its folder was opened again.
+    fn retry(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = self.repository.clone() {
+            self.open_repository(path, cx);
+        }
     }
 
     /// Removes the error: the centre content shows again.
     pub fn clear_error(&mut self, cx: &mut Context<Self>) {
+        self.partial_shown = false;
         if self.error.take().is_some() {
             self.rebuild_status();
             cx.notify();
@@ -628,6 +670,7 @@ impl MainView {
         self.tab_title = SharedString::new_static(WELCOME_TITLE);
         self.repository_label = SharedString::new_static(NO_REPOSITORY);
         self.error = None;
+        self.partial_shown = false;
         self.commits_loaded = 0;
         self.load_finished = false;
         self.hint_visible = false;
@@ -805,9 +848,16 @@ impl Render for MainView {
             cx.defer(callback);
         }
 
-        let content = if let Some(error) = &self.error {
+        let show_rows = self.can_show_rows().then(|| {
+            Box::new(cx.listener(|this, _, window, cx| this.show_rows_loaded(window, cx)))
+                as Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>
+        });
+        let page = self.error.as_ref().filter(|_| !self.partial_shown);
+        let content = if let Some(error) = page {
             notices::error_view(
                 error,
+                cx.listener(|this, _, _window, cx| this.retry(cx)),
+                show_rows,
                 cx.listener(|this, _, _window, cx| this.choose_folder(cx)),
             )
             .into_any_element()
@@ -874,7 +924,7 @@ impl Render for MainView {
 
         // The live panel with a repository open; without one, and when it failed to load, the
         // empty panel as before.
-        let left_body = if self.repository.is_some() && self.error.is_none() {
+        let left_body = if self.repository.is_some() && page.is_none() {
             self.panel.clone().into_any_element()
         } else {
             left_panel::placeholder().into_any_element()
@@ -949,6 +999,12 @@ impl Render for MainView {
                 self.branch.clone(),
                 self.status.clone(),
                 self.note().cloned(),
+                self.incomplete_note().map(|note| {
+                    status_bar::incomplete_note(
+                        note,
+                        cx.listener(|this, _, _window, cx| this.show_error_page(cx)),
+                    )
+                }),
             ))
     }
 }

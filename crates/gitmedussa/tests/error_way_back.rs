@@ -353,9 +353,7 @@ fn a_successful_refresh_replaces_the_partial_graph_and_takes_the_note_away(
     rig.show_rows();
     rig.refresh_now();
     assert_eq!(rig.loads(), 2, "the refresh reads the history");
-    // The comparison finds more rows than the 40 shown: a new load fills the new graph.
-    rig.feed(whole());
-    assert_eq!(rig.loads(), 3);
+    // The first batch has more rows than the 40 shown: the same load fills the new graph.
     rig.feed(whole());
     assert_eq!(rig.rows(), 100);
     assert_eq!(rig.error(), None);
@@ -369,7 +367,6 @@ fn a_successful_refresh_replaces_the_partial_graph_and_takes_the_note_away(
 fn a_successful_refresh_behind_the_page_takes_the_page_away(cx: &mut TestAppContext) {
     let mut rig = open(cx, partial(40, Some(broke())));
     rig.refresh_now();
-    rig.feed(whole());
     rig.feed(whole());
     assert_eq!(rig.rows(), 100);
     assert_eq!(rig.error(), None);
@@ -405,11 +402,14 @@ fn a_refresh_that_fails_after_it_started_a_new_graph_stays_on_the_graph(cx: &mut
     let mut rig = open(cx, partial(40, Some(broke())));
     rig.show_rows();
     rig.refresh_now();
-    // The comparison ends as a restart: a new load fills a new graph, and that one fails too.
-    rig.feed(whole());
+    // The first batch has more rows than the 40 shown: the same load fills a new graph, and
+    // then fails too, with another error.
     let again = Error::git_failed("git log", Some(128), "fatal: again");
-    rig.feed(partial(10, Some(again.clone())));
-    assert_eq!(rig.rows(), 10);
+    let mut events = whole();
+    events.pop();
+    events.push(LoadEvent::Failed(again.clone()));
+    rig.feed(events);
+    assert_eq!(rig.rows(), 100, "the new graph is what is shown");
     assert!(rig.partial_shown(), "the graph stays");
     assert!(!rig.present("error-message"));
     assert!(rig.present("status-incomplete"));

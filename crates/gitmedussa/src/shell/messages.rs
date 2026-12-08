@@ -18,6 +18,15 @@ pub struct ErrorText {
     pub body: String,
 }
 
+/// The error page's button that loads the repository again.
+pub const RETRY: &str = "Retry";
+
+/// The error page's button that shows the rows loaded before the failure. A working label.
+pub const SHOW_ROWS_LOADED: &str = "Show the rows loaded";
+
+/// The note of the partial graph, in the status bar. A working text.
+pub const HISTORY_INCOMPLETE: &str = "History is incomplete.";
+
 /// The command that writes a commit-graph file. The application only shows it; it never runs it.
 pub const COMMIT_GRAPH_COMMAND: &str = "git commit-graph write --reachable";
 
