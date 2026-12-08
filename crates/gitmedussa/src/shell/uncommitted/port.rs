@@ -126,6 +126,6 @@ impl WorkTreePort for RealWorkTree {
     }
 
     fn read_stash_record(&self) -> Result<Vec<(ObjectId, usize)>> {
-        Ok(read_stash_record(&self.repository()?))
+        read_stash_record(&self.repository()?)
     }
 }

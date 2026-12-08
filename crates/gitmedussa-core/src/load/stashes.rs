@@ -1339,12 +1339,15 @@ mod tests {
         done(dir);
     }
 
+    /// Whether an entry named `reftable` means the reftable format is Git's to say (the loader
+    /// asks it): the file is read as it is.
     #[test]
-    fn the_newer_ref_storage_has_no_stashes_even_with_a_file() {
+    fn an_entry_named_reftable_does_not_stop_the_file_from_being_read() {
         let dir = temp("reftable");
         std::fs::create_dir_all(dir.join("reftable")).unwrap();
         write(&dir, &line(ZERO, A, "m"));
-        assert!(reflog_entries(&dir).is_empty());
+        let ids: Vec<ObjectId> = reflog_entries(&dir).iter().map(|e| e.id).collect();
+        assert_eq!(ids, [ObjectId::from_hex(A).unwrap()]);
         done(dir);
     }
 

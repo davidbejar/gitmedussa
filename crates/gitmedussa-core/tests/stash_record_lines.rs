@@ -108,7 +108,7 @@ fn assert_as_git_lists(root: &Path, what: &str) {
     assert_eq!(announced, listed, "{what}: the announced stashes");
     let repo = Git::start(None).unwrap().open(root).unwrap();
     // The record is oldest first, the list newest first.
-    let mut record = read_stash_record(&repo);
+    let mut record = read_stash_record(&repo).unwrap();
     record.sort_by_key(|entry| entry.1);
     let numbers: Vec<_> = listed.iter().map(|(id, n, _)| (*id, *n)).collect();
     assert_eq!(record, numbers, "{what}: the record a refresh reads");

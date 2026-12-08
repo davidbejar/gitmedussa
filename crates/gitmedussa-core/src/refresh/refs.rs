@@ -25,6 +25,6 @@ pub fn read_refs(repo: &Repository) -> Result<Vec<GitRef>> {
 
 /// The stash record of `repo` as the history load reads it to find its starts: `(id, n)` for
 /// each entry of `stash@{n}`, read from the reflog file in the common dir. No Git run.
-pub fn read_stash_record(repo: &Repository) -> Vec<(ObjectId, usize)> {
-    crate::load::stash_record(repo.common_dir())
+pub fn read_stash_record(repo: &Repository) -> Result<Vec<(ObjectId, usize)>> {
+    Ok(crate::load::stash_record(repo.common_dir()))
 }
