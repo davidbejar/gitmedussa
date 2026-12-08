@@ -193,6 +193,16 @@ fn read_line(whole: &[u8]) -> Option<(ObjectId, &[u8])> {
     Some((new, &message[..message.len().saturating_sub(1)]))
 }
 
+/// The entries of Git's stash list (`Run::Stashes`, newest first), oldest first as the reflog
+/// file has them: every entry, whatever its parents, its number from `%gd`, its message from
+/// `%gs` without a CR at its end. `None` for output of another shape.
+// Used by the loader from a later commit on.
+#[allow(dead_code)]
+pub(super) fn listing_entries(out: &[u8]) -> Option<Vec<Entry>> {
+    let _ = out;
+    None
+}
+
 /// How the refs stand.
 #[derive(Debug)]
 enum Refs {
@@ -1149,6 +1159,56 @@ mod tests {
         facts.publish_refs(vec![id(7)], true);
         assert!(!facts.usable(&|| false));
         assert!(facts.names(&id(9)));
+    }
+
+    // ---- Git's stash list ------------------------------------------------------------------
+
+    /// One entry of the list as `Run::Stashes` prints it.
+    fn listed(id: &str, parents: &str, selector: &str, message: &str) -> String {
+        format!(
+            "{id}\0{parents}\0{}\0{selector}\0{message}\0",
+            1_700_000_000
+        )
+    }
+
+    #[test]
+    fn the_list_gives_every_entry_oldest_first_with_git_numbers_and_messages() {
+        let out = listed(C, &format!("{A} {B}"), "stash@{0}", "On main: newest\r")
+            + &listed(B, A, "stash@{2}", "a merge? kept")
+            + &listed(
+                A,
+                &format!("{A} {B} {C}"),
+                "refs/stash@{3}",
+                "WIP on dev: x",
+            );
+        let entries = listing_entries(out.as_bytes()).unwrap();
+        let read: Vec<(ObjectId, usize, &[u8])> = entries
+            .iter()
+            .map(|e| (e.id, e.number, &*e.message))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (oid(A), 3, &b"WIP on dev: x"[..]),
+                (oid(B), 2, b"a merge? kept"),
+                (oid(C), 0, b"On main: newest"),
+            ]
+        );
+        assert_eq!(listing_entries(b""), Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_list_of_another_shape_is_none() {
+        let good = listed(A, B, "stash@{0}", "m");
+        for bad in [
+            good[..good.len() - 1].to_string(),
+            format!("{A}\0{B}\0"),
+            listed(A, B, "HEAD@{0}", "m"),
+            listed(A, B, "stash@{x}", "m"),
+            listed("xyz", B, "stash@{0}", "m"),
+        ] {
+            assert_eq!(listing_entries(bad.as_bytes()), None, "{bad:?}");
+        }
     }
 
     // ---- the reflog file -------------------------------------------------------------------
