@@ -11,7 +11,7 @@ use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
     open_main_window_with_refresh, DetailsPort, GraphView, MainView, RefreshReason, Selection,
     Session, StartState, StartWatch, StartWorkTree, StartWorker, WatchPort, WatchSink,
-    WorkTreePort, UNWATCHED_CATCH_UP_QUIET,
+    WorkTreePort, STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET,
 };
 use gitmedussa_core::{
     CannotWatch, Changes, CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent,
@@ -1552,4 +1552,197 @@ fn an_automatic_refresh_does_not_make_the_next_manual_one_automatic(cx: &mut Tes
     rig.refresh_now();
     rig.feed(chain(0, 100, main_at(0)));
     assert_eq!(rig.tracked(), vec![User]);
+}
+
+// The one retry of an automatic refresh that Git's silence stopped (second "Git time-out" row).
+
+const MS: Duration = Duration::from_millis(1);
+
+impl Rig<'_> {
+    /// An automatic refresh, started by a change of working files, that Git stops.
+    fn stopped_by_silence(&mut self) {
+        self.status.stops.store(true, Ordering::SeqCst);
+        self.signal(Changes::WORK_FILES);
+        self.status.stops.store(false, Ordering::SeqCst);
+    }
+
+    fn drain_origins(&mut self) {
+        self.origins();
+    }
+}
+
+#[gpui::test]
+fn a_stopped_automatic_refresh_is_retried_once_after_the_pause(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.stopped_by_silence();
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    rig.drain_origins();
+    rig.advance(STOPPED_RETRY_AFTER - MS);
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads, loads),
+        "not before the pause"
+    );
+    rig.advance(MS);
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads + 1, loads + 1),
+        "everything again"
+    );
+    let (read_origins, load_origins) = rig.origins();
+    assert!(
+        read_origins.iter().all(|(_, o)| *o == Auto),
+        "{read_origins:?}"
+    );
+    assert_eq!(load_origins, vec![Auto]);
+    rig.feed(chain(0, 100, main_at(0)));
+    rig.advance(STOPPED_RETRY_AFTER * 3);
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads + 1, loads + 1),
+        "only once"
+    );
+}
+
+#[gpui::test]
+fn a_retry_that_is_stopped_too_leaves_the_rest_to_a_change_or_a_manual_refresh(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    rig.stopped_by_silence();
+    rig.status.stops.store(true, Ordering::SeqCst);
+    rig.advance(STOPPED_RETRY_AFTER);
+    rig.feed(chain(0, 100, main_at(0)));
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    rig.advance(STOPPED_RETRY_AFTER * 4);
+    rig.reactivate();
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads, loads),
+        "nothing more by itself"
+    );
+    rig.status.stops.store(false, Ordering::SeqCst);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.reads(), reads + 1, "the next change reads");
+}
+
+#[gpui::test]
+fn a_manual_refresh_after_a_stopped_retry_reads_and_a_new_stop_is_retried_again(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    rig.stopped_by_silence();
+    rig.status.stops.store(true, Ordering::SeqCst);
+    rig.advance(STOPPED_RETRY_AFTER);
+    rig.feed(chain(0, 100, main_at(0)));
+    rig.status.stops.store(false, Ordering::SeqCst);
+    rig.refresh_now();
+    rig.feed(chain(0, 100, main_at(0)));
+    // The change after it is stopped, and gets its own retry.
+    rig.stopped_by_silence();
+    let reads = rig.reads();
+    rig.advance(STOPPED_RETRY_AFTER);
+    assert_eq!(rig.reads(), reads + 1);
+}
+
+#[gpui::test]
+fn a_change_on_disk_replaces_the_pending_retry(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.stopped_by_silence();
+    rig.advance(STOPPED_RETRY_AFTER / 2);
+    rig.signal(Changes::WORK_FILES);
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads, loads),
+        "no double refresh"
+    );
+}
+
+#[gpui::test]
+fn a_manual_refresh_replaces_the_pending_retry(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.stopped_by_silence();
+    rig.advance(STOPPED_RETRY_AFTER / 2);
+    rig.refresh_now();
+    rig.feed(chain(0, 100, main_at(0)));
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads, loads),
+        "no double refresh"
+    );
+}
+
+#[gpui::test]
+fn a_manual_refresh_that_is_stopped_is_not_retried(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.status.stop_next.store(1, Ordering::SeqCst);
+    rig.refresh_now();
+    rig.feed(chain(0, 100, main_at(0)));
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads, loads),
+        "the user stopped it"
+    );
+}
+
+#[gpui::test]
+fn a_catch_up_whose_refs_read_was_stopped_is_retried(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.status.refs_stop.store(true, Ordering::SeqCst);
+    rig.reactivate();
+    rig.status.refs_stop.store(false, Ordering::SeqCst);
+    let loads = rig.history_loads();
+    rig.advance(STOPPED_RETRY_AFTER);
+    assert_eq!(rig.history_loads(), loads + 1);
+}
+
+#[gpui::test]
+fn a_retry_that_falls_due_in_a_hidden_window_waits_for_it_and_runs_once(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.stopped_by_silence();
+    rig.visibility(WindowVisibility::Hidden);
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads, loads),
+        "a hidden window never refreshes"
+    );
+    rig.visibility(WindowVisibility::Visible);
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads + 1, loads + 1),
+        "once, when it is back"
+    );
+    rig.feed(chain(0, 100, main_at(0)));
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(rig.reads(), reads + 1);
+}
+
+#[gpui::test]
+fn closing_the_repository_cancels_the_pending_retry(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.stopped_by_silence();
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    rig.main.update(rig.cx, |m, cx| m.close_repository(cx));
+    rig.cx.run_until_parked();
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!((rig.reads(), rig.history_loads()), (reads, loads));
+}
+
+#[gpui::test]
+fn dropping_the_window_cancels_the_pending_retry(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.stopped_by_silence();
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    rig.cx.update(|window, _| window.remove_window());
+    rig.cx.run_until_parked();
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!((rig.reads(), rig.history_loads()), (reads, loads));
 }

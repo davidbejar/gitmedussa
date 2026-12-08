@@ -48,6 +48,10 @@ pub(crate) const REPOSITORY_GONE_NOTE: &str = "This repository is no longer ther
 /// never skipped.
 pub const UNWATCHED_CATCH_UP_QUIET: Duration = Duration::from_secs(90);
 
+/// An automatic refresh that Git's silence stopped is retried once by itself after this pause
+/// (decision of 2026-12-08, second "Git time-out" row). A parameter in code, 3 minutes for now.
+pub const STOPPED_RETRY_AFTER: Duration = Duration::from_secs(180);
+
 /// The automatic refresh of one repository. Held by its scope; dropping it drops the watcher.
 pub(crate) struct RefreshScope {
     schedule: RefreshSchedule,
