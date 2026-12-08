@@ -158,18 +158,11 @@ fn run_load(repo: &Path, origin: RunOrigin, mut on: impl FnMut(LoadEvent<CommitB
     handle.join();
 }
 
-fn load(repo: &Path, refreshes: u32) {
-    let mode = alloc::MODE.load(Relaxed);
-    let loader_zone =
-        (mode == alloc::ZONE || mode == alloc::ZONE_REFRESH).then(|| alloc::new_zone(b"loader\0"));
-    if let (Some(zone), alloc::ZONE) = (loader_zone, mode) {
-        // The one loader zone takes every load, the first (the store) included.
-        alloc::CURRENT_ZONE.store(zone, Relaxed);
-    }
-    step("start");
+/// A load that fills a new store and lane layout, as the window does on open and on a rebuild.
+fn full_load(repo: &Path, origin: RunOrigin, label: &str) -> (CommitTable, LaneLayout) {
     let mut table = CommitTable::new();
     let mut layout = LaneLayout::new();
-    run_load(repo, RunOrigin::User, |event| match event {
+    run_load(repo, origin, |event| match event {
         LoadEvent::Commits(batch) => {
             for row in table.append(batch) {
                 if let Some(c) = table.commit(row) {
@@ -183,12 +176,26 @@ fn load(repo: &Path, refreshes: u32) {
             true
         }
         LoadEvent::Finished { total, .. } => {
-            println!("first load: {total} commits");
+            println!("{label}: {total} commits");
             false
         }
         LoadEvent::Failed(e) => panic!("load failed: {e}"),
         _ => true,
     });
+    (table, layout)
+}
+
+fn load(repo: &Path, refreshes: u32) {
+    let mode = alloc::MODE.load(Relaxed);
+    let loader_zone =
+        (mode == alloc::ZONE || mode == alloc::ZONE_REFRESH).then(|| alloc::new_zone(b"loader\0"));
+    if let (Some(zone), alloc::ZONE) = (loader_zone, mode) {
+        // The one loader zone takes every load, the first (the store) included.
+        alloc::CURRENT_ZONE.store(zone, Relaxed);
+    }
+    step("start");
+    eprintln!("PHASE first load");
+    let (mut table, mut layout) = full_load(repo, RunOrigin::User, "first load");
     if std::env::var_os("HIST").is_some() {
         println!("  allocations on the loader threads during the first load:");
         alloc::print_hist();
@@ -219,6 +226,22 @@ fn load(repo: &Path, refreshes: u32) {
             alloc::arena_start();
         }
         let base = alloc::LIVE.load(Relaxed);
+        eprintln!("PHASE refresh {r}");
+        if std::env::var_os("REBUILD").is_some() {
+            // `REBUILD=1`: every refresh is a rebuild: the same kind of load fills a new store and
+            // layout, then the old ones are dropped (what the window does when the rows differ).
+            let (t, l) = full_load(repo, RunOrigin::Refresh, &format!("refresh {r} (rebuild)"));
+            table = t;
+            layout = l;
+            println!(
+                "refresh {r}: rebuilt; live peak above the old store {}",
+                mb((alloc::PEAK.load(Relaxed) - base) as f64)
+            );
+            step(&format!("refresh {r} done"));
+            settle();
+            step(&format!("refresh {r}, rested"));
+            continue;
+        }
         let mut check = HistoryCheck::new();
         let mut outcome = String::new();
         run_load(repo, RunOrigin::Refresh, |event| {
