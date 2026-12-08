@@ -912,6 +912,25 @@ checkout, a rebase run elsewhere) must not cause a storm of reloads. Idle memory
 gate: one idle run in three read about 93.5 to 93.8 MB against 100 MB in the iteration 2 fix round,
 and the watcher adds to it.
 
+**Pending fixes packages (decided 2026-12-08, not yet explained or approved).** After packages 8,
+10b, 10c and 15, the maintainer decided that iteration 3 gains fixes packages before its
+close-out. They are pending: each is to be explained to the maintainer before a go. They come from
+the decisions of 2026-12-08 in the [architecture decisions](architecture/decisions.md), items 1, 2,
+6, 8, 11, 13, 16, 17, 18, 20 and 26:
+
+- Memory: the one-time step after the first refresh that reads history, and the memory kept after a
+  large diff (items 1 and 2).
+- No catch-up refresh for an unwatched repository within 1.5 minutes (item 6).
+- Ahead/behind counts started by an automatic refresh run with the Refresh origin (item 8).
+- Repositories in the reftable format show no stashes (item 11).
+- An unusual stash record shows no stash rows, to consider (item 13).
+- Ignored folders connected through a separate watcher class for ignore-rule files, with the fix
+  for an ignored folder replaced by a file of the same name (items 16 and 17).
+- Windows: detect a renamed or moved repository folder (item 18).
+- A guard for `core.ignoreCase=false` on a case-insensitive volume (item 20).
+- A stopped history load keeps its rows and the error page, with the design explained first (item
+  26).
+
 ### Iteration 4: search and filter, fuzzy finder, repository tabs
 
 **Goal.** Find things quickly and come back to the same place.
@@ -964,9 +983,30 @@ them. Their number and content are decided when iteration 5 is done, in an inter
 them is milestone 1 complete. The maintainer then tries it on the Mac and in the Windows virtual
 machine before milestone 2 is planned.
 
+Decided 2026-12-08: this documentation work includes a list of known issues and limitations, from
+the decisions of 2026-12-08 in the [architecture decisions](architecture/decisions.md):
+
+- A branch or tag pointing at a stash's own commit draws that stash as an ordinary commit with its
+  helper commits visible (item 12).
+- An unusual stash record (a link, a FIFO, oversize, malformed) shows no stash rows, until fixed
+  (item 13).
+- A hand-edited or crafted stash record line can show a commit no branch reaches; it shows more,
+  never hides (item 14, a threat model residual).
+- Windows 8.3 short names of `.git` are misclassified as working files (item 19).
+- Network volumes are refused by the watcher (item 21).
+- A needless rescan when the repository was written about 100 ms before opening (item 23).
+- On Windows a repository folder cannot be deleted while gitMedussa has it open (item 24).
+- A Git process that cannot be killed is given up after 30 s and stays a zombie until exit on macOS
+  (item 27).
+
 ## Milestones 2 to 4
 
 These are in outline only and are detailed after milestone 1, when its lessons are known.
+
+Optimisation round, to be considered for milestone 2 or 3 (decided 2026-12-08): the faster path
+for a labels-only change (labels at once, verify afterwards; about 0.6 s on 100,000 commits today)
+and the signal-to-view times (edit about 350 ms, new branch about 960 ms, commit about 935 ms,
+manual refresh about 605 ms), which are left as they are for now.
 
 **Milestone 2** adds writing: staging, commit, create and switch branches, fetch, pull and push.
 Push and pull handle credentials, so the Opus rule for sensitive code applies heavily from here
@@ -1013,11 +1053,16 @@ Settled before iteration 1 (the interview of 2026-12-04):
 | Exceptions to test-first | Code that GPUI's test platform cannot observe, listed in each end-of-iteration report | [CLAUDE.md](../CLAUDE.md) |
 | Commit order, avatars, how a repository is opened, what the iteration 1 window draws | See the design decisions | [design decisions](design/decisions.md) |
 
+Settled in the interview of 2026-12-08:
+
+| Point | Settled as | Where |
+|---|---|---|
+| Minimum Git version | Stays 2.31.0 (the engine's use of `GIT_CONFIG_COUNT` means it cannot go lower) | [architecture decisions](architecture/decisions.md) |
+
 Still open, for the maintainer:
 
 | Point | Where it gets settled |
 |---|---|
-| PROPOSAL, in use: minimum Git version 2.31.0 (see the [architecture decisions](architecture/decisions.md)) | The maintainer confirms |
 | Syntax colouring in diffs: which later milestone, and whether it fits the memory budget | After milestone 1 |
 | PROPOSAL, in use: crate layout (`gitmedussa-core`, `gitmedussa`) | The maintainer confirms |
 | PROPOSAL, in use: macOS bundle identifier `io.github.davidbejar.gitmedussa` (minimum macOS is decided: 27.0, 2026-12-05) | The maintainer confirms |
