@@ -8,10 +8,11 @@ use crate::shell::git_prompt::GitSilence;
 use crate::shell::left_panel::{PanelBackend, PanelView};
 use crate::shell::panels::Edge;
 use crate::shell::stash_details::StashPanel;
+use crate::shell::status_note::NoteKind;
 use crate::shell::uncommitted::UncommittedPanel;
 use crate::shell::{
-    git_prompt, left_panel, messages, notices, panels, right_panel, status_bar, tab_bar, toolbar,
-    welcome,
+    git_prompt, left_panel, messages, notices, panels, right_panel, status_bar, status_note,
+    tab_bar, toolbar, welcome,
 };
 use crate::theme;
 use futures::StreamExt as _;
@@ -96,6 +97,8 @@ pub fn install_app_menus(cx: &mut App) {
 /// The note of the status bar (see [`MainView::note`]).
 #[derive(Clone, Copy)]
 enum Note<'a> {
+    /// The partial graph is shown: [`messages::HISTORY_INCOMPLETE`], a button back to the page.
+    Incomplete,
     /// A note the window keeps: Git's silence or the last refresh's.
     Kept(&'a SharedString),
     /// No watcher runs: [`AUTOMATIC_REFRESH_OFF_NOTE`].
@@ -105,6 +108,7 @@ enum Note<'a> {
 impl<'a> Note<'a> {
     fn text(self) -> &'a str {
         match self {
+            Note::Incomplete => messages::HISTORY_INCOMPLETE,
             Note::Kept(note) => note.as_ref(),
             Note::WatchOff => AUTOMATIC_REFRESH_OFF_NOTE,
         }
@@ -112,6 +116,7 @@ impl<'a> Note<'a> {
 
     fn shared(self) -> SharedString {
         match self {
+            Note::Incomplete => SharedString::new_static(messages::HISTORY_INCOMPLETE),
             Note::Kept(note) => note.clone(),
             Note::WatchOff => SharedString::new_static(AUTOMATIC_REFRESH_OFF_NOTE),
         }
@@ -547,18 +552,29 @@ impl MainView {
         }
     }
 
-    /// The status bar note, most urgent first: Git's silence, the last refresh's (failed, or the
-    /// repository is gone), and last the lasting one, that nothing watches the repository. The
-    /// window draws this and the tests read it: there is no other place that picks the note.
+    /// The one status bar note, the most important of those that apply (see
+    /// [`status_note::chosen`]). The window draws this and the tests read it: there is no other
+    /// place that picks the note. A note hidden by a more important one is not dropped: it shows
+    /// when the more important one goes away, because this runs at every frame.
     fn note(&self) -> Option<Note<'_>> {
-        self.stored_note()
-            .map(Note::Kept)
-            .or_else(|| self.watch_is_missing().then_some(Note::WatchOff))
+        match status_note::chosen(self.applying_notes())? {
+            NoteKind::HistoryIncomplete => Some(Note::Incomplete),
+            NoteKind::GitSilent => self.silence.note().map(Note::Kept),
+            NoteKind::RefreshStopped => self.refresh_note.as_ref().map(Note::Kept),
+            NoteKind::WatchOff => Some(Note::WatchOff),
+        }
     }
 
-    /// The notes the window keeps: Git's silence first, else the last refresh's.
-    fn stored_note(&self) -> Option<&SharedString> {
-        self.silence.note().or(self.refresh_note.as_ref())
+    /// The notes that apply now. A new note adds its line here and its variant to [`NoteKind`].
+    fn applying_notes(&self) -> impl Iterator<Item = NoteKind> + '_ {
+        [
+            self.partial_shown.then_some(NoteKind::HistoryIncomplete),
+            self.silence.note().map(|_| NoteKind::GitSilent),
+            self.refresh_note.as_ref().map(|_| NoteKind::RefreshStopped),
+            self.watch_is_missing().then_some(NoteKind::WatchOff),
+        ]
+        .into_iter()
+        .flatten()
     }
 
     /// True when the open repository's first load has ended and no watcher runs: the note that
@@ -1081,13 +1097,17 @@ impl Render for MainView {
                 self.repository_label.clone(),
                 self.branch.clone(),
                 self.status.clone(),
-                self.note().map(|note| note.shared()),
-                self.incomplete_note().map(|note| {
-                    status_bar::incomplete_note(
-                        note,
-                        cx.listener(|this, _, _window, cx| this.show_error_page(cx)),
-                    )
-                }),
+                self.note()
+                    .filter(|note| !matches!(note, Note::Incomplete))
+                    .map(Note::shared),
+                self.note()
+                    .filter(|note| matches!(note, Note::Incomplete))
+                    .map(|_| {
+                        status_bar::incomplete_note(
+                            messages::HISTORY_INCOMPLETE,
+                            cx.listener(|this, _, _window, cx| this.show_error_page(cx)),
+                        )
+                    }),
             ))
     }
 }

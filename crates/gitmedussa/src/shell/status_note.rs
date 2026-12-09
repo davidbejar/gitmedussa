@@ -23,8 +23,7 @@ pub enum NoteKind {
 
 /// The note to show out of the notes that apply now, or `None` when none applies.
 pub fn chosen(applying: impl IntoIterator<Item = NoteKind>) -> Option<NoteKind> {
-    let _ = applying;
-    None
+    applying.into_iter().min()
 }
 
 #[cfg(test)]
