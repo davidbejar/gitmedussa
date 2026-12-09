@@ -1,6 +1,7 @@
-//! The real work tree port runs its folder listing and its working-file diff with the origin it
-//! is given: a run of a refresh that Git leaves silent is stopped by itself, a run of the user's
-//! is asked about (and the user stops it). Each read ends with `GitStopped` and that origin.
+//! The real work tree port runs its folder listing, its working-file diff and its read of the
+//! ignored folders with the origin it is given: a run of a refresh that Git leaves silent is
+//! stopped by itself, a run of the user's is asked about (and the user stops it). Each read ends
+//! with `GitStopped` and that origin.
 //!
 //! A stand-in `git` first on `PATH` runs the real Git, except that a command naming the word in
 //! its `silent` file prints nothing. The process runs with short silent periods, set through the
@@ -73,10 +74,11 @@ fn stand_in(dir: &Path, real: &Path) {
 }
 
 /// The origin of the stop `read` ended with, with `word` left silent; and whether the user was
-/// asked about it.
+/// asked about a command whose words hold `label`.
 fn stopped_as(
     fake: &Path,
     word: &str,
+    label: &str,
     asked: &Mutex<Vec<Vec<String>>>,
     read: impl FnOnce() -> Option<Error>,
 ) -> (Option<RunOrigin>, bool) {
@@ -92,7 +94,7 @@ fn stopped_as(
         .lock()
         .unwrap()
         .iter()
-        .any(|commands| commands.iter().any(|command| command.contains(word)));
+        .any(|commands| commands.iter().any(|command| command.contains(label)));
     (origin, was_asked)
 }
 
@@ -147,11 +149,30 @@ fn the_real_port_lists_folders_and_reads_working_files_with_the_origin_given() {
         other => panic!("not a failed diff: {other:?}"),
     };
     let list = |origin| port.untracked_files(b"folder", 100, origin).err();
+    let ignored = |origin| port.ignored_folders(origin).err();
     for origin in [RunOrigin::Refresh, RunOrigin::User] {
-        let (stopped, was_asked) = stopped_as(&fake, "ls-files", &asked, || list(origin));
+        // The read of the ignored folders: its status run, and on a volume that ignores case
+        // its `git config` run for `core.ignoreCase` before it.
+        let (stopped, was_asked) =
+            stopped_as(&fake, "--ignored=matching", "status", &asked, || {
+                ignored(origin)
+            });
+        assert_eq!(stopped, Some(origin), "the folders are read as {origin:?}");
+        assert_eq!(was_asked, origin == RunOrigin::User, "folders {origin:?}");
+        if cfg!(target_os = "macos") {
+            let (stopped, was_asked) =
+                stopped_as(&fake, "core.ignorecase", "config", &asked, || {
+                    ignored(origin)
+                });
+            assert_eq!(stopped, Some(origin), "the case is read as {origin:?}");
+            assert_eq!(was_asked, origin == RunOrigin::User, "case {origin:?}");
+        }
+        let (stopped, was_asked) =
+            stopped_as(&fake, "ls-files", "ls-files", &asked, || list(origin));
         assert_eq!(stopped, Some(origin), "the listing runs as {origin:?}");
         assert_eq!(was_asked, origin == RunOrigin::User, "listing {origin:?}");
-        let (stopped, was_asked) = stopped_as(&fake, "check-attr", &asked, || diff(origin));
+        let (stopped, was_asked) =
+            stopped_as(&fake, "check-attr", "check-attr", &asked, || diff(origin));
         assert_eq!(stopped, Some(origin), "the diff runs as {origin:?}");
         assert_eq!(was_asked, origin == RunOrigin::User, "diff {origin:?}");
     }

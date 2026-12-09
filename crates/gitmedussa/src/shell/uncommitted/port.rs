@@ -3,13 +3,14 @@
 //!
 //! Every method blocks, so the callers run them on a background thread. The real port opens the
 //! repository on first use (on that thread), and nothing here runs a `git` command of its own:
-//! only [`read_status`], [`untracked_files`], [`work_tree_diff`], [`stash_files`], [`read_refs`]
-//! and [`read_stash_record`] are called.
+//! only [`read_status`], [`untracked_files`], [`work_tree_diff`], [`stash_files`], [`read_refs`],
+//! [`read_stash_record`] and [`ignored_folders`] are called.
 
 use gitmedussa_core::{
-    read_refs, read_stash_record, read_status, stash_files, untracked_files, work_tree_diff,
-    DiffOutcome, Git, GitRef, ObjectId, ObjectReader, Repository, Result, RunOrigin, Stash,
-    StashFiles, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
+    ignored_folders, read_refs, read_stash_record, read_status, stash_files, untracked_files,
+    work_tree_diff, DiffOutcome, Git, GitRef, ObjectId, ObjectReader, Repository, Result,
+    RunOrigin, Stash, StashFiles, UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest,
+    WorkTreeStatus,
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -56,6 +57,17 @@ pub trait WorkTreePort: Send + Sync {
         Err(gitmedussa_core::Error::malformed_output(
             "git for-each-ref",
             "this port does not read refs",
+        ))
+    }
+
+    /// [`ignored_folders`]: the folders Git ignores as a
+    /// whole, relative to the work tree, for the watcher's list; `None` when there is no work
+    /// tree. Git's runs are started by `origin`. A port that does not read them says so, and
+    /// the watcher is left with no list (it hears everything).
+    fn ignored_folders(&self, _origin: RunOrigin) -> Result<Option<Vec<PathBuf>>> {
+        Err(gitmedussa_core::Error::malformed_output(
+            "git status",
+            "this port does not read ignored folders",
         ))
     }
 }
@@ -128,5 +140,10 @@ impl WorkTreePort for RealWorkTree {
 
     fn read_stash_record(&self, origin: RunOrigin) -> Result<Vec<(ObjectId, usize)>> {
         read_stash_record(&self.repository()?.with_origin(origin))
+    }
+
+    fn ignored_folders(&self, origin: RunOrigin) -> Result<Option<Vec<PathBuf>>> {
+        let found = ignored_folders(&self.repository()?.with_origin(origin))?;
+        Ok(found.map(|found| found.into_folders()))
     }
 }

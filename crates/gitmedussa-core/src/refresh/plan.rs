@@ -110,7 +110,7 @@ pub struct Plan {
 
 /// The plan for `start`, with the watch in `watch`. `history_owed` is true when an earlier
 /// refresh could not use its history load (a load that left stashes unresolved): the next one
-/// compares again.
+/// compares again. A window catch-up always reads the status, also when it compares.
 pub fn plan(start: &Start, watch: WatchState, history_owed: bool) -> Plan {
     let history_classes = Changes::REFS | Changes::STASH | Changes::RESCAN;
     let everything = Plan {
@@ -134,6 +134,10 @@ pub fn plan(start: &Start, watch: WatchState, history_owed: bool) -> Plan {
         reads |= Reads::STASHES;
     }
     let history = if start.changes.intersects(history_classes) || history_owed {
+        if start.catch_up {
+            // The catch-up covers what a deaf watch missed in the work tree too.
+            reads |= Reads::STATUS;
+        }
         History::Compare
     } else if start.catch_up {
         // The catch-up covers a deaf or missing watch: what it may have missed in the work
@@ -144,6 +148,19 @@ pub fn plan(start: &Start, watch: WatchState, history_owed: bool) -> Plan {
         History::Skip
     };
     Plan { reads, history }
+}
+
+/// Whether a refresh that starts as `start` reads the folders Git ignores as a whole again, for
+/// the watcher's list (decision item 16): on a change of the index, of an ignore-rule file, on a
+/// rescan, on the window's catch-up and on a manual refresh (a rescan). An ordinary change of
+/// working files, refs or the stash does not. The read follows the status read of the refresh,
+/// and only a repository with a watcher makes it.
+pub fn reads_ignored_folders(start: &Start) -> bool {
+    start.catch_up
+        || start.manual
+        || start
+            .changes
+            .intersects(Changes::INDEX | Changes::IGNORE_RULES | Changes::RESCAN)
 }
 
 #[cfg(test)]
@@ -190,8 +207,9 @@ mod tests {
         );
     }
 
-    /// The watcher sends the ignore-rules class only with the work files. Until the refresh
-    /// reads the ignored folders on it, it plans exactly as a work-file change.
+    /// The watcher sends the ignore-rules class only with the work files. Its reads are a
+    /// work-file change's; what it adds is the read of the ignored folders
+    /// ([`reads_ignored_folders`]).
     #[test]
     fn an_ignore_rule_change_plans_as_a_work_file_change() {
         let rules = Changes::WORK_FILES | Changes::IGNORE_RULES;
@@ -263,6 +281,30 @@ mod tests {
         assert!(!watched(start).reads.contains(Reads::REFS));
     }
 
+    /// The catch-up covers what a deaf watch missed in the work tree too: it reads the status
+    /// also when it compares the history (a held change of the stash, or a comparison owed).
+    #[test]
+    fn a_catch_up_that_compares_the_history_still_reads_the_status() {
+        for (what, held, owed) in [
+            ("a held stash change", Changes::STASH, false),
+            ("a comparison owed", Changes::NONE, true),
+            ("a held ref change", Changes::REFS, false),
+        ] {
+            let start = Start {
+                catch_up: true,
+                ..changes(held)
+            };
+            let plan = plan(&start, WatchState::Watching, owed);
+            assert_eq!(plan.history, History::Compare, "{what}");
+            assert!(plan.reads.contains(Reads::STATUS), "{what}");
+            assert!(!plan.reads.contains(Reads::REFS), "{what}");
+        }
+        // Without the catch-up, a stash change alone still reads no status.
+        assert!(!watched(changes(Changes::STASH))
+            .reads
+            .contains(Reads::STATUS));
+    }
+
     #[test]
     fn without_a_trusted_watch_every_refresh_reads_everything_and_compares() {
         let everything = Plan {
@@ -285,6 +327,72 @@ mod tests {
         let plan = plan(&changes(Changes::WORK_FILES), WatchState::Watching, true);
         assert_eq!(plan.history, History::Compare);
         assert!(plan.reads.contains(Reads::STATUS));
+    }
+
+    #[test]
+    fn the_index_the_ignore_rules_and_a_rescan_read_the_ignored_folders() {
+        for class in [
+            Changes::INDEX,
+            Changes::WORK_FILES | Changes::IGNORE_RULES,
+            Changes::IGNORE_RULES,
+            Changes::RESCAN,
+            Changes::WORK_FILES | Changes::INDEX,
+            Changes::REFS | Changes::RESCAN,
+        ] {
+            assert!(reads_ignored_folders(&changes(class)), "{class:?}");
+        }
+    }
+
+    /// An ordinary file edit costs one status read and no read of the ignored folders.
+    #[test]
+    fn work_files_refs_the_stash_and_an_operation_alone_do_not() {
+        for class in [
+            Changes::NONE,
+            Changes::WORK_FILES,
+            Changes::REFS,
+            Changes::STASH,
+            Changes::OPERATION,
+            Changes::WORK_FILES | Changes::REFS | Changes::STASH | Changes::OPERATION,
+        ] {
+            assert!(!reads_ignored_folders(&changes(class)), "{class:?}");
+        }
+    }
+
+    /// The global excludes file and the configuration outside the repository are not watched:
+    /// the window's catch-up and a manual refresh read the folders again.
+    #[test]
+    fn a_catch_up_and_a_manual_refresh_read_the_ignored_folders() {
+        for class in [Changes::NONE, Changes::WORK_FILES] {
+            let catch_up = Start {
+                catch_up: true,
+                ..changes(class)
+            };
+            assert!(reads_ignored_folders(&catch_up), "catch-up {class:?}");
+            let manual = Start {
+                manual: true,
+                ..changes(class)
+            };
+            assert!(reads_ignored_folders(&manual), "manual {class:?}");
+        }
+    }
+
+    /// What the schedule starts for the user's request, and for what a watcher held in its
+    /// debounce when it was taken (`resume()`): both are judged by the same test.
+    #[test]
+    fn the_schedules_manual_refresh_and_merged_classes_are_judged_the_same() {
+        use crate::refresh::{Outcome, RefreshRule, RefreshSchedule, WindowFacts};
+        let facts = WindowFacts {
+            visible: true,
+            active: true,
+        };
+        let mut schedule = RefreshSchedule::new(RefreshRule::for_this_platform(), facts);
+        assert_eq!(schedule.first_load_finished(), None);
+        let manual = schedule.refresh_now().expect("a manual refresh starts");
+        assert!(reads_ignored_folders(&manual));
+        assert_eq!(schedule.signal(Changes::WORK_FILES), None, "one runs");
+        assert_eq!(schedule.signal(Changes::IGNORE_RULES), None, "merged");
+        let next = schedule.refresh_finished(Outcome::Done).unwrap();
+        assert!(reads_ignored_folders(&next));
     }
 
     #[test]
