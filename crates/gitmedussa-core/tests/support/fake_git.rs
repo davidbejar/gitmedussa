@@ -49,9 +49,10 @@
 //!   run fails at once), `fail-after-status` (a `status` run prints what the real `git` prints
 //!   and then exits with an error), `slow-counting <ms>` (the `for-each-ref` run that counts every
 //!   local branch (`refs/heads` and a format with `upstream:track`, not the count of one branch)
-//!   sleeps that long first: a count that only a kill can end in time), `refs-unresolved` (the `for-each-ref` run prints what the real `git`
-//!   prints and one more line: a tag whose tag is no commit, as Git 2.31 prints for a tag of a
-//!   tag, which `git log --tags` still walks). It answers `--version` like the real `git`.
+//!   sleeps that long first: a count that only a kill can end in time), `refs-unresolved` (the
+//!   `for-each-ref` run prints what the real `git` prints and one more line: a tag whose tag is
+//!   no commit, as Git 2.31 prints for a tag of a tag, which `git log --tags` still walks). It
+//!   answers `--version` like the real `git`.
 //! - `record`: append every argument and then every environment variable (`NAME=value`, sorted)
 //!   to `record.txt` beside the program, each on its own line, after a `--run--` line; `--version`
 //!   included. Prints nothing else and exits 0.
