@@ -64,9 +64,15 @@ impl IgnoredReads {
         self.started
     }
 
+    /// True when `read` is the last read started: no newer one took its place.
+    pub(super) fn is_current(&self, read: u64) -> bool {
+        read == self.started
+    }
+
     /// The read numbered `read`, started for `watcher`, found `found`; `current` is the watcher
     /// that runs now. The list to give it, if any: none for a read that a later one replaced,
-    /// for a watcher that is no longer the one running, or when there is no work tree.
+    /// for a watcher that is no longer the one running, when there is no work tree, or when the
+    /// watcher holds that list already.
     pub(super) fn ended(
         &mut self,
         read: u64,
@@ -82,34 +88,40 @@ impl IgnoredReads {
             Ok(None) => return None,
             Err(error) => (Vec::new(), matches!(error, Error::GitStopped { .. })),
         };
-        let give = self.give(watcher, dirs);
-        Some(Give {
+        self.give(watcher, dirs).map(|give| Give {
             stale: give.stale && !stopped,
             ..give
         })
     }
 
-    /// No read for `watcher` (Git did not answer the status read): it is given the empty list,
-    /// since the last one may be stale, and a read still running is not given. The status is
+    /// No read for `watcher` (Git did not answer the status read): it is given the empty list
+    /// (unless it holds no list), since the last one may be stale, and a read still running is
+    /// not given. The status is
     /// not read once more for it: the refresh that was stopped reads everything when it is
     /// tried again.
     pub(super) fn clear(&mut self, watcher: u32) -> Option<Give> {
         self.started += 1;
         self.read_for = Some(watcher);
-        Some(Give {
+        self.give(watcher, Vec::new()).map(|give| Give {
             stale: false,
-            ..self.give(watcher, Vec::new())
+            ..give
         })
     }
 
-    fn give(&mut self, watcher: u32, dirs: Vec<PathBuf>) -> Give {
-        let stale = self.given_to == Some(watcher) && {
+    /// `dirs` for `watcher`; nothing when it holds that list already (most reads find the same
+    /// list, and replacing it costs the watcher a new set).
+    fn give(&mut self, watcher: u32, dirs: Vec<PathBuf>) -> Option<Give> {
+        let same_watcher = self.given_to == Some(watcher);
+        if same_watcher && self.given == dirs {
+            return None;
+        }
+        let stale = same_watcher && {
             let now: HashSet<&PathBuf> = dirs.iter().collect();
             self.given.iter().any(|folder| !now.contains(folder))
         };
         self.given.clone_from(&dirs);
         self.given_to = Some(watcher);
-        Give { dirs, stale }
+        Some(Give { dirs, stale })
     }
 }
 
@@ -149,6 +161,21 @@ mod tests {
     }
 
     #[test]
+    fn only_the_last_read_started_is_current() {
+        let mut reads = IgnoredReads::default();
+        let older = reads.start(1);
+        assert!(reads.is_current(older));
+        let newer = reads.start(1);
+        assert!(!reads.is_current(older));
+        assert!(reads.is_current(newer));
+        reads.clear(1);
+        assert!(
+            !reads.is_current(newer),
+            "a clear replaces the read running"
+        );
+    }
+
+    #[test]
     fn a_read_that_a_later_one_replaced_gives_nothing() {
         let mut reads = IgnoredReads::default();
         let older = reads.start(1);
@@ -163,8 +190,8 @@ mod tests {
         let newer = reads.start(1);
         assert_eq!(reads.ended(older, 1, Some(1), found(&["a"])), None);
         assert_eq!(
-            reads.ended(newer, 1, Some(1), found(&["b"])),
-            give(&["b"], false)
+            reads.ended(newer, 1, Some(1), found(&["b", "c"])),
+            give(&["b", "c"], false)
         );
     }
 

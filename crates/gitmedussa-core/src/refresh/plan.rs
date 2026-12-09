@@ -134,6 +134,10 @@ pub fn plan(start: &Start, watch: WatchState, history_owed: bool) -> Plan {
         reads |= Reads::STASHES;
     }
     let history = if start.changes.intersects(history_classes) || history_owed {
+        if start.catch_up {
+            // The catch-up covers what a deaf watch missed in the work tree too.
+            reads |= Reads::STATUS;
+        }
         History::Compare
     } else if start.catch_up {
         // The catch-up covers a deaf or missing watch: what it may have missed in the work

@@ -118,6 +118,15 @@ pub(crate) struct RefreshScope {
     /// The read of the ignored folders that runs; a newer one replaces it, and it is dropped
     /// with the scope.
     ignored_read: Option<Task<()>>,
+    /// A list that lost a folder ended while a refresh ran: the status is read once more after
+    /// it, unless that refresh is retried (see [`stale_reread`]).
+    stale_owed: bool,
+    /// A folder read of an automatic refresh was stopped by Git while a refresh ran: that
+    /// refresh is retried as a stopped one is (see [`folder_read_stopped`]).
+    retry_owed: bool,
+    /// The last refresh that ended was stopped by Git (or its folder read was): nothing more is
+    /// read for it until its retry, a change on disk or a manual refresh.
+    last_stopped: bool,
     /// Applies the watchers' signals; dropped with the scope.
     _signals: Task<()>,
 }
@@ -190,6 +199,9 @@ impl RefreshScope {
             record_read: None,
             ignored: IgnoredReads::default(),
             ignored_read: None,
+            stale_owed: false,
+            retry_owed: false,
+            last_stopped: false,
             _signals: signals.unwrap_or_else(|| Task::ready(())),
         }
     }
@@ -788,7 +800,7 @@ pub(crate) fn status_read(
     let mut deaf = false;
     let Some(run) = refresh.run.as_mut() else {
         // Not a refresh's read: the first one after the repository was opened.
-        ignored_owed(main, RunOrigin::User, cx);
+        ignored_owed(main, RunOrigin::User, false, cx);
         return;
     };
     if !run.status || ended < run.status_read {
@@ -802,7 +814,7 @@ pub(crate) fn status_read(
     }
     let error = read.err();
     let stopped = matches!(error, Some(Error::GitStopped { .. }));
-    let origin = run.origin;
+    let (origin, retry) = (run.origin, run.retry);
     match error {
         Some(Error::GitStopped { .. }) => run.outcome = Outcome::GitStopped,
         Some(_) if run.outcome == Outcome::Done => run.outcome = Outcome::Failed,
@@ -815,7 +827,7 @@ pub(crate) fn status_read(
         refresh.deaf_watch();
     }
     // After the deaf watch was started again: the folders go to the watcher that runs now.
-    ignored_after_status(main, origin, stopped, cx);
+    ignored_after_status(main, origin, retry, stopped, cx);
     if compare_now {
         compare_moved(main, cx);
     } else if done {
@@ -823,13 +835,15 @@ pub(crate) fn status_read(
     }
 }
 
-/// The status read of the running refresh ended (`stopped`: Git did not answer it). A refresh
-/// that reads the ignored folders reads them now, in place of any read still running; when Git
-/// was stopped they are not asked for, and the watcher is left with no list, since the last
-/// one may be stale. Any other refresh reads them only for a watcher that has had no read.
+/// The status read of the running refresh (started by `origin`; `retry` when it is the retry of
+/// a stopped one) ended (`stopped`: Git did not answer it). A refresh that reads the ignored
+/// folders reads them now, in place of any read still running; when Git was stopped they are
+/// not asked for, and the watcher is left with no list, since the last one may be stale. Any
+/// other refresh reads them only for a watcher that has had no read.
 fn ignored_after_status(
     main: &mut MainView,
     origin: RunOrigin,
+    retry: bool,
     stopped: bool,
     cx: &mut Context<MainView>,
 ) {
@@ -837,11 +851,11 @@ fn ignored_after_status(
         return;
     };
     if !refresh.ignored.take_wanted() {
-        ignored_owed(main, origin, cx);
+        ignored_owed(main, origin, retry, cx);
         return;
     }
     if !stopped {
-        read_ignored(main, origin, cx);
+        read_ignored(main, origin, retry, cx);
         return;
     }
     if let Some(watcher) = refresh.watcher() {
@@ -854,7 +868,7 @@ fn ignored_after_status(
 
 /// Reads the ignored folders, as `origin`, when the watcher that runs has had no read: the
 /// first one after the repository was opened, or one started again.
-fn ignored_owed(main: &mut MainView, origin: RunOrigin, cx: &mut Context<MainView>) {
+fn ignored_owed(main: &mut MainView, origin: RunOrigin, retry: bool, cx: &mut Context<MainView>) {
     let owed = refresh_of(main)
         .and_then(|refresh| {
             refresh
@@ -863,13 +877,14 @@ fn ignored_owed(main: &mut MainView, origin: RunOrigin, cx: &mut Context<MainVie
         })
         .unwrap_or(false);
     if owed {
-        read_ignored(main, origin, cx);
+        read_ignored(main, origin, retry, cx);
     }
 }
 
 /// Starts a read of the ignored folders in the background, as `origin`, for the watcher that
-/// runs, in place of any read still running. Nothing without a watcher or a work tree port.
-fn read_ignored(main: &mut MainView, origin: RunOrigin, cx: &mut Context<MainView>) {
+/// runs, in place of any read still running; `retry` when the refresh that starts it is the
+/// retry of a stopped one. Nothing without a watcher or a work tree port.
+fn read_ignored(main: &mut MainView, origin: RunOrigin, retry: bool, cx: &mut Context<MainView>) {
     let port = main
         .scope_mut()
         .and_then(|scope| scope.work_tree_mut().map(|tree| tree.port.clone()));
@@ -886,36 +901,90 @@ fn read_ignored(main: &mut MainView, origin: RunOrigin, cx: &mut Context<MainVie
             .spawn(async move { port.ignored_folders(origin) })
             .await;
         main.update(cx, |main, cx| {
-            ignored_read(main, number, watcher, found, cx)
+            ignored_read(main, number, watcher, retry, found, cx)
         })
         .ok();
     }));
 }
 
-/// The read of the ignored folders numbered `number`, started for `watcher`, found `found`: its
-/// list goes to the watcher, unless a newer read or another watcher took its place. A list that
-/// lost a folder reads the status once more (not when Git was stopped), as a change of working
-/// files: changes in that folder were dropped while it was listed. That refresh reads no folders,
-/// so it cannot loop.
+/// The read of the ignored folders numbered `number`, started for `watcher` (by the retry of a
+/// stopped refresh when `retry`), found `found`: its list goes to the watcher, unless a newer
+/// read or another watcher took its place, or the watcher holds it already. A list that lost a
+/// folder reads the status once more (see [`stale_reread`]). A read of an automatic refresh
+/// that Git's watchdog stopped is retried (see [`folder_read_stopped`]).
 fn ignored_read(
     main: &mut MainView,
     number: u64,
     watcher: u32,
+    retry: bool,
     found: Found,
     cx: &mut Context<MainView>,
 ) {
     let Some(refresh) = refresh_of(main) else {
         return;
     };
+    if !refresh.ignored.is_current(number) {
+        return; // a newer read took its place
+    }
     let current = refresh.watcher();
-    let Some(give) = refresh.ignored.ended(number, watcher, current, found) else {
+    let stopped = !retry
+        && current == Some(watcher)
+        && matches!(
+            found,
+            Err(Error::GitStopped {
+                origin: RunOrigin::Refresh,
+                ..
+            })
+        );
+    let give = refresh.ignored.ended(number, watcher, current, found);
+    refresh.ignored_read = None;
+    if let Some(give) = give {
+        refresh.give_ignored(watcher, give.dirs);
+        if give.stale {
+            stale_reread(main, cx);
+        }
+    }
+    if stopped {
+        folder_read_stopped(main, cx);
+    }
+}
+
+/// A list lost a folder: changes in it were dropped while it was listed, so the status is read
+/// once more, as a change of working files (a refresh that reads no folders, so this cannot
+/// loop). While a refresh runs, after it. Not when the refresh it belongs to was stopped by Git
+/// and nothing else runs next: its retry reads everything (decided rule: only a change on disk,
+/// a lost watch or a manual refresh replaces the retry), or, when it is not retried, nothing is
+/// read until one of those.
+fn stale_reread(main: &mut MainView, cx: &mut Context<MainView>) {
+    let Some(refresh) = refresh_of(main) else {
         return;
     };
-    refresh.ignored_read = None;
-    refresh.give_ignored(watcher, give.dirs);
-    if give.stale {
-        let start = refresh.schedule.signal(Changes::WORK_FILES);
-        begin(main, start, cx);
+    if refresh.run.is_some() {
+        refresh.stale_owed = true;
+        return;
+    }
+    if refresh.retry_wait.is_some() || refresh.last_stopped {
+        return;
+    }
+    let start = refresh.schedule.signal(Changes::WORK_FILES);
+    begin(main, start, cx);
+}
+
+/// A folder read of an automatic refresh (not of its retry) was stopped by Git's watchdog: the
+/// refresh is retried as a stopped one is, once after [`STOPPED_RETRY_AFTER`], reading
+/// everything, unless a retry waits already. While a refresh runs, decided when it ends.
+/// Working choice of the main agent, an open question for the maintainer.
+fn folder_read_stopped(main: &mut MainView, cx: &mut Context<MainView>) {
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    if refresh.run.is_some() {
+        refresh.retry_owed = true;
+        return;
+    }
+    refresh.last_stopped = true;
+    if refresh.retry_wait.is_none() {
+        refresh.wait_to_retry(cx);
     }
 }
 
@@ -1052,16 +1121,21 @@ fn finish(main: &mut MainView, cx: &mut Context<MainView>) {
     let Some(refresh) = refresh_of(main) else {
         return;
     };
-    let next = refresh.schedule.refresh_finished(run.outcome);
+    let mut next = refresh.schedule.refresh_finished(run.outcome);
+    // A folder read of this refresh that Git stopped counts as a stop of the refresh for its
+    // retry, and only for that (see [`folder_read_stopped`]).
+    let stopped = run.outcome == Outcome::GitStopped || std::mem::take(&mut refresh.retry_owed);
     // An automatic refresh that Git's silence stopped is retried once, unless a change that came
     // meanwhile starts the next refresh, or this was the retry.
-    if run.outcome == Outcome::GitStopped
-        && run.origin == RunOrigin::Refresh
-        && !run.retry
-        && next.is_none()
-        && !moved
-    {
+    if stopped && run.origin == RunOrigin::Refresh && !run.retry && next.is_none() && !moved {
         refresh.wait_to_retry(cx);
+    }
+    refresh.last_stopped = stopped;
+    // The status read owed for a list that lost a folder (see [`stale_reread`]): with the
+    // next refresh, or alone, unless this stopped refresh is retried or ends the reads.
+    if std::mem::take(&mut refresh.stale_owed) && !(stopped && next.is_none()) {
+        let alone = refresh.schedule.signal(Changes::WORK_FILES);
+        next = next.or(alone);
     }
     cx.notify();
     if moved {
@@ -1072,6 +1146,6 @@ fn finish(main: &mut MainView, cx: &mut Context<MainView>) {
     }
     // A watcher this refresh started again (where its load opened the repository) gets its
     // list.
-    ignored_owed(main, run.origin, cx);
+    ignored_owed(main, run.origin, run.retry, cx);
     begin(main, next, cx);
 }
