@@ -91,7 +91,7 @@ fn the_stash_record_is_read_as_the_load_reads_it() {
     let dir = TempDir::new("refs-read-stashes");
     let repo = repo_with_refs(&dir);
     let opened = Git::start(None).unwrap().open(&repo).unwrap();
-    assert_eq!(read_stash_record(&opened), Vec::new());
+    assert_eq!(read_stash_record(&opened).unwrap(), Vec::new());
     for text in ["one", "two"] {
         std::fs::write(repo.join("file.txt"), text).unwrap();
         git(&repo, ["add", "file.txt"]);
@@ -100,7 +100,7 @@ fn the_stash_record_is_read_as_the_load_reads_it() {
     let loaded = load(&repo, LoadOptions::default());
     let stashes = loaded.stashes().expect("the load announced its stashes");
     assert_eq!(stashes.len(), 2);
-    let record = read_stash_record(&opened);
+    let record = read_stash_record(&opened).unwrap();
     assert!(same_stashes(&record, stashes), "{record:?}");
     assert_eq!(record.len(), 2);
 }

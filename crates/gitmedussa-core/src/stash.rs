@@ -115,7 +115,7 @@ pub(crate) fn parse_list(out: &[u8]) -> Result<Vec<Stash>> {
 
 /// The `n` of `stash@{n}` (or `refs/stash@{n}`), as `%gd` prints it. Git skips a reflog entry
 /// whose commit is missing without renumbering the others, so the row position is not `n`.
-fn stash_number(selector: &[u8]) -> Option<usize> {
+pub(crate) fn stash_number(selector: &[u8]) -> Option<usize> {
     let rest = selector
         .strip_prefix(b"stash@{")
         .or_else(|| selector.strip_prefix(b"refs/stash@{"))?;

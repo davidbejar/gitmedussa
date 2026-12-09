@@ -19,10 +19,16 @@
 //! The ids, the numbers (`stash@{n}`) and the messages come from the reflog file of `refs/stash`
 //! ([`reflog_entries`]): one line per entry, the second id the stash commit, the text after the
 //! tab its message, its position from the end its number. The date, the base and the helpers
-//! come from the log's own records. No `git` run is made for any of it, before the history or
-//! beside it. A file that is not a plain file in plain folders (a link, a pipe, a device, a
-//! folder, one that is too large or one with a line that is not a reflog line) and a repository
-//! with the newer ref storage have no stashes in the load.
+//! come from the log's own records. No `git` run is made for any of it in a repository of the
+//! files format, before the history or beside it. A file that is not a plain file in plain
+//! folders (a link, a pipe, a device, a folder, or one that is too large) has no stashes in the
+//! load, and is never handed to Git. A line Git cannot read is skipped and not counted, as Git
+//! skips it, so the numbers are the ones `git stash list` shows.
+//!
+//! A repository in the reftable format has no such file. Where the common dir holds an entry
+//! named `reftable` ([`may_be_reftable`]), Git says whether it is that format, and then lists
+//! the stashes itself ([`listing_entries`]), after the history run has started. Either way the
+//! list only names extra starts: it takes no part in deciding what is hidden.
 //!
 //! # Which entry is a stash
 //!
@@ -58,7 +64,7 @@ use std::time::{Duration, Instant};
 
 use super::record::RawCommit;
 use crate::oid::ObjectId;
-use crate::stash::{branch_of, Stash};
+use crate::stash::{branch_of, stash_number, Stash};
 use crate::work_tree::disk::{open_regular, read_bounded, Bounded};
 
 /// One entry of the stash reflog.
@@ -92,14 +98,22 @@ pub(super) fn reflog_entries(common_dir: &Path) -> Vec<Entry> {
     }
 }
 
+/// Whether the repository may be in the reftable format, which keeps its reflogs in its own
+/// tables, not in files: its common dir holds an entry named `reftable`. Only Git can say
+/// whether it is (`Run::RefFormat`); the repository controls this name.
+pub(super) fn may_be_reftable(common_dir: &Path) -> bool {
+    std::fs::symlink_metadata(common_dir.join("reftable")).is_ok()
+}
+
+/// Whether the answer of `Run::RefFormat` is the reftable format. Git before 2.45 prints the
+/// option back, and it can only open repositories of the files format.
+pub(super) fn says_reftable(out: &[u8]) -> bool {
+    out.trim_ascii() == b"reftable"
+}
+
 /// The path of the reflog file, when it and every folder on the way are what they should be:
-/// plain folders (not links) and a plain file (not a link, a pipe or a folder), in a repository
-/// of the files ref storage.
+/// plain folders (not links) and a plain file (not a link, a pipe or a folder).
 fn plain_reflog(common_dir: &Path) -> Option<PathBuf> {
-    // The newer ref storage keeps its reflogs elsewhere. Anything at that name is taken for it.
-    if std::fs::symlink_metadata(common_dir.join("reftable")).is_ok() {
-        return None;
-    }
     let mut path = common_dir.to_path_buf();
     for folder in ["logs", "refs"] {
         path.push(folder);
@@ -116,41 +130,111 @@ fn plain_reflog(common_dir: &Path) -> Option<PathBuf> {
         .then_some(path)
 }
 
-/// The entries of a reflog file. A line that is not `<old> <new> <who>...` with two 40-digit ids
-/// makes the whole file unreadable: it would number the entries wrongly.
+/// The entries of a reflog file, read as Git's files backend reads them (`show_one_reflog_ent`
+/// in `refs/files-backend.c`, the same in Git 2.31.0 and 2.56.1): a line Git cannot read is
+/// skipped and not counted, so the others keep the numbers `git stash list` gives them. A last
+/// line without its line feed (a write cut short) is one of them.
 fn parse_entries(bytes: &[u8]) -> Vec<Entry> {
-    let lines: Vec<&[u8]> = bytes
-        .split(|&b| b == b'\n')
-        .filter(|l| !l.is_empty())
+    let read: Vec<(ObjectId, &[u8])> = bytes
+        .split_inclusive(|&b| b == b'\n')
+        .filter(|line| line.ends_with(b"\n"))
+        .filter_map(read_line)
         .collect();
-    let mut entries = Vec::with_capacity(lines.len());
-    for (position, line) in lines.iter().enumerate() {
-        let Some(id) = new_id(line) else {
-            return Vec::new();
-        };
-        let message = line
-            .iter()
-            .position(|&b| b == b'\t')
-            .map_or(&line[line.len()..], |tab| &line[tab + 1..]);
-        entries.push(Entry {
+    let count = read.len();
+    read.into_iter()
+        .enumerate()
+        .map(|(position, (id, message))| Entry {
             id,
-            number: lines.len() - 1 - position,
+            number: count - 1 - position,
             message: message.strip_suffix(b"\r").unwrap_or(message).into(),
-        });
-    }
-    entries
+        })
+        .collect()
 }
 
-/// The id the reflog line moved the ref to.
-fn new_id(line: &[u8]) -> Option<ObjectId> {
-    let old = line.get(..40)?;
-    let new = line.get(41..81)?;
+/// One line with its line feed, as Git reads it: `<old> SP <new> SP <who> <address>> SP <time>
+/// SP <zone>`, then a tab and the message. The new id and the message, or `None` for a line Git
+/// skips. Git works on a C string, so a NUL ends the line where it looks for the end of the
+/// address and where it takes the message.
+fn read_line(whole: &[u8]) -> Option<(ObjectId, &[u8])> {
+    let line = &whole[..whole.len() - 1];
+    ObjectId::from_hex_bytes(line.get(..40)?).ok()?;
+    let new = ObjectId::from_hex_bytes(line.get(41..81)?).ok()?;
     if line[40] != b' ' || line.get(81) != Some(&b' ') {
         return None;
     }
-    ObjectId::from_hex_bytes(old).ok()?;
-    ObjectId::from_hex_bytes(new).ok()
+    // The first `>` (`strchr`), followed by a space.
+    let rest = &line[82..];
+    let before_nul = rest.split(|&b| b == 0).next().unwrap_or(rest);
+    let mut at = 82 + before_nul.iter().position(|&b| b == b'>')? + 1;
+    if line.get(at) != Some(&b' ') {
+        return None;
+    }
+    at += 1;
+    // The time as `strtoumax` reads it: blanks, a sign, digits. No digit, or a value of zero,
+    // is no time.
+    while line
+        .get(at)
+        .is_some_and(|&b| matches!(b, b' ' | b'\t' | 0x0b | 0x0c | b'\r'))
+    {
+        at += 1;
+    }
+    if matches!(line.get(at), Some(b'+' | b'-')) {
+        at += 1;
+    }
+    let digits = line[at..].iter().take_while(|b| b.is_ascii_digit()).count();
+    if line[at..at + digits].iter().all(|&b| b == b'0') {
+        return None;
+    }
+    at += digits;
+    // A space, a sign and four digits.
+    let zone = line.get(at..at + 6)?;
+    if zone[0] != b' '
+        || !matches!(zone[1], b'+' | b'-')
+        || !zone[2..].iter().all(u8::is_ascii_digit)
+    {
+        return None;
+    }
+    at += 6;
+    // After a tab the message; without one, the rest of the line. Git keeps it up to a NUL, with
+    // the line feed, and shows it without its last byte (`get_reflog_message` in
+    // `reflog-walk.c`): the line feed, or the byte before a NUL.
+    let message = match line.get(at) {
+        Some(b'\t') => &whole[at + 1..],
+        _ => &whole[at..],
+    };
+    let message = message.split(|&b| b == 0).next().unwrap_or(message);
+    Some((new, &message[..message.len().saturating_sub(1)]))
 }
+
+/// The entries of Git's stash list (`Run::Stashes`, newest first), oldest first as the reflog
+/// file has them: every entry, whatever its parents, its number from `%gd`, its message from
+/// `%gs` without a CR at its end. `None` for output of another shape.
+pub(super) fn listing_entries(out: &[u8]) -> Option<Vec<Entry>> {
+    if out.is_empty() {
+        return Some(Vec::new());
+    }
+    let fields: Vec<&[u8]> = out.split(|&b| b == 0).collect();
+    // Each field ends with a NUL, so the last piece is empty.
+    let (last, fields) = fields.split_last()?;
+    if !last.is_empty() || fields.len() % 5 != 0 {
+        return None;
+    }
+    let mut entries = Vec::with_capacity(fields.len() / 5);
+    for entry in fields.as_chunks::<5>().0 {
+        let message = entry[4];
+        entries.push(Entry {
+            id: ObjectId::from_hex_bytes(entry[0]).ok()?,
+            number: stash_number(entry[3])?,
+            message: message.strip_suffix(b"\r").unwrap_or(message).into(),
+        });
+    }
+    entries.reverse();
+    Some(entries)
+}
+
+/// The most that is read of Git's stash list (`Run::Stashes`): an entry takes about 250 bytes,
+/// so this is room for about 60,000 stashes; a longer list has no stashes in the load.
+pub(super) const LISTING_CAP: u64 = 16 * 1024 * 1024;
 
 /// How the refs stand.
 #[derive(Debug)]
@@ -168,7 +252,8 @@ enum Refs {
 /// cannot be resolved to a commit make every decision of the load "nothing is hidden".
 #[derive(Debug)]
 pub(super) struct Facts {
-    deadline: Instant,
+    /// When the wait is over; `None` while it has not started (see [`Facts::waiting_later`]).
+    deadline: Mutex<Option<Instant>>,
     state: Mutex<Refs>,
     ready: Condvar,
 }
@@ -177,10 +262,35 @@ impl Facts {
     /// Facts that are given up on `wait` from now.
     pub(super) fn new(wait: Duration) -> Facts {
         Facts {
-            deadline: Instant::now() + wait,
+            deadline: Mutex::new(Some(Instant::now() + wait)),
             state: Mutex::new(Refs::Pending),
             ready: Condvar::new(),
         }
+    }
+
+    /// Facts whose wait starts later, with [`Facts::start_wait`]: refs that come before are in
+    /// time. For a log that reads no row until its starts are known.
+    pub(super) fn waiting_later() -> Facts {
+        Facts {
+            deadline: Mutex::new(None),
+            state: Mutex::new(Refs::Pending),
+            ready: Condvar::new(),
+        }
+    }
+
+    /// Starts the wait, `wait` from now, unless it has started.
+    pub(super) fn start_wait(&self, wait: Duration) {
+        self.deadline_lock()
+            .get_or_insert_with(|| Instant::now() + wait);
+    }
+
+    fn deadline_lock(&self) -> std::sync::MutexGuard<'_, Option<Instant>> {
+        self.deadline.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Whether the wait is over at `now`.
+    fn over(&self, now: Instant) -> bool {
+        self.deadline_lock().is_some_and(|deadline| now >= deadline)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Refs> {
@@ -193,7 +303,7 @@ impl Facts {
     pub(super) fn publish_refs(&self, mut tips: Vec<ObjectId>, complete: bool) {
         let mut state = self.lock();
         if matches!(*state, Refs::Pending) {
-            *state = if complete && Instant::now() < self.deadline {
+            *state = if complete && !self.over(Instant::now()) {
                 tips.sort_unstable();
                 tips.dedup();
                 Refs::Known(tips)
@@ -219,12 +329,13 @@ impl Facts {
         let mut state = self.lock();
         while matches!(*state, Refs::Pending) {
             let now = Instant::now();
-            if stop() || now >= self.deadline {
+            if stop() || self.over(now) {
                 *state = Refs::Unusable;
                 self.ready.notify_all();
                 break;
             }
-            let step = (self.deadline - now).min(Duration::from_millis(20));
+            let left = self.deadline_lock().map_or(Duration::MAX, |d| d - now);
+            let step = left.min(Duration::from_millis(20));
             state = self
                 .ready
                 .wait_timeout(state, step)
@@ -1110,6 +1221,74 @@ mod tests {
         assert!(facts.names(&id(9)));
     }
 
+    // ---- the ref format ----------------------------------------------------------------------
+
+    #[test]
+    fn only_the_answer_reftable_is_the_reftable_format() {
+        for yes in [&b"reftable\n"[..], b"reftable\r\n", b"reftable"] {
+            assert!(says_reftable(yes), "{yes:?}");
+        }
+        for no in [
+            &b"files\n"[..],
+            b"--show-ref-format\n",
+            b"",
+            b"reftables\n",
+            b"reftable\nfiles\n",
+        ] {
+            assert!(!says_reftable(no), "{no:?}");
+        }
+    }
+
+    // ---- Git's stash list ------------------------------------------------------------------
+
+    /// One entry of the list as `Run::Stashes` prints it.
+    fn listed(id: &str, parents: &str, selector: &str, message: &str) -> String {
+        format!(
+            "{id}\0{parents}\0{}\0{selector}\0{message}\0",
+            1_700_000_000
+        )
+    }
+
+    #[test]
+    fn the_list_gives_every_entry_oldest_first_with_git_numbers_and_messages() {
+        let out = listed(C, &format!("{A} {B}"), "stash@{0}", "On main: newest\r")
+            + &listed(B, A, "stash@{2}", "a merge? kept")
+            + &listed(
+                A,
+                &format!("{A} {B} {C}"),
+                "refs/stash@{3}",
+                "WIP on dev: x",
+            );
+        let entries = listing_entries(out.as_bytes()).unwrap();
+        let read: Vec<(ObjectId, usize, &[u8])> = entries
+            .iter()
+            .map(|e| (e.id, e.number, &*e.message))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (oid(A), 3, &b"WIP on dev: x"[..]),
+                (oid(B), 2, b"a merge? kept"),
+                (oid(C), 0, b"On main: newest"),
+            ]
+        );
+        assert_eq!(listing_entries(b""), Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_list_of_another_shape_is_none() {
+        let good = listed(A, B, "stash@{0}", "m");
+        for bad in [
+            good[..good.len() - 1].to_string(),
+            format!("{A}\0{B}\0"),
+            listed(A, B, "HEAD@{0}", "m"),
+            listed(A, B, "stash@{x}", "m"),
+            listed("xyz", B, "stash@{0}", "m"),
+        ] {
+            assert_eq!(listing_entries(bad.as_bytes()), None, "{bad:?}");
+        }
+    }
+
     // ---- the reflog file -------------------------------------------------------------------
 
     fn temp(label: &str) -> std::path::PathBuf {
@@ -1170,15 +1349,113 @@ mod tests {
         done(dir);
     }
 
-    /// A line that is no reflog line would make the numbers of the others wrong: the file says
-    /// nothing.
+    /// The ids and numbers of the entries read from `text`.
+    fn read(label: &str, text: &str) -> Vec<(ObjectId, usize, String)> {
+        let dir = temp(label);
+        write(&dir, text);
+        let entries = reflog_entries(&dir)
+            .into_iter()
+            .map(|e| {
+                (
+                    e.id,
+                    e.number,
+                    String::from_utf8_lossy(&e.message).into_owned(),
+                )
+            })
+            .collect();
+        done(dir);
+        entries
+    }
+
+    fn oid(hex: &str) -> ObjectId {
+        ObjectId::from_hex(hex).unwrap()
+    }
+
+    const C: &str = "cccccccccccccccccccccccccccccccccccccccc";
+
+    /// Git skips a line it cannot read (`show_one_reflog_ent` in `refs/files-backend.c`, the same
+    /// in 2.31.0 and 2.56.1) and does not count it: the others keep the numbers Git gives them.
     #[test]
-    fn a_line_that_is_no_reflog_line_means_no_entries() {
-        for bad in ["garbage\n", &format!("{ZERO} bbbb x\n")] {
-            let dir = temp("odd");
-            write(&dir, &(line(ZERO, A, "m") + bad + &line(A, B, "last")));
-            assert!(reflog_entries(&dir).is_empty(), "{bad:?}");
-            done(dir);
+    fn a_line_git_cannot_read_is_skipped_and_not_counted() {
+        let good = |old, new, m| line(old, new, m);
+        for bad in [
+            "garbage\n".to_string(),
+            format!("{ZERO} bbbb x\n"),
+            "\n".to_string(),
+            format!("{ZERO}{A} A <a@b> 1700000000 +0000\tm\n"),
+            format!("{ZERO} {A}x A <a@b> 1700000000 +0000\tm\n"),
+            format!("{} {A} A <a@b> 1700000000 +0000\tm\n", "g".repeat(40)),
+            format!("{ZERO} {A} A a@b 1700000000 +0000\tm\n"),
+            format!("{ZERO} {A} A <a@b>1700000000 +0000\tm\n"),
+            format!("{ZERO} {A} A <a@b> 0 +0000\tm\n"),
+            format!("{ZERO} {A} A <a@b> 000 +0000\tm\n"),
+            format!("{ZERO} {A} A <a@b> x +0000\tm\n"),
+            format!("{ZERO} {A} A <a@b> 1700000000\tm\n"),
+            format!("{ZERO} {A} A <a@b> 1700000000 0000\tm\n"),
+            format!("{ZERO} {A} A <a@b> 1700000000 +00a0\tm\n"),
+            format!("{ZERO} {A} A <a@b> 1700000000 +000\n"),
+            format!("{ZERO} {A} A <a@b> 1700000000  +0000\tm\n"),
+            format!("{ZERO} {A} A <a\0@b> 1700000000 +0000\tm\n"),
+            // The first `>` ends the address: the time is then `b>`.
+            format!("{ZERO} {A} A <a> b> 1700000000 +0000\tm\n"),
+        ] {
+            let text = good(ZERO, B, "first") + &bad + &good(B, C, "last");
+            assert_eq!(
+                read("skip", &text),
+                [
+                    (oid(B), 1, "first".to_string()),
+                    (oid(C), 0, "last".to_string())
+                ],
+                "{bad:?}"
+            );
+        }
+    }
+
+    /// A last line without its line feed (a write cut short) is skipped by Git.
+    #[test]
+    fn a_last_line_without_a_line_feed_is_skipped() {
+        let mut text = line(ZERO, B, "first") + &line(B, C, "last");
+        text.pop();
+        assert_eq!(read("cut", &text), [(oid(B), 0, "first".to_string())]);
+    }
+
+    /// The time is read as C's `strtoumax` reads it: blanks and a sign before the digits, and
+    /// any value but zero.
+    #[test]
+    fn the_time_is_read_as_git_reads_it() {
+        for time in ["-5", "+7", " 12", "\t12", "99999999999999999999999", "007"] {
+            let text = format!("{ZERO} {B} A <a@b> {time} +0130\tm\n");
+            assert_eq!(
+                read("time", &text),
+                [(oid(B), 0, "m".to_string())],
+                "{time:?}"
+            );
+        }
+    }
+
+    /// Upper-case ids are ids. The message is what follows the tab after the zone; without a
+    /// tab, what follows the zone; it ends before the byte before a NUL; a CR before the line
+    /// feed is not shown.
+    #[test]
+    fn the_message_and_the_ids_are_read_as_git_reads_them() {
+        let upper = format!("{ZERO} {} A <a@b> 1 -0800\tUp\n", B.to_uppercase());
+        assert_eq!(read("upper", &upper), [(oid(B), 0, "Up".to_string())]);
+        for (tail, message) in [
+            ("\tOn main: x", "On main: x"),
+            ("", ""),
+            (" junk", " junk"),
+            // Git drops the last byte of what it keeps, which is the line feed unless a NUL
+            // came first.
+            ("\tbefore\0after", "befor"),
+            ("\tcr\r", "cr"),
+            ("\t\tdouble", "\tdouble"),
+        ] {
+            let text = format!("{ZERO} {B} A <a@b> 1700000000 +0000{tail}\n");
+            assert_eq!(
+                read("message", &text),
+                [(oid(B), 0, message.to_string())],
+                "{tail:?}"
+            );
         }
     }
 
@@ -1200,12 +1477,15 @@ mod tests {
         done(dir);
     }
 
+    /// Whether an entry named `reftable` means the reftable format is Git's to say (the loader
+    /// asks it): the file is read as it is.
     #[test]
-    fn the_newer_ref_storage_has_no_stashes_even_with_a_file() {
+    fn an_entry_named_reftable_does_not_stop_the_file_from_being_read() {
         let dir = temp("reftable");
         std::fs::create_dir_all(dir.join("reftable")).unwrap();
         write(&dir, &line(ZERO, A, "m"));
-        assert!(reflog_entries(&dir).is_empty());
+        let ids: Vec<ObjectId> = reflog_entries(&dir).iter().map(|e| e.id).collect();
+        assert_eq!(ids, [ObjectId::from_hex(A).unwrap()]);
         done(dir);
     }
 

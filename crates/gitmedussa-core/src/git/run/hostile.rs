@@ -67,11 +67,19 @@ impl Armed {
 /// Builds the armed repository. The history is made first, the traps set last, so that making
 /// it starts none of them.
 fn armed() -> Armed {
+    armed_in(None)
+}
+
+/// [`armed`] with the ref storage `format` (`--ref-format`), or Git's default.
+fn armed_in(format: Option<&str>) -> Armed {
     let dir = TempDir::new("hostile-runs");
     let base = dir.path().to_path_buf();
     let root = base.join("r");
     std::fs::create_dir_all(&root).unwrap();
-    git(&root, ["init", "-q"]);
+    match format {
+        Some(format) => git(&root, ["init", "-q", &format!("--ref-format={format}")]),
+        None => git(&root, ["init", "-q"]),
+    };
     std::fs::write(
         root.join(".gitattributes"),
         "*.txt diff=t merge=evil filter=f\n*.md filter=g\n",
@@ -458,6 +466,15 @@ fn every_typed_run_on_hostile_data() {
         String::from_utf8_lossy(&stashes).contains("%G? %H %(signature) %x00 --output=x evil"),
         "the message comes out as written"
     );
+    let format = check(&armed, "ref format", || repo.run(Run::RefFormat));
+    // Git before 2.45 does not know the option and prints it back, as `rev-parse` does with any
+    // flag it does not know.
+    let format = String::from_utf8_lossy(&format);
+    assert!(
+        ["files", "--show-ref-format"].contains(&format.trim()),
+        "{format:?}"
+    );
+    history_waiting_for_its_starts(&armed, &repo);
 
     let status = check(&armed, "status", || {
         repo.run(Run::Status { config: &config })
@@ -486,6 +503,93 @@ fn every_typed_run_on_hostile_data() {
             })
         });
     }
+}
+
+/// The history run started before its starts are known prints what the history run with the
+/// same starts prints, once they are sent; dropped unsent, it prints the history without them
+/// and does not wait for ever.
+fn history_waiting_for_its_starts(armed: &Armed, repo: &Repository) {
+    let stash = ObjectId::from_hex(&git_text(&armed.root, &["rev-parse", "stash@{0}"])).unwrap();
+    let missing = ObjectId::from_hex(&"1".repeat(40)).unwrap();
+    let read = |stream: crate::git::GitStream| -> crate::Result<Vec<u8>> {
+        let mut stream = stream;
+        let mut out = Vec::new();
+        stream
+            .read_to_end(&mut out)
+            .map_err(|e| crate::Error::git_io("git log", &e))?;
+        stream.finish()?;
+        Ok(out)
+    };
+    for with_head in [true, false] {
+        let starts = [missing, stash];
+        let waited = check(armed, "history waiting for its starts", || {
+            let (stream, later) = repo.stream_waiting_for_starts(with_head)?;
+            later.send(&starts)?;
+            read(stream)
+        });
+        let given = check(armed, "history with the same starts", || {
+            repo.run(Run::History {
+                with_head,
+                starts: &starts,
+            })
+        });
+        assert_eq!(waited, given);
+        assert!(
+            String::from_utf8_lossy(&waited).contains(&stash.to_hex().to_string()),
+            "the stash is walked"
+        );
+    }
+    let dropped = check(armed, "history whose starts never came", || {
+        let (stream, later) = repo.stream_waiting_for_starts(true)?;
+        drop(later);
+        read(stream)
+    });
+    let plain = check(armed, "history without starts", || {
+        repo.run(Run::History {
+            with_head: true,
+            starts: &[],
+        })
+    });
+    assert_eq!(dropped, plain);
+}
+
+/// Whether this Git can make a repository in the reftable format (Git 2.45 and newer). When it
+/// cannot, the test fails, unless `GITMEDUSSA_TEST_NO_REFTABLE=1` says that is expected on this
+/// machine: then it prints why it is skipped.
+fn reftable_or_skip(what: &str) -> bool {
+    let dir = TempDir::new("reftable-probe");
+    if git_lenient(dir.path(), ["init", "-q", "--ref-format=reftable", "probe"]).0 {
+        return true;
+    }
+    assert!(
+        std::env::var_os("GITMEDUSSA_TEST_NO_REFTABLE").is_some_and(|v| v == "1"),
+        "{what}: this Git cannot make a reftable repository; set GITMEDUSSA_TEST_NO_REFTABLE=1 \
+         to skip the reftable tests on this machine"
+    );
+    eprintln!("skipped: {what}: this Git cannot make a reftable repository");
+    false
+}
+
+/// The runs a reftable repository adds (the format, the stash list, the history that waits for
+/// the stash commits) start nothing and write nothing there either.
+#[test]
+fn the_reftable_runs_start_nothing_in_an_armed_reftable_repository() {
+    if !reftable_or_skip("the armed reftable repository") {
+        return;
+    }
+    crate::test_support::within(60, "the reftable runs on hostile data", || {
+        let armed = armed_in(Some("reftable"));
+        assert_armed(&armed);
+        let repo = repository(&armed);
+        let format = check(&armed, "ref format", || repo.run(Run::RefFormat));
+        assert_eq!(String::from_utf8_lossy(&format).trim(), "reftable");
+        let stashes = check(&armed, "stashes", || repo.run(Run::Stashes));
+        assert!(
+            String::from_utf8_lossy(&stashes).contains("%G? %H %(signature) %x00 --output=x evil"),
+            "the message comes out as written"
+        );
+        history_waiting_for_its_starts(&armed, &repo);
+    });
 }
 
 fn git_text(root: &Path, args: &[&str]) -> String {

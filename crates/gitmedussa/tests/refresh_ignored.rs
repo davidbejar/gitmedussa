@@ -102,6 +102,8 @@ struct Tree {
     origins: Mutex<Vec<(&'static str, RunOrigin)>>,
     /// The refs reads are stopped by Git's watchdog.
     stop_refs: AtomicBool,
+    /// The stash record reads are stopped by Git's watchdog.
+    stop_stash: AtomicBool,
     /// Where a stop of a refresh's run is reported, as the real watchdog reports it.
     silence: Mutex<Option<UnboundedSender<SilenceEvent>>>,
     /// See [`Answer::Held`].
@@ -142,6 +144,7 @@ impl Default for Tree {
             refs: Mutex::new(main_at(0)),
             origins: Mutex::new(Vec::new()),
             stop_refs: AtomicBool::new(false),
+            stop_stash: AtomicBool::new(false),
             silence: Mutex::new(None),
             hold_at: AtomicUsize::new(0),
             released: AtomicBool::new(false),
@@ -183,7 +186,10 @@ impl WorkTreePort for Tree {
         WorkTreeDiff::UsesFilter
     }
 
-    fn read_stash_record(&self) -> Result<Vec<(ObjectId, usize)>> {
+    fn read_stash_record(&self, origin: RunOrigin) -> Result<Vec<(ObjectId, usize)>> {
+        if self.stop_stash.load(Ordering::SeqCst) {
+            return Err(self.stopped("git reflog", origin));
+        }
         Ok(Vec::new())
     }
 
@@ -258,8 +264,8 @@ impl WorkTreePort for Opened {
         self.tree.diff(request, origin)
     }
 
-    fn read_stash_record(&self) -> Result<Vec<(ObjectId, usize)>> {
-        self.tree.read_stash_record()
+    fn read_stash_record(&self, origin: RunOrigin) -> Result<Vec<(ObjectId, usize)>> {
+        self.tree.read_stash_record(origin)
     }
 
     fn read_refs(&self, origin: RunOrigin) -> Result<Vec<GitRef>> {
@@ -890,6 +896,37 @@ fn a_stale_list_in_a_stopped_catch_up_keeps_its_note_and_its_retry(cx: &mut Test
     let loads = rig.history_loads();
     rig.advance(STOPPED_RETRY_AFTER * 2);
     assert_eq!(rig.history_loads(), loads + 1, "the retry reads everything");
+}
+
+/// A window return whose stash record read Git stopped, and whose folder read lost a folder:
+/// the refresh ends stopped, the stop note stays, no other read follows, and the retry reads
+/// everything once.
+#[gpui::test(iterations = 8)]
+fn a_stale_list_in_a_catch_up_whose_stash_record_was_stopped_keeps_the_retry(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    rig.answer(Answer::List(Vec::new()));
+    rig.tree.stop_stash.store(true, Ordering::SeqCst);
+    let (statuses, folders) = (rig.statuses(), rig.folder_reads());
+    rig.reactivate();
+    rig.tree.stop_stash.store(false, Ordering::SeqCst);
+    assert_eq!(rig.last_list(0), Some(Vec::new()));
+    assert_eq!(rig.note().as_deref(), Some(REFRESH_STOPPED_NOTE));
+    assert_eq!(rig.history_loads(), 0, "no comparison after a stop");
+    assert_eq!(
+        (rig.statuses(), rig.folder_reads()),
+        (statuses + 1, folders + 1),
+        "the catch-up's own reads, and no re-read"
+    );
+    rig.advance(STOPPED_RETRY_AFTER / 2);
+    assert_eq!(rig.statuses(), statuses + 1, "nothing before the retry");
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(rig.history_loads(), 1, "the retry reads everything");
+    rig.feed(chain(main_at(0)));
+    assert_eq!(rig.statuses(), statuses + 2);
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(rig.history_loads(), 1, "once");
 }
 
 /// Working choice of the main agent (an open question): a folder read Git's watchdog stopped

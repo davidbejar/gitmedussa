@@ -165,9 +165,30 @@ pub fn assert_closed(l: &Load) {
     }
 }
 
+/// Whether Git reads the repository at `root` in the reftable format.
+pub fn is_reftable(root: &Path) -> bool {
+    git_lenient(root, ["rev-parse", "--show-ref-format"])
+        .1
+        .trim()
+        == "reftable"
+}
+
+/// Moves the refs and reflogs of the repository at `root` to the reftable format, with Git's own
+/// migration (Git 2.46 and newer): a reftable twin of a fixture made in the files format, with
+/// the same commits. False when this Git cannot; see `reftable_or_skip` in
+/// `load_stash_invariant.rs`.
+pub fn migrate_to_reftable(root: &Path) -> bool {
+    let (done, out) = git_lenient(root, ["refs", "migrate", "--ref-format=reftable"]);
+    done && is_reftable(root) && {
+        assert!(!root.join(".git/logs/refs/stash").exists(), "{out}");
+        true
+    }
+}
+
 /// A copy of the repository at `root` without the stash record: `logs/refs/stash`, `refs/stash`
-/// and its line in `packed-refs` are gone. Only plain files and folders are copied (a pipe or a
-/// link is left out).
+/// and its line in `packed-refs` are gone; in the reftable format, Git deletes `refs/stash` and
+/// its reflog in the copy. Only plain files and folders are copied (a pipe or a link is left
+/// out).
 pub fn copy_without_the_stash(root: &Path, to: &Path) {
     fn copy(from: &Path, to: &Path, skip: &[PathBuf]) {
         std::fs::create_dir_all(to).unwrap();
@@ -199,16 +220,35 @@ pub fn copy_without_the_stash(root: &Path, to: &Path) {
             .collect();
         std::fs::write(&packed, kept).unwrap();
     }
+    if is_reftable(to) {
+        // Fails where there is no stash: nothing to delete.
+        git_lenient(to, ["update-ref", "-d", "refs/stash"]);
+        assert!(
+            !git_lenient(to, ["rev-parse", "-q", "--verify", "refs/stash"]).0,
+            "the copy still has its stashes"
+        );
+    }
 }
 
 /// The ids the loader starts the log from, as the reflog file names them: what the loader reads
-/// (a regular file in real folders, no link, no reftable, no malformed line, at most 16 MiB), in
-/// the order of first appearance.
+/// (a regular file in real folders, no link, no malformed line, at most 16 MiB), in the order of
+/// first appearance. A planted `reftable` folder does not change it: Git says the format. In the
+/// reftable format, the ids of Git's own stash list, oldest first.
 pub fn starts_of(root: &Path) -> Vec<ObjectId> {
-    let git_dir = root.join(".git");
-    if git_dir.join("reftable").exists() {
-        return Vec::new();
+    if is_reftable(root) {
+        let (listed, out) = git_lenient(root, ["log", "-g", "--format=%H", "refs/stash", "--"]);
+        let mut ids: Vec<ObjectId> = Vec::new();
+        if listed {
+            for line in out.lines().rev() {
+                let id = ObjectId::from_hex(line.trim()).unwrap();
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+        }
+        return ids;
     }
+    let git_dir = root.join(".git");
     let real = |path: &Path, dir: bool| {
         std::fs::symlink_metadata(path)
             .map(|m| {

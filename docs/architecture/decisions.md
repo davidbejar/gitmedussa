@@ -275,6 +275,10 @@ only `--branches --remotes --tags`, so such a base is not in the graph unless th
 added as extra starting points of the walk (the base ids, not `refs/stash`, which would also bring
 in the helper commits for the index and the untracked files).
 
+How the history load finds its stashes in the files and the reftable format is decided in items
+1 to 4 of the decisions of 2026-12-09 (stash gaps); how the fixes package built it follows them, as
+a working choice.
+
 ## PROPOSAL, for the maintainer: threat model for reading a repository
 
 Proposed in iteration 3 (package 2). Not yet confirmed. The maintainer did not accept the residual
@@ -313,9 +317,11 @@ dir does.
 product makes: `--version`, the open (`rev-parse`), the history (`log`), the refs, `HEAD`, the
 remotes, three tracking listings (`for-each-ref`), the two object readers (`cat-file --batch`
 and `--batch-check`), `check-attr`, the conversion config read (`config`), the `core.ignoreCase`
-read (`config --type=bool --get`, added by fixes package B), the changed files
-(`diff-tree`, two runs), the stashes (`log -g`), `status`, the ignored folders for the file
-watcher (`status --ignored=matching`), the index sizes and the untracked folder (`ls-files`). It builds every command line from a fixed template; a caller passes typed
+read (`config --type=bool --get`, added by fixes package B), the changed files (`diff-tree`, two
+runs), the stashes (`log -g`, which the history load runs in a reftable repository only), the ref
+format (`rev-parse --show-ref-format`), `status`, the ignored folders for the file watcher
+(`status --ignored=matching`), the index sizes and the untracked folder (`ls-files`). It builds
+every command line from a fixed template; a caller passes typed
 values only: object ids (hex by construction), a ref name checked like `git check-ref-format`
 and never starting with `-` (the one ref name on a command line starts with `refs/heads/` by
 construction), paths (after `--`, with `--literal-pathspecs`, or through stdin), numbers and
@@ -513,3 +519,52 @@ How package H built it (a working choice, not part of the decision):
   instead of +1.97 to +4.68 MB; after 30 refreshes +0.39 to +0.51 MB instead of +0.62 to
   +5.00 MB. Time of a comparison load, 36 runs alternating old and new on a quiet machine: median
   596.5 ms against 599.5 ms (quartiles 590.5 to 603.4 ms against 590.7 to 605.3 ms): no slower.
+
+## Decisions of 2026-12-09 (iteration 3, stash gaps)
+
+Answered by the maintainer on the design of the fixes package for items 11 and 13 above.
+
+1. Repositories in the reftable format: the history run starts first; one listing run (`git log
+   -g refs/stash`) starts right after it, only in reftable repositories; the ids go to the
+   history's stdin when the listing ends. The rule for Git runs for the stashes becomes "none in
+   an ordinary repository; in a reftable repository the format check and one listing, after the
+   history has started".
+2. The gate is a separate new typed run, `rev-parse --show-ref-format`, started only when an entry
+   named `reftable` exists in the common dir. The open run of ordinary repositories stays exactly
+   as pinned.
+3. A late listing: the history rows wait for the listing, also past 250 ms, so stashes are right
+   on first show.
+4. An unusual stash record line: Git's own line rule is followed exactly (a port of
+   `show_one_reflog_ent`): what Git skips is skipped and the rest kept, so the list and the
+   `stash@{n}` numbers match `git stash list`.
+
+How the fixes package built it (a working choice, not part of the decision):
+
+- **Files format.** No Git run for the stashes, before the history or beside it. The ids, numbers
+  and messages come from the reflog file `logs/refs/stash`, read only as a plain file in plain
+  folders (a link, a pipe, a folder or a file over 16 MiB means no stashes, and none of them is
+  handed to Git). A line is read as Git's files backend reads it (`show_one_reflog_ent` in
+  `refs/files-backend.c`, the same in 2.31.0 and 2.56.1); a CR at the end of a message is
+  dropped.
+- **The gate.** Any answer of the format run other than `reftable` (the option printed back by a
+  Git before 2.45, or a failure) is read as the files format, handled as before. A files
+  repository with a planted `reftable` entry therefore costs one format run, and its reflog file
+  is never handed to Git.
+- **The listing.** Read with a 16 MiB cap; every entry is kept whatever its parents; the number
+  comes from `%gd`, the message from `%gs`. The history waits for it as long as it takes; the
+  bound is the silence watchdog of the load's origin and the stopping of the load. A listing that
+  fails, is stopped, is over the cap or has another shape: the history's stdin is closed, the load
+  goes on with no stash rows, and it is not marked unresolved.
+- **The refs wait.** In a reftable repository the 250 ms wait for the refs counts from the end of
+  the listing, since no row is read before; in the files format it counts from the start of the
+  load, as before.
+- **The refresh's stash record** is read the same way: the format run and the listing, in the
+  refresh's origin (the record at rest, read after a load by nobody's request, as a refresh's). A
+  listing that fails is no stashes, as in the load, so a failure that repeats does not make every
+  refresh compare the history again. A format run or listing that the silence watchdog stopped is
+  the record's error, so the refresh ends as stopped and reads nothing more until the next change
+  or a manual Refresh.
+- In both formats the list only names extra starts of the walk: what is hidden is decided by the
+  log's own records and the refs, never by the list (see the invariant in `load/stashes.rs`).
+- **Known difference from Git.** When no line of `logs/refs/stash` can be read, Git falls back to
+  `logs/refs/refs/stash`; gitMedussa does not, and shows no stashes there.
