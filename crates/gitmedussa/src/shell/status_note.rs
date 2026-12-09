@@ -22,6 +22,8 @@ pub enum NoteKind {
     /// The stash the user selected has no place in the graph. It is about one item, not the
     /// whole view, so it comes last.
     StashUnplaced,
+    /// The catch-up refresh after a lost watch runs: "Refreshing\u{2026}".
+    Refreshing,
 }
 
 /// The note to show out of the notes that apply now, or `None` when none applies.
@@ -75,6 +77,26 @@ mod tests {
         assert_eq!(
             chosen([NoteKind::StashUnplaced]),
             Some(NoteKind::StashUnplaced)
+        );
+    }
+
+    #[test]
+    fn the_refreshing_note_ranks_with_the_off_note_it_replaces() {
+        assert_eq!(
+            chosen([NoteKind::StashUnplaced, NoteKind::Refreshing]),
+            Some(NoteKind::Refreshing)
+        );
+        assert_eq!(
+            chosen([NoteKind::Refreshing, NoteKind::RefreshStopped]),
+            Some(NoteKind::RefreshStopped)
+        );
+        assert_eq!(
+            chosen([NoteKind::Refreshing, NoteKind::GitSilent]),
+            Some(NoteKind::GitSilent)
+        );
+        assert_eq!(
+            chosen([NoteKind::Refreshing, NoteKind::HistoryIncomplete]),
+            Some(NoteKind::HistoryIncomplete)
         );
     }
 

@@ -57,6 +57,10 @@ pub fn refresh_keys(macos: bool) -> &'static [&'static str] {
 pub const AUTOMATIC_REFRESH_OFF_NOTE: &str =
     "Automatic refresh is off for this repository. Use Refresh.";
 
+/// The status bar note while the catch-up refresh after a lost watch runs (decided 2026-12-10).
+/// When that refresh ends and the watch is still lost, [`AUTOMATIC_REFRESH_OFF_NOTE`] shows.
+pub const REFRESHING_NOTE: &str = "Refreshing\u{2026}";
+
 /// The status bar note of a selected stash that has no place in the graph (decided 2026-12-09).
 /// It shows while that stash is the one the user chose and it still has no row.
 pub const STASH_UNPLACED_NOTE: &str = "This stash has no place in the graph.";
@@ -109,6 +113,8 @@ enum Note<'a> {
     WatchOff,
     /// A stash the user chose has no row: [`STASH_UNPLACED_NOTE`].
     StashUnplaced,
+    /// The catch-up after a lost watch runs: [`REFRESHING_NOTE`].
+    Refreshing,
 }
 
 impl<'a> Note<'a> {
@@ -118,6 +124,7 @@ impl<'a> Note<'a> {
             Note::Kept(note) => note.as_ref(),
             Note::WatchOff => AUTOMATIC_REFRESH_OFF_NOTE,
             Note::StashUnplaced => STASH_UNPLACED_NOTE,
+            Note::Refreshing => REFRESHING_NOTE,
         }
     }
 
@@ -127,6 +134,7 @@ impl<'a> Note<'a> {
             Note::Kept(note) => note.clone(),
             Note::WatchOff => SharedString::new_static(AUTOMATIC_REFRESH_OFF_NOTE),
             Note::StashUnplaced => SharedString::new_static(STASH_UNPLACED_NOTE),
+            Note::Refreshing => SharedString::new_static(REFRESHING_NOTE),
         }
     }
 }
@@ -576,6 +584,7 @@ impl MainView {
             NoteKind::RefreshStopped => self.refresh_note.as_ref().map(Note::Kept),
             NoteKind::WatchOff => Some(Note::WatchOff),
             NoteKind::StashUnplaced => Some(Note::StashUnplaced),
+            NoteKind::Refreshing => Some(Note::Refreshing),
         }
     }
 

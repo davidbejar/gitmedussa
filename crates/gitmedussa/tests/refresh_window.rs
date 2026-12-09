@@ -417,8 +417,9 @@ impl Rig<'_> {
     /// The note the last frame drew in the status bar, among the notes of the refresh. The
     /// status bar names its note text in a debug selector, which is how a test reads it.
     fn drawn_note(&mut self) -> Option<&'static str> {
-        const KNOWN: [&str; 5] = [
+        const KNOWN: [&str; 6] = [
             "Automatic refresh is off for this repository. Use Refresh.",
+            "Refreshing\u{2026}",
             "Git did not answer. Refresh stopped.",
             "Refresh failed. What is shown may be out of date.",
             "This repository is no longer there.",
@@ -1467,6 +1468,7 @@ fn a_manual_refresh_reads_everything_even_when_hidden(cx: &mut TestAppContext) {
 // off". The rules the control must keep are the ones of the manual refresh.
 
 const OFF_NOTE: &str = "Automatic refresh is off for this repository. Use Refresh.";
+const REFRESHING: &str = "Refreshing\u{2026}";
 
 #[gpui::test]
 fn the_refresh_action_reads_everything_as_the_users_command(cx: &mut TestAppContext) {
@@ -1741,7 +1743,8 @@ fn the_note_goes_when_a_watch_starts_working_again(cx: &mut TestAppContext) {
 fn a_lost_watch_shows_the_note_until_the_new_watch_runs(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
     rig.send(WatchSignal::Lost(CannotWatch::Internal));
-    assert_eq!(rig.note().as_deref(), Some(OFF_NOTE));
+    // The catch-up of the lost watch runs: it says so, not that automatic refresh is off.
+    assert_eq!(rig.note().as_deref(), Some(REFRESHING));
     rig.feed(chain(0, 100, main_at(0)));
     assert_eq!(rig.note(), None);
 }
@@ -2488,10 +2491,7 @@ fn the_stash_note_gives_way_to_a_more_important_note_and_returns_after_it(cx: &m
     assert_eq!(rig.note().as_deref(), Some(UNPLACED));
     rig.send(WatchSignal::Lost(CannotWatch::Internal));
     assert!(rig.off());
-    assert_eq!(
-        rig.note().as_deref(),
-        Some(gitmedussa::AUTOMATIC_REFRESH_OFF_NOTE)
-    );
+    assert_eq!(rig.note().as_deref(), Some(gitmedussa::REFRESHING_NOTE));
     // The refresh after the lost watch carries the same stashes and starts a new watcher.
     rig.feed(chain_with(vec![
         a_stash(5, 0, "a"),
@@ -2529,4 +2529,135 @@ fn a_click_on_the_stash_already_selected_takes_the_stash_note_away(cx: &mut Test
     // "a" is still selected in the graph, so this click changes no selection.
     rig.click_panel_row("a");
     assert_eq!(rig.note(), None);
+}
+
+// The two notes of a lost watch (decided 2026-12-10): "Refreshing\u{2026}" while the catch-up
+// runs, the off note once it has ended and the watch is still lost, nothing when it is back.
+
+/// A window whose watch is lost while the watcher refuses to start again; the catch-up runs.
+fn lost_and_refused(cx: &mut TestAppContext) -> Rig<'_> {
+    let mut rig = open(cx, false);
+    rig.watches.refuse.store(true, Ordering::SeqCst);
+    rig.send(WatchSignal::Lost(CannotWatch::Internal));
+    assert!(rig.off());
+    rig
+}
+
+#[gpui::test]
+fn the_catch_up_of_a_lost_watch_says_refreshing_then_the_off_note_then_nothing(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = lost_and_refused(cx);
+    assert_eq!(rig.note().as_deref(), Some(REFRESHING), "while it runs");
+    assert!(rig.cx.debug_bounds("status-note").is_some(), "it is drawn");
+    rig.feed(chain(0, 100, main_at(0)));
+    assert!(rig.off(), "the watch is still lost");
+    assert_eq!(rig.note().as_deref(), Some(OFF_NOTE), "once it has ended");
+    // The watch works again; the next refresh starts it.
+    rig.watches.refuse.store(false, Ordering::SeqCst);
+    rig.press_refresh();
+    assert_eq!(
+        rig.note().as_deref(),
+        Some(OFF_NOTE),
+        "a manual refresh is not the catch-up"
+    );
+    rig.feed(chain(0, 100, main_at(0)));
+    assert!(!rig.off());
+    assert_eq!(rig.note(), None, "the watch is back");
+}
+
+#[gpui::test]
+fn a_failed_catch_up_leaves_the_failure_note_and_then_the_off_note(cx: &mut TestAppContext) {
+    let mut rig = lost_and_refused(cx);
+    assert_eq!(rig.note().as_deref(), Some(REFRESHING));
+    rig.feed(vec![LoadEvent::Failed(Error::GitIo {
+        command: "git log".into(),
+        detail: "gone".into(),
+    })]);
+    assert_eq!(
+        rig.note().as_deref(),
+        Some("Refresh failed. What is shown may be out of date.")
+    );
+    rig.press_refresh();
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(rig.note().as_deref(), Some(OFF_NOTE), "no Refreshing again");
+}
+
+#[gpui::test]
+fn a_stopped_catch_up_leaves_the_stop_note_and_then_the_off_note(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.watches.refuse.store(true, Ordering::SeqCst);
+    rig.status.stops.store(true, Ordering::SeqCst);
+    rig.send(WatchSignal::Lost(CannotWatch::Internal));
+    rig.status.stops.store(false, Ordering::SeqCst);
+    assert_ne!(rig.note().as_deref(), Some(REFRESHING), "it has ended");
+    assert_eq!(
+        rig.note().as_deref(),
+        Some("Git did not answer. Refresh stopped.")
+    );
+    rig.main.update(rig.cx, |m, cx| m.clear_status_note(cx));
+    assert_eq!(rig.note().as_deref(), Some(OFF_NOTE));
+}
+
+#[gpui::test]
+fn a_more_important_note_hides_refreshing_and_it_returns_after_it(cx: &mut TestAppContext) {
+    let mut rig = lost_and_refused(cx);
+    rig.main.update(rig.cx, |m, cx| {
+        m.apply_silence(
+            gitmedussa_core::SilenceEvent::RefreshStopped {
+                command: "git status".into(),
+            },
+            cx,
+        )
+    });
+    assert_eq!(
+        rig.note().as_deref(),
+        Some("Git did not answer. Refresh stopped.")
+    );
+    rig.main.update(rig.cx, |m, cx| m.clear_status_note(cx));
+    assert_eq!(rig.note().as_deref(), Some(REFRESHING), "the catch-up runs");
+}
+
+#[gpui::test]
+fn refreshing_is_not_shown_over_the_stash_note_of_a_catch_up_it_outranks(cx: &mut TestAppContext) {
+    let mut rig = open_with_unplaced_stash(cx);
+    rig.click_panel_row("lost");
+    rig.watches.refuse.store(true, Ordering::SeqCst);
+    rig.send(WatchSignal::Lost(CannotWatch::Internal));
+    assert_eq!(rig.note().as_deref(), Some(REFRESHING));
+}
+
+#[gpui::test]
+fn the_refreshing_note_goes_when_the_watch_is_back_while_the_catch_up_runs(
+    cx: &mut TestAppContext,
+) {
+    // Open point: the note goes at once when the watch is back, not when the catch-up ends.
+    let mut rig = open(cx, false);
+    rig.send(WatchSignal::Lost(CannotWatch::Internal));
+    assert_eq!(rig.note().as_deref(), Some(REFRESHING));
+    // The refresh's load opens the repository again, which starts the new watcher; the load
+    // has not ended.
+    let opened = chain(0, 100, main_at(0)).into_iter().take(1).collect();
+    rig.feed(opened);
+    assert!(!rig.off(), "the watch is back");
+    assert_eq!(rig.note(), None, "nothing is left to show");
+    rig.feed(chain(0, 100, main_at(0)).into_iter().skip(1).collect());
+    assert_eq!(rig.note(), None);
+}
+
+#[gpui::test]
+fn ordinary_refreshes_do_not_say_refreshing(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.note(), None, "an automatic refresh");
+    rig.press_refresh();
+    assert_eq!(rig.note(), None, "a manual refresh");
+}
+
+#[gpui::test]
+fn the_catch_up_of_a_return_to_an_unwatched_repository_says_the_off_note(cx: &mut TestAppContext) {
+    let mut rig = unwatched(cx);
+    rig.advance(UNWATCHED_CATCH_UP_QUIET);
+    rig.reactivate();
+    assert_eq!(rig.note().as_deref(), Some(OFF_NOTE), "no lost watch here");
 }
