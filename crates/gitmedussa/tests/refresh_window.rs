@@ -391,9 +391,38 @@ impl Rig<'_> {
         self.cx.run_until_parked();
     }
 
+    /// The status bar note, which must also be the text that is drawn.
     fn note(&mut self) -> Option<String> {
-        self.main
-            .read_with(self.cx, |m, _| m.status_note().map(str::to_string))
+        let note = self
+            .main
+            .read_with(self.cx, |m, _| m.status_note().map(str::to_string));
+        assert_eq!(
+            self.drawn_note().map(str::to_string),
+            note,
+            "the drawn note is the status note"
+        );
+        note
+    }
+
+    /// The note the last frame drew in the status bar, among the notes of the refresh. The
+    /// status bar names its note text in a debug selector, which is how a test reads it.
+    fn drawn_note(&mut self) -> Option<&'static str> {
+        const KNOWN: [&str; 4] = [
+            "Automatic refresh is off for this repository. Use Refresh.",
+            "Git did not answer. Refresh stopped.",
+            "Refresh failed. What is shown may be out of date.",
+            "This repository is no longer there.",
+        ];
+        let drawn: Vec<&'static str> = KNOWN
+            .into_iter()
+            .filter(|text| {
+                let selector: &'static str =
+                    Box::leak(format!("status-note-text:{text}").into_boxed_str());
+                self.cx.debug_bounds(selector).is_some()
+            })
+            .collect();
+        assert!(drawn.len() <= 1, "two notes are drawn: {drawn:?}");
+        drawn.first().copied()
     }
 
     fn off(&mut self) -> bool {
