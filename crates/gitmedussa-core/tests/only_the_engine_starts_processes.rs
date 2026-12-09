@@ -68,6 +68,13 @@ const ALLOWED: &[(&str, usize, usize, usize, &str)] = &[
         "the benchmark reads its own memory with `footprint` and `ps` (one `output_of`), and \
          a test checks `git` is on PATH",
     ),
+    (
+        "gitmedussa/src/bench/mod.rs",
+        1,
+        1,
+        0,
+        "test code: the bench scenarios' tests make small real repositories with `git`",
+    ),
 ];
 
 /// How often `needle` occurs in `text` without an identifier character just before it (so

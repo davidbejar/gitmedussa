@@ -441,7 +441,6 @@ mod tests {
                 RepoUse::Required,
                 RepoUse::Required,
                 RepoUse::Required,
-                RepoUse::Required,
                 RepoUse::Required
             ]
         );
