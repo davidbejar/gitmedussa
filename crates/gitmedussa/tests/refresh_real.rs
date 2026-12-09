@@ -333,6 +333,51 @@ fn a_repository_deleted_while_open_keeps_the_last_view_and_says_so(cx: &mut Test
     rig.close();
 }
 
+/// A repository folder renamed while open (decision item 18): the watch is no longer valid and
+/// the path leads nowhere, so the note shows and nothing is read for it. On Windows the watch
+/// follows the folder to its new name and says nothing; only the check on the return finds out.
+///
+/// Windows refuses to rename a folder that is the current folder of a running process, and a
+/// short `git` run of the window (the left panel's reads, the status) is that for a moment: CI
+/// refused the first attempt on x64 ("being used by another process") and accepted it on ARM64.
+/// The window keeps running while the rename is tried again, until the time-out.
+#[gpui::test]
+fn a_repository_renamed_while_open_keeps_the_last_view_and_says_so(cx: &mut TestAppContext) {
+    let (base, repo) = repository("renamed");
+    let mut rig = open(cx, base.clone(), &repo);
+    assert_eq!(rig.row_count(), 3);
+    let (start, mut attempts) = (Instant::now(), 0);
+    loop {
+        rig.cx.run_until_parked();
+        rig.cx.update(|window, _| window.refresh());
+        attempts += 1;
+        match std::fs::rename(&repo, base.join("moved")) {
+            Ok(()) => break,
+            Err(error) => assert!(
+                start.elapsed() < TIME_OUT,
+                "the rename was refused {attempts} times in {TIME_OUT:?}: {error}"
+            ),
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    rig.cx.deactivate_window();
+    rig.cx.run_until_parked();
+    rig.cx.update(|window, _| window.activate_window());
+    rig.poll("the note", |rig| {
+        rig.main
+            .read_with(rig.cx, |m, _| m.status_note().map(str::to_string))
+            == Some("This repository is no longer there.".to_string())
+    });
+    assert_eq!(rig.row_count(), 3, "the last view stays");
+    let reads = rig.reads();
+    rig.cx.deactivate_window();
+    rig.cx.run_until_parked();
+    rig.cx.update(|window, _| window.activate_window());
+    rig.cx.run_until_parked();
+    assert_eq!(rig.reads(), reads, "a return reads nothing more");
+    rig.close();
+}
+
 #[gpui::test]
 fn a_git_folder_replaced_while_open_shows_the_new_history(cx: &mut TestAppContext) {
     let (base, repo) = repository("replaced");

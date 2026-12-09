@@ -7,13 +7,28 @@
 //!   before the history is read ([`Session::watch_with`]). Signals come tagged with the number of
 //!   the watcher that sent them; a signal of a watcher that was replaced is dropped.
 //! - A watcher that is lost, could not start, or is no longer on the folders it started on
-//!   ([`WatchPort::still_valid`], checked on each activation) is dropped: the automatic refresh
-//!   is off, and the next history load starts a new one where it opens the repository. If that
-//!   finds other folders than before, the repository is opened again at the same path.
+//!   ([`WatchPort::still_valid`], checked on each activation and at the start of each refresh) is
+//!   dropped: the automatic refresh is off, and the next history load starts a new one where it
+//!   opens the repository. If that finds other folders than before, the repository is opened
+//!   again at the same path.
+//! - A watcher that is no longer valid while the repository's folder is not at its path any more
+//!   (it was renamed or moved) shows [`REPOSITORY_GONE_NOTE`] and stops the automatic refreshes
+//!   until the folder is there again; a manual refresh still runs. On Windows this is the only
+//!   way to find out: the watch follows the folder to its new name and reports nothing. A
+//!   repository with no watcher has nothing to ask: its next read that fails says it is gone.
 //! - A catch-up with nothing heard reads the refs alone, in the background through the work
 //!   tree's port, and loads the history only when they moved (or the read failed). Refs that
 //!   moved, or a new history, although the watcher heard nothing since the last refresh, mean a
 //!   deaf watch: everything is read, and the watcher starts again on the same folders.
+//! - A repository that cannot be watched takes no catch-up on a window return when a refresh
+//!   ended less than [`UNWATCHED_CATCH_UP_QUIET`] ago. The refresh that was skipped is handed
+//!   back to the schedule unread; a manual refresh and a start with changes are never skipped.
+//! - An automatic refresh that Git's silence stopped is retried once, after
+//!   [`STOPPED_RETRY_AFTER`], as a rescan signal. A change on disk, a lost watch or a manual
+//!   refresh in the meantime replaces it. A retry that is stopped too is not followed by
+//!   another. A retry that falls due while the window does not allow a refresh is held by the
+//!   schedule and runs once when it does. The timer is a task of the scope: closing the
+//!   repository or dropping the window ends it.
 //! - Errors keep what is shown and put a note in the status bar; the next refresh takes it away.
 
 use super::record_at_rest::RecordAtRest;
@@ -30,6 +45,7 @@ use gitmedussa_core::refresh::{same_refs, same_stashes};
 use gitmedussa_core::{Changes, Error, GitRef, ObjectId, RefKind, Result, RunOrigin, WatchSignal};
 use gpui::{Context, Entity, Task, Window};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 /// PROPOSAL: the note when the selected commit is not in the refreshed graph.
 pub(crate) const COMMIT_GONE_NOTE: &str = "This commit no longer exists.";
@@ -37,6 +53,16 @@ pub(crate) const COMMIT_GONE_NOTE: &str = "This commit no longer exists.";
 pub(crate) const REFRESH_FAILED_NOTE: &str = "Refresh failed. What is shown may be out of date.";
 /// PROPOSAL: the note when the repository's folder is gone; the last view stays.
 pub(crate) const REPOSITORY_GONE_NOTE: &str = "This repository is no longer there.";
+
+/// A repository that cannot be watched takes no catch-up refresh on a window return when a
+/// refresh ended less than this long ago (decision item 6). A parameter in code, 90 seconds for
+/// now. A watched repository keeps its cheap catch-up on every return, and a manual Refresh is
+/// never skipped.
+pub const UNWATCHED_CATCH_UP_QUIET: Duration = Duration::from_secs(90);
+
+/// An automatic refresh that Git's silence stopped is retried once by itself after this pause
+/// (decision of 2026-12-08, second "Git time-out" row). A parameter in code, 3 minutes for now.
+pub const STOPPED_RETRY_AFTER: Duration = Duration::from_secs(180);
 
 /// The automatic refresh of one repository. Held by its scope; dropping it drops the watcher.
 pub(crate) struct RefreshScope {
@@ -49,8 +75,23 @@ pub(crate) struct RefreshScope {
     active: bool,
     /// The last history compare could not be used: the next refresh compares again.
     history_owed: bool,
+    /// Who started the refresh that ended in the round of effects now running; cleared when it
+    /// is over (see [`running_origin`]).
+    just_ended: Option<RunOrigin>,
+    /// The folder is no longer at the repository's path: no automatic refresh runs.
+    gone: bool,
     /// The refresh running, if any.
     run: Option<Run>,
+    /// When the last refresh that read everything it had to ended, on the executor's clock (the
+    /// test clock in tests). The first load is not a refresh. A refresh that failed or was
+    /// stopped by Git's silence does not count: what is shown may be out of date.
+    last_done: Option<Instant>,
+    /// The pause before the one retry of an automatic refresh that Git's silence stopped. The
+    /// timer is this task: dropping it (a change on disk, a manual refresh, the scope) cancels it.
+    retry_wait: Option<Task<()>>,
+    /// The pause is over: the next refresh that starts is the retry. If it is stopped too, no
+    /// other is tried.
+    retry_attempt: bool,
     /// The refs-only read of the running refresh; dropped with the scope.
     refs_read: Option<Task<()>>,
     /// The watcher's raw event count when the repository was last at rest (the end of the first
@@ -89,6 +130,8 @@ struct Run {
     /// Who started it: the user (a manual refresh) or the refresh itself. Every read it makes
     /// runs with it, so a silent Git stops an automatic refresh and asks about the user's.
     origin: RunOrigin,
+    /// This refresh is the one retry after a stopped one.
+    retry: bool,
 }
 
 impl RefreshScope {
@@ -118,7 +161,12 @@ impl RefreshScope {
             first_load_done: false,
             active: facts.active,
             history_owed: false,
+            just_ended: None,
+            gone: false,
             run: None,
+            last_done: None,
+            retry_wait: None,
+            retry_attempt: false,
             refs_read: None,
             heard_at_rest: None,
             record_at_rest: RecordAtRest::default(),
@@ -138,6 +186,59 @@ impl RefreshScope {
             .watch
             .as_ref()
             .map(|watch| watch.events_heard())
+    }
+
+    /// True when `start` is only the window's catch-up of a repository that cannot be watched
+    /// and a refresh ended less than [`UNWATCHED_CATCH_UP_QUIET`] before `now`: nothing is read.
+    /// A manual refresh, a start that carries a change (a lost watch's rescan) and a comparison
+    /// that is owed never are.
+    fn catch_up_is_quiet(&self, start: &Start, now: Instant) -> bool {
+        self.is_off()
+            && start.catch_up
+            && start.changes.is_empty()
+            && !start.manual
+            && !self.history_owed
+            && self.last_done.is_some_and(|ended| {
+                now.saturating_duration_since(ended) < UNWATCHED_CATCH_UP_QUIET
+            })
+    }
+
+    /// Asks the watcher, when one runs, whether its folders still lead where it started
+    /// ([`WatchPort::still_valid`]). One that does not is dropped: the next load opens the
+    /// repository again and starts a new one, on the same folders or on other ones. When the
+    /// repository's folder is no longer at `path` either (it was renamed or moved: on Windows the
+    /// watch follows the folder to its new name and says nothing), the repository is gone: false
+    /// until it is there again. A repository with no watcher has nothing to ask; a failed read
+    /// finds out that it is gone (see [`graph_refreshed`]).
+    fn still_there(&mut self, path: &Path) -> bool {
+        let invalid = lock(&self.handoff.slot)
+            .watch
+            .as_ref()
+            .is_some_and(|watch| !watch.still_valid());
+        if invalid {
+            self.drop_watch();
+            // What the watch did not hear is unknown: the quiet period does not apply.
+            self.last_done = None;
+            self.gone |= !path.exists();
+        } else if self.gone && path.exists() {
+            self.gone = false;
+        }
+        !self.gone
+    }
+
+    /// A change on disk or the user's request replaces the retry that waits or is due: it is
+    /// not run on top of the refresh they start.
+    fn cancel_retry(&mut self) {
+        self.retry_wait = None;
+        self.retry_attempt = false;
+    }
+
+    /// Starts the pause after which the stopped refresh is tried once more.
+    fn wait_to_retry(&mut self, cx: &mut Context<MainView>) {
+        self.retry_wait = Some(cx.spawn(async move |main, cx| {
+            cx.background_executor().timer(STOPPED_RETRY_AFTER).await;
+            main.update(cx, retry_due).ok();
+        }));
     }
 
     /// Drops the watcher, if any (it no longer hears what it should).
@@ -195,6 +296,22 @@ fn refresh_of(main: &mut MainView) -> Option<&mut RefreshScope> {
     main.scope_mut()?.refresh.as_mut()
 }
 
+/// Who started the refresh that runs now, or that ended a moment ago in the same round of
+/// effects (a rebuild that has loaded everything says so before it tells the panel its refs):
+/// the user for a manual one, the refresh itself for an automatic one. The user's when none
+/// does (a first load, a load the user asked for).
+pub(crate) fn running_origin(main: &mut MainView) -> RunOrigin {
+    refresh_of(main)
+        .and_then(|refresh| {
+            refresh
+                .run
+                .as_ref()
+                .map(|run| run.origin)
+                .or(refresh.just_ended)
+        })
+        .unwrap_or(RunOrigin::User)
+}
+
 /// A watcher sent `signal`.
 fn on_signal(main: &mut MainView, (generation, signal): Tagged, cx: &mut Context<MainView>) {
     let Some(refresh) = refresh_of(main) else {
@@ -204,8 +321,14 @@ fn on_signal(main: &mut MainView, (generation, signal): Tagged, cx: &mut Context
         return; // from a watcher that was replaced
     }
     let start = match signal {
-        WatchSignal::Changed(changes) => refresh.schedule.signal(changes),
+        WatchSignal::Changed(changes) => {
+            if !changes.is_empty() {
+                refresh.cancel_retry();
+            }
+            refresh.schedule.signal(changes)
+        }
         WatchSignal::Lost(_) => {
+            refresh.cancel_retry();
             refresh.drop_watch();
             cx.notify();
             refresh.schedule.signal(Changes::RESCAN)
@@ -219,7 +342,21 @@ pub(crate) fn refresh_now(main: &mut MainView, _reason: RefreshReason, cx: &mut 
     let Some(refresh) = refresh_of(main) else {
         return;
     };
+    refresh.cancel_retry();
     let start = refresh.schedule.refresh_now();
+    begin(main, start, cx);
+}
+
+/// The pause after a stopped automatic refresh is over: everything is read again, once. In a
+/// window that does not allow a refresh the schedule holds it, and it runs when the window is
+/// back; nothing forces it.
+fn retry_due(main: &mut MainView, cx: &mut Context<MainView>) {
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    refresh.retry_wait = None;
+    refresh.retry_attempt = true;
+    let start = refresh.schedule.signal(Changes::RESCAN);
     begin(main, start, cx);
 }
 
@@ -235,17 +372,34 @@ pub(crate) fn window_changed(main: &mut MainView, window: &Window, cx: &mut Cont
     let activated = facts.active && !refresh.active;
     refresh.active = facts.active;
     if activated {
-        let invalid = lock(&refresh.handoff.slot)
-            .watch
-            .as_ref()
-            .is_some_and(|watch| !watch.still_valid());
-        if invalid {
-            refresh.drop_watch();
-            cx.notify();
-        }
+        check_folder(main, cx);
     }
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
     let start = refresh.schedule.window_changed(facts);
     begin(main, start, cx);
+}
+
+/// Asks the watcher whether the repository's folder is still where it was, on a window return
+/// and at the start of each refresh (decision item 18). Returns false when the repository is
+/// gone: the note says so, and the automatic refreshes stop (see [`RefreshScope::still_there`]).
+fn check_folder(main: &mut MainView, cx: &mut Context<MainView>) -> bool {
+    let Some(path) = main.scope_mut().map(|scope| scope.path().to_path_buf()) else {
+        return true;
+    };
+    let Some(refresh) = refresh_of(main) else {
+        return true;
+    };
+    let was_off = refresh.is_off();
+    let there = refresh.still_there(&path);
+    if refresh.is_off() != was_off {
+        cx.notify();
+    }
+    if !there {
+        main.set_refresh_note(REPOSITORY_GONE_NOTE, cx);
+    }
+    there
 }
 
 /// The graph's load may have ended: the first one lets the refreshes start.
@@ -284,6 +438,25 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
     let Some((graph, path)) = parts(main) else {
         return;
     };
+    // A manual refresh runs whatever this says; it then finds out for itself.
+    if !check_folder(main, cx) && !start.manual {
+        let Some(refresh) = refresh_of(main) else {
+            return;
+        };
+        // Not run: handed back to the schedule at once. The note says why.
+        let next = refresh.schedule.refresh_finished(Outcome::Failed);
+        begin(main, next, cx);
+        return;
+    }
+    let now = cx.background_executor().now();
+    if let Some(refresh) = refresh_of(main) {
+        if refresh.catch_up_is_quiet(&start, now) {
+            // Not run: handed back to the schedule at once, and the note stays as it is.
+            let next = refresh.schedule.refresh_finished(Outcome::Done);
+            begin(main, next, cx);
+            return;
+        }
+    }
     main.clear_status_note(cx);
     let with_status = main
         .scope_mut()
@@ -313,7 +486,9 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
         } else {
             RunOrigin::Refresh
         },
+        retry: std::mem::take(&mut refresh.retry_attempt),
     };
+    refresh.retry_wait = None;
     let origin = run.origin;
     // `Reads::STASHES` needs no read of its own: the stash list comes with each history load,
     // and a stash change compares the history.
@@ -680,8 +855,22 @@ fn finish(main: &mut MainView, cx: &mut Context<MainView>) {
     let Some(run) = refresh.run.take() else {
         return;
     };
+    refresh.just_ended = Some(run.origin);
+    let main_view = cx.weak_entity();
+    cx.defer(move |cx| {
+        main_view
+            .update(cx, |main, _| {
+                if let Some(refresh) = refresh_of(main) {
+                    refresh.just_ended = None;
+                }
+            })
+            .ok();
+    });
     let moved = std::mem::take(&mut lock(&refresh.handoff.slot).moved);
     refresh.heard_at_rest = refresh.heard();
+    if run.outcome == Outcome::Done {
+        refresh.last_done = Some(cx.background_executor().now());
+    }
     if run.compared {
         read_record_at_rest(main, cx);
     }
@@ -689,6 +878,16 @@ fn finish(main: &mut MainView, cx: &mut Context<MainView>) {
         return;
     };
     let next = refresh.schedule.refresh_finished(run.outcome);
+    // An automatic refresh that Git's silence stopped is retried once, unless a change that came
+    // meanwhile starts the next refresh, or this was the retry.
+    if run.outcome == Outcome::GitStopped
+        && run.origin == RunOrigin::Refresh
+        && !run.retry
+        && next.is_none()
+        && !moved
+    {
+        refresh.wait_to_retry(cx);
+    }
     cx.notify();
     if moved {
         if let Some(path) = main.repository_path().map(Path::to_path_buf) {

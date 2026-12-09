@@ -29,7 +29,8 @@ pub use graph::{
     open_main_window_with_refresh, open_main_window_with_work_tree, open_main_window_with_worker,
     real_loader, real_worker, Checked, CommitSummary, DetailsPort, GraphEvent, GraphView, HeadPos,
     LoadStatus, OpenedHook, PaintedRows, ParentLink, RefreshEvent, Selection, SelectionChanged,
-    Session, StartLoad, StartWorker, UncommittedPlace, UncommittedSummary,
+    Session, StartLoad, StartWorker, UncommittedPlace, UncommittedSummary, STOPPED_RETRY_AFTER,
+    UNWATCHED_CATCH_UP_QUIET,
 };
 pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
