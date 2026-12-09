@@ -57,8 +57,8 @@
 //!   beats forever), `odd-stashes` (it prints a list of another shape and ends well),
 //!   `flood-stashes` (it prints the real list again and again, over 16 MiB), `history-first` (a
 //!   history run writes `history-started` beside the program; a format run, `--show-ref-format`,
-//!   and a listing wait up to 20 s for it and fail without it: they run only while the history
-//!   has started). It answers
+//!   and a listing wait up to 20 s for it, before they are recorded, and fail without it: they
+//!   run only once the history has started, and are recorded after it). It answers
 //!   `--version` like the real `git`.
 //! - `record`: append every argument and then every environment variable (`NAME=value`, sorted)
 //!   to `record.txt` beside the program, each on its own line, after a `--run--` line; `--version`
@@ -326,10 +326,26 @@ fn main() {
         "record" => {}
         "proxy" => {
             let directives: Vec<&str> = mode_text.lines().skip(2).map(str::trim).collect();
+            let has = |word: &str| args.iter().any(|a| a == word);
+            // `history-first`: the format run and the listing wait before they are recorded, the
+            // history marks its start after it is, so the record shows the history first.
+            let history_first = directives.contains(&"history-first");
+            if history_first && (has("-g") || has("--show-ref-format")) {
+                let start = Instant::now();
+                while !beside("history-started").exists() {
+                    if start.elapsed() > Duration::from_secs(20) {
+                        eprintln!("fatal: the history had not started");
+                        exit(3);
+                    }
+                    sleep_checking(10);
+                }
+            }
             if directives.contains(&"record") {
                 record(&args);
             }
-            let has = |word: &str| args.iter().any(|a| a == word);
+            if history_first && has("--branches") {
+                std::fs::write(beside("history-started"), b"x").unwrap();
+            }
             if directives.contains(&"refuse-stdin") && has("--stdin") && has("--branches") {
                 eprintln!("fatal: refused by the fake git");
                 exit(3);
@@ -352,20 +368,6 @@ fn main() {
                     && args.iter().any(|a| a.contains("upstream:track")),
             ) {
                 std::thread::sleep(Duration::from_millis(ms));
-            }
-            if directives.contains(&"history-first") {
-                if has("--branches") {
-                    std::fs::write(beside("history-started"), b"x").unwrap();
-                } else if has("-g") || has("--show-ref-format") {
-                    let start = Instant::now();
-                    while !beside("history-started").exists() {
-                        if start.elapsed() > Duration::from_secs(20) {
-                            eprintln!("fatal: the history had not started");
-                            exit(3);
-                        }
-                        sleep_checking(10);
-                    }
-                }
             }
             if has("-g") {
                 stash_listing(&param, &args, &directives);

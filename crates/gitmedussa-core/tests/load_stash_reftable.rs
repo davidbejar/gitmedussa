@@ -168,9 +168,9 @@ fn a_reftable_repository_without_stashes_loads_its_history() {
 }
 
 /// The history starts first; the format run and the listing come after it, once each, the
-/// format first. The record shows the order in which the runs wrote it, which may differ from
-/// the order they were started in; so the format run and the listing wait for the history to
-/// have started (`history-first`), and fail without it.
+/// format first. A run writes its record a moment after it was started, so the format run and
+/// the listing wait for the history to have started and to be recorded (`history-first`), and
+/// fail without it: a load that listed before it started the history fails here.
 #[test]
 fn the_history_starts_before_the_format_and_the_listing() {
     if !reftable_or_skip("the runs of a reftable load") {
@@ -197,11 +197,9 @@ fn the_history_starts_before_the_format_and_the_listing() {
         found[0]
     };
     let (history, format, listing) = (at("history"), at("format"), at("listing"));
-    assert!(format < listing, "{all:?}");
-    for (i, run) in all.iter().enumerate() {
-        if matches!(*run, "version" | "open") {
-            assert!(i < history && i < format, "{all:?}");
-        }
+    assert!(history < format && format < listing, "{all:?}");
+    for run in &all[..history] {
+        assert!(matches!(*run, "version" | "open" | "refs"), "{all:?}");
     }
     let history_run = &runs(&dir)[history];
     assert!(

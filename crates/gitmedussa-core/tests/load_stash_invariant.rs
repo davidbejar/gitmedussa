@@ -561,6 +561,113 @@ fn a_reflog_file_that_cannot_be_read_causes_no_run_for_the_stashes() {
     assert_only_the_runs_of_a_load(&dir);
 }
 
+// ---- reftable twins ----------------------------------------------------------------------------
+
+/// Whether this Git can move a repository to the reftable format (`git refs migrate`, Git 2.46
+/// and newer). Where it cannot, the reftable twins fail, unless `GITMEDUSSA_TEST_NO_REFTABLE=1`
+/// says that is expected on this machine: then they print why they are skipped.
+fn reftable_or_skip(what: &str) -> bool {
+    let dir = TempDir::new("inv-reftable-probe");
+    let root = one_commit_repo(&dir);
+    if migrate_to_reftable(&root) {
+        return true;
+    }
+    assert!(
+        std::env::var_os("GITMEDUSSA_TEST_NO_REFTABLE").is_some_and(|v| v == "1"),
+        "{what}: this Git cannot move a repository to the reftable format; set \
+         GITMEDUSSA_TEST_NO_REFTABLE=1 to skip the reftable tests on this machine"
+    );
+    eprintln!("skipped: {what}: this Git cannot move a repository to the reftable format");
+    false
+}
+
+/// Each fixture made with real stashes, moved to the reftable format: the invariant holds there
+/// too, against a copy whose stashes Git deleted, and the load shows exactly the rows, parents,
+/// order and stashes of the same repository in the files format.
+#[test]
+fn the_reftable_twins_keep_the_invariant_and_show_what_the_files_format_shows() {
+    if !reftable_or_skip("the reftable twins") {
+        return;
+    }
+    type Fixture = fn(&TempDir) -> PathBuf;
+    let fixtures: [(&str, Fixture); 16] = [
+        ("one stash", one_stash),
+        ("helpers", stashes_with_helpers),
+        ("a hundred stashes", hundred_with_untracked),
+        ("a lost base", stash_on_a_lost_commit),
+        ("refs on helpers", refs_on_helpers),
+        ("a commit on a helper", commit_on_a_helper),
+        ("a stash on a helper", stash_on_a_helper),
+        ("a detached head on a helper", detached_head_on_a_helper),
+        ("a branch on the stash commit", branch_on_the_stash_commit),
+        ("a tag of a tag on a helper", tag_of_a_tag_on_a_helper),
+        ("many", many),
+        ("tagged", tagged),
+        ("same second", same_second),
+        ("an ordinary merge in the record", hide),
+        ("a merge whose branch was deleted", hide2),
+        ("a long way to the helpers", long_way_to_the_helpers),
+    ];
+    for (what, make) in fixtures {
+        let dir = TempDir::new("inv-reftable-twin");
+        let root = make(&dir);
+        let (files, _) = check(what, &root);
+        assert!(migrate_to_reftable(&root), "{what}: migrated");
+        let twin = format!("{what}, reftable");
+        let (reftable, without) = check(&twin, &root);
+        assert_eq!(rows(&reftable), rows(&files), "{twin}: the rows");
+        assert_eq!(reftable.stashes(), files.stashes(), "{twin}: the stashes");
+        assert_eq!(stash_count(&without), 0, "{twin}: the copy has no stashes");
+    }
+}
+
+/// What kind of run a reftable load made: the runs of a load, the format and the stash list.
+fn reftable_kind(run: &[String]) -> &'static str {
+    let has = |word: &str| run.iter().any(|a| a == word);
+    if has("--show-ref-format") {
+        "format"
+    } else if has("-g") {
+        "listing"
+    } else {
+        kind(run)
+    }
+}
+
+/// Rules 4 and 5 for the reftable format: the runs are those of a load, one format run and one
+/// stash list, and the history starts before both (`history-first` holds them until it has).
+#[test]
+fn a_reftable_load_lists_the_stashes_once_after_the_history_starts() {
+    if !reftable_or_skip("the runs of a reftable load") {
+        return;
+    }
+    let dir = TempDir::new("inv-reftable-runs");
+    let root = stashes_with_helpers(&dir);
+    assert!(migrate_to_reftable(&root));
+    let l = load_bounded(
+        &root,
+        with_git(proxy(&dir, "record\nhistory-first"), LONG_WAIT),
+        "recorded",
+    );
+    assert_eq!(stash_count(&l), 2);
+    let all: Vec<&str> = runs(&dir).iter().map(|run| reftable_kind(run)).collect();
+    assert!(!all.contains(&"other"), "{all:?}");
+    for what in ["history", "refs", "format", "listing"] {
+        assert_eq!(
+            all.iter().filter(|k| **k == what).count(),
+            1,
+            "one {what}: {all:?}"
+        );
+    }
+    let at = |what: &str| all.iter().position(|k| *k == what).unwrap();
+    assert!(
+        at("history") < at("format") && at("format") < at("listing"),
+        "{all:?}"
+    );
+    for run in &all[..at("history")] {
+        assert!(matches!(*run, "open" | "version" | "refs"), "{all:?}");
+    }
+}
+
 /// What a stash announced by the loader says, against what `git stash list` and the object
 /// store say: the id, the number, the message, the time and the three parents.
 #[test]
