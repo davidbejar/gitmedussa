@@ -180,6 +180,13 @@ impl RefreshScope {
         lock(&self.handoff.slot).watch.is_none()
     }
 
+    /// True when the first load has ended and no watcher runs: the repository cannot be watched
+    /// (or the watch is lost and not yet started again). Before the first load has ended no
+    /// watcher has been tried.
+    pub(crate) fn is_unwatched(&self) -> bool {
+        self.first_load_done && self.is_off()
+    }
+
     /// The watcher's raw event count, when one runs.
     fn heard(&self) -> Option<u64> {
         lock(&self.handoff.slot)
@@ -419,6 +426,8 @@ pub(crate) fn graph_changed(
         return;
     }
     refresh.first_load_done = true;
+    // The note that nothing watches the repository is due now, if it is so.
+    cx.notify();
     // A first load that could not settle its stashes is compared again at the next refresh.
     refresh.history_owed |= graph.read(cx).stashes_unresolved();
     refresh.heard_at_rest = refresh.heard();

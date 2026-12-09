@@ -2,6 +2,7 @@
 
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
 use crate::graph::{GraphView, RepositoryScope, NARROW_W};
+use crate::refresh::RefreshReason;
 use crate::shell::commit_details::CommitDetailsPanel;
 use crate::shell::git_prompt::GitSilence;
 use crate::shell::left_panel::{PanelBackend, PanelView};
@@ -42,9 +43,17 @@ actions!(
 
 /// The keys of the manual Refresh: Cmd+R on macOS; Ctrl+R and F5 elsewhere (decided 2026-12-06).
 pub fn refresh_keys(macos: bool) -> &'static [&'static str] {
-    let _ = macos;
-    &[]
+    if macos {
+        &["cmd-r"]
+    } else {
+        &["ctrl-r", "f5"]
+    }
 }
+
+/// The status bar note of a repository that cannot be watched (decided 2026-12-06). It stays as
+/// long as no watcher runs, and gives way to any note of a refresh.
+pub const AUTOMATIC_REFRESH_OFF_NOTE: &str =
+    "Automatic refresh is off for this repository. Use Refresh.";
 
 /// The key that opens a repository: Cmd+O on macOS, Ctrl+O elsewhere.
 const OPEN_KEY: &str = if cfg!(target_os = "macos") {
@@ -57,15 +66,20 @@ const OPEN_KEY: &str = if cfg!(target_os = "macos") {
 /// [`install_app_menus`], which shows the keys next to the menu items.
 pub fn bind_main_keys(cx: &mut App) {
     cx.bind_keys([KeyBinding::new(OPEN_KEY, OpenRepository, None)]);
+    cx.bind_keys(
+        refresh_keys(cfg!(target_os = "macos"))
+            .iter()
+            .map(|key| KeyBinding::new(key, Refresh, None)),
+    );
     if cfg!(target_os = "macos") {
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
     }
 }
 
-/// Sets the application menu bar: the application menu (with Quit) and File (Open Repository,
-/// Close Repository), and handles Quit. On macOS this is the native menu bar. On Windows GPUI
-/// keeps the menus but draws no native menu bar, so there the shortcut and the "+" button on
-/// the tab open a repository.
+/// Sets the application menu bar: the application menu (with Quit), File (Open Repository,
+/// Close Repository) and View (Refresh), and handles Quit. On macOS this is the native menu bar.
+/// On Windows GPUI keeps the menus but draws no native menu bar, so there the shortcuts, the "+"
+/// button on the tab and the Refresh button of the toolbar do the work of the menu items.
 pub fn install_app_menus(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.set_menus([
@@ -74,6 +88,7 @@ pub fn install_app_menus(cx: &mut App) {
             MenuItem::action("Open Repository\u{2026}", OpenRepository),
             MenuItem::action("Close Repository", CloseRepository),
         ]),
+        Menu::new("View").items([MenuItem::action("Refresh", Refresh)]),
     ]);
 }
 
@@ -475,7 +490,10 @@ impl MainView {
 
     /// The status bar note, if any ("Git did not answer. Refresh stopped.").
     pub fn status_note(&self) -> Option<&str> {
-        self.note().map(|note| note.as_ref())
+        self.stored_note().map(|note| note.as_ref()).or_else(|| {
+            self.watch_is_missing()
+                .then_some(AUTOMATIC_REFRESH_OFF_NOTE)
+        })
     }
 
     /// Refreshes the open repository now: everything is read, whether the window allows an
@@ -501,9 +519,35 @@ impl MainView {
         }
     }
 
-    /// The status bar note: Git's silence first, else the last refresh's.
-    fn note(&self) -> Option<&SharedString> {
+    /// The status bar note, most urgent first: Git's silence, the last refresh's (failed, or the
+    /// repository is gone), and last the lasting one, that nothing watches the repository.
+    fn note(&self) -> Option<SharedString> {
+        self.stored_note().cloned().or_else(|| {
+            self.watch_is_missing()
+                .then(|| SharedString::new_static(AUTOMATIC_REFRESH_OFF_NOTE))
+        })
+    }
+
+    /// The notes the window keeps: Git's silence first, else the last refresh's.
+    fn stored_note(&self) -> Option<&SharedString> {
         self.silence.note().or(self.refresh_note.as_ref())
+    }
+
+    /// True when the open repository's first load has ended without an error and no watcher
+    /// runs: the note that automatic refresh is off is due. Before the first load has ended no
+    /// watcher has been tried yet.
+    fn watch_is_missing(&self) -> bool {
+        self.error.is_none()
+            && self
+                .scope
+                .as_ref()
+                .is_some_and(|scope| scope.watch_is_missing())
+    }
+
+    /// True when a Refresh can run: a repository is open and its refresh is wired. Without one
+    /// the Refresh action has no handler, which greys the menu item.
+    fn can_refresh(&self) -> bool {
+        self.scope.as_ref().is_some_and(|scope| scope.can_refresh())
     }
 
     /// Shows `note` in the status bar until the next refresh starts.
@@ -921,6 +965,11 @@ impl Render for MainView {
             .on_action(
                 cx.listener(|this, _: &CloseRepository, _window, cx| this.close_repository(cx)),
             )
+            .when(self.can_refresh(), |root| {
+                root.on_action(cx.listener(|this, _: &Refresh, _window, cx| {
+                    this.refresh_now(RefreshReason::Manual, cx)
+                }))
+            })
             .bg(theme::background())
             .text_color(theme::text())
             .text_size(px(13.))
@@ -941,13 +990,16 @@ impl Render for MainView {
                     SharedString::new_static(NO_REPOSITORY)
                 },
                 self.branch.clone(),
+                self.can_refresh().then(|| {
+                    cx.listener(|_, _, window, cx| window.dispatch_action(Box::new(Refresh), cx))
+                }),
             ))
             .child(main_row)
             .child(status_bar::status_bar(
                 self.repository_label.clone(),
                 self.branch.clone(),
                 self.status.clone(),
-                self.note().cloned(),
+                self.note(),
             ))
     }
 }
