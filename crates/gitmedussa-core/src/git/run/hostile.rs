@@ -424,12 +424,7 @@ fn every_typed_run_on_hostile_data() {
 
     let config = check(&armed, "config", || ConversionConfig::read(&repo));
     assert!(config.driver(b"f").is_some());
-    let case = check(&armed, "ignore case", || repo.run(Run::IgnoreCase));
-    assert!(
-        case == b"true\n" || case == b"false\n",
-        "{}",
-        String::from_utf8_lossy(&case)
-    );
+    assert!(config.ignore_case().is_ok(), "{:?}", config.ignore_case());
 
     let merge = ObjectId::from_hex(&head).unwrap();
     let main = ObjectId::from_hex(&git_text(&armed.root, &["rev-parse", "HEAD^1"])).unwrap();

@@ -81,7 +81,7 @@ impl FilterDriver {
 }
 
 /// What the config says about converting working files: the filter drivers and
-/// `core.autocrlf`.
+/// `core.autocrlf`; and, read in the same run, `core.ignoreCase`.
 ///
 /// Made only by [`ConversionConfig::read`] (and, in the engine's tests, by its parser): the
 /// working-tree runs take one as the proof that the config was read.
@@ -89,10 +89,25 @@ impl FilterDriver {
 pub(crate) struct ConversionConfig {
     drivers: Vec<FilterDriver>,
     autocrlf: AutoCrlf,
+    ignore_case: IgnoreCase,
+}
+
+/// How `core.ignoreCase` is set, as the conversion config read found it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum IgnoreCase {
+    /// Not set: false, Git's default.
+    #[default]
+    NotSet,
+    /// The last value, as Git reads a boolean.
+    Set(bool),
+    /// The first value Git refuses as a boolean. Git reads every value, so one such value fails
+    /// `git config --type=bool --get` whatever follows it.
+    Refused(Vec<u8>),
 }
 
 impl ConversionConfig {
-    /// Reads the filter drivers and `core.autocrlf` from every scope, includes followed.
+    /// Reads the filter drivers, `core.autocrlf` and `core.ignoreCase` from every scope,
+    /// includes followed.
     pub(crate) fn read(repo: &Repository) -> Result<ConversionConfig> {
         match repo.run(Run::ConversionConfig) {
             Ok(out) => Ok(ConversionConfig::parse(&out)),
@@ -110,6 +125,7 @@ impl ConversionConfig {
         let mut config = ConversionConfig {
             drivers: Vec::new(),
             autocrlf: AutoCrlf::False,
+            ignore_case: IgnoreCase::NotSet,
         };
         for record in out.split(|&b| b == 0).filter(|r| !r.is_empty()) {
             let (key, value) = match record.iter().position(|&b| b == b'\n') {
@@ -118,6 +134,15 @@ impl ConversionConfig {
             };
             if key.eq_ignore_ascii_case(b"core.autocrlf") {
                 config.autocrlf = parse_autocrlf(value);
+                continue;
+            }
+            if key.eq_ignore_ascii_case(b"core.ignorecase") {
+                if !matches!(config.ignore_case, IgnoreCase::Refused(_)) {
+                    config.ignore_case = match git_bool(value) {
+                        Some(value) => IgnoreCase::Set(value),
+                        None => IgnoreCase::Refused(value.unwrap_or_default().to_vec()),
+                    };
+                }
                 continue;
             }
             let Some(rest) = key.strip_prefix(b"filter.") else {
@@ -154,9 +179,23 @@ impl ConversionConfig {
         self.autocrlf
     }
 
-    /// The effective `core.ignoreCase`, as Git reads a boolean.
+    /// The effective `core.ignoreCase`, as `git config --type=bool --get core.ignorecase` gives
+    /// it: not set is false, Git's default. A value Git refuses as a boolean is the error that
+    /// command gives. Only this fails: the rest of the read stays usable, since the other runs
+    /// do not need the value.
     pub(crate) fn ignore_case(&self) -> Result<bool> {
-        Ok(false)
+        match &self.ignore_case {
+            IgnoreCase::NotSet => Ok(false),
+            IgnoreCase::Set(value) => Ok(*value),
+            IgnoreCase::Refused(value) => Err(Error::git_failed(
+                "git config",
+                Some(128),
+                &format!(
+                    "fatal: bad boolean config value '{}' for 'core.ignorecase'",
+                    String::from_utf8_lossy(value)
+                ),
+            )),
+        }
     }
 
     /// Whether any driver would run a program when Git reads a working file.
@@ -238,6 +277,97 @@ fn parse_autocrlf(value: Option<&[u8]>) -> AutoCrlf {
             _ => AutoCrlf::False,
         },
     }
+}
+
+/// A config value as Git reads a boolean (`git_parse_maybe_bool` in Git's `parse.c`): `None` for
+/// a value Git refuses. A key without a value is true and an empty value false; then `true`,
+/// `yes`, `on`, `false`, `no` and `off` in any case; otherwise an `int` (see [`git_int`]), true
+/// when it is not zero.
+fn git_bool(value: Option<&[u8]>) -> Option<bool> {
+    let Some(value) = value else {
+        return Some(true);
+    };
+    if value.is_empty() {
+        return Some(false);
+    }
+    let is = |word: &[u8]| value.eq_ignore_ascii_case(word);
+    if is(b"true") || is(b"yes") || is(b"on") {
+        return Some(true);
+    }
+    if is(b"false") || is(b"no") || is(b"off") {
+        return Some(false);
+    }
+    git_int(value).map(|n| n != 0)
+}
+
+/// A config value as Git reads an `int` (`git_parse_signed` in Git's `parse.c`): a number as C's
+/// `strtoimax` reads it with base 0 (leading blanks, a sign, `0x` for hex, a leading `0` for
+/// octal), then nothing, or one unit `k`, `m` or `g` in any case (times 1024, 1024^2,
+/// 1024^3), and the result inside a 32-bit `int`. `None` for anything else.
+fn git_int(value: &[u8]) -> Option<i64> {
+    let mut at = 0;
+    // `isspace` in the C locale, which every run gets (`LC_ALL=C`).
+    while value
+        .get(at)
+        .is_some_and(|b| matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r'))
+    {
+        at += 1;
+    }
+    let negative = match value.get(at) {
+        Some(b'-') => {
+            at += 1;
+            true
+        }
+        Some(b'+') => {
+            at += 1;
+            false
+        }
+        _ => false,
+    };
+    // `0x` counts as a prefix only when a hex digit follows; else the `0` is a number of its
+    // own and the `x` is what comes after it.
+    let hex = value.get(at) == Some(&b'0')
+        && value.get(at + 1).is_some_and(|b| b | 0x20 == b'x')
+        && value.get(at + 2).is_some_and(u8::is_ascii_hexdigit);
+    let radix = if hex {
+        at += 2;
+        16
+    } else if value.get(at) == Some(&b'0') {
+        8
+    } else {
+        10
+    };
+    let digits = value[at..]
+        .iter()
+        .take_while(|b| (**b as char).is_digit(radix))
+        .count();
+    if digits == 0 {
+        return None;
+    }
+    // Past `intmax_t` is out of range, as is anything past an `int` below.
+    let mut magnitude: i128 = 0;
+    for &b in &value[at..at + digits] {
+        let digit = (b as char).to_digit(radix)?;
+        magnitude = magnitude * i128::from(radix) + i128::from(digit);
+        if magnitude > 1 << 63 {
+            return None;
+        }
+    }
+    let number = if negative { -magnitude } else { magnitude };
+    let number = i64::try_from(number).ok()?;
+    let unit = &value[at + digits..];
+    let factor: i64 = match unit {
+        b"" => 1,
+        b"k" | b"K" => 1 << 10,
+        b"m" | b"M" => 1 << 20,
+        b"g" | b"G" => 1 << 30,
+        _ => return None,
+    };
+    let max = i64::from(i32::MAX);
+    if (number < 0 && (-max - 1) / factor > number) || (number > 0 && max / factor < number) {
+        return None;
+    }
+    Some(number * factor)
 }
 
 /// Config key bytes as an environment value.

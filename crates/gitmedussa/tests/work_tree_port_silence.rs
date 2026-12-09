@@ -151,22 +151,18 @@ fn the_real_port_lists_folders_and_reads_working_files_with_the_origin_given() {
     let list = |origin| port.untracked_files(b"folder", 100, origin).err();
     let ignored = |origin| port.ignored_folders(origin).err();
     for origin in [RunOrigin::Refresh, RunOrigin::User] {
-        // The read of the ignored folders: its status run, and on a volume that ignores case
-        // its `git config` run for `core.ignoreCase` before it.
+        // The read of the ignored folders: its status run, and its `git config` run before it
+        // (the conversion config, which also holds `core.ignoreCase`).
         let (stopped, was_asked) =
             stopped_as(&fake, "--ignored=matching", "status", &asked, || {
                 ignored(origin)
             });
         assert_eq!(stopped, Some(origin), "the folders are read as {origin:?}");
         assert_eq!(was_asked, origin == RunOrigin::User, "folders {origin:?}");
-        if cfg!(target_os = "macos") {
-            let (stopped, was_asked) =
-                stopped_as(&fake, "core.ignorecase", "config", &asked, || {
-                    ignored(origin)
-                });
-            assert_eq!(stopped, Some(origin), "the case is read as {origin:?}");
-            assert_eq!(was_asked, origin == RunOrigin::User, "case {origin:?}");
-        }
+        let (stopped, was_asked) =
+            stopped_as(&fake, "--get-regexp", "config", &asked, || ignored(origin));
+        assert_eq!(stopped, Some(origin), "the config is read as {origin:?}");
+        assert_eq!(was_asked, origin == RunOrigin::User, "config {origin:?}");
         let (stopped, was_asked) =
             stopped_as(&fake, "ls-files", "ls-files", &asked, || list(origin));
         assert_eq!(stopped, Some(origin), "the listing runs as {origin:?}");
