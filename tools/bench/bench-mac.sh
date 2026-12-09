@@ -43,6 +43,15 @@
 # A whole pass should take about 12 minutes after the build (an estimate from the plan: a 300 s
 # scroll, 3 idle runs of 34 s twice, and the short launches; not yet timed in full).
 #
+# After the gate runs, with a dataset, three speed measurements are RECORDED and NEVER GATED (their
+# launches are planned under `recorded_plan` in machine.json, and nothing in them changes a gate, the
+# verdict or the exit code; a failed one is only discarded): `ahead-behind` (the time to the ahead and
+# behind counts after the open), `idle-cpu` (the product's processor time over an idle stretch with the
+# repository open and the watcher on, read twice from outside with `ps`) and `change-to-view` (the time
+# from a file made in the work tree to the view showing it). The change is made only in a throwaway
+# copy of the dataset, made for the launch in the temporary folder and deleted after, never in the
+# cached folders; the helper tools/bench/bench_helpers.py makes the copy, reads `ps` and makes the change.
+#
 # Adding a scenario later: add one line to `plan_main` below (name, product bench scenario, extra
 # product arguments, number of launches, nominal seconds, memory samples) and its launch count to
 # `plan` in write_machine. A scenario on the dataset takes $DATASET_ARGS as its extra arguments.
@@ -74,7 +83,7 @@ while [ $# -gt 0 ]; do
     --dataset) [ $# -ge 2 ] || { echo "--dataset needs a value" >&2; exit 2; }; DATASET_CHOICE="$2"; shift ;;
     --no-dataset) NO_DATASET=1 ;;
     --prepare-dataset-only) PREPARE_ONLY=1 ;;
-    -h|--help) sed -n '2,50p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,58p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac
   shift
@@ -173,10 +182,16 @@ fi
 CHILD_PID=""
 KILLER_PID=""
 CAFF_PID=""
+HELPER_PID=""
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/gitmedussa-bench.XXXXXX") || die "cannot create a temporary folder"
+# The throwaway copy of the dataset that the change-to-view launch changes: inside WORK, by its physical
+# path (the watcher reports real paths), and with no space or | in it (the plan is split on |).
+CHANGE_COPY="$(cd "$WORK" && pwd -P)/change-copy"
+case "$CHANGE_COPY" in *[[:space:]\|]*) die "the temporary folder must not hold spaces or |: $CHANGE_COPY" ;; esac
 cleanup() {
   [ -n "$KILLER_PID" ] && { pkill -P "$KILLER_PID" 2>/dev/null; kill "$KILLER_PID" 2>/dev/null; }
   [ -n "$CHILD_PID" ] && kill -9 "$CHILD_PID" 2>/dev/null
+  [ -n "$HELPER_PID" ] && kill "$HELPER_PID" 2>/dev/null
   [ -n "$CAFF_PID" ] && kill "$CAFF_PID" 2>/dev/null
   [ -n "$WORK" ] && rm -rf "$WORK"
 }
@@ -270,10 +285,13 @@ ensure_conditions() {
 if [ $QUICK -eq 1 ]; then
   IDLE_SECONDS=8; IDLE_SAMPLE=5; STARTUPS=2; IDLES=1
   FIRST_ROWS_RUNS=2; IDLE_REPO_RUNS=1; SCROLL_RUNS=1; SCROLL_SECONDS=20; GROWTH_START=5; GROWTH_END=15
+  AHEAD_RUNS=1; CPU_RUNS=1; CPU_SECONDS=14; CPU_START=6; CPU_END=12
 else
   IDLE_SECONDS=30; IDLE_SAMPLE=25; STARTUPS=10; IDLES=3
   FIRST_ROWS_RUNS=10; IDLE_REPO_RUNS=3; SCROLL_RUNS=1; SCROLL_SECONDS=300; GROWTH_START=15; GROWTH_END=285
+  AHEAD_RUNS=3; CPU_RUNS=2; CPU_SECONDS=50; CPU_START=12; CPU_END=42
 fi
+CHANGE_RUNS=1
 # The repository scenarios run only when there is a dataset: the product refuses one without a
 # repository, and the gates need the dataset's name in the results.
 HAVE_DATASET=0
@@ -297,6 +315,16 @@ plan_main() {
     # cycles, read by the product itself). Its own total limit is 240 s, under this nominal time plus the
     # killer's 60 s (a run takes about 30 s). Planned under `diff_plan` in machine.json, not `plan`.
     echo "diff|diff|$DIFF_ARGS|$DIFF_RUNS|200|"
+  fi
+  if [ $HAVE_DATASET -eq 1 ]; then
+    # Recorded, not gated, and planned under `recorded_plan` in machine.json (not `plan`): the time to
+    # the ahead and behind counts; the processor time of an idle repository with the watcher on (the
+    # product's `idle` scenario, read twice from outside, both readings inside its idle stretch); and
+    # the change on disk to the view, on a throwaway copy of the dataset (see run_launch). Their own
+    # limits are under the nominal times plus the killer's 60 s.
+    echo "ahead-behind|ahead-behind|$DATASET_ARGS|$AHEAD_RUNS|40|"
+    echo "idle-cpu|idle|--seconds $CPU_SECONDS $DATASET_ARGS|$CPU_RUNS|$((CPU_SECONDS + 4))|cpu_start:$CPU_START,cpu_end:$CPU_END"
+    echo "change-to-view|change-to-view|--repo $CHANGE_COPY --dataset $DATASET_NAME|$CHANGE_RUNS|60|"
   fi
 }
 PAUSE=3
@@ -384,6 +412,7 @@ write_machine() {  # $1 = start | end
   SCROLL_SECONDS="$SCROLL_SECONDS" GROWTH_START="$GROWTH_START" GROWTH_END="$GROWTH_END" HAVE_DATASET="$HAVE_DATASET" \
   BIN="$BIN" VERSION_LINE="$VERSION_LINE" REPO="$REPO" DS_NAME="$([ -n "$DS_HEAD" ] && echo "$DATASET_NAME")" \
   DS_COMMITS="$DS_COMMITS" DS_HEAD="$DS_HEAD" DS_GRAPH="$DS_GRAPH" \
+  AHEAD_RUNS="$AHEAD_RUNS" CPU_RUNS="$CPU_RUNS" CHANGE_RUNS="$CHANGE_RUNS" \
   HAVE_DIFF="$HAVE_DIFF" DIFF_RUNS="$DIFF_RUNS" DIFF_NAME="$DIFF_NAME" DD_COMMITS="$DD_COMMITS" DD_HEAD="$DD_HEAD" "$PY" - <<'PYEOF'
 import datetime, json, os, re, subprocess
 
@@ -459,6 +488,12 @@ else:
         "plan": plan,
         # The diff run is recorded, never gated: planned apart from `plan`, which the gates count.
         "diff_plan": {"diff": int(os.environ["DIFF_RUNS"])} if os.environ["HAVE_DIFF"] == "1" else None,
+        # The three speed measurements are recorded, never gated: planned apart from `plan` too.
+        "recorded_plan": {
+            "ahead-behind": int(os.environ["AHEAD_RUNS"]),
+            "idle-cpu": int(os.environ["CPU_RUNS"]),
+            "change-to-view": int(os.environ["CHANGE_RUNS"]),
+        } if os.environ["HAVE_DATASET"] == "1" else None,
         "scroll_seconds": int(os.environ["SCROLL_SECONDS"]) if os.environ["HAVE_DATASET"] == "1" else None,
         "growth_sample_s": [int(os.environ["GROWTH_START"]), int(os.environ["GROWTH_END"])] if os.environ["HAVE_DATASET"] == "1" else None,
         # The dataset that was prepared, by name, size and head: never its folder.
@@ -498,6 +533,16 @@ run_launch() {
   [ "$att" -gt 1 ] && tag="$tag-a$att"
   rel="runs/$tag.json"; file="$RES/$rel"
 
+  # The change-to-view launch changes files: only in a fresh throwaway copy of the dataset, made here.
+  # Nothing is made for any other launch, so the gate launches run exactly as before.
+  if [ "$bench" = change-to-view ]; then
+    if ! "$PY" "$HERE/bench_helpers.py" copy "$DATASET_DIR" "$CHANGE_COPY" >/dev/null 2>"$WORK/copy-error.txt"; then
+      LAST_REASON="the throwaway copy of the dataset could not be made"
+      printf '{"file":"%s","scenario":"%s","index":%s,"warmup":false,"slot_attempt":%s,"exit_code":null,"wall_s":0,"locked_before":false,"locked_after":false,"discarded":"%s","mem":[]}\n' \
+        "$rel" "$name" "$idx" "$att" "$LAST_REASON" >> "$LAUNCHES"
+      return
+    fi
+  fi
   [ $WAIT -eq 1 ] && ensure_conditions again
   check_conditions
   fb=$(unforced_failures)
@@ -506,6 +551,11 @@ run_launch() {
   env -u GITMEDUSSA_DEBUG "$PY" -c "$LAUNCH" "$BIN" --bench "$bench" --out "$file" $extra </dev/null >/dev/null 2>"$WORK/stderr.txt" &
   pid=$!; CHILD_PID=$pid
   t0=$(now_s)
+  if [ "$bench" = change-to-view ]; then
+    # The helper makes the changes the product asks for with its marks, in the copy.
+    "$PY" "$HERE/bench_helpers.py" drive --sync-dir "${file%.json}.sync" --repo "$CHANGE_COPY" --limit $((nominal + 30)) </dev/null >/dev/null 2>&1 &
+    HELPER_PID=$!
+  fi
   ( sleep $((nominal + 60)); kill -9 $pid 2>/dev/null ) >/dev/null 2>&1 &
   killer=$!; KILLER_PID=$killer
   for ev in $(echo "$samples" | tr ',' ' '); do
@@ -516,18 +566,34 @@ run_launch() {
     done
     kill -0 $pid 2>/dev/null || break
     now=$(( $(now_s) - t0 ))
-    fpv=""; [ "$MEM_TOOL" = footprint ] && fpv=$(fp_bytes $pid)
-    rssk=$(ps -o rss= -p $pid 2>/dev/null | tr -d ' ')
     [ -n "$mem" ] && mem="$mem,"
-    mem="$mem{\"t_s\":$now,\"label\":\"$label\""
-    [ -n "$fpv" ] && mem="$mem,\"footprint_bytes\":$fpv"
-    [ -n "$rssk" ] && mem="$mem,\"rss_bytes\":$((rssk * 1024))"
-    mem="$mem}"
+    case "$label" in
+      cpu_*)
+        # A processor time reading (idle-cpu): the product's cumulative CPU time from `ps`, with the clock
+        # before and after the call. No footprint here: it would add work inside the measured stretch.
+        cpuf=$("$PY" "$HERE/bench_helpers.py" cpu $pid 2>/dev/null)
+        mem="$mem{\"t_s\":$now,\"label\":\"$label\"${cpuf:+,$cpuf}}"
+        ;;
+      *)
+        fpv=""; [ "$MEM_TOOL" = footprint ] && fpv=$(fp_bytes $pid)
+        rssk=$(ps -o rss= -p $pid 2>/dev/null | tr -d ' ')
+        mem="$mem{\"t_s\":$now,\"label\":\"$label\""
+        [ -n "$fpv" ] && mem="$mem,\"footprint_bytes\":$fpv"
+        [ -n "$rssk" ] && mem="$mem,\"rss_bytes\":$((rssk * 1024))"
+        mem="$mem}"
+        ;;
+    esac
   done
   wait $pid 2>/dev/null; ec=$?
   CHILD_PID=""
   pkill -P $killer 2>/dev/null; kill $killer 2>/dev/null; wait $killer 2>/dev/null
   KILLER_PID=""
+  if [ "$bench" = change-to-view ]; then
+    [ -n "$HELPER_PID" ] && { kill "$HELPER_PID" 2>/dev/null; wait "$HELPER_PID" 2>/dev/null; }
+    HELPER_PID=""
+    # The marks and the throwaway copy go with the launch.
+    rm -rf "${file%.json}.sync" "$CHANGE_COPY"
+  fi
   wall=$(( $(now_s) - t0 ))
   check_conditions
   fa=$(unforced_failures)
