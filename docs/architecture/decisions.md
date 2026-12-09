@@ -601,6 +601,31 @@ returned and the effect should be smaller than on macOS. To verify on a real Win
 - The close-out: "Prepare now, bench later". The recorded measurements of package 14b: "Later
   today, with the benchmark".
 
+**Answers of the same day, after the close-out (benchmark and follow-ups).** Each is the
+maintainer's answer in the question dialog, in the words given:
+
+- Timing of the benchmark and of 14b: "We do this later tonight", then "go, run the benchmarks
+  now".
+- The idle memory gate risk (98.3 to 102.9 MB after refreshes in the memory investigation, against
+  the 100 MB gate; the official run read 79.8 to 80.5 MB): "I am currently ok with this, let's see
+  if this becomes a problem later."
+- Package I, the investigation of the third window drawing buffer: "Iteration 4." It needs its own
+  explanation and go there. This replaces "no new home assigned".
+- The four commits of package C's branch that hold a stray file Windows cannot check out: "Merge as
+  usual". A known oddity of the history, nothing rewritten.
+- Follow-ups from the 20 open questions: "A fix round after iteration 3". It needs its own
+  explanation and go, together with the findings from trying the product by hand on Windows.
+- Question rounds on the 20 open questions: "After the benchmark tonight".
+- Trying the product on a real Windows machine: "will try after we merge iteration 3, we may add a
+  bug fixing round before iteration 4."
+- Exit code 12 of the benchmark script (its personal-data check matched the machine's short host
+  name inside the recorded hardware model identifier; no personal data was in the files): "Keep
+  run, fix check after". The check was then fixed (working record, see the roadmap outcome).
+
+An idea of the maintainer on the same day, not decided and not planned: snake heads with the tongue
+out, from the logo, in place of the dotted hollow circle of the work-in-progress row. It is recorded
+in the roadmap outcome with its open questions.
+
 **Leftover test processes.** The maintainer approved stopping three test processes left over
 from 2026-12-07 (stash listing runs blocked on a pipe, from an early version of a test). They were
 stopped. The test now cleans up after itself (package F's `Unblock` guard).

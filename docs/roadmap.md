@@ -763,9 +763,9 @@ repository there is no work-in-progress row.
 **Mockup screen.** Main (left panel and work-in-progress row).
 
 The content below was settled in the interview of 2026-12-06. The iteration started on the
-maintainer's explicit go and is built; its outcome is at the end of this section, and its official
-benchmark is still pending. Everything is DECIDED 2026-12-06 by the maintainer unless it is marked
-PROPOSAL.
+maintainer's explicit go and is built; its outcome is at the end of this section, with the result
+of its official benchmark (all three gates passed). Everything is DECIDED 2026-12-06 by the
+maintainer unless it is marked PROPOSAL.
 
 **Left panel.**
 
@@ -927,27 +927,118 @@ built: it is a known issue (decided 2026-12-09).
 
 ### Iteration 3 outcome
 
-Written on 2026-12-09, before the official benchmark. The work ran on the branch
-`iteration/3-left-panel-wip-refresh`; every package was built on its own branch, reviewed by a
-second subagent and merged into it. The tip when this was written is `0ac2923`. Commits name the
+Written on 2026-12-09 and completed the same day with the benchmark results. The work ran on the
+branch `iteration/3-left-panel-wip-refresh`; every package was built on its own branch, reviewed by
+a second subagent and merged into it. The tip when the first part was written was `0ac2923`; the
+benchmark results were merged as `11a1420`. Commits name the
 model that made them. The pull request carries the same table. In the table, "Author" and
 "Reviewer" are model and effort. The merge commits are the first-parent merges of the iteration
 branch, checked against `git log --first-parent --merges`.
 
-**Benchmark: PENDING.** Nothing in this outcome is a benchmark result.
+**Benchmark: official attempt 1 passed all three gates.** The run is on commit `6f10aa7`, clean
+working tree, on the maintainer's Mac (M1 Pro, 16 GB, mains power), dataset `synthetic-100k`
+(100,000 commits), release build. The script waited 0 s for its conditions (load average 5.05 at
+the start, 2.77 at the end), so the conditions were met. Summary:
+[iteration-3/attempt-1-20261209T131906Z](benchmarks/iteration-3/attempt-1-20261209T131906Z/summary.md).
 
-- The official benchmark has NOT been run: the three gates on `synthetic-100k` (first rows, idle
-  memory, growth after five minutes of scrolling), three attempts at most.
-- The recorded, ungated measurements of package 14b have NOT been run: the time from a change on
-  disk to the view showing it, idle processor use with the watcher on, and the time for the ahead
-  and behind counts, on `synthetic-100k` and on the refs data set.
-- The maintainer decided on 2026-12-09: everything else is prepared first, and the benchmark and
-  14b run later the same day when the Mac is free. The figures are added here before the pull
-  request is merged.
-- Known risk, named before the run. The memory investigation measured idle memory of 78.9 and
-  80.2 MB at rest, and 98.3 and 102.9 MB after refreshes, against the 100 MB gate. The cause is
-  mostly a third window drawing buffer of about 16 MB. What triggers that buffer is not
-  established. The gate can be missed on that account.
+| Gate | Limit | Figure | Verdict |
+|---|---|---|---|
+| First rows drawn, warm start | under 300 ms | median 237 ms, worst of 10 launches 244 ms | PASS |
+| Idle memory | under 100 MB | median 80.2 MB, worst of 3 runs 80.5 MB (the three samples: 79.8, 80.2 and 80.5 MB) | PASS |
+| Memory growth after five minutes of scrolling | under 10% | -4.1 % (107.3 MB at the start, 102.9 MB at the end) | PASS |
+
+Other figures of this run (medians, same machine):
+
+| Figure | Iteration 3 | Iteration 2 fixes, attempt 2 |
+|---|---|---|
+| Empty window to first frame, from `main` | 204.8 ms | 171.9 ms |
+| Empty window to first frame, from launch | 211.1 ms | 178.6 ms |
+| Idle footprint of the empty window | 64.4 MB | 62.1 MB |
+| First rows on the repository, first-rows launches, from launch | 236.5 ms | 207.7 ms |
+| First rows on the repository, scroll run, from launch | 229.2 ms | 216.2 ms |
+| Frames in the 300 s scroll | 35,659 | 35,767 |
+| Scroll frame p95 / p99 / maximum | 10.0 / 13.3 / 33.3 ms | 8.8 / 11.5 / 34.4 ms |
+| Frames over 16.67 ms | 0.3 % (100) | 0.4 % (127) |
+
+The diff measurements, recorded and never gated (five repetitions): selection to the changed-file
+list of the fixture commit, read from Git, 14.6 ms; to the final line counts 75.0 ms; from the
+worker's cache 2.1 ms for both; a file click to the first painted rows 30.1 ms for a typical file
+and 41.0 ms for a file at the limit of 20,000 lines; a forced file (200,000 lines a side) 57.8 ms
+from "Load anyway" to the first painted rows. The footprint before any diff was 100.4 MB; with the
+diff open it ran from 137.7 down to 130.7 MB over five cycles, and after closing it stayed within 0.1
+MB of the open figure (130.6 MB at the last cycle); the summary notes that this macOS allocator
+does not give freed, grown buffers back. In iteration 2
+fixes attempt 2 the figures were 98.5 MB before any diff and 136.8 to 149.3 MB open. These are the
+summary's figures; see it for the rest.
+
+**Compared with iteration 2 fixes, attempt 2** (the previous official result of this machine; the
+summary has the full table). What got slower: the first rows by about 28 ms (median 207.7 to 236.5
+ms, +13.9 %) and the empty-window start-up by about 33 ms (171.9 to 204.8 ms from `main`, +19.1 %),
+so both by about 30 ms; the scroll frame p95 from 8.8 to 10.0 ms (+14.0 %) and p99 from 11.5 to
+13.3 ms (+15.5 %). Idle footprint on the repository rose from 77.1 to 80.2 MB (+4.1 %) and the
+empty window's from 62.1 to 64.4 MB (+3.7 %). The scroll frame median stayed at 8.3 ms. The causes
+were not measured and none is claimed here. The gates have room: first rows are 56 ms under the
+limit.
+
+**The known risk named before the run did not show in this run.** The memory investigation
+measured idle memory of 98.3 and 102.9 MB after refreshes, against the 100 MB gate. In this run the
+three idle samples read 79.8 to 80.5 MB. That is a fact about this run, taken 25 s after launch on
+an idle window. The investigation's finding stands: the figures after refreshes are its
+measurements, and this run did not repeat them.
+
+**The refs data set run, recorded and not gated.** The data set `synthetic-100k-refs` has branches,
+tags and stashes. The gates apply to `synthetic-100k` only (the maintainer's decision of
+2026-12-06), so this run is recorded, not gated. It was run on `44e0bc2`, a results-only commit on
+top of `6f10aa7` (only the benchmark results of the first run were added), with a clean tree, after
+the script waited 101 s for its conditions (load average 9.99 at the start, 4.52 at the end).
+Summary:
+[iteration-3-refs/attempt-1-20261209T141117Z](benchmarks/iteration-3-refs/attempt-1-20261209T141117Z/summary.md).
+Figures: first rows median 235 ms, worst of 10 launches 245 ms; idle memory median 84.8 MB, worst
+of 3 runs 85.0 MB; growth after the five-minute scroll -1.8 % (111.9 MB to 109.9 MB); empty window
+to first frame 186.2 ms from `main`; scroll frame p95 9.7 ms, p99 12.6 ms, maximum 129.3 ms over
+35,708 frames. The single scroll frame of about 129 ms is the maximum. The run has no diff
+measurements: the diff scenario needs the diff data set.
+
+**What happened around the run.** Facts, for the record.
+
+- Both runs ended with the script's exit code 12. Its personal-data check matched the machine's
+  short host name inside the hardware model identifier (the "MacBookPro18,3" style string), which
+  every earlier result also holds. No personal data was in the files.
+- The maintainer decided on 2026-12-09, in the question dialog: "Keep run, fix check after". The
+  check was then fixed: it ignores a name only inside the exact recorded model identifier, and it
+  now stops the script whenever it cannot prove the files clean.
+- The refs summary first read "NOTHING GATED YET". The analysis expected 100,000 commits and the
+  refs data set has 100,006 (five stash rows and one commit that only a stash reaches). The
+  analysis was corrected and the refs summary was regenerated from unchanged raw files. The refs
+  summary's run-conditions line still says "100000 commits" for the data set, while the runs
+  record 100,006; it is left as generated. Both fixes were merged as `11a1420`.
+
+**Package 14b (the recorded measurements of the watcher).** The measuring code is built and
+reviewed on `it3/bench-14b`; its runs are still to come: the time from a change on disk to the view
+showing it, idle processor use with the watcher on, and the time for the ahead and behind counts,
+on `synthetic-100k` and on the refs data set.
+
+> **14b figures: TO BE ADDED.** (Placeholder. Another pass fills this block with the 14b figures
+> and their summary link, and then removes this note.)
+
+**Decisions of the maintainer on 2026-12-09, after the first part of this outcome.** Each is
+recorded with the words given. The same list is in the
+[architecture decisions](architecture/decisions.md).
+
+- The timing of the benchmark and of 14b: "We do this later tonight", then "go, run the benchmarks
+  now".
+- The idle memory gate risk: "I am currently ok with this, let's see if this becomes a problem
+  later."
+- Package I (the third window drawing buffer investigation): "Iteration 4." It needs its own
+  explanation and go there.
+- The four commits that hold a stray file Windows cannot check out: "Merge as usual". A known
+  oddity of the history; nothing is rewritten.
+- Follow-ups from the 20 open questions: "A fix round after iteration 3". It needs its own
+  explanation and go, together with the findings from trying the product by hand on Windows.
+- Question rounds on the 20 open questions: "After the benchmark tonight".
+- Trying on a real Windows machine: "will try after we merge iteration 3, we may add a bug fixing
+  round before iteration 4."
+- The exit code 12 of the benchmark script: "Keep run, fix check after".
 
 **What was built.**
 
@@ -971,7 +1062,7 @@ branch, checked against `git log --first-parent --merges`.
 | 12 | A Git command that does not answer | Sonnet, high | Opus, high | `ecb0968` |
 | 13 | A measurement tool for memory after a large diff (a tool only, no fix) | Sonnet, high | Sonnet, medium | `a005627` |
 | 14a | A second data set with branches, tags and stashes | Sonnet, medium | Sonnet, medium | `7306d35` |
-| 14b | The recorded measurements (see Benchmark: PENDING) | not run | not run | none |
+| 14b | The recorded measurements: the measuring code is built and reviewed on `it3/bench-14b`; its runs are still to come (see the 14b placeholder above) | Sonnet, medium (as planned; not checked against the report) | Sonnet, medium (as planned) | none yet |
 | 15 | Real-file watcher tests on the three platforms | Sonnet, high | Sonnet, medium | `d7e6d70` |
 | | The maintainer's decisions of 2026-12-08, and their corrections | Sonnet, low | Haiku, medium | `7bdbbe1`, `7e68eaa` |
 | G | Test debts | Sonnet, medium | Sonnet, medium | `94e51de` |
@@ -984,11 +1075,14 @@ branch, checked against `git log --first-parent --merges`.
 | C | The watcher is told the ignored folders, read at the changes that can move them | Opus, high | Opus, high | `0ac2923` |
 | | Memory investigation (an investigation, not merged) | Opus, high | none | none |
 | I | Investigation of the third drawing buffer (builds nothing; incomplete, not merged) | Opus, high | none | none |
-| 16 | Close-out: part 1 (documents and this outcome, on `it3/close-out`) is done; part 2 (the official benchmark, the 14b measurements and the pull request) is pending | Sonnet, medium | Sonnet, medium | part 2 pending |
+| 16a | Close-out, part 1: documents and this outcome, on `it3/close-out` | Sonnet, medium | Sonnet, medium | `6f10aa7` |
+| 16b | The official benchmark results (the run, then the refs data set run) and the two fixes to the benchmark script's checks: the personal-data check, and the refs commit count | Sonnet, medium | Sonnet, medium | `11a1420` |
+| 16c | Close-out, part 2: this update of the documents with the results | Sonnet, medium | not yet reviewed | not yet merged |
+| 16 | The pull request that ends the iteration | to come | to come | to come |
 
 The first original table above lists the plan. What differs from it: packages 2b, 5b, 7b and the
 fixes packages were added, package 10 was built in three parts, package 14 was split into 14a (done)
-and 14b (pending), package 13 built a measurement tool only, and package 11 merged after G, D, E, B
+and 14b (code built, runs to come), package 13 built a measurement tool only, and package 11 merged after G, D, E, B
 and H and before F and C. Packages 9 and 13 stayed in the iteration, as proposed.
 
 What the packages built, in short:
@@ -1046,12 +1140,12 @@ test now cleans up after itself (package F's `Unblock` guard).
 
 **Package I (not done, owed).** The investigation of the third drawing buffer builds nothing. Its
 first try ran on a locked screen and measured nothing, so it is incomplete. The maintainer decided
-on 2026-12-09: "Move it out of iteration 3". It is owed. It has no new home assigned, and it is not
-written into iteration 4. It runs when the maintainer gives a time.
+on 2026-12-09: "Move it out of iteration 3", and later the same day: "Iteration 4." It is owed to
+iteration 4, where it needs its own explanation and go.
 
 **Checks.** CI on the iteration branch is green at `0ac2923` (workflows CI and Package, on macOS
 arm64, Windows x64 and Windows ARM64). The runs of this close-out branch and of the final tip are
-read when they finish. The benchmark is pending (above).
+read when they finish. The official benchmark passed (above); the 14b runs are still to come.
 
 **Test-first: uses of the approved exception.** Code written without a test because GPUI's test
 platform cannot observe it:
@@ -1099,13 +1193,23 @@ platform cannot observe it:
 - A usage limit cut subagents mid-task twice. Earlier subagents could not be resumed after a
   restart, so fresh authors and reviewers took over with full briefs.
 - The first try of package I ran on a locked screen and measured nothing.
+- The benchmark fix branch's history was rewritten and force-pushed once, on the main agent's
+  instruction, before merge, to remove the machine's short host name from test examples and from
+  one commit message. It was an unmerged work branch, and the results commits were untouched.
+- In the benchmark fix branch one mutant-level gap is accepted: no test drives `bench-mac.sh`
+  itself, so the line that passes on the check's exit code is checked by reading and by hand.
+- Package 14b: the Red commits are not clean. Two follow-up "Fix" commits were needed, and the
+  Rust Reds were built on compiling stubs.
+- The benchmark script's personal-data check stopped both runs with exit code 12 (see "What
+  happened around the run"). The check was too narrow in what it knew, and it was fixed after the
+  runs.
 
 **History that cannot be changed.** Four commits of package C's branch contain a stray file, left
 at the repository root by a failed text edit. Its name holds quote, bar and backslash characters,
 which Windows cannot check out. The commits are `14c18ed`, `142f0d7`, `e3cebbb` and `5e3a257` (a
-merge). Commit `ef647f1` removes the file. The final tree is clean and CI is green, but those four
-commits will be in `main`'s history after the merge, unless the maintainer wants the iteration
-squashed or that branch rebuilt. This is a question for the maintainer (below).
+merge). Commit `ef647f1` removes the file. The final tree is clean and CI is green. The maintainer
+decided on 2026-12-09: "Merge as usual". Those four commits will be in `main`'s history; it is a
+known oddity and nothing is rewritten.
 
 **Flaky test candidates (no owner yet).**
 
@@ -1114,6 +1218,9 @@ squashed or that branch rebuilt. This is a question for the maintainer (below).
   `WORK_FILES|RESCAN` once, and passed 3 of 3 on rerun.
 - Windows ARM64 CI: 13 `work_tree_diff` tests failed once with Git exit code 0xC0000142 (a runner
   fault; the rerun passed).
+- `gitmedussa-core`, `watch/tests.rs`:
+  `a_panicking_sink_loses_the_watch_without_crossing_the_boundary` printed its deliberate panic
+  under load and passed 10 of 10 run alone. This is not a failure; a note only.
 
 **Known issues, nothing built.**
 
@@ -1126,15 +1233,23 @@ squashed or that branch rebuilt. This is a question for the maintainer (below).
 
 **Owed after this iteration.**
 
-- The official benchmark and package 14b (pending, run later on 2026-12-09).
-- Package I (no home assigned).
+- Package 14b: the measuring code is built, its runs are still to come and its figures go in the
+  placeholder above.
+- Package I: moved to iteration 4 ("Iteration 4."), where it needs its own explanation and go.
+- The follow-ups from the 20 open questions: "A fix round after iteration 3", which needs its own
+  explanation and go, together with the findings from trying the product by hand on Windows. The
+  question rounds on the 20 open questions come "After the benchmark tonight".
 - Building anything from the memory investigation (a drawable limit, an arena) needs its own
   explanation and go.
-- Windows: nothing in this iteration was measured or tried by hand on a real Windows machine.
+- Windows: nothing in this iteration was measured or tried by hand on a real Windows machine. The
+  maintainer: "will try after we merge iteration 3, we may add a bug fixing round before
+  iteration 4."
 
 **Open questions for the maintainer.** None of these is a decision. Each states the current
 behaviour, which is the working choice of the main agent or the author, not the maintainer's
-decision.
+decision. The 20 questions below stay open and are asked next (the maintainer on 2026-12-09: "After
+the benchmark tonight"). The question about the stray-file history is answered and has moved to
+the decisions above.
 
 Watcher and refresh:
 
@@ -1191,10 +1306,20 @@ only partly answered:
   filtered (LFS) files; the ahead/behind default. All were accepted on 2026-12-08. Nothing more is
   asked, except that `stashes_unresolved` has no visible hint: is a hint wanted?
 
-History:
+History: answered on 2026-12-09 ("Merge as usual", see above). Nothing is open.
 
-- Should the iteration be squashed, or package C's branch rebuilt, so that the four commits with the
-  stray file do not enter `main`'s history?
+**An idea of the maintainer (2026-12-09). Not decided, not planned.** The maintainer said: "The
+dotted hollow circle that we use to indicate WIP not committed, we could use instead snake heads
+with the tongue out like in the logo of gitMedussa. It would align with the logo and I think would
+be a nice design touch." It is meant for "the fix iteration after it3, or in it4"; the maintainer
+has not chosen which. Questions to ask before anything is planned:
+
+- Placement: where the snake head sits in the work-in-progress row and how it joins the link to
+  the commit it hangs from.
+- Size: whether a snake head with a tongue stays readable at the row height of the graph.
+- The one-column graph beside the diff: how it looks in that narrow column.
+- Stash rows: whether they keep their own marker.
+- Both platforms checked by eye, on macOS and on Windows.
 
 ### Iteration 4: search and filter, fuzzy finder, repository tabs
 
@@ -1216,6 +1341,9 @@ launch.
 | Command palette with the read-only commands. | Sonnet, medium |
 | Repository tabs. | Sonnet, high |
 | Saving and restoring the open tabs between launches. | Sonnet, medium |
+
+Owed to this iteration: package I, the investigation of the third window drawing buffer (the
+maintainer on 2026-12-09: "Iteration 4."). It needs its own explanation and go.
 
 **Risks.** Search over 100,000 commits must not hold memory beyond the budget or block drawing.
 
@@ -1394,12 +1522,15 @@ the open questions of the iteration 3 outcome. None is a decision.
 
 | Point | State | Where |
 |---|---|---|
-| The official benchmark and the recorded measurements of package 14b | PENDING: run later on 2026-12-09; figures added before the pull request is merged. Known risk: idle memory of 98.3 to 102.9 MB after refreshes against the 100 MB gate | Iteration 3 outcome |
-| Package I: the third window drawing buffer (about 16 MB) | Owed. Decided 2026-12-09: "Move it out of iteration 3". No new home assigned; it runs when the maintainer gives a time | Iteration 3 outcome |
+| The official benchmark | Done: attempt 1 passed all three gates; the refs data set run is recorded, not gated. The idle memory risk (98.3 to 102.9 MB after refreshes) did not show; the maintainer on 2026-12-09: "I am currently ok with this, let's see if this becomes a problem later." | Iteration 3 outcome |
+| The recorded measurements of package 14b | Code built and reviewed; the runs are still to come; figures go in the 14b placeholder | Iteration 3 outcome |
+| Package I: the third window drawing buffer (about 16 MB) | Owed to iteration 4 (decided 2026-12-09: "Iteration 4."); needs its own explanation and go | Iteration 3 outcome; iteration 4 |
+| The 20 open questions of iteration 3, and a fix round after it | Questions: "After the benchmark tonight". Fix round: "A fix round after iteration 3" (needs its own explanation and go, together with the findings from trying the product by hand on Windows) | Iteration 3 outcome |
+| IDEA, not decided: snake heads with the tongue out, from the logo, in place of the dotted hollow circle of the work-in-progress row. For the fix iteration after iteration 3 or for iteration 4 (not chosen). Questions to ask: placement; size at row height; the one-column graph; stash rows; both platforms by eye | Open | Iteration 3 outcome |
 | PROPOSAL, in use: the watcher pick rule ("lower idle memory wins; within 1 MB, fewer dependencies"), native calls picked; Windows not measured | The maintainer confirms | Iteration 3 outcome; [watcher comparison](architecture/watcher-comparison.md) |
 | The pinned GPUI sits before an upstream fix for a window that can stop drawing after an external display sleeps and wakes | The maintainer decides whether to move the pin | Iteration 3 outcome |
 | Watcher and refresh working choices of packages B, C, D, 11, E and H, and the stash choices of package F | The maintainer confirms or changes them | Iteration 3 outcome |
-| Four commits of package C's branch hold a stray file that Windows cannot check out | The maintainer chooses: keep, squash the iteration, or rebuild that branch | Iteration 3 outcome |
+| Four commits of package C's branch hold a stray file that Windows cannot check out | Answered 2026-12-09: "Merge as usual". A known oddity of the history, nothing rewritten | Iteration 3 outcome |
 | `MainView::set_scope` does not notify | Open, not fixed | Iteration 3 outcome |
-| Windows: nothing in iteration 3 was measured or tried by hand on a real Windows machine | Open | Iteration 3 outcome |
+| Windows: nothing in iteration 3 was measured or tried by hand on a real Windows machine | Open; the maintainer: "will try after we merge iteration 3, we may add a bug fixing round before iteration 4." | Iteration 3 outcome |
 | Three flaky test candidates with no owner | Open | Iteration 3 outcome |

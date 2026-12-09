@@ -9,11 +9,11 @@
 </p>
 
 > **Status: iterations 0 to 2 are merged. Iteration 3 (left panel, uncommitted changes, automatic
-> refresh) is built and waits for its official benchmark and the maintainer's review.** The
-> application opens a repository, draws its history as a graph, shows commit details and diffs, a
-> left panel, the uncommitted changes and stashes, and refreshes by itself when files change (Cmd+R
-> on macOS, Ctrl+R or F5 on Windows refresh by hand). The three speed gates passed on the
-> 100,000-commit test repository up to iteration 2. What exists:
+> refresh) is built; its official benchmark passed all three gates, and it waits for the
+> maintainer's review.** The application opens a repository, draws its history as a graph, shows
+> commit details and diffs, a left panel, the uncommitted changes and stashes, and refreshes by
+> itself when files change (Cmd+R on macOS, Ctrl+R or F5 on Windows refresh by hand). The three
+> speed gates passed on the 100,000-commit test repository in every iteration up to 3. What exists:
 > a Cargo workspace, CI on macOS and on Windows x64 and ARM64, unsigned installers (`.dmg` and
 > Windows setup), and a repeatable benchmark. See the [roadmap](docs/roadmap.md).
 >
