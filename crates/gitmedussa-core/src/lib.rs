@@ -61,6 +61,8 @@ pub use git::{
 };
 pub use graph::{ColorIndex, Edge, EdgeKind, GraphLayout, GraphRow, RowWindow, MAX_LANE};
 pub use layout::{check_layout, check_window, LaneLayout, LayoutViolation, LANE_COLORS};
+#[doc(hidden)]
+pub use load::COMPARE_BATCH;
 pub use load::{start_load, LoadHandle, LoadOptions};
 pub use oid::{Hex, ObjectId, ParseObjectIdError};
 pub use refresh::{read_refs, read_stash_record};
