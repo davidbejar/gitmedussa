@@ -74,10 +74,11 @@ fn stand_in(dir: &Path, real: &Path) {
 }
 
 /// The origin of the stop `read` ended with, with `word` left silent; and whether the user was
-/// asked about it.
+/// asked about a command whose words hold `label`.
 fn stopped_as(
     fake: &Path,
     word: &str,
+    label: &str,
     asked: &Mutex<Vec<Vec<String>>>,
     read: impl FnOnce() -> Option<Error>,
 ) -> (Option<RunOrigin>, bool) {
@@ -93,7 +94,7 @@ fn stopped_as(
         .lock()
         .unwrap()
         .iter()
-        .any(|commands| commands.iter().any(|command| command.contains(word)));
+        .any(|commands| commands.iter().any(|command| command.contains(label)));
     (origin, was_asked)
 }
 
@@ -153,19 +154,25 @@ fn the_real_port_lists_folders_and_reads_working_files_with_the_origin_given() {
         // The read of the ignored folders: its status run, and on a volume that ignores case
         // its `git config` run for `core.ignoreCase` before it.
         let (stopped, was_asked) =
-            stopped_as(&fake, "--ignored=matching", &asked, || ignored(origin));
+            stopped_as(&fake, "--ignored=matching", "status", &asked, || {
+                ignored(origin)
+            });
         assert_eq!(stopped, Some(origin), "the folders are read as {origin:?}");
         assert_eq!(was_asked, origin == RunOrigin::User, "folders {origin:?}");
         if cfg!(target_os = "macos") {
             let (stopped, was_asked) =
-                stopped_as(&fake, "core.ignorecase", &asked, || ignored(origin));
+                stopped_as(&fake, "core.ignorecase", "config", &asked, || {
+                    ignored(origin)
+                });
             assert_eq!(stopped, Some(origin), "the case is read as {origin:?}");
             assert_eq!(was_asked, origin == RunOrigin::User, "case {origin:?}");
         }
-        let (stopped, was_asked) = stopped_as(&fake, "ls-files", &asked, || list(origin));
+        let (stopped, was_asked) =
+            stopped_as(&fake, "ls-files", "ls-files", &asked, || list(origin));
         assert_eq!(stopped, Some(origin), "the listing runs as {origin:?}");
         assert_eq!(was_asked, origin == RunOrigin::User, "listing {origin:?}");
-        let (stopped, was_asked) = stopped_as(&fake, "check-attr", &asked, || diff(origin));
+        let (stopped, was_asked) =
+            stopped_as(&fake, "check-attr", "check-attr", &asked, || diff(origin));
         assert_eq!(stopped, Some(origin), "the diff runs as {origin:?}");
         assert_eq!(was_asked, origin == RunOrigin::User, "diff {origin:?}");
     }

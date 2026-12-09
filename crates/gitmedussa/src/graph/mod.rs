@@ -5,6 +5,7 @@
 mod columns;
 pub(crate) mod file_diff;
 mod geometry;
+mod ignored_reads;
 mod paint;
 mod record_at_rest;
 mod refreshing;
