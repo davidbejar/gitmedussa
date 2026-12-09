@@ -1,7 +1,8 @@
 //! The real work tree port reads the stash record with the origin it is given. In a reftable
 //! repository the record is Git's own stash list: when Git leaves it silent, a refresh's listing
 //! is stopped by itself (and a note says so), the user's is asked about (and the user stops it).
-//! Either way the record is no stashes, as the history load would show.
+//! The same for the run that asks Git for the format. Either way the record is the stop, with
+//! its origin, so that a refresh ends as stopped and reads nothing more.
 //!
 //! A stand-in `git` first on `PATH` runs the real Git, except that a command naming the word in
 //! its `silent` file prints nothing. The process runs with short silent periods, set through the
@@ -10,7 +11,7 @@
 #![cfg(unix)]
 
 use gitmedussa::{RealWorkTree, WorkTreePort};
-use gitmedussa_core::{RunOrigin, SilenceAnswer, SilenceEvent};
+use gitmedussa_core::{Error, RunOrigin, SilenceAnswer, SilenceEvent};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -136,18 +137,35 @@ fn the_real_port_reads_the_stash_record_with_the_origin_given() {
         Some(1),
         "the record of a listing that answers"
     );
-    for origin in [RunOrigin::Refresh, RunOrigin::User] {
-        *heard.lock().unwrap() = Heard::default();
-        std::fs::write(fake.join("silent"), "-g").unwrap();
-        let read = port.read_stash_record(origin);
-        std::fs::remove_file(fake.join("silent")).unwrap();
-        assert_eq!(read.ok(), Some(Vec::new()), "{origin:?}: no stashes");
-        let said = std::mem::take(&mut *heard.lock().unwrap());
-        // The watchdog names a run by its command, `git log`: the listing is the one log run.
-        let asked = said.asked.iter().flatten().any(|c| c.contains("git log"));
-        let stopped = said.stopped.iter().any(|c| c.contains("git log"));
-        assert_eq!(asked, origin == RunOrigin::User, "{origin:?}: asked");
-        assert_eq!(stopped, origin == RunOrigin::Refresh, "{origin:?}: stopped");
+    // The format run (`git rev-parse`) and the listing (`git log`), each left silent: the stop
+    // is the record's answer, with its origin, so that a refresh ends as stopped and reads
+    // nothing more; a listing that fails is no stashes (`tests/load_stash_reftable.rs`).
+    for (word, command) in [("--show-ref-format", "git rev-parse"), ("-g", "git log")] {
+        for origin in [RunOrigin::Refresh, RunOrigin::User] {
+            *heard.lock().unwrap() = Heard::default();
+            std::fs::write(fake.join("silent"), word).unwrap();
+            let read = port.read_stash_record(origin);
+            std::fs::remove_file(fake.join("silent")).unwrap();
+            match read {
+                Err(Error::GitStopped { origin: by, .. }) => {
+                    assert_eq!(by, origin, "{command} {origin:?}: stopped as")
+                }
+                other => panic!("{command} {origin:?}: not stopped: {other:?}"),
+            }
+            let said = std::mem::take(&mut *heard.lock().unwrap());
+            let asked = said.asked.iter().flatten().any(|c| c.contains(command));
+            let stopped = said.stopped.iter().any(|c| c.contains(command));
+            assert_eq!(
+                asked,
+                origin == RunOrigin::User,
+                "{command} {origin:?}: asked"
+            );
+            assert_eq!(
+                stopped,
+                origin == RunOrigin::Refresh,
+                "{command} {origin:?}: stopped"
+            );
+        }
     }
     let _ = std::fs::remove_dir_all(&base);
 }

@@ -415,16 +415,18 @@ fn heartbeat(program: &Path) -> PathBuf {
 }
 
 /// A reftable repository with three stashes, loaded through a proxy with `directives` and the
-/// product's own stash wait.
-fn through(dir: &TempDir, directives: &str) -> (PathBuf, Load) {
+/// product's own stash wait; and the proxy, for another load (installing it again would write
+/// over a program that may still be starting).
+fn through(dir: &TempDir, directives: &str) -> (PathBuf, PathBuf, Load) {
     let root = with_stashes(dir, "reftable");
+    let program = proxy(dir, directives);
     let options = LoadOptions {
-        git: Some(proxy(dir, directives)),
+        git: Some(program.clone()),
         ..LoadOptions::default()
     };
     let root_in = root.clone();
     let l = within(40, directives, move || load(&root_in, options));
-    (root, l)
+    (root, program, l)
 }
 
 /// The history rows a load without stashes gives: the two commits, no failure, not unresolved.
@@ -446,14 +448,14 @@ fn a_slow_listing_delays_the_first_row_and_loses_nothing() {
     let wait = LoadOptions::default().stash_wait;
     let delay = wait * 4 + std::time::Duration::from_millis(500);
     let directive = format!("delay-stashes {}", delay.as_millis());
-    let (root, l) = through(&dir, &directive);
+    let (root, program, l) = through(&dir, &directive);
     assert!(l.failure().is_none(), "{:?}", l.failure());
     assert_eq!(l.stashes_unresolved(), Some(false), "{:?}", l.shape());
     assert_eq!(l.stashes(), Some(&listed(&root)), "{:?}", l.shape());
     assert_eq!(l.total(), Some(5), "{:?}", l.shape());
     // Once more, timed: the first rows come after the listing.
     let options = LoadOptions {
-        git: Some(proxy(&dir, &directive)),
+        git: Some(program),
         ..LoadOptions::default()
     };
     let started = std::time::Instant::now();
@@ -469,13 +471,39 @@ fn a_slow_listing_delays_the_first_row_and_loses_nothing() {
     handle.join();
 }
 
+/// Refs later than the stash wait, but before the listing ends: no row is read before the
+/// listing ends, so the wait counts from there, and the refs are used. (In the files format the
+/// wait counts from the start of the load: `refs_past_the_deadline_hide_and_rewrite_nothing`.)
+#[test]
+fn refs_later_than_the_wait_but_before_the_listing_ends_are_used() {
+    if !reftable_or_skip("refs late during the listing") {
+        return;
+    }
+    let dir = TempDir::new("reftable-late-refs");
+    let wait = LoadOptions::default().stash_wait;
+    let refs = wait * 2 + std::time::Duration::from_millis(100);
+    let listing = refs * 2 + std::time::Duration::from_millis(300);
+    let (root, _, l) = through(
+        &dir,
+        &format!(
+            "delay-refs {}\ndelay-stashes {}",
+            refs.as_millis(),
+            listing.as_millis()
+        ),
+    );
+    assert!(l.failure().is_none(), "{:?}", l.failure());
+    assert_eq!(l.stashes_unresolved(), Some(false), "{:?}", l.shape());
+    assert_eq!(l.stashes(), Some(&listed(&root)), "{:?}", l.shape());
+    assert_eq!(l.total(), Some(5), "{:?}", l.shape());
+}
+
 #[test]
 fn a_failed_listing_loads_the_history_without_stash_rows() {
     if !reftable_or_skip("a failed listing") {
         return;
     }
     let dir = TempDir::new("reftable-fail");
-    let (_, l) = through(&dir, "fail-stashes");
+    let (_, _, l) = through(&dir, "fail-stashes");
     plain_history_only(&l, "fail-stashes");
 }
 
@@ -485,7 +513,7 @@ fn a_listing_of_another_shape_loads_the_history_without_stash_rows() {
         return;
     }
     let dir = TempDir::new("reftable-odd");
-    let (_, l) = through(&dir, "odd-stashes");
+    let (_, _, l) = through(&dir, "odd-stashes");
     plain_history_only(&l, "odd-stashes");
 }
 
@@ -496,7 +524,7 @@ fn a_listing_over_the_cap_loads_the_history_without_stash_rows() {
         return;
     }
     let dir = TempDir::new("reftable-flood");
-    let (_, l) = through(&dir, "flood-stashes");
+    let (_, _, l) = through(&dir, "flood-stashes");
     plain_history_only(&l, "flood-stashes");
 }
 
@@ -510,7 +538,7 @@ fn a_history_that_cannot_take_the_ids_is_run_again_without_them() {
     }
     let dir = TempDir::new("reftable-refused");
     // The listing waits, so the history has refused and ended before the ids are written.
-    let (_, l) = through(&dir, "refuse-stdin\ndelay-stashes 500");
+    let (_, _, l) = through(&dir, "refuse-stdin\ndelay-stashes 500");
     assert!(l.failure().is_none(), "{:?}", l.failure());
     assert_eq!(l.total(), Some(2), "{:?}", l.shape());
     assert!(l.stashes().is_none());
