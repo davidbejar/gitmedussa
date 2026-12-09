@@ -19,6 +19,9 @@ import os
 import sys
 
 
+CLEAN = "privacy-check: clean"
+
+
 def model_identifier(folder):
     try:
         with open(os.path.join(folder, "machine.json")) as f:

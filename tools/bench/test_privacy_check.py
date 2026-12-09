@@ -89,7 +89,38 @@ class PrivacyCheck(unittest.TestCase):
             [sys.executable, os.path.join(HERE, "privacy_check.py"), self.dir, "--needle", "Deskbox"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
         )
-        self.assertEqual((run.returncode, run.stdout), (0, ""))
+        self.assertEqual((run.returncode, run.stdout.strip()), (0, privacy_check.CLEAN))
+
+    def test_a_needle_in_a_subfolder_and_one_a_level_deeper_are_found(self):
+        a = self.put("runs/x.json", '{"host": "desk-mini-7"}\n')
+        b = self.put("runs/old/deeper/y.json", "desk-mini-7\n")
+        self.assertEqual(self.check(["desk-mini-7"]), sorted([a, b]))
+
+    def test_a_malformed_or_short_identifier_is_not_blanked(self):
+        for bad in ("ann", "Mac1", "no digits", "Deskbox9"):
+            with self.subTest(identifier=bad):
+                self.put("machine.json", json.dumps({"model_identifier": bad}))
+                path = self.put("a.txt", "by %s\n" % bad)
+                self.assertIsNone(privacy_check.model_identifier(self.dir))
+                self.assertIn(path, self.check([bad]))
+
+    def test_a_results_folder_that_is_missing_or_a_file_exits_2_and_says_clean_never(self):
+        for target in (os.path.join(self.dir, "nope"), os.path.join(self.dir, "machine.json")):
+            with self.subTest(target=os.path.basename(target)):
+                run = subprocess.run(
+                    [sys.executable, os.path.join(HERE, "privacy_check.py"), target, "--needle", "x"],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+                )
+                self.assertEqual(run.returncode, 2)
+                self.assertNotIn(privacy_check.CLEAN, run.stdout)
+
+    def test_a_clean_folder_exits_0_and_prints_the_sentinel(self):
+        self.put("a.txt", "nothing here\n")
+        run = subprocess.run(
+            [sys.executable, os.path.join(HERE, "privacy_check.py"), self.dir, "--needle", "desk-mini-7"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+        )
+        self.assertEqual((run.returncode, run.stdout.strip()), (0, privacy_check.CLEAN))
 
 
 if __name__ == "__main__":
