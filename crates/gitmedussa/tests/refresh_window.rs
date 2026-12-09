@@ -593,7 +593,7 @@ fn each_activation_refreshes_once_but_the_one_at_launch_does_not(cx: &mut TestAp
     assert_eq!(rig.reads(), reads + 2);
 }
 
-#[gpui::test]
+#[gpui::test(iterations = 16)]
 fn a_return_that_finds_other_refs_compares_the_history_and_reads_everything(
     cx: &mut TestAppContext,
 ) {
@@ -730,7 +730,9 @@ fn a_return_that_finds_another_stash_record_compares_the_history_and_restarts_a_
     assert_eq!(rig.starts(), 2, "the watch missed it: it starts again");
 }
 
-#[gpui::test]
+// Which of the two reads of a return is handled first depends on the scheduler's seed: the
+// outcome must not, so the seeds 0 to 15 are all run (seed 5 handles the refs first).
+#[gpui::test(iterations = 16)]
 fn a_catch_up_that_git_stopped_keeps_the_record_at_rest_it_did_not_compare(
     cx: &mut TestAppContext,
 ) {
@@ -1067,14 +1069,21 @@ fn a_status_read_the_refresh_did_not_start_is_not_taken_for_its_own(cx: &mut Tes
     );
 }
 
-#[gpui::test]
+// The seeds 0 to 15 are run: in some the refs read is handled before the stopped status read.
+#[gpui::test(iterations = 16)]
 fn a_status_read_that_git_stopped_in_a_return_loads_no_history(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
     rig.status.stops.store(true, Ordering::SeqCst);
     // Refs that moved would load the history; the stopped status read ends the refresh first.
     *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    let remote_reads = rig.remotes.reread.lock().unwrap().len();
     rig.reactivate();
     assert_eq!(rig.history_loads(), 0, "no history load after a stop");
+    assert_eq!(
+        rig.remotes.reread.lock().unwrap().len(),
+        remote_reads,
+        "no read of the remote names after a stop"
+    );
     rig.status.stops.store(false, Ordering::SeqCst);
     let refs_reads = rig.refs_reads();
     rig.reactivate();
