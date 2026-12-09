@@ -183,18 +183,11 @@ impl ConversionConfig {
     /// it: not set is false, Git's default. A value Git refuses as a boolean is the error that
     /// command gives. Only this fails: the rest of the read stays usable, since the other runs
     /// do not need the value.
-    pub(crate) fn ignore_case(&self) -> Result<bool> {
+    pub(crate) fn ignore_case(&self) -> Option<bool> {
         match &self.ignore_case {
-            IgnoreCase::NotSet => Ok(false),
-            IgnoreCase::Set(value) => Ok(*value),
-            IgnoreCase::Refused(value) => Err(Error::git_failed(
-                "git config",
-                Some(128),
-                &format!(
-                    "fatal: bad boolean config value '{}' for 'core.ignorecase'",
-                    String::from_utf8_lossy(value)
-                ),
-            )),
+            IgnoreCase::NotSet => Some(false),
+            IgnoreCase::Set(value) => Some(*value),
+            IgnoreCase::Refused(_) => None,
         }
     }
 
@@ -430,7 +423,7 @@ mod tests {
 
     /// What `ignore_case` gives for `core.ignorecase` set once to `value` (`None`: a key without
     /// a value).
-    fn ignore_case_of(value: Option<&[u8]>) -> Result<bool> {
+    fn ignore_case_of(value: Option<&[u8]>) -> Option<bool> {
         let mut out = b"core.ignorecase".to_vec();
         if let Some(value) = value {
             out.push(b'\n');
@@ -440,170 +433,120 @@ mod tests {
         ConversionConfig::parse(&out).ignore_case()
     }
 
-    /// The error Git gives for a value it refuses as a boolean.
-    fn refused(value: &str) -> Error {
-        Error::git_failed(
-            "git config",
-            Some(128),
-            &format!("fatal: bad boolean config value '{value}' for 'core.ignorecase'"),
-        )
-    }
+    /// Values every supported Git (2.31.0 to now) reads the same way, and what they mean.
+    const SAME_IN_EVERY_GIT: &[(&str, bool)] = &[
+        ("true", true),
+        ("TRUE", true),
+        ("yes", true),
+        ("On", true),
+        ("false", false),
+        ("No", false),
+        ("oFF", false),
+        ("", false),
+        ("0", false),
+        ("-0", false),
+        ("+0", false),
+        ("1", true),
+        ("+1", true),
+        ("-1", true),
+        ("2", true),
+        ("123456", true),
+        ("2147483647", true),
+        ("-2147483647", true),
+    ];
 
-    /// Values and what Git 2.54 makes of them with `git config --type=bool`: its words, any case;
-    /// an empty value is false and a key without one true; otherwise an `int` as `strtoimax`
-    /// reads it (leading blanks, a sign, `0x` hex, `0` octal), with a unit `k`, `m` or `g`, in
-    /// the range of a 32-bit `int`. Anything else is refused.
-    const BOOLEANS: &[(&str, Option<bool>)] = &[
-        ("true", Some(true)),
-        ("TRUE", Some(true)),
-        ("yes", Some(true)),
-        ("On", Some(true)),
-        ("false", Some(false)),
-        ("No", Some(false)),
-        ("oFF", Some(false)),
-        ("", Some(false)),
-        ("1", Some(true)),
-        ("0", Some(false)),
-        ("-0", Some(false)),
-        ("+1", Some(true)),
-        ("2", Some(true)),
-        ("-1", Some(true)),
-        ("0x10", Some(true)),
-        ("0X1", Some(true)),
-        ("0x0", Some(false)),
-        ("-0x10", Some(true)),
-        ("010", Some(true)),
-        ("00", Some(false)),
-        ("1k", Some(true)),
-        ("1K", Some(true)),
-        ("0k", Some(false)),
-        ("1m", Some(true)),
-        ("1G", Some(true)),
-        (" 1", Some(true)),
-        ("\t0", Some(false)),
-        ("2147483647", Some(true)),
-        ("2097151k", Some(true)),
-        ("2047m", Some(true)),
-        ("1g", Some(true)),
-        ("maybe", None),
-        ("truee", None),
-        ("0x", None),
-        ("0xg", None),
-        ("08", None),
-        ("1t", None),
-        ("1kb", None),
-        ("1.0", None),
-        ("1 ", None),
-        (" ", None),
-        ("+", None),
-        ("-", None),
-        ("k", None),
-        ("2147483648", None),
-        ("-2147483649", None),
-        ("2097152k", None),
-        ("2048m", None),
-        ("2g", None),
-        ("99999999999999999999999", None),
-        ("-99999999999999999999999", None),
+    /// Values left to Git: forms whose meaning differs between the supported versions (a unit
+    /// alone, the lowest `int`), forms only some of them would read alike, and values Git
+    /// refuses.
+    const LEFT_TO_GIT: &[&str] = &[
+        "k",
+        "K",
+        "m",
+        "G",
+        "-2147483648",
+        "-2097152k",
+        "-2048m",
+        "-2g",
+        "-0x80000000",
+        "-020000000000",
+        "0x1",
+        "0X10",
+        "010",
+        "00",
+        "08",
+        "0k",
+        "1k",
+        "1M",
+        " 1",
+        "\t0",
+        "1 ",
+        "2147483648",
+        "-2147483649",
+        "99999999999999999999999",
+        "maybe",
+        "truee",
+        "1.0",
+        "+",
+        "-",
+        "--1",
+        "+-1",
+        " ",
     ];
 
     #[test]
-    fn core_ignore_case_is_read_as_git_reads_a_boolean() {
-        for (value, want) in BOOLEANS {
-            let got = ignore_case_of(Some(value.as_bytes()));
-            match want {
-                Some(want) => assert_eq!(got, Ok(*want), "{value:?}"),
-                None => assert_eq!(got, Err(refused(value)), "{value:?}"),
-            }
+    fn core_ignore_case_in_a_form_every_git_reads_alike_is_read_here() {
+        for (value, want) in SAME_IN_EVERY_GIT {
+            assert_eq!(
+                ignore_case_of(Some(value.as_bytes())),
+                Some(*want),
+                "{value:?}"
+            );
         }
-        // `int` bounds as Git 2.54 checks them (older Git refuses the lowest value).
-        assert_eq!(ignore_case_of(Some(b"-2147483648")), Ok(true));
-        assert_eq!(ignore_case_of(Some(b"-2097152k")), Ok(true));
-        assert_eq!(
-            ignore_case_of(Some(b"-2097153k")),
-            Err(refused("-2097153k"))
-        );
         // A key without a value is true; not set is false, Git's default.
-        assert_eq!(ignore_case_of(None), Ok(true));
-        assert_eq!(ConversionConfig::parse(b"").ignore_case(), Ok(false));
+        assert_eq!(ignore_case_of(None), Some(true));
+        assert_eq!(ConversionConfig::parse(b"").ignore_case(), Some(false));
         assert_eq!(
             ConversionConfig::parse(b"core.autocrlf\ntrue\0").ignore_case(),
-            Ok(false)
+            Some(false)
         );
     }
 
     #[test]
-    fn the_last_value_of_core_ignore_case_wins_unless_one_is_refused() {
+    fn every_other_form_of_core_ignore_case_is_left_to_git() {
+        for value in LEFT_TO_GIT {
+            assert_eq!(ignore_case_of(Some(value.as_bytes())), None, "{value:?}");
+        }
+    }
+
+    #[test]
+    fn the_last_value_wins_only_when_every_value_is_read_alike_by_every_git() {
         let parse = |out: &[u8]| ConversionConfig::parse(out).ignore_case();
         assert_eq!(
             parse(b"core.ignorecase\ntrue\0core.ignorecase\nfalse\0"),
-            Ok(false)
+            Some(false)
         );
-        assert_eq!(parse(b"core.ignorecase\nno\0core.ignorecase\0"), Ok(true));
-        // Git reads every value, so one it refuses fails the read wherever it is; the first
-        // one it meets is the one it names.
+        assert_eq!(parse(b"core.ignorecase\nno\0core.ignorecase\0"), Some(true));
+        // Git reads every value, so one left to Git leaves the whole answer to it.
         assert_eq!(
-            parse(b"core.ignorecase\nmaybe\0core.ignorecase\ntrue\0"),
-            Err(refused("maybe"))
+            parse(b"core.ignorecase\n0x1\0core.ignorecase\ntrue\0"),
+            None
         );
+        assert_eq!(parse(b"core.ignorecase\ntrue\0core.ignorecase\nk\0"), None);
         assert_eq!(
-            parse(b"core.ignorecase\ntrue\0core.ignorecase\nmaybe\0core.ignorecase\nperhaps\0"),
-            Err(refused("maybe"))
+            parse(b"core.ignorecase\nmaybe\0core.ignorecase\nfalse\0"),
+            None
         );
     }
 
     #[test]
-    fn a_refused_core_ignore_case_does_not_fail_the_conversion_config() {
+    fn a_value_left_to_git_does_not_fail_the_conversion_config() {
         let config = ConversionConfig::parse(
             b"filter.lfs.clean\ngit-lfs clean\0core.ignorecase\nmaybe\0core.autocrlf\ninput\0",
         );
         assert!(config.driver(b"lfs").unwrap().converts_on_the_way_in());
         assert_eq!(config.autocrlf(), AutoCrlf::Input);
         assert!(config.neutralising_env().is_ok());
-        assert!(config.ignore_case().is_err());
-    }
-
-    /// The parse against Git itself: each value is set in a real repository and read by the
-    /// conversion read, and the answer must be what `git config --type=bool --get` says. The
-    /// lowest `int` values are left out: Git versions disagree about them.
-    #[test]
-    fn core_ignore_case_reads_as_the_installed_git_reads_it() {
-        use crate::git::Git;
-        use crate::test_support::{git, git_lenient, TempDir};
-        let dir = TempDir::new("ignore-case-against-git");
-        let root = dir.path().join("r");
-        std::fs::create_dir_all(&root).unwrap();
-        git(&root, ["init", "-q"]);
-        // Git refuses to open a repository with a value it refuses, so it is opened first.
-        let repo = Git::start(None).unwrap().open(&root).unwrap();
-        let git_says = || -> Option<bool> {
-            let (ok, out) = git_lenient(
-                &root,
-                [
-                    "config",
-                    "--includes",
-                    "--type=bool",
-                    "--get",
-                    "core.ignorecase",
-                ],
-            );
-            ok.then(|| out.trim() == "true")
-        };
-        for (value, _) in BOOLEANS {
-            let _ = git_lenient(&root, ["config", "--unset-all", "core.ignorecase"]);
-            git(&root, ["config", "core.ignorecase", value]);
-            let ours = ConversionConfig::read(&repo).unwrap().ignore_case();
-            match git_says() {
-                Some(git) => assert_eq!(ours, Ok(git), "{value:?}"),
-                None => assert_eq!(ours, Err(refused(value)), "{value:?}"),
-            }
-        }
-        let _ = git_lenient(&root, ["config", "--unset-all", "core.ignorecase"]);
-        assert_eq!(git_says(), None, "not set");
-        assert_eq!(
-            ConversionConfig::read(&repo).unwrap().ignore_case(),
-            Ok(false)
-        );
+        assert_eq!(config.ignore_case(), None);
     }
 
     #[test]

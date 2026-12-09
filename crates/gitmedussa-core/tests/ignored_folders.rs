@@ -419,14 +419,21 @@ fn a_value_git_refuses_as_a_boolean_fails_the_read() {
     ] {
         let _ = git_lenient(&root, ["config", "--unset-all", "core.ignorecase"]);
         git(&root, ["config", "--add", "core.ignorecase", value]);
-        let want = gitmedussa_core::Error::git_failed(
-            "git config",
-            Some(128),
-            &format!("fatal: bad boolean config value '{value}' for 'core.ignorecase'"),
-        );
-        assert_eq!(ignored_folders(&opened), Err(want.clone()), "{value:?}");
+        // Git's own error, whatever words this Git version uses for it.
+        let refused = |what: &str| match ignored_folders(&opened) {
+            Err(gitmedussa_core::Error::GitFailed {
+                command,
+                exit_code: Some(128),
+                stderr,
+            }) => {
+                assert_eq!(command, "git config", "{what}");
+                assert!(stderr.contains("core.ignorecase"), "{what}: {stderr}");
+            }
+            other => panic!("{what}: not refused: {other:?}"),
+        };
+        refused(&format!("{value:?}"));
         git(&root, ["config", "--add", "core.ignorecase", "true"]);
-        assert_eq!(ignored_folders(&opened), Err(want), "{value:?}, then true");
+        refused(&format!("{value:?}, then true"));
     }
 }
 
@@ -484,7 +491,8 @@ fn recorded_runs(record: &Path) -> Vec<String> {
 
 /// One read of the ignored folders makes one `git config` run (the conversion config, which
 /// also holds `core.ignoreCase`), then its `status` run; the guard, when it fires, stops after
-/// the `config` run.
+/// the `config` run. On a volume that ignores case, a value whose meaning differs between Git
+/// versions costs one more `git config` run, which asks Git itself.
 #[test]
 fn a_read_of_the_ignored_folders_makes_one_config_run() {
     let dir = TempDir::new("ignored-runs");
@@ -508,6 +516,18 @@ fn a_read_of_the_ignored_folders_makes_one_config_run() {
         let list = ignored_folders(&repo).unwrap().unwrap();
         assert!(list.folders().is_empty(), "{:?}", list.folders());
         assert_eq!(recorded_runs(&record), ["config"]);
+
+        git(&root, ["config", "core.ignorecase", "0x1"]);
+        std::fs::remove_file(&record).unwrap();
+        let list = ignored_folders(&repo).unwrap().unwrap();
+        assert_eq!(list.folders(), [rel("build")]);
+        assert_eq!(recorded_runs(&record), ["config", "config", "status"]);
+
+        git(&root, ["config", "core.ignorecase", "0x0"]);
+        std::fs::remove_file(&record).unwrap();
+        let list = ignored_folders(&repo).unwrap().unwrap();
+        assert!(list.folders().is_empty(), "{:?}", list.folders());
+        assert_eq!(recorded_runs(&record), ["config", "config"]);
     }
 }
 

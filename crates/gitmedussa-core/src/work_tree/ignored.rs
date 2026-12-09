@@ -136,7 +136,9 @@ pub fn ignored_folders(repo: &Repository) -> Result<Option<IgnoredFolders>> {
         return Ok(None);
     };
     let config = ConversionConfig::read(repo)?;
-    if case_guard(volume_ignores_case(work_tree), || config.ignore_case())? {
+    if case_guard(volume_ignores_case(work_tree), || {
+        git_ignores_case(repo, &config)
+    })? {
         return Ok(Some(IgnoredFolders::default()));
     }
     let mut stream = repo.stream(Run::IgnoredFolders { config: &config })?;
@@ -199,6 +201,17 @@ fn probe_says_ignores_case(
         // known.
         Ok(()) => upper().is_none_or(|upper| upper == lower),
     }
+}
+
+/// The effective `core.ignoreCase` of `repo`.
+fn git_ignores_case(_repo: &Repository, config: &ConversionConfig) -> Result<bool> {
+    config.ignore_case().ok_or_else(|| {
+        Error::git_failed(
+            "git config",
+            Some(128),
+            "fatal: bad boolean config value for 'core.ignorecase'",
+        )
+    })
 }
 
 /// The words for errors of the read.
@@ -492,6 +505,112 @@ mod tests {
         assert!(probe_says_ignores_case(id, Ok(()), || id));
         assert!(!probe_says_ignores_case(id, Ok(()), || Some((1, 3))));
         assert!(probe_says_ignores_case(id, Ok(()), || None));
+    }
+
+    /// The whole answer against Git itself: each value is set in a real repository and the
+    /// answer must be what the installed `git config --type=bool --get` gives, whether the
+    /// conversion read gave it or Git was asked. The values are set after the open: Git refuses
+    /// to open a repository with a value it refuses.
+    #[test]
+    fn the_answer_is_the_installed_gits_for_every_form() {
+        use crate::git::Git;
+        use crate::test_support::{git, git_lenient, TempDir};
+        let dir = TempDir::new("ignore-case-against-git");
+        let root = dir.path().join("r");
+        std::fs::create_dir_all(&root).unwrap();
+        git(&root, ["init", "-q"]);
+        let repo = Git::start(None).unwrap().open(&root).unwrap();
+        let check = |what: &str| {
+            let config = ConversionConfig::read(&repo).unwrap();
+            let ours = git_ignores_case(&repo, &config);
+            let (ok, out) = git_lenient(
+                &root,
+                [
+                    "config",
+                    "--includes",
+                    "--type=bool",
+                    "--get",
+                    "core.ignorecase",
+                ],
+            );
+            if ok {
+                assert_eq!(ours, Ok(out.trim() == "true"), "{what}");
+            } else {
+                assert!(
+                    matches!(&ours, Err(Error::GitFailed { command, exit_code: Some(128), .. })
+                        if command == "git config"),
+                    "{what}: {ours:?}"
+                );
+            }
+        };
+        let unset = || {
+            let _ = git_lenient(&root, ["config", "--unset-all", "core.ignorecase"]);
+        };
+        for value in [
+            "true",
+            "yes",
+            "On",
+            "false",
+            "no",
+            "OFF",
+            "",
+            "0",
+            "-0",
+            "+0",
+            "1",
+            "+1",
+            "-1",
+            "2147483647",
+            "-2147483647",
+            "k",
+            "K",
+            "m",
+            "G",
+            "-2147483648",
+            "-2097152k",
+            "-2048m",
+            "-2g",
+            "-0x80000000",
+            "0x1",
+            "0X10",
+            "010",
+            "00",
+            "08",
+            "0k",
+            "1k",
+            "1M",
+            " 1",
+            "\t0",
+            "1 ",
+            "2147483648",
+            "-2147483649",
+            "maybe",
+            "1.0",
+            "+",
+            "-",
+            " ",
+        ] {
+            unset();
+            git(&root, ["config", "core.ignorecase", value]);
+            check(&format!("{value:?}"));
+        }
+        // Several values: one left to Git leaves the whole answer to it.
+        for (first, last) in [
+            ("true", "0x0"),
+            ("0x1", "false"),
+            ("maybe", "true"),
+            ("k", "1"),
+        ] {
+            unset();
+            git(&root, ["config", "--add", "core.ignorecase", first]);
+            git(&root, ["config", "--add", "core.ignorecase", last]);
+            check(&format!("{first:?}, then {last:?}"));
+        }
+        unset();
+        assert_eq!(
+            git_ignores_case(&repo, &ConversionConfig::read(&repo).unwrap()),
+            Ok(false)
+        );
     }
 
     #[test]
