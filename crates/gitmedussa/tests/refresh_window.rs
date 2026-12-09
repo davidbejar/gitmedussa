@@ -9,8 +9,8 @@ mod common;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_refresh, DetailsPort, GraphView, MainView, RefreshReason, Selection,
-    Session, StartState, StartWatch, StartWorkTree, StartWorker, WatchPort, WatchSink,
+    open_main_window_with_refresh, DetailsPort, GraphView, MainView, Refresh, RefreshReason,
+    Selection, Session, StartState, StartWatch, StartWorkTree, StartWorker, WatchPort, WatchSink,
     WorkTreePort, STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET,
 };
 use gitmedussa_core::{
@@ -278,6 +278,7 @@ fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
 /// [`open`] on `folder`; the watcher refuses to start from the first load on when `refuse`.
 fn open_with(cx: &mut TestAppContext, held: bool, folder: PathBuf, refuse: bool) -> Rig<'_> {
     cx.update(gitmedussa::bind_graph_keys);
+    cx.update(gitmedussa::bind_main_keys);
     let (tx, session) = Session::injected();
     let mut events = chain(0, 100, main_at(0));
     if held {
@@ -413,6 +414,30 @@ impl Rig<'_> {
             std::mem::take(&mut *self.status.origins.lock().unwrap()),
             std::mem::take(&mut *self.load_origins.borrow_mut()),
         )
+    }
+
+    /// The Refresh action: what the View menu item and the keys send.
+    fn press_refresh(&mut self) {
+        self.cx.dispatch_action(Refresh);
+        self.cx.run_until_parked();
+    }
+
+    /// The `i`th key of the Refresh action on this platform.
+    fn type_refresh_key(&mut self, i: usize) {
+        let key = gitmedussa::refresh_keys(cfg!(target_os = "macos"))[i];
+        self.cx.simulate_keystrokes(key);
+        self.cx.run_until_parked();
+    }
+
+    /// A click on the toolbar's Refresh button.
+    fn click_refresh_button(&mut self) {
+        let at = self
+            .cx
+            .debug_bounds("toolbar-refresh")
+            .expect("the button is drawn")
+            .center();
+        self.cx.simulate_click(at, gpui::Modifiers::none());
+        self.cx.run_until_parked();
     }
 
     fn refresh_now(&mut self) {
@@ -1341,6 +1366,256 @@ fn a_manual_refresh_reads_everything_even_when_hidden(cx: &mut TestAppContext) {
     assert_eq!((rig.reads(), rig.history_loads()), (reads + 1, 1));
 }
 
+// The manual Refresh control (menu, keys, toolbar button) and the note "automatic refresh is
+// off". The rules the control must keep are the ones of the manual refresh.
+
+const OFF_NOTE: &str = "Automatic refresh is off for this repository. Use Refresh.";
+
+#[gpui::test]
+fn the_refresh_action_reads_everything_as_the_users_command(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.origins();
+    rig.press_refresh();
+    assert_eq!(rig.origins(), (vec![("status", User)], vec![User]));
+}
+
+#[gpui::test]
+fn the_keys_of_refresh_refresh(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let keys = gitmedussa::refresh_keys(cfg!(target_os = "macos")).len();
+    assert!(keys >= 1);
+    for n in 1..=keys {
+        rig.origins();
+        let loads = rig.history_loads();
+        rig.type_refresh_key(n - 1);
+        assert_eq!(rig.history_loads(), loads + 1, "key {n} refreshes");
+        assert_eq!(rig.origins().1, vec![User]);
+        rig.feed(chain(0, 100, main_at(0)));
+    }
+}
+
+#[gpui::test]
+fn the_toolbar_button_refreshes_as_the_users_command(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.origins();
+    rig.click_refresh_button();
+    assert_eq!(rig.origins(), (vec![("status", User)], vec![User]));
+}
+
+#[gpui::test]
+fn the_refresh_action_is_available_and_the_button_reacts_to_the_pointer(cx: &mut TestAppContext) {
+    let rig = open(cx, false);
+    assert!(rig
+        .cx
+        .update(|window, cx| window.is_action_available(&Refresh, cx)));
+    let painted = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| {
+            window
+                .painted_quads()
+                .iter()
+                .map(|quad| (quad.bounds, quad.background.as_solid()))
+                .collect::<Vec<_>>()
+        })
+    };
+    rig.cx.simulate_mouse_move(
+        gpui::point(gpui::px(1.), gpui::px(1.)),
+        None,
+        gpui::Modifiers::none(),
+    );
+    rig.cx.run_until_parked();
+    let resting = painted(rig.cx);
+    let at = rig.cx.debug_bounds("toolbar-refresh").unwrap().center();
+    rig.cx
+        .simulate_mouse_move(at, None, gpui::Modifiers::none());
+    rig.cx.run_until_parked();
+    assert_ne!(painted(rig.cx), resting, "a working button has a hover");
+}
+
+#[gpui::test]
+fn the_refresh_control_works_in_a_hidden_window(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.visibility(WindowVisibility::Hidden);
+    let reads = rig.reads();
+    rig.press_refresh();
+    assert_eq!((rig.reads(), rig.history_loads()), (reads + 1, 1));
+}
+
+#[gpui::test]
+fn the_refresh_control_is_not_skipped_by_the_quiet_period(cx: &mut TestAppContext) {
+    let mut rig = unwatched(cx);
+    let loads = rig.history_loads();
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), loads, "the return was skipped");
+    rig.press_refresh();
+    assert_eq!(rig.history_loads(), loads + 1);
+}
+
+#[gpui::test]
+fn the_refresh_control_replaces_the_pending_retry(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.stopped_by_silence();
+    rig.advance(STOPPED_RETRY_AFTER / 2);
+    rig.press_refresh();
+    rig.feed(chain(0, 100, main_at(0)));
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!((rig.reads(), rig.history_loads()), (reads, loads));
+}
+
+#[gpui::test]
+fn the_refresh_control_runs_when_the_repository_was_reported_gone(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, false, nowhere("control"), false);
+    rig.watches.valid.store(false, Ordering::SeqCst);
+    rig.reactivate();
+    assert_eq!(rig.note().as_deref(), Some(GONE_NOTE));
+    let loads = rig.history_loads();
+    rig.press_refresh();
+    assert_eq!(rig.history_loads(), loads + 1);
+}
+
+#[gpui::test]
+fn a_second_request_while_a_refresh_runs_runs_once_after_it(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.press_refresh();
+    assert_eq!(rig.history_loads(), 1);
+    rig.press_refresh();
+    rig.click_refresh_button();
+    assert_eq!(rig.history_loads(), 1, "no second refresh beside the first");
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(
+        rig.history_loads(),
+        2,
+        "one more after it, for both requests"
+    );
+    rig.origins();
+    rig.feed(chain(0, 100, main_at(0)));
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(rig.history_loads(), 2);
+}
+
+#[gpui::test]
+fn a_request_during_the_first_load_starts_nothing(cx: &mut TestAppContext) {
+    let mut rig = open(cx, true);
+    let reads = rig.reads();
+    rig.press_refresh();
+    assert_eq!((rig.reads(), rig.history_loads()), (reads, 0));
+}
+
+#[gpui::test]
+fn a_repository_that_cannot_be_watched_says_so_in_the_status_bar(cx: &mut TestAppContext) {
+    let mut rig = unwatched(cx);
+    assert_eq!(rig.note().as_deref(), Some(OFF_NOTE));
+    assert!(rig.cx.debug_bounds("status-note").is_some(), "it is drawn");
+}
+
+#[gpui::test]
+fn a_watched_repository_says_nothing_about_automatic_refresh(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    assert_eq!(rig.note(), None);
+    assert!(rig.cx.debug_bounds("status-note").is_none());
+}
+
+#[gpui::test]
+fn the_note_waits_until_the_first_load_has_ended(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, true, std::env::temp_dir(), true);
+    assert!(rig.off());
+    assert_eq!(rig.note(), None, "no watcher has been tried yet");
+    let mut events = chain(0, 100, main_at(0));
+    events.remove(0);
+    rig.feed(events);
+    assert_eq!(rig.note().as_deref(), Some(OFF_NOTE));
+    assert!(rig.cx.debug_bounds("status-note").is_some());
+}
+
+#[gpui::test]
+fn the_note_stays_while_the_watch_stays_off(cx: &mut TestAppContext) {
+    let mut rig = unwatched(cx);
+    rig.press_refresh();
+    assert_eq!(rig.note().as_deref(), Some(OFF_NOTE), "while it refreshes");
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(rig.note().as_deref(), Some(OFF_NOTE));
+    rig.advance(UNWATCHED_CATCH_UP_QUIET);
+    rig.reactivate();
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(rig.note().as_deref(), Some(OFF_NOTE));
+}
+
+#[gpui::test]
+fn the_note_goes_when_a_watch_starts_working_again(cx: &mut TestAppContext) {
+    let mut rig = unwatched(cx);
+    rig.watches.refuse.store(false, Ordering::SeqCst);
+    rig.press_refresh();
+    rig.feed(chain(0, 100, main_at(0)));
+    assert!(!rig.off());
+    assert_eq!(rig.note(), None);
+    assert!(
+        rig.cx.debug_bounds("status-note").is_none(),
+        "and not drawn"
+    );
+}
+
+#[gpui::test]
+fn a_lost_watch_shows_the_note_until_the_new_watch_runs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.send(WatchSignal::Lost(CannotWatch::Internal));
+    assert_eq!(rig.note().as_deref(), Some(OFF_NOTE));
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(rig.note(), None);
+}
+
+#[gpui::test]
+fn the_note_does_not_hide_a_failed_refresh(cx: &mut TestAppContext) {
+    let mut rig = unwatched(cx);
+    rig.press_refresh();
+    rig.feed(vec![LoadEvent::Failed(Error::GitIo {
+        command: "git log".into(),
+        detail: "gone".into(),
+    })]);
+    assert_eq!(
+        rig.note().as_deref(),
+        Some("Refresh failed. What is shown may be out of date.")
+    );
+    rig.press_refresh();
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(rig.note().as_deref(), Some(OFF_NOTE), "it comes back");
+}
+
+#[gpui::test]
+fn the_note_does_not_hide_a_stopped_refresh(cx: &mut TestAppContext) {
+    let mut rig = unwatched(cx);
+    rig.main.update(rig.cx, |m, cx| {
+        m.apply_silence(
+            gitmedussa_core::SilenceEvent::RefreshStopped {
+                command: "git status".into(),
+            },
+            cx,
+        )
+    });
+    assert_eq!(
+        rig.note().as_deref(),
+        Some("Git did not answer. Refresh stopped.")
+    );
+    rig.main.update(rig.cx, |m, cx| m.clear_status_note(cx));
+    assert_eq!(rig.note().as_deref(), Some(OFF_NOTE));
+}
+
+#[gpui::test]
+fn the_note_does_not_hide_a_repository_that_is_gone(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, false, nowhere("order"), false);
+    rig.watches.valid.store(false, Ordering::SeqCst);
+    rig.reactivate();
+    assert!(rig.off(), "the watch was dropped");
+    assert_eq!(rig.note().as_deref(), Some(GONE_NOTE));
+}
+
+#[gpui::test]
+fn closing_the_repository_takes_the_note_away(cx: &mut TestAppContext) {
+    let mut rig = unwatched(cx);
+    rig.main.update(rig.cx, |m, cx| m.close_repository(cx));
+    rig.cx.run_until_parked();
+    assert_eq!(rig.note(), None);
+}
+
 #[gpui::test]
 fn git_stopped_in_a_refresh_starts_nothing_by_itself(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
@@ -1845,7 +2120,11 @@ fn an_unwatched_repository_has_no_watcher_to_ask(cx: &mut TestAppContext) {
     let mut rig = open_with(cx, false, nowhere("unwatched"), true);
     rig.reactivate();
     assert_eq!(rig.history_loads(), 1);
-    assert_eq!(rig.note(), None, "nothing says gone before a read fails");
+    assert_eq!(
+        rig.note().as_deref(),
+        Some(OFF_NOTE),
+        "nothing says gone before a read fails"
+    );
 }
 
 #[gpui::test]

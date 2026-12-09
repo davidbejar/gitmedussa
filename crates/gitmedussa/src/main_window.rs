@@ -32,10 +32,19 @@ actions!(
         OpenRepository,
         /// File > Close Repository: close the open repository and return to the welcome screen.
         CloseRepository,
+        /// View > Refresh: read the open repository again now. Without a repository nothing
+        /// handles it, so the menu item is disabled.
+        Refresh,
         /// Quit the application.
         Quit
     ]
 );
+
+/// The keys of the manual Refresh: Cmd+R on macOS; Ctrl+R and F5 elsewhere (decided 2026-12-06).
+pub fn refresh_keys(macos: bool) -> &'static [&'static str] {
+    let _ = macos;
+    &[]
+}
 
 /// The key that opens a repository: Cmd+O on macOS, Ctrl+O elsewhere.
 const OPEN_KEY: &str = if cfg!(target_os = "macos") {

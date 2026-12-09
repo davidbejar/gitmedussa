@@ -2,7 +2,7 @@
 //! GPUI's test platform: no window and no GPU. Element positions are read through debug selectors,
 //! which exist only in debug builds, so these tests run with plain `cargo test`.
 
-use gitmedussa::{MainView, OpenRequested, StartState};
+use gitmedussa::{MainView, OpenRequested, Refresh, StartState};
 use gitmedussa_core::Error;
 use gpui::{
     div, point, px, rgb, AnyView, App, AppContext, Bounds, Context, Entity, Hsla,
@@ -90,6 +90,7 @@ const FRAME: &[&str] = &[
     "toolbar-branch",
     "toolbar-stash",
     "toolbar-pop",
+    "toolbar-refresh",
     "left-panel",
     "left-panel-resize",
     "centre-slot",
@@ -753,6 +754,7 @@ const DISABLED: &[&str] = &[
     "toolbar-branch",
     "toolbar-stash",
     "toolbar-pop",
+    "toolbar-refresh",
     "staging-form",
 ];
 
@@ -818,6 +820,43 @@ fn the_working_buttons_do_react_to_the_pointer(cx: &mut TestAppContext) {
     cx.simulate_mouse_move(at, None, Modifiers::none());
     cx.run_until_parked();
     assert_ne!(painted(cx), resting);
+}
+
+// ---- the Refresh menu item ------------------------------------------------------------------
+
+#[gpui::test]
+fn the_view_menu_has_the_refresh_item(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gitmedussa::bind_main_keys(cx);
+        gitmedussa::install_app_menus(cx);
+    });
+    let menus = cx
+        .update(|cx| cx.get_menus())
+        .expect("the platform keeps the menus");
+    let view = menus
+        .iter()
+        .find(|menu| menu.name.as_ref() == "View")
+        .expect("a View menu");
+    let found = view.items.iter().any(|item| match item {
+        gpui::OwnedMenuItem::Action { name, action, .. } => {
+            name == "Refresh" && action.partial_eq(&Refresh)
+        }
+        _ => false,
+    });
+    assert!(found, "View > Refresh");
+}
+
+#[gpui::test]
+fn the_refresh_action_is_not_available_without_a_repository(cx: &mut TestAppContext) {
+    let (_, cx) = open(cx, StartState::Welcome);
+    let available = cx.update(|window, cx| window.is_action_available(&Refresh, cx));
+    assert!(!available, "the menu item is greyed out");
+}
+
+#[test]
+fn the_refresh_keys_are_cmd_r_on_macos_and_ctrl_r_and_f5_elsewhere() {
+    assert_eq!(gitmedussa::refresh_keys(true), ["cmd-r"]);
+    assert_eq!(gitmedussa::refresh_keys(false), ["ctrl-r", "f5"]);
 }
 
 // ---- the window ---------------------------------------------------------------------------------

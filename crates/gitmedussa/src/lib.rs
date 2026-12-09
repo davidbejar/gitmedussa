@@ -34,7 +34,8 @@ pub use graph::{
 };
 pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
-    open_main_window, CloseRepository, MainView, OpenRepository, OpenRequested, Quit, StartState,
+    open_main_window, refresh_keys, CloseRepository, MainView, OpenRepository, OpenRequested, Quit,
+    Refresh, StartState,
 };
 pub use refresh::{real_watch, RefreshReason, StartWatch, WatchPort, WatchSink};
 pub use shell::commit_details::{
