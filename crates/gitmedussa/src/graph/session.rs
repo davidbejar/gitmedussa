@@ -217,6 +217,12 @@ impl Session {
         self.check = Some(HistoryCheck::new());
     }
 
+    /// The most commits in a batch this session's loader builds after the first, as of now; none
+    /// for a session fed by hand.
+    pub fn batch_limit(&self) -> Option<usize> {
+        self.handle.as_ref().map(LoadHandle::batch_limit)
+    }
+
     /// [`Session::drain_check`] without waiting.
     pub fn drain_check_now(&mut self, shown: &CommitTable) -> Checked {
         self.drain_check(shown, &mut TaskContext::from_waker(Waker::noop()))
@@ -457,5 +463,67 @@ impl Session {
         if self.status == LoadStatus::Loading {
             self.status = LoadStatus::Stopped;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gitmedussa_core::{CommitBatchBuilder, CommitView, ObjectId, COMPARE_BATCH};
+
+    /// A session fed by hand that also has a loader's handle, for a repository that is not there:
+    /// the loader ends by itself and its events go nowhere.
+    fn session_with_a_handle() -> (UnboundedSender<LoadEvent<CommitBatch>>, Session) {
+        let (tx, mut session) = Session::injected();
+        let handle = start_load(
+            std::env::temp_dir().join("gitmedussa-no-such-repository"),
+            LoadOptions::default(),
+            |_| true,
+        )
+        .expect("start thread");
+        session.handle = Some(handle);
+        (tx, session)
+    }
+
+    fn one_commit() -> CommitBatch {
+        let mut builder = CommitBatchBuilder::new();
+        builder.push(CommitView {
+            id: ObjectId::from_bytes([7; 20]),
+            parents: &[],
+            author_name: "Ada",
+            author_email: "ada@example.org",
+            author_time: 1_700_000_000,
+            author_utc_offset_minutes: 0,
+            subject: "A commit",
+        });
+        builder.take_batch()
+    }
+
+    #[test]
+    fn a_comparison_cuts_its_loaders_batches_small() {
+        let (_tx, mut session) = session_with_a_handle();
+        let full = session.batch_limit().expect("a loader");
+        assert!(full > COMPARE_BATCH);
+        session.begin_check();
+        assert_eq!(session.batch_limit(), Some(COMPARE_BATCH));
+    }
+
+    #[test]
+    fn a_comparison_that_becomes_the_new_graph_gets_its_full_batches_back() {
+        let (tx, mut session) = session_with_a_handle();
+        let full = session.batch_limit().expect("a loader");
+        session.begin_check();
+        // The first batch differs from the (empty) rows shown: this load fills the new graph.
+        tx.unbounded_send(LoadEvent::Commits(one_commit())).unwrap();
+        let checked = session.drain_check_now(&CommitTable::new());
+        assert!(matches!(checked, Checked::Rebuild));
+        assert_eq!(session.batch_limit(), Some(full));
+    }
+
+    #[test]
+    fn a_session_fed_by_hand_has_no_batch_limit() {
+        let (_tx, mut session) = Session::injected();
+        session.begin_check();
+        assert_eq!(session.batch_limit(), None);
     }
 }

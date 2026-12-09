@@ -1,6 +1,6 @@
 //! What the loader's threads share: the way to stop them, and the one place events are sent from.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::event::{LoadEvent, RepositoryInfo};
@@ -21,11 +21,26 @@ pub(super) struct Control {
     halted: AtomicBool,
     runs: Mutex<Vec<(u64, GitCancel)>>,
     next_run: AtomicU64,
+    /// The most commits in a batch after the first; the consumer may change it while the load
+    /// runs.
+    batch: AtomicUsize,
 }
 
 impl Control {
-    pub(super) fn new() -> Arc<Control> {
-        Arc::new(Control::default())
+    pub(super) fn new(batch: usize) -> Arc<Control> {
+        Arc::new(Control {
+            batch: AtomicUsize::new(batch),
+            ..Control::default()
+        })
+    }
+
+    /// The most commits in a batch after the first, as of now.
+    pub(super) fn batch(&self) -> usize {
+        self.batch.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn set_batch(&self, batch: usize) {
+        self.batch.store(batch, Ordering::Relaxed);
     }
 
     /// Stops everything and sends nothing more.
@@ -167,7 +182,7 @@ mod tests {
     /// A sink whose callback records a word per event and answers `keep_going`.
     fn sink(keep_going: bool) -> (Sink, Arc<Control>, mpsc::Receiver<&'static str>) {
         let (tx, rx) = mpsc::channel();
-        let control = Control::new();
+        let control = Control::new(1);
         let callback = move |event: LoadEvent<CommitBatch>| {
             let word = match event {
                 LoadEvent::Opened(_) => "opened",
