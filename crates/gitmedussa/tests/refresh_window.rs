@@ -1732,11 +1732,20 @@ fn a_retry_that_falls_due_in_a_hidden_window_waits_for_it_and_runs_once(cx: &mut
 fn closing_the_repository_cancels_the_pending_retry(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
     rig.stopped_by_silence();
-    let (reads, loads) = (rig.reads(), rig.history_loads());
-    rig.main.update(rig.cx, |m, cx| m.close_repository(cx));
+    // Another repository takes the window: a timer that outlived the first one would refresh it.
+    let other = std::env::temp_dir().join("gitmedussa-refresh-rules-other");
+    rig.main
+        .update(rig.cx, |m, cx| m.open_repository(other, cx));
     rig.cx.run_until_parked();
+    assert_eq!(rig.loads.borrow().len(), 2, "the other repository loads");
+    rig.feed(chain(0, 100, main_at(0)));
+    let (reads, refs, loads) = (rig.reads(), rig.refs_reads(), rig.loads.borrow().len());
     rig.advance(STOPPED_RETRY_AFTER * 2);
-    assert_eq!((rig.reads(), rig.history_loads()), (reads, loads));
+    assert_eq!(
+        (rig.reads(), rig.refs_reads(), rig.loads.borrow().len()),
+        (reads, refs, loads),
+        "the old retry does not refresh the new repository"
+    );
 }
 
 #[gpui::test]
@@ -1912,4 +1921,34 @@ fn an_unwatched_return_compares_at_once_when_a_comparison_is_owed(cx: &mut TestA
         loads + 1,
         "the quiet period does not hold back a debt"
     );
+}
+
+// Two rules of the quiet period and of the folder check that a mutant of each once survived.
+
+#[gpui::test]
+fn a_rescan_held_while_hidden_is_not_skipped_by_the_quiet_period(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    // A refresh ends now (the quiet period starts); the window goes; the watch is lost and
+    // cannot start again; the window comes back well within the period.
+    rig.signal(Changes::WORK_FILES);
+    rig.visibility(WindowVisibility::Hidden);
+    rig.watches.refuse.store(true, Ordering::SeqCst);
+    rig.send(WatchSignal::Lost(CannotWatch::Internal));
+    assert!(rig.off());
+    let loads = rig.history_loads();
+    rig.advance(UNWATCHED_CATCH_UP_QUIET / 4);
+    rig.visibility(WindowVisibility::Visible);
+    assert_eq!(rig.history_loads(), loads + 1, "the held rescan is read");
+}
+
+#[gpui::test]
+fn a_return_that_starts_nothing_still_checks_the_folder(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, false, nowhere("stopped-return"), false);
+    // Git's silence stopped a refresh: a return starts nothing by itself.
+    rig.stopped_by_silence();
+    let reads = rig.reads();
+    rig.watches.valid.store(false, Ordering::SeqCst);
+    rig.reactivate();
+    assert_eq!(rig.reads(), reads, "the return started nothing");
+    assert_eq!(rig.note().as_deref(), Some(GONE_NOTE));
 }
