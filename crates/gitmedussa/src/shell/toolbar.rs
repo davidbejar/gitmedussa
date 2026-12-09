@@ -169,6 +169,7 @@ pub fn toolbar(
                 .child(refresh_button(on_refresh))
                 .child(dimmed(
                     div()
+                        .debug_selector(|| "toolbar-search".into())
                         .flex()
                         .items_center()
                         .w(px(240.))

@@ -1470,6 +1470,39 @@ fn the_refresh_control_works_in_a_hidden_window(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_refresh_control_works_in_a_window_that_is_visible_but_not_active(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.cx.deactivate_window();
+    rig.cx.run_until_parked();
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    rig.press_refresh();
+    assert_eq!((rig.reads(), rig.history_loads()), (reads + 1, loads + 1));
+    assert_eq!(rig.origins().1, vec![User]);
+}
+
+#[gpui::test]
+fn the_refresh_control_works_in_a_minimised_window(cx: &mut TestAppContext) {
+    // A minimised window is neither visible nor active: the one state that never refreshes by
+    // itself (decision item 3), on both systems.
+    let mut rig = open(cx, false);
+    rig.cx.deactivate_window();
+    rig.visibility(WindowVisibility::Hidden);
+    rig.signal(Changes::WORK_FILES);
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    assert_eq!(
+        (reads, loads),
+        (1, 0),
+        "a signal is held while it is minimised"
+    );
+    rig.press_refresh();
+    assert_eq!((rig.reads(), rig.history_loads()), (reads + 1, 1));
+    rig.origins();
+    rig.feed(chain(0, 100, main_at(0)));
+    rig.click_refresh_button();
+    assert_eq!(rig.history_loads(), 2, "the button works in the same state");
+}
+
+#[gpui::test]
 fn the_refresh_control_is_not_skipped_by_the_quiet_period(cx: &mut TestAppContext) {
     let mut rig = unwatched(cx);
     let loads = rig.history_loads();

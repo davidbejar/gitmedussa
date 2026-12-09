@@ -871,6 +871,29 @@ fn the_window_has_a_minimum_size_that_keeps_the_layout_readable(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn at_the_minimum_width_the_refresh_button_fits_between_the_tools_and_the_search_box(
+    cx: &mut TestAppContext,
+) {
+    let min = cx
+        .update(|cx| gitmedussa::main_window_options(cx))
+        .window_min_size
+        .expect("a minimum size");
+    let (_, cx) = open(cx, StartState::Repository(repo()));
+    cx.simulate_resize(gpui::size(min.width, min.height));
+    cx.run_until_parked();
+    let toolbar = bounds(cx, "toolbar");
+    let refresh = bounds(cx, "toolbar-refresh");
+    let search = bounds(cx, "toolbar-search");
+    let pop = bounds(cx, "toolbar-pop");
+    assert_eq!(refresh.size.width, px(54.));
+    assert!(toolbar.contains(&refresh.origin) && refresh.right() <= toolbar.right());
+    assert!(pop.right() <= refresh.left(), "after the tools");
+    assert!(refresh.right() <= search.left(), "before the search box");
+    assert!(search.right() <= toolbar.right());
+    assert!(search.size.width >= px(120.), "{search:?}");
+}
+
+#[gpui::test]
 fn the_copy_button_on_the_hint_copies_exactly_the_command_and_keeps_the_hint(
     cx: &mut TestAppContext,
 ) {
