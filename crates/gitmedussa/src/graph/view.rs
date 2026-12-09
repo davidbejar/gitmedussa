@@ -347,6 +347,15 @@ impl GraphView {
         self.stashes_epoch
     }
 
+    /// True when `id` is one of the stashes and has no row among the loaded rows.
+    pub fn stash_is_unplaced(&self, id: &gitmedussa_core::ObjectId) -> bool {
+        let Some(session) = self.session.as_ref() else {
+            return false;
+        };
+        session.stashes().iter().any(|stash| stash.id == *id)
+            && session.store().row_of_commit(id).is_none()
+    }
+
     /// The number of commits loaded so far, the stash rows left out.
     pub fn commit_count(&self) -> u32 {
         let Some(session) = self.session.as_ref() else {

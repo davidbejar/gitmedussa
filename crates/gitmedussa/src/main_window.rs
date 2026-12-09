@@ -57,6 +57,10 @@ pub fn refresh_keys(macos: bool) -> &'static [&'static str] {
 pub const AUTOMATIC_REFRESH_OFF_NOTE: &str =
     "Automatic refresh is off for this repository. Use Refresh.";
 
+/// The status bar note of a selected stash that has no place in the graph (decided 2026-12-09).
+/// It shows while that stash is the one the user chose and it still has no row.
+pub const STASH_UNPLACED_NOTE: &str = "This stash has no place in the graph.";
+
 /// The key that opens a repository: Cmd+O on macOS, Ctrl+O elsewhere.
 const OPEN_KEY: &str = if cfg!(target_os = "macos") {
     "cmd-o"
@@ -103,6 +107,8 @@ enum Note<'a> {
     Kept(&'a SharedString),
     /// No watcher runs: [`AUTOMATIC_REFRESH_OFF_NOTE`].
     WatchOff,
+    /// A stash the user chose has no row: [`STASH_UNPLACED_NOTE`].
+    StashUnplaced,
 }
 
 impl<'a> Note<'a> {
@@ -111,6 +117,7 @@ impl<'a> Note<'a> {
             Note::Incomplete => messages::HISTORY_INCOMPLETE,
             Note::Kept(note) => note.as_ref(),
             Note::WatchOff => AUTOMATIC_REFRESH_OFF_NOTE,
+            Note::StashUnplaced => STASH_UNPLACED_NOTE,
         }
     }
 
@@ -119,6 +126,7 @@ impl<'a> Note<'a> {
             Note::Incomplete => SharedString::new_static(messages::HISTORY_INCOMPLETE),
             Note::Kept(note) => note.clone(),
             Note::WatchOff => SharedString::new_static(AUTOMATIC_REFRESH_OFF_NOTE),
+            Note::StashUnplaced => SharedString::new_static(STASH_UNPLACED_NOTE),
         }
     }
 }
@@ -189,6 +197,9 @@ pub struct MainView {
     /// The user chose "Show the rows loaded": the graph of the rows that arrived before `error`
     /// is shown, with a note, in place of the error page. Only ever true while `error` is set.
     partial_shown: bool,
+    /// The stash the user chose in the left panel that has no row in the graph, while it has
+    /// none and the selection has not moved. It makes the status bar note of that stash.
+    unplaced_stash: Option<gitmedussa_core::ObjectId>,
     commits_loaded: usize,
     load_finished: bool,
     /// The status bar text for the commit count, rebuilt when its inputs change.
@@ -263,6 +274,7 @@ impl MainView {
             repository_label: SharedString::new_static(NO_REPOSITORY),
             error: None,
             partial_shown: false,
+            unplaced_stash: None,
             commits_loaded: 0,
             load_finished: false,
             status: SharedString::default(),
@@ -308,6 +320,7 @@ impl MainView {
         self.refresh_note = None;
         self.error = None;
         self.partial_shown = false;
+        self.unplaced_stash = None;
         self.commits_loaded = 0;
         self.load_finished = false;
         self.hint_visible = false;
@@ -562,6 +575,7 @@ impl MainView {
             NoteKind::GitSilent => self.silence.note().map(Note::Kept),
             NoteKind::RefreshStopped => self.refresh_note.as_ref().map(Note::Kept),
             NoteKind::WatchOff => Some(Note::WatchOff),
+            NoteKind::StashUnplaced => Some(Note::StashUnplaced),
         }
     }
 
@@ -572,6 +586,7 @@ impl MainView {
             self.silence.note().map(|_| NoteKind::GitSilent),
             self.refresh_note.as_ref().map(|_| NoteKind::RefreshStopped),
             self.watch_is_missing().then_some(NoteKind::WatchOff),
+            self.unplaced_stash.map(|_| NoteKind::StashUnplaced),
         ]
         .into_iter()
         .flatten()
@@ -592,6 +607,24 @@ impl MainView {
     /// the Refresh action has no handler, which greys the menu item.
     fn can_refresh(&self) -> bool {
         self.scope.as_ref().is_some_and(|scope| scope.can_refresh())
+    }
+
+    /// Sets the stash the user chose that has no row in the graph, or none. The status bar shows
+    /// its note until this is set again.
+    pub(crate) fn set_unplaced_stash(
+        &mut self,
+        id: Option<gitmedussa_core::ObjectId>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.unplaced_stash != id {
+            self.unplaced_stash = id;
+            cx.notify();
+        }
+    }
+
+    /// The stash the unplaced note is about, if the note applies.
+    pub(crate) fn unplaced_stash(&self) -> Option<gitmedussa_core::ObjectId> {
+        self.unplaced_stash
     }
 
     /// Shows `note` in the status bar until the next refresh starts.
