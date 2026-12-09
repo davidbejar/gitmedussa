@@ -77,6 +77,12 @@ enum Answer {
     Fails(Error),
     /// The list `[n]`, where `n` counts the reads from 1: each read's list is its own.
     Numbered,
+    /// The list `["s-n"]`, where `s` counts the status reads that ended before this read asked
+    /// Git and `n` counts the reads: each read's list is its own, and tells when it was read.
+    Dated,
+    /// The list `["repo<k>"]`, where `k` counts the repositories opened from 1: each repository's
+    /// list is its own.
+    ByRepository,
     /// Git's watchdog stopped the read: it ends with `GitStopped` and the read's own origin,
     /// and a refresh's stop is reported to the window as the real watchdog does.
     Stopped,
@@ -167,8 +173,51 @@ impl WorkTreePort for Tree {
             Answer::NoWorkTree => Ok(None),
             Answer::Fails(error) => Err(error),
             Answer::Numbered => Ok(Some(vec![PathBuf::from(n.to_string())])),
+            Answer::Dated => {
+                let s = self.statuses.load(Ordering::SeqCst);
+                Ok(Some(vec![PathBuf::from(format!("{s}-{n}"))]))
+            }
             Answer::Stopped => Err(self.stopped("git status", origin)),
+            Answer::ByRepository => unreachable!("answered by the repository's own port"),
         }
+    }
+}
+
+/// The port of the `nth` repository opened: the shared [`Tree`], except that with
+/// [`Answer::ByRepository`] its folder reads answer the repository's own list.
+struct Opened {
+    tree: Arc<Tree>,
+    nth: usize,
+}
+
+impl WorkTreePort for Opened {
+    fn read_status(&self, origin: RunOrigin) -> Result<Option<WorkTreeStatus>> {
+        self.tree.read_status(origin)
+    }
+
+    fn untracked_files(&self, p: &[u8], n: usize, o: RunOrigin) -> Result<Option<UntrackedFolder>> {
+        self.tree.untracked_files(p, n, o)
+    }
+
+    fn diff(&self, request: &WorkTreeFileRequest, origin: RunOrigin) -> WorkTreeDiff {
+        self.tree.diff(request, origin)
+    }
+
+    fn read_stash_record(&self) -> Result<Vec<(ObjectId, usize)>> {
+        self.tree.read_stash_record()
+    }
+
+    fn read_refs(&self, origin: RunOrigin) -> Result<Vec<GitRef>> {
+        self.tree.read_refs(origin)
+    }
+
+    fn ignored_folders(&self, origin: RunOrigin) -> Result<Option<Vec<PathBuf>>> {
+        if !matches!(*self.tree.answer.lock().unwrap(), Answer::ByRepository) {
+            return self.tree.ignored_folders(origin);
+        }
+        self.tree.folder_reads.fetch_add(1, Ordering::SeqCst);
+        self.tree.origins.lock().unwrap().push(("ignored", origin));
+        Ok(Some(vec![PathBuf::from(format!("repo{}", self.nth))]))
     }
 }
 
@@ -285,7 +334,14 @@ fn open_with(cx: &mut TestAppContext, refuse: bool, answer: Answer) -> Rig<'_> {
         ..Tree::default()
     });
     let t = Arc::clone(&tree);
-    let start_work_tree: StartWorkTree = Rc::new(move |_| t.clone() as Arc<dyn WorkTreePort>);
+    let opened = std::cell::Cell::new(0);
+    let start_work_tree: StartWorkTree = Rc::new(move |_| {
+        opened.set(opened.get() + 1);
+        Arc::new(Opened {
+            tree: Arc::clone(&t),
+            nth: opened.get(),
+        }) as Arc<dyn WorkTreePort>
+    });
     let details: StartWorker =
         Rc::new(|_: &Path, _, _| Box::new(Silent(AtomicU64::new(0))) as Box<dyn DetailsPort>);
     let window = cx.update(|cx| {
@@ -862,5 +918,95 @@ fn the_same_list_is_not_handed_to_the_watcher_again(cx: &mut TestAppContext) {
         rig.last_list(1),
         Some(list(&["target"])),
         "a new watcher gets it"
+    );
+}
+
+/// The status reads counted when each list in `lists` was read (see [`Answer::Dated`]).
+fn dates(lists: &[(usize, Vec<PathBuf>)]) -> Vec<usize> {
+    lists
+        .iter()
+        .map(|(_, list)| {
+            let label = list[0].to_str().unwrap();
+            label.split('-').next().unwrap().parse().unwrap()
+        })
+        .collect()
+}
+
+/// Two refreshes one after the other, the second asked for once the first one's status read
+/// ended, so that the first folder read may still be out when the second starts. Each round
+/// lets the scheduler order the two reads its own way; the test goes on until rounds where the
+/// newer read replaced the older one before that one's list arrived, and holds at every round:
+/// a list read earlier never follows one read later, and the round ends with the list of the
+/// read the second refresh asked for (read after its status read).
+#[gpui::test(iterations = 4)]
+fn a_read_replaced_while_it_is_out_never_reaches_the_watcher(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, false, Answer::Dated);
+    let mut replaced = 0;
+    for round in 0..64 {
+        let (lists, statuses) = (rig.lists().len(), rig.statuses());
+        rig.send_unparked(WatchSignal::Changed(
+            Changes::WORK_FILES | Changes::IGNORE_RULES,
+        ));
+        rig.tick_until("the first status read", |rig| rig.statuses() > statuses);
+        rig.send_unparked(WatchSignal::Changed(Changes::INDEX));
+        rig.cx.run_until_parked();
+        let all = dates(&rig.lists());
+        assert!(
+            all.windows(2).all(|w| w[0] <= w[1]),
+            "round {round}: {all:?}"
+        );
+        let given = dates(&rig.lists()[lists..]);
+        assert!(
+            given.last() >= Some(&(statuses + 2)),
+            "round {round}: {given:?}"
+        );
+        // Each list is its own: one list only means the older read's never arrived.
+        if given.len() == 1 {
+            replaced += 1;
+            if replaced == 4 {
+                return;
+            }
+        }
+    }
+    panic!("the newer read replaced the older one in {replaced} rounds of 64");
+}
+
+/// Another repository takes the window while a folder read of the first one is out (it waits
+/// for its turn to ask Git): its list reaches neither watcher, and the new repository's watcher
+/// gets its own list.
+#[gpui::test(iterations = 8)]
+fn reopening_another_repository_drops_the_read_that_is_out(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, false, Answer::ByRepository);
+    assert_eq!(rig.lists(), vec![(0, list(&["repo1"]))]);
+    rig.answer(Answer::List(list(&["out"])));
+    rig.send_unparked(WatchSignal::Changed(Changes::INDEX));
+    rig.tick_until("the folder read waits for its turn", |rig| {
+        let scheduler = rig
+            .cx
+            .executor()
+            .dispatcher()
+            .as_test()
+            .unwrap()
+            .scheduler()
+            .clone();
+        rig.statuses() == 2 && scheduler.pending_task_counts() == (0, 1)
+    });
+    assert_eq!(
+        rig.folder_reads(),
+        1,
+        "the read is out and has not asked Git"
+    );
+    let other = std::env::temp_dir().join("gitmedussa-refresh-ignored-other");
+    rig.main
+        .update(rig.cx, |m, cx| m.open_repository(other, cx));
+    rig.answer(Answer::ByRepository);
+    rig.cx.run_until_parked();
+    assert_eq!(rig.history_loads(), 1, "the other repository loads");
+    rig.feed(chain(main_at(0)));
+    assert_eq!(rig.watches.started.lock().unwrap().len(), 2);
+    assert_eq!(
+        rig.lists(),
+        vec![(0, list(&["repo1"])), (1, list(&["repo2"]))],
+        "the old watcher keeps its list, the new one gets its own"
     );
 }
