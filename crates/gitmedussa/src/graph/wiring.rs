@@ -873,6 +873,9 @@ fn sync(main: &mut MainView, graph: &Entity<GraphView>, cx: &mut Context<MainVie
     );
     match status {
         LoadStatus::Finished { .. } => {
+            // A load that ended whole (a refresh replaced the rows that arrived before a failure)
+            // leaves nothing incomplete: the page and the partial graph's note go.
+            main.clear_error(cx);
             main.set_load_finished(true, cx);
             // A repository with no commit never has first rows to wait for.
             if count == 0 {

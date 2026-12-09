@@ -1557,6 +1557,29 @@ fn the_note_is_not_shown_over_the_error_of_a_first_load_that_failed(cx: &mut Tes
 }
 
 #[gpui::test]
+fn the_note_shows_again_when_the_rows_loaded_are_shown(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, true, std::env::temp_dir(), true);
+    // Some rows arrive, then the load fails.
+    let mut events = chain(0, 100, main_at(0));
+    events.truncate(2);
+    events.remove(0);
+    events.push(LoadEvent::Failed(Error::GitIo {
+        command: "git log".into(),
+        detail: "gone".into(),
+    }));
+    rig.feed(events);
+    assert_eq!(rig.note(), None, "the error page shows");
+    let at = rig
+        .cx
+        .debug_bounds("show-rows-loaded")
+        .expect("the page offers the rows")
+        .center();
+    rig.cx.simulate_click(at, gpui::Modifiers::none());
+    rig.cx.run_until_parked();
+    assert_eq!(rig.note().as_deref(), Some(OFF_NOTE));
+}
+
+#[gpui::test]
 fn the_note_stays_while_the_watch_stays_off(cx: &mut TestAppContext) {
     let mut rig = unwatched(cx);
     rig.press_refresh();
