@@ -45,16 +45,30 @@
 //! At most [`MAX_IGNORED_FOLDERS`] are kept, the shallowest first (then in byte order); the rest
 //! are counted ([`IgnoredFolders::more`]). A folder left out only costs extra refreshes. The
 //! watcher's cost per event does not grow with the list (it looks up each folder above the
-//! changed path in a hash set), but replacing the list does: about 0.26 ms for 1,000 folders and
-//! 2.5 ms for 10,000, measured on the maintainer's Mac in a release build.
+//! changed path in a hash set, and the path itself in the set of folders above listed ones).
+//! Replacing the list does grow: the watcher builds both sets from the list. It runs on the
+//! main thread, and only when the list changed (the refresh hands over a list only then).
+//! Measured on the maintainer's Mac in a release build (the median of 41 builds of the sets
+//! from a ready list, load average about 3.4), for 1,000 folders: 0.10 ms for top-level names
+//! (`dN`); 0.30 ms for `packages/pN/node_modules`; 0.65 ms for `a/b/c/d/e/f/g/hN`; 1.15 ms
+//! for 1,000 separate chains 8 folders deep; 13.4 ms for 1,000 separate chains 30 folders deep
+//! (an artificial worst case: the copies of the folders above grow with the square of the
+//! depth). 10,000 top-level names took 0.92 ms. The set of folders above listed ones was
+//! estimated at about 80 KB for `packages/pN/node_modules`, 520 KB for the 8-deep chains and
+//! 5 MB for the 30-deep ones; nothing for top-level names.
 //!
 //! # When to read again
 //!
 //! An edit, creation, deletion or rename of a `.gitignore` in the work tree, of `info/exclude`
 //! or of `info/sparse-checkout` arrives as
 //! [`Changes::IGNORE_RULES`](crate::Changes::IGNORE_RULES), with
-//! [`Changes::WORK_FILES`](crate::Changes::WORK_FILES). Read the folders, and pass them to
-//! `set_ignored_dirs`:
+//! [`Changes::WORK_FILES`](crate::Changes::WORK_FILES). So does a creation or a rename that
+//! the system reports at the path of a listed folder or of a folder that holds one: the
+//! watcher hears only that path, never what moved with it (a folder renamed with the
+//! `.gitignore` it holds, a listed folder made again or replaced by a file). macOS reports any
+//! move inside the work tree as a rename. Windows is expected to report a move into another
+//! folder as removed and added (not verified on a Windows machine), so `target` moved to
+//! `old/target` raises nothing there. Read the folders, and pass them to `set_ignored_dirs`:
 //!
 //! 1. once after the repository is opened, before or right after the first status read;
 //! 2. again on every signal that holds
@@ -65,10 +79,18 @@
 //! 3. again on the catch-up refresh when the window becomes active, and on a manual refresh:
 //!    a global excludes file outside the repository is never watched.
 //!
-//! Renaming or moving a folder that holds a `.gitignore` is reported only as the folder's own
-//! change (measured on macOS: work files, no rules class), so the list can stay stale until one
-//! of the reads above. A listed folder that is itself deleted, renamed or replaced by a file is
-//! still heard, as a work-file change.
+//! A listed folder, or a folder above one, that is only deleted is a work-file change without
+//! the rules class: nothing is left there to change, whatever is made there later raises the
+//! class, and the old entry keeps a rebuild after a clean silent. On macOS a folder deleted a
+//! few seconds after it was made can still raise it (FSEvents repeats the creation flag).
+//!
+//! A folder moved to a new place that Git ignores as a whole is not listed until the next read
+//! (cost only, never a hidden change): when the place it left held no listed folder, and on
+//! Windows when it moved into another folder (see above).
+//!
+//! A known limit: an excludes file (`core.excludesFile`) inside the work tree is an ordinary
+//! work file to the watcher, so editing it does not raise the rules class; the reads in 3 above
+//! cover it.
 //!
 //! Read the status first and the folders after it, so the view is not later. If the new list
 //! no longer holds a folder the old one held (a rule was removed), read the status once more:

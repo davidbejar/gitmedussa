@@ -14,7 +14,6 @@ use super::classify::{Classifier, IgnoredDirs};
 use super::Changes;
 
 /// `FILE_ACTION_ADDED`.
-#[cfg(test)]
 pub(crate) const ACTION_ADDED: u32 = 1;
 /// `FILE_ACTION_REMOVED`.
 #[cfg(test)]
@@ -22,10 +21,8 @@ pub(crate) const ACTION_REMOVED: u32 = 2;
 /// `FILE_ACTION_MODIFIED`.
 pub(crate) const ACTION_MODIFIED: u32 = 3;
 /// `FILE_ACTION_RENAMED_OLD_NAME`.
-#[cfg(test)]
 pub(crate) const ACTION_RENAMED_OLD: u32 = 4;
 /// `FILE_ACTION_RENAMED_NEW_NAME`.
-#[cfg(test)]
 pub(crate) const ACTION_RENAMED_NEW: u32 = 5;
 
 /// The bytes before the name.
@@ -84,20 +81,32 @@ pub(crate) fn walk(buf: &[u8], mut each: impl FnMut(u32, &[u8])) -> Result<(), M
 /// record naming the git dir itself, which is a rescan. The same holds for an ignored folder:
 /// a build adding files to it would otherwise be heard through the folder's own record. A
 /// record has no file type, so once a file has replaced a listed folder, its edits (modified
-/// records on the listed path) are dropped too, until the owner sets the list again; its
-/// creation, deletion and renames are heard.
+/// records on the listed path) are dropped too, until the owner sets the list again. Its
+/// creation, deletion and renames are heard. An added or renamed record (old or new name) on a
+/// listed path, or on a folder above a listed one, adds [`Changes::IGNORE_RULES`], so the
+/// owner does set the list again (see [`Classifier::classify_made_or_moved`]); a removed
+/// record alone does not. A rename within one folder comes as the renamed pair. A move into
+/// another folder of the work tree is expected to come as removed and added instead (from the
+/// documented records; not verified on a Windows machine), so moving `target` to
+/// `old/target` adds no rules class: the new place is not listed until the list is next read,
+/// which costs refreshes and hides nothing.
 pub(crate) fn record_changes(
     action: u32,
     path: &Path,
     classifier: &Classifier,
     ignored: &IgnoredDirs,
 ) -> Changes {
-    if action == ACTION_MODIFIED
-        && (classifier.is_git_folder(path) || classifier.is_ignored_dir(path, ignored))
-    {
-        return Changes::NONE;
+    match action {
+        ACTION_MODIFIED
+            if classifier.is_git_folder(path) || classifier.is_ignored_dir(path, ignored) =>
+        {
+            Changes::NONE
+        }
+        ACTION_ADDED | ACTION_RENAMED_OLD | ACTION_RENAMED_NEW => {
+            classifier.classify_made_or_moved(path, ignored)
+        }
+        _ => classifier.classify(path, ignored),
     }
-    classifier.classify(path, ignored)
 }
 
 /// The relative path a record names.
@@ -379,10 +388,98 @@ pub(crate) mod tests {
             ACTION_RENAMED_OLD,
             ACTION_RENAMED_NEW,
         ] {
-            assert_eq!(at(action, "/r/target"), Changes::WORK_FILES, "{action}");
+            assert!(
+                at(action, "/r/target").contains(Changes::WORK_FILES),
+                "{action}"
+            );
             assert_eq!(at(action, "/r/target/x.o"), Changes::NONE, "{action}");
         }
         assert_eq!(at(ACTION_MODIFIED, "/r/src"), Changes::WORK_FILES);
+    }
+
+    /// An added or renamed record (either name) on the path of a listed folder or of a folder
+    /// above one can change what Git ignores there: the rules class asks for the list again. A
+    /// removed record alone cannot (nothing is left to change, and whatever is made there later
+    /// is heard), and a folder reported as modified only had an entry change. Other folders keep
+    /// their class.
+    #[test]
+    fn a_listed_folder_or_one_above_it_made_or_moved_raises_the_rules_class() {
+        let [normal, linked] = classifiers();
+        let ignored = IgnoredDirs::new([PathBuf::from("target"), PathBuf::from("web/deps/js")]);
+        let rules = Changes::WORK_FILES | Changes::IGNORE_RULES;
+        for (c, root) in [(&normal, "/r"), (&linked, "/w")] {
+            let at =
+                |action, rel: &str| record_changes(action, &Path::new(root).join(rel), c, &ignored);
+            for path in ["target", "web/deps/js", "web/deps", "web"] {
+                for action in [ACTION_ADDED, ACTION_RENAMED_OLD, ACTION_RENAMED_NEW] {
+                    assert_eq!(at(action, path), rules, "{root} {path} {action}");
+                }
+                assert_eq!(
+                    at(ACTION_REMOVED, path),
+                    Changes::WORK_FILES,
+                    "{root} {path}"
+                );
+            }
+            assert_eq!(at(ACTION_MODIFIED, "target"), Changes::NONE);
+            assert_eq!(at(ACTION_MODIFIED, "web/deps/js"), Changes::NONE);
+            assert_eq!(at(ACTION_MODIFIED, "web/deps"), Changes::WORK_FILES);
+            assert_eq!(at(ACTION_MODIFIED, "web"), Changes::WORK_FILES);
+            for path in ["src", "web/src", "webs", "web/deps/jsx", "targets"] {
+                for action in [
+                    ACTION_ADDED,
+                    ACTION_REMOVED,
+                    ACTION_MODIFIED,
+                    ACTION_RENAMED_OLD,
+                    ACTION_RENAMED_NEW,
+                ] {
+                    assert_eq!(
+                        at(action, path),
+                        Changes::WORK_FILES,
+                        "{root} {path} {action}"
+                    );
+                }
+            }
+            for action in [ACTION_ADDED, ACTION_RENAMED_NEW] {
+                assert_eq!(at(action, "target/x"), Changes::NONE);
+                assert_eq!(at(action, "web/deps/js/x"), Changes::NONE);
+            }
+        }
+        // The git dir and the work tree itself keep their own class.
+        let at = |action, path: &str| record_changes(action, Path::new(path), &normal, &ignored);
+        assert_eq!(at(ACTION_RENAMED_NEW, "/r"), Changes::RESCAN);
+        assert_eq!(at(ACTION_ADDED, "/r/.git"), Changes::RESCAN);
+        // With nothing listed, nothing is above a listed folder.
+        let none = IgnoredDirs::default();
+        assert_eq!(
+            record_changes(ACTION_ADDED, Path::new("/r/web"), &normal, &none),
+            Changes::WORK_FILES
+        );
+    }
+
+    /// The same records as Windows hands them: a verbatim drive path, names joined with `\`.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_above_a_listed_folder_in_windows_path_forms() {
+        let root = PathBuf::from(r"\\?\C:\r");
+        let c = Classifier::new(Some(root.clone()), root.join(".git"), root.join(".git"));
+        let ignored = IgnoredDirs::new([PathBuf::from(r"web\node_modules")]);
+        let rules = Changes::WORK_FILES | Changes::IGNORE_RULES;
+        let buf = chain(&[
+            (ACTION_RENAMED_OLD, "web"),
+            (ACTION_RENAMED_NEW, "app"),
+            (ACTION_MODIFIED, r"web\node_modules"),
+        ]);
+        let mut seen = Vec::new();
+        walk(&buf, |action, name| {
+            seen.push(record_changes(
+                action,
+                &root.join(record_path(name)),
+                &c,
+                &ignored,
+            ))
+        })
+        .unwrap();
+        assert_eq!(seen, [rules, Changes::WORK_FILES, Changes::NONE]);
     }
 
     #[test]
