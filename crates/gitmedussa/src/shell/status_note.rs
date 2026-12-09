@@ -17,6 +17,9 @@ pub enum NoteKind {
     GitSilent,
     /// The last refresh failed, or the repository is gone.
     RefreshStopped,
+    /// The catch-up refresh after a lost watch runs: "Refreshing\u{2026}". It takes the place
+    /// of the off note while it runs, so the two never apply together.
+    Refreshing,
     /// Nothing watches the repository: "Automatic refresh is off".
     WatchOff,
     /// The stash the user selected has no place in the graph. It is about one item, not the
@@ -75,6 +78,26 @@ mod tests {
         assert_eq!(
             chosen([NoteKind::StashUnplaced]),
             Some(NoteKind::StashUnplaced)
+        );
+    }
+
+    #[test]
+    fn the_refreshing_note_ranks_with_the_off_note_it_replaces() {
+        assert_eq!(
+            chosen([NoteKind::StashUnplaced, NoteKind::Refreshing]),
+            Some(NoteKind::Refreshing)
+        );
+        assert_eq!(
+            chosen([NoteKind::Refreshing, NoteKind::RefreshStopped]),
+            Some(NoteKind::RefreshStopped)
+        );
+        assert_eq!(
+            chosen([NoteKind::Refreshing, NoteKind::GitSilent]),
+            Some(NoteKind::GitSilent)
+        );
+        assert_eq!(
+            chosen([NoteKind::Refreshing, NoteKind::HistoryIncomplete]),
+            Some(NoteKind::HistoryIncomplete)
         );
     }
 
