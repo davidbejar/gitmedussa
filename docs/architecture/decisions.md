@@ -674,6 +674,15 @@ needs its own explanation and go.
 20. The stray-file history: "Merge as usual" (answered earlier, see above). A known oddity of the
    history, nothing rewritten.
 
+Not asked, and so working choices of the authors and not decisions: the stash record at rest uses
+the Refresh origin; stash entries are kept whatever their parents; a CR at the end of a stash
+message is stripped; the tests hard-fail without reftable support unless
+`GITMEDUSSA_TEST_NO_REFTABLE=1`; oversize, links and FIFO handling are unchanged; a subtree rescan
+on a listed folder costs a status read; the `ignoreCase` cache was not built; after a stopped
+refresh a stale folder list reads nothing until a change, a lost watch or a manual Refresh; a
+repository folder cannot be renamed on Windows x64 while a Git child holds it; the toolbar Refresh
+button has no place in the mockup. The full list is in the roadmap outcome.
+
 Still open and not asked: the threat model section stays a PROPOSAL until the end-of-milestone
 security pass; only a hand test on a real Windows machine shows that Stop kills the real `git.exe`.
 

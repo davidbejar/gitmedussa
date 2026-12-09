@@ -1322,6 +1322,23 @@ round needs its own explanation and go.
 - Only a real Windows machine shows that Stop kills the real `git.exe`. This needs the
   maintainer's hand test on Windows.
 
+Not asked in the question rounds. These stay working choices of the authors and the main agent
+(the behaviour as built), not decisions of the maintainer:
+
+- Stashes (package F): the stash record at rest uses the Refresh origin; stash entries are kept
+  whatever their parents; a CR at the end of a stash message is stripped.
+- Stashes (package F): the tests hard-fail without reftable support unless
+  `GITMEDUSSA_TEST_NO_REFTABLE=1`. Oversize, links and FIFO handling are unchanged.
+- Package B: a subtree rescan on a listed folder costs a status read. An excludes file inside the
+  work tree (`core.excludesFile`) is not covered; answer 5 keeps it as a known limit.
+- Package B and C: the `ignoreCase` cache was not built, because it cannot be exact. Answer 3
+  (read the value in the run that already reads the conversion settings) is the maintainer's
+  choice for the fix round.
+- Package C: after a refresh that Git stopped (a manual one, or the retry itself), a later stale
+  folder list reads nothing until a change on disk, a lost watch or a manual Refresh.
+- Package D: on Windows x64 a repository folder cannot be renamed while a Git child holds it.
+- Package 11: the toolbar Refresh button has no place in the mockup (the roadmap asks for it).
+
 Earlier in the iteration, items of 2026-12-08 were accepted and stay accepted: the one-column graph
 follows the selection and does not follow a renamed file; the left panel deviations from the
 mockup; the uncommitted row's link details; the 250 ms stash wait and what shows when it is
