@@ -1709,6 +1709,8 @@ dependencies = [
  "gitmedussa-testrepo",
  "gpui",
  "gpui_platform",
+ "objc2 0.6.5",
+ "raw-window-handle",
 ]
 
 [[package]]

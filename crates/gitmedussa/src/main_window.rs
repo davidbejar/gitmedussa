@@ -781,6 +781,9 @@ const NO_REPOSITORY: &str = "No repository";
 
 impl Render for MainView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::bench::drawables::count_render() {
+            cx.notify();
+        }
         // The panels as drawn: the stored widths, cut when the window is too small for them.
         let (left, right) = panels::fit_to_window(
             self.left_width,
@@ -905,8 +908,10 @@ impl Render for MainView {
 
         div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
+            .children(crate::bench::drawables::heavy_overlay())
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &OpenRepository, _window, cx| this.choose_folder(cx)))
             .on_action(

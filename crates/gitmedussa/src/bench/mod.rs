@@ -5,6 +5,7 @@
 //! one line to that table. The command-line parser and the dispatch both read the table.
 
 mod diff;
+pub mod drawables;
 mod frames;
 mod idle;
 mod pattern;
@@ -134,6 +135,8 @@ pub fn start(args: BenchArgs, t0: Instant, window: WindowHandle<MainView>, cx: &
         repo: args.repo,
         dataset: args.dataset,
     };
+    drawables::apply_max_from_env(window, cx);
+    drawables::start_tick(window, cx);
     (args.scenario.run)(run, window, cx);
 }
 

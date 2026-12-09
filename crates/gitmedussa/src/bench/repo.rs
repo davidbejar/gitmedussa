@@ -436,6 +436,9 @@ pub fn idle(run: Run, window: WindowHandle<MainView>, cx: &mut App, exit: Exit) 
             .run
             .seconds
             .expect("the idle scenario takes --seconds");
+        if let Ok(graph) = open_graph(&ready.run, ready.window, cx) {
+            super::drawables::run_sequence(ready.window, graph, cx);
+        }
         cx.spawn(async move |cx| {
             cx.background_executor()
                 .timer(Duration::from_secs(seconds))
