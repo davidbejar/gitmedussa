@@ -292,3 +292,82 @@ fn an_ignored_symlink_to_a_folder_is_not_a_folder() {
     std::os::unix::fs::symlink("real", root.join("link")).unwrap();
     assert_eq!(read(&root).folders(), [rel("real")]);
 }
+
+/// Item 20: Git that keeps case (`core.ignoreCase` false, or not set, which Git reads as false)
+/// on a volume that ignores it can report a folder under a name the watcher's paths do not
+/// match. The read then reports no folder at all, so nothing is silenced wrongly.
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn a_repository_that_keeps_case_on_a_volume_that_ignores_it_reports_no_folder() {
+    let dir = TempDir::new("ignored-case");
+    let root = repo(&dir, "build/\n");
+    write(&root, "build/a.o", "o");
+    git(&root, ["config", "core.ignorecase", "true"]);
+    assert_eq!(read(&root).folders(), [rel("build")]);
+    git(&root, ["config", "core.ignorecase", "false"]);
+    let list = read(&root);
+    assert!(list.folders().is_empty(), "{:?}", list.folders());
+    assert_eq!(list.more(), 0);
+    git(&root, ["config", "--unset", "core.ignorecase"]);
+    let list = read(&root);
+    assert!(
+        list.folders().is_empty(),
+        "not set is false, as Git reads it: {:?}",
+        list.folders()
+    );
+}
+
+/// The guard reads nothing it should not and writes nothing.
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn the_guarded_read_writes_nothing() {
+    let dir = TempDir::new("ignored-case-no-write");
+    let root = repo(&dir, "build/\n");
+    write(&root, "build/x", "x");
+    git(&root, ["config", "core.ignorecase", "false"]);
+    let before = snapshot(dir.path());
+    assert!(read(&root).folders().is_empty());
+    assert_eq!(snapshot(dir.path()), before);
+}
+
+/// A Windows folder made case-sensitive (`fsutil file setCaseSensitiveInfo`, as WSL does) keeps
+/// case: Git there keeps case too, and the folders are reported. Skips where the switch is not
+/// available, except on the CI runners (`GITMEDUSSA_TEST_MACHINE_WIDE` set), where it must be.
+#[cfg(windows)]
+#[test]
+fn a_windows_folder_that_keeps_case_is_not_guarded() {
+    let dir = TempDir::new("ignored-case-sensitive");
+    let base = dir.path().join("cs");
+    std::fs::create_dir_all(&base).unwrap();
+    let switched = std::process::Command::new("fsutil.exe")
+        .args(["file", "setCaseSensitiveInfo"])
+        .arg(&base)
+        .arg("enable")
+        .output();
+    match &switched {
+        Ok(out) if out.status.success() => {}
+        other => {
+            assert!(
+                !std::env::var("GITMEDUSSA_TEST_MACHINE_WIDE").is_ok_and(|v| !v.is_empty()),
+                "the CI runners can make a case-sensitive folder: {other:?}"
+            );
+            eprintln!("SKIP: no case-sensitive folder here: {other:?}");
+            return;
+        }
+    }
+    // Made after the switch, so it inherits it.
+    let root = base.join("repo");
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, ["init", "-q"]);
+    git(&root, ["config", "core.ignorecase", "false"]);
+    write(&root, ".gitignore", "build/\n");
+    write(&root, "a.txt", "a\n");
+    git(&root, ["add", "."]);
+    git(&root, ["commit", "-q", "-m", "one"]);
+    write(&root, "build/x", "x");
+    assert!(
+        std::fs::metadata(root.join(".GIT")).is_err(),
+        "the folder keeps case"
+    );
+    assert_eq!(read(&root).folders(), [rel("build")]);
+}

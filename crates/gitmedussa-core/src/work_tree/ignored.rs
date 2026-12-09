@@ -27,6 +27,16 @@
 //! Windows, a `\` or `:` or bytes that are not UTF-8). Every check fails towards "not ignored",
 //! which only costs an extra refresh.
 //!
+//! # Git that keeps case on a volume that ignores it
+//!
+//! When the work tree's folder ignores case in names (the default on macOS and Windows) but
+//! Git does not (`core.ignoreCase` false, or not set, which Git reads as false), Git matches
+//! rules and names by their exact case and the watcher's paths may carry another. The read
+//! then reports no folder at all, before any status run: nothing is silenced, which only costs
+//! extra refreshes. Whether the folder ignores case is found by looking up its `.git` again as
+//! `.GIT`, which writes nothing; `core.ignoreCase` by one more typed run (`IgnoreCase`), made
+//! only when the folder ignores case.
+//!
 //! # The bound
 //!
 //! At most [`MAX_IGNORED_FOLDERS`] are kept, the shallowest first (then in byte order); the rest
@@ -37,18 +47,25 @@
 //!
 //! # When to read again
 //!
-//! The watcher reports classes of change, not paths, so it cannot say that an ignore rule
-//! changed: an edit of a `.gitignore` or of `info/exclude` arrives as plain
+//! An edit, creation, deletion or rename of a `.gitignore` in the work tree, of `info/exclude`
+//! or of `info/sparse-checkout` arrives as
+//! [`Changes::IGNORE_RULES`](crate::Changes::IGNORE_RULES), with
 //! [`Changes::WORK_FILES`](crate::Changes::WORK_FILES). Read the folders, and pass them to
 //! `set_ignored_dirs`:
 //!
 //! 1. once after the repository is opened, before or right after the first status read;
-//! 2. again on every signal that holds [`Changes::WORK_FILES`](crate::Changes::WORK_FILES),
+//! 2. again on every signal that holds
+//!    [`Changes::IGNORE_RULES`](crate::Changes::IGNORE_RULES),
 //!    [`Changes::INDEX`](crate::Changes::INDEX) (a `git add --force` inside a listed folder)
 //!    or [`Changes::RESCAN`](crate::Changes::RESCAN) (the config, and so `core.excludesFile`,
-//!    may have changed). Signals of refs or the stash alone do not need it;
+//!    may have changed). Work files, refs or the stash alone do not need it;
 //! 3. again on the catch-up refresh when the window becomes active, and on a manual refresh:
 //!    a global excludes file outside the repository is never watched.
+//!
+//! Renaming or moving a folder that holds a `.gitignore` is reported only as the folder's own
+//! change (measured on macOS: work files, no rules class), so the list can stay stale until one
+//! of the reads above. A listed folder that is itself deleted, renamed or replaced by a file is
+//! still heard, as a work-file change.
 //!
 //! Read the status first and the folders after it, so the view is not later. If the new list
 //! no longer holds a folder the old one held (a rule was removed), read the status once more:
@@ -66,6 +83,7 @@ use crate::error::{Error, Result};
 use crate::git::{ConversionConfig, Repository, Run};
 
 use super::disk::join;
+use crate::watch::identity;
 
 /// The most folders [`ignored_folders`] keeps (see the module documentation).
 pub const MAX_IGNORED_FOLDERS: usize = 1_000;
@@ -108,11 +126,15 @@ impl IgnoredFolders {
 ///     --untracked-files=normal --ignored=matching --no-renames
 /// ```
 ///
-/// It costs about as much as a status read (it compares the tracked files too). Blocks the
-/// calling thread until `git` is done; call it off the UI thread.
+/// It costs about as much as a status read (it compares the tracked files too), plus one short
+/// `git config` run on a volume that ignores case (see "Git that keeps case" above). Blocks
+/// the calling thread until `git` is done; call it off the UI thread.
 pub fn ignored_folders(repo: &Repository) -> Result<Option<IgnoredFolders>> {
-    if repo.readable_work_tree().is_none() {
+    let Some(work_tree) = repo.readable_work_tree() else {
         return Ok(None);
+    };
+    if case_guard(volume_ignores_case(work_tree), || git_ignores_case(repo))? {
+        return Ok(Some(IgnoredFolders::default()));
     }
     let config = ConversionConfig::read(repo)?;
     let mut stream = repo.stream(Run::IgnoredFolders { config: &config })?;
@@ -129,6 +151,65 @@ pub fn ignored_folders(repo: &Repository) -> Result<Option<IgnoredFolders>> {
     }
     stream.finish()?;
     collector.finish().map(Some)
+}
+
+/// True when the read must report no folder: the volume ignores case and Git does not
+/// (`core.ignoreCase` false or not set). Git then matches rules and names by their exact case
+/// while the volume, and so the watcher's paths, may not, and a folder could be silenced under
+/// the wrong name. `git_ignores_case` is only asked when the volume ignores case.
+fn case_guard(
+    volume_ignores_case: bool,
+    git_ignores_case: impl FnOnce() -> Result<bool>,
+) -> Result<bool> {
+    Ok(volume_ignores_case && !git_ignores_case()?)
+}
+
+/// Whether the folder `work_tree` ignores case in names, found without writing anything: its
+/// `.git` (a folder, or a file in a linked worktree; a readable work tree always has one) is
+/// looked up again as `.GIT`. The same file means case is ignored; "not found" means it is
+/// kept. This asks the folder itself, so it holds for a volume of either kind, for a Windows
+/// folder made case-sensitive, and on any file system. Anything else (no `.git`, an error) is
+/// not known and is taken as "ignores case": the guard may then report no folder, which only
+/// costs extra refreshes.
+fn volume_ignores_case(work_tree: &Path) -> bool {
+    let upper = work_tree.join(".GIT");
+    probe_says_ignores_case(
+        identity(&work_tree.join(".git")),
+        std::fs::metadata(&upper).map(|_| ()),
+        || identity(&upper),
+    )
+}
+
+/// The decision of [`volume_ignores_case`] from what the lookups found: the identity of `.git`,
+/// whether `.GIT` was found, and (asked only when it was) the identity of `.GIT`.
+fn probe_says_ignores_case(
+    lower: Option<(u64, u64)>,
+    upper_found: std::io::Result<()>,
+    upper: impl FnOnce() -> Option<(u64, u64)>,
+) -> bool {
+    let Some(lower) = lower else {
+        return true;
+    };
+    match upper_found {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => true,
+        // A `.GIT` of its own is a volume that keeps case; one that cannot be identified is not
+        // known.
+        Ok(()) => upper().is_none_or(|upper| upper == lower),
+    }
+}
+
+/// The effective `core.ignoreCase` of `repo`, as Git reads it from every scope; not set is
+/// false, Git's own default.
+fn git_ignores_case(repo: &Repository) -> Result<bool> {
+    match repo.run(Run::IgnoreCase) {
+        Ok(out) => Ok(out.trim_ascii() == b"true"),
+        // Exit code 1: the key is not set.
+        Err(Error::GitFailed {
+            exit_code: Some(1), ..
+        }) => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 /// The words for errors of the read.
@@ -357,6 +438,71 @@ mod tests {
         let list = collect(0, &[b"! a/\0! b/\0"]).unwrap();
         assert!(list.folders().is_empty());
         assert_eq!(list.more(), 2);
+    }
+
+    #[test]
+    fn the_guard_reports_nothing_only_when_the_volume_ignores_case_and_git_does_not() {
+        let config = |v: bool| move || -> Result<bool> { Ok(v) };
+        assert!(case_guard(true, config(false)).unwrap());
+        assert!(!case_guard(true, config(true)).unwrap());
+        assert!(!case_guard(false, config(true)).unwrap());
+        assert!(!case_guard(false, config(false)).unwrap());
+    }
+
+    #[test]
+    fn the_config_is_not_read_on_a_volume_that_keeps_case() {
+        let never = || -> Result<bool> { panic!("the config was read") };
+        assert!(!case_guard(false, never).unwrap());
+    }
+
+    #[test]
+    fn a_config_that_cannot_be_read_fails_the_read() {
+        let failing = || -> Result<bool> { Err(Error::malformed_output("git config", "test")) };
+        assert!(case_guard(true, failing).is_err());
+    }
+
+    /// The temporary folders of macOS and Windows sit on volumes that ignore case (APFS and
+    /// NTFS as set up by default); a folder that keeps case is tested on Windows in
+    /// `tests/ignored_folders.rs`.
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn a_default_volume_ignores_case_and_an_unknown_one_is_taken_to() {
+        let dir = crate::test_support::TempDir::new("case-volume");
+        std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+        assert!(volume_ignores_case(dir.path()));
+        // A `.git` file, as in a linked worktree.
+        let linked = crate::test_support::TempDir::new("case-volume-file");
+        std::fs::write(linked.path().join(".git"), "gitdir: elsewhere\n").unwrap();
+        assert!(volume_ignores_case(linked.path()));
+        // No `.git` to look up: not known, taken to ignore case (the guard may then fire).
+        let empty = crate::test_support::TempDir::new("case-volume-empty");
+        assert!(volume_ignores_case(empty.path()));
+    }
+
+    #[test]
+    fn the_probe_decides_from_what_the_lookups_found() {
+        use std::io::{Error as IoError, ErrorKind};
+        let id = Some((1, 2));
+        let never = || -> Option<(u64, u64)> { panic!(".GIT was identified") };
+        // No `.git` to look up: not known, taken to ignore case.
+        assert!(probe_says_ignores_case(None, Ok(()), never));
+        // `.GIT` not found: the folder keeps case.
+        assert!(!probe_says_ignores_case(
+            id,
+            Err(IoError::from(ErrorKind::NotFound)),
+            never
+        ));
+        // Another error looking up `.GIT`: not known, taken to ignore case.
+        assert!(probe_says_ignores_case(
+            id,
+            Err(IoError::from(ErrorKind::PermissionDenied)),
+            never
+        ));
+        // `.GIT` found: the same file ignores case, another file keeps it, an unknown one is
+        // not known.
+        assert!(probe_says_ignores_case(id, Ok(()), || id));
+        assert!(!probe_says_ignores_case(id, Ok(()), || Some((1, 3))));
+        assert!(probe_says_ignores_case(id, Ok(()), || None));
     }
 
     #[test]

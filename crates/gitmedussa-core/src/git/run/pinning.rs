@@ -110,7 +110,8 @@ fn next_sample<'a>(row: &Row<'a>, v: &Values<'a>) -> Option<Row<'a>> {
                 paths: v.paths,
             },
             Run::Attributes { .. } => Run::ConversionConfig,
-            Run::ConversionConfig => Run::ChangedFiles {
+            Run::ConversionConfig => Run::IgnoreCase,
+            Run::IgnoreCase => Run::ChangedFiles {
                 commit: v.commit,
                 first_parent: None,
                 output: TreeDiffOutput::Numstat,
@@ -235,6 +236,7 @@ fn kind(run: &Row) -> &'static str {
             Run::Objects(_) => "Objects",
             Run::Attributes { .. } => "Attributes",
             Run::ConversionConfig => "ConversionConfig",
+            Run::IgnoreCase => "IgnoreCase",
             Run::ChangedFiles { .. } => "ChangedFiles",
             Run::Stashes => "Stashes",
             Run::Status { .. } => "Status",
@@ -605,6 +607,22 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
                     "--includes",
                     "--get-regexp",
                     r"^(filter\..+|core\.autocrlf)$",
+                ],
+                &[],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(&repo, Run::IgnoreCase),
+            expect(
+                IN_WORK_TREE,
+                &[
+                    "config",
+                    "--includes",
+                    "--type=bool",
+                    "--get",
+                    "core.ignorecase",
                 ],
                 &[],
                 cwd,

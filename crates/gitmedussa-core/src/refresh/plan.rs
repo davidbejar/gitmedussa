@@ -190,6 +190,17 @@ mod tests {
         );
     }
 
+    /// The watcher sends the ignore-rules class only with the work files. Until the refresh
+    /// reads the ignored folders on it, it plans exactly as a work-file change.
+    #[test]
+    fn an_ignore_rule_change_plans_as_a_work_file_change() {
+        let rules = Changes::WORK_FILES | Changes::IGNORE_RULES;
+        assert_eq!(
+            watched(changes(rules)),
+            watched(changes(Changes::WORK_FILES))
+        );
+    }
+
     #[test]
     fn a_stash_change_compares_the_history_and_reads_the_stashes() {
         assert_eq!(

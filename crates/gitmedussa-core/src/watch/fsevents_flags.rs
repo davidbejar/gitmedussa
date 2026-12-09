@@ -28,6 +28,15 @@ pub(crate) const UNMOUNT: u32 = 0x0000_0080;
 /// `kFSEventStreamEventFlagItemCreated`.
 #[cfg(test)]
 pub(crate) const ITEM_CREATED: u32 = 0x0000_0100;
+/// `kFSEventStreamEventFlagItemRemoved`.
+#[cfg(test)]
+pub(crate) const ITEM_REMOVED: u32 = 0x0000_0200;
+/// `kFSEventStreamEventFlagItemRenamed`.
+#[cfg(test)]
+pub(crate) const ITEM_RENAMED: u32 = 0x0000_0800;
+/// `kFSEventStreamEventFlagItemIsDir`.
+#[cfg(test)]
+pub(crate) const ITEM_IS_DIR: u32 = 0x0002_0000;
 /// `kFSEventStreamEventFlagItemModified`.
 #[cfg(test)]
 pub(crate) const ITEM_MODIFIED: u32 = 0x0000_1000;
@@ -40,8 +49,10 @@ pub(crate) const ITEM_IS_FILE: u32 = 0x0001_0000;
 /// - Events dropped by the user-space daemon or the kernel: a rescan, wherever they are (Apple:
 ///   the path of a dropped event says nothing about where the lost events were).
 /// - The watched folder itself changed (deleted, moved) or its volume went away: a rescan.
-/// - "Rescan below this folder" alone: dropped when nothing below it can matter (the object store,
-///   an ignored folder), a rescan otherwise.
+/// - "Rescan below this folder" alone: when nothing below it can matter (the object store, an
+///   ignored folder), the class of the folder's own path (nothing for the object store, the
+///   work files for a listed ignored folder, which may itself have been replaced); a rescan
+///   otherwise.
 /// - Event ids wrapping and the end of a history replay: nothing (no history is asked for).
 /// - Anything else: the class of its path.
 pub(crate) fn event_changes(
@@ -55,7 +66,7 @@ pub(crate) fn event_changes(
     }
     if flags & MUST_SCAN_SUB_DIRS != 0 {
         return if classifier.subtree_is_noise(path, ignored) {
-            Changes::NONE
+            classifier.classify(path, ignored)
         } else {
             Changes::RESCAN
         };
@@ -115,6 +126,32 @@ mod tests {
     }
 
     #[test]
+    fn a_listed_folder_deleted_or_replaced_is_heard() {
+        assert_eq!(
+            changes(ITEM_REMOVED | ITEM_IS_DIR, "/r/target"),
+            Changes::WORK_FILES
+        );
+        assert_eq!(
+            changes(ITEM_CREATED | ITEM_IS_FILE, "/r/target"),
+            Changes::WORK_FILES
+        );
+        assert_eq!(
+            changes(ITEM_RENAMED | ITEM_IS_DIR, "/r/target"),
+            Changes::WORK_FILES
+        );
+        // Below it everything is noise, but the folder itself may have changed: its own class,
+        // never a rescan.
+        assert_eq!(
+            changes(MUST_SCAN_SUB_DIRS, "/r/target"),
+            Changes::WORK_FILES
+        );
+        assert_eq!(
+            changes(ITEM_CREATED | ITEM_IS_FILE, "/r/target/x.o"),
+            Changes::NONE
+        );
+    }
+
+    #[test]
     fn ordinary_events_go_by_their_path() {
         assert_eq!(
             changes(ITEM_MODIFIED | ITEM_IS_FILE, "/r/.git/index"),
@@ -129,6 +166,31 @@ mod tests {
             Changes::WORK_FILES
         );
         assert_eq!(changes(MOUNT, "/r/mnt"), Changes::WORK_FILES);
+    }
+
+    #[test]
+    fn an_ignore_rule_file_created_changed_removed_or_renamed_adds_its_class() {
+        let both = Changes::WORK_FILES | Changes::IGNORE_RULES;
+        for flags in [ITEM_CREATED, ITEM_MODIFIED, ITEM_REMOVED, ITEM_RENAMED] {
+            for path in ["/r/.gitignore", "/r/src/.gitignore", "/r/.git/info/exclude"] {
+                assert_eq!(
+                    changes(flags | ITEM_IS_FILE, path),
+                    both,
+                    "{path} {flags:#x}"
+                );
+            }
+            assert_eq!(
+                changes(flags | ITEM_IS_FILE, "/r/.git/info/sparse-checkout"),
+                both
+            );
+            // Inside an ignored folder: silent.
+            assert_eq!(
+                changes(flags | ITEM_IS_FILE, "/r/target/.gitignore"),
+                Changes::NONE
+            );
+        }
+        // Dropped events stay a rescan, which stands for every class.
+        assert_eq!(changes(KERNEL_DROPPED, "/r/.gitignore"), Changes::RESCAN);
     }
 
     #[test]
