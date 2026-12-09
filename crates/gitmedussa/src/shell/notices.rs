@@ -1,7 +1,9 @@
 //! The message area (an error in place of the centre content) and the commit-graph hint.
 
 use super::copy_button::copy_button;
-use super::messages::{error_text, COMMIT_GRAPH_COMMAND, COMMIT_GRAPH_HINT};
+use super::messages::{
+    error_text, COMMIT_GRAPH_COMMAND, COMMIT_GRAPH_HINT, RETRY, SHOW_ROWS_LOADED,
+};
 use crate::theme;
 use gitmedussa_core::Error;
 use gpui::{
@@ -16,9 +18,16 @@ const MONO: &str = "Menlo";
 #[cfg(not(target_os = "macos"))]
 const MONO: &str = "Consolas";
 
-/// The message area for `error`. `on_open_another` runs when "Open another folder" is clicked.
+/// What a click on a button of the message area does.
+pub type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// The message area for `error`. `on_retry` runs when "Retry" is clicked, `on_show_rows` when
+/// "Show the rows loaded" is (the button is drawn only when it is given), and `on_open_another`
+/// when "Open another folder" is.
 pub fn error_view(
     error: &Error,
+    on_retry: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    on_show_rows: Option<ClickHandler>,
     on_open_another: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let text = error_text(error);
@@ -56,25 +65,46 @@ pub fn error_view(
                 )
                 .child(
                     div()
-                        .id("open-another-folder")
-                        .debug_selector(|| "open-another-folder".into())
                         .mt(px(6.))
                         .flex()
-                        .items_center()
-                        .h(px(34.))
-                        .px(px(14.))
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(theme::accent())
-                        .text_color(theme::accent())
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme::chip()))
-                        .on_click(on_open_another)
-                        .child("Open another folder"),
+                        .flex_wrap()
+                        .gap(px(10.))
+                        .child(page_button("retry-load", RETRY, on_retry))
+                        .children(on_show_rows.map(|on_show_rows| {
+                            page_button("show-rows-loaded", SHOW_ROWS_LOADED, on_show_rows)
+                        }))
+                        .child(page_button(
+                            "open-another-folder",
+                            "Open another folder",
+                            on_open_another,
+                        )),
                 ),
         )
+}
+
+/// One button of the message area.
+fn page_button(
+    id: &'static str,
+    label: &'static str,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .debug_selector(|| id.into())
+        .flex()
+        .items_center()
+        .h(px(34.))
+        .px(px(14.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme::accent())
+        .text_color(theme::accent())
+        .text_size(px(13.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .cursor_pointer()
+        .hover(|style| style.bg(theme::chip()))
+        .on_click(on_click)
+        .child(label)
 }
 
 /// The commit-graph hint: a strip above the centre. The command is shown to be typed or copied
