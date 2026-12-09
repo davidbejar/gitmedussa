@@ -1,0 +1,78 @@
+"""Checks of bench-mac.sh that need no Mac run: it parses, its help is the whole header, and it plans
+the three recorded speed measurements after the gate runs without changing the gate plan lines.
+Run: /usr/bin/python3 -m unittest discover -s tools/bench -p 'test_*.py'"""
+import os
+import re
+import subprocess
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPT = os.path.join(HERE, "bench-mac.sh")
+
+
+def text():
+    with open(SCRIPT) as f:
+        return f.read()
+
+
+class Script(unittest.TestCase):
+    def test_it_parses(self):
+        done = subprocess.run(["bash", "-n", SCRIPT], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_the_help_is_the_whole_header_comment(self):
+        lines = text().splitlines()
+        header = []
+        for line in lines[1:]:
+            if not line.startswith("#"):
+                break
+            header.append(line)
+        end = len(header) + 1  # the shebang is line 1
+        self.assertIn("sed -n '2,%dp'" % end, text(), "the help must print up to the last header line")
+        done = subprocess.run(["bash", SCRIPT, "--help"], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0)
+        self.assertEqual(done.stdout.rstrip("\n").splitlines()[-1], header[-1])
+
+    def test_the_header_names_the_three_recorded_measurements(self):
+        header = text().split("set -u")[0]
+        for needle in ("change-to-view", "idle-cpu", "ahead-behind", "recorded", "throwaway"):
+            self.assertIn(needle, header)
+
+    def plan_lines(self):
+        body = text().split("plan_main() {")[1].split("\n}\n")[0]
+        return [l.strip() for l in body.splitlines() if l.strip().startswith("echo ")]
+
+    def test_the_gate_lines_of_the_plan_are_unchanged(self):
+        lines = self.plan_lines()
+        self.assertIn('echo "startup|startup||$STARTUPS|3|"', lines)
+        self.assertIn('echo "first-rows|first-rows|$DATASET_ARGS|$FIRST_ROWS_RUNS|8|"', lines)
+        self.assertIn('echo "idle-repo|idle|--seconds $IDLE_SECONDS $DATASET_ARGS|$IDLE_REPO_RUNS|$((IDLE_SECONDS + 4))|idle:$IDLE_SAMPLE"', lines)
+        self.assertIn('echo "scroll|scroll|--seconds $SCROLL_SECONDS $DATASET_ARGS|$SCROLL_RUNS|$((SCROLL_SECONDS + 10))|growth_start:$GROWTH_START,growth_end:$GROWTH_END"', lines)
+
+    def test_the_recorded_launches_come_after_every_gate_line_and_the_diff(self):
+        names = [re.match(r'echo "([a-z-]+)\|', l).group(1) for l in self.plan_lines() if re.match(r'echo "([a-z-]+)\|', l)]
+        for name in ("ahead-behind", "idle-cpu", "change-to-view"):
+            self.assertIn(name, names)
+        gates = max(names.index(n) for n in ("startup", "idle", "first-rows", "idle-repo", "scroll", "diff"))
+        for name in ("ahead-behind", "idle-cpu", "change-to-view"):
+            self.assertGreater(names.index(name), gates, name)
+
+    def test_the_recorded_launches_run_only_with_a_dataset(self):
+        body = text().split("plan_main() {")[1].split("\n}\n")[0]
+        block = body.split('echo "diff|')[1]
+        self.assertIn("HAVE_DATASET", block)
+
+    def test_the_change_runs_on_a_throwaway_copy_and_never_on_the_cached_folder(self):
+        body = text()
+        self.assertIn("bench_helpers.py", body)
+        self.assertIn('copy "$DATASET_DIR" "$CHANGE_COPY"', body)
+        # The product's --repo for the change run is the copy.
+        self.assertIn("--repo $CHANGE_COPY", body)
+        self.assertNotIn("drive --sync-dir \"${file%.json}.sync\" --repo \"$DATASET_DIR\"", body)
+
+    def test_the_recorded_launches_are_planned_under_their_own_key_in_machine_json(self):
+        self.assertIn('"recorded_plan"', text())
+
+
+if __name__ == "__main__":
+    unittest.main()
