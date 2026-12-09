@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "scenario": "idle",
+  "product_version": "0.0.0",
+  "status": "ok",
+  "dataset": "synthetic-100k-refs",
+  "commits": 100006,
+  "first_frame_ms": 235.135,
+  "since_launch_ms": 240.936,
+  "main_start_after_launch_ms": 5.801,
+  "refresh_hz": 120.000,
+  "first_rows_since_launch_ms": 242.479,
+  "first_rows_ms": 236.678,
+  "load_finished_ms": 704.345,
+  "idle_seconds": 30,
+  "window_width": 1280.000,
+  "window_height": 800.000,
+  "scale_factor": 2.000,
+  "window_active": true,
+  "window_problem": null
+}

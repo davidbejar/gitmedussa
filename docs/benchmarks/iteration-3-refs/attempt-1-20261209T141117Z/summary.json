@@ -1,0 +1,262 @@
+{
+  "schema_version": 1,
+  "id": "iteration-3-refs/attempt-1-20261209T141117Z",
+  "label": "iteration-3-refs",
+  "attempt": 1,
+  "dataset": {
+    "name": "synthetic-100k-refs",
+    "commits": 100000,
+    "head": "8542cb6c07617ff2992d57d6dcbdb2ea58f98612",
+    "commit_graph": true
+  },
+  "start_utc": "2026-12-09T14:11:17Z",
+  "quick": false,
+  "forced": false,
+  "official": true,
+  "problems": [],
+  "machine": {
+    "model_identifier": "MacBookPro18,3",
+    "model": "MacBook Pro",
+    "chip": "Apple M1 Pro",
+    "memory_bytes": 17179869184,
+    "macos_version": "27.2.1 (26B131)",
+    "display_mode": "3024 x 1964 Retina"
+  },
+  "conditions": {
+    "power": "Now drawing from 'AC Power'",
+    "load_average_start": "{ 9.99 9.08 7.56 }",
+    "load_average_end": "{ 4.52 7.35 7.53 }",
+    "git_commit": "44e0bc254e82abc504ab474ef74fbacb8dc52baf",
+    "tree_clean": true,
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "memory_tool": "footprint",
+    "waited_s": 101
+  },
+  "gates": [
+    {
+      "id": "first_rows",
+      "title": "First rows drawn, warm start",
+      "limit": "under 300 ms from launch",
+      "status": "NOT MEASURED",
+      "value": null,
+      "reason": "10 of 10 runs did not report the dataset's 100000 commits (commits in the results: 100006)"
+    },
+    {
+      "id": "idle_memory",
+      "title": "Idle memory",
+      "limit": "under 100 MB (100,000,000 bytes)",
+      "status": "NOT MEASURED",
+      "value": null,
+      "reason": "3 of 3 runs did not report the dataset's 100000 commits (commits in the results: 100006)"
+    },
+    {
+      "id": "memory_growth",
+      "title": "Memory growth after five minutes of scrolling",
+      "limit": "under 10%",
+      "status": "NOT MEASURED",
+      "value": null,
+      "reason": "1 of 1 runs did not report the dataset's 100000 commits (commits in the results: 100006)"
+    }
+  ],
+  "verdict": "NOTHING GATED YET",
+  "frame_timing": {
+    "status": "RECORDED",
+    "reason": "recorded and compared with the previous result, never gated. The comparison table shows a drop from the previous iteration; nothing flags it automatically, and it does not fail an iteration.",
+    "figures": {
+      "scroll@synthetic-100k-refs": {
+        "n": 35708,
+        "median": 8.333,
+        "p95": 9.741,
+        "p99": 12.612,
+        "max": 129.265,
+        "over_8_33": 18804,
+        "over_8_33_pct": 52.660468242410666,
+        "over_16_67": 81,
+        "over_16_67_pct": 0.2268399238265935
+      }
+    }
+  },
+  "figures": {
+    "startup": {
+      "n": 10,
+      "first_frame_ms": {
+        "n": 10,
+        "median": 186.24,
+        "min": 175.811,
+        "max": 320.176
+      },
+      "since_launch_ms": {
+        "n": 10,
+        "median": 193.07150000000001,
+        "min": 182.686,
+        "max": 332.843
+      },
+      "main_start_after_launch_ms": {
+        "n": 10,
+        "median": 6.9704999999999995,
+        "min": 6.086,
+        "max": 12.667
+      },
+      "first_rows_since_launch_ms": null,
+      "refresh_hz": 120.0
+    },
+    "idle": {
+      "n": 3,
+      "sample_t_s": 25,
+      "idle_seconds": 30,
+      "footprint_bytes": {
+        "n": 3,
+        "median": 65373096,
+        "min": 64963496,
+        "max": 65422248
+      },
+      "rss_bytes": {
+        "n": 3,
+        "median": 99205120,
+        "min": 99008512,
+        "max": 99516416
+      }
+    },
+    "first-rows@synthetic-100k-refs": {
+      "n": 10,
+      "first_frame_ms": {
+        "n": 10,
+        "median": 226.3415,
+        "min": 195.994,
+        "max": 237.171
+      },
+      "since_launch_ms": {
+        "n": 10,
+        "median": 233.62,
+        "min": 202.334,
+        "max": 243.481
+      },
+      "main_start_after_launch_ms": {
+        "n": 10,
+        "median": 6.324999999999999,
+        "min": 5.604,
+        "max": 7.806
+      },
+      "first_rows_since_launch_ms": {
+        "n": 10,
+        "median": 234.88,
+        "min": 203.561,
+        "max": 244.749
+      },
+      "refresh_hz": 120.0
+    },
+    "idle@synthetic-100k-refs": {
+      "n": 3,
+      "sample_t_s": 25,
+      "idle_seconds": 30,
+      "footprint_bytes": {
+        "n": 3,
+        "median": 84837264,
+        "min": 84804544,
+        "max": 84984768
+      },
+      "rss_bytes": {
+        "n": 3,
+        "median": 120602624,
+        "min": 120537088,
+        "max": 120700928
+      }
+    },
+    "scroll@synthetic-100k-refs": {
+      "n": 1,
+      "first_frame_ms": {
+        "n": 1,
+        "median": 231.149,
+        "min": 231.149,
+        "max": 231.149
+      },
+      "since_launch_ms": {
+        "n": 1,
+        "median": 237.751,
+        "min": 237.751,
+        "max": 237.751
+      },
+      "main_start_after_launch_ms": {
+        "n": 1,
+        "median": 6.602,
+        "min": 6.602,
+        "max": 6.602
+      },
+      "first_rows_since_launch_ms": {
+        "n": 1,
+        "median": 239.016,
+        "min": 239.016,
+        "max": 239.016
+      },
+      "refresh_hz": 120.0,
+      "frame_ms": {
+        "n": 35708,
+        "median": 8.333,
+        "p95": 9.741,
+        "p99": 12.612,
+        "max": 129.265,
+        "over_8_33": 18804,
+        "over_8_33_pct": 52.660468242410666,
+        "over_16_67": 81,
+        "over_16_67_pct": 0.2268399238265935
+      }
+    }
+  },
+  "diff": {
+    "id": "diff",
+    "status": "NOT MEASURED",
+    "reason": "no diff run in this result (the diff scenario runs on the synthetic-100k-diff dataset, made with --diff-fixtures)",
+    "runs": 0,
+    "dataset": null,
+    "times": null,
+    "rows": null,
+    "memory": null,
+    "git": null,
+    "reps": null,
+    "cycles": null,
+    "settle_ms": null
+  },
+  "discarded": [],
+  "comparison": {
+    "previous": {
+      "id": "iteration-3/attempt-1-20261209T131906Z",
+      "label": "iteration-3",
+      "attempt": 1,
+      "start_utc": "2026-12-09T13:19:06Z"
+    },
+    "figures": [
+      {
+        "name": "idle footprint_bytes (median)",
+        "unit": "bytes",
+        "previous": 64390080,
+        "current": 65373096,
+        "delta": 983016,
+        "delta_pct": 1.5266575224009662
+      },
+      {
+        "name": "idle rss_bytes (median)",
+        "unit": "bytes",
+        "previous": 99188736,
+        "current": 99205120,
+        "delta": 16384,
+        "delta_pct": 0.016518004625041296
+      },
+      {
+        "name": "startup first_frame_ms (median)",
+        "unit": "ms",
+        "previous": 204.8245,
+        "current": 186.24,
+        "delta": -18.58449999999999,
+        "delta_pct": -9.07337745240437
+      },
+      {
+        "name": "startup since_launch_ms (median)",
+        "unit": "ms",
+        "previous": 211.12599999999998,
+        "current": 193.07150000000001,
+        "delta": -18.054499999999962,
+        "delta_pct": -8.551528471149913
+      }
+    ]
+  }
+}
