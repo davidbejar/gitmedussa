@@ -1130,8 +1130,9 @@ fn finish(main: &mut MainView, cx: &mut Context<MainView>) {
         refresh.wait_to_retry(cx);
     }
     refresh.last_stopped = stopped;
-    // The status read owed for a list that lost a folder (see [`stale_reread`]): with the
-    // next refresh, or alone, unless this stopped refresh is retried or ends the reads.
+    // The status read owed for a list that lost a folder (see [`stale_reread`]): one more
+    // refresh, after the next one if there is one, unless this stopped refresh is retried or
+    // ends the reads.
     if std::mem::take(&mut refresh.stale_owed) && !(stopped && next.is_none()) {
         let alone = refresh.schedule.signal(Changes::WORK_FILES);
         next = next.or(alone);

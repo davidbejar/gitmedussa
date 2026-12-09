@@ -77,9 +77,11 @@ enum Answer {
     Fails(Error),
     /// The list `[n]`, where `n` counts the reads from 1: each read's list is its own.
     Numbered,
-    /// The list `["s-n"]`, where `s` counts the status reads that ended before this read asked
-    /// Git and `n` counts the reads: each read's list is its own, and tells when it was read.
-    Dated,
+    /// A read that asks Git before the status read numbered [`Tree::hold_at`] + 1 ran (the
+    /// older one) is held until a read after it (the newer one) has answered, as a slow Git
+    /// would hold it; it answers `["older<s>"]` and the others `["newer<s>"]`, `s` counting the
+    /// status reads when the read asked.
+    Held,
     /// The list `["repo<k>"]`, where `k` counts the repositories opened from 1: each repository's
     /// list is its own.
     ByRepository,
@@ -102,6 +104,18 @@ struct Tree {
     stop_refs: AtomicBool,
     /// Where a stop of a refresh's run is reported, as the real watchdog reports it.
     silence: Mutex<Option<UnboundedSender<SilenceEvent>>>,
+    /// See [`Answer::Held`].
+    hold_at: AtomicUsize,
+    /// A newer read answered: the held one may answer.
+    released: AtomicBool,
+    /// The reads held so far.
+    held: AtomicUsize,
+    /// Runs one task of the test's scheduler: a held read lets the others run meanwhile.
+    tick: Mutex<Option<Arc<dyn Fn() -> bool + Send + Sync>>>,
+    /// Called by a read that Git stopped before it answers: the time Git kept it.
+    slow: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// The next status read answers once nothing else is left to run.
+    status_last: AtomicBool,
 }
 
 impl Tree {
@@ -129,12 +143,28 @@ impl Default for Tree {
             origins: Mutex::new(Vec::new()),
             stop_refs: AtomicBool::new(false),
             silence: Mutex::new(None),
+            hold_at: AtomicUsize::new(0),
+            released: AtomicBool::new(false),
+            held: AtomicUsize::new(0),
+            tick: Mutex::new(None),
+            slow: Mutex::new(None),
+            status_last: AtomicBool::new(false),
         }
     }
 }
 
 impl WorkTreePort for Tree {
     fn read_status(&self, origin: RunOrigin) -> Result<Option<WorkTreeStatus>> {
+        if self.status_last.swap(false, Ordering::SeqCst) {
+            // Git answers this status read last: everything else runs first.
+            let tick = self
+                .tick
+                .lock()
+                .unwrap()
+                .clone()
+                .expect("a scheduler to run");
+            while tick() {}
+        }
         self.statuses.fetch_add(1, Ordering::SeqCst);
         self.origins.lock().unwrap().push(("status", origin));
         let next = self.stop_next.load(Ordering::SeqCst);
@@ -168,16 +198,41 @@ impl WorkTreePort for Tree {
     fn ignored_folders(&self, origin: RunOrigin) -> Result<Option<Vec<PathBuf>>> {
         let n = self.folder_reads.fetch_add(1, Ordering::SeqCst) + 1;
         self.origins.lock().unwrap().push(("ignored", origin));
-        match self.answer.lock().unwrap().clone() {
+        let answer = self.answer.lock().unwrap().clone();
+        match answer {
             Answer::List(list) => Ok(Some(list)),
             Answer::NoWorkTree => Ok(None),
             Answer::Fails(error) => Err(error),
             Answer::Numbered => Ok(Some(vec![PathBuf::from(n.to_string())])),
-            Answer::Dated => {
+            Answer::Held => {
+                let _ = n;
                 let s = self.statuses.load(Ordering::SeqCst);
-                Ok(Some(vec![PathBuf::from(format!("{s}-{n}"))]))
+                if s > self.hold_at.load(Ordering::SeqCst) {
+                    self.released.store(true, Ordering::SeqCst);
+                    return Ok(Some(vec![PathBuf::from(format!("newer{s}"))]));
+                }
+                self.held.fetch_add(1, Ordering::SeqCst);
+                let tick = self
+                    .tick
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .expect("a scheduler to run");
+                let mut ticks = 0;
+                while !self.released.load(Ordering::SeqCst) {
+                    ticks += 1;
+                    assert!(ticks < 100_000, "the held read was never released");
+                    assert!(tick(), "nothing left to run while a read is held");
+                }
+                Ok(Some(vec![PathBuf::from(format!("older{s}"))]))
             }
-            Answer::Stopped => Err(self.stopped("git status", origin)),
+            Answer::Stopped => {
+                let slow = self.slow.lock().unwrap().clone();
+                if let Some(slow) = slow {
+                    slow();
+                }
+                Err(self.stopped("git status", origin))
+            }
             Answer::ByRepository => unreachable!("answered by the repository's own port"),
         }
     }
@@ -298,6 +353,8 @@ struct Rig<'a> {
     watches: Arc<Watches>,
     tree: Arc<Tree>,
     loads: Rc<RefCell<Vec<Tx>>>,
+    /// The events the next history load starts with.
+    next_load: Rc<RefCell<Vec<LoadEvent<CommitBatch>>>>,
 }
 
 /// A window on a repository whose first load is the chain `0..100`, after its first status
@@ -313,6 +370,8 @@ fn open_with(cx: &mut TestAppContext, refuse: bool, answer: Answer) -> Rig<'_> {
     let first = tx.clone();
     let loads: Rc<RefCell<Vec<Tx>>> = Rc::new(RefCell::new(vec![tx]));
     let made = Rc::clone(&loads);
+    let next_load = Rc::new(RefCell::new(Vec::new()));
+    let next = Rc::clone(&next_load);
     let watches = Arc::new(Watches {
         refuse: AtomicBool::new(refuse),
         ..Watches::default()
@@ -350,6 +409,9 @@ fn open_with(cx: &mut TestAppContext, refuse: bool, answer: Answer) -> Rig<'_> {
             Some(session),
             Rc::new(move |_: &Path, _| {
                 let (tx, session) = Session::injected();
+                for e in next.borrow_mut().drain(..) {
+                    tx.unbounded_send(e).unwrap();
+                }
                 made.borrow_mut().push(tx);
                 session
             }),
@@ -379,6 +441,7 @@ fn open_with(cx: &mut TestAppContext, refuse: bool, answer: Answer) -> Rig<'_> {
         watches,
         tree,
         loads,
+        next_load,
     }
 }
 
@@ -462,6 +525,20 @@ impl Rig<'_> {
     fn advance(&mut self, by: std::time::Duration) {
         self.cx.executor().advance_clock(by);
         self.cx.run_until_parked();
+    }
+
+    /// The tasks queued: (foreground, background).
+    fn pending(&self) -> (usize, usize) {
+        let executor = self.cx.executor();
+        let scheduler = executor.dispatcher().as_test().unwrap().scheduler();
+        scheduler.pending_task_counts()
+    }
+
+    /// Moves the test clock on without running anything: what falls due runs at the next tick.
+    fn clock_forward(&self, by: std::time::Duration) {
+        let executor = self.cx.executor();
+        let scheduler = executor.dispatcher().as_test().unwrap().scheduler();
+        scheduler.clock().advance(by);
     }
 
     /// Runs one task at a time until `done` holds.
@@ -903,6 +980,135 @@ fn a_stale_list_after_a_stopped_manual_refresh_reads_nothing(cx: &mut TestAppCon
     assert_eq!(rig.statuses(), statuses, "no status read follows");
 }
 
+/// Starts a refresh with `start`, whose history load gives `events` and whose status read
+/// Git answers last: the refresh ends with its status read, before its folder read asks Git.
+/// Then everything that follows runs.
+fn refresh_then_its_folder_read(
+    rig: &mut Rig<'_>,
+    start: impl FnOnce(&mut Rig<'_>),
+    events: Vec<LoadEvent<CommitBatch>>,
+) {
+    let scheduler = rig
+        .cx
+        .executor()
+        .dispatcher()
+        .as_test()
+        .unwrap()
+        .scheduler()
+        .clone();
+    *rig.tree.tick.lock().unwrap() = Some(Arc::new(move || scheduler.tick()));
+    let (loads, folder_reads) = (rig.history_loads(), rig.folder_reads());
+    *rig.next_load.borrow_mut() = events;
+    rig.tree.status_last.store(true, Ordering::SeqCst);
+    start(rig);
+    rig.cx.run_until_parked();
+    assert_eq!(rig.history_loads(), loads + 1);
+    assert_eq!(rig.folder_reads(), folder_reads + 1);
+}
+
+/// A list that lost a folder ends while a refresh that Git did not stop still runs: the status
+/// is read once more after it.
+#[gpui::test]
+fn a_stale_list_during_a_running_refresh_reads_the_status_after_it(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.answer(Answer::List(Vec::new()));
+    let statuses = rig.statuses();
+    rig.signal(Changes::RESCAN);
+    assert_eq!(
+        rig.last_list(0),
+        Some(Vec::new()),
+        "the folder read ended first"
+    );
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "the refresh still waits for its load"
+    );
+    assert_eq!(rig.statuses(), statuses + 1);
+    rig.feed(chain(main_at(0)));
+    assert_eq!(rig.statuses(), statuses + 2, "the status is read once more");
+}
+
+/// The retry's own folder read is stopped by Git and ends after the retry ended: no second
+/// retry, or a silent Git would bring one every few minutes without end.
+#[gpui::test(iterations = 8)]
+fn a_folder_read_the_retry_lost_after_it_ended_arms_no_second_retry(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.answer(Answer::Stopped);
+    rig.signal(Changes::INDEX);
+    let loads = rig.history_loads();
+    refresh_then_its_folder_read(
+        &mut rig,
+        |rig| rig.clock_forward(STOPPED_RETRY_AFTER * 2),
+        chain(main_at(0)),
+    );
+    assert_eq!(rig.history_loads(), loads + 1, "the retry ran");
+    let (statuses, folders) = (rig.statuses(), rig.folder_reads());
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(
+        (rig.statuses(), rig.folder_reads(), rig.history_loads()),
+        (statuses, folders, loads + 1),
+        "no second retry"
+    );
+}
+
+/// A manual refresh's folder read that Git stopped, ending after the refresh ended: no retry.
+#[gpui::test(iterations = 8)]
+fn a_manual_folder_read_stopped_after_its_refresh_ended_arms_nothing(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.answer(Answer::Stopped);
+    let loads = rig.history_loads();
+    refresh_then_its_folder_read(
+        &mut rig,
+        |rig| {
+            rig.main
+                .update(rig.cx, |m, cx| m.refresh_now(RefreshReason::Manual, cx))
+        },
+        chain(main_at(0)),
+    );
+    let (statuses, folders) = (rig.statuses(), rig.folder_reads());
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(
+        (rig.statuses(), rig.folder_reads(), rig.history_loads()),
+        (statuses, folders, loads + 1),
+        "no retry for a manual refresh"
+    );
+}
+
+/// A refresh Git stopped arms its retry; its folder read, stopped too after Git kept it for a
+/// minute and a half, ends later: the retry keeps its time, three minutes after the refresh.
+#[gpui::test(iterations = 8)]
+fn a_stopped_folder_read_keeps_the_time_of_the_waiting_retry(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.answer(Answer::Stopped);
+    let scheduler = rig
+        .cx
+        .executor()
+        .dispatcher()
+        .as_test()
+        .unwrap()
+        .scheduler()
+        .clone();
+    // Git keeps the folder read while everything else runs, then a minute and a half more.
+    *rig.tree.slow.lock().unwrap() = Some(Arc::new(move || {
+        while scheduler.tick() {}
+        scheduler.clock().advance(STOPPED_RETRY_AFTER / 2)
+    }));
+    let stopped = Error::git_stopped("git log", RunOrigin::Refresh);
+    refresh_then_its_folder_read(
+        &mut rig,
+        |rig| rig.send_unparked(WatchSignal::Changed(Changes::RESCAN)),
+        vec![LoadEvent::Failed(stopped)],
+    );
+    *rig.tree.slow.lock().unwrap() = None;
+    let loads = rig.history_loads();
+    // A minute and a half after the refresh (and its folder read): the retry is not due yet.
+    rig.advance(STOPPED_RETRY_AFTER / 4);
+    assert_eq!(rig.history_loads(), loads);
+    rig.advance(STOPPED_RETRY_AFTER / 2);
+    assert_eq!(rig.history_loads(), loads + 1, "the retry ran at its time");
+}
+
 #[gpui::test]
 fn a_folder_read_stopped_in_a_manual_refresh_arms_no_retry(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
@@ -981,54 +1187,50 @@ fn the_same_list_is_not_handed_to_the_watcher_again(cx: &mut TestAppContext) {
     );
 }
 
-/// The status reads counted when each list in `lists` was read (see [`Answer::Dated`]).
-fn dates(lists: &[(usize, Vec<PathBuf>)]) -> Vec<usize> {
-    lists
-        .iter()
-        .map(|(_, list)| {
-            let label = list[0].to_str().unwrap();
-            label.split('-').next().unwrap().parse().unwrap()
-        })
-        .collect()
-}
-
 /// Two refreshes one after the other, the second asked for once the first one's status read
-/// ended, so that the first folder read may still be out when the second starts. Each round
-/// lets the scheduler order the two reads its own way; the test goes on until rounds where the
-/// newer read replaced the older one before that one's list arrived, and holds at every round:
-/// a list read earlier never follows one read later, and the round ends with the list of the
-/// read the second refresh asked for (read after its status read).
+/// ended. When the first one's folder read asks Git before the second refresh's status read,
+/// Git holds it until the second one's folder read has answered (see [`Answer::Held`]): the
+/// older list arrives last, and must not reach the watcher. Rounds go on until four reads were
+/// held, since the scheduler decides which asks Git first.
 #[gpui::test(iterations = 4)]
 fn a_read_replaced_while_it_is_out_never_reaches_the_watcher(cx: &mut TestAppContext) {
-    let mut rig = open_with(cx, false, Answer::Dated);
-    let mut replaced = 0;
+    let mut rig = open(cx, false);
+    let scheduler = rig
+        .cx
+        .executor()
+        .dispatcher()
+        .as_test()
+        .unwrap()
+        .scheduler()
+        .clone();
+    *rig.tree.tick.lock().unwrap() = Some(Arc::new(move || scheduler.tick()));
+    rig.answer(Answer::Held);
+    let opened = rig.lists().len();
     for round in 0..64 {
-        let (lists, statuses) = (rig.lists().len(), rig.statuses());
+        let statuses = rig.statuses();
+        rig.tree.hold_at.store(statuses + 1, Ordering::SeqCst);
+        rig.tree.released.store(false, Ordering::SeqCst);
         rig.send_unparked(WatchSignal::Changed(
             Changes::WORK_FILES | Changes::IGNORE_RULES,
         ));
         rig.tick_until("the first status read", |rig| rig.statuses() > statuses);
         rig.send_unparked(WatchSignal::Changed(Changes::INDEX));
         rig.cx.run_until_parked();
-        let all = dates(&rig.lists());
+        let lists = rig.lists().split_off(opened);
         assert!(
-            all.windows(2).all(|w| w[0] <= w[1]),
-            "round {round}: {all:?}"
+            lists
+                .iter()
+                .all(|(_, list)| list[0].to_str().unwrap().starts_with("newer")),
+            "round {round}: {lists:?}"
         );
-        let given = dates(&rig.lists()[lists..]);
-        assert!(
-            given.last() >= Some(&(statuses + 2)),
-            "round {round}: {given:?}"
-        );
-        // Each list is its own: one list only means the older read's never arrived.
-        if given.len() == 1 {
-            replaced += 1;
-            if replaced == 4 {
-                return;
-            }
+        if rig.tree.held.load(Ordering::SeqCst) == 4 {
+            return;
         }
     }
-    panic!("the newer read replaced the older one in {replaced} rounds of 64");
+    panic!(
+        "{} reads held in 64 rounds",
+        rig.tree.held.load(Ordering::SeqCst)
+    );
 }
 
 /// Another repository takes the window while a folder read of the first one is out (it waits
@@ -1040,15 +1242,7 @@ fn reopening_another_repository_drops_the_read_that_is_out(cx: &mut TestAppConte
     assert_eq!(rig.lists(), vec![(0, list(&["repo1"]))]);
     rig.send_unparked(WatchSignal::Changed(Changes::INDEX));
     rig.tick_until("the folder read waits for its turn", |rig| {
-        let scheduler = rig
-            .cx
-            .executor()
-            .dispatcher()
-            .as_test()
-            .unwrap()
-            .scheduler()
-            .clone();
-        rig.statuses() == 2 && scheduler.pending_task_counts() == (0, 1)
+        rig.statuses() == 2 && rig.pending() == (0, 1)
     });
     assert_eq!(
         rig.folder_reads(),

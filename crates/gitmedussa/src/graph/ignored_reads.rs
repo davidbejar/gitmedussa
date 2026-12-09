@@ -96,9 +96,8 @@ impl IgnoredReads {
 
     /// No read for `watcher` (Git did not answer the status read): it is given the empty list
     /// (unless it holds no list), since the last one may be stale, and a read still running is
-    /// not given. The status is
-    /// not read once more for it: the refresh that was stopped reads everything when it is
-    /// tried again.
+    /// not given. The status is not read once more for it: the refresh that was stopped reads
+    /// everything when it is tried again.
     pub(super) fn clear(&mut self, watcher: u32) -> Option<Give> {
         self.started += 1;
         self.read_for = Some(watcher);
