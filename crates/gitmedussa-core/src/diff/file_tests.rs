@@ -424,7 +424,8 @@ impl Rng {
 /// Rebuilds the new file from the old one and the unified rows, as a patch would: untouched lines
 /// between hunks from the old file, context and added lines as the rows say.
 fn apply(d: &FileDiff, old: &[u8], new: &[u8]) -> Vec<u8> {
-    // Replay the rows: context (equal on both sides here) and added lines are kept, removed dropped.
+    // Replay the rows: context (equal on both sides here) and added lines are kept, removed
+    // dropped.
     let mut rebuilt = Vec::new();
     let mut cursor = 0u32;
     for n in 0..d.unified_row_count() {

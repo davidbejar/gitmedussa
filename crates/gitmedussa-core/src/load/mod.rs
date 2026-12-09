@@ -578,8 +578,8 @@ struct Progress {
     total: u64,
     first_sent: bool,
     last_sent: Instant,
-    /// The ids of the commits that were given to the builder, when a run may be followed by another that
-    /// goes on where it died.
+    /// The ids of the commits that were given to the builder, when a run may be followed by another
+    /// that goes on where it died.
     seen: Option<Ids>,
     /// The run is the second one: commits already seen are not given again.
     skipping: bool,

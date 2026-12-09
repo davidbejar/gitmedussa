@@ -9,7 +9,8 @@ frozen reference code outside the workspace.
   display name `gitMedussa` and the version), the small shared types the iteration 1 packages
   pass between each other (see "Shared types" below), the Git engine (see "Git engine" below)
   the commit loader with its compact commit store (see "Commit loader and store" below) and the
-  graph lane layout (see "Graph layout" below).
+  graph lane layout (see "Graph layout" below). It also holds the file watcher (`watch`) and the
+  refresh planning (`refresh`); see the [architecture decisions](../docs/architecture/decisions.md).
 - `gitmedussa` is the application. It builds the `gitmedussa` program with GPUI and depends on the
   core crate. It opens one window, with the native title bar, that draws the Main mockup: tab bar,
   toolbar, a left and a right panel you can drag wider or narrower, a centre that holds the welcome
@@ -89,7 +90,7 @@ iteration 2.
 | Item | What it does |
 |---|---|
 | `find_git(explicit)` | The absolute path of `git`: the explicit path if given, else the first in the absolute `PATH` folders (relative and empty entries skipped), else, on Windows, `Git\cmd\git.exe` under `%ProgramW6432%`, `%ProgramFiles%`, `%ProgramFiles(x86)%` or `%LOCALAPPDATA%\Programs`. `Error::GitNotFound` otherwise. |
-| `Git::start(explicit)`, `Git::at(path)` | The start-up check: `git --version` against `MINIMUM_GIT_VERSION` (2.31.0, a PROPOSAL, see the [architecture decisions](../docs/architecture/decisions.md)). `GitNotFound` (also for Apple's `/usr/bin/git` stand-in without the command line tools), `GitTooOld`, `GitFailed`, `MalformedOutput`. One run, about 10 ms on a Mac and 35 to 45 ms on Windows. |
+| `Git::start(explicit)`, `Git::at(path)` | The start-up check: `git --version` against `MINIMUM_GIT_VERSION` (2.31.0, decided 2026-12-08, see the [architecture decisions](../docs/architecture/decisions.md)). `GitNotFound` (also for Apple's `/usr/bin/git` stand-in without the command line tools), `GitTooOld`, `GitFailed`, `MalformedOutput`. One run, about 10 ms on a Mac and 35 to 45 ms on Windows. |
 | `Git::open(folder) -> Repository` | One `git rev-parse` run: work tree (none for a bare repository or the `.git` folder), git dir, common dir, and `CommitGraph::{Missing, Single, Chain}`. `NotARepository`, `DubiousOwnership` (Git's `safe.directory` refusal, with the path to add), `UnsupportedRepository(Sha256)`. Never writes. |
 | The typed runs (`git/run.rs`, crate-private) | Every `git` run the product makes, as a closed enum: the history, the refs, `HEAD`, the remotes, the three tracking listings, the object readers, `check-attr`, the conversion config read, the `core.ignoreCase` read, the changed files, the stashes, `status`, the ignored folders, the index sizes, the untracked folder, `--version` and the open. A caller passes typed values only (object ids, a checked `RefName`, paths, numbers, closed enums) and gets the whole stdout (`run`; a non-zero exit is `GitFailed` with a stderr excerpt) or a `GitStream`. There is no public builder: no code outside the engine can add an option, a format or an environment variable. A pinning table test fixes the exact command line and environment of every run; the module documentation lists them with how each keeps data from being read as an option. |
 | `GitStream` | `Read` over stdout, read on the caller's thread in large blocks; stderr drained on a small thread (16 KiB kept). `finish()` reaps `git` and reports its exit. Dropping it early kills `git` and everything it started and reaps it. |

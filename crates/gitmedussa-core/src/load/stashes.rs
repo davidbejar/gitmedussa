@@ -365,8 +365,8 @@ pub(super) const HOLD_LIMIT: usize = 1024;
 /// dropped.
 type Prefixes = HashSet<u64, BuildHasherDefault<Identity>>;
 
-/// A set of whole ids, hashed by their first bytes: what a load that has starts keeps of the rows it
-/// sent, so that a run that goes on where another died sends none twice. Whole ids, not
+/// A set of whole ids, hashed by their first bytes: what a load that has starts keeps of the rows
+/// it sent, so that a run that goes on where another died sends none twice. Whole ids, not
 /// prefixes: a collision there would hide a row.
 pub(super) type Ids = HashSet<ObjectId, BuildHasherDefault<Identity>>;
 

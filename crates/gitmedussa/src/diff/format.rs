@@ -13,8 +13,8 @@ pub fn group_digits(n: u64) -> String {
     out
 }
 
-/// A size for people: `"0 bytes"`, `"1 byte"`, `"512 bytes"`, `"1.5 KB"`, `"4.2 MB"`, `"2.0 GB"`. Units
-/// are powers of 1024, with one decimal from KB up.
+/// A size for people: `"0 bytes"`, `"1 byte"`, `"512 bytes"`, `"1.5 KB"`, `"4.2 MB"`, `"2.0 GB"`.
+/// Units are powers of 1024, with one decimal from KB up.
 pub fn human_size(bytes: u64) -> String {
     const UNITS: [&str; 3] = ["KB", "MB", "GB"];
     if bytes < 1024 {

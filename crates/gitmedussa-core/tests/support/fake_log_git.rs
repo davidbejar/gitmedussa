@@ -1,8 +1,9 @@
 //! A stand-in `git` for the commit loader's tests. Standard library only.
 //!
-//! `--version` answers `git version 2.99.0` (`2.20.0` in the mode `too-old`). Every other command is handed to the real `git` named
-//! in `real-git.txt` beside this program, with the same arguments, except where `mode.txt`
-//! (first line: the mode, the other lines: its parameter) says otherwise:
+//! `--version` answers `git version 2.99.0` (`2.20.0` in the mode `too-old`). Every other command
+//! is handed to the real `git` named in `real-git.txt` beside this program, with the same
+//! arguments, except where `mode.txt` (first line: the mode, the other lines: its parameter) says
+//! otherwise:
 //!
 //! - `replay` + exit code: for `log`, write the bytes of `log.bin`, then exit with the code.
 //! - `replay-hang`: for `log`, write `log.bin`, flush, then beat `heartbeat` forever.
@@ -24,7 +25,8 @@
 //! - `too-old`: `--version` answers a Git older than the minimum; everything else passes through.
 //! - anything else (for example `pass`): everything goes to the real `git`.
 //!
-//! Every `log`, `for-each-ref` and `diff-tree` run appends its arguments, joined by spaces, to `runs.txt`.
+//! Every `log`, `for-each-ref` and `diff-tree` run appends its arguments, joined by spaces, to
+//! `runs.txt`.
 //!
 //! `cat-file` (the object reader's long-lived process) also appends to `runs.txt`, as
 //! `cat-file <pid> <arguments>`, and in the `cat-*` modes below it is answered by this program

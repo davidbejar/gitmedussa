@@ -147,7 +147,8 @@ pub enum FileReply {
 /// A file reply and the generation of the file request it belongs to.
 #[derive(Debug)]
 pub struct FileEvent {
-    /// The generation of the file request ([`DetailsWorker::request_file`](super::DetailsWorker::request_file)).
+    /// The generation of the file request
+    /// ([`DetailsWorker::request_file`](super::DetailsWorker::request_file)).
     pub generation: Generation,
     /// The reply.
     pub reply: FileReply,

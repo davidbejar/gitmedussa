@@ -122,10 +122,10 @@ Which Git Apple ships for each macOS 27 release is not checked; the one data poi
 (2.54.0, Apple Git-157). Whether every Mac on macOS 27 passes 2.31.0 is therefore not checked.
 
 **Not covered by a version number.** Git's security fixes are backported to older release lines
-(for example the `safe.directory` check reached 2.30.3 and 2.31.2), so a version triple cannot say whether
-an installed Git has a given fix; Apple also patches its own builds. gitMedussa does not try to
-judge that; the engine's own protections (see `GitCommand` in `crates/gitmedussa-core`) do not
-depend on it.
+(for example the `safe.directory` check reached 2.30.3 and 2.31.2), so a version triple cannot
+say whether an installed Git has a given fix; Apple also patches its own builds. gitMedussa does
+not try to judge that; the engine's own protections (see `GitCommand` in
+`crates/gitmedussa-core`) do not depend on it.
 
 **For the maintainer to decide.** Keep 2.31.0, or raise it for security (for example to the
 Git that Apple ships for macOS 27, which is not checked, at the cost of refusing older command
@@ -235,7 +235,8 @@ Environment pairs are not split at `=`, so any driver name passes. `core.useBuil
 also set to `false`. Submodules: `--ignore-submodules=dirty` stops Git from running `status`
 inside them; a new commit checked out in a submodule is still shown. These are fixed parts of the
 typed runs `Status`, `IgnoredFolders`, `IndexSizes` and `Untracked` (package 2b; `IgnoredFolders`
-from iteration 3): no caller can add an option or a variable to them, and a `ConversionConfig` can only come from the config read itself.
+from iteration 3): no caller can add an option or a variable to them, and a `ConversionConfig`
+can only come from the config read itself.
 Proven by tests that first show plain Git running each trap (`tests/work_tree_runs.rs`,
 `tests/work_tree_traps.rs`, and the engine's `git/run/hostile.rs`).
 
@@ -387,8 +388,8 @@ one of several commits is still found through `sequencer/todo`.
 Answered by the maintainer in an interview after packages 8, 10b, 10c and 15. These are decisions,
 except where an item says it stays a proposal (the threat model, item 31).
 Items marked "fixes package" are new packages inside iteration 3, before its
-close-out. They are listed as pending in the [roadmap](../roadmap.md): they are not yet explained
-or approved.
+close-out. The maintainer gave the go for them on 2026-12-08 and they are built; the
+[roadmap](../roadmap.md) says which package built which item.
 
 **Memory**
 
@@ -568,3 +569,38 @@ How the fixes package built it (a working choice, not part of the decision):
   log's own records and the refs, never by the list (see the invariant in `load/stashes.rs`).
 - **Known difference from Git.** When no line of `logs/refs/stash` can be read, Git falls back to
   `logs/refs/refs/stash`; gitMedussa does not, and shows no stashes there.
+
+## Decisions of 2026-12-09 (iteration 3, close-out)
+
+Answered by the maintainer in the question dialog, after the fixes packages and the memory
+investigation. What stands under "decided" is the maintainer's answer. Anything else is labelled.
+
+**Memory kept after a large diff is closed.** The maintainer's answer, verbatim: "2 and document
+that behavior in windows is unknown but maybe try to make an educated guess and document the
+assumed behavior." Option 2 was: leave it as a known issue (no arena, no mmap). Decided:
+
+- Known issue on macOS, nothing built. The allocator keeps about 48 MB after a diff of 200,000
+  lines is closed (measured by the memory investigation). Only an arena, or mapping buffers of
+  64 KiB and more, would return it at once. Neither is built.
+- Windows: not measured.
+
+Working choice, not part of the decision: the assumed behaviour on Windows, written as the
+maintainer asked. It is an assumption. The Windows heap is expected to return blocks above roughly
+0.5 to 1 MB to the system when they are freed, so the large buffers of a big diff should be
+returned and the effect should be smaller than on macOS. To verify on a real Windows machine.
+
+**Other answers of the same day.**
+
+- Memory of the history load that a refresh compares: "Reduce at source, no zone". This is the
+  decision already recorded above, and package H built it.
+- The third drawing buffer (a third window drawing buffer of about 16 MB was seen in the memory
+  investigation; what triggers it is not established): first "Investigate now" (package I), then,
+  because the investigation could not finish, "Move it out of iteration 3". Package I is owed. No
+  new home is assigned to it.
+- The Retry button on the error page: "Keep Retry".
+- The close-out: "Prepare now, bench later". The recorded measurements of package 14b: "Later
+  today, with the benchmark".
+
+**Leftover test processes.** The maintainer approved stopping three test processes left over
+from 2026-12-07 (stash listing runs blocked on a pipe, from an early version of a test). They were
+stopped. The test now cleans up after itself (package F's `Unblock` guard).

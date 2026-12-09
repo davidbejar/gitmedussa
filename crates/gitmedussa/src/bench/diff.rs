@@ -518,8 +518,8 @@ async fn measure(rig: &Rig, cx: &mut AsyncApp) -> Result<Measured, Failure> {
     for rep in 0..rig.plan.warmups + rig.plan.reps {
         let kept = rep >= rig.plan.warmups;
         // Ten ordinary commits and the fixture commit, so that each selection reads Git: the
-        // fixture commit is cold after the cycle (its answer was evicted from the worker's cache) and
-        // is then selected again from the cache.
+        // fixture commit is cold after the cycle (its answer was evicted from the worker's cache)
+        // and is then selected again from the cache.
         let (cold, last) = ring.split_at(COLD_RING - 1);
         for commit in cold {
             let (list, counts) = rig.time_list(cx, *commit).await?;
