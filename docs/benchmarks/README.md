@@ -207,6 +207,11 @@ plus, added by `tools/bench/add-refs.py` after the generator has run:
 - 5 stashes, one with untracked files saved in it and one whose base commit is on no branch;
 - a clean working tree and index.
 
+A run on it reports 100,006 commits, not 100,000: the product shows each of the 5 stashes as a row and
+shows the commit that only a stash reaches (the abandoned experiment), while `prepare-dataset.sh` counts
+100,000 without looking at the stash. `analyze.py` expects exactly 100,006 on this data set
+(`REFS_EXTRA_COMMITS`); the plain data set stays at exactly 100,000.
+
 It is deterministic (fixed dates and choices, synthetic identities on `example.invalid`). The generator
 `crates/gitmedussa-testrepo` is not changed: `add-refs.py` replaces the remote and tag refs of the plain
 dataset (the local branches already hold every commit) and adds the rest. `add-refs.py` refuses any folder that is not a fresh plain data set (the expected head, the generator's synthetic identity on the root commit, no remote, no foreign tag or ref), before it writes anything; `--expect-head SHA` names another head for small test data sets. `add-refs.py DIR --verify`
@@ -365,6 +370,11 @@ commit-graph, never its folder.
 
 No user name, host name or home folder is written to any file (a home path would be `~`). At the
 end the script searches the results for them and fails with exit code 12 if it finds any.
+The search (`tools/bench/privacy-check.sh`, which runs `privacy_check.py`) ignores one string only: the
+hardware model identifier that `machine.json` records (`MacBookPro18,3`), so that a host name that is
+also the first part of the model identifier does not match it. The same name anywhere else in a file
+still counts. The check fails closed: if it cannot run (no Python, a crash, a missing results folder,
+no explicit "clean" answer), the script stops with exit code 1 and the results are not to be committed.
 
 Run the analysis tests with `/usr/bin/python3 -m unittest discover -s tools/bench -p 'test_*.py'`.
 
@@ -469,4 +479,6 @@ Updated by `analyze.py`; do not edit between the markers.
 | [iteration-2/attempt-1-20261205T034411Z](iteration-2/attempt-1-20261205T034411Z/summary.md) | iteration-2 | 1 | 2026-12-05T03:44:11Z | official | PASS | 194.2 | 60.8 |
 | [iteration-2-fixes/attempt-1-20261205T131906Z](iteration-2-fixes/attempt-1-20261205T131906Z/summary.md) | iteration-2-fixes | 1 | 2026-12-05T13:19:06Z | official | PASS | 184.0 | 62.1 |
 | [iteration-2-fixes/attempt-2-20261205T142557Z](iteration-2-fixes/attempt-2-20261205T142557Z/summary.md) | iteration-2-fixes | 2 | 2026-12-05T14:25:57Z | official | PASS | 171.9 | 62.1 |
+| [iteration-3/attempt-1-20261209T131906Z](iteration-3/attempt-1-20261209T131906Z/summary.md) | iteration-3 | 1 | 2026-12-09T13:19:06Z | official | PASS | 204.8 | 64.4 |
+| [iteration-3-refs/attempt-1-20261209T141117Z](iteration-3-refs/attempt-1-20261209T141117Z/summary.md) | iteration-3-refs | 1 | 2026-12-09T14:11:17Z | official | RECORDED, NOT GATED | 186.2 | 65.4 |
 <!-- results-index:end -->

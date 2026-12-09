@@ -28,6 +28,10 @@ GATE_DATASET = "synthetic-100k"
 # measurements run on it too, but by the maintainer's decision of 2026-12-06 they are recorded and
 # never gated.
 REFS_DATASET = "synthetic-100k-refs"
+# The refs data set holds 5 stashes. The product shows each stash as a row (its index and untracked
+# helper commits stay hidden) and shows the commit that only a stash reaches, so a run on it reports
+# 6 commits more than `rev-list --branches --remotes --tags HEAD`, which counts dataset.commits.
+REFS_EXTRA_COMMITS = 6
 RECORDED = "RECORDED"
 RECORDED_VERDICT = "RECORDED, NOT GATED"
 # The verdict of a run made with `bench-mac.sh --recorded-only`: no gate launch, no gate figure.
@@ -833,6 +837,8 @@ def summarise(folder):
     plan = machine.get("plan") or {}
     expected = (machine.get("dataset") or {}).get("commits")
     dataset_name = (machine.get("dataset") or {}).get("name")
+    if dataset_name == REFS_DATASET and type(expected) is int:
+        expected += REFS_EXTRA_COMMITS
     gate_name = GATE_DATASET if is_gated(machine) else dataset_name
     gates = [
         gate_first_rows(valid, plan, expected, gate_name),
