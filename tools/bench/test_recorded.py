@@ -384,6 +384,85 @@ class RecordedSpeed(unittest.TestCase):
             self.assertIn("recorded", json.load(f))
 
 
+class RecordedOnly(unittest.TestCase):
+    """A run with --recorded-only holds the recorded measurements and no gate launch: its summary says
+    so, has no gate, no PASS, is no gate attempt, and is never compared or a comparison's previous."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        # An official gate result earlier, which the recorded-only run must not be compared with.
+        self.gate = os.path.join(self.root, "iteration-3", "attempt-1-20261209T100000Z")
+        shutil.copytree(SOURCE, self.gate)
+        analyze.analyze_folder(self.gate, self.root, write=True)
+        self.folder = os.path.join(self.root, "iteration-3-recorded", "attempt-1-20261210T120000Z")
+        os.makedirs(os.path.join(self.folder, "runs"))
+        with open(os.path.join(SOURCE, "machine.json")) as f:
+            machine = json.load(f)
+        machine.update(plan={}, recorded_only=True, label="iteration-3-recorded", start_utc="2026-12-10T12:00:00Z",
+                       recorded_plan={"change-to-view": 1, "idle-cpu": 1, "ahead-behind": 1})
+        write_json(os.path.join(self.folder, "machine.json"), machine)
+        open(os.path.join(self.folder, "launches.jsonl"), "w").close()
+        self.n = 0
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def add(self, name, result, mem=None):
+        self.n += 1
+        rel = "runs/%s-%02d.json" % (name, self.n)
+        write_json(os.path.join(self.folder, rel), result)
+        line = launch_line(rel, name, 1)
+        if mem is not None:
+            line["mem"] = mem
+        with open(os.path.join(self.folder, "launches.jsonl"), "a") as f:
+            f.write(json.dumps(line) + "\n")
+
+    def summary(self):
+        self.add("change-to-view", change_result())
+        self.add("idle-cpu", cpu_result(), cpu_mem())
+        self.add("ahead-behind", ahead_result())
+        return analyze.analyze_folder(self.folder, self.root, write=False)
+
+    def test_the_summary_says_recorded_only_and_has_no_gate_figure(self):
+        s = self.summary()
+        self.assertTrue(s["recorded_only"])
+        self.assertEqual(s["gates"], [])
+        self.assertEqual(s["verdict"], "RECORDED MEASUREMENTS ONLY")
+        self.assertFalse(s["official"])
+        for problem in s["problems"]:
+            self.assertNotIn("planned", problem)
+            self.assertNotIn("attempt", problem)
+        for key in ("change_to_view", "idle_cpu", "ahead_behind"):
+            self.assertEqual(s["recorded"][key]["status"], "RECORDED", key)
+
+    def test_it_is_never_compared_with_a_gate_result(self):
+        self.assertIsNone(self.summary()["comparison"] if False else analyze.analyze_folder(self.folder, self.root, write=False)["comparison"])
+
+    def test_the_markdown_says_it_holds_no_gate_figures(self):
+        text = analyze.render_markdown(self.summary())
+        self.assertIn("recorded measurements only", text)
+        self.assertIn("no gate figures", text)
+        self.assertIn("not a gate attempt", text)
+        self.assertIn("## Speed measurements (RECORDED, NOT GATED)", text)
+        for needle in ("## Gates", "PASS", "Official run", "NOT an official run"):
+            self.assertNotIn(needle, text)
+
+    def test_the_index_line_cannot_be_mistaken_for_a_gate_result(self):
+        self.summary()
+        analyze.analyze_folder(self.folder, self.root, write=True)
+        table = analyze.index_table(self.root)
+        line = [l for l in table.splitlines() if "iteration-3-recorded" in l][0]
+        self.assertIn("recorded only", line)
+        self.assertIn("RECORDED MEASUREMENTS ONLY", line)
+        self.assertNotIn("official", line)
+        self.assertNotIn("PASS", line)
+
+    def test_a_normal_summary_is_not_recorded_only(self):
+        s = analyze.analyze_folder(self.gate, self.root, write=False)
+        self.assertFalse(s["recorded_only"])
+
+
 class CpuTimeUsed(unittest.TestCase):
     def test_the_seconds_are_the_difference_of_the_two_readings(self):
         self.assertAlmostEqual(analyze.cpu_seconds("0:03.00", "0:03.60"), 0.6)

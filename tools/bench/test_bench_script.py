@@ -73,6 +73,21 @@ class Script(unittest.TestCase):
     def test_the_recorded_launches_are_planned_under_their_own_key_in_machine_json(self):
         self.assertIn('"recorded_plan"', text())
 
+    def test_recorded_only_skips_the_gate_launches_and_is_recorded_in_machine_json(self):
+        body = text()
+        self.assertIn("--recorded-only", body.split("set -u")[0])
+        self.assertIn("RECORDED_ONLY", body)
+        self.assertIn('"recorded_only"', body)
+        plan = body.split("plan_main() {")[1].split("\n}\n")[0]
+        # Every gate or diff plan line is behind a RECORDED_ONLY guard, the recorded ones are not.
+        self.assertIn("RECORDED_ONLY", plan)
+        self.assertLess(plan.index("RECORDED_ONLY"), plan.index('echo "startup|'))
+
+    def test_recorded_only_makes_no_gate_warm_up_launch(self):
+        body = text()
+        warm = body.split("Warm-up launch (not part of the statistics)")[0].rsplit("\n", 3)[-3:]
+        self.assertIn("RECORDED_ONLY", body.split("Warm-up launch (not part of the statistics)")[0][-400:])
+
 
 if __name__ == "__main__":
     unittest.main()
