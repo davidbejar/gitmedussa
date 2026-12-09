@@ -353,36 +353,44 @@ fn measure_full_count(repo: &Repository) -> Duration {
     full.elapsed()
 }
 
+/// A full count that takes two minutes unless it is killed: the fake `git` sleeps before the
+/// counting run (the other runs are the real `git`'s). The budget is a small fraction of that, so
+/// the outcome does not depend on the speed of the machine: the budget always expires while the
+/// count sleeps, and only a kill brings the call back in far less than the sleep.
 #[test]
 fn the_budget_kills_a_slow_full_count_and_the_fallback_comes_back_early() {
-    let _serial = SLOW_TESTS.lock().unwrap_or_else(|e| e.into_inner());
-    let (_dir, repo) = slow_fixture(SLOW_COMMITS, SLOW_BRANCHES);
-    let full_time = measure_full_count(&repo);
-    // The budget is a quarter of what the full count was measured to take here, so it expires
-    // while the count is running whatever the speed of the machine. A count that is not killed
-    // always takes at least a full count, so the best of three runs, each of which pays the
-    // budget, the kill and the fallback's few small runs, is a fair figure under load.
-    let budget = full_time / 4;
+    const SLEEP: Duration = Duration::from_secs(120);
+    let (dir, repo) = fixture();
+    let root = repo.work_tree().unwrap().to_path_buf();
+    let fake = install_fake_git(
+        &dir.path().join("proxy"),
+        &format!(
+            "proxy\n{}\nslow-counting {}\n",
+            system_git().display(),
+            SLEEP.as_millis()
+        ),
+    );
+    warm_up(&fake);
+    let repo = Git::start(Some(&fake)).unwrap().open(&root).unwrap();
+    let budget = Duration::from_millis(300);
     let auto = TrackingPolicy::Auto { budget };
-    let mut best = Duration::MAX;
-    for _ in 0..3 {
-        let started = Instant::now();
-        let t = compute_tracking(&repo, Some("b0"), auto, &TrackingStop::new())
-            .unwrap()
-            .unwrap();
-        let took = started.elapsed();
-        assert_eq!(t.mode(), TrackingMode::CheckedOutOnly);
-        assert_eq!(t.state("b0"), counts(SLOW_COMMITS as u32 - 1, 0));
-        assert_eq!(t.state("b7"), Some(UpstreamState::NotCounted));
-        assert!(
-            took >= budget,
-            "the run was given up before the budget: {took:?} < {budget:?}"
-        );
-        best = best.min(took);
-    }
+    let started = Instant::now();
+    let t = compute_tracking(&repo, Some("main"), auto, &TrackingStop::new())
+        .unwrap()
+        .unwrap();
+    let took = started.elapsed();
+    assert_eq!(t.mode(), TrackingMode::CheckedOutOnly);
+    assert_eq!(t.state("main"), counts(2, 0));
+    assert_eq!(t.state("dev"), Some(UpstreamState::NotCounted));
+    assert_eq!(t.state("old"), Some(UpstreamState::Gone));
     assert!(
-        best < full_time * 9 / 10,
-        "the fallback took {best:?} at best, the full count {full_time:?}: not killed"
+        took >= budget,
+        "the run was given up before the budget: {took:?} < {budget:?}"
+    );
+    // Half the sleep: a count that was not killed would take all of it.
+    assert!(
+        took < SLEEP / 2,
+        "the fallback came back after {took:?}: the slow count was not killed"
     );
 }
 
