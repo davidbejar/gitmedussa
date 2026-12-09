@@ -333,7 +333,7 @@ fn a_windows_folder_that_keeps_case_is_not_guarded() {
         Ok(out) if out.status.success() => {}
         other => {
             assert!(
-                std::env::var_os("GITMEDUSSA_TEST_MACHINE_WIDE").is_none(),
+                !std::env::var("GITMEDUSSA_TEST_MACHINE_WIDE").is_ok_and(|v| !v.is_empty()),
                 "the CI runners can make a case-sensitive folder: {other:?}"
             );
             eprintln!("SKIP: no case-sensitive folder here: {other:?}");

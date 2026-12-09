@@ -355,7 +355,10 @@ impl Watcher {
     /// Folders below the work tree, relative to it, whose changes are dropped without a signal
     /// (for example ignored build output that Git reported as ignored). Replaces the previous
     /// list. Only whole folders: a file inside one of them, at any depth, is dropped; the
-    /// folder's own path is still heard (deleted, renamed, replaced by a file). A listed
+    /// folder's own path is still heard (deleted, renamed, replaced by a file). On Windows a
+    /// record that only says the listed path was modified stays dropped (for a folder it means
+    /// an entry inside changed), so once a file has replaced the folder, edits of that file are
+    /// silent until the list is set again. A listed
     /// folder must hold no tracked file (Git lists a folder as ignored only then, but a file
     /// added later with `git add --force` would go unseen until the next full refresh).
     pub fn set_ignored_dirs(&self, dirs: impl IntoIterator<Item = PathBuf>) {

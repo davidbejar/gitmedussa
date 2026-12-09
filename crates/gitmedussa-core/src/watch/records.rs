@@ -82,7 +82,10 @@ pub(crate) fn walk(buf: &[u8], mut each: impl FnMut(u32, &[u8])) -> Result<(), M
 /// inside it was added or removed (its last-write time moved), and that entry has a record of its
 /// own: it is dropped. Without this every lock file Git creates in the git dir would make a
 /// record naming the git dir itself, which is a rescan. The same holds for an ignored folder:
-/// a build adding files to it would otherwise be heard through the folder's own record.
+/// a build adding files to it would otherwise be heard through the folder's own record. A
+/// record has no file type, so once a file has replaced a listed folder, its edits (modified
+/// records on the listed path) are dropped too, until the owner sets the list again; its
+/// creation, deletion and renames are heard.
 pub(crate) fn record_changes(
     action: u32,
     path: &Path,

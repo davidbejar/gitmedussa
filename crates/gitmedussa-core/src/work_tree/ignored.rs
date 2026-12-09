@@ -187,8 +187,16 @@ fn probe_says_ignores_case(
     upper_found: std::io::Result<()>,
     upper: impl FnOnce() -> Option<(u64, u64)>,
 ) -> bool {
-    let _ = (lower, upper_found, upper);
-    true
+    let Some(lower) = lower else {
+        return true;
+    };
+    match upper_found {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => true,
+        // A `.GIT` of its own is a volume that keeps case; one that cannot be identified is not
+        // known.
+        Ok(()) => upper().is_none_or(|upper| upper == lower),
+    }
 }
 
 /// The effective `core.ignoreCase` of `repo`, as Git reads it from every scope; not set is
