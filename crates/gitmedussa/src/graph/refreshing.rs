@@ -132,6 +132,10 @@ struct Run {
     origin: RunOrigin,
     /// This refresh is the one retry after a stopped one.
     retry: bool,
+    /// The refs read found the refs or the stash record moved while the status read of this
+    /// refresh had not answered: the history comparison waits for the answer, because Git may
+    /// have been stopped (see [`refs_read`]).
+    compare_waits: bool,
 }
 
 impl RefreshScope {
@@ -178,6 +182,13 @@ impl RefreshScope {
     /// True when no watcher runs.
     pub(crate) fn is_off(&self) -> bool {
         lock(&self.handoff.slot).watch.is_none()
+    }
+
+    /// True when the first load has ended and no watcher runs: the repository cannot be watched
+    /// (or the watch is lost and not yet started again). Before the first load has ended no
+    /// watcher has been tried.
+    pub(crate) fn is_unwatched(&self) -> bool {
+        self.first_load_done && self.is_off()
     }
 
     /// The watcher's raw event count, when one runs.
@@ -487,6 +498,7 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
             RunOrigin::Refresh
         },
         retry: std::mem::take(&mut refresh.retry_attempt),
+        compare_waits: false,
     };
     refresh.retry_wait = None;
     let origin = run.origin;
@@ -616,20 +628,17 @@ fn read_record_at_rest(main: &mut MainView, cx: &mut Context<MainView>) {
 
 /// The refs-only read of the running refresh ended (its record read numbered `record_read`).
 /// Refs and a stash record that equal the graph's end it; any that moved (a watch that missed
-/// them) or a failed read compare the history and read everything.
+/// them) or a failed read compare the history and read everything, once the status read of the
+/// same refresh has answered without Git being stopped.
 fn refs_read(
     main: &mut MainView,
     read: Result<RefsAndRecord>,
     record_read: u64,
     cx: &mut Context<MainView>,
 ) {
-    let Some((graph, path)) = parts(main) else {
+    let Some((graph, _)) = parts(main) else {
         return;
     };
-    let with_status = main
-        .scope_mut()
-        .is_some_and(|scope| scope.work_tree_mut().is_some());
-    let uncommitted = main.uncommitted();
     let Some(refresh) = refresh_of(main) else {
         return;
     };
@@ -656,7 +665,6 @@ fn refs_read(
         };
         same_refs(refs, &shown) && same_record
     });
-    let mut read_status = false;
     // Git stopped (this read, or the status read of the same refresh): the refresh ends as
     // stopped, and nothing more is read until the next change on disk or a manual refresh.
     if matches!(read, Err(Error::GitStopped { .. })) {
@@ -671,33 +679,60 @@ fn refs_read(
         refresh.record_read = None;
         refresh.record_at_rest.ended(record_read, record.clone());
     }
-    if !same && !stopped {
-        if read.is_ok() && run.heard.is_some() && run.heard == refresh.heard() {
-            // The watch heard nothing of a change of refs or stashes: it may be deaf.
-            refresh.deaf_watch();
-            run.quiet_catch_up = false;
-        }
-        let watch = if refresh.is_off() {
-            WatchState::Off
-        } else {
-            WatchState::Watching
-        };
-        compare(refresh, &graph, &path, watch, &mut run, cx);
-        read_status = with_status && !run.status_asked;
-        run.status |= read_status;
-        run.status_asked |= read_status;
+    let moved = !same && !stopped;
+    if moved && read.is_ok() && run.heard.is_some() && run.heard == refresh.heard() {
+        // The watch heard nothing of a change of refs or stashes: it may be deaf.
+        refresh.deaf_watch();
+        run.quiet_catch_up = false;
     }
+    // The status read of this refresh may still be out, and Git may have stopped it: nothing
+    // more is started until it has answered, whichever of the two reads is handled first. The
+    // wait costs the rest of the status read, and only in a catch-up that found the refs moved.
+    run.compare_waits = moved && run.status;
+    let compare_now = moved && !run.status;
+    let done = !moved && !run.status && !run.history;
+    refresh.run = Some(run);
+    if compare_now {
+        compare_moved(main, cx);
+    } else if done {
+        finish(main, cx);
+    }
+}
+
+/// The refs (or the stash record) moved and nothing stopped the refresh: compares the history,
+/// asks for the status when this refresh has not, and reads the remote names again.
+fn compare_moved(main: &mut MainView, cx: &mut Context<MainView>) {
+    let Some((graph, path)) = parts(main) else {
+        return;
+    };
+    let with_status = main
+        .scope_mut()
+        .is_some_and(|scope| scope.work_tree_mut().is_some());
+    let uncommitted = main.uncommitted();
+    let Some(refresh) = refresh_of(main) else {
+        return;
+    };
+    let Some(mut run) = refresh.run.take() else {
+        return;
+    };
+    let watch = if refresh.is_off() {
+        WatchState::Off
+    } else {
+        WatchState::Watching
+    };
+    compare(refresh, &graph, &path, watch, &mut run, cx);
+    let read_status = with_status && !run.status_asked;
+    run.status |= read_status;
+    run.status_asked |= read_status;
     let done = !run.status && !run.history;
     let origin = run.origin;
     refresh.run = Some(run);
     if read_status {
         ask_status(main, &uncommitted, origin, cx);
     }
-    if !same && !stopped {
-        // The refs moved: the remote names may have too.
-        main.left_panel()
-            .update(cx, |panel, cx| panel.read_remotes_again(origin, cx));
-    }
+    // The refs moved: the remote names may have too.
+    main.left_panel()
+        .update(cx, |panel, cx| panel.read_remotes_again(origin, cx));
     if done {
         finish(main, cx);
     }
@@ -735,11 +770,15 @@ pub(crate) fn status_read(
         Some(_) if run.outcome == Outcome::Done => run.outcome = Outcome::Failed,
         _ => {}
     }
-    let done = !run.history && !run.refs;
+    // The comparison the refs read found and held back starts now, unless Git was stopped.
+    let compare_now = std::mem::take(&mut run.compare_waits) && run.outcome != Outcome::GitStopped;
+    let done = !run.history && !run.refs && !compare_now;
     if deaf {
         refresh.deaf_watch();
     }
-    if done {
+    if compare_now {
+        compare_moved(main, cx);
+    } else if done {
         finish(main, cx);
     }
 }

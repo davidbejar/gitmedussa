@@ -4,7 +4,8 @@
 use super::{dimmed, rule};
 use crate::theme;
 use gpui::{
-    div, px, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, Styled,
+    div, px, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, Window,
 };
 
 /// One tool button of the mockup: a glyph over a label. Plain text glyphs stand in for the icons
@@ -37,8 +38,53 @@ fn tool_button(
     )
 }
 
+/// The Refresh button, left of the search box (the mockup draws none; the roadmap asks for one).
+/// With `on_click` it works; without (no repository to refresh) it is drawn dimmed and does
+/// nothing.
+fn refresh_button(
+    on_click: Option<impl Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
+) -> impl IntoElement {
+    let button = div()
+        .debug_selector(|| "toolbar-refresh".into())
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .flex_none()
+        .gap(px(3.))
+        .w(px(54.))
+        .h(px(46.))
+        .rounded(px(8.))
+        .child(
+            div()
+                .text_size(px(17.))
+                .line_height(px(18.))
+                .child("\u{21bb}"),
+        )
+        .child(
+            div()
+                .text_size(px(11.))
+                .text_color(theme::muted())
+                .child("Refresh"),
+        );
+    match on_click {
+        Some(on_click) => button
+            .id("toolbar-refresh")
+            .cursor_pointer()
+            .hover(|style| style.bg(theme::chip()))
+            .on_click(on_click)
+            .into_any_element(),
+        None => dimmed(button).into_any_element(),
+    }
+}
+
 /// The toolbar. `repository` is the name shown over the branch switcher, `branch` the branch.
-pub fn toolbar(repository: SharedString, branch: SharedString) -> impl IntoElement {
+/// `on_refresh` is what the Refresh button does; `None` while nothing can be refreshed.
+pub fn toolbar(
+    repository: SharedString,
+    branch: SharedString,
+    on_refresh: Option<impl Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
+) -> impl IntoElement {
     div()
         .debug_selector(|| "toolbar".into())
         .flex()
@@ -120,8 +166,10 @@ pub fn toolbar(repository: SharedString, branch: SharedString) -> impl IntoEleme
                 .justify_end()
                 .gap(px(8.))
                 .min_w_0()
+                .child(refresh_button(on_refresh))
                 .child(dimmed(
                     div()
+                        .debug_selector(|| "toolbar-search".into())
                         .flex()
                         .items_center()
                         .w(px(240.))
