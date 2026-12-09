@@ -494,6 +494,18 @@ def diff_section(launches, machine):
     return section
 
 
+def cpu_seconds(start, end):
+    return None
+
+
+def recorded_sections(launches, machine):
+    """Stub (test-first): the recorded speed measurements."""
+    return dict(
+        (key, {"id": key, "status": NOT_YET, "reason": "not implemented", "runs": 0, "planned": None, "since_main_ms": None})
+        for key in ("change_to_view", "idle_cpu", "ahead_behind")
+    )
+
+
 def is_gated(machine):
     """True when the gates apply to this result: it was measured on the gate dataset, or on none (the
     gates then say "not measured"). Any other dataset is recorded and never gated."""
@@ -647,6 +659,7 @@ def summarise(folder):
         "frame_timing": frame_timing,
         "figures": figures,
         "diff": diff_section(diff_launches, machine),
+        "recorded": recorded_sections(launches, machine),
         "discarded": discarded,
         "comparison": None,
     }
