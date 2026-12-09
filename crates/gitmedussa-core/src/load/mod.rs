@@ -128,8 +128,8 @@ pub(crate) use record::RawCommit;
 use record::{RecordError, RecordReader};
 use refs::{parse_for_each_ref, parse_head};
 use stashes::{
-    listing_entries, may_be_reftable, reflog_entries, says_reftable, Facts, Ids, StashFilter,
-    LISTING_CAP,
+    listing_entries, may_be_reftable, reflog_entries, says_reftable, Entry, Facts, Ids,
+    StashFilter, LISTING_CAP,
 };
 
 use crate::commit::RowIndex;
@@ -732,8 +732,9 @@ fn read_capped(stream: &mut GitStream, cap: Option<u64>) -> io::Result<Option<Ve
 /// The stash record as a load reads it to find its starts: `(id, n)` for each entry of
 /// `stash@{n}`, for the refresh's catch-up. From the reflog file with no Git run; where the
 /// common dir holds an entry named `reftable`, the same two runs as the load's (`asked_filter`)
-/// in `repo`'s origin. A list that fails or has another shape is an error here, so that the
-/// refresh compares the history.
+/// in `repo`'s origin. As in the load, a list that fails, is cut at [`LISTING_CAP`] or has
+/// another shape is no stashes, so that a failure that repeats does not make every refresh
+/// compare the history again.
 pub(crate) fn stash_record(repo: &Repository) -> Result<Vec<(crate::oid::ObjectId, usize)>, Error> {
     let common_dir = repo.common_dir();
     let reftable = may_be_reftable(common_dir)
@@ -741,15 +742,7 @@ pub(crate) fn stash_record(repo: &Repository) -> Result<Vec<(crate::oid::ObjectI
             .run(Run::RefFormat)
             .is_ok_and(|out| says_reftable(&out));
     let entries = if reftable {
-        let mut stream = repo.stream(Run::Stashes)?;
-        let out = read_capped(&mut stream, Some(LISTING_CAP))
-            .map_err(|e| Error::git_io(stream.label(), &e))?
-            .ok_or_else(|| {
-                Error::malformed_output(stream.label(), "more output than gitMedussa reads")
-            })?;
-        stream.finish()?;
-        listing_entries(&out)
-            .ok_or_else(|| Error::malformed_output("git log -g refs/stash", "an odd entry"))?
+        git_listing(repo).unwrap_or_default()
     } else {
         reflog_entries(common_dir)
     };
@@ -757,6 +750,15 @@ pub(crate) fn stash_record(repo: &Repository) -> Result<Vec<(crate::oid::ObjectI
         .into_iter()
         .map(|entry| (entry.id, entry.number))
         .collect())
+}
+
+/// Git's stash list read to its end, `None` when it fails, is over [`LISTING_CAP`] or has
+/// another shape.
+fn git_listing(repo: &Repository) -> Option<Vec<Entry>> {
+    let mut stream = repo.stream(Run::Stashes).ok()?;
+    let out = read_capped(&mut stream, Some(LISTING_CAP)).ok()??;
+    stream.finish().ok()?;
+    listing_entries(&out)
 }
 
 /// The refs thread: lists the refs and sends them, and tells `facts` (when the log reader needs

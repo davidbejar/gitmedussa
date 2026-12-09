@@ -27,7 +27,7 @@ pub fn read_refs(repo: &Repository) -> Result<Vec<GitRef>> {
 /// each entry of `stash@{n}`. Read from the reflog file in the common dir with no Git run; in a
 /// repository whose common dir holds an entry named `reftable`, a `rev-parse
 /// --show-ref-format` run and, in the reftable format, Git's own stash list, both run in
-/// `repo`'s origin. An error makes the refresh compare the history.
+/// `repo`'s origin. A list that fails or has another shape is no stashes, as in the load.
 pub fn read_stash_record(repo: &Repository) -> Result<Vec<(ObjectId, usize)>> {
     crate::load::stash_record(repo)
 }
