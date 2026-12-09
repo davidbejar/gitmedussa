@@ -583,7 +583,7 @@ fn reftable_or_skip(what: &str) -> bool {
 
 /// Each fixture made with real stashes, moved to the reftable format: the invariant holds there
 /// too, against a copy whose stashes Git deleted, and the load shows exactly the rows, parents,
-/// order and stashes of the same repository in the files format.
+/// order and stashes of the same repository in the files format, also with small batches.
 #[test]
 fn the_reftable_twins_keep_the_invariant_and_show_what_the_files_format_shows() {
     if !reftable_or_skip("the reftable twins") {
@@ -618,6 +618,21 @@ fn the_reftable_twins_keep_the_invariant_and_show_what_the_files_format_shows() 
         assert_eq!(rows(&reftable), rows(&files), "{twin}: the rows");
         assert_eq!(reftable.stashes(), files.stashes(), "{twin}: the stashes");
         assert_eq!(stash_count(&without), 0, "{twin}: the copy has no stashes");
+        // The waiting history with small batches, as a refresh's comparison load cuts them:
+        // the same rows, order and stashes.
+        let small = LoadOptions {
+            first_batch: 5,
+            batch: 7,
+            ..patient()
+        };
+        let cut = load_bounded(&root, small, &twin);
+        assert_eq!(rows(&cut), rows(&files), "{twin}, small batches: the rows");
+        assert_eq!(cut.stashes(), files.stashes(), "{twin}, small batches");
+        assert_eq!(
+            cut.stashes_unresolved(),
+            Some(false),
+            "{twin}, small batches"
+        );
     }
 }
 
