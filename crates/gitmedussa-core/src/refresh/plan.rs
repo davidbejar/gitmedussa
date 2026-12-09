@@ -152,8 +152,11 @@ pub fn plan(start: &Start, watch: WatchState, history_owed: bool) -> Plan {
 /// working files, refs or the stash does not. The read follows the status read of the refresh,
 /// and only a repository with a watcher makes it.
 pub fn reads_ignored_folders(start: &Start) -> bool {
-    let _ = start;
-    false
+    start.catch_up
+        || start.manual
+        || start
+            .changes
+            .intersects(Changes::INDEX | Changes::IGNORE_RULES | Changes::RESCAN)
 }
 
 #[cfg(test)]
