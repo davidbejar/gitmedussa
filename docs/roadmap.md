@@ -966,8 +966,8 @@ branch, checked against `git log --first-parent --merges`.
 | 8 | Stash rows in the graph and stash details | Sonnet, high | Sonnet, high, and an Opus, high engine reviewer | `cb2419c` |
 | 9 | The one-column graph beside an open diff | Sonnet, high | Sonnet, medium | `0ff057b` |
 | 10a | The native file watcher (package 10, first part) | Opus, high | Opus, high | `e84048a` |
-| 10b | The folders Git ignores as a whole, for the watcher (package 10, second part) | Opus, high | Opus, high | `bf89512` |
-| 10c | Automatic refresh, from a change on disk to the updated view (package 10, third part) | Opus, high | Opus, high | `6f63c02` |
+| 10b | Automatic refresh, from a change on disk to the updated view (package 10, second part) | Opus, high | Opus, high | `6f63c02` |
+| 10c | The folders Git ignores as a whole, for the watcher (package 10, third part) | Opus, high | Opus, high | `bf89512` |
 | 12 | A Git command that does not answer | Sonnet, high | Opus, high | `ecb0968` |
 | 13 | A measurement tool for memory after a large diff (a tool only, no fix) | Sonnet, high | Sonnet, medium | `a005627` |
 | 14a | A second data set with branches, tags and stashes | Sonnet, medium | Sonnet, medium | `7306d35` |
@@ -984,12 +984,12 @@ branch, checked against `git log --first-parent --merges`.
 | C | The watcher is told the ignored folders, read at the changes that can move them | Opus, high | Opus, high | `0ac2923` |
 | | Memory investigation (an investigation, not merged) | Opus, high | none | none |
 | I | Investigation of the third drawing buffer (builds nothing; incomplete, not merged) | Opus, high | none | none |
-| 16 | Close-out, part 1: documents and this outcome (this branch); part 2: benchmark and pull request | Sonnet | | pending |
+| 16 | Close-out: part 1 (documents and this outcome, on `it3/close-out`) is done; part 2 (the official benchmark, the 14b measurements and the pull request) is pending | Sonnet, medium | Sonnet, medium | part 2 pending |
 
 The first original table above lists the plan. What differs from it: packages 2b, 5b, 7b and the
 fixes packages were added, package 10 was built in three parts, package 14 was split into 14a (done)
-and 14b (pending), package 13 built a measurement tool only, and package 11 was built after the
-fixes packages. Packages 9 and 13 stayed in the iteration, as proposed.
+and 14b (pending), package 13 built a measurement tool only, and package 11 merged after G, D, E, B
+and H and before F and C. Packages 9 and 13 stayed in the iteration, as proposed.
 
 What the packages built, in short:
 
@@ -1049,9 +1049,9 @@ first try ran on a locked screen and measured nothing, so it is incomplete. The 
 on 2026-12-09: "Move it out of iteration 3". It is owed. It has no new home assigned, and it is not
 written into iteration 4. It runs when the maintainer gives a time.
 
-**Checks.** When this was written, CI had succeeded on macOS arm64, Windows x64 and Windows ARM64
-for the iteration branch at `8c6991c`, and the run for `0ac2923` was still going. The runs of this
-close-out branch and of the final tip are read when they finish. The benchmark is pending (above).
+**Checks.** CI on the iteration branch is green at `0ac2923` (workflows CI and Package, on macOS
+arm64, Windows x64 and Windows ARM64). The runs of this close-out branch and of the final tip are
+read when they finish. The benchmark is pending (above).
 
 **Test-first: uses of the approved exception.** Code written without a test because GPUI's test
 platform cannot observe it:

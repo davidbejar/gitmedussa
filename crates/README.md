@@ -9,7 +9,8 @@ frozen reference code outside the workspace.
   display name `gitMedussa` and the version), the small shared types the iteration 1 packages
   pass between each other (see "Shared types" below), the Git engine (see "Git engine" below)
   the commit loader with its compact commit store (see "Commit loader and store" below) and the
-  graph lane layout (see "Graph layout" below).
+  graph lane layout (see "Graph layout" below). It also holds the file watcher (`watch`) and the refresh planning
+  (`refresh`); see the [architecture decisions](../docs/architecture/decisions.md).
 - `gitmedussa` is the application. It builds the `gitmedussa` program with GPUI and depends on the
   core crate. It opens one window, with the native title bar, that draws the Main mockup: tab bar,
   toolbar, a left and a right panel you can drag wider or narrower, a centre that holds the welcome
