@@ -427,7 +427,8 @@ mod tests {
                 "first-rows",
                 "scroll",
                 "diff",
-                "ahead-behind"
+                "ahead-behind",
+                "change-to-view"
             ]
         );
         let uses: Vec<RepoUse> = SCENARIOS.iter().map(|s| s.repo).collect();
@@ -436,6 +437,7 @@ mod tests {
             [
                 RepoUse::Never,
                 RepoUse::Optional,
+                RepoUse::Required,
                 RepoUse::Required,
                 RepoUse::Required,
                 RepoUse::Required,
