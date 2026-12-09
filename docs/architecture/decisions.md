@@ -595,8 +595,8 @@ returned and the effect should be smaller than on macOS. To verify on a real Win
   decision already recorded above, and package H built it.
 - The third drawing buffer (a third window drawing buffer of about 16 MB was seen in the memory
   investigation; what triggers it is not established): first "Investigate now" (package I), then,
-  because the investigation could not finish, "Move it out of iteration 3". Package I is owed. No
-  new home is assigned to it.
+  because the investigation could not finish, "Move it out of iteration 3". Package I is owed;
+  it was later given to iteration 4 (see below).
 - The Retry button on the error page: "Keep Retry".
 - The close-out: "Prepare now, bench later". The recorded measurements of package 14b: "Later
   today, with the benchmark".
@@ -613,18 +613,74 @@ maintainer's answer in the question dialog, in the words given:
   explanation and go there. This replaces "no new home assigned".
 - The four commits of package C's branch that hold a stray file Windows cannot check out: "Merge as
   usual". A known oddity of the history, nothing rewritten.
-- Follow-ups from the 20 open questions: "A fix round after iteration 3". It needs its own
+- Follow-ups from the open questions: "A fix round after iteration 3". It needs its own
   explanation and go, together with the findings from trying the product by hand on Windows.
-- Question rounds on the 20 open questions: "After the benchmark tonight".
+- Question rounds on the open questions: "After the benchmark tonight".
 - Trying the product on a real Windows machine: "will try after we merge iteration 3, we may add a
   bug fixing round before iteration 4."
 - Exit code 12 of the benchmark script (its personal-data check matched the machine's short host
   name inside the recorded hardware model identifier; no personal data was in the files): "Keep
   run, fix check after". The check was then fixed (working record, see the roadmap outcome).
 
-An idea of the maintainer on the same day, not decided and not planned: snake heads with the tongue
-out, from the logo, in place of the dotted hollow circle of the work-in-progress row. It is recorded
-in the roadmap outcome with its open questions.
+**The question rounds of the night of 2026-12-09.** The open questions of the iteration 3
+outcome (20 entries: 19 bullets and the stray-file history; some bundled more than one question),
+and two new ones (items 13 and 16), were put to the maintainer in the question dialog, 20 items in
+all. The answers are quoted. The meaning after each answer is the main agent's
+reading. Items for the fix round after iteration 3 are candidates, not planned work: the round
+needs its own explanation and go.
+
+1. The watcher pick rule ("lower idle memory wins; within 1 MB, fewer dependencies") and the native
+   watcher: "Rule and pick stand". The rule is no longer a PROPOSAL. Windows stays unmeasured.
+2. Move the GPUI pin past the upstream display-sleep fix: Asked "In the fix round" with a benchmark
+   before and after; answer: "1, but we dont need to rerun the benchmarks". In the fix round, with
+   the full tests, without an extra benchmark run.
+3. The extra `git config` run for `ignoreCase`: "Fold into existing run". The value is read in the
+   run that already reads the conversion settings, in the fix round.
+4. An index change costs 5 Git processes instead of 2: "Accept, look at 14b figures". Accepted. The
+   14b figures are in the roadmap outcome.
+5. Ignored-folder gaps: "Fix 1 and 2 in the fix round". In the fix round: a rename of a folder that
+   holds a `.gitignore`, and a change on a listed folder's own path (which closes the Windows gap).
+   An excludes file inside the work tree stays a known limit.
+6. A stopped or failed read of the ignored folders in an automatic refresh (one retry after 3
+   minutes, then wait; a failed read empties the list): "It stands". No change.
+7. "The repository is gone" needs both an invalid watcher and a missing path: "It stands". No
+   change.
+8. Manual Refresh: button placement, Cmd+R and F5 in the filter box, the glyph: "Accept, check glyph
+   on Windows". Accepted. If the glyph renders badly on Windows, the fix round replaces it with a
+   drawn icon.
+9. The error page disappears when a background refresh succeeds: "Yes, it vanishes". No change.
+10. The labels "Show the rows loaded" and "History is incomplete.", and two notes at once: "Keep
+   labels, one note at a time". In the fix round the status bar shows only the more important note,
+   incomplete history first.
+11. Smaller batches for the first load and a rebuild: "Measure first, in the fix round". A
+   measurement first, in the fix round.
+12. Git's fallback file for an unreadable stash log: "No, keep as it is". A known, rare difference
+   from `git stash list`.
+13. Ahead and behind falling back at 400 tracking branches (the finding of the refs run, new): "Look
+   at it in the fix round". In the fix round.
+14. Two silence questions in a row in a hanging reftable repository: "Accept it". No change.
+15. A stash whose place in the graph is not known: "A note in the status bar". In the fix round.
+16. The snake-head idea (new): "Iteration 4". Owed to iteration 4, which still needs its own
+   explanation and go (see below).
+17. Five stash reading details (a stopped read shows the refresh as stopped; a failed read shows no
+   stashes; an unknown format means the files format; in a reftable repository the 250 ms wait
+   starts after the listing; an old Git shows Git's own text): "All five stand". No change.
+18. A catch-up always re-reads the status, and the folder list is handed to the watcher only when it
+   changed: "Both stand". No change.
+19. The "automatic refresh is off" note during the catch-up after a lost watch: `3, "Refreshing" or
+   something like that and refresh is off until the watch is back`. The wording changes in the fix
+   round (something like "Refreshing" while the catch-up runs). The exact wording and behaviour are
+   confirmed when the fix round is explained; no final wording is set.
+20. The stray-file history: "Merge as usual" (answered earlier, see above). A known oddity of the
+   history, nothing rewritten.
+
+Still open and not asked: the threat model section stays a PROPOSAL until the end-of-milestone
+security pass; only a hand test on a real Windows machine shows that Stop kills the real `git.exe`.
+
+The snake-head idea (item 16) is a design idea, owed to iteration 4: snake heads with the tongue
+out, from the logo, in place of the dotted hollow circle of the work-in-progress row. Its questions
+(placement, size at row height, the one-column graph, stash rows, both platforms by eye) are in the
+roadmap outcome.
 
 **Leftover test processes.** The maintainer approved stopping three test processes left over
 from 2026-12-07 (stash listing runs blocked on a pipe, from an early version of a test). They were
