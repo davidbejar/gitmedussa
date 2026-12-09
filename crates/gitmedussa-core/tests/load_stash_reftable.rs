@@ -318,6 +318,24 @@ fn the_record_of_a_planted_reftable_folder_and_a_pipe_never_reaches_a_listing() 
     assert_eq!(all.iter().filter(|k| **k == "format").count(), 2, "{all:?}");
 }
 
+/// A format run that fails is the files format for the record too: a files repository with a
+/// planted `reftable` folder keeps its stashes.
+#[test]
+fn the_record_of_a_failed_format_run_is_read_from_the_reflog_file() {
+    let dir = TempDir::new("reftable-record-format-fails");
+    let root = with_stashes(&dir, "files");
+    std::fs::create_dir(root.join(".git").join("reftable")).unwrap();
+    let program = proxy(&dir, "record\nfail-format");
+    let repo = Git::start(Some(&program)).unwrap().open(&root).unwrap();
+    let mut record = read_stash_record(&repo).map_err(|e| e.to_string()).unwrap();
+    record.sort_by_key(|entry| entry.1);
+    let expected: Vec<(ObjectId, usize)> = listed(&root).iter().map(|s| (s.id, s.index)).collect();
+    assert_eq!(record, expected);
+    let all = kinds(&dir);
+    assert_eq!(all.iter().filter(|k| **k == "format").count(), 1, "{all:?}");
+    assert!(!all.contains(&"listing"), "{all:?}");
+}
+
 /// The record a refresh compares, in a reftable repository: Git's own numbers.
 #[test]
 fn the_record_of_a_reftable_repository_is_what_git_lists() {
@@ -636,6 +654,36 @@ fn refs_later_than_the_wait_but_before_the_listing_ends_are_used() {
     assert_eq!(l.stashes_unresolved(), Some(false), "{:?}", l.shape());
     assert_eq!(l.stashes(), Some(&listed(&root)), "{:?}", l.shape());
     assert_eq!(l.total(), Some(5), "{:?}", l.shape());
+}
+
+/// Refs later than the end of the listing plus the stash wait: the wait that starts when the
+/// listing ends is over, so nothing is hidden (the helpers are rows) and the load says its
+/// stashes are unresolved, in bounded time.
+#[test]
+fn refs_later_than_the_wait_after_the_listing_hide_nothing() {
+    if !reftable_or_skip("refs late after the listing") {
+        return;
+    }
+    let dir = TempDir::new("reftable-later-refs");
+    let wait = LoadOptions::default().stash_wait;
+    let listing = std::time::Duration::from_millis(300);
+    let refs = listing + wait + std::time::Duration::from_millis(900);
+    let (root, _, l) = through(
+        &dir,
+        &format!(
+            "delay-refs {}\ndelay-stashes {}",
+            refs.as_millis(),
+            listing.as_millis()
+        ),
+    );
+    assert!(l.failure().is_none(), "{:?}", l.failure());
+    assert_eq!(l.stashes_unresolved(), Some(true), "{:?}", l.shape());
+    for helper in ["stash@{0}^2", "stash@{1}^2", "stash@{1}^3", "stash@{2}^2"] {
+        assert!(
+            parents_of(&l, rev(&root, helper)).is_some(),
+            "{helper} is hidden"
+        );
+    }
 }
 
 #[test]

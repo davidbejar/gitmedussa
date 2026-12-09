@@ -58,7 +58,8 @@
 //!   `flood-stashes` (it prints the real list again and again, over 16 MiB), `history-first` (a
 //!   history run writes `history-started` beside the program; a format run, `--show-ref-format`,
 //!   and a listing wait up to 20 s for it, before they are recorded, and fail without it: they
-//!   run only once the history has started, and are recorded after it). It answers
+//!   run only once the history has started, and are recorded after it), `fail-format` (a format
+//!   run fails at once). It answers
 //!   `--version` like the real `git`.
 //! - `record`: append every argument and then every environment variable (`NAME=value`, sorted)
 //!   to `record.txt` beside the program, each on its own line, after a `--run--` line; `--version`
@@ -368,6 +369,10 @@ fn main() {
                     && args.iter().any(|a| a.contains("upstream:track")),
             ) {
                 std::thread::sleep(Duration::from_millis(ms));
+            }
+            if directives.contains(&"fail-format") && has("--show-ref-format") {
+                eprintln!("fatal: the fake git failed the format run");
+                exit(3);
             }
             if has("-g") {
                 stash_listing(&param, &args, &directives);
