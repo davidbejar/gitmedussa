@@ -1107,8 +1107,9 @@ recorded with the words given. The same list is in the
 
 The first original table above lists the plan. What differs from it: packages 2b, 5b, 7b and the
 fixes packages were added, package 10 was built in three parts, package 14 was split into 14a (done)
-and 14b (built after the plan, with recorded-only runs), package 13 built a measurement tool only, and package 11 merged after G, D, E, B
-and H and before F and C. Packages 9 and 13 stayed in the iteration, as proposed.
+and 14b (built after the plan, with recorded-only runs), package 13 built a measurement tool
+only, and package 11 merged after G, D, E, B and H and before F and C. Packages 9 and 13 stayed in
+the iteration, as proposed.
 
 What the packages built, in short:
 
