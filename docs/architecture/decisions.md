@@ -595,11 +595,124 @@ returned and the effect should be smaller than on macOS. To verify on a real Win
   decision already recorded above, and package H built it.
 - The third drawing buffer (a third window drawing buffer of about 16 MB was seen in the memory
   investigation; what triggers it is not established): first "Investigate now" (package I), then,
-  because the investigation could not finish, "Move it out of iteration 3". Package I is owed. No
-  new home is assigned to it.
+  because the investigation could not finish, "Move it out of iteration 3". Package I is owed;
+  it was later given to iteration 4 (see below).
 - The Retry button on the error page: "Keep Retry".
 - The close-out: "Prepare now, bench later". The recorded measurements of package 14b: "Later
   today, with the benchmark".
+
+**Answers of the same day, after the close-out (benchmark and follow-ups).** Each is the
+maintainer's answer in the question dialog, in the words given:
+
+- Timing of the benchmark and of 14b: "We do this later tonight", then "go, run the benchmarks
+  now".
+- The idle memory gate risk (98.3 to 102.9 MB after refreshes in the memory investigation, against
+  the 100 MB gate; the official run read 79.8 to 80.5 MB): "I am currently ok with this, let's see
+  if this becomes a problem later."
+- Package I, the investigation of the third window drawing buffer: "Iteration 4." It needs its own
+  explanation and go there. This replaces "no new home assigned".
+- The four commits of package C's branch that hold a stray file Windows cannot check out: "Merge as
+  usual". A known oddity of the history, nothing rewritten.
+- Follow-ups from the open questions: "A fix round after iteration 3". It needs its own
+  explanation and go, together with the findings from trying the product by hand on Windows.
+- Question rounds on the open questions: "After the benchmark tonight".
+- Trying the product on a real Windows machine: "will try after we merge iteration 3, we may add a
+  bug fixing round before iteration 4."
+- Exit code 12 of the benchmark script (its personal-data check matched the machine's short host
+  name inside the recorded hardware model identifier; no personal data was in the files): "Keep
+  run, fix check after". The check was then fixed (working record, see the roadmap outcome).
+
+**A local macOS CI (2026-12-09).** From about 15:10 UTC GitHub gave the macOS arm64 jobs no runner;
+each was cancelled after 15 minutes in the queue with no step run. Windows x64 and Windows ARM64
+were green. The maintainer's words: "could we setup a local ci to run the mac CI? if so we can put
+it in the code, build it and test it for iteration 4, so we only rely on github for windows, and
+then for now we assume mac ci working since windows does work. my assumption is that mac resources
+are expensive and in high demand hence github  rations their availability". Decided: a local macOS
+CI is owed to iteration 4 and needs that iteration's explanation and go; whether it is a script in
+the repository or a self-hosted runner is not decided. Working choice of the main agent, not part of
+the decision: for now, the merge of 14b (`8a24442`) and of the document update went in on green
+Windows CI plus the full local checks on macOS on the merge result (fmt, clippy, 2,538 Rust tests
+passed with 17 ignored, 259 Python tests, the orphans check). The rule "CI green on three platforms
+before a merge" was not met for macOS for these two merges.
+
+**The question rounds of the night of 2026-12-09.** The old list of open questions of the iteration
+3 outcome held 20 entries (19 bullets and the stray-file history). Of these, 17 became 18 of the
+rows below (some bundled bullets split in two, three stash bullets share item 17), one was not asked
+(see below), and two stayed open. Items 13 and 16 are new. That is 20 items: 18 from the old list
+and 2 new, put to the maintainer in the question dialog. The answers are quoted. The meaning after
+each answer is the main agent's reading. Items for the fix round after iteration 3 are candidates,
+not planned work: the round needs its own explanation and go.
+
+1. The watcher pick rule ("lower idle memory wins; within 1 MB, fewer dependencies") and the native
+   watcher: "Rule and pick stand". The rule is no longer a PROPOSAL. Windows stays unmeasured.
+2. Move the GPUI pin past the upstream display-sleep fix: Asked "In the fix round" with a benchmark
+   before and after; answer: "1, but we dont need to rerun the benchmarks". In the fix round, with
+   the full tests (the option's text said "with the full tests and a benchmark run before and
+   after"), without an extra benchmark run.
+3. The extra `git config` run for `ignoreCase`: "Fold into existing run". The value is read in the
+   run that already reads the conversion settings, in the fix round. The `ignoreCase` cache was not
+   built, because it cannot be exact.
+4. An index change costs 5 Git processes instead of 2: "Accept, look at 14b figures". Accepted. The
+   option's text said: "Accept it for now. The new change-to-view and idle processor measurements
+   will show whether it matters; reduce it only if they do." The 14b change-to-view runs create a
+   new untracked file, so they do not exercise an index change; the 5-process cost itself is not
+   measured by them.
+5. Ignored-folder gaps: "Fix 1 and 2 in the fix round". In the fix round: a rename of a folder that
+   holds a `.gitignore`, and a change on a listed folder's own path (which closes the Windows gap).
+   An excludes file inside the work tree stays a known limit.
+6. A stopped or failed read of the ignored folders in an automatic refresh (one retry after 3
+   minutes, then wait; a failed read empties the list; after a refresh that Git stopped, a manual
+   one or the retry itself, a stale folder list reads nothing until a change on disk, a lost watch
+   or a manual Refresh): "It stands". No change.
+7. "The repository is gone" needs both an invalid watcher and a missing path (on Windows x64 a
+   repository folder cannot be renamed while a Git child holds it): "It stands". No change.
+8. Manual Refresh: button placement (the toolbar button has no place in the mockup), Cmd+R and F5 in
+   the filter box, the glyph: "Accept, check glyph on Windows". Accepted. The chosen option's text
+   said: "if it renders badly, the fix round replaces it with a drawn icon".
+9. The error page disappears when a background refresh succeeds: "Yes, it vanishes". No change.
+10. The labels "Show the rows loaded" and "History is incomplete.", and two notes at once: "Keep
+   labels, one note at a time". In the fix round the status bar shows only the more important note,
+   incomplete history first.
+11. Smaller batches for the first load and a rebuild: "Measure first, in the fix round". A
+   measurement first, in the fix round.
+12. Git's fallback file for an unreadable stash log: "No, keep as it is". A known, rare difference
+   from `git stash list`.
+13. Ahead and behind falling back at 400 tracking branches (new, from the refs run): "Look at it in
+   the fix round". In the fix round. A note: the question as put to the maintainer said "the full
+   count took about 540 ms", which was imprecise. The 539.7 ms is the step's own time in
+   checked-out-only mode: the 500 ms budget was reached, the full count was cut, and the product
+   fell back to the checked-out branch. The full count's own time was not measured.
+14. Two silence questions in a row in a hanging reftable repository: "Accept it". No change.
+15. A stash whose place in the graph is not known: "A note in the status bar". In the fix round.
+16. The snake-head idea (new): "Iteration 4". Owed to iteration 4, which still needs its own
+   explanation and go (see below).
+17. Five stash reading details: a stopped stash read shows the refresh as stopped; a failed read
+   shows no stashes; an unknown storage format means the files format; in a reftable repository the
+   250 ms wait starts after the listing ends; a Git too old for a reftable repository shows Git's
+   own text: "All five stand". No change.
+18. A catch-up always re-reads the status, and the folder list is handed to the watcher only when it
+   changed: "Both stand". No change.
+19. The "automatic refresh is off" note during the catch-up after a lost watch: `3, "Refreshing" or
+   something like that and refresh is off until the watch is back`. The wording changes in the fix
+   round (something like "Refreshing" while the catch-up runs). Automatic refresh stays off, and the
+   off note shows, until the watch is back. The exact wording and behaviour are confirmed when the
+   fix round is explained; no final wording is set.
+20. The stray-file history: "Merge as usual" (answered earlier, see above). A known oddity of the
+   history, nothing rewritten.
+
+Not asked, and so working choices of the authors and not decisions: the stash record at rest uses
+the Refresh origin; stash entries are kept whatever their parents; a CR at the end of a stash
+message is stripped; the tests hard-fail without reftable support unless
+`GITMEDUSSA_TEST_NO_REFTABLE=1`; oversize, links and FIFO handling are unchanged; a subtree rescan
+on a listed folder costs a status read. The full list is in the roadmap outcome.
+
+Still open and not asked: the threat model section stays a PROPOSAL until the end-of-milestone
+security pass; only a hand test on a real Windows machine shows that Stop kills the real `git.exe`.
+
+The snake-head idea (item 16) is a design idea, owed to iteration 4: snake heads with the tongue
+out, from the logo, in place of the dotted hollow circle of the work-in-progress row. Its questions
+(placement, size at row height, the one-column graph, stash rows, both platforms by eye) are in the
+roadmap outcome.
 
 **Leftover test processes.** The maintainer approved stopping three test processes left over
 from 2026-12-07 (stash listing runs blocked on a pipe, from an early version of a test). They were
