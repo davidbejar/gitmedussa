@@ -286,8 +286,12 @@ Settings and pitfalls:
    product rule, not the watcher's. Keep the watcher running while hidden and only skip the refresh,
    or stop it; both are cheap (about 0.03 MB and no wake-ups when idle).
 7. **Root deleted or renamed.** macOS: `kFSEventStreamEventFlagRootChanged` (needs the WatchRoot
-   flag, which the probe sets). Windows: the read fails with `ERROR_ACCESS_DENIED` and the path is
-   gone. Treat both as "off" and re-check the repository.
+   flag, which the probe sets). Windows: a deleted root makes the read fail with
+   `ERROR_ACCESS_DENIED`; a renamed or moved root is not reported at all (the handle follows the
+   folder to its new name and the read goes on). Treat a deletion as "off" and re-check the
+   repository. A rename can only be found by asking `still_valid()` on each window return and at
+   the start of each refresh, and by checking whether the path still leads anywhere (decision of
+   2026-12-08, item 18).
 8. **Windows specifics.** Use `FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED`, share mode
    read, write and delete (otherwise the watch blocks deleting the folder), a DWORD-aligned buffer,
    and re-arm the read before handling the results (the system keeps collecting changes in the
