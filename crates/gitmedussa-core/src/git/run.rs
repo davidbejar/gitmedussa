@@ -40,7 +40,7 @@
 //!   one fixed read form. It also reads `core.ignoreCase`, for the ignored-folder guard.
 //! - `IgnoreCase`: `config --includes --type=bool --get core.ignorecase`. No input; one fixed
 //!   key. Git prints the effective value as `true` or `false`; exit code 1 means it is not set.
-//!   Made only for a value whose meaning differs between Git versions (see `work_tree.rs`).
+//!   Made only for a value the conversion read leaves to Git (see `work_tree.rs`).
 //! - `ChangedFiles`: `diff-tree`, the diff-safe options, `--raw` or `--numstat`, `-l<n>`, then a
 //!   parent or `--root`, the commit and `--`. Ids are hex by construction; `n` is a number.
 //! - `Stashes`: `log`, the diff-safe options, [`STASHES`]. No input.

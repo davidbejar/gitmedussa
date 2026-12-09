@@ -34,9 +34,11 @@
 //! rules and names by their exact case and the watcher's paths may carry another. The read
 //! then reports no folder at all, before any status run: nothing is silenced, which only costs
 //! extra refreshes. Whether the folder ignores case is found by looking up its `.git` again as
-//! `.GIT`, which writes nothing; `core.ignoreCase` comes from the conversion config read that the
-//! status run needs anyway (it asks for that key too), and is looked at only when the folder
-//! ignores case. A value Git refuses as a boolean fails the read there, with the error Git gives.
+//! `.GIT`, which writes nothing. `core.ignoreCase` is looked at only when the folder ignores
+//! case. It comes from the conversion config read that the status run needs anyway (it asks for
+//! that key too), when its value is in a form every supported Git reads alike (a word, empty,
+//! no value, a plain decimal number); any other form costs one more typed run (`IgnoreCase`),
+//! which asks the installed Git, and Git's answer or Git's error is the one used.
 //!
 //! # The bound
 //!
@@ -119,9 +121,10 @@ impl IgnoredFolders {
 ///
 /// `None` when there is no work tree to read, as for [`read_status`](crate::read_status).
 ///
-/// The conversion config read (`git config`, which also gives `core.ignoreCase` for the guard),
-/// then one run through the working-tree builder (every filter switched off, submodules not
-/// entered), read as it arrives; file entries are dropped as they come:
+/// The conversion config read (`git config`, which also gives `core.ignoreCase` for the guard,
+/// except in the rare forms that need one more `git config` run), then one run through the
+/// working-tree builder (every filter switched off, submodules not entered), read as it arrives;
+/// file entries are dropped as they come:
 ///
 /// ```text
 /// git --literal-pathspecs status --ignore-submodules=dirty --porcelain=v2 -z
@@ -203,15 +206,22 @@ fn probe_says_ignores_case(
     }
 }
 
-/// The effective `core.ignoreCase` of `repo`.
-fn git_ignores_case(_repo: &Repository, config: &ConversionConfig) -> Result<bool> {
-    config.ignore_case().ok_or_else(|| {
-        Error::git_failed(
-            "git config",
-            Some(128),
-            "fatal: bad boolean config value for 'core.ignorecase'",
-        )
-    })
+/// The effective `core.ignoreCase` of `repo`, as Git reads it from every scope; not set is
+/// false, Git's own default. From `config` when every supported Git reads its value alike;
+/// otherwise the installed Git is asked by the typed run `IgnoreCase`, and its answer, or its
+/// error, is the one used.
+fn git_ignores_case(repo: &Repository, config: &ConversionConfig) -> Result<bool> {
+    if let Some(value) = config.ignore_case() {
+        return Ok(value);
+    }
+    match repo.run(Run::IgnoreCase) {
+        Ok(out) => Ok(out.trim_ascii() == b"true"),
+        // Exit code 1: the key is not set.
+        Err(Error::GitFailed {
+            exit_code: Some(1), ..
+        }) => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 /// The words for errors of the read.

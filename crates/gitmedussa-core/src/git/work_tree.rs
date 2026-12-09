@@ -98,11 +98,12 @@ enum IgnoreCase {
     /// Not set: false, Git's default.
     #[default]
     NotSet,
-    /// The last value, as Git reads a boolean.
+    /// The last value, as every supported Git reads it.
     Set(bool),
-    /// The first value Git refuses as a boolean. Git reads every value, so one such value fails
-    /// `git config --type=bool --get` whatever follows it.
-    Refused(Vec<u8>),
+    /// At least one value is in a form only the installed Git can read for sure (see
+    /// [`same_in_every_git`]). Git reads every value, so one such value, wherever it is, leaves
+    /// the whole answer to Git.
+    AskGit,
 }
 
 impl ConversionConfig {
@@ -137,10 +138,10 @@ impl ConversionConfig {
                 continue;
             }
             if key.eq_ignore_ascii_case(b"core.ignorecase") {
-                if !matches!(config.ignore_case, IgnoreCase::Refused(_)) {
-                    config.ignore_case = match git_bool(value) {
+                if config.ignore_case != IgnoreCase::AskGit {
+                    config.ignore_case = match same_in_every_git(value) {
                         Some(value) => IgnoreCase::Set(value),
-                        None => IgnoreCase::Refused(value.unwrap_or_default().to_vec()),
+                        None => IgnoreCase::AskGit,
                     };
                 }
                 continue;
@@ -179,15 +180,14 @@ impl ConversionConfig {
         self.autocrlf
     }
 
-    /// The effective `core.ignoreCase`, as `git config --type=bool --get core.ignorecase` gives
-    /// it: not set is false, Git's default. A value Git refuses as a boolean is the error that
-    /// command gives. Only this fails: the rest of the read stays usable, since the other runs
-    /// do not need the value.
+    /// The effective `core.ignoreCase` when every supported Git would give the same answer:
+    /// not set is false, Git's default. `None` when only the installed Git can answer (the
+    /// typed run `IgnoreCase` asks it). The rest of the read does not depend on it.
     pub(crate) fn ignore_case(&self) -> Option<bool> {
-        match &self.ignore_case {
+        match self.ignore_case {
             IgnoreCase::NotSet => Some(false),
-            IgnoreCase::Set(value) => Some(*value),
-            IgnoreCase::Refused(_) => None,
+            IgnoreCase::Set(value) => Some(value),
+            IgnoreCase::AskGit => None,
         }
     }
 
@@ -272,11 +272,23 @@ fn parse_autocrlf(value: Option<&[u8]>) -> AutoCrlf {
     }
 }
 
-/// A config value as Git reads a boolean (`git_parse_maybe_bool` in Git's `parse.c`): `None` for
-/// a value Git refuses. A key without a value is true and an empty value false; then `true`,
-/// `yes`, `on`, `false`, `no` and `off` in any case; otherwise an `int` (see [`git_int`]), true
-/// when it is not zero.
-fn git_bool(value: Option<&[u8]>) -> Option<bool> {
+/// A config value as every supported Git (2.31.0 to now) reads a boolean, or `None` when the
+/// value is in a form where those versions may differ, or that Git refuses: the answer must then
+/// come from the installed Git itself.
+///
+/// Read here: a key without a value (true), an empty value (false), `true`, `yes`, `on`, `false`,
+/// `no` and `off` in any case (`git_parse_maybe_bool_text`, the same in every version), and a
+/// plain decimal integer: an optional sign, then `0` or digits that do not start with `0`, from
+/// -2147483647 to 2147483647, true when not zero. Git reads such a number with `strtoimax` and
+/// `git_parse_signed` alike in every version: no blanks, no `0x` or octal prefix, no unit, and
+/// inside the range of an `int` by both the check of 2.31.0 (`|n| <= max`) and the one of today
+/// (`-max - 1 <= n <= max`).
+///
+/// Left to Git, among others: a unit alone (`k`), which Git before 2.39 reads as 0 and later
+/// refuses; -2147483648 in any spelling, which Git before 2.50 refuses and later accepts; hex,
+/// octal, units and blanks, which no version is known to read differently but are not needed
+/// here; and every value Git refuses.
+fn same_in_every_git(value: Option<&[u8]>) -> Option<bool> {
     let Some(value) = value else {
         return Some(true);
     };
@@ -290,77 +302,20 @@ fn git_bool(value: Option<&[u8]>) -> Option<bool> {
     if is(b"false") || is(b"no") || is(b"off") {
         return Some(false);
     }
-    git_int(value).map(|n| n != 0)
-}
-
-/// A config value as Git reads an `int` (`git_parse_signed` in Git's `parse.c`): a number as C's
-/// `strtoimax` reads it with base 0 (leading blanks, a sign, `0x` for hex, a leading `0` for
-/// octal), then nothing, or one unit `k`, `m` or `g` in any case (times 1024, 1024^2,
-/// 1024^3), and the result inside a 32-bit `int`. `None` for anything else.
-fn git_int(value: &[u8]) -> Option<i64> {
-    let mut at = 0;
-    // `isspace` in the C locale, which every run gets (`LC_ALL=C`).
-    while value
-        .get(at)
-        .is_some_and(|b| matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r'))
-    {
-        at += 1;
-    }
-    let negative = match value.get(at) {
-        Some(b'-') => {
-            at += 1;
-            true
-        }
-        Some(b'+') => {
-            at += 1;
-            false
-        }
-        _ => false,
+    let digits = match value {
+        [b'+' | b'-', rest @ ..] => rest,
+        _ => value,
     };
-    // `0x` counts as a prefix only when a hex digit follows; else the `0` is a number of its
-    // own and the `x` is what comes after it.
-    let hex = value.get(at) == Some(&b'0')
-        && value.get(at + 1).is_some_and(|b| b | 0x20 == b'x')
-        && value.get(at + 2).is_some_and(u8::is_ascii_hexdigit);
-    let radix = if hex {
-        at += 2;
-        16
-    } else if value.get(at) == Some(&b'0') {
-        8
-    } else {
-        10
-    };
-    let digits = value[at..]
-        .iter()
-        .take_while(|b| (**b as char).is_digit(radix))
-        .count();
-    if digits == 0 {
+    let plain = digits == b"0"
+        || (!digits.is_empty()
+            && digits.len() <= 10
+            && digits[0] != b'0'
+            && digits.iter().all(u8::is_ascii_digit));
+    if !plain {
         return None;
     }
-    // Past `intmax_t` is out of range, as is anything past an `int` below.
-    let mut magnitude: i128 = 0;
-    for &b in &value[at..at + digits] {
-        let digit = (b as char).to_digit(radix)?;
-        magnitude = magnitude * i128::from(radix) + i128::from(digit);
-        if magnitude > 1 << 63 {
-            return None;
-        }
-    }
-    let number = if negative { -magnitude } else { magnitude };
-    let number = i64::try_from(number).ok()?;
-    let unit = &value[at + digits..];
-    let factor: i64 = match unit {
-        b"" => 1,
-        b"k" | b"K" => 1 << 10,
-        b"m" | b"M" => 1 << 20,
-        b"g" | b"G" => 1 << 30,
-        _ => return None,
-    };
-    let max = i64::from(i32::MAX);
-    if (number < 0 && (-max - 1) / factor > number) || (number > 0 && max / factor < number) {
-        return None;
-    }
-    Some(number * factor)
+    let magnitude: u64 = std::str::from_utf8(digits).ok()?.parse().ok()?;
+    (magnitude <= i32::MAX as u64).then_some(magnitude != 0)
 }
 
 /// Config key bytes as an environment value.

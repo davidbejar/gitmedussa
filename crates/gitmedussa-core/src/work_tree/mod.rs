@@ -14,10 +14,11 @@
 //! # What runs
 //!
 //! Only `git status`, `git ls-files` (both through the working-tree builder, which switches every
-//! filter off and stays out of submodules), `git config` (one read form, which lists filter
-//! drivers, `core.autocrlf` and `core.ignoreCase`), `git check-attr` (to read attributes) and the
-//! object reader. None of them starts a program named by the repository, and all of them run
-//! with `GIT_OPTIONAL_LOCKS=0`, so the index is never written back.
+//! filter off and stays out of submodules), `git config` (to list filter drivers, `core.autocrlf`
+//! and `core.ignoreCase`, and in rare cases to ask Git for `core.ignoreCase` alone), `git
+//! check-attr` (to read attributes) and the object reader. None of them starts a program named by
+//! the repository, and all of them run with `GIT_OPTIONAL_LOCKS=0`, so the index is never written
+//! back.
 //!
 //! # Files with a filter
 //!

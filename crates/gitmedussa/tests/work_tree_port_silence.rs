@@ -163,6 +163,18 @@ fn the_real_port_lists_folders_and_reads_working_files_with_the_origin_given() {
             stopped_as(&fake, "--get-regexp", "config", &asked, || ignored(origin));
         assert_eq!(stopped, Some(origin), "the config is read as {origin:?}");
         assert_eq!(was_asked, origin == RunOrigin::User, "config {origin:?}");
+        if cfg!(target_os = "macos") {
+            // A value only the installed Git can read for sure: on a volume that ignores case,
+            // Git is asked in a `git config` run of its own, between the two.
+            git(&real, &repo, &["config", "core.ignorecase", "0x1"]);
+            let (stopped, was_asked) =
+                stopped_as(&fake, "core.ignorecase", "config", &asked, || {
+                    ignored(origin)
+                });
+            git(&real, &repo, &["config", "core.ignorecase", "true"]);
+            assert_eq!(stopped, Some(origin), "the case is read as {origin:?}");
+            assert_eq!(was_asked, origin == RunOrigin::User, "case {origin:?}");
+        }
         let (stopped, was_asked) =
             stopped_as(&fake, "ls-files", "ls-files", &asked, || list(origin));
         assert_eq!(stopped, Some(origin), "the listing runs as {origin:?}");
