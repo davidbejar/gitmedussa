@@ -5,6 +5,7 @@
 //! one line to that table. The command-line parser and the dispatch both read the table.
 
 mod ahead;
+mod change;
 mod diff;
 mod frames;
 mod idle;
@@ -108,6 +109,7 @@ pub const SCENARIOS: &[ScenarioDef] = &[
     repo::SCROLL,
     diff::DEF,
     ahead::DEF,
+    change::DEF,
 ];
 
 /// What one bench launch was asked to do, and when the process started.
@@ -434,6 +436,7 @@ mod tests {
             [
                 RepoUse::Never,
                 RepoUse::Optional,
+                RepoUse::Required,
                 RepoUse::Required,
                 RepoUse::Required,
                 RepoUse::Required,
