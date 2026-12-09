@@ -245,7 +245,7 @@ fn start(ready: Ready, exit: Exit, plan: Plan, cx: &mut App) {
                 let off = ready
                     .window
                     .read(cx)
-                    .map_or(false, |main| main.automatic_refresh_off());
+                    .is_ok_and(|main| main.automatic_refresh_off());
                 let report: Report = ready_report(&ready)
                     .with("automatic_refresh_off", off)
                     .with("change_reps", plan.reps as u64)
