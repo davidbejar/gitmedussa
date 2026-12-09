@@ -2656,3 +2656,23 @@ fn the_catch_up_of_a_return_to_an_unwatched_repository_says_the_off_note(cx: &mu
     rig.reactivate();
     assert_eq!(rig.note().as_deref(), Some(OFF_NOTE), "no lost watch here");
 }
+
+#[gpui::test]
+fn a_lost_watch_that_ran_nothing_for_a_missing_folder_leaves_no_refreshing_for_the_next_refresh(
+    cx: &mut TestAppContext,
+) {
+    let folder = nowhere("lost-while-gone");
+    let mut rig = open_with(cx, false, folder.clone(), false);
+    rig.watches.valid.store(false, Ordering::SeqCst);
+    rig.reactivate();
+    assert_eq!(rig.note().as_deref(), Some(GONE_NOTE));
+    // The watch is lost while the folder is gone: the catch-up it asks for is not run.
+    rig.send(WatchSignal::Lost(CannotWatch::Internal));
+    let loads = rig.history_loads();
+    // The folder is back, and the user refreshes: an ordinary refresh, not that catch-up.
+    std::fs::create_dir_all(&folder).unwrap();
+    rig.press_refresh();
+    std::fs::remove_dir_all(&folder).ok();
+    assert_eq!(rig.history_loads(), loads + 1, "the refresh runs");
+    assert_ne!(rig.note().as_deref(), Some(REFRESHING));
+}
