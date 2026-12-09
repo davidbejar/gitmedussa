@@ -17,13 +17,14 @@ pub enum NoteKind {
     GitSilent,
     /// The last refresh failed, or the repository is gone.
     RefreshStopped,
+    /// The catch-up refresh after a lost watch runs: "Refreshing\u{2026}". It takes the place
+    /// of the off note while it runs, so the two never apply together.
+    Refreshing,
     /// Nothing watches the repository: "Automatic refresh is off".
     WatchOff,
     /// The stash the user selected has no place in the graph. It is about one item, not the
     /// whole view, so it comes last.
     StashUnplaced,
-    /// The catch-up refresh after a lost watch runs: "Refreshing\u{2026}".
-    Refreshing,
 }
 
 /// The note to show out of the notes that apply now, or `None` when none applies.

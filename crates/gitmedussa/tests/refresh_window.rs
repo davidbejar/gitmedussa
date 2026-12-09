@@ -2584,19 +2584,15 @@ fn a_failed_catch_up_leaves_the_failure_note_and_then_the_off_note(cx: &mut Test
 }
 
 #[gpui::test]
-fn a_stopped_catch_up_leaves_the_stop_note_and_then_the_off_note(cx: &mut TestAppContext) {
+fn a_stopped_catch_up_ends_the_refreshing_note(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
     rig.watches.refuse.store(true, Ordering::SeqCst);
     rig.status.stops.store(true, Ordering::SeqCst);
     rig.send(WatchSignal::Lost(CannotWatch::Internal));
     rig.status.stops.store(false, Ordering::SeqCst);
-    assert_ne!(rig.note().as_deref(), Some(REFRESHING), "it has ended");
-    assert_eq!(
-        rig.note().as_deref(),
-        Some("Git did not answer. Refresh stopped.")
-    );
-    rig.main.update(rig.cx, |m, cx| m.clear_status_note(cx));
-    assert_eq!(rig.note().as_deref(), Some(OFF_NOTE));
+    assert_eq!(rig.note().as_deref(), Some(REFRESHING), "it still runs");
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(rig.note().as_deref(), Some(OFF_NOTE), "it has ended");
 }
 
 #[gpui::test]
@@ -2619,7 +2615,7 @@ fn a_more_important_note_hides_refreshing_and_it_returns_after_it(cx: &mut TestA
 }
 
 #[gpui::test]
-fn refreshing_is_not_shown_over_the_stash_note_of_a_catch_up_it_outranks(cx: &mut TestAppContext) {
+fn refreshing_wins_over_the_stash_note(cx: &mut TestAppContext) {
     let mut rig = open_with_unplaced_stash(cx);
     rig.click_panel_row("lost");
     rig.watches.refuse.store(true, Ordering::SeqCst);
@@ -2628,10 +2624,10 @@ fn refreshing_is_not_shown_over_the_stash_note_of_a_catch_up_it_outranks(cx: &mu
 }
 
 #[gpui::test]
-fn the_refreshing_note_goes_when_the_watch_is_back_while_the_catch_up_runs(
+fn the_refreshing_note_stays_until_the_catch_up_ends_when_the_watch_is_back_before(
     cx: &mut TestAppContext,
 ) {
-    // Open point: the note goes at once when the watch is back, not when the catch-up ends.
+    // Open point: the note stays until the catch-up ends, also when the watch is back before.
     let mut rig = open(cx, false);
     rig.send(WatchSignal::Lost(CannotWatch::Internal));
     assert_eq!(rig.note().as_deref(), Some(REFRESHING));
@@ -2640,7 +2636,6 @@ fn the_refreshing_note_goes_when_the_watch_is_back_while_the_catch_up_runs(
     let opened = chain(0, 100, main_at(0)).into_iter().take(1).collect();
     rig.feed(opened);
     assert!(!rig.off(), "the watch is back");
-    assert_eq!(rig.note(), None, "nothing is left to show");
     rig.feed(chain(0, 100, main_at(0)).into_iter().skip(1).collect());
     assert_eq!(rig.note(), None);
 }

@@ -594,7 +594,10 @@ impl MainView {
             self.partial_shown.then_some(NoteKind::HistoryIncomplete),
             self.silence.note().map(|_| NoteKind::GitSilent),
             self.refresh_note.as_ref().map(|_| NoteKind::RefreshStopped),
-            self.watch_is_missing().then_some(NoteKind::WatchOff),
+            (self.watch_is_missing() && !self.catching_up_after_lost_watch())
+                .then_some(NoteKind::WatchOff),
+            self.catching_up_after_lost_watch()
+                .then_some(NoteKind::Refreshing),
             self.unplaced_stash.map(|_| NoteKind::StashUnplaced),
         ]
         .into_iter()
@@ -610,6 +613,17 @@ impl MainView {
                 .scope
                 .as_ref()
                 .is_some_and(|scope| scope.watch_is_missing())
+    }
+
+    /// True when the catch-up refresh after a lost watch runs. Not while the error page shows:
+    /// the page is the whole message then. The note stays until that refresh ends, also when
+    /// the watch is back before (the end of the refresh redraws the window).
+    fn catching_up_after_lost_watch(&self) -> bool {
+        (self.error.is_none() || self.partial_shown)
+            && self
+                .scope
+                .as_ref()
+                .is_some_and(|scope| scope.catching_up_after_lost_watch())
     }
 
     /// True when a Refresh can run: a repository is open and its refresh is wired. Without one

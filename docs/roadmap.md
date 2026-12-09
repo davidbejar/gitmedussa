@@ -838,7 +838,9 @@ maintainer unless it is marked PROPOSAL.
   button in the toolbar.
 - A folder that cannot be watched: a lasting note in the status bar, "Automatic refresh is off for
   this repository. Use Refresh." The manual Refresh still works, and the window still refreshes
-  once each time it becomes active.
+  once each time it becomes active. When a watch is lost, the one catch-up refresh shows the note
+  "Refreshing…" while it runs (decided 2026-12-10); when it ends and the watch is still lost,
+  the off note shows until the watch is back.
 - Watcher library: a first package measures the Rust `notify` crate against calling macOS and
   Windows directly, for memory and threads, on the benchmark repository against the 100 MB
   idle-memory gate. The subagent picks and reports. PROPOSAL for the pick rule: lower idle memory

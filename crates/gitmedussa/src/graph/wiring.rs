@@ -178,6 +178,13 @@ impl RepositoryScope {
             .is_some_and(RefreshScope::is_unwatched)
     }
 
+    /// True while the catch-up refresh after a lost watch runs.
+    pub(crate) fn catching_up_after_lost_watch(&self) -> bool {
+        self.refresh
+            .as_ref()
+            .is_some_and(RefreshScope::is_catching_up_after_lost_watch)
+    }
+
     /// True when the repository has a refresh to ask for.
     pub(crate) fn can_refresh(&self) -> bool {
         self.refresh.is_some()
