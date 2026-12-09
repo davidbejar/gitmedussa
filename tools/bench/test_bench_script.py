@@ -88,6 +88,36 @@ class Script(unittest.TestCase):
         warm = body.split("Warm-up launch (not part of the statistics)")[0].rsplit("\n", 3)[-3:]
         self.assertIn("RECORDED_ONLY", body.split("Warm-up launch (not part of the statistics)")[0][-400:])
 
+    def test_the_exit_trap_removes_every_leftover_sync_folder_of_the_results(self):
+        body = text()
+        cleanup = body.split("cleanup() {")[1].split("\n}\n")[0]
+        self.assertIn(".sync", cleanup)
+        self.assertIn('"$RES"', cleanup)
+        # RES is empty until the results folder is chosen, so the trap must not remove from an empty path.
+        self.assertIn('[ -n "$RES" ]', cleanup)
+        self.assertRegex(body.split("cleanup() {")[0] + "RES=\"\"", r'RES=""')
+
+    def test_leftover_sync_folders_are_swept_before_the_analysis_and_the_privacy_check(self):
+        body = text()
+        sweep = body.index('rm -rf "$RES"/runs/*.sync')
+        self.assertLess(sweep, body.index('"$PY" "$HERE/analyze.py"'))
+
+    def test_sync_folders_are_ignored_by_git(self):
+        root = os.path.dirname(os.path.dirname(HERE))
+        done = subprocess.run(["git", "check-ignore", "-q", "docs/benchmarks/iteration-3/attempt-1-X/runs/change-to-view-01.sync/ready-0"],
+                              cwd=root)
+        self.assertEqual(done.returncode, 0)
+
+    def test_the_personal_data_check_runs_on_every_run_kind_and_fails_closed(self):
+        body = text()
+        tail = body.split("privacy-check.sh")[-2:]
+        call = body.rindex('"$HERE/privacy-check.sh"')
+        before = body[:call].splitlines()[-12:]
+        self.assertFalse([l for l in before if "RECORDED_ONLY" in l], "the check must not depend on the run kind")
+        after = body[call:].splitlines()
+        self.assertIn("rc=$?", after[1])
+        self.assertIn("exit $rc", after[2])
+
 
 if __name__ == "__main__":
     unittest.main()

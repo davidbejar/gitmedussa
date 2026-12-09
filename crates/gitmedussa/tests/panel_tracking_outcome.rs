@@ -152,3 +152,34 @@ fn new_refs_and_a_new_repository_start_the_wait_again(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(outcome(&view, cx), TrackingOutcome::Waiting);
 }
+
+#[gpui::test]
+fn a_new_model_is_waiting_at_once_not_only_after_the_next_draw(cx: &mut TestAppContext) {
+    let (view, fake, cx) = open(cx, Answer::Counts);
+    show(&view, cx);
+    assert_eq!(outcome(&view, cx), TrackingOutcome::Counted);
+    *fake.answer.lock().unwrap() = Answer::Held;
+    view.update(cx, |v, cx| v.set_refs(&refs(), cx));
+    // No frame was drawn since: the old count must not be read as the new model's.
+    assert_eq!(outcome(&view, cx), TrackingOutcome::Waiting);
+}
+
+#[gpui::test]
+fn clearing_the_repository_forgets_the_outcome_at_once(cx: &mut TestAppContext) {
+    let (view, _fake, cx) = open(cx, Answer::Counts);
+    show(&view, cx);
+    assert_eq!(outcome(&view, cx), TrackingOutcome::Counted);
+    view.update(cx, |v, cx| v.set_repository(None, cx));
+    assert_eq!(outcome(&view, cx), TrackingOutcome::Waiting);
+}
+
+#[gpui::test]
+fn reopening_another_repository_forgets_the_outcome_at_once(cx: &mut TestAppContext) {
+    let (view, _fake, cx) = open(cx, Answer::Error);
+    show(&view, cx);
+    assert_eq!(outcome(&view, cx), TrackingOutcome::Failed);
+    view.update(cx, |v, cx| {
+        v.set_repository(Some(PathBuf::from("/work/two")), cx)
+    });
+    assert_eq!(outcome(&view, cx), TrackingOutcome::Waiting);
+}

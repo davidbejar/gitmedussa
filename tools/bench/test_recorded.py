@@ -340,9 +340,10 @@ class RecordedSpeed(unittest.TestCase):
             data["dataset"] = REFS
             write_json(full, data)
         self.without = self.run_analysis()
-        self.add("change-to-view", change_result(dataset=REFS))
-        self.add("idle-cpu", cpu_result(dataset=REFS), cpu_mem())
-        self.add("ahead-behind", ahead_result(dataset=REFS))
+        extra = COMMITS + analyze.REFS_EXTRA_COMMITS
+        self.add("change-to-view", change_result(dataset=REFS, commits=extra))
+        self.add("idle-cpu", cpu_result(dataset=REFS, commits=extra), cpu_mem())
+        self.add("ahead-behind", ahead_result(dataset=REFS, commits=extra))
         summary = self.run_analysis()
         for key in ("change_to_view", "idle_cpu", "ahead_behind"):
             self.assertEqual(summary["recorded"][key]["status"], "RECORDED", key)
@@ -469,6 +470,15 @@ class RecordedOnly(unittest.TestCase):
         self.assertNotIn("official", line)
         self.assertNotIn("PASS", line)
 
+    def test_a_leftover_sync_folder_is_no_result_and_changes_nothing(self):
+        before = self.summary()
+        os.makedirs(os.path.join(self.folder, "runs", "change-to-view-01.sync"))
+        with open(os.path.join(self.folder, "runs", "change-to-view-01.sync", "ready-0"), "w") as f:
+            f.write("")
+        after = analyze.analyze_folder(self.folder, self.root, write=False)
+        self.assertEqual(before["recorded"], after["recorded"])
+        self.assertEqual(before["discarded"], after["discarded"])
+
     def test_a_normal_summary_is_not_recorded_only(self):
         s = analyze.analyze_folder(self.gate, self.root, write=False)
         self.assertFalse(s["recorded_only"])
@@ -484,3 +494,84 @@ class CpuTimeUsed(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IdleStretch(unittest.TestCase):
+    """Where the idle stretch of an idle-cpu launch is, and which readings are inside it."""
+
+    def figure(self, result=None, **mem):
+        launch = {"result": result or cpu_result(), "mem": cpu_mem(**mem), "file": "runs/idle-cpu-01.json"}
+        return analyze.idle_cpu_of(launch)
+
+    def test_a_load_that_finished_before_the_first_rows_leaves_the_stretch_starting_at_the_rows(self):
+        # The first rows were drawn at 520 ms; the load had finished earlier, at 200 ms (rows_ms 500).
+        result = cpu_result(first_rows_since_launch_ms=520.0, first_rows_ms=500.0, load_finished_ms=200.0)
+        figure, why = self.figure(result, t_start=1.3, t_end=40)
+        self.assertIsNone(figure)
+        self.assertIn("before the idle stretch", why)
+        figure, why = self.figure(result, t_start=1.6, t_end=40)
+        self.assertIsNone(why)
+
+    def test_a_load_that_finished_after_the_first_rows_starts_the_stretch_at_the_end_of_the_load(self):
+        result = cpu_result(first_rows_since_launch_ms=190.0, first_rows_ms=180.0, load_finished_ms=630.0)
+        # The load ended at 190 + 450 = 640 ms: a reading at 1.5 s is inside, one at 1.6 s is too.
+        self.assertIsNone(self.figure(result, t_start=1.0)[0])
+        self.assertIsNone(self.figure(result, t_start=1.7)[1])
+
+    def test_the_start_margin_is_inclusive_at_the_boundary(self):
+        result = cpu_result(first_rows_since_launch_ms=1000.0, first_rows_ms=1000.0, load_finished_ms=1000.0)
+        edge = (1000.0 + analyze.CPU_MARGIN_MS) / 1000.0
+        self.assertIsNone(self.figure(result, t_start=edge)[1])
+        self.assertIsNotNone(self.figure(result, t_start=edge - 0.001)[1])
+
+    def test_the_end_margin_is_inclusive_at_the_boundary(self):
+        result = cpu_result(first_rows_since_launch_ms=1000.0, first_rows_ms=1000.0, load_finished_ms=1000.0)
+        edge = (1000.0 + 50 * 1000.0 - analyze.CPU_MARGIN_MS) / 1000.0
+        self.assertIsNone(self.figure(result, t_start=3, t_end=edge)[1])
+        self.assertIsNotNone(self.figure(result, t_start=3, t_end=edge + 0.001)[1])
+
+
+class PsTimeInAnalysis(unittest.TestCase):
+    def test_hours_and_days_are_read(self):
+        self.assertAlmostEqual(analyze.parse_ps_time("1:02:03.50"), 3723.5)
+        self.assertAlmostEqual(analyze.parse_ps_time("1:02:03"), 3723.0)
+        self.assertAlmostEqual(analyze.parse_ps_time("2-01:02:03"), 2 * 86400 + 3723.0)
+
+    def test_minutes_of_sixty_or_more_with_hours_are_unreadable(self):
+        for text in ("1:60:00", "0:75:10", "1-01:60:00", "0:61.00"):
+            self.assertIsNone(analyze.parse_ps_time(text), text)
+
+
+class RefsCommitCount(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.folder = os.path.join(self.tmp.name, "iteration-3", "attempt-1-20261210T120000Z")
+        shutil.copytree(SOURCE, self.folder)
+        path = os.path.join(self.folder, "machine.json")
+        with open(path) as f:
+            machine = json.load(f)
+        machine.update(dataset={"name": REFS, "commits": COMMITS, "head": "8542cb6c", "commit_graph": True},
+                       recorded_plan={"ahead-behind": 1})
+        write_json(path, machine)
+        self.count = 0
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def status(self, commits):
+        self.count += 1
+        rel = "runs/ahead-behind-%02d.json" % self.count
+        write_json(os.path.join(self.folder, rel), ahead_result(dataset=REFS, commits=commits))
+        with open(os.path.join(self.folder, "launches.jsonl"), "a") as f:
+            f.write(json.dumps(launch_line(rel, "ahead-behind", self.count)) + "\n")
+        return analyze.analyze_folder(self.folder, self.tmp.name, write=False)["recorded"]["ahead_behind"]["status"]
+
+    def test_the_refs_count_is_the_prepared_count_plus_the_known_extra_exactly(self):
+        self.assertEqual(self.status(COMMITS + analyze.REFS_EXTRA_COMMITS), "RECORDED")
+
+    def test_other_counts_on_the_refs_data_set_do_not_count(self):
+        self.assertEqual(self.status(COMMITS + analyze.REFS_EXTRA_COMMITS + 4), NOT_YET)
+
+    def test_the_same_count_as_the_gates_accept(self):
+        # One rule: what the gates accept for this data set, the recorded launches accept.
+        self.assertEqual(self.status(COMMITS), NOT_YET)

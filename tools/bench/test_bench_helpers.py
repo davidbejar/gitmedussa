@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bench_helpers  # noqa: E402
@@ -45,7 +46,7 @@ class PsTime(unittest.TestCase):
                 self.assertAlmostEqual(bench_helpers.parse_ps_time(text), seconds, places=6)
 
     def test_anything_else_is_none(self):
-        for text in ("", "   ", "abc", "1:2:3:4", "-1:00.00", "1:xx.00", None, "0:61.00"):
+        for text in ("", "   ", "abc", "1:2:3:4", "-1:00.00", "1:xx.00", None, "0:61.00", "1:60:00", "0:99:00.00", "1-01:75:00"):
             with self.subTest(text=text):
                 self.assertIsNone(bench_helpers.parse_ps_time(text))
 
@@ -135,6 +136,68 @@ class Copy(unittest.TestCase):
         small_repo(src)
         out = subprocess.run([sys.executable, HELPERS, "copy", src, dst], check=True, capture_output=True, text=True).stdout
         self.assertEqual(out.strip(), os.path.realpath(dst))
+
+    def test_a_source_inside_the_destination_is_refused_and_nothing_is_removed(self):
+        parent = os.path.join(self.root, "parent")
+        os.makedirs(parent)
+        src = os.path.join(parent, "repo")
+        small_repo(src)
+        with self.assertRaises(bench_helpers.HelperError):
+            bench_helpers.make_copy(src, parent)
+        self.assertTrue(os.path.isdir(os.path.join(src, ".git")))
+        self.assertTrue(os.path.exists(os.path.join(src, "one.txt")))
+
+    def test_the_destination_being_the_source_removes_nothing(self):
+        src = os.path.join(self.root, "src")
+        small_repo(src)
+        for dst in (src, src + os.sep, os.path.join(src, "..", "src")):
+            with self.assertRaises(bench_helpers.HelperError):
+                bench_helpers.make_copy(src, dst)
+            self.assertTrue(os.path.exists(os.path.join(src, "one.txt")))
+
+    def test_a_source_that_is_not_a_repository_is_refused_before_any_copy_is_tried(self):
+        src, dst = os.path.join(self.root, "src"), os.path.join(self.root, "dst")
+        os.makedirs(src)
+        with mock.patch.object(bench_helpers.subprocess, "run", side_effect=AssertionError("a process was started")):
+            with self.assertRaises(bench_helpers.HelperError) as caught:
+                bench_helpers.make_copy(src, dst)
+        self.assertIn("not a repository", str(caught.exception))
+
+    def test_when_the_cloning_copy_fails_the_plain_copy_is_used_and_the_half_copy_is_removed(self):
+        src, dst = os.path.join(self.root, "src"), os.path.join(self.root, "dst")
+        small_repo(src)
+        real = subprocess.run
+        calls = []
+
+        def fake(cmd, *args, **kwargs):
+            if cmd[0] == "cp":
+                calls.append(cmd[1])
+                if cmd[1] == "-Rpc":
+                    os.makedirs(os.path.join(cmd[3], "half"))  # a half-made copy
+                    return subprocess.CompletedProcess(cmd, 1, b"", b"not supported")
+            return real(cmd, *args, **kwargs)
+
+        with mock.patch.object(bench_helpers.subprocess, "run", side_effect=fake):
+            path = bench_helpers.make_copy(src, dst)
+        self.assertEqual(calls, ["-Rpc", "-Rp"])
+        self.assertFalse(os.path.exists(os.path.join(dst, "half")))
+        self.assertTrue(os.path.isdir(os.path.join(path, ".git")))
+
+    def test_when_both_copies_fail_it_is_refused_and_no_copy_is_left(self):
+        src, dst = os.path.join(self.root, "src"), os.path.join(self.root, "dst")
+        small_repo(src)
+        real = subprocess.run
+
+        def fake(cmd, *args, **kwargs):
+            if cmd[0] == "cp":
+                os.makedirs(cmd[3], exist_ok=True)
+                return subprocess.CompletedProcess(cmd, 1, b"", b"no")
+            return real(cmd, *args, **kwargs)
+
+        with mock.patch.object(bench_helpers.subprocess, "run", side_effect=fake):
+            with self.assertRaises(bench_helpers.HelperError):
+                bench_helpers.make_copy(src, dst)
+        self.assertFalse(os.path.exists(dst))
 
 
 class Drive(unittest.TestCase):
