@@ -1494,11 +1494,28 @@ fn a_second_request_while_a_refresh_runs_runs_once_after_it(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn a_request_during_the_first_load_starts_nothing(cx: &mut TestAppContext) {
+fn a_request_during_the_first_load_waits_and_runs_once_as_the_users_when_it_has_ended(
+    cx: &mut TestAppContext,
+) {
     let mut rig = open(cx, true);
+    rig.origins();
     let reads = rig.reads();
     rig.press_refresh();
     assert_eq!((rig.reads(), rig.history_loads()), (reads, 0));
+    let mut events = chain(0, 100, main_at(0));
+    events.remove(0);
+    rig.feed(events);
+    // The status read of the first load, and the one of the request, are the user's.
+    let (status, loads) = rig.origins();
+    assert!(
+        status.iter().all(|(_, origin)| *origin == User),
+        "{status:?}"
+    );
+    assert_eq!(loads, vec![User]);
+    assert_eq!(rig.history_loads(), 1);
+    rig.feed(chain(0, 100, main_at(0)));
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(rig.history_loads(), 1, "once");
 }
 
 #[gpui::test]
@@ -1525,6 +1542,18 @@ fn the_note_waits_until_the_first_load_has_ended(cx: &mut TestAppContext) {
     rig.feed(events);
     assert_eq!(rig.note().as_deref(), Some(OFF_NOTE));
     assert!(rig.cx.debug_bounds("status-note").is_some());
+}
+
+#[gpui::test]
+fn the_note_is_not_shown_over_the_error_of_a_first_load_that_failed(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, true, std::env::temp_dir(), true);
+    rig.feed(vec![LoadEvent::Failed(Error::GitIo {
+        command: "git log".into(),
+        detail: "gone".into(),
+    })]);
+    assert!(rig.off());
+    assert_eq!(rig.note(), None);
+    assert!(rig.cx.debug_bounds("status-note").is_none());
 }
 
 #[gpui::test]

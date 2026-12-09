@@ -426,8 +426,6 @@ pub(crate) fn graph_changed(
         return;
     }
     refresh.first_load_done = true;
-    // The note that nothing watches the repository is due now, if it is so.
-    cx.notify();
     // A first load that could not settle its stashes is compared again at the next refresh.
     refresh.history_owed |= graph.read(cx).stashes_unresolved();
     refresh.heard_at_rest = refresh.heard();
