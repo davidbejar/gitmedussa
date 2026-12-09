@@ -277,6 +277,30 @@ mod tests {
         assert!(!watched(start).reads.contains(Reads::REFS));
     }
 
+    /// The catch-up covers what a deaf watch missed in the work tree too: it reads the status
+    /// also when it compares the history (a held change of the stash, or a comparison owed).
+    #[test]
+    fn a_catch_up_that_compares_the_history_still_reads_the_status() {
+        for (what, held, owed) in [
+            ("a held stash change", Changes::STASH, false),
+            ("a comparison owed", Changes::NONE, true),
+            ("a held ref change", Changes::REFS, false),
+        ] {
+            let start = Start {
+                catch_up: true,
+                ..changes(held)
+            };
+            let plan = plan(&start, WatchState::Watching, owed);
+            assert_eq!(plan.history, History::Compare, "{what}");
+            assert!(plan.reads.contains(Reads::STATUS), "{what}");
+            assert!(!plan.reads.contains(Reads::REFS), "{what}");
+        }
+        // Without the catch-up, a stash change alone still reads no status.
+        assert!(!watched(changes(Changes::STASH))
+            .reads
+            .contains(Reads::STATUS));
+    }
+
     #[test]
     fn without_a_trusted_watch_every_refresh_reads_everything_and_compares() {
         let everything = Plan {

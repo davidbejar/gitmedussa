@@ -93,13 +93,13 @@ impl IgnoredReads {
     /// since the last one may be stale, and a read still running is not given. The status is
     /// not read once more for it: the refresh that was stopped reads everything when it is
     /// tried again.
-    pub(super) fn clear(&mut self, watcher: u32) -> Give {
+    pub(super) fn clear(&mut self, watcher: u32) -> Option<Give> {
         self.started += 1;
         self.read_for = Some(watcher);
-        Give {
+        Some(Give {
             stale: false,
             ..self.give(watcher, Vec::new())
-        }
+        })
     }
 
     fn give(&mut self, watcher: u32, dirs: Vec<PathBuf>) -> Give {
@@ -224,9 +224,45 @@ mod tests {
         // A failure loses every folder held.
         let read = reads.start(1);
         assert_eq!(reads.ended(read, 1, Some(1), failed()), give(&[], true));
-        // Nothing held, nothing lost.
+        // Nothing held, nothing lost, and nothing new to give.
         let read = reads.start(1);
-        assert_eq!(reads.ended(read, 1, Some(1), failed()), give(&[], false));
+        assert_eq!(reads.ended(read, 1, Some(1), failed()), None);
+    }
+
+    /// The danger direction: a list as long as the last one, with one folder replaced, lost a
+    /// folder.
+    #[test]
+    fn a_list_with_one_folder_replaced_by_another_is_stale() {
+        let mut reads = IgnoredReads::default();
+        let read = reads.start(1);
+        reads.ended(read, 1, Some(1), found(&["out"]));
+        let read = reads.start(1);
+        assert_eq!(
+            reads.ended(read, 1, Some(1), found(&["web"])),
+            give(&["web"], true)
+        );
+    }
+
+    /// Most refreshes find the list they gave last time: the watcher is not handed it again.
+    #[test]
+    fn the_same_list_again_is_not_given_but_a_new_watcher_gets_it() {
+        let mut reads = IgnoredReads::default();
+        let read = reads.start(1);
+        reads.ended(read, 1, Some(1), found(&["out", "target"]));
+        let read = reads.start(1);
+        assert_eq!(
+            reads.ended(read, 1, Some(1), found(&["out", "target"])),
+            None
+        );
+        let read = reads.start(2);
+        assert_eq!(
+            reads.ended(read, 2, Some(2), found(&["out", "target"])),
+            give(&["out", "target"], false)
+        );
+        // A clear of a watcher that holds no list gives nothing either.
+        let read = reads.start(2);
+        reads.ended(read, 2, Some(2), Ok(Some(Vec::new())));
+        assert_eq!(reads.clear(2), None);
     }
 
     #[test]
@@ -249,10 +285,10 @@ mod tests {
         let running = reads.start(1);
         assert_eq!(
             reads.clear(1),
-            Give {
+            Some(Give {
                 dirs: Vec::new(),
                 stale: false
-            }
+            })
         );
         assert_eq!(reads.ended(running, 1, Some(1), found(&["target"])), None);
         assert!(!reads.owed(1));

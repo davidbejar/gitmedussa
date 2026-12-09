@@ -846,8 +846,9 @@ fn ignored_after_status(
     }
     if let Some(watcher) = refresh.watcher() {
         refresh.ignored_read = None;
-        let give = refresh.ignored.clear(watcher);
-        refresh.give_ignored(watcher, give.dirs);
+        if let Some(give) = refresh.ignored.clear(watcher) {
+            refresh.give_ignored(watcher, give.dirs);
+        }
     }
 }
 

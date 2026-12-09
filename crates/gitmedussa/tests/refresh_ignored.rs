@@ -13,11 +13,12 @@ use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
     open_main_window_with_refresh, DetailsPort, GraphView, MainView, RefreshReason, Session,
     StartState, StartWatch, StartWorkTree, StartWorker, WatchPort, WatchSink, WorkTreePort,
+    REFRESH_STOPPED_NOTE, STOPPED_RETRY_AFTER,
 };
 use gitmedussa_core::{
     CannotWatch, Changes, CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent,
-    ObjectId, Result, RunOrigin, UntrackedFolder, WatchRoots, WatchSignal, WorkTreeDiff,
-    WorkTreeFileRequest, WorkTreeStatus,
+    ObjectId, Result, RunOrigin, SilenceEvent, UntrackedFolder, WatchRoots, WatchSignal,
+    WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
 };
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::cell::RefCell;
@@ -76,6 +77,9 @@ enum Answer {
     Fails(Error),
     /// The list `[n]`, where `n` counts the reads from 1: each read's list is its own.
     Numbered,
+    /// Git's watchdog stopped the read: it ends with `GitStopped` and the read's own origin,
+    /// and a refresh's stop is reported to the window as the real watchdog does.
+    Stopped,
 }
 
 /// The work tree's port: counts the reads and records their origins in order.
@@ -88,6 +92,24 @@ struct Tree {
     refs: Mutex<Vec<GitRef>>,
     /// Each status (`"status"`), folders (`"ignored"`) and refs (`"refs"`) read, in order.
     origins: Mutex<Vec<(&'static str, RunOrigin)>>,
+    /// The refs reads are stopped by Git's watchdog.
+    stop_refs: AtomicBool,
+    /// Where a stop of a refresh's run is reported, as the real watchdog reports it.
+    silence: Mutex<Option<UnboundedSender<SilenceEvent>>>,
+}
+
+impl Tree {
+    /// The error of a run that Git's watchdog stopped, reported first as the watchdog does.
+    fn stopped(&self, command: &str, origin: RunOrigin) -> Error {
+        if origin == RunOrigin::Refresh {
+            if let Some(silence) = &*self.silence.lock().unwrap() {
+                let _ = silence.unbounded_send(SilenceEvent::RefreshStopped {
+                    command: command.to_string(),
+                });
+            }
+        }
+        Error::git_stopped(command, origin)
+    }
 }
 
 impl Default for Tree {
@@ -99,6 +121,8 @@ impl Default for Tree {
             answer: Mutex::new(Answer::List(vec![PathBuf::from("target")])),
             refs: Mutex::new(main_at(0)),
             origins: Mutex::new(Vec::new()),
+            stop_refs: AtomicBool::new(false),
+            silence: Mutex::new(None),
         }
     }
 }
@@ -110,7 +134,7 @@ impl WorkTreePort for Tree {
         let next = self.stop_next.load(Ordering::SeqCst);
         if next > 0 {
             self.stop_next.store(next - 1, Ordering::SeqCst);
-            return Err(Error::git_stopped("git status", origin));
+            return Err(self.stopped("git status", origin));
         }
         Ok(None)
     }
@@ -129,6 +153,9 @@ impl WorkTreePort for Tree {
 
     fn read_refs(&self, origin: RunOrigin) -> Result<Vec<GitRef>> {
         self.origins.lock().unwrap().push(("refs", origin));
+        if self.stop_refs.load(Ordering::SeqCst) {
+            return Err(self.stopped("git for-each-ref", origin));
+        }
         Ok(self.refs.lock().unwrap().clone())
     }
 
@@ -140,6 +167,7 @@ impl WorkTreePort for Tree {
             Answer::NoWorkTree => Ok(None),
             Answer::Fails(error) => Err(error),
             Answer::Numbered => Ok(Some(vec![PathBuf::from(n.to_string())])),
+            Answer::Stopped => Err(self.stopped("git status", origin)),
         }
     }
 }
@@ -278,6 +306,9 @@ fn open_with(cx: &mut TestAppContext, refuse: bool, answer: Answer) -> Rig<'_> {
     let main: Entity<MainView> = window.root(cx).expect("the window is open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     main.update(cx, |m, cx| m.set_panel_backend(Arc::new(Panel), cx));
+    let (silence, events) = futures::channel::mpsc::unbounded();
+    *tree.silence.lock().unwrap() = Some(silence);
+    main.update(cx, |m, cx| m.watch_git_silence(events, cx));
     cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
     for e in chain(main_at(0)) {
@@ -369,6 +400,22 @@ impl Rig<'_> {
         self.cx.run_until_parked();
         self.cx.update(|window, _| window.activate_window());
         self.cx.run_until_parked();
+    }
+
+    /// Moves the test clock on and lets what falls due run.
+    fn advance(&mut self, by: std::time::Duration) {
+        self.cx.executor().advance_clock(by);
+        self.cx.run_until_parked();
+    }
+
+    /// Runs one task at a time until `done` holds.
+    fn tick_until(&mut self, what: &str, mut done: impl FnMut(&Self) -> bool) {
+        while !done(self) {
+            assert!(
+                self.cx.executor().tick(),
+                "nothing left to run before {what}"
+            );
+        }
     }
 
     fn note(&mut self) -> Option<String> {
@@ -645,4 +692,175 @@ fn a_newer_read_replaces_an_older_one_and_the_last_list_stays(cx: &mut TestAppCo
         .collect();
     assert!(given.windows(2).all(|w| w[0] < w[1]), "{given:?}");
     assert_eq!(given.last(), Some(&rig.folder_reads()), "{given:?}");
+}
+
+/// A refresh Git stopped is retried once after a pause, reading everything (decided rule). A
+/// list that lost a folder in that refresh must not replace the retry with a status read alone:
+/// here the folder read ends while the refresh still waits for its history load.
+#[gpui::test]
+fn a_stale_list_keeps_the_retry_of_a_stopped_refresh_when_it_ends_first(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.answer(Answer::List(Vec::new()));
+    rig.signal(Changes::RESCAN);
+    assert_eq!(rig.last_list(0), Some(Vec::new()), "the folder read ended");
+    let statuses = rig.statuses();
+    rig.feed(vec![LoadEvent::Failed(Error::git_stopped(
+        "git log",
+        RunOrigin::Refresh,
+    ))]);
+    assert_eq!(
+        rig.statuses(),
+        statuses,
+        "no status read in place of the retry"
+    );
+    let loads = rig.history_loads();
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(rig.history_loads(), loads + 1, "the retry reads everything");
+}
+
+/// [`a_stale_list_keeps_the_retry_of_a_stopped_refresh_when_it_ends_first`], with the folder
+/// read ending after the refresh: the history load is stopped before the status read answers.
+#[gpui::test(iterations = 8)]
+fn a_stale_list_keeps_the_retry_of_a_stopped_refresh_when_it_ends_last(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.answer(Answer::List(Vec::new()));
+    let folder_reads = rig.folder_reads();
+    rig.send_unparked(WatchSignal::Changed(Changes::RESCAN));
+    rig.tick_until("the refresh's history load", |rig| rig.history_loads() == 1);
+    rig.feed(vec![LoadEvent::Failed(Error::git_stopped(
+        "git log",
+        RunOrigin::Refresh,
+    ))]);
+    assert_eq!(rig.folder_reads(), folder_reads + 1);
+    assert_eq!(rig.last_list(0), Some(Vec::new()));
+    let (statuses, loads) = (rig.statuses(), rig.history_loads());
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(rig.history_loads(), loads + 1, "the retry reads everything");
+    assert_eq!(
+        rig.statuses(),
+        statuses + 1,
+        "and only the retry reads the status"
+    );
+}
+
+/// The reviewer's case: a window return whose refs read Git stopped, and whose folder read
+/// lost a folder. The stop note stays, and the retry still runs.
+#[gpui::test(iterations = 8)]
+fn a_stale_list_in_a_stopped_catch_up_keeps_its_note_and_its_retry(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.answer(Answer::List(Vec::new()));
+    rig.tree.stop_refs.store(true, Ordering::SeqCst);
+    rig.reactivate();
+    rig.tree.stop_refs.store(false, Ordering::SeqCst);
+    assert_eq!(rig.last_list(0), Some(Vec::new()));
+    assert_eq!(rig.note().as_deref(), Some(REFRESH_STOPPED_NOTE));
+    let loads = rig.history_loads();
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(rig.history_loads(), loads + 1, "the retry reads everything");
+}
+
+/// Working choice of the main agent (an open question): a folder read Git's watchdog stopped
+/// in an automatic refresh is retried as a stopped automatic refresh is: once, after the pause,
+/// reading everything. The note says Git was stopped until then.
+#[gpui::test]
+fn a_folder_read_stopped_in_an_automatic_refresh_is_retried_once(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.answer(Answer::Stopped);
+    rig.signal(Changes::INDEX);
+    assert_eq!(rig.last_list(0), Some(Vec::new()));
+    assert_eq!(rig.note().as_deref(), Some(REFRESH_STOPPED_NOTE));
+    let (statuses, loads, folders) = (rig.statuses(), rig.history_loads(), rig.folder_reads());
+    // The retry is stopped too: it is not followed by another.
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    rig.feed(chain(main_at(0)));
+    assert_eq!(
+        (rig.statuses(), rig.history_loads(), rig.folder_reads()),
+        (statuses + 1, loads + 1, folders + 1),
+        "the retry reads everything once"
+    );
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(rig.folder_reads(), folders + 1, "no second retry");
+    assert_eq!(rig.history_loads(), loads + 1);
+    // A retry that reads the folders brings the list back.
+    rig.answer(Answer::List(list(&["target"])));
+    rig.signal(Changes::INDEX);
+    assert_eq!(rig.last_list(0), Some(list(&["target"])));
+}
+
+#[gpui::test]
+fn a_folder_read_stopped_in_a_manual_refresh_arms_no_retry(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.answer(Answer::Stopped);
+    rig.refresh_now();
+    rig.feed(chain(main_at(0)));
+    assert_eq!(rig.last_list(0), Some(Vec::new()));
+    let (statuses, loads) = (rig.statuses(), rig.history_loads());
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!((rig.statuses(), rig.history_loads()), (statuses, loads));
+}
+
+/// The catch-up reads the status and the folders also when it compares the history: a
+/// comparison owed by a failed load.
+#[gpui::test]
+fn a_catch_up_that_owes_a_comparison_reads_the_status_and_the_folders(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.signal(Changes::REFS);
+    rig.feed(vec![LoadEvent::Failed(Error::GitIo {
+        command: "git log".into(),
+        detail: "broken".into(),
+    })]);
+    let before = (rig.statuses(), rig.folder_reads(), rig.history_loads());
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), before.2 + 1, "it compares the history");
+    // Counted before its history load ends: no refresh can follow it before that.
+    assert_eq!(
+        (rig.statuses() - before.0, rig.folder_reads() - before.1),
+        (1, 1)
+    );
+    rig.feed(chain(main_at(0)));
+}
+
+/// A catch-up that carries a stash change held while the window was hidden compares the
+/// history, and reads the status and the folders too.
+#[gpui::test]
+fn a_catch_up_with_a_held_stash_change_reads_the_status_and_the_folders(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let window = rig.cx.update(|window, _| window.window_handle());
+    rig.cx.deactivate_window();
+    rig.cx
+        .simulate_window_visibility_change(window, gpui::WindowVisibility::Hidden);
+    rig.cx.run_until_parked();
+    rig.signal(Changes::STASH);
+    assert_eq!(rig.history_loads(), 0, "held while hidden");
+    let before = (rig.statuses(), rig.folder_reads());
+    rig.cx
+        .simulate_window_visibility_change(window, gpui::WindowVisibility::Visible);
+    rig.cx.update(|window, _| window.activate_window());
+    rig.cx.run_until_parked();
+    assert_eq!(rig.history_loads(), 1, "the catch-up compares the history");
+    // Counted before its history load ends: no refresh can follow it before that.
+    assert_eq!(
+        (rig.statuses() - before.0, rig.folder_reads() - before.1),
+        (1, 1)
+    );
+    rig.feed(chain(main_at(0)));
+}
+
+/// Most reads find the list the watcher holds: it is not handed over again. A new watcher
+/// still gets it.
+#[gpui::test]
+fn the_same_list_is_not_handed_to_the_watcher_again(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    assert_eq!(rig.lists().len(), 1);
+    rig.signal(Changes::INDEX);
+    rig.signal(Changes::WORK_FILES | Changes::IGNORE_RULES);
+    assert_eq!(rig.folder_reads(), 3);
+    assert_eq!(rig.lists().len(), 1, "read, and the same: not handed over");
+    rig.send(WatchSignal::Lost(CannotWatch::Internal));
+    rig.feed(chain(main_at(0)));
+    assert_eq!(
+        rig.last_list(1),
+        Some(list(&["target"])),
+        "a new watcher gets it"
+    );
 }
