@@ -27,8 +27,8 @@ and with the remotes and credentials you already use.
 **Today** (the first iterations of the first milestone are built):
 
 - **A commit graph across all your branches.** Coloured lanes, branch and tag labels, an avatar
-  on every commit, and the message and date beside it. It is built to stay smooth on a history of
-  100,000 commits.
+  on every commit, and the message and date beside it. It is designed for histories of 100,000
+  commits and hundreds of branches.
 - **Commit details in one click.** Author, date, message, parents and the list of changed files,
   with lines added and removed for each file. Click a parent to jump to it.
 - **Diffs you can read.** Unified, split and inline views, word-level highlighting so you see
@@ -62,17 +62,18 @@ choices behind them are in the [design decisions](docs/design/decisions.md).
 including features. gitMedussa is written in Rust with no garbage collector and draws its own
 interface on the graphics card through [GPUI](docs/architecture/decisions.md). Every iteration is
 measured against fixed limits on a repository of 100,000 commits and hundreds of branches. In the
-latest official run, on a MacBook Pro with an M1 Pro chip, the first rows of that history
-appeared in about 237 ms and the idle application used about 80 MB. The limits and every figure
-are in the [benchmark results](docs/benchmarks/README.md) and in the
+latest official run (iteration 3, on a MacBook Pro with an M1 Pro chip), the first rows of that
+history appeared after a median of 237 ms and the idle application used a median of 80 MB. The
+limits and every figure are in the [benchmark results](docs/benchmarks/README.md) and in the
 [roadmap](docs/roadmap.md#speed-gates-and-the-benchmark).
 
 **Beautiful is not a finish, it is a feature.** The look is designed first and approved before it
 is built: a dark interface in the spirit of the early, much-loved Git clients, redrawn with its
 own palette, type and icons. See the [design decisions](docs/design/decisions.md).
 
-**One native application for macOS and Windows.** One codebase, no browser engine inside, one
-installer per system. Apple Silicon Macs and Windows on x64 and ARM64 are the targets.
+**One native application for macOS and Windows.** One codebase, no browser engine inside.
+Apple Silicon Macs and Windows on x64 and ARM64 are the targets. Installers for all three are
+built by CI, and none has been released yet.
 
 **It works with the Git you have.** gitMedussa uses the Git already installed on your machine and
 bundles none of its own, so it behaves like the Git you know. It talks to any remote through your
@@ -107,7 +108,7 @@ a working application and a speed measurement. The full plan is in the [roadmap]
 
 | Milestone | What you get | State |
 |---|---|---|
-| 1. Read-only viewer | Open a repository, the commit graph, commit details, diffs, the left panel, uncommitted changes, automatic refresh, then search, a fuzzy finder, tabs, file history and blame | In progress: iterations 0 to 3 of 5 built |
+| 1. Read-only viewer | Open a repository, the commit graph, commit details, diffs, the left panel, uncommitted changes, automatic refresh, then search, a fuzzy finder, tabs, file history and blame | In progress: four of six iterations built (0 to 3) |
 | 2. Writing | Stage, commit, create and switch branches, fetch, pull and push | Planned |
 | 3. Right-click and drag-and-drop | Merge, rebase, cherry-pick, reset, stash and tags, from menus and by dragging | Planned |
 | 4. Conflicts and rebase | A merge conflict tool and an interactive rebase | Planned |
@@ -119,10 +120,12 @@ a working application and a speed measurement. The full plan is in the [roadmap]
 - **Built and merged:** iterations 0 to 3. The application opens a repository, draws its history
   as a graph, shows commit details and diffs, the left panel, the uncommitted changes and stashes,
   and refreshes by itself. Refresh by hand with Cmd+R on macOS, or Ctrl+R or F5 on Windows.
-- **Speed:** the iteration 3 benchmark passed all three limits on the 100,000-commit test
-  repository: first rows in 237 ms (limit 300 ms), 80.2 MB idle (limit 100 MB), memory growth of
-  -4.1 % over five minutes of scrolling (limit 10 %). Measured on a MacBook Pro (M1 Pro, 16 GB),
-  see the [iteration 3 results](docs/benchmarks/iteration-3/attempt-1-20261209T131906Z/summary.md).
+- **Speed:** the iteration 3 benchmark, run on 2026-12-09 on commit `6f10aa7`, passed all three
+  limits on the 100,000-commit test repository: first rows after a median of 237 ms and at worst
+  244 ms over 10 launches (limit 300 ms), a median of 80.2 MB idle (limit 100 MB), and memory
+  growth of -4.1 % over five minutes of scrolling (limit 10 %). Measured on a MacBook Pro (M1 Pro,
+  16 GB); see the
+  [iteration 3 results](docs/benchmarks/iteration-3/attempt-1-20261209T131906Z/summary.md).
 - **Next:** a round of fixes after iteration 3, then iteration 4 (search, fuzzy finder and
   repository tabs), which starts when the maintainer gives the go. The details are in the
   [roadmap](docs/roadmap.md).
