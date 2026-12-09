@@ -49,7 +49,7 @@ pub use shell::git_prompt::{
 };
 pub use shell::left_panel::{
     bind_filter_keys, FilterChanged, FilterInput, FilterReleased, PanelBackend, PanelEvent,
-    PanelView, RealBackend, TrackingSink,
+    PanelView, RealBackend, TrackingOutcome, TrackingSink,
 };
 pub use shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
 pub use shell::stash_details::{

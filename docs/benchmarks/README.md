@@ -126,6 +126,67 @@ otherwise it ends with `no-fixtures` (exit code 6).
 - The run adds about 30 s to an official pass (two trial launches took 30 s each, on a loaded machine; 20 s of
   it are the rests before the memory readings), and about 15 s the first time, to make the diff dataset.
 
+## The speed measurements of the automatic refresh (recorded, not gated)
+
+By the maintainer's decision of 2026-12-06 three more speeds are recorded and not gated: the time from a
+change on disk to the view showing it, the idle processor use with the watcher on, and the time for the
+ahead and behind counts. They run on the data set of the run (`synthetic-100k`, or `synthetic-100k-refs`
+with `--dataset`), after the gate launches and the diff launch, only when there is a data set. They have
+their own section in `summary.md` ("Speed measurements (RECORDED, NOT GATED)") and their own key in
+`summary.json` (`recorded`: `change_to_view`, `idle_cpu`, `ahead_behind`). Their launches are planned under
+`recorded_plan` in `machine.json`, not under `plan`, so they are kept out of every gate, group figure,
+problem, verdict, comparison and the exit code, valid or not; a missing or failed launch leaves its section
+"NOT MEASURED" with the reason. The choices below are the working choices of the package that built them,
+not decisions of the maintainer.
+
+| Measurement | Plan name (launches) | Product scenario | What is read |
+|---|---|---|---|
+| Change on disk to the view | `change-to-view` (1) | `change-to-view` | 1 discarded and 5 timed repetitions inside one launch: milliseconds from just before a new file is made in the work tree to the product's state knowing it (`change_to_state_ms`) and to the end of the frame that draws it (`change_to_view_ms`). Median, min and max of the 5. |
+| Idle processor use, watcher on | `idle-cpu` (2) | `idle`, with the dataset, 50 s | The product's cumulative CPU time from `ps -o time=`, read at 12 s and at 42 s after launch: processor seconds over the stretch, the seconds between the two readings, and the percent of one core. Both readings must lie inside the idle stretch (which starts when the load has ended and the rows are presented), with a second of room, or the launch is not counted. |
+| Ahead and behind time | `ahead-behind` (3) | `ahead-behind` | From the first statement of `main` (and from the launcher's clock) to the moment the left panel holds the counts of the local branches that have an upstream, the step's own time (`tracking_elapsed_ms`), how many branches have an upstream and the mode of the step (`all`, or `checked-out-only` when the full count was over its 500 ms budget). The first result after the open is the one recorded. |
+
+**Never written by the product.** The change is made by the script's helper
+(`tools/bench/bench_helpers.py drive`), in a throwaway copy of the data set made for the launch in the
+temporary folder (`bench_helpers.py copy`: a clone on APFS, its index refreshed, refused unless the copy is a
+clean repository) and deleted after it. The cached `synthetic-100k` and `synthetic-100k-refs` folders are only
+read. Product and helper meet in a folder next to the result file (`runs/change-to-view-01.sync/`, deleted
+after the launch, by the exit trap if the run is interrupted, and by a sweep before the analysis; git ignores
+such folders and the analysis never reads them): the product makes `ready-<i>` once the view is at rest, the helper reads the wall clock,
+makes `gitmedussa-bench-change-<i>.txt` at the top of the work tree and publishes the reading as `t-<i>`; the
+product, whose watcher is on, notes the moment the uncommitted row knows one more file, then the moment of the
+next presented frame, and subtracts the helper's reading (the same machine's clock; the reading is taken just
+before the file is made, so the figure includes the watcher's coalescing delay and the status read, which is
+the point). The coalescing delay is the watcher's quiet period: a change is passed on only after nothing has
+changed for 200 ms (`QUIET` in `crates/gitmedussa-core/src/watch/mod.rs`). So about 200 ms of every
+change-to-view figure is that wait by design, not the cost of the status read or of the frame; read the figure
+as "change to view, with the quiet period inside". A new file is a new state every time, so one repetition cannot be mistaken for the last. A launch
+with `automatic_refresh_off` true is not counted: nothing would be heard.
+
+**Idle processor.** The product measures nothing of itself here (no new dependency, no system call of its own):
+the script reads `ps` from outside. `ps` gives the CPU time in hundredths of a second, so over 30 s the reading
+is good to about 0.1 %. 100 % is one core. The helper that reads it also records the wall clock before and after
+the call, and the analysis uses the middle of the two for the seconds between the readings.
+
+**Ahead and behind on `synthetic-100k`.** The plain data set has no branch with an upstream
+(`tracked_branches` is 0): the section reads "NOT APPLICABLE", with no figure. The refs data set has 400 local
+branches with an upstream, so there the time is a figure; the step may fall back to the checked-out branch
+alone, which the mode says.
+
+**Adding them to an iteration whose gate run exists: `--recorded-only`.** The option runs only the build, the run
+conditions, `machine.json` and these three measurements (with a dataset; no start-up, gate, warm-up or diff launch). Its
+`machine.json` says `recorded_only: true` and has an empty `plan`. Its summary says in its first lines that it holds
+recorded measurements only and no gate figures, is not a gate attempt, and has no gate section, no PASS and no
+comparison; its verdict is `RECORDED MEASUREMENTS ONLY`, and its line in the results index has the kind `recorded only`.
+It is never taken as the previous result of a later comparison. Use a label of its own, for example:
+
+```sh
+tools/bench/bench-mac.sh --recorded-only --label iteration-3-recorded
+tools/bench/bench-mac.sh --recorded-only --label iteration-3-recorded-refs --dataset synthetic-100k-refs
+```
+
+Result fields of these scenarios are in "Result file of the product" below. In the script, `--quick` runs each
+once (`idle-cpu` for 14 s, readings at 6 s and 12 s) and tests the script, never a result.
+
 ## The refs dataset (recorded, not gated)
 
 By the maintainer's decision of 2026-12-06 the three speed gates keep running on the unchanged
@@ -277,7 +338,9 @@ tools/bench/bench-mac.sh --quick --label validation --out-root /some/scratch/fol
 ```
 
 After the `scroll` launch the script runs one `diff` launch on the diff dataset (see "The diff
-measurements"), recorded and not gated.
+measurements"), recorded and not gated, and then, with a dataset, the three speed measurements of the
+automatic refresh (3 `ahead-behind`, 2 `idle-cpu` of 50 s and 1 `change-to-view` launch; see "The speed
+measurements of the automatic refresh"), recorded and not gated too.
 
 Options for the dataset: `--dataset NAME` (`synthetic-100k`, the default, or `synthetic-100k-refs`: see
 "The refs dataset"), `--dataset-dir DIR` (where it is kept; the diff dataset is `DIR-diff`),
@@ -347,9 +410,9 @@ other. `summary.json` keeps `figures.startup` and `figures.idle` for the runs wi
 | Field | Meaning |
 |---|---|
 | `schema_version` | 1 |
-| `scenario` | `startup`, `idle`, `first-rows`, `scroll`, `diff` |
+| `scenario` | `startup`, `idle`, `first-rows`, `scroll`, `diff`, `ahead-behind`, `change-to-view` |
 | `product_version` | the package version |
-| `status` | `ok`; `timeout` (no frame within 30 s, no first rows or no end of the load within 45 s, or a scroll that did not end within its seconds plus 30 s; exit code 3); `load-failed` (the load failed, was stopped or found no commits), `no-fixtures` (`diff` only: the repository has no diff fixtures) and `repository-not-open` (the window did not show the repository of the run): exit code 6. Only `ok` counts. |
+| `status` | `ok`; `timeout` (no frame within 30 s, no first rows or no end of the load within 45 s, or a scroll that did not end within its seconds plus 30 s; exit code 3); `load-failed` (the load failed, was stopped or found no commits), `no-fixtures` (`diff` only: the repository has no diff fixtures), `tracking-failed` (`ahead-behind` only: the step failed) and `sync-failed` (`change-to-view` only: the helper's marks or clock reading did not come) and `repository-not-open` (the window did not show the repository of the run): exit code 6. Only `ok` counts. |
 | `dataset` | the name given with `--dataset`, `null` for none; `synthetic-100k` for the gates. Never the folder. |
 | `commits` | the number of commits the run loaded (the load's own total, checked against the rows); `null` without a repository, and in every non-ok result. The gates require it to equal `dataset.commits` of `machine.json`. |
 | `first_frame_ms`, `since_launch_ms`, `main_start_after_launch_ms` | as defined above; `null` without a frame, and the last two `null` without a launcher epoch |
@@ -369,6 +432,11 @@ other. `summary.json` keeps `figures.startup` and `figures.idle` for the runs wi
 | `typical_rows`, `near_limit_rows`, `forced_rows` | `diff`: the rows of the layout painted |
 | `footprint_before_bytes`, `rss_before_bytes`, `git_before` | `diff`: the readings before any diff (`null` when the machine cannot give one) |
 | `footprint_open_bytes`, `footprint_closed_bytes`, `rss_open_bytes`, `rss_closed_bytes`, `git_open`, `git_closed` | `diff`: arrays of whole numbers, one per cycle (`null` for a reading that failed) |
+| `automatic_refresh_off` | `change-to-view`: true when the open repository was not watched; the run is then not counted |
+| `change_reps`, `change_warmups`, `change_settle_ms` | `change-to-view`: the repetitions kept, the ones dropped before, and the rest before each change |
+| `change_to_state_ms`, `change_to_view_ms` | `change-to-view`: arrays, one number per kept repetition: from the helper's clock reading, taken just before the file was made, to the state knowing it, and to the end of the frame that draws it |
+| `ahead_behind_ms`, `ahead_behind_since_launch_ms` | `ahead-behind`: from the first statement of `main` (and from the launcher's epoch) to the moment the panel had the result of the step |
+| `tracking_elapsed_ms`, `tracked_branches`, `tracking_mode` | `ahead-behind`: the step's own time, how many local branches have an upstream (0: nothing to time), and `all` or `checked-out-only` |
 | `error` | non-ok results only: a fixed message, never the text of a Git error (it can name the folder) |
 
 The schema version stays 1: the fields above were added, and none changed meaning. The `scenario`
@@ -417,4 +485,6 @@ Updated by `analyze.py`; do not edit between the markers.
 | [iteration-2-fixes/attempt-2-20261205T142557Z](iteration-2-fixes/attempt-2-20261205T142557Z/summary.md) | iteration-2-fixes | 2 | 2026-12-05T14:25:57Z | official | PASS | 171.9 | 62.1 |
 | [iteration-3/attempt-1-20261209T131906Z](iteration-3/attempt-1-20261209T131906Z/summary.md) | iteration-3 | 1 | 2026-12-09T13:19:06Z | official | PASS | 204.8 | 64.4 |
 | [iteration-3-refs/attempt-1-20261209T141117Z](iteration-3-refs/attempt-1-20261209T141117Z/summary.md) | iteration-3-refs | 1 | 2026-12-09T14:11:17Z | official | RECORDED, NOT GATED | 186.2 | 65.4 |
+| [iteration-3-recorded/attempt-1-20261209T155315Z](iteration-3-recorded/attempt-1-20261209T155315Z/summary.md) | iteration-3-recorded | 1 | 2026-12-09T15:53:15Z | recorded only | RECORDED MEASUREMENTS ONLY | - | - |
+| [iteration-3-recorded-refs/attempt-1-20261209T155606Z](iteration-3-recorded-refs/attempt-1-20261209T155606Z/summary.md) | iteration-3-recorded-refs | 1 | 2026-12-09T15:56:06Z | recorded only | RECORDED MEASUREMENTS ONLY | - | - |
 <!-- results-index:end -->
