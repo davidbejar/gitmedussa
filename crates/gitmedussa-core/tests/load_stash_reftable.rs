@@ -168,7 +168,9 @@ fn a_reftable_repository_without_stashes_loads_its_history() {
 }
 
 /// The history starts first; the format run and the listing come after it, once each, the
-/// format first.
+/// format first. The record shows the order in which the runs wrote it, which may differ from
+/// the order they were started in; so the format run and the listing wait for the history to
+/// have started (`history-first`), and fail without it.
 #[test]
 fn the_history_starts_before_the_format_and_the_listing() {
     if !reftable_or_skip("the runs of a reftable load") {
@@ -176,8 +178,13 @@ fn the_history_starts_before_the_format_and_the_listing() {
     }
     let dir = TempDir::new("reftable-runs");
     let root = with_stashes(&dir, "reftable");
+    let program = install_fake_git(
+        &dir.path().join("proxy"),
+        &format!("proxy\n{}\nrecord\nhistory-first\n", system_git().display()),
+    );
+    warm_up(&program);
     let options = LoadOptions {
-        git: Some(recording(&dir)),
+        git: Some(program),
         ..patient()
     };
     let l = load(&root, options);
@@ -190,9 +197,11 @@ fn the_history_starts_before_the_format_and_the_listing() {
         found[0]
     };
     let (history, format, listing) = (at("history"), at("format"), at("listing"));
-    assert!(history < format && format < listing, "{all:?}");
-    for run in &all[..history] {
-        assert!(matches!(*run, "version" | "open"), "{all:?}");
+    assert!(format < listing, "{all:?}");
+    for (i, run) in all.iter().enumerate() {
+        if matches!(*run, "version" | "open") {
+            assert!(i < history && i < format, "{all:?}");
+        }
     }
     let history_run = &runs(&dir)[history];
     assert!(
@@ -440,9 +449,10 @@ fn a_slow_listing_delays_the_first_row_and_loses_nothing() {
     let delay = wait * 4 + std::time::Duration::from_millis(500);
     let directive = format!("delay-stashes {}", delay.as_millis());
     let (root, l) = through(&dir, &directive);
-    assert_eq!(l.stashes_unresolved(), Some(false));
+    assert!(l.failure().is_none(), "{:?}", l.failure());
+    assert_eq!(l.stashes_unresolved(), Some(false), "{:?}", l.shape());
     assert_eq!(l.stashes(), Some(&listed(&root)), "{:?}", l.shape());
-    assert_eq!(l.total(), Some(5));
+    assert_eq!(l.total(), Some(5), "{:?}", l.shape());
     // Once more, timed: the first rows come after the listing.
     let options = LoadOptions {
         git: Some(proxy(&dir, &directive)),

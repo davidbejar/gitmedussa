@@ -55,7 +55,10 @@
 //!   the stash listing (a run with `-g`): `delay-stashes <ms>` (it waits that long first),
 //!   `fail-stashes` (it fails at once), `hang-stashes` (it writes `heartbeat`, prints nothing and
 //!   beats forever), `odd-stashes` (it prints a list of another shape and ends well),
-//!   `flood-stashes` (it prints the real list again and again, over 16 MiB). It answers
+//!   `flood-stashes` (it prints the real list again and again, over 16 MiB), `history-first` (a
+//!   history run writes `history-started` beside the program; a format run, `--show-ref-format`,
+//!   and a listing wait up to 20 s for it and fail without it: they run only while the history
+//!   has started). It answers
 //!   `--version` like the real `git`.
 //! - `record`: append every argument and then every environment variable (`NAME=value`, sorted)
 //!   to `record.txt` beside the program, each on its own line, after a `--run--` line; `--version`
@@ -349,6 +352,20 @@ fn main() {
                     && args.iter().any(|a| a.contains("upstream:track")),
             ) {
                 std::thread::sleep(Duration::from_millis(ms));
+            }
+            if directives.contains(&"history-first") {
+                if has("--branches") {
+                    std::fs::write(beside("history-started"), b"x").unwrap();
+                } else if has("-g") || has("--show-ref-format") {
+                    let start = Instant::now();
+                    while !beside("history-started").exists() {
+                        if start.elapsed() > Duration::from_secs(20) {
+                            eprintln!("fatal: the history had not started");
+                            exit(3);
+                        }
+                        sleep_checking(10);
+                    }
+                }
             }
             if has("-g") {
                 stash_listing(&param, &args, &directives);
