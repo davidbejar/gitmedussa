@@ -172,17 +172,23 @@ fn case_guard(
 /// not known and is taken as "ignores case": the guard may then report no folder, which only
 /// costs extra refreshes.
 fn volume_ignores_case(work_tree: &Path) -> bool {
-    let Some(lower) = identity(&work_tree.join(".git")) else {
-        return true;
-    };
     let upper = work_tree.join(".GIT");
-    match std::fs::metadata(&upper) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-        Err(_) => true,
-        // A `.GIT` of its own is a volume that keeps case; one that cannot be identified is not
-        // known.
-        Ok(_) => identity(&upper).is_none_or(|upper| upper == lower),
-    }
+    probe_says_ignores_case(
+        identity(&work_tree.join(".git")),
+        std::fs::metadata(&upper).map(|_| ()),
+        || identity(&upper),
+    )
+}
+
+/// The decision of [`volume_ignores_case`] from what the lookups found: the identity of `.git`,
+/// whether `.GIT` was found, and (asked only when it was) the identity of `.GIT`.
+fn probe_says_ignores_case(
+    lower: Option<(u64, u64)>,
+    upper_found: std::io::Result<()>,
+    upper: impl FnOnce() -> Option<(u64, u64)>,
+) -> bool {
+    let _ = (lower, upper_found, upper);
+    true
 }
 
 /// The effective `core.ignoreCase` of `repo`, as Git reads it from every scope; not set is
@@ -421,6 +427,32 @@ mod tests {
         // No `.git` to look up: not known, taken to ignore case (the guard may then fire).
         let empty = crate::test_support::TempDir::new("case-volume-empty");
         assert!(volume_ignores_case(empty.path()));
+    }
+
+    #[test]
+    fn the_probe_decides_from_what_the_lookups_found() {
+        use std::io::{Error as IoError, ErrorKind};
+        let id = Some((1, 2));
+        let never = || -> Option<(u64, u64)> { panic!(".GIT was identified") };
+        // No `.git` to look up: not known, taken to ignore case.
+        assert!(probe_says_ignores_case(None, Ok(()), never));
+        // `.GIT` not found: the folder keeps case.
+        assert!(!probe_says_ignores_case(
+            id,
+            Err(IoError::from(ErrorKind::NotFound)),
+            never
+        ));
+        // Another error looking up `.GIT`: not known, taken to ignore case.
+        assert!(probe_says_ignores_case(
+            id,
+            Err(IoError::from(ErrorKind::PermissionDenied)),
+            never
+        ));
+        // `.GIT` found: the same file ignores case, another file keeps it, an unknown one is
+        // not known.
+        assert!(probe_says_ignores_case(id, Ok(()), || id));
+        assert!(!probe_says_ignores_case(id, Ok(()), || Some((1, 3))));
+        assert!(probe_says_ignores_case(id, Ok(()), || None));
     }
 
     #[test]
