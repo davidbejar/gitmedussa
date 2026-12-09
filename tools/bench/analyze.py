@@ -34,6 +34,8 @@ REFS_DATASET = "synthetic-100k-refs"
 REFS_EXTRA_COMMITS = 6
 RECORDED = "RECORDED"
 RECORDED_VERDICT = "RECORDED, NOT GATED"
+# The verdict of a run made with `bench-mac.sh --recorded-only`: no gate launch, no gate figure.
+RECORDED_ONLY_VERDICT = "RECORDED MEASUREMENTS ONLY"
 FIRST_ROWS_SCENARIO = "first-rows"
 # The field the gate reads: launcher's clock to the first frame that shows commit rows. It is not
 # `since_launch_ms`, which with a repository is the empty "loading" frame.
@@ -70,6 +72,20 @@ DIFF_TIME_KEYS = (
     ("forced_toolarge_ms", "Forced file: click to the \"too large\" panel"),
     ("forced_first_lines_ms", "Forced file: \"Load anyway\" to first painted rows (200,000 lines a side)"),
 )
+
+# The three speed measurements of iteration 3 (crates/gitmedussa/src/bench/{change,ahead}.rs and the
+# idle run with the watcher on) are recorded the same way, and never gated. Their launches have their
+# own plan names, listed under `recorded_plan` in machine.json (not `plan`), and are kept out of every
+# gate, figure, group, problem and the verdict of the rest. `idle-cpu` is the product's `idle` scenario
+# on the dataset: only its plan name tells it from the idle gate's run.
+CHANGE_PLAN_NAME = "change-to-view"
+CPU_PLAN_NAME = "idle-cpu"
+AHEAD_PLAN_NAME = "ahead-behind"
+RECORDED_SPEED_NAMES = (CHANGE_PLAN_NAME, CPU_PLAN_NAME, AHEAD_PLAN_NAME)
+NOT_APPLICABLE = "NOT APPLICABLE"
+# The two processor readings must lie inside the idle stretch, with this much room (milliseconds) at
+# each end for the script's whole-second clock.
+CPU_MARGIN_MS = 1000.0
 
 PASS = "PASS"
 FAIL = "FAIL"
@@ -178,8 +194,9 @@ def kind_of(launch):
     return result.get("scenario") or launch.get("scenario")
 
 
-def invalid_reason(launch):
-    """Why a launch does not count, or None when it counts."""
+def invalid_reason(launch, needs_idle_sample=True):
+    """Why a launch does not count, or None when it counts. The idle processor run is an `idle`
+    scenario without the gate's memory sample (`needs_idle_sample` false)."""
     if launch.get("discarded"):
         return launch["discarded"]
     if launch.get("exit_code") != 0:
@@ -191,7 +208,7 @@ def invalid_reason(launch):
         return "no result file"
     if result.get("status") != "ok":
         return "result status %s" % result.get("status")
-    if kind_of(launch) == "idle" and sample(launch, "idle") is None:
+    if needs_idle_sample and kind_of(launch) == "idle" and sample(launch, "idle") is None:
         return "no memory sample"
     return None
 
@@ -498,6 +515,234 @@ def diff_section(launches, machine):
     return section
 
 
+def cpu_seconds(start, end):
+    """The processor seconds used between two readings of `ps`'s TIME column, or None when one is
+    unreadable or the second is the smaller (a different process, or a bad reading)."""
+    a, b = parse_ps_time(start), parse_ps_time(end)
+    if a is None or b is None or b < a:
+        return None
+    return b - a
+
+
+def parse_ps_time(text):
+    """The seconds in the TIME column of `ps` (`M:SS.cc`, `H:MM:SS.cc`, `D-H:MM:SS`), or None."""
+    if not isinstance(text, str):
+        return None
+    text = text.strip()
+    days = 0
+    if "-" in text:
+        head, text = text.split("-", 1)
+        if not head.isdigit():
+            return None
+        days = int(head)
+    parts = text.split(":")
+    if len(parts) not in (2, 3) or not all(p.isdigit() for p in parts[:-1]):
+        return None
+    whole, _, fraction = parts[-1].partition(".")
+    if not whole.isdigit() or len(whole) > 2 or (fraction and not fraction.isdigit()):
+        return None
+    seconds = float(parts[-1])
+    if seconds >= 60 or (len(parts) == 3 and int(parts[1]) >= 60):
+        return None
+    hours = int(parts[0]) if len(parts) == 3 else 0
+    minutes = int(parts[-2])
+    return days * 86400 + hours * 3600 + minutes * 60 + seconds
+
+
+def number(value):
+    """A finite number that is not negative (and not a boolean), or None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if math.isfinite(value) and value >= 0 else None
+
+
+def recorded_launches(launches, name, machine):
+    """(counting, skipped) for the launches planned under `name`: the ones whose result is an object
+    with status ok, on the dataset and the commit count of machine.json, and why each of the others
+    does not count. Never raises on a malformed result."""
+    counting, skipped = [], []
+    dataset = machine.get("dataset") if isinstance(machine.get("dataset"), dict) else {}
+    for launch in launches:
+        if launch.get("scenario") != name or launch.get("warmup"):
+            continue
+        label = launch.get("file") or name
+        reason = invalid_reason(launch, needs_idle_sample=False) if isinstance(launch.get("result"), dict) or launch.get("result") is None else "result file is not an object"
+        if reason is None:
+            result = launch["result"]
+            # The same count the gates expect: the refs data set loads a few more than were prepared.
+            wanted = dataset.get("commits")
+            if dataset.get("name") == REFS_DATASET and type(wanted) is int:
+                wanted += REFS_EXTRA_COMMITS
+            if type(dataset.get("commits")) is not int or not dataset.get("name"):
+                reason = "machine.json does not say which dataset was prepared and how many commits it has, so the run cannot be checked"
+            elif result.get("dataset") != dataset["name"]:
+                reason = "the run was on dataset %s, not on the prepared dataset %s" % (result.get("dataset"), dataset["name"])
+            elif type(result.get("commits")) is not int or result["commits"] != wanted:
+                reason = "the run did not report the dataset's %d commits (commits in the result: %s)" % (wanted, result.get("commits"))
+        if reason is None:
+            counting.append(launch)
+        else:
+            skipped.append("%s: %s" % (label, reason))
+    return counting, skipped
+
+
+def recorded_base(section_id, title, name, machine, found, skipped):
+    plan = machine.get("recorded_plan") if isinstance(machine.get("recorded_plan"), dict) else {}
+    return {
+        "id": section_id,
+        "title": title,
+        "status": NOT_YET,
+        "reason": None,
+        "runs": len(found),
+        "planned": plan.get(name) if type(plan.get(name)) is int else None,
+        "skipped": skipped,
+    }
+
+
+def not_measured(section, reason):
+    section.update(status=NOT_YET, reason=reason)
+    return section
+
+
+def change_to_view_section(launches, machine):
+    found, skipped = recorded_launches(launches, CHANGE_PLAN_NAME, machine)
+    section = recorded_base("change_to_view", "Change on disk to the view", CHANGE_PLAN_NAME, machine, found, skipped)
+    section.update(view=None, state=None, dropped=0, reps=None, warmups=None, settle_ms=None)
+    if not launches:
+        return not_measured(section, "no change-to-view run in this result (the run changes a file in a throwaway copy of the data set and times the view)")
+    if not found:
+        return not_measured(section, "the change-to-view run does not count: %s" % "; ".join(skipped))
+    results = [r["result"] for r in found]
+    if any(r.get("automatic_refresh_off") is True for r in results):
+        return not_measured(section, "the automatic refresh was off in the run, so no change was heard")
+    view, state, dropped = [], [], 0
+    for result in results:
+        for key, out in (("change_to_view_ms", view), ("change_to_state_ms", state)):
+            listed = result.get(key)
+            for value in listed if isinstance(listed, list) else []:
+                if number(value) is not None:
+                    out.append(number(value))
+                elif key == "change_to_view_ms":
+                    dropped += 1
+    if not view:
+        return not_measured(section, "the run has no usable repetition (change_to_view_ms)")
+    first = results[0]
+    section.update(
+        status="RECORDED",
+        reason="recorded beside the gates, never gated; the repetitions are inside one launch.",
+        view=stats(view),
+        state=stats(state),
+        dropped=dropped,
+        reps=first.get("change_reps"),
+        warmups=first.get("change_warmups"),
+        settle_ms=first.get("change_settle_ms"),
+    )
+    return section
+
+
+def idle_cpu_of(launch):
+    """(figures, None) or (None, why not) for one idle processor run: the processor seconds between
+    its two readings, the wall seconds between them, and the percent of one core."""
+    result = launch["result"]
+    readings = {}
+    for item in launch.get("mem") or []:
+        if isinstance(item, dict) and item.get("label") in ("cpu_start", "cpu_end"):
+            readings[item["label"]] = item
+    if len(readings) < 2:
+        return None, "the two processor readings are missing"
+    a, b = readings["cpu_start"], readings["cpu_end"]
+    cpu = cpu_seconds(a.get("cpu_time"), b.get("cpu_time"))
+    if cpu is None:
+        return None, "the processor times are unreadable or go backwards"
+    clocks = [number(item.get(k)) for item in (a, b) for k in ("epoch_ms_before", "epoch_ms_after")]
+    if any(c is None for c in clocks):
+        return None, "the clock readings of the samples are missing"
+    wall = ((clocks[2] + clocks[3]) - (clocks[0] + clocks[1])) / 2000.0
+    if wall <= 0:
+        return None, "the clock readings of the samples go backwards"
+    rows, rows_ms, loaded_ms, seconds = (number(result.get(k)) for k in ("first_rows_since_launch_ms", "first_rows_ms", "load_finished_ms", "idle_seconds"))
+    t_a, t_b = number(a.get("t_s")), number(b.get("t_s"))
+    if None in (rows, rows_ms, loaded_ms, seconds, t_a, t_b):
+        return None, "the idle stretch cannot be placed (the result or the samples lack a time)"
+    # The stretch begins when both the first rows are shown and the load is over; the load may end first.
+    load_end = max(rows, rows + (loaded_ms - rows_ms))
+    if t_a * 1000 < load_end + CPU_MARGIN_MS:
+        return None, "the first reading was taken before the idle stretch began (the load had not ended)"
+    if t_b * 1000 > load_end + seconds * 1000 - CPU_MARGIN_MS:
+        return None, "the last reading was taken after the idle stretch ended"
+    return {"cpu_s": cpu, "window_s": wall, "percent": 100.0 * cpu / wall, "idle_seconds": seconds}, None
+
+
+def idle_cpu_section(launches, machine):
+    found, skipped = recorded_launches(launches, CPU_PLAN_NAME, machine)
+    section = recorded_base("idle_cpu", "Idle processor use, watcher on", CPU_PLAN_NAME, machine, [], skipped)
+    section.update(cpu_s=None, window_s=None, percent=None, idle_seconds=None)
+    if not launches:
+        return not_measured(section, "no idle-cpu run in this result (the repository open, the watcher on, idle, the processor time read twice from outside)")
+    figures = []
+    for launch in found:
+        figure, why = idle_cpu_of(launch)
+        if figure is None:
+            section["skipped"].append("%s: %s" % (launch.get("file"), why))
+        else:
+            figures.append(figure)
+    section["runs"] = len(figures)
+    if not figures:
+        return not_measured(section, "the idle-cpu run does not count: %s" % "; ".join(section["skipped"]))
+    section.update(
+        status="RECORDED",
+        reason="recorded beside the gates, never gated.",
+        cpu_s=stats([f["cpu_s"] for f in figures]),
+        window_s=stats([f["window_s"] for f in figures]),
+        percent=stats([f["percent"] for f in figures]),
+        idle_seconds=figures[0]["idle_seconds"],
+    )
+    return section
+
+
+def ahead_behind_section(launches, machine):
+    found, skipped = recorded_launches(launches, AHEAD_PLAN_NAME, machine)
+    section = recorded_base("ahead_behind", "Ahead and behind counts", AHEAD_PLAN_NAME, machine, found, skipped)
+    section.update(since_main_ms=None, since_launch_ms=None, step_ms=None, tracked_branches=None, modes=[])
+    if not launches:
+        return not_measured(section, "no ahead-behind run in this result (the repository opened and the counts of the tracking branches timed)")
+    if not found:
+        return not_measured(section, "the ahead-behind run does not count: %s" % "; ".join(skipped))
+    usable = [r["result"] for r in found if number(r["result"].get("ahead_behind_ms")) is not None and type(r["result"].get("tracked_branches")) is int]
+    if not usable:
+        return not_measured(section, "the ahead-behind run has no ahead_behind_ms or tracked_branches")
+    tracked = [r for r in usable if r["tracked_branches"] > 0]
+    if not tracked:
+        section.update(
+            status=NOT_APPLICABLE,
+            reason="no local branch has an upstream on this data set, so there are no ahead and behind counts to time",
+            tracked_branches=0,
+        )
+        return section
+    section.update(
+        status="RECORDED",
+        reason="recorded beside the gates, never gated.",
+        runs=len(tracked),
+        since_main_ms=stats([number(r["ahead_behind_ms"]) for r in tracked]),
+        since_launch_ms=stats([number(r.get("ahead_behind_since_launch_ms")) for r in tracked if number(r.get("ahead_behind_since_launch_ms")) is not None]),
+        step_ms=stats([number(r.get("tracking_elapsed_ms")) for r in tracked if number(r.get("tracking_elapsed_ms")) is not None]),
+        tracked_branches=tracked[0]["tracked_branches"],
+        modes=sorted(set(str(r.get("tracking_mode")) for r in tracked)),
+    )
+    return section
+
+
+def recorded_sections(launches, machine):
+    """The three speed measurements of iteration 3, recorded and never gated: from the launches of
+    their own plan names. A launch that failed or does not count leaves its section NOT MEASURED with
+    the reason; it is never a problem of the run."""
+    return {
+        "change_to_view": change_to_view_section(launches, machine),
+        "idle_cpu": idle_cpu_section(launches, machine),
+        "ahead_behind": ahead_behind_section(launches, machine),
+    }
+
+
 def is_gated(machine):
     """True when the gates apply to this result: it was measured on the gate dataset, or on none (the
     gates then say "not measured"). Any other dataset is recorded and never gated."""
@@ -505,7 +750,7 @@ def is_gated(machine):
     return name is None or name == GATE_DATASET
 
 
-def recorded_only(gates, name):
+def recorded_only_gates(gates, name):
     """The gates of a result on a recorded-only dataset: the figures against the limits are kept as
     values, but nothing passes or fails."""
     out = []
@@ -557,8 +802,10 @@ def machine_key(machine):
 def summarise(folder):
     machine = read_json(os.path.join(folder, "machine.json"))
     launches = read_launches(folder)
-    measured = [l for l in launches if not l.get("warmup") and l.get("scenario") != DIFF_PLAN_NAME]
+    apart = (DIFF_PLAN_NAME,) + RECORDED_SPEED_NAMES
+    measured = [l for l in launches if not l.get("warmup") and l.get("scenario") not in apart]
     diff_launches = [l for l in launches if not l.get("warmup") and l.get("scenario") == DIFF_PLAN_NAME]
+    speed_launches = [l for l in launches if not l.get("warmup") and l.get("scenario") in RECORDED_SPEED_NAMES]
     valid, discarded = [], []
     for launch in measured:
         reason = invalid_reason(launch)
@@ -567,8 +814,10 @@ def summarise(folder):
         else:
             discarded.append({"file": launch.get("file"), "scenario": launch.get("scenario"), "reason": reason})
 
+    # A --recorded-only run has no gate launch: no gate, no gate attempt, no plan to count.
+    recorded_only = bool(machine.get("recorded_only"))
     problems = []
-    for scenario, planned in sorted((machine.get("plan") or {}).items()):
+    for scenario, planned in sorted(({} if recorded_only else (machine.get("plan") or {})).items()):
         if scenario == DIFF_PLAN_NAME:
             continue
         got = len(runs_named(valid, scenario))
@@ -585,9 +834,9 @@ def summarise(folder):
     if machine.get("tree_clean") is False:
         problems.append("the working tree was not clean when the run started")
     attempt = machine.get("attempt")
-    if not (isinstance(attempt, int) and ATTEMPTS[0] <= attempt <= ATTEMPTS[1]):
+    if not recorded_only and not (isinstance(attempt, int) and ATTEMPTS[0] <= attempt <= ATTEMPTS[1]):
         problems.append("attempt %s is outside %d to %d" % (attempt, ATTEMPTS[0], ATTEMPTS[1]))
-    official = not problems
+    official = not problems and not recorded_only
 
     plan = machine.get("plan") or {}
     expected = (machine.get("dataset") or {}).get("commits")
@@ -601,7 +850,9 @@ def summarise(folder):
         gate_growth(valid, plan, expected, gate_name),
     ]
     if not is_gated(machine):
-        gates = recorded_only(gates, dataset_name)
+        gates = recorded_only_gates(gates, dataset_name)
+    if recorded_only:
+        gates = []
     figures = figures_of(valid)
     frames = dict((k, f["frame_ms"]) for k, f in figures.items() if f and f.get("frame_ms"))
     if frames:
@@ -649,10 +900,12 @@ def summarise(folder):
             "waited_s": machine.get("waited_s"),
         },
         "gates": gates,
-        "verdict": verdict_of(gates),
+        "verdict": RECORDED_ONLY_VERDICT if recorded_only else verdict_of(gates),
+        "recorded_only": recorded_only,
         "frame_timing": frame_timing,
         "figures": figures,
         "diff": diff_section(diff_launches, machine),
+        "recorded": recorded_sections(speed_launches, machine),
         "discarded": discarded,
         "comparison": None,
     }
@@ -743,9 +996,105 @@ def stat_row(label, st, fmt):
     return "| %s | %s | %s | %s | %d |" % (label, fmt(st["median"]), fmt(st["min"]), fmt(st["max"]), st["n"])
 
 
+def render_speed_section(s):
+    """The lines of the section of the three speed measurements, recorded and never gated."""
+    lines = []
+    add = lines.append
+    add("## Speed measurements (RECORDED, NOT GATED)")
+    add("")
+    add("The time from a change on disk to the view, the idle processor use with the watcher on, and the time for")
+    add("the ahead and behind counts. Recorded beside the gates, **never gated**: nothing here changes a gate, the verdict,")
+    add("the exit code or whether the run is official. Each is read from launches planned under `recorded_plan`.")
+    add("")
+    rec = s["recorded"]
+    c = rec["change_to_view"]
+    add("### %s" % c["title"])
+    add("")
+    if c["status"] != "RECORDED":
+        add("%s: %s" % (c["status"], c["reason"]))
+    else:
+        add("A new file is made in a throwaway copy of the data set by the script; the product has the repository open with")
+        add("the watcher on. Milliseconds from the moment before the file was made to the state seen, and to the end of the")
+        add("frame that drew it. %s timed repetitions after %s discarded (%d dropped as unusable)." % (c["reps"], c["warmups"], c["dropped"]))
+        add("")
+        add("| Figure | Median | Min | Max | Runs |")
+        add("|---|---|---|---|---|")
+        add(stat_row("Change to the view showing it", c["view"], ms))
+        add(stat_row("Change to the state (before the frame)", c["state"], ms))
+    add("")
+    u = rec["idle_cpu"]
+    add("### %s" % u["title"])
+    add("")
+    if u["status"] != "RECORDED":
+        add("%s: %s" % (u["status"], u["reason"]))
+    else:
+        add("The repository open, the watcher on, nothing happening for %.0f s. The processor time of the product is read twice" % u["idle_seconds"])
+        add("from outside with `ps` (resolution 10 ms), inside the idle stretch. One core is 100 %.")
+        add("")
+        add("| Figure | Median | Min | Max | Runs |")
+        add("|---|---|---|---|---|")
+        add(stat_row("Processor seconds over the stretch", u["cpu_s"], lambda v: "%.2f" % v))
+        add(stat_row("Seconds between the two readings", u["window_s"], lambda v: "%.1f" % v))
+        add(stat_row("Percent of one core", u["percent"], lambda v: "%.2f" % v))
+    for why in u["skipped"]:
+        add("- Not counted: %s" % why)
+    add("")
+    a = rec["ahead_behind"]
+    add("### %s" % a["title"])
+    add("")
+    if a["status"] != "RECORDED":
+        add("%s: %s" % (a["status"], a["reason"]))
+    else:
+        add("%s local branches have an upstream; the step ran in mode: %s. Milliseconds after the repository was opened." % (
+            a["tracked_branches"], ", ".join(a["modes"])))
+        add("")
+        add("| Figure | Median | Min | Max | Runs |")
+        add("|---|---|---|---|---|")
+        add(stat_row("From the first statement of `main` to the counts", a["since_main_ms"], ms))
+        add(stat_row("From the launcher's clock to the counts", a["since_launch_ms"], ms))
+        add(stat_row("The step's own time (Git work)", a["step_ms"], ms))
+    add("")
+    return lines
+
+
+def render_recorded_only(s):
+    """The summary of a --recorded-only run: the speed measurements and the conditions, nothing of a gate."""
+    c = s["conditions"]
+    lines = ["# Recorded measurements only: %s" % s["label"], ""]
+    lines.append("**This result holds recorded measurements only and no gate figures.** It is not a gate attempt and")
+    lines.append("has no gate verdict: the gate launches were not run. The gates of this iteration are in its own result.")
+    lines.append("")
+    for problem in s["problems"]:
+        lines.append("- Problem: %s" % problem)
+    if s["problems"]:
+        lines.append("")
+    lines.append("Started %s (UTC), commit `%s`, working tree %s." % (
+        s["start_utc"], (c.get("git_commit") or "?")[:10], "clean" if c.get("tree_clean") else "NOT clean"))
+    lines.append("")
+    lines.extend(render_speed_section(s))
+    d = s.get("dataset")
+    lines.append("## Run conditions")
+    lines.append("")
+    if d:
+        lines.append("- Dataset prepared: %s, %s commits, head `%s`." % (d.get("name"), d.get("commits"), (d.get("head") or "?")[:10]))
+    lines.append("- Power: %s." % c.get("power"))
+    lines.append("- Load average at start %s, at end %s." % (c.get("load_average_start"), c.get("load_average_end")))
+    lines.append("- Toolchain: %s." % c.get("rustc"))
+    if s["discarded"]:
+        lines.append("")
+        lines.append("## Discarded launches")
+        lines.append("")
+        for x in s["discarded"]:
+            lines.append("- %s: %s" % (x["file"], x["reason"]))
+    lines.append("")
+    return "\n".join(lines)
+
+
 def render_markdown(s):
     lines = []
     add = lines.append
+    if s.get("recorded_only"):
+        return render_recorded_only(s)
     add("# Benchmark %s, attempt %s" % (s["label"], s["attempt"]))
     add("")
     add("**Result: %s.** %s" % (s["verdict"], "Official run." if s["official"] else "NOT an official run."))
@@ -874,6 +1223,7 @@ def render_markdown(s):
         add("The file reader adds two while a diff is open. Live heap is not recorded: the product has no counting allocator.")
         add("A figure shown as - was not readable on the machine.")
     add("")
+    lines.extend(render_speed_section(s))
     add("## Compared with the previous result")
     add("")
     comparison = s["comparison"]
@@ -930,7 +1280,7 @@ def analyze_folder(folder, results_root=None, write=True):
         results_root = os.path.dirname(os.path.dirname(os.path.abspath(folder)))
     summary = summarise(folder)
     previous = find_previous(summary, results_root)
-    if previous is not None:
+    if previous is not None and not summary.get("recorded_only"):
         summary["comparison"] = compare(summary, previous)
     if write:
         with open(os.path.join(folder, "summary.json"), "w", encoding="utf-8") as f:
@@ -954,7 +1304,7 @@ def index_table(results_root):
         "|---|---|---|---|---|---|---|---|",
     ]
     for s in rows:
-        kind = "quick" if s.get("quick") else "forced" if s.get("forced") else "official" if s.get("official") else "incomplete"
+        kind = "quick" if s.get("quick") else "forced" if s.get("forced") else "recorded only" if s.get("recorded_only") else "official" if s.get("official") else "incomplete"
         start = (s.get("figures") or {}).get("startup")
         idle = (s.get("figures") or {}).get("idle")
         lines.append("| [%s](%s/summary.md) | %s | %s | %s | %s | %s | %s | %s |" % (

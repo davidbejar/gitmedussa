@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "id": "iteration-3-recorded/attempt-1-20261209T155315Z",
+  "label": "iteration-3-recorded",
+  "attempt": 1,
+  "dataset": {
+    "name": "synthetic-100k",
+    "commits": 100000,
+    "head": "8542cb6c07617ff2992d57d6dcbdb2ea58f98612",
+    "commit_graph": true
+  },
+  "start_utc": "2026-12-09T15:53:15Z",
+  "quick": false,
+  "forced": false,
+  "official": false,
+  "problems": [],
+  "machine": {
+    "model_identifier": "MacBookPro18,3",
+    "model": "MacBook Pro",
+    "chip": "Apple M1 Pro",
+    "memory_bytes": 17179869184,
+    "macos_version": "27.2.1 (26B131)",
+    "display_mode": "3024 x 1964 Retina"
+  },
+  "conditions": {
+    "power": "Now drawing from 'AC Power'",
+    "load_average_start": "{ 4.72 6.95 7.65 }",
+    "load_average_end": "{ 2.52 5.21 6.84 }",
+    "git_commit": "de32a32ca206432a593712e17c907081998e38b9",
+    "tree_clean": true,
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "memory_tool": "footprint",
+    "waited_s": 0
+  },
+  "gates": [],
+  "verdict": "RECORDED MEASUREMENTS ONLY",
+  "recorded_only": true,
+  "frame_timing": {
+    "status": "NOT MEASURED",
+    "reason": "no result has a frame_ms list (the per-frame intervals of a scroll run). When one does, frame timing is recorded and compared with the previous result, but it does not fail an iteration."
+  },
+  "figures": {
+    "startup": null,
+    "idle": null
+  },
+  "diff": {
+    "id": "diff",
+    "status": "NOT MEASURED",
+    "reason": "no diff run in this result (the diff scenario runs on the synthetic-100k-diff dataset, made with --diff-fixtures)",
+    "runs": 0,
+    "dataset": null,
+    "times": null,
+    "rows": null,
+    "memory": null,
+    "git": null,
+    "reps": null,
+    "cycles": null,
+    "settle_ms": null
+  },
+  "recorded": {
+    "change_to_view": {
+      "id": "change_to_view",
+      "title": "Change on disk to the view",
+      "status": "RECORDED",
+      "reason": "recorded beside the gates, never gated; the repetitions are inside one launch.",
+      "runs": 1,
+      "planned": 1,
+      "skipped": [],
+      "view": {
+        "n": 5,
+        "median": 313.152,
+        "min": 255.775,
+        "max": 314.189
+      },
+      "state": {
+        "n": 5,
+        "median": 307.089,
+        "min": 252.658,
+        "max": 309.854
+      },
+      "dropped": 0,
+      "reps": 5,
+      "warmups": 1,
+      "settle_ms": 2000
+    },
+    "idle_cpu": {
+      "id": "idle_cpu",
+      "title": "Idle processor use, watcher on",
+      "status": "RECORDED",
+      "reason": "recorded beside the gates, never gated.",
+      "runs": 2,
+      "planned": 2,
+      "skipped": [],
+      "cpu_s": {
+        "n": 2,
+        "median": 0.0050000000000000044,
+        "min": 0.0,
+        "max": 0.010000000000000009
+      },
+      "window_s": {
+        "n": 2,
+        "median": 30.105774536132813,
+        "min": 30.0224521484375,
+        "max": 30.189096923828124
+      },
+      "percent": {
+        "n": 2,
+        "median": 0.016562270851015505,
+        "min": 0.0,
+        "max": 0.03312454170203101
+      },
+      "idle_seconds": 50.0
+    },
+    "ahead_behind": {
+      "id": "ahead_behind",
+      "title": "Ahead and behind counts",
+      "status": "NOT APPLICABLE",
+      "reason": "no local branch has an upstream on this data set, so there are no ahead and behind counts to time",
+      "runs": 3,
+      "planned": 3,
+      "skipped": [],
+      "since_main_ms": null,
+      "since_launch_ms": null,
+      "step_ms": null,
+      "tracked_branches": 0,
+      "modes": []
+    }
+  },
+  "discarded": [],
+  "comparison": null
+}

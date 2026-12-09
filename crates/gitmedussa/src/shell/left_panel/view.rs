@@ -47,6 +47,19 @@ pub enum PanelEvent {
     ReleaseFocus,
 }
 
+/// What the ahead and behind step has come to for the model the panel shows now. The bench reads
+/// it (`bench/ahead.rs`) to tell a step still running from one that ended with no counts to show,
+/// one that failed and one that has counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrackingOutcome {
+    /// No step has ended for this model: none started yet, or it is running.
+    Waiting,
+    /// The step ended and its result is in [`PanelView::tracking`] (it may hold no branch at all).
+    Counted,
+    /// The step ended with an error; the panel shows no counts.
+    Failed,
+}
+
 /// How far the opening of the repository (remotes) has got.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Opened {
@@ -103,6 +116,7 @@ pub struct PanelView {
     filter_text: String,
     filter: FilterResult,
     tracking: Tracking,
+    tracking_outcome: TrackingOutcome,
     rows: Vec<PanelRow>,
     selected: Option<ObjectId>,
     /// The graph to read refs from once a frame has been drawn (see [`PanelView::refs_available`]).
@@ -164,6 +178,7 @@ impl PanelView {
             filter_text: String::new(),
             filter: FilterResult::inactive(),
             tracking: Tracking::empty(),
+            tracking_outcome: TrackingOutcome::Waiting,
             rows: Vec::new(),
             selected: None,
             refs_from: None,
@@ -220,6 +235,7 @@ impl PanelView {
         self.model = PanelModel::default();
         self.checked_out = None;
         self.tracking = Tracking::empty();
+        self.tracking_outcome = TrackingOutcome::Waiting;
         self.tracking_due = false;
         self.tracking_origin = RunOrigin::User;
         self.tracking_guard = None;
@@ -301,6 +317,7 @@ impl PanelView {
         self.tracking_guard = None;
         self.tracking_task = None;
         self.tracking_due = false;
+        // The outcome goes back to Waiting in `rebuild`, which this calls at once.
         match (self.opened, self.folder.clone()) {
             (Opened::No, Some(folder)) => {
                 self.opened = Opened::Running;
@@ -361,6 +378,16 @@ impl PanelView {
         &self.tracking_log
     }
 
+    /// What the ahead and behind step has come to for the model shown now.
+    pub fn tracking_outcome(&self) -> TrackingOutcome {
+        self.tracking_outcome
+    }
+
+    /// The result of the last ahead and behind step that was used (empty before one).
+    pub fn tracking(&self) -> &Tracking {
+        &self.tracking
+    }
+
     /// How many times the model was built from refs. A change of refs builds it once; the
     /// opening of the repository builds it again only when the remote names change the groups.
     pub fn model_builds(&self) -> u32 {
@@ -389,6 +416,8 @@ impl PanelView {
         self.model = model;
         self.filter = filter_model(&self.model, &self.filter_text);
         self.generation += 1;
+        // A result is for one model: a new model waits for its own.
+        self.tracking_outcome = TrackingOutcome::Waiting;
         self.tracking_due = matches!(self.opened, Opened::Done { ok: true });
         self.reflatten();
         cx.notify();
@@ -529,6 +558,8 @@ impl PanelView {
         }
         // A failed step leaves the rows as they are: the panel is complete without the counts.
         let Ok(tracking) = result else {
+            self.tracking_outcome = TrackingOutcome::Failed;
+            cx.notify();
             return;
         };
         if tracking.mode() == TrackingMode::CheckedOutOnly {
@@ -537,6 +568,7 @@ impl PanelView {
             }
         }
         self.tracking = tracking;
+        self.tracking_outcome = TrackingOutcome::Counted;
         self.reflatten();
         cx.notify();
     }
