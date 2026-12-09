@@ -609,6 +609,24 @@ impl MainView {
         self.scope.as_ref().is_some_and(|scope| scope.can_refresh())
     }
 
+    /// Sets the stash the user chose that has no row in the graph, or none. The status bar shows
+    /// its note until this is set again.
+    pub(crate) fn set_unplaced_stash(
+        &mut self,
+        id: Option<gitmedussa_core::ObjectId>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.unplaced_stash != id {
+            self.unplaced_stash = id;
+            cx.notify();
+        }
+    }
+
+    /// The stash the unplaced note is about, if the note applies.
+    pub(crate) fn unplaced_stash(&self) -> Option<gitmedussa_core::ObjectId> {
+        self.unplaced_stash
+    }
+
     /// Shows `note` in the status bar until the next refresh starts.
     pub(crate) fn set_refresh_note(&mut self, note: &'static str, cx: &mut Context<Self>) {
         self.refresh_note = Some(SharedString::new_static(note));
