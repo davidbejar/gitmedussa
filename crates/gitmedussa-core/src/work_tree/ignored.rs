@@ -392,6 +392,48 @@ mod tests {
     }
 
     #[test]
+    fn the_bound_is_a_thousand_folders() {
+        assert_eq!(MAX_IGNORED_FOLDERS, 1_000);
+    }
+
+    #[test]
+    fn as_many_folders_as_the_limit_are_all_kept_and_none_counted() {
+        let list = collect(3, &[b"! c/\0! a/\0! b/\0"]).unwrap();
+        assert_eq!(
+            folders(&list),
+            [PathBuf::from("a"), PathBuf::from("b"), PathBuf::from("c")]
+        );
+        assert_eq!(list.more(), 0);
+        let list = collect(3, &[b"! c/\0! a/\0! b/\0! d/\0"]).unwrap();
+        assert_eq!(folders(&list).len(), 3);
+        assert_eq!(list.more(), 1);
+    }
+
+    #[test]
+    fn among_folders_as_deep_the_first_in_byte_order_is_kept_whatever_the_arrival_order() {
+        let list = collect(1, &[b"! a/x/\0! a/b/\0! a/y/\0"]).unwrap();
+        assert_eq!(folders(&list), [Path::new("a").join("b")]);
+        assert_eq!(list.more(), 2);
+        let list = collect(1, &[b"! a/b/\0! a/x/\0"]).unwrap();
+        assert_eq!(folders(&list), [Path::new("a").join("b")]);
+    }
+
+    #[test]
+    fn a_record_of_exactly_the_longest_size_is_accepted() {
+        let mut record = b"! ".to_vec();
+        record.resize(MAX_RECORD - 1, b'a');
+        record.push(b'/');
+        assert_eq!(record.len(), MAX_RECORD);
+        // Once as it arrives in pieces, once whole.
+        let list = collect(10, &[&record[..1000], &record[1000..], b"\0"]).unwrap();
+        assert_eq!(list.folders().len(), 1);
+        let mut whole = record.clone();
+        whole.push(0);
+        let list = collect(10, &[&whole]).unwrap();
+        assert_eq!(list.folders().len(), 1);
+    }
+
+    #[test]
     fn a_limit_of_zero_keeps_nothing_and_counts_all() {
         let list = collect(0, &[b"! a/\0! b/\0"]).unwrap();
         assert!(list.folders().is_empty());
@@ -461,6 +503,23 @@ mod tests {
         assert!(probe_says_ignores_case(id, Ok(()), || id));
         assert!(!probe_says_ignores_case(id, Ok(()), || Some((1, 3))));
         assert!(probe_says_ignores_case(id, Ok(()), || None));
+    }
+
+    #[test]
+    fn a_dropped_path_takes_no_place_and_is_not_counted() {
+        let list = collect(1, &[b"! ../up/\0! /abs/\0! ok/\0"]).unwrap();
+        assert_eq!(folders(&list), [PathBuf::from("ok")]);
+        assert_eq!(list.more(), 0);
+    }
+
+    #[test]
+    fn an_endless_record_is_refused_while_it_arrives_not_only_at_the_end() {
+        let long = vec![b'a'; MAX_RECORD + 1];
+        let mut c = Collector::new(10);
+        assert!(c.feed(&long).is_err());
+        let mut c = Collector::new(10);
+        c.feed(&long[..MAX_RECORD]).unwrap();
+        assert!(c.feed(b"a").is_err());
     }
 
     #[test]
