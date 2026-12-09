@@ -3,8 +3,8 @@
 //!
 //! Every method blocks, so the callers run them on a background thread. The real port opens the
 //! repository on first use (on that thread), and nothing here runs a `git` command of its own:
-//! only [`read_status`], [`untracked_files`], [`work_tree_diff`], [`stash_files`] and [`read_refs`]
-//! are called.
+//! only [`read_status`], [`untracked_files`], [`work_tree_diff`], [`stash_files`], [`read_refs`]
+//! and [`read_stash_record`] are called.
 
 use gitmedussa_core::{
     read_refs, read_stash_record, read_status, stash_files, untracked_files, work_tree_diff,
@@ -126,7 +126,7 @@ impl WorkTreePort for RealWorkTree {
         read_refs(&self.repository()?.with_origin(origin))
     }
 
-    fn read_stash_record(&self, _origin: RunOrigin) -> Result<Vec<(ObjectId, usize)>> {
-        read_stash_record(&self.repository()?)
+    fn read_stash_record(&self, origin: RunOrigin) -> Result<Vec<(ObjectId, usize)>> {
+        read_stash_record(&self.repository()?.with_origin(origin))
     }
 }

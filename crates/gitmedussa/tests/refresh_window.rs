@@ -1308,9 +1308,10 @@ fn the_reads_of_a_window_return_are_the_refreshs(cx: &mut TestAppContext) {
     assert_eq!(loads, vec![Auto]);
 }
 
-/// The stash record is read in the background, by nobody's request: after a load as the record
-/// at rest, and with the refs by a catch-up. In a reftable repository Git lists the stashes, and
-/// a silent listing is stopped by itself, never asked about.
+/// The stash record is read in the background: after a load as the record at rest, by nobody's
+/// request, and with the refs by a catch-up, in the refresh's origin. In a reftable repository
+/// Git lists the stashes, and a silent listing of a refresh is stopped by itself, never asked
+/// about.
 #[gpui::test]
 fn the_reads_of_the_stash_record_are_the_refreshs(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
