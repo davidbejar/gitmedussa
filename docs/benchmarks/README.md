@@ -311,6 +311,9 @@ commit-graph, never its folder.
 
 No user name, host name or home folder is written to any file (a home path would be `~`). At the
 end the script searches the results for them and fails with exit code 12 if it finds any.
+The search (`tools/bench/privacy_check.py`) ignores one string only: the hardware model identifier that
+`machine.json` records (`MacBookPro18,3`), so that a host name that is also the first part of the model identifier does not match it.
+The same name anywhere else in a file still counts.
 
 Run the analysis tests with `/usr/bin/python3 -m unittest discover -s tools/bench -p 'test_*.py'`.
 

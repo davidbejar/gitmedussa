@@ -607,12 +607,15 @@ ANALYZE_ARGS=("$RES" --results-root "$OUT_ROOT")
 echo "--------------------------------------------------------------------------"
 echo "Results folder: ${RES#"$REPO"/}"
 
-PRIVATE=""
+# The home folder, the user name and the host and computer names must be nowhere in the results,
+# except inside the hardware model identifier that machine.json records (a host name that is also the
+# first part of the model identifier would match it): privacy_check.py ignores that one string, nothing else.
+NEEDLES=()
 for needle in "$HOME" "$(id -un)" "$(hostname)" "$(hostname -s)" "$(scutil --get LocalHostName 2>/dev/null)" "$(scutil --get ComputerName 2>/dev/null)"; do
-  [ -n "$needle" ] && [ "$needle" != "/" ] || continue
-  hits=$(grep -rIlF -e "$needle" "$RES" 2>/dev/null)
-  [ -n "$hits" ] && PRIVATE="$PRIVATE $hits"
+  [ -n "$needle" ] && [ "$needle" != "/" ] && NEEDLES+=(--needle "$needle")
 done
+PRIVATE=""
+[ ${#NEEDLES[@]} -gt 0 ] && PRIVATE=$("$PY" "$HERE/privacy_check.py" "$RES" "${NEEDLES[@]}" | tr '\n' ' ')
 if [ -n "$PRIVATE" ]; then
   echo "STOP: these result files hold the home folder, the user name or the host name:$PRIVATE" >&2
   echo "Do not commit them. Fix the script." >&2

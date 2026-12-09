@@ -30,7 +30,8 @@ def model_identifier(folder):
 
 def holds_needle(data, needles, identifier=None):
     """True when the bytes hold a needle outside the recorded model identifier."""
-    # Red stub: the plain substring match of bench-mac.sh, which ignores the identifier.
+    if identifier:
+        data = data.replace(identifier.encode("utf-8"), b"\0")
     return any(n.encode("utf-8") in data for n in needles)
 
 
