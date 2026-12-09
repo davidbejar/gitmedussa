@@ -424,7 +424,12 @@ fn every_typed_run_on_hostile_data() {
 
     let config = check(&armed, "config", || ConversionConfig::read(&repo));
     assert!(config.driver(b"f").is_some());
-    assert!(config.ignore_case().is_ok(), "{:?}", config.ignore_case());
+    let case = check(&armed, "ignore case", || repo.run(Run::IgnoreCase));
+    assert!(
+        case == b"true\n" || case == b"false\n",
+        "{}",
+        String::from_utf8_lossy(&case)
+    );
 
     let merge = ObjectId::from_hex(&head).unwrap();
     let main = ObjectId::from_hex(&git_text(&armed.root, &["rev-parse", "HEAD^1"])).unwrap();
@@ -647,10 +652,9 @@ fn a_path_is_never_a_pattern() {
     }
 }
 
-/// The `core.ignoreCase` value, read by the conversion config read, is the value Git itself
-/// would use, and a value that tries to name a program, or one set in an included file outside
-/// the repository, starts nothing. Git reads included files for every run it makes; reading is
-/// not running. A value Git refuses as a boolean leaves the rest of the read usable.
+/// The `core.ignoreCase` read gets the value Git itself would use, and a value that tries to
+/// name a program, or one set in an included file outside the repository, starts nothing.
+/// Git reads included files for every run it makes; reading is not running.
 #[test]
 fn the_ignore_case_read_runs_nothing_a_value_names() {
     let dir = TempDir::new("hostile-ignore-case");
@@ -659,7 +663,7 @@ fn the_ignore_case_read_runs_nothing_a_value_names() {
     git(&root, ["init", "-q"]);
     let (program, marker) = marker_program(&dir.path().join("trap"));
     let repo = Git::start(None).unwrap().open(&root).unwrap();
-    let read = |repo: &Repository| ConversionConfig::read(repo).unwrap().ignore_case();
+    let read = |repo: &Repository| repo.run(Run::IgnoreCase);
 
     for value in [
         format!("!{program}"),
@@ -669,27 +673,36 @@ fn the_ignore_case_read_runs_nothing_a_value_names() {
         git(&root, ["config", "core.ignorecase", value.as_str()]);
         let out = read(&repo);
         assert!(
-            matches!(&out, Err(crate::Error::GitFailed { stderr, .. })
-                if stderr.contains("bad boolean config value")),
+            matches!(out, Err(crate::Error::GitFailed { .. })),
             "{value}: {out:?}"
         );
         assert!(!marker.exists(), "{value} started the program");
     }
 
     git(&root, ["config", "core.ignorecase", "false"]);
-    assert_eq!(read(&repo), Ok(false));
+    assert_eq!(read(&repo).unwrap(), b"false\n");
     git(&root, ["config", "core.ignorecase", "yes"]);
-    assert_eq!(read(&repo), Ok(true), "Git's own boolean parsing");
+    assert_eq!(read(&repo).unwrap(), b"true\n", "Git's own boolean parsing");
 
     // An included file outside the repository: honoured as Git honours it, nothing started.
     let outside = dir.path().join("outside.cfg");
     std::fs::write(&outside, "[core]\n\tignorecase = false\n").unwrap();
     let include = outside.to_string_lossy().replace('\\', "/");
     git(&root, ["config", "include.path", include.as_str()]);
-    assert_eq!(read(&repo), Ok(false));
+    assert_eq!(read(&repo).unwrap(), b"false\n");
 
     git(&root, ["config", "--unset-all", "core.ignorecase"]);
     std::fs::write(&outside, "").unwrap();
-    assert_eq!(read(&repo), Ok(false), "not set is false");
+    let unset = read(&repo);
+    assert!(
+        matches!(
+            unset,
+            Err(crate::Error::GitFailed {
+                exit_code: Some(1),
+                ..
+            })
+        ),
+        "not set: {unset:?}"
+    );
     assert!(!marker.exists());
 }
