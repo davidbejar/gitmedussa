@@ -4,6 +4,8 @@
 //! scenario (open the 100,000-commit repository, scroll for five minutes) by adding a module and
 //! one line to that table. The command-line parser and the dispatch both read the table.
 
+mod ahead;
+mod change;
 mod diff;
 mod frames;
 mod idle;
@@ -44,7 +46,8 @@ pub const PINNED_WINDOW: (f32, f32) = (1280., 800.);
 pub fn pin_window(options: &mut WindowOptions, cx: &App) {
     let (width, height) = PINNED_WINDOW;
     let pinned = size(px(width), px(height));
-    // Centred, but on whole points, so that no fractional position changes how the window is laid out.
+    // Centred, but on whole points, so that no fractional position changes how the window is laid
+    // out.
     let centred = Bounds::centered(None, pinned, cx);
     let origin = point(
         px(f32::from(centred.origin.x).round()),
@@ -105,6 +108,8 @@ pub const SCENARIOS: &[ScenarioDef] = &[
     repo::FIRST_ROWS,
     repo::SCROLL,
     diff::DEF,
+    ahead::DEF,
+    change::DEF,
 ];
 
 /// What one bench launch was asked to do, and when the process started.
@@ -414,13 +419,26 @@ mod tests {
     #[test]
     fn the_table_holds_the_welcome_scenarios_and_the_repository_scenarios() {
         let names: Vec<&str> = SCENARIOS.iter().map(|s| s.name).collect();
-        assert_eq!(names, ["startup", "idle", "first-rows", "scroll", "diff"]);
+        assert_eq!(
+            names,
+            [
+                "startup",
+                "idle",
+                "first-rows",
+                "scroll",
+                "diff",
+                "ahead-behind",
+                "change-to-view"
+            ]
+        );
         let uses: Vec<RepoUse> = SCENARIOS.iter().map(|s| s.repo).collect();
         assert_eq!(
             uses,
             [
                 RepoUse::Never,
                 RepoUse::Optional,
+                RepoUse::Required,
+                RepoUse::Required,
                 RepoUse::Required,
                 RepoUse::Required,
                 RepoUse::Required
@@ -582,6 +600,7 @@ pub(crate) mod test_support {
             events.push(LoadEvent::Opened(RepositoryInfo {
                 work_tree: Some(PathBuf::from("/work/repo")),
                 git_dir: PathBuf::from("/work/repo/.git"),
+                common_dir: PathBuf::from("/work/repo/.git"),
                 is_bare: false,
                 commit_graph: CommitGraph::Single,
             }));
@@ -620,7 +639,10 @@ pub(crate) mod test_support {
                 target: oid(0),
                 is_checked_out: true,
             }]));
-            events.push(LoadEvent::Finished { total });
+            events.push(LoadEvent::Finished {
+                total,
+                stashes_unresolved: false,
+            });
         }
         events
     }
@@ -649,7 +671,7 @@ pub(crate) mod test_support {
             open_main_window_with_loader(
                 StartState::from_command_line(Some(fake_repo())),
                 Some(session),
-                Rc::new(|_| Session::injected().1),
+                Rc::new(|_, _| Session::injected().1),
                 cx,
             )
         });
@@ -668,6 +690,103 @@ pub(crate) mod test_support {
         pub fn codes(&self) -> Vec<i32> {
             self.0.borrow().clone()
         }
+    }
+
+    /// Runs `git` in `folder` the way the tests make their repositories: no hooks, no signing.
+    pub fn git(folder: &std::path::Path, args: &[&str]) {
+        let status = std::process::Command::new("git")
+            .args([
+                "-c",
+                "user.name=Ada Lovelace",
+                "-c",
+                "user.email=ada@example.org",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=",
+                "-c",
+                "maintenance.auto=false",
+                "-c",
+                "gc.auto=0",
+            ])
+            .args(args)
+            .current_dir(folder)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .expect("git runs");
+        assert!(status.success(), "git {args:?}");
+    }
+
+    /// A small real repository of three commits on `main`, in a folder of its own. With `tracking`,
+    /// `main` has an upstream, `origin/main`, one commit behind it.
+    pub fn real_repo(name: &str, tracking: bool) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "gitmedussa-bench-real-{}-{name}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init", "-q", "-b", "main"]);
+        for file in ["one", "two", "three"] {
+            std::fs::write(dir.join(file), file).unwrap();
+            git(&dir, &["add", "."]);
+            git(&dir, &["commit", "-q", "-m", file]);
+        }
+        if tracking {
+            git(
+                &dir,
+                &["remote", "add", "origin", "https://example.invalid/r.git"],
+            );
+            git(&dir, &["update-ref", "refs/remotes/origin/main", "HEAD~1"]);
+            git(&dir, &["config", "branch.main.remote", "origin"]);
+            git(&dir, &["config", "branch.main.merge", "refs/heads/main"]);
+        }
+        dir
+    }
+
+    /// The window the application opens for `folder`: the real loader, details worker, work tree
+    /// reads and watcher, and an active window.
+    pub fn open_real_window(
+        folder: &std::path::Path,
+        cx: &mut TestAppContext,
+    ) -> WindowHandle<MainView> {
+        cx.update(crate::bind_graph_keys);
+        cx.executor().allow_parking();
+        let window = cx.update(|cx| {
+            crate::open_main_window_with_options(
+                StartState::Repository(folder.to_owned()),
+                Some(Session::start(
+                    folder,
+                    gitmedussa_core::LoadOptions::default(),
+                )),
+                crate::real_loader(),
+                |_, _| {},
+                cx,
+            )
+        });
+        window
+            .update(cx, |_, window, _| window.activate_window())
+            .expect("the window is open");
+        window
+    }
+
+    /// Lets the window and its threads run until `done` says so, or panics after `limit`.
+    pub fn pump_until(
+        cx: &mut TestAppContext,
+        limit: std::time::Duration,
+        what: &str,
+        mut done: impl FnMut() -> bool,
+    ) {
+        let started = std::time::Instant::now();
+        while !done() {
+            cx.run_until_parked();
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(2));
+            assert!(started.elapsed() < limit, "timed out waiting for {what}");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        cx.run_until_parked();
     }
 
     /// A result path no other test uses.

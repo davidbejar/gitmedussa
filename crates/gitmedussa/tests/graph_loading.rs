@@ -25,7 +25,7 @@ struct Starts(Rc<RefCell<Vec<(PathBuf, Tx)>>>);
 impl Starts {
     fn loader(&self) -> StartLoad {
         let starts = self.0.clone();
-        Rc::new(move |folder| {
+        Rc::new(move |folder, _| {
             let (tx, session) = Session::injected();
             starts.borrow_mut().push((folder.to_path_buf(), tx));
             session
@@ -162,8 +162,11 @@ fn a_missing_commit_graph_with_a_small_history_shows_no_hint(cx: &mut TestAppCon
     tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Missing)))
         .unwrap();
     send_commits(&tx, &mut builder, 0, 28, 28);
-    tx.unbounded_send(LoadEvent::Finished { total: 28 })
-        .unwrap();
+    tx.unbounded_send(LoadEvent::Finished {
+        total: 28,
+        stashes_unresolved: false,
+    })
+    .unwrap();
     cx.run_until_parked();
     assert!(!hint_visible(&view, cx));
 }
@@ -286,7 +289,10 @@ fn opening_another_folder_starts_a_new_load_and_puts_the_graph_in_the_centre_aga
     assert_eq!(rows(&view, cx), 0, "the old rows are gone");
     assert!(
         first_tx
-            .unbounded_send(LoadEvent::Finished { total: 0 })
+            .unbounded_send(LoadEvent::Finished {
+                total: 0,
+                stashes_unresolved: false
+            })
             .is_err(),
         "the old load's receiver was dropped, so its loader stops"
     );

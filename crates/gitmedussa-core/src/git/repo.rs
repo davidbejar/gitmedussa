@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
-use crate::git::{DiffSubcommand, Git, GitCommand};
+use crate::git::stream::GitStream;
+use crate::git::Git;
 
 /// Whether the repository has a commit-graph file, which makes the date-ordered history walk
 /// start streaming at once (about 60 to 95 ms to the first commit at 100,000 commits, against
@@ -41,6 +42,8 @@ pub struct Repository {
     common_dir: PathBuf,
     is_bare: bool,
     commit_graph: CommitGraph,
+    /// The opened folder is the work tree or inside it, and the work tree claims this git dir.
+    opened_inside_work_tree: bool,
 }
 
 impl Repository {
@@ -49,10 +52,32 @@ impl Repository {
         &self.git
     }
 
+    /// The same repository for runs that `origin` started: see [`Git::with_origin`](crate::Git).
+    /// A refresh uses `repo.with_origin(RunOrigin::Refresh)` for everything it runs, readers
+    /// included.
+    pub fn with_origin(&self, origin: crate::git::RunOrigin) -> Repository {
+        Repository {
+            git: self.git.with_origin(origin),
+            ..self.clone()
+        }
+    }
+
     /// The top folder of the work tree; `None` for a bare repository or when a folder inside the
     /// `.git` folder was opened.
     pub fn work_tree(&self) -> Option<&Path> {
         self.work_tree.as_deref()
+    }
+
+    /// The work tree when gitMedussa may read its files (the uncommitted changes): only when the
+    /// opened folder is the work tree or a folder inside it, and the work tree's own `.git` is
+    /// this repository's git dir (a folder, or a "gitdir:" file as in a linked worktree or a
+    /// submodule). A repository's config can name any folder as its work tree
+    /// (`core.worktree`), a sibling or a folder above the opened one; the files of a folder the
+    /// user did not open are not listed or read. `None` as well when there is no work tree.
+    pub fn readable_work_tree(&self) -> Option<&Path> {
+        self.work_tree
+            .as_deref()
+            .filter(|_| self.opened_inside_work_tree)
     }
 
     /// This checkout's git dir (`.git`, or `.git/worktrees/<name>` for a linked worktree).
@@ -74,90 +99,49 @@ impl Repository {
     pub fn commit_graph(&self) -> CommitGraph {
         self.commit_graph
     }
+}
 
-    /// A run of `git` on this repository, and on no other, whatever its config says.
-    ///
-    /// Git is not left to discover the repository again: the git dir that [`Git::open`] found is
-    /// pinned with `--git-dir=<git dir>`. Otherwise a repository whose config sets
-    /// `core.worktree` to a folder inside another repository would send every later run to that
-    /// other repository's history, and one naming a plain folder would make them fail.
-    ///
-    /// - With a work tree, `--work-tree=<work tree>` pins the absolute folder Git reported, so a
-    ///   relative `core.worktree` is not resolved again and the working directory is never
-    ///   taken as the work tree. The run starts in that folder when it exists (so paths a caller
-    ///   gives are relative to its top), else in the git dir.
-    /// - Without one (bare, or the `.git` folder itself was opened), `GIT_IMPLICIT_WORK_TREE=0`,
-    ///   which Git sets itself in that case: with an explicit git dir it would otherwise take the
-    ///   working directory as the work tree. The run starts in the git dir.
-    ///
-    /// **`safe.directory`.** With an explicit git dir Git skips its ownership check (and
-    /// `safe.bareRepository`). That is safe only because [`Git::open`] runs Git's own discovery,
-    /// with both checks active, before any `Repository` exists: a repository Git refuses is
-    /// never opened. Do not build a `Repository` any other way.
-    pub fn command(&self) -> GitCommand {
-        let mut git_dir = std::ffi::OsString::from("--git-dir=");
-        git_dir.push(&self.git_dir);
-        let cmd = self.git.command().arg(git_dir);
-        match self.work_tree.as_deref() {
-            Some(work_tree) => {
-                let mut arg = std::ffi::OsString::from("--work-tree=");
-                arg.push(work_tree);
-                let cwd = if work_tree.is_dir() {
-                    work_tree
-                } else {
-                    &self.git_dir
-                };
-                cmd.arg(arg).current_dir(cwd)
-            }
-            None => cmd
-                .env("GIT_IMPLICIT_WORK_TREE", "0")
-                .current_dir(&self.git_dir),
+impl Repository {
+    /// The same repository run by another `git` (a fake, for the tests of what a run does).
+    #[cfg(test)]
+    pub(crate) fn with_git(&self, git: Git) -> Repository {
+        Repository {
+            git,
+            ..self.clone()
+        }
+    }
+
+    /// A repository at fixed paths that need not exist, for the tests of the typed runs.
+    #[cfg(test)]
+    pub(crate) fn for_tests(git: &Git, git_dir: &Path, work_tree: Option<&Path>) -> Repository {
+        Repository {
+            git: git.clone(),
+            work_tree: work_tree.map(Path::to_path_buf),
+            git_dir: git_dir.to_path_buf(),
+            common_dir: git_dir.to_path_buf(),
+            is_bare: work_tree.is_none(),
+            commit_graph: CommitGraph::Missing,
+            opened_inside_work_tree: work_tree.is_some(),
         }
     }
 }
 
-impl Repository {
-    /// A run of `diff`, `diff-tree`, `show` or `log` (the subcommands that can print patches that have a builder; see
-    /// [`DiffSubcommand`]) on this repository (see [`Repository::command`]) that can never start
-    /// an external diff program or a textconv filter named by the repository's config or
-    /// `.gitattributes`, nor a submodule's: `--no-ext-diff --no-textconv --submodule=short` come
-    /// right after the subcommand. This is the only way the product starts these subcommands: a
-    /// plain [`Repository::command`] for one of them is refused when it is started. Add the arguments with
-    /// [`GitCommand::arg`] and [`GitCommand::args`] as usual.
-    pub fn diff_command(&self, subcommand: DiffSubcommand) -> GitCommand {
-        subcommand.apply(self.command())
+/// Opens the repository containing `folder`.
+pub(crate) fn open(git: &Git, folder: &Path) -> Result<Repository> {
+    if !folder.is_dir() {
+        return Err(Error::NotARepository {
+            path: folder.to_path_buf(),
+        });
     }
+    finish_open(git, folder, crate::git::run::open_stream(git, folder)?)
 }
 
-/// The one `rev-parse` run that opens a repository. Its answers come one per line, in this
-/// order; `--show-toplevel` is last because it fails when there is no work tree, after the
-/// others have been printed.
-const REV_PARSE_ARGS: &[&str] = &[
-    "rev-parse",
-    "--path-format=absolute",
-    "--git-dir",
-    "--git-common-dir",
-    "--is-bare-repository",
-    "--show-object-format",
-    "--git-path",
-    "objects/info",
-    "--show-toplevel",
-];
-
-/// Opens the repository containing `folder`; `env` is added to the run (tests use it).
-pub(crate) fn open(git: &Git, folder: &Path, env: &[(&str, &str)]) -> Result<Repository> {
+/// Reads the answer of the open run `stream` for `folder`.
+fn finish_open(git: &Git, folder: &Path, mut stream: GitStream) -> Result<Repository> {
     let not_a_repository = || Error::NotARepository {
         path: folder.to_path_buf(),
     };
-    if !folder.is_dir() {
-        return Err(not_a_repository());
-    }
-    let mut cmd = git.command().current_dir(folder).args(REV_PARSE_ARGS);
-    for (key, value) in env {
-        cmd = cmd.env(key, value);
-    }
-    let label = cmd.label();
-    let mut stream = cmd.stream()?;
+    let label = stream.label().to_string();
     let mut out = Vec::new();
     if let Err(e) = std::io::Read::read_to_end(&mut stream, &mut out) {
         return Err(Error::git_io(label, &e));
@@ -229,14 +213,69 @@ pub(crate) fn open(git: &Git, folder: &Path, env: &[(&str, &str)]) -> Result<Rep
         }
     };
     let objects_info = native_path(lines[4]);
+    let git_dir = native_path(lines[0]);
+    let opened_inside_work_tree = work_tree
+        .as_deref()
+        .is_some_and(|top| is_inside(folder, top) && claims(top, &git_dir));
     Ok(Repository {
         git: git.clone(),
+        opened_inside_work_tree,
         work_tree,
-        git_dir: native_path(lines[0]),
+        git_dir,
         common_dir: native_path(lines[1]),
         is_bare,
         commit_graph: commit_graph_in(&objects_info),
     })
+}
+
+/// Whether `folder` is `top` or below it, compared as real paths (symlinks and, on Windows,
+/// short names resolved). A path that cannot be resolved is not inside.
+fn is_inside(folder: &Path, top: &Path) -> bool {
+    match (std::fs::canonicalize(folder), std::fs::canonicalize(top)) {
+        (Ok(folder), Ok(top)) => folder.starts_with(top),
+        _ => false,
+    }
+}
+
+/// Whether the work tree `top` claims the git dir `git_dir` as its own: `top/.git` is that
+/// folder, or a "gitdir:" file pointing to it (a linked worktree, a submodule, a separate git
+/// dir). A work tree that only the repository's `core.worktree` chose, such as a folder above
+/// the one the user opened, has no such `.git` and is not read. The gitfile is read only if it
+/// is a regular file, without blocking, and at most 4 KiB of it.
+fn claims(top: &Path, git_dir: &Path) -> bool {
+    let dot_git = top.join(".git");
+    let target = match std::fs::symlink_metadata(&dot_git) {
+        Ok(meta) if meta.is_file() => match gitfile_target(&dot_git) {
+            Some(target) => top.join(target),
+            None => return false,
+        },
+        // A folder, or a symlink to one, as Git itself accepts.
+        Ok(_) if dot_git.is_dir() => dot_git,
+        _ => return false,
+    };
+    match (
+        std::fs::canonicalize(target),
+        std::fs::canonicalize(git_dir),
+    ) {
+        (Ok(target), Ok(git_dir)) => target == git_dir,
+        _ => false,
+    }
+}
+
+/// The path of a `gitdir: <path>` file (`read_gitfile_gently` in Git's `setup.c`).
+///
+/// Only a regular file reaches this (see [`claims`]); Git itself refuses to open a repository
+/// whose `.git` is a named pipe ("not a regular file"). The open without blocking and the type
+/// check after it guard only against a swap between that check and the open, which only a
+/// race reaches, so no test covers it.
+fn gitfile_target(path: &Path) -> Option<PathBuf> {
+    use crate::work_tree::disk::{open_regular, read_bounded, Bounded};
+    let file = open_regular(path).ok()?;
+    let Bounded::Data(data) = read_bounded(file, 4096).ok()? else {
+        return None;
+    };
+    let target = data.strip_prefix(b"gitdir: ")?.trim_ascii_end();
+    (!target.is_empty()).then(|| native_path(target))
 }
 
 /// What `objects/info` holds: Git reads a single commit-graph file first, then a chain.
@@ -356,8 +395,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("gitmedussa-dubious-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        let init = git.command().current_dir(&root).args(["init", "-q"]).run();
-        assert!(init.is_ok(), "{init:?}");
+        crate::git::fixture_git(&root, &["init", "-q"]);
         // Keep the user's and the system's config out: a `safe.directory = *` there would trust
         // everything.
         let empty_config = root.join("empty-gitconfig");
@@ -368,7 +406,8 @@ mod tests {
             ("GIT_CONFIG_GLOBAL", empty_config.as_str()),
             ("GIT_CONFIG_NOSYSTEM", "1"),
         ];
-        let err = open(&git, &root, &env).unwrap_err();
+        let stream = crate::git::run::open_stream_with_env(&git, &root, &env).unwrap();
+        let err = finish_open(&git, &root, stream).unwrap_err();
         let _ = std::fs::remove_dir_all(&root);
         let Error::DubiousOwnership { path } = err else {
             panic!("expected dubious ownership, got {err:?}");

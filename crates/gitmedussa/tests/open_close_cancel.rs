@@ -126,7 +126,7 @@ fn open<'a>(
         new: fake_git(test, "new"),
     };
     let (old, new) = (fakes.old.0.clone(), fakes.new.0.clone());
-    let loader: StartLoad = Rc::new(move |folder| {
+    let loader: StartLoad = Rc::new(move |folder, _| {
         let git = if folder.ends_with("new") { &new } else { &old };
         Session::start(
             folder,
@@ -140,7 +140,7 @@ fn open<'a>(
     let folder = fakes.old.1.parent().unwrap().join("old");
     init_repository(&folder);
     init_repository(&fakes.new.1.parent().unwrap().join("new"));
-    let first = loader(&folder);
+    let first = loader(&folder, gitmedussa_core::RunOrigin::User);
     let window = cx.update(|cx| {
         gitmedussa::bind_main_keys(cx);
         open_main_window_with_loader(StartState::Repository(folder), Some(first), loader, cx)

@@ -1145,6 +1145,9 @@ impl Render for DiffView {
                 false,
                 simple_panel("diff-state-missing", messages::MISSING_LINE),
             ),
+            DiffBody::Unavailable(text) => {
+                (false, simple_panel("diff-state-unavailable", text.clone()))
+            }
         };
         root.child(header)
             .when(show_options, |root| root.child(option_bar(choices, cx)))

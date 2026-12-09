@@ -21,9 +21,9 @@ const GIT_FILE_NAME: &str = if cfg!(windows) { "git.exe" } else { "git" };
 ///   a per-user install, `%LOCALAPPDATA%\Programs`.
 /// - Nothing found: [`Error::GitNotFound`].
 ///
-/// A Mac app started from the Finder gets the short system `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`),
-/// so it finds Apple's `/usr/bin/git`, not one installed with Homebrew; a setting for an explicit
-/// path is how a user picks another.
+/// A Mac app started from the Finder gets the short system `PATH`
+/// (`/usr/bin:/bin:/usr/sbin:/sbin`), so it finds Apple's `/usr/bin/git`, not one installed with
+/// Homebrew; a setting for an explicit path is how a user picks another.
 pub fn find_git(explicit: Option<&Path>) -> Result<PathBuf> {
     if let Some(path) = explicit {
         return if is_runnable(path) {

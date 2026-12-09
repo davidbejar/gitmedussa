@@ -8,6 +8,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use crate::git::RunOrigin;
 use crate::oid::ParseObjectIdError;
 use crate::version::GitVersion;
 
@@ -75,6 +76,15 @@ pub enum Error {
         /// The command in words, for example `git cat-file --batch`.
         command: String,
     },
+    /// A `git` run that did not answer and was stopped: by the user's own choice when the run was
+    /// started by the user, by itself after the limit when it was started by a refresh (see
+    /// [`RunOrigin`]). Not a failure of Git's own: `git` was killed. Built by the Git engine.
+    GitStopped {
+        /// The command in words, for example `git log`.
+        command: String,
+        /// Who started the run.
+        origin: RunOrigin,
+    },
 }
 
 /// Why a repository is unsupported.
@@ -125,6 +135,14 @@ impl Error {
     pub fn cancelled(command: impl Into<String>) -> Error {
         Error::Cancelled {
             command: command.into(),
+        }
+    }
+
+    /// Builds [`Error::GitStopped`].
+    pub fn git_stopped(command: impl Into<String>, origin: RunOrigin) -> Error {
+        Error::GitStopped {
+            command: command.into(),
+            origin,
         }
     }
 
@@ -191,6 +209,17 @@ impl fmt::Display for Error {
             Error::Cancelled { command } => {
                 write!(f, "The Git request `{command}` was cancelled.")
             }
+            Error::GitStopped {
+                command,
+                origin: RunOrigin::User,
+            } => write!(f, "Git did not answer, so `{command}` was stopped."),
+            Error::GitStopped {
+                command,
+                origin: RunOrigin::Refresh,
+            } => write!(
+                f,
+                "Git did not answer in time, so the refresh was stopped (`{command}`)."
+            ),
         }
     }
 }

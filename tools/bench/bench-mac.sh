@@ -15,6 +15,15 @@
 #   --dataset-dir DIR  Where the synthetic-100k dataset is kept (default: a cache folder outside the
 #                      repository, `tools/bench/prepare-dataset.sh --print-default-dir`). It is made
 #                      once (about 11 s, 45 MB) and reused while its head is the known one.
+#   --dataset NAME     The dataset the repository runs use: synthetic-100k (default, the gated one) or
+#                      synthetic-100k-refs (the same history with 500 branches, 500 tags, two remotes
+#                      and 5 stashes; its figures are recorded, never gated, and the diff run is left
+#                      out). Use another --label for it, for example iteration-3-refs.
+#   --recorded-only    Run only the build, the run conditions, machine.json and the three recorded speed
+#                      measurements below, on the dataset: no gate launch, no start-up, no diff. For adding
+#                      the measurements to an iteration whose gate run exists. Its summary holds recorded
+#                      measurements only and no gate figures: no verdict, not a gate attempt, and its index
+#                      line says "recorded only". Use a label of its own. Needs a dataset.
 #   --no-dataset       Do not prepare the datasets (the runs use none; the diff run needs the diff dataset
 #                      and is left out too).
 #   --prepare-dataset-only
@@ -39,6 +48,15 @@
 # A whole pass should take about 12 minutes after the build (an estimate from the plan: a 300 s
 # scroll, 3 idle runs of 34 s twice, and the short launches; not yet timed in full).
 #
+# After the gate runs, with a dataset, three speed measurements are RECORDED and NEVER GATED (their
+# launches are planned under `recorded_plan` in machine.json, and nothing in them changes a gate, the
+# verdict or the exit code; a failed one is only discarded): `ahead-behind` (the time to the ahead and
+# behind counts after the open), `idle-cpu` (the product's processor time over an idle stretch with the
+# repository open and the watcher on, read twice from outside with `ps`) and `change-to-view` (the time
+# from a file made in the work tree to the view showing it). The change is made only in a throwaway
+# copy of the dataset, made for the launch in the temporary folder and deleted after, never in the
+# cached folders; the helper tools/bench/bench_helpers.py makes the copy, reads `ps` and makes the change.
+#
 # Adding a scenario later: add one line to `plan_main` below (name, product bench scenario, extra
 # product arguments, number of launches, nominal seconds, memory samples) and its launch count to
 # `plan` in write_machine. A scenario on the dataset takes $DATASET_ARGS as its extra arguments.
@@ -54,7 +72,7 @@ EXIT_WAIT_LIMIT=11
 EXIT_PRIVACY=12
 
 LABEL=""; ATTEMPT=1; QUICK=0; WAIT=0; WAIT_LIMIT_MIN=60; FORCE=0; NO_INDEX=0
-NO_DATASET=0; PREPARE_ONLY=0; DATASET_DIR=""
+NO_DATASET=0; RECORDED_ONLY=0; PREPARE_ONLY=0; DATASET_DIR=""; DATASET_CHOICE=synthetic-100k
 OUT_ROOT="$REPO/docs/benchmarks"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -67,16 +85,21 @@ while [ $# -gt 0 ]; do
     --out-root) [ $# -ge 2 ] || { echo "--out-root needs a value" >&2; exit 2; }; OUT_ROOT="$2"; shift ;;
     --no-index) NO_INDEX=1 ;;
     --dataset-dir) [ $# -ge 2 ] || { echo "--dataset-dir needs a value" >&2; exit 2; }; DATASET_DIR="$2"; shift ;;
+    --dataset) [ $# -ge 2 ] || { echo "--dataset needs a value" >&2; exit 2; }; DATASET_CHOICE="$2"; shift ;;
     --no-dataset) NO_DATASET=1 ;;
+    --recorded-only) RECORDED_ONLY=1 ;;
     --prepare-dataset-only) PREPARE_ONLY=1 ;;
-    -h|--help) sed -n '2,50p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,63p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac
   shift
 done
+case "$DATASET_CHOICE" in synthetic-100k|synthetic-100k-refs) ;; *) echo "--dataset must be synthetic-100k or synthetic-100k-refs" >&2; exit 2 ;; esac
 [ -n "$LABEL" ] || { echo "--label is required (for example --label iteration-0)" >&2; exit 2; }
 case "$LABEL" in *[!A-Za-z0-9._-]*|"") echo "--label may only hold letters, digits, . _ -" >&2; exit 2 ;; esac
 case "$ATTEMPT" in 1|2|3) ;; *) echo "--attempt must be 1, 2 or 3 (three attempts at most per iteration)" >&2; exit 2 ;; esac
+[ $NO_DATASET -eq 1 ] && [ $RECORDED_ONLY -eq 1 ] && { echo "--no-dataset and --recorded-only cannot go together (the measurements need a dataset)" >&2; exit 2; }
+[ $RECORDED_ONLY -eq 1 ] && [ $PREPARE_ONLY -eq 1 ] && { echo "--recorded-only and --prepare-dataset-only cannot go together" >&2; exit 2; }
 [ $NO_DATASET -eq 1 ] && [ $PREPARE_ONLY -eq 1 ] && { echo "--no-dataset and --prepare-dataset-only cannot go together" >&2; exit 2; }
 case "$WAIT_LIMIT_MIN" in *[!0-9]*|"") echo "--wait-limit must be a whole number of minutes" >&2; exit 2 ;; esac
 [ "$(uname -s)" = Darwin ] || { echo "this script is for macOS" >&2; exit 2; }
@@ -104,19 +127,21 @@ PY=/usr/bin/python3
 # in a cache folder outside the repository. prepare-dataset.sh builds the generator, generates into a
 # fresh folder, checks the head and the commit-graph file, and reuses a good one.
 # ------------------------------------------------------------------------------------------
-DATASET_NAME=synthetic-100k
+DATASET_NAME=$DATASET_CHOICE
+DATASET_FLAGS=()
+[ "$DATASET_NAME" = synthetic-100k-refs ] && DATASET_FLAGS=(--refs-fixtures)
 DATASET_ARGS=""
 DS_COMMITS=""; DS_HEAD=""; DS_GRAPH=""
 prepare_dataset() {
   local out want
   # The product gets the folder as a plain word in its argument list, and the plan is split on |:
   # refuse a folder that would break that before a dataset is made in it.
-  want=${DATASET_DIR:-$("$HERE/prepare-dataset.sh" --print-default-dir)}
+  want=${DATASET_DIR:-$("$HERE/prepare-dataset.sh" ${DATASET_FLAGS[@]+"${DATASET_FLAGS[@]}"} --print-default-dir)}
   case "$want" in *[[:space:]\|]*) die "the dataset folder must not hold spaces or |: $want (use --dataset-dir)" ;; esac
   if [ -n "$DATASET_DIR" ]; then
-    out=$("$HERE/prepare-dataset.sh" --dir "$DATASET_DIR" --name "$DATASET_NAME")
+    out=$("$HERE/prepare-dataset.sh" ${DATASET_FLAGS[@]+"${DATASET_FLAGS[@]}"} --dir "$DATASET_DIR" --name "$DATASET_NAME")
   else
-    out=$("$HERE/prepare-dataset.sh" --name "$DATASET_NAME")
+    out=$("$HERE/prepare-dataset.sh" ${DATASET_FLAGS[@]+"${DATASET_FLAGS[@]}"} --name "$DATASET_NAME")
   fi || die "the dataset could not be prepared (see above)"
   ds_get() { printf '%s\n' "$out" | sed -n "s/^$1=//p" | head -1; }
   DATASET_DIR=$(ds_get dataset_dir); DS_COMMITS=$(ds_get dataset_commits)
@@ -133,6 +158,10 @@ DIFF_ARGS=""; HAVE_DIFF=0
 DD_DIR=""; DD_COMMITS=""; DD_HEAD=""
 prepare_diff_dataset() {
   local out want
+  # The refs run is recorded apart and measures the same things on another dataset: no diff run.
+  [ "$DATASET_NAME" = synthetic-100k ] || return 0
+  # A recorded-only run has no diff launch.
+  [ $RECORDED_ONLY -eq 1 ] && return 0
   if [ -n "$DATASET_DIR" ]; then want="$DATASET_DIR-diff"; else want=$("$HERE/prepare-dataset.sh" --diff-fixtures --print-default-dir); fi
   case "$want" in *[[:space:]\|]*) die "the diff dataset folder must not hold spaces or |: $want (use --dataset-dir)" ;; esac
   # The diff run is recorded, never gated: a failure here must not stop the gate runs. Warn, skip the
@@ -163,12 +192,21 @@ fi
 CHILD_PID=""
 KILLER_PID=""
 CAFF_PID=""
+HELPER_PID=""
+RES=""
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/gitmedussa-bench.XXXXXX") || die "cannot create a temporary folder"
+# The throwaway copy of the dataset that the change-to-view launch changes: inside WORK, by its physical
+# path (the watcher reports real paths), and with no space or | in it (the plan is split on |).
+CHANGE_COPY="$(cd "$WORK" && pwd -P)/change-copy"
+case "$CHANGE_COPY" in *[[:space:]\|]*) die "the temporary folder must not hold spaces or |: $CHANGE_COPY" ;; esac
 cleanup() {
   [ -n "$KILLER_PID" ] && { pkill -P "$KILLER_PID" 2>/dev/null; kill "$KILLER_PID" 2>/dev/null; }
   [ -n "$CHILD_PID" ] && kill -9 "$CHILD_PID" 2>/dev/null
+  [ -n "$HELPER_PID" ] && kill "$HELPER_PID" 2>/dev/null
   [ -n "$CAFF_PID" ] && kill "$CAFF_PID" 2>/dev/null
   [ -n "$WORK" ] && rm -rf "$WORK"
+  # The mark folders of an interrupted change-to-view launch: never left in the results.
+  [ -n "$RES" ] && rm -rf "$RES"/runs/*.sync
 }
 trap cleanup EXIT
 trap 'echo; echo "Interrupted."; exit 130' INT TERM
@@ -260,15 +298,20 @@ ensure_conditions() {
 if [ $QUICK -eq 1 ]; then
   IDLE_SECONDS=8; IDLE_SAMPLE=5; STARTUPS=2; IDLES=1
   FIRST_ROWS_RUNS=2; IDLE_REPO_RUNS=1; SCROLL_RUNS=1; SCROLL_SECONDS=20; GROWTH_START=5; GROWTH_END=15
+  AHEAD_RUNS=1; CPU_RUNS=1; CPU_SECONDS=14; CPU_START=6; CPU_END=12
 else
   IDLE_SECONDS=30; IDLE_SAMPLE=25; STARTUPS=10; IDLES=3
   FIRST_ROWS_RUNS=10; IDLE_REPO_RUNS=3; SCROLL_RUNS=1; SCROLL_SECONDS=300; GROWTH_START=15; GROWTH_END=285
+  AHEAD_RUNS=3; CPU_RUNS=2; CPU_SECONDS=50; CPU_START=12; CPU_END=42
 fi
+CHANGE_RUNS=1
 # The repository scenarios run only when there is a dataset: the product refuses one without a
 # repository, and the gates need the dataset's name in the results.
 HAVE_DATASET=0
 DIFF_RUNS=1
 plan_main() {
+  # A recorded-only run (RECORDED_ONLY) has none of the gate launches, nor the start-up ones, nor the diff.
+  if [ $RECORDED_ONLY -eq 0 ]; then
   echo "startup|startup||$STARTUPS|3|"
   echo "idle|idle|--seconds $IDLE_SECONDS|$IDLES|$((IDLE_SECONDS + 4))|idle:$IDLE_SAMPLE"
   if [ $HAVE_DATASET -eq 1 ]; then
@@ -287,6 +330,17 @@ plan_main() {
     # cycles, read by the product itself). Its own total limit is 240 s, under this nominal time plus the
     # killer's 60 s (a run takes about 30 s). Planned under `diff_plan` in machine.json, not `plan`.
     echo "diff|diff|$DIFF_ARGS|$DIFF_RUNS|200|"
+  fi
+  fi
+  if [ $HAVE_DATASET -eq 1 ]; then
+    # Recorded, not gated, and planned under `recorded_plan` in machine.json (not `plan`): the time to
+    # the ahead and behind counts; the processor time of an idle repository with the watcher on (the
+    # product's `idle` scenario, read twice from outside, both readings inside its idle stretch); and
+    # the change on disk to the view, on a throwaway copy of the dataset (see run_launch). Their own
+    # limits are under the nominal times plus the killer's 60 s.
+    echo "ahead-behind|ahead-behind|$DATASET_ARGS|$AHEAD_RUNS|40|"
+    echo "idle-cpu|idle|--seconds $CPU_SECONDS $DATASET_ARGS|$CPU_RUNS|$((CPU_SECONDS + 4))|cpu_start:$CPU_START,cpu_end:$CPU_END"
+    echo "change-to-view|change-to-view|--repo $CHANGE_COPY --dataset $DATASET_NAME|$CHANGE_RUNS|60|"
   fi
 }
 PAUSE=3
@@ -370,10 +424,11 @@ write_machine() {  # $1 = start | end
   QUICKF=$QUICK FORCEF=$FORCE OVERRIDDEN="$OVERRIDDEN" WAITED="$WAITED_S" START_UTC="$START_UTC" \
   GIT_COMMIT="$GIT_COMMIT" TREE_CLEAN="$TREE_CLEAN" BATT="$BATT" MEM_TOOL="$MEM_TOOL" \
   IDLE_SAMPLE="$IDLE_SAMPLE" STARTUPS="$STARTUPS" IDLES="$IDLES" IDLE_SECONDS="$IDLE_SECONDS" \
-  FIRST_ROWS_RUNS="$FIRST_ROWS_RUNS" IDLE_REPO_RUNS="$IDLE_REPO_RUNS" SCROLL_RUNS="$SCROLL_RUNS" \
+  RECORDED_ONLY="$RECORDED_ONLY" FIRST_ROWS_RUNS="$FIRST_ROWS_RUNS" IDLE_REPO_RUNS="$IDLE_REPO_RUNS" SCROLL_RUNS="$SCROLL_RUNS" \
   SCROLL_SECONDS="$SCROLL_SECONDS" GROWTH_START="$GROWTH_START" GROWTH_END="$GROWTH_END" HAVE_DATASET="$HAVE_DATASET" \
   BIN="$BIN" VERSION_LINE="$VERSION_LINE" REPO="$REPO" DS_NAME="$([ -n "$DS_HEAD" ] && echo "$DATASET_NAME")" \
   DS_COMMITS="$DS_COMMITS" DS_HEAD="$DS_HEAD" DS_GRAPH="$DS_GRAPH" \
+  AHEAD_RUNS="$AHEAD_RUNS" CPU_RUNS="$CPU_RUNS" CHANGE_RUNS="$CHANGE_RUNS" \
   HAVE_DIFF="$HAVE_DIFF" DIFF_RUNS="$DIFF_RUNS" DIFF_NAME="$DIFF_NAME" DD_COMMITS="$DD_COMMITS" DD_HEAD="$DD_HEAD" "$PY" - <<'PYEOF'
 import datetime, json, os, re, subprocess
 
@@ -413,7 +468,10 @@ else:
     # The launches planned, by their name in the plan (plan_main); the analysis counts the valid
     # launches of each name against these.
     plan = {"startup": int(os.environ["STARTUPS"]), "idle": int(os.environ["IDLES"])}
-    if os.environ["HAVE_DATASET"] == "1":
+    recorded_only = os.environ["RECORDED_ONLY"] == "1"
+    if recorded_only:
+        plan = {}  # no gate launch: the analysis has nothing of a gate to count
+    elif os.environ["HAVE_DATASET"] == "1":
         plan.update({
             "first-rows": int(os.environ["FIRST_ROWS_RUNS"]),
             "idle-repo": int(os.environ["IDLE_REPO_RUNS"]),
@@ -449,6 +507,13 @@ else:
         "plan": plan,
         # The diff run is recorded, never gated: planned apart from `plan`, which the gates count.
         "diff_plan": {"diff": int(os.environ["DIFF_RUNS"])} if os.environ["HAVE_DIFF"] == "1" else None,
+        # The three speed measurements are recorded, never gated: planned apart from `plan` too.
+        "recorded_only": recorded_only,
+        "recorded_plan": {
+            "ahead-behind": int(os.environ["AHEAD_RUNS"]),
+            "idle-cpu": int(os.environ["CPU_RUNS"]),
+            "change-to-view": int(os.environ["CHANGE_RUNS"]),
+        } if os.environ["HAVE_DATASET"] == "1" else None,
         "scroll_seconds": int(os.environ["SCROLL_SECONDS"]) if os.environ["HAVE_DATASET"] == "1" else None,
         "growth_sample_s": [int(os.environ["GROWTH_START"]), int(os.environ["GROWTH_END"])] if os.environ["HAVE_DATASET"] == "1" else None,
         # The dataset that was prepared, by name, size and head: never its folder.
@@ -488,6 +553,16 @@ run_launch() {
   [ "$att" -gt 1 ] && tag="$tag-a$att"
   rel="runs/$tag.json"; file="$RES/$rel"
 
+  # The change-to-view launch changes files: only in a fresh throwaway copy of the dataset, made here.
+  # Nothing is made for any other launch, so the gate launches run exactly as before.
+  if [ "$bench" = change-to-view ]; then
+    if ! "$PY" "$HERE/bench_helpers.py" copy "$DATASET_DIR" "$CHANGE_COPY" >/dev/null 2>"$WORK/copy-error.txt"; then
+      LAST_REASON="the throwaway copy of the dataset could not be made"
+      printf '{"file":"%s","scenario":"%s","index":%s,"warmup":false,"slot_attempt":%s,"exit_code":null,"wall_s":0,"locked_before":false,"locked_after":false,"discarded":"%s","mem":[]}\n' \
+        "$rel" "$name" "$idx" "$att" "$LAST_REASON" >> "$LAUNCHES"
+      return
+    fi
+  fi
   [ $WAIT -eq 1 ] && ensure_conditions again
   check_conditions
   fb=$(unforced_failures)
@@ -496,6 +571,11 @@ run_launch() {
   env -u GITMEDUSSA_DEBUG "$PY" -c "$LAUNCH" "$BIN" --bench "$bench" --out "$file" $extra </dev/null >/dev/null 2>"$WORK/stderr.txt" &
   pid=$!; CHILD_PID=$pid
   t0=$(now_s)
+  if [ "$bench" = change-to-view ]; then
+    # The helper makes the changes the product asks for with its marks, in the copy.
+    "$PY" "$HERE/bench_helpers.py" drive --sync-dir "${file%.json}.sync" --repo "$CHANGE_COPY" --limit $((nominal + 30)) </dev/null >/dev/null 2>&1 &
+    HELPER_PID=$!
+  fi
   ( sleep $((nominal + 60)); kill -9 $pid 2>/dev/null ) >/dev/null 2>&1 &
   killer=$!; KILLER_PID=$killer
   for ev in $(echo "$samples" | tr ',' ' '); do
@@ -506,18 +586,34 @@ run_launch() {
     done
     kill -0 $pid 2>/dev/null || break
     now=$(( $(now_s) - t0 ))
-    fpv=""; [ "$MEM_TOOL" = footprint ] && fpv=$(fp_bytes $pid)
-    rssk=$(ps -o rss= -p $pid 2>/dev/null | tr -d ' ')
     [ -n "$mem" ] && mem="$mem,"
-    mem="$mem{\"t_s\":$now,\"label\":\"$label\""
-    [ -n "$fpv" ] && mem="$mem,\"footprint_bytes\":$fpv"
-    [ -n "$rssk" ] && mem="$mem,\"rss_bytes\":$((rssk * 1024))"
-    mem="$mem}"
+    case "$label" in
+      cpu_*)
+        # A processor time reading (idle-cpu): the product's cumulative CPU time from `ps`, with the clock
+        # before and after the call. No footprint here: it would add work inside the measured stretch.
+        cpuf=$("$PY" "$HERE/bench_helpers.py" cpu $pid 2>/dev/null)
+        mem="$mem{\"t_s\":$now,\"label\":\"$label\"${cpuf:+,$cpuf}}"
+        ;;
+      *)
+        fpv=""; [ "$MEM_TOOL" = footprint ] && fpv=$(fp_bytes $pid)
+        rssk=$(ps -o rss= -p $pid 2>/dev/null | tr -d ' ')
+        mem="$mem{\"t_s\":$now,\"label\":\"$label\""
+        [ -n "$fpv" ] && mem="$mem,\"footprint_bytes\":$fpv"
+        [ -n "$rssk" ] && mem="$mem,\"rss_bytes\":$((rssk * 1024))"
+        mem="$mem}"
+        ;;
+    esac
   done
   wait $pid 2>/dev/null; ec=$?
   CHILD_PID=""
   pkill -P $killer 2>/dev/null; kill $killer 2>/dev/null; wait $killer 2>/dev/null
   KILLER_PID=""
+  if [ "$bench" = change-to-view ]; then
+    [ -n "$HELPER_PID" ] && { kill "$HELPER_PID" 2>/dev/null; wait "$HELPER_PID" 2>/dev/null; }
+    HELPER_PID=""
+    # The marks and the throwaway copy go with the launch.
+    rm -rf "${file%.json}.sync" "$CHANGE_COPY"
+  fi
   wall=$(( $(now_s) - t0 ))
   check_conditions
   fa=$(unforced_failures)
@@ -559,11 +655,13 @@ run_slot() {
 # Run.
 # ------------------------------------------------------------------------------------------
 echo
+if [ $RECORDED_ONLY -eq 0 ]; then
 echo "Warm-up launch (not part of the statistics)"
 run_launch startup startup "" "" 3 0 1 1
 echo "  warm-up: ${LAST_REASON:-ok}"
 sleep $PAUSE
-if [ $HAVE_DATASET -eq 1 ]; then
+fi
+if [ $HAVE_DATASET -eq 1 ] && [ $RECORDED_ONLY -eq 0 ]; then
   # A discarded launch on the dataset, so that the first measured first-rows launch is as warm as
   # the others (the repository's files are in the file cache). Not part of the statistics.
   echo "Warm-up launch on the dataset (not part of the statistics)"
@@ -591,21 +689,23 @@ write_machine end
 # ------------------------------------------------------------------------------------------
 echo
 echo "--------------------------------------------------------------------------"
+rm -rf "$RES"/runs/*.sync  # a mark folder of a launch that did not end cleanly is no result
 ANALYZE_ARGS=("$RES" --results-root "$OUT_ROOT")
 [ $NO_INDEX -eq 1 ] && ANALYZE_ARGS+=(--no-index)
 "$PY" "$HERE/analyze.py" "${ANALYZE_ARGS[@]}" || die "analyze.py failed"
 echo "--------------------------------------------------------------------------"
 echo "Results folder: ${RES#"$REPO"/}"
 
-PRIVATE=""
+# The home folder, the user name and the host and computer names must be nowhere in the results,
+# except inside the hardware model identifier that machine.json records (a host name that is also the
+# first part of the model identifier would match it). privacy-check.sh fails closed: if the check
+# cannot run, the script stops too.
+NEEDLES=()
 for needle in "$HOME" "$(id -un)" "$(hostname)" "$(hostname -s)" "$(scutil --get LocalHostName 2>/dev/null)" "$(scutil --get ComputerName 2>/dev/null)"; do
-  [ -n "$needle" ] && [ "$needle" != "/" ] || continue
-  hits=$(grep -rIlF -e "$needle" "$RES" 2>/dev/null)
-  [ -n "$hits" ] && PRIVATE="$PRIVATE $hits"
+  [ -n "$needle" ] && [ "$needle" != "/" ] && NEEDLES+=(--needle "$needle")
 done
-if [ -n "$PRIVATE" ]; then
-  echo "STOP: these result files hold the home folder, the user name or the host name:$PRIVATE" >&2
-  echo "Do not commit them. Fix the script." >&2
-  exit $EXIT_PRIVACY
-fi
+[ ${#NEEDLES[@]} -gt 0 ] || die "no name to check the results against (HOME is empty?): the results are not known to be clean. Do not commit them."
+PY="$PY" "$HERE/privacy-check.sh" "$RES" "${NEEDLES[@]}"
+rc=$?
+[ $rc -eq 0 ] || exit $rc
 exit 0

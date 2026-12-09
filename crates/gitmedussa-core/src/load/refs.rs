@@ -4,18 +4,6 @@ use crate::error::Error;
 use crate::oid::ObjectId;
 use crate::refs::{GitRef, RefKind};
 
-/// The arguments of the run that lists the refs. Fields, separated by NUL (a ref name cannot
-/// contain one, nor a newline): the full name, the object type and id, the type and id one level
-/// down (for an annotated tag), and `*` when HEAD is on this branch (a space otherwise). Records
-/// end with a newline.
-pub(crate) const FOR_EACH_REF_ARGS: &[&str] = &[
-    "for-each-ref",
-    "--format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(HEAD)",
-    "refs/heads",
-    "refs/remotes",
-    "refs/tags",
-];
-
 /// What `for-each-ref` printed, turned into labels.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct ParsedRefs {
@@ -23,20 +11,35 @@ pub(crate) struct ParsedRefs {
     pub(crate) refs: Vec<GitRef>,
     /// True when one of the branches is the one HEAD is on.
     pub(crate) head_on_branch: bool,
+    /// The commits the log walks from because of these refs: every branch, remote-tracking
+    /// branch and tag that points at a commit or at a tag of one, `refs/remotes/<remote>/HEAD`
+    /// included (it has no label, but `git log --remotes` walks it).
+    pub(crate) tips: Vec<ObjectId>,
+    /// False when an entry may name a commit that could not be found (a tag of a tag, as Git
+    /// 2.31 lists it): then `tips` may lack a tip the log walks. A tree, a blob and a tag of
+    /// either name no commit, so they leave this true.
+    pub(crate) complete: bool,
 }
 
-/// Parses the output of [`FOR_EACH_REF_ARGS`].
+/// Parses the output of the ref listing ([`Run::Refs`](crate::git::Run), whose format is
+/// [`REFS_FORMAT`](crate::git::REFS_FORMAT)). Fields, separated by NUL (a ref name cannot
+/// contain one, nor a newline): the full name, the object type and id, the type and id one level
+/// down (for an annotated tag), and `*` when HEAD is on this branch (a space otherwise). Records
+/// end with a newline.
 ///
 /// - `refs/heads/x` is a local branch (checked out when HEAD is on it), `refs/remotes/x` a
 ///   remote-tracking branch, `refs/tags/x` a tag; names are the part after those prefixes.
 /// - An annotated tag is peeled one level, to the commit it names. A tag of a tag, of a tree or of
-///   a blob has no commit to label and is left out, as is anything else that is not a commit.
+///   a blob has no commit to label and is left out, as is anything else that is not a commit; the
+///   result says it is not [`complete`](ParsedRefs::complete) only for a tag of a tag.
 /// - `refs/remotes/<remote>/HEAD` (which only repeats another remote branch) is left out.
 pub(crate) fn parse_for_each_ref(output: &[u8]) -> Result<ParsedRefs, Error> {
     let command = "git for-each-ref";
     let mut parsed = ParsedRefs {
         refs: Vec::new(),
         head_on_branch: false,
+        tips: Vec::new(),
+        complete: true,
     };
     for line in output.split(|&b| b == b'\n') {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
@@ -62,9 +65,6 @@ pub(crate) fn parse_for_each_ref(output: &[u8]) -> Result<ParsedRefs, Error> {
         let (kind_of_ref, short) = if let Some(short) = name.strip_prefix("refs/heads/") {
             (RefKind::LocalBranch, short)
         } else if let Some(short) = name.strip_prefix("refs/remotes/") {
-            if is_remote_head(short) {
-                continue;
-            }
             (RefKind::RemoteBranch, short)
         } else if let Some(short) = name.strip_prefix("refs/tags/") {
             (RefKind::Tag, short)
@@ -74,9 +74,20 @@ pub(crate) fn parse_for_each_ref(output: &[u8]) -> Result<ParsedRefs, Error> {
         let target = match (kind, peeled_kind) {
             (b"commit", _) => id,
             (b"tag", b"commit") => peeled,
-            _ => continue,
+            // A tree or a blob, or a tag of one, names no commit for the log to walk.
+            (b"tree" | b"blob", _) | (b"tag", b"tree" | b"blob") => continue,
+            // A tag of a tag (Git 2.31 does not say what it ends at), or anything unknown: a tip
+            // the log walks may be missing from the list.
+            _ => {
+                parsed.complete = false;
+                continue;
+            }
         };
         let target = ObjectId::from_hex_bytes(target).map_err(|e| Error::object_id(command, e))?;
+        parsed.tips.push(target);
+        if kind_of_ref == RefKind::RemoteBranch && is_remote_head(short) {
+            continue;
+        }
         let is_checked_out = kind_of_ref == RefKind::LocalBranch && head.first() == Some(&b'*');
         parsed.head_on_branch |= is_checked_out;
         parsed.refs.push(GitRef {
@@ -190,6 +201,29 @@ mod tests {
     }
 
     #[test]
+    fn only_a_tag_of_a_tag_makes_the_refs_incomplete() {
+        let tree = [
+            line("refs/tags/tree", "tree", C, "", "", " "),
+            line("refs/tags/blob", "blob", C, "", "", " "),
+            line("refs/tags/tag-of-tree", "tag", C, "tree", B, " "),
+            line("refs/tags/tag-of-blob", "tag", C, "blob", B, " "),
+            line("refs/tags/ok", "commit", A, "", "", " "),
+        ]
+        .concat();
+        let p = parse(&tree);
+        assert!(
+            p.complete,
+            "a tree or a blob names no commit the log could walk"
+        );
+        assert_eq!(p.tips, [oid(A)]);
+        let tag = line("refs/tags/tag-of-tag", "tag", C, "tag", B, " ");
+        assert!(
+            !parse(&tag).complete,
+            "what a tag of a tag names is not known"
+        );
+    }
+
+    #[test]
     fn the_symbolic_head_of_a_remote_is_left_out_but_a_branch_named_head_elsewhere_stays() {
         let text = [
             line("refs/remotes/origin/HEAD", "commit", A, "", "", " "),
@@ -284,14 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn the_command_line_is_fixed_and_lists_three_namespaces() {
-        assert_eq!(
-            FOR_EACH_REF_ARGS
-                .iter()
-                .filter(|a| a.starts_with("refs/"))
-                .count(),
-            3
-        );
-        assert_eq!(FOR_EACH_REF_ARGS[1].matches("%00").count(), 5);
+    fn the_format_has_the_fields_the_parser_reads() {
+        assert_eq!(crate::git::REFS_FORMAT.matches("%00").count(), 5);
     }
 }

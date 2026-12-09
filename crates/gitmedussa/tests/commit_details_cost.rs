@@ -241,7 +241,7 @@ fn the_parent_scan_when_the_parent_is_not_loaded(cx: &mut TestAppContext) {
         gitmedussa::open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("big")),
             Some(session),
-            std::rc::Rc::new(|_| Session::injected().1),
+            std::rc::Rc::new(|_, _| Session::injected().1),
             cx,
         )
     });

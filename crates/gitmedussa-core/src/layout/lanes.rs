@@ -105,6 +105,7 @@ impl LaneLayout {
             colors_start: self.checkpoint_colors.len(),
             prev_node: self.state.prev_node,
             next_color: self.state.next_color,
+            width_before: self.max_width.min(u32::from(u16::MAX)) as u16,
         });
         self.checkpoint_colors.extend_from_slice(&self.state.colors);
     }
@@ -123,6 +124,26 @@ impl LaneLayout {
         self.replay.next_color = checkpoint.next_color;
         self.replay_row = index as RowIndex * self.interval;
         self.replay_pos = checkpoint.stream_pos;
+    }
+
+    /// The widest row among the rows `0..=row`, in lanes (0 for an empty layout; a row past the
+    /// last is the last).
+    ///
+    /// Exact: the widest row before the checkpoint at or before `row` (kept in the checkpoint),
+    /// and the widest of the rows from there to `row`, replayed (fewer rows than the checkpoint
+    /// interval, 256 by default: some 25 microseconds). Nothing is kept per commit for it. Rows
+    /// never change, so the answer for a row never changes either.
+    pub fn max_width_through(&mut self, row: RowIndex) -> u32 {
+        if self.rows == 0 {
+            return 0;
+        }
+        let row = row.min(self.rows - 1);
+        let index = (row / self.interval) as usize;
+        let start = index as RowIndex * self.interval;
+        let before = u32::from(self.checkpoints[index].width_before);
+        let mut window = RowWindow::new();
+        self.fill_window(start..row + 1, &mut window);
+        before.max(window.max_width())
     }
 
     /// What the layout holds on the heap, in bytes. See [`LayoutMemory`].
@@ -272,6 +293,8 @@ struct Checkpoint {
     colors_start: usize,
     prev_node: u32,
     next_color: ColorIndex,
+    /// The widest row among the rows before this one, in lanes.
+    width_before: u16,
 }
 
 /// The lane drawn for a slot: slots past the highest lane fold into it.
@@ -1298,5 +1321,40 @@ pub(crate) mod tests {
         layout.fill_window(900..960, &mut window);
         reference.fill_window(900..960, &mut expected);
         assert_eq!(owned(&window), owned(&expected));
+    }
+
+    /// The widest row among `rows` of a laid out history, found the slow way.
+    fn widest(layout: &mut LaneLayout, rows: std::ops::Range<RowIndex>) -> u32 {
+        let mut window = RowWindow::new();
+        layout.fill_window(rows, &mut window);
+        window.max_width()
+    }
+
+    #[test]
+    fn the_width_through_a_row_is_exact() {
+        // Rows 0 to 10: one branch (width 1). Then three tips, one more lane each (width 3).
+        let mut commits: Vec<(u32, Vec<u32>)> = (0..10).map(|k| (k, vec![k + 1])).collect();
+        commits.push((10, vec![]));
+        commits.extend([(20, vec![30]), (21, vec![30]), (22, vec![30]), (30, vec![])]);
+        let mut layout = LaneLayout::new().with_checkpoint_interval(4);
+        for (id, parents) in &commits {
+            let parents: Vec<ObjectId> = parents.iter().map(|&p| oid(p)).collect();
+            layout.push_commit(oid(*id), &parents);
+        }
+        let rows = layout.row_count();
+        assert_eq!(layout.max_width(), 3);
+        for row in 0..rows {
+            let slow = widest(&mut layout, 0..row + 1);
+            assert_eq!(layout.max_width_through(row), slow, "row {row}");
+        }
+        assert_eq!(layout.max_width_through(2), 1);
+        assert_eq!(layout.max_width_through(10), 1);
+        assert_eq!(layout.max_width_through(rows - 1), 3);
+        assert_eq!(
+            layout.max_width_through(rows + 50),
+            3,
+            "past the end is the last row"
+        );
+        assert_eq!(LaneLayout::new().max_width_through(5), 0);
     }
 }

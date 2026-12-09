@@ -12,3 +12,6 @@ __pycache__/
 
 # Cargo build output
 /target/
+
+# Mark folders of an interrupted change-to-view benchmark launch
+docs/benchmarks/**/runs/*.sync/

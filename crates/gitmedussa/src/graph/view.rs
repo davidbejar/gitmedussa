@@ -13,6 +13,10 @@ use super::rowtext::{LabelText, RowText, TextCache};
 use super::scrollbar_view::{scrollbar, ScrollbarState};
 use super::session::{LoadStatus, Session};
 use super::summary::{CommitSummary, ParentLink};
+use super::uncommitted::{
+    drawn_place, link_of_commit_row, row_parts, visible_lanes, CountKind, HeadPos, Link,
+    UncommittedPlace, UncommittedSummary, ROW_LABEL,
+};
 use crate::theme;
 use gitmedussa_core::{CommitGraph, CommitRows, GraphLayout, RefKind, RowIndex, RowWindow};
 use gpui::{
@@ -26,14 +30,19 @@ use std::rc::Rc;
 use std::task::Poll;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-actions!(graph_view, [SelectPrevious, SelectNext]);
+mod narrow;
+mod refresh;
+pub(crate) use narrow::NARROW_W;
 
-/// Binds the keys of the graph view: up and down move the selection. Call once at start-up (and
-/// in tests).
+actions!(graph_view, [SelectPrevious, SelectNext, CloseOpenDiff]);
+
+/// Binds the keys of the graph view: up and down move the selection, and Escape asks to close
+/// the diff beside the one-column graph. Call once at start-up (and in tests).
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("up", SelectPrevious, Some(KEY_CONTEXT)),
         KeyBinding::new("down", SelectNext, Some(KEY_CONTEXT)),
+        KeyBinding::new("escape", CloseOpenDiff, Some(KEY_CONTEXT)),
     ]);
 }
 
@@ -53,6 +62,12 @@ pub struct SelectionChanged(pub Option<Selection>);
 
 impl EventEmitter<SelectionChanged> for GraphView {}
 
+/// Emitted when the user presses Escape in the one-column graph: the diff beside it should close.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiffCloseRequested;
+
+impl EventEmitter<DiffCloseRequested> for GraphView {}
+
 /// The rows of lane geometry the last frame was painted from: one reused buffer, refilled for
 /// the visible range every frame.
 #[derive(Debug, Default)]
@@ -62,6 +77,32 @@ pub struct PaintedRows {
     /// The geometry of the visible commit rows.
     pub window: RowWindow,
 }
+
+/// What a refresh did to the view, for whoever runs the refreshes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RefreshEvent {
+    /// The history was the same: only the labels changed.
+    Labels,
+    /// The history differs after rows that were compared and dropped: the owner starts a new
+    /// load and gives it to [`GraphView::rebuild`]. The view is unchanged.
+    Restart,
+    /// The load said nothing may be built from it: the view is unchanged, and the next signal
+    /// compares again.
+    Retry,
+    /// The refresh's load failed. A comparison leaves the view unchanged; a rebuild keeps the
+    /// rows it loaded.
+    Failed(gitmedussa_core::Error),
+    /// The selected commit is at another row of the new graph. The selection was not changed,
+    /// so [`SelectionChanged`] is not emitted: whoever holds rows of the old graph (the details
+    /// panel) takes them again from the commit's id.
+    RowsMoved,
+    /// The selected commit is not in the new graph: `HEAD`'s commit is selected instead.
+    SelectedGone,
+    /// The load of a rebuild ended.
+    Rebuilt,
+}
+
+impl EventEmitter<RefreshEvent> for GraphView {}
 
 /// The selected row of the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +144,37 @@ pub struct GraphView {
     /// A reused buffer for the one-row layout window of a summary.
     summary_window: RowWindow,
     first_rows_hooks: Vec<Hook>,
+    /// Whether the view is drawn as the one-column graph beside an open diff (see
+    /// [`narrow`]); set by the window.
+    narrow: bool,
+    /// The uncommitted state the row is drawn from; `None` when the work tree is clean, not read
+    /// yet, or there is none.
+    uncommitted: Option<UncommittedSummary>,
+    /// Where `HEAD`'s commit is, once it is loaded; worked out when the state or the rows change,
+    /// never per frame.
+    head: Option<HeadPos>,
+    /// Where the uncommitted row's ring and link are drawn; worked out with `head`.
+    place: Option<UncommittedPlace>,
+    /// A refresh's comparison, and the task that takes its events.
+    checking: Option<Session>,
+    check_task: Option<Task<()>>,
+    /// The visible rows before a rebuild, drawn until the new load reaches them (see
+    /// [`refresh`]).
+    frozen: Option<refresh::Frozen>,
+    /// True from a rebuild until its load ends.
+    rebuilding: bool,
+    /// The refs versions of the loads of this repository before the one shown, so that
+    /// [`GraphView::refs_version`] only grows across a rebuild.
+    refs_base: u32,
+    /// A commit to select once the new graph has it, and the first row not searched for it.
+    wanted: Option<refresh::Wanted>,
+    wanted_from: RowIndex,
+    /// True while the details panel's summary holds rows of the graph before a rebuild.
+    summary_stale: bool,
+    /// See [`GraphView::stashes_epoch`], and the session's stash list version it was last made
+    /// for.
+    stashes_epoch: u32,
+    stashes_seen: u32,
 }
 
 impl EventEmitter<GraphEvent> for GraphView {}
@@ -131,6 +203,20 @@ impl GraphView {
             selected: None,
             summary_window: RowWindow::new(),
             first_rows_hooks: Vec::new(),
+            narrow: false,
+            uncommitted: None,
+            head: None,
+            place: None,
+            checking: None,
+            check_task: None,
+            frozen: None,
+            rebuilding: false,
+            refs_base: 0,
+            wanted: None,
+            wanted_from: 0,
+            summary_stale: false,
+            stashes_epoch: 0,
+            stashes_seen: 0,
         }
     }
 
@@ -145,21 +231,28 @@ impl GraphView {
         self.clear();
         session.drain_now();
         self.refs_seen = session.refs_version();
+        self.stashes_seen = session.stashes_version();
+        self.stashes_epoch += 1;
         let still_open = session.is_open();
         self.session = Some(session);
         if still_open {
-            self.drain_task = Some(cx.spawn(async move |this, cx| {
-                std::future::poll_fn(|task_cx| {
-                    match this.update(cx, |view, cx| view.poll_session(task_cx, cx)) {
-                        Ok(poll) => poll,
-                        Err(_) => Poll::Ready(()),
-                    }
-                })
-                .await
-            }));
+            self.spawn_drain(cx);
         }
         cx.emit(GraphEvent);
         cx.notify();
+    }
+
+    /// Starts the task that takes the session's events as they come.
+    fn spawn_drain(&mut self, cx: &mut Context<Self>) {
+        self.drain_task = Some(cx.spawn(async move |this, cx| {
+            std::future::poll_fn(|task_cx| {
+                match this.update(cx, |view, cx| view.poll_session(task_cx, cx)) {
+                    Ok(poll) => poll,
+                    Err(_) => Poll::Ready(()),
+                }
+            })
+            .await
+        }));
     }
 
     /// Stops showing a repository: the session's loader is stopped (its `git` process is killed
@@ -175,6 +268,16 @@ impl GraphView {
     /// drops the session.
     fn clear(&mut self) {
         self.drain_task = None;
+        self.check_task = None;
+        if let Some(mut check) = self.checking.take() {
+            check.stop();
+        }
+        self.frozen = None;
+        self.rebuilding = false;
+        self.refs_base = 0;
+        self.wanted = None;
+        self.wanted_from = 0;
+        self.summary_stale = false;
         if let Some(mut session) = self.session.take() {
             session.stop();
         }
@@ -182,6 +285,11 @@ impl GraphView {
         self.scrollbar = Rc::default();
         self.texts.clear();
         self.selected = None;
+        self.uncommitted = None;
+        self.head = None;
+        self.place = None;
+        self.stashes_seen = 0;
+        self.stashes_epoch += 1;
     }
 
     /// Applies what is queued and registers the task's waker for the next event. `Ready` when
@@ -194,15 +302,29 @@ impl GraphView {
         let Some(session) = self.session.as_mut() else {
             return Poll::Ready(());
         };
-        if session.drain(task_cx) {
-            if session.refs_version() != self.refs_seen {
-                self.refs_seen = session.refs_version();
+        let drained = session.drain(task_cx);
+        let refs = session.refs_version();
+        let stashes = session.stashes_version();
+        let open = session.is_open();
+        if drained {
+            if stashes != self.stashes_seen {
+                self.stashes_seen = stashes;
+                self.stashes_epoch += 1;
+            }
+            if refs != self.refs_seen {
+                self.refs_seen = refs;
                 self.texts.clear();
+            }
+            if self.rebuilding || self.wanted.is_some() {
+                self.after_drain(cx);
+            }
+            if self.uncommitted.is_some() && self.head.is_none() && self.frozen.is_none() {
+                self.resolve_head();
             }
             cx.emit(GraphEvent);
             cx.notify();
         }
-        if session.is_open() {
+        if open {
             Poll::Pending
         } else {
             Poll::Ready(())
@@ -214,9 +336,42 @@ impl GraphView {
         self.session.as_ref().map_or(0, |s| s.store().row_count())
     }
 
+    /// The stashes the loader announced, newest first; empty when there are none.
+    pub fn stashes(&self) -> &[gitmedussa_core::Stash] {
+        self.session.as_ref().map_or(&[], |s| s.stashes())
+    }
+
+    /// A number that changes whenever the stash list to show may have changed: a load starts or
+    /// stops, or the loader announced stashes. It never goes back to an earlier value.
+    pub fn stashes_epoch(&self) -> u32 {
+        self.stashes_epoch
+    }
+
+    /// The number of commits loaded so far, the stash rows left out.
+    pub fn commit_count(&self) -> u32 {
+        let Some(session) = self.session.as_ref() else {
+            return 0;
+        };
+        let store = session.store();
+        let stash_rows = session
+            .stashes()
+            .iter()
+            .filter(|stash| store.row_of_commit(&stash.id).is_some())
+            .count() as u32;
+        store.row_count().saturating_sub(stash_rows)
+    }
+
     /// True once the loader has said it finished.
     pub fn load_finished(&self) -> bool {
         matches!(self.load_status(), LoadStatus::Finished { .. })
+    }
+
+    /// True when the load shown ended without deciding which commits are stash helpers: its
+    /// rows may differ from another load of the same repository.
+    pub fn stashes_unresolved(&self) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(Session::stashes_unresolved)
     }
 
     /// Where the load stands. `Loading` when there is no session yet.
@@ -248,12 +403,122 @@ impl GraphView {
             .and_then(|info| info.work_tree.as_deref())
     }
 
-    /// Whether the placeholder work-tree row is shown: the repository has a work tree.
+    /// Whether the uncommitted-changes row is shown: a dirty state was set.
     pub fn has_wip_row(&self) -> bool {
-        self.session
-            .as_ref()
-            .and_then(|s| s.info())
-            .is_some_and(|info| info.work_tree.is_some())
+        self.uncommitted.is_some()
+    }
+
+    /// Shows the uncommitted-changes row for `summary`, or removes it (`None`, or a clean state).
+    ///
+    /// The row is the first list row and moves no commit data. When it comes or goes while the list
+    /// is scrolled, the scroll position moves by one row, so that the commits stay where they are
+    /// on screen. When it goes while it is selected, the selection moves to `HEAD`'s commit (or to
+    /// nothing, with no `HEAD` row) and [`SelectionChanged`] is emitted.
+    pub fn set_uncommitted(&mut self, summary: Option<UncommittedSummary>, cx: &mut Context<Self>) {
+        let summary = summary.filter(|summary| !summary.is_clean());
+        if summary == self.uncommitted {
+            return;
+        }
+        let had = self.uncommitted.is_some();
+        let head_changed = summary.map(|s| s.head) != self.uncommitted.map(|s| s.head);
+        let old_head = self.head;
+        self.uncommitted = summary;
+        if self.frozen.is_some() {
+            // The frozen rows keep their own list rows; the end of the freeze places the row.
+            if self.uncommitted.is_none() && self.selected == Some(Selection::Wip) {
+                self.selected = None;
+                cx.emit(SelectionChanged(None));
+            }
+            cx.notify();
+            return;
+        }
+        if head_changed {
+            self.head = None;
+        }
+        self.resolve_head();
+        let has = self.uncommitted.is_some();
+        if had != has && self.scroll_top() > 0. {
+            self.scroll_by(if has { ROW_H } else { -ROW_H }, cx);
+        }
+        if !has && self.selected == Some(Selection::Wip) {
+            self.selected = old_head.map(|head| Selection::Commit(head.row));
+            cx.emit(SelectionChanged(self.selected));
+        }
+        cx.notify();
+    }
+
+    /// Finds `HEAD`'s commit among the loaded rows and places the uncommitted row's ring.
+    fn resolve_head(&mut self) {
+        self.find_head();
+        self.place_wip();
+    }
+
+    /// Works out the column of the ring and the link. `HEAD` at the first commit row keeps its own
+    /// lane. Otherwise the column is right of every lane the rows above `HEAD` use (exact, from
+    /// a checkpoint and a short replay, see `LaneLayout::max_width_through`), so the dashed line
+    /// crosses no commit line; while `HEAD`
+    /// is not loaded it is right of every lane loaded so far. Once placed for a `HEAD`, the
+    /// column stays.
+    fn place_wip(&mut self) {
+        let Some(summary) = self.uncommitted else {
+            self.place = None;
+            return;
+        };
+        if let (Some(head), Some(place)) = (self.head, self.place) {
+            if place.head == Some(head) {
+                return;
+            }
+        }
+        let pending = summary.head.is_some() && self.head.is_none();
+        let cap = |lanes: u32| lanes.min(u32::from(gitmedussa_core::MAX_LANE)) as u16;
+        let column = match (self.head, self.session.as_mut()) {
+            (Some(head), _) if head.row == 0 => head.lane,
+            (Some(head), Some(session)) => cap(session.layout().max_width_through(head.row)),
+            (Some(head), None) => head.lane,
+            (None, Some(session)) => cap(session.max_width()),
+            (None, None) => 0,
+        };
+        self.place = Some(UncommittedPlace {
+            column,
+            head: self.head,
+            pending,
+        });
+    }
+
+    /// Finds `HEAD`'s commit among the loaded rows and the lane of its node.
+    fn find_head(&mut self) {
+        let Some(id) = self.uncommitted.and_then(|u| u.head) else {
+            self.head = None;
+            return;
+        };
+        if self.head.is_some() {
+            return;
+        }
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        let (store, layout) = session.parts();
+        let Some(row) = store.row_of_commit(&id) else {
+            return;
+        };
+        layout.fill_window(row..row + 1, &mut self.summary_window);
+        if let Some(node) = self.summary_window.get(0) {
+            self.head = Some(HeadPos {
+                row,
+                lane: node.node_lane,
+                color: node.node_color,
+            });
+        }
+    }
+
+    /// Where the uncommitted row's ring and link are drawn; `None` without the row.
+    pub fn uncommitted_place(&self) -> Option<UncommittedPlace> {
+        self.place
+    }
+
+    /// What the uncommitted-changes row is drawn from, when it is shown.
+    pub fn uncommitted(&self) -> Option<&UncommittedSummary> {
+        self.uncommitted.as_ref()
     }
 
     /// The lane geometry the last frame was painted from, for checking it (`check_window`) in
@@ -265,6 +530,57 @@ impl GraphView {
     /// The selected row, if any.
     pub fn selection(&self) -> Option<Selection> {
         self.selected
+    }
+
+    /// The refs of the open repository as the loader reported them (the left panel reads its
+    /// input here). Empty until they are known, and when no repository is shown.
+    pub fn refs(&self) -> &[gitmedussa_core::GitRef] {
+        self.session.as_ref().map_or(&[], |s| s.refs())
+    }
+
+    /// How many times refs were set in the current load; 0 before the first. Starts again at 0
+    /// with each load.
+    pub fn refs_version(&self) -> u32 {
+        self.refs_base + self.session.as_ref().map_or(0, |s| s.refs_version())
+    }
+
+    /// The id of the selected commit, if a commit (not the work-tree row) is selected.
+    pub fn selected_commit_id(&self) -> Option<gitmedussa_core::ObjectId> {
+        if self.frozen.is_some() {
+            return self.wanted.map(|wanted| wanted.id);
+        }
+        let Some(Selection::Commit(row)) = self.selected else {
+            return None;
+        };
+        self.session
+            .as_ref()?
+            .store()
+            .commit(row)
+            .map(|commit| commit.id)
+    }
+
+    /// Selects the commit `id` as a click on its row would: scrolls it into view, shows its
+    /// details and gives the graph the keyboard. Returns false and changes nothing when the
+    /// commit is not among the loaded rows (yet).
+    pub fn select_commit_id(
+        &mut self,
+        id: &gitmedussa_core::ObjectId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.frozen.is_some() {
+            self.jump_while_frozen(id, window, cx);
+            return true;
+        }
+        let Some(row) = self
+            .session
+            .as_ref()
+            .and_then(|session| session.store().row_of_commit(id))
+        else {
+            return false;
+        };
+        self.select_commit_row(row, window, cx);
+        true
     }
 
     /// What the details panel shows at once about the commit at `row`; `None` when `row` is not
@@ -304,6 +620,9 @@ impl GraphView {
     /// Looks again for the parents of `summary` that were not found, among the rows loaded since.
     /// True when one was found.
     pub fn resolve_parents(&self, summary: &mut CommitSummary) -> bool {
+        if self.frozen.is_some() || self.summary_stale {
+            return false; // the summary's rows belong to the graph before a rebuild
+        }
         let Some(session) = self.session.as_ref() else {
             return false;
         };
@@ -319,7 +638,7 @@ impl GraphView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if row >= self.row_count() {
+        if row >= self.row_count() || self.frozen.is_some() {
             return;
         }
         let on_screen = {
@@ -384,8 +703,19 @@ impl GraphView {
     }
 
     fn list_map(&self) -> ListMap {
-        ListMap {
-            has_wip: self.has_wip_row(),
+        match &self.frozen {
+            Some(frozen) => frozen.map,
+            None => ListMap {
+                has_wip: self.has_wip_row(),
+            },
+        }
+    }
+
+    /// The number of list rows: the frozen graph's while frozen.
+    fn list_len(&self) -> usize {
+        match &self.frozen {
+            Some(frozen) => frozen.len,
+            None => self.list_map().len(self.row_count()),
         }
     }
 
@@ -402,6 +732,17 @@ impl GraphView {
 
     /// Works out the budget for this frame: from the width the last frame measured, or, before
     /// there is one, from the window less the panels at their default widths.
+    /// The lanes the graph column has to show: the widest row, and the uncommitted row's column
+    /// when it lies further right.
+    fn lanes(&self) -> u32 {
+        let widest = match &self.frozen {
+            Some(frozen) => frozen.lanes,
+            None => self.session.as_ref().map_or(0, |s| s.max_width()),
+        };
+        let column = self.place.map_or(0, |place| u32::from(place.column) + 1);
+        widest.max(column)
+    }
+
     fn plan(&mut self, window: &Window) {
         let measured = self.measured_width.get();
         let centre = if measured > 0. {
@@ -415,12 +756,16 @@ impl GraphView {
             self.measured_width.set(guess);
             guess
         };
-        let lanes = self.session.as_ref().map_or(0, |s| s.max_width());
+        let lanes = self.lanes();
         self.budget = budget(centre, lanes, &self.chosen);
     }
 
     /// Makes `selection` the selected row and takes the keyboard.
     fn select(&mut self, selection: Selection, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(frozen) = self.frozen.as_mut() {
+            frozen.selected = None;
+        }
+        self.drop_wanted();
         let changed = self.selected != Some(selection);
         self.selected = Some(selection);
         window.focus(&self.focus, cx);
@@ -433,6 +778,9 @@ impl GraphView {
     /// Moves the selection `delta` list rows, keeping it in view. With nothing selected, the
     /// first list row is selected.
     fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        if self.frozen.is_some() {
+            return; // the rows on screen are not the rows of the store
+        }
         let map = self.list_map();
         let len = map.len(self.row_count());
         if len == 0 {
@@ -450,6 +798,7 @@ impl GraphView {
             Item::Wip => Selection::Wip,
             Item::Commit(row) => Selection::Commit(row),
         };
+        self.drop_wanted();
         let changed = self.selected != Some(selection);
         self.selected = Some(selection);
         self.scroll.scroll_to_item(next, ScrollStrategy::Nearest);
@@ -457,6 +806,13 @@ impl GraphView {
             cx.emit(SelectionChanged(self.selected));
         }
         cx.notify();
+    }
+
+    /// The user chose a row: a commit still wanted from before a rebuild is no longer looked
+    /// for, and the summary is the new row's.
+    fn drop_wanted(&mut self) {
+        self.wanted = None;
+        self.summary_stale = false;
     }
 
     fn select_next(&mut self, _: &SelectNext, _window: &mut Window, cx: &mut Context<Self>) {
@@ -475,7 +831,7 @@ impl GraphView {
     /// Follows a drag of `divider`: it moves to `x` from the left edge of the view, within the
     /// limits of the two columns next to it. Notifies only when a width changed.
     fn drag_divider(&mut self, divider: Divider, x: f32, cx: &mut Context<Self>) {
-        let lanes = self.session.as_ref().map_or(0, |s| s.max_width());
+        let lanes = self.lanes();
         let chosen = drag(&self.chosen, &self.budget, lanes, divider, x);
         if chosen != self.chosen {
             self.chosen = chosen;
@@ -499,7 +855,8 @@ impl GraphView {
         // The lane geometry of the commit rows in `range`, into the one reused buffer. The list
         // calls this more than once per frame (it measures one row first); the last call, for
         // the visible rows, is the one the canvases paint from.
-        {
+        // While frozen it keeps the geometry of the frozen rows, which the last frame painted.
+        if self.frozen.is_none() {
             let rows = map.commit_rows(range.clone(), session.store().row_count());
             let mut painted = self.painted.borrow_mut();
             painted.first = rows.start;
@@ -507,12 +864,23 @@ impl GraphView {
         }
         let store = session.store();
         let hoverable = !self.scrollbar.dragging();
+        let place = self.place.filter(|_| map.has_wip);
+        let head = place.and_then(|place| place.head);
+        let head_row = head.map(|h| h.row);
+        let pending = place.is_some_and(|place| place.pending);
+        // The exact column when it fits the cell as it is now, else the last visible lane.
+        let drawn = place.map(|place| drawn_place(&place, visible_lanes(plan.graph)));
+        let link_x = drawn.map_or(0., |drawn| lane_center(drawn.ring));
+        let link_color = head.map_or(theme::muted(), |h| theme::lane_color(h.color));
         let mut elements = Vec::with_capacity(range.len());
         for index in range {
             let element = match map.item(index) {
                 Item::Wip => {
                     let selected = self.selected == Some(Selection::Wip);
-                    wip_row(&plan, selected, scale)
+                    let Some(summary) = self.uncommitted else {
+                        continue;
+                    };
+                    wip_row(&plan, &summary, place, selected, scale)
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, window, cx| {
@@ -521,9 +889,9 @@ impl GraphView {
                         )
                         .into_any_element()
                 }
-                Item::Commit(row) => match store.commit(row) {
-                    Some(commit) => {
-                        let text = self.texts.get(row, &commit, store.labels(row), now);
+                Item::Commit(row) => match row_text(&self.frozen, &mut self.texts, store, row, now)
+                {
+                    Some(text) => {
                         let node = {
                             let painted = self.painted.borrow();
                             row.checked_sub(painted.first)
@@ -534,7 +902,10 @@ impl GraphView {
                                     merge: r.is_merge,
                                 })
                         };
-                        let selected = self.selected == Some(Selection::Commit(row));
+                        let selected = match &self.frozen {
+                            Some(frozen) => frozen.selected == Some(row),
+                            None => self.selected == Some(Selection::Commit(row)),
+                        };
                         commit_row(&CommitRow {
                             row,
                             text: &text,
@@ -544,11 +915,18 @@ impl GraphView {
                             selected,
                             hoverable,
                             scale,
+                            link: link_of_commit_row(row, head_row, pending),
+                            link_x,
+                            link_color,
+                            link_across: drawn
+                                .and_then(|drawn| drawn.across)
+                                .filter(|_| head_row == Some(row))
+                                .map(|(ring, lane)| (lane_center(lane), lane_center(ring))),
                         })
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, window, cx| {
-                                this.select(Selection::Commit(row), window, cx)
+                                this.click_commit(row, window, cx)
                             }),
                         )
                         .into_any_element()
@@ -559,6 +937,24 @@ impl GraphView {
             elements.push(element);
         }
         elements
+    }
+}
+
+/// The text of commit row `row`: from the frozen copy while there is one (`None` outside it),
+/// else from the store through the cache.
+fn row_text(
+    frozen: &Option<refresh::Frozen>,
+    texts: &mut TextCache,
+    store: &gitmedussa_core::CommitTable,
+    row: RowIndex,
+    now: i64,
+) -> Option<Rc<RowText>> {
+    match frozen {
+        Some(frozen) => frozen.text(row).cloned(),
+        None => {
+            let commit = store.commit(row)?;
+            Some(texts.get(row, &commit, store.labels(row), now))
+        }
     }
 }
 
@@ -595,11 +991,20 @@ pub(crate) fn unix_now() -> i64 {
 
 impl Render for GraphView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.narrow {
+            self.render_narrow(cx).into_any_element()
+        } else {
+            self.render_full(window, cx).into_any_element()
+        }
+    }
+}
+
+impl GraphView {
+    fn render_full(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.plan(window);
         let plan = self.budget;
         let measured = Rc::clone(&self.measured_width);
-        let map = self.list_map();
-        let len = map.len(self.row_count());
+        let len = self.list_len();
         if self.row_count() > 0 && !self.first_rows_hooks.is_empty() {
             // Deferred effects run after the frame has been presented (GPUI rules A6).
             for hook in self.first_rows_hooks.drain(..) {
@@ -793,9 +1198,86 @@ fn blank_row(row: RowIndex) -> impl IntoElement {
     row_shell().debug_selector(move || format!("graph-row-{row}"))
 }
 
-fn wip_row(plan: &Budget, selected: bool, scale: f32) -> gpui::Div {
+/// A dashed vertical line of the link to the uncommitted row: `x` is the lane's centre in the
+/// graph cell, `top` where it starts; it ends at the middle of the row or at its bottom edge.
+/// Pixel painting of the dashes is not observable on the test platform; its place is.
+pub(super) fn dashed_line(
+    selector: impl Fn() -> String + 'static,
+    x: f32,
+    top: f32,
+    color: gpui::Rgba,
+) -> gpui::Div {
+    div()
+        .debug_selector(selector)
+        .absolute()
+        .left(px(x - LINK_W / 2.))
+        .top(px(top))
+        .h(px(ROW_H / 2.))
+        .w(px(LINK_W))
+        .border_l_2()
+        .border_dashed()
+        .border_color(color)
+}
+
+/// A dashed horizontal line of the link, in the middle of a row, from the x of one lane's centre
+/// to the other's: it joins the vertical line to `HEAD`'s node.
+fn dashed_across(
+    selector: impl Fn() -> String + 'static,
+    (from, to): (f32, f32),
+    color: gpui::Rgba,
+) -> gpui::Div {
+    let (left, right) = if from < to { (from, to) } else { (to, from) };
+    div()
+        .debug_selector(selector)
+        .absolute()
+        .left(px(left - LINK_W / 2.))
+        .top(px(ROW_H / 2. - LINK_W / 2.))
+        .w(px(right - left + LINK_W))
+        .h(px(LINK_W))
+        .border_t_2()
+        .border_dashed()
+        .border_color(color)
+}
+
+/// The thickness of the dashed link, as a lane line.
+const LINK_W: f32 = 2.;
+
+/// The colour of a count of the uncommitted row.
+fn count_color(kind: CountKind) -> gpui::Rgba {
+    match kind {
+        CountKind::Staged => theme::added(),
+        CountKind::Unstaged => theme::modified(),
+        CountKind::Untracked => theme::renamed(),
+    }
+}
+
+/// The selector of a count of the uncommitted row.
+fn count_selector(kind: CountKind) -> &'static str {
+    match kind {
+        CountKind::Staged => "wip-count-staged",
+        CountKind::Unstaged => "wip-count-unstaged",
+        CountKind::Untracked => "wip-count-untracked",
+    }
+}
+
+/// The uncommitted-changes row: a hollow ring in the lane of `HEAD`, the dashed line down to
+/// `HEAD`, a "WIP" tag, the notice of an operation in progress, the label and the counts.
+fn wip_row(
+    plan: &Budget,
+    summary: &UncommittedSummary,
+    place: Option<UncommittedPlace>,
+    selected: bool,
+    scale: f32,
+) -> gpui::Div {
     let graph_w = plan.graph;
-    let node = node_square(0, NODE - 6., scale);
+    let head = place.and_then(|place| place.head);
+    let lane = place.map_or(0, |place| {
+        drawn_place(&place, visible_lanes(plan.graph)).ring
+    });
+    let linked = place.is_some_and(|place| place.head.is_some() || place.pending);
+    let color: gpui::Rgba = head.map_or(theme::muted(), |h| theme::lane_color(h.color));
+    let node = node_square(lane, NODE - 6., scale);
+    let parts = row_parts(summary);
     row_shell()
         .debug_selector(|| "wip-row".into())
         .when(selected, |row| row.bg(selected_background()))
@@ -807,16 +1289,25 @@ fn wip_row(plan: &Budget, selected: bool, scale: f32) -> gpui::Div {
                 .w(px(graph_w))
                 .h(px(ROW_H))
                 .overflow_hidden()
+                .when(linked, |cell| {
+                    cell.child(dashed_line(
+                        || "wip-link".into(),
+                        lane_center(lane),
+                        ROW_H / 2.,
+                        color,
+                    ))
+                })
                 .child(
+                    // A solid ring with an empty centre, in the lane colour.
                     div()
+                        .debug_selector(|| "wip-node".into())
                         .absolute()
                         .left(px(node.x))
                         .top(px(node.y))
                         .size(px(node.w))
                         .rounded_full()
                         .border_2()
-                        .border_dashed()
-                        .border_color(theme::muted())
+                        .border_color(color)
                         .bg(theme::centre()),
                 ),
         )
@@ -840,13 +1331,36 @@ fn wip_row(plan: &Budget, selected: bool, scale: f32) -> gpui::Div {
                         .text_size(px(11.))
                         .child("WIP"),
                 )
+                .children(parts.notice.map(|notice| {
+                    div()
+                        .debug_selector(|| "wip-notice".into())
+                        .flex_none()
+                        .text_color(theme::modified())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(notice)
+                }))
                 .child(
                     div()
+                        .debug_selector(|| "wip-label".into())
                         .min_w_0()
                         .truncate()
                         .italic()
                         .text_color(theme::muted())
-                        .child("Uncommitted changes"),
+                        .child(ROW_LABEL),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .gap(px(6.))
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .children(parts.counts.into_iter().map(|count| {
+                            div()
+                                .debug_selector(move || count_selector(count.kind).into())
+                                .text_color(count_color(count.kind))
+                                .child(count.text)
+                        })),
                 ),
         )
 }
@@ -857,6 +1371,9 @@ struct Node {
     color: u8,
     merge: bool,
 }
+
+/// The side of the dashed square of a stash row.
+const STASH_MARK: f32 = 14.;
 
 /// What a commit row is made from.
 struct CommitRow<'a> {
@@ -869,6 +1386,14 @@ struct CommitRow<'a> {
     /// Whether the row tints under the pointer: not while the scrollbar thumb is held.
     hoverable: bool,
     scale: f32,
+    /// The halves of the row the dashed link to the uncommitted row crosses, the x of the line
+    /// and its colour.
+    link: Link,
+    link_x: f32,
+    link_color: gpui::Rgba,
+    /// In `HEAD`'s row, when the link comes down in a column of its own: the x of `HEAD`'s lane
+    /// and of the column, joined by a dashed line across the row.
+    link_across: Option<(f32, f32)>,
 }
 
 fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
@@ -889,8 +1414,14 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
     let avatar = p
         .node
         .as_ref()
-        .filter(|n| !n.merge && lane_center(n.lane) - NODE / 2. < graph_w)
+        .filter(|n| !n.merge && !text.is_stash && lane_center(n.lane) - NODE / 2. < graph_w)
         .map(|n| node_square(n.lane, NODE, p.scale));
+    // A stash is a small dashed square in the lane colour (the mockup's `mark`, 14 px).
+    let stash_mark = p
+        .node
+        .as_ref()
+        .filter(|n| text.is_stash && lane_center(n.lane) - STASH_MARK / 2. < graph_w)
+        .map(|n| node_square(n.lane, STASH_MARK, p.scale));
     row_shell()
         .id(("graph-row", row as usize))
         .debug_selector(move || format!("graph-row-{row}"))
@@ -933,6 +1464,44 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                     .absolute()
                     .size_full(),
                 )
+                .when(p.link.up, |cell| {
+                    cell.child(dashed_line(
+                        move || format!("graph-row-{row}-link-up"),
+                        p.link_x,
+                        0.,
+                        p.link_color,
+                    ))
+                })
+                .when(p.link.down, |cell| {
+                    cell.child(dashed_line(
+                        move || format!("graph-row-{row}-link-down"),
+                        p.link_x,
+                        ROW_H / 2.,
+                        p.link_color,
+                    ))
+                })
+                .when_some(p.link_across, |cell, span| {
+                    cell.child(dashed_across(
+                        move || format!("graph-row-{row}-link-across"),
+                        span,
+                        p.link_color,
+                    ))
+                })
+                .when_some(stash_mark, |cell, square| {
+                    cell.child(
+                        div()
+                            .debug_selector(move || format!("graph-row-{row}-stash"))
+                            .absolute()
+                            .left(px(square.x))
+                            .top(px(square.y))
+                            .size(px(square.w))
+                            .rounded(px(4.))
+                            .border_2()
+                            .border_dashed()
+                            .border_color(lane_color)
+                            .bg(theme::centre()),
+                    )
+                })
                 .when_some(avatar, |cell, square| {
                     cell.child(
                         div()
@@ -962,11 +1531,13 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                 .min_w_0()
                 .pl(px(12.))
                 .truncate()
-                .text_color(if p.node.as_ref().is_some_and(|n| n.merge) {
-                    theme::muted()
-                } else {
-                    theme::text()
-                })
+                .text_color(
+                    if p.node.as_ref().is_some_and(|n| n.merge) || text.is_stash {
+                        theme::muted()
+                    } else {
+                        theme::text()
+                    },
+                )
                 .child(text.subject.clone()),
         )
         .children(match p.plan.mode {
@@ -1014,17 +1585,22 @@ fn wide_cells(row: RowIndex, text: &RowText, plan: &Budget) -> gpui::Div {
                 .text_size(px(12.))
                 .child(text.date.clone()),
         )
-        .child(
-            div()
-                .flex_none()
-                .debug_selector(move || format!("graph-row-{row}-sha"))
-                .w(px(plan.sha))
-                .pl(px(8.))
-                .font_family(theme::MONO)
-                .text_size(px(11.5))
-                .text_color(theme::muted())
-                .child(text.sha.clone()),
-        )
+        .child(sha_cell(row, &text.sha, plan.sha))
+}
+
+/// The SHA cell of the wide layout. It never wraps: a column narrower than the hash clips it.
+fn sha_cell(row: RowIndex, sha: &SharedString, width: f32) -> gpui::Div {
+    div()
+        .flex_none()
+        .debug_selector(move || format!("graph-row-{row}-sha"))
+        .w(px(width))
+        .pl(px(8.))
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .font_family(theme::MONO)
+        .text_size(px(11.5))
+        .text_color(theme::muted())
+        .child(sha.clone())
 }
 
 /// The one column that author, date and SHA collapse into in the compact layout: the relative
@@ -1148,4 +1724,33 @@ fn label_chip(
             FontWeight::MEDIUM
         })
         .child(div().min_w_0().truncate().child(label.name.clone()))
+}
+
+#[cfg(test)]
+mod sha_cell_tests {
+    use super::*;
+    use gpui::{Context, Render, TestAppContext, Window};
+
+    /// Two cells with the same text: one at a width that fits it, one far too narrow.
+    struct Cells;
+
+    impl Render for Cells {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let sha: SharedString = "abababa".into();
+            div()
+                .flex()
+                .items_start()
+                .child(sha_cell(RowIndex::from(1u32), &sha, 80.))
+                .child(sha_cell(RowIndex::from(2u32), &sha, 30.))
+        }
+    }
+
+    #[gpui::test]
+    fn a_hash_cell_narrower_than_its_text_stays_one_line(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, _| Cells);
+        let one = cx.debug_bounds("graph-row-1-sha").expect("drawn");
+        let narrow = cx.debug_bounds("graph-row-2-sha").expect("drawn");
+        assert_eq!(narrow.size.width, px(30.));
+        assert_eq!(narrow.size.height, one.size.height, "{narrow:?} {one:?}");
+    }
 }

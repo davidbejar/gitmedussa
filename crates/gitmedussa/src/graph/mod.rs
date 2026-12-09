@@ -5,21 +5,38 @@
 mod columns;
 pub(crate) mod file_diff;
 mod geometry;
+mod ignored_reads;
 mod paint;
+mod record_at_rest;
+mod refreshing;
 mod rowtext;
 pub(crate) mod scrollbar;
-mod scrollbar_view;
+pub(crate) mod scrollbar_view;
 mod session;
+pub(crate) mod stash_diff;
 mod summary;
 pub(crate) mod text;
+mod uncommitted;
 mod view;
+pub(crate) mod wip_diff;
 mod wiring;
 
-pub use session::{LoadStatus, Session};
+pub(crate) use refreshing::{refresh_now, running_origin};
+pub use refreshing::{STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET};
+pub use session::{Checked, LoadStatus, OpenedHook, Session};
 pub use summary::{CommitSummary, ParentLink};
-pub use view::{bind_keys, GraphEvent, GraphView, PaintedRows, Selection, SelectionChanged};
+#[allow(unused_imports)]
+pub(crate) use uncommitted::{
+    link_of_commit_row, operation_notice, row_parts, CountKind, ROW_LABEL,
+};
+pub use uncommitted::{HeadPos, UncommittedPlace, UncommittedSummary};
+pub(crate) use view::NARROW_W;
+pub use view::{
+    bind_keys, GraphEvent, GraphView, PaintedRows, RefreshEvent, Selection, SelectionChanged,
+};
 pub(crate) use wiring::RepositoryScope;
 pub use wiring::{
-    open_main_window_with_loader, open_main_window_with_options, open_main_window_with_worker,
-    real_loader, real_worker, DetailsPort, StartLoad, StartWorker,
+    open_main_window_with_loader, open_main_window_with_options, open_main_window_with_refresh,
+    open_main_window_with_work_tree, open_main_window_with_worker, real_loader, real_worker,
+    DetailsPort, StartLoad, StartWorker,
 };

@@ -26,8 +26,9 @@
 //! process and a second rename detection (cheap: rename detection reads blobs only for inexact
 //! matches, which the counts run needs to do anyway).
 //!
-//! Both go through [`Repository::diff_command`], so the repository's config and attributes can
-//! never start an external diff or textconv program. Only typed [`ObjectId`]s are passed, never a
+//! Both are typed runs of the Git engine (`--no-ext-diff --no-textconv --submodule=short` right
+//! after `diff-tree`), so the repository's config and attributes can never start an external
+//! diff or textconv program. Only typed [`ObjectId`]s are passed, never a
 //! revision string. Two explicit ids give the plain two-tree diff: **a merge commit is compared
 //! with its first parent only**, never as a combined diff. `--no-relative` and
 //! `--ignore-submodules=none` keep `diff.relative` and `diff.ignoreSubmodules` (or a
@@ -96,11 +97,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use crate::error::{Error, Result};
-use crate::git::{DiffSubcommand, GitCancel, GitCommand, GitStream, Repository};
+use crate::git::{GitCancel, GitStream, Repository, Run, TreeDiffOutput};
 use crate::oid::ObjectId;
 
-/// Rename detection: minimum similarity, percent. Git's own default.
-const RENAME_SCORE: &str = "-M50%";
 /// The rename limit; see the module documentation.
 const RENAME_LIMIT: u32 = 1000;
 /// Size of one read from `git`.
@@ -231,6 +230,9 @@ pub struct ChangedFiles {
     list: Arc<FileList>,
     counts: Option<Arc<Vec<Count>>>,
     summary: ChangeSummary,
+    /// Files counted in the summary but not kept: the list ran past its cap (see
+    /// [`changed_files_capped`]). Zero for every list that is not capped.
+    omitted: usize,
 }
 
 impl ChangedFiles {
@@ -250,9 +252,20 @@ impl ChangedFiles {
         Arc::ptr_eq(&self.list, &other.list)
     }
 
-    /// Number of changed files.
+    /// Number of changed files kept in the list: all of them, unless the list was capped.
     pub fn len(&self) -> usize {
         self.list.entries.len()
+    }
+
+    /// How many more files the commit changed than the list keeps (zero unless the list was
+    /// capped, see [`changed_files_capped`]). They are in the summary's counts.
+    pub fn omitted(&self) -> usize {
+        self.omitted
+    }
+
+    /// The number of files the commit changed: those kept and those omitted.
+    pub fn total(&self) -> usize {
+        self.list.entries.len() + self.omitted
     }
 
     /// True when the commit changed nothing (an empty commit).
@@ -429,9 +442,14 @@ impl ChangedFilesRun {
         first_parent: Option<ObjectId>,
         rename_limit: u32,
     ) -> Result<ChangedFilesRun> {
-        let list = command(repo, commit, first_parent, "--raw", rename_limit).stream()?;
+        let list = repo.stream(run(commit, first_parent, TreeDiffOutput::Raw, rename_limit))?;
         // If this one cannot start, dropping `list` kills the first.
-        let counts = command(repo, commit, first_parent, "--numstat", rename_limit).stream()?;
+        let counts = repo.stream(run(
+            commit,
+            first_parent,
+            TreeDiffOutput::Numstat,
+            rename_limit,
+        ))?;
         let cancelled = Arc::new(AtomicBool::new(false));
         let cancel = ChangesCancel {
             cancelled: Arc::clone(&cancelled),
@@ -572,27 +590,43 @@ pub fn changed_files(
     ChangedFilesRun::start(repo, commit, first_parent)?.collect()
 }
 
-fn command(
+/// The first `cap` files `commit` changed against `first_parent`, from the list run alone (no line
+/// counts: [`ChangedFiles::counts_known`] is false), on the calling thread. The run is read to
+/// its end, but past `cap` files only their statuses are counted: [`ChangedFiles::omitted`] says
+/// how many more there were, and the summary counts all of them. So a commit that changed
+/// 500,000 files costs `cap` records and paths in memory, not 500,000. No other run is made:
+/// this is the list run of [`changed_files`] and nothing more.
+pub fn changed_files_capped(
     repo: &Repository,
     commit: ObjectId,
     first_parent: Option<ObjectId>,
-    group: &str,
+    cap: usize,
+) -> Result<ChangedFiles> {
+    let mut stream = repo.stream(run(commit, first_parent, TreeDiffOutput::Raw, RENAME_LIMIT))?;
+    let label = stream.label().to_string();
+    let mut parser = RawParser::with_limit(label.clone(), cap);
+    let never = AtomicBool::new(false);
+    let mut block = vec![0u8; READ_BLOCK];
+    drain(&mut stream, &never, &label, &mut block, |chunk| {
+        parser.feed(chunk)
+    })?;
+    end(stream, &never, &label)?;
+    parser.finish()
+}
+
+/// The typed run of one of the two groups.
+fn run(
+    commit: ObjectId,
+    first_parent: Option<ObjectId>,
+    output: TreeDiffOutput,
     rename_limit: u32,
-) -> GitCommand {
-    let mut cmd = repo.diff_command(DiffSubcommand::DiffTree).args([
-        "--no-relative",
-        "--ignore-submodules=none",
-        "-z",
-        "-r",
-        group,
-        RENAME_SCORE,
-    ]);
-    cmd = cmd.arg(format!("-l{rename_limit}"));
-    match first_parent {
-        Some(parent) => cmd = cmd.arg(parent.to_hex().as_str()),
-        None => cmd = cmd.args(["--root", "--no-commit-id"]),
+) -> Run<'static> {
+    Run::ChangedFiles {
+        commit,
+        first_parent,
+        output,
+        rename_limit,
     }
-    cmd.arg(commit.to_hex().as_str()).arg("--")
 }
 
 // ---- the parsers ---------------------------------------------------------------------------
@@ -641,10 +675,19 @@ struct RawParser {
     paths: Vec<u8>,
     entries: Vec<Entry>,
     summary: ChangeSummary,
+    /// The most records kept; the rest are only counted.
+    limit: usize,
+    omitted: usize,
+    /// The record being read is one that is not kept: its paths are dropped.
+    skipping: bool,
 }
 
 impl RawParser {
     fn new(label: String) -> RawParser {
+        RawParser::with_limit(label, usize::MAX)
+    }
+
+    fn with_limit(label: String, limit: usize) -> RawParser {
         RawParser {
             label,
             state: RawState::Header,
@@ -653,6 +696,9 @@ impl RawParser {
             paths: Vec::with_capacity(4096),
             entries: Vec::new(),
             summary: ChangeSummary::default(),
+            limit,
+            omitted: 0,
+            skipping: false,
         }
     }
 
@@ -681,7 +727,7 @@ impl RawParser {
         }
         self.paths.shrink_to_fit();
         self.entries.shrink_to_fit();
-        let none = self.entries.is_empty();
+        let none = self.entries.is_empty() && self.omitted == 0;
         let mut summary = self.summary;
         summary.lines_final = none;
         Ok(ChangedFiles {
@@ -691,6 +737,7 @@ impl RawParser {
             }),
             counts: none.then(|| Arc::new(Vec::new())),
             summary,
+            omitted: self.omitted,
         })
     }
 
@@ -700,6 +747,20 @@ impl RawParser {
                 Some((b':', header)) => self.header(header),
                 _ => Err(self.bad("a record that does not start with `:`")),
             },
+            RawState::Path if self.skipping => {
+                self.skipping = false;
+                self.state = RawState::Header;
+                Ok(())
+            }
+            RawState::OldPath if self.skipping => {
+                self.state = RawState::NewPath;
+                Ok(())
+            }
+            RawState::NewPath if self.skipping => {
+                self.skipping = false;
+                self.state = RawState::Header;
+                Ok(())
+            }
             RawState::Path => {
                 self.set_path(field)?;
                 self.state = RawState::Header;
@@ -782,17 +843,23 @@ impl RawParser {
         if self.paths.len() > u32::MAX as usize - 2 * MAX_FIELD {
             return Err(self.bad("more path bytes than gitMedussa can hold"));
         }
-        self.entries.push(Entry {
-            old_id,
-            new_id,
-            path_start: self.paths.len() as u32,
-            path_len: 0,
-            old_path_len: 0,
-            old_mode,
-            new_mode,
-            status,
-            score,
-        });
+        if self.entries.len() >= self.limit {
+            // Past the cap: counted, not kept.
+            self.omitted += 1;
+            self.skipping = true;
+        } else {
+            self.entries.push(Entry {
+                old_id,
+                new_id,
+                path_start: self.paths.len() as u32,
+                path_len: 0,
+                old_path_len: 0,
+                old_mode,
+                new_mode,
+                status,
+                score,
+            });
+        }
         match status {
             ChangeStatus::Added => self.summary.added += 1,
             ChangeStatus::Modified => self.summary.modified += 1,
@@ -907,6 +974,7 @@ impl CountParser {
             list: first.list,
             counts: Some(Arc::new(self.counts)),
             summary,
+            omitted: first.omitted,
         })
     }
 
@@ -1044,6 +1112,53 @@ mod tests {
             out.push(0);
         }
         out
+    }
+
+    #[test]
+    fn a_list_past_its_limit_counts_the_rest_and_keeps_what_follows_the_renames_intact() {
+        // 3,000 records, every third a rename; only the first 100 are kept.
+        let mut bytes = Vec::new();
+        for n in 0..3_000 {
+            if n % 3 == 0 {
+                bytes.extend(raw(
+                    "100644",
+                    "100644",
+                    "R090",
+                    &[&format!("old{n:04}"), &format!("new{n:04}")],
+                ));
+            } else {
+                bytes.extend(raw("000000", "100644", "A", &[&format!("added{n:04}")]));
+            }
+        }
+        let mut parser = RawParser::with_limit("git diff-tree".to_string(), 100);
+        for chunk in bytes.chunks(777) {
+            parser.feed(chunk).unwrap();
+        }
+        let list = parser.finish().unwrap();
+        assert_eq!(
+            (list.len(), list.omitted(), list.total()),
+            (100, 2_900, 3_000)
+        );
+        assert_eq!(list.summary().renamed, 1_000);
+        assert_eq!(list.summary().added, 2_000);
+        let kept: Vec<_> = list.iter().collect();
+        assert_eq!(kept[0].old_path(), Some(&b"old0000"[..]));
+        assert_eq!(kept[0].path(), b"new0000");
+        assert_eq!(kept[99].path(), b"new0099");
+        assert_eq!(kept[98].path(), b"added0098");
+        // The memory is the cap's worth, not the list's.
+        let all = {
+            let mut parser = RawParser::new("git diff-tree".to_string());
+            parser.feed(&bytes).unwrap();
+            parser.finish().unwrap()
+        };
+        assert_eq!(all.omitted(), 0);
+        assert!(
+            list.retained_bytes() * 10 < all.retained_bytes(),
+            "{} against {}",
+            list.retained_bytes(),
+            all.retained_bytes()
+        );
     }
 
     fn list_bytes() -> Vec<u8> {

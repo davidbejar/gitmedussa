@@ -231,8 +231,8 @@ pub(super) struct Segment {
 /// [`HISTOGRAM_MAX_LINES`], see below; the
 /// implementation is the `gix-imara-diff` crate's, the copy of `imara-diff` that gitoxide
 /// maintains) followed by its indentation heuristic for where an ambiguous change block sits (the
-/// same idea as Git's `--indent-heuristic`). The output is close to, but not always byte-identical with, what
-/// `git diff --histogram` prints on ambiguous input.
+/// same idea as Git's `--indent-heuristic`). The output is close to, but not always byte-identical
+/// with, what `git diff --histogram` prints on ambiguous input.
 ///
 /// # Very large files: Myers
 ///
@@ -282,9 +282,10 @@ pub(super) struct Segment {
 ///
 /// A line's comparable text includes its terminator: `a\r\n` and `a\n` are different lines (a
 /// change), and so are `a` and `a\n` (a missing newline at the end of file), as in Git. A
-/// [`Line`] gives the text without the terminator and the [`LineEnding`](super::LineEnding), so a CRLF file does
-/// not show stray `\r` and the view can print "No newline at end of file" after a line whose
-/// ending is [`LineEnding::None`](super::LineEnding::None). Content is bytes; nothing assumes UTF-8.
+/// [`Line`] gives the text without the terminator and the [`LineEnding`](super::LineEnding), so a
+/// CRLF file does not show stray `\r` and the view can print "No newline at end of file" after a
+/// line whose ending is [`LineEnding::None`](super::LineEnding::None). Content is bytes; nothing
+/// assumes UTF-8.
 ///
 /// # Ignoring whitespace
 ///

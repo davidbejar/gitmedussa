@@ -5,6 +5,7 @@ mod cli;
 mod diff;
 mod graph;
 mod main_window;
+mod refresh;
 mod shell;
 mod theme;
 
@@ -25,21 +26,42 @@ pub use diff::{
 };
 pub use graph::{
     bind_keys as bind_graph_keys, open_main_window_with_loader, open_main_window_with_options,
-    open_main_window_with_worker, real_loader, real_worker, CommitSummary, DetailsPort, GraphEvent,
-    GraphView, LoadStatus, PaintedRows, ParentLink, Selection, SelectionChanged, Session,
-    StartLoad, StartWorker,
+    open_main_window_with_refresh, open_main_window_with_work_tree, open_main_window_with_worker,
+    real_loader, real_worker, Checked, CommitSummary, DetailsPort, GraphEvent, GraphView, HeadPos,
+    LoadStatus, OpenedHook, PaintedRows, ParentLink, RefreshEvent, Selection, SelectionChanged,
+    Session, StartLoad, StartWorker, UncommittedPlace, UncommittedSummary, STOPPED_RETRY_AFTER,
+    UNWATCHED_CATCH_UP_QUIET,
 };
 pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
-    open_main_window, CloseRepository, MainView, OpenRepository, OpenRequested, Quit, StartState,
+    open_main_window, refresh_keys, CloseRepository, MainView, OpenRepository, OpenRequested, Quit,
+    Refresh, StartState, AUTOMATIC_REFRESH_OFF_NOTE,
 };
+pub use refresh::{real_watch, RefreshReason, StartWatch, WatchPort, WatchSink};
 pub use shell::commit_details::{
     format as details_format,
     model::{Counts, Files, Part, Shown},
     text::{counts_text, files_heading, CountsText, HeaderText},
     CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected, PanelPressed, ParentSelected,
 };
+pub use shell::git_prompt::{
+    GitSilence, KEEP_WAITING, NOT_ANSWERING, REFRESH_STOPPED_NOTE, STOP as STOP_WAITING,
+};
+pub use shell::left_panel::{
+    bind_filter_keys, FilterChanged, FilterInput, FilterReleased, PanelBackend, PanelEvent,
+    PanelView, RealBackend, TrackingOutcome, TrackingSink,
+};
 pub use shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
+pub use shell::stash_details::{
+    model::{Entry as StashEntry, Listing as StashListing, Part as StashPart},
+    StashFileChosen, StashPanel, StashPressed,
+};
+pub use shell::uncommitted::{
+    build_rows as build_uncommitted_rows, real_work_tree, FileChosen, FileFound, FolderState,
+    List as UncommittedList, Mark as UncommittedMark, RealWorkTree, Row as UncommittedRow,
+    Snapshot as UncommittedSnapshot, StartWorkTree, StatusApplied, StatusFailed, UncommittedPanel,
+    UncommittedPressed, WorkTreePort, LIST_LIMIT,
+};
 
 /// Runs the application for the command line `args` (without the program name) and returns the
 /// process exit code. `t0` is taken by `main` as its first statement: the bench modes time from it.
@@ -80,7 +102,12 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
     // window opens; the receiving end moves into the `run` closure, and the window's first frame
     // already shows what has arrived (GPUI rules S7 and S8).
     let first_load = match &start {
-        StartState::Repository(path) => Some(Session::start(path, LoadOptions::default())),
+        StartState::Repository(path) => {
+            let mut session = Session::start(path, LoadOptions::default());
+            // The watcher starts when the load has opened the repository, before the history.
+            session.watch_with(real_watch());
+            Some(session)
+        }
         StartState::Welcome => None,
     };
     let is_bench = bench.is_some();
@@ -91,6 +118,7 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
         .run(move |cx: &mut App| {
             bind_graph_keys(cx);
             bind_diff_keys(cx);
+            bind_filter_keys(cx);
             bind_main_keys(cx);
             install_app_menus(cx);
             // A bench run pins the window and lifts the frame-rate cap of an inactive one; a normal
@@ -111,6 +139,7 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
                     eprintln!("gitmedussa: first frame presented")
                 });
             }
+            watch_git_silence(window, cx);
             if let Some(args) = bench {
                 bench::start(args, t0, window, cx);
             }
@@ -119,6 +148,18 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
             }
             cx.activate(true);
         });
+}
+
+/// Sends what the Git watchdog says (a silent run, a stopped refresh) to the window. The
+/// watchdog speaks from its own thread, so the events cross a channel and are applied on the
+/// foreground. Not covered by a test (program entry); the window's side is, in
+/// `tests/git_silence_prompt.rs`, and the watchdog's in the core.
+fn watch_git_silence(window: gpui::WindowHandle<MainView>, cx: &mut App) {
+    let (sender, receiver) = futures::channel::mpsc::unbounded();
+    gitmedussa_core::set_silence_listener(move |event| {
+        let _ = sender.unbounded_send(event);
+    });
+    let _ = window.update(cx, |main, _, cx| main.watch_git_silence(receiver, cx));
 }
 
 /// The developer's entry to the diff view (see [`diff::DEMO_VARIABLE`] and the docs of

@@ -1,5 +1,5 @@
-//! The parent's `GIT_*` variables must not redirect or reconfigure the engine's runs (gitMedussa
-//! may be started from a Git hook, an alias or a shell with `GIT_DIR` set).
+//! The parent's environment must not redirect or reconfigure the engine's runs (gitMedussa may be
+//! started from a Git hook, an alias or a shell with `GIT_DIR`, a pager or an editor set).
 //!
 //! This file holds a single test because it changes the process environment, which every test
 //! in the same executable would see.
@@ -9,12 +9,11 @@ use gitmedussa_core::Git;
 use support::*;
 
 #[test]
-fn inherited_git_variables_do_not_reach_git() {
+fn inherited_git_variables_and_program_names_do_not_reach_git() {
     let dir = TempDir::new("isolation");
     let ours = make_repo(&dir.path().join("ours"), 1);
     let other = make_repo(&dir.path().join("other"), 2);
-    let our_head = git(&ours, ["rev-parse", "HEAD"]);
-    let fake = install_fake_git(&dir.path().join("bin"), "report");
+    let fake = install_fake_git(&dir.path().join("bin"), "record");
 
     let other_git = other.join(".git");
     let inherited = [
@@ -28,44 +27,67 @@ fn inherited_git_variables_do_not_reach_git() {
             "GIT_OBJECT_DIRECTORY",
             other_git.join("objects").to_string_lossy().into_owned(),
         ),
+        (
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            other_git.join("objects").to_string_lossy().into_owned(),
+        ),
         ("GIT_CONFIG_PARAMETERS", "'user.name'='Leaked'".to_string()),
+        ("GIT_CONFIG_COUNT", "1".to_string()),
+        ("GIT_CONFIG_KEY_0", "user.name".to_string()),
+        ("GIT_CONFIG_VALUE_0", "Leaked".to_string()),
+        ("GIT_CONFIG_GLOBAL", "leaked-config".to_string()),
+        ("GIT_CONFIG_SYSTEM", "leaked-config".to_string()),
+        ("GIT_EXEC_PATH", "leaked-exec-path".to_string()),
+        ("GIT_EXTERNAL_DIFF", "leaked-diff".to_string()),
         ("GIT_PAGER", "leaked-pager".to_string()),
+        ("GIT_EDITOR", "leaked-editor".to_string()),
+        ("GIT_ASKPASS", "leaked-askpass".to_string()),
+        ("GIT_SSH", "leaked-ssh".to_string()),
+        ("GIT_SSH_COMMAND", "leaked-ssh".to_string()),
+        ("GIT_ATTR_SOURCE", "HEAD".to_string()),
+        ("GIT_NAMESPACE", "leaked".to_string()),
+        ("GIT_TRACE2_EVENT", "leaked-trace".to_string()),
         ("git_trace", "1".to_string()), // Windows names are case-insensitive
         ("LANGUAGE", "de".to_string()),
+        ("PAGER", "leaked-pager".to_string()),
+        ("EDITOR", "leaked-editor".to_string()),
+        ("VISUAL", "leaked-editor".to_string()),
+        ("SSH_ASKPASS", "leaked-askpass".to_string()),
     ];
     for (key, value) in &inherited {
         std::env::set_var(key, value);
     }
 
+    // Real Git reads the opened repository, not the one the variables name.
     let engine = Git::start(None).unwrap();
     let repo = engine.open(&ours).unwrap();
     assert!(same_folder(repo.work_tree().unwrap(), &ours));
     assert!(same_folder(repo.git_dir(), &ours.join(".git")));
-    let head = repo.command().args(["rev-parse", "HEAD"]).run().unwrap();
-    assert_eq!(String::from_utf8(head).unwrap().trim(), our_head);
-    let name = repo
-        .command()
-        .args(["config", "--get", "user.name"])
-        .run()
-        .map(|out| String::from_utf8(out).unwrap());
-    assert_ne!(name.as_deref().map(str::trim), Ok("Leaked"));
-
-    let reported = Git::at(&fake)
+    let status = gitmedussa_core::read_status(&repo).unwrap().unwrap();
+    assert_eq!(
+        status.counts().untracked,
+        0,
+        "the other repository's files are not read"
+    );
+    assert!(gitmedussa_core::panel::list_remotes(&repo)
         .unwrap()
-        .command()
-        .arg("status")
-        .run()
-        .unwrap();
-    let reported = String::from_utf8(reported).unwrap();
+        .is_empty());
+
+    // What a run gets: the `--version` check and the open, recorded by the fake.
+    let fake_git = Git::at(&fake).unwrap();
+    let _ = fake_git.open(&ours); // the fake prints nothing, so the open fails
+    let record = std::fs::read_to_string(dir.path().join("bin").join("record.txt")).unwrap();
+    assert_eq!(record.matches("--run--").count(), 2, "{record}");
     for (key, _) in &inherited {
         let key = key.to_ascii_uppercase();
         assert!(
-            !reported
+            !record
                 .lines()
                 .any(|l| l.to_ascii_uppercase().starts_with(&format!("{key}="))),
-            "{key} reached git:\n{reported}"
+            "{key} reached git:\n{record}"
         );
     }
+    assert!(record.lines().any(|l| l == "LC_ALL=C"), "{record}");
 
     for (key, _) in &inherited {
         std::env::remove_var(key);

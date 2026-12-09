@@ -151,18 +151,21 @@ fn a_reply_for_an_earlier_selection_is_dropped(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_work_tree_row_brings_the_old_panel_back(cx: &mut TestAppContext) {
+fn the_work_tree_row_brings_the_uncommitted_panel(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx, chain(50, 50));
     click(cx, "graph-row-3");
     click(cx, "wip-row");
     assert_eq!(shown_id(&rig, cx), None);
-    assert!(drawn(cx, "staging-form"));
+    assert!(drawn(cx, "uncommitted-panel"));
+    assert!(!drawn(cx, "commit-details"));
     // What the worker was still sending is dropped.
     reply(&rig, cx, 1, DetailsReply::Files(files()));
-    assert!(drawn(cx, "staging-form"));
-    // And the next selection is a new generation.
+    assert!(drawn(cx, "uncommitted-panel"));
+    assert!(!drawn(cx, "commit-details"));
+    // And the next selection is a new generation, and the details come back.
     click(cx, "graph-row-5");
     assert!(generation(&rig, cx).unwrap() >= 2);
+    assert!(!drawn(cx, "uncommitted-panel"));
 }
 
 #[gpui::test]
@@ -209,6 +212,108 @@ fn clicking_a_parent_selects_it_in_the_graph_and_the_keys_go_on_from_there(
         shown_id(&rig, cx),
         Some(oid(5)),
         "the graph has the keys again"
+    );
+}
+
+/// Shows the chain `first..total` (with `main` on its first commit) as a rebuild of the graph.
+fn rebuild_as(rig: &Rig, cx: &mut VisualTestContext, first: u32, total: u32) {
+    let (tx, session) = gitmedussa::Session::injected();
+    let mut builder = CommitBatchBuilder::new();
+    tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Single)))
+        .unwrap();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(
+        &mut builder,
+        first,
+        total - first,
+        total,
+    )))
+    .unwrap();
+    tx.unbounded_send(LoadEvent::Finished {
+        total: total - first,
+        stashes_unresolved: false,
+    })
+    .unwrap();
+    rig.graph.update(cx, |g, cx| g.rebuild(session, cx));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_rebuild_that_keeps_the_selected_commit_keeps_the_file_list_where_it_was(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    click(cx, "graph-row-3");
+    let mut raw = String::new();
+    for i in 0..200 {
+        raw.push_str(&format!(
+            ":100644 100644 {} {} M\0src/file-{i:03}.rs\0",
+            "1".repeat(40),
+            "2".repeat(40)
+        ));
+    }
+    let many = FileListing::new(changed_files_from_output(raw.as_bytes(), None).unwrap());
+    reply(&rig, cx, 1, DetailsReply::Files(many));
+    let offset = |rig: &Rig, cx: &mut VisualTestContext| {
+        rig.panel.read_with(cx, |p, _| {
+            f32::from(p.files_scroll().0.borrow().base_handle.offset().y)
+        })
+    };
+    rig.panel.read_with(cx, |p, _| {
+        p.files_scroll()
+            .0
+            .borrow()
+            .base_handle
+            .set_offset(gpui::point(gpui::px(0.), gpui::px(-280.)));
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert_eq!(offset(&rig, cx), -280.);
+    rebuild_as(&rig, cx, 2, 50);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert_eq!(offset(&rig, cx), -280., "the file list stays where it was");
+    assert!(
+        rig.panel.read_with(cx, |p, _| matches!(
+            p.shown().map(|s| &s.files),
+            Some(gitmedussa::Files::Listed { .. })
+        )),
+        "the files listed stay listed"
+    );
+    assert!(drawn(cx, "details-files-area"));
+}
+
+#[gpui::test]
+fn a_rebuild_that_keeps_the_selected_commit_moves_its_rows_without_asking_again(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    click(cx, "graph-row-3");
+    let asked = generation(&rig, cx);
+    // Commits 0 and 1 are gone: commit 3 is at row 1 now, its parent at row 2.
+    rebuild_as(&rig, cx, 2, 50);
+    assert_eq!(
+        generation(&rig, cx),
+        asked,
+        "the same commit is not asked for again"
+    );
+    let summary = rig
+        .panel
+        .read_with(cx, |p, _| p.shown().map(|s| s.summary.clone()))
+        .unwrap();
+    assert_eq!((summary.id, summary.row), (oid(3), 1));
+    assert_eq!(summary.parents[0].row, Some(2));
+}
+
+#[gpui::test]
+fn a_parent_clicked_after_a_rebuild_selects_that_commit(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    click(cx, "graph-row-3");
+    rebuild_as(&rig, cx, 2, 50);
+    click(cx, "details-parent-0");
+    assert_eq!(shown_id(&rig, cx), Some(oid(4)));
+    assert_eq!(
+        rig.graph.read_with(cx, |g, _| g.selection()),
+        Some(Selection::Commit(2))
     );
 }
 

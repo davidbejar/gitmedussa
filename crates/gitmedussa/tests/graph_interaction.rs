@@ -25,6 +25,7 @@ fn open(
 ) -> (Entity<MainView>, &mut VisualTestContext, Tx) {
     cx.update(gitmedussa::bind_graph_keys);
     let (tx, session) = Session::injected();
+    let work_tree = has_work_tree(&events);
     for event in events {
         tx.unbounded_send(event).unwrap();
     }
@@ -32,13 +33,17 @@ fn open(
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),
-            Rc::new(|_| Session::injected().1),
+            Rc::new(|_, _| Session::injected().1),
             cx,
         )
     });
-    let view = window.root(cx).expect("the window is open");
+    let view: Entity<MainView> = window.root(cx).expect("the window is open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     cx.run_until_parked();
+    if work_tree {
+        let graph = view.read_with(cx, |m, _| m.graph().unwrap());
+        show_dirty(&graph, cx);
+    }
     (view, cx, tx)
 }
 
@@ -48,6 +53,7 @@ fn open_again(
     events: Vec<LoadEvent<CommitBatch>>,
 ) -> (Entity<MainView>, &mut VisualTestContext, Tx) {
     let (tx, session) = Session::injected();
+    let work_tree = has_work_tree(&events);
     for event in events {
         tx.unbounded_send(event).unwrap();
     }
@@ -55,13 +61,17 @@ fn open_again(
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("other")),
             Some(session),
-            Rc::new(|_| Session::injected().1),
+            Rc::new(|_, _| Session::injected().1),
             cx,
         )
     });
-    let view = window.root(cx).expect("the window is open");
+    let view: Entity<MainView> = window.root(cx).expect("the window is open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     cx.run_until_parked();
+    if work_tree {
+        let graph = view.read_with(cx, |m, _| m.graph().unwrap());
+        show_dirty(&graph, cx);
+    }
     (view, cx, tx)
 }
 
@@ -636,7 +646,7 @@ fn arming_in_the_same_update_that_opened_the_window_runs_the_hook_once_after_the
         let window = open_main_window_with_loader(
             StartState::Repository(PathBuf::from("x")),
             Some(session),
-            Rc::new(|_| Session::injected().1),
+            Rc::new(|_, _| Session::injected().1),
             cx,
         );
         let graph = window

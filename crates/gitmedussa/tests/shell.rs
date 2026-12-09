@@ -2,7 +2,7 @@
 //! GPUI's test platform: no window and no GPU. Element positions are read through debug selectors,
 //! which exist only in debug builds, so these tests run with plain `cargo test`.
 
-use gitmedussa::{MainView, OpenRequested, StartState};
+use gitmedussa::{MainView, OpenRequested, Refresh, StartState};
 use gitmedussa_core::Error;
 use gpui::{
     div, point, px, rgb, AnyView, App, AppContext, Bounds, Context, Entity, Hsla,
@@ -90,6 +90,7 @@ const FRAME: &[&str] = &[
     "toolbar-branch",
     "toolbar-stash",
     "toolbar-pop",
+    "toolbar-refresh",
     "left-panel",
     "left-panel-resize",
     "centre-slot",
@@ -753,6 +754,7 @@ const DISABLED: &[&str] = &[
     "toolbar-branch",
     "toolbar-stash",
     "toolbar-pop",
+    "toolbar-refresh",
     "staging-form",
 ];
 
@@ -820,6 +822,43 @@ fn the_working_buttons_do_react_to_the_pointer(cx: &mut TestAppContext) {
     assert_ne!(painted(cx), resting);
 }
 
+// ---- the Refresh menu item ------------------------------------------------------------------
+
+#[gpui::test]
+fn the_view_menu_has_the_refresh_item(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gitmedussa::bind_main_keys(cx);
+        gitmedussa::install_app_menus(cx);
+    });
+    let menus = cx
+        .update(|cx| cx.get_menus())
+        .expect("the platform keeps the menus");
+    let view = menus
+        .iter()
+        .find(|menu| menu.name.as_ref() == "View")
+        .expect("a View menu");
+    let found = view.items.iter().any(|item| match item {
+        gpui::OwnedMenuItem::Action { name, action, .. } => {
+            name == "Refresh" && action.partial_eq(&Refresh)
+        }
+        _ => false,
+    });
+    assert!(found, "View > Refresh");
+}
+
+#[gpui::test]
+fn the_refresh_action_is_not_available_without_a_repository(cx: &mut TestAppContext) {
+    let (_, cx) = open(cx, StartState::Welcome);
+    let available = cx.update(|window, cx| window.is_action_available(&Refresh, cx));
+    assert!(!available, "the menu item is greyed out");
+}
+
+#[test]
+fn the_refresh_keys_are_cmd_r_on_macos_and_ctrl_r_and_f5_elsewhere() {
+    assert_eq!(gitmedussa::refresh_keys(true), ["cmd-r"]);
+    assert_eq!(gitmedussa::refresh_keys(false), ["ctrl-r", "f5"]);
+}
+
 // ---- the window ---------------------------------------------------------------------------------
 
 #[gpui::test]
@@ -829,6 +868,29 @@ fn the_window_has_a_minimum_size_that_keeps_the_layout_readable(cx: &mut TestApp
     assert!(min.width >= px(960.) && min.height >= px(560.));
     // The default panels and the centre's minimum fit in it.
     assert!(min.width >= px(240. + 380. + 360.));
+}
+
+#[gpui::test]
+fn at_the_minimum_width_the_refresh_button_fits_between_the_tools_and_the_search_box(
+    cx: &mut TestAppContext,
+) {
+    let min = cx
+        .update(|cx| gitmedussa::main_window_options(cx))
+        .window_min_size
+        .expect("a minimum size");
+    let (_, cx) = open(cx, StartState::Repository(repo()));
+    cx.simulate_resize(gpui::size(min.width, min.height));
+    cx.run_until_parked();
+    let toolbar = bounds(cx, "toolbar");
+    let refresh = bounds(cx, "toolbar-refresh");
+    let search = bounds(cx, "toolbar-search");
+    let pop = bounds(cx, "toolbar-pop");
+    assert_eq!(refresh.size.width, px(54.));
+    assert!(toolbar.contains(&refresh.origin) && refresh.right() <= toolbar.right());
+    assert!(pop.right() <= refresh.left(), "after the tools");
+    assert!(refresh.right() <= search.left(), "before the search box");
+    assert!(search.right() <= toolbar.right());
+    assert!(search.size.width >= px(120.), "{search:?}");
 }
 
 #[gpui::test]
@@ -871,4 +933,11 @@ fn stage_all_and_discard_all_stay_inside_the_right_panel_at_its_default_and_mini
             );
         }
     }
+}
+
+#[gpui::test]
+fn the_right_panels_count_chip_is_20_wide_as_in_the_mockup(cx: &mut TestAppContext) {
+    let (_view, cx) = open(cx, StartState::Repository(repo()));
+    let width = cx.debug_bounds("right-count").map(|b| b.size.width);
+    assert_eq!(width, Some(px(20.)));
 }

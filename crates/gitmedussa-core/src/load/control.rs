@@ -1,6 +1,6 @@
 //! What the loader's threads share: the way to stop them, and the one place events are sent from.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::event::{LoadEvent, RepositoryInfo};
@@ -21,11 +21,26 @@ pub(super) struct Control {
     halted: AtomicBool,
     runs: Mutex<Vec<(u64, GitCancel)>>,
     next_run: AtomicU64,
+    /// The most commits in a batch after the first; the consumer may change it while the load
+    /// runs.
+    batch: AtomicUsize,
 }
 
 impl Control {
-    pub(super) fn new() -> Arc<Control> {
-        Arc::new(Control::default())
+    pub(super) fn new(batch: usize) -> Arc<Control> {
+        Arc::new(Control {
+            batch: AtomicUsize::new(batch),
+            ..Control::default()
+        })
+    }
+
+    /// The most commits in a batch after the first, as of now.
+    pub(super) fn batch(&self) -> usize {
+        self.batch.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn set_batch(&self, batch: usize) {
+        self.batch.store(batch, Ordering::Relaxed);
     }
 
     /// Stops everything and sends nothing more.
@@ -158,6 +173,7 @@ mod tests {
         RepositoryInfo {
             work_tree: None,
             git_dir: "/x/.git".into(),
+            common_dir: "/x/.git".into(),
             is_bare: true,
             commit_graph: crate::git::CommitGraph::Missing,
         }
@@ -166,12 +182,13 @@ mod tests {
     /// A sink whose callback records a word per event and answers `keep_going`.
     fn sink(keep_going: bool) -> (Sink, Arc<Control>, mpsc::Receiver<&'static str>) {
         let (tx, rx) = mpsc::channel();
-        let control = Control::new();
+        let control = Control::new(1);
         let callback = move |event: LoadEvent<CommitBatch>| {
             let word = match event {
                 LoadEvent::Opened(_) => "opened",
                 LoadEvent::Commits(_) => "commits",
                 LoadEvent::RefsKnown(_) => "refs",
+                LoadEvent::StashesKnown(_) => "stashes",
                 LoadEvent::Finished { .. } => "finished",
                 LoadEvent::Failed(_) => "failed",
             };
@@ -193,7 +210,10 @@ mod tests {
         assert!(sink.send_opened(info()));
         assert!(sink.send(LoadEvent::Commits(CommitBatch::default())));
         assert!(sink.send_refs(Vec::new()));
-        assert!(sink.send(LoadEvent::Finished { total: 0 }));
+        assert!(sink.send(LoadEvent::Finished {
+            total: 0,
+            stashes_unresolved: false
+        }));
         assert_eq!(
             rx.try_iter().collect::<Vec<_>>(),
             ["opened", "refs", "commits", "refs", "finished"]
@@ -206,7 +226,10 @@ mod tests {
         assert!(sink.send(LoadEvent::Failed(crate::error::Error::GitNotFound)));
         assert!(!sink.send(LoadEvent::Commits(CommitBatch::default())));
         assert!(!sink.send_refs(Vec::new()));
-        assert!(!sink.send(LoadEvent::Finished { total: 0 }));
+        assert!(!sink.send(LoadEvent::Finished {
+            total: 0,
+            stashes_unresolved: false
+        }));
         assert_eq!(rx.try_iter().collect::<Vec<_>>(), ["failed"]);
     }
 
@@ -216,7 +239,10 @@ mod tests {
         assert!(!sink.send_opened(info()));
         assert!(control.is_cancelled());
         assert!(control.is_halted());
-        assert!(!sink.send(LoadEvent::Finished { total: 0 }));
+        assert!(!sink.send(LoadEvent::Finished {
+            total: 0,
+            stashes_unresolved: false
+        }));
         assert_eq!(rx.try_iter().collect::<Vec<_>>(), ["opened"]);
     }
 

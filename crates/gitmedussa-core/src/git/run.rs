@@ -1,0 +1,710 @@
+//! The typed runs: every `git` run gitMedussa makes, as a closed set of fixed templates.
+//!
+//! Nothing outside the engine can express a Git run. A caller names a [`Run`] and passes typed
+//! values only: [`ObjectId`]s, a checked [`RefName`], paths, numbers and closed enums. The engine
+//! builds the whole command line and the whole environment itself; there is no option string,
+//! format string, environment variable or free argument a caller can add. Only this module can
+//! build a command (`command.rs` is its private child), and the pinning table (`pinning.rs`)
+//! fixes the exact command line, environment, starting folder and stdin of every run: adding a
+//! run or changing an option fails it.
+//!
+//! # The runs
+//!
+//! Every run in a repository starts with the global options of `command.rs`, then
+//! `--git-dir=<git dir>` and, with a work tree, `--work-tree=<work tree>` (see
+//! [`in_repository`]); runs that read working files add `--literal-pathspecs`.
+//!
+//! Each run, the constant or arguments that follow, and how its data stays out of the options
+//! (`pinning.rs` holds the exact command lines):
+//!
+//! - `Version`: `--version`. No input.
+//! - `Open`: [`OPEN`] (`rev-parse`). No input; the folder is the starting folder.
+//! - `History`: `log`, the diff-safe options, [`HISTORY`], `--stdin` when there are start ids,
+//!   `HEAD` when asked, `--`. The start ids (stash commits) go through stdin, one per line, 40
+//!   hex digits each: Git reads a line as a revision and refuses any line that starts with `-`,
+//!   so an id can never be an option, and a stdin with no `--` line holds no path. Without
+//!   starts: no input. [`Repository::stream_waiting_for_starts`] starts the same command line
+//!   before the ids are known (the stashes of a reftable repository come from Git); its output
+//!   waits until [`LaterStarts`] sends them or is dropped, which closes stdin.
+//! - `Refs`: `for-each-ref` with [`REFS_FORMAT`] on `refs/heads refs/remotes refs/tags`.
+//!   No input.
+//! - `Head`: `rev-parse --verify --quiet HEAD`. No input.
+//! - `Remotes`: `remote`. No input.
+//! - `TrackingAll`, `Upstreams`: `for-each-ref` with a fixed format on fixed ref folders.
+//!   No input.
+//! - `TrackingOf`: `for-each-ref` with a fixed format on one [`RefName`]. It starts with
+//!   `refs/heads/` by construction, never with `-`, and holds no glob character.
+//! - `Objects`: `cat-file --batch` or `--batch-check`. Ids go through stdin, 40 hex digits each.
+//! - `Attributes`: `check-attr -z --stdin` and names from a closed enum. Paths go through stdin.
+//! - `ConversionConfig`: `config -z --includes --get-regexp` with [`CONVERSION_KEYS`]. No input;
+//!   one fixed read form.
+//! - `IgnoreCase`: `config --includes --type=bool --get core.ignorecase`. No input; one fixed
+//!   key. Git prints the effective value as `true` or `false`; exit code 1 means it is not set.
+//! - `ChangedFiles`: `diff-tree`, the diff-safe options, `--raw` or `--numstat`, `-l<n>`, then a
+//!   parent or `--root`, the commit and `--`. Ids are hex by construction; `n` is a number.
+//! - `Stashes`: `log`, the diff-safe options, [`STASHES`]. No input.
+//! - `RefFormat`: `rev-parse --show-ref-format`. No input. Git before 2.45 prints the flag
+//!   back, which is read as the files format.
+//! - `Status`: `status --ignore-submodules=dirty` and [`STATUS`]. No input.
+//! - `IgnoredFolders`: `status --ignore-submodules=dirty` and [`IGNORED_FOLDERS`]. No input.
+//! - `IndexSizes`: `ls-files --debug -z --` and paths. After `--`, literal pathspecs.
+//! - `Untracked`: `ls-files --others --exclude-standard -z --` and `<folder>/`. After `--`,
+//!   literal pathspecs.
+//!
+//! `--` ends the options of `log`, `diff-tree` and `ls-files` in every Git version; nothing else
+//! is needed, so no run uses `--end-of-options`. Every `--format` holds a `%`: Git's `pretty.c`
+//! then reads it as a format of its own and never looks up a `pretty.<name>` alias, and an
+//! explicit format means `format.pretty` is never read. No run asks for a signature (`%G`,
+//! `%(signature)`, `--show-signature`), a patch, `--output`, `-O`, `--remerge-diff`, `-v` on
+//! `status`, `--ext-diff` or `--textconv`.
+//!
+//! # The environment
+//!
+//! A run inherits the process environment except every `GIT_*` variable (in any case) and
+//! `LANGUAGE`, `PAGER`, `EDITOR`, `VISUAL` and `SSH_ASKPASS` (see `command.rs`); then the engine
+//! sets its fixed variables, then the run's own: `GIT_IMPLICIT_WORK_TREE=0` without a work
+//! tree, `GIT_FLUSH=0` for the history, and the `GIT_CONFIG_COUNT` overrides that switch every
+//! filter driver off for the runs that read working files. What stays inherited (`HOME`,
+//! `XDG_CONFIG_HOME`, `PATH`, the Windows profile and temporary folders, ...) is the user's own
+//! setup, which their Git reads too.
+//!
+//! # What the engine does not guarantee
+//!
+//! - Git still reads the files a config names: included config files, `core.attributesFile`,
+//!   `core.excludesFile`, the mailmap file when asked for, `info/attributes`, replace refs, and
+//!   so on. Reading is not running; none of them can start a program in these runs.
+//! - Alternates (`objects/info/alternates`) make Git read objects from another folder the
+//!   repository names.
+//! - `core.worktree`: the work tree Git reports is pinned for every later run, and its files are
+//!   read only when the opened folder is inside it and it claims the git dir (see
+//!   [`Repository::readable_work_tree`]). The residual case: a folder above the opened one that
+//!   `core.worktree` names and that holds its own `.git` naming this git dir is read, as a
+//!   linked worktree or a separate git dir is.
+//! - A filter driver added to the config between the config read and a working-tree run is not
+//!   switched off (see `work_tree.rs`).
+
+use std::ffi::OsString;
+use std::io::{Read, Write};
+use std::path::Path;
+
+use crate::error::{Error, Result};
+use crate::git::batch::Mode;
+use crate::git::silence::Policy;
+use crate::git::stream::GitStream;
+use crate::git::{ConversionConfig, Git, RefName, Repository, RunOrigin};
+use crate::oid::ObjectId;
+
+mod command;
+
+use command::GitCommand;
+
+/// A run in an opened repository. Every value in it is typed: object ids, a checked ref name,
+/// paths, numbers and closed enums. The engine turns it into a command line from a fixed
+/// template (see the module documentation).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Run<'a> {
+    /// The whole history, date-ordered, streamed (the commit loader). `with_head` adds `HEAD`
+    /// to the branches, remote-tracking branches and tags; Git refuses an unborn one. `starts`
+    /// are more commits to walk from (the stash commits); they go to stdin, not to the command
+    /// line, so their number is not limited by it.
+    History {
+        with_head: bool,
+        starts: &'a [ObjectId],
+    },
+    /// The branches, remote-tracking branches and tags with what they point at.
+    Refs,
+    /// The commit `HEAD` names, with an annotated tag peeled to its commit.
+    Head,
+    /// The names of the configured remotes.
+    Remotes,
+    /// Every local branch with its upstream and the ahead and behind counts.
+    TrackingAll,
+    /// Every local branch with its upstream, and every remote-tracking branch; no counting.
+    Upstreams,
+    /// One local branch with its upstream and the ahead and behind counts.
+    TrackingOf(&'a RefName),
+    /// A long-lived object reader (`cat-file --batch` or `--batch-check`), its stdin piped.
+    Objects(Mode),
+    /// The attributes `names` of each of `paths`, which go through stdin.
+    Attributes {
+        names: &'a [Attribute],
+        paths: &'a [&'a [u8]],
+    },
+    /// The filter drivers and `core.autocrlf` from every config scope.
+    ConversionConfig,
+    /// The effective `core.ignoreCase`, from every config scope, as Git parses a boolean.
+    IgnoreCase,
+    /// What `commit` changed against `first_parent` (against nothing for a root commit).
+    ChangedFiles {
+        commit: ObjectId,
+        first_parent: Option<ObjectId>,
+        output: TreeDiffOutput,
+        rename_limit: u32,
+    },
+    /// The stash entries.
+    Stashes,
+    /// The ref storage format Git reads the repository with.
+    RefFormat,
+    /// The status of the work tree, every filter switched off.
+    Status { config: &'a ConversionConfig },
+    /// The status of the work tree with the ignored entries Git matched by a rule, every filter
+    /// switched off: the source of the folders the watcher may ignore.
+    IgnoredFolders { config: &'a ConversionConfig },
+    /// The index entries of `paths` with their recorded sizes, every filter switched off.
+    IndexSizes {
+        config: &'a ConversionConfig,
+        paths: &'a [&'a [u8]],
+    },
+    /// The untracked files below `folder` (a folder of the work tree, relative to its top), every
+    /// filter switched off.
+    Untracked {
+        config: &'a ConversionConfig,
+        folder: &'a [u8],
+    },
+}
+
+/// A run outside any repository.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum OutsideRun<'a> {
+    /// `git --version`.
+    Version,
+    /// The one `rev-parse` that opens the repository containing `folder`.
+    Open { folder: &'a Path },
+}
+
+/// The attributes gitMedussa reads with `check-attr`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Attribute {
+    /// `filter`.
+    Filter,
+    /// `working-tree-encoding`.
+    WorkingTreeEncoding,
+    /// `text`.
+    Text,
+    /// `crlf`.
+    Crlf,
+    /// `eol`.
+    Eol,
+    /// `ident`.
+    Ident,
+}
+
+impl Attribute {
+    /// The name Git knows it by.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Attribute::Filter => "filter",
+            Attribute::WorkingTreeEncoding => "working-tree-encoding",
+            Attribute::Text => "text",
+            Attribute::Crlf => "crlf",
+            Attribute::Eol => "eol",
+            Attribute::Ident => "ident",
+        }
+    }
+}
+
+/// What a changed-files run prints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TreeDiffOutput {
+    /// `--raw`: modes, blobs, status and paths.
+    Raw,
+    /// `--numstat`: added and deleted line counts.
+    Numstat,
+}
+
+/// What a run's stdin is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stdin {
+    /// Nothing: Git can never wait for input.
+    Null,
+    /// A pipe the engine's long-lived reader writes requests to.
+    Piped,
+    /// The paths of the run, each ended by NUL, written by the engine.
+    Paths,
+    /// Object ids, 40 hex digits and a newline each, written by the engine.
+    Ids,
+}
+
+/// The `log` format of the history: id, parents, author date, author name and email, subject.
+/// The parser (`load/record.rs`) reads the fields in this order.
+pub(crate) const LOG_FORMAT: &str = "--format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s";
+
+/// The `for-each-ref` format of the ref listing: name, type and target, peeled type and target,
+/// and whether `HEAD` is on it. The parser is `load/refs.rs`.
+pub(crate) const REFS_FORMAT: &str =
+    "--format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(HEAD)";
+
+const HISTORY: &[&str] = &[
+    "--date-order",
+    "--date=raw",
+    "-z",
+    LOG_FORMAT,
+    "--branches",
+    "--remotes",
+    "--tags",
+];
+
+/// Every patch-printing run starts with these, right after the subcommand: a repository's config
+/// or `.gitattributes` (or a submodule's config) cannot start an external diff or a textconv
+/// program even if Git printed a patch. All three are command-line options, so they beat every
+/// config and attribute setting. `--submodule=short` keeps Git from running a child `git diff`
+/// inside a submodule, which would read the submodule's own config.
+const DIFF_SAFE: [&str; 3] = ["--no-ext-diff", "--no-textconv", "--submodule=short"];
+
+const COUNTING_FORMAT: &str = "--format=%(refname)%00%(upstream)%00%(upstream:track)";
+const UPSTREAM_FORMAT: &str = "--format=%(refname)%00%(upstream)";
+
+/// The keys the conversion config read asks for.
+const CONVERSION_KEYS: &str = r"^(filter\..+|core\.autocrlf)$";
+
+const RENAME_SCORE: &str = "-M50%";
+
+const STASHES: &[&str] = &[
+    "-g",
+    "-z",
+    "--ignore-missing",
+    "--format=%H%x00%P%x00%ct%x00%gd%x00%gs",
+    "refs/stash",
+    "--",
+];
+
+const STATUS: &[&str] = &[
+    "--porcelain=v2",
+    "-z",
+    "--branch",
+    "--no-ahead-behind",
+    "--untracked-files=normal",
+    "--ignored=no",
+    "--find-renames",
+];
+
+/// The ignored entries Git matched by a rule: a folder is one entry, and Git never looks inside
+/// it; a folder holding a tracked file is walked instead. `traditional` would also print a folder
+/// whose files only happen to be ignored now, and walks every ignored folder to find out. No
+/// `--branch` and `--no-renames`: every NUL-ended field is a record of its own.
+const IGNORED_FOLDERS: &[&str] = &[
+    "--porcelain=v2",
+    "-z",
+    "--untracked-files=normal",
+    "--ignored=matching",
+    "--no-renames",
+];
+
+/// The one `rev-parse` run that opens a repository. Its answers come one per line, in this
+/// order; `--show-toplevel` is last because it fails when there is no work tree, after the
+/// others have been printed.
+const OPEN: &[&str] = &[
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-dir",
+    "--git-common-dir",
+    "--is-bare-repository",
+    "--show-object-format",
+    "--git-path",
+    "objects/info",
+    "--show-toplevel",
+];
+
+impl Run<'_> {
+    /// The command for this run in `repo`. Fails only when a path cannot be passed to this
+    /// system's command line (a path that is not UTF-8 on Windows) or the filter overrides do
+    /// not fit in the environment.
+    fn command(&self, repo: &Repository) -> Result<GitCommand> {
+        Ok(match *self {
+            Run::History { with_head, starts } => history(repo, with_head, !starts.is_empty()),
+            Run::Refs => in_repository(repo).args([
+                "for-each-ref",
+                REFS_FORMAT,
+                "refs/heads",
+                "refs/remotes",
+                "refs/tags",
+            ]),
+            // The commit `HEAD` names, peeled: a `HEAD` that names an annotated tag (a hand-written
+            // `.git/HEAD`; Git itself refuses to write one) walks the commit the tag names, and
+            // that commit is what the graph labels and what the log starts from. A `HEAD` that
+            // names no commit (an unborn branch, a tag of a tree) prints nothing.
+            Run::Head => {
+                in_repository(repo).args(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
+            }
+            Run::Remotes => in_repository(repo).arg("remote"),
+            Run::TrackingAll => {
+                in_repository(repo).args(["for-each-ref", COUNTING_FORMAT, "refs/heads"])
+            }
+            Run::Upstreams => in_repository(repo).args([
+                "for-each-ref",
+                UPSTREAM_FORMAT,
+                "refs/heads",
+                "refs/remotes",
+            ]),
+            Run::TrackingOf(name) => {
+                in_repository(repo).args(["for-each-ref", COUNTING_FORMAT, name.as_str()])
+            }
+            Run::Objects(mode) => in_repository(repo)
+                .args(["cat-file", mode.flag()])
+                .piped_stdin(),
+            Run::Attributes { names, .. } => in_repository(repo)
+                .args(["check-attr", "-z", "--stdin"])
+                .args(names.iter().map(|a| a.name()))
+                .piped_stdin(),
+            Run::ConversionConfig => in_repository(repo).args([
+                "config",
+                "-z",
+                "--includes",
+                "--get-regexp",
+                CONVERSION_KEYS,
+            ]),
+            Run::IgnoreCase => in_repository(repo).args([
+                "config",
+                "--includes",
+                "--type=bool",
+                "--get",
+                "core.ignorecase",
+            ]),
+            Run::ChangedFiles {
+                commit,
+                first_parent,
+                output,
+                rename_limit,
+            } => {
+                let output = match output {
+                    TreeDiffOutput::Raw => "--raw",
+                    TreeDiffOutput::Numstat => "--numstat",
+                };
+                let cmd = in_repository(repo).arg("diff-tree").args(DIFF_SAFE).args([
+                    "--no-relative",
+                    "--ignore-submodules=none",
+                    "-z",
+                    "-r",
+                    output,
+                    RENAME_SCORE,
+                ]);
+                let cmd = cmd.arg(format!("-l{rename_limit}"));
+                let cmd = match first_parent {
+                    Some(parent) => cmd.arg(parent.to_hex().as_str()),
+                    None => cmd.args(["--root", "--no-commit-id"]),
+                };
+                cmd.arg(commit.to_hex().as_str()).arg("--")
+            }
+            Run::Stashes => in_repository(repo).arg("log").args(DIFF_SAFE).args(STASHES),
+            // Git before 2.45 does not know the option and prints it back as a line, as
+            // `rev-parse` prints any flag it does not know; only `reftable` means reftable.
+            Run::RefFormat => in_repository(repo).args(["rev-parse", "--show-ref-format"]),
+            Run::Status { config } => reading_work_tree(repo, config)?
+                .args(["status", "--ignore-submodules=dirty"])
+                .args(STATUS),
+            Run::IgnoredFolders { config } => reading_work_tree(repo, config)?
+                .args(["status", "--ignore-submodules=dirty"])
+                .args(IGNORED_FOLDERS),
+            Run::IndexSizes { config, paths } => {
+                let mut cmd = reading_work_tree(repo, config)?
+                    .arg("ls-files")
+                    .args(["--debug", "-z", "--"]);
+                for path in paths {
+                    cmd = cmd.arg(path_arg(path)?);
+                }
+                cmd
+            }
+            Run::Untracked { config, folder } => {
+                let mut pathspec = folder.to_vec();
+                pathspec.push(b'/');
+                reading_work_tree(repo, config)?
+                    .arg("ls-files")
+                    .args(["--others", "--exclude-standard", "-z", "--"])
+                    .arg(path_arg(&pathspec)?)
+            }
+        })
+    }
+
+    /// What this run's stdin is.
+    pub(crate) fn stdin(&self) -> Stdin {
+        match self {
+            Run::Objects(_) => Stdin::Piped,
+            Run::Attributes { .. } => Stdin::Paths,
+            Run::History { starts, .. } if !starts.is_empty() => Stdin::Ids,
+            _ => Stdin::Null,
+        }
+    }
+
+    /// The bytes the engine writes to stdin: for [`Stdin::Paths`] each path ended by NUL, for
+    /// [`Stdin::Ids`] each id as 40 hex digits and a newline, and nothing else.
+    fn input(&self) -> Vec<u8> {
+        match self {
+            Run::Attributes { paths, .. } => {
+                let mut input = Vec::with_capacity(paths.iter().map(|p| p.len() + 1).sum());
+                for path in *paths {
+                    input.extend_from_slice(path);
+                    input.push(0);
+                }
+                input
+            }
+            Run::History { starts: ids, .. } => hex_lines(ids),
+            _ => Vec::new(),
+        }
+    }
+}
+
+impl OutsideRun<'_> {
+    /// The command for this run with the `git` at `program`, watched as a run of the user's. A
+    /// run of an opened `git` is watched under that `git`'s own policy instead.
+    fn command(&self, program: &Path) -> GitCommand {
+        match self {
+            OutsideRun::Version => GitCommand::new(program)
+                .watched(&Policy::new(RunOrigin::User))
+                .arg("--version"),
+            OutsideRun::Open { folder } => GitCommand::new(program)
+                .watched(&Policy::new(RunOrigin::User))
+                .current_dir(folder)
+                .args(OPEN),
+        }
+    }
+}
+
+/// Runs `git --version` with the `git` at `program` and returns its stdout.
+pub(crate) fn version(program: &Path) -> Result<Vec<u8>> {
+    OutsideRun::Version.command(program).run()
+}
+
+/// Starts `git --version` with the `git` at `program`, for tests that need a real process.
+#[cfg(test)]
+pub(crate) fn version_stream(program: &Path) -> Result<GitStream> {
+    OutsideRun::Version.command(program).stream()
+}
+
+/// Starts the `rev-parse` that opens the repository containing `folder`.
+pub(crate) fn open_stream(git: &Git, folder: &Path) -> Result<GitStream> {
+    OutsideRun::Open { folder }
+        .command(git.program())
+        .watched(git.policy())
+        .stream()
+}
+
+/// [`open_stream`] with variables for Git's own test switches, after the engine's.
+#[cfg(test)]
+pub(crate) fn open_stream_with_env(
+    git: &Git,
+    folder: &Path,
+    env: &[(&str, &str)],
+) -> Result<GitStream> {
+    let mut cmd = OutsideRun::Open { folder }
+        .command(git.program())
+        .watched(git.policy());
+    for (key, value) in env {
+        cmd = cmd.env(key, value);
+    }
+    cmd.stream()
+}
+
+/// The start of every run in `repo`: the program, the pinned git dir and work tree, and the
+/// folder the run starts in.
+///
+/// Git is not left to discover the repository again: the git dir that [`Git::open`] found is
+/// pinned with `--git-dir=<git dir>`. Otherwise a repository whose config sets `core.worktree`
+/// to a folder inside another repository would send every later run to that other repository's
+/// history, and one naming a plain folder would make them fail.
+///
+/// - With a work tree, `--work-tree=<work tree>` pins the absolute folder Git reported, so a
+///   relative `core.worktree` is not resolved again and the working directory is never taken as
+///   the work tree. The run starts in that folder when it exists, else in the git dir.
+/// - Without one (bare, or the `.git` folder itself was opened), `GIT_IMPLICIT_WORK_TREE=0`,
+///   which Git sets itself in that case: with an explicit git dir it would otherwise take the
+///   working directory as the work tree. The run starts in the git dir.
+///
+/// **`safe.directory`.** With an explicit git dir Git skips its ownership check (and
+/// `safe.bareRepository`). That is safe only because [`Git::open`] runs Git's own discovery,
+/// with both checks active, before any `Repository` exists: a repository Git refuses is never
+/// opened.
+fn in_repository(repo: &Repository) -> GitCommand {
+    let mut git_dir = OsString::from("--git-dir=");
+    git_dir.push(repo.git_dir());
+    let cmd = GitCommand::new(repo.git().program())
+        .watched(repo.git().policy())
+        .arg(git_dir);
+    match repo.work_tree() {
+        Some(work_tree) => {
+            let mut arg = OsString::from("--work-tree=");
+            arg.push(work_tree);
+            let cwd = if work_tree.is_dir() {
+                work_tree
+            } else {
+                repo.git_dir()
+            };
+            cmd.arg(arg).current_dir(cwd)
+        }
+        None => cmd
+            .env("GIT_IMPLICIT_WORK_TREE", "0")
+            .current_dir(repo.git_dir()),
+    }
+}
+
+/// The start of a run that reads working files (`status`, `ls-files`): [`in_repository`], then
+/// `--literal-pathspecs`, and every filter driver `config` defines switched off (see
+/// [`ConversionConfig::neutralising_env`]).
+fn reading_work_tree(repo: &Repository, config: &ConversionConfig) -> Result<GitCommand> {
+    let mut cmd = in_repository(repo).arg("--literal-pathspecs");
+    for (key, value) in config.neutralising_env()? {
+        cmd = cmd.env(key, value);
+    }
+    Ok(cmd)
+}
+
+/// A path as a command-line argument.
+fn path_arg(path: &[u8]) -> Result<OsString> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        Ok(std::ffi::OsStr::from_bytes(path).to_os_string())
+    }
+    #[cfg(not(unix))]
+    {
+        std::str::from_utf8(path)
+            .map(OsString::from)
+            .map_err(|_| Error::malformed_output("git status", "a path that is not UTF-8"))
+    }
+}
+
+impl Repository {
+    /// Runs `run` to the end and returns its stdout. A run whose input is paths or ids gets them
+    /// on stdin, written by a thread of its own while the answer is read, so any number of them
+    /// works without a deadlock.
+    pub(crate) fn run(&self, run: Run<'_>) -> Result<Vec<u8>> {
+        let cmd = run.command(self)?;
+        if !matches!(run.stdin(), Stdin::Paths | Stdin::Ids) {
+            return cmd.run();
+        }
+        let label = cmd.label();
+        let mut stream = cmd.stream()?;
+        let writer = feed(&mut stream, run.input(), &label)?;
+        let mut out = Vec::new();
+        let read = stream.read_to_end(&mut out);
+        let _ = writer.join();
+        read.map_err(|e| Error::git_io(label.as_str(), &e))?;
+        stream.finish()?;
+        Ok(out)
+    }
+
+    /// Starts `run` and hands back its output as it arrives. A run whose input is ids has them
+    /// written by a thread of its own, which ends when everything is written or when Git has
+    /// gone. For a run whose input is paths, use [`Repository::run`].
+    pub(crate) fn stream(&self, run: Run<'_>) -> Result<GitStream> {
+        let cmd = run.command(self)?;
+        if run.stdin() != Stdin::Ids {
+            return cmd.stream();
+        }
+        let label = cmd.label();
+        let mut stream = cmd.stream()?;
+        // The writer ends by itself (all written, or Git gone), so nothing waits for it.
+        drop(feed(&mut stream, run.input(), &label)?);
+        Ok(stream)
+    }
+}
+
+/// The stdin of a history run that was started before its starts were known (see
+/// [`Repository::stream_waiting_for_starts`]). Git reads the whole of it before it prints a
+/// row, so the run waits until [`LaterStarts::send`] is called or this is dropped, which
+/// closes the stdin with no id on it.
+#[derive(Debug)]
+pub(crate) struct LaterStarts {
+    stdin: Option<std::process::ChildStdin>,
+    label: String,
+}
+
+impl LaterStarts {
+    /// Writes `ids` to the run's stdin, one per line as 40 hex digits, then closes it.
+    pub(crate) fn send(mut self, ids: &[ObjectId]) -> Result<()> {
+        let stdin = self
+            .stdin
+            .take()
+            .ok_or_else(|| Error::malformed_output(self.label.as_str(), "no stdin"))?;
+        // The writer ends by itself (all written, or Git gone), so nothing waits for it.
+        drop(feed_stdin(stdin, hex_lines(ids), &self.label)?);
+        Ok(())
+    }
+}
+
+/// The command of the history run that waits for its starts.
+fn history_waiting_command(repo: &Repository, with_head: bool) -> Result<GitCommand> {
+    Ok(history(repo, with_head, true))
+}
+
+/// The history run, with `--stdin` when it has starts.
+fn history(repo: &Repository, with_head: bool, with_starts: bool) -> GitCommand {
+    let cmd = in_repository(repo)
+        .env("GIT_FLUSH", "0")
+        .arg("log")
+        .args(DIFF_SAFE)
+        .args(HISTORY);
+    // The start ids go to stdin, never to the command line: thousands of stashes would not fit
+    // in it. Git reads each line as a revision, and an id of 40 hex digits cannot be read as an
+    // option. `--ignore-missing` comes before `--stdin`, because Git reads stdin where it meets
+    // that option: an id whose object is gone (one bad line of a reflog) then costs only itself.
+    let cmd = if with_starts {
+        cmd.args(["--ignore-missing", "--stdin"]).piped_stdin()
+    } else {
+        cmd
+    };
+    let cmd = if with_head { cmd.arg("HEAD") } else { cmd };
+    cmd.arg("--")
+}
+
+impl Repository {
+    /// Starts the history run with `--stdin` before its starts are known: the same command line
+    /// as [`Run::History`] with starts. Its output waits until the returned [`LaterStarts`]
+    /// sends the ids or is dropped.
+    pub(crate) fn stream_waiting_for_starts(
+        &self,
+        with_head: bool,
+    ) -> Result<(GitStream, LaterStarts)> {
+        let cmd = history_waiting_command(self, with_head)?;
+        let label = cmd.label();
+        let mut stream = cmd.stream()?;
+        let stdin = stream.take_stdin();
+        Ok((stream, LaterStarts { stdin, label }))
+    }
+}
+
+/// Each id as 40 hex digits and a newline.
+fn hex_lines(ids: &[ObjectId]) -> Vec<u8> {
+    let mut input = Vec::with_capacity(ids.len() * 41);
+    for id in ids {
+        input.extend_from_slice(id.to_hex().as_str().as_bytes());
+        input.push(b'\n');
+    }
+    input
+}
+
+/// Writes `input` to the stdin of `stream` from a thread of its own, then closes it, so that a
+/// full output pipe can never stop the writing (and the reading never waits for it). A failed
+/// write shows up as a short answer or a failing exit.
+fn feed(
+    stream: &mut GitStream,
+    input: Vec<u8>,
+    label: &str,
+) -> Result<std::thread::JoinHandle<()>> {
+    let stdin = stream
+        .take_stdin()
+        .ok_or_else(|| Error::malformed_output(label, "no stdin"))?;
+    feed_stdin(stdin, input, label)
+}
+
+/// [`feed`] for a stdin already taken from its stream.
+fn feed_stdin(
+    mut stdin: std::process::ChildStdin,
+    input: Vec<u8>,
+    label: &str,
+) -> Result<std::thread::JoinHandle<()>> {
+    std::thread::Builder::new()
+        .name("git-input".to_string())
+        .spawn(move || {
+            let _ = stdin.write_all(&input);
+        })
+        .map_err(|e| Error::git_io(label, &e))
+}
+
+#[cfg(test)]
+mod hostile;
+#[cfg(test)]
+mod open_tests;
+#[cfg(test)]
+mod pinning;
+#[cfg(test)]
+mod silence_tests;

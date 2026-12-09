@@ -34,7 +34,7 @@ fn open_graph(
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),
-            Rc::new(|_| Session::injected().1),
+            Rc::new(|_, _| Session::injected().1),
             cx,
         )
     });
@@ -115,7 +115,7 @@ const WIDE_CELLS: [&str; 6] = [
     "graph-header-sha",
 ];
 /// The least each wide column keeps, in the order of [`WIDE_CELLS`].
-const WIDE_MINS: [f32; 6] = [40., 72., 160., 72., 56., 56.];
+const WIDE_MINS: [f32; 6] = [40., 72., 160., 72., 56., 58.];
 
 const C_LABELS_GRAPH: Divider = Divider {
     strip: "graph-divider-labels-graph",
@@ -399,4 +399,34 @@ fn dragged_widths_are_kept_when_the_layout_changes_and_comes_back(cx: &mut TestA
     cx.simulate_resize(size(px(WIDE.0), px(WIDE.1)));
     cx.run_until_parked();
     assert_eq!(w(bounds(cx, "graph-header-author")), 157.);
+}
+
+// ---- the SHA cell never wraps -----------------------------------------------------------------
+
+/// The height of a one-line cell of the row: the date next to the SHA, which is 12 px, never wraps
+/// and is at least as tall as one line of the 11.5 px SHA.
+fn one_line(cx: &mut VisualTestContext) -> Pixels {
+    bounds(cx, "graph-row-3-date").size.height
+}
+
+#[gpui::test]
+fn the_sha_cell_is_one_line_at_its_default_width(cx: &mut TestAppContext) {
+    let (_view, cx) = open_graph(cx, WIDE);
+    assert_eq!(w(bounds(cx, "graph-row-3-sha")), 68.);
+    let line = one_line(cx);
+    assert!(bounds(cx, "graph-row-3-sha").size.height <= line);
+}
+
+#[gpui::test]
+fn a_narrowed_sha_column_is_still_one_line(cx: &mut TestAppContext) {
+    let (_view, cx) = open_graph(cx, WIDE);
+    let at = grab_point(cx, DATE_SHA.strip, Grab::Body);
+    drag_to(cx, at, at.x + px(500.));
+    assert_eq!(w(bounds(cx, "graph-row-3-sha")), 58.);
+    let line = one_line(cx);
+    let sha = bounds(cx, "graph-row-3-sha");
+    assert!(
+        sha.size.height <= line,
+        "{sha:?} against a line of {line:?}"
+    );
 }

@@ -47,6 +47,8 @@ pub struct RowText {
     pub labels: Box<[LabelText]>,
     /// The widths of the labels, for fitting them in the label column.
     pub label_widths: Box<[f32]>,
+    /// The row is a stash: drawn with a dashed square, and without a chip for its stash entry.
+    pub is_stash: bool,
 }
 
 impl RowText {
@@ -57,8 +59,11 @@ impl RowText {
         } else {
             commit.author_email
         };
+        // A stash row is marked by its stash entry, which is no chip.
+        let is_stash = labels.iter().any(|label| label.kind == RefKind::Stash);
         let labels: Box<[LabelText]> = labels
             .iter()
+            .filter(|label| label.kind != RefKind::Stash)
             .map(|label| LabelText {
                 name: SharedString::from(label.name.clone()),
                 kind: label.kind,
@@ -77,6 +82,7 @@ impl RowText {
             sha: commit.id.short_hex(7).to_string().into(),
             label_widths: labels.iter().map(|l| l.width).collect(),
             labels,
+            is_stash,
         }
     }
 }
@@ -174,6 +180,27 @@ mod tests {
         assert_eq!(&*text.date, "3 days ago");
         assert_eq!(text.date_minute, NOW / 60);
         assert_eq!(text.avatar, avatar_color("ada@example.org"));
+    }
+
+    #[test]
+    fn a_stash_entry_marks_the_row_and_is_no_chip() {
+        let stash = GitRef {
+            kind: RefKind::Stash,
+            name: "stash@{0}".into(),
+            target: id(0xab),
+            is_checked_out: false,
+        };
+        let text = RowText::build(
+            &commit(&[], "WIP on main"),
+            &[branch("main", true), stash],
+            NOW,
+        );
+        assert!(text.is_stash);
+        assert_eq!(text.labels.len(), 1);
+        assert_eq!(&*text.labels[0].name, "main");
+        assert_eq!(text.label_widths.len(), 1);
+        let plain = RowText::build(&commit(&[], "x"), &[branch("main", true)], NOW);
+        assert!(!plain.is_stash);
     }
 
     #[test]

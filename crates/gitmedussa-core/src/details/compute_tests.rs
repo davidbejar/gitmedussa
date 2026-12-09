@@ -23,24 +23,14 @@ impl Drop for Blobs {
 }
 
 fn blobs(label: &str) -> Blobs {
-    let git = Git::start(None).expect("tests need git on PATH");
     let path =
         std::env::temp_dir().join(format!("gitmedussa-compute-{}-{label}", std::process::id()));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).unwrap();
-    git.command()
-        .current_dir(&path)
-        .args(["init", "-q"])
-        .run()
-        .unwrap();
+    crate::git::fixture_git(&path, &["init", "-q"]);
     let hash = |name: &str, text: &str| {
         std::fs::write(path.join(name), text).unwrap();
-        let out = git
-            .command()
-            .current_dir(&path)
-            .args(["hash-object", "-w", name])
-            .run()
-            .unwrap();
+        let out = crate::git::fixture_git(&path, &["hash-object", "-w", "--no-filters", name]);
         ObjectId::from_hex(String::from_utf8(out).unwrap().trim()).unwrap()
     };
     let old = hash("old.txt", "one\ntwo\nthree\n");
@@ -388,16 +378,10 @@ fn after_the_compute_thread_ended_a_diff_fails_and_nothing_is_held() {
 #[test]
 fn load_anyway_is_refused_past_the_forced_line_bound() {
     let b = blobs("forced-bound");
-    let git = Git::start(None).unwrap();
     let half = file::MAX_FORCED_LINES as usize / 2 + 1;
     let hash = |name: &str, line: &str| {
         std::fs::write(b.path.join(name), line.repeat(half)).unwrap();
-        let out = git
-            .command()
-            .current_dir(&b.path)
-            .args(["hash-object", "-w", name])
-            .run()
-            .unwrap();
+        let out = crate::git::fixture_git(&b.path, &["hash-object", "-w", "--no-filters", name]);
         ObjectId::from_hex(String::from_utf8(out).unwrap().trim()).unwrap()
     };
     let (xs, ys) = (hash("xs.txt", "x\n"), hash("ys.txt", "y\n"));

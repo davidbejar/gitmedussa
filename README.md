@@ -8,9 +8,13 @@
   A light, fast and beautiful Git client for Windows and macOS, built around a visual commit graph.
 </p>
 
-> **Status: iteration 1 (open a repository and the commit graph) is built and benchmarked; it is
-> waiting for the maintainer's review.** The application opens a repository and draws its history
-> as a graph, and passes all three speed gates on the 100,000-commit test repository. What exists:
+> **Status: iterations 0 to 2 are merged. Iteration 3 (left panel, uncommitted changes, automatic
+> refresh) is built; its official benchmark passed all three gates, and it waits for the
+> maintainer's review.** The application opens a repository, draws its history as a graph, shows
+> commit details and diffs, a left panel, the uncommitted changes and stashes, and refreshes by
+> itself when files change (Cmd+R on macOS, Ctrl+R or F5 on Windows refresh by hand). The three
+> speed gates passed on the 100,000-commit test repository in iterations 1 to 3 (iteration 0 had
+> no repository to gate). What exists:
 > a Cargo workspace, CI on macOS and on Windows x64 and ARM64, unsigned installers (`.dmg` and
 > Windows setup), and a repeatable benchmark. See the [roadmap](docs/roadmap.md).
 >
@@ -32,8 +36,8 @@
 - **Git read path**: a long-lived `git` process, no in-process Git library. See the
   [architecture decisions](docs/architecture/decisions.md).
 - **Roadmap**: written, in four milestones. The first is a read-only viewer, built in iterations 0
-  to 5. Iteration 0 is done and iteration 1 is built; see their outcomes in the
-  [roadmap](docs/roadmap.md). Iteration 2 starts when the maintainer gives the go.
+  to 5. Iterations 0 to 2 are done and iteration 3 is built; see their outcomes in the
+  [roadmap](docs/roadmap.md). Iteration 4 starts when the maintainer gives the go.
 - **Iteration 0**: an empty window, installers built by CI, and the benchmark, whose results are in
   [docs/benchmarks/](docs/benchmarks/README.md).
 - **Iteration 1**: open a repository, see its history as a commit graph, and the first official

@@ -2,7 +2,12 @@
 //!
 //! Pure functions, tested without GPUI.
 
-use gitmedussa_core::{Error, UnsupportedReason};
+use gitmedussa_core::{Error, RunOrigin, UnsupportedReason};
+
+/// The commands of a question in words: `git log` alone, or `git log, git status` for several.
+pub fn git_command_words(commands: &[String]) -> String {
+    commands.join(", ")
+}
 
 /// What the message area shows for an error: a short heading and the explanation under it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -12,6 +17,15 @@ pub struct ErrorText {
     /// The explanation: what happened and what to do.
     pub body: String,
 }
+
+/// The error page's button that loads the repository again.
+pub const RETRY: &str = "Retry";
+
+/// The error page's button that shows the rows loaded before the failure. A working label.
+pub const SHOW_ROWS_LOADED: &str = "Show the rows loaded";
+
+/// The note of the partial graph, in the status bar. A working text.
+pub const HISTORY_INCOMPLETE: &str = "History is incomplete.";
 
 /// The command that writes a commit-graph file. The application only shows it; it never runs it.
 pub const COMMIT_GRAPH_COMMAND: &str = "git commit-graph write --reachable";
@@ -45,6 +59,7 @@ pub fn error_text(error: &Error) -> ErrorText {
         Error::GitIo { .. } => "Git could not be run",
         Error::MalformedOutput { .. } => "gitMedussa could not understand Git",
         Error::Cancelled { .. } => "The request was cancelled",
+        Error::GitStopped { .. } => "Git did not answer",
     };
     let body = match error {
         Error::GitNotFound => "gitMedussa uses the Git program installed on this computer, and \
@@ -65,6 +80,21 @@ pub fn error_text(error: &Error) -> ErrorText {
             "gitMedussa tried to run `{command}` and the system answered: {detail}. Check that \
             Git is installed properly and that you are allowed to run it."
         ),
+        Error::GitStopped {
+            command,
+            origin: RunOrigin::User,
+        } => format!(
+            "gitMedussa stopped `{command}` because Git did not answer. A very large repository, \
+            a slow or disconnected drive, or a stuck Git can cause this. Try again, or open the \
+            folder again."
+        ),
+        Error::GitStopped {
+            command,
+            origin: RunOrigin::Refresh,
+        } => format!(
+            "The refresh was stopped because Git did not answer (`{command}`). Use Refresh to \
+            try again."
+        ),
         _ => error.to_string(),
     };
     ErrorText { heading, body }
@@ -73,7 +103,7 @@ pub fn error_text(error: &Error) -> ErrorText {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gitmedussa_core::GitVersion;
+    use gitmedussa_core::{GitVersion, RunOrigin};
     use std::path::PathBuf;
 
     /// One value of every variant of [`Error`] (and of [`UnsupportedReason`]).
@@ -98,6 +128,7 @@ mod tests {
             ),
             Error::malformed_output("git log", "a record has 3 fields"),
             Error::cancelled("git cat-file --batch"),
+            Error::git_stopped("git log", RunOrigin::User),
         ]
     }
 
@@ -201,5 +232,29 @@ mod tests {
         assert_eq!(COMMIT_GRAPH_COMMAND, "git commit-graph write --reachable");
         assert!(COMMIT_GRAPH_HINT.contains("commit-graph"));
         assert!(COMMIT_GRAPH_HINT.contains("slower"));
+    }
+
+    #[test]
+    fn a_stopped_command_says_git_did_not_answer_and_names_the_command() {
+        let text = error_text(&Error::git_stopped("git log", RunOrigin::User));
+        assert_eq!(text.heading, "Git did not answer");
+        assert!(text.body.contains("`git log`"), "{}", text.body);
+        assert!(text.body.contains("stopped"), "{}", text.body);
+    }
+
+    #[test]
+    fn a_stopped_refresh_says_how_to_try_again() {
+        let text = error_text(&Error::git_stopped("git status", RunOrigin::Refresh));
+        assert_eq!(text.heading, "Git did not answer");
+        assert!(text.body.contains("`git status`") && text.body.contains("Refresh"));
+    }
+
+    #[test]
+    fn several_commands_are_named_together() {
+        assert_eq!(git_command_words(&["git log".into()]), "git log");
+        assert_eq!(
+            git_command_words(&["git log".into(), "git for-each-ref".into()]),
+            "git log, git for-each-ref"
+        );
     }
 }

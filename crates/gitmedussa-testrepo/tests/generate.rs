@@ -382,7 +382,8 @@ fn small_repository_has_the_same_ids_on_every_platform() {
 use gitmedussa_testrepo::DiffFixtures;
 
 /// The head of `Options::small(50)` with seed 1 before the diff fixtures existed: they are opt-in,
-/// so the commit ids of the `synthetic-100k` dataset (and every other repository) stay as they were.
+/// so the commit ids of the `synthetic-100k` dataset (and every other repository) stay as they
+/// were.
 const HEAD_OF_SMALL_50: &str = "c0f2c99728ea49be5f60fa081d00c1bd433aff58";
 
 fn small_fixtures() -> DiffFixtures {

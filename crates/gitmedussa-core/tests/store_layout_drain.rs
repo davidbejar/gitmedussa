@@ -168,7 +168,8 @@ impl<S: CommitStore> Model<S> {
                 }
                 LoadEvent::Opened(_) => {}
                 LoadEvent::RefsKnown(r) => self.store.set_refs(r),
-                LoadEvent::Finished { total } => self.finished = Some(total),
+                LoadEvent::StashesKnown(_) => {}
+                LoadEvent::Finished { total, .. } => self.finished = Some(total),
                 LoadEvent::Failed(e) => self.failed = Some(e),
             }
         }
@@ -225,7 +226,11 @@ fn composes() {
             tag("after", oid(999)),
         ]))
         .unwrap(); // after
-        tx.send(LoadEvent::Finished { total: 1000 }).unwrap();
+        tx.send(LoadEvent::Finished {
+            total: 1000,
+            stashes_unresolved: false,
+        })
+        .unwrap();
     });
     h.join().unwrap();
     m.drain();

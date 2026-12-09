@@ -22,6 +22,17 @@ pub(super) struct Row {
     pub(super) utc_offset_minutes: i16,
 }
 
+/// One row of a batch with its author as a number: what two loads are compared on.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct RawRow<'a> {
+    pub(super) id: ObjectId,
+    pub(super) parents: &'a [ObjectId],
+    pub(super) author: u32,
+    pub(super) time: i64,
+    pub(super) utc_offset_minutes: i16,
+    pub(super) subject: &'a str,
+}
+
 /// A chunk of the history, as the loader builds it and the store keeps it. Owned and `Send`; its
 /// parts are shared buffers, never a `String` per commit.
 ///
@@ -57,6 +68,42 @@ impl CommitBatch {
     /// The object id of the `i`th commit.
     pub fn id(&self, i: usize) -> Option<ObjectId> {
         self.ids.get(i).copied()
+    }
+
+    /// The `i`th row as the store keeps it: id, parents, author number, time, offset and subject.
+    pub(super) fn raw(&self, i: usize) -> Option<RawRow<'_>> {
+        let record = self.rows.get(i)?;
+        let next = self.rows.get(i + 1);
+        let parents_end = next.map_or(self.parents.len(), |n| n.parent_start as usize);
+        let subject_end = next.map_or(self.subjects.len(), |n| n.subject_start as usize);
+        Some(RawRow {
+            id: *self.ids.get(i)?,
+            parents: self
+                .parents
+                .get(record.parent_start as usize..parents_end)
+                .unwrap_or_default(),
+            author: record.author,
+            time: record.time,
+            utc_offset_minutes: record.utc_offset_minutes,
+            subject: self
+                .subjects
+                .get(record.subject_start as usize..subject_end)
+                .unwrap_or_default(),
+        })
+    }
+
+    /// The name and the email of the `j`th author new in this batch.
+    pub(super) fn new_author(&self, j: usize) -> Option<(&str, &str)> {
+        let [name_start, email_start] = *self.author_starts.get(j)?;
+        let end = self
+            .author_starts
+            .get(j + 1)
+            .map_or(self.author_text.len(), |next| next[0] as usize);
+        Some((
+            self.author_text
+                .get(name_start as usize..email_start as usize)?,
+            self.author_text.get(email_start as usize..end)?,
+        ))
     }
 
     /// The heap bytes the batch holds (allocated, not just used).

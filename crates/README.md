@@ -9,7 +9,8 @@ frozen reference code outside the workspace.
   display name `gitMedussa` and the version), the small shared types the iteration 1 packages
   pass between each other (see "Shared types" below), the Git engine (see "Git engine" below)
   the commit loader with its compact commit store (see "Commit loader and store" below) and the
-  graph lane layout (see "Graph layout" below).
+  graph lane layout (see "Graph layout" below). It also holds the file watcher (`watch`) and the
+  refresh planning (`refresh`); see the [architecture decisions](../docs/architecture/decisions.md).
 - `gitmedussa` is the application. It builds the `gitmedussa` program with GPUI and depends on the
   core crate. It opens one window, with the native title bar, that draws the Main mockup: tab bar,
   toolbar, a left and a right panel you can drag wider or narrower, a centre that holds the welcome
@@ -69,10 +70,15 @@ fixed in core; the app uses an unbounded `futures` channel (see "Graph view and 
 | `GitRef`, `RefKind` | A label: kind (`Head` for a detached HEAD, `LocalBranch`, `RemoteBranch`, `Tag`, `Stash`), short name, target commit (a tag's peeled commit), `is_checked_out` for the branch HEAD is on. `RefKind` sorts in display order. | owned, a few hundred per repository |
 | `Edge`, `EdgeKind`, `GraphRow<'a>`, `RowWindow` | The row geometry the layout emits and the view paints: node lane, colour index, merge flag and edges `Through` / `ToNode` / `FromNode`, each with explicit from and to lanes (`u16`, at most `MAX_LANE`) and a colour index the view reduces modulo its palette. Rows join up: the lanes leaving the bottom of a row are the lanes entering the top of the next, so each row paints in isolation. `RowWindow` is the reusable buffer for the visible rows. | `Edge` 6 bytes; `RowWindow` 8 bytes per row plus 6 per edge |
 | `GraphLayout` | The incremental layout trait, on the main thread: `push_commit(id, parents)` in display order (children before parents, while commits still stream in), `fill_window(range, &mut RowWindow)` (both `&mut self`). Rows never change once emitted. Keeps a few bytes per row (no parent ids) plus checkpoints, and replays a window from the nearest checkpoint. | about 4 to 10 bytes per row |
-| `LoadEvent<B>` | Loader to main thread, `Send` when the batch type `B` is: `Opened(RepositoryInfo)` (once, first), `Commits(B)`, `RefsKnown(Vec<GitRef>)` (any time after `Opened`; a later one replaces an earlier one), `Finished { total }`, `Failed(Error)`. | small, plus the batch |
+| `LoadEvent<B>` | Loader to main thread, `Send` when the batch type `B` is: `Opened(RepositoryInfo)` (once, first), `Commits(B)`, `RefsKnown(Vec<GitRef>)` (any time after `Opened`; a later one replaces an earlier one), `StashesKnown(Vec<Stash>)`, `Finished { total, stashes_unresolved }` (see the note below the table), `Failed(Error)`. | small, plus the batch |
 | `RepositoryInfo` | What the window wants before the first row, sent in `Opened`: work tree (none for a bare repository), git dir, `is_bare`, and `commit_graph: CommitGraph` (`Missing` means the first rows come late; the window shows its hint only for a history of 10,000 commits or more). | small |
 | `Error`, `UnsupportedReason` | What the user must be told: Git not found, Git too old, not a repository, a repository Git refuses because another user owns it (`DubiousOwnership`, with the path for `safe.directory`), Git failed (exit code and stderr excerpt), Git could not be run (`git_io`), unreadable output (`malformed_output`), unsupported repository. `Error::object_id` maps a SHA-256 id to the unsupported repository and any other bad id to unreadable output. `Display` is plain English. | |
 | `GitVersion` | Parsed `git --version` (Apple and Windows suffixes dropped), ordered by major, minor, patch. | 12 bytes |
+
+`Finished::stashes_unresolved` is true when the load could not decide which commits are the
+helpers of a stash: the refs were late or unresolvable, or the log was run again without the
+stashes. Nothing is hidden or rewritten then, so the rows are the plain history. It is false in
+every ordinary load, a repository without stashes included.
 
 ## Git engine
 
@@ -84,27 +90,31 @@ iteration 2.
 | Item | What it does |
 |---|---|
 | `find_git(explicit)` | The absolute path of `git`: the explicit path if given, else the first in the absolute `PATH` folders (relative and empty entries skipped), else, on Windows, `Git\cmd\git.exe` under `%ProgramW6432%`, `%ProgramFiles%`, `%ProgramFiles(x86)%` or `%LOCALAPPDATA%\Programs`. `Error::GitNotFound` otherwise. |
-| `Git::start(explicit)`, `Git::at(path)` | The start-up check: `git --version` against `MINIMUM_GIT_VERSION` (2.31.0, a PROPOSAL, see the [architecture decisions](../docs/architecture/decisions.md)). `GitNotFound` (also for Apple's `/usr/bin/git` stand-in without the command line tools), `GitTooOld`, `GitFailed`, `MalformedOutput`. One run, about 10 ms on a Mac and 35 to 45 ms on Windows. |
+| `Git::start(explicit)`, `Git::at(path)` | The start-up check: `git --version` against `MINIMUM_GIT_VERSION` (2.31.0, decided 2026-12-08, see the [architecture decisions](../docs/architecture/decisions.md)). `GitNotFound` (also for Apple's `/usr/bin/git` stand-in without the command line tools), `GitTooOld`, `GitFailed`, `MalformedOutput`. One run, about 10 ms on a Mac and 35 to 45 ms on Windows. |
 | `Git::open(folder) -> Repository` | One `git rev-parse` run: work tree (none for a bare repository or the `.git` folder), git dir, common dir, and `CommitGraph::{Missing, Single, Chain}`. `NotARepository`, `DubiousOwnership` (Git's `safe.directory` refusal, with the path to add), `UnsupportedRepository(Sha256)`. Never writes. |
-| `Git::command()`, `Repository::command()` | A `GitCommand`: `.arg`, `.args`, `.env`, then `.run()` (whole stdout; non-zero exit is `GitFailed` with a stderr excerpt) or `.stream()`. `Repository::command()` pins the repository that `open` found (see below). |
+| The typed runs (`git/run.rs`, crate-private) | Every `git` run the product makes, as a closed enum: the history, the refs, `HEAD`, the remotes, the three tracking listings, the object readers, `check-attr`, the conversion config read, the `core.ignoreCase` read, the changed files, the stashes, `status`, the ignored folders, the index sizes, the untracked folder, `--version` and the open. A caller passes typed values only (object ids, a checked `RefName`, paths, numbers, closed enums) and gets the whole stdout (`run`; a non-zero exit is `GitFailed` with a stderr excerpt) or a `GitStream`. There is no public builder: no code outside the engine can add an option, a format or an environment variable. A pinning table test fixes the exact command line and environment of every run; the module documentation lists them with how each keeps data from being read as an option. |
 | `GitStream` | `Read` over stdout, read on the caller's thread in large blocks; stderr drained on a small thread (16 KiB kept). `finish()` reaps `git` and reports its exit. Dropping it early kills `git` and everything it started and reaps it. |
 | `GitCancel` | From `GitStream::canceller()`: `cancel()` from any thread kills the run, so a read blocked on another thread returns end of file. |
 
 **What every run gets.** The absolute program path (no `PATH` search per run); stdin from
-nothing; every inherited `GIT_*` variable removed (so `GIT_DIR`, `GIT_WORK_TREE`,
-`GIT_CONFIG_PARAMETERS` and the like cannot redirect it), `LANGUAGE` removed, and
+nothing (the object readers and `check-attr` get a pipe the engine writes to); every inherited
+`GIT_*` variable removed (so `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CONFIG_PARAMETERS` and the like
+cannot redirect it), `LANGUAGE`, `PAGER`, `EDITOR`, `VISUAL` and `SSH_ASKPASS` removed, and
 `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_LAZY_FETCH=1`, `GIT_ALLOW_PROTOCOL=none`
 (no transport, overriding a repository's own `protocol.<name>.allow`), `LC_ALL=C` set; the global
 options `--no-pager -c core.quotePath=false -c color.ui=false` (and `=false` for `color.diff`,
 `color.branch`, `color.status`, `color.grep`, `color.showBranch`, since `color.ui` is only their
 default) `-c log.showSignature=false -c log.mailmap=false -c i18n.logOutputEncoding=UTF-8
--c core.fsmonitor= -c protocol.allow=never` before the caller's arguments (command-line settings beat every config file, so a repository
+-c core.fsmonitor= -c protocol.allow=never` before the run's own arguments (command-line settings beat every config file, so a repository
 cannot turn them back on); on Windows no console window (`CREATE_NO_WINDOW`); its own process
 group (macOS) or kill-on-close job object (Windows, where `cmd\git.exe` is a wrapper around the
 real `git.exe`), so stopping it stops everything it started. The user's own system and global
-config still apply.
+config still apply, and the rest of the process environment (`HOME`, `XDG_CONFIG_HOME`, `PATH`,
+the Windows profile and temporary folders) is inherited. A run adds only fixed variables of its
+own: `GIT_IMPLICIT_WORK_TREE=0` without a work tree, `GIT_FLUSH=0` for the history, and the
+`GIT_CONFIG_COUNT` overrides that switch every filter driver off for `status` and `ls-files`.
 
-**Which repository a run acts on.** `Repository::command()` never lets Git discover the
+**Which repository a run acts on.** A typed run on a `Repository` never lets Git discover the
 repository again: it passes `--git-dir=<git dir>` (the one `open` found) and, when there is a work
 tree, `--work-tree=<work tree>` (the absolute folder Git reported), starting in the work tree when
 that folder exists and in the git dir otherwise. Without a work tree (bare, or the `.git` folder
@@ -147,10 +157,10 @@ iteration 2: pass `--no-ext-diff --no-textconv`), `filter.<driver>.*` (work-tree
 status and diff), hooks (write commands), `core.editor`, `sequence.editor`, credential helpers.
 Each new command must be checked against this list.
 
-**For the loader.** Run `git log` (or `rev-list`) through `Repository::command().stream()` on the
-loader thread, wrap the stream in a large `BufReader`, keep a `GitCancel` where the window can
-reach it, and `finish()` after the last byte. `GIT_FLUSH=0` (`.env("GIT_FLUSH", "0")`) makes Git
-write in blocks instead of flushing after every commit; the `git-cost` spike measured with it.
+**For the loader.** The loader streams the history's typed run on its thread, wraps the stream
+in a large `BufReader`, keeps a `GitCancel` where the window can reach it, and calls `finish()`
+after the last byte. The run's `GIT_FLUSH=0` makes Git write in blocks instead of flushing after
+every commit; the `git-cost` spike measured with it.
 `log.mailmap` is off, so `%an`/`%ae` are the recorded names and `%aN`/`%aE` the mailmapped ones.
 
 - **Cancelling.** After `cancel()` a read returns end of file, which looks like the end of the
@@ -159,13 +169,20 @@ write in blocks instead of flushing after every commit; the `git-cost` spike mea
   cancel. Drop the `GitCancel` with the load: a kept one keeps the finished process's handle and
   job open.
 - **Names from the repository.** A ref name or path that came from the repository or the user
-  goes after `--end-of-options` (revisions, Git 2.24 and newer) or `--` (paths), so a name such
-  as `--output=x` is never read as an option. Iteration 1's commands use fixed arguments only.
+  never reaches Git as an option: object ids are hex, the one ref name (a branch for its
+  tracking counts) is a `RefName` that starts with `refs/heads/`, paths come after `--` with
+  literal pathspecs or through stdin. A new run that takes other data says how in the table of
+  `git/run.rs`.
 - **No signature formats.** `%G?`, `%GS` and the other `%G` placeholders, `--show-signature` and
-  `for-each-ref`'s `%(signature)` start `gpg.program` whatever `log.showSignature` says.
+  `for-each-ref`'s `%(signature)` start `gpg.program` whatever `log.showSignature` says; no
+  typed run uses them, and every format holds a `%`, so it is never looked up as a
+  `pretty.<name>` alias.
 
-**Tests.** Integration tests in `gitmedussa-core/tests/git_*.rs` use the real `git` in temporary
-repositories and a fake `git` (`tests/support/fake_git.rs`, built as the example `fake-git`, standard
+**Tests.** The engine's unit tests (`git/run/pinning.rs`, the table of every run;
+`git/run/hostile.rs`, every run against a repository armed with trap programs and hostile names;
+`git/run/open_tests.rs`; `git/run/command/tests.rs`) can reach the runs themselves and include
+the integration tests' helpers. Integration tests in `gitmedussa-core/tests/` use the public
+functions with the real `git` in temporary repositories and a fake `git` (`tests/support/fake_git.rs`, built as the example `fake-git`, standard
 library only so it also runs on Windows) for the cases real Git cannot produce on demand.
 `cargo test --test <file>` alone does not rebuild that example; run `cargo test -p gitmedussa-core`
 after changing it.
@@ -178,7 +195,7 @@ graph view's model owns the channel and the store; the loader knows neither.
 | Item | What it does |
 |---|---|
 | `start_load(folder, LoadOptions, sink) -> io::Result<LoadHandle>` | Starts the load on a new thread (`gitmedussa-loader`) and returns at once. Callable before any window or GPUI application exists. `sink` is `FnMut(LoadEvent<CommitBatch>) -> bool + Send + 'static`: it runs on the loader's threads and should only hand the event over (send it on a channel, wake the view); returning `false` stops the load. The error is only for a thread that could not be started. |
-| `LoadOptions { git, first_batch, batch }` | `git`: explicit path, else `PATH`. `first_batch` (default 64): rows in the first batch. `batch` (default 4096): rows in later batches. |
+| `LoadOptions { git, first_batch, batch, stash_wait }` | `git`: explicit path, else `PATH`. `first_batch` (default 64): rows in the first batch. `batch` (default 4096): rows in later batches. `stash_wait` (default 250 ms): with stashes, how long in all the log reader waits for the refs; past it nothing is hidden or rewritten and no entry is a stash, for the rest of the load. |
 | `LoadHandle` | `cancel()` (kills `git`, the thread ends promptly, no further event), `is_finished()`, `join()` (waits for the thread). Dropping it cancels. |
 | `CommitBatch` | The owned, `Send`, compact chunk in `LoadEvent::Commits`: `len()`, `id(i)`, `heap_bytes()`. Not `Clone`; it moves into the store. |
 | `CommitBatchBuilder` | Builds batches: `push(CommitView)`, `len()`, `take_batch()`. It interns authors across the batches it makes, so one builder serves one load. The loader uses it; tests and the view's own tests can too. |
@@ -186,16 +203,16 @@ graph view's model owns the channel and the store; the loader knows neither.
 
 **Events, in order.** `Opened(RepositoryInfo)`; then commit batches and one `RefsKnown` (either
 may come first, and `RefsKnown` goes out the moment it is ready after `Opened`); then one
-`Finished { total }` or one `Failed(error)`. Every failure is a `Failed`: Git missing or too old,
+`Finished { total, stashes_unresolved }` or one `Failed(error)`. Every failure is a `Failed`: Git missing or too old,
 not a repository, dubious ownership, SHA-256, Git dying mid-stream (the rows sent before stay
 valid), unreadable output. A load that is stopped sends no final event.
 
-**Commands.** All three run through `Repository::command()` (see "Git engine" and "Which
-repository a run acts on"): the engine's safe options and environment, and the git dir and work
-tree that `Git::open` found, pinned.
+**Commands.** All three are typed runs (see "Git engine" and "Which repository a run acts
+on"): the engine's safe options and environment, and the git dir and work tree that `Git::open`
+found, pinned.
 
 ```text
-git log --date-order --date=raw -z --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s --branches --remotes --tags HEAD --     (GIT_FLUSH=0)
+git log --no-ext-diff --no-textconv --submodule=short --date-order --date=raw -z --format=%H%x00%P%x00%ad%x00%an%x00%ae%x00%s --branches --remotes --tags HEAD --     (GIT_FLUSH=0)
 git for-each-ref --format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(HEAD) refs/heads refs/remotes refs/tags
 git rev-parse --verify --quiet HEAD      (only when HEAD is on no branch: a detached head)
 ```
@@ -535,6 +552,18 @@ drives the product's own window and worker (commit selected with `GraphView::sel
 times, the memory per cycle and the `git` child counts. It is recorded, never gated; the definitions are
 in [docs/benchmarks/README.md](../docs/benchmarks/README.md). `bench/report.rs` gained a list of whole
 numbers (`null` for a reading that failed).
+
+**The `ahead-behind` and `change-to-view` scenarios** (`bench/ahead.rs`, `bench/change.rs`): both need
+`--repo <folder> --dataset <name>` and no `--seconds`, go through the same gateway, and are recorded,
+never gated. `ahead-behind` observes the left panel (`PanelView::tracking_outcome`, `TrackingOutcome`:
+waiting, counted, failed) from the start, takes the moment the first step ends, and writes it with the step's
+own time, the number of local branches that have an upstream and the step's mode. `change-to-view` never
+writes to the repository: after the load it makes marks in a folder next to its result file
+(`bench::change::sync_dir`), and the benchmark script's helper (`tools/bench/bench_helpers.py`) makes a new
+file in a throwaway copy of the data set and publishes its clock reading; the product times the state and the
+next presented frame against it. The idle processor use needs no scenario of its own: the script reads `ps`
+twice during the product's `idle` scenario. See
+[docs/benchmarks/README.md](../docs/benchmarks/README.md).
 
 Tests are written first: a commit that adds a failing test comes before the commit that makes it
 pass.

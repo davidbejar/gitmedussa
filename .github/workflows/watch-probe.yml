@@ -1,0 +1,49 @@
+name: Watch probe
+
+# Throwaway probe for the watcher comparison (tools/watch-probe). It runs only when the probe
+# changes, on the two Windows runners, so the product CI is not lengthened. It builds both backends
+# and runs the probe's short self-check: watch a temporary folder, create a file, expect an event.
+on:
+  push:
+    branches:
+      - "it[0-9]*/**"
+    paths:
+      - "tools/watch-probe/**"
+      - ".github/workflows/watch-probe.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: watch-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_TOOLCHAIN: "1.100.1"
+
+jobs:
+  selfcheck:
+    name: selfcheck-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    defaults:
+      run:
+        shell: bash
+        working-directory: tools/watch-probe
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        working-directory: .
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+      - name: Native backend (ReadDirectoryChangesW)
+        run: cargo run --locked --features native-backend -- selfcheck
+      - name: notify backend
+        run: cargo run --locked --features notify-backend -- selfcheck

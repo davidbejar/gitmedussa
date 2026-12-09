@@ -32,6 +32,7 @@ use crate::commit::RowIndex;
 use crate::error::Error;
 use crate::git::CommitGraph;
 use crate::refs::GitRef;
+use crate::stash::Stash;
 
 /// Facts about the opened repository that the window wants before the first row: sent once, as
 /// [`LoadEvent::Opened`], before any commit batch.
@@ -44,6 +45,9 @@ pub struct RepositoryInfo {
     pub work_tree: Option<PathBuf>,
     /// This checkout's git dir.
     pub git_dir: PathBuf,
+    /// The common dir: refs, objects and configuration shared by every worktree. The git dir
+    /// itself, except in a linked worktree.
+    pub common_dir: PathBuf,
     /// True for a bare repository.
     pub is_bare: bool,
     /// Whether a commit-graph file exists. When it is [`CommitGraph::Missing`] the first rows come
@@ -57,11 +61,12 @@ pub struct RepositoryInfo {
 /// come in order: [`LoadEvent::Opened`] first (unless opening failed), and the last one is either
 /// [`LoadEvent::Finished`] or [`LoadEvent::Failed`]; nothing follows it. The one exception is a
 /// load that is stopped (the sink returned `false`, or the load handle was cancelled or dropped):
-/// it ends without a final event, because nobody is listening any more. If the sender is dropped without one of them (the loader thread ended
-/// abnormally), the receiving side must treat the load as failed, not as finished. One load is
-/// one sender, one receiver, one store and one layout; a reload starts all four afresh. The
-/// channel is created by the owner of the model, which hands the sender to the loader; its type
-/// is not fixed here (the briefs of the loader and the view must name it).
+/// it ends without a final event, because nobody is listening any more. If the sender is dropped
+/// without one of them (the loader thread ended abnormally), the receiving side must treat the load
+/// as failed, not as finished. One load is one sender, one receiver, one store and one layout; a
+/// reload starts all four afresh. The channel is created by the owner of the model, which hands the
+/// sender to the loader; its type is not fixed here (the briefs of the loader and the view must
+/// name it).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoadEvent<B> {
     /// The repository was opened. Sent once, first: before any batch and before `RefsKnown`.
@@ -72,12 +77,26 @@ pub enum LoadEvent<B> {
     /// The refs of the repository, all of them. A later `RefsKnown` replaces an earlier one. It
     /// may come before, between or after commit batches; the store resolves labels either way.
     RefsKnown(Vec<GitRef>),
+    /// The stashes of the repository that have a row, newest first. Sent only when there is at
+    /// least one, after the batch that holds their rows, and again (longer) after a later batch if
+    /// more of them proved to be stashes; each replaces the one before. Each stash commit is also
+    /// a row of the batches (with the commit it was made on as its only parent); the helper
+    /// commits Git makes for a stash are not, unless a ref or a row needs them.
+    StashesKnown(Vec<Stash>),
     /// The history is complete. Every batch has been sent before it (refs may have been sent
     /// before or between batches, never after this).
     Finished {
         /// The total number of commits (rows): the sum of the sizes of all batches, which the
         /// store's `row_count()` equals once this event is handled.
         total: RowIndex,
+        /// True when this load could not decide which commits are the helpers of a stash, so
+        /// it hid none and rewrote no row: it came from a state in which the refs were late
+        /// (or are not all commits Git could resolve), or the log had to be run again without
+        /// the stashes. The rows are then the plain history, helper commits included, and
+        /// they are not what an ordinary load of the same repository gives. Set once, at the
+        /// end; false in every ordinary load, a repository without stashes included. While it
+        /// is false, the rows are a function of the repository's state alone.
+        stashes_unresolved: bool,
     },
     /// Loading stopped. Rows received before stay valid.
     Failed(Error),
@@ -99,6 +118,7 @@ mod tests {
         let info = RepositoryInfo {
             work_tree: Some(std::path::PathBuf::from("/work/repo")),
             git_dir: std::path::PathBuf::from("/work/repo/.git"),
+            common_dir: std::path::PathBuf::from("/work/repo/.git"),
             is_bare: false,
             commit_graph: CommitGraph::Missing,
         };
@@ -121,7 +141,11 @@ mod tests {
                 count: 2,
             }))
             .unwrap();
-            tx.send(LoadEvent::Finished { total: 2 }).unwrap();
+            tx.send(LoadEvent::Finished {
+                total: 2,
+                stashes_unresolved: false,
+            })
+            .unwrap();
         });
         let events: Vec<_> = rx.iter().collect();
         assert_eq!(
@@ -131,7 +155,10 @@ mod tests {
                     subjects: "a\nb".into(),
                     count: 2
                 }),
-                LoadEvent::Finished { total: 2 }
+                LoadEvent::Finished {
+                    total: 2,
+                    stashes_unresolved: false
+                }
             ]
         );
     }

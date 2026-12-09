@@ -84,6 +84,12 @@ pub fn install_fake_git(dir: &Path, mode: &str) -> PathBuf {
     target
 }
 
+/// Starts the program once, so that the first start of a new program (which can be slow on some
+/// systems) is not measured by the test that follows.
+pub fn warm_up(program: &Path) {
+    let _ = Command::new(program).arg("--version").output();
+}
+
 /// Runs `f` on another thread and fails the test if it takes longer than `secs` seconds.
 pub fn within<T: Send + 'static>(
     secs: u64,
@@ -119,7 +125,8 @@ pub fn heartbeat_stops(file: &Path) -> bool {
 
 /// Waits until a heartbeat file exists (the process has started beating).
 pub fn wait_for_file(file: &Path) {
-    for _ in 0..250 {
+    // An upper bound only: a loaded machine may take a long time to start a program.
+    for _ in 0..1500 {
         if file.exists() {
             return;
         }
@@ -163,6 +170,10 @@ where
             "-c",
             "commit.gpgsign=false",
             "-c",
+            "maintenance.auto=false",
+            "-c",
+            "gc.auto=0",
+            "-c",
             "init.defaultBranch=main",
             "-c",
             "core.autocrlf=false",
@@ -203,4 +214,99 @@ pub fn same_folder(a: &Path, b: &Path) -> bool {
         (Ok(a), Ok(b)) => a == b,
         _ => false,
     }
+}
+
+/// Runs the real `git` like [`git`], but returns whether it succeeded and its stdout instead of
+/// panicking: for the "trap is armed" controls, where the trap program makes `git` fail.
+pub fn git_lenient<I, S>(cwd: &Path, args: I) -> (bool, String)
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    let mut cmd = Command::new(system_git());
+    for (k, _) in std::env::vars_os() {
+        if k.to_string_lossy().to_ascii_uppercase().starts_with("GIT_") {
+            cmd.env_remove(k);
+        }
+    }
+    cmd.current_dir(cwd)
+        .args([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "gc.auto=0",
+        ])
+        .args(args)
+        .stdin(std::process::Stdio::null());
+    let out = cmd.output().expect("run git");
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
+}
+
+/// A trap program: the fake `git` in `marker` mode, alone in its own folder `dir`, which creates
+/// `dir/marker` when anything runs it. Returns the program as a config value (forward slashes,
+/// so Git's shell reads it as one word on Windows too) and the marker path.
+pub fn marker_program(dir: &Path) -> (String, PathBuf) {
+    let program = install_fake_git(dir, "marker");
+    (
+        program.to_string_lossy().replace('\\', "/"),
+        dir.join("marker"),
+    )
+}
+
+/// Installs the trap program as the hook `name` in `hooks` (with `.exe` on Windows, which Git for
+/// Windows finds as the hook); it creates `hooks/marker` when run.
+pub fn marker_hook(hooks: &Path, name: &str) -> PathBuf {
+    std::fs::create_dir_all(hooks).unwrap();
+    let file = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    };
+    std::fs::copy(fake_git_build(), hooks.join(file)).expect("copy the fake git as a hook");
+    std::fs::write(hooks.join("mode.txt"), "marker").unwrap();
+    hooks.join("marker")
+}
+
+/// Sets the modification time of `path` to a fixed date long ago, without changing its content
+/// or size: the index's stat data no longer matches, so Git has to compare the content.
+pub fn age_file(path: &Path) {
+    age_file_to(path, 1_000_000_000);
+}
+
+/// Sets the modification time of `path` to `secs` seconds after 1970.
+pub fn age_file_to(path: &Path, secs: u64) {
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .expect("open to set the time");
+    file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(secs))
+        .expect("set the modification time");
+}
+
+/// Every file below `dir` with its bytes, keyed by path: two snapshots compare equal only if no
+/// file was added, removed or changed.
+pub fn snapshot(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(folder) = stack.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap().flatten() {
+            let path = entry.path();
+            let kind = entry.file_type().unwrap();
+            if kind.is_dir() {
+                stack.push(path);
+            } else if kind.is_symlink() {
+                out.insert(path.clone(), b"<symlink>".to_vec());
+            } else {
+                out.insert(path.clone(), std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    out
 }

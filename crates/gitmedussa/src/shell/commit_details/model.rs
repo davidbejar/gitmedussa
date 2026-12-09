@@ -7,6 +7,10 @@ use gitmedussa_core::{
 };
 use gpui::SharedString;
 
+/// What the file list says when Git did not answer and the run was stopped.
+pub const FILES_STOPPED: &str =
+    "Git did not answer, so the changed files were not read. Select the commit again to try once more.";
+
 /// A part of the answer that comes from the worker.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Part<T> {
@@ -43,6 +47,8 @@ pub enum Files {
     },
     /// The list could not be made; the text says why.
     Failed(SharedString),
+    /// Git did not answer and the run was stopped: the panel says so and how to try again.
+    Stopped,
 }
 
 /// The selected commit as the panel shows it.
@@ -116,7 +122,11 @@ impl Shown {
                 if is_cancel(&error) {
                     return false;
                 }
-                self.files = Files::Failed(quiet(&error));
+                self.files = if matches!(error, Error::GitStopped { .. }) {
+                    Files::Stopped
+                } else {
+                    Files::Failed(quiet(&error))
+                };
             }
         }
         true
@@ -324,5 +334,17 @@ mod tests {
             "the same person, committed later (an amend or a rebase)"
         );
         assert!(Shown::new(summary(), 1).distinct_committer().is_none());
+    }
+
+    #[test]
+    fn a_stopped_file_list_is_its_own_state_and_not_a_cancel() {
+        let mut shown = Shown::new(summary(), 7);
+        let stopped = Error::git_stopped("git diff-tree", gitmedussa_core::RunOrigin::User);
+        assert!(shown.apply(event(7, DetailsReply::FilesFailed(stopped))));
+        assert!(matches!(shown.files, Files::Stopped), "{:?}", shown.files);
+        // A cancel is still the user moving on: nothing changes.
+        let mut other = Shown::new(summary(), 7);
+        assert!(!other.apply(event(7, DetailsReply::FilesFailed(cancelled()))));
+        assert!(matches!(other.files, Files::Loading));
     }
 }

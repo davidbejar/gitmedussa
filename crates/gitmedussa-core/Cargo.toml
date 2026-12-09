@@ -16,6 +16,24 @@ gix-imara-diff = { version = "0.3.4", default-features = false }
 # come with it; 0.11 would add digest 0.11 and its dependency tree.
 md-5 = { version = "0.10.6", default-features = false }
 
+# The file watcher's Windows calls (`ReadDirectoryChangesW` on one thread). 0.61.2 is already in
+# the lock file through GPUI, so no new crate comes with it; the five features are those the
+# watcher comparison measured. macOS needs no crate: the few FSEvents, CoreFoundation and
+# libdispatch functions are declared by hand.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Threading",
+] }
+
+[features]
+# Seams for the application's tests (set the watchdog's periods of a test process). The product's
+# build never enables it: only the application's dev-dependency does.
+test-support = []
+
 [dev-dependencies]
 gitmedussa-testrepo = { path = "../gitmedussa-testrepo" }
 

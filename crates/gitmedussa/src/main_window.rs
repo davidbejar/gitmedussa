@@ -1,21 +1,30 @@
 //! The main window.
 
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
-use crate::graph::{GraphView, RepositoryScope};
+use crate::graph::{GraphView, RepositoryScope, NARROW_W};
+use crate::refresh::RefreshReason;
 use crate::shell::commit_details::CommitDetailsPanel;
+use crate::shell::git_prompt::GitSilence;
+use crate::shell::left_panel::{PanelBackend, PanelView};
 use crate::shell::panels::Edge;
+use crate::shell::stash_details::StashPanel;
+use crate::shell::uncommitted::UncommittedPanel;
 use crate::shell::{
-    left_panel, notices, panels, right_panel, status_bar, tab_bar, toolbar, welcome,
+    git_prompt, left_panel, messages, notices, panels, right_panel, status_bar, tab_bar, toolbar,
+    welcome,
 };
 use crate::theme;
-use gitmedussa_core::{Error, PRODUCT_NAME};
+use futures::StreamExt as _;
+use gitmedussa_core::{Error, SilenceAnswer, SilenceEvent, PRODUCT_NAME};
 use gpui::PathPromptOptions;
 use gpui::{
-    actions, div, prelude::*, px, size, AnyView, App, Bounds, Context, DragMoveEvent, Entity,
-    EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, SharedString,
+    actions, div, prelude::*, px, size, AnyView, App, Bounds, ClickEvent, Context, DragMoveEvent,
+    Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, SharedString,
     Subscription, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
 };
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
 
 actions!(
     main_window,
@@ -25,10 +34,27 @@ actions!(
         OpenRepository,
         /// File > Close Repository: close the open repository and return to the welcome screen.
         CloseRepository,
+        /// View > Refresh: read the open repository again now. Without a repository nothing
+        /// handles it, so the menu item is disabled.
+        Refresh,
         /// Quit the application.
         Quit
     ]
 );
+
+/// The keys of the manual Refresh: Cmd+R on macOS; Ctrl+R and F5 elsewhere (decided 2026-12-06).
+pub fn refresh_keys(macos: bool) -> &'static [&'static str] {
+    if macos {
+        &["cmd-r"]
+    } else {
+        &["ctrl-r", "f5"]
+    }
+}
+
+/// The status bar note of a repository that cannot be watched (decided 2026-12-06). It stays as
+/// long as no watcher runs, and gives way to any note of a refresh.
+pub const AUTOMATIC_REFRESH_OFF_NOTE: &str =
+    "Automatic refresh is off for this repository. Use Refresh.";
 
 /// The key that opens a repository: Cmd+O on macOS, Ctrl+O elsewhere.
 const OPEN_KEY: &str = if cfg!(target_os = "macos") {
@@ -41,15 +67,20 @@ const OPEN_KEY: &str = if cfg!(target_os = "macos") {
 /// [`install_app_menus`], which shows the keys next to the menu items.
 pub fn bind_main_keys(cx: &mut App) {
     cx.bind_keys([KeyBinding::new(OPEN_KEY, OpenRepository, None)]);
+    cx.bind_keys(
+        refresh_keys(cfg!(target_os = "macos"))
+            .iter()
+            .map(|key| KeyBinding::new(key, Refresh, None)),
+    );
     if cfg!(target_os = "macos") {
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
     }
 }
 
-/// Sets the application menu bar: the application menu (with Quit) and File (Open Repository,
-/// Close Repository), and handles Quit. On macOS this is the native menu bar. On Windows GPUI
-/// keeps the menus but draws no native menu bar, so there the shortcut and the "+" button on
-/// the tab open a repository.
+/// Sets the application menu bar: the application menu (with Quit), File (Open Repository,
+/// Close Repository) and View (Refresh), and handles Quit. On macOS this is the native menu bar.
+/// On Windows GPUI keeps the menus but draws no native menu bar, so there the shortcuts, the "+"
+/// button on the tab and the Refresh button of the toolbar do the work of the menu items.
 pub fn install_app_menus(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.set_menus([
@@ -58,7 +89,33 @@ pub fn install_app_menus(cx: &mut App) {
             MenuItem::action("Open Repository\u{2026}", OpenRepository),
             MenuItem::action("Close Repository", CloseRepository),
         ]),
+        Menu::new("View").items([MenuItem::action("Refresh", Refresh)]),
     ]);
+}
+
+/// The note of the status bar (see [`MainView::note`]).
+#[derive(Clone, Copy)]
+enum Note<'a> {
+    /// A note the window keeps: Git's silence or the last refresh's.
+    Kept(&'a SharedString),
+    /// No watcher runs: [`AUTOMATIC_REFRESH_OFF_NOTE`].
+    WatchOff,
+}
+
+impl<'a> Note<'a> {
+    fn text(self) -> &'a str {
+        match self {
+            Note::Kept(note) => note.as_ref(),
+            Note::WatchOff => AUTOMATIC_REFRESH_OFF_NOTE,
+        }
+    }
+
+    fn shared(self) -> SharedString {
+        match self {
+            Note::Kept(note) => note.clone(),
+            Note::WatchOff => SharedString::new_static(AUTOMATIC_REFRESH_OFF_NOTE),
+        }
+    }
 }
 
 /// What runs at the end of a frame, once.
@@ -124,6 +181,9 @@ pub struct MainView {
     repository_label: SharedString,
     /// The error shown in place of the centre content.
     error: Option<Error>,
+    /// The user chose "Show the rows loaded": the graph of the rows that arrived before `error`
+    /// is shown, with a note, in place of the error page. Only ever true while `error` is set.
+    partial_shown: bool,
     commits_loaded: usize,
     load_finished: bool,
     /// The status bar text for the commit count, rebuilt when its inputs change.
@@ -132,8 +192,8 @@ pub struct MainView {
     /// The user closed the hint: it stays hidden until another repository is opened.
     hint_dismissed: bool,
     centre: Option<AnyView>,
-    /// The diff view shown in the centre in place of the graph, with the subscription that closes
-    /// it. Cleared with the centre view whenever the repository changes.
+    /// The diff view shown in the centre beside the one-column graph, with the subscription that
+    /// closes it. Cleared with the centre view whenever the repository changes.
     diff: Option<(Entity<DiffView>, Subscription)>,
     /// The diff view choices of the window (layout, word diff, ignore whitespace, whole file):
     /// owned here, not by the repository, so they outlive every diff view and every repository.
@@ -157,6 +217,24 @@ pub struct MainView {
     /// The right panel's content: the commit details. Owned by the window, not by the
     /// repository, so what the user chose in it outlives a repository.
     details: Entity<CommitDetailsPanel>,
+    /// The right panel's content while the uncommitted-changes row is selected: the three lists.
+    uncommitted: Entity<UncommittedPanel>,
+    /// Whether the right panel shows `uncommitted` instead of `details`.
+    show_uncommitted: bool,
+    /// The right panel's content while a stash row is selected.
+    stash_panel: Entity<StashPanel>,
+    /// Whether the right panel shows `stash_panel`.
+    show_stash: bool,
+    /// The left panel: the references of the open repository. Owned by the window, which tells it
+    /// which repository is open; it keeps what the user folded for each repository.
+    panel: Entity<PanelView>,
+    /// What the watchdog said about Git not answering: the question and the status bar note.
+    silence: GitSilence,
+    /// The note of the last automatic refresh, when it has something to say (it failed, the
+    /// selected commit is gone); taken away when the next refresh starts.
+    refresh_note: Option<SharedString>,
+    /// How an answer to the question reaches the watchdog.
+    answer: SilenceAnswerFn,
 }
 
 impl EventEmitter<OpenRequested> for MainView {}
@@ -179,6 +257,7 @@ impl MainView {
             tab_title: SharedString::new_static(WELCOME_TITLE),
             repository_label: SharedString::new_static(NO_REPOSITORY),
             error: None,
+            partial_shown: false,
             commits_loaded: 0,
             load_finished: false,
             status: SharedString::default(),
@@ -196,9 +275,19 @@ impl MainView {
             refocus,
             scope: None,
             details: cx.new(CommitDetailsPanel::new),
+            uncommitted: cx.new(UncommittedPanel::new),
+            show_uncommitted: false,
+            stash_panel: cx.new(StashPanel::new),
+            show_stash: false,
+            panel: cx.new(PanelView::new),
+            silence: GitSilence::default(),
+            refresh_note: None,
+            answer: Rc::new(gitmedussa_core::answer_silence),
         };
         if let StartState::Repository(path) = start {
-            view.enter_repository(path);
+            view.enter_repository(path.clone());
+            view.panel
+                .update(cx, |panel, cx| panel.set_repository(Some(path), cx));
         }
         view.rebuild_status();
         view
@@ -210,7 +299,10 @@ impl MainView {
         self.tab_title = tab_bar::folder_title(&path).into();
         self.repository_label = path.display().to_string().into();
         self.repository = Some(path);
+        self.silence.clear_note(); // the note belongs to the repository before
+        self.refresh_note = None;
         self.error = None;
+        self.partial_shown = false;
         self.commits_loaded = 0;
         self.load_finished = false;
         self.hint_visible = false;
@@ -218,7 +310,18 @@ impl MainView {
         self.centre = None;
         self.diff = None;
         self.branch = SharedString::new_static(NO_BRANCH);
+        self.show_uncommitted = false;
+        self.show_stash = false;
         self.rebuild_status();
+    }
+
+    /// Draws the graph as the one-column graph while a diff is shown beside it, and as the full
+    /// graph otherwise. Call after every change of `diff`.
+    fn sync_narrow(&self, cx: &mut Context<Self>) {
+        let narrow = self.diff.is_some();
+        if let Some(graph) = &self.graph {
+            graph.update(cx, |graph, cx| graph.set_narrow(narrow, cx));
+        }
     }
 
     fn rebuild_status(&mut self) {
@@ -323,6 +426,54 @@ impl MainView {
         self.details.clone()
     }
 
+    /// The uncommitted-changes panel of this window.
+    pub fn uncommitted(&self) -> Entity<UncommittedPanel> {
+        self.uncommitted.clone()
+    }
+
+    /// Shows the uncommitted-changes panel in the right panel (the row is selected) or the commit
+    /// details again.
+    pub(crate) fn set_uncommitted_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
+        if self.show_uncommitted != shown {
+            self.show_uncommitted = shown;
+            cx.notify();
+        }
+    }
+
+    /// The stash details panel of this window.
+    pub fn stash_panel(&self) -> Entity<StashPanel> {
+        self.stash_panel.clone()
+    }
+
+    /// Shows the stash details panel in the right panel (a stash row is selected) or the commit
+    /// details again.
+    pub(crate) fn set_stash_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
+        if self.show_stash != shown {
+            self.show_stash = shown;
+            cx.notify();
+        }
+    }
+
+    /// Whether the right panel shows the stash details panel.
+    pub fn stash_shown(&self) -> bool {
+        self.show_stash
+    }
+
+    /// Whether the right panel shows the uncommitted-changes panel.
+    pub fn uncommitted_shown(&self) -> bool {
+        self.show_uncommitted
+    }
+
+    /// The left panel of this window.
+    pub fn left_panel(&self) -> Entity<PanelView> {
+        self.panel.clone()
+    }
+
+    /// Replaces the Git work of the left panel (tests put a stand-in here).
+    pub fn set_panel_backend(&mut self, backend: Arc<dyn PanelBackend>, cx: &mut Context<Self>) {
+        self.panel.update(cx, |panel, _| panel.set_backend(backend));
+    }
+
     pub(crate) fn set_graph(&mut self, graph: Entity<GraphView>) {
         self.graph = Some(graph);
     }
@@ -338,21 +489,184 @@ impl MainView {
     pub fn open_repository(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.close_scope(cx);
         self.enter_repository(path.clone());
+        self.panel
+            .update(cx, |panel, cx| panel.set_repository(Some(path.clone()), cx));
+        self.sync_narrow(cx);
         cx.emit(OpenRequested(path));
         cx.notify();
     }
 
-    /// Shows `error` in place of the centre content. The status bar stops saying "loading".
+    /// Takes in what the watchdog said about Git not answering (see [`GitSilence`]): shows or
+    /// removes the question above the centre, or sets the status bar note of a stopped refresh.
+    pub fn apply_silence(&mut self, event: SilenceEvent, cx: &mut Context<Self>) {
+        if self.silence.apply(event) {
+            cx.notify();
+        }
+    }
+
+    /// The user chose: tells the watchdog and takes the question away at once.
+    fn answer_silence(&mut self, answer: SilenceAnswer, cx: &mut Context<Self>) {
+        // The commands the strip names: the watchdog applies the answer to those runs only.
+        (self.answer)(answer, self.silence.asking());
+        if self.silence.answered() {
+            cx.notify();
+        }
+    }
+
+    /// The commands the user is asked about ("Git is not answering. Keep waiting or stop?");
+    /// empty when no question is shown.
+    pub fn git_question(&self) -> &[String] {
+        self.silence.asking()
+    }
+
+    /// The status bar note, if any ("Git did not answer. Refresh stopped.").
+    pub fn status_note(&self) -> Option<&str> {
+        self.note().map(Note::text)
+    }
+
+    /// Refreshes the open repository now: everything is read, whether the window allows an
+    /// automatic refresh or not, once the refresh running (if any) has ended.
+    pub fn refresh_now(&mut self, reason: crate::refresh::RefreshReason, cx: &mut Context<Self>) {
+        crate::graph::refresh_now(self, reason, cx);
+    }
+
+    /// True when the open repository is not watched (its watcher could not start, or was lost
+    /// and could not start again): changes on disk show only after a manual refresh or when the
+    /// window comes back.
+    pub fn automatic_refresh_off(&self) -> bool {
+        self.scope
+            .as_ref()
+            .is_some_and(|scope| scope.automatic_refresh_off())
+    }
+
+    /// Takes the status bar note away. The refresh calls it when it starts again.
+    pub fn clear_status_note(&mut self, cx: &mut Context<Self>) {
+        let refresh = self.refresh_note.take().is_some();
+        if self.silence.clear_note() || refresh {
+            cx.notify();
+        }
+    }
+
+    /// The status bar note, most urgent first: Git's silence, the last refresh's (failed, or the
+    /// repository is gone), and last the lasting one, that nothing watches the repository. The
+    /// window draws this and the tests read it: there is no other place that picks the note.
+    fn note(&self) -> Option<Note<'_>> {
+        self.stored_note()
+            .map(Note::Kept)
+            .or_else(|| self.watch_is_missing().then_some(Note::WatchOff))
+    }
+
+    /// The notes the window keeps: Git's silence first, else the last refresh's.
+    fn stored_note(&self) -> Option<&SharedString> {
+        self.silence.note().or(self.refresh_note.as_ref())
+    }
+
+    /// True when the open repository's first load has ended and no watcher runs: the note that
+    /// automatic refresh is off is due. Before the first load has ended no watcher has been
+    /// tried yet. Not while the error page shows: the page is the whole message then.
+    fn watch_is_missing(&self) -> bool {
+        (self.error.is_none() || self.partial_shown)
+            && self
+                .scope
+                .as_ref()
+                .is_some_and(|scope| scope.watch_is_missing())
+    }
+
+    /// True when a Refresh can run: a repository is open and its refresh is wired. Without one
+    /// the Refresh action has no handler, which greys the menu item.
+    fn can_refresh(&self) -> bool {
+        self.scope.as_ref().is_some_and(|scope| scope.can_refresh())
+    }
+
+    /// Shows `note` in the status bar until the next refresh starts.
+    pub(crate) fn set_refresh_note(&mut self, note: &'static str, cx: &mut Context<Self>) {
+        self.refresh_note = Some(SharedString::new_static(note));
+        cx.notify();
+    }
+
+    /// Replaces how the user's answer reaches the watchdog (the tests record it instead).
+    pub fn set_silence_answer(&mut self, answer: SilenceAnswerFn) {
+        self.answer = answer;
+    }
+
+    /// Feeds the window from the watchdog's events as they arrive on `events`, until the window
+    /// is gone.
+    pub fn watch_git_silence(
+        &mut self,
+        events: futures::channel::mpsc::UnboundedReceiver<SilenceEvent>,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |this, cx| {
+            let mut events = events;
+            while let Some(event) = events.next().await {
+                if this
+                    .update(cx, |this, cx| this.apply_silence(event, cx))
+                    .is_err()
+                {
+                    break; // the window is gone
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Shows `error` in place of the centre content. The status bar stops saying "loading". When
+    /// the partial graph is shown already, it stays: a later error only replaces the record.
     pub fn show_error(&mut self, error: Error, cx: &mut Context<Self>) {
         self.error = Some(error);
-        // The graph view, which may have held the focus, is not drawn while the error shows.
-        self.refocus = true;
+        // The graph view, which may have held the focus, is not drawn while the page shows.
+        self.refocus |= !self.partial_shown;
         self.rebuild_status();
         cx.notify();
     }
 
+    /// Whether the partial graph is shown in place of the error page ("Show the rows loaded").
+    pub fn partial_graph_shown(&self) -> bool {
+        self.partial_shown
+    }
+
+    /// The note the partial graph carries while it is shown.
+    pub fn incomplete_note(&self) -> Option<&'static str> {
+        self.partial_shown.then_some(messages::HISTORY_INCOMPLETE)
+    }
+
+    /// Whether the error page offers "Show the rows loaded": it does while the page is shown and
+    /// at least one row arrived before the failure.
+    fn can_show_rows(&self) -> bool {
+        self.error.is_some() && !self.partial_shown && self.commits_loaded > 0
+    }
+
+    /// Shows the rows that arrived before the error, with the incomplete note, and gives the
+    /// graph the keyboard. Does nothing unless the page offers the button.
+    fn show_rows_loaded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_show_rows() {
+            return;
+        }
+        self.partial_shown = true;
+        if let Some(graph) = &self.graph {
+            window.focus(&graph.focus_handle(cx), cx);
+        }
+        cx.notify();
+    }
+
+    /// Goes back from the partial graph to the error page. The rows are not dropped. The click
+    /// that asked for it has put the keys on the window already.
+    fn show_error_page(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.partial_shown) {
+            cx.notify();
+        }
+    }
+
+    /// Loads the open repository again, as if its folder was opened again.
+    fn retry(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = self.repository.clone() {
+            self.open_repository(path, cx);
+        }
+    }
+
     /// Removes the error: the centre content shows again.
     pub fn clear_error(&mut self, cx: &mut Context<Self>) {
+        self.partial_shown = false;
         if self.error.take().is_some() {
             self.rebuild_status();
             cx.notify();
@@ -416,7 +730,9 @@ impl MainView {
     /// Stops everything of the repository that is going away.
     fn close_scope(&mut self, cx: &mut Context<Self>) {
         if let Some(scope) = self.scope.take() {
-            scope.close(cx);
+            scope.close(cx, &self.uncommitted);
+            self.stash_panel
+                .update(cx, |panel, cx| panel.set_port(None, cx));
         }
     }
 
@@ -429,18 +745,24 @@ impl MainView {
         self.tab_title = SharedString::new_static(WELCOME_TITLE);
         self.repository_label = SharedString::new_static(NO_REPOSITORY);
         self.error = None;
+        self.partial_shown = false;
         self.commits_loaded = 0;
         self.load_finished = false;
         self.hint_visible = false;
         self.hint_dismissed = false;
         self.centre = None;
         self.diff = None;
+        self.show_uncommitted = false;
+        self.show_stash = false;
+        self.panel
+            .update(cx, |panel, cx| panel.set_repository(None, cx));
+        self.sync_narrow(cx);
         self.rebuild_status();
         cx.notify();
     }
 
     /// Puts `view` in the centre slot (the graph view). It is drawn at the size of the slot, and
-    /// hidden while an error is shown and on the welcome screen (it shows once there is a
+    /// hidden while the error page is shown and on the welcome screen (it shows once there is a
     /// repository and no error). [`MainView::open_repository`] empties the slot: set the
     /// view of the new load again after it.
     pub fn set_centre(&mut self, view: impl Into<AnyView>, cx: &mut Context<Self>) {
@@ -453,8 +775,8 @@ impl MainView {
         self.diff_choices.clone()
     }
 
-    /// Shows `view` in the centre in place of the graph and gives it the keyboard. The diff goes
-    /// away again when it asks to be closed, when [`MainView::clear_diff`] is called, and when
+    /// Shows `view` in the centre beside the one-column graph and gives it the keyboard. The diff
+    /// goes away again when it asks to be closed, when [`MainView::clear_diff`] is called, and when
     /// the repository changes. An error and the welcome screen are drawn over it.
     pub fn set_diff(
         &mut self,
@@ -470,6 +792,7 @@ impl MainView {
             });
         window.focus(&view.focus_handle(cx), cx);
         self.diff = Some((view, subscription));
+        self.sync_narrow(cx);
         cx.notify();
     }
 
@@ -479,8 +802,11 @@ impl MainView {
             return;
         }
         if let Some(scope) = &mut self.scope {
-            scope.diff_closed(cx);
+            scope.diff_closed(cx, &self.uncommitted);
         }
+        self.stash_panel
+            .update(cx, |panel, cx| panel.clear_selection(cx));
+        self.sync_narrow(cx);
         match &self.graph {
             Some(graph) => window.focus(&graph.focus_handle(cx), cx),
             None => window.focus(&self.focus, cx),
@@ -573,6 +899,9 @@ impl MainView {
 
 /// The branch text when none is known.
 const NO_BRANCH: &str = "No branch";
+/// How the user's answer reaches the watchdog: the answer and the commands the strip named.
+pub type SilenceAnswerFn = Rc<dyn Fn(SilenceAnswer, &[String])>;
+
 /// The tab title with no repository.
 const WELCOME_TITLE: &str = "Welcome";
 /// The status bar's repository text with no repository.
@@ -594,9 +923,16 @@ impl Render for MainView {
             cx.defer(callback);
         }
 
-        let content = if let Some(error) = &self.error {
+        let show_rows = self.can_show_rows().then(|| {
+            Box::new(cx.listener(|this, _, window, cx| this.show_rows_loaded(window, cx)))
+                as Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>
+        });
+        let page = self.error.as_ref().filter(|_| !self.partial_shown);
+        let content = if let Some(error) = page {
             notices::error_view(
                 error,
+                cx.listener(|this, _, _window, cx| this.retry(cx)),
+                show_rows,
                 cx.listener(|this, _, _window, cx| this.choose_folder(cx)),
             )
             .into_any_element()
@@ -604,7 +940,22 @@ impl Render for MainView {
             welcome::welcome(cx.listener(|this, _, _window, cx| this.choose_folder(cx)))
                 .into_any_element()
         } else if let Some((diff, _)) = &self.diff {
-            diff.clone().into_any_element()
+            match &self.centre {
+                // The one-column graph beside the diff: a fixed strip, the diff takes the rest.
+                Some(graph) => div()
+                    .flex()
+                    .size_full()
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(NARROW_W))
+                            .h_full()
+                            .child(graph.clone()),
+                    )
+                    .child(div().flex_1().min_w_0().h_full().child(diff.clone()))
+                    .into_any_element(),
+                None => diff.clone().into_any_element(),
+            }
         } else if let Some(view) = &self.centre {
             view.clone().into_any_element()
         } else {
@@ -617,6 +968,17 @@ impl Render for MainView {
             .flex_1()
             .min_w_0()
             .min_h_0()
+            .when(!self.silence.asking().is_empty(), |column| {
+                column.child(git_prompt::git_prompt(
+                    self.silence.asking(),
+                    cx.listener(|this, _, _window, cx| {
+                        this.answer_silence(SilenceAnswer::KeepWaiting, cx)
+                    }),
+                    cx.listener(|this, _, _window, cx| {
+                        this.answer_silence(SilenceAnswer::Stop, cx)
+                    }),
+                ))
+            })
             .when(self.hint_visible, |column| {
                 column.child(notices::commit_graph_hint(cx.listener(
                     |this, _, _window, cx| {
@@ -635,6 +997,13 @@ impl Render for MainView {
                     .child(content),
             );
 
+        // The live panel with a repository open; without one, and when it failed to load, the
+        // empty panel as before.
+        let left_body = if self.repository.is_some() && page.is_none() {
+            self.panel.clone().into_any_element()
+        } else {
+            left_panel::placeholder().into_any_element()
+        };
         let main_row = div()
             .relative()
             .flex()
@@ -646,9 +1015,18 @@ impl Render for MainView {
                     this.drag_panel(handle, event.event.position.x, event.bounds, cx);
                 }),
             )
-            .child(left_panel::left_panel(left))
+            .child(left_panel::left_panel(left, left_body))
             .child(centre)
-            .child(right_panel::right_panel(right, self.details.clone()))
+            .child(right_panel::right_panel(
+                right,
+                if self.show_uncommitted {
+                    self.uncommitted.clone().into_any_element()
+                } else if self.show_stash {
+                    self.stash_panel.clone().into_any_element()
+                } else {
+                    self.details.clone().into_any_element()
+                },
+            ))
             .child(panels::handle(
                 "left-panel-resize",
                 PanelHandle::Left,
@@ -669,6 +1047,11 @@ impl Render for MainView {
             .on_action(
                 cx.listener(|this, _: &CloseRepository, _window, cx| this.close_repository(cx)),
             )
+            .when(self.can_refresh(), |root| {
+                root.on_action(cx.listener(|this, _: &Refresh, _window, cx| {
+                    this.refresh_now(RefreshReason::Manual, cx)
+                }))
+            })
             .bg(theme::background())
             .text_color(theme::text())
             .text_size(px(13.))
@@ -689,12 +1072,22 @@ impl Render for MainView {
                     SharedString::new_static(NO_REPOSITORY)
                 },
                 self.branch.clone(),
+                self.can_refresh().then(|| {
+                    cx.listener(|_, _, window, cx| window.dispatch_action(Box::new(Refresh), cx))
+                }),
             ))
             .child(main_row)
             .child(status_bar::status_bar(
                 self.repository_label.clone(),
                 self.branch.clone(),
                 self.status.clone(),
+                self.note().map(|note| note.shared()),
+                self.incomplete_note().map(|note| {
+                    status_bar::incomplete_note(
+                        note,
+                        cx.listener(|this, _, _window, cx| this.show_error_page(cx)),
+                    )
+                }),
             ))
     }
 }
@@ -737,10 +1130,10 @@ pub fn on_first_frame_presented(
     window
         .update(cx, |view, _window, cx| {
             view.on_frame.push(Box::new(callback));
-            // `open_window` has already drawn once, without presenting. Without this, the platform's
-            // next frame would only present that old draw, and `render` would run in a later frame
-            // (about 40 ms later on the maintainer's Mac). With it, the first presented frame is
-            // the one that runs the callback.
+            // `open_window` has already drawn once, without presenting. Without this, the
+            // platform's next frame would only present that old draw, and `render` would run in a
+            // later frame (about 40 ms later on the maintainer's Mac). With it, the first presented
+            // frame is the one that runs the callback.
             cx.notify();
         })
         .expect("the window is open");

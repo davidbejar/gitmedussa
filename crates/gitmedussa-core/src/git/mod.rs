@@ -7,44 +7,61 @@
 //! - [`find_git`] locates the program; [`Git::start`] also checks its version against
 //!   [`MINIMUM_GIT_VERSION`]. Run it once at start-up, off the main thread.
 //! - [`Git::open`] turns a folder into a [`Repository`] (work tree, git dir, commit-graph state).
-//! - [`GitCommand`] is the one builder for every run. It disables pagers, prompts, optional locks,
-//!   colour and signature checks, fixes the output encoding and language, and drops every
-//!   inherited `GIT_*` variable, so the output is the same on every machine and a repository's
-//!   own config cannot make a read command start other programs (see [`GitCommand`] for the full
-//!   list). [`GitCommand::run`] returns the whole output; [`GitCommand::stream`] hands back a
-//!   [`GitStream`] to read a large output (the history) as it arrives.
-//!
+//! - The typed runs (`run.rs`) are every `git` run gitMedussa makes, as a closed set: each has a
+//!   fixed command line and environment, and takes only typed values (object ids, a checked ref
+//!   name, paths after `--` or through stdin, numbers and closed enums). Nothing outside this
+//!   module can build or start any other run: there is no public builder, no option string, no
+//!   format string and no environment variable a caller can pass. Every run disables pagers,
+//!   prompts, optional locks, colour and signature checks, fixes the output encoding and
+//!   language, and runs in an environment without any inherited `GIT_*` variable, pager or
+//!   editor; patch-printing runs start no external diff or textconv program, and runs that read
+//!   working files switch every filter off. See the module documentation of `run.rs` for the
+//!   table of runs and what the engine guarantees and does not.
 //! - [`ObjectReader`] serves object contents over long-lived `git cat-file` processes, from
 //!   requests typed as [`ObjectId`](crate::ObjectId): kind and size, a streamed read, or a whole
 //!   object under a size cap. It can be cancelled from another thread and restarts after any
 //!   failure.
-//! - [`Repository::diff_command`] is the only way to start `diff`, `diff-tree`, `show` and `log`
-//!   (the other subcommands that print patches are refused until they have a builder): it adds
-//!   `--no-ext-diff --no-textconv --submodule=short` so a repository's config or `.gitattributes` (or a submodule's config)
-//!   can never start an external diff program or a textconv filter, and [`GitCommand::stream`]
-//!   refuses to start those subcommands any other way (see [`DiffSubcommand`]).
+//!
+//! - **Silence.** A run whose reader waits for Git for [`USER_SILENCE`] (30 s) with nothing
+//!   arriving is asked about, when the user started it, or stopped by itself after
+//!   [`REFRESH_SILENCE`] (45 s), when a refresh did; one shared thread watches every run. See
+//!   `silence.rs` for the rules, the cost and what is left out, [`RunOrigin`] for who started a
+//!   run, and [`Repository::with_origin`] for the refresh's way in.
 //!
 //! The commit loader calls this on its own thread. Nothing here touches the UI.
 
 mod batch;
-mod command;
 mod locate;
 mod object;
 mod object_reader;
+mod ref_name;
 mod repo;
+mod run;
+mod silence;
 mod stream;
 mod tree;
+mod work_tree;
 
 use std::path::{Path, PathBuf};
 
-pub use command::{DiffSubcommand, GitCommand};
 pub use locate::find_git;
 pub use object::{ObjectInfo, ObjectKind};
 pub use object_reader::{
     CancelTicket, ObjectCancel, ObjectRead, ObjectReader, ObjectStream, DRAIN_LIMIT,
 };
+pub(crate) use ref_name::RefName;
 pub use repo::{CommitGraph, Repository};
+pub(crate) use run::{Attribute, LaterStarts, Run, TreeDiffOutput};
+#[cfg(test)]
+pub(crate) use run::{LOG_FORMAT, REFS_FORMAT};
+#[cfg(feature = "test-support")]
+pub use silence::set_test_silence_limits;
+pub use silence::{
+    answer_silence, set_silence_listener, RunOrigin, SilenceAnswer, SilenceEvent, REFRESH_SILENCE,
+    USER_SILENCE,
+};
 pub use stream::{GitCancel, GitStream};
+pub(crate) use work_tree::{AutoCrlf, ConversionConfig};
 
 use crate::error::{Error, Result};
 use crate::version::GitVersion;
@@ -60,6 +77,7 @@ pub const MINIMUM_GIT_VERSION: GitVersion = GitVersion::new(2, 31, 0);
 pub struct Git {
     program: PathBuf,
     version: GitVersion,
+    policy: silence::Policy,
 }
 
 impl Git {
@@ -79,7 +97,7 @@ impl Git {
     /// - it is older than [`MINIMUM_GIT_VERSION`]: [`Error::GitTooOld`].
     pub fn at(program: impl Into<PathBuf>) -> Result<Git> {
         let program = program.into();
-        let output = match GitCommand::new(&program).arg("--version").run() {
+        let output = match run::version(&program) {
             Ok(output) => output,
             Err(Error::GitFailed { stderr, .. }) if is_apple_stub_without_tools(&stderr) => {
                 return Err(Error::GitNotFound)
@@ -95,7 +113,17 @@ impl Git {
                 minimum: MINIMUM_GIT_VERSION,
             });
         }
-        Ok(Git { program, version })
+        Ok(Git {
+            program,
+            version,
+            policy: silence::Policy::new(RunOrigin::User),
+        })
+    }
+
+    /// Who starts the runs of this `git`.
+    #[cfg(test)]
+    pub(crate) fn origin(&self) -> RunOrigin {
+        self.policy.origin()
     }
 
     /// The absolute path of the `git` program.
@@ -103,26 +131,44 @@ impl Git {
         &self.program
     }
 
+    /// The same `git` for runs that `origin` started: the runs of a refresh are stopped by
+    /// themselves when Git does not answer, the runs of the user ask the user (see
+    /// [`RunOrigin`]). Repositories opened with it, and everything built on them, keep it.
+    pub fn with_origin(&self, origin: RunOrigin) -> Git {
+        Git {
+            policy: self.policy.with_origin(origin),
+            ..self.clone()
+        }
+    }
+
+    /// A `git` at `program` that is not asked about its version, watched under `hub` (a test's
+    /// own, with short periods and its own listener).
+    #[cfg(test)]
+    pub(crate) fn watched_by(
+        program: impl Into<PathBuf>,
+        hub: &std::sync::Arc<silence::Hub>,
+        origin: RunOrigin,
+    ) -> Git {
+        Git {
+            program: program.into(),
+            version: MINIMUM_GIT_VERSION,
+            policy: silence::Policy::on(hub, origin),
+        }
+    }
+
+    /// What every run of this `git` is watched under.
+    pub(crate) fn policy(&self) -> &silence::Policy {
+        &self.policy
+    }
+
     /// The version found at start-up.
     pub fn version(&self) -> GitVersion {
         self.version
     }
 
-    /// A run of `git` outside any repository (its working folder is left as the process's). For
-    /// commands inside a repository use [`Repository::command`].
-    pub fn command(&self) -> GitCommand {
-        GitCommand::new(&self.program)
-    }
-
-    /// A run of a diff-producing subcommand outside any repository, with the same protection as
-    /// [`Repository::diff_command`]. Mostly for tests; commands in a repository use that.
-    pub fn diff_command(&self, subcommand: DiffSubcommand) -> GitCommand {
-        subcommand.apply(self.command())
-    }
-
     /// Opens the repository that contains `folder`. See [`Repository`].
     pub fn open(&self, folder: &Path) -> Result<Repository> {
-        repo::open(self, folder, &[])
+        repo::open(self, folder)
     }
 }
 
@@ -130,6 +176,36 @@ impl Git {
 /// `xcrun` error (and offers to install the tools). For the user that is "Git is not installed".
 fn is_apple_stub_without_tools(stderr: &str) -> bool {
     stderr.contains("xcrun: error") || stderr.contains("active developer path")
+}
+
+/// Runs the real `git` directly, not through the engine, for setting up test repositories:
+/// commands the engine has no typed run for (`init`, `hash-object`, ...). Clean `GIT_*`
+/// environment, fixed identity; panics if it fails; returns stdout.
+#[cfg(test)]
+pub(crate) fn fixture_git(cwd: &Path, args: &[&str]) -> Vec<u8> {
+    let mut cmd = std::process::Command::new(find_git(None).expect("tests need git on PATH"));
+    for (key, _) in std::env::vars_os() {
+        if key
+            .to_string_lossy()
+            .to_ascii_uppercase()
+            .starts_with("GIT_")
+        {
+            cmd.env_remove(key);
+        }
+    }
+    let out = cmd
+        .current_dir(cwd)
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args(["-c", "init.defaultBranch=main", "-c", "core.autocrlf=false"])
+        .args(args)
+        .output()
+        .expect("run git");
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    out.stdout
 }
 
 #[cfg(test)]

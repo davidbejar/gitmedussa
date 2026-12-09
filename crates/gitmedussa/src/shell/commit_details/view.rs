@@ -7,7 +7,7 @@
 //! column cannot hold 20,000 file rows without drawing them all.)
 
 use super::glyph::{folder_icon, status_glyph};
-use super::model::{Files, Shown};
+use super::model::{Files, Shown, FILES_STOPPED};
 use super::rows::{self, BadgeText, FileRowText, RowText};
 use super::text::{CountsText, Derived, HeaderText};
 use super::tooltip::text_tip;
@@ -38,6 +38,18 @@ const ROW_HEIGHT: f32 = 28.;
 /// The left padding of the panel's rows.
 const PAD: f32 = 16.;
 
+/// The note above the commit shown.
+fn note_line(note: &'static str) -> impl IntoElement {
+    div()
+        .debug_selector(|| "details-note".into())
+        .flex_none()
+        .px(px(PAD))
+        .py(px(6.))
+        .text_size(px(12.))
+        .text_color(theme::muted())
+        .child(note)
+}
+
 impl CommitDetailsPanel {
     /// The panel with a commit selected.
     pub(super) fn details_view(
@@ -60,6 +72,7 @@ impl CommitDetailsPanel {
             .flex_1()
             .min_h_0()
             .child(header_bar(header))
+            .when_some(self.note, |panel, note| panel.child(note_line(note)))
             .child(
                 div()
                     .id("details-top")
@@ -194,6 +207,7 @@ impl CommitDetailsPanel {
                 "details-files-note",
                 "The changed files could not be listed.",
             ),
+            Files::Stopped => note("details-files-note", FILES_STOPPED),
             Files::Listed { listing, .. } if listing.files().is_empty() => {
                 note("details-files-note", "This commit changes no files.")
             }
