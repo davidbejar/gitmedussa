@@ -23,7 +23,9 @@
 //!   `HEAD` when asked, `--`. The start ids (stash commits) go through stdin, one per line, 40
 //!   hex digits each: Git reads a line as a revision and refuses any line that starts with `-`,
 //!   so an id can never be an option, and a stdin with no `--` line holds no path. Without
-//!   starts: no input.
+//!   starts: no input. [`Repository::stream_waiting_for_starts`] starts the same command line
+//!   before the ids are known (the stashes of a reftable repository come from Git); its output
+//!   waits until [`LaterStarts`] sends them or is dropped, which closes stdin.
 //! - `Refs`: `for-each-ref` with [`REFS_FORMAT`] on `refs/heads refs/remotes refs/tags`.
 //!   No input.
 //! - `Head`: `rev-parse --verify --quiet HEAD`. No input.
@@ -41,6 +43,8 @@
 //! - `ChangedFiles`: `diff-tree`, the diff-safe options, `--raw` or `--numstat`, `-l<n>`, then a
 //!   parent or `--root`, the commit and `--`. Ids are hex by construction; `n` is a number.
 //! - `Stashes`: `log`, the diff-safe options, [`STASHES`]. No input.
+//! - `RefFormat`: `rev-parse --show-ref-format`. No input. Git before 2.45 prints the flag
+//!   back, which is read as the files format.
 //! - `Status`: `status --ignore-submodules=dirty` and [`STATUS`]. No input.
 //! - `IgnoredFolders`: `status --ignore-submodules=dirty` and [`IGNORED_FOLDERS`]. No input.
 //! - `IndexSizes`: `ls-files --debug -z --` and paths. After `--`, literal pathspecs.
@@ -139,6 +143,8 @@ pub(crate) enum Run<'a> {
     },
     /// The stash entries.
     Stashes,
+    /// The ref storage format Git reads the repository with.
+    RefFormat,
     /// The status of the work tree, every filter switched off.
     Status { config: &'a ConversionConfig },
     /// The status of the work tree with the ignored entries Git matched by a rule, every filter
@@ -305,25 +311,7 @@ impl Run<'_> {
     /// not fit in the environment.
     fn command(&self, repo: &Repository) -> Result<GitCommand> {
         Ok(match *self {
-            Run::History { with_head, starts } => {
-                let cmd = in_repository(repo)
-                    .env("GIT_FLUSH", "0")
-                    .arg("log")
-                    .args(DIFF_SAFE)
-                    .args(HISTORY);
-                // The start ids go to stdin, never to the command line: thousands of stashes
-                // would not fit in it. Git reads each line as a revision, and an id of 40 hex
-                // digits cannot be read as an option. `--ignore-missing` comes before
-                // `--stdin`, because Git reads stdin where it meets that option: an id whose
-                // object is gone (one bad line of a reflog) then costs only itself.
-                let cmd = if starts.is_empty() {
-                    cmd
-                } else {
-                    cmd.args(["--ignore-missing", "--stdin"]).piped_stdin()
-                };
-                let cmd = if with_head { cmd.arg("HEAD") } else { cmd };
-                cmd.arg("--")
-            }
+            Run::History { with_head, starts } => history(repo, with_head, !starts.is_empty()),
             Run::Refs => in_repository(repo).args([
                 "for-each-ref",
                 REFS_FORMAT,
@@ -398,6 +386,9 @@ impl Run<'_> {
                 cmd.arg(commit.to_hex().as_str()).arg("--")
             }
             Run::Stashes => in_repository(repo).arg("log").args(DIFF_SAFE).args(STASHES),
+            // Git before 2.45 does not know the option and prints it back as a line, as
+            // `rev-parse` prints any flag it does not know; only `reftable` means reftable.
+            Run::RefFormat => in_repository(repo).args(["rev-parse", "--show-ref-format"]),
             Run::Status { config } => reading_work_tree(repo, config)?
                 .args(["status", "--ignore-submodules=dirty"])
                 .args(STATUS),
@@ -446,14 +437,7 @@ impl Run<'_> {
                 }
                 input
             }
-            Run::History { starts: ids, .. } => {
-                let mut input = Vec::with_capacity(ids.len() * 41);
-                for id in *ids {
-                    input.extend_from_slice(id.to_hex().as_str().as_bytes());
-                    input.push(b'\n');
-                }
-                input
-            }
+            Run::History { starts: ids, .. } => hex_lines(ids),
             _ => Vec::new(),
         }
     }
@@ -614,6 +598,80 @@ impl Repository {
     }
 }
 
+/// The stdin of a history run that was started before its starts were known (see
+/// [`Repository::stream_waiting_for_starts`]). Git reads the whole of it before it prints a
+/// row, so the run waits until [`LaterStarts::send`] is called or this is dropped, which
+/// closes the stdin with no id on it.
+#[derive(Debug)]
+pub(crate) struct LaterStarts {
+    stdin: Option<std::process::ChildStdin>,
+    label: String,
+}
+
+impl LaterStarts {
+    /// Writes `ids` to the run's stdin, one per line as 40 hex digits, then closes it.
+    pub(crate) fn send(mut self, ids: &[ObjectId]) -> Result<()> {
+        let stdin = self
+            .stdin
+            .take()
+            .ok_or_else(|| Error::malformed_output(self.label.as_str(), "no stdin"))?;
+        // The writer ends by itself (all written, or Git gone), so nothing waits for it.
+        drop(feed_stdin(stdin, hex_lines(ids), &self.label)?);
+        Ok(())
+    }
+}
+
+/// The command of the history run that waits for its starts.
+fn history_waiting_command(repo: &Repository, with_head: bool) -> Result<GitCommand> {
+    Ok(history(repo, with_head, true))
+}
+
+/// The history run, with `--stdin` when it has starts.
+fn history(repo: &Repository, with_head: bool, with_starts: bool) -> GitCommand {
+    let cmd = in_repository(repo)
+        .env("GIT_FLUSH", "0")
+        .arg("log")
+        .args(DIFF_SAFE)
+        .args(HISTORY);
+    // The start ids go to stdin, never to the command line: thousands of stashes would not fit
+    // in it. Git reads each line as a revision, and an id of 40 hex digits cannot be read as an
+    // option. `--ignore-missing` comes before `--stdin`, because Git reads stdin where it meets
+    // that option: an id whose object is gone (one bad line of a reflog) then costs only itself.
+    let cmd = if with_starts {
+        cmd.args(["--ignore-missing", "--stdin"]).piped_stdin()
+    } else {
+        cmd
+    };
+    let cmd = if with_head { cmd.arg("HEAD") } else { cmd };
+    cmd.arg("--")
+}
+
+impl Repository {
+    /// Starts the history run with `--stdin` before its starts are known: the same command line
+    /// as [`Run::History`] with starts. Its output waits until the returned [`LaterStarts`]
+    /// sends the ids or is dropped.
+    pub(crate) fn stream_waiting_for_starts(
+        &self,
+        with_head: bool,
+    ) -> Result<(GitStream, LaterStarts)> {
+        let cmd = history_waiting_command(self, with_head)?;
+        let label = cmd.label();
+        let mut stream = cmd.stream()?;
+        let stdin = stream.take_stdin();
+        Ok((stream, LaterStarts { stdin, label }))
+    }
+}
+
+/// Each id as 40 hex digits and a newline.
+fn hex_lines(ids: &[ObjectId]) -> Vec<u8> {
+    let mut input = Vec::with_capacity(ids.len() * 41);
+    for id in ids {
+        input.extend_from_slice(id.to_hex().as_str().as_bytes());
+        input.push(b'\n');
+    }
+    input
+}
+
 /// Writes `input` to the stdin of `stream` from a thread of its own, then closes it, so that a
 /// full output pipe can never stop the writing (and the reading never waits for it). A failed
 /// write shows up as a short answer or a failing exit.
@@ -622,9 +680,18 @@ fn feed(
     input: Vec<u8>,
     label: &str,
 ) -> Result<std::thread::JoinHandle<()>> {
-    let mut stdin = stream
+    let stdin = stream
         .take_stdin()
         .ok_or_else(|| Error::malformed_output(label, "no stdin"))?;
+    feed_stdin(stdin, input, label)
+}
+
+/// [`feed`] for a stdin already taken from its stream.
+fn feed_stdin(
+    mut stdin: std::process::ChildStdin,
+    input: Vec<u8>,
+    label: &str,
+) -> Result<std::thread::JoinHandle<()>> {
     std::thread::Builder::new()
         .name("git-input".to_string())
         .spawn(move || {

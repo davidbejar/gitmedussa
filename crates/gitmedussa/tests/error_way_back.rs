@@ -92,7 +92,7 @@ impl WorkTreePort for Port {
         WorkTreeDiff::UsesFilter
     }
 
-    fn read_stash_record(&self) -> Result<Vec<(ObjectId, usize)>> {
+    fn read_stash_record(&self, _: RunOrigin) -> Result<Vec<(ObjectId, usize)>> {
         Ok(Vec::new())
     }
 

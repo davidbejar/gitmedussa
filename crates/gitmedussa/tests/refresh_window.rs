@@ -79,10 +79,14 @@ struct Status {
     record: Mutex<Vec<(ObjectId, usize)>>,
     /// The reads of the stash record fail.
     record_fails: AtomicBool,
+    /// The reads of the stash record say Git was stopped (a silent listing, reftable).
+    record_stop: AtomicBool,
     /// The status the next reads find (`None`: no work tree state).
     status: Mutex<Option<WorkTreeStatus>>,
     /// Each status read (`"status"`) and refs read (`"refs"`), with its origin.
     origins: Mutex<Vec<(&'static str, RunOrigin)>>,
+    /// The origin of each read of the stash record.
+    record_origins: Mutex<Vec<RunOrigin>>,
 }
 
 impl Default for Status {
@@ -96,8 +100,10 @@ impl Default for Status {
             refs_stop: AtomicBool::new(false),
             record: Mutex::new(Vec::new()),
             record_fails: AtomicBool::new(false),
+            record_stop: AtomicBool::new(false),
             status: Mutex::new(None),
             origins: Mutex::new(Vec::new()),
+            record_origins: Mutex::new(Vec::new()),
         }
     }
 }
@@ -130,7 +136,11 @@ impl WorkTreePort for Status {
         WorkTreeDiff::UsesFilter
     }
 
-    fn read_stash_record(&self) -> Result<Vec<(ObjectId, usize)>> {
+    fn read_stash_record(&self, origin: RunOrigin) -> Result<Vec<(ObjectId, usize)>> {
+        self.record_origins.lock().unwrap().push(origin);
+        if self.record_stop.load(Ordering::SeqCst) {
+            return Err(Error::git_stopped("git log", origin));
+        }
         if self.record_fails.load(Ordering::SeqCst) {
             return Err(Error::GitNotFound);
         }
@@ -1048,6 +1058,31 @@ fn a_refs_read_that_git_stopped_ends_the_refresh_as_stopped(cx: &mut TestAppCont
     assert_eq!(rig.reads(), reads + 1, "the next change does");
 }
 
+/// A catch-up whose stash record Git stopped (a silent listing in a reftable repository) ends
+/// as stopped, as when its refs read is: no history load, no watcher started again, and nothing
+/// more read until the next change. (The stopped note comes from the watchdog's own event,
+/// which `tests/stash_record_port_silence.rs` shows the listing's stop sends.)
+#[gpui::test]
+fn a_catch_up_whose_record_read_git_stopped_ends_the_refresh_as_stopped(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let starts = rig.starts();
+    rig.status.record_stop.store(true, Ordering::SeqCst);
+    rig.reactivate();
+    assert_eq!(rig.refs_reads(), 1);
+    assert_eq!(rig.history_loads(), 0, "no history load after a stop");
+    assert_eq!(rig.starts(), starts, "the watcher is not started again");
+    rig.status.record_stop.store(false, Ordering::SeqCst);
+    let reads = rig.reads();
+    rig.reactivate();
+    assert_eq!(
+        (rig.refs_reads(), rig.reads(), rig.history_loads()),
+        (1, reads, 0),
+        "a return does not try again"
+    );
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.reads(), reads + 1, "the next change does");
+}
+
 #[gpui::test]
 fn a_status_read_the_refresh_did_not_start_is_not_taken_for_its_own(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
@@ -1365,6 +1400,22 @@ fn the_reads_of_a_window_return_are_the_refreshs(cx: &mut TestAppContext) {
     let (reads, loads) = rig.origins();
     assert!(reads.iter().all(|(_, origin)| *origin == Auto), "{reads:?}");
     assert_eq!(loads, vec![Auto]);
+}
+
+/// The stash record is read in the background: after a load as the record at rest, by nobody's
+/// request, and with the refs by a catch-up, in the refresh's origin. In a reftable repository
+/// Git lists the stashes, and a silent listing of a refresh is stopped by itself, never asked
+/// about.
+#[gpui::test]
+fn the_reads_of_the_stash_record_are_the_refreshs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let at_rest = std::mem::take(&mut *rig.status.record_origins.lock().unwrap());
+    assert!(!at_rest.is_empty());
+    assert!(at_rest.iter().all(|o| *o == Auto), "{at_rest:?}");
+    rig.reactivate();
+    let caught_up = std::mem::take(&mut *rig.status.record_origins.lock().unwrap());
+    assert!(!caught_up.is_empty());
+    assert!(caught_up.iter().all(|o| *o == Auto), "{caught_up:?}");
 }
 
 #[gpui::test]

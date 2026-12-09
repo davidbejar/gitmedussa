@@ -947,9 +947,12 @@ fn an_unchanged_status_redraws_nothing(cx: &mut TestAppContext) {
 fn the_real_port_reads_the_stash_record() {
     let repo = base("port-stash-record");
     let port = RealWorkTree::new(&repo.root);
-    assert_eq!(port.read_stash_record().ok(), Some(Vec::new()));
+    assert_eq!(
+        port.read_stash_record(RunOrigin::User).ok(),
+        Some(Vec::new())
+    );
     repo.write("edit.txt", "changed\n");
     git(&repo.root, &["stash", "push", "-q"]);
-    let read = port.read_stash_record();
+    let read = port.read_stash_record(RunOrigin::User);
     assert!(read.as_ref().is_ok_and(|r| r.len() == 1), "{read:?}");
 }

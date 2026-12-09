@@ -51,7 +51,7 @@ pub use object_reader::{
 };
 pub(crate) use ref_name::RefName;
 pub use repo::{CommitGraph, Repository};
-pub(crate) use run::{Attribute, Run, TreeDiffOutput};
+pub(crate) use run::{Attribute, LaterStarts, Run, TreeDiffOutput};
 #[cfg(test)]
 pub(crate) use run::{LOG_FORMAT, REFS_FORMAT};
 #[cfg(feature = "test-support")]
