@@ -448,9 +448,47 @@ close-out. The maintainer gave the go for them on 2026-12-08 and they are built;
     window-return catch-up and a manual Refresh cover it. The folder read runs after open, on
     INDEX, on that class, on RESCAN, on the window-return
     catch-up and on a manual refresh; an ordinary file edit costs one status read. (Fixes
-    package.) Since the fix round after iteration 3 the watcher also raises that class when a
-    listed folder, or a folder that holds one, is made, renamed or moved (see item 5 of the
-    answers of 2026-12-09).
+    package.)
+
+    Built in the fix round after iteration 3, for item 5 of the answers of 2026-12-09 (package
+    `it3f/ignored-gaps`). The watcher hears only the path of a folder that is made, renamed or
+    moved, never what moved with it. So when that path is a listed folder, or a folder that holds
+    one, the watcher now adds the ignore-rules class to the work files, and the refresh reads the
+    list again. What raises it: on Windows a record that says the path was added or renamed
+    (old or new name); on macOS an event flagged created or renamed. The cost: one folder read
+    (usually two `git` processes; one when the case guard fires, three for a rare
+    `core.ignoreCase` form) on top of the status read, one more status read when the new list
+    lost a folder, and at most one folder read per signal however many such events it groups.
+    Gap 1 (a renamed folder that held a `.gitignore` and a listed folder below it) and gap 2 (a
+    listed folder made again, renamed, or replaced by a file) are closed, and with gap 2 the
+    Windows gap: a file that replaced a listed folder leaves the new list, so its edits are heard
+    again. Still without a folder read: any change inside a listed folder, a change of a listed
+    folder's metadata, and on Windows a record that only says such a folder was modified. Gap 3
+    stays a known limit: an excludes file (`core.excludesFile`) inside the work tree is an
+    ordinary work file to the watcher, so editing it does not read the list again; the
+    window-return catch-up and a manual Refresh do.
+
+    PROPOSAL (working choice of the package's author, for the maintainer to confirm):
+
+    - (a) A deletion alone, of a listed folder or of a folder that holds one, does not read the
+      list again, although the package brief listed "deleted" among the changes that should.
+      Nothing is left at that path to change, and whatever is made there later does read the
+      list again. Reading it on the deletion would drop `target` from the list right after
+      `cargo clean` (or `node_modules` after removing it), so the rebuild that follows would
+      cost a status read for each signal until the next read of the list. The cost of the
+      choice: the list keeps an entry for a path that is gone, which drops nothing. On macOS a
+      folder deleted a few seconds after it was made may still cost one folder read, because
+      FSEvents repeats the creation flag (measured: made 5 s before the deletion, reported made
+      and removed; made 20 s before, removed only).
+    - (b) A folder moved to a new place that Git ignores as a whole is not added to the list
+      until the next read of the list. This costs extra status reads for changes inside it,
+      never a hidden change. It happens when the place it left held no listed folder (a folder
+      renamed to a name a rule ignores), and on Windows also when a listed folder, or a folder
+      that holds one, is moved into another folder inside the work tree (`target` to
+      `old/target`): `ReadDirectoryChangesW` is expected to report such a move as removed and
+      added, not as a rename, so neither record raises the class. That Windows behaviour is
+      expected from the documented records, not verified on a Windows machine. macOS reports
+      both paths of the move as renamed, which raises the class.
 17. A deleted ignored folder replaced by a file of the same name is missed until the next change
     (`IgnoredDirs::covers` matches the folder's own path). Known issue; fixed in the same watcher
     change as item 16.
@@ -664,21 +702,6 @@ not planned work: the round needs its own explanation and go.
 5. Ignored-folder gaps: "Fix 1 and 2 in the fix round". In the fix round: a rename of a folder that
    holds a `.gitignore`, and a change on a listed folder's own path (which closes the Windows gap).
    An excludes file inside the work tree stays a known limit.
-   Built in the fix round. The watcher hears only the path of a folder that is made, renamed or
-   moved, never what moved with it. So when that path is a listed folder, or a folder that holds
-   one, the watcher now adds the ignore-rules class, and the refresh reads the list again: one
-   folder read (two `git` processes) on top of the status read, and one more status read when the
-   new list lost a folder. Gap 1 (a renamed folder that held a `.gitignore` and a listed folder
-   below it) and gap 2 (a listed folder made again, renamed, or replaced by a file) are closed.
-   The Windows gap is closed with gap 2: a file that replaced a listed folder leaves the new list,
-   so its edits are heard again. What still costs no folder read: any change inside a listed
-   folder, a listed folder or a folder above one deleted (nothing is left there to change, and
-   keeping the entry keeps a rebuild after `cargo clean` silent; on macOS a folder deleted a few
-   seconds after it was made may cost one, because FSEvents repeats the creation flag), a change
-   of its metadata, and on Windows a record that only says it was modified. Gap 3 stays a known
-   limit: an excludes file (`core.excludesFile`) inside the work tree is an ordinary work file to
-   the watcher, so editing it does not read the list again; the window-return catch-up and a
-   manual Refresh do.
 6. A stopped or failed read of the ignored folders in an automatic refresh (one retry after 3
    minutes, then wait; a failed read empties the list; after a refresh that Git stopped, a manual
    one or the retry itself, a stale folder list reads nothing until a change on disk, a lost watch

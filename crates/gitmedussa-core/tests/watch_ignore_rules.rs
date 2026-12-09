@@ -1,7 +1,7 @@
 //! The ignore-rule files on real files: a `.gitignore` anywhere in the work tree,
 //! `info/exclude` and `info/sparse-checkout` raise [`Changes::IGNORE_RULES`] along with the work
 //! files when they are created, edited, renamed or deleted. A folder on the ignored list is
-//! heard again when it is itself deleted or replaced, and made, renamed or moved, it or a folder
+//! heard again when it is itself deleted or replaced, and created or renamed, it or a folder
 //! above it raises the rules class too (the fix round's gaps 1 and 2).
 //!
 //! The rules of `watch_real.rs` hold (see `support/watching.rs`): every wait polls with a
@@ -250,4 +250,30 @@ fn edits_beside_and_inside_a_listed_folder_raise_no_rules_class() {
     write(&root, "target/debug/z.o", "z");
     let (seen, _) = w.until_quiet(Changes::WORK_FILES);
     assert!(!seen.intersects(RULES | Changes::RESCAN), "{seen:?}");
+}
+
+/// A listed folder moved into another folder of the work tree. Both systems hear it as work
+/// files. macOS reports both paths as renamed, which raises the rules class. Windows is
+/// expected to report the move as removed and added (`target` removed, `old/target` added,
+/// neither listed nor above a listed folder), which raises no rules class: the new place is
+/// then not listed until the next read, a cost and never a hidden change. That expectation
+/// comes from the documented records and is not verified on a Windows machine, so this test
+/// asserts the rules class on macOS only and does not assert its absence on Windows.
+#[test]
+fn a_listed_folder_moved_into_another_folder_is_heard_and_on_macos_raises_the_rules_class() {
+    let dir = TempDir::new("rules-moved-within");
+    let (root, w) = watched_with_listed_folders(&dir);
+    std::fs::create_dir_all(root.join("old")).unwrap();
+    w.until_quiet(Changes::WORK_FILES);
+    std::fs::rename(root.join("target"), root.join("old").join("target")).unwrap();
+    if cfg!(target_os = "macos") {
+        expect_rules(&w, "the listed folder moved into another folder");
+    } else {
+        let seen = w.until_class(Changes::WORK_FILES, || {});
+        assert!(seen.contains(Changes::WORK_FILES), "{seen:?}");
+        eprintln!(
+            "FACT moved within the work tree on this system: {:?}",
+            seen | w.settle()
+        );
+    }
 }

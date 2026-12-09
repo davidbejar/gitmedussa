@@ -155,10 +155,10 @@ mod tests {
         );
     }
 
-    /// Something made, or moved to or from, the path of a listed folder or of a folder above one
-    /// can change what Git ignores there: the rules class asks for the list again. Deleted alone
-    /// it cannot, and an edit of the folder's own metadata does not move anything. Other folders
-    /// keep their class.
+    /// An event flagged created or renamed (FSEvents flags both paths of a move) on the path of
+    /// a listed folder or of a folder above one can change what Git ignores there: the rules
+    /// class asks for the list again. Removed alone it cannot, and an edit of the folder's own
+    /// metadata does not move anything. Other folders keep their class.
     #[test]
     fn a_listed_folder_or_one_above_it_made_or_moved_raises_the_rules_class() {
         let c = Classifier::new(

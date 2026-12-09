@@ -176,12 +176,13 @@ impl Classifier {
             .is_some_and(|rel| ignored.lists(rel))
     }
 
-    /// The classes of a change at `path` that made, renamed or moved something there (not only
-    /// deleted it, and not only changed its contents or metadata): its own class, plus
+    /// The classes of a change at `path` that the system reports as a creation or a rename
+    /// there (not a deletion alone, not a change of contents or metadata): its own class, plus
     /// [`Changes::IGNORE_RULES`] when `path` is an ignored folder or a folder that holds one.
     /// A folder made again where a listed one was, a file that replaced it, or a folder above
-    /// it moved (with the `.gitignore` it holds) can each change which folders Git ignores, and
-    /// the watcher hears only the path itself, never what moved with it.
+    /// it renamed (with the `.gitignore` it holds) can each change which folders Git ignores,
+    /// and the watcher hears only the path itself, never what moved with it. Which system
+    /// reports a move as a rename is in the callers (`records.rs`, `fsevents_flags.rs`).
     pub(crate) fn classify_made_or_moved(&self, path: &Path, ignored: &IgnoredDirs) -> Changes {
         let changes = self.classify(path, ignored);
         let moves_listed = changes == Changes::WORK_FILES

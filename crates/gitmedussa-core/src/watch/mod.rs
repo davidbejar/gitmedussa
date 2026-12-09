@@ -35,7 +35,8 @@
 //! - [`Changes::IGNORE_RULES`] comes with [`Changes::WORK_FILES`]: read the status as for any
 //!   work-file change, and read the ignored folders again for [`Watcher::set_ignored_dirs`]. A
 //!   rescan stands for it too. It is raised by the ignore-rule files, and by a listed folder,
-//!   or a folder above one, made, renamed or moved.
+//!   or a folder above one, that the system reports as created or renamed (see
+//!   [`Changes::IGNORE_RULES`]).
 //! - After the repository folder is renamed or a folder above it moves, the watch is not
 //!   reliable: on macOS it hears nothing more (no WatchRoot flag, see `budget.rs`). On macOS
 //!   moving or deleting a watched folder itself is reported as a rescan, but nothing after it.
@@ -125,9 +126,12 @@ impl Changes {
     /// classes of the changes that came with it.
     pub const RESCAN: Changes = Changes(1 << 5);
     /// A file of ignore rules changed, was created, deleted or renamed: a `.gitignore` anywhere
-    /// in the work tree, `info/exclude` or `info/sparse-checkout`. Or something was made,
-    /// renamed or moved at the path of a folder listed with [`Watcher::set_ignored_dirs`] or of
-    /// a folder that holds one (not only deleted). The folders Git ignores may have changed, so
+    /// in the work tree, `info/exclude` or `info/sparse-checkout`. Or the system reported a
+    /// creation or a rename at the path of a folder listed with [`Watcher::set_ignored_dirs`]
+    /// or of a folder that holds one (a deletion alone does not count). macOS reports a move
+    /// inside the work tree as a rename of both paths; Windows is expected to report a move
+    /// into another folder as removed and added, so there only the added path counts, and only
+    /// if it is listed or holds a listed folder. The folders Git ignores may have changed, so
     /// read them again. Always comes with [`Changes::WORK_FILES`], never alone.
     pub const IGNORE_RULES: Changes = Changes(1 << 6);
 
@@ -360,9 +364,10 @@ impl Watcher {
     /// Folders below the work tree, relative to it, whose changes are dropped without a signal
     /// (for example ignored build output that Git reported as ignored). Replaces the previous
     /// list. Only whole folders: a file inside one of them, at any depth, is dropped; the
-    /// folder's own path is still heard (deleted, renamed, replaced by a file). Made, renamed
-    /// or moved, it or a folder above it also raises [`Changes::IGNORE_RULES`], so the list is
-    /// read and set again. On Windows a record that only says the listed path was modified
+    /// folder's own path is still heard (deleted, renamed, replaced by a file). Created or
+    /// renamed, it or a folder above it also raises [`Changes::IGNORE_RULES`] (see there for
+    /// how each system reports a move), so the list is read and set again. On Windows a record
+    /// that only says the listed path was modified
     /// stays dropped (for a folder it means an entry inside changed), so once a file has
     /// replaced the folder, edits of that file are silent until the list is set again, which
     /// the replacement itself asks for. A listed

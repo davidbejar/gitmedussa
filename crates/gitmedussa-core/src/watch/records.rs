@@ -82,9 +82,14 @@ pub(crate) fn walk(buf: &[u8], mut each: impl FnMut(u32, &[u8])) -> Result<(), M
 /// a build adding files to it would otherwise be heard through the folder's own record. A
 /// record has no file type, so once a file has replaced a listed folder, its edits (modified
 /// records on the listed path) are dropped too, until the owner sets the list again. Its
-/// creation, deletion and renames are heard, and a creation or rename there (or of a folder
-/// above a listed one) adds [`Changes::IGNORE_RULES`], so the owner does set the list again
-/// (see [`Classifier::classify_made_or_moved`]). A deletion alone does not.
+/// creation, deletion and renames are heard. An added or renamed record (old or new name) on a
+/// listed path, or on a folder above a listed one, adds [`Changes::IGNORE_RULES`], so the
+/// owner does set the list again (see [`Classifier::classify_made_or_moved`]); a removed
+/// record alone does not. A rename within one folder comes as the renamed pair. A move into
+/// another folder of the work tree is expected to come as removed and added instead (from the
+/// documented records; not verified on a Windows machine), so moving `target` to
+/// `old/target` adds no rules class: the new place is not listed until the list is next read,
+/// which costs refreshes and hides nothing.
 pub(crate) fn record_changes(
     action: u32,
     path: &Path,
@@ -392,10 +397,11 @@ pub(crate) mod tests {
         assert_eq!(at(ACTION_MODIFIED, "/r/src"), Changes::WORK_FILES);
     }
 
-    /// Something made, or moved to or from, the path of a listed folder or of a folder above one
-    /// can change what Git ignores there: the rules class asks for the list again. Deleted alone
-    /// it cannot (nothing is left to change, and whatever is made there later is heard), and a
-    /// folder reported as modified only had an entry change. Other folders keep their class.
+    /// An added or renamed record (either name) on the path of a listed folder or of a folder
+    /// above one can change what Git ignores there: the rules class asks for the list again. A
+    /// removed record alone cannot (nothing is left to change, and whatever is made there later
+    /// is heard), and a folder reported as modified only had an entry change. Other folders keep
+    /// their class.
     #[test]
     fn a_listed_folder_or_one_above_it_made_or_moved_raises_the_rules_class() {
         let [normal, linked] = classifiers();
