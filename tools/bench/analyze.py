@@ -569,8 +569,9 @@ def recorded_launches(launches, name, machine):
                 reason = "machine.json does not say which dataset was prepared and how many commits it has, so the run cannot be checked"
             elif result.get("dataset") != dataset["name"]:
                 reason = "the run was on dataset %s, not on the prepared dataset %s" % (result.get("dataset"), dataset["name"])
-            elif result.get("commits") != dataset["commits"] or type(result.get("commits")) is not int:
-                reason = "the run did not report the dataset's %d commits (commits in the result: %s)" % (dataset["commits"], result.get("commits"))
+            elif type(result.get("commits")) is not int or result["commits"] < dataset["commits"]:
+                # At least the prepared count: the refs data set loads a few more (its stashes add commits).
+                reason = "the run did not report at least the dataset's %d commits (commits in the result: %s)" % (dataset["commits"], result.get("commits"))
         if reason is None:
             counting.append(launch)
         else:

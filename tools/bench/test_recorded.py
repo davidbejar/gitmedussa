@@ -349,6 +349,17 @@ class RecordedSpeed(unittest.TestCase):
         self.assertEqual(summary["verdict"], "RECORDED, NOT GATED")
         self.assert_gates_untouched(summary)
 
+    def test_the_refs_run_that_loads_a_few_more_commits_than_the_prepared_count_still_counts(self):
+        # The refs data set loads 100006 commits (its stashes add some) against the prepared 100000:
+        # the gates' strict check is another package's concern; these three accept a count at or above it.
+        self.machine(dataset={"name": REFS, "commits": COMMITS, "head": "8542cb6c", "commit_graph": True})
+        self.add("change-to-view", change_result(dataset=REFS, commits=100006))
+        self.add("idle-cpu", cpu_result(dataset=REFS, commits=100006), cpu_mem())
+        self.add("ahead-behind", ahead_result(dataset=REFS, commits=100006))
+        summary = self.run_analysis()
+        for key in ("change_to_view", "idle_cpu", "ahead_behind"):
+            self.assertEqual(summary["recorded"][key]["status"], "RECORDED", key)
+
     # ---- the files -------------------------------------------------------------------------------
 
     def test_the_markdown_has_its_own_section_marked_recorded_not_gated(self):
