@@ -33,8 +33,10 @@
 //!   100,000-commit benchmark repository).
 //! - Treat [`Changes::RESCAN`] as "anything may have changed".
 //! - After the repository folder is renamed or a folder above it moves, the watch is not
-//!   reliable: on macOS it hears nothing more (no WatchRoot flag, see `budget.rs`). Moving or
-//!   deleting a watched folder itself is reported as a rescan, but nothing after it. The catch-up
+//!   reliable: on macOS it hears nothing more (no WatchRoot flag, see `budget.rs`). On macOS
+//!   moving or deleting a watched folder itself is reported as a rescan, but nothing after it.
+//!   On Windows deleting it ends the watch with a [`WatchSignal::Lost`], and renaming or moving
+//!   it is not reported at all (the watch follows the folder to its new name). The catch-up
 //!   refresh on window activation and the manual refresh are the safety net: on each activation
 //!   call [`Watcher::still_valid`], and when it returns false read the repository again and
 //!   start a new watcher.
