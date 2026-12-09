@@ -37,28 +37,28 @@
       "id": "first_rows",
       "title": "First rows drawn, warm start",
       "limit": "under 300 ms from launch",
-      "status": "NOT MEASURED",
-      "value": null,
-      "reason": "10 of 10 runs did not report the dataset's 100000 commits (commits in the results: 100006)"
+      "status": "RECORDED",
+      "value": "max 245 ms, median 235 ms, of 10 runs",
+      "reason": "recorded, not gated: the data set is synthetic-100k-refs and the gates apply only to synthetic-100k (the maintainer's decision of 2026-12-06). Limit for reference: under 300 ms from launch."
     },
     {
       "id": "idle_memory",
       "title": "Idle memory",
       "limit": "under 100 MB (100,000,000 bytes)",
-      "status": "NOT MEASURED",
-      "value": null,
-      "reason": "3 of 3 runs did not report the dataset's 100000 commits (commits in the results: 100006)"
+      "status": "RECORDED",
+      "value": "max 85.0 MB, median 84.8 MB, of 3 runs",
+      "reason": "recorded, not gated: the data set is synthetic-100k-refs and the gates apply only to synthetic-100k (the maintainer's decision of 2026-12-06). Limit for reference: under 100 MB (100,000,000 bytes)."
     },
     {
       "id": "memory_growth",
       "title": "Memory growth after five minutes of scrolling",
       "limit": "under 10%",
-      "status": "NOT MEASURED",
-      "value": null,
-      "reason": "1 of 1 runs did not report the dataset's 100000 commits (commits in the results: 100006)"
+      "status": "RECORDED",
+      "value": "-1.8 % (111.9 MB to 109.9 MB)",
+      "reason": "recorded, not gated: the data set is synthetic-100k-refs and the gates apply only to synthetic-100k (the maintainer's decision of 2026-12-06). Limit for reference: under 10%."
     }
   ],
-  "verdict": "NOTHING GATED YET",
+  "verdict": "RECORDED, NOT GATED",
   "frame_timing": {
     "status": "RECORDED",
     "reason": "recorded and compared with the previous result, never gated. The comparison table shows a drop from the previous iteration; nothing flags it automatically, and it does not fail an iteration.",

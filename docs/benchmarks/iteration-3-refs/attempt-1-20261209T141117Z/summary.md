@@ -1,6 +1,6 @@
 # Benchmark iteration-3-refs, attempt 1
 
-**Result: NOTHING GATED YET.** Official run.
+**Result: RECORDED, NOT GATED.** Official run.
 
 Started 2026-12-09T14:11:17Z (UTC), commit `44e0bc254e`, working tree clean.
 
@@ -8,9 +8,9 @@ Started 2026-12-09T14:11:17Z (UTC), commit `44e0bc254e`, working tree clean.
 
 | Gate | Limit | Status | Value | Why |
 |---|---|---|---|---|
-| First rows drawn, warm start | under 300 ms from launch | NOT MEASURED | - | 10 of 10 runs did not report the dataset's 100000 commits (commits in the results: 100006) |
-| Idle memory | under 100 MB (100,000,000 bytes) | NOT MEASURED | - | 3 of 3 runs did not report the dataset's 100000 commits (commits in the results: 100006) |
-| Memory growth after five minutes of scrolling | under 10% | NOT MEASURED | - | 1 of 1 runs did not report the dataset's 100000 commits (commits in the results: 100006) |
+| First rows drawn, warm start | under 300 ms from launch | RECORDED | max 245 ms, median 235 ms, of 10 runs | recorded, not gated: the data set is synthetic-100k-refs and the gates apply only to synthetic-100k (the maintainer's decision of 2026-12-06). Limit for reference: under 300 ms from launch. |
+| Idle memory | under 100 MB (100,000,000 bytes) | RECORDED | max 85.0 MB, median 84.8 MB, of 3 runs | recorded, not gated: the data set is synthetic-100k-refs and the gates apply only to synthetic-100k (the maintainer's decision of 2026-12-06). Limit for reference: under 100 MB (100,000,000 bytes). |
+| Memory growth after five minutes of scrolling | under 10% | RECORDED | -1.8 % (111.9 MB to 109.9 MB) | recorded, not gated: the data set is synthetic-100k-refs and the gates apply only to synthetic-100k (the maintainer's decision of 2026-12-06). Limit for reference: under 10%. |
 
 ## Recorded figures (not gates)
 
