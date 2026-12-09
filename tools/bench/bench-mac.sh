@@ -19,6 +19,11 @@
 #                      synthetic-100k-refs (the same history with 500 branches, 500 tags, two remotes
 #                      and 5 stashes; its figures are recorded, never gated, and the diff run is left
 #                      out). Use another --label for it, for example iteration-3-refs.
+#   --recorded-only    Run only the build, the run conditions, machine.json and the three recorded speed
+#                      measurements below, on the dataset: no gate launch, no start-up, no diff. For adding
+#                      the measurements to an iteration whose gate run exists. Its summary holds recorded
+#                      measurements only and no gate figures: no verdict, not a gate attempt, and its index
+#                      line says "recorded only". Use a label of its own. Needs a dataset.
 #   --no-dataset       Do not prepare the datasets (the runs use none; the diff run needs the diff dataset
 #                      and is left out too).
 #   --prepare-dataset-only
@@ -67,7 +72,7 @@ EXIT_WAIT_LIMIT=11
 EXIT_PRIVACY=12
 
 LABEL=""; ATTEMPT=1; QUICK=0; WAIT=0; WAIT_LIMIT_MIN=60; FORCE=0; NO_INDEX=0
-NO_DATASET=0; PREPARE_ONLY=0; DATASET_DIR=""; DATASET_CHOICE=synthetic-100k
+NO_DATASET=0; RECORDED_ONLY=0; PREPARE_ONLY=0; DATASET_DIR=""; DATASET_CHOICE=synthetic-100k
 OUT_ROOT="$REPO/docs/benchmarks"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -82,8 +87,9 @@ while [ $# -gt 0 ]; do
     --dataset-dir) [ $# -ge 2 ] || { echo "--dataset-dir needs a value" >&2; exit 2; }; DATASET_DIR="$2"; shift ;;
     --dataset) [ $# -ge 2 ] || { echo "--dataset needs a value" >&2; exit 2; }; DATASET_CHOICE="$2"; shift ;;
     --no-dataset) NO_DATASET=1 ;;
+    --recorded-only) RECORDED_ONLY=1 ;;
     --prepare-dataset-only) PREPARE_ONLY=1 ;;
-    -h|--help) sed -n '2,58p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,63p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac
   shift
@@ -92,6 +98,8 @@ case "$DATASET_CHOICE" in synthetic-100k|synthetic-100k-refs) ;; *) echo "--data
 [ -n "$LABEL" ] || { echo "--label is required (for example --label iteration-0)" >&2; exit 2; }
 case "$LABEL" in *[!A-Za-z0-9._-]*|"") echo "--label may only hold letters, digits, . _ -" >&2; exit 2 ;; esac
 case "$ATTEMPT" in 1|2|3) ;; *) echo "--attempt must be 1, 2 or 3 (three attempts at most per iteration)" >&2; exit 2 ;; esac
+[ $NO_DATASET -eq 1 ] && [ $RECORDED_ONLY -eq 1 ] && { echo "--no-dataset and --recorded-only cannot go together (the measurements need a dataset)" >&2; exit 2; }
+[ $RECORDED_ONLY -eq 1 ] && [ $PREPARE_ONLY -eq 1 ] && { echo "--recorded-only and --prepare-dataset-only cannot go together" >&2; exit 2; }
 [ $NO_DATASET -eq 1 ] && [ $PREPARE_ONLY -eq 1 ] && { echo "--no-dataset and --prepare-dataset-only cannot go together" >&2; exit 2; }
 case "$WAIT_LIMIT_MIN" in *[!0-9]*|"") echo "--wait-limit must be a whole number of minutes" >&2; exit 2 ;; esac
 [ "$(uname -s)" = Darwin ] || { echo "this script is for macOS" >&2; exit 2; }
@@ -152,6 +160,8 @@ prepare_diff_dataset() {
   local out want
   # The refs run is recorded apart and measures the same things on another dataset: no diff run.
   [ "$DATASET_NAME" = synthetic-100k ] || return 0
+  # A recorded-only run has no diff launch.
+  [ $RECORDED_ONLY -eq 1 ] && return 0
   if [ -n "$DATASET_DIR" ]; then want="$DATASET_DIR-diff"; else want=$("$HERE/prepare-dataset.sh" --diff-fixtures --print-default-dir); fi
   case "$want" in *[[:space:]\|]*) die "the diff dataset folder must not hold spaces or |: $want (use --dataset-dir)" ;; esac
   # The diff run is recorded, never gated: a failure here must not stop the gate runs. Warn, skip the
@@ -297,6 +307,8 @@ CHANGE_RUNS=1
 HAVE_DATASET=0
 DIFF_RUNS=1
 plan_main() {
+  # A recorded-only run (RECORDED_ONLY) has none of the gate launches, nor the start-up ones, nor the diff.
+  if [ $RECORDED_ONLY -eq 0 ]; then
   echo "startup|startup||$STARTUPS|3|"
   echo "idle|idle|--seconds $IDLE_SECONDS|$IDLES|$((IDLE_SECONDS + 4))|idle:$IDLE_SAMPLE"
   if [ $HAVE_DATASET -eq 1 ]; then
@@ -315,6 +327,7 @@ plan_main() {
     # cycles, read by the product itself). Its own total limit is 240 s, under this nominal time plus the
     # killer's 60 s (a run takes about 30 s). Planned under `diff_plan` in machine.json, not `plan`.
     echo "diff|diff|$DIFF_ARGS|$DIFF_RUNS|200|"
+  fi
   fi
   if [ $HAVE_DATASET -eq 1 ]; then
     # Recorded, not gated, and planned under `recorded_plan` in machine.json (not `plan`): the time to
@@ -408,7 +421,7 @@ write_machine() {  # $1 = start | end
   QUICKF=$QUICK FORCEF=$FORCE OVERRIDDEN="$OVERRIDDEN" WAITED="$WAITED_S" START_UTC="$START_UTC" \
   GIT_COMMIT="$GIT_COMMIT" TREE_CLEAN="$TREE_CLEAN" BATT="$BATT" MEM_TOOL="$MEM_TOOL" \
   IDLE_SAMPLE="$IDLE_SAMPLE" STARTUPS="$STARTUPS" IDLES="$IDLES" IDLE_SECONDS="$IDLE_SECONDS" \
-  FIRST_ROWS_RUNS="$FIRST_ROWS_RUNS" IDLE_REPO_RUNS="$IDLE_REPO_RUNS" SCROLL_RUNS="$SCROLL_RUNS" \
+  RECORDED_ONLY="$RECORDED_ONLY" FIRST_ROWS_RUNS="$FIRST_ROWS_RUNS" IDLE_REPO_RUNS="$IDLE_REPO_RUNS" SCROLL_RUNS="$SCROLL_RUNS" \
   SCROLL_SECONDS="$SCROLL_SECONDS" GROWTH_START="$GROWTH_START" GROWTH_END="$GROWTH_END" HAVE_DATASET="$HAVE_DATASET" \
   BIN="$BIN" VERSION_LINE="$VERSION_LINE" REPO="$REPO" DS_NAME="$([ -n "$DS_HEAD" ] && echo "$DATASET_NAME")" \
   DS_COMMITS="$DS_COMMITS" DS_HEAD="$DS_HEAD" DS_GRAPH="$DS_GRAPH" \
@@ -452,7 +465,10 @@ else:
     # The launches planned, by their name in the plan (plan_main); the analysis counts the valid
     # launches of each name against these.
     plan = {"startup": int(os.environ["STARTUPS"]), "idle": int(os.environ["IDLES"])}
-    if os.environ["HAVE_DATASET"] == "1":
+    recorded_only = os.environ["RECORDED_ONLY"] == "1"
+    if recorded_only:
+        plan = {}  # no gate launch: the analysis has nothing of a gate to count
+    elif os.environ["HAVE_DATASET"] == "1":
         plan.update({
             "first-rows": int(os.environ["FIRST_ROWS_RUNS"]),
             "idle-repo": int(os.environ["IDLE_REPO_RUNS"]),
@@ -489,6 +505,7 @@ else:
         # The diff run is recorded, never gated: planned apart from `plan`, which the gates count.
         "diff_plan": {"diff": int(os.environ["DIFF_RUNS"])} if os.environ["HAVE_DIFF"] == "1" else None,
         # The three speed measurements are recorded, never gated: planned apart from `plan` too.
+        "recorded_only": recorded_only,
         "recorded_plan": {
             "ahead-behind": int(os.environ["AHEAD_RUNS"]),
             "idle-cpu": int(os.environ["CPU_RUNS"]),
@@ -635,11 +652,13 @@ run_slot() {
 # Run.
 # ------------------------------------------------------------------------------------------
 echo
+if [ $RECORDED_ONLY -eq 0 ]; then
 echo "Warm-up launch (not part of the statistics)"
 run_launch startup startup "" "" 3 0 1 1
 echo "  warm-up: ${LAST_REASON:-ok}"
 sleep $PAUSE
-if [ $HAVE_DATASET -eq 1 ]; then
+fi
+if [ $HAVE_DATASET -eq 1 ] && [ $RECORDED_ONLY -eq 0 ]; then
   # A discarded launch on the dataset, so that the first measured first-rows launch is as warm as
   # the others (the repository's files are in the file cache). Not part of the statistics.
   echo "Warm-up launch on the dataset (not part of the statistics)"

@@ -30,6 +30,8 @@ GATE_DATASET = "synthetic-100k"
 REFS_DATASET = "synthetic-100k-refs"
 RECORDED = "RECORDED"
 RECORDED_VERDICT = "RECORDED, NOT GATED"
+# The verdict of a run made with `bench-mac.sh --recorded-only`: no gate launch, no gate figure.
+RECORDED_ONLY_VERDICT = "RECORDED MEASUREMENTS ONLY"
 FIRST_ROWS_SCENARIO = "first-rows"
 # The field the gate reads: launcher's clock to the first frame that shows commit rows. It is not
 # `since_launch_ms`, which with a repository is the empty "loading" frame.
@@ -739,7 +741,7 @@ def is_gated(machine):
     return name is None or name == GATE_DATASET
 
 
-def recorded_only(gates, name):
+def recorded_only_gates(gates, name):
     """The gates of a result on a recorded-only dataset: the figures against the limits are kept as
     values, but nothing passes or fails."""
     out = []
@@ -803,8 +805,10 @@ def summarise(folder):
         else:
             discarded.append({"file": launch.get("file"), "scenario": launch.get("scenario"), "reason": reason})
 
+    # A --recorded-only run has no gate launch: no gate, no gate attempt, no plan to count.
+    recorded_only = bool(machine.get("recorded_only"))
     problems = []
-    for scenario, planned in sorted((machine.get("plan") or {}).items()):
+    for scenario, planned in sorted(({} if recorded_only else (machine.get("plan") or {})).items()):
         if scenario == DIFF_PLAN_NAME:
             continue
         got = len(runs_named(valid, scenario))
@@ -821,9 +825,9 @@ def summarise(folder):
     if machine.get("tree_clean") is False:
         problems.append("the working tree was not clean when the run started")
     attempt = machine.get("attempt")
-    if not (isinstance(attempt, int) and ATTEMPTS[0] <= attempt <= ATTEMPTS[1]):
+    if not recorded_only and not (isinstance(attempt, int) and ATTEMPTS[0] <= attempt <= ATTEMPTS[1]):
         problems.append("attempt %s is outside %d to %d" % (attempt, ATTEMPTS[0], ATTEMPTS[1]))
-    official = not problems
+    official = not problems and not recorded_only
 
     plan = machine.get("plan") or {}
     expected = (machine.get("dataset") or {}).get("commits")
@@ -835,7 +839,9 @@ def summarise(folder):
         gate_growth(valid, plan, expected, gate_name),
     ]
     if not is_gated(machine):
-        gates = recorded_only(gates, dataset_name)
+        gates = recorded_only_gates(gates, dataset_name)
+    if recorded_only:
+        gates = []
     figures = figures_of(valid)
     frames = dict((k, f["frame_ms"]) for k, f in figures.items() if f and f.get("frame_ms"))
     if frames:
@@ -883,7 +889,8 @@ def summarise(folder):
             "waited_s": machine.get("waited_s"),
         },
         "gates": gates,
-        "verdict": verdict_of(gates),
+        "verdict": RECORDED_ONLY_VERDICT if recorded_only else verdict_of(gates),
+        "recorded_only": recorded_only,
         "frame_timing": frame_timing,
         "figures": figures,
         "diff": diff_section(diff_launches, machine),
@@ -978,9 +985,105 @@ def stat_row(label, st, fmt):
     return "| %s | %s | %s | %s | %d |" % (label, fmt(st["median"]), fmt(st["min"]), fmt(st["max"]), st["n"])
 
 
+def render_speed_section(s):
+    """The lines of the section of the three speed measurements, recorded and never gated."""
+    lines = []
+    add = lines.append
+    add("## Speed measurements (RECORDED, NOT GATED)")
+    add("")
+    add("The time from a change on disk to the view, the idle processor use with the watcher on, and the time for")
+    add("the ahead and behind counts. Recorded beside the gates, **never gated**: nothing here changes a gate, the verdict,")
+    add("the exit code or whether the run is official. Each is read from launches planned under `recorded_plan`.")
+    add("")
+    rec = s["recorded"]
+    c = rec["change_to_view"]
+    add("### %s" % c["title"])
+    add("")
+    if c["status"] != "RECORDED":
+        add("%s: %s" % (c["status"], c["reason"]))
+    else:
+        add("A new file is made in a throwaway copy of the data set by the script; the product has the repository open with")
+        add("the watcher on. Milliseconds from the moment before the file was made to the state seen, and to the end of the")
+        add("frame that drew it. %s timed repetitions after %s discarded (%d dropped as unusable)." % (c["reps"], c["warmups"], c["dropped"]))
+        add("")
+        add("| Figure | Median | Min | Max | Runs |")
+        add("|---|---|---|---|---|")
+        add(stat_row("Change to the view showing it", c["view"], ms))
+        add(stat_row("Change to the state (before the frame)", c["state"], ms))
+    add("")
+    u = rec["idle_cpu"]
+    add("### %s" % u["title"])
+    add("")
+    if u["status"] != "RECORDED":
+        add("%s: %s" % (u["status"], u["reason"]))
+    else:
+        add("The repository open, the watcher on, nothing happening for %.0f s. The processor time of the product is read twice" % u["idle_seconds"])
+        add("from outside with `ps` (resolution 10 ms), inside the idle stretch. One core is 100 %.")
+        add("")
+        add("| Figure | Median | Min | Max | Runs |")
+        add("|---|---|---|---|---|")
+        add(stat_row("Processor seconds over the stretch", u["cpu_s"], lambda v: "%.2f" % v))
+        add(stat_row("Seconds between the two readings", u["window_s"], lambda v: "%.1f" % v))
+        add(stat_row("Percent of one core", u["percent"], lambda v: "%.2f" % v))
+    for why in u["skipped"]:
+        add("- Not counted: %s" % why)
+    add("")
+    a = rec["ahead_behind"]
+    add("### %s" % a["title"])
+    add("")
+    if a["status"] != "RECORDED":
+        add("%s: %s" % (a["status"], a["reason"]))
+    else:
+        add("%s local branches have an upstream; the step ran in mode: %s. Milliseconds after the repository was opened." % (
+            a["tracked_branches"], ", ".join(a["modes"])))
+        add("")
+        add("| Figure | Median | Min | Max | Runs |")
+        add("|---|---|---|---|---|")
+        add(stat_row("From the first statement of `main` to the counts", a["since_main_ms"], ms))
+        add(stat_row("From the launcher's clock to the counts", a["since_launch_ms"], ms))
+        add(stat_row("The step's own time (Git work)", a["step_ms"], ms))
+    add("")
+    return lines
+
+
+def render_recorded_only(s):
+    """The summary of a --recorded-only run: the speed measurements and the conditions, nothing of a gate."""
+    c = s["conditions"]
+    lines = ["# Recorded measurements only: %s" % s["label"], ""]
+    lines.append("**This result holds recorded measurements only and no gate figures.** It is not a gate attempt and")
+    lines.append("has no gate verdict: the gate launches were not run. The gates of this iteration are in its own result.")
+    lines.append("")
+    for problem in s["problems"]:
+        lines.append("- Problem: %s" % problem)
+    if s["problems"]:
+        lines.append("")
+    lines.append("Started %s (UTC), commit `%s`, working tree %s." % (
+        s["start_utc"], (c.get("git_commit") or "?")[:10], "clean" if c.get("tree_clean") else "NOT clean"))
+    lines.append("")
+    lines.extend(render_speed_section(s))
+    d = s.get("dataset")
+    lines.append("## Run conditions")
+    lines.append("")
+    if d:
+        lines.append("- Dataset prepared: %s, %s commits, head `%s`." % (d.get("name"), d.get("commits"), (d.get("head") or "?")[:10]))
+    lines.append("- Power: %s." % c.get("power"))
+    lines.append("- Load average at start %s, at end %s." % (c.get("load_average_start"), c.get("load_average_end")))
+    lines.append("- Toolchain: %s." % c.get("rustc"))
+    if s["discarded"]:
+        lines.append("")
+        lines.append("## Discarded launches")
+        lines.append("")
+        for x in s["discarded"]:
+            lines.append("- %s: %s" % (x["file"], x["reason"]))
+    lines.append("")
+    return "\n".join(lines)
+
+
 def render_markdown(s):
     lines = []
     add = lines.append
+    if s.get("recorded_only"):
+        return render_recorded_only(s)
     add("# Benchmark %s, attempt %s" % (s["label"], s["attempt"]))
     add("")
     add("**Result: %s.** %s" % (s["verdict"], "Official run." if s["official"] else "NOT an official run."))
@@ -1109,60 +1212,7 @@ def render_markdown(s):
         add("The file reader adds two while a diff is open. Live heap is not recorded: the product has no counting allocator.")
         add("A figure shown as - was not readable on the machine.")
     add("")
-    add("## Speed measurements (RECORDED, NOT GATED)")
-    add("")
-    add("The time from a change on disk to the view, the idle processor use with the watcher on, and the time for")
-    add("the ahead and behind counts. Recorded beside the gates, **never gated**: nothing here changes a gate, the verdict,")
-    add("the exit code or whether the run is official. Each is read from launches planned under `recorded_plan`.")
-    add("")
-    rec = s["recorded"]
-    c = rec["change_to_view"]
-    add("### %s" % c["title"])
-    add("")
-    if c["status"] != "RECORDED":
-        add("%s: %s" % (c["status"], c["reason"]))
-    else:
-        add("A new file is made in a throwaway copy of the data set by the script; the product has the repository open with")
-        add("the watcher on. Milliseconds from the moment before the file was made to the state seen, and to the end of the")
-        add("frame that drew it. %s timed repetitions after %s discarded (%d dropped as unusable)." % (c["reps"], c["warmups"], c["dropped"]))
-        add("")
-        add("| Figure | Median | Min | Max | Runs |")
-        add("|---|---|---|---|---|")
-        add(stat_row("Change to the view showing it", c["view"], ms))
-        add(stat_row("Change to the state (before the frame)", c["state"], ms))
-    add("")
-    u = rec["idle_cpu"]
-    add("### %s" % u["title"])
-    add("")
-    if u["status"] != "RECORDED":
-        add("%s: %s" % (u["status"], u["reason"]))
-    else:
-        add("The repository open, the watcher on, nothing happening for %.0f s. The processor time of the product is read twice" % u["idle_seconds"])
-        add("from outside with `ps` (resolution 10 ms), inside the idle stretch. One core is 100 %.")
-        add("")
-        add("| Figure | Median | Min | Max | Runs |")
-        add("|---|---|---|---|---|")
-        add(stat_row("Processor seconds over the stretch", u["cpu_s"], lambda v: "%.2f" % v))
-        add(stat_row("Seconds between the two readings", u["window_s"], lambda v: "%.1f" % v))
-        add(stat_row("Percent of one core", u["percent"], lambda v: "%.2f" % v))
-    for why in u["skipped"]:
-        add("- Not counted: %s" % why)
-    add("")
-    a = rec["ahead_behind"]
-    add("### %s" % a["title"])
-    add("")
-    if a["status"] != "RECORDED":
-        add("%s: %s" % (a["status"], a["reason"]))
-    else:
-        add("%s local branches have an upstream; the step ran in mode: %s. Milliseconds after the repository was opened." % (
-            a["tracked_branches"], ", ".join(a["modes"])))
-        add("")
-        add("| Figure | Median | Min | Max | Runs |")
-        add("|---|---|---|---|---|")
-        add(stat_row("From the first statement of `main` to the counts", a["since_main_ms"], ms))
-        add(stat_row("From the launcher's clock to the counts", a["since_launch_ms"], ms))
-        add(stat_row("The step's own time (Git work)", a["step_ms"], ms))
-    add("")
+    lines.extend(render_speed_section(s))
     add("## Compared with the previous result")
     add("")
     comparison = s["comparison"]
@@ -1219,7 +1269,7 @@ def analyze_folder(folder, results_root=None, write=True):
         results_root = os.path.dirname(os.path.dirname(os.path.abspath(folder)))
     summary = summarise(folder)
     previous = find_previous(summary, results_root)
-    if previous is not None:
+    if previous is not None and not summary.get("recorded_only"):
         summary["comparison"] = compare(summary, previous)
     if write:
         with open(os.path.join(folder, "summary.json"), "w", encoding="utf-8") as f:
@@ -1243,7 +1293,7 @@ def index_table(results_root):
         "|---|---|---|---|---|---|---|---|",
     ]
     for s in rows:
-        kind = "quick" if s.get("quick") else "forced" if s.get("forced") else "official" if s.get("official") else "incomplete"
+        kind = "quick" if s.get("quick") else "forced" if s.get("forced") else "recorded only" if s.get("recorded_only") else "official" if s.get("official") else "incomplete"
         start = (s.get("figures") or {}).get("startup")
         idle = (s.get("figures") or {}).get("idle")
         lines.append("| [%s](%s/summary.md) | %s | %s | %s | %s | %s | %s | %s |" % (

@@ -168,6 +168,18 @@ the call, and the analysis uses the middle of the two for the seconds between th
 branches with an upstream, so there the time is a figure; the step may fall back to the checked-out branch
 alone, which the mode says.
 
+**Adding them to an iteration whose gate run exists: `--recorded-only`.** The option runs only the build, the run
+conditions, `machine.json` and these three measurements (with a dataset; no start-up, gate, warm-up or diff launch). Its
+`machine.json` says `recorded_only: true` and has an empty `plan`. Its summary says in its first lines that it holds
+recorded measurements only and no gate figures, is not a gate attempt, and has no gate section, no PASS and no
+comparison; its verdict is `RECORDED MEASUREMENTS ONLY`, and its line in the results index has the kind `recorded only`.
+It is never taken as the previous result of a later comparison. Use a label of its own, for example:
+
+```sh
+tools/bench/bench-mac.sh --recorded-only --label iteration-3-recorded
+tools/bench/bench-mac.sh --recorded-only --label iteration-3-recorded-refs --dataset synthetic-100k-refs
+```
+
 Result fields of these scenarios are in "Result file of the product" below. In the script, `--quick` runs each
 once (`idle-cpu` for 14 s, readings at 6 s and 12 s) and tests the script, never a result.
 
