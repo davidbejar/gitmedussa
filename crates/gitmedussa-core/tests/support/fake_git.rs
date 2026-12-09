@@ -59,7 +59,10 @@
 //!   history run writes `history-started` beside the program; a format run, `--show-ref-format`,
 //!   and a listing wait up to 20 s for it, before they are recorded, and fail without it: they
 //!   run only once the history has started, and are recorded after it), `fail-format` (a format
-//!   run fails at once). It answers
+//!   run fails at once), `refs-after-stashes <ms>` (the `for-each-ref` run waits until a listing
+//!   has ended, which writes `stashes-ended` beside the program, then that long),
+//!   `stashes-after-refs <ms>` (the listing waits until a `for-each-ref` run has ended, which
+//!   writes `refs-ended`, then that long). It answers
 //!   `--version` like the real `git`.
 //! - `record`: append every argument and then every environment variable (`NAME=value`, sorted)
 //!   to `record.txt` beside the program, each on its own line, after a `--run--` line; `--version`
@@ -351,6 +354,20 @@ fn main() {
                 eprintln!("fatal: refused by the fake git");
                 exit(3);
             }
+            // `refs-after-stashes <ms>`: the refs run waits (up to 20 s) until a listing has
+            // ended, then that long.
+            let after_stashes = directives
+                .iter()
+                .find_map(|d| d.strip_prefix("refs-after-stashes "))
+                .and_then(|ms| ms.trim().parse::<u64>().ok());
+            if let (Some(ms), true) = (after_stashes, has("for-each-ref")) {
+                let start = Instant::now();
+                while !beside("stashes-ended").exists() && start.elapsed() < Duration::from_secs(20)
+                {
+                    sleep_checking(10);
+                }
+                sleep_checking(ms);
+            }
             let refs_delay = directives
                 .iter()
                 .find_map(|d| d.strip_prefix("delay-refs "))
@@ -423,6 +440,14 @@ fn main() {
                 .args(&args)
                 .status()
                 .expect("start the real git");
+            if has("-g") {
+                // For `refs-after-stashes`: the listing has ended (its output is all written).
+                let _ = std::fs::write(beside("stashes-ended"), b"x");
+            }
+            if has("for-each-ref") {
+                // For `stashes-after-refs`: the refs run has ended.
+                let _ = std::fs::write(beside("refs-ended"), b"x");
+            }
             if directives.contains(&"fail-starts-after-history")
                 && has("--branches")
                 && has("--stdin")
@@ -455,6 +480,17 @@ fn stash_listing(git: &str, args: &[String], directives: &[&str]) {
         .find_map(|d| d.strip_prefix("delay-stashes "))
         .and_then(|ms| ms.trim().parse::<u64>().ok());
     if let Some(ms) = delay {
+        sleep_checking(ms);
+    }
+    let after_refs = directives
+        .iter()
+        .find_map(|d| d.strip_prefix("stashes-after-refs "))
+        .and_then(|ms| ms.trim().parse::<u64>().ok());
+    if let Some(ms) = after_refs {
+        let start = Instant::now();
+        while !beside("refs-ended").exists() && start.elapsed() < Duration::from_secs(20) {
+            sleep_checking(10);
+        }
         sleep_checking(ms);
     }
     if directives.contains(&"fail-stashes") {

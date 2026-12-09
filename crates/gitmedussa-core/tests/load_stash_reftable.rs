@@ -633,6 +633,7 @@ fn a_slow_listing_delays_the_first_row_and_loses_nothing() {
 /// Refs later than the stash wait, but before the listing ends: no row is read before the
 /// listing ends, so the wait counts from there, and the refs are used. (In the files format the
 /// wait counts from the start of the load: `refs_past_the_deadline_hide_and_rewrite_nothing`.)
+/// The listing waits until the refs run has ended, so the order does not depend on the clock.
 #[test]
 fn refs_later_than_the_wait_but_before_the_listing_ends_are_used() {
     if !reftable_or_skip("refs late during the listing") {
@@ -641,13 +642,12 @@ fn refs_later_than_the_wait_but_before_the_listing_ends_are_used() {
     let dir = TempDir::new("reftable-late-refs");
     let wait = LoadOptions::default().stash_wait;
     let refs = wait * 2 + std::time::Duration::from_millis(100);
-    let listing = refs * 2 + std::time::Duration::from_millis(300);
     let (root, _, l) = through(
         &dir,
         &format!(
-            "delay-refs {}\ndelay-stashes {}",
+            "delay-refs {}\nstashes-after-refs {}",
             refs.as_millis(),
-            listing.as_millis()
+            wait.as_millis()
         ),
     );
     assert!(l.failure().is_none(), "{:?}", l.failure());
@@ -658,24 +658,29 @@ fn refs_later_than_the_wait_but_before_the_listing_ends_are_used() {
 
 /// Refs later than the end of the listing plus the stash wait: the wait that starts when the
 /// listing ends is over, so nothing is hidden (the helpers are rows) and the load says its
-/// stashes are unresolved, in bounded time.
+/// stashes are unresolved, in bounded time. Ordered by events, not clocks: the refs run waits
+/// until the listing has ended, then forty times the stash wait.
 #[test]
 fn refs_later_than_the_wait_after_the_listing_hide_nothing() {
     if !reftable_or_skip("refs late after the listing") {
         return;
     }
     let dir = TempDir::new("reftable-later-refs");
-    let wait = LoadOptions::default().stash_wait;
-    let listing = std::time::Duration::from_millis(300);
-    let refs = listing + wait + std::time::Duration::from_millis(900);
-    let (root, _, l) = through(
+    let root = with_stashes(&dir, "reftable");
+    let wait = std::time::Duration::from_millis(50);
+    let program = proxy(
         &dir,
-        &format!(
-            "delay-refs {}\ndelay-stashes {}",
-            refs.as_millis(),
-            listing.as_millis()
-        ),
+        &format!("refs-after-stashes {}", (wait * 40).as_millis()),
     );
+    let options = LoadOptions {
+        git: Some(program),
+        stash_wait: wait,
+        ..LoadOptions::default()
+    };
+    let root_in = root.clone();
+    let l = within(40, "refs after the listing", move || {
+        load(&root_in, options)
+    });
     assert!(l.failure().is_none(), "{:?}", l.failure());
     assert_eq!(l.stashes_unresolved(), Some(true), "{:?}", l.shape());
     for helper in ["stash@{0}^2", "stash@{1}^2", "stash@{1}^3", "stash@{2}^2"] {
