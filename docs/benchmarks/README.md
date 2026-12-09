@@ -486,4 +486,5 @@ Updated by `analyze.py`; do not edit between the markers.
 | [iteration-3/attempt-1-20261209T131906Z](iteration-3/attempt-1-20261209T131906Z/summary.md) | iteration-3 | 1 | 2026-12-09T13:19:06Z | official | PASS | 204.8 | 64.4 |
 | [iteration-3-refs/attempt-1-20261209T141117Z](iteration-3-refs/attempt-1-20261209T141117Z/summary.md) | iteration-3-refs | 1 | 2026-12-09T14:11:17Z | official | RECORDED, NOT GATED | 186.2 | 65.4 |
 | [iteration-3-recorded/attempt-1-20261209T155315Z](iteration-3-recorded/attempt-1-20261209T155315Z/summary.md) | iteration-3-recorded | 1 | 2026-12-09T15:53:15Z | recorded only | RECORDED MEASUREMENTS ONLY | - | - |
+| [iteration-3-recorded-refs/attempt-1-20261209T155606Z](iteration-3-recorded-refs/attempt-1-20261209T155606Z/summary.md) | iteration-3-recorded-refs | 1 | 2026-12-09T15:56:06Z | recorded only | RECORDED MEASUREMENTS ONLY | - | - |
 <!-- results-index:end -->
