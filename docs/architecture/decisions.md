@@ -526,13 +526,14 @@ Answered by the maintainer on the design of the fixes package for items 11 and 1
 
 1. Repositories in the reftable format: the history run starts first; one listing run (`git log
    -g refs/stash`) starts right after it, only in reftable repositories; the ids go to the
-   history's stdin when the listing ends. The rule becomes "no Git run for stashes in an ordinary
-   repository; one listing after the history starts in a reftable repository".
+   history's stdin when the listing ends. The rule for Git runs for the stashes becomes "none in
+   an ordinary repository; in a reftable repository the format check and one listing, after the
+   history has started".
 2. The gate is a separate new typed run, `rev-parse --show-ref-format`, started only when an entry
    named `reftable` exists in the common dir. The open run of ordinary repositories stays exactly
    as pinned.
-3. A late listing: the history rows wait for the listing, also past 250 ms, so the 250 ms stash
-   wait does not cut the listing.
+3. A late listing: the history rows wait for the listing, also past 250 ms, so stashes are right
+   on first show.
 4. An unusual stash record line: Git's own line rule is followed exactly (a port of
    `show_one_reflog_ent`): what Git skips is skipped and the rest kept, so the list and the
    `stash@{n}` numbers match `git stash list`.
