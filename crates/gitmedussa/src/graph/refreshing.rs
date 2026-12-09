@@ -532,7 +532,7 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
                 .background_executor()
                 .spawn(async move {
                     let refs = port.read_refs(origin)?;
-                    let record = port.read_stash_record()?;
+                    let record = port.read_stash_record(RunOrigin::User)?;
                     Ok((refs, record))
                 })
                 .await;
@@ -602,7 +602,7 @@ fn read_record_at_rest(main: &mut MainView, cx: &mut Context<MainView>) {
     refresh.record_read = Some(cx.spawn(async move |main, cx| {
         let read = cx
             .background_executor()
-            .spawn(async move { port.read_stash_record() })
+            .spawn(async move { port.read_stash_record(RunOrigin::User) })
             .await;
         main.update(cx, |main, _| {
             if let (Ok(record), Some(refresh)) = (read, refresh_of(main)) {

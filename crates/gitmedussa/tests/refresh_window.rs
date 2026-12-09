@@ -83,6 +83,8 @@ struct Status {
     status: Mutex<Option<WorkTreeStatus>>,
     /// Each status read (`"status"`) and refs read (`"refs"`), with its origin.
     origins: Mutex<Vec<(&'static str, RunOrigin)>>,
+    /// The origin of each read of the stash record.
+    record_origins: Mutex<Vec<RunOrigin>>,
 }
 
 impl Default for Status {
@@ -98,6 +100,7 @@ impl Default for Status {
             record_fails: AtomicBool::new(false),
             status: Mutex::new(None),
             origins: Mutex::new(Vec::new()),
+            record_origins: Mutex::new(Vec::new()),
         }
     }
 }
@@ -130,7 +133,8 @@ impl WorkTreePort for Status {
         WorkTreeDiff::UsesFilter
     }
 
-    fn read_stash_record(&self) -> Result<Vec<(ObjectId, usize)>> {
+    fn read_stash_record(&self, origin: RunOrigin) -> Result<Vec<(ObjectId, usize)>> {
+        self.record_origins.lock().unwrap().push(origin);
         if self.record_fails.load(Ordering::SeqCst) {
             return Err(Error::GitNotFound);
         }
@@ -1302,6 +1306,21 @@ fn the_reads_of_a_window_return_are_the_refreshs(cx: &mut TestAppContext) {
     let (reads, loads) = rig.origins();
     assert!(reads.iter().all(|(_, origin)| *origin == Auto), "{reads:?}");
     assert_eq!(loads, vec![Auto]);
+}
+
+/// The stash record is read in the background, by nobody's request: after a load as the record
+/// at rest, and with the refs by a catch-up. In a reftable repository Git lists the stashes, and
+/// a silent listing is stopped by itself, never asked about.
+#[gpui::test]
+fn the_reads_of_the_stash_record_are_the_refreshs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let at_rest = std::mem::take(&mut *rig.status.record_origins.lock().unwrap());
+    assert!(!at_rest.is_empty());
+    assert!(at_rest.iter().all(|o| *o == Auto), "{at_rest:?}");
+    rig.reactivate();
+    let caught_up = std::mem::take(&mut *rig.status.record_origins.lock().unwrap());
+    assert!(!caught_up.is_empty());
+    assert!(caught_up.iter().all(|o| *o == Auto), "{caught_up:?}");
 }
 
 #[gpui::test]

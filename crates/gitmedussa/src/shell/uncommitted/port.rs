@@ -40,8 +40,9 @@ pub trait WorkTreePort: Send + Sync {
     }
 
     /// [`read_stash_record`]: the stash record as the history load reads it, for the same
-    /// catch-up. A port that does not read it says so, and the refresh compares the history.
-    fn read_stash_record(&self) -> Result<Vec<(ObjectId, usize)>> {
+    /// catch-up, with Git's runs (in a reftable repository) started by `origin`. A port that does
+    /// not read it says so, and the refresh compares the history.
+    fn read_stash_record(&self, _origin: RunOrigin) -> Result<Vec<(ObjectId, usize)>> {
         Err(gitmedussa_core::Error::malformed_output(
             "logs/refs/stash",
             "this port does not read the stash record",
@@ -125,7 +126,7 @@ impl WorkTreePort for RealWorkTree {
         read_refs(&self.repository()?.with_origin(origin))
     }
 
-    fn read_stash_record(&self) -> Result<Vec<(ObjectId, usize)>> {
+    fn read_stash_record(&self, _origin: RunOrigin) -> Result<Vec<(ObjectId, usize)>> {
         read_stash_record(&self.repository()?)
     }
 }
