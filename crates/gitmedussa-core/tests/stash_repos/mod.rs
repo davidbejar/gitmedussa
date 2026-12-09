@@ -72,6 +72,10 @@ where
             "-c",
             "commit.gpgsign=false",
             "-c",
+            "maintenance.auto=false",
+            "-c",
+            "gc.auto=0",
+            "-c",
             "init.defaultBranch=main",
             "-c",
             "core.autocrlf=false",
@@ -387,6 +391,20 @@ pub fn assert_invariant_with(
             "{what}: the row {} has other parents in the load with the stashes",
             hex(*id)
         );
+    }
+    // Children come before their parents in the emitted rows, also when the loader restarted the
+    // history run (the clause below cannot say it then: no single run gives that order).
+    for (at, (id, parents)) in with_rows.iter().enumerate() {
+        for parent in parents {
+            if let Some(&parent_at) = with_at.get(parent) {
+                assert!(
+                    parent_at > at,
+                    "{what}: the row {} (at {at}) comes after its parent {} (at {parent_at})",
+                    hex(*id),
+                    hex(*parent)
+                );
+            }
+        }
     }
     // 3. The filter never reorders: the rows are a subsequence of the filter-free run.
     if !order {

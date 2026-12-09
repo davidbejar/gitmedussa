@@ -246,6 +246,21 @@ fn past_the_limit_the_shallowest_folders_are_kept_and_the_rest_counted() {
     assert_eq!(list.folders()[0], rel("out0000"));
 }
 
+/// A `git status` that prints the folders and then fails is an error, never a short list.
+#[test]
+fn a_status_run_that_fails_after_its_output_is_an_error() {
+    let dir = TempDir::new("ignored-fails");
+    let root = repo(&dir, "build/\n");
+    write(&root, "build/x", "x");
+    assert_eq!(read(&root).folders(), [rel("build")]);
+    let fake = install_fake_git(
+        &dir.path().join("proxy"),
+        &format!("proxy\n{}\nfail-after-status\n", system_git().display()),
+    );
+    let repo = Git::start(Some(&fake)).unwrap().open(&root).unwrap();
+    assert!(ignored_folders(&repo).is_err());
+}
+
 #[test]
 fn a_bare_repository_has_no_folders_to_report() {
     let dir = TempDir::new("ignored-bare");

@@ -67,6 +67,10 @@ fn command(folder: &Path) -> Command {
         "-c",
         "commit.gpgsign=false",
         "-c",
+        "maintenance.auto=false",
+        "-c",
+        "gc.auto=0",
+        "-c",
         "core.autocrlf=false",
     ]);
     cmd
