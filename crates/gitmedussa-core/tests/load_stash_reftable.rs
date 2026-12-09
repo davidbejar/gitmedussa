@@ -390,3 +390,182 @@ fn a_stash_whose_base_is_gone_loads_alike_in_both_formats() {
         remove_object(root, side);
     });
 }
+
+// ---- a listing that is slow, fails, hangs or has another shape --------------------------------
+
+/// A fake `git` that runs the real one, after `directives` (see `tests/support/fake_git.rs`).
+fn proxy(dir: &TempDir, directives: &str) -> PathBuf {
+    let program = install_fake_git(
+        &dir.path().join("proxy"),
+        &format!("proxy\n{}\n{directives}\n", system_git().display()),
+    );
+    warm_up(&program);
+    program
+}
+
+fn heartbeat(program: &Path) -> PathBuf {
+    program.with_file_name("heartbeat")
+}
+
+/// A reftable repository with three stashes, loaded through a proxy with `directives` and the
+/// product's own stash wait.
+fn through(dir: &TempDir, directives: &str) -> (PathBuf, Load) {
+    let root = with_stashes(dir, "reftable");
+    let options = LoadOptions {
+        git: Some(proxy(dir, directives)),
+        ..LoadOptions::default()
+    };
+    let root_in = root.clone();
+    let l = within(40, directives, move || load(&root_in, options));
+    (root, l)
+}
+
+/// The history rows a load without stashes gives: the two commits, no failure, not unresolved.
+fn plain_history_only(l: &Load, what: &str) {
+    assert!(l.failure().is_none(), "{what}: {:?}", l.failure());
+    assert_eq!(l.total(), Some(2), "{what}: {:?}", l.shape());
+    assert!(l.stashes().is_none(), "{what}");
+    assert_eq!(l.stashes_unresolved(), Some(false), "{what}");
+}
+
+/// A listing slower than the stash wait: the history waits for it, so no row goes out before
+/// the listing ends, and no row and no stash is lost.
+#[test]
+fn a_slow_listing_delays_the_first_row_and_loses_nothing() {
+    if !reftable_or_skip("a slow listing") {
+        return;
+    }
+    let dir = TempDir::new("reftable-slow");
+    let wait = LoadOptions::default().stash_wait;
+    let delay = wait * 4 + std::time::Duration::from_millis(500);
+    let directive = format!("delay-stashes {}", delay.as_millis());
+    let (root, l) = through(&dir, &directive);
+    assert_eq!(l.stashes_unresolved(), Some(false));
+    assert_eq!(l.stashes(), Some(&listed(&root)), "{:?}", l.shape());
+    assert_eq!(l.total(), Some(5));
+    // Once more, timed: the first rows come after the listing.
+    let options = LoadOptions {
+        git: Some(proxy(&dir, &directive)),
+        ..LoadOptions::default()
+    };
+    let started = std::time::Instant::now();
+    let (handle, rx) = start(&root, options);
+    loop {
+        match rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap() {
+            LoadEvent::Commits(_) => break,
+            LoadEvent::Finished { .. } | LoadEvent::Failed(_) => panic!("no rows"),
+            _ => {}
+        }
+    }
+    assert!(started.elapsed() >= delay, "{:?}", started.elapsed());
+    handle.join();
+}
+
+#[test]
+fn a_failed_listing_loads_the_history_without_stash_rows() {
+    if !reftable_or_skip("a failed listing") {
+        return;
+    }
+    let dir = TempDir::new("reftable-fail");
+    let (_, l) = through(&dir, "fail-stashes");
+    plain_history_only(&l, "fail-stashes");
+}
+
+#[test]
+fn a_listing_of_another_shape_loads_the_history_without_stash_rows() {
+    if !reftable_or_skip("an odd listing") {
+        return;
+    }
+    let dir = TempDir::new("reftable-odd");
+    let (_, l) = through(&dir, "odd-stashes");
+    plain_history_only(&l, "odd-stashes");
+}
+
+/// A listing over the most that is read: none of it is used, and Git is not read to its end.
+#[test]
+fn a_listing_over_the_cap_loads_the_history_without_stash_rows() {
+    if !reftable_or_skip("a listing over the cap") {
+        return;
+    }
+    let dir = TempDir::new("reftable-flood");
+    let (_, l) = through(&dir, "flood-stashes");
+    plain_history_only(&l, "flood-stashes");
+}
+
+/// The history refuses its stdin (it fails at once, before the ids are written): it is run again
+/// without the stashes, as when the reflog file named them, and the load says its stashes are
+/// unresolved.
+#[test]
+fn a_history_that_cannot_take_the_ids_is_run_again_without_them() {
+    if !reftable_or_skip("ids that cannot be sent") {
+        return;
+    }
+    let dir = TempDir::new("reftable-refused");
+    // The listing waits, so the history has refused and ended before the ids are written.
+    let (_, l) = through(&dir, "refuse-stdin\ndelay-stashes 500");
+    assert!(l.failure().is_none(), "{:?}", l.failure());
+    assert_eq!(l.total(), Some(2), "{:?}", l.shape());
+    assert!(l.stashes().is_none());
+    assert_eq!(l.stashes_unresolved(), Some(true));
+}
+
+/// Cancelling while the history waits for a listing that hangs: the loader thread ends, the
+/// listing is killed, and no event says the load ended.
+#[test]
+fn cancelling_while_the_history_waits_for_the_listing_leaves_nothing_running() {
+    if !reftable_or_skip("a cancel during the wait") {
+        return;
+    }
+    let dir = TempDir::new("reftable-cancel");
+    let root = with_stashes(&dir, "reftable");
+    let program = proxy(&dir, "hang-stashes");
+    let options = LoadOptions {
+        git: Some(program.clone()),
+        ..LoadOptions::default()
+    };
+    let (handle, rx) = start(&root, options);
+    wait_for_file(&heartbeat(&program));
+    let before: Vec<_> = rx.try_iter().collect();
+    assert!(
+        !before.iter().any(|e| matches!(e, LoadEvent::Commits(_))),
+        "no row before the listing ends: {before:?}"
+    );
+    handle.cancel();
+    within(20, "the loader thread ends after cancel", move || {
+        handle.join()
+    });
+    assert!(
+        heartbeat_stops(&heartbeat(&program)),
+        "the listing was killed"
+    );
+    loop {
+        match rx.recv_timeout(std::time::Duration::from_secs(20)) {
+            Ok(LoadEvent::Finished { .. } | LoadEvent::Failed(_)) => {
+                panic!("a cancelled load sent its end")
+            }
+            Ok(_) => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(e) => panic!("the thread did not end: {e:?}"),
+        }
+    }
+}
+
+/// The record a refresh compares matches the load: a failed or odd listing is no stashes, not an
+/// error that would make every refresh compare the history again.
+#[test]
+fn the_record_of_a_failed_or_odd_listing_is_no_stashes() {
+    if !reftable_or_skip("the record of a failed listing") {
+        return;
+    }
+    for directive in ["fail-stashes", "odd-stashes", "flood-stashes"] {
+        let dir = TempDir::new("reftable-record-fail");
+        let root = with_stashes(&dir, "reftable");
+        let program = proxy(&dir, directive);
+        let repo = Git::start(Some(&program)).unwrap().open(&root).unwrap();
+        assert_eq!(
+            read_stash_record(&repo).map_err(|e| e.to_string()),
+            Ok(Vec::new()),
+            "{directive}"
+        );
+    }
+}

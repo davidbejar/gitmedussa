@@ -51,8 +51,12 @@
 //!   local branch (`refs/heads` and a format with `upstream:track`, not the count of one branch)
 //!   sleeps that long first: a count that only a kill can end in time), `refs-unresolved` (the
 //!   `for-each-ref` run prints what the real `git` prints and one more line: a tag whose tag is
-//!   no commit, as Git 2.31 prints for a tag of a tag, which `git log --tags` still walks). It
-//!   answers `--version` like the real `git`.
+//!   no commit, as Git 2.31 prints for a tag of a tag, which `git log --tags` still walks). For
+//!   the stash listing (a run with `-g`): `delay-stashes <ms>` (it waits that long first),
+//!   `fail-stashes` (it fails at once), `hang-stashes` (it writes `heartbeat`, prints nothing and
+//!   beats forever), `odd-stashes` (it prints a list of another shape and ends well),
+//!   `flood-stashes` (it prints the real list again and again, over 16 MiB). It answers
+//!   `--version` like the real `git`.
 //! - `record`: append every argument and then every environment variable (`NAME=value`, sorted)
 //!   to `record.txt` beside the program, each on its own line, after a `--run--` line; `--version`
 //!   included. Prints nothing else and exits 0.
@@ -346,6 +350,9 @@ fn main() {
             ) {
                 std::thread::sleep(Duration::from_millis(ms));
             }
+            if has("-g") {
+                stash_listing(&param, &args, &directives);
+            }
             if directives.contains(&"fail-refs") && has("for-each-ref") {
                 eprintln!("fatal: refused by the fake git");
                 exit(3);
@@ -413,5 +420,45 @@ fn main() {
             eprintln!("fake git: unknown mode {other:?}");
             exit(99);
         }
+    }
+}
+
+/// The `proxy` directives for the stash listing (a run with `-g`); returns only to let the real
+/// `git` run it.
+fn stash_listing(git: &str, args: &[String], directives: &[&str]) {
+    let delay = directives
+        .iter()
+        .find_map(|d| d.strip_prefix("delay-stashes "))
+        .and_then(|ms| ms.trim().parse::<u64>().ok());
+    if let Some(ms) = delay {
+        sleep_checking(ms);
+    }
+    if directives.contains(&"fail-stashes") {
+        eprintln!("fatal: the fake git failed the stash list");
+        exit(3);
+    }
+    if directives.contains(&"hang-stashes") {
+        beat_forever(&beside("heartbeat"));
+    }
+    let mut out = std::io::stdout().lock();
+    if directives.contains(&"odd-stashes") {
+        out.write_all(b"not\0a\0stash list\0").unwrap();
+        exit(0);
+    }
+    if directives.contains(&"flood-stashes") {
+        let real = Command::new(git)
+            .args(args)
+            .output()
+            .expect("start the real git");
+        assert!(!real.stdout.is_empty(), "flood-stashes needs a stash");
+        let mut written = 0;
+        while written <= 17 * 1024 * 1024 {
+            if out.write_all(&real.stdout).is_err() {
+                exit(141);
+            }
+            written += real.stdout.len();
+        }
+        let _ = out.flush();
+        exit(0);
     }
 }
