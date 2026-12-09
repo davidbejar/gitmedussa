@@ -70,10 +70,10 @@ const ALLOWED: &[(&str, usize, usize, usize, &str)] = &[
     ),
     (
         "gitmedussa/src/bench/drawables.rs",
-        3,
+        2,
         1,
         0,
-        "scratch probe of package I, never merged: `footprint`, `vmmap` and `ioreg` on itself",
+        "scratch probe of package I, never merged: `footprint` on itself and `ioreg`",
     ),
 ];
 

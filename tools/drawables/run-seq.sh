@@ -3,7 +3,7 @@
 #
 #   tools/drawables/run-seq.sh BIN DATASET OUTFILE SECONDS SEQ [GITKIND]
 #
-# Runs the probe binary's `--bench idle` on DATASET with DRAWABLES_SEQ=SEQ and DRAWABLES_TICK=5,
+# Runs the probe binary's `--bench idle` on DATASET with DRAWABLES_SEQ=SEQ and DRAWABLES_TICK=1 (a line a second),
 # and waits for it. Every `mark:goN` step of SEQ makes one change in DATASET (GITKIND: branch,
 # a new branch at an older commit, the default; commit, a new empty commit on main), which the
 # product's watcher turns into an automatic refresh. DATASET is written to when SEQ has marks.
@@ -11,9 +11,12 @@
 set -u
 BIN=$1; DATA=$2; OUT=$3; SECS=$4; SEQ=$5; KIND=${6:-branch}
 locked() { ioreg -n Root -d1 2>/dev/null | grep -Eq 'IOConsoleLocked" = Yes|CGSSessionScreenIsLocked"=Yes' && echo yes || echo no; }
-until [ "$(locked)" = no ]; do sleep 10; done
+until [ "$(locked)" = no ]; do
+    [ "$(date +%s)" -gt "${DEADLINE:-9999999999}" ] && { echo "DEADLINE: the screen stayed locked"; exit 9; }
+    sleep 10
+  done
 : >"$OUT"
-DRAWABLES_TICK=${DRAWABLES_TICK:-5} DRAWABLES_SEQ="$SEQ" env -u GITMEDUSSA_DEBUG "$BIN" --bench idle \
+DRAWABLES_TICK=${DRAWABLES_TICK:-1} DRAWABLES_SEQ="$SEQ" env -u GITMEDUSSA_DEBUG "$BIN" --bench idle \
   --repo "$DATA" --dataset synthetic-100k --seconds "$SECS" --out "$OUT.json" </dev/null >/dev/null 2>"$OUT" &
 PID=$!
 seen=0

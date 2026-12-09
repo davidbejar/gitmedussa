@@ -8,7 +8,8 @@
 //!   [`Step::parse`]. A `sample:<label>` step prints one line to standard error with the physical
 //!   footprint, the IOSurface bytes and regions (the window drawables), the frame count and the
 //!   window and screen state.
-//! - `DRAWABLES_TICK=<s>`: prints a line with the frame count and window state every `s` seconds.
+//! - `DRAWABLES_TICK=<s>`: prints a line with the frame count, the IOSurface bytes and the window
+//!   state every `s` seconds.
 
 use crate::{GraphView, MainView};
 use gpui::{
@@ -202,11 +203,25 @@ pub fn start_tick(window: WindowHandle<MainView>, cx: &mut App) {
         cx.background_executor()
             .timer(Duration::from_secs(every))
             .await;
-        let state = window_state(window, cx);
+        let win = window
+            .update(cx, |_, window, _| {
+                format!(
+                    "visible={} active={}",
+                    window.is_visible(),
+                    window.is_window_active()
+                )
+            })
+            .unwrap_or_else(|_| "window=gone".into());
+        let pid = std::process::id();
+        let io = cx
+            .background_executor()
+            .spawn(async move { footprint(pid) })
+            .await;
         eprintln!(
-            "TICK t={:.1}s frames={} {state}",
+            "TICK t={:.1}s frames={} iosurface={:.1}MB {win}",
             t0.elapsed().as_secs_f64(),
-            RENDERS.load(Ordering::Relaxed)
+            RENDERS.load(Ordering::Relaxed),
+            io.1 as f64 / 1e6
         );
     })
     .detach();
@@ -367,7 +382,11 @@ async fn run_step(
 ) {
     match step {
         Step::Rest(s) => rest(cx, s).await,
-        Step::Mark(label) => eprintln!("MARK {label} t={:.1}s", t0.elapsed().as_secs_f64()),
+        Step::Mark(label) => eprintln!(
+            "MARK {label} t={:.1}s frames={}",
+            t0.elapsed().as_secs_f64(),
+            RENDERS.load(Ordering::Relaxed)
+        ),
         Step::Sample(label) => {
             let state = window_state(window, cx);
             let frames_before = RENDERS.load(Ordering::Relaxed);
@@ -476,9 +495,12 @@ async fn run_step(
             let _ = window.update(cx, |_, window, _| window.activate_window());
         }
         Step::Occlude(s) => {
+            // 20 points larger each way, so its own drawables differ in size from the main
+            // window's and the bytes tell them apart.
             let bounds = window
                 .update(cx, |_, window, _| window.bounds())
-                .unwrap_or_default();
+                .unwrap_or_default()
+                .dilate(px(20.));
             let second = cx.update(|cx| open_blank(bounds, cx));
             rest(cx, s).await;
             if let Ok(second) = second {
@@ -553,21 +575,23 @@ fn screen_locked() -> &'static str {
     }
 }
 
-/// The physical footprint and the IOSurface bytes (from `footprint`), and the IOSurface region
-/// count (from `vmmap --summary`), of process `pid`.
-fn read_process(pid: u32) -> String {
+/// The physical footprint and the IOSurface bytes of process `pid`, from `footprint`.
+fn footprint(pid: u32) -> (u64, u64) {
     let pid = pid.to_string();
     let fp = Command::new("/usr/bin/footprint")
         .args(["-f", "bytes", &pid])
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         .unwrap_or_default();
-    let mut total = None;
+    let mut total = 0;
     let mut io = 0u64;
     for line in fp.lines() {
         let words: Vec<&str> = line.split_whitespace().collect();
         if line.contains("phys_footprint:") {
-            total = words.get(1).and_then(|w| w.parse::<u64>().ok());
+            total = words
+                .get(1)
+                .and_then(|w| w.parse::<u64>().ok())
+                .unwrap_or(0);
         }
         if words.len() >= 8
             && words[1] == "B"
@@ -578,19 +602,14 @@ fn read_process(pid: u32) -> String {
             io += words[0].parse::<u64>().unwrap_or(0);
         }
     }
-    let vm = Command::new("/usr/bin/vmmap")
-        .args(["--summary", &pid])
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default();
-    let regions = vm
-        .lines()
-        .find(|l| l.starts_with("IOSurface "))
-        .and_then(|l| l.split_whitespace().last().map(str::to_owned))
-        .unwrap_or_else(|| "?".into());
+    (total, io)
+}
+
+fn read_process(pid: u32) -> String {
+    let (total, io) = footprint(pid);
     format!(
-        "footprint={:.1}MB iosurface={:.1}MB io_regions={regions}",
-        total.unwrap_or(0) as f64 / 1e6,
+        "footprint={:.1}MB iosurface={:.1}MB",
+        total as f64 / 1e6,
         io as f64 / 1e6
     )
 }
