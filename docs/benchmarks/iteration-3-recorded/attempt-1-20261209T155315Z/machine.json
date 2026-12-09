@@ -1,0 +1,52 @@
+{
+  "load_average_start": "{ 4.72 6.95 7.65 }",
+  "schema_version": 1,
+  "label": "iteration-3-recorded",
+  "attempt": 1,
+  "start_utc": "2026-12-09T15:53:15Z",
+  "quick": false,
+  "forced": false,
+  "overridden": [],
+  "model": "MacBook Pro",
+  "model_identifier": "MacBookPro18,3",
+  "chip": "Apple M1 Pro",
+  "memory_bytes": 17179869184,
+  "cpu_count": 10,
+  "macos_version": "27.2.1 (26B131)",
+  "display_mode": "3024 x 1964 Retina",
+  "display_note": "macOS does not report the refresh rate here; the product reports it in each result (refresh_hz)",
+  "power": "Now drawing from 'AC Power'",
+  "power_source": "mains",
+  "git_commit": "de32a32ca206432a593712e17c907081998e38b9",
+  "tree_clean": true,
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "product": "gitMedussa 0.0.0",
+  "binary_bytes": 8878120,
+  "memory_tool": "footprint",
+  "idle_sample_s": 25,
+  "idle_seconds": 30,
+  "plan": {},
+  "diff_plan": null,
+  "recorded_only": true,
+  "recorded_plan": {
+    "ahead-behind": 3,
+    "idle-cpu": 2,
+    "change-to-view": 1
+  },
+  "scroll_seconds": 300,
+  "growth_sample_s": [
+    15,
+    285
+  ],
+  "dataset": {
+    "name": "synthetic-100k",
+    "commits": 100000,
+    "head": "8542cb6c07617ff2992d57d6dcbdb2ea58f98612",
+    "commit_graph": true
+  },
+  "diff_dataset": null,
+  "load_average_end": "{ 2.52 5.21 6.84 }",
+  "end_utc": "2026-12-09T15:55:41Z",
+  "waited_s": 0
+}
