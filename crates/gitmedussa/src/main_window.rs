@@ -93,6 +93,31 @@ pub fn install_app_menus(cx: &mut App) {
     ]);
 }
 
+/// The note of the status bar (see [`MainView::note`]).
+#[derive(Clone, Copy)]
+enum Note<'a> {
+    /// A note the window keeps: Git's silence or the last refresh's.
+    Kept(&'a SharedString),
+    /// No watcher runs: [`AUTOMATIC_REFRESH_OFF_NOTE`].
+    WatchOff,
+}
+
+impl<'a> Note<'a> {
+    fn text(self) -> &'a str {
+        match self {
+            Note::Kept(note) => note.as_ref(),
+            Note::WatchOff => AUTOMATIC_REFRESH_OFF_NOTE,
+        }
+    }
+
+    fn shared(self) -> SharedString {
+        match self {
+            Note::Kept(note) => note.clone(),
+            Note::WatchOff => SharedString::new_static(AUTOMATIC_REFRESH_OFF_NOTE),
+        }
+    }
+}
+
 /// What runs at the end of a frame, once.
 type FrameCallback = Box<dyn FnOnce(&mut App)>;
 
@@ -496,10 +521,7 @@ impl MainView {
 
     /// The status bar note, if any ("Git did not answer. Refresh stopped.").
     pub fn status_note(&self) -> Option<&str> {
-        self.stored_note().map(|note| note.as_ref()).or_else(|| {
-            self.watch_is_missing()
-                .then_some(AUTOMATIC_REFRESH_OFF_NOTE)
-        })
+        self.note().map(Note::text)
     }
 
     /// Refreshes the open repository now: everything is read, whether the window allows an
@@ -526,12 +548,12 @@ impl MainView {
     }
 
     /// The status bar note, most urgent first: Git's silence, the last refresh's (failed, or the
-    /// repository is gone), and last the lasting one, that nothing watches the repository.
-    fn note(&self) -> Option<SharedString> {
-        self.stored_note().cloned().or_else(|| {
-            self.watch_is_missing()
-                .then(|| SharedString::new_static(AUTOMATIC_REFRESH_OFF_NOTE))
-        })
+    /// repository is gone), and last the lasting one, that nothing watches the repository. The
+    /// window draws this and the tests read it: there is no other place that picks the note.
+    fn note(&self) -> Option<Note<'_>> {
+        self.stored_note()
+            .map(Note::Kept)
+            .or_else(|| self.watch_is_missing().then_some(Note::WatchOff))
     }
 
     /// The notes the window keeps: Git's silence first, else the last refresh's.
@@ -1059,7 +1081,7 @@ impl Render for MainView {
                 self.repository_label.clone(),
                 self.branch.clone(),
                 self.status.clone(),
-                self.note(),
+                self.note().map(|note| note.shared()),
                 self.incomplete_note().map(|note| {
                     status_bar::incomplete_note(
                         note,
