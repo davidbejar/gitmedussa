@@ -431,6 +431,13 @@ impl Rig<'_> {
                 self.cx.debug_bounds(selector).is_some()
             })
             .collect();
+        // The incomplete history is drawn as its own button, not as a note text.
+        let incomplete = self
+            .cx
+            .debug_bounds("status-incomplete")
+            .is_some()
+            .then_some("History is incomplete.");
+        let drawn: Vec<&'static str> = drawn.into_iter().chain(incomplete).collect();
         assert!(drawn.len() <= 1, "two notes are drawn: {drawn:?}");
         drawn.first().copied()
     }
@@ -1698,7 +1705,8 @@ fn the_note_shows_again_when_the_rows_loaded_are_shown(cx: &mut TestAppContext) 
         .center();
     rig.cx.simulate_click(at, gpui::Modifiers::none());
     rig.cx.run_until_parked();
-    assert_eq!(rig.note().as_deref(), Some(OFF_NOTE));
+    // One note at a time: the incomplete history hides the off note.
+    assert_eq!(rig.note().as_deref(), Some("History is incomplete."));
 }
 
 #[gpui::test]
