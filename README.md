@@ -13,7 +13,8 @@
 > maintainer's review.** The application opens a repository, draws its history as a graph, shows
 > commit details and diffs, a left panel, the uncommitted changes and stashes, and refreshes by
 > itself when files change (Cmd+R on macOS, Ctrl+R or F5 on Windows refresh by hand). The three
-> speed gates passed on the 100,000-commit test repository in every iteration up to 3. What exists:
+> speed gates passed on the 100,000-commit test repository in iterations 1 to 3 (iteration 0 had
+> no repository to gate). What exists:
 > a Cargo workspace, CI on macOS and on Windows x64 and ARM64, unsigned installers (`.dmg` and
 > Windows setup), and a repeatable benchmark. See the [roadmap](docs/roadmap.md).
 >

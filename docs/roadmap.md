@@ -947,6 +947,11 @@ the start, 2.77 at the end), so the conditions were met. Summary:
 | Idle memory | under 100 MB | median 80.2 MB, worst of 3 runs 80.5 MB (the three samples: 79.8, 80.2 and 80.5 MB) | PASS |
 | Memory growth after five minutes of scrolling | under 10% | -4.1 % (107.3 MB at the start, 102.9 MB at the end) | PASS |
 
+The gate run is on `6f10aa7`. Since then the iteration branch has gained only benchmark tooling,
+result files and documents; for 14b, two bench scenarios in the product (`bench/ahead.rs` and
+`bench/change.rs`) and a small left-panel state (`TrackingOutcome`, with a `cx.notify()` on a
+failed tracking step). The gates were not re-run on the later tip.
+
 Other figures of this run (medians, same machine):
 
 | Figure | Iteration 3 | Iteration 2 fixes, attempt 2 |
@@ -972,8 +977,8 @@ fixes attempt 2 the figures were 98.5 MB before any diff and 136.8 to 149.3 MB o
 summary's figures; see it for the rest.
 
 **Compared with iteration 2 fixes, attempt 2** (the previous official result of this machine; the
-summary has the full table). What got slower: the first rows by about 28 ms (median 207.7 to 236.5
-ms, +13.9 %) and the empty-window start-up by about 33 ms (171.9 to 204.8 ms from `main`, +19.1 %),
+summary has the full table). What got slower: the first rows by about 29 ms (median 207.7 to 236.5
+ms, +28.8 ms, +13.9 %) and the empty-window start-up by about 33 ms (171.9 to 204.8 ms from `main`, +19.1 %),
 so both by about 30 ms; the scroll frame p95 from 8.8 to 10.0 ms (+14.0 %) and p99 from 11.5 to
 13.3 ms (+15.5 %). Idle footprint on the repository rose from 77.1 to 80.2 MB (+4.1 %) and the
 empty window's from 62.1 to 64.4 MB (+3.7 %). The scroll frame median stayed at 8.3 ms. The causes
@@ -996,7 +1001,7 @@ Summary:
 Figures: first rows median 235 ms, worst of 10 launches 245 ms; idle memory median 84.8 MB, worst
 of 3 runs 85.0 MB; growth after the five-minute scroll -1.8 % (111.9 MB to 109.9 MB); empty window
 to first frame 186.2 ms from `main`; scroll frame p95 9.7 ms, p99 12.6 ms, maximum 129.3 ms over
-35,708 frames. The single scroll frame of about 129 ms is the maximum. The run has no diff
+35,708 frames; 81 frames were over 16.67 ms and the longest frame was 129.3 ms. The run has no diff
 measurements: the diff scenario needs the diff data set.
 
 **What happened around the run.** Facts, for the record.
@@ -1013,12 +1018,10 @@ measurements: the diff scenario needs the diff data set.
   summary's run-conditions line still says "100000 commits" for the data set, while the runs
   record 100,006; it is left as generated. Both fixes were merged as `11a1420`.
 
-**Package 14b (the recorded measurements of the watcher).** The measuring code is built and
-reviewed on `it3/bench-14b`; its runs are still to come: the time from a change on disk to the view
-showing it, idle processor use with the watcher on, and the time for the ahead and behind counts,
-on `synthetic-100k` and on the refs data set.
-
-**Package 14b, the recorded measurements (not gated).** Two recorded-only runs, made with
+**Package 14b, the recorded measurements (not gated).** The measuring code was built and reviewed
+on `it3/bench-14b`. It measures the time from a change on disk to the view showing it, idle
+processor use with the watcher on, and the time for the ahead and behind counts. Two recorded-only
+runs were made with
 `tools/bench/bench-mac.sh --recorded-only` (it runs the build, the run conditions and the three
 recorded speed measurements, and no gate launches). They are not gate attempts and have no gate
 verdict. The plain data set was run on `de32a32` and the refs data set on `b9e0e7e`, a results-only
@@ -1040,10 +1043,11 @@ and
 - Idle processor use is below the 10 ms resolution of the `ps` reading (0.00 to 0.01 processor
   seconds over about 30 s), so read it as "close to zero", not as a precise value.
 - Ahead and behind, plain data set: not applicable, because no local branch has an upstream.
-- Ahead and behind, refs data set: 400 local branches have an upstream. The full count took about
-  540 ms against the 500 ms budget, so the product fell back to counting the checked-out branch
-  only, in all three launches (the summary reads "mode: checked-out-only"). From the first
-  statement of `main` to the counts it took 815.1 ms (median; min 810.8, max 872.8).
+- Ahead and behind, refs data set: 400 local branches have an upstream. In all three launches the
+  step ran in mode "checked-out-only": the 500 ms budget was reached, the full count was cut, and
+  the product fell back to counting the checked-out branch only. The 539.7 ms (median; min 538.7,
+  max 543.7) is the step's own time in that mode; the full count's own time was not measured. From
+  the first statement of `main` to the counts it took 815.1 ms (median; min 810.8, max 872.8).
 
 **Decisions of the maintainer on 2026-12-09, after the first part of this outcome.** Each is
 recorded with the words given. The same list is in the
@@ -1171,7 +1175,7 @@ iteration 4, where it needs its own explanation and go.
 
 **Checks.** CI on the iteration branch is green at `0ac2923` (workflows CI and Package, on macOS
 arm64, Windows x64 and Windows ARM64). The runs of this close-out branch and of the final tip are
-read when they finish. The official benchmark passed (above); the 14b runs are still to come.
+read when they finish. The official benchmark passed (above); the two recorded-only runs of 14b are done (above).
 
 **Test-first: uses of the approved exception.** Code written without a test because GPUI's test
 platform cannot observe it:
@@ -1269,34 +1273,37 @@ known oddity and nothing is rewritten.
   maintainer: "will try after we merge iteration 3, we may add a bug fixing round before
   iteration 4."
 
-**Answers of the question rounds of 2026-12-09.** The list of open questions held 20 entries (19
-bullets and the question about the stray-file history). Some bullets bundled more than one
-question, so the table below has 20 rows: the entries as the dialog asked them, plus two new
-questions (items 13 and 16). The maintainer answered them in the question dialog the same night.
-Each answer is quoted. What an answer means is the main agent's reading. The same answers, in the same words,
-are in the [architecture decisions](architecture/decisions.md).
+**Answers of the question rounds of 2026-12-09.** The old list of open questions held 20 entries
+(19 bullets and the question about the stray-file history). Of these, 17 became the 18 rows of the
+table below (three bundled bullets split into two rows each, and three stash bullets share row 17).
+One entry was not asked (the stash record origin and entry parents; other details not asked sit
+inside entries that were, and are listed below). Two were left open (the threat model; Stop
+killing the real `git.exe`). Rows 13 and 16 are new questions. That is 20 rows: 18 from the old
+list and 2 new. The maintainer answered them in the question dialog the same night. Each answer is
+quoted. What an answer means is the main agent's reading. The same answers, in the same words, are
+in the [architecture decisions](architecture/decisions.md).
 
 | # | Question | The maintainer's answer | What it means |
 |---|---|---|---|
 | 1 | The watcher pick rule ("lower idle memory wins; within 1 MB, fewer dependencies") and the native watcher | "Rule and pick stand" | The rule is no longer a PROPOSAL. Windows stays unmeasured |
-| 2 | Move the GPUI pin past the upstream display-sleep fix | Asked "In the fix round" with a benchmark before and after; answer: "1, but we dont need to rerun the benchmarks" | In the fix round, with the full tests, without an extra benchmark run |
-| 3 | The extra `git config` run for `ignoreCase` | "Fold into existing run" | The value is read in the run that already reads the conversion settings, in the fix round |
-| 4 | An index change costs 5 Git processes instead of 2 | "Accept, look at 14b figures" | Accepted. The 14b figures are above |
+| 2 | Move the GPUI pin past the upstream display-sleep fix | Asked "In the fix round" with a benchmark before and after; answer: "1, but we dont need to rerun the benchmarks" | In the fix round, with the full tests (the option's text said "with the full tests and a benchmark run before and after"), without an extra benchmark run |
+| 3 | The extra `git config` run for `ignoreCase` | "Fold into existing run" | The value is read in the run that already reads the conversion settings, in the fix round. The `ignoreCase` cache was not built, because it cannot be exact |
+| 4 | An index change costs 5 Git processes instead of 2 | "Accept, look at 14b figures" | Accepted. The option's text said: "Accept it for now. The new change-to-view and idle processor measurements will show whether it matters; reduce it only if they do." The 14b change-to-view runs create a new untracked file, so they do not exercise an index change; the 5-process cost itself is not measured by them |
 | 5 | Ignored-folder gaps | "Fix 1 and 2 in the fix round" | In the fix round: a rename of a folder that holds a `.gitignore`, and a change on a listed folder's own path (which closes the Windows gap). An excludes file inside the work tree stays a known limit |
-| 6 | A stopped or failed read of the ignored folders in an automatic refresh (one retry after 3 minutes, then wait; a failed read empties the list) | "It stands" | No change |
-| 7 | "The repository is gone" needs both an invalid watcher and a missing path | "It stands" | No change |
-| 8 | Manual Refresh: button placement, Cmd+R and F5 in the filter box, the glyph | "Accept, check glyph on Windows" | Accepted. If the glyph renders badly on Windows, the fix round replaces it with a drawn icon |
+| 6 | A stopped or failed read of the ignored folders in an automatic refresh (one retry after 3 minutes, then wait; a failed read empties the list; after a refresh that Git stopped, a manual one or the retry itself, a stale folder list reads nothing until a change on disk, a lost watch or a manual Refresh) | "It stands" | No change |
+| 7 | "The repository is gone" needs both an invalid watcher and a missing path (on Windows x64 a repository folder cannot be renamed while a Git child holds it) | "It stands" | No change |
+| 8 | Manual Refresh: button placement (the toolbar button has no place in the mockup), Cmd+R and F5 in the filter box, the glyph | "Accept, check glyph on Windows" | Accepted. The chosen option's text said: "if it renders badly, the fix round replaces it with a drawn icon" |
 | 9 | The error page disappears when a background refresh succeeds | "Yes, it vanishes" | No change |
 | 10 | The labels "Show the rows loaded" and "History is incomplete.", and two notes at once | "Keep labels, one note at a time" | In the fix round the status bar shows only the more important note, incomplete history first |
 | 11 | Smaller batches for the first load and a rebuild | "Measure first, in the fix round" | A measurement first, in the fix round |
 | 12 | Git's fallback file for an unreadable stash log | "No, keep as it is" | A known, rare difference from `git stash list` |
-| 13 | Ahead and behind falling back at 400 tracking branches (the finding of the refs run, new) | "Look at it in the fix round" | In the fix round |
+| 13 | Ahead and behind falling back at 400 tracking branches (new, from the refs run) | "Look at it in the fix round" | In the fix round. A note: the question as put to the maintainer said "the full count took about 540 ms", which was imprecise. The 539.7 ms is the step's own time in checked-out-only mode: the 500 ms budget was reached, the full count was cut, and the product fell back to the checked-out branch. The full count's own time was not measured |
 | 14 | Two silence questions in a row in a hanging reftable repository | "Accept it" | No change |
 | 15 | A stash whose place in the graph is not known | "A note in the status bar" | In the fix round |
 | 16 | The snake-head idea (new) | "Iteration 4" | Owed to iteration 4, which still needs its own explanation and go (see below) |
-| 17 | Five stash reading details (a stopped read shows the refresh as stopped; a failed read shows no stashes; an unknown format means the files format; in a reftable repository the 250 ms wait starts after the listing; an old Git shows Git's own text) | "All five stand" | No change |
+| 17 | Five stash reading details: a stopped stash read shows the refresh as stopped; a failed read shows no stashes; an unknown storage format means the files format; in a reftable repository the 250 ms wait starts after the listing ends; a Git too old for a reftable repository shows Git's own text | "All five stand" | No change |
 | 18 | A catch-up always re-reads the status, and the folder list is handed to the watcher only when it changed | "Both stand" | No change |
-| 19 | The "automatic refresh is off" note during the catch-up after a lost watch | `3, "Refreshing" or something like that and refresh is off until the watch is back` | The wording changes in the fix round (something like "Refreshing" while the catch-up runs). The exact wording and behaviour are confirmed when the fix round is explained; no final wording is set |
+| 19 | The "automatic refresh is off" note during the catch-up after a lost watch | `3, "Refreshing" or something like that and refresh is off until the watch is back` | The wording changes in the fix round (something like "Refreshing" while the catch-up runs). Automatic refresh stays off, and the off note shows, until the watch is back. The exact wording and behaviour are confirmed when the fix round is explained; no final wording is set |
 | 20 | The stray-file history | "Merge as usual" (answered earlier, see above) | A known oddity of the history, nothing rewritten |
 
 **Candidates for the fix round after iteration 3 (not yet explained, no go).** They come from the
@@ -1329,15 +1336,7 @@ Not asked in the question rounds. These stay working choices of the authors and 
   whatever their parents; a CR at the end of a stash message is stripped.
 - Stashes (package F): the tests hard-fail without reftable support unless
   `GITMEDUSSA_TEST_NO_REFTABLE=1`. Oversize, links and FIFO handling are unchanged.
-- Package B: a subtree rescan on a listed folder costs a status read. An excludes file inside the
-  work tree (`core.excludesFile`) is not covered; answer 5 keeps it as a known limit.
-- Package B and C: the `ignoreCase` cache was not built, because it cannot be exact. Answer 3
-  (read the value in the run that already reads the conversion settings) is the maintainer's
-  choice for the fix round.
-- Package C: after a refresh that Git stopped (a manual one, or the retry itself), a later stale
-  folder list reads nothing until a change on disk, a lost watch or a manual Refresh.
-- Package D: on Windows x64 a repository folder cannot be renamed while a Git child holds it.
-- Package 11: the toolbar Refresh button has no place in the mockup (the roadmap asks for it).
+- Package B: a subtree rescan on a listed folder costs a status read.
 
 Earlier in the iteration, items of 2026-12-08 were accepted and stay accepted: the one-column graph
 follows the selection and does not follow a renamed file; the left panel deviations from the
@@ -1563,7 +1562,7 @@ the open questions of the iteration 3 outcome. None is a decision.
 | The official benchmark | Done: attempt 1 passed all three gates; the refs data set run is recorded, not gated. The idle memory risk (98.3 to 102.9 MB after refreshes) did not show; the maintainer on 2026-12-09: "I am currently ok with this, let's see if this becomes a problem later." | Iteration 3 outcome |
 | The recorded measurements of package 14b | Done: two recorded-only runs, recorded and not gated | Iteration 3 outcome |
 | Package I: the third window drawing buffer (about 16 MB) | Owed to iteration 4 (decided 2026-12-09: "Iteration 4."); needs its own explanation and go | Iteration 3 outcome; iteration 4 |
-| The open questions of iteration 3 | Answered 2026-12-09, all but two (the threat model; Stop killing the real `git.exe` on Windows). A fix round after iteration 3 ("A fix round after iteration 3") needs its own explanation and go; candidates are listed, none planned | Iteration 3 outcome |
+| The open questions of iteration 3 | Answered 2026-12-09, all but the items listed as not asked and as still open. A fix round after iteration 3 ("A fix round after iteration 3") needs its own explanation and go; candidates are listed, none planned | Iteration 3 outcome |
 | The snake-head idea for the work-in-progress marker | Owed to iteration 4 ("Iteration 4"); needs that iteration's own explanation and go. Questions to settle: placement; size at row height; the one-column graph; stash rows; both platforms by eye | Iteration 3 outcome |
 | The watcher pick rule ("lower idle memory wins; within 1 MB, fewer dependencies"), native calls picked; Windows not measured | Confirmed 2026-12-09: "Rule and pick stand" | Iteration 3 outcome; [watcher comparison](architecture/watcher-comparison.md) |
 | The pinned GPUI sits before an upstream fix for a window that can stop drawing after an external display sleeps and wakes | Decided 2026-12-09: move the pin in the fix round, with the full tests, without an extra benchmark run | Iteration 3 outcome |
