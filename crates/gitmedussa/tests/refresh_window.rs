@@ -417,11 +417,12 @@ impl Rig<'_> {
     /// The note the last frame drew in the status bar, among the notes of the refresh. The
     /// status bar names its note text in a debug selector, which is how a test reads it.
     fn drawn_note(&mut self) -> Option<&'static str> {
-        const KNOWN: [&str; 4] = [
+        const KNOWN: [&str; 5] = [
             "Automatic refresh is off for this repository. Use Refresh.",
             "Git did not answer. Refresh stopped.",
             "Refresh failed. What is shown may be out of date.",
             "This repository is no longer there.",
+            "This stash has no place in the graph.",
         ];
         let drawn: Vec<&'static str> = KNOWN
             .into_iter()
@@ -2412,4 +2413,90 @@ fn a_return_that_starts_nothing_still_checks_the_folder(cx: &mut TestAppContext)
     rig.reactivate();
     assert_eq!(rig.reads(), reads, "the return started nothing");
     assert_eq!(rig.note().as_deref(), Some(GONE_NOTE));
+}
+
+const UNPLACED: &str = "This stash has no place in the graph.";
+
+/// A window whose first load showed the stashes "a" and "b" (placed) and "lost", whose commit is
+/// not among the rows. The STASHES section of the left panel is open.
+fn open_with_unplaced_stash(cx: &mut TestAppContext) -> Rig<'_> {
+    let mut rig = open(cx, true);
+    let mut first = chain_with(vec![a_stash(5, 0, "a"), a_stash(500, 1, "lost")]);
+    first.remove(0);
+    rig.feed(first);
+    rig.click_panel_row("STASHES");
+    rig
+}
+
+impl Rig<'_> {
+    /// A click on the left panel row with this label.
+    fn click_panel_row(&mut self, label: &str) {
+        let panel = self.main.read_with(self.cx, |m, _| m.left_panel());
+        let ix = panel.read_with(self.cx, |p, _| {
+            p.rows()
+                .iter()
+                .position(|r| r.label == label)
+                .unwrap_or_else(|| panic!("no row {label}"))
+        });
+        let selector: &'static str = Box::leak(format!("lp-row-{ix}").into_boxed_str());
+        let at = self
+            .cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("row {label} is not drawn"))
+            .center();
+        self.cx.simulate_click(at, gpui::Modifiers::none());
+        self.cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn a_click_on_a_stash_without_a_place_shows_a_note_and_one_with_a_place_does_not(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open_with_unplaced_stash(cx);
+    assert_eq!(rig.note(), None, "nothing is chosen yet");
+    rig.click_panel_row("a");
+    assert_eq!(rig.note(), None, "a stash with a row needs no note");
+    rig.click_panel_row("lost");
+    assert_eq!(rig.note().as_deref(), Some(UNPLACED));
+}
+
+#[gpui::test]
+fn the_stash_note_goes_when_the_selection_changes(cx: &mut TestAppContext) {
+    let mut rig = open_with_unplaced_stash(cx);
+    rig.click_panel_row("lost");
+    assert_eq!(rig.note().as_deref(), Some(UNPLACED));
+    rig.click_panel_row("a");
+    assert_eq!(rig.note(), None);
+}
+
+#[gpui::test]
+fn the_stash_note_goes_when_the_stash_gets_a_place(cx: &mut TestAppContext) {
+    let mut rig = open_with_unplaced_stash(cx);
+    rig.click_panel_row("lost");
+    assert_eq!(rig.note().as_deref(), Some(UNPLACED));
+    // A refresh finds the stash gone from the list.
+    rig.signal(Changes::STASH);
+    rig.feed(chain_with(vec![a_stash(5, 0, "a")]));
+    assert_eq!(rig.note(), None);
+}
+
+#[gpui::test]
+fn the_stash_note_gives_way_to_a_more_important_note_and_returns_after_it(cx: &mut TestAppContext) {
+    let mut rig = open_with_unplaced_stash(cx);
+    rig.click_panel_row("lost");
+    assert_eq!(rig.note().as_deref(), Some(UNPLACED));
+    rig.send(WatchSignal::Lost(CannotWatch::Internal));
+    assert!(rig.off());
+    assert_eq!(
+        rig.note().as_deref(),
+        Some(gitmedussa::AUTOMATIC_REFRESH_OFF_NOTE)
+    );
+    // The refresh after the lost watch carries the same stashes and starts a new watcher.
+    rig.feed(chain_with(vec![
+        a_stash(5, 0, "a"),
+        a_stash(500, 1, "lost"),
+    ]));
+    assert!(!rig.off());
+    assert_eq!(rig.note().as_deref(), Some(UNPLACED));
 }

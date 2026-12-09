@@ -19,6 +19,9 @@ pub enum NoteKind {
     RefreshStopped,
     /// Nothing watches the repository: "Automatic refresh is off".
     WatchOff,
+    /// The stash the user selected has no place in the graph. It is about one item, not the
+    /// whole view, so it comes last.
+    StashUnplaced,
 }
 
 /// The note to show out of the notes that apply now, or `None` when none applies.
@@ -60,6 +63,18 @@ mod tests {
         assert_eq!(
             chosen([NoteKind::RefreshStopped, NoteKind::GitSilent]),
             Some(NoteKind::GitSilent)
+        );
+    }
+
+    #[test]
+    fn the_stash_note_gives_way_to_every_other_note() {
+        assert_eq!(
+            chosen([NoteKind::StashUnplaced, NoteKind::WatchOff]),
+            Some(NoteKind::WatchOff)
+        );
+        assert_eq!(
+            chosen([NoteKind::StashUnplaced]),
+            Some(NoteKind::StashUnplaced)
         );
     }
 
