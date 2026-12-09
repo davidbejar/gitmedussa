@@ -519,6 +519,7 @@ fn a_stopped_read_leaves_the_watcher_with_no_list(cx: &mut TestAppContext) {
         "git status",
         RunOrigin::Refresh,
     )));
+    let before = rig.statuses();
     rig.signal(Changes::INDEX);
     assert_eq!(rig.last_list(0), Some(Vec::new()));
     assert_eq!(
@@ -526,6 +527,9 @@ fn a_stopped_read_leaves_the_watcher_with_no_list(cx: &mut TestAppContext) {
         None,
         "no failed refresh: its own reads were done"
     );
+    // Git did not answer: the status is not read once more (that refresh would take away the
+    // stop note, and wait on a Git that does not answer).
+    assert_eq!(rig.statuses() - before, 1);
     // The automatic refresh goes on as before.
     let before = rig.statuses();
     rig.signal(Changes::WORK_FILES);

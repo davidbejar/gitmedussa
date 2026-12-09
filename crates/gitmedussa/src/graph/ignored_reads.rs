@@ -180,6 +180,19 @@ mod tests {
     }
 
     #[test]
+    fn a_read_that_git_stopped_gives_the_empty_list_and_is_never_stale() {
+        let mut reads = IgnoredReads::default();
+        let read = reads.start(1);
+        reads.ended(read, 1, Some(1), found(&["target"]));
+        let read = reads.start(1);
+        let stopped = Err(Error::git_stopped(
+            "git status",
+            gitmedussa_core::RunOrigin::Refresh,
+        ));
+        assert_eq!(reads.ended(read, 1, Some(1), stopped), give(&[], false));
+    }
+
+    #[test]
     fn no_work_tree_gives_nothing() {
         let mut reads = IgnoredReads::default();
         let read = reads.start(1);
