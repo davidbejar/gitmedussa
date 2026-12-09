@@ -1,0 +1,644 @@
+//! The folders Git ignores as a whole, handed to the watcher by the automatic refresh (decision
+//! item 16): when they are read (after open, on the index, on an ignore-rule file, on a rescan,
+//! on the window's catch-up and on a manual refresh, never on an ordinary file edit), with whose
+//! origin, what a failed or stopped read leaves, the stale list, a watcher started again, and a
+//! repository with no watcher. Everything is injected: the watcher is a hand that records the
+//! lists it is given, each history load is a session fed by the test, and the work tree's reads
+//! are a counting port. No real file, no real Git, no real time.
+
+mod common;
+
+use common::*;
+use futures::channel::mpsc::UnboundedSender;
+use gitmedussa::{
+    open_main_window_with_refresh, DetailsPort, GraphView, MainView, RefreshReason, Session,
+    StartState, StartWatch, StartWorkTree, StartWorker, WatchPort, WatchSink, WorkTreePort,
+};
+use gitmedussa_core::{
+    CannotWatch, Changes, CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent,
+    ObjectId, Result, RunOrigin, UntrackedFolder, WatchRoots, WatchSignal, WorkTreeDiff,
+    WorkTreeFileRequest, WorkTreeStatus,
+};
+use gpui::{Entity, TestAppContext, VisualTestContext};
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use RunOrigin::{Refresh as Auto, User};
+
+type Tx = UnboundedSender<LoadEvent<CommitBatch>>;
+
+/// The watchers the window started, and every list each was given.
+#[derive(Default)]
+struct Watches {
+    started: Mutex<Vec<WatchSink>>,
+    heard: AtomicU64,
+    refuse: AtomicBool,
+    /// The classes heard and not signalled yet.
+    pending: Mutex<Changes>,
+    /// Each list given, with the number of the watcher (0 for the first) it was given to.
+    lists: Mutex<Vec<(usize, Vec<PathBuf>)>>,
+}
+
+struct Hand {
+    watches: Arc<Watches>,
+    number: usize,
+}
+
+impl WatchPort for Hand {
+    fn still_valid(&self) -> bool {
+        true
+    }
+
+    fn events_heard(&self) -> u64 {
+        self.watches.heard.load(Ordering::SeqCst)
+    }
+
+    fn set_ignored_dirs(&self, dirs: Vec<PathBuf>) {
+        self.watches.lists.lock().unwrap().push((self.number, dirs));
+    }
+
+    fn take_pending(&self) -> Changes {
+        std::mem::replace(&mut *self.watches.pending.lock().unwrap(), Changes::NONE)
+    }
+}
+
+/// What the next reads of the ignored folders answer.
+#[derive(Clone)]
+enum Answer {
+    /// This list.
+    List(Vec<PathBuf>),
+    /// No work tree.
+    NoWorkTree,
+    /// This error.
+    Fails(Error),
+    /// The list `[n]`, where `n` counts the reads from 1: each read's list is its own.
+    Numbered,
+}
+
+/// The work tree's port: counts the reads and records their origins in order.
+struct Tree {
+    statuses: AtomicUsize,
+    folder_reads: AtomicUsize,
+    /// The next this many status reads say Git was stopped.
+    stop_next: AtomicUsize,
+    answer: Mutex<Answer>,
+    refs: Mutex<Vec<GitRef>>,
+    /// Each status (`"status"`), folders (`"ignored"`) and refs (`"refs"`) read, in order.
+    origins: Mutex<Vec<(&'static str, RunOrigin)>>,
+}
+
+impl Default for Tree {
+    fn default() -> Tree {
+        Tree {
+            statuses: AtomicUsize::new(0),
+            folder_reads: AtomicUsize::new(0),
+            stop_next: AtomicUsize::new(0),
+            answer: Mutex::new(Answer::List(vec![PathBuf::from("target")])),
+            refs: Mutex::new(main_at(0)),
+            origins: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl WorkTreePort for Tree {
+    fn read_status(&self, origin: RunOrigin) -> Result<Option<WorkTreeStatus>> {
+        self.statuses.fetch_add(1, Ordering::SeqCst);
+        self.origins.lock().unwrap().push(("status", origin));
+        let next = self.stop_next.load(Ordering::SeqCst);
+        if next > 0 {
+            self.stop_next.store(next - 1, Ordering::SeqCst);
+            return Err(Error::git_stopped("git status", origin));
+        }
+        Ok(None)
+    }
+
+    fn untracked_files(&self, _: &[u8], _: usize, _: RunOrigin) -> Result<Option<UntrackedFolder>> {
+        Ok(None)
+    }
+
+    fn diff(&self, _: &WorkTreeFileRequest, _: RunOrigin) -> WorkTreeDiff {
+        WorkTreeDiff::UsesFilter
+    }
+
+    fn read_stash_record(&self) -> Result<Vec<(ObjectId, usize)>> {
+        Ok(Vec::new())
+    }
+
+    fn read_refs(&self, origin: RunOrigin) -> Result<Vec<GitRef>> {
+        self.origins.lock().unwrap().push(("refs", origin));
+        Ok(self.refs.lock().unwrap().clone())
+    }
+
+    fn ignored_folders(&self, origin: RunOrigin) -> Result<Option<Vec<PathBuf>>> {
+        let n = self.folder_reads.fetch_add(1, Ordering::SeqCst) + 1;
+        self.origins.lock().unwrap().push(("ignored", origin));
+        match self.answer.lock().unwrap().clone() {
+            Answer::List(list) => Ok(Some(list)),
+            Answer::NoWorkTree => Ok(None),
+            Answer::Fails(error) => Err(error),
+            Answer::Numbered => Ok(Some(vec![PathBuf::from(n.to_string())])),
+        }
+    }
+}
+
+/// The left panel's Git work, answered at once.
+struct Panel;
+
+impl gitmedussa::PanelBackend for Panel {
+    fn open(&self, _folder: &Path) -> Option<Vec<String>> {
+        Some(vec!["origin".to_string()])
+    }
+
+    fn remotes(&self, _folder: &Path, _: RunOrigin) -> Option<Vec<String>> {
+        Some(vec!["origin".to_string()])
+    }
+
+    fn start_tracking(
+        &self,
+        _: &Path,
+        _: Option<String>,
+        _: gitmedussa_core::panel::TrackingPolicy,
+        _: gitmedussa::TrackingSink,
+    ) -> Option<Box<dyn std::any::Any>> {
+        None
+    }
+}
+
+/// A details worker that never answers.
+struct Silent(AtomicU64);
+
+impl DetailsPort for Silent {
+    fn request(&self, _: gitmedussa_core::DetailsRequest) -> gitmedussa_core::Generation {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn supersede(&self) -> gitmedussa_core::Generation {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn request_file(&self, _: gitmedussa_core::FileRequest) -> gitmedussa_core::Generation {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn request_md5(&self, _: ObjectId) -> Option<gitmedussa_core::Generation> {
+        None
+    }
+
+    fn release_file(&self) -> gitmedussa_core::Generation {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+}
+
+fn main_at(k: u32) -> Vec<GitRef> {
+    vec![branch("main", k, true)]
+}
+
+fn chain(refs: Vec<GitRef>) -> Vec<LoadEvent<CommitBatch>> {
+    let mut b = CommitBatchBuilder::new();
+    vec![
+        LoadEvent::Opened(info(true, CommitGraph::Single)),
+        LoadEvent::Commits(chain_batch(&mut b, 0, 100, 100)),
+        LoadEvent::RefsKnown(refs),
+        LoadEvent::Finished {
+            total: 100,
+            stashes_unresolved: false,
+        },
+    ]
+}
+
+fn list(names: &[&str]) -> Vec<PathBuf> {
+    names.iter().map(PathBuf::from).collect()
+}
+
+struct Rig<'a> {
+    main: Entity<MainView>,
+    #[allow(dead_code)]
+    graph: Entity<GraphView>,
+    cx: &'a mut VisualTestContext,
+    watches: Arc<Watches>,
+    tree: Arc<Tree>,
+    loads: Rc<RefCell<Vec<Tx>>>,
+}
+
+/// A window on a repository whose first load is the chain `0..100`, after its first status
+/// read. The watcher refuses to start when `refuse`.
+fn open(cx: &mut TestAppContext, refuse: bool) -> Rig<'_> {
+    open_with(cx, refuse, Answer::List(list(&["target"])))
+}
+
+/// [`open`], with the reads of the ignored folders answering `answer` from the first.
+fn open_with(cx: &mut TestAppContext, refuse: bool, answer: Answer) -> Rig<'_> {
+    cx.update(gitmedussa::bind_graph_keys);
+    let (tx, session) = Session::injected();
+    let first = tx.clone();
+    let loads: Rc<RefCell<Vec<Tx>>> = Rc::new(RefCell::new(vec![tx]));
+    let made = Rc::clone(&loads);
+    let watches = Arc::new(Watches {
+        refuse: AtomicBool::new(refuse),
+        ..Watches::default()
+    });
+    let w = Arc::clone(&watches);
+    let start_watch: StartWatch = Arc::new(move |_: &WatchRoots, sink: WatchSink| {
+        if w.refuse.load(Ordering::SeqCst) {
+            return Err(CannotWatch::Unsupported);
+        }
+        let mut started = w.started.lock().unwrap();
+        started.push(sink);
+        Ok(Box::new(Hand {
+            watches: Arc::clone(&w),
+            number: started.len() - 1,
+        }) as Box<dyn WatchPort>)
+    });
+    let tree = Arc::new(Tree {
+        answer: Mutex::new(answer),
+        ..Tree::default()
+    });
+    let t = Arc::clone(&tree);
+    let start_work_tree: StartWorkTree = Rc::new(move |_| t.clone() as Arc<dyn WorkTreePort>);
+    let details: StartWorker =
+        Rc::new(|_: &Path, _, _| Box::new(Silent(AtomicU64::new(0))) as Box<dyn DetailsPort>);
+    let window = cx.update(|cx| {
+        open_main_window_with_refresh(
+            StartState::Repository(std::env::temp_dir()),
+            Some(session),
+            Rc::new(move |_: &Path, _| {
+                let (tx, session) = Session::injected();
+                made.borrow_mut().push(tx);
+                session
+            }),
+            Some(details),
+            Some(start_work_tree),
+            start_watch,
+            cx,
+        )
+    });
+    let main: Entity<MainView> = window.root(cx).expect("the window is open");
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    main.update(cx, |m, cx| m.set_panel_backend(Arc::new(Panel), cx));
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    for e in chain(main_at(0)) {
+        first.unbounded_send(e).unwrap();
+    }
+    cx.run_until_parked();
+    let graph = main.read_with(cx, |m, _| m.graph().unwrap());
+    Rig {
+        main,
+        graph,
+        cx,
+        watches,
+        tree,
+        loads,
+    }
+}
+
+impl Rig<'_> {
+    fn signal(&mut self, changes: Changes) {
+        self.send(WatchSignal::Changed(changes));
+    }
+
+    fn send(&mut self, signal: WatchSignal) {
+        self.send_unparked(signal);
+        self.cx.run_until_parked();
+    }
+
+    /// Sends `signal` through the last watcher without letting anything run.
+    fn send_unparked(&mut self, signal: WatchSignal) {
+        let started = self.watches.started.lock().unwrap();
+        let sink = started.last().expect("a watcher was started");
+        sink(signal);
+    }
+
+    fn statuses(&self) -> usize {
+        self.tree.statuses.load(Ordering::SeqCst)
+    }
+
+    fn folder_reads(&self) -> usize {
+        self.tree.folder_reads.load(Ordering::SeqCst)
+    }
+
+    /// The reads since the last call, in order, with their origins.
+    fn origins(&mut self) -> Vec<(&'static str, RunOrigin)> {
+        std::mem::take(&mut *self.tree.origins.lock().unwrap())
+    }
+
+    /// Every list given to a watcher so far, with the watcher's number.
+    fn lists(&self) -> Vec<(usize, Vec<PathBuf>)> {
+        self.watches.lists.lock().unwrap().clone()
+    }
+
+    /// The last list given to watcher `number`.
+    fn last_list(&self, number: usize) -> Option<Vec<PathBuf>> {
+        self.lists()
+            .into_iter()
+            .rev()
+            .find(|(n, _)| *n == number)
+            .map(|(_, list)| list)
+    }
+
+    fn answer(&self, answer: Answer) {
+        *self.tree.answer.lock().unwrap() = answer;
+    }
+
+    fn feed(&mut self, events: Vec<LoadEvent<CommitBatch>>) {
+        {
+            let loads = self.loads.borrow();
+            let tx = loads.last().unwrap();
+            for e in events {
+                tx.unbounded_send(e).unwrap();
+            }
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn history_loads(&self) -> usize {
+        self.loads.borrow().len() - 1
+    }
+
+    fn refresh_now(&mut self) {
+        self.main
+            .update(self.cx, |m, cx| m.refresh_now(RefreshReason::Manual, cx));
+        self.cx.run_until_parked();
+    }
+
+    fn reactivate(&mut self) {
+        self.cx.deactivate_window();
+        self.cx.run_until_parked();
+        self.cx.update(|window, _| window.activate_window());
+        self.cx.run_until_parked();
+    }
+
+    fn note(&mut self) -> Option<String> {
+        self.main
+            .read_with(self.cx, |m, _| m.status_note().map(str::to_string))
+    }
+}
+
+#[gpui::test]
+fn the_first_open_reads_the_folders_once_as_the_user_after_the_status(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    assert_eq!(rig.origins(), vec![("status", User), ("ignored", User)]);
+    assert_eq!(rig.lists(), vec![(0, list(&["target"]))]);
+}
+
+/// The rule of decision item 16, pinned by numbers: the reads of the work tree that each kind of
+/// signal costs. A rescan and a change of refs also load the history (fed here).
+#[gpui::test]
+fn the_reads_each_kind_of_signal_costs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let cases = [
+        ("work files", Changes::WORK_FILES, 1, 0),
+        (
+            "ignore rules",
+            Changes::WORK_FILES | Changes::IGNORE_RULES,
+            1,
+            1,
+        ),
+        ("index", Changes::INDEX, 1, 1),
+        ("operation", Changes::OPERATION, 1, 0),
+        ("refs", Changes::REFS, 1, 0),
+        ("stash", Changes::STASH, 0, 0),
+        ("rescan", Changes::RESCAN, 1, 1),
+    ];
+    for (what, changes, statuses, folders) in cases {
+        let before = (rig.statuses(), rig.folder_reads());
+        rig.signal(changes);
+        if rig.history_loads() > 0 {
+            rig.feed(chain(main_at(0)));
+            rig.loads.borrow_mut().truncate(1);
+        }
+        assert_eq!(
+            (rig.statuses() - before.0, rig.folder_reads() - before.1),
+            (statuses, folders),
+            "{what}"
+        );
+    }
+    let before = (rig.statuses(), rig.folder_reads());
+    rig.reactivate();
+    assert_eq!(
+        (rig.statuses() - before.0, rig.folder_reads() - before.1),
+        (1, 1),
+        "the window's catch-up"
+    );
+    let before = (rig.statuses(), rig.folder_reads());
+    rig.refresh_now();
+    rig.feed(chain(main_at(0)));
+    assert_eq!(
+        (rig.statuses() - before.0, rig.folder_reads() - before.1),
+        (1, 1),
+        "a manual refresh"
+    );
+}
+
+#[gpui::test]
+fn the_folders_of_an_automatic_refresh_are_read_after_its_status_as_the_refreshs(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    rig.origins();
+    rig.signal(Changes::INDEX);
+    assert_eq!(rig.origins(), vec![("status", Auto), ("ignored", Auto)]);
+    rig.reactivate();
+    let reads = rig.origins();
+    assert!(reads.iter().all(|(_, origin)| *origin == Auto), "{reads:?}");
+    assert_eq!(
+        reads.iter().filter(|(what, _)| *what == "ignored").count(),
+        1
+    );
+}
+
+#[gpui::test]
+fn the_folders_of_a_manual_refresh_are_the_users(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.origins();
+    rig.refresh_now();
+    rig.feed(chain(main_at(0)));
+    assert_eq!(rig.origins(), vec![("status", User), ("ignored", User)]);
+}
+
+#[gpui::test]
+fn each_list_read_is_handed_to_the_watcher(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.answer(Answer::List(list(&["target", "out"])));
+    rig.signal(Changes::WORK_FILES | Changes::IGNORE_RULES);
+    assert_eq!(rig.last_list(0), Some(list(&["target", "out"])));
+}
+
+#[gpui::test]
+fn a_list_that_lost_a_folder_reads_the_status_once_more_and_no_more(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, false, Answer::List(list(&["target", "out"])));
+    let before = (rig.statuses(), rig.folder_reads());
+    // The rule for `out/` was removed: changes in it were dropped while it was listed.
+    rig.answer(Answer::List(list(&["target"])));
+    rig.signal(Changes::WORK_FILES | Changes::IGNORE_RULES);
+    assert_eq!(rig.last_list(0), Some(list(&["target"])));
+    assert_eq!(
+        (rig.statuses() - before.0, rig.folder_reads() - before.1),
+        (2, 1),
+        "the refresh's status read, its folder read, then the status once more"
+    );
+    // Nothing else follows by itself.
+    rig.cx.run_until_parked();
+    assert_eq!(
+        (rig.statuses() - before.0, rig.folder_reads() - before.1),
+        (2, 1)
+    );
+    // A list that only grows reads nothing more.
+    rig.answer(Answer::List(list(&["target", "web"])));
+    let before = rig.statuses();
+    rig.signal(Changes::INDEX);
+    assert_eq!(rig.statuses() - before, 1);
+}
+
+#[gpui::test]
+fn a_failed_read_leaves_the_watcher_with_no_list_and_no_failed_refresh(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.answer(Answer::Fails(Error::GitIo {
+        command: "git status".into(),
+        detail: "broken".into(),
+    }));
+    let before = rig.statuses();
+    rig.signal(Changes::INDEX);
+    assert_eq!(rig.last_list(0), Some(Vec::new()), "it hears everything");
+    assert_eq!(rig.note(), None, "the refresh itself read what it had to");
+    // `target/` is no longer silenced: what it dropped is read once more.
+    assert_eq!(rig.statuses() - before, 2);
+    // A second failure has nothing more to drop.
+    let before = rig.statuses();
+    rig.signal(Changes::INDEX);
+    assert_eq!(rig.statuses() - before, 1);
+}
+
+#[gpui::test]
+fn a_stopped_read_leaves_the_watcher_with_no_list(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.answer(Answer::Fails(Error::git_stopped(
+        "git status",
+        RunOrigin::Refresh,
+    )));
+    rig.signal(Changes::INDEX);
+    assert_eq!(rig.last_list(0), Some(Vec::new()));
+    assert_eq!(
+        rig.note(),
+        None,
+        "no failed refresh: its own reads were done"
+    );
+    // The automatic refresh goes on as before.
+    let before = rig.statuses();
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.statuses() - before, 1);
+}
+
+#[gpui::test]
+fn a_stopped_status_read_reads_no_folders_and_leaves_no_list(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tree.stop_next.store(1, Ordering::SeqCst);
+    let before = rig.folder_reads();
+    rig.signal(Changes::WORK_FILES | Changes::IGNORE_RULES);
+    assert_eq!(
+        rig.folder_reads(),
+        before,
+        "Git did not answer: no more is asked"
+    );
+    assert_eq!(
+        rig.last_list(0),
+        Some(Vec::new()),
+        "the old list may be stale"
+    );
+}
+
+#[gpui::test]
+fn no_work_tree_gives_the_watcher_nothing(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, false, Answer::NoWorkTree);
+    assert_eq!(rig.folder_reads(), 1);
+    rig.signal(Changes::INDEX);
+    assert_eq!(rig.folder_reads(), 2);
+    assert_eq!(rig.lists(), vec![]);
+}
+
+#[gpui::test]
+fn a_repository_with_no_watcher_reads_no_folders(cx: &mut TestAppContext) {
+    let mut rig = open(cx, true);
+    assert!(rig.watches.started.lock().unwrap().is_empty());
+    rig.refresh_now();
+    rig.feed(chain(main_at(0)));
+    rig.reactivate();
+    if rig.history_loads() > 1 {
+        rig.feed(chain(main_at(0)));
+    }
+    assert!(rig.statuses() >= 2, "the refreshes ran");
+    assert_eq!(rig.folder_reads(), 0);
+}
+
+#[gpui::test]
+fn a_lost_watcher_started_again_gets_the_list(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.answer(Answer::List(list(&["target", "web"])));
+    rig.send(WatchSignal::Lost(CannotWatch::Internal));
+    // The refresh's load opens the repository again: a new watcher starts there.
+    rig.feed(chain(main_at(0)));
+    assert_eq!(rig.watches.started.lock().unwrap().len(), 2);
+    assert_eq!(rig.last_list(1), Some(list(&["target", "web"])));
+    assert!(
+        rig.origins()
+            .iter()
+            .filter(|(what, _)| *what == "ignored")
+            .skip(1)
+            .all(|(_, origin)| *origin == Auto),
+        "the refresh's"
+    );
+}
+
+#[gpui::test]
+fn a_deaf_watcher_started_again_gets_the_list(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.answer(Answer::List(list(&["target", "web"])));
+    // The refs moved and the watch heard nothing: it starts again.
+    *rig.tree.refs.lock().unwrap() = main_at(1);
+    rig.reactivate();
+    rig.feed(chain(main_at(1)));
+    assert_eq!(rig.watches.started.lock().unwrap().len(), 2);
+    assert_eq!(rig.last_list(1), Some(list(&["target", "web"])));
+}
+
+/// What a watcher held in its debounce when the refresh took it (`resume()`) is judged by the
+/// same rule as a signal: an ignore-rule change held there reads the folders.
+#[gpui::test]
+fn the_classes_a_watcher_held_are_judged_as_a_signal(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    // A rule was edited just before the rest: heard, still in the debounce. The refs moved
+    // too, and no signal came: the refresh takes what the watch held (it is not deaf), and it
+    // runs in the refresh after this one.
+    *rig.watches.pending.lock().unwrap() = Changes::WORK_FILES | Changes::IGNORE_RULES;
+    *rig.tree.refs.lock().unwrap() = main_at(1);
+    rig.reactivate();
+    let before = rig.folder_reads();
+    rig.feed(chain(main_at(1)));
+    assert_eq!(rig.watches.started.lock().unwrap().len(), 1, "not deaf");
+    assert_eq!(rig.folder_reads() - before, 1);
+}
+
+/// Refreshes one after the other, with a folder read that may still run when the next refresh
+/// asks for its own: the newer read replaces it, and a list never follows a newer one.
+#[gpui::test(iterations = 30)]
+fn a_newer_read_replaces_an_older_one_and_the_last_list_stays(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, false, Answer::Numbered);
+    for _ in 0..4 {
+        rig.send_unparked(WatchSignal::Changed(
+            Changes::WORK_FILES | Changes::IGNORE_RULES,
+        ));
+        rig.cx.run_until_parked();
+        rig.send_unparked(WatchSignal::Changed(Changes::INDEX));
+    }
+    rig.cx.run_until_parked();
+    let given: Vec<usize> = rig
+        .lists()
+        .iter()
+        .map(|(_, list)| list[0].to_str().unwrap().parse().unwrap())
+        .collect();
+    assert!(given.windows(2).all(|w| w[0] < w[1]), "{given:?}");
+    assert_eq!(given.last(), Some(&rig.folder_reads()), "{given:?}");
+}

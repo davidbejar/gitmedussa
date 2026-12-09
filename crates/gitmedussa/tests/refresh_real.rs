@@ -6,17 +6,18 @@
 
 use gitmedussa::{
     open_main_window_with_refresh, real_watch, GraphView, MainView, PanelView, RealWorkTree,
-    RefreshReason, Session, StartLoad, StartState, StartWorkTree, WorkTreePort,
+    RefreshReason, Session, StartLoad, StartState, StartWatch, StartWorkTree, WatchPort,
+    WorkTreePort,
 };
 use gitmedussa_core::{
-    GitRef, LoadOptions, ObjectId, Result, Stash, StashFiles, UntrackedFolder, WorkTreeDiff,
-    WorkTreeFileRequest, WorkTreeStatus,
+    Changes, GitRef, LoadOptions, ObjectId, Result, Stash, StashFiles, UntrackedFolder,
+    WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
 };
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const TIME_OUT: Duration = Duration::from_secs(30);
@@ -59,10 +60,11 @@ fn repository(name: &str) -> (PathBuf, PathBuf) {
     (base, repo)
 }
 
-/// The real port, counting the status reads.
+/// The real port, counting the status reads and the reads of the ignored folders.
 struct Counting {
     real: RealWorkTree,
     statuses: AtomicUsize,
+    folder_reads: AtomicUsize,
 }
 
 impl WorkTreePort for Counting {
@@ -95,6 +97,36 @@ impl WorkTreePort for Counting {
     fn read_refs(&self, origin: gitmedussa_core::RunOrigin) -> Result<Vec<GitRef>> {
         self.real.read_refs(origin)
     }
+
+    fn ignored_folders(&self, origin: gitmedussa_core::RunOrigin) -> Result<Option<Vec<PathBuf>>> {
+        self.folder_reads.fetch_add(1, Ordering::SeqCst);
+        self.real.ignored_folders(origin)
+    }
+}
+
+/// The real watcher, recording each list of ignored folders it is given.
+struct Recording {
+    real: Box<dyn WatchPort>,
+    lists: Arc<Mutex<Vec<Vec<PathBuf>>>>,
+}
+
+impl WatchPort for Recording {
+    fn still_valid(&self) -> bool {
+        self.real.still_valid()
+    }
+
+    fn events_heard(&self) -> u64 {
+        self.real.events_heard()
+    }
+
+    fn set_ignored_dirs(&self, dirs: Vec<PathBuf>) {
+        self.lists.lock().unwrap().push(dirs.clone());
+        self.real.set_ignored_dirs(dirs);
+    }
+
+    fn take_pending(&self) -> Changes {
+        self.real.take_pending()
+    }
 }
 
 struct Rig<'a> {
@@ -103,6 +135,8 @@ struct Rig<'a> {
     cx: &'a mut VisualTestContext,
     port: Arc<Counting>,
     loads: Arc<AtomicUsize>,
+    /// Each list of ignored folders given to a watcher.
+    lists: Arc<Mutex<Vec<Vec<PathBuf>>>>,
     base: PathBuf,
 }
 
@@ -115,6 +149,18 @@ fn open<'a>(cx: &'a mut TestAppContext, base: PathBuf, repo: &Path) -> Rig<'a> {
     let port = Arc::new(Counting {
         real: RealWorkTree::new(repo),
         statuses: AtomicUsize::new(0),
+        folder_reads: AtomicUsize::new(0),
+    });
+    let lists: Arc<Mutex<Vec<Vec<PathBuf>>>> = Arc::default();
+    let recorded = Arc::clone(&lists);
+    let real = real_watch();
+    let start_watch: StartWatch = Arc::new(move |roots, sink| {
+        real(roots, sink).map(|real| {
+            Box::new(Recording {
+                real,
+                lists: Arc::clone(&recorded),
+            }) as Box<dyn WatchPort>
+        })
     });
     let p = Arc::clone(&port);
     let start_work_tree: StartWorkTree = Rc::new(move |_| p.clone() as Arc<dyn WorkTreePort>);
@@ -138,7 +184,7 @@ fn open<'a>(cx: &'a mut TestAppContext, base: PathBuf, repo: &Path) -> Rig<'a> {
             start_load,
             None,
             Some(start_work_tree),
-            real_watch(),
+            start_watch,
             cx,
         )
     });
@@ -153,6 +199,7 @@ fn open<'a>(cx: &'a mut TestAppContext, base: PathBuf, repo: &Path) -> Rig<'a> {
         cx,
         port,
         loads,
+        lists,
         base,
     };
     rig.poll("the first load and the first status", |rig| {
@@ -190,6 +237,25 @@ impl Rig<'_> {
             self.port.statuses.load(Ordering::SeqCst),
             self.loads.load(Ordering::SeqCst),
         )
+    }
+
+    /// The last list of ignored folders given to the watcher, sorted.
+    fn last_list(&self) -> Option<Vec<PathBuf>> {
+        self.lists.lock().unwrap().last().cloned().map(|mut list| {
+            list.sort();
+            list
+        })
+    }
+
+    /// Lets the window run for longer than the watcher's quiet period and its delivery, so a
+    /// change it heard would have started a refresh.
+    fn settle(&mut self) {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_millis(1500) {
+            self.cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        self.cx.run_until_parked();
     }
 
     fn close(self) {
@@ -396,5 +462,65 @@ fn a_git_folder_replaced_while_open_shows_the_new_history(cx: &mut TestAppContex
     rig.cx.run_until_parked();
     rig.cx.update(|window, _| window.activate_window());
     rig.poll("the new history", |rig| rig.row_count() == 5);
+    rig.close();
+}
+
+/// Decision item 16 end to end: writes inside a folder Git ignores make no refresh; a rule added
+/// to `.gitignore` silences a second folder after the refresh it causes; removing the rule makes
+/// that folder heard again. The status is checked at each step. Silence is shown by waiting
+/// past the watcher's quiet period; the last step is the positive control.
+#[gpui::test]
+fn ignored_folders_make_no_refresh_and_follow_the_rules(cx: &mut TestAppContext) {
+    let (base, repo) = repository("ignored");
+    std::fs::write(repo.join(".gitignore"), "target/\n").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "ignore target"]);
+    std::fs::create_dir_all(repo.join("target")).unwrap();
+    std::fs::write(repo.join("target").join("a.o"), "a").unwrap();
+    std::fs::create_dir_all(repo.join("out")).unwrap();
+    std::fs::write(repo.join("out").join("1.txt"), "1").unwrap();
+    let mut rig = open(cx, base, &repo);
+    let target = PathBuf::from("target");
+    let out = PathBuf::from("out");
+    rig.poll("the first list", |rig| {
+        rig.last_list() == Some(vec![target.clone()])
+    });
+    assert_eq!(rig.untracked(), Some(1), "out/ is untracked");
+    rig.settle();
+
+    // A build writing into `target/`: no refresh.
+    let reads = rig.reads();
+    std::fs::write(repo.join("target").join("b.o"), "b").unwrap();
+    rig.settle();
+    assert_eq!(rig.reads(), reads, "a write in target/ refreshes nothing");
+
+    // A rule for `out/`: the refresh it causes lists `out/` too.
+    std::fs::write(repo.join(".gitignore"), "target/\nout/\n").unwrap();
+    rig.poll("out/ listed and no longer untracked", |rig| {
+        rig.last_list() == Some(vec![out.clone(), target.clone()]) && rig.untracked() == Some(0)
+    });
+    rig.settle();
+    let reads = rig.reads();
+    std::fs::write(repo.join("out").join("2.txt"), "2").unwrap();
+    rig.settle();
+    assert_eq!(rig.reads(), reads, "a write in out/ refreshes nothing");
+    assert_eq!(rig.untracked(), Some(0));
+
+    // The rule removed: `out/` leaves the list, and the status is read once more for what was
+    // dropped while it was listed.
+    let (statuses, _) = rig.reads();
+    std::fs::write(repo.join(".gitignore"), "target/\n").unwrap();
+    rig.poll("out/ untracked again and off the list", |rig| {
+        rig.last_list() == Some(vec![target.clone()])
+            && rig.untracked() == Some(1)
+            && rig.reads().0 >= statuses + 2
+    });
+    rig.settle();
+
+    // The positive control: a write in `out/` is heard again.
+    let (statuses, _) = rig.reads();
+    std::fs::write(repo.join("out").join("3.txt"), "3").unwrap();
+    rig.poll("the write in out/ heard", |rig| rig.reads().0 > statuses);
+    assert_eq!(rig.untracked(), Some(1));
     rig.close();
 }
