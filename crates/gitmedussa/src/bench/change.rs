@@ -1,11 +1,37 @@
 //! Scenario `change-to-view`: the time from a file change in the work tree of an open repository to
 //! the view showing it. Recorded, never gated.
+//!
+//! The product never writes to the repository. The change is made by the benchmark script's helper
+//! (`tools/bench/bench_helpers.py drive`), in a throwaway copy of the data set, and the two meet
+//! through a few small files in a folder next to the result file ([`sync_dir`]):
+//!
+//! 1. The product waits until the repository is loaded and its rows are presented, then rests
+//!    ([`Plan::settle`]) so that the first reads and the watcher's start have ended.
+//! 2. It notes how many changed files the view knows of, and makes the mark `ready-<i>`.
+//! 3. The helper sees the mark, reads the clock, makes the new file `gitmedussa-bench-change-<i>.txt`
+//!    in the work tree, and publishes the clock reading as `t-<i>` (milliseconds since the Unix epoch).
+//! 4. The product, which has the watcher on and refreshes by itself, polls the view's state every
+//!    millisecond until it knows of one more changed file, takes the wall clock (`change_to_state_ms`
+//!    is that moment minus the helper's reading), then waits for the next presented frame with rows
+//!    and takes the clock again (`change_to_view_ms`). A new file is a new state every time, so no
+//!    repetition can be mistaken for the last one.
+//! 5. After the last repetition it makes the mark `done`, and writes the result.
+//!
+//! Both sides use the wall clock of the same machine. The first repetition is dropped. A change that
+//! does not show within [`Plan::step_limit`], or a reading that does not come, ends the run with a
+//! failure that holds fixed text only. The result says whether the automatic refresh was off
+//! (`automatic_refresh_off`): then no change would be heard and the run means nothing.
 
-use super::{Exit, RepoUse, Run, ScenarioDef};
-use crate::MainView;
-use gpui::{App, WindowHandle};
+use super::repo::{fail, finish_ok, gateway, ready_report, Failure, Ready};
+use super::report::Report;
+use super::{deadline, epoch_ms_now, Exit, RepoUse, Run, ScenarioDef};
+use super::{EXIT_LOAD_FAILED, EXIT_NO_FRAME};
+use crate::{GraphView, MainView};
+use gpui::{App, AsyncApp, Entity, WindowHandle};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 pub const DEF: ScenarioDef = ScenarioDef {
     name: "change-to-view",
@@ -17,15 +43,22 @@ pub const DEF: ScenarioDef = ScenarioDef {
 /// How much is repeated and how long it waits.
 #[derive(Clone, Debug)]
 pub(crate) struct Plan {
+    /// Timed repetitions.
     pub reps: usize,
+    /// Repetitions before them whose figures are dropped.
     pub warmups: usize,
+    /// How long the process rests before each change.
     pub settle: Duration,
+    /// How long one change may take to reach the view.
     pub step_limit: Duration,
+    /// How long the helper's clock reading may take to show once the change is seen.
     pub stamp_wait: Duration,
+    /// How long the whole run may take (the script's killer allows 60 s on top of its nominal time).
     pub total_limit: Duration,
 }
 
 impl Plan {
+    /// The plan of the official run: about 20 s in all on the maintainer's Mac.
     pub fn official() -> Plan {
         Plan {
             reps: 5,
@@ -33,10 +66,11 @@ impl Plan {
             settle: Duration::from_secs(2),
             step_limit: Duration::from_secs(20),
             stamp_wait: Duration::from_secs(5),
-            total_limit: Duration::from_secs(120),
+            total_limit: Duration::from_secs(100),
         }
     }
 
+    /// The plan of a test: the same steps, quickly.
     #[cfg(test)]
     pub fn test() -> Plan {
         Plan {
@@ -50,9 +84,29 @@ impl Plan {
     }
 }
 
-/// The folder of the run's marks, next to its result file.
+const STEP_TIMEOUT: Failure = Failure {
+    status: "timeout",
+    error: "a change on disk did not reach the view in time (is the window visible, and the helper running?)",
+    code: EXIT_NO_FRAME,
+};
+const SYNC_FAILED: Failure = Failure {
+    status: "sync-failed",
+    error: "the marks of the run could not be written, or the helper's clock reading did not come",
+    code: EXIT_LOAD_FAILED,
+};
+const WINDOW_GONE: Failure = Failure {
+    status: "repository-not-open",
+    error: "the window does not show the repository of the run",
+    code: EXIT_LOAD_FAILED,
+};
+
+/// How often the view is looked at while a change is waited for.
+const POLL: Duration = Duration::from_millis(1);
+
+/// The folder of the run's marks, next to its result file: the result file with the extension
+/// `sync`.
 pub(crate) fn sync_dir(out: &Path) -> PathBuf {
-    out.to_owned()
+    out.with_extension("sync")
 }
 
 fn run_change(run: Run, window: WindowHandle<MainView>, cx: &mut App) {
@@ -66,7 +120,145 @@ pub(crate) fn change(
     exit: Exit,
     plan: Plan,
 ) {
-    let _ = (run, window, cx, exit, plan);
+    let done_exit = exit.clone();
+    gateway(run, window, cx, exit, move |ready, cx| {
+        start(ready, done_exit, plan, cx)
+    });
+}
+
+/// How many changed files the view knows of: the three lists of the uncommitted row together.
+fn changed(graph: &Entity<GraphView>, cx: &App) -> usize {
+    graph.read(cx).uncommitted().map_or(0, |summary| {
+        summary.counts.staged + summary.counts.unstaged + summary.counts.untracked
+    })
+}
+
+struct Measured {
+    state_ms: Vec<f64>,
+    view_ms: Vec<f64>,
+}
+
+/// The wall-clock reading the helper published for repetition `rep`, if it has.
+fn stamp(sync: &Path, rep: usize) -> Result<Option<f64>, Failure> {
+    match std::fs::read_to_string(sync.join(format!("t-{rep}"))) {
+        Ok(text) => text
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|t| t.is_finite())
+            .map(Some)
+            .ok_or(SYNC_FAILED),
+        Err(_) => Ok(None),
+    }
+}
+
+async fn measure(
+    graph: &Entity<GraphView>,
+    sync: &Path,
+    plan: &Plan,
+    cx: &mut AsyncApp,
+) -> Result<Measured, Failure> {
+    std::fs::create_dir_all(sync).map_err(|_| SYNC_FAILED)?;
+    let mut measured = Measured {
+        state_ms: Vec::new(),
+        view_ms: Vec::new(),
+    };
+    for rep in 0..plan.warmups + plan.reps {
+        cx.background_executor().timer(plan.settle).await;
+        let before = cx.update(|app| changed(graph, app));
+        std::fs::write(sync.join(format!("ready-{rep}")), b"").map_err(|_| SYNC_FAILED)?;
+        let begun = Instant::now();
+        // The view knows of the new file.
+        let state_at = loop {
+            if cx.update(|app| changed(graph, app)) > before {
+                break epoch_ms_now();
+            }
+            if begun.elapsed() > plan.step_limit {
+                return Err(STEP_TIMEOUT);
+            }
+            cx.background_executor().timer(POLL).await;
+        };
+        // And a frame that drew it has been presented.
+        let shown = Rc::new(Cell::new(None));
+        let cell = shown.clone();
+        cx.update(|app| {
+            graph.update(app, |graph, cx| {
+                graph.on_first_rows_presented(cx, move |_| cell.set(Some(epoch_ms_now())))
+            })
+        });
+        let view_at = loop {
+            if let Some(at) = shown.get() {
+                break at;
+            }
+            if begun.elapsed() > plan.step_limit {
+                return Err(STEP_TIMEOUT);
+            }
+            cx.background_executor().timer(POLL).await;
+        };
+        // The helper publishes its reading after it made the file, so it may be a moment behind.
+        let waited = Instant::now();
+        let changed_at = loop {
+            if let Some(at) = stamp(sync, rep)? {
+                break at;
+            }
+            if waited.elapsed() > plan.stamp_wait {
+                return Err(SYNC_FAILED);
+            }
+            cx.background_executor().timer(POLL).await;
+        };
+        if rep >= plan.warmups {
+            measured.state_ms.push(state_at - changed_at);
+            measured.view_ms.push(view_at - changed_at);
+        }
+    }
+    Ok(measured)
+}
+
+fn start(ready: Ready, exit: Exit, plan: Plan, cx: &mut App) {
+    let Ok(graph) = super::repo::open_graph(&ready.run, ready.window, cx) else {
+        return fail(&ready.run, &exit, WINDOW_GONE);
+    };
+    let sync = sync_dir(&ready.run.out);
+    let finished = Rc::new(Cell::new(false));
+    deadline(
+        &ready.run,
+        plan.total_limit,
+        finished.clone(),
+        "timeout",
+        format!(
+            "the change-to-view run did not end within {} s",
+            plan.total_limit.as_secs()
+        ),
+        EXIT_NO_FRAME,
+        exit.clone(),
+        cx,
+    );
+    cx.spawn(async move |cx| {
+        let result = measure(&graph, &sync, &plan, cx).await;
+        // Tell the helper it can stop, whatever happened.
+        let _ = std::fs::write(sync.join("done"), b"");
+        if finished.replace(true) {
+            return;
+        }
+        cx.update(|cx| match result {
+            Ok(measured) => {
+                let off = ready
+                    .window
+                    .read(cx)
+                    .map_or(false, |main| main.automatic_refresh_off());
+                let report: Report = ready_report(&ready)
+                    .with("automatic_refresh_off", off)
+                    .with("change_reps", plan.reps as u64)
+                    .with("change_warmups", plan.warmups as u64)
+                    .with("change_settle_ms", plan.settle.as_millis() as u64)
+                    .with("change_to_state_ms", measured.state_ms)
+                    .with("change_to_view_ms", measured.view_ms);
+                finish_ok(&ready, report, &exit, cx);
+            }
+            Err(failure) => fail(&ready.run, &exit, failure),
+        });
+    })
+    .detach();
 }
 
 #[cfg(test)]
@@ -74,7 +266,7 @@ mod tests {
     use super::*;
     use crate::bench::test_support::*;
     use crate::bench::{EXIT_LOAD_FAILED, EXIT_NO_FRAME};
-    use gpui::{TestAppContext, WindowHandle};
+    use gpui::TestAppContext;
     use std::time::Instant;
 
     #[test]
