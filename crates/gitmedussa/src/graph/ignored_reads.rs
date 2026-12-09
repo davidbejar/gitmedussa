@@ -5,9 +5,11 @@
 //! given, and only to the watcher it was started for. A watcher started again starts with no list
 //! and is owed a read of its own. A read that fails gives the empty list: the watcher then hears
 //! everything. A list that no longer holds a folder the watcher's last list held means changes in
-//! that folder were dropped while it was listed: the status is read once more.
+//! that folder were dropped while it was listed: the status is read once more. Not when Git did
+//! not answer: that read would wait on it again, and the refresh it starts would take away the
+//! note that says Git was stopped. The next change heard reads the status.
 
-use gitmedussa_core::Result;
+use gitmedussa_core::{Error, Result};
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -75,12 +77,16 @@ impl IgnoredReads {
         if read != self.started || current != Some(watcher) {
             return None;
         }
-        let dirs = match found {
-            Ok(Some(dirs)) => dirs,
+        let (dirs, stopped) = match found {
+            Ok(Some(dirs)) => (dirs, false),
             Ok(None) => return None,
-            Err(_) => Vec::new(),
+            Err(error) => (Vec::new(), matches!(error, Error::GitStopped { .. })),
         };
-        Some(self.give(watcher, dirs))
+        let give = self.give(watcher, dirs);
+        Some(Give {
+            stale: give.stale && !stopped,
+            ..give
+        })
     }
 
     /// No read for `watcher` (Git did not answer the status read): it is given the empty list,
@@ -110,7 +116,6 @@ impl IgnoredReads {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gitmedussa_core::Error;
 
     fn list(names: &[&str]) -> Vec<PathBuf> {
         names.iter().map(PathBuf::from).collect()

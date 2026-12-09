@@ -854,8 +854,9 @@ fn read_ignored(main: &mut MainView, origin: RunOrigin, cx: &mut Context<MainVie
 
 /// The read of the ignored folders numbered `number`, started for `watcher`, found `found`: its
 /// list goes to the watcher, unless a newer read or another watcher took its place. A list that
-/// lost a folder reads the status once more, as a change of working files: changes in that
-/// folder were dropped while it was listed. That refresh reads no folders, so it cannot loop.
+/// lost a folder reads the status once more (not when Git was stopped), as a change of working
+/// files: changes in that folder were dropped while it was listed. That refresh reads no folders,
+/// so it cannot loop.
 fn ignored_read(
     main: &mut MainView,
     number: u64,
