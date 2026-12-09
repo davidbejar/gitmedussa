@@ -336,11 +336,12 @@ dir does.
 (`crates/gitmedussa-core/src/git/run.rs`) holds a closed set of typed runs, one per run the
 product makes: `--version`, the open (`rev-parse`), the history (`log`), the refs, `HEAD`, the
 remotes, three tracking listings (`for-each-ref`), the two object readers (`cat-file --batch`
-and `--batch-check`), `check-attr`, the conversion config read (`config`), the changed files
-(`diff-tree`, two runs), the stashes (`log -g`, which the history load runs in a reftable
-repository only), the ref format (`rev-parse --show-ref-format`), `status`, the ignored folders
-for the file watcher (`status --ignored=matching`), the index sizes and the untracked folder
-(`ls-files`). It builds every command line from a fixed template; a caller passes typed
+and `--batch-check`), `check-attr`, the conversion config read (`config`), the `core.ignoreCase`
+read (`config --type=bool --get`, added by fixes package B), the changed files (`diff-tree`, two
+runs), the stashes (`log -g`, which the history load runs in a reftable repository only), the ref
+format (`rev-parse --show-ref-format`), `status`, the ignored folders for the file watcher
+(`status --ignored=matching`), the index sizes and the untracked folder (`ls-files`). It builds
+every command line from a fixed template; a caller passes typed
 values only: object ids (hex by construction), a ref name checked like `git check-ref-format`
 and never starting with `-` (the one ref name on a command line starts with `refs/heads/` by
 construction), paths (after `--`, with `--literal-pathspecs`, or through stdin), numbers and
@@ -349,7 +350,8 @@ and no feature flag. The engine guarantees, for every run:
 
 - an explicit `--format` with a `%` wherever Git would read `format.pretty` or a `pretty.<name>`
   alias; no `%G` or `%(signature)`, no `--show-signature`, `--output`, `-O`, `--remerge-diff`,
-  `-v` on `status`, `--ext-diff` or `--textconv`; `config` only as one fixed read form;
+  `-v` on `status`, `--ext-diff` or `--textconv`; `config` only in two fixed read forms (the
+  conversion keys, and `core.ignoreCase`);
 - `--no-ext-diff --no-textconv --submodule=short` right after `log` and `diff-tree`; every
   filter driver switched off for `status` and `ls-files`, and `--ignore-submodules=dirty` on
   `status`;
@@ -512,6 +514,31 @@ or approved.
 34. Left panel deviations from the mockup (uniform 28 px rows, chevrons, "gone" text, Escape in two
     steps). Accepted for now.
 35. One-column graph: the diff follows the selection; a renamed file is not followed. Accepted.
+
+## Decision of 2026-12-09 (iteration 3): memory kept by a refresh
+
+Answered by the maintainer in the question dialog. It replaces the zone part of item 1 of the
+decisions of 2026-12-08 ("give the loader its own memory zone"): the investigation measured that a
+separate zone returned nothing.
+
+1. Reduce at the source, no zone: smaller or reused buffers for the history load that a refresh
+   compares with the rows shown, with a speed check so a refresh does not get slower.
+
+How package H built it (a working choice, not part of the decision):
+
+- No arena, mmap or other allocator was built.
+- A comparison load reads the whole history and keeps none of it, so its batches after the first
+  are cut to 512 commits instead of 4,096 (`COMPARE_BATCH`). Rows and result are the same. The
+  first load of a repository and a rebuild that fills the visible store keep the full size.
+- The size is a field of the running load that its consumer can change
+  (`LoadHandle::set_compare_batches`). A session sets it when it becomes a comparison and sets it
+  back when the comparison turns into a rebuild; batches already started by then stay small.
+- Measured on the 100,000-commit synthetic repository, Apple M1 Pro, footprint above the first
+  load at rest (4 runs of 30 refreshes, 1 s rest after each step): after the first comparison
+  refresh +0.46 to +0.53 MB instead of +1.57 to +1.66 MB; after 10 refreshes +0.77 to +0.85 MB
+  instead of +1.97 to +4.68 MB; after 30 refreshes +0.39 to +0.51 MB instead of +0.62 to
+  +5.00 MB. Time of a comparison load, 36 runs alternating old and new on a quiet machine: median
+  596.5 ms against 599.5 ms (quartiles 590.5 to 603.4 ms against 590.7 to 605.3 ms): no slower.
 
 ## Decisions of 2026-12-09 (iteration 3, stash gaps)
 

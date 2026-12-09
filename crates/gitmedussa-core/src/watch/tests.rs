@@ -139,6 +139,28 @@ fn an_injected_change_reaches_the_sink_through_the_platform() {
 }
 
 #[test]
+fn an_injected_ignore_rule_change_reaches_the_sink_with_its_class() {
+    let repo = Repo::new("rules");
+    let (watcher, rx) = start(&repo);
+    watcher
+        .backend()
+        .inject_change(&repo.real("src/.gitignore"));
+    let first = next_changes(&rx);
+    assert!(
+        first.contains(Changes::WORK_FILES | Changes::IGNORE_RULES),
+        "{first:?}"
+    );
+    watcher
+        .backend()
+        .inject_change(&repo.real(".git/info/exclude"));
+    let second = next_changes(&rx);
+    assert!(
+        second.contains(Changes::WORK_FILES | Changes::IGNORE_RULES),
+        "{second:?}"
+    );
+}
+
+#[test]
 fn injected_noise_sends_nothing_but_is_heard() {
     let repo = Repo::new("noise");
     let (watcher, rx) = start(&repo);

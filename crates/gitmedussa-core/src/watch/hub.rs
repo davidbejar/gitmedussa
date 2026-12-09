@@ -443,6 +443,35 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_ignore_rules_class_is_coalesced_and_kept_through_a_pause() {
+        let rules = Changes::WORK_FILES | Changes::IGNORE_RULES;
+        let mut d = Driver::new();
+        d.event(0, Changes::WORK_FILES);
+        d.event(10_000, rules);
+        d.event(20_000, Changes::REFS);
+        d.advance(60_000_000);
+        assert_eq!(d.signals(), [changed(rules | Changes::REFS)]);
+        d.hub.pause();
+        d.event(70_000_000, rules);
+        d.advance(80_000_000);
+        assert_eq!(d.hub.resume(), rules, "kept for resume");
+        assert_eq!(d.signals().len(), 1, "nothing sent while paused");
+    }
+
+    #[test]
+    fn an_overflow_with_an_ignore_rule_change_is_a_rescan() {
+        // A rescan stands for every class; the rules class may come with it or not.
+        let mut d = Driver::new();
+        d.event(0, Changes::WORK_FILES | Changes::IGNORE_RULES);
+        d.event(10_000, Changes::RESCAN);
+        d.advance(60_000_000);
+        let [WatchSignal::Changed(c)] = d.signals()[..] else {
+            panic!("{:?}", d.signals());
+        };
+        assert!(c.contains(Changes::RESCAN), "{c:?}");
+    }
+
+    #[test]
     fn a_lost_watch_is_reported_once_and_then_silent() {
         let mut d = Driver::new();
         d.event(0, Changes::WORK_FILES);

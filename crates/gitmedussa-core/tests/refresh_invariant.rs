@@ -120,6 +120,8 @@ enum Took {
 /// Refreshes `shown` as the window does, and says how.
 fn refresh(repo: &Path, shown: &mut Graph) -> Took {
     let (handle, rx) = start(repo, options());
+    // As the product does for a comparison: small batches, full ones again once it rebuilds.
+    handle.set_compare_batches(true);
     let mut check = HistoryCheck::new();
     let took = loop {
         match check.feed(&shown.store, next(&rx)) {
@@ -134,6 +136,7 @@ fn refresh(repo: &Path, shown: &mut Graph) -> Took {
                 refs,
                 stashes,
             } => {
+                handle.set_compare_batches(false);
                 let mut fresh = Graph::new();
                 if let Some(stashes) = stashes {
                     fresh.apply(LoadEvent::StashesKnown(stashes));
@@ -190,10 +193,11 @@ fn assert_same_view(a: &mut Graph, b: &mut Graph, what: &str) {
     }
 }
 
-/// A small generated repository with a topic branch, a tag and a remote-tracking branch.
+/// A generated repository, long enough for a comparison to be cut into several small batches
+/// (see `COMPARE_BATCH`), with a topic branch, a tag and a remote-tracking branch.
 fn fixture(dir: &TempDir) -> std::path::PathBuf {
     let repo = dir.path().join("repo");
-    make_small_repo(&repo, 300, 11).unwrap();
+    make_small_repo(&repo, 1700, 11).unwrap();
     git(&repo, ["config", "core.hooksPath", "/dev/null"]);
     git(&repo, ["branch", "-f", "topic", "HEAD~5"]);
     git(&repo, ["update-ref", "refs/remotes/origin/main", "HEAD~2"]);
