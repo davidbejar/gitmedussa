@@ -1,0 +1,477 @@
+{
+  "schema_version": 1,
+  "id": "iteration-3/attempt-1-20261209T131906Z",
+  "label": "iteration-3",
+  "attempt": 1,
+  "dataset": {
+    "name": "synthetic-100k",
+    "commits": 100000,
+    "head": "8542cb6c07617ff2992d57d6dcbdb2ea58f98612",
+    "commit_graph": true
+  },
+  "start_utc": "2026-12-09T13:19:06Z",
+  "quick": false,
+  "forced": false,
+  "official": true,
+  "problems": [],
+  "machine": {
+    "model_identifier": "MacBookPro18,3",
+    "model": "MacBook Pro",
+    "chip": "Apple M1 Pro",
+    "memory_bytes": 17179869184,
+    "macos_version": "27.2.1 (26B131)",
+    "display_mode": "3024 x 1964 Retina"
+  },
+  "conditions": {
+    "power": "Now drawing from 'AC Power'",
+    "load_average_start": "{ 5.05 5.61 5.82 }",
+    "load_average_end": "{ 2.77 4.14 5.20 }",
+    "git_commit": "6f10aa7f7f379a41d9e6364ec4189ecbcafbb97d",
+    "tree_clean": true,
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "memory_tool": "footprint",
+    "waited_s": 0
+  },
+  "gates": [
+    {
+      "id": "first_rows",
+      "title": "First rows drawn, warm start",
+      "limit": "under 300 ms from launch",
+      "status": "PASS",
+      "value": "max 244 ms, median 237 ms, of 10 runs",
+      "reason": "every warm run must be under 300 ms (ms since launch, first rows presented)"
+    },
+    {
+      "id": "idle_memory",
+      "title": "Idle memory",
+      "limit": "under 100 MB (100,000,000 bytes)",
+      "status": "PASS",
+      "value": "max 80.5 MB, median 80.2 MB, of 3 runs",
+      "reason": "every idle run must be under 100,000,000 bytes of physical footprint"
+    },
+    {
+      "id": "memory_growth",
+      "title": "Memory growth after five minutes of scrolling",
+      "limit": "under 10%",
+      "status": "PASS",
+      "value": "-4.1 % (107.3 MB to 102.9 MB)",
+      "reason": "(footprint at the end - footprint at the start) / at the start must be under 10%"
+    }
+  ],
+  "verdict": "PASS",
+  "frame_timing": {
+    "status": "RECORDED",
+    "reason": "recorded and compared with the previous result, never gated. The comparison table shows a drop from the previous iteration; nothing flags it automatically, and it does not fail an iteration.",
+    "figures": {
+      "scroll@synthetic-100k": {
+        "n": 35659,
+        "median": 8.333,
+        "p95": 10.042,
+        "p99": 13.285,
+        "max": 33.342,
+        "over_8_33": 18752,
+        "over_8_33_pct": 52.587004683249674,
+        "over_16_67": 100,
+        "over_16_67_pct": 0.2804341120053843
+      }
+    }
+  },
+  "figures": {
+    "startup": {
+      "n": 10,
+      "first_frame_ms": {
+        "n": 10,
+        "median": 204.8245,
+        "min": 194.059,
+        "max": 224.511
+      },
+      "since_launch_ms": {
+        "n": 10,
+        "median": 211.12599999999998,
+        "min": 200.179,
+        "max": 230.512
+      },
+      "main_start_after_launch_ms": {
+        "n": 10,
+        "median": 6.112,
+        "min": 5.876,
+        "max": 7.243
+      },
+      "first_rows_since_launch_ms": null,
+      "refresh_hz": 120.0
+    },
+    "idle": {
+      "n": 3,
+      "sample_t_s": 25,
+      "idle_seconds": 30,
+      "footprint_bytes": {
+        "n": 3,
+        "median": 64390080,
+        "min": 63357888,
+        "max": 64471976
+      },
+      "rss_bytes": {
+        "n": 3,
+        "median": 99188736,
+        "min": 98680832,
+        "max": 99237888
+      }
+    },
+    "first-rows@synthetic-100k": {
+      "n": 10,
+      "first_frame_ms": {
+        "n": 10,
+        "median": 229.5785,
+        "min": 224.727,
+        "max": 237.27
+      },
+      "since_launch_ms": {
+        "n": 10,
+        "median": 235.973,
+        "min": 230.603,
+        "max": 243.377
+      },
+      "main_start_after_launch_ms": {
+        "n": 10,
+        "median": 6.022,
+        "min": 5.509,
+        "max": 9.896
+      },
+      "first_rows_since_launch_ms": {
+        "n": 10,
+        "median": 236.5155,
+        "min": 231.137,
+        "max": 243.936
+      },
+      "refresh_hz": 120.0
+    },
+    "idle@synthetic-100k": {
+      "n": 3,
+      "sample_t_s": 25,
+      "idle_seconds": 30,
+      "footprint_bytes": {
+        "n": 3,
+        "median": 80200688,
+        "min": 79807448,
+        "max": 80479216
+      },
+      "rss_bytes": {
+        "n": 3,
+        "median": 118538240,
+        "min": 118407168,
+        "max": 119144448
+      }
+    },
+    "scroll@synthetic-100k": {
+      "n": 1,
+      "first_frame_ms": {
+        "n": 1,
+        "median": 223.084,
+        "min": 223.084,
+        "max": 223.084
+      },
+      "since_launch_ms": {
+        "n": 1,
+        "median": 228.657,
+        "min": 228.657,
+        "max": 228.657
+      },
+      "main_start_after_launch_ms": {
+        "n": 1,
+        "median": 5.573,
+        "min": 5.573,
+        "max": 5.573
+      },
+      "first_rows_since_launch_ms": {
+        "n": 1,
+        "median": 229.235,
+        "min": 229.235,
+        "max": 229.235
+      },
+      "refresh_hz": 120.0,
+      "frame_ms": {
+        "n": 35659,
+        "median": 8.333,
+        "p95": 10.042,
+        "p99": 13.285,
+        "max": 33.342,
+        "over_8_33": 18752,
+        "over_8_33_pct": 52.587004683249674,
+        "over_16_67": 100,
+        "over_16_67_pct": 0.2804341120053843
+      }
+    }
+  },
+  "diff": {
+    "id": "diff",
+    "status": "RECORDED",
+    "reason": "recorded beside the gates, never gated; the repetitions and cycles are inside one launch.",
+    "runs": 1,
+    "dataset": {
+      "name": "synthetic-100k-diff",
+      "commits": 100002,
+      "head": "ce40372fb268ab1410f8afe2cd4542285325c1af",
+      "commit_graph": true
+    },
+    "times": {
+      "list_ms": {
+        "n": 5,
+        "median": 14.555,
+        "min": 14.247,
+        "max": 14.609
+      },
+      "counts_ms": {
+        "n": 5,
+        "median": 75.05,
+        "min": 74.975,
+        "max": 80.982
+      },
+      "cached_list_ms": {
+        "n": 5,
+        "median": 2.06,
+        "min": 2.057,
+        "max": 2.066
+      },
+      "cached_counts_ms": {
+        "n": 5,
+        "median": 2.06,
+        "min": 2.057,
+        "max": 2.066
+      },
+      "plain_list_ms": {
+        "n": 50,
+        "median": 14.600000000000001,
+        "min": 12.906,
+        "max": 20.671
+      },
+      "plain_counts_ms": {
+        "n": 50,
+        "median": 14.752,
+        "min": 12.906,
+        "max": 20.671
+      },
+      "typical_first_lines_ms": {
+        "n": 5,
+        "median": 30.11,
+        "min": 28.02,
+        "max": 32.23
+      },
+      "near_limit_first_lines_ms": {
+        "n": 5,
+        "median": 40.99,
+        "min": 40.71,
+        "max": 45.098
+      },
+      "forced_toolarge_ms": {
+        "n": 5,
+        "median": 20.567,
+        "min": 16.506,
+        "max": 24.236
+      },
+      "forced_first_lines_ms": {
+        "n": 5,
+        "median": 57.841,
+        "min": 48.821,
+        "max": 61.497
+      }
+    },
+    "rows": {
+      "typical": 54,
+      "near_limit": 1800,
+      "forced": 36000
+    },
+    "memory": {
+      "footprint": {
+        "before": 100385776,
+        "open": [
+          137659472,
+          136971344,
+          131548240,
+          130729040,
+          130663504
+        ],
+        "closed": [
+          137692240,
+          136938576,
+          131515472,
+          130696272,
+          130630736
+        ],
+        "open_growth_pct": -5.082082546415695,
+        "closed_growth_pct": -5.12846911343733,
+        "closed_vs_before_pct": 30.128730588285734
+      },
+      "rss": {
+        "before": 122306560,
+        "open": [
+          160874496,
+          164020224,
+          164052992,
+          164052992,
+          164003840
+        ],
+        "closed": [
+          160907264,
+          163987456,
+          164020224,
+          164020224,
+          163971072
+        ],
+        "open_growth_pct": 1.9452082696812303,
+        "closed_growth_pct": 1.9040830872619896,
+        "closed_vs_before_pct": 34.06563965170797
+      }
+    },
+    "git": {
+      "before": 1,
+      "open": [
+        3,
+        3,
+        3,
+        3,
+        3
+      ],
+      "closed": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "reps": 5,
+    "cycles": 5,
+    "settle_ms": 2000
+  },
+  "discarded": [],
+  "comparison": {
+    "previous": {
+      "id": "iteration-2-fixes/attempt-2-20261205T142557Z",
+      "label": "iteration-2-fixes",
+      "attempt": 2,
+      "start_utc": "2026-12-05T14:25:57Z"
+    },
+    "figures": [
+      {
+        "name": "first-rows@synthetic-100k first_frame_ms (median)",
+        "unit": "ms",
+        "previous": 201.1405,
+        "current": 229.5785,
+        "delta": 28.437999999999988,
+        "delta_pct": 14.138375911365433
+      },
+      {
+        "name": "first-rows@synthetic-100k since_launch_ms (median)",
+        "unit": "ms",
+        "previous": 207.6945,
+        "current": 235.973,
+        "delta": 28.278500000000008,
+        "delta_pct": 13.615430355642546
+      },
+      {
+        "name": "first-rows@synthetic-100k first_rows_since_launch_ms (median)",
+        "unit": "ms",
+        "previous": 207.6975,
+        "current": 236.5155,
+        "delta": 28.818000000000012,
+        "delta_pct": 13.874986458671872
+      },
+      {
+        "name": "idle footprint_bytes (median)",
+        "unit": "bytes",
+        "previous": 62063528,
+        "current": 64390080,
+        "delta": 2326552,
+        "delta_pct": 3.748662177245225
+      },
+      {
+        "name": "idle rss_bytes (median)",
+        "unit": "bytes",
+        "previous": 96043008,
+        "current": 99188736,
+        "delta": 3145728,
+        "delta_pct": 3.2753326509723646
+      },
+      {
+        "name": "idle@synthetic-100k footprint_bytes (median)",
+        "unit": "bytes",
+        "previous": 77071344,
+        "current": 80200688,
+        "delta": 3129344,
+        "delta_pct": 4.060321044874993
+      },
+      {
+        "name": "idle@synthetic-100k rss_bytes (median)",
+        "unit": "bytes",
+        "previous": 114393088,
+        "current": 118538240,
+        "delta": 4145152,
+        "delta_pct": 3.6236035519908336
+      },
+      {
+        "name": "scroll@synthetic-100k first_frame_ms (median)",
+        "unit": "ms",
+        "previous": 209.521,
+        "current": 223.084,
+        "delta": 13.563000000000017,
+        "delta_pct": 6.473336801561665
+      },
+      {
+        "name": "scroll@synthetic-100k since_launch_ms (median)",
+        "unit": "ms",
+        "previous": 216.161,
+        "current": 228.657,
+        "delta": 12.49600000000001,
+        "delta_pct": 5.78087629128289
+      },
+      {
+        "name": "scroll@synthetic-100k first_rows_since_launch_ms (median)",
+        "unit": "ms",
+        "previous": 216.166,
+        "current": 229.235,
+        "delta": 13.069000000000017,
+        "delta_pct": 6.04581664091486
+      },
+      {
+        "name": "scroll@synthetic-100k frame_ms median",
+        "unit": "ms",
+        "previous": 8.333,
+        "current": 8.333,
+        "delta": 0.0,
+        "delta_pct": 0.0
+      },
+      {
+        "name": "scroll@synthetic-100k frame_ms p95",
+        "unit": "ms",
+        "previous": 8.807,
+        "current": 10.042,
+        "delta": 1.2349999999999994,
+        "delta_pct": 14.022936300669915
+      },
+      {
+        "name": "scroll@synthetic-100k frame_ms p99",
+        "unit": "ms",
+        "previous": 11.502,
+        "current": 13.285,
+        "delta": 1.7829999999999995,
+        "delta_pct": 15.501651886628407
+      },
+      {
+        "name": "startup first_frame_ms (median)",
+        "unit": "ms",
+        "previous": 171.9315,
+        "current": 204.8245,
+        "delta": 32.893,
+        "delta_pct": 19.131456423052207
+      },
+      {
+        "name": "startup since_launch_ms (median)",
+        "unit": "ms",
+        "previous": 178.6465,
+        "current": 211.12599999999998,
+        "delta": 32.47949999999997,
+        "delta_pct": 18.180876759410328
+      }
+    ]
+  }
+}
