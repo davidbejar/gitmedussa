@@ -622,6 +622,19 @@ maintainer's answer in the question dialog, in the words given:
   name inside the recorded hardware model identifier; no personal data was in the files): "Keep
   run, fix check after". The check was then fixed (working record, see the roadmap outcome).
 
+**A local macOS CI (2026-12-09).** From about 15:10 UTC GitHub gave the macOS arm64 jobs no runner;
+each was cancelled after 15 minutes in the queue with no step run. Windows x64 and Windows ARM64
+were green. The maintainer's words: "could we setup a local ci to run the mac CI? if so we can put
+it in the code, build it and test it for iteration 4, so we only rely on github for windows, and
+then for now we assume mac ci working since windows does work. my assumption is that mac resources
+are expensive and in high demand hence github  rations their availability". Decided: a local macOS
+CI is owed to iteration 4 and needs that iteration's explanation and go; whether it is a script in
+the repository or a self-hosted runner is not decided. Working choice of the main agent, not part of
+the decision: for now, the merge of 14b (`8a24442`) and of the document update went in on green
+Windows CI plus the full local checks on macOS on the merge result (fmt, clippy, 2,538 Rust tests
+passed with 17 ignored, 259 Python tests, the orphans check). The rule "CI green on three platforms
+before a merge" was not met for macOS for these two merges.
+
 **The question rounds of the night of 2026-12-09.** The old list of open questions of the iteration
 3 outcome held 20 entries (19 bullets and the stray-file history). Of these, 17 became 18 of the
 rows below (some bundled bullets split in two, three stash bullets share item 17), one was not asked

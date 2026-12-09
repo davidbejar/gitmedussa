@@ -972,14 +972,13 @@ and 41.0 ms for a file at the limit of 20,000 lines; a forced file (200,000 line
 from "Load anyway" to the first painted rows. The footprint before any diff was 100.4 MB; with the
 diff open it ran from 137.7 down to 130.7 MB over five cycles, and after closing it stayed within 0.1
 MB of the open figure (130.6 MB at the last cycle); the summary notes that this macOS allocator
-does not give freed, grown buffers back. In iteration 2
-fixes attempt 2 the figures were 98.5 MB before any diff and 136.8 to 149.3 MB open. These are the
-summary's figures; see it for the rest.
+does not give freed, grown buffers back. In iteration 2 fixes attempt 2 the figures were 98.5 MB
+before any diff and 136.8 to 149.3 MB open. These are the summary's figures; see it for the rest.
 
 **Compared with iteration 2 fixes, attempt 2** (the previous official result of this machine; the
 summary has the full table). What got slower: the first rows by about 29 ms (median 207.7 to 236.5
 ms, +28.8 ms, +13.9 %) and the empty-window start-up by about 33 ms (171.9 to 204.8 ms from `main`, +19.1 %),
-so both by about 30 ms; the scroll frame p95 from 8.8 to 10.0 ms (+14.0 %) and p99 from 11.5 to
+so both by roughly 30 ms; the scroll frame p95 from 8.8 to 10.0 ms (+14.0 %) and p99 from 11.5 to
 13.3 ms (+15.5 %). Idle footprint on the repository rose from 77.1 to 80.2 MB (+4.1 %) and the
 empty window's from 62.1 to 64.4 MB (+3.7 %). The scroll frame median stayed at 8.3 ms. The causes
 were not measured and none is claimed here. The gates have room: first rows are 56 ms under the
@@ -1068,6 +1067,13 @@ recorded with the words given. The same list is in the
 - Trying on a real Windows machine: "will try after we merge iteration 3, we may add a bug fixing
   round before iteration 4."
 - The exit code 12 of the benchmark script: "Keep run, fix check after".
+- A local macOS CI (see "Checks" above), in the maintainer's words: "could we setup a local ci to
+  run the mac CI? if so we can put it in the code, build it and test it for iteration 4, so we only
+  rely on github for windows, and then for now we assume mac ci working since windows does work. my
+  assumption is that mac resources are expensive and in high demand hence github  rations their
+  availability". It is owed to iteration 4 and needs that iteration's own explanation and go. The
+  "for now" merges on green Windows CI plus local macOS checks were a working choice of the main
+  agent.
 
 **What was built.**
 
@@ -1091,7 +1097,7 @@ recorded with the words given. The same list is in the
 | 12 | A Git command that does not answer | Sonnet, high | Opus, high | `ecb0968` |
 | 13 | A measurement tool for memory after a large diff (a tool only, no fix) | Sonnet, high | Sonnet, medium | `a005627` |
 | 14a | A second data set with branches, tags and stashes | Sonnet, medium | Sonnet, medium | `7306d35` |
-| 14b | The recorded measurements: the measuring code (`--recorded-only`), reviewed on `it3/bench-14b`, and its two recorded runs (see "Package 14b" above) | Sonnet, medium (the runs by a separate Sonnet, medium agent) | Sonnet, medium (three review stages) | see the merge of 14b on the iteration branch |
+| 14b | The recorded measurements: the measuring code (`--recorded-only`), reviewed on `it3/bench-14b`, and its two recorded runs (see "Package 14b" above) | Sonnet, medium (the runs by a separate Sonnet, medium agent) | Sonnet, medium (three review stages) | `8a24442` |
 | 15 | Real-file watcher tests on the three platforms | Sonnet, high | Sonnet, medium | `d7e6d70` |
 | | The maintainer's decisions of 2026-12-08, and their corrections | Sonnet, low | Haiku, medium | `7bdbbe1`, `7e68eaa` |
 | G | Test debts | Sonnet, medium | Sonnet, medium | `94e51de` |
@@ -1106,7 +1112,7 @@ recorded with the words given. The same list is in the
 | I | Investigation of the third drawing buffer (builds nothing; incomplete, not merged) | Opus, high | none | none |
 | 16a | Close-out, part 1: documents and this outcome, on `it3/close-out` | Sonnet, medium | Sonnet, medium | `6f10aa7` |
 | 16b | The official benchmark results (the run, then the refs data set run) and the two fixes to the benchmark script's checks: the personal-data check, and the refs commit count | Sonnet, medium | Sonnet, medium | `11a1420` |
-| 16c | Close-out, part 2: this update of the documents (the benchmark results, the 14b figures, the answers of 2026-12-09) | Sonnet, medium | not yet reviewed | not yet merged |
+| 16c | Close-out, part 2: this update of the documents (the benchmark results, the 14b figures, the answers of 2026-12-09) | Sonnet, medium | Sonnet, medium (two rounds) | this merge |
 | 16 | The pull request that ends the iteration | to come | to come | to come |
 
 The first original table above lists the plan. What differs from it: packages 2b, 5b, 7b and the
@@ -1174,8 +1180,22 @@ on 2026-12-09: "Move it out of iteration 3", and later the same day: "Iteration 
 iteration 4, where it needs its own explanation and go.
 
 **Checks.** CI on the iteration branch is green at `0ac2923` (workflows CI and Package, on macOS
-arm64, Windows x64 and Windows ARM64). The runs of this close-out branch and of the final tip are
-read when they finish. The official benchmark passed (above); the two recorded-only runs of 14b are done (above).
+arm64, Windows x64 and Windows ARM64). The official benchmark passed (above); the two
+recorded-only runs of 14b are done (above).
+
+From about 15:10 UTC on 2026-12-09 GitHub gave the macOS arm64 jobs no runner. Each was cancelled
+after 15 minutes in the queue with no step run. This is why the CI and Package runs on `11a1420`,
+`de32a32` and `24260d3` show a cancelled or failed macOS job. Windows x64 and Windows ARM64 were
+green. The maintainer said, word for word: "could we setup a local ci to run the mac CI? if so we
+can put it in the code, build it and test it for iteration 4, so we only rely on github for windows,
+and then for now we assume mac ci working since windows does work. my assumption is that mac
+resources are expensive and in high demand hence github  rations their availability". What followed
+was a working choice of the main agent for "for now": the merge of 14b (`8a24442`) and of this
+document update went in on green Windows CI plus the full local checks on macOS on the merge result
+(fmt, clippy, 2,538 Rust tests passed with 17 ignored, 259 Python tests, the orphans check). A local
+macOS CI is owed to iteration 4 and needs that iteration's explanation and go; whether it is a
+script in the repository or a self-hosted runner is not decided. The project rule "CI green on three
+platforms before a merge" was not met for macOS for these two merges.
 
 **Test-first: uses of the approved exception.** Code written without a test because GPUI's test
 platform cannot observe it:
@@ -1223,6 +1243,10 @@ platform cannot observe it:
 - A usage limit cut subagents mid-task twice. Earlier subagents could not be resumed after a
   restart, so fresh authors and reviewers took over with full briefs.
 - The first try of package I ran on a locked screen and measured nothing.
+- The project rule "CI green on three platforms before a merge" was not met for macOS for the
+  merges of 14b (`8a24442`) and of this document update, because GitHub gave no macOS runner (see
+  "Checks"). It was decided as "for now" (a working choice of the main agent): green Windows CI and
+  the full local checks on macOS.
 - The benchmark fix branch's history was rewritten and force-pushed once, on the main agent's
   instruction, before merge, to remove the machine's short host name from test examples and from
   one commit message. It was an unmerged work branch, and the results commits were untouched.
@@ -1264,6 +1288,8 @@ known oddity and nothing is rewritten.
 **Owed after this iteration.**
 
 - Package I: moved to iteration 4 ("Iteration 4."), where it needs its own explanation and go.
+- A local macOS CI, for iteration 4 (it needs that iteration's explanation and go; a script in the
+  repository or a self-hosted runner, not decided).
 - The fix round after iteration 3 ("A fix round after iteration 3"), which needs its own
   explanation and go, together with the findings from trying the product by hand on Windows. Its
   candidates are listed below, not yet explained, no go.
@@ -1379,8 +1405,9 @@ launch.
 | Saving and restoring the open tabs between launches. | Sonnet, medium |
 
 Owed to this iteration: package I, the investigation of the third window drawing buffer (the
-maintainer on 2026-12-09: "Iteration 4."), and the snake-head idea for the work-in-progress marker
-("Iteration 4"). Both need this iteration's own explanation and go.
+maintainer on 2026-12-09: "Iteration 4."), the snake-head idea for the work-in-progress marker
+("Iteration 4"), and a local macOS CI (not decided: a script in the repository or a self-hosted
+runner). Each needs this iteration's own explanation and go.
 
 **Risks.** Search over 100,000 commits must not hold memory beyond the budget or block drawing.
 
