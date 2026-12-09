@@ -32,6 +32,9 @@
 //!   a rescan. On an idle repository nothing arrives (measured: 0 signals in 25 starts on the
 //!   100,000-commit benchmark repository).
 //! - Treat [`Changes::RESCAN`] as "anything may have changed".
+//! - [`Changes::IGNORE_RULES`] comes with [`Changes::WORK_FILES`]: read the status as for any
+//!   work-file change, and read the ignored folders again for [`Watcher::set_ignored_dirs`]. A
+//!   rescan stands for it too.
 //! - After the repository folder is renamed or a folder above it moves, the watch is not
 //!   reliable: on macOS it hears nothing more (no WatchRoot flag, see `budget.rs`). On macOS
 //!   moving or deleting a watched folder itself is reported as a rescan, but nothing after it.
@@ -112,21 +115,27 @@ impl Changes {
     /// The stash: `refs/stash` or its reflog `logs/refs/stash` (dropping an older stash changes
     /// only the reflog).
     pub const STASH: Changes = Changes(1 << 3);
-    /// The working files, and what decides which of them are untracked (`info/exclude`).
+    /// The working files, and what decides which of them are untracked (`.gitignore` files,
+    /// `info/exclude`, `info/sparse-checkout`, `info/attributes`).
     pub const WORK_FILES: Changes = Changes(1 << 4);
     /// Read everything again: events were dropped or overflowed, the watched folder itself
     /// changed (deleted, moved, unmounted), the configuration changed, or a path in the git dir
     /// was not recognised. It stands for every other class: a signal holding it may lack the
     /// classes of the changes that came with it.
     pub const RESCAN: Changes = Changes(1 << 5);
+    /// A file of ignore rules changed, was created, deleted or renamed: a `.gitignore` anywhere
+    /// in the work tree, `info/exclude` or `info/sparse-checkout`. The folders Git ignores may
+    /// have changed, so read them again. Always comes with [`Changes::WORK_FILES`], never alone.
+    pub const IGNORE_RULES: Changes = Changes(1 << 6);
 
-    const NAMES: [(Changes, &'static str); 6] = [
+    const NAMES: [(Changes, &'static str); 7] = [
         (Changes::REFS, "REFS"),
         (Changes::INDEX, "INDEX"),
         (Changes::OPERATION, "OPERATION"),
         (Changes::STASH, "STASH"),
         (Changes::WORK_FILES, "WORK_FILES"),
         (Changes::RESCAN, "RESCAN"),
+        (Changes::IGNORE_RULES, "IGNORE_RULES"),
     ];
 
     /// True when no class is present.
@@ -273,11 +282,15 @@ pub struct Watcher {
 /// What a folder is, whatever path leads to it: its device (volume) and its file number.
 type Identity = (u64, u64);
 
+/// What the file or folder at `path` is (see [`Identity`]), or `None` when it cannot be read.
+/// Also used to tell whether a volume ignores case (`work_tree/ignored.rs`).
 #[cfg(windows)]
-use platform::identity;
+pub(crate) use platform::identity;
 
+/// What the file or folder at `path` is (see [`Identity`]), or `None` when it cannot be read.
+/// Also used to tell whether a volume ignores case (`work_tree/ignored.rs`).
 #[cfg(not(windows))]
-fn identity(path: &Path) -> Option<Identity> {
+pub(crate) fn identity(path: &Path) -> Option<Identity> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -343,7 +356,11 @@ impl Watcher {
 
     /// Folders below the work tree, relative to it, whose changes are dropped without a signal
     /// (for example ignored build output that Git reported as ignored). Replaces the previous
-    /// list. Only whole folders: a file inside one of them, at any depth, is dropped. A listed
+    /// list. Only whole folders: a file inside one of them, at any depth, is dropped; the
+    /// folder's own path is still heard (deleted, renamed, replaced by a file). On Windows a
+    /// record that only says the listed path was modified stays dropped (for a folder it means
+    /// an entry inside changed), so once a file has replaced the folder, edits of that file are
+    /// silent until the list is set again. A listed
     /// folder must hold no tracked file (Git lists a folder as ignored only then, but a file
     /// added later with `git add --force` would go unseen until the next full refresh).
     pub fn set_ignored_dirs(&self, dirs: impl IntoIterator<Item = PathBuf>) {

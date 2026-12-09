@@ -36,6 +36,8 @@
 //! - `Attributes`: `check-attr -z --stdin` and names from a closed enum. Paths go through stdin.
 //! - `ConversionConfig`: `config -z --includes --get-regexp` with [`CONVERSION_KEYS`]. No input;
 //!   one fixed read form.
+//! - `IgnoreCase`: `config --includes --type=bool --get core.ignorecase`. No input; one fixed
+//!   key. Git prints the effective value as `true` or `false`; exit code 1 means it is not set.
 //! - `ChangedFiles`: `diff-tree`, the diff-safe options, `--raw` or `--numstat`, `-l<n>`, then a
 //!   parent or `--root`, the commit and `--`. Ids are hex by construction; `n` is a number.
 //! - `Stashes`: `log`, the diff-safe options, [`STASHES`]. No input.
@@ -126,6 +128,8 @@ pub(crate) enum Run<'a> {
     },
     /// The filter drivers and `core.autocrlf` from every config scope.
     ConversionConfig,
+    /// The effective `core.ignoreCase`, from every config scope, as Git parses a boolean.
+    IgnoreCase,
     /// What `commit` changed against `first_parent` (against nothing for a root commit).
     ChangedFiles {
         commit: ObjectId,
@@ -360,6 +364,13 @@ impl Run<'_> {
                 "--includes",
                 "--get-regexp",
                 CONVERSION_KEYS,
+            ]),
+            Run::IgnoreCase => in_repository(repo).args([
+                "config",
+                "--includes",
+                "--type=bool",
+                "--get",
+                "core.ignorecase",
             ]),
             Run::ChangedFiles {
                 commit,

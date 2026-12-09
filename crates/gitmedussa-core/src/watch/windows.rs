@@ -353,7 +353,7 @@ fn read_one(hub: &Hub, dir: &mut Dir) -> Option<Option<Instant>> {
 }
 
 /// The volume serial number and file index of the folder at `path` (see `Watcher::still_valid`).
-pub(super) fn identity(path: &Path) -> Option<(u64, u64)> {
+pub(crate) fn identity(path: &Path) -> Option<(u64, u64)> {
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
