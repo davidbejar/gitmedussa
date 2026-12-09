@@ -928,7 +928,6 @@ fn ignored_read(
     }
     let current = refresh.watcher();
     let stopped = !retry
-        && current == Some(watcher)
         && matches!(
             found,
             Err(Error::GitStopped {

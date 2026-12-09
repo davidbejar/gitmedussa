@@ -843,6 +843,66 @@ fn a_folder_read_stopped_in_an_automatic_refresh_is_retried_once(cx: &mut TestAp
     assert_eq!(rig.last_list(0), Some(list(&["target"])));
 }
 
+/// [`a_folder_read_stopped_in_an_automatic_refresh_is_retried_once`], with the folder read
+/// ending while the refresh still waits for its history load: the retry is armed when the
+/// refresh ends.
+#[gpui::test]
+fn a_folder_read_stopped_before_its_refresh_ends_is_retried_once(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.answer(Answer::Stopped);
+    rig.signal(Changes::RESCAN);
+    assert_eq!(
+        rig.last_list(0),
+        Some(Vec::new()),
+        "the folder read ended first"
+    );
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "the refresh waits for its history load"
+    );
+    rig.feed(chain(main_at(0)));
+    assert_eq!(rig.note().as_deref(), Some(REFRESH_STOPPED_NOTE));
+    let (statuses, loads) = (rig.statuses(), rig.history_loads());
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    rig.feed(chain(main_at(0)));
+    assert_eq!(
+        (rig.statuses(), rig.history_loads()),
+        (statuses + 1, loads + 1),
+        "the retry reads everything once"
+    );
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(rig.history_loads(), loads + 1, "no second retry");
+}
+
+/// A manual refresh that Git stopped is not retried, and nothing more is read for it until a
+/// change on disk or another manual refresh: a list that lost a folder in it, ending after it,
+/// reads no status either (working choice, an open question).
+#[gpui::test(iterations = 8)]
+fn a_stale_list_after_a_stopped_manual_refresh_reads_nothing(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.answer(Answer::List(Vec::new()));
+    let folder_reads = rig.folder_reads();
+    rig.main
+        .update(rig.cx, |m, cx| m.refresh_now(RefreshReason::Manual, cx));
+    rig.tick_until("the refresh's history load", |rig| rig.history_loads() == 1);
+    {
+        let loads = rig.loads.borrow();
+        let stopped = Error::git_stopped("git log", RunOrigin::User);
+        loads
+            .last()
+            .unwrap()
+            .unbounded_send(LoadEvent::Failed(stopped))
+            .unwrap();
+    }
+    rig.tick_until("the refresh ends", |rig| rig.folder_reads() > folder_reads);
+    let statuses = rig.statuses();
+    rig.cx.run_until_parked();
+    assert_eq!(rig.last_list(0), Some(Vec::new()));
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(rig.statuses(), statuses, "no status read follows");
+}
+
 #[gpui::test]
 fn a_folder_read_stopped_in_a_manual_refresh_arms_no_retry(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
@@ -978,7 +1038,6 @@ fn a_read_replaced_while_it_is_out_never_reaches_the_watcher(cx: &mut TestAppCon
 fn reopening_another_repository_drops_the_read_that_is_out(cx: &mut TestAppContext) {
     let mut rig = open_with(cx, false, Answer::ByRepository);
     assert_eq!(rig.lists(), vec![(0, list(&["repo1"]))]);
-    rig.answer(Answer::List(list(&["out"])));
     rig.send_unparked(WatchSignal::Changed(Changes::INDEX));
     rig.tick_until("the folder read waits for its turn", |rig| {
         let scheduler = rig
@@ -999,7 +1058,6 @@ fn reopening_another_repository_drops_the_read_that_is_out(cx: &mut TestAppConte
     let other = std::env::temp_dir().join("gitmedussa-refresh-ignored-other");
     rig.main
         .update(rig.cx, |m, cx| m.open_repository(other, cx));
-    rig.answer(Answer::ByRepository);
     rig.cx.run_until_parked();
     assert_eq!(rig.history_loads(), 1, "the other repository loads");
     rig.feed(chain(main_at(0)));

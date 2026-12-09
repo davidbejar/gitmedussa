@@ -110,7 +110,7 @@ pub struct Plan {
 
 /// The plan for `start`, with the watch in `watch`. `history_owed` is true when an earlier
 /// refresh could not use its history load (a load that left stashes unresolved): the next one
-/// compares again.
+/// compares again. A window catch-up always reads the status, also when it compares.
 pub fn plan(start: &Start, watch: WatchState, history_owed: bool) -> Plan {
     let history_classes = Changes::REFS | Changes::STASH | Changes::RESCAN;
     let everything = Plan {
