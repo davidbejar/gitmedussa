@@ -1,4 +1,5 @@
 """Tests of analyze.py. Run: /usr/bin/python3 -m unittest discover -s tools/bench -p 'test_*.py'"""
+import glob
 import io
 import json
 import os
@@ -1412,7 +1413,14 @@ class RefsDataset(unittest.TestCase):
 
     def folder(self, name, **kw):
         extra = {"dataset": {"name": name, "commits": DATASET_COMMITS, "head": "8542cb6c", "commit_graph": True}}
-        return make_folder(self.root, dataset=name, machine_extra=extra, **kw)
+        folder = make_folder(self.root, dataset=name, machine_extra=extra, **kw)
+        if name == REFS_DATASET:  # the product also reports the 5 stash rows and the stash-only commit
+            for path in glob.glob(os.path.join(folder, "runs", "*.json")):
+                with open(path) as f:
+                    result = json.load(f)
+                result["commits"] = DATASET_COMMITS + analyze.REFS_EXTRA_COMMITS
+                write_json(path, result)
+        return folder
 
     def over_every_limit(self, name):
         # First rows 500 ms, idle 150 MB, growth 50 %: the plain dataset fails all three gates.
