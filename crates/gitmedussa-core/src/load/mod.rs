@@ -167,7 +167,7 @@ const PARTIAL_BATCH_AFTER: Duration = Duration::from_millis(30);
 /// The most commits in a batch of a load that is only compared with the rows shown (a refresh's
 /// history check). Smaller batches keep the loader's buffers small: such a load reads the whole
 /// history and keeps none of it, and the allocator keeps the pages of big buffers for a long time.
-/// Measured on 100,000 commits: the same time, and about a fifth of the memory kept afterwards.
+/// Measured on 100,000 commits: the same time, and about a third of the memory kept afterwards.
 pub const COMPARE_BATCH: usize = 512;
 
 /// A load in progress. Dropping it cancels the load.

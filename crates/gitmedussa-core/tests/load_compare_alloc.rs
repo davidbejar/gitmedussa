@@ -58,22 +58,24 @@ fn peak_of_a_load(repo: &Path, compare: bool) -> isize {
     let (tx, rx) = mpsc::channel();
     let (go_tx, go_rx) = mpsc::channel::<()>();
     let handle = start_load(repo, LoadOptions::default(), move |event| {
-        if matches!(event, LoadEvent::Opened(_)) {
-            let _ = go_rx.recv();
+        match event {
+            LoadEvent::Opened(_) => {
+                let _ = go_rx.recv();
+            }
+            // Dropped here, on the loader's thread, so a slow test thread cannot let them queue.
+            LoadEvent::Commits(_) | LoadEvent::RefsKnown(_) | LoadEvent::StashesKnown(_) => {}
+            end => return tx.send(end).is_ok(),
         }
-        tx.send(event).is_ok()
+        true
     })
     .expect("start thread");
     handle.set_compare_batches(compare);
     let before = LIVE.load(Relaxed);
     PEAK.store(before, Relaxed);
     go_tx.send(()).expect("the loader waits");
-    loop {
-        match rx.recv_timeout(WAIT).expect("an event") {
-            LoadEvent::Finished { .. } => break,
-            LoadEvent::Failed(error) => panic!("load failed: {error}"),
-            _ => {}
-        }
+    match rx.recv_timeout(WAIT).expect("the end of the load") {
+        LoadEvent::Finished { .. } => {}
+        other => panic!("the load did not finish: {other:?}"),
     }
     handle.join();
     PEAK.load(Relaxed) - before
