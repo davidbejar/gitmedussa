@@ -26,13 +26,11 @@ pub(crate) const MOUNT: u32 = 0x0000_0040;
 /// `kFSEventStreamEventFlagUnmount`.
 pub(crate) const UNMOUNT: u32 = 0x0000_0080;
 /// `kFSEventStreamEventFlagItemCreated`.
-#[cfg(test)]
 pub(crate) const ITEM_CREATED: u32 = 0x0000_0100;
 /// `kFSEventStreamEventFlagItemRemoved`.
 #[cfg(test)]
 pub(crate) const ITEM_REMOVED: u32 = 0x0000_0200;
 /// `kFSEventStreamEventFlagItemRenamed`.
-#[cfg(test)]
 pub(crate) const ITEM_RENAMED: u32 = 0x0000_0800;
 /// `kFSEventStreamEventFlagItemIsDir`.
 #[cfg(test)]
@@ -54,6 +52,10 @@ pub(crate) const ITEM_IS_FILE: u32 = 0x0001_0000;
 ///   work files for a listed ignored folder, which may itself have been replaced); a rescan
 ///   otherwise.
 /// - Event ids wrapping and the end of a history replay: nothing (no history is asked for).
+/// - Something created or renamed (either name of a rename: FSEvents does not say which): the
+///   class of its path, plus the rules class on a listed folder or a folder that holds one
+///   (see `Classifier::classify_made_or_moved`). A deletion alone, an edit and a change of
+///   metadata do not add it.
 /// - Anything else: the class of its path.
 pub(crate) fn event_changes(
     flags: u32,
@@ -73,6 +75,9 @@ pub(crate) fn event_changes(
     }
     if flags & (EVENT_IDS_WRAPPED | HISTORY_DONE) != 0 {
         return Changes::NONE;
+    }
+    if flags & (ITEM_CREATED | ITEM_RENAMED) != 0 {
+        return classifier.classify_made_or_moved(path, ignored);
     }
     classifier.classify(path, ignored)
 }

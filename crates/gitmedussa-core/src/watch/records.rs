@@ -14,7 +14,6 @@ use super::classify::{Classifier, IgnoredDirs};
 use super::Changes;
 
 /// `FILE_ACTION_ADDED`.
-#[cfg(test)]
 pub(crate) const ACTION_ADDED: u32 = 1;
 /// `FILE_ACTION_REMOVED`.
 #[cfg(test)]
@@ -22,10 +21,8 @@ pub(crate) const ACTION_REMOVED: u32 = 2;
 /// `FILE_ACTION_MODIFIED`.
 pub(crate) const ACTION_MODIFIED: u32 = 3;
 /// `FILE_ACTION_RENAMED_OLD_NAME`.
-#[cfg(test)]
 pub(crate) const ACTION_RENAMED_OLD: u32 = 4;
 /// `FILE_ACTION_RENAMED_NEW_NAME`.
-#[cfg(test)]
 pub(crate) const ACTION_RENAMED_NEW: u32 = 5;
 
 /// The bytes before the name.
@@ -84,20 +81,27 @@ pub(crate) fn walk(buf: &[u8], mut each: impl FnMut(u32, &[u8])) -> Result<(), M
 /// record naming the git dir itself, which is a rescan. The same holds for an ignored folder:
 /// a build adding files to it would otherwise be heard through the folder's own record. A
 /// record has no file type, so once a file has replaced a listed folder, its edits (modified
-/// records on the listed path) are dropped too, until the owner sets the list again; its
-/// creation, deletion and renames are heard.
+/// records on the listed path) are dropped too, until the owner sets the list again. Its
+/// creation, deletion and renames are heard, and a creation or rename there (or of a folder
+/// above a listed one) adds [`Changes::IGNORE_RULES`], so the owner does set the list again
+/// (see [`Classifier::classify_made_or_moved`]). A deletion alone does not.
 pub(crate) fn record_changes(
     action: u32,
     path: &Path,
     classifier: &Classifier,
     ignored: &IgnoredDirs,
 ) -> Changes {
-    if action == ACTION_MODIFIED
-        && (classifier.is_git_folder(path) || classifier.is_ignored_dir(path, ignored))
-    {
-        return Changes::NONE;
+    match action {
+        ACTION_MODIFIED
+            if classifier.is_git_folder(path) || classifier.is_ignored_dir(path, ignored) =>
+        {
+            Changes::NONE
+        }
+        ACTION_ADDED | ACTION_RENAMED_OLD | ACTION_RENAMED_NEW => {
+            classifier.classify_made_or_moved(path, ignored)
+        }
+        _ => classifier.classify(path, ignored),
     }
-    classifier.classify(path, ignored)
 }
 
 /// The relative path a record names.

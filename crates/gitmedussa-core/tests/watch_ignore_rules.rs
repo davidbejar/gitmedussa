@@ -186,6 +186,10 @@ fn a_listed_folder_replaced_by_a_file_raises_the_rules_class_and_its_edits_are_h
 
 /// Gap 2: a listed folder made again where one was deleted raises the rules class. Deleting it
 /// alone does not: nothing is left there to change, and the old entry keeps a rebuild silent.
+/// That part is checked on Windows only: FSEvents reports a recent creation's flag again on a
+/// later event of the same path (measured: a folder made 5 s before it was deleted was
+/// reported made and removed; made 20 s before, removed only), and this folder is seconds old.
+/// The flags themselves are checked in `fsevents_flags.rs`.
 #[test]
 fn a_listed_folder_deleted_costs_a_status_read_and_made_again_raises_the_rules_class() {
     let dir = TempDir::new("rules-recreated");
@@ -193,7 +197,9 @@ fn a_listed_folder_deleted_costs_a_status_read_and_made_again_raises_the_rules_c
 
     std::fs::remove_dir_all(root.join("target")).unwrap();
     let (seen, _) = w.until_quiet(Changes::WORK_FILES);
-    assert!(!seen.contains(RULES), "deleted: {seen:?}");
+    if cfg!(windows) {
+        assert!(!seen.contains(RULES), "deleted: {seen:?}");
+    }
 
     write(&root, "target/debug/y.o", "o");
     expect_rules(&w, "made again");
@@ -216,7 +222,7 @@ fn a_folder_above_a_listed_folder_renamed_raises_the_rules_class() {
     let (root, w) = watched_with_listed_folders(&dir);
     std::fs::rename(root.join("web"), root.join("app")).unwrap();
     expect_rules(&w, "the folder holding the .gitignore renamed");
-    assert_eq!(listed(&root), [rel("app/node_modules"), rel("target")]);
+    assert_eq!(listed(&root), [rel("target"), rel("app/node_modules")]);
 }
 
 /// Gap 1, the other way: a folder moved to the place above a listed folder that had gone.
