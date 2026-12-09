@@ -775,8 +775,8 @@ impl MainView {
         self.diff_choices.clone()
     }
 
-    /// Shows `view` in the centre beside the one-column graph and gives it the keyboard. The diff goes
-    /// away again when it asks to be closed, when [`MainView::clear_diff`] is called, and when
+    /// Shows `view` in the centre beside the one-column graph and gives it the keyboard. The diff
+    /// goes away again when it asks to be closed, when [`MainView::clear_diff`] is called, and when
     /// the repository changes. An error and the welcome screen are drawn over it.
     pub fn set_diff(
         &mut self,
@@ -1130,10 +1130,10 @@ pub fn on_first_frame_presented(
     window
         .update(cx, |view, _window, cx| {
             view.on_frame.push(Box::new(callback));
-            // `open_window` has already drawn once, without presenting. Without this, the platform's
-            // next frame would only present that old draw, and `render` would run in a later frame
-            // (about 40 ms later on the maintainer's Mac). With it, the first presented frame is
-            // the one that runs the callback.
+            // `open_window` has already drawn once, without presenting. Without this, the
+            // platform's next frame would only present that old draw, and `render` would run in a
+            // later frame (about 40 ms later on the maintainer's Mac). With it, the first presented
+            // frame is the one that runs the callback.
             cx.notify();
         })
         .expect("the window is open");

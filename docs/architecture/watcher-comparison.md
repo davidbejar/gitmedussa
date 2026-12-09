@@ -274,10 +274,12 @@ Settings and pitfalls:
 5. **One stream per repository, and a limit.** The product has tabs. `notify` refuses past
    `RLIMIT_NOFILE / 12` FSEvents paths in the process, because "over roughly RLIMIT_NOFILE/10 paths
    across all live streams, FSEvents closes fd 0, which this process owns" (`fsevents_path_budget`
-   and `reserve_roots` in `fsevent.rs`). That is a bug of FSEvents itself, so native code has it
-   too. The soft limit of a process started by launchd is 256 here (`launchctl limit maxfiles`),
-   so about 21 paths; a shell's own limit is far higher, which hides the problem in tests. Use one
-   stream per open repository,
+   and `reserve_roots` in `fsevent.rs`). The comment calls it a fault of FSEvents itself. We did
+   not reproduce it, and we did not check that it also hits native calls, so the native option is
+   only assumed to have it too. The soft limit of a process started by launchd is 256 here
+   (`launchctl limit maxfiles`), so about 21 paths. That figure is inferred from the `notify`
+   source and was not measured; a shell's own limit is far higher, which hides the problem in
+   tests. Use one stream per open repository,
    keep the count of open repositories below that budget (read `getrlimit` and refuse more with
    the "Automatic refresh is off" note), and remember that a watch with `notify` stops and restarts
    the stream on every `watch` and `unwatch`; native code that wants one stream for several

@@ -112,9 +112,9 @@ impl ObjectCancel {
     /// It only touches a request that is in flight: from the moment its process is running and
     /// the request is about to be written until its stream is read to the end or dropped. A
     /// cancel during the start-up of a process (15 to 45 ms) is therefore lost, and one job that
-    /// makes several requests in a row needs a stop flag of its own between them. With nothing in flight it does nothing, so a cancel that
-    /// arrives a moment late cannot spoil the request that follows. A reply that was already
-    /// complete when the cancel arrived is still delivered.
+    /// makes several requests in a row needs a stop flag of its own between them. With nothing in
+    /// flight it does nothing, so a cancel that arrives a moment late cannot spoil the request that
+    /// follows. A reply that was already complete when the cancel arrived is still delivered.
     pub fn cancel(&self) {
         self.control.cancel();
     }

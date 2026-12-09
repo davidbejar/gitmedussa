@@ -44,7 +44,8 @@ pub const PINNED_WINDOW: (f32, f32) = (1280., 800.);
 pub fn pin_window(options: &mut WindowOptions, cx: &App) {
     let (width, height) = PINNED_WINDOW;
     let pinned = size(px(width), px(height));
-    // Centred, but on whole points, so that no fractional position changes how the window is laid out.
+    // Centred, but on whole points, so that no fractional position changes how the window is laid
+    // out.
     let centred = Bounds::centered(None, pinned, cx);
     let origin = point(
         px(f32::from(centred.origin.x).round()),

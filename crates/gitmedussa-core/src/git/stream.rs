@@ -113,11 +113,11 @@ impl Stop for Shared {
 ///   non-zero exit into [`Error::GitFailed`]. Finishing early closes our end of stdout first, so
 ///   a `git` still writing stops with a broken pipe instead of blocking.
 /// - **Stopping.** Dropping the stream without finishing kills `git` and everything it started
-///   (see `tree.rs`) and reaps it: no zombie and no orphan. The wait for the exit is bounded (30 s): a
-///   process the system will not let die is left to it, so a drop never hangs. To stop a read that is blocked on
-///   another thread (the loader waits half a second for the first line without a commit-graph),
-///   call [`GitCancel::cancel`] from a [`GitStream::canceller`]: the blocked read then returns
-///   end of file and the stream's owner drops or finishes it.
+///   (see `tree.rs`) and reaps it: no zombie and no orphan. The wait for the exit is bounded (30
+///   s): a process the system will not let die is left to it, so a drop never hangs. To stop a read
+///   that is blocked on another thread (the loader waits half a second for the first line without a
+///   commit-graph), call [`GitCancel::cancel`] from a [`GitStream::canceller`]: the blocked read
+///   then returns end of file and the stream's owner drops or finishes it.
 /// - **Silence.** A read that has blocked for the whole silent period (see `silence.rs`) is
 ///   asked about or stopped, by the shared watchdog thread, which kills the process like a
 ///   cancel does; the read then returns end of file, and [`GitStream::finish`] gives

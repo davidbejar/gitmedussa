@@ -41,29 +41,28 @@
 //!   run of a real repository), after the directives: `record` (as the `record` mode),
 //!   `refuse-stdin` (a history run with `--stdin` fails at once with an error, as a `git` that
 //!   cannot start it would), `fail-after-history` (a history run, `--branches`, prints what the
-//!   real `git` prints and then exits with an error), `fail-starts-after-history` (the same for a history run that has `--stdin`
-//!   only: Git dying in the middle of a walk that began at the stash commits), `cut-starts-after <n>` (a history run that has
-//!   `--stdin` prints the first `n` records of what the real `git` prints, and fails: Git dying
-//!   in the middle of a walk that began at the stash commits), `delay-refs <ms>`
-//!   (the `for-each-ref` run waits that long first), `fail-refs` (the `for-each-ref`
-//!   run fails at once), `fail-after-status` (a `status` run prints what the real `git` prints
-//!   and then exits with an error), `slow-counting <ms>` (the `for-each-ref` run that counts every
-//!   local branch (`refs/heads` and a format with `upstream:track`, not the count of one branch)
-//!   sleeps that long first: a count that only a kill can end in time), `refs-unresolved` (the
-//!   `for-each-ref` run prints what the real `git` prints and one more line: a tag whose tag is
-//!   no commit, as Git 2.31 prints for a tag of a tag, which `git log --tags` still walks). For
-//!   the stash listing (a run with `-g`): `delay-stashes <ms>` (it waits that long first),
-//!   `fail-stashes` (it fails at once), `hang-stashes` (it writes `heartbeat`, prints nothing and
-//!   beats forever), `odd-stashes` (it prints a list of another shape and ends well),
-//!   `flood-stashes` (it prints the real list again and again, over 16 MiB), `history-first` (a
-//!   history run writes `history-started` beside the program; a format run, `--show-ref-format`,
-//!   and a listing wait up to 20 s for it, before they are recorded, and fail without it: they
-//!   run only once the history has started, and are recorded after it), `fail-format` (a format
-//!   run fails at once), `refs-after-stashes <ms>` (the `for-each-ref` run waits until a listing
-//!   has ended, which writes `stashes-ended` beside the program, then that long),
-//!   `stashes-after-refs <ms>` (the listing waits until a `for-each-ref` run has ended, which
-//!   writes `refs-ended`, then that long). It answers
-//!   `--version` like the real `git`.
+//!   real `git` prints and then exits with an error), `fail-starts-after-history` (the same for a
+//!   history run that has `--stdin` only: Git dying in the middle of a walk that began at the stash
+//!   commits), `cut-starts-after <n>` (a history run that has `--stdin` prints the first `n`
+//!   records of what the real `git` prints, and fails: Git dying in the middle of a walk that began
+//!   at the stash commits), `delay-refs <ms>` (the `for-each-ref` run waits that long first),
+//!   `fail-refs` (the `for-each-ref` run fails at once), `fail-after-status` (a `status` run prints
+//!   what the real `git` prints and then exits with an error), `slow-counting <ms>` (the
+//!   `for-each-ref` run that counts every local branch (`refs/heads` and a format with
+//!   `upstream:track`, not the count of one branch) sleeps that long first: a count that only a
+//!   kill can end in time), `refs-unresolved` (the `for-each-ref` run prints what the real `git`
+//!   prints and one more line: a tag whose tag is no commit, as Git 2.31 prints for a tag of a tag,
+//!   which `git log --tags` still walks). For the stash listing (a run with `-g`): `delay-stashes
+//!   <ms>` (it waits that long first), `fail-stashes` (it fails at once), `hang-stashes` (it writes
+//!   `heartbeat`, prints nothing and beats forever), `odd-stashes` (it prints a list of another
+//!   shape and ends well), `flood-stashes` (it prints the real list again and again, over 16 MiB),
+//!   `history-first` (a history run writes `history-started` beside the program; a format run,
+//!   `--show-ref-format`, and a listing wait up to 20 s for it, before they are recorded, and fail
+//!   without it: they run only once the history has started, and are recorded after it),
+//!   `fail-format` (a format run fails at once), `refs-after-stashes <ms>` (the `for-each-ref` run
+//!   waits until a listing has ended, which writes `stashes-ended` beside the program, then that
+//!   long), `stashes-after-refs <ms>` (the listing waits until a `for-each-ref` run has ended,
+//!   which writes `refs-ended`, then that long). It answers `--version` like the real `git`.
 //! - `record`: append every argument and then every environment variable (`NAME=value`, sorted)
 //!   to `record.txt` beside the program, each on its own line, after a `--run--` line; `--version`
 //!   included. Prints nothing else and exits 0.
@@ -80,7 +79,8 @@ fn beside(name: &str) -> PathBuf {
 
 /// How long a hanging fake lives at most. It must outlast every wait of the tests that use it
 /// (the largest is 30 s: the `within(30, ...)` calls in `tests/git_run.rs`, `changed_files.rs`
-/// and `object_reader.rs`, and the 30 s receive in `changed_files.rs`); beyond that it ends by itself, so a hung fake never lingers.
+/// and `object_reader.rs`, and the 30 s receive in `changed_files.rs`); beyond that it ends by
+/// itself, so a hung fake never lingers.
 const MAX_LIFE: Duration = Duration::from_secs(45);
 
 /// What the fake started as: its start time and the parent it watches, if any. A fake whose

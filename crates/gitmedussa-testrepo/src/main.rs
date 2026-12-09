@@ -1,4 +1,5 @@
-//! `gitmedussa-testrepo <folder> [options]`: writes a synthetic Git repository and prints a summary.
+//! `gitmedussa-testrepo <folder> [options]`: writes a synthetic Git repository and prints a
+//! summary.
 
 use std::path::PathBuf;
 use std::process::ExitCode;

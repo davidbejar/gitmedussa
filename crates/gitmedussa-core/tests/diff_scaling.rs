@@ -1,15 +1,17 @@
 //! How `FileDiff::compute` scales with the number of lines, phase by phase.
 //!
-//! Ignored by default (it takes minutes at 1,000,000 lines); run in release mode on a quiet machine:
+//! Ignored by default (it takes minutes at 1,000,000 lines); run in release mode on a quiet
+//! machine:
 //!
 //! ```sh
 //! cargo test --release -p gitmedussa-core --test diff_scaling -- --ignored --nocapture
 //! ```
 //!
 //! `SCALING_SIZES=100000,250000` and `SCALING_CASES=a,c` narrow the run; `SCALING_MYERS=1` also
-//! times the Myers algorithm (which `FileDiff::compute` uses above `HISTOGRAM_MAX_LINES`). Each phase is timed on its
-//! own with the calls `FileDiff::compute` makes (the crate's token source is private, so the
-//! interning here uses the same `byte_lines` tokens, which hash and compare the same bytes).
+//! times the Myers algorithm (which `FileDiff::compute` uses above `HISTOGRAM_MAX_LINES`). Each
+//! phase is timed on its own with the calls `FileDiff::compute` makes (the crate's token source is
+//! private, so the interning here uses the same `byte_lines` tokens, which hash and compare the
+//! same bytes).
 
 mod counting;
 
@@ -128,7 +130,8 @@ fn measure(old: &[u8], new: &[u8], with_myers: bool) -> Phases {
         let mut m = Diff::compute(Algorithm::Myers, &input);
         let d = t.elapsed();
         m.postprocess_lines(&input);
-        // Not part of the timing: whether Myers, post-processed the same way, finds the same blocks.
+        // Not part of the timing: whether Myers, post-processed the same way, finds the same
+        // blocks.
         let mut histogram = Diff::compute(Algorithm::Histogram, &input);
         histogram.postprocess_lines(&input);
         let same = m.hunks().eq(histogram.hunks());

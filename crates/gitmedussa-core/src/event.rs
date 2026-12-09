@@ -61,11 +61,12 @@ pub struct RepositoryInfo {
 /// come in order: [`LoadEvent::Opened`] first (unless opening failed), and the last one is either
 /// [`LoadEvent::Finished`] or [`LoadEvent::Failed`]; nothing follows it. The one exception is a
 /// load that is stopped (the sink returned `false`, or the load handle was cancelled or dropped):
-/// it ends without a final event, because nobody is listening any more. If the sender is dropped without one of them (the loader thread ended
-/// abnormally), the receiving side must treat the load as failed, not as finished. One load is
-/// one sender, one receiver, one store and one layout; a reload starts all four afresh. The
-/// channel is created by the owner of the model, which hands the sender to the loader; its type
-/// is not fixed here (the briefs of the loader and the view must name it).
+/// it ends without a final event, because nobody is listening any more. If the sender is dropped
+/// without one of them (the loader thread ended abnormally), the receiving side must treat the load
+/// as failed, not as finished. One load is one sender, one receiver, one store and one layout; a
+/// reload starts all four afresh. The channel is created by the owner of the model, which hands the
+/// sender to the loader; its type is not fixed here (the briefs of the loader and the view must
+/// name it).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoadEvent<B> {
     /// The repository was opened. Sent once, first: before any batch and before `RefsKnown`.

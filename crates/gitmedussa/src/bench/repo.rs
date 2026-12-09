@@ -2,12 +2,12 @@
 //! `--repo`. Their names are the ones the analysis reads for the gates (`tools/bench/analyze.py`).
 //!
 //! All three go through one gateway, [`gateway`]. It checks that the window really shows the
-//! repository of the run, arms the first-frame hook, the first-rows hook and the load, and calls the
-//! scenario only when all three are done. A scenario ends in [`finish_ok`], which checks the window
-//! and the load once more before it writes an `ok` result. A result with a dataset name is therefore
-//! never `ok` when the window shows the welcome screen, another folder, an error, a load that was
-//! not finished or one that failed: those runs end with a non-ok status and a non-zero exit code.
-//! Their results hold fixed messages only: the text of a Git error can name the folder.
+//! repository of the run, arms the first-frame hook, the first-rows hook and the load, and calls
+//! the scenario only when all three are done. A scenario ends in [`finish_ok`], which checks the
+//! window and the load once more before it writes an `ok` result. A result with a dataset name is
+//! therefore never `ok` when the window shows the welcome screen, another folder, an error, a load
+//! that was not finished or one that failed: those runs end with a non-ok status and a non-zero
+//! exit code. Their results hold fixed messages only: the text of a Git error can name the folder.
 
 use super::frames::FrameLog;
 use super::pattern::{Move, ScrollPattern};
@@ -124,9 +124,9 @@ impl WindowFigures {
 }
 
 /// Why the window of a run makes its figures unreliable, or `None`: its size is not the pinned one
-/// (so the memory figures are not comparable), or, for `scroll`, it was not the active window at the
-/// end (so GPUI may have throttled or hidden it and the frame figures mean nothing). The text holds
-/// sizes only, never a folder.
+/// (so the memory figures are not comparable), or, for `scroll`, it was not the active window at
+/// the end (so GPUI may have throttled or hidden it and the frame figures mean nothing). The text
+/// holds sizes only, never a folder.
 fn window_problem(figures: &WindowFigures, scenario: &str) -> Option<String> {
     let (width, height) = super::PINNED_WINDOW;
     let mut problems = Vec::new();
