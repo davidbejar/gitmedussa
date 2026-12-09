@@ -34,8 +34,11 @@
 //! rules and names by their exact case and the watcher's paths may carry another. The read
 //! then reports no folder at all, before any status run: nothing is silenced, which only costs
 //! extra refreshes. Whether the folder ignores case is found by looking up its `.git` again as
-//! `.GIT`, which writes nothing; `core.ignoreCase` by one more typed run (`IgnoreCase`), made
-//! only when the folder ignores case.
+//! `.GIT`, which writes nothing. `core.ignoreCase` is looked at only when the folder ignores
+//! case. It comes from the conversion config read that the status run needs anyway (it asks for
+//! that key too), when its value is in a form every supported Git reads alike (a word, empty,
+//! no value, a plain decimal number); any other form costs one more typed run (`IgnoreCase`),
+//! which asks the installed Git, and Git's answer or Git's error is the one used.
 //!
 //! # The bound
 //!
@@ -118,25 +121,29 @@ impl IgnoredFolders {
 ///
 /// `None` when there is no work tree to read, as for [`read_status`](crate::read_status).
 ///
-/// One run through the working-tree builder (every filter switched off, submodules not entered),
-/// read as it arrives; file entries are dropped as they come:
+/// The conversion config read (`git config`, which also gives `core.ignoreCase` for the guard,
+/// except in the rare forms that need one more `git config` run), then one run through the
+/// working-tree builder (every filter switched off, submodules not entered), read as it arrives;
+/// file entries are dropped as they come:
 ///
 /// ```text
 /// git --literal-pathspecs status --ignore-submodules=dirty --porcelain=v2 -z
 ///     --untracked-files=normal --ignored=matching --no-renames
 /// ```
 ///
-/// It costs about as much as a status read (it compares the tracked files too), plus one short
-/// `git config` run on a volume that ignores case (see "Git that keeps case" above). Blocks
-/// the calling thread until `git` is done; call it off the UI thread.
+/// It costs about as much as a status read (it compares the tracked files too). When the guard
+/// fires (see "Git that keeps case" above), the `git config` run is the only one. Blocks the
+/// calling thread until `git` is done; call it off the UI thread.
 pub fn ignored_folders(repo: &Repository) -> Result<Option<IgnoredFolders>> {
     let Some(work_tree) = repo.readable_work_tree() else {
         return Ok(None);
     };
-    if case_guard(volume_ignores_case(work_tree), || git_ignores_case(repo))? {
+    let config = ConversionConfig::read(repo)?;
+    if case_guard(volume_ignores_case(work_tree), || {
+        git_ignores_case(repo, &config)
+    })? {
         return Ok(Some(IgnoredFolders::default()));
     }
-    let config = ConversionConfig::read(repo)?;
     let mut stream = repo.stream(Run::IgnoredFolders { config: &config })?;
     let label = stream.label().to_string();
     let mut collector = Collector::new(MAX_IGNORED_FOLDERS);
@@ -200,8 +207,13 @@ fn probe_says_ignores_case(
 }
 
 /// The effective `core.ignoreCase` of `repo`, as Git reads it from every scope; not set is
-/// false, Git's own default.
-fn git_ignores_case(repo: &Repository) -> Result<bool> {
+/// false, Git's own default. From `config` when every supported Git reads its value alike;
+/// otherwise the installed Git is asked by the typed run `IgnoreCase`, and its answer, or its
+/// error, is the one used.
+fn git_ignores_case(repo: &Repository, config: &ConversionConfig) -> Result<bool> {
+    if let Some(value) = config.ignore_case() {
+        return Ok(value);
+    }
     match repo.run(Run::IgnoreCase) {
         Ok(out) => Ok(out.trim_ascii() == b"true"),
         // Exit code 1: the key is not set.
@@ -503,6 +515,112 @@ mod tests {
         assert!(probe_says_ignores_case(id, Ok(()), || id));
         assert!(!probe_says_ignores_case(id, Ok(()), || Some((1, 3))));
         assert!(probe_says_ignores_case(id, Ok(()), || None));
+    }
+
+    /// The whole answer against Git itself: each value is set in a real repository and the
+    /// answer must be what the installed `git config --type=bool --get` gives, whether the
+    /// conversion read gave it or Git was asked. The values are set after the open: Git refuses
+    /// to open a repository with a value it refuses.
+    #[test]
+    fn the_answer_is_the_installed_gits_for_every_form() {
+        use crate::git::Git;
+        use crate::test_support::{git, git_lenient, TempDir};
+        let dir = TempDir::new("ignore-case-against-git");
+        let root = dir.path().join("r");
+        std::fs::create_dir_all(&root).unwrap();
+        git(&root, ["init", "-q"]);
+        let repo = Git::start(None).unwrap().open(&root).unwrap();
+        let check = |what: &str| {
+            let config = ConversionConfig::read(&repo).unwrap();
+            let ours = git_ignores_case(&repo, &config);
+            let (ok, out) = git_lenient(
+                &root,
+                [
+                    "config",
+                    "--includes",
+                    "--type=bool",
+                    "--get",
+                    "core.ignorecase",
+                ],
+            );
+            if ok {
+                assert_eq!(ours, Ok(out.trim() == "true"), "{what}");
+            } else {
+                assert!(
+                    matches!(&ours, Err(Error::GitFailed { command, exit_code: Some(128), .. })
+                        if command == "git config"),
+                    "{what}: {ours:?}"
+                );
+            }
+        };
+        let unset = || {
+            let _ = git_lenient(&root, ["config", "--unset-all", "core.ignorecase"]);
+        };
+        for value in [
+            "true",
+            "yes",
+            "On",
+            "false",
+            "no",
+            "OFF",
+            "",
+            "0",
+            "-0",
+            "+0",
+            "1",
+            "+1",
+            "-1",
+            "2147483647",
+            "-2147483647",
+            "k",
+            "K",
+            "m",
+            "G",
+            "-2147483648",
+            "-2097152k",
+            "-2048m",
+            "-2g",
+            "-0x80000000",
+            "0x1",
+            "0X10",
+            "010",
+            "00",
+            "08",
+            "0k",
+            "1k",
+            "1M",
+            " 1",
+            "\t0",
+            "1 ",
+            "2147483648",
+            "-2147483649",
+            "maybe",
+            "1.0",
+            "+",
+            "-",
+            " ",
+        ] {
+            unset();
+            git(&root, ["config", "core.ignorecase", value]);
+            check(&format!("{value:?}"));
+        }
+        // Several values: one left to Git leaves the whole answer to it.
+        for (first, last) in [
+            ("true", "0x0"),
+            ("0x1", "false"),
+            ("maybe", "true"),
+            ("k", "1"),
+        ] {
+            unset();
+            git(&root, ["config", "--add", "core.ignorecase", first]);
+            git(&root, ["config", "--add", "core.ignorecase", last]);
+            check(&format!("{first:?}, then {last:?}"));
+        }
+        unset();
+        assert_eq!(
+            git_ignores_case(&repo, &ConversionConfig::read(&repo).unwrap()),
+            Ok(false)
+        );
     }
 
     #[test]

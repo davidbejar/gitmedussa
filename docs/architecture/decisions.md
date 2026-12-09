@@ -314,25 +314,27 @@ git dir: it then claims the repository as its work tree, as a linked worktree or
 dir does.
 
 **Typed runs (package 2b).** Nobody outside the Git engine can express a Git run. The engine
-(`crates/gitmedussa-core/src/git/run.rs`) holds a closed set of typed runs, one per run the
-product makes: `--version`, the open (`rev-parse`), the history (`log`), the refs, `HEAD`, the
-remotes, three tracking listings (`for-each-ref`), the two object readers (`cat-file --batch`
-and `--batch-check`), `check-attr`, the conversion config read (`config`), the `core.ignoreCase`
-read (`config --type=bool --get`, added by fixes package B), the changed files (`diff-tree`, two
-runs), the stashes (`log -g`, which the history load runs in a reftable repository only), the ref
-format (`rev-parse --show-ref-format`), `status`, the ignored folders for the file watcher
-(`status --ignored=matching`), the index sizes and the untracked folder (`ls-files`). It builds
-every command line from a fixed template; a caller passes typed
-values only: object ids (hex by construction), a ref name checked like `git check-ref-format`
-and never starting with `-` (the one ref name on a command line starts with `refs/heads/` by
-construction), paths (after `--`, with `--literal-pathspecs`, or through stdin), numbers and
-closed enums. There is no public builder, no option or format string, no environment variable
-and no feature flag. The engine guarantees, for every run:
+(`crates/gitmedussa-core/src/git/run.rs`) holds a closed set of typed runs, one per run the product
+makes: `--version`, the open (`rev-parse`), the history (`log`), the refs, `HEAD`, the remotes,
+three tracking listings (`for-each-ref`), the two object readers (`cat-file --batch` and
+`--batch-check`), `check-attr`, the conversion config read (`config`, which since the fix round
+after iteration 3 also reads `core.ignoreCase`), the `core.ignoreCase` read (`config --type=bool
+--get`, added by fixes package B; since the fix round, made only for a value whose meaning differs
+between the supported Git versions or that Git refuses), the changed files (`diff-tree`, two runs),
+the stashes (`log -g`, which the history load runs in a reftable repository only), the ref format
+(`rev-parse --show-ref-format`), `status`, the ignored folders for the file watcher (`status
+--ignored=matching`), the index sizes and the untracked folder (`ls-files`). It builds every command
+line from a fixed template; a caller passes typed values only: object ids (hex by construction), a
+ref name checked like `git check-ref-format` and never starting with `-` (the one ref name on a
+command line starts with `refs/heads/` by construction), paths (after `--`, with
+`--literal-pathspecs`, or through stdin), numbers and closed enums. There is no public builder, no
+option or format string, no environment variable and no feature flag. The engine guarantees, for
+every run:
 
 - an explicit `--format` with a `%` wherever Git would read `format.pretty` or a `pretty.<name>`
   alias; no `%G` or `%(signature)`, no `--show-signature`, `--output`, `-O`, `--remerge-diff`,
   `-v` on `status`, `--ext-diff` or `--textconv`; `config` only in two fixed read forms (the
-  conversion keys, and `core.ignoreCase`);
+  conversion keys with `core.ignoreCase`, and `core.ignoreCase` alone);
 - `--no-ext-diff --no-textconv --submodule=short` right after `log` and `diff-tree`; every
   filter driver switched off for `status` and `ls-files`, and `--ignore-submodules=dirty` on
   `status`;
