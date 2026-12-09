@@ -962,7 +962,8 @@ fn stale_reread(main: &mut MainView, cx: &mut Context<MainView>) {
         refresh.stale_owed = true;
         return;
     }
-    if refresh.retry_wait.is_some() || refresh.last_stopped {
+    // A retry waits only after a refresh that was stopped: `last_stopped` covers it.
+    if refresh.last_stopped {
         return;
     }
     let start = refresh.schedule.signal(Changes::WORK_FILES);
