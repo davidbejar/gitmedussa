@@ -96,8 +96,10 @@ def make_copy(src, dst):
     removed and refused."""
     if not os.path.isdir(os.path.join(src, ".git")):
         raise HelperError("the source is not a repository")
-    if _inside(dst, src):
-        raise HelperError("the copy must not be inside the source")
+    if _inside(dst, src) or _inside(src, dst):
+        # Also when the source is inside the destination or is the destination: the old copy that
+        # is removed below would be the source.
+        raise HelperError("the copy and the source must not be inside one another")
     if os.path.lexists(dst):
         shutil.rmtree(dst)
     copied = False

@@ -338,6 +338,7 @@ class RecordedSpeed(unittest.TestCase):
             with open(full) as f:
                 data = json.load(f)
             data["dataset"] = REFS
+            data["commits"] = COMMITS + analyze.REFS_EXTRA_COMMITS  # what the product loads there
             write_json(full, data)
         self.without = self.run_analysis()
         extra = COMMITS + analyze.REFS_EXTRA_COMMITS

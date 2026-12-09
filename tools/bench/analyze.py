@@ -569,13 +569,16 @@ def recorded_launches(launches, name, machine):
         reason = invalid_reason(launch, needs_idle_sample=False) if isinstance(launch.get("result"), dict) or launch.get("result") is None else "result file is not an object"
         if reason is None:
             result = launch["result"]
+            # The same count the gates expect: the refs data set loads a few more than were prepared.
+            wanted = dataset.get("commits")
+            if dataset.get("name") == REFS_DATASET and type(wanted) is int:
+                wanted += REFS_EXTRA_COMMITS
             if type(dataset.get("commits")) is not int or not dataset.get("name"):
                 reason = "machine.json does not say which dataset was prepared and how many commits it has, so the run cannot be checked"
             elif result.get("dataset") != dataset["name"]:
                 reason = "the run was on dataset %s, not on the prepared dataset %s" % (result.get("dataset"), dataset["name"])
-            elif type(result.get("commits")) is not int or result["commits"] < dataset["commits"]:
-                # At least the prepared count: the refs data set loads a few more (its stashes add commits).
-                reason = "the run did not report at least the dataset's %d commits (commits in the result: %s)" % (dataset["commits"], result.get("commits"))
+            elif type(result.get("commits")) is not int or result["commits"] != wanted:
+                reason = "the run did not report the dataset's %d commits (commits in the result: %s)" % (wanted, result.get("commits"))
         if reason is None:
             counting.append(launch)
         else:
@@ -661,7 +664,8 @@ def idle_cpu_of(launch):
     t_a, t_b = number(a.get("t_s")), number(b.get("t_s"))
     if None in (rows, rows_ms, loaded_ms, seconds, t_a, t_b):
         return None, "the idle stretch cannot be placed (the result or the samples lack a time)"
-    load_end = rows + (loaded_ms - rows_ms)
+    # The stretch begins when both the first rows are shown and the load is over; the load may end first.
+    load_end = max(rows, rows + (loaded_ms - rows_ms))
     if t_a * 1000 < load_end + CPU_MARGIN_MS:
         return None, "the first reading was taken before the idle stretch began (the load had not ended)"
     if t_b * 1000 > load_end + seconds * 1000 - CPU_MARGIN_MS:

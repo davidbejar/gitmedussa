@@ -317,7 +317,7 @@ impl PanelView {
         self.tracking_guard = None;
         self.tracking_task = None;
         self.tracking_due = false;
-        self.tracking_outcome = TrackingOutcome::Waiting;
+        // The outcome goes back to Waiting in `rebuild`, which this calls at once.
         match (self.opened, self.folder.clone()) {
             (Opened::No, Some(folder)) => {
                 self.opened = Opened::Running;

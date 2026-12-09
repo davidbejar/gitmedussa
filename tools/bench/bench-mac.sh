@@ -193,6 +193,7 @@ CHILD_PID=""
 KILLER_PID=""
 CAFF_PID=""
 HELPER_PID=""
+RES=""
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/gitmedussa-bench.XXXXXX") || die "cannot create a temporary folder"
 # The throwaway copy of the dataset that the change-to-view launch changes: inside WORK, by its physical
 # path (the watcher reports real paths), and with no space or | in it (the plan is split on |).
@@ -204,6 +205,8 @@ cleanup() {
   [ -n "$HELPER_PID" ] && kill "$HELPER_PID" 2>/dev/null
   [ -n "$CAFF_PID" ] && kill "$CAFF_PID" 2>/dev/null
   [ -n "$WORK" ] && rm -rf "$WORK"
+  # The mark folders of an interrupted change-to-view launch: never left in the results.
+  [ -n "$RES" ] && rm -rf "$RES"/runs/*.sync
 }
 trap cleanup EXIT
 trap 'echo; echo "Interrupted."; exit 130' INT TERM
@@ -686,6 +689,7 @@ write_machine end
 # ------------------------------------------------------------------------------------------
 echo
 echo "--------------------------------------------------------------------------"
+rm -rf "$RES"/runs/*.sync  # a mark folder of a launch that did not end cleanly is no result
 ANALYZE_ARGS=("$RES" --results-root "$OUT_ROOT")
 [ $NO_INDEX -eq 1 ] && ANALYZE_ARGS+=(--no-index)
 "$PY" "$HERE/analyze.py" "${ANALYZE_ARGS[@]}" || die "analyze.py failed"

@@ -150,12 +150,16 @@ not decisions of the maintainer.
 temporary folder (`bench_helpers.py copy`: a clone on APFS, its index refreshed, refused unless the copy is a
 clean repository) and deleted after it. The cached `synthetic-100k` and `synthetic-100k-refs` folders are only
 read. Product and helper meet in a folder next to the result file (`runs/change-to-view-01.sync/`, deleted
-after the launch): the product makes `ready-<i>` once the view is at rest, the helper reads the wall clock,
+after the launch, by the exit trap if the run is interrupted, and by a sweep before the analysis; git ignores
+such folders and the analysis never reads them): the product makes `ready-<i>` once the view is at rest, the helper reads the wall clock,
 makes `gitmedussa-bench-change-<i>.txt` at the top of the work tree and publishes the reading as `t-<i>`; the
 product, whose watcher is on, notes the moment the uncommitted row knows one more file, then the moment of the
 next presented frame, and subtracts the helper's reading (the same machine's clock; the reading is taken just
 before the file is made, so the figure includes the watcher's coalescing delay and the status read, which is
-the point). A new file is a new state every time, so one repetition cannot be mistaken for the last. A launch
+the point). The coalescing delay is the watcher's quiet period: a change is passed on only after nothing has
+changed for 200 ms (`QUIET` in `crates/gitmedussa-core/src/watch/mod.rs`). So about 200 ms of every
+change-to-view figure is that wait by design, not the cost of the status read or of the frame; read the figure
+as "change to view, with the quiet period inside". A new file is a new state every time, so one repetition cannot be mistaken for the last. A launch
 with `automatic_refresh_off` true is not counted: nothing would be heard.
 
 **Idle processor.** The product measures nothing of itself here (no new dependency, no system call of its own):
