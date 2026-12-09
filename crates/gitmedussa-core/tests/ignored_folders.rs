@@ -441,6 +441,55 @@ fn append_local_config(root: &Path, text: &str) {
     file.write_all(text.as_bytes()).unwrap();
 }
 
+/// The subcommand of each run the recording fake `git` saw, in the order they started.
+fn recorded_runs(record: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(record).unwrap_or_default();
+    text.split("--run--\n")
+        .skip(1)
+        .map(|run| {
+            let args: Vec<&str> = run.split("--env--\n").next().unwrap().lines().collect();
+            let mut i = 0;
+            while i < args.len() {
+                match args[i] {
+                    "-c" => i += 2,
+                    a if a.starts_with('-') => i += 1,
+                    a => return a.to_string(),
+                }
+            }
+            String::new()
+        })
+        .collect()
+}
+
+/// One read of the ignored folders makes one `git config` run (the conversion config, which
+/// also holds `core.ignoreCase`), then its `status` run; the guard, when it fires, stops after
+/// the `config` run.
+#[test]
+fn a_read_of_the_ignored_folders_makes_one_config_run() {
+    let dir = TempDir::new("ignored-runs");
+    let root = repo(&dir, "build/\n");
+    write(&root, "build/a.o", "o");
+    git(&root, ["config", "core.ignorecase", "true"]);
+    let fake = install_fake_git(
+        &dir.path().join("proxy"),
+        &format!("proxy\n{}\nrecord\n", system_git().display()),
+    );
+    let repo = Git::start(Some(&fake)).unwrap().open(&root).unwrap();
+    let record = dir.path().join("proxy").join("record.txt");
+    let _ = std::fs::remove_file(&record);
+    let list = ignored_folders(&repo).unwrap().unwrap();
+    assert_eq!(list.folders(), [rel("build")]);
+    assert_eq!(recorded_runs(&record), ["config", "status"]);
+
+    if cfg!(any(target_os = "macos", windows)) {
+        git(&root, ["config", "core.ignorecase", "false"]);
+        std::fs::remove_file(&record).unwrap();
+        let list = ignored_folders(&repo).unwrap().unwrap();
+        assert!(list.folders().is_empty(), "{:?}", list.folders());
+        assert_eq!(recorded_runs(&record), ["config"]);
+    }
+}
+
 /// The guard reads nothing it should not and writes nothing.
 #[cfg(any(target_os = "macos", windows))]
 #[test]
