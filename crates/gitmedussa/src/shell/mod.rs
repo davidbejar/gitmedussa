@@ -15,6 +15,7 @@ pub mod panels;
 pub mod right_panel;
 pub mod stash_details;
 pub mod status_bar;
+pub mod status_note;
 pub mod tab_bar;
 pub mod toolbar;
 pub mod uncommitted;
