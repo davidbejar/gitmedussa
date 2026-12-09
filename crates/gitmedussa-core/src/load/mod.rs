@@ -189,8 +189,12 @@ impl LoadHandle {
     /// started with) when `on`, and back to that size when not. Takes effect for the batches not
     /// yet started; the rows and their order do not depend on it.
     pub fn set_compare_batches(&self, on: bool) {
-        let _ = on;
-        self.control.set_batch(self.full_batch); // stub
+        let size = if on {
+            COMPARE_BATCH.min(self.full_batch)
+        } else {
+            self.full_batch
+        };
+        self.control.set_batch(size);
     }
 
     /// Stops the load: `git` is killed and the thread ends promptly. No further event is sent,

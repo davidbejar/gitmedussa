@@ -215,6 +215,14 @@ impl Session {
     /// shown and dropped, until it says how the view must change.
     pub fn begin_check(&mut self) {
         self.check = Some(HistoryCheck::new());
+        // It reads the whole history and keeps none of it: small buffers, see `COMPARE_BATCH`.
+        self.set_compare_batches(true);
+    }
+
+    fn set_compare_batches(&self, on: bool) {
+        if let Some(handle) = &self.handle {
+            handle.set_compare_batches(on);
+        }
     }
 
     /// The most commits in a batch this session's loader builds after the first, as of now; none
@@ -274,6 +282,8 @@ impl Session {
                     if let Some(refs) = refs {
                         self.apply(LoadEvent::RefsKnown(refs));
                     }
+                    // It fills the new graph from here on: full batches again.
+                    self.set_compare_batches(false);
                     self.apply(LoadEvent::Commits(first));
                     return Checked::Rebuild;
                 }

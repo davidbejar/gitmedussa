@@ -486,3 +486,23 @@ or approved.
 34. Left panel deviations from the mockup (uniform 28 px rows, chevrons, "gone" text, Escape in two
     steps). Accepted for now.
 35. One-column graph: the diff follows the selection; a renamed file is not followed. Accepted.
+
+## Decision of 2026-12-09 (iteration 3): memory kept by a refresh
+
+Answered by the maintainer in the question dialog. It replaces the zone part of item 1 of the
+decisions of 2026-12-08 ("give the loader its own memory zone"): the investigation measured that a
+separate zone returned nothing.
+
+1. Reduce at the source, no zone. A load that is only compared with the rows shown (a refresh's
+   history check) reads the whole history and keeps none of it, so its batches are cut to 512
+   commits instead of 4,096 (`COMPARE_BATCH`). Rows and result are the same. The first load of a
+   repository and a rebuild that fills the visible store keep the full size, also when a
+   comparison turns into a rebuild. The batch size is a field the consumer can change while the
+   load runs (`LoadHandle::set_compare_batches`). No zone, arena, mmap or other allocator is
+   built.
+2. Measured on the 100,000-commit synthetic repository, Apple M1 Pro, footprint above the first
+   load at rest (median of 4 runs, 30 refreshes each): after the first comparison refresh, +0.50 MB
+   instead of +1.61 MB; after 10 refreshes, +0.82 MB instead of +2.57 MB; after 30, +0.42 MB
+   instead of +1.18 MB. Time of a comparison load, 36 runs alternating old and new on a quiet
+   machine: median 596.5 ms against 599.5 ms (quartiles 590.5 to 603.4 ms against 590.7 to
+   605.3 ms), so no slower.
