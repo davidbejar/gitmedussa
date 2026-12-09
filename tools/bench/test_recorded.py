@@ -42,14 +42,22 @@ def base(dataset=DATASET, **over):
     return result
 
 
+def made(fields, over):
+    """A result of `fields`, with `over` replacing or adding to them (`dataset` and `commits` too)."""
+    result = base()
+    result.update(fields)
+    result.update(over)
+    return result
+
+
 def change_result(**over):
-    return base(
+    return made(dict(
         scenario="change-to-view", automatic_refresh_off=False, change_reps=5, change_warmups=1, change_settle_ms=2000,
-        change_to_state_ms=[80.0, 90.0, 85.0, 400.0, 82.0], change_to_view_ms=[95.0, 105.0, 100.0, 420.0, 97.0], **over)
+        change_to_state_ms=[80.0, 90.0, 85.0, 400.0, 82.0], change_to_view_ms=[95.0, 105.0, 100.0, 420.0, 97.0]), over)
 
 
 def cpu_result(**over):
-    return base(scenario="idle", idle_seconds=50, **over)
+    return made(dict(scenario="idle", idle_seconds=50), over)
 
 
 def cpu_mem(start="0:03.00", end="0:03.60", t_start=12, t_end=42, wall_ms=30000.0):
@@ -60,8 +68,8 @@ def cpu_mem(start="0:03.00", end="0:03.60", t_start=12, t_end=42, wall_ms=30000.
 
 
 def ahead_result(**over):
-    return base(scenario="ahead-behind", ahead_behind_ms=350.0, ahead_behind_since_launch_ms=360.0,
-                tracking_elapsed_ms=120.0, tracked_branches=400, tracking_mode="all", **over)
+    return made(dict(scenario="ahead-behind", ahead_behind_ms=350.0, ahead_behind_since_launch_ms=360.0,
+                     tracking_elapsed_ms=120.0, tracked_branches=400, tracking_mode="all"), over)
 
 
 class RecordedSpeed(unittest.TestCase):
@@ -349,7 +357,7 @@ class RecordedSpeed(unittest.TestCase):
         title = "## Speed measurements (RECORDED, NOT GATED)"
         self.assertIn(title, text)
         section = text.split(title)[1].split("\n## ")[0]
-        for needle in ("never gated", "Change on disk to the view", "Idle processor use", "Ahead and behind", "median", "max"):
+        for needle in ("never gated", "Change on disk to the view", "Idle processor use", "Ahead and behind", "Median", "Max"):
             self.assertIn(needle, section)
         self.assertIn("2.0", section)  # percent of one core
         self.assertNotIn("change-to-view@", text)
