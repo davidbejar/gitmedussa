@@ -171,6 +171,18 @@ impl RepositoryScope {
         self.refresh.as_ref().is_some_and(RefreshScope::is_off)
     }
 
+    /// True when the first load has ended and no watcher runs (see [`RefreshScope::is_off`]).
+    pub(crate) fn watch_is_missing(&self) -> bool {
+        self.refresh
+            .as_ref()
+            .is_some_and(RefreshScope::is_unwatched)
+    }
+
+    /// True when the repository has a refresh to ask for.
+    pub(crate) fn can_refresh(&self) -> bool {
+        self.refresh.is_some()
+    }
+
     /// The uncommitted-changes part, when the window has a work-tree port.
     pub(super) fn work_tree_mut(&mut self) -> Option<&mut WorkTreeScope> {
         self.work_tree.as_mut()

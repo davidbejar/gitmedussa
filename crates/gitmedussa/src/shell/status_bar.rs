@@ -83,11 +83,17 @@ pub fn status_bar(
                 .child(status),
         )
         .children(note.map(|note| {
+            // The inner selector names the text, so that a test can read what is drawn.
+            let text = note.clone();
             div()
                 .debug_selector(|| "status-note".into())
                 .flex_none()
                 .text_color(theme::modified())
-                .child(note)
+                .child(
+                    div()
+                        .debug_selector(move || format!("status-note-text:{text}"))
+                        .child(note),
+                )
         }))
         .children(incomplete)
         .child(div().flex_1())
