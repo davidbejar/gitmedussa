@@ -1339,7 +1339,13 @@ round needs its own explanation and go.
 - Move the GPUI pin past the display-sleep fix, with the full tests and no extra benchmark run (2).
 - Read the `ignoreCase` value in the run that already reads the conversion settings (3).
 - Close the two ignored-folder gaps: a renamed folder that holds a `.gitignore`, and a change on a
-  listed folder's own path (5).
+  listed folder's own path (5). Built in the fix round: when a listed folder, or a folder that
+  holds one, is made, renamed or moved, the watcher adds the ignore-rules class, so the list is
+  read again. A file that replaced a listed folder then leaves the list, which also closes the
+  Windows gap (its edits were silent). Gaps 1 and 2 are closed. Gap 3 stays a known limit: an
+  excludes file (`core.excludesFile`) inside the work tree is an ordinary work file to the
+  watcher, so editing it does not read the list again; the window-return catch-up and a manual
+  Refresh do.
 - If the refresh glyph renders badly on Windows, replace it with a drawn icon (8).
 - One status-bar note at a time, incomplete history first (10).
 - Measure smaller batches for the first load and a rebuild before changing them (11).

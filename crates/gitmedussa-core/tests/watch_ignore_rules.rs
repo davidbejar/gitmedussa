@@ -1,7 +1,8 @@
 //! The ignore-rule files on real files: a `.gitignore` anywhere in the work tree,
 //! `info/exclude` and `info/sparse-checkout` raise [`Changes::IGNORE_RULES`] along with the work
-//! files when they are created, edited, renamed or deleted, and a folder on the ignored list
-//! is heard again when it is itself deleted or replaced.
+//! files when they are created, edited, renamed or deleted. A folder on the ignored list is
+//! heard again when it is itself deleted or replaced, and made, renamed or moved, it or a folder
+//! above it raises the rules class too (the fix round's gaps 1 and 2).
 //!
 //! The rules of `watch_real.rs` hold (see `support/watching.rs`): every wait polls with a
 //! generous timeout, a probe file proves the watch live, and a rescan is never accepted in place

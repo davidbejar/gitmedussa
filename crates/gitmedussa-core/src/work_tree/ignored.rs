@@ -53,7 +53,10 @@
 //! An edit, creation, deletion or rename of a `.gitignore` in the work tree, of `info/exclude`
 //! or of `info/sparse-checkout` arrives as
 //! [`Changes::IGNORE_RULES`](crate::Changes::IGNORE_RULES), with
-//! [`Changes::WORK_FILES`](crate::Changes::WORK_FILES). Read the folders, and pass them to
+//! [`Changes::WORK_FILES`](crate::Changes::WORK_FILES). So does something made, renamed or
+//! moved at the path of a listed folder or of a folder that holds one: the watcher hears only
+//! that path, never what moved with it (a folder renamed with the `.gitignore` it holds, a
+//! listed folder made again or replaced by a file). Read the folders, and pass them to
 //! `set_ignored_dirs`:
 //!
 //! 1. once after the repository is opened, before or right after the first status read;
@@ -65,10 +68,14 @@
 //! 3. again on the catch-up refresh when the window becomes active, and on a manual refresh:
 //!    a global excludes file outside the repository is never watched.
 //!
-//! Renaming or moving a folder that holds a `.gitignore` is reported only as the folder's own
-//! change (measured on macOS: work files, no rules class), so the list can stay stale until one
-//! of the reads above. A listed folder that is itself deleted, renamed or replaced by a file is
-//! still heard, as a work-file change.
+//! A listed folder, or a folder above one, that is only deleted is a work-file change without
+//! the rules class: nothing is left there to change, whatever is made there later raises the
+//! class, and the old entry keeps a rebuild after a clean silent. On macOS a folder deleted a
+//! few seconds after it was made can still raise it (FSEvents repeats the creation flag).
+//!
+//! A known limit: an excludes file (`core.excludesFile`) inside the work tree is an ordinary
+//! work file to the watcher, so editing it does not raise the rules class; the reads in 3 above
+//! cover it.
 //!
 //! Read the status first and the folders after it, so the view is not later. If the new list
 //! no longer holds a folder the old one held (a rule was removed), read the status once more:

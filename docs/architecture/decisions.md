@@ -448,7 +448,9 @@ close-out. The maintainer gave the go for them on 2026-12-08 and they are built;
     window-return catch-up and a manual Refresh cover it. The folder read runs after open, on
     INDEX, on that class, on RESCAN, on the window-return
     catch-up and on a manual refresh; an ordinary file edit costs one status read. (Fixes
-    package.)
+    package.) Since the fix round after iteration 3 the watcher also raises that class when a
+    listed folder, or a folder that holds one, is made, renamed or moved (see item 5 of the
+    answers of 2026-12-09).
 17. A deleted ignored folder replaced by a file of the same name is missed until the next change
     (`IgnoredDirs::covers` matches the folder's own path). Known issue; fixed in the same watcher
     change as item 16.
@@ -662,6 +664,21 @@ not planned work: the round needs its own explanation and go.
 5. Ignored-folder gaps: "Fix 1 and 2 in the fix round". In the fix round: a rename of a folder that
    holds a `.gitignore`, and a change on a listed folder's own path (which closes the Windows gap).
    An excludes file inside the work tree stays a known limit.
+   Built in the fix round. The watcher hears only the path of a folder that is made, renamed or
+   moved, never what moved with it. So when that path is a listed folder, or a folder that holds
+   one, the watcher now adds the ignore-rules class, and the refresh reads the list again: one
+   folder read (two `git` processes) on top of the status read, and one more status read when the
+   new list lost a folder. Gap 1 (a renamed folder that held a `.gitignore` and a listed folder
+   below it) and gap 2 (a listed folder made again, renamed, or replaced by a file) are closed.
+   The Windows gap is closed with gap 2: a file that replaced a listed folder leaves the new list,
+   so its edits are heard again. What still costs no folder read: any change inside a listed
+   folder, a listed folder or a folder above one deleted (nothing is left there to change, and
+   keeping the entry keeps a rebuild after `cargo clean` silent; on macOS a folder deleted a few
+   seconds after it was made may cost one, because FSEvents repeats the creation flag), a change
+   of its metadata, and on Windows a record that only says it was modified. Gap 3 stays a known
+   limit: an excludes file (`core.excludesFile`) inside the work tree is an ordinary work file to
+   the watcher, so editing it does not read the list again; the window-return catch-up and a
+   manual Refresh do.
 6. A stopped or failed read of the ignored folders in an automatic refresh (one retry after 3
    minutes, then wait; a failed read empties the list; after a refresh that Git stopped, a manual
    one or the retry itself, a stale folder list reads nothing until a change on disk, a lost watch
