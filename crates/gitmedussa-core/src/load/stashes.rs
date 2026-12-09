@@ -252,7 +252,8 @@ enum Refs {
 /// cannot be resolved to a commit make every decision of the load "nothing is hidden".
 #[derive(Debug)]
 pub(super) struct Facts {
-    deadline: Instant,
+    /// When the wait is over; `None` while it has not started (see [`Facts::waiting_later`]).
+    deadline: Mutex<Option<Instant>>,
     state: Mutex<Refs>,
     ready: Condvar,
 }
@@ -261,10 +262,35 @@ impl Facts {
     /// Facts that are given up on `wait` from now.
     pub(super) fn new(wait: Duration) -> Facts {
         Facts {
-            deadline: Instant::now() + wait,
+            deadline: Mutex::new(Some(Instant::now() + wait)),
             state: Mutex::new(Refs::Pending),
             ready: Condvar::new(),
         }
+    }
+
+    /// Facts whose wait starts later, with [`Facts::start_wait`]: refs that come before are in
+    /// time. For a log that reads no row until its starts are known.
+    pub(super) fn waiting_later() -> Facts {
+        Facts {
+            deadline: Mutex::new(None),
+            state: Mutex::new(Refs::Pending),
+            ready: Condvar::new(),
+        }
+    }
+
+    /// Starts the wait, `wait` from now, unless it has started.
+    pub(super) fn start_wait(&self, wait: Duration) {
+        self.deadline_lock()
+            .get_or_insert_with(|| Instant::now() + wait);
+    }
+
+    fn deadline_lock(&self) -> std::sync::MutexGuard<'_, Option<Instant>> {
+        self.deadline.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Whether the wait is over at `now`.
+    fn over(&self, now: Instant) -> bool {
+        self.deadline_lock().is_some_and(|deadline| now >= deadline)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Refs> {
@@ -277,7 +303,7 @@ impl Facts {
     pub(super) fn publish_refs(&self, mut tips: Vec<ObjectId>, complete: bool) {
         let mut state = self.lock();
         if matches!(*state, Refs::Pending) {
-            *state = if complete && Instant::now() < self.deadline {
+            *state = if complete && !self.over(Instant::now()) {
                 tips.sort_unstable();
                 tips.dedup();
                 Refs::Known(tips)
@@ -303,12 +329,13 @@ impl Facts {
         let mut state = self.lock();
         while matches!(*state, Refs::Pending) {
             let now = Instant::now();
-            if stop() || now >= self.deadline {
+            if stop() || self.over(now) {
                 *state = Refs::Unusable;
                 self.ready.notify_all();
                 break;
             }
-            let step = (self.deadline - now).min(Duration::from_millis(20));
+            let left = self.deadline_lock().map_or(Duration::MAX, |d| d - now);
+            let step = left.min(Duration::from_millis(20));
             state = self
                 .ready
                 .wait_timeout(state, step)
