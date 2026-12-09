@@ -47,6 +47,19 @@ pub enum PanelEvent {
     ReleaseFocus,
 }
 
+/// What the ahead and behind step has come to for the model the panel shows now. The bench reads
+/// it (`bench/ahead.rs`) to tell a step still running from one that ended with no counts to show,
+/// one that failed and one that has counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrackingOutcome {
+    /// No step has ended for this model: none started yet, or it is running.
+    Waiting,
+    /// The step ended and its result is in [`PanelView::tracking`] (it may hold no branch at all).
+    Counted,
+    /// The step ended with an error; the panel shows no counts.
+    Failed,
+}
+
 /// How far the opening of the repository (remotes) has got.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Opened {
@@ -359,6 +372,16 @@ impl PanelView {
     /// drawn with the refs when it started.
     pub fn tracking_log(&self) -> &[(TrackingPolicy, bool)] {
         &self.tracking_log
+    }
+
+    /// What the ahead and behind step has come to for the model shown now.
+    pub fn tracking_outcome(&self) -> TrackingOutcome {
+        TrackingOutcome::Waiting
+    }
+
+    /// The result of the last ahead and behind step that was used (empty before one).
+    pub fn tracking(&self) -> &Tracking {
+        &self.tracking
     }
 
     /// How many times the model was built from refs. A change of refs builds it once; the

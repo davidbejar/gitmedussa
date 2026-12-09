@@ -17,7 +17,7 @@ mod view;
 pub use backend::{PanelBackend, RealBackend, TrackingSink};
 pub use input::{bind_filter_keys, FilterChanged, FilterInput, FilterReleased};
 pub(crate) use link::connect_panel;
-pub use view::{PanelEvent, PanelView};
+pub use view::{PanelEvent, PanelView, TrackingOutcome};
 
 use super::{dimmed, section_count_chip};
 use crate::theme;
