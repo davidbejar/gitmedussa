@@ -1,7 +1,7 @@
-//! A history load of a reftable repository whose stash listing Git leaves silent: the silence
-//! watchdog stops the listing (by itself for a refresh's load, on the user's answer for the
-//! user's), and the load goes on with the history and no stash rows. The stop is the listing's
-//! failure, not the load's: the load is not stopped and does not fail.
+//! A history load of a reftable repository whose stash listing, or format run, Git leaves
+//! silent: the silence watchdog stops it (by itself for a refresh's load, on the user's answer
+//! for the user's), and the load goes on with the history and no stash rows. The stop is that
+//! run's failure, not the load's: the load is not stopped and does not fail.
 //!
 //! A stand-in `git` first on `PATH` runs the real Git, except that a command naming the word in
 //! its `silent` file prints nothing. The process runs with short silent periods, set through the
@@ -164,23 +164,35 @@ fn a_silent_listing_is_stopped_and_the_load_goes_on_without_stash_rows() {
         Ok((2, false, 1)),
         "a listing that answers"
     );
-    for origin in [RunOrigin::Refresh, RunOrigin::User] {
-        *heard.lock().unwrap() = Heard::default();
-        std::fs::write(fake.join("silent"), "-g").unwrap();
-        let ended = load(&repo, origin);
-        std::fs::remove_file(fake.join("silent")).unwrap();
-        assert_eq!(
-            ended,
-            Ok((1, false, 0)),
-            "{origin:?}: the history, no stash rows"
-        );
-        let said = std::mem::take(&mut *heard.lock().unwrap());
-        // The watchdog names a run by its command, `git log`: the listing is the one log run
-        // that is silent (the history waits for it, and a run nobody reads is not watched).
-        let asked = said.asked.iter().flatten().any(|c| c.contains("git log"));
-        let stopped = said.stopped.iter().any(|c| c.contains("git log"));
-        assert_eq!(asked, origin == RunOrigin::User, "{origin:?}: asked");
-        assert_eq!(stopped, origin == RunOrigin::Refresh, "{origin:?}: stopped");
+    // The format run (`git rev-parse`) and the listing (`git log`), each left silent. A stopped
+    // format run is read as the files format, which has no reflog file here: no stash rows.
+    for (word, command) in [("--show-ref-format", "git rev-parse"), ("-g", "git log")] {
+        for origin in [RunOrigin::Refresh, RunOrigin::User] {
+            *heard.lock().unwrap() = Heard::default();
+            std::fs::write(fake.join("silent"), word).unwrap();
+            let ended = load(&repo, origin);
+            std::fs::remove_file(fake.join("silent")).unwrap();
+            assert_eq!(
+                ended,
+                Ok((1, false, 0)),
+                "{command} {origin:?}: the history, no stash rows"
+            );
+            let said = std::mem::take(&mut *heard.lock().unwrap());
+            // The watchdog names a run by its command. Only the silent run is watched: the
+            // history waits for it, and a run nobody reads is not counted.
+            let asked = said.asked.iter().flatten().any(|c| c.contains(command));
+            let stopped = said.stopped.iter().any(|c| c.contains(command));
+            assert_eq!(
+                asked,
+                origin == RunOrigin::User,
+                "{command} {origin:?}: asked"
+            );
+            assert_eq!(
+                stopped,
+                origin == RunOrigin::Refresh,
+                "{command} {origin:?}: stopped"
+            );
+        }
     }
     let _ = std::fs::remove_dir_all(&base);
 }

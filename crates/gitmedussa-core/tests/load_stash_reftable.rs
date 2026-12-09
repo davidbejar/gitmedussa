@@ -227,13 +227,39 @@ fn a_planted_reftable_folder_in_a_files_repository_is_read_as_files() {
     assert!(!all.contains(&"listing"), "{all:?}");
 }
 
-/// The same with a pipe where the reflog file should be: the load is not stuck on it, shows no
-/// stash rows, and no run of Git reads the stashes (Git would block on the pipe).
+/// Opens the pipe at its path for writing when dropped, without waiting for a reader, as long as
+/// someone opens it to read: a run of Git stuck reading it gets its end of file and ends (Git
+/// opens a reflog more than once), also when the test fails or times out.
 #[cfg(unix)]
-#[test]
-fn a_planted_reftable_folder_and_a_pipe_never_reach_a_listing() {
-    let dir = TempDir::new("reftable-planted-pipe");
-    let root = with_stashes(&dir, "files");
+struct Unblock(PathBuf);
+
+#[cfg(unix)]
+impl Drop for Unblock {
+    fn drop(&mut self) {
+        use std::os::unix::fs::OpenOptionsExt;
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+        const O_NONBLOCK: i32 = 0x0004;
+        #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "freebsd")))]
+        const O_NONBLOCK: i32 = 0o4000;
+        // The open fails when nobody reads the pipe; nobody for 300 ms in a row: done.
+        let (mut quiet, start) = (0, std::time::Instant::now());
+        while quiet < 15 && start.elapsed() < std::time::Duration::from_secs(20) {
+            let opened = std::fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(O_NONBLOCK)
+                .open(&self.0);
+            quiet = if opened.is_ok() { 0 } else { quiet + 1 };
+            drop(opened);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+}
+
+/// A files repository with three stashes, a planted `reftable` folder, and a pipe where the
+/// reflog file should be; and the guard that unblocks a reader of the pipe.
+#[cfg(unix)]
+fn planted_with_a_pipe(dir: &TempDir) -> (PathBuf, Unblock) {
+    let root = with_stashes(dir, "files");
     std::fs::create_dir(root.join(".git").join("reftable")).unwrap();
     let file = root.join(".git/logs/refs/stash");
     std::fs::remove_file(&file).unwrap();
@@ -242,13 +268,16 @@ fn a_planted_reftable_folder_and_a_pipe_never_reach_a_listing() {
         .status()
         .unwrap();
     assert!(made.success());
-    // A reader stuck on the pipe gets its end of file after the bound, so that a load that hangs
-    // on it leaves nothing behind.
-    let pipe = file.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_secs(33));
-        let _ = std::fs::OpenOptions::new().write(true).open(pipe);
-    });
+    (root, Unblock(file))
+}
+
+/// The same with a pipe where the reflog file should be: the load is not stuck on it, shows no
+/// stash rows, and no run of Git reads the stashes (Git would block on the pipe).
+#[cfg(unix)]
+#[test]
+fn a_planted_reftable_folder_and_a_pipe_never_reach_a_listing() {
+    let dir = TempDir::new("reftable-planted-pipe");
+    let (root, _unblock) = planted_with_a_pipe(&dir);
     let options = LoadOptions {
         git: Some(recording(&dir)),
         ..patient()
@@ -262,6 +291,31 @@ fn a_planted_reftable_folder_and_a_pipe_never_reach_a_listing() {
     assert_eq!(l.total(), Some(2), "{:?}", l.shape());
     assert!(l.stashes().is_none());
     assert!(!kinds(&dir).contains(&"listing"), "{:?}", runs(&dir));
+}
+
+/// The same for the record a refresh reads, in both origins: one format run each, no listing,
+/// no stashes, and nothing stuck on the pipe.
+#[cfg(unix)]
+#[test]
+fn the_record_of_a_planted_reftable_folder_and_a_pipe_never_reaches_a_listing() {
+    let dir = TempDir::new("reftable-planted-pipe-record");
+    let (root, _unblock) = planted_with_a_pipe(&dir);
+    let program = recording(&dir);
+    for origin in [RunOrigin::Refresh, RunOrigin::User] {
+        let (root, program) = (root.clone(), program.clone());
+        let record = within(30, "the record with a pipe", move || {
+            let repo = Git::start(Some(&program))
+                .unwrap()
+                .open(&root)
+                .unwrap()
+                .with_origin(origin);
+            read_stash_record(&repo).map_err(|e| e.to_string())
+        });
+        assert_eq!(record, Ok(Vec::new()), "{origin:?}");
+    }
+    let all = kinds(&dir);
+    assert!(!all.contains(&"listing"), "{:?}", runs(&dir));
+    assert_eq!(all.iter().filter(|k| **k == "format").count(), 2, "{all:?}");
 }
 
 /// The record a refresh compares, in a reftable repository: Git's own numbers.
@@ -396,6 +450,93 @@ fn a_stash_whose_base_is_gone_loads_alike_in_both_formats() {
         git(root, ["branch", "-q", "-D", "side"]);
         remove_object(root, side);
     });
+}
+
+// ---- a comparison load ------------------------------------------------------------------------
+
+/// A reftable repository with `count` commits on `main` (made with `git fast-import`) and one
+/// stash with untracked files.
+fn long_reftable(dir: &TempDir, count: usize) -> PathBuf {
+    use std::io::Write;
+    let root = dir.path().join("repo");
+    std::fs::create_dir_all(&root).unwrap();
+    git(&root, ["init", "-q", "--ref-format=reftable", "-b", "main"]);
+    let mut input = String::new();
+    for i in 1..=count {
+        input.push_str(&format!(
+            "commit refs/heads/main\nmark :{i}\ncommitter T <t@example.com> {} +0000\ndata 2\nc\n",
+            1_700_000_000 + i
+        ));
+        if i > 1 {
+            input.push_str(&format!("from :{}\n", i - 1));
+        }
+        input.push('\n');
+    }
+    let mut child = std::process::Command::new(system_git())
+        .args(["fast-import", "--quiet"])
+        .current_dir(&root)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+    git(&root, ["reset", "-q", "--hard", "main"]);
+    std::fs::write(root.join("new.txt"), "new\n").unwrap();
+    git(&root, ["stash", "push", "-q", "-u"]);
+    root
+}
+
+/// A comparison load (`LoadHandle::set_compare_batches`) of a reftable repository, set before
+/// its history has read a row: the batches after the first are cut, and the rows and stashes
+/// are those of an ordinary load.
+#[test]
+fn a_comparison_load_of_a_reftable_repository_gives_the_same_rows_in_small_batches() {
+    if !reftable_or_skip("a comparison load") {
+        return;
+    }
+    let dir = TempDir::new("reftable-compare");
+    let root = long_reftable(&dir, 1500);
+    let ordinary = load(&root, patient());
+    assert_eq!(
+        ordinary.stashes().map(Vec::len),
+        Some(1),
+        "{:?}",
+        ordinary.shape()
+    );
+    let (handle, rx) = start(&root, patient());
+    handle.set_compare_batches(true);
+    let mut store = CommitTable::new();
+    let (mut sizes, mut stashes) = (Vec::new(), None);
+    loop {
+        match rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap() {
+            LoadEvent::Commits(batch) => {
+                sizes.push(batch.len());
+                store.append(batch);
+            }
+            LoadEvent::StashesKnown(known) => stashes = Some(known),
+            LoadEvent::Finished {
+                stashes_unresolved, ..
+            } => {
+                assert!(!stashes_unresolved);
+                break;
+            }
+            LoadEvent::Failed(e) => panic!("{e}"),
+            _ => {}
+        }
+    }
+    handle.join();
+    assert!(sizes.len() > 2, "{sizes:?}");
+    assert!(sizes[1..].iter().all(|&n| n <= COMPARE_BATCH), "{sizes:?}");
+    let ids: Vec<ObjectId> = (0..store.row_count())
+        .map(|row| store.commit(row).unwrap().id)
+        .collect();
+    assert_eq!(ids, ordinary.row_ids());
+    assert_eq!(stashes.as_ref(), ordinary.stashes());
 }
 
 // ---- a listing that is slow, fails, hangs or has another shape --------------------------------

@@ -490,6 +490,8 @@ fn kind(run: &[String]) -> &'static str {
     let has = |word: &str| run.iter().any(|a| a == word);
     if has("--branches") {
         "history"
+    } else if has("--show-ref-format") {
+        "format"
     } else if has("for-each-ref") {
         "refs"
     } else if has("rev-parse") {
@@ -508,6 +510,7 @@ fn assert_only_the_runs_of_a_load(dir: &TempDir) {
     let all = runs(dir);
     for run in &all {
         assert_ne!(kind(run), "other", "a run for something else: {run:?}");
+        assert_ne!(kind(run), "format", "a format run: {run:?}");
         assert!(
             !run.iter().any(|a| a == "-g"),
             "a stash listing ran: {run:?}"
@@ -540,6 +543,43 @@ fn no_run_lists_the_stashes_and_none_comes_before_the_history() {
     );
     assert_eq!(stash_count(&l), 1);
     assert_only_the_runs_of_a_load(&dir);
+}
+
+/// An ordinary repository costs nothing for the reftable format: no format run, in a load
+/// without stashes (whose history then has no `--stdin`), in a load with them, and in the
+/// record a refresh reads.
+#[test]
+fn an_ordinary_repository_makes_no_format_run() {
+    let dir = TempDir::new("inv-no-format");
+    let root = one_commit_repo(&dir);
+    let program = proxy(&dir, "record");
+    let l = load_bounded(&root, with_git(program.clone(), LONG_WAIT), "no stashes");
+    assert_eq!(stash_count(&l), 0);
+    assert_only_the_runs_of_a_load(&dir);
+    let history: Vec<Vec<String>> = runs(&dir)
+        .into_iter()
+        .filter(|run| kind(run) == "history")
+        .collect();
+    assert!(
+        !history[0].iter().any(|a| a == "--stdin"),
+        "{:?}",
+        history[0]
+    );
+    let dir = TempDir::new("inv-no-format-stash");
+    let root = one_stash(&dir);
+    let program = proxy(&dir, "record");
+    let l = load_bounded(&root, with_git(program.clone(), LONG_WAIT), "a stash");
+    assert_eq!(stash_count(&l), 1);
+    assert_only_the_runs_of_a_load(&dir);
+    std::fs::remove_file(dir.path().join("proxy").join("record.txt")).unwrap();
+    let repo = Git::start(Some(&program)).unwrap().open(&root).unwrap();
+    assert_eq!(read_stash_record(&repo).map(|r| r.len()).ok(), Some(1));
+    for run in runs(&dir) {
+        assert!(
+            matches!(kind(&run), "version" | "open"),
+            "a run for the record: {run:?}"
+        );
+    }
 }
 
 /// Rule 5: a pipe, a link or a reftable folder cause no run before the history either.
@@ -639,9 +679,7 @@ fn the_reftable_twins_keep_the_invariant_and_show_what_the_files_format_shows() 
 /// What kind of run a reftable load made: the runs of a load, the format and the stash list.
 fn reftable_kind(run: &[String]) -> &'static str {
     let has = |word: &str| run.iter().any(|a| a == word);
-    if has("--show-ref-format") {
-        "format"
-    } else if has("-g") {
+    if has("-g") {
         "listing"
     } else {
         kind(run)
