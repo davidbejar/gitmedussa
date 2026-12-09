@@ -653,3 +653,20 @@ fn a_restarted_refresh_that_fails_keeps_the_partial_graph(cx: &mut TestAppContex
     assert!(!rig.present("error-message"));
     assert_eq!(rig.error(), Some(again));
 }
+
+#[gpui::test]
+fn a_later_error_does_not_take_the_keys_from_the_partial_graph(cx: &mut TestAppContext) {
+    let mut rig = open(cx, partial(40, Some(broke())));
+    rig.show_rows();
+    assert!(rig.graph_has_focus());
+    rig.refresh_now();
+    // The refresh's load fills a new graph and fails with another error.
+    let again = Error::git_failed("git log", Some(128), "fatal: again");
+    let mut events = whole();
+    events.pop();
+    events.push(LoadEvent::Failed(again.clone()));
+    rig.feed(events);
+    assert_eq!(rig.error(), Some(again));
+    assert!(rig.partial_shown());
+    assert!(rig.graph_has_focus(), "the graph keeps the keys");
+}

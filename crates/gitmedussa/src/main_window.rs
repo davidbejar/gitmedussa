@@ -540,7 +540,7 @@ impl MainView {
     pub fn show_error(&mut self, error: Error, cx: &mut Context<Self>) {
         self.error = Some(error);
         // The graph view, which may have held the focus, is not drawn while the page shows.
-        self.refocus |= !self.partial_shown;
+        self.refocus = true;
         self.rebuild_status();
         cx.notify();
     }
