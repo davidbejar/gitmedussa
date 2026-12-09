@@ -494,11 +494,11 @@ decisions of 2026-12-08 ("give the loader its own memory zone"): the investigati
 separate zone returned nothing.
 
 1. Reduce at the source, no zone: smaller or reused buffers for the history load that a refresh
-   compares with the rows shown, with a speed check so a refresh does not get slower. No zone,
-   arena, mmap or other allocator is built.
+   compares with the rows shown, with a speed check so a refresh does not get slower.
 
 How package H built it (a working choice, not part of the decision):
 
+- No arena, mmap or other allocator was built.
 - A comparison load reads the whole history and keeps none of it, so its batches after the first
   are cut to 512 commits instead of 4,096 (`COMPARE_BATCH`). Rows and result are the same. The
   first load of a repository and a rebuild that fills the visible store keep the full size.

@@ -227,7 +227,8 @@ impl Session {
 
     /// The most commits in a batch this session's loader builds after the first, as of now; none
     /// for a session fed by hand.
-    pub fn batch_limit(&self) -> Option<usize> {
+    #[cfg(test)]
+    pub(crate) fn batch_limit(&self) -> Option<usize> {
         self.handle.as_ref().map(LoadHandle::batch_limit)
     }
 

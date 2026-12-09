@@ -180,7 +180,8 @@ pub struct LoadHandle {
 }
 
 impl LoadHandle {
-    /// The most commits in a batch after the first, as of now.
+    /// The most commits in a batch after the first, as of now. Public for tests.
+    #[doc(hidden)]
     pub fn batch_limit(&self) -> usize {
         self.control.batch()
     }
