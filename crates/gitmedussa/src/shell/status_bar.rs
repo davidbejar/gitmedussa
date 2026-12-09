@@ -42,9 +42,11 @@ pub fn incomplete_note(
         .into_any_element()
 }
 
-/// The status bar. `repository` is the folder (or "No repository"), `branch` what it is on,
-/// `status` the commit text, and `note` a lasting note after it (a refresh that was stopped), `incomplete` the partial graph's
-/// note (see [`incomplete_note`]).
+/// The status bar. `repository` is the folder (or "No repository"), `branch` is what it is on,
+/// and `status` is the commit text.
+///
+/// `note` is a lasting note after them, such as a refresh that was stopped. `incomplete` is the
+/// note of the partial graph (see [`incomplete_note`]).
 pub fn status_bar(
     repository: SharedString,
     branch: SharedString,
