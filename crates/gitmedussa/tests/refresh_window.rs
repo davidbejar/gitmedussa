@@ -2500,3 +2500,33 @@ fn the_stash_note_gives_way_to_a_more_important_note_and_returns_after_it(cx: &m
     assert!(!rig.off());
     assert_eq!(rig.note().as_deref(), Some(UNPLACED));
 }
+
+#[gpui::test]
+fn the_stash_note_goes_when_a_later_load_puts_the_stash_among_the_rows(cx: &mut TestAppContext) {
+    let mut rig = open_with_unplaced_stash(cx);
+    rig.click_panel_row("lost");
+    assert_eq!(rig.note().as_deref(), Some(UNPLACED));
+    // The refresh's history is longer: the commit of the stash (id 500) has a row now.
+    rig.signal(Changes::STASH);
+    let mut longer = chain(0, 600, main_at(0));
+    longer.insert(
+        2,
+        LoadEvent::StashesKnown(vec![a_stash(5, 0, "a"), a_stash(500, 1, "lost")]),
+    );
+    rig.feed(longer);
+    assert!(rig
+        .graph
+        .read_with(rig.cx, |g, _| !g.stash_is_unplaced(&oid(500))));
+    assert_eq!(rig.note(), None);
+}
+
+#[gpui::test]
+fn a_click_on_the_stash_already_selected_takes_the_stash_note_away(cx: &mut TestAppContext) {
+    let mut rig = open_with_unplaced_stash(cx);
+    rig.click_panel_row("a");
+    rig.click_panel_row("lost");
+    assert_eq!(rig.note().as_deref(), Some(UNPLACED));
+    // "a" is still selected in the graph, so this click changes no selection.
+    rig.click_panel_row("a");
+    assert_eq!(rig.note(), None);
+}
