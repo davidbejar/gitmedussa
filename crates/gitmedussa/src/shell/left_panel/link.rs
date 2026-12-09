@@ -1,6 +1,7 @@
 //! Joins the left panel to the graph and to the window: the refs the graph loaded go to the
 //! panel, a click on a ref makes the graph select its commit, the commit the graph has selected
-//! is marked in the panel, and Escape in the filter box gives the keyboard back to the graph.
+//! is marked in the panel, a click on a stash with no row sets the status bar note, and Escape in
+//! the filter box gives the keyboard back to the graph.
 
 use super::view::{PanelEvent, PanelView};
 use crate::graph::{GraphEvent, GraphView, SelectionChanged};
@@ -34,6 +35,12 @@ pub(crate) fn connect_panel(
     // them after the next frame. Nothing of the panel comes before the first rows.
     let target = panel.clone();
     cx.subscribe(graph, move |main, graph, _: &GraphEvent, cx| {
+        // The stash of the note may have got a row, or gone from the list.
+        if let Some(id) = main.unplaced_stash() {
+            if !graph.read(cx).stash_is_unplaced(&id) {
+                main.set_unplaced_stash(None, cx);
+            }
+        }
         let (rows, version) = {
             let graph = graph.read(cx);
             (graph.row_count(), graph.refs_version())
@@ -65,7 +72,8 @@ pub(crate) fn connect_panel(
     .detach();
     // The selected commit is marked in the panel.
     let target = panel.clone();
-    cx.subscribe(graph, move |_, graph, _: &SelectionChanged, cx| {
+    cx.subscribe(graph, move |main, graph, _: &SelectionChanged, cx| {
+        main.set_unplaced_stash(None, cx);
         let id = graph.read(cx).selected_commit_id();
         target.update(cx, |panel, cx| panel.set_selected_commit(id, cx));
     })
@@ -78,9 +86,12 @@ pub(crate) fn connect_panel(
         window,
         move |main, _, event: &PanelEvent, window, cx| match event {
             PanelEvent::Jump(id) => {
-                jump.update(cx, |graph, cx| {
-                    graph.select_commit_id(id, window, cx);
+                // A stash with no row is told in the status bar; anything else that is selected
+                // takes the note away.
+                let unplaced = jump.update(cx, |graph, cx| {
+                    !graph.select_commit_id(id, window, cx) && graph.stash_is_unplaced(id)
                 });
+                main.set_unplaced_stash(unplaced.then_some(*id), cx);
             }
             PanelEvent::ReleaseFocus => {
                 let focus = match main.diff_view() {
