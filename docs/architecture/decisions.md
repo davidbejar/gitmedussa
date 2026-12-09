@@ -292,6 +292,10 @@ How the history load finds its stashes (decided 2026-12-09, see the decisions of
   250 ms stash wait, so the stashes are right when first shown; the bound is the silence watchdog
   of the load's origin and the stopping of the load. A list that fails or is stopped: the stdin is
   closed and the load goes on with no stash rows.
+- **The refresh's stash record** is read the same way: in a reftable repository, the format run
+  and the list, in the refresh's origin (the record at rest, read after a load by nobody's
+  request, as a refresh's). A list that fails or is stopped is no stashes there too, as in the
+  load, so a failure that repeats does not make every refresh compare the history again.
 - In both, the list only names the extra starts of the walk: what is hidden is decided by the
   log's own records and the refs, never by the list (see the invariant in `load/stashes.rs`).
 
