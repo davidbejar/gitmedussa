@@ -441,6 +441,27 @@ fn append_local_config(root: &Path, text: &str) {
     file.write_all(text.as_bytes()).unwrap();
 }
 
+/// A config Git cannot read fails the read in its `git config` run, before any status run, as
+/// it did when `core.ignoreCase` had a run of its own.
+#[test]
+fn a_config_git_cannot_read_fails_the_read_in_the_config_run() {
+    let dir = TempDir::new("ignored-broken-config");
+    let root = repo(&dir, "build/\n");
+    write(&root, "build/a.o", "o");
+    let opened = repository(&root);
+    let mut config = std::fs::read(root.join(".git").join("config")).unwrap();
+    config.extend_from_slice(b"[broken\n");
+    std::fs::write(root.join(".git").join("config"), config).unwrap();
+    match ignored_folders(&opened) {
+        Err(gitmedussa_core::Error::GitFailed {
+            command,
+            exit_code: Some(128),
+            ..
+        }) => assert_eq!(command, "git config"),
+        other => panic!("not a failed config run: {other:?}"),
+    }
+}
+
 /// The subcommand of each run the recording fake `git` saw, in the order they started.
 fn recorded_runs(record: &Path) -> Vec<String> {
     let text = std::fs::read_to_string(record).unwrap_or_default();
