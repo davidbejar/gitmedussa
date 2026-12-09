@@ -317,6 +317,130 @@ fn a_repository_that_keeps_case_on_a_volume_that_ignores_it_reports_no_folder() 
     );
 }
 
+/// Whether the read of `root` reported no folder: the guard fired. `root` ignores `build/`, which
+/// holds a file, so a read the guard lets through reports it.
+#[cfg(any(target_os = "macos", windows))]
+fn guarded(root: &Path) -> bool {
+    let list = read(root);
+    match list.folders() {
+        [] => true,
+        [folder] if *folder == rel("build") => false,
+        other => panic!("unexpected folders: {other:?}"),
+    }
+}
+
+/// `core.ignoreCase` is read as Git reads a boolean: every spelling Git accepts, a key without a
+/// value (true), an empty value (false), and the last value when it is set more than once.
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn the_guard_reads_core_ignore_case_as_git_parses_a_boolean() {
+    let dir = TempDir::new("ignored-case-spellings");
+    let root = repo(&dir, "build/\n");
+    write(&root, "build/a.o", "o");
+    for (value, keeps_case) in [
+        ("true", false),
+        ("yes", false),
+        ("on", false),
+        ("TRUE", false),
+        ("On", false),
+        ("1", false),
+        ("-1", false),
+        ("0x10", false),
+        ("010", false),
+        ("1k", false),
+        ("false", true),
+        ("no", true),
+        ("off", true),
+        ("nO", true),
+        ("0", true),
+        ("-0", true),
+        ("0k", true),
+        ("", true),
+    ] {
+        git(&root, ["config", "core.ignorecase", value]);
+        assert_eq!(guarded(&root), keeps_case, "core.ignorecase={value:?}");
+    }
+
+    // A key without a value is true.
+    let _ = git_lenient(&root, ["config", "--unset-all", "core.ignorecase"]);
+    append_local_config(&root, "[core]\n\tignorecase\n");
+    assert!(!guarded(&root), "a key without a value");
+
+    // Set more than once: the last value wins.
+    let _ = git_lenient(&root, ["config", "--unset-all", "core.ignorecase"]);
+    git(&root, ["config", "--add", "core.ignorecase", "true"]);
+    git(&root, ["config", "--add", "core.ignorecase", "false"]);
+    assert!(guarded(&root), "true, then false");
+    let _ = git_lenient(&root, ["config", "--unset-all", "core.ignorecase"]);
+    git(&root, ["config", "--add", "core.ignorecase", "false"]);
+    git(&root, ["config", "--add", "core.ignorecase", "yes"]);
+    assert!(!guarded(&root), "false, then yes");
+}
+
+/// An included file is read as Git reads it, in its place in the order.
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn the_guard_follows_included_config_files() {
+    let dir = TempDir::new("ignored-case-include");
+    let root = repo(&dir, "build/\n");
+    write(&root, "build/a.o", "o");
+    let outside = dir.path().join("outside.cfg");
+    std::fs::write(&outside, "[core]\n\tignorecase = false\n").unwrap();
+    let include = outside.to_string_lossy().replace('\\', "/");
+    let _ = git_lenient(&root, ["config", "--unset-all", "core.ignorecase"]);
+    git(&root, ["config", "include.path", include.as_str()]);
+    assert!(guarded(&root), "false in an included file");
+    append_local_config(&root, "[core]\n\tignorecase = on\n");
+    assert!(!guarded(&root), "on, after the include");
+    std::fs::write(&outside, "[core]\n\tignorecase = 1\n").unwrap();
+    let _ = git_lenient(&root, ["config", "--unset-all", "core.ignorecase"]);
+    assert!(!guarded(&root), "1 in an included file");
+}
+
+/// A value Git does not accept as a boolean fails the read on a volume that ignores case, with
+/// the error Git gives; so does one that is followed by a good value, since Git reads them all.
+/// Git refuses to open a repository with such a value, so it is set after the open.
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn a_value_git_refuses_as_a_boolean_fails_the_read() {
+    let dir = TempDir::new("ignored-case-bad");
+    let root = repo(&dir, "build/\n");
+    write(&root, "build/a.o", "o");
+    let opened = repository(&root);
+    for value in [
+        "maybe",
+        "0x",
+        "1t",
+        "1.0",
+        "2147483648",
+        "2097152k",
+        "1 ",
+        "08",
+    ] {
+        let _ = git_lenient(&root, ["config", "--unset-all", "core.ignorecase"]);
+        git(&root, ["config", "--add", "core.ignorecase", value]);
+        let want = gitmedussa_core::Error::git_failed(
+            "git config",
+            Some(128),
+            &format!("fatal: bad boolean config value '{value}' for 'core.ignorecase'"),
+        );
+        assert_eq!(ignored_folders(&opened), Err(want.clone()), "{value:?}");
+        git(&root, ["config", "--add", "core.ignorecase", "true"]);
+        assert_eq!(ignored_folders(&opened), Err(want), "{value:?}, then true");
+    }
+}
+
+/// Appends `text` to the repository's own config file.
+#[cfg(any(target_os = "macos", windows))]
+fn append_local_config(root: &Path, text: &str) {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(root.join(".git").join("config"))
+        .unwrap();
+    file.write_all(text.as_bytes()).unwrap();
+}
+
 /// The guard reads nothing it should not and writes nothing.
 #[cfg(any(target_os = "macos", windows))]
 #[test]
