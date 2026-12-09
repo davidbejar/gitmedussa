@@ -11,7 +11,7 @@ use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
     open_main_window_with_refresh, DetailsPort, GraphView, MainView, RefreshReason, Selection,
     Session, StartState, StartWatch, StartWorkTree, StartWorker, WatchPort, WatchSink,
-    WorkTreePort,
+    WorkTreePort, STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET,
 };
 use gitmedussa_core::{
     CannotWatch, Changes, CommitBatch, CommitBatchBuilder, CommitGraph, Error, GitRef, LoadEvent,
@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 type Tx = UnboundedSender<LoadEvent<CommitBatch>>;
 
@@ -150,6 +151,10 @@ impl WorkTreePort for Status {
 #[derive(Default)]
 struct Remotes {
     reread: Mutex<Vec<RunOrigin>>,
+    /// The origin of each ahead and behind step the panel started.
+    tracked: Mutex<Vec<RunOrigin>>,
+    /// The names the next re-reads find (`origin` alone when none are set).
+    names: Mutex<Option<Vec<String>>>,
 }
 
 impl gitmedussa::PanelBackend for Remotes {
@@ -159,7 +164,8 @@ impl gitmedussa::PanelBackend for Remotes {
 
     fn remotes(&self, _folder: &Path, origin: RunOrigin) -> Option<Vec<String>> {
         self.reread.lock().unwrap().push(origin);
-        Some(vec!["origin".to_string()])
+        let names = self.names.lock().unwrap().clone();
+        Some(names.unwrap_or_else(|| vec!["origin".to_string()]))
     }
 
     fn start_tracking(
@@ -169,6 +175,18 @@ impl gitmedussa::PanelBackend for Remotes {
         _: gitmedussa_core::panel::TrackingPolicy,
         _: gitmedussa::TrackingSink,
     ) -> Option<Box<dyn std::any::Any>> {
+        None
+    }
+
+    fn start_tracking_as(
+        &self,
+        _: &Path,
+        _: Option<String>,
+        _: gitmedussa_core::panel::TrackingPolicy,
+        origin: RunOrigin,
+        _: gitmedussa::TrackingSink,
+    ) -> Option<Box<dyn std::any::Any>> {
+        self.tracked.lock().unwrap().push(origin);
         None
     }
 }
@@ -254,6 +272,11 @@ fn silent_details() -> StartWorker {
 /// A window on a repository whose first load is the chain `0..100`, given all at once unless
 /// `held` (then only `Opened` is sent).
 fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
+    open_with(cx, held, std::env::temp_dir(), false)
+}
+
+/// [`open`] on `folder`; the watcher refuses to start from the first load on when `refuse`.
+fn open_with(cx: &mut TestAppContext, held: bool, folder: PathBuf, refuse: bool) -> Rig<'_> {
     cx.update(gitmedussa::bind_graph_keys);
     let (tx, session) = Session::injected();
     let mut events = chain(0, 100, main_at(0));
@@ -267,6 +290,7 @@ fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
     let origins = Rc::clone(&load_origins);
     let watches = Arc::new(Watches {
         valid: AtomicBool::new(true),
+        refuse: AtomicBool::new(refuse),
         ..Watches::default()
     });
     let w = Arc::clone(&watches);
@@ -282,8 +306,8 @@ fn open(cx: &mut TestAppContext, held: bool) -> Rig<'_> {
     let start_work_tree: StartWorkTree = Rc::new(move |_| s.clone() as Arc<dyn WorkTreePort>);
     let window = cx.update(|cx| {
         open_main_window_with_refresh(
-            // A folder that exists: a failed refresh then says so, not that it is gone.
-            StartState::Repository(std::env::temp_dir()),
+            // By default a folder that exists: a failed refresh then says so, not that it is gone.
+            StartState::Repository(folder),
             Some(session),
             Rc::new(move |_: &Path, origin| {
                 let (tx, session) = Session::injected();
@@ -394,6 +418,12 @@ impl Rig<'_> {
     fn refresh_now(&mut self) {
         self.main
             .update(self.cx, |m, cx| m.refresh_now(RefreshReason::Manual, cx));
+        self.cx.run_until_parked();
+    }
+
+    /// Moves the test clock on and lets what falls due run.
+    fn advance(&mut self, by: Duration) {
+        self.cx.executor().advance_clock(by);
         self.cx.run_until_parked();
     }
 
@@ -1015,6 +1045,8 @@ fn a_watch_that_cannot_start_leaves_the_automatic_refresh_off(cx: &mut TestAppCo
     let mut rig = open_refused(cx);
     assert!(rig.off());
     let loads = rig.history_loads();
+    // The refresh of the lost watch just ended: a return after the quiet period.
+    rig.advance(UNWATCHED_CATCH_UP_QUIET);
     rig.reactivate();
     assert_eq!(
         rig.history_loads(),
@@ -1328,4 +1360,595 @@ fn closing_the_repository_drops_its_watcher(cx: &mut TestAppContext) {
     rig.main.update(rig.cx, |m, cx| m.close_repository(cx));
     rig.cx.run_until_parked();
     assert_eq!(rig.watches.dropped.load(Ordering::SeqCst), 1);
+}
+
+// The quiet period of a repository that cannot be watched (decision item 6).
+
+/// The unwatched window, its refresh ended just now (the lost watch's refresh).
+fn unwatched(cx: &mut TestAppContext) -> Rig<'_> {
+    let mut rig = open_refused(cx);
+    assert!(rig.off());
+    rig
+}
+
+#[gpui::test]
+fn an_unwatched_return_within_the_quiet_period_refreshes_nothing(cx: &mut TestAppContext) {
+    let mut rig = unwatched(cx);
+    let (loads, reads) = (rig.history_loads(), rig.reads());
+    rig.advance(UNWATCHED_CATCH_UP_QUIET - Duration::from_millis(1));
+    rig.reactivate();
+    assert_eq!((rig.history_loads(), rig.reads()), (loads, reads));
+    rig.visibility(WindowVisibility::Hidden);
+    rig.visibility(WindowVisibility::Visible);
+    assert_eq!((rig.history_loads(), rig.reads()), (loads, reads));
+}
+
+#[gpui::test]
+fn an_unwatched_return_after_the_quiet_period_catches_up(cx: &mut TestAppContext) {
+    let mut rig = unwatched(cx);
+    let loads = rig.history_loads();
+    rig.advance(UNWATCHED_CATCH_UP_QUIET);
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        loads + 1,
+        "every return compares everything"
+    );
+}
+
+#[gpui::test]
+fn the_quiet_period_counts_from_the_end_of_the_last_refresh_not_from_the_return(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = unwatched(cx);
+    let loads = rig.history_loads();
+    rig.advance(UNWATCHED_CATCH_UP_QUIET / 2);
+    rig.reactivate();
+    rig.advance(UNWATCHED_CATCH_UP_QUIET / 2);
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        loads + 1,
+        "a skipped return starts no new period"
+    );
+}
+
+#[gpui::test]
+fn a_manual_refresh_is_never_skipped_and_the_refreshes_go_on_after_a_skip(cx: &mut TestAppContext) {
+    let mut rig = unwatched(cx);
+    let loads = rig.history_loads();
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), loads, "the return was skipped");
+    rig.refresh_now();
+    assert_eq!(
+        rig.history_loads(),
+        loads + 1,
+        "the user's refresh runs at once"
+    );
+    rig.feed(chain(0, 100, main_at(0)));
+    // The skip left the schedule free: a refresh after it starts, and so does another return
+    // once the period is over.
+    rig.advance(UNWATCHED_CATCH_UP_QUIET);
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), loads + 2);
+}
+
+#[gpui::test]
+fn a_refresh_that_failed_does_not_start_the_quiet_period(cx: &mut TestAppContext) {
+    let mut rig = unwatched(cx);
+    rig.advance(UNWATCHED_CATCH_UP_QUIET);
+    rig.refresh_now();
+    rig.feed(vec![LoadEvent::Failed(Error::GitIo {
+        command: "git log".into(),
+        detail: "gone".into(),
+    })]);
+    let loads = rig.history_loads();
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        loads + 1,
+        "what is shown may be out of date"
+    );
+}
+
+#[gpui::test]
+fn the_first_load_does_not_start_the_quiet_period(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, false, std::env::temp_dir(), true);
+    assert!(rig.off());
+    assert_eq!(rig.history_loads(), 0);
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), 1, "the first return catches up");
+}
+
+#[gpui::test]
+fn a_watched_return_catches_up_every_time_whatever_the_period(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.reactivate();
+    rig.reactivate();
+    rig.reactivate();
+    assert_eq!(rig.refs_reads(), 3, "the cheap catch-up on every return");
+}
+
+#[gpui::test]
+fn a_watch_that_is_no_longer_valid_is_read_again_even_just_after_a_refresh(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.history_loads(), 0);
+    rig.watches.valid.store(false, Ordering::SeqCst);
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "the quiet period is for repositories never watched"
+    );
+}
+
+// The origin of the ahead and behind step (decision item 8).
+
+impl Rig<'_> {
+    /// The origins of the ahead and behind steps the panel started since the last call.
+    fn tracked(&mut self) -> Vec<RunOrigin> {
+        // The panel starts the step after a frame has been drawn.
+        self.cx.run_until_parked();
+        self.cx.update(|window, _| window.refresh());
+        self.cx.run_until_parked();
+        std::mem::take(&mut *self.remotes.tracked.lock().unwrap())
+    }
+}
+
+#[gpui::test]
+fn the_ahead_and_behind_counts_of_the_first_open_are_the_users(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    assert_eq!(rig.tracked(), vec![User]);
+}
+
+#[gpui::test]
+fn the_ahead_and_behind_counts_of_a_signalled_refresh_are_the_refreshs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tracked();
+    rig.signal(Changes::REFS);
+    rig.feed(chain(
+        0,
+        100,
+        vec![branch("main", 0, true), branch("new", 7, false)],
+    ));
+    assert_eq!(rig.tracked(), vec![Auto]);
+}
+
+#[gpui::test]
+fn the_ahead_and_behind_counts_of_a_window_return_are_the_refreshs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tracked();
+    *rig.status.refs.lock().unwrap() = Some(main_at(1));
+    rig.reactivate();
+    rig.feed(chain(0, 100, main_at(1)));
+    assert_eq!(rig.tracked(), vec![Auto]);
+}
+
+#[gpui::test]
+fn the_ahead_and_behind_counts_of_a_manual_refresh_are_the_users(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tracked();
+    rig.refresh_now();
+    rig.feed(chain(
+        0,
+        100,
+        vec![branch("main", 0, true), branch("new", 7, false)],
+    ));
+    assert_eq!(rig.tracked(), vec![User]);
+}
+
+#[gpui::test]
+fn an_automatic_refresh_does_not_make_the_next_manual_one_automatic(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tracked();
+    rig.signal(Changes::REFS);
+    rig.feed(chain(
+        0,
+        100,
+        vec![branch("main", 0, true), branch("new", 7, false)],
+    ));
+    assert_eq!(rig.tracked(), vec![Auto]);
+    // A manual refresh after an automatic one: the origin does not stay.
+    rig.refresh_now();
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(rig.tracked(), vec![User]);
+}
+
+// The one retry of an automatic refresh that Git's silence stopped (second "Git time-out" row).
+
+const MS: Duration = Duration::from_millis(1);
+
+impl Rig<'_> {
+    /// An automatic refresh, started by a change of working files, that Git stops.
+    fn stopped_by_silence(&mut self) {
+        self.status.stops.store(true, Ordering::SeqCst);
+        self.signal(Changes::WORK_FILES);
+        self.status.stops.store(false, Ordering::SeqCst);
+    }
+
+    fn drain_origins(&mut self) {
+        self.origins();
+    }
+}
+
+#[gpui::test]
+fn a_stopped_automatic_refresh_is_retried_once_after_the_pause(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.stopped_by_silence();
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    rig.drain_origins();
+    rig.advance(STOPPED_RETRY_AFTER - MS);
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads, loads),
+        "not before the pause"
+    );
+    rig.advance(MS);
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads + 1, loads + 1),
+        "everything again"
+    );
+    let (read_origins, load_origins) = rig.origins();
+    assert!(
+        read_origins.iter().all(|(_, o)| *o == Auto),
+        "{read_origins:?}"
+    );
+    assert_eq!(load_origins, vec![Auto]);
+    rig.feed(chain(0, 100, main_at(0)));
+    rig.advance(STOPPED_RETRY_AFTER * 3);
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads + 1, loads + 1),
+        "only once"
+    );
+}
+
+#[gpui::test]
+fn a_retry_that_is_stopped_too_leaves_the_rest_to_a_change_or_a_manual_refresh(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    rig.stopped_by_silence();
+    rig.status.stops.store(true, Ordering::SeqCst);
+    rig.advance(STOPPED_RETRY_AFTER);
+    rig.feed(chain(0, 100, main_at(0)));
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    rig.advance(STOPPED_RETRY_AFTER * 4);
+    rig.reactivate();
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads, loads),
+        "nothing more by itself"
+    );
+    rig.status.stops.store(false, Ordering::SeqCst);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.reads(), reads + 1, "the next change reads");
+}
+
+#[gpui::test]
+fn a_manual_refresh_after_a_stopped_retry_reads_and_a_new_stop_is_retried_again(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    rig.stopped_by_silence();
+    rig.status.stops.store(true, Ordering::SeqCst);
+    rig.advance(STOPPED_RETRY_AFTER);
+    rig.feed(chain(0, 100, main_at(0)));
+    rig.status.stops.store(false, Ordering::SeqCst);
+    rig.refresh_now();
+    rig.feed(chain(0, 100, main_at(0)));
+    // The change after it is stopped, and gets its own retry.
+    rig.stopped_by_silence();
+    let reads = rig.reads();
+    rig.advance(STOPPED_RETRY_AFTER);
+    assert_eq!(rig.reads(), reads + 1);
+}
+
+#[gpui::test]
+fn a_change_on_disk_replaces_the_pending_retry(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.stopped_by_silence();
+    rig.advance(STOPPED_RETRY_AFTER / 2);
+    rig.signal(Changes::WORK_FILES);
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads, loads),
+        "no double refresh"
+    );
+}
+
+#[gpui::test]
+fn a_manual_refresh_replaces_the_pending_retry(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.stopped_by_silence();
+    rig.advance(STOPPED_RETRY_AFTER / 2);
+    rig.refresh_now();
+    rig.feed(chain(0, 100, main_at(0)));
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads, loads),
+        "no double refresh"
+    );
+}
+
+#[gpui::test]
+fn a_manual_refresh_that_is_stopped_is_not_retried(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.status.stop_next.store(1, Ordering::SeqCst);
+    rig.refresh_now();
+    rig.feed(chain(0, 100, main_at(0)));
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads, loads),
+        "the user stopped it"
+    );
+}
+
+#[gpui::test]
+fn a_catch_up_whose_refs_read_was_stopped_is_retried(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.status.refs_stop.store(true, Ordering::SeqCst);
+    rig.reactivate();
+    rig.status.refs_stop.store(false, Ordering::SeqCst);
+    let loads = rig.history_loads();
+    rig.advance(STOPPED_RETRY_AFTER);
+    assert_eq!(rig.history_loads(), loads + 1);
+}
+
+#[gpui::test]
+fn a_retry_that_falls_due_in_a_hidden_window_waits_for_it_and_runs_once(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.stopped_by_silence();
+    rig.visibility(WindowVisibility::Hidden);
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads, loads),
+        "a hidden window never refreshes"
+    );
+    rig.visibility(WindowVisibility::Visible);
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads + 1, loads + 1),
+        "once, when it is back"
+    );
+    rig.feed(chain(0, 100, main_at(0)));
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(rig.reads(), reads + 1);
+}
+
+#[gpui::test]
+fn closing_the_repository_cancels_the_pending_retry(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.stopped_by_silence();
+    // Another repository takes the window: a timer that outlived the first one would refresh it.
+    let other = std::env::temp_dir().join("gitmedussa-refresh-rules-other");
+    rig.main
+        .update(rig.cx, |m, cx| m.open_repository(other, cx));
+    rig.cx.run_until_parked();
+    assert_eq!(rig.loads.borrow().len(), 2, "the other repository loads");
+    rig.feed(chain(0, 100, main_at(0)));
+    let (reads, refs, loads) = (rig.reads(), rig.refs_reads(), rig.loads.borrow().len());
+    rig.advance(STOPPED_RETRY_AFTER * 2);
+    assert_eq!(
+        (rig.reads(), rig.refs_reads(), rig.loads.borrow().len()),
+        (reads, refs, loads),
+        "the old retry does not refresh the new repository"
+    );
+}
+
+#[gpui::test]
+fn dropping_the_window_cancels_the_pending_retry(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.stopped_by_silence();
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    // The rig's own handles keep the view alive: let them go with the window.
+    rig.cx.update(|window, _| window.remove_window());
+    drop((rig.main, rig.graph));
+    rig.cx.run_until_parked();
+    rig.cx.executor().advance_clock(STOPPED_RETRY_AFTER * 2);
+    rig.cx.run_until_parked();
+    assert_eq!(rig.status.reads.load(Ordering::SeqCst), reads);
+    assert_eq!(rig.loads.borrow().len() - 1, loads);
+}
+
+// A repository folder that was renamed or moved (decision item 18). The watcher's `still_valid`
+// says the path no longer leads where the watch started; the folder is gone when it also does
+// not exist at the path any more. A fake answers for the watcher, on every platform.
+
+const GONE_NOTE: &str = "This repository is no longer there.";
+
+/// A folder that does not exist (and is made when a test says so).
+fn nowhere(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "gitmedussa-refresh-rules-{name}-{}",
+        std::process::id()
+    ))
+}
+
+#[gpui::test]
+fn a_renamed_folder_shows_the_note_on_return_and_reads_nothing(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, false, nowhere("renamed"), false);
+    rig.watches.valid.store(false, Ordering::SeqCst);
+    let (reads, refs, loads) = (rig.reads(), rig.refs_reads(), rig.history_loads());
+    rig.reactivate();
+    assert_eq!(rig.note().as_deref(), Some(GONE_NOTE));
+    assert_eq!(
+        (rig.reads(), rig.refs_reads(), rig.history_loads()),
+        (reads, refs, loads),
+        "no refresh runs"
+    );
+    assert_eq!(
+        rig.watches.dropped.load(Ordering::SeqCst),
+        1,
+        "the watch is let go"
+    );
+}
+
+#[gpui::test]
+fn a_refresh_that_starts_checks_the_folder_again(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, false, nowhere("at-start"), false);
+    rig.watches.valid.store(false, Ordering::SeqCst);
+    let reads = rig.reads();
+    // A change signalled by the watcher that follows the folder to its new name.
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.note().as_deref(), Some(GONE_NOTE));
+    assert_eq!((rig.reads(), rig.history_loads()), (reads, 0));
+}
+
+#[gpui::test]
+fn after_the_note_nothing_refreshes_by_itself_but_a_manual_refresh_runs(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, false, nowhere("stays"), false);
+    rig.watches.valid.store(false, Ordering::SeqCst);
+    rig.reactivate();
+    let (reads, loads) = (rig.reads(), rig.history_loads());
+    rig.reactivate();
+    rig.advance(UNWATCHED_CATCH_UP_QUIET * 2);
+    rig.reactivate();
+    assert_eq!((rig.reads(), rig.history_loads()), (reads, loads));
+    assert_eq!(rig.note().as_deref(), Some(GONE_NOTE), "the note stays");
+    rig.refresh_now();
+    assert_eq!(rig.history_loads(), loads + 1, "the user's refresh runs");
+}
+
+#[gpui::test]
+fn a_folder_that_is_there_again_is_read_again(cx: &mut TestAppContext) {
+    let folder = nowhere("returns");
+    let mut rig = open_with(cx, false, folder.clone(), false);
+    rig.watches.valid.store(false, Ordering::SeqCst);
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), 0);
+    std::fs::create_dir_all(&folder).unwrap();
+    rig.reactivate();
+    std::fs::remove_dir_all(&folder).ok();
+    assert_eq!(
+        rig.history_loads(),
+        1,
+        "the folder is there: everything is read"
+    );
+}
+
+#[gpui::test]
+fn an_unwatched_repository_has_no_watcher_to_ask(cx: &mut TestAppContext) {
+    // Today's behaviour is kept: the catch-up loads the history, and it is that load which fails.
+    let mut rig = open_with(cx, false, nowhere("unwatched"), true);
+    rig.reactivate();
+    assert_eq!(rig.history_loads(), 1);
+    assert_eq!(rig.note(), None, "nothing says gone before a read fails");
+}
+
+#[gpui::test]
+fn the_counts_after_a_rebuild_are_the_refreshs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tracked();
+    // A commit made outside: the rows differ from the first, and the graph is rebuilt.
+    rig.signal(Changes::REFS);
+    rig.feed(chain(1, 100, main_at(1)));
+    assert_eq!(rig.tracked(), vec![Auto]);
+}
+
+#[gpui::test]
+fn the_counts_after_a_late_difference_are_the_refreshs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tracked();
+    rig.signal(Changes::REFS);
+    rig.feed(cut_chain(0, 300, 64, main_at(0)));
+    rig.feed(chain(
+        0,
+        300,
+        vec![branch("main", 0, true), branch("new", 7, false)],
+    ));
+    assert_eq!(rig.tracked(), vec![Auto]);
+}
+
+#[gpui::test]
+fn the_counts_after_a_manual_rebuild_are_the_users(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tracked();
+    rig.refresh_now();
+    rig.feed(chain(1, 100, main_at(1)));
+    assert_eq!(rig.tracked(), vec![User]);
+}
+
+#[gpui::test]
+fn the_counts_after_a_change_of_remote_names_alone_are_the_refreshs(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tracked();
+    *rig.remotes.names.lock().unwrap() = Some(vec!["origin".into(), "upstream".into()]);
+    rig.signal(Changes::REFS);
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(rig.tracked(), vec![Auto]);
+}
+
+#[gpui::test]
+fn a_second_step_in_the_same_refresh_keeps_its_origin(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.tracked();
+    *rig.remotes.names.lock().unwrap() = Some(vec!["origin".into(), "upstream".into()]);
+    rig.signal(Changes::REFS);
+    rig.feed(chain(
+        0,
+        100,
+        vec![branch("main", 0, true), branch("new", 7, false)],
+    ));
+    let origins = rig.tracked();
+    assert!(!origins.is_empty());
+    assert!(origins.iter().all(|o| *o == Auto), "{origins:?}");
+}
+
+#[gpui::test]
+fn an_unwatched_return_compares_at_once_when_a_comparison_is_owed(cx: &mut TestAppContext) {
+    let mut rig = unwatched(cx);
+    rig.advance(UNWATCHED_CATCH_UP_QUIET);
+    rig.refresh_now();
+    // The load ended with its stashes unresolved: what it gave is shown, the comparison is owed.
+    rig.feed(unresolved(chain(1, 100, main_at(1))));
+    let loads = rig.history_loads();
+    rig.reactivate();
+    assert_eq!(
+        rig.history_loads(),
+        loads + 1,
+        "the quiet period does not hold back a debt"
+    );
+}
+
+// Two rules of the quiet period and of the folder check that a mutant of each once survived.
+
+#[gpui::test]
+fn a_rescan_held_while_hidden_is_not_skipped_by_the_quiet_period(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    // A refresh ends now (the quiet period starts); the window goes; the watch is lost and
+    // cannot start again; the window comes back well within the period.
+    rig.signal(Changes::WORK_FILES);
+    rig.visibility(WindowVisibility::Hidden);
+    rig.watches.refuse.store(true, Ordering::SeqCst);
+    rig.send(WatchSignal::Lost(CannotWatch::Internal));
+    assert!(rig.off());
+    let loads = rig.history_loads();
+    rig.advance(UNWATCHED_CATCH_UP_QUIET / 4);
+    rig.visibility(WindowVisibility::Visible);
+    assert_eq!(rig.history_loads(), loads + 1, "the held rescan is read");
+}
+
+#[gpui::test]
+fn a_return_that_starts_nothing_still_checks_the_folder(cx: &mut TestAppContext) {
+    let mut rig = open_with(cx, false, nowhere("stopped-return"), false);
+    // Git's silence stopped a refresh: a return starts nothing by itself.
+    rig.stopped_by_silence();
+    let reads = rig.reads();
+    rig.watches.valid.store(false, Ordering::SeqCst);
+    rig.reactivate();
+    assert_eq!(rig.reads(), reads, "the return started nothing");
+    assert_eq!(rig.note().as_deref(), Some(GONE_NOTE));
 }

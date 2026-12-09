@@ -12,13 +12,16 @@
 //!   refresh runs when the window comes back, with what was held, and always as a catch-up
 //!   ([`Start::catch_up`]): a watch that hears nothing must not leave the view stale.
 //! - **Each activation refreshes once**, watched or not, except an activation during the first
-//!   load (the one at launch): the first load reads everything as it is then.
+//!   load (the one at launch): the first load reads everything as it is then. The window's scope
+//!   may hand a pure catch-up of an unwatched repository straight back (see
+//!   `UNWATCHED_CATCH_UP_QUIET` in the application): the schedule does not know the time.
 //! - **Signals heard during a history load** are merged like any other: the refresh after it
 //!   compares the history again when one of them can change it, so a ref change that the load's
 //!   listing missed is not lost.
 //! - **Git stopped by its silence** ([`Outcome::GitStopped`]): nothing starts by itself until the
 //!   next change on disk or a manual refresh; the window coming back or being activated does not
-//!   start one.
+//!   start one. The window's scope asks for one retry after a pause (as a rescan signal, which
+//!   clears the stop); the schedule has no timer.
 
 use crate::watch::Changes;
 
