@@ -40,6 +40,7 @@ fn git(real: &Path, folder: &Path, args: &[&str]) {
             "user.email=ada@example.org",
         ])
         .args(["-c", "commit.gpgsign=false", "-c", "core.hooksPath="])
+        .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
         .args(args)
         .current_dir(folder)
         .output()

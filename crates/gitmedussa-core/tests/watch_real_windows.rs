@@ -19,7 +19,8 @@
 //! variable `GITMEDUSSA_TEST_MACHINE_WIDE` is set to something: the Windows jobs of
 //! `.github/workflows/ci.yml` set it. The tests that need them skip with a message otherwise, so
 //! a developer's machine is not changed by a plain `cargo test`, whatever else is in their
-//! environment.
+//! environment. When it is set and a drive or volume cannot be made, the test fails with a
+//! message: it never passes without testing.
 //!
 //! Each test that can only fail on Windows names, in its comment, the one-line change to the
 //! watcher that makes it fail.
@@ -49,8 +50,21 @@ use watching::*;
 /// at a time.
 static MACHINE: Mutex<()> = Mutex::new(());
 
+fn machine_wide_set() -> bool {
+    std::env::var("GITMEDUSSA_TEST_MACHINE_WIDE").is_ok_and(|v| !v.is_empty())
+}
+
+/// When the machine-wide switch is set, a test that cannot set up what it needs must fail, not
+/// pass without testing anything. Without the switch it skips, as it always did.
+fn skip_or_fail_when_machine_wide(why: &str) {
+    if machine_wide_set() {
+        panic!("GITMEDUSSA_TEST_MACHINE_WIDE is set, but the test cannot be set up: {why}");
+    }
+    eprintln!("skipped: {why}");
+}
+
 fn machine_wide_allowed(what: &str) -> bool {
-    let allowed = std::env::var("GITMEDUSSA_TEST_MACHINE_WIDE").is_ok_and(|v| !v.is_empty());
+    let allowed = machine_wide_set();
     if !allowed {
         eprintln!(
             "skipped: {what} changes the machine; set GITMEDUSSA_TEST_MACHINE_WIDE to run it"
@@ -199,7 +213,9 @@ impl Volume {
             _lock: lock,
         };
         if !Path::new(&format!("{letter}:\\")).exists() {
-            eprintln!("skipped: no {file_system} volume could be made: {text}");
+            skip_or_fail_when_machine_wide(&format!(
+                "no {file_system} volume could be made: {text}"
+            ));
             return None; // dropping detaches whatever was attached
         }
         Some(volume)
@@ -258,7 +274,7 @@ impl DriveLetter {
             &[format!("{letter}:").as_ref(), target.as_os_str()],
         );
         if !ok {
-            eprintln!("skipped: subst failed: {text}");
+            skip_or_fail_when_machine_wide(&format!("subst failed: {text}"));
             return None;
         }
         Some(DriveLetter {
@@ -283,7 +299,7 @@ impl DriveLetter {
             ],
         );
         if !ok || !Path::new(&format!("{letter}:\\")).exists() {
-            eprintln!("skipped: net use failed: {text}");
+            // Clean up first: a panic below must not leave the drive letter mapped.
             let _ = run(
                 "net",
                 &[
@@ -293,6 +309,7 @@ impl DriveLetter {
                     "/y".as_ref(),
                 ],
             );
+            skip_or_fail_when_machine_wide(&format!("net use failed: {text}"));
             return None;
         }
         Some(DriveLetter {
@@ -684,11 +701,11 @@ fn a_repository_on_a_network_path_is_refused() {
     let dir = TempDir::new("watch-win-network");
     let root = repo(&dir);
     let Some(unc) = admin_share_path(&root) else {
-        eprintln!("skipped: the temporary folder is not on a drive letter");
+        skip_or_fail_when_machine_wide("the temporary folder is not on a drive letter");
         return;
     };
     if !unc.exists() {
-        eprintln!("skipped: {} is not reachable", unc.display());
+        skip_or_fail_when_machine_wide(&format!("{} is not reachable", unc.display()));
         return;
     }
     // A UNC path.

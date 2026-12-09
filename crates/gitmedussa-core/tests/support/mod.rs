@@ -170,6 +170,10 @@ where
             "-c",
             "commit.gpgsign=false",
             "-c",
+            "maintenance.auto=false",
+            "-c",
+            "gc.auto=0",
+            "-c",
             "init.defaultBranch=main",
             "-c",
             "core.autocrlf=false",
@@ -226,7 +230,16 @@ where
         }
     }
     cmd.current_dir(cwd)
-        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "gc.auto=0",
+        ])
         .args(args)
         .stdin(std::process::Stdio::null());
     let out = cmd.output().expect("run git");

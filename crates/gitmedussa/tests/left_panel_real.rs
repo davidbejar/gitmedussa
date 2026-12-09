@@ -24,6 +24,10 @@ fn git(folder: &Path, args: &[&str]) {
             "-c",
             "commit.gpgsign=false",
             "-c",
+            "maintenance.auto=false",
+            "-c",
+            "gc.auto=0",
+            "-c",
             "protocol.file.allow=always",
         ])
         .args(args)
