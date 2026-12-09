@@ -553,5 +553,17 @@ times, the memory per cycle and the `git` child counts. It is recorded, never ga
 in [docs/benchmarks/README.md](../docs/benchmarks/README.md). `bench/report.rs` gained a list of whole
 numbers (`null` for a reading that failed).
 
+**The `ahead-behind` and `change-to-view` scenarios** (`bench/ahead.rs`, `bench/change.rs`): both need
+`--repo <folder> --dataset <name>` and no `--seconds`, go through the same gateway, and are recorded,
+never gated. `ahead-behind` observes the left panel (`PanelView::tracking_outcome`, `TrackingOutcome`:
+waiting, counted, failed) from the start, takes the moment the first step ends, and writes it with the step's
+own time, the number of local branches that have an upstream and the step's mode. `change-to-view` never
+writes to the repository: after the load it makes marks in a folder next to its result file
+(`bench::change::sync_dir`), and the benchmark script's helper (`tools/bench/bench_helpers.py`) makes a new
+file in a throwaway copy of the data set and publishes its clock reading; the product times the state and the
+next presented frame against it. The idle processor use needs no scenario of its own: the script reads `ps`
+twice during the product's `idle` scenario. See
+[docs/benchmarks/README.md](../docs/benchmarks/README.md).
+
 Tests are written first: a commit that adds a failing test comes before the commit that makes it
 pass.
