@@ -13,14 +13,18 @@
 //! quit, and for tests).
 //!
 //! A save writes nothing if nothing changed since the last write or read, or if the new text
-//! equals the text last written or read. Only one save is in flight at a time: `begin_save`
-//! returns `None` while one is, and the change stays marked, so the next call picks it up.
+//! equals the text last written or read. Several saves may be in flight: each carries the
+//! revision of the settings it was made from, writes are one at a time, and a write that would
+//! put an older text over a newer one is skipped. So the quit may call [`SettingsStore::save`]
+//! while a debounced write is still running, and a [`PendingSave`] that is dropped without being
+//! written blocks nothing.
 //!
 //! Without a folder (the home folder could not be told, or a test asks for none) the store works
 //! in memory only: everything works, nothing is written. [`Notice::NoFolder`] says so once.
 
 use std::io;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::file::{read_file, write_atomic, FileRead, Fs, RealFs};
 use super::folder::{default_folder, resolve_folder, Platform, FILE_NAME};
@@ -67,6 +71,7 @@ pub struct PendingSave {
     folder: PathBuf,
     text: String,
     revision: u64,
+    written: Arc<Mutex<u64>>,
 }
 
 /// What a [`PendingSave`] did, to hand back to [`SettingsStore::finish_save`].
@@ -84,7 +89,16 @@ impl PendingSave {
     }
 
     pub(super) fn write_with(self, fs: &dyn Fs) -> SaveDone {
-        let result = write_atomic(fs, &self.folder, FILE_NAME, self.text.as_bytes());
+        // One write at a time, and never an older text over a newer one, whatever order the
+        // threads run in.
+        let mut newest = self.written.lock().unwrap_or_else(PoisonError::into_inner);
+        let result = if self.revision < *newest {
+            Ok(())
+        } else {
+            write_atomic(fs, &self.folder, FILE_NAME, self.text.as_bytes())
+                .inspect(|()| *newest = self.revision)
+        };
+        drop(newest);
         SaveDone {
             text: self.text,
             revision: self.revision,
@@ -104,7 +118,9 @@ pub struct SettingsStore {
     revision: u64,
     /// The revision the disk has (or was read at).
     saved_revision: u64,
-    in_flight: bool,
+    /// The newest revision any write of this store has put on the disk, shared with the pending
+    /// saves, which run on other threads.
+    written: Arc<Mutex<u64>>,
     notices: Vec<Notice>,
 }
 
@@ -118,7 +134,7 @@ impl SettingsStore {
             last_text: None,
             revision: 0,
             saved_revision: 0,
-            in_flight: false,
+            written: Arc::new(Mutex::new(0)),
             notices: Vec::new(),
         };
         let Some(folder) = &store.folder else {
@@ -203,7 +219,7 @@ impl SettingsStore {
     /// flight).
     pub fn begin_save(&mut self) -> Option<PendingSave> {
         let folder = self.folder.clone()?;
-        if self.in_flight || !self.is_changed() {
+        if !self.is_changed() {
             return None;
         }
         let text = self.settings.to_text();
@@ -211,21 +227,23 @@ impl SettingsStore {
             self.saved_revision = self.revision;
             return None;
         }
-        self.in_flight = true;
         Some(PendingSave {
             folder,
             text,
             revision: self.revision,
+            written: Arc::clone(&self.written),
         })
     }
 
     /// Step three of a save: takes back what [`PendingSave::write`] did. A failure leaves the
     /// changes marked, so the next save tries again.
     pub fn finish_save(&mut self, done: SaveDone) -> io::Result<()> {
-        self.in_flight = false;
         done.result?;
-        self.last_text = Some(done.text);
-        self.saved_revision = done.revision;
+        // A save that finishes late must not undo what a newer one recorded.
+        if done.revision >= self.saved_revision {
+            self.last_text = Some(done.text);
+            self.saved_revision = done.revision;
+        }
         Ok(())
     }
 

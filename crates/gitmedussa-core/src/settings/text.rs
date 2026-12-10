@@ -69,13 +69,14 @@ use std::path::{Path, PathBuf};
 
 use super::escape::{escape_os, escape_str, unescape_os, unescape_str, Place};
 use super::model::{
-    DiffModeSetting, FileLayoutSetting, RepoFolds, Settings, MAX_FOLDS_PER_REPO, MAX_WIDTH,
+    canonical_folds, DiffModeSetting, FileLayoutSetting, RepoFolds, Settings, MAX_FOLDS_PER_REPO,
+    MAX_WIDTH,
 };
-use super::tabs::{lexical_id, TabSet, MAX_SAVED_TABS};
+use super::tabs::{lexical_id, TabSet, MAX_RECENTS, MAX_SAVED_TABS};
 use crate::panel::{FoldKey, Section};
 
 /// How many `[folds ...]` sections are read; far more than tabs and recents together.
-const MAX_REPO_SECTIONS: usize = 2 * MAX_SAVED_TABS;
+const MAX_REPO_SECTIONS: usize = MAX_SAVED_TABS + MAX_RECENTS;
 
 /// The format version this program writes and fully understands.
 pub const FORMAT_VERSION: u32 = 1;
@@ -165,23 +166,32 @@ impl Settings {
             "panel.details_collapsed",
             view.panels.details_collapsed,
         );
-        let kept: Vec<_> = self.tabs.tabs().iter().chain(self.tabs.recents()).collect();
-        for repo in self.fold_repos() {
-            let id = lexical_id(&repo.repo);
-            if !kept.iter().any(|path| lexical_id(path) == id) {
+        let kept: Vec<PathBuf> = self
+            .tabs
+            .tabs()
+            .iter()
+            .chain(self.tabs.recents())
+            .map(|path| lexical_id(path))
+            .collect();
+        // The fold sections are what can make a file big: stop before the file is bigger than
+        // the reader accepts, whatever the folds are.
+        let room = MAX_FILE_BYTES / 2;
+        'repos: for repo in self.fold_repos() {
+            if !kept.contains(&lexical_id(&repo.repo)) {
                 continue;
+            }
+            if out.len() >= room {
+                break;
             }
             out.push_str("\n[folds ");
             escape_os(repo.repo.as_os_str(), Place::EndOfLine, &mut out);
             out.push_str("]\n");
-            let mut lines: Vec<(String, bool)> = repo
-                .folds
-                .iter()
-                .map(|(key, open)| (fold_text(key), *open))
-                .collect();
-            lines.sort();
-            for (what, open) in lines {
-                let _ = writeln!(out, "{} = {what}", if open { "open" } else { "closed" });
+            for (key, open) in &repo.folds {
+                if out.len() >= room {
+                    break 'repos;
+                }
+                let word = if *open { "open" } else { "closed" };
+                let _ = writeln!(out, "{word} = {}", fold_text(key));
             }
         }
         out
@@ -243,6 +253,10 @@ pub(super) fn fold_text(key: &FoldKey) -> String {
     out
 }
 
+/// What a value or key is trimmed of: spaces and tabs only, never other Unicode white space,
+/// which a path may begin or end with.
+const SPACE: [char; 2] = [' ', '\t'];
+
 /// What the reader is in the middle of.
 enum Part {
     /// Before the first section header.
@@ -260,6 +274,8 @@ struct Reader {
     recents: Vec<PathBuf>,
     settings: Settings,
     repos: Vec<RepoFolds>,
+    /// The identity of each entry of `repos`.
+    repo_ids: Vec<PathBuf>,
     part: Part,
     malformed: usize,
     unknown: usize,
@@ -273,6 +289,7 @@ impl Default for Reader {
             recents: Vec::new(),
             settings: Settings::new(),
             repos: Vec::new(),
+            repo_ids: Vec::new(),
             part: Part::Top,
             malformed: 0,
             unknown: 0,
@@ -311,7 +328,7 @@ impl Reader {
             } else if matches!(self.part, Part::Skip) {
                 self.unknown += 1;
             } else if let Some((key, value)) = line.split_once('=') {
-                let (key, value) = (key.trim_end(), value.trim_start());
+                let (key, value) = (key.trim_end_matches(SPACE), value.trim_start_matches(SPACE));
                 if key.is_empty() {
                     self.malformed += 1;
                     continue;
@@ -333,7 +350,7 @@ impl Reader {
         let recents = std::mem::take(&mut self.recents);
         self.settings.tabs = TabSet::from_parts(tabs, self.active, recents, lexical_id);
         for repo in &mut self.repos {
-            repo.folds.sort_by_cached_key(|(key, _)| fold_text(key));
+            canonical_folds(&mut repo.folds);
         }
         self.settings.set_fold_repos(self.repos);
         self.settings.prune_folds(lexical_id);
@@ -357,16 +374,17 @@ impl Reader {
             self.part = Part::Skip;
             return;
         };
-        let path = unescape_os(path.trim()).filter(|path| !path.is_empty());
+        let path = unescape_os(path.trim_matches(SPACE)).filter(|path| !path.is_empty());
         let Some(path) = path.map(PathBuf::from) else {
             self.malformed += 1;
             self.part = Part::Skip;
             return;
         };
         let id = lexical_id(&path);
-        if let Some(at) = self.repos.iter().position(|r| lexical_id(&r.repo) == id) {
+        if let Some(at) = self.repo_ids.iter().position(|other| *other == id) {
             self.part = Part::Folds(at);
         } else if self.repos.len() < MAX_REPO_SECTIONS {
+            self.repo_ids.push(id);
             self.repos.push(RepoFolds {
                 repo: path,
                 folds: Vec::new(),
@@ -441,10 +459,9 @@ impl Reader {
             self.malformed += 1;
             return;
         };
+        // Repeats are sorted out at the end, so that a long file of them costs nothing here.
         let folds = &mut self.repos[at].folds;
-        if let Some(existing) = folds.iter_mut().find(|(k, _)| *k == fold_key) {
-            existing.1 = open;
-        } else if folds.len() < MAX_FOLDS_PER_REPO {
+        if folds.len() < MAX_FOLDS_PER_REPO {
             folds.push((fold_key, open));
         }
     }

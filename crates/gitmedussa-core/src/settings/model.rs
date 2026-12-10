@@ -14,7 +14,7 @@ use crate::panel::FoldKey;
 pub const MAX_WIDTH: f32 = 4096.;
 
 /// How many fold choices are kept for one repository.
-pub const MAX_FOLDS_PER_REPO: usize = 1000;
+pub const MAX_FOLDS_PER_REPO: usize = 200;
 
 /// How a file's diff is laid out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -114,6 +114,17 @@ pub struct RepoFolds {
     pub folds: Vec<(FoldKey, bool)>,
 }
 
+/// Puts fold choices in the order they are written in (by what they are about), keeps the last
+/// choice for a key that appears twice, and cuts the list to [`MAX_FOLDS_PER_REPO`].
+pub(super) fn canonical_folds(folds: &mut Vec<(FoldKey, bool)>) {
+    // Stable sort of the reversed list: of equal keys the last one comes first, and the
+    // de-duplication keeps the first.
+    folds.reverse();
+    folds.sort_by_cached_key(|(key, _)| fold_text(key));
+    folds.dedup_by(|later, earlier| later.0 == earlier.0);
+    folds.truncate(MAX_FOLDS_PER_REPO);
+}
+
 /// Everything gitMedussa remembers between launches.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settings {
@@ -160,8 +171,7 @@ impl Settings {
             (None, true) => {}
             (found, false) => {
                 let mut folds = folds;
-                folds.truncate(MAX_FOLDS_PER_REPO);
-                folds.sort_by_cached_key(|(key, _)| fold_text(key));
+                canonical_folds(&mut folds);
                 let entry = RepoFolds {
                     repo: repo.to_path_buf(),
                     folds,
@@ -182,11 +192,14 @@ impl Settings {
     /// Forgets the fold choices of every repository that is neither a tab nor a recent. Call it
     /// after tabs and recents change, so the file stays bounded.
     pub fn prune_folds<K: PartialEq>(&mut self, id: impl Fn(&Path) -> K) {
-        let mut old = std::mem::take(&mut self.folds);
+        let mut old: Vec<(K, RepoFolds)> = std::mem::take(&mut self.folds)
+            .into_iter()
+            .map(|entry| (id(&entry.repo), entry))
+            .collect();
         for path in self.tabs.tabs().iter().chain(self.tabs.recents()) {
             let key = id(path);
-            if let Some(at) = old.iter().position(|entry| id(&entry.repo) == key) {
-                self.folds.push(old.remove(at));
+            if let Some(at) = old.iter().position(|(other, _)| *other == key) {
+                self.folds.push(old.remove(at).1);
             }
         }
     }
