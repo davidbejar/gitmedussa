@@ -4,11 +4,12 @@
 
 use super::{MainView, OpenRepository, Refresh};
 use crate::finder::{
-    Entry, EntryIcon, EntryId, FinderEvent, FinderMode, FinderSource, FinderView, Group,
+    platform_keys, Entry, EntryIcon, EntryId, FinderEvent, FinderMode, FinderSource, FinderView,
+    Group, PANEL_TOP,
 };
-use crate::overlay::{Layer, Restore};
+use crate::overlay::{keep_focus, Layer, Restore};
 use crate::shell::left_panel::icons::Icon;
-use gpui::{App, Context, Entity, Subscription, Window};
+use gpui::{px, App, AppContext as _, Context, Entity, Focusable, Subscription, Window};
 use std::rc::Rc;
 
 /// What the window keeps for the finder.
@@ -36,18 +37,41 @@ impl FinderSlot {
 /// The source of a window nobody has given one: the two commands that exist for every window.
 struct BuiltIn;
 
+const OPEN: &str = "cmd:open";
+const REFRESH: &str = "cmd:refresh";
+
 impl FinderSource for BuiltIn {
-    fn entries(&self, _mode: FinderMode, _main: &MainView, _cx: &App) -> Vec<Entry> {
-        Vec::new()
+    fn entries(&self, _mode: FinderMode, main: &MainView, _cx: &App) -> Vec<Entry> {
+        let mut refresh = Entry::new(REFRESH, "Refresh", Group::COMMANDS)
+            .description("Read the repository again")
+            .icon(EntryIcon::plain(Icon::Fetch))
+            .keys(platform_keys(&["\u{2318}", "R"], &["Ctrl", "R"]))
+            .order(1);
+        if !main.can_refresh() {
+            refresh = refresh.disabled();
+        }
+        vec![
+            Entry::new(OPEN, "Open repository\u{2026}", Group::COMMANDS)
+                .description("Choose a folder with a Git repository")
+                .icon(EntryIcon::plain(Icon::Folder))
+                .keys(platform_keys(&["\u{2318}", "O"], &["Ctrl", "O"])),
+            refresh,
+        ]
     }
 
     fn run(
         &self,
-        _id: &EntryId,
+        id: &EntryId,
         _main: &mut MainView,
-        _window: &mut Window,
-        _cx: &mut Context<MainView>,
+        window: &mut Window,
+        cx: &mut Context<MainView>,
     ) {
+        // The same actions as the menu and the keys: the window's own handlers do the work.
+        match id.as_str() {
+            OPEN => window.dispatch_action(Box::new(OpenRepository), cx),
+            REFRESH => window.dispatch_action(Box::new(Refresh), cx),
+            _ => {}
+        }
     }
 }
 
@@ -75,12 +99,73 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let _ = (mode, window, cx);
+        if let Some(open) = &self.finder.open {
+            let same = open.view.read(cx).mode() == mode;
+            self.close_finder(window, cx);
+            if same {
+                return;
+            }
+        }
+        self.open_finder(mode, window, cx);
+    }
+
+    /// Opens the finder: asks the source once, takes the keyboard and remembers who had it.
+    fn open_finder(&mut self, mode: FinderMode, window: &mut Window, cx: &mut Context<Self>) {
+        let restore = Restore::capture(window, cx, &self.focus);
+        let source = Rc::clone(&self.finder.source);
+        let entries = source.entries(mode, self, cx);
+        let view = cx.new(|cx| FinderView::new(entries, mode, cx));
+        let subscription = cx.subscribe_in(
+            &view,
+            window,
+            |this, _, event: &FinderEvent, window, cx| this.finder_event(event, window, cx),
+        );
+        let handle = view.focus_handle(cx);
+        window.focus(&handle, cx);
+        self.finder.open = Some(Open {
+            view,
+            restore,
+            _subscription: subscription,
+        });
+        cx.notify();
+    }
+
+    /// Closes the finder, drops it and gives the keyboard back to what had it.
+    fn close_finder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(open) = self.finder.open.take() {
+            open.restore.give_back(window, cx);
+            cx.notify();
+        }
+    }
+
+    fn finder_event(&mut self, event: &FinderEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_finder(window, cx);
+        if let FinderEvent::Run(id) = event {
+            // The finder is gone and the keyboard is back: the source acts as if the user had
+            // pressed the key.
+            let source = Rc::clone(&self.finder.source);
+            source.run(id, self, window, cx);
+        }
     }
 
     /// The layer to draw over the window, if the finder is open.
-    pub(super) fn finder_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Layer> {
-        let _ = (window, cx, Group::new(0, ""), EntryIcon::plain(Icon::Search), OpenRepository, Refresh, FinderEvent::Closed);
-        None
+    pub(super) fn finder_layer(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Layer> {
+        let view = self.finder.open.as_ref()?.view.clone();
+        // Something behind may have taken the keyboard since the last frame (a load that
+        // finishes puts it on the graph): the finder keeps it while it is open.
+        keep_focus(&view.focus_handle(cx), window, cx);
+        let closing = view.clone();
+        Some(
+            Layer::new(view)
+                .dim()
+                .top(px(PANEL_TOP))
+                .on_dismiss(move |_, cx| {
+                    closing.update(cx, |_, cx| cx.emit(FinderEvent::Closed));
+                }),
+        )
     }
 }

@@ -72,6 +72,15 @@ impl Group {
     pub const fn new(number: u8, title: &'static str) -> Self {
         Group { number, title }
     }
+
+    /// Branches (and tags and stashes), first in the mockup.
+    pub const BRANCHES: Group = Group::new(0, "BRANCHES");
+    /// Commands, second in the mockup.
+    pub const COMMANDS: Group = Group::new(1, "COMMANDS");
+    /// Files, third in the mockup.
+    pub const FILES: Group = Group::new(2, "FILES");
+    /// Repositories (open tabs and recent ones), last in the mockup.
+    pub const REPOSITORIES: Group = Group::new(3, "REPOSITORIES");
 }
 
 /// An icon in the little box at the start of a row, and its colour.

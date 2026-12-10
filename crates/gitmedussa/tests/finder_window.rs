@@ -302,17 +302,26 @@ fn a_diff_stays_open_behind_the_finder_and_gets_the_keyboard_back(cx: &mut TestA
 }
 
 #[gpui::test]
-fn a_load_that_ends_behind_the_finder_does_not_take_the_keyboard(cx: &mut TestAppContext) {
-    let (main, _, starts, cx) = open(cx);
-    main.update(cx, |main, cx| main.open_repository(PathBuf::from("projects/one"), cx));
-    cx.run_until_parked();
+fn a_page_change_behind_the_finder_does_not_take_the_keyboard(cx: &mut TestAppContext) {
+    // An error on the page makes the window take the keyboard for itself (the graph is not
+    // drawn any more); while the finder is open it must keep the keyboard.
+    let (main, _, _, cx) = open_loaded(cx);
     cx.simulate_keystrokes("secondary-p");
-    starts.feed(history());
+    main.update(cx, |main, cx| main.show_error(gitmedussa_core::Error::GitNotFound, cx));
     cx.run_until_parked();
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     cx.simulate_input("two");
     assert_eq!(labels(&main, cx), ["Command two"], "the typing went into the finder");
+}
+
+#[gpui::test]
+fn the_open_key_of_the_window_works_without_the_finder(cx: &mut TestAppContext) {
+    // The control of the tests that say a key does nothing while the finder is open.
+    let (_, _, _, cx) = open(cx);
+    cx.simulate_keystrokes("secondary-o");
+    cx.run_until_parked();
+    assert!(cx.did_prompt_for_paths());
 }
 
 #[gpui::test]
