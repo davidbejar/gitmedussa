@@ -1017,4 +1017,18 @@ mod tests {
         let chosen = drag(&none(), &b, l, Divider::MessageRight, x + 20.);
         assert_eq!(chosen.graph, None, "the graph column is still automatic");
     }
+
+    #[test]
+    fn the_cap_of_360_points_shows_the_snakes_lane_for_eleven_lanes_and_not_for_twelve() {
+        use super::super::uncommitted::visible_lanes;
+        for marker in 1..=11 {
+            let width = auto_graph_width(lanes(85, marker));
+            assert!(
+                u32::from(visible_lanes(width)) >= marker,
+                "{marker} lanes are visible in {width} points"
+            );
+        }
+        let width = auto_graph_width(lanes(85, 12));
+        assert_eq!(visible_lanes(width), 11, "lane 11 does not fit in {width}");
+    }
 }

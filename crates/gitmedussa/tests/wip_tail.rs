@@ -393,3 +393,19 @@ fn the_taper_counts_the_run_across_to_a_commit_in_another_lane(cx: &mut TestAppC
     let last = bands.last().expect("bands");
     assert!(last.width > 3.2, "{last:?} of {bands:?}");
 }
+
+#[gpui::test]
+fn the_graph_is_not_widened_for_the_snake_while_head_is_not_loaded(cx: &mut TestAppContext) {
+    let (rig, cx) = open_with(cx, wide_history());
+    // HEAD's commit is not among the loaded rows: the column follows the lanes loaded so far,
+    // and the graph keeps the width it had before the snake could widen it.
+    rig.graph
+        .update(cx, |g, cx| g.set_uncommitted(Some(dirty(Some(999))), cx));
+    cx.run_until_parked();
+    let pending = rig.graph.read_with(cx, |g, _| g.column_budget().graph);
+    assert_eq!(pending, 240., "no widening while HEAD is out of sight");
+    // Once HEAD's row is in, the graph grows once, to show the exact column.
+    set_head(&rig, cx, 8);
+    let placed = rig.graph.read_with(cx, |g, _| g.column_budget().graph);
+    assert_eq!(placed, 6. + 9. * 30. + 6., "lane 8 is shown: {placed}");
+}
