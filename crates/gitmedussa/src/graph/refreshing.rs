@@ -427,7 +427,25 @@ pub(crate) fn page_shown(main: &mut MainView, id: PageId, shown: bool, cx: &mut 
     let Some(refresh) = refresh_of(main, id) else {
         return;
     };
-    let start = refresh.schedule.set_shown(shown);
+    let mut start = refresh.schedule.set_shown(shown);
+    let (owed, unwatched) = (
+        std::mem::take(&mut refresh.check_owed),
+        refresh.is_unwatched(),
+    );
+    if shown {
+        // A repository nobody watches may have changed while its tab was away: it is compared
+        // once, as a window return does (and as that does, not within the quiet period of a
+        // refresh).
+        if start.is_none() && unwatched {
+            if let Some(refresh) = refresh_of(main, id) {
+                start = refresh.schedule.catch_up_now();
+            }
+        }
+        // The window was activated while the tab was away: its folder is checked now.
+        if owed && start.is_none() {
+            check_folder(main, id, cx);
+        }
+    }
     begin(main, id, start, cx);
 }
 
