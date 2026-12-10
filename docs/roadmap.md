@@ -1902,6 +1902,90 @@ Memory with several tabs open is recorded, not gated, in this iteration.
 queries), the idle memory with three tabs open and the first rows with restored tabs, in their own section of
 the summary; see [the benchmark README](benchmarks/README.md#search-tabs-and-restored-tabs-recorded-not-gated).
 
+### Iteration 4 outcome
+
+Written on 2026-12-11. The iteration is finished and waits for the maintainer's merge and demo
+(nothing of it has been merged into `main`, and iteration 5 has not been planned or started). The
+work ran on the branch `iteration/4-search-finder-tabs`; every package was built on its own branch,
+reviewed by a second subagent and merged into it by a Haiku subagent. The tip before the close-out
+was `e5b8c2b`. Commits name the model that made them. The pull request carries the full table of
+packages, subagents (model, effort, tokens, duration) and the list of working choices.
+
+**What was built.** Fourteen packages and one fix, all merged into the iteration branch.
+
+- Package 1: the gates lifted to 350 ms and 120 MB, and the decisions recorded.
+- Package 2: a local macOS CI script, `tools/ci-local.sh`, with the same steps as CI.
+- Package 3: the flaky tests investigated and fixed (one cause probable, not proven).
+- Package 4: one shared single-line text input.
+- Package 5: one repository page per open repository, no behaviour change.
+- Package 6: the settings store in the core, a per-user text file.
+- Package 7: commit search in the core, in bounded slices.
+- Package 8: the fuzzy matcher in the core, on `nucleo-matcher` without rayon (148,752 bytes added
+  to the binary, under the 300 KB limit).
+- Package 9: repository tabs.
+- Package 10: tabs, recent repositories and view choices saved and restored.
+- Package 11: commit search in the window, matches highlighted and the rest dimmed, with a count.
+- Package 12: the overlay layer and the finder.
+- Package 13: the finder's sources (repositories, branches, tags, stashes, changed files) and its
+  commands (16 that run, 12 greyed out).
+- Package 14: the benchmark records the three new figures.
+- Fix: reading the settings file on Windows waits a moment for a file another program holds (CI
+  found a race with the replacing write).
+- Package 15: this close-out.
+
+**Benchmark: official attempt 1 passed all three gates** (the first attempt of three). The run is
+on commit `e5b8c2b`, clean working tree, on the maintainer's Mac (M1 Pro, 16 GB, mains power),
+dataset `synthetic-100k` (100,000 commits), release build. The script waited 0 s for its
+conditions (load average 6.71 at the start, 5.34 at the end). Summary:
+[iteration-4/attempt-1-20261210T212136Z](benchmarks/iteration-4/attempt-1-20261210T212136Z/summary.md).
+
+| Gate | Limit | Iteration 4 | Iteration 3 |
+|---|---|---|---|
+| First rows drawn, warm start | under 350 ms (was 300) | median 211 ms, worst of 10 launches 225 ms: PASS | median 237, worst 244 |
+| Idle memory | under 120 MB (was 100) | median 78.5 MB, worst of 3 runs 79.2 MB: PASS | median 80.2, worst 80.5 |
+| Memory growth after five minutes of scrolling | under 10% | 0.1 % (103.2 MB to 103.4 MB): PASS | -4.1 % |
+
+Recorded, not gated (decision of 2026-12-10):
+
+- Search over 100,000 commits, from the query to the count settled: median 148 ms for a common word
+  ("the", 28,825 matches, 18 slices) and 42 ms for a word that matches nothing (4 slices). The
+  figure is paced by frames (one slice of about half a millisecond per frame), so it is the time a
+  user waits, not processor time.
+- Idle memory with three tabs of 100,000 commits each, all loaded: median 104.2 MB, worst of 3
+  runs 120.4 MB. This is the worst case, three full histories.
+- First rows with three restored tabs: median 227 ms, worst of 10 launches 232 ms (one tab loads).
+
+The empty window to first frame was 195.6 ms from `main` (median), against 186.2 ms in the last
+earlier result of this machine, which is the iteration 3 refs run (+5.0 %); the empty window's idle
+footprint was 61.7 MB against 65.4 MB. The scroll frame median stayed at 8.3 ms (p95 8.6 ms, p99
+10.8 ms; 0.2 % of 35,824 frames over 16.67 ms). The summary has the diff, speed and frame figures.
+
+**Postponed.** Package I, the investigation of the third window drawing buffer, moved to iteration
+5 by the maintainer on 2026-12-10. The upstream discussion had no reply that day. The panel slide
+animation was not built, by the maintainer's decision.
+
+**Windows.** Nothing of this iteration has been tried on Windows. CI builds and tests it for x64
+and ARM64. Still untried from earlier iterations: close and quit, glyph edges at scaling,
+right-to-left text, emoji, display sleep and wake, and that Stop kills the real `git.exe`.
+
+**Open points that matter** (the pull request lists every working choice, none of them asked).
+
+- Nobody has seen the new screens by eye except in the close-out screenshot: the tab bar, the search
+  box and count, the dimming, the finder and its icons. The maintainer's demo is the first look.
+- The working choices are listed for the maintainer to confirm or change: search matching and
+  dimming; tab order, closing and width; the finder's wording, row limits and command list; what is
+  saved and when; the three-tabs benchmark worst case.
+- The design decisions file says the error page offers "Close and Choose folder"; the product's page
+  offers "Retry" and "Open another folder". Neither was changed.
+- A settings file that is damaged gives the defaults without a notice (there is no place for one).
+- Not explained: the Windows ARM64 `work_tree_diff` fault 0xC0000142 seen in CI before this
+  iteration; one failure of `stash_record_port_silence` under heavy load; one hung
+  `work_tree_status` test binary; one `hdiutil` failure in the local package step. None was
+  reproduced.
+- Several `Red:` commits do not compile because the API did not exist yet, and some tests were
+  written after the code; the pull request lists them. Code written under the standing exception:
+  the pixel painting of the tab bar, the finder and the overlay, `launch` and `wire`, and quit.
+
 ### Iteration 5: file history and blame
 
 **Goal.** Answer "when was this introduced, and by whom".

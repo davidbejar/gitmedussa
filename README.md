@@ -10,11 +10,13 @@
 </p>
 
 <p align="center">
-  <img src="docs/design/screenshots/main-window.png" alt="The gitMedussa main window on a sample repository: a coloured commit graph with branch labels, avatars and stash rows in the middle, the branch list with ahead and behind counts on the left, and the right panel collapsed to a thin Details strip" width="900">
+  <img src="docs/design/screenshots/main-window.png" alt="The gitMedussa main window on a sample repository with three repository tabs (harbor, lantern and atlas) above the toolbar and its Search commits box: a coloured commit graph with branch labels and avatars in the middle, the branch list on the left, and the right panel collapsed to a thin Details strip" width="900">
 </p>
 
 <p align="center">
-  <em>The current build (iteration 3) on a synthetic sample repository of about 100,000 commits.</em>
+  <em>The current build (iteration 4) with three synthetic sample repositories open as tabs. The
+  window shows the third one's history of 3,000 commits; the start of the path in the status bar
+  is covered.</em>
 </p>
 
 Note on the pictures: the greyed-out toolbar buttons (Undo, Redo, Pull, Push, Branch, Stash and
@@ -37,7 +39,7 @@ the Git you already have and with the remotes and credentials you already use.
 
 ## What it does
 
-**Today** (the first iterations of the first milestone are built):
+**Today** (the first five iterations of the first milestone are built):
 
 - **A commit graph across all your branches.** Coloured lanes, branch and tag labels, an avatar
   on every commit, and the message and date beside it. It is designed for histories of 100,000
@@ -54,6 +56,17 @@ the Git you already have and with the remotes and credentials you already use.
   and lists what is staged, unstaged and untracked, each with its diff.
 - **It keeps itself up to date.** Edit a file or commit from another program and the view follows,
   with no reload.
+- **Search commits.** Type in the search box (Cmd/Ctrl+F) and the matching commits light up while
+  the others dim, with a match count. Enter and Shift+Enter step through the matches. It looks at
+  the first line of the message, the author and the hash, and the graph stays whole.
+- **A finder for everything.** Cmd/Ctrl+P opens one box for open and recent repositories,
+  branches, tags, stashes, the changed files of the selected commit (Enter opens the diff) and
+  commands. Cmd/Ctrl+Shift+P shows the commands only. Commands that write are listed greyed out.
+- **Repository tabs.** Open several repositories at once and switch with Cmd/Ctrl+1 to 9 or
+  Ctrl+Tab. Cmd/Ctrl+W closes a tab. Opening a folder that is already open switches to its tab.
+- **It remembers.** The open tabs, the recent repositories and your view choices (diff layout,
+  word diff, whitespace, path or tree list, column and panel widths) come back at the next start.
+  They are kept in one small file in your user folder, never in a repository.
 - **Safe by design.** This stage only reads. gitMedussa never changes your repository.
 
 <p align="center">
@@ -78,8 +91,6 @@ the Git you already have and with the remotes and credentials you already use.
 
 **Coming** (designed and approved, not built yet):
 
-- Search for commits by message, author and hash, a fuzzy finder and a command palette
-- Repository tabs that come back the way you left them
 - File history and blame: who wrote this line, and when
 - Committing, branches, fetch, pull and push, and staging by file, hunk or line
 - Right-click actions on commits and branches (cherry-pick, revert, reset, tags), and dragging one
@@ -95,8 +106,8 @@ choices behind them are in the [design decisions](docs/design/decisions.md).
 including features. gitMedussa is written in Rust with no garbage collector and draws its own
 interface on the graphics card through [GPUI](docs/architecture/decisions.md). Every iteration is
 measured against fixed limits on a repository of 100,000 commits and hundreds of branches. In the
-latest official run (iteration 3, on a MacBook Pro with an M1 Pro chip), the first rows of that
-history appeared after a median of 237 ms and the idle application used a median of 80 MB. The
+latest official run (iteration 4, on a MacBook Pro with an M1 Pro chip), the first rows of that
+history appeared after a median of 211 ms and the idle application used a median of 79 MB. The
 limits and every figure are in the [benchmark results](docs/benchmarks/README.md) and in the
 [roadmap](docs/roadmap.md#speed-gates-and-the-benchmark).
 
@@ -144,34 +155,37 @@ a working application and a speed measurement. The full plan is in the [roadmap]
 
 | Milestone | What you get | State |
 |---|---|---|
-| 1. Read-only viewer | Open a repository, the commit graph, commit details, diffs, the left panel, uncommitted changes, automatic refresh, then search, a fuzzy finder, tabs, file history and blame | In progress: four of six iterations built (0 to 3) |
+| 1. Read-only viewer | Open a repository, the commit graph, commit details, diffs, the left panel, uncommitted changes, automatic refresh, then search, a fuzzy finder, tabs, file history and blame | In progress: five of six iterations built (0 to 4) |
 | 2. Writing | Stage, commit, create and switch branches, fetch, pull and push | Planned |
 | 3. Right-click and drag-and-drop | Merge, rebase, cherry-pick, reset, stash and tags, from menus and by dragging | Planned |
 | 4. Conflicts and rebase | A merge conflict tool and an interactive rebase | Planned |
 
 ## Where the project stands
 
-*Status on 2026-12-10.*
+*Status on 2026-12-11.*
 
 - **Built and merged:** iterations 0 to 3. The application opens a repository, draws its history
   as a graph, shows commit details and diffs, the left panel, the uncommitted changes and stashes,
   and refreshes by itself. Refresh by hand with Cmd+R on macOS, or Ctrl+R or F5 on Windows.
-- **Speed:** the iteration 3 benchmark, run on 2026-12-09 on commit `6f10aa7`, passed all three
-  limits on the 100,000-commit test repository: first rows after a median of 237 ms and at worst
-  244 ms over 10 launches (limit 300 ms), a median of 80.2 MB idle (limit 100 MB), and memory
-  growth of -4.1 % over five minutes of scrolling (limit 10 %). Measured on a MacBook Pro (M1 Pro,
+- **Built, waiting for the maintainer's merge:** iteration 4, with commit search, the finder and
+  command palette, repository tabs, and saved tabs and view choices.
+- **Speed:** the iteration 4 benchmark, run on 2026-12-10 on commit `e5b8c2b`, passed all three
+  limits on the 100,000-commit test repository: first rows after a median of 211 ms and at worst
+  225 ms over 10 launches (limit 350 ms), a median of 78.5 MB idle (limit 120 MB), and memory
+  growth of 0.1 % over five minutes of scrolling (limit 10 %). Measured on a MacBook Pro (M1 Pro,
   16 GB); see the
-  [iteration 3 results](docs/benchmarks/iteration-3/attempt-1-20261209T131906Z/summary.md).
-- **Now and next:** a round of fixes after iteration 3 is in progress. Then comes iteration 4
-  (search, fuzzy finder and repository tabs), which starts when the maintainer gives the go. From
-  iteration 4 the speed limits are 350 ms for the first rows and 120 MB of idle memory (they were
-  300 ms and 100 MB; the results above were judged against those). The
+  [iteration 4 results](docs/benchmarks/iteration-4/attempt-1-20261210T212136Z/summary.md). The
+  limits were lifted from 300 ms and 100 MB for iteration 4. Searching 100,000 commits for a
+  common word settles in about 150 ms, and three tabs of that size open together use about 104 MB, at worst
+  120 MB over three runs (both recorded, not limits: three full 100,000-commit histories).
+- **Next:** iteration 5 (file history and blame) starts when the maintainer gives the go. The
   details are in the [roadmap](docs/roadmap.md).
 - **No public release yet.** CI builds unsigned installers for macOS (a `.dmg`) and for Windows
   (a setup program for x64 and for ARM64). Because they are unsigned, both systems show a warning
   when you open them. The minimum system is macOS 27 on Apple Silicon, or Windows on x64 or
-  ARM64. The Windows builds are built and tested by CI, but they have not yet been measured or
-  tried by hand on a Windows machine.
+  ARM64. The Windows builds are built and tested by CI. The maintainer opened a real repository on
+  Windows on 2026-12-10 and found nothing wrong; the iteration 4 features (tabs, search, finder,
+  saved tabs) have not been tried there.
 - **Want to try it now?** Build it yourself, with
   [packaging and installers](docs/development/packaging.md) and the [guide to the code](crates/README.md).
   To run CI's macOS steps on your own Mac, see [local CI](docs/development/local-ci.md).
