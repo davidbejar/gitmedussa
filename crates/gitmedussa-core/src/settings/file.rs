@@ -33,15 +33,27 @@ pub(super) struct RealFs;
 
 impl Fs for RealFs {
     fn create_dir_all(&self, folder: &Path) -> io::Result<()> {
-        std::fs::create_dir_all(folder)
+        // The file lists the user's repositories: only the user may enter the folders made.
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(folder)
     }
 
     fn write_new(&self, file: &Path, bytes: &[u8]) -> io::Result<()> {
         use std::io::Write;
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(file)?;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(file)?;
         file.write_all(bytes)?;
         file.sync_all()
     }
@@ -75,7 +87,7 @@ pub(super) fn write_atomic(fs: &dyn Fs, folder: &Path, name: &str, bytes: &[u8])
         match fs.rename(&temp, &target) {
             Ok(()) => return Ok(()),
             // Another program (a virus scanner) can hold the target open for a moment.
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied && attempt < 3 => {
+            Err(error) if attempt < 3 && is_held_open(&error) => {
                 attempt += 1;
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
@@ -85,6 +97,13 @@ pub(super) fn write_atomic(fs: &dyn Fs, folder: &Path, name: &str, bytes: &[u8])
             }
         }
     }
+}
+
+/// Whether a failed rename may be a program holding the target open for a moment: access denied,
+/// or on Windows a sharing violation (error 32), which `std` does not give its own kind.
+fn is_held_open(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::PermissionDenied
+        || (cfg!(windows) && error.raw_os_error() == Some(32))
 }
 
 /// What reading the settings file found.
