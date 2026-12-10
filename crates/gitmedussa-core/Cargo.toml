@@ -16,6 +16,14 @@ gix-imara-diff = { version = "0.3.4", default-features = false }
 # come with it; 0.11 would add digest 0.11 and its dependency tree.
 md-5 = { version = "0.10.6", default-features = false }
 
+# The finder's fuzzy matcher (the scoring part of the Helix editor's matcher), chosen by the
+# maintainer on 2026-12-10: this crate alone, not the high-level `nucleo`, and no rayon. Licence
+# MPL-2.0 (compatible with GPL-3.0). Only the two Unicode features the finder needs are on:
+# case folding (smart case) and normalisation (`e` finds `é`). The `unicode-segmentation` feature
+# is left off on purpose: it makes the matcher count graphemes, so match positions would no
+# longer be character indices. Its one dependency, `memchr`, is already in the lock file.
+nucleo-matcher = { version = "0.3.1", default-features = false, features = ["unicode-casefold", "unicode-normalization"] }
+
 # The file watcher's Windows calls (`ReadDirectoryChangesW` on one thread). 0.61.2 is already in
 # the lock file through GPUI, so no new crate comes with it; the five features are those the
 # watcher comparison measured. macOS needs no crate: the few FSEvents, CoreFoundation and

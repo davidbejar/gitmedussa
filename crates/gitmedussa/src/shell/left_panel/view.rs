@@ -24,8 +24,9 @@
 //!   step again.
 
 use super::backend::{PanelBackend, RealBackend};
-use super::input::{FilterChanged, FilterInput, FilterReleased};
+use super::icons::Icon;
 use crate::graph::GraphView;
+use crate::shell::text_input::{TextInput as FilterInput, TextInputEvent};
 use futures::StreamExt as _;
 use gitmedussa_core::panel::{
     filter_model, flatten_into, FilterResult, FoldKey, FoldState, PanelCounts, PanelEntry,
@@ -162,15 +163,20 @@ impl EventEmitter<PanelEvent> for PanelView {}
 impl PanelView {
     /// A panel with no repository and the real Git.
     pub fn new(cx: &mut Context<Self>) -> PanelView {
-        let input = cx.new(FilterInput::new);
-        let subscriptions = vec![
-            cx.subscribe(&input, |this, _, _: &FilterChanged, cx| {
-                this.filter_changed(cx)
-            }),
-            cx.subscribe(&input, |_, _, _: &FilterReleased, cx| {
-                cx.emit(PanelEvent::ReleaseFocus)
-            }),
-        ];
+        let input = cx.new(|cx| {
+            FilterInput::new(cx)
+                .placeholder("Filter")
+                .icon(Icon::Filter)
+                .debug_name("lp-filter")
+        });
+        let subscriptions =
+            vec![
+                cx.subscribe(&input, |this, _, event: &TextInputEvent, cx| match event {
+                    TextInputEvent::Changed(_) => this.filter_changed(cx),
+                    TextInputEvent::Released => cx.emit(PanelEvent::ReleaseFocus),
+                    _ => {}
+                }),
+            ];
         let mut view = PanelView {
             backend: Arc::new(RealBackend::default()),
             folder: None,
