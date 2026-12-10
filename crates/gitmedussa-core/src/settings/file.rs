@@ -128,6 +128,9 @@ pub(super) mod tests {
     pub(in crate::settings) struct Recording {
         pub calls: RefCell<Vec<(String, PathBuf)>>,
         pub fail_rename: bool,
+        /// How many renames fail with `PermissionDenied` before one may succeed.
+        pub denied_renames: std::cell::Cell<u32>,
+        pub fail_write: bool,
     }
 
     impl Fs for Recording {
@@ -137,6 +140,9 @@ pub(super) mod tests {
         }
         fn write_new(&self, file: &Path, bytes: &[u8]) -> io::Result<()> {
             self.calls.borrow_mut().push(("write".into(), file.into()));
+            if self.fail_write {
+                return Err(io::Error::other("disk full"));
+            }
             RealFs.write_new(file, bytes)
         }
         fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
@@ -148,6 +154,10 @@ pub(super) mod tests {
                 .push(("rename-to".into(), to.into()));
             if self.fail_rename {
                 return Err(io::Error::other("rename refused"));
+            }
+            if self.denied_renames.get() > 0 {
+                self.denied_renames.set(self.denied_renames.get() - 1);
+                return Err(io::ErrorKind::PermissionDenied.into());
             }
             RealFs.rename(from, to)
         }
@@ -209,6 +219,51 @@ pub(super) mod tests {
             b"old"
         );
         assert_eq!(names(dir.path()), ["settings.txt"]);
+    }
+
+    #[test]
+    fn a_rename_held_up_for_a_moment_is_tried_again() {
+        let dir = TempDir::new("settings-retry");
+        let fs = Recording::default();
+        fs.denied_renames.set(2);
+        write_atomic(&fs, dir.path(), "settings.txt", b"new").unwrap();
+        assert_eq!(
+            std::fs::read(dir.path().join("settings.txt")).unwrap(),
+            b"new"
+        );
+        assert_eq!(names(dir.path()), ["settings.txt"]);
+    }
+
+    #[test]
+    fn a_rename_that_stays_refused_gives_up_and_leaves_no_temporary_file() {
+        let dir = TempDir::new("settings-refused");
+        write_atomic(&RealFs, dir.path(), "settings.txt", b"old").unwrap();
+        let fs = Recording::default();
+        fs.denied_renames.set(100);
+        let error = write_atomic(&fs, dir.path(), "settings.txt", b"new").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            std::fs::read(dir.path().join("settings.txt")).unwrap(),
+            b"old"
+        );
+        assert_eq!(names(dir.path()), ["settings.txt"]);
+    }
+
+    #[test]
+    fn a_failed_temporary_write_is_cleaned_up_and_never_renamed() {
+        let dir = TempDir::new("settings-write-fails");
+        let fs = Recording {
+            fail_write: true,
+            ..Recording::default()
+        };
+        assert!(write_atomic(&fs, dir.path(), "settings.txt", b"new").is_err());
+        let calls = fs.calls.borrow();
+        let kinds: Vec<&str> = calls.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(kinds, ["dir", "write", "remove"]);
+        assert_eq!(
+            calls[1].1, calls[2].1,
+            "the file it made is the file it removes"
+        );
     }
 
     #[test]

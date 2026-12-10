@@ -384,12 +384,74 @@ mod tests {
             s.tabs.open(p("a"), id);
         });
         let pending = store.begin_save().expect("something to write");
-        assert!(store.begin_save().is_none(), "one save in flight at a time");
         let done = std::thread::spawn(move || pending.write()).join().unwrap();
         store.finish_save(done).unwrap();
         assert!(!store.is_changed());
         assert!(file(&dir).exists());
         assert!(store.begin_save().is_none());
+    }
+
+    #[test]
+    fn quitting_while_a_save_is_in_flight_still_saves_the_last_change() {
+        let dir = TempDir::new("settings-quit");
+        let mut store = SettingsStore::open(Some(dir.path().to_path_buf()));
+        store.update(|s| {
+            s.tabs.open(p("a"), id);
+        });
+        let in_flight = store.begin_save().unwrap();
+        store.update(|s| {
+            s.tabs.open(p("b"), id);
+        });
+        assert_eq!(
+            store.save().unwrap(),
+            SaveOutcome::Written,
+            "the quit writes it"
+        );
+        let read = |dir: &TempDir| {
+            SettingsStore::open(Some(dir.path().to_path_buf()))
+                .settings()
+                .tabs
+                .tabs()
+                .to_vec()
+        };
+        assert_eq!(read(&dir), [p("a"), p("b")]);
+        // The older write, finishing late, must not put the older text back.
+        let late = in_flight.write();
+        store.finish_save(late).unwrap();
+        assert_eq!(read(&dir), [p("a"), p("b")]);
+        assert!(!store.is_changed());
+    }
+
+    #[test]
+    fn a_pending_save_that_is_dropped_blocks_nothing() {
+        let dir = TempDir::new("settings-dropped");
+        let mut store = SettingsStore::open(Some(dir.path().to_path_buf()));
+        store.update(|s| {
+            s.tabs.open(p("a"), id);
+        });
+        drop(store.begin_save().unwrap());
+        assert!(store.is_changed());
+        assert_eq!(store.save().unwrap(), SaveOutcome::Written);
+    }
+
+    #[test]
+    fn two_saves_in_flight_finish_in_any_order() {
+        let dir = TempDir::new("settings-two-inflight");
+        let mut store = SettingsStore::open(Some(dir.path().to_path_buf()));
+        store.update(|s| {
+            s.tabs.open(p("a"), id);
+        });
+        let first = store.begin_save().unwrap();
+        store.update(|s| {
+            s.tabs.open(p("b"), id);
+        });
+        let second = store.begin_save().expect("a newer save may start");
+        let (second_done, first_done) = (second.write(), first.write());
+        store.finish_save(second_done).unwrap();
+        store.finish_save(first_done).unwrap();
+        assert!(!store.is_changed());
+        let again = SettingsStore::open(Some(dir.path().to_path_buf()));
+        assert_eq!(again.settings().tabs.tabs(), [p("a"), p("b")]);
     }
 
     #[test]
@@ -543,6 +605,31 @@ mod tests {
             assert_eq!(parsed.version, Some(1));
             assert_eq!((parsed.malformed_lines, parsed.unknown_lines), (0, 0));
         }
+    }
+
+    #[test]
+    fn opening_a_real_file_is_quick() {
+        let dir = TempDir::new("settings-open-cost");
+        let mut store = SettingsStore::open(Some(dir.path().to_path_buf()));
+        store.update(|s| {
+            for n in 0..10 {
+                s.tabs.open(p(&format!("tab{n}")), id);
+                s.set_folds(
+                    &p(&format!("tab{n}")),
+                    vec![(crate::panel::FoldKey::Remote("origin".into()), false)],
+                    id,
+                );
+            }
+        });
+        store.save().unwrap();
+        let start = std::time::Instant::now();
+        let runs = 200;
+        for _ in 0..runs {
+            std::hint::black_box(SettingsStore::open(Some(dir.path().to_path_buf())));
+        }
+        let each = start.elapsed() / runs;
+        eprintln!("SettingsStore::open of a real file: {each:?} (this build)");
+        assert!(each < std::time::Duration::from_millis(100), "{each:?}");
     }
 
     #[test]

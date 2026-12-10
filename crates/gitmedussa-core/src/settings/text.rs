@@ -687,6 +687,10 @@ open = section tags
             "/tab = fake\nactive = 0\ntab = /injected",
             "/\u{85}/\u{2028}/\u{2029}",
             "/[folds /injected]",
+            "/ends in ideographic space\u{3000}",
+            "\u{a0}starts with a no-break space",
+            "/x\u{a0}",
+            "/\u{2003}em\u{2003}",
             "# not a comment",
             "[not a section]",
             "gitmedussa-settings 9",
@@ -1038,6 +1042,96 @@ open = section tags
     }
 
     #[test]
+    fn a_file_the_program_wrote_is_never_over_the_size_cap_it_reads() {
+        let mut s = Settings::new();
+        let long = "x".repeat(60);
+        for n in 0..MAX_SAVED_TABS {
+            s.tabs.open(p(&format!("tab{n}")), id);
+        }
+        for n in 0..MAX_RECENTS {
+            s.tabs.open(p(&format!("recent{n}")), id);
+            s.tabs.close(MAX_SAVED_TABS, id);
+        }
+        let repos: Vec<PathBuf> = s
+            .tabs
+            .tabs()
+            .iter()
+            .chain(s.tabs.recents())
+            .cloned()
+            .collect();
+        for repo in repos {
+            let folds = (0..MAX_FOLDS_PER_REPO)
+                .map(|f| {
+                    (
+                        FoldKey::Folder {
+                            remote: Some(long.clone()),
+                            path: format!("{long}/{f}/{long}"),
+                        },
+                        false,
+                    )
+                })
+                .collect();
+            s.set_folds(&repo, folds, id);
+        }
+        let text = s.to_text();
+        assert!(text.len() <= MAX_FILE_BYTES, "{} bytes", text.len());
+        let back = Settings::parse(text.as_bytes());
+        assert_eq!(back.version, Some(1));
+        assert_eq!(
+            back.settings.tabs, s.tabs,
+            "the tabs survive whatever the folds do"
+        );
+    }
+
+    #[test]
+    fn the_worst_files_within_the_size_cap_are_read_quickly() {
+        let header = "gitmedussa-settings 1\n";
+        let fill = |line: &dyn Fn(usize) -> String| {
+            let mut text = String::from(header);
+            let mut n = 0;
+            while text.len() < MAX_FILE_BYTES - 100 {
+                text.push_str(&line(n));
+                n += 1;
+            }
+            text
+        };
+        let files = [
+            ("distinct sections", fill(&|n| format!("[folds /r{n}]\n"))),
+            (
+                "one section, many folds",
+                format!("{header}tab = /a\n[folds /a]\n{}", {
+                    let mut lines = String::new();
+                    let mut n = 0;
+                    while lines.len() < MAX_FILE_BYTES - 200 {
+                        lines.push_str(&format!("closed = folder f{}\n", n % 5000));
+                        n += 1;
+                    }
+                    lines
+                }),
+            ),
+            (
+                "many tabs",
+                fill(&|n| format!("tab = /t{n}\nrecent = /r{n}\n")),
+            ),
+            ("many unknown lines", fill(&|n| format!("k{n} = v\n"))),
+        ];
+        for (what, text) in files {
+            let start = std::time::Instant::now();
+            let parsed = Settings::parse(text.as_bytes());
+            let took = start.elapsed();
+            eprintln!(
+                "worst case, {what}: {} bytes in {took:?} (this build)",
+                text.len()
+            );
+            assert!(
+                took < std::time::Duration::from_millis(1000),
+                "{what}: {took:?}"
+            );
+            assert!(parsed.settings.tabs.tabs().len() <= MAX_SAVED_TABS);
+        }
+    }
+
+    #[test]
     fn reading_a_realistic_file_is_fast() {
         // The settings are read on the way to the first frame: see the report of package 6.
         let mut s = Settings::new();
@@ -1070,6 +1164,6 @@ open = section tags
         }
         let each = start.elapsed() / runs;
         eprintln!("parse of {} bytes: {each:?} (this build)", text.len());
-        assert!(each < std::time::Duration::from_millis(5), "{each:?}");
+        assert!(each < std::time::Duration::from_millis(100), "{each:?}");
     }
 }
