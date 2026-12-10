@@ -66,17 +66,34 @@ pub trait PanelBackend: Send + Sync {
 }
 
 /// The backend that runs the installed `git`. It keeps each repository it opened, so the step
-/// does not open it again.
+/// does not open it again, with the ahead and behind session of that repository: the counts
+/// known by their two tips, and the branches in view. Both go when the repository is closed.
 #[derive(Default)]
 pub struct RealBackend {
-    repositories: Mutex<HashMap<PathBuf, Repository>>,
+    repositories: Mutex<HashMap<PathBuf, Opened>>,
+}
+
+/// A repository the backend opened.
+struct Opened {
+    repository: Repository,
+    session: TrackingSession,
 }
 
 impl RealBackend {
     /// The ahead and behind session of the repository open at `folder` (tests read it).
     pub fn session(&self, folder: &Path) -> Option<TrackingSession> {
-        let _ = folder;
-        None
+        Some(self.repositories.lock().ok()?.get(folder)?.session.clone())
+    }
+
+    fn repository(&self, folder: &Path) -> Option<Repository> {
+        Some(
+            self.repositories
+                .lock()
+                .ok()?
+                .get(folder)?
+                .repository
+                .clone(),
+        )
     }
 }
 
@@ -84,15 +101,18 @@ impl PanelBackend for RealBackend {
     fn open(&self, folder: &Path) -> Option<Vec<String>> {
         let repository = Git::start(None).ok()?.open(folder).ok()?;
         let remotes = list_remotes(&repository).unwrap_or_default();
-        self.repositories
-            .lock()
-            .ok()?
-            .insert(folder.to_path_buf(), repository);
+        self.repositories.lock().ok()?.insert(
+            folder.to_path_buf(),
+            Opened {
+                repository,
+                session: TrackingSession::new(),
+            },
+        );
         Some(remotes)
     }
 
     fn remotes(&self, folder: &Path, origin: RunOrigin) -> Option<Vec<String>> {
-        let repository = self.repositories.lock().ok()?.get(folder)?.clone();
+        let repository = self.repository(folder)?;
         list_remotes(&repository.with_origin(origin)).ok()
     }
 
@@ -114,17 +134,20 @@ impl PanelBackend for RealBackend {
         origin: RunOrigin,
         sink: TrackingSink,
     ) -> Option<Box<dyn Any>> {
-        let repository = self.repositories.lock().ok()?.get(folder)?.clone();
+        let (repository, session) = {
+            let repositories = self.repositories.lock().ok()?;
+            let opened = repositories.get(folder)?;
+            (opened.repository.clone(), opened.session.clone())
+        };
         let repository = repository.with_origin(origin);
-        let handle = start_tracking(
-            repository,
-            checked_out,
-            policy,
-            TrackingSession::new(),
-            sink,
-        )
-        .ok()?;
+        let handle = start_tracking(repository, checked_out, policy, session, sink).ok()?;
         Some(Box::new(handle))
+    }
+
+    fn focus_tracking(&self, folder: &Path, branches: Vec<String>) {
+        if let Some(session) = self.session(folder) {
+            session.set_focus(branches);
+        }
     }
 
     fn close(&self, folder: &Path) {

@@ -14,13 +14,19 @@
 //!   background thread, after the first refs; the model is built at once without them and built
 //!   again when they arrive, unless they change none of its remote groups (the usual case).
 //! - The ahead and behind step starts after the panel has been drawn with the refs (the frame that
-//!   draws them asks for it, and it runs after that frame) and runs on its own thread. A result is
-//!   used only when no newer model was built meanwhile. When a result says the step fell back to
-//!   the checked-out branch, that is remembered for the repository until the program quits.
+//!   draws them asks for it, and it runs after that frame) and runs on its own threads. It sends
+//!   the counts batch by batch; each arrival is shown at once, and the outcome is settled by the
+//!   last. A result is used only when no newer model was built meanwhile. When a result says the
+//!   step fell back to the checked-out branch, that is remembered for the repository until the
+//!   program quits.
+//! - While a step runs, the panel tells it which local branches are in view (when it starts, then
+//!   from the frames whose rows in view changed), so they are counted next. That never starts the
+//!   step again.
 
 use super::backend::{PanelBackend, RealBackend};
 use super::input::{FilterChanged, FilterInput, FilterReleased};
 use crate::graph::GraphView;
+use futures::StreamExt as _;
 use gitmedussa_core::panel::{
     filter_model, flatten_into, FilterResult, FoldKey, FoldState, PanelCounts, PanelEntry,
     PanelModel, PanelRow, RowKind, Tracking, TrackingMode, TrackingPolicy,
@@ -32,6 +38,7 @@ use gpui::{
 };
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -49,14 +56,15 @@ pub enum PanelEvent {
 
 /// What the ahead and behind step has come to for the model the panel shows now. The bench reads
 /// it (`bench/ahead.rs`) to tell a step still running from one that ended with no counts to show,
-/// one that failed and one that has counts.
+/// one that failed and one that has counts. Counts that arrive batch by batch are shown while
+/// the outcome is still `Waiting`; it changes with the step's last result only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrackingOutcome {
     /// No step has ended for this model: none started yet, or it is running.
     Waiting,
     /// The step ended and its result is in [`PanelView::tracking`] (it may hold no branch at all).
     Counted,
-    /// The step ended with an error; the panel shows no counts.
+    /// The step ended with an error; the panel shows the counts that arrived before it.
     Failed,
 }
 
@@ -134,6 +142,12 @@ pub struct PanelView {
     tracking_log: Vec<(TrackingPolicy, bool)>,
     tracking_guard: Option<Box<dyn Any>>,
     tracking_task: Option<Task<()>>,
+    /// The rows in view and the rows version the running step was last told about.
+    focus_told: Option<(Range<usize>, u64)>,
+    /// The local branches in view that the running step was last told about.
+    focus_names: Vec<String>,
+    /// Changes whenever the rows are flattened again.
+    rows_version: u64,
     open_task: Option<Task<()>>,
     /// The graph that last offered refs: a change of remote names builds again from its refs.
     refs_graph: Option<WeakEntity<GraphView>>,
@@ -189,6 +203,9 @@ impl PanelView {
             tracking_log: Vec::new(),
             tracking_guard: None,
             tracking_task: None,
+            focus_told: None,
+            focus_names: Vec::new(),
+            rows_version: 0,
             open_task: None,
             refs_graph: None,
             remotes_task: None,
@@ -424,6 +441,7 @@ impl PanelView {
     }
 
     fn reflatten(&mut self) {
+        self.rows_version += 1;
         flatten_into(
             &self.model,
             &self.fold,
@@ -502,6 +520,7 @@ impl PanelView {
                 this.update(cx, |this, cx| this.set_refs(&refs, cx)).ok();
             });
         }
+        self.tell_focus();
         if std::mem::take(&mut self.tracking_due) {
             let generation = self.generation;
             let this = cx.weak_entity();
@@ -525,19 +544,18 @@ impl PanelView {
         } else {
             TrackingPolicy::DEFAULT
         };
-        let (tx, rx) = futures::channel::oneshot::channel::<Result<Tracking>>();
+        // The step counts the branches in view first: it hears them before it starts.
+        self.focus_told = None;
+        self.focus_names.clear();
+        self.tell_focus_now(&folder);
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<Result<Tracking>>();
         let guard = self.backend.start_tracking_as(
             &folder,
             self.checked_out.clone(),
             policy,
             self.tracking_origin,
-            Box::new({
-                let tx = Mutex::new(Some(tx));
-                move |result| {
-                    if let Some(tx) = tx.lock().ok().and_then(|mut tx| tx.take()) {
-                        tx.send(result).ok();
-                    }
-                }
+            Box::new(move |result| {
+                tx.unbounded_send(result).ok();
             }),
         );
         self.tracking_log
@@ -545,37 +563,100 @@ impl PanelView {
         self.tracking_guard = guard;
         let generation = self.generation;
         self.tracking_task = Some(cx.spawn(async move |this, cx| {
-            if let Ok(result) = rx.await {
-                this.update(cx, |this, cx| this.tracking_arrived(generation, result, cx))
-                    .ok();
+            while let Some(first) = rx.next().await {
+                // Everything that is in already is used at once: the rows are built once.
+                let mut results = vec![first];
+                while let Ok(more) = rx.try_recv() {
+                    results.push(more);
+                }
+                let used = this.update(cx, |this, cx| {
+                    this.tracking_arrived(generation, results, cx)
+                });
+                if used.is_err() {
+                    return;
+                }
             }
         }));
     }
 
+    /// Results of the step started for `generation`, oldest first. Each holds every count known
+    /// so far, so the newest is the one shown.
     fn tracking_arrived(
         &mut self,
         generation: u64,
-        result: Result<Tracking>,
+        results: Vec<Result<Tracking>>,
         cx: &mut Context<Self>,
     ) {
         if generation != self.generation {
             return;
         }
-        // A failed step leaves the rows as they are: the panel is complete without the counts.
-        let Ok(tracking) = result else {
-            self.tracking_outcome = TrackingOutcome::Failed;
-            cx.notify();
-            return;
-        };
-        if tracking.mode() == TrackingMode::CheckedOutOnly {
-            if let Some(folder) = &self.folder {
-                self.fallback.insert(folder.clone());
+        let mut newest = None;
+        let mut failed = false;
+        for result in results {
+            match result {
+                Ok(tracking) => newest = Some(tracking),
+                Err(_) => failed = true,
             }
         }
-        self.tracking = tracking;
-        self.tracking_outcome = TrackingOutcome::Counted;
-        self.reflatten();
+        if let Some(tracking) = newest {
+            if tracking.is_complete() {
+                if tracking.mode() == TrackingMode::CheckedOutOnly {
+                    if let Some(folder) = &self.folder {
+                        self.fallback.insert(folder.clone());
+                    }
+                }
+                self.tracking_outcome = TrackingOutcome::Counted;
+            }
+            self.tracking = tracking;
+            self.reflatten();
+        }
+        // A failed step leaves the counts that arrived: the panel is complete without the rest.
+        if failed {
+            self.tracking_outcome = TrackingOutcome::Failed;
+        }
         cx.notify();
+    }
+
+    /// Tells the running step which local branches are in view, when the rows in view changed
+    /// since it was last told.
+    fn tell_focus(&mut self) {
+        let running =
+            self.tracking_guard.is_some() && self.tracking_outcome == TrackingOutcome::Waiting;
+        if !running {
+            return;
+        }
+        if let Some(folder) = self.folder.clone() {
+            self.tell_focus_now(&folder);
+        }
+    }
+
+    fn tell_focus_now(&mut self, folder: &Path) {
+        let range = self.rows_in_view();
+        let now = (range.clone(), self.rows_version);
+        if self.focus_told.as_ref() == Some(&now) {
+            return;
+        }
+        self.focus_told = Some(now);
+        let names: Vec<String> = self.rows[range]
+            .iter()
+            .filter(|row| row.kind == RowKind::Branch)
+            .filter_map(|row| row.full_name.clone())
+            .collect();
+        if names != self.focus_names {
+            self.focus_names.clone_from(&names);
+            self.backend.focus_tracking(folder, names);
+        }
+    }
+
+    /// The rows the list shows now, from its scroll position and height as last laid out.
+    fn rows_in_view(&self) -> Range<usize> {
+        let base = &self.scroll.0.borrow().base_handle;
+        rows_in_view(
+            base.offset().y.into(),
+            base.max_offset().y.into(),
+            base.bounds().size.height.into(),
+            self.rows.len(),
+        )
     }
 
     fn filter_changed(&mut self, cx: &mut Context<Self>) {
@@ -625,9 +706,40 @@ impl PanelView {
     }
 }
 
+/// The rows shown by a list of `len` rows of [`ROW_H`](super::draw::ROW_H) scrolled to `offset`
+/// (zero or below, clamped to `-max_offset..=0`) in a viewport of `height`. Before the list was
+/// laid out (`height` zero), the first 40 rows.
+fn rows_in_view(offset: f32, max_offset: f32, height: f32, len: usize) -> Range<usize> {
+    const BEFORE_LAYOUT: usize = 40;
+    let row = super::draw::ROW_H;
+    if height <= 0. || !height.is_finite() || !offset.is_finite() {
+        return 0..len.min(BEFORE_LAYOUT);
+    }
+    let top = (-offset).clamp(0., max_offset.max(0.));
+    let first = ((top / row).floor() as usize).min(len);
+    let last = (((top + height) / row).ceil() as usize).min(len);
+    first..last
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_rows_in_view_follow_the_offset_and_the_height() {
+        // 10 rows of 28 in a viewport of 100: rows 0..4 at the top.
+        assert_eq!(rows_in_view(0., 180., 100., 10), 0..4);
+        // Scrolled by two and a half rows.
+        assert_eq!(rows_in_view(-70., 180., 100., 10), 2..7);
+        // Past the end: clamped to the last offset the list allows.
+        assert_eq!(rows_in_view(-1000., 180., 100., 10), 6..10);
+        // A positive offset is the top.
+        assert_eq!(rows_in_view(15., 180., 100., 10), 0..4);
+        // Not laid out yet: the first rows.
+        assert_eq!(rows_in_view(0., 0., 0., 100), 0..40);
+        assert_eq!(rows_in_view(0., 0., 0., 3), 0..3);
+        assert_eq!(rows_in_view(-70., 0., 100., 0), 0..0);
+    }
     use crate::shell::left_panel::backend::TrackingSink;
 
     /// Records which folders were opened and closed.
