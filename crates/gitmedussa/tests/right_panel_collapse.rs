@@ -6,7 +6,9 @@
 mod diff_wiring_common;
 
 use diff_wiring_common::*;
-use gitmedussa::{GraphView, MainView, Selection, RIGHT_STRIP_W, SHOW_DETAILS, STRIP_LABEL};
+use gitmedussa::{
+    GraphView, MainView, Selection, HIDE_DETAILS, RIGHT_STRIP_W, SHOW_DETAILS, STRIP_LABEL,
+};
 use gpui::{
     point, px, Bounds, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels,
     TestAppContext, VisualTestContext,
@@ -444,6 +446,18 @@ fn the_strip_says_show_details_when_the_pointer_rests_on_it(cx: &mut TestAppCont
     cx.executor().advance_clock(Duration::from_millis(600));
     cx.run_until_parked();
     assert!(drawn(cx, "text-tip: Show details"));
+}
+
+#[gpui::test]
+fn the_arrow_says_hide_details_when_the_pointer_rests_on_it(cx: &mut TestAppContext) {
+    let (_rig, cx) = open(cx);
+    click(cx, "graph-row-3");
+    assert_eq!(HIDE_DETAILS, "Hide details");
+    let at = bounds(cx, "right-panel-close").center();
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.executor().advance_clock(Duration::from_millis(600));
+    cx.run_until_parked();
+    assert!(drawn(cx, "text-tip: Hide details"));
 }
 
 #[gpui::test]
