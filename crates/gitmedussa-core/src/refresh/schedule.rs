@@ -79,6 +79,8 @@ pub struct RefreshSchedule {
     asked: bool,
     /// The window came back or was activated: the next refresh is a catch-up.
     catch_up: bool,
+    /// The repository's tab is shown (see [`RefreshSchedule::set_shown`]).
+    shown: bool,
 }
 
 impl RefreshSchedule {
@@ -99,6 +101,7 @@ impl RefreshSchedule {
             stopped: false,
             asked: false,
             catch_up: false,
+            shown: true,
         }
     }
 
@@ -146,8 +149,8 @@ impl RefreshSchedule {
     /// refresh when something is held (a signal, or the window's catch-up), and none otherwise.
     /// A refresh the user asks for still runs. A new schedule is shown.
     pub fn set_shown(&mut self, shown: bool) -> Option<Start> {
-        let _ = shown;
-        None
+        self.shown = shown;
+        self.try_start()
     }
 
     /// The repository's first load ended (finished, failed or stopped).
@@ -183,7 +186,7 @@ impl RefreshSchedule {
         if self.running
             || self.first_load
             || (self.pending.is_empty() && !self.catch_up)
-            || !(self.allowed || self.forced)
+            || !((self.allowed && self.shown) || self.forced)
         {
             return None;
         }
