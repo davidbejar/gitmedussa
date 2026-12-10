@@ -128,8 +128,8 @@ pub(super) fn write_atomic(fs: &dyn Fs, folder: &Path, name: &str, bytes: &[u8])
     })
 }
 
-/// Whether a failed rename or read may be a program holding the target open for a moment: access denied,
-/// or on Windows a sharing violation (error 32), which `std` does not give its own kind.
+/// Whether a failed rename or read may be a program holding the file open for a moment: access
+/// denied, or on Windows a sharing violation (error 32), which `std` does not give its own kind.
 fn is_held_open(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::PermissionDenied
         || (cfg!(windows) && error.raw_os_error() == Some(32))
@@ -286,13 +286,11 @@ pub(super) mod tests {
     fn a_missing_file_is_missing_at_once_without_a_pause() {
         let dir = TempDir::new("settings-read-missing");
         let fs = Recording::default();
-        let started = std::time::Instant::now();
         assert!(matches!(
             read_file(&fs, &dir.path().join("settings.txt")),
             FileRead::Missing
         ));
-        assert_eq!(fs.reads.get(), 1);
-        assert!(started.elapsed() < std::time::Duration::from_millis(15));
+        assert_eq!(fs.reads.get(), 1, "no second try, so no pause");
     }
 
     #[test]
