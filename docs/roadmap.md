@@ -1610,6 +1610,43 @@ is unknown and the text for the GPUI project are in
 Both are owed to iteration 4. Package I (the third buffer) is therefore the subject of the first
 decision; the gate decision waits for it.
 
+**The close-out gate run: all three gates passed, first attempt.** The build is `c92ea84`, the
+tip of all the code of the round (the later merge `7982e33` changed documents only). It was
+measured on 2026-12-10 on the maintainer's Mac, with the same driver as the pin comparison above
+(it copies the official launch of `bench-mac.sh`), dataset `synthetic-100k` (100,000 commits),
+release build, a window of 2560 x 1600 pixels (1280 x 800 points at scale 2). It was the first
+attempt and was not repeated. One earlier start of the run was stopped before any counted launch
+because the screen was locked; it is not an attempt. The raw files are in the round's scratch
+folder, outside the repository. The figures below were recomputed from them; the main agent's
+notes agree with the raw files on every figure. The load average at the start of a launch was 2.25
+to 3.00; the driver waited 0 s, 15 s and 105 s for its conditions before the three blocks.
+
+| Gate | Limit | Figure | Verdict |
+|---|---|---|---|
+| First rows drawn, warm start, from launch | under 300 ms | median 246.9 ms over 30 launches, range 207.4 to 294.7, none over 300 | PASS |
+| Idle memory at 25 s | under 100 MB | median 78.4 MB over 9 launches, range 77.9 to 97.7 | PASS |
+| Memory growth after five minutes of scrolling | under 10 % | +0.17 % (103.8 MB at 15 s, 104.0 MB at 285 s) | PASS |
+
+Every single value, in launch order (three blocks of ten for the first rows, three of three for
+idle), in ms and in MB (decimal, as in the gates):
+
+| Block | First rows, ms | Idle at 25 s, MB |
+|---|---|---|
+| 1 | 236.2, 241.0, 248.2, 220.0, 264.4, 224.0, 293.8, 240.5, 249.7, 239.8 | 97.7, 78.7, 94.9 |
+| 2 | 237.9, 251.9, 264.4, 230.8, 254.8, 274.2, 268.0, 240.1, 235.9, 244.7 | 77.9, 78.4, 78.4 |
+| 3 | 257.0, 274.9, 265.8, 272.6, 294.7, 237.1, 263.5, 207.4, 245.6, 215.0 | 95.1, 78.2, 78.3 |
+
+- Six idle launches are at the low level (77.9 to 78.7 MB). Three are at the high level (94.9,
+  95.1 and 97.7 MB): the extra window drawable of the third-drawable note.
+- The scroll run: 35,808 frames, none dropped, a peak footprint of 114.8 MB.
+- Against the build before the snake rework and the collapsible panel (`036acab`; median 231.0 ms,
+  range 209.1 to 264.7 over 50 launches), the first-rows median is 15.9 ms higher (+6.9 %), and
+  the slowest launches (293.8 and 294.7 ms) are close to the gate. The measuring subagent judged
+  this probably beyond run-to-run noise. A likely explanation, not a measured one: the right
+  panel now starts collapsed, so at this window the centre is 1012 points instead of 660 and more
+  message text is shaped per row on the first frame. Nothing was measured to confirm it.
+- The idle high level reached 97.7 MB once, 2.3 MB under the gate.
+
 **Other decisions of the maintainer in the round**, quoted from the question dialog of
 2026-12-10 unless a message is named.
 
@@ -1709,7 +1746,12 @@ decision files):
   closure) is the author's working choice.
 - Batches of ahead and behind: 25 branches per batch, at most 64 names and 8 KiB per run, a cache
   of 4,096 pairs, 40 rows before the first layout (all working choices).
-- The idle memory gate and the third drawable: owed to iteration 4 (above).
+- The idle memory gate and the third drawable: owed to iteration 4 (above). The idle margin at the
+  high level is 2.3 MB (97.7 MB against 100 MB in the close-out gate run), tied to the
+  third-drawable question.
+- The first-rows cost of the collapsed start: about 16 ms at the median (246.9 against 231.0 ms),
+  with the worst launches (293.8 and 294.7 ms) near the 300 ms gate. To be measured and decided in
+  iteration 4; the options are the maintainer's.
 
 **Leftovers and open points carried forward.**
 
