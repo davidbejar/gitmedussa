@@ -22,9 +22,9 @@
 use crate::theme;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    actions, deferred, div, px, AnyElement, App, FocusHandle, InteractiveElement, IntoElement,
-    KeyBinding, MouseButton, ParentElement, Pixels, RenderOnce, StatefulInteractiveElement as _,
-    Styled, WeakFocusHandle, Window,
+    actions, deferred, div, AnyElement, App, FocusHandle, InteractiveElement, IntoElement,
+    KeyBinding, MouseButton, ParentElement, Pixels, RenderOnce,
+    StatefulInteractiveElement as _, Styled, WeakFocusHandle, Window,
 };
 use std::rc::Rc;
 
@@ -88,8 +88,36 @@ impl Layer {
 
 impl RenderOnce for Layer {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let _ = (self.dim, self.top, self.dismiss, theme::scrim(), px(0.));
-        div().child(self.content)
+        let on_press = self.dismiss.clone();
+        let on_escape = self.dismiss;
+        // The whole window, in front of everything (`deferred`). `occlude` makes every hitbox
+        // behind it ignored for hover, clicks and the wheel. The content is its child and
+        // `occlude`s too (the owner's job, see below): a press on the layer itself, that is
+        // outside the content, is the dismissal.
+        let scrim = div()
+            .id("overlay-layer")
+            .key_context(KEY_CONTEXT)
+            .absolute()
+            .inset_0()
+            .occlude()
+            .flex()
+            .flex_col()
+            .items_center()
+            .when(self.dim, |layer| layer.bg(theme::scrim()))
+            .when_some(self.top, |layer, top| layer.pt(top))
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                if let Some(dismiss) = &on_press {
+                    dismiss(window, cx);
+                }
+            })
+            .on_action(move |_: &Dismiss, window, cx| {
+                if let Some(dismiss) = &on_escape {
+                    dismiss(window, cx);
+                }
+            })
+            // The content stops presses and wheel events from reaching the layer behind it.
+            .child(div().occlude().child(self.content));
+        deferred(scrim).with_priority(1)
     }
 }
 
@@ -110,11 +138,17 @@ impl Restore {
 
     /// Gives the keyboard back to what had it, or to the fallback if that no longer exists.
     pub fn give_back(self, window: &mut Window, cx: &mut App) {
-        let _ = (window, cx, self.previous, self.fallback);
+        let target = self
+            .previous
+            .and_then(|handle| handle.upgrade())
+            .unwrap_or(self.fallback);
+        window.focus(&target, cx);
     }
 }
 
 /// Takes the keyboard back into `inside` if something else has it now.
 pub fn keep_focus(inside: &FocusHandle, window: &mut Window, cx: &mut App) {
-    let _ = (inside, window, cx);
+    if !inside.contains_focused(window, cx) {
+        window.focus(inside, cx);
+    }
 }
