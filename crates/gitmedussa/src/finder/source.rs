@@ -14,7 +14,13 @@
 //!             .keys(platform_keys(&["\u{2318}", "R"], &["Ctrl", "R"]))]
 //!     }
 //!
-//!     fn run(&self, id: &EntryId, main: &mut MainView, window: &mut Window, cx: &mut Context<MainView>) {
+//!     fn run(
+//!         &self,
+//!         id: &EntryId,
+//!         main: &mut MainView,
+//!         window: &mut Window,
+//!         cx: &mut Context<MainView>,
+//!     ) {
 //!         if id.as_str() == "cmd:refresh" { /* ... */ }
 //!     }
 //! }

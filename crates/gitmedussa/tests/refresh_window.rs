@@ -1505,10 +1505,13 @@ fn the_keys_of_refresh_do_nothing_while_the_finder_is_open(cx: &mut TestAppConte
 
 #[gpui::test]
 fn the_finders_refresh_entry_refreshes_as_the_users_command(cx: &mut TestAppContext) {
+    // The finder's query box needs the text input's keys (Enter), which the rig does not bind.
+    cx.update(gitmedussa::bind_text_input_keys);
     let mut rig = open(cx, false);
     rig.origins();
     rig.cx.simulate_keystrokes("secondary-p");
     rig.cx.simulate_input("refresh");
+    let f = rig.main.read_with(rig.cx, |m, _| m.finder_view().unwrap());
     rig.cx.simulate_keystrokes("enter");
     rig.cx.run_until_parked();
     assert_eq!(rig.origins(), (vec![("status", User)], vec![User]));

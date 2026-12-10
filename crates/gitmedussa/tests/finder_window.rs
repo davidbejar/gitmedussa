@@ -355,10 +355,14 @@ fn the_window_keys_work_after_the_finder_closes_over_a_page_that_changed(cx: &mu
     // The graph had the keyboard; behind the finder it is replaced by the error page. Closing the
     // finder must not hand the keyboard to the graph that is no longer drawn.
     let (main, _, _, cx) = open_loaded(cx);
-    let graph = main.read_with(cx, |main, cx| main.graph().expect("a graph").focus_handle(cx));
+    let graph = main.read_with(cx, |main, cx| {
+        main.graph().expect("a graph").focus_handle(cx)
+    });
     cx.update(|window, cx| window.focus(&graph, cx));
     cx.simulate_keystrokes("secondary-p");
-    main.update(cx, |main, cx| main.show_error(gitmedussa_core::Error::GitNotFound, cx));
+    main.update(cx, |main, cx| {
+        main.show_error(gitmedussa_core::Error::GitNotFound, cx)
+    });
     cx.run_until_parked();
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
@@ -386,9 +390,16 @@ fn the_keyboard_goes_back_to_the_filter_box_of_the_left_panel(cx: &mut TestAppCo
     cx.simulate_keystrokes("escape");
     assert!(focused_is(cx, &filter));
     let text = main.read_with(cx, |main, cx| {
-        main.left_panel().unwrap().read(cx).filter_text().to_string()
+        main.left_panel()
+            .unwrap()
+            .read(cx)
+            .filter_text()
+            .to_string()
     });
-    assert_eq!(text, "", "what was typed in the finder did not go into the filter");
+    assert_eq!(
+        text, "",
+        "what was typed in the finder did not go into the filter"
+    );
 }
 
 #[gpui::test]
