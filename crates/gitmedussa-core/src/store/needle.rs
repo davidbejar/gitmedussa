@@ -5,6 +5,28 @@ use std::mem::size_of;
 
 use crate::oid::{ObjectId, OBJECT_ID_HEX_LEN};
 
+// Counts the comparisons the matcher makes, in tests, so that they can pin a bound on the work
+// of one step without timing anything. Costs nothing in the product.
+#[cfg(test)]
+thread_local! {
+    static WORK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn tick(n: usize) {
+    WORK.with(|w| w.set(w.get() + n as u64));
+}
+
+#[cfg(not(test))]
+#[inline(always)]
+fn tick(_n: usize) {}
+
+/// The comparisons counted on this thread since the last call.
+#[cfg(test)]
+pub(super) fn take_work() -> u64 {
+    WORK.with(|w| w.replace(0))
+}
+
 /// The longest query, in characters. A longer text is cut at this many characters.
 pub(super) const MAX_QUERY_CHARS: usize = 512;
 
@@ -116,6 +138,14 @@ impl Needle {
             let window = hay.get(at + self.pivot..=last_start + self.pivot)?;
             let start = at + first_of(window, pivot, upper)?;
             let candidate = hay.get(start..start + needle.len())?;
+            tick(
+                candidate
+                    .iter()
+                    .zip(needle)
+                    .take_while(|(h, n)| h.to_ascii_lowercase() == **n)
+                    .count()
+                    + 1,
+            );
             if candidate
                 .iter()
                 .zip(needle)
@@ -140,10 +170,15 @@ impl Needle {
         while let Some(c) = chars.next() {
             if fold(c) == first {
                 let mut tail = chars.clone();
-                if rest
-                    .iter()
-                    .all(|&n| tail.next().is_some_and(|h| fold(h) == n))
-                {
+                let mut same = true;
+                for &n in rest {
+                    tick(1);
+                    if !tail.next().is_some_and(|h| fold(h) == n) {
+                        same = false;
+                        break;
+                    }
+                }
+                if same {
                     return true;
                 }
             }

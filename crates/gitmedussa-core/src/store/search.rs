@@ -955,6 +955,97 @@ mod tests {
         assert_eq!(s.match_count(), 111);
     }
 
+    /// The comparisons of one `advance` call, over a whole search, never more than this: eight
+    /// comparisons for every byte a call may look at (`SLICE_BYTES` and one long subject).
+    const STEP_WORK_LIMIT: u64 = 8 * (SLICE_BYTES as u64 + 6144);
+
+    /// Runs the search in steps of up to 512 rows and returns the most comparisons any one step
+    /// made; the result must be the oracle's.
+    fn worst_step(table: &CommitTable, query: &str) -> u64 {
+        let mut s = CommitSearch::new();
+        s.set_query(query);
+        let mut worst = 0;
+        let mut guard = 0;
+        crate::store::needle::take_work();
+        while !s.is_caught_up(table) {
+            let step = s.advance(table, 512);
+            assert!(step.rows + step.authors > 0, "no progress");
+            worst = worst.max(crate::store::needle::take_work());
+            guard += 1;
+            assert!(guard < 1_000_000);
+        }
+        assert_eq!(
+            found(&s),
+            oracle(table, query),
+            "{} chars",
+            query.chars().count()
+        );
+        worst
+    }
+
+    fn one_commit(builder: &mut CommitBatchBuilder, n: u32, name: &str, subject: &str) {
+        builder.push(CommitView {
+            id: oid(n),
+            parents: &[],
+            author_name: name,
+            author_email: "e@example.com",
+            author_time: 0,
+            author_utc_offset_minutes: 0,
+            subject,
+        });
+    }
+
+    #[test]
+    fn a_step_over_hostile_subjects_does_a_bounded_number_of_comparisons() {
+        // Each case: the text of every subject, and the query for a length.
+        let cases: [(String, fn(usize) -> String); 3] = [
+            ("é".repeat(1024), |n| format!("{}x", "é".repeat(n))),
+            ("\u{fffd}".repeat(2048), |n| {
+                format!("{}x", "\u{fffd}".repeat(n))
+            }),
+            ("x".repeat(2000), |n| format!("{}e", "x".repeat(n))),
+        ];
+        for (subject, query) in cases {
+            let mut builder = CommitBatchBuilder::new();
+            let mut table = CommitTable::new();
+            for i in 0..40 {
+                one_commit(&mut builder, i, "n", &subject);
+            }
+            table.append(builder.take_batch());
+            for len in [16, 64, 255] {
+                let worst = worst_step(&table, &query(len));
+                assert!(
+                    worst <= STEP_WORK_LIMIT,
+                    "{len} chars: {worst} comparisons in one step, limit {STEP_WORK_LIMIT}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_step_over_hostile_long_authors_does_a_bounded_number_of_comparisons_and_the_search_completes(
+    ) {
+        let mut builder = CommitBatchBuilder::new();
+        let mut table = CommitTable::new();
+        for i in 0..2000u32 {
+            let name = format!("{}{i}", "é".repeat(500));
+            one_commit(&mut builder, i, &name, "s");
+        }
+        table.append(builder.take_batch());
+        for len in [16, 255] {
+            let worst = worst_step(&table, &format!("{}x", "é".repeat(len)));
+            assert!(worst <= STEP_WORK_LIMIT, "{len} chars: {worst} comparisons");
+        }
+        // And a query that does match some of the long authors is still answered in full.
+        let query = format!("{}19", "é".repeat(200));
+        let worst = worst_step(&table, &query);
+        assert!(worst <= STEP_WORK_LIMIT, "{worst} comparisons");
+        let mut s = CommitSearch::new();
+        s.set_query(&query);
+        run(&mut s, &table, 512);
+        assert_eq!(s.match_count(), 111); // the numbers 19, 190 to 199 and 1900 to 1999
+    }
+
     /// The search against the plain way: `commit(row)` for each row and the same matcher on each
     /// field. Ignored (it times, it does not gate); run it in release mode, alone:
     ///
