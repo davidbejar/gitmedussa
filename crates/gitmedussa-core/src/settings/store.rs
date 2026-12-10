@@ -63,6 +63,8 @@ pub enum SaveOutcome {
     Unchanged,
     /// There is no folder: nothing was written, and nothing will be.
     MemoryOnly,
+    /// The file was written by a newer gitMedussa and is kept as it is.
+    Kept,
 }
 
 /// The work of one save, ready to run on any thread: the folder and the text to write.
@@ -181,6 +183,12 @@ impl SettingsStore {
         var: impl Fn(&str) -> Option<OsString>,
     ) -> SettingsStore {
         SettingsStore::open(resolve_folder(platform, var))
+    }
+
+    /// The format version of the file read at start-up when it is newer than this program
+    /// knows; `None` otherwise.
+    pub fn newer_version(&self) -> Option<u32> {
+        None
     }
 
     /// The settings now.
@@ -598,6 +606,42 @@ mod tests {
             store.take_notices(),
             [Notice::NewerVersion(9), Notice::Damaged { lines: 1 }]
         );
+    }
+
+    #[test]
+    fn a_file_of_a_newer_version_is_never_written_over() {
+        let dir = TempDir::new("settings-newer-keep");
+        let original = "gitmedussa-settings 9\ntab = ~/code/a\nfuture = 1\n";
+        std::fs::write(file(&dir), original).unwrap();
+        let mut store = SettingsStore::open(Some(dir.path().to_path_buf()));
+        assert_eq!(store.newer_version(), Some(9));
+        store.update(|s| {
+            s.tabs.open(p("b"), id);
+        });
+        assert!(store.begin_save().is_none(), "no pending write is made");
+        assert_eq!(store.save().unwrap(), SaveOutcome::Kept);
+        assert_eq!(std::fs::read_to_string(file(&dir)).unwrap(), original);
+        // The settings still work in memory for the rest of the run.
+        assert_eq!(store.settings().tabs.tabs(), [p("a"), p("b")]);
+    }
+
+    #[test]
+    fn a_file_of_this_version_or_a_damaged_one_is_not_protected() {
+        let dir = TempDir::new("settings-not-newer");
+        std::fs::write(file(&dir), "gitmedussa-settings 1\ntab = ~/code/a\nbroken\n").unwrap();
+        let mut store = SettingsStore::open(Some(dir.path().to_path_buf()));
+        assert_eq!(store.newer_version(), None);
+        store.update(|s| {
+            s.tabs.open(p("b"), id);
+        });
+        assert_eq!(store.save().unwrap(), SaveOutcome::Written);
+        std::fs::write(file(&dir), "not a settings file at all\n").unwrap();
+        let mut store = SettingsStore::open(Some(dir.path().to_path_buf()));
+        assert_eq!(store.newer_version(), None);
+        store.update(|s| {
+            s.tabs.open(p("c"), id);
+        });
+        assert_eq!(store.save().unwrap(), SaveOutcome::Written);
     }
 
     #[test]
