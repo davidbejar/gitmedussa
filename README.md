@@ -18,8 +18,8 @@
 </p>
 
 Note on the pictures: the greyed-out toolbar buttons (Undo, Redo, Pull, Push, Branch, Stash and
-Pop), the search box and the staging and commit panel on the right belong to features that are designed but
-not built yet. Today gitMedussa only reads.
+Pop), the search box and the staging and commit panel on the right belong to features that are
+designed but not built yet. Today gitMedussa only reads.
 
 ## What is gitMedussa?
 
