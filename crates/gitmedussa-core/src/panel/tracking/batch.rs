@@ -648,25 +648,24 @@ mod tests {
         make_repo(&dir, 2);
         let old = git(&dir, ["rev-parse", "HEAD~1"]);
         let new = git(&dir, ["rev-parse", "HEAD"]);
-        let mut updates = String::new();
+        // The refs go into `packed-refs`, sorted by name, without starting a process.
+        let mut refs = Vec::new();
         let mut config = std::fs::read_to_string(dir.join(".git/config")).unwrap();
         config += "[remote \"origin\"]\n\turl = https://example.invalid/x.git\n";
         config += "\tfetch = +refs/heads/*:refs/remotes/origin/*\n";
         for b in 0..n {
-            updates += &format!("update refs/heads/b{b:03} {new}\n");
-            updates += &format!("update refs/remotes/origin/b{b:03} {old}\n");
+            refs.push(format!("{new} refs/heads/b{b:03}\n"));
+            refs.push(format!("{old} refs/remotes/origin/b{b:03}\n"));
             config += &format!("[branch \"b{b:03}\"]\n\tremote = origin\n");
             config += &format!("\tmerge = refs/heads/b{b:03}\n");
         }
+        refs.sort_by(|a, b| a[41..].cmp(&b[41..]));
+        let packed = format!(
+            "# pack-refs with: peeled fully-peeled sorted \n{}",
+            refs.concat()
+        );
+        std::fs::write(dir.join(".git/packed-refs"), packed).unwrap();
         std::fs::write(dir.join(".git/config"), config).unwrap();
-        std::fs::write(dir.join("updates"), updates).unwrap();
-        let status = std::process::Command::new(crate::test_support::system_git())
-            .current_dir(&dir)
-            .args(["update-ref", "--stdin"])
-            .stdin(std::fs::File::open(dir.join("updates")).unwrap())
-            .status()
-            .unwrap();
-        assert!(status.success());
         let repo = crate::Git::start(None).unwrap().open(&dir).unwrap();
         (dir, repo)
     }
