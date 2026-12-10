@@ -38,6 +38,7 @@ use gpui::{
     UniformListScrollHandle, WeakEntity,
 };
 use std::any::Any;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -98,6 +99,9 @@ fn open_for(
     remotes
 }
 
+/// What was folded in each repository folder closed since the program started.
+pub(crate) type SharedFolds = Rc<RefCell<HashMap<PathBuf, FoldState>>>;
+
 /// The view.
 pub struct PanelView {
     backend: Arc<dyn PanelBackend>,
@@ -118,8 +122,9 @@ pub struct PanelView {
     model: PanelModel,
     checked_out: Option<String>,
     fold: FoldState,
-    /// What was folded in the repositories closed since the program started.
-    folds: HashMap<PathBuf, FoldState>,
+    /// What was folded in the repositories closed since the program started; shared by the
+    /// left panels of a window's pages.
+    folds: SharedFolds,
     filter_text: String,
     filter: FilterResult,
     tracking: Tracking,
@@ -191,7 +196,7 @@ impl PanelView {
             model: PanelModel::default(),
             checked_out: None,
             fold: FoldState::new(),
-            folds: HashMap::new(),
+            folds: SharedFolds::default(),
             filter_text: String::new(),
             filter: FilterResult::inactive(),
             tracking: Tracking::empty(),
@@ -221,6 +226,15 @@ impl PanelView {
         view
     }
 
+    /// A panel with no repository that remembers what was folded in `folds`, shared with the
+    /// other panels of the window.
+    pub(crate) fn with_folds(folds: SharedFolds, cx: &mut Context<Self>) -> PanelView {
+        PanelView {
+            folds,
+            ..PanelView::new(cx)
+        }
+    }
+
     /// Replaces the Git work (tests).
     pub fn set_backend(&mut self, backend: Arc<dyn PanelBackend>) {
         self.backend = backend;
@@ -237,11 +251,13 @@ impl PanelView {
         }
         if let Some(old) = self.folder.take() {
             self.backend.close(&old);
-            self.folds.insert(old, std::mem::take(&mut self.fold));
+            self.folds
+                .borrow_mut()
+                .insert(old, std::mem::take(&mut self.fold));
         }
         self.fold = folder
             .as_ref()
-            .and_then(|folder| self.folds.remove(folder))
+            .and_then(|folder| self.folds.borrow_mut().remove(folder))
             .unwrap_or_default();
         self.folder = folder;
         self.epoch += 1;

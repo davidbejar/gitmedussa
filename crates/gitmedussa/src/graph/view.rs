@@ -38,6 +38,10 @@ mod narrow;
 mod refresh;
 pub(crate) use narrow::NARROW_W;
 
+/// The column widths the user chose by dragging, kept by the window and shared by the graph
+/// views of its repositories: they are one choice for the whole window, not one per repository.
+pub(crate) type SharedColumns = Rc<Cell<Chosen>>;
+
 actions!(graph_view, [SelectPrevious, SelectNext, CloseOpenDiff]);
 
 /// Binds the keys of the graph view: up and down move the selection, and Escape closes the diff
@@ -136,8 +140,9 @@ pub struct GraphView {
     scroll: UniformListScrollHandle,
     scrollbar: Rc<ScrollbarState>,
     texts: TextCache,
-    /// The column widths the user chose by dragging.
-    chosen: Chosen,
+    /// The column widths the user chose by dragging: the window's, shared by the graph views of
+    /// all its repositories (see [`SharedColumns`]). Read once per frame, in `plan`.
+    chosen: SharedColumns,
     /// How the centre's width is shared out, worked out at the start of every frame.
     budget: Budget,
     /// The width of the view as the last frame measured it; 0 until the first frame has.
@@ -194,6 +199,14 @@ impl Focusable for GraphView {
 }
 
 impl GraphView {
+    /// An empty view with the column widths of `columns`, which it shares (the window's).
+    pub(crate) fn with_columns(columns: SharedColumns, cx: &mut Context<Self>) -> GraphView {
+        GraphView {
+            chosen: columns,
+            ..GraphView::new(cx)
+        }
+    }
+
     /// An empty view, showing no repository.
     pub fn new(cx: &mut Context<Self>) -> GraphView {
         GraphView {
@@ -203,7 +216,7 @@ impl GraphView {
             scroll: UniformListScrollHandle::new(),
             scrollbar: Rc::default(),
             texts: TextCache::default(),
-            chosen: Chosen::default(),
+            chosen: SharedColumns::default(),
             budget: budget(0., 0, &Chosen::default()),
             measured_width: Rc::default(),
             layout_width: Cell::new(0.),
@@ -810,7 +823,7 @@ impl GraphView {
             guess
         };
         let lanes = self.lanes();
-        self.budget = budget_in(layout, centre, lanes, &self.chosen);
+        self.budget = budget_in(layout, centre, lanes, &self.chosen.get());
     }
 
     /// Makes `selection` the selected row and takes the keyboard.
@@ -920,9 +933,9 @@ impl GraphView {
     /// limits of the two columns next to it. Notifies only when a width changed.
     fn drag_divider(&mut self, divider: Divider, x: f32, cx: &mut Context<Self>) {
         let lanes = self.lanes();
-        let chosen = drag(&self.chosen, &self.budget, lanes, divider, x);
-        if chosen != self.chosen {
-            self.chosen = chosen;
+        let chosen = drag(&self.chosen.get(), &self.budget, lanes, divider, x);
+        if chosen != self.chosen.get() {
+            self.chosen.set(chosen);
             cx.notify();
         }
     }

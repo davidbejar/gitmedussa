@@ -97,7 +97,7 @@ fn the_details_of_a_real_commit_arrive_in_the_panel(cx: &mut TestAppContext) {
     });
     let at = cx.debug_bounds("graph-row-0").unwrap().center();
     cx.simulate_click(at, Modifiers::none());
-    let panel = main.read_with(cx, |m: &MainView, _| m.details());
+    let panel = main.read_with(cx, |m: &MainView, _| m.details().unwrap());
     poll(cx, "the final file list", |cx| {
         panel.read_with(cx, |p, _| {
             matches!(

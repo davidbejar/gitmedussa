@@ -10,6 +10,7 @@ use super::view::{
 };
 use super::wip_diff::{self, OpenWipFile};
 use crate::main_window::{main_window_options, when_opened, MainView, OpenRequested, StartState};
+use crate::page::{PageId, PagePanels};
 use crate::refresh::StartWatch;
 use crate::shell::commit_details::{
     CommitDetailsPanel, FileSelected, FilesArrived, PanelPressed, ParentSelected,
@@ -29,7 +30,8 @@ use gitmedussa_core::{
     LoadOptions, ObjectId, RunOrigin,
 };
 use gpui::{
-    App, AppContext, Context, Entity, Focusable, Task, Window, WindowHandle, WindowOptions,
+    App, AppContext, Context, Entity, Focusable, Subscription, Task, Window, WindowHandle,
+    WindowOptions,
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -384,6 +386,16 @@ pub fn open_main_window_with_refresh(
     )
 }
 
+/// How the window starts what runs for a page: the history load, and when the window has them,
+/// the details worker, the work tree's port and the watcher. Kept by the window
+/// ([`MainView::starters`]) so that a page can be started any time after it is made.
+pub(crate) struct Starters {
+    pub(crate) start_load: StartLoad,
+    pub(crate) start_details: Option<StartWorker>,
+    pub(crate) start_work_tree: Option<StartWorkTree>,
+    pub(crate) start_watch: Option<StartWatch>,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn open_window(
     start: StartState,
@@ -400,103 +412,112 @@ fn open_window(
     adjust(&mut options, cx);
     cx.open_window(options, move |window, cx| {
         let main = cx.new(|cx| MainView::new(start, cx));
-        let graph = cx.new(GraphView::new);
+        let starters = Starters {
+            start_load,
+            start_details,
+            start_work_tree,
+            start_watch,
+        };
         main.update(cx, |main, cx| {
-            attach(
-                main,
-                graph,
-                first_load,
-                start_load,
-                start_details,
-                start_work_tree,
-                start_watch,
-                window,
-                cx,
-            )
+            attach(main, first_load, starters, window, cx)
         });
         when_opened(window, cx, opened);
         main
     })
 }
 
-/// Connects `graph` to `main`: the status bar follows the load, and a folder the user opens is
-/// loaded into the graph and shown in the centre slot.
-#[allow(clippy::too_many_arguments)]
+/// Wires the loader into `main`: a folder the user opens gets its page started (its history
+/// loaded into a graph view of its own and shown in the centre slot), and so does the folder given
+/// at start, with `first_load`, the load started before the window existed.
 fn attach(
     main: &mut MainView,
-    graph: Entity<GraphView>,
     first_load: Option<Session>,
-    start_load: StartLoad,
-    start_details: Option<StartWorker>,
-    start_work_tree: Option<StartWorkTree>,
-    start_watch: Option<StartWatch>,
+    starters: Starters,
     window: &mut Window,
     cx: &mut Context<MainView>,
 ) {
-    main.set_graph(graph.clone());
-    connect_refresh(main, &graph, window, cx);
-    connect_details(main, &graph, window, cx);
-    connect_panel(&main.left_panel(), &graph, window, cx);
-    let graph_for_scope = graph.clone();
-    cx.subscribe(&graph, |main, graph, _: &GraphEvent, cx| {
-        sync(main, &graph, cx)
-    })
-    .detach();
-    let graph_for_opens = graph.clone();
-    let start_details_first = start_details.clone();
-    let start_work_tree_first = start_work_tree.clone();
-    let start_watch_first = start_watch.clone();
-    let start_load_first = start_load.clone();
+    main.set_starters(starters);
     cx.subscribe_in(
         &cx.entity(),
         window,
         move |main, _, request: &OpenRequested, window, cx| {
-            let mut session = start_load(&request.0, RunOrigin::User);
-            let refresh = watched(&mut session, &start_watch, &start_load, window, cx);
-            let mut scope = open_scope(
-                &request.0,
-                &graph_for_opens,
-                &start_details,
-                &start_work_tree,
-                main,
-                cx,
-            );
-            scope.refresh = refresh;
-            main.set_scope(scope);
-            show_load(main, &graph_for_opens, session, window, cx);
-            arm_status_read(&graph_for_opens, cx);
+            start_page(main, request.1, None, window, cx)
         },
     )
     .detach();
-    if let Some(mut session) = first_load {
-        let refresh = watched(
-            &mut session,
-            &start_watch_first,
-            &start_load_first,
-            window,
-            cx,
-        );
-        if let Some(path) = main.repository_path().map(Path::to_path_buf) {
-            let mut scope = open_scope(
-                &path,
-                &graph_for_scope,
-                &start_details_first,
-                &start_work_tree_first,
-                main,
-                cx,
-            );
-            scope.refresh = refresh;
-            main.set_scope(scope);
-        }
-        show_load(main, &graph, session, window, cx);
-        arm_status_read(&graph, cx);
+    if let (Some(session), Some(id)) = (first_load, main.active_page()) {
+        start_page(main, id, Some(session), window, cx);
     }
+}
+
+/// Starts page `id`: makes its graph view, connects it and the panels to the page, starts the
+/// history load (`session` when one was started already, else a new one), and the details worker,
+/// the work tree's port and the watcher the window has. Does nothing for a page that was started
+/// already or is gone, or in a window without a loader.
+pub(crate) fn start_page(
+    main: &mut MainView,
+    id: PageId,
+    session: Option<Session>,
+    window: &mut Window,
+    cx: &mut Context<MainView>,
+) {
+    let Some(starters) = main.starters() else {
+        return;
+    };
+    let Some(path) = main
+        .page(id)
+        .filter(|page| !page.is_started())
+        .map(|page| page.path().to_path_buf())
+    else {
+        return;
+    };
+    let Some(panels) = main.panels(id) else {
+        return;
+    };
+    let columns = main.columns();
+    let graph = cx.new(|cx| GraphView::with_columns(columns, cx));
+    let mut subscriptions = Vec::new();
+    connect_refresh(id, &panels, &graph, &mut subscriptions, window, cx);
+    connect_details(id, &panels, &graph, &mut subscriptions, window, cx);
+    connect_panel(id, &panels.left, &graph, &mut subscriptions, window, cx);
+    subscriptions.push(
+        cx.subscribe(&graph, move |main, graph, _: &GraphEvent, cx| {
+            sync(main, id, &graph, cx)
+        }),
+    );
+    let mut session = session.unwrap_or_else(|| (starters.start_load)(&path, RunOrigin::User));
+    let refresh = watched(
+        id,
+        &mut session,
+        &starters.start_watch,
+        &starters.start_load,
+        window,
+        cx,
+    );
+    let mut scope = open_scope(
+        id,
+        &path,
+        &graph,
+        &starters.start_details,
+        &starters.start_work_tree,
+        &panels,
+        cx,
+    );
+    scope.refresh = refresh;
+    if let Some(page) = main.page_mut(id) {
+        page.graph = Some(graph.clone());
+        page.subscriptions = subscriptions;
+        page.scope = Some(scope);
+    }
+    show_load(main, id, &graph, session, window, cx);
+    arm_status_read(id, &graph, cx);
 }
 
 /// The automatic refresh of the repository `session` loads, when the window watches: the
 /// session starts the watcher when it opens the repository (one started before the window, by
 /// the command line, has been asked to already).
 fn watched(
+    id: PageId,
     session: &mut Session,
     start_watch: &Option<StartWatch>,
     start_load: &StartLoad,
@@ -515,59 +536,74 @@ fn watched(
         visible: window.is_visible(),
         active: window.is_window_active(),
     };
-    Some(RefreshScope::new(handoff, start_load.clone(), facts, cx))
+    Some(RefreshScope::new(
+        id,
+        handoff,
+        start_load.clone(),
+        facts,
+        cx,
+    ))
 }
 
-/// Feeds the refresh of the open repository: the graph's loads and refreshes, the status reads,
-/// and the window's visibility and activation.
+/// Feeds the refresh of page `id`: the graph's loads and refreshes, the status reads, and the
+/// window's visibility and activation. What it listens to goes into `subscriptions`.
 fn connect_refresh(
-    main: &mut MainView,
+    id: PageId,
+    panels: &PagePanels,
     graph: &Entity<GraphView>,
+    subscriptions: &mut Vec<Subscription>,
     window: &mut Window,
     cx: &mut Context<MainView>,
 ) {
-    cx.subscribe(graph, |main, graph, _: &GraphEvent, cx| {
-        refreshing::graph_changed(main, &graph, cx)
-    })
-    .detach();
-    cx.subscribe(graph, |main, _, event: &RefreshEvent, cx| {
-        refreshing::graph_refreshed(main, event, cx)
-    })
-    .detach();
-    let uncommitted = main.uncommitted();
-    cx.subscribe(&uncommitted, |main, _, applied: &StatusApplied, cx| {
-        refreshing::status_read(main, Ok(applied.changed), cx)
-    })
-    .detach();
-    cx.subscribe(&uncommitted, |main, _, failed: &StatusFailed, cx| {
-        refreshing::status_read(main, Err(&failed.0), cx)
-    })
-    .detach();
-    cx.observe_window_activation(window, |main, window, cx| {
-        refreshing::window_changed(main, window, cx)
-    })
-    .detach();
-    cx.observe_window_visibility(window, |main, _, window, cx| {
-        refreshing::window_changed(main, window, cx)
-    })
-    .detach();
+    subscriptions.push(cx.subscribe(graph, move |main, graph, _: &GraphEvent, cx| {
+        refreshing::graph_changed(main, id, &graph, cx)
+    }));
+    subscriptions.push(
+        cx.subscribe(graph, move |main, _, event: &RefreshEvent, cx| {
+            refreshing::graph_refreshed(main, id, event, cx)
+        }),
+    );
+    let uncommitted = &panels.uncommitted;
+    subscriptions.push(
+        cx.subscribe(uncommitted, move |main, _, applied: &StatusApplied, cx| {
+            refreshing::status_read(main, id, Ok(applied.changed), cx)
+        }),
+    );
+    subscriptions.push(
+        cx.subscribe(uncommitted, move |main, _, failed: &StatusFailed, cx| {
+            refreshing::status_read(main, id, Err(&failed.0), cx)
+        }),
+    );
+    subscriptions.push(
+        cx.observe_window_activation(window, move |main, window, cx| {
+            refreshing::window_changed(main, id, window, cx)
+        }),
+    );
+    subscriptions.push(
+        cx.observe_window_visibility(window, move |main, _, window, cx| {
+            refreshing::window_changed(main, id, window, cx)
+        }),
+    );
 }
 
-/// The owner of the repository at `path`, whose loader runs in `graph`, with a details worker
-/// made by `start_details` whose replies go to the window's details panel.
+/// The owner of the repository of page `id` at `path`, whose loader runs in `graph`, with a
+/// details worker made by `start_details` whose replies go to the page's details panel.
 fn open_scope(
+    id: PageId,
     path: &Path,
     graph: &Entity<GraphView>,
     start_details: &Option<StartWorker>,
     start_work_tree: &Option<StartWorkTree>,
-    main: &MainView,
+    panels: &PagePanels,
     cx: &mut Context<MainView>,
 ) -> RepositoryScope {
     let work_tree = start_work_tree.as_ref().map(|start| {
         let port = start(path);
-        main.uncommitted()
+        panels
+            .uncommitted
             .update(cx, |panel, cx| panel.set_port(Some(port.clone()), cx));
-        main.stash_panel()
+        panels
+            .stash
             .update(cx, |panel, cx| panel.set_port(Some(port.clone()), cx));
         WorkTreeScope {
             port,
@@ -576,7 +612,7 @@ fn open_scope(
         }
     });
     let details = start_details.as_ref().map(|start_details| {
-        let panel = main.details();
+        let panel = panels.details.clone();
         let (replies, mut inbox) = futures::channel::mpsc::unbounded();
         let (file_replies, mut file_inbox) = futures::channel::mpsc::unbounded();
         let worker = start_details(path, replies, file_replies);
@@ -591,7 +627,9 @@ fn open_scope(
         let file_task = cx.spawn(async move |main, cx| {
             while let Some(event) = file_inbox.next().await {
                 if main
-                    .update(cx, |main, cx| main.take_file_event(event, cx))
+                    .update(cx, |main, cx| {
+                        file_diff::apply_file_event(main, id, event, cx)
+                    })
                     .is_err()
                 {
                     break;
@@ -618,46 +656,57 @@ fn open_scope(
 /// Reads the uncommitted state once the first rows are on screen: it never delays them. Armed
 /// for each repository that is opened; the scope remembers that the read was started, so a hook
 /// left over from a repository that was replaced before its rows came starts nothing twice.
-fn arm_status_read(graph: &Entity<GraphView>, cx: &mut Context<MainView>) {
-    let main = cx.entity();
+fn arm_status_read(id: PageId, graph: &Entity<GraphView>, cx: &mut Context<MainView>) {
+    let main = cx.weak_entity();
     graph.update(cx, |graph, cx| {
         graph.on_first_rows_presented(cx, move |app| {
-            main.update(app, start_status_read);
+            main.update(app, |main, cx| start_status_read(main, id, cx))
+                .ok();
         })
     });
 }
 
-/// Starts the first read of the uncommitted state, once for the scope.
-fn start_status_read(main: &mut MainView, cx: &mut Context<MainView>) {
-    let Some(work_tree) = main.scope_mut().and_then(|scope| scope.work_tree_mut()) else {
+/// Starts the first read of the uncommitted state of page `id`, once for its scope.
+fn start_status_read(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
+    let Some(work_tree) = main.scope_mut(id).and_then(|scope| scope.work_tree_mut()) else {
         return;
     };
     if std::mem::replace(&mut work_tree.started, true) {
         return;
     }
-    main.uncommitted().update(cx, |panel, cx| panel.refresh(cx));
+    if let Some(panels) = main.panels(id) {
+        panels.uncommitted.update(cx, |panel, cx| panel.refresh(cx));
+    }
 }
 
-/// Connects the graph's selection to the details panel, and what the user does in the panel back
-/// to the graph.
+/// Connects page `id`'s graph selection to the details panel, and what the user does in the panel
+/// back to the graph. What it listens to goes into `subscriptions`.
 fn connect_details(
-    main: &mut MainView,
+    id: PageId,
+    panels: &PagePanels,
     graph: &Entity<GraphView>,
+    subscriptions: &mut Vec<Subscription>,
     window: &mut Window,
     cx: &mut Context<MainView>,
 ) {
-    let panel = main.details();
-    cx.subscribe_in(
+    let panel = panels.details.clone();
+    let noted = panels.details.clone();
+    let stash_panel = panels.stash.clone();
+    subscriptions.push(cx.subscribe_in(
         graph,
         window,
-        |main, graph, event: &SelectionChanged, window, cx| {
+        move |main, graph, event: &SelectionChanged, window, cx| {
             // A selection opens the right panel and none collapses it; a choice made by hand
-            // ends here. First, before the branches below that return early.
-            main.selection_changed(event.0.is_some(), cx);
+            // ends here. First, before the branches below that return early. The right panel is
+            // the window's: only the page shown moves it.
+            if main.is_active(id) {
+                main.selection_changed(event.0.is_some(), cx);
+            }
             // A note of the commit shown before goes with it.
-            main.details()
-                .update(cx, |panel, cx| panel.set_note(None, cx));
-            main.set_uncommitted_shown(matches!(event.0, Some(Selection::Wip)), cx);
+            noted.update(cx, |panel, cx| panel.set_note(None, cx));
+            if let Some(page) = main.page_mut(id) {
+                page.set_uncommitted_shown(matches!(event.0, Some(Selection::Wip)), cx);
+            }
             let summary = match event.0 {
                 Some(Selection::Commit(row)) => {
                     graph.update(cx, |graph, _| graph.commit_summary(row))
@@ -669,28 +718,29 @@ fn connect_details(
                 let graph = graph.read(cx);
                 graph.stashes().iter().find(|s| s.id == summary.id).cloned()
             });
-            main.set_stash_shown(stash.is_some(), cx);
+            if let Some(page) = main.page_mut(id) {
+                page.set_stash_shown(stash.is_some(), cx);
+            }
             if let Some(stash) = stash {
-                main.clear_diff(window, cx);
-                if let Some(details) = main.scope().and_then(|scope| scope.details.as_ref()) {
+                main.clear_page_diff(id, window, cx);
+                if let Some(details) = main.scope(id).and_then(|scope| scope.details.as_ref()) {
                     details.worker.supersede();
                     details.panel.update(cx, |panel, cx| panel.clear(cx));
                 }
                 let offset = summary.map_or(0, |s| s.author_utc_offset_minutes);
-                main.stash_panel()
-                    .update(cx, |panel, cx| panel.show(stash, offset, cx));
+                stash_panel.update(cx, |panel, cx| panel.show(stash, offset, cx));
                 return;
             }
-            main.stash_panel().update(cx, |panel, cx| panel.clear(cx));
+            stash_panel.update(cx, |panel, cx| panel.clear(cx));
             // The file shown belongs to the commit that was selected. Another commit keeps the
             // diff open, waiting for that commit's list to open the same path in it; the
             // work-tree row, a stash and no selection close it.
             let following =
-                matches!(event.0, Some(Selection::Commit(_))) && file_diff::follow(main, cx);
+                matches!(event.0, Some(Selection::Commit(_))) && file_diff::follow(main, id, cx);
             if !following {
-                main.clear_diff(window, cx);
+                main.clear_page_diff(id, window, cx);
             }
-            let Some(details) = main.scope().and_then(|scope| scope.details.as_ref()) else {
+            let Some(details) = main.scope(id).and_then(|scope| scope.details.as_ref()) else {
                 return;
             };
             match summary {
@@ -702,23 +752,23 @@ fn connect_details(
                     details.panel.update(cx, |panel, cx| {
                         panel.show(summary, generation, unix_now(), cx)
                     });
-                    file_diff::park(main, generation);
+                    file_diff::park(main, id, generation);
                 }
                 None => {
                     details.worker.supersede();
                     details.panel.update(cx, |panel, cx| panel.clear(cx));
                     if following {
-                        main.clear_diff(window, cx);
+                        main.clear_page_diff(id, window, cx);
                     }
                 }
             }
         },
-    )
-    .detach();
+    ));
     // After a rebuild that kept the selected commit, the rows the panel holds are taken again
     // from the new graph; the commit is not asked for again.
     let moved = graph.clone();
-    cx.subscribe(graph, move |main, _, event: &RefreshEvent, cx| {
+    let moved_panel = panels.details.clone();
+    subscriptions.push(cx.subscribe(graph, move |_, _, event: &RefreshEvent, cx| {
         if *event != RefreshEvent::RowsMoved {
             return;
         }
@@ -728,7 +778,7 @@ fn connect_details(
         let Some(summary) = moved.update(cx, |graph, _| graph.commit_summary(row)) else {
             return;
         };
-        main.details().update(cx, |panel, cx| {
+        moved_panel.update(cx, |panel, cx| {
             panel.update_parents(
                 |shown| {
                     let same = shown.id == summary.id;
@@ -740,12 +790,12 @@ fn connect_details(
                 cx,
             )
         });
-    })
-    .detach();
+    }));
     // A parent that was not loaded when the commit was selected may be by now.
     let watched = graph.clone();
-    cx.subscribe(graph, move |main, _, _: &GraphEvent, cx| {
-        let panel = main.details();
+    let watched_panel = panels.details.clone();
+    subscriptions.push(cx.subscribe(graph, move |_, _, _: &GraphEvent, cx| {
+        let panel = &watched_panel;
         let Some(mut summary) = panel
             .read(cx)
             .shown()
@@ -759,80 +809,79 @@ fn connect_details(
                 panel.update_parents(|shown| (*shown = summary, true).1, cx)
             });
         }
-    })
-    .detach();
-    cx.subscribe_in(
+    }));
+    subscriptions.push(cx.subscribe_in(
         &panel,
         window,
-        |main, _, event: &FileSelected, window, cx| file_diff::open_file(main, event, window, cx),
-    )
-    .detach();
-    cx.subscribe_in(&panel, window, |main, _, _: &FilesArrived, window, cx| {
-        file_diff::files_arrived(main, window, cx)
-    })
-    .detach();
+        move |main, _, event: &FileSelected, window, cx| {
+            file_diff::open_file(main, id, event, window, cx)
+        },
+    ));
+    subscriptions.push(cx.subscribe_in(
+        &panel,
+        window,
+        move |main, _, _: &FilesArrived, window, cx| file_diff::files_arrived(main, id, window, cx),
+    ));
     // The uncommitted state: the graph's row follows the panel's lists, a file of a list opens its
     // diff, and a press in the panel gives the keys back.
-    let uncommitted = main.uncommitted();
+    let uncommitted = panels.uncommitted.clone();
     let row_graph = graph.clone();
-    cx.subscribe_in(
+    subscriptions.push(cx.subscribe_in(
         &uncommitted,
         window,
         move |main, panel, applied: &StatusApplied, window, cx| {
             let summary = panel.read(cx).summary();
             row_graph.update(cx, |graph, cx| graph.set_uncommitted(summary, cx));
-            wip_diff::status_changed(main, applied.origin, window, cx);
+            wip_diff::status_changed(main, id, applied.origin, window, cx);
         },
-    )
-    .detach();
-    cx.subscribe_in(
+    ));
+    subscriptions.push(cx.subscribe_in(
         &uncommitted,
         window,
-        |main, _, chosen: &FileChosen, window, cx| wip_diff::open(main, chosen, window, cx),
-    )
-    .detach();
-    let stashes = main.stash_panel();
-    cx.subscribe_in(
+        move |main, _, chosen: &FileChosen, window, cx| {
+            wip_diff::open(main, id, chosen, window, cx)
+        },
+    ));
+    let stashes = panels.stash.clone();
+    subscriptions.push(cx.subscribe_in(
         &stashes,
         window,
-        |main, _, chosen: &StashFileChosen, window, cx| stash_diff::open(main, chosen, window, cx),
-    )
-    .detach();
+        move |main, _, chosen: &StashFileChosen, window, cx| {
+            stash_diff::open(main, id, chosen, window, cx)
+        },
+    ));
     let stash_graph = graph.clone();
-    cx.subscribe_in(
+    subscriptions.push(cx.subscribe_in(
         &stashes,
         window,
         move |main, _, _: &StashPressed, window, cx| {
-            let focus = match main.diff_view() {
+            let focus = match main.page(id).and_then(|page| page.diff_view()) {
                 Some(diff) => diff.focus_handle(cx),
                 None => stash_graph.read(cx).focus_handle(cx),
             };
             window.focus(&focus, cx);
         },
-    )
-    .detach();
+    ));
     let press_graph = graph.clone();
-    cx.subscribe_in(
+    subscriptions.push(cx.subscribe_in(
         &uncommitted,
         window,
         move |main, _, _: &UncommittedPressed, window, cx| {
-            let focus = match main.diff_view() {
+            let focus = match main.page(id).and_then(|page| page.diff_view()) {
                 Some(diff) => diff.focus_handle(cx),
                 None => press_graph.read(cx).focus_handle(cx),
             };
             window.focus(&focus, cx);
         },
-    )
-    .detach();
+    ));
     // Escape in the one-column graph closes the diff beside it.
-    cx.subscribe_in(
+    subscriptions.push(cx.subscribe_in(
         graph,
         window,
-        |main, _, _: &DiffCloseRequested, window, cx| main.clear_diff(window, cx),
-    )
-    .detach();
+        move |main, _, _: &DiffCloseRequested, window, cx| main.clear_page_diff(id, window, cx),
+    ));
     let jump_graph = graph.clone();
-    cx.subscribe_in(
+    subscriptions.push(cx.subscribe_in(
         &panel,
         window,
         move |_, _, event: &ParentSelected, window, cx| {
@@ -841,44 +890,48 @@ fn connect_details(
                 graph.select_commit_id(&event.id, window, cx);
             });
         },
-    )
-    .detach();
+    ));
     // A click anywhere in the panel takes the keys from the graph; the arrow keys must go on from
     // the selected commit, so the graph gets them back.
     let focus_graph = graph.clone();
     // While a diff is shown, the keys belong to it (Escape closes it).
-    cx.subscribe_in(
+    subscriptions.push(cx.subscribe_in(
         &panel,
         window,
         move |main, _, _: &PanelPressed, window, cx| {
-            let focus = match main.diff_view() {
+            let focus = match main.page(id).and_then(|page| page.diff_view()) {
                 Some(diff) => diff.focus_handle(cx),
                 None => focus_graph.read(cx).focus_handle(cx),
             };
             window.focus(&focus, cx);
         },
-    )
-    .detach();
+    ));
 }
 
 /// Starts showing `session` in `graph`, puts the graph in the centre slot and brings the status
 /// bar up to date.
 fn show_load(
     main: &mut MainView,
+    id: PageId,
     graph: &Entity<GraphView>,
     session: Session,
     window: &mut Window,
     cx: &mut Context<MainView>,
 ) {
     graph.update(cx, |graph, cx| graph.start(session, cx));
-    main.set_centre(graph.clone(), cx);
-    let focus = graph.read(cx).focus_handle(cx);
-    window.focus(&focus, cx);
-    sync(main, graph, cx);
+    if let Some(page) = main.page_mut(id) {
+        page.centre = Some(graph.clone().into());
+        cx.notify();
+    }
+    if main.is_active(id) {
+        let focus = graph.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+    }
+    sync(main, id, graph, cx);
 }
 
-/// Copies what the load reports to the main view. Idempotent: it may run after every drain.
-fn sync(main: &mut MainView, graph: &Entity<GraphView>, cx: &mut Context<MainView>) {
+/// Copies what the load reports to page `id`. Idempotent: it may run after every drain.
+fn sync(main: &mut MainView, id: PageId, graph: &Entity<GraphView>, cx: &mut Context<MainView>) {
     let (count, missing, status, head, work_tree) = {
         let graph = graph.read(cx);
         (
@@ -889,11 +942,16 @@ fn sync(main: &mut MainView, graph: &Entity<GraphView>, cx: &mut Context<MainVie
             graph.work_tree().map(Path::to_path_buf),
         )
     };
-    main.set_work_tree(work_tree.as_deref(), cx);
-    main.set_branch(head.as_deref(), cx);
-    main.set_commits_loaded(count, cx);
+    let Some(page) = main.page_mut(id) else {
+        return;
+    };
+    if let Some(top) = work_tree.as_deref() {
+        page.set_work_tree(top, cx);
+    }
+    page.set_branch(head.as_deref(), cx);
+    page.set_commits_loaded(count, cx);
     // The count only grows, so once the threshold is passed the hint stays: no flicker.
-    main.set_commit_graph_hint_visible(
+    page.set_commit_graph_hint_visible(
         missing && count >= COMMIT_GRAPH_HINT_MIN_COMMITS as usize,
         cx,
     );
@@ -901,14 +959,16 @@ fn sync(main: &mut MainView, graph: &Entity<GraphView>, cx: &mut Context<MainVie
         LoadStatus::Finished { .. } => {
             // A load that ended whole (a refresh replaced the rows that arrived before a failure)
             // leaves nothing incomplete: the page and the partial graph's note go.
-            main.clear_error(cx);
-            main.set_load_finished(true, cx);
+            page.clear_error(cx);
+            page.set_load_finished(true, cx);
             // A repository with no commit never has first rows to wait for.
             if count == 0 {
-                start_status_read(main, cx);
+                start_status_read(main, id, cx);
             }
         }
-        LoadStatus::Failed(error) if main.error() != Some(&error) => main.show_error(error, cx),
+        LoadStatus::Failed(error) if page.error.as_ref() != Some(&error) => {
+            main.show_page_error(id, error, cx)
+        }
         _ => {}
     }
 }

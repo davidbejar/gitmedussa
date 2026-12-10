@@ -236,8 +236,10 @@ impl Rig<'_> {
         self.cx.run_until_parked();
     }
 
+    /// The rows of the graph shown: a retry gives the folder a graph view of its own.
     fn rows(&mut self) -> u32 {
-        self.graph.read_with(self.cx, |g, _| g.row_count())
+        let graph = self.main.read_with(self.cx, |m, _| m.graph().unwrap());
+        graph.read_with(self.cx, |g, _| g.row_count())
     }
 
     fn loads(&self) -> usize {
@@ -291,7 +293,11 @@ impl Rig<'_> {
 
     fn shown_in_details(&mut self) -> Option<ObjectId> {
         self.main.read_with(self.cx, |m, cx| {
-            m.details().read(cx).shown().map(|shown| shown.summary.id)
+            m.details()
+                .unwrap()
+                .read(cx)
+                .shown()
+                .map(|shown| shown.summary.id)
         })
     }
 
@@ -430,7 +436,7 @@ fn a_jump_from_the_left_panel_to_a_commit_that_was_not_loaded_does_nothing(
 ) {
     let mut rig = open(cx, partial(40, Some(broke())));
     rig.show_rows();
-    let panel = rig.main.read_with(rig.cx, |m, _| m.left_panel());
+    let panel = rig.main.read_with(rig.cx, |m, _| m.left_panel().unwrap());
     panel.update(rig.cx, |_, cx| cx.emit(PanelEvent::Jump(oid(25))));
     rig.cx.run_until_parked();
     let selection = rig.graph.read_with(rig.cx, |g, _| g.selection());

@@ -705,7 +705,7 @@ fn a_selected_commit_that_is_gone_says_so_in_the_details_of_heads_commit(cx: &mu
         Some(Selection::Commit(0))
     );
     let (shown, note) = rig.main.read_with(rig.cx, |m, cx| {
-        let panel = m.details().read(cx);
+        let panel = m.details().unwrap().read(cx);
         (
             panel.shown().map(|shown| shown.summary.id),
             panel.note().map(str::to_string),
@@ -880,6 +880,7 @@ fn the_details_of_a_selected_stash_follow_its_new_number_and_message(cx: &mut Te
     let shown = |rig: &mut Rig<'_>| {
         rig.main.read_with(rig.cx, |m, cx| {
             m.stash_panel()
+                .unwrap()
                 .read(cx)
                 .shown_stash()
                 .map(|s| (s.index, s.message.to_vec()))
@@ -1099,7 +1100,7 @@ fn a_status_read_the_refresh_did_not_start_is_not_taken_for_its_own(cx: &mut Tes
     // read, queued after it, goes well.
     rig.status.stop_next.store(1, Ordering::SeqCst);
     rig.main.update(rig.cx, |m, cx| {
-        m.uncommitted().update(cx, |p, cx| p.refresh(cx));
+        m.uncommitted().unwrap().update(cx, |p, cx| p.refresh(cx));
         m.refresh_now(RefreshReason::Manual, cx);
     });
     rig.cx.run_until_parked();
@@ -1349,7 +1350,7 @@ fn a_selected_commit_that_is_gone_says_so(cx: &mut TestAppContext) {
     );
     let details_note = |rig: &mut Rig<'_>| {
         rig.main.read_with(rig.cx, |m, cx| {
-            m.details().read(cx).note().map(str::to_string)
+            m.details().unwrap().read(cx).note().map(str::to_string)
         })
     };
     // In the details panel, beside HEAD's commit; not in the status bar.
@@ -1821,6 +1822,163 @@ fn closing_the_repository_drops_its_watcher(cx: &mut TestAppContext) {
     rig.main.update(rig.cx, |m, cx| m.close_repository(cx));
     rig.cx.run_until_parked();
     assert_eq!(rig.watches.dropped.load(Ordering::SeqCst), 1);
+}
+
+// The page of a repository tab (package 5 of iteration 4): a page in the background keeps watching
+// but holds its refreshes; a page can be made without starting anything and started later.
+
+#[gpui::test]
+fn a_page_in_the_background_holds_the_signals_and_refreshes_once_when_shown(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    let id = rig.main.read_with(rig.cx, |m, _| m.active_page()).unwrap();
+    rig.main.update(rig.cx, |m, cx| m.deactivate_page(id, cx));
+    rig.cx.run_until_parked();
+    let (reads, refs_reads) = (rig.reads(), rig.refs_reads());
+    rig.signal(Changes::REFS);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!((rig.reads(), rig.history_loads()), (reads, 0), "held");
+    assert_eq!(rig.refs_reads(), refs_reads);
+    assert_eq!(
+        rig.watches.dropped.load(Ordering::SeqCst),
+        0,
+        "still watched"
+    );
+    rig.main.update(rig.cx, |m, cx| m.activate_page(id, cx));
+    rig.cx.run_until_parked();
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads + 1, 1),
+        "one refresh"
+    );
+}
+
+#[gpui::test]
+fn a_page_shown_again_with_nothing_seen_refreshes_nothing(cx: &mut TestAppContext) {
+    let rig = open(cx, false);
+    let id = rig.main.read_with(rig.cx, |m, _| m.active_page()).unwrap();
+    let (reads, refs_reads) = (rig.reads(), rig.refs_reads());
+    rig.main.update(rig.cx, |m, cx| m.deactivate_page(id, cx));
+    rig.cx.run_until_parked();
+    rig.main.update(rig.cx, |m, cx| m.activate_page(id, cx));
+    rig.cx.run_until_parked();
+    assert_eq!((rig.reads(), rig.refs_reads()), (reads, refs_reads));
+    assert_eq!(rig.history_loads(), 0);
+}
+
+#[gpui::test]
+fn a_page_made_for_a_folder_starts_nothing_until_it_is_started(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let loads = rig.loads.borrow().len();
+    assert_eq!(rig.starts(), 1);
+    let id = rig
+        .main
+        .update(rig.cx, |m, cx| m.add_page(PathBuf::from("/work/other"), cx));
+    rig.cx.run_until_parked();
+    assert_eq!(rig.loads.borrow().len(), loads, "no load");
+    assert_eq!(rig.starts(), 1, "no watcher");
+    // The page before was closed with its port; the new one has none yet.
+    assert_eq!(Arc::strong_count(&rig.status), 2, "no work tree port");
+    rig.main.read_with(rig.cx, |m, _| {
+        assert_eq!(m.active_page(), Some(id));
+        assert_eq!(m.repository_path(), Some(Path::new("/work/other")));
+        assert!(m.graph().is_none());
+    });
+    let main = rig.main.clone();
+    rig.cx
+        .update(|window, cx| main.update(cx, |m, cx| m.start_page(id, window, cx)));
+    rig.cx.run_until_parked();
+    assert_eq!(rig.loads.borrow().len(), loads + 1, "the load starts");
+    assert!(
+        Arc::strong_count(&rig.status) > 2,
+        "and the work tree's port"
+    );
+    assert!(rig.main.read_with(rig.cx, |m, _| m.graph().is_some()));
+    rig.feed(vec![LoadEvent::Opened(info(true, CommitGraph::Single))]);
+    assert_eq!(rig.starts(), 2, "and the watcher with it");
+    rig.cx
+        .update(|window, cx| main.update(cx, |m, cx| m.start_page(id, window, cx)));
+    rig.cx.run_until_parked();
+    assert_eq!(rig.loads.borrow().len(), loads + 1, "a page starts once");
+}
+
+/// A signal of the watcher of a repository that was replaced reaches nothing: the repository
+/// opened after it does not refresh for it.
+#[gpui::test]
+fn a_signal_of_the_watcher_of_a_replaced_repository_refreshes_nothing(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.main.update(rig.cx, |m, cx| {
+        m.open_repository(std::env::temp_dir().join("other"), cx)
+    });
+    rig.cx.run_until_parked();
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(rig.starts(), 2, "the second repository is watched");
+    let (reads, refs_reads, loads) = (rig.reads(), rig.refs_reads(), rig.loads.borrow().len());
+    {
+        let started = rig.watches.started.lock().unwrap();
+        let (_, old_sink) = started.first().expect("the first watcher");
+        old_sink(WatchSignal::Changed(Changes::REFS | Changes::WORK_FILES));
+    }
+    rig.cx.run_until_parked();
+    assert_eq!((rig.reads(), rig.refs_reads()), (reads, refs_reads));
+    assert_eq!(rig.loads.borrow().len(), loads);
+    // The new repository's own watcher still refreshes it.
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.reads(), reads + 1);
+}
+
+/// What runs for a repository stops when it is closed, even while its graph view and its panels
+/// are still held somewhere: closing does not wait for the views to be dropped.
+#[gpui::test]
+fn closing_the_repository_stops_what_runs_for_it_while_its_views_are_held(cx: &mut TestAppContext) {
+    // Held: the load is still running.
+    let rig = open(cx, true);
+    let graph = rig.graph.clone();
+    let panels = rig.main.read_with(rig.cx, |m, _| {
+        (m.left_panel().unwrap(), m.uncommitted().unwrap())
+    });
+    let load = rig.loads.borrow()[0].clone();
+    assert!(!load.is_closed());
+    assert!(
+        Arc::strong_count(&rig.status) > 2,
+        "the repository holds the port"
+    );
+    rig.main.update(rig.cx, |m, cx| m.close_repository(cx));
+    rig.cx.run_until_parked();
+    assert!(load.is_closed(), "the load is stopped");
+    assert_eq!(rig.watches.dropped.load(Ordering::SeqCst), 1, "the watcher");
+    // The test and the window's way of making ports keep the work tree's port; nothing else.
+    assert_eq!(Arc::strong_count(&rig.status), 2, "the work tree's port");
+    drop((graph, panels));
+}
+
+/// Nothing keeps the graph view and the panels of a closed repository alive: each repository the
+/// window opens makes new ones, so a handle left behind would keep one set per open.
+#[gpui::test]
+fn a_closed_repository_lets_go_of_its_graph_view_and_its_panels(cx: &mut TestAppContext) {
+    let rig = open(cx, false);
+    let held = rig.main.read_with(rig.cx, |m, _| {
+        (
+            m.graph().unwrap().downgrade(),
+            m.left_panel().unwrap().downgrade(),
+            m.details().unwrap().downgrade(),
+            m.uncommitted().unwrap().downgrade(),
+            m.stash_panel().unwrap().downgrade(),
+        )
+    });
+    // The rig's own handle on the graph view goes first.
+    let Rig {
+        main, cx, graph, ..
+    } = rig;
+    drop(graph);
+    main.update(cx, |m, cx| m.close_repository(cx));
+    cx.run_until_parked();
+    assert!(held.0.upgrade().is_none(), "the graph view");
+    assert!(held.1.upgrade().is_none(), "the left panel");
+    assert!(held.2.upgrade().is_none(), "the details panel");
+    assert!(held.3.upgrade().is_none(), "the uncommitted panel");
+    assert!(held.4.upgrade().is_none(), "the stash panel");
 }
 
 // The quiet period of a repository that cannot be watched (decision item 6).
@@ -2434,7 +2592,7 @@ fn open_with_unplaced_stash(cx: &mut TestAppContext) -> Rig<'_> {
 impl Rig<'_> {
     /// A click on the left panel row with this label.
     fn click_panel_row(&mut self, label: &str) {
-        let panel = self.main.read_with(self.cx, |m, _| m.left_panel());
+        let panel = self.main.read_with(self.cx, |m, _| m.left_panel().unwrap());
         let ix = panel.read_with(self.cx, |p, _| {
             p.rows()
                 .iter()

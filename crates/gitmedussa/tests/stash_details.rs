@@ -84,7 +84,7 @@ struct Stage {
 
 impl Stage {
     fn panel(&self, cx: &mut VisualTestContext) -> Entity<StashPanel> {
-        self.rig.main.read_with(cx, |m, _| m.stash_panel())
+        self.rig.main.read_with(cx, |m, _| m.stash_panel().unwrap())
     }
 
     fn shown(&self, cx: &mut VisualTestContext) -> bool {
@@ -431,7 +431,7 @@ fn real_repository(cx: &mut TestAppContext) {
     let start: StartWorkTree = Rc::new(move |_| port.clone() as Arc<dyn WorkTreePort>);
     let (rig, cx) = open_full(cx, events, Some(start));
     click(cx, "graph-row-0");
-    let panel = rig.main.read_with(cx, |m, _| m.stash_panel());
+    let panel = rig.main.read_with(cx, |m, _| m.stash_panel().unwrap());
     assert_eq!(
         panel.read_with(cx, |p, _| p.entry_paths()),
         ["a.txt", "loose.txt"]

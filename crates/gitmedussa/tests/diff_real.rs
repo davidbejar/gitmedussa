@@ -167,7 +167,7 @@ fn a_real_file_diff_opens_shows_its_lines_computes_an_md5_and_leaves_nothing_beh
         cx.debug_bounds("graph-row-1").is_some()
     });
     click(cx, "graph-row-0");
-    let panel = main.read_with(cx, |m: &MainView, _| m.details());
+    let panel = main.read_with(cx, |m: &MainView, _| m.details().unwrap());
     poll(cx, "the file list", |cx| {
         panel.read_with(cx, |p, _| {
             matches!(p.shown().map(|s| &s.files), Some(Files::Listed { .. }))

@@ -218,7 +218,7 @@ pub fn open_full(
     let main: Entity<MainView> = window.root(cx).expect("the window is open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     cx.run_until_parked();
-    let (graph, panel) = main.read_with(cx, |m, _| (m.graph().unwrap(), m.details()));
+    let (graph, panel) = main.read_with(cx, |m, _| (m.graph().unwrap(), m.details().unwrap()));
     if work_tree && !with_port {
         show_dirty(&graph, cx);
     }
