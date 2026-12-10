@@ -22,6 +22,7 @@
 mod batch;
 mod compare;
 mod labels;
+mod matchset;
 mod needle;
 mod table;
 
