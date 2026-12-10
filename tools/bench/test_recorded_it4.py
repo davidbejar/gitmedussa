@@ -161,6 +161,13 @@ class Sections(Rig):
         self.assertEqual(r["status"], "RECORDED")
         self.assertEqual(len(r["warnings"]), 1)
 
+    def test_a_restored_run_may_have_more_tabs_than_three_and_reports_the_count(self):
+        self.machine(recorded_plan={"first-rows-restored": 1})
+        self.add("first-rows-restored", restored_result(tabs_open=5))
+        r = self.run_analysis()["recorded"]["first_rows_restored"]
+        self.assertEqual(r["status"], "RECORDED")
+        self.assertEqual(r["tabs_open"], 5)
+
     def test_a_restored_run_with_the_wrong_tab_count_does_not_count(self):
         self.machine(recorded_plan={"first-rows-restored": 1})
         self.add("first-rows-restored", restored_result(tabs_open=1))

@@ -12,6 +12,7 @@ mod idle;
 mod pattern;
 mod repo;
 mod report;
+mod restored;
 mod search;
 mod startup;
 mod tabs;
@@ -25,6 +26,8 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+
+pub use restored::restored_state;
 
 /// The result file layout version. Raised when a field changes meaning, never reused.
 pub const SCHEMA_VERSION: u64 = 1;
@@ -117,6 +120,7 @@ pub const SCENARIOS: &[ScenarioDef] = &[
     change::DEF,
     search::DEF,
     tabs::DEF,
+    restored::DEF,
 ];
 
 /// What one bench launch was asked to do, and when the process started.

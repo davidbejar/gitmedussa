@@ -41,9 +41,14 @@ pub struct BenchArgs {
 impl BenchArgs {
     /// What the window shows when the bench run opens it: the repository folder when `--repo` was
     /// given (opened the way a folder on the command line is, so the load starts before GPUI does),
-    /// otherwise the welcome screen.
+    /// otherwise the welcome screen. The `first-rows-restored` scenario starts from a session of
+    /// tabs built in memory instead.
     pub fn start_state(&self) -> StartState {
         match &self.repo {
+            // A saved session of several tabs, made in memory: no settings file is read.
+            Some(path) if self.scenario.name == "first-rows-restored" => {
+                crate::bench::restored_state(path, &self.tabs)
+            }
             Some(path) => StartState::from_command_line(Some(path.clone())),
             None => StartState::Welcome,
         }

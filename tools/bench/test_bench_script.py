@@ -114,6 +114,16 @@ class Script(unittest.TestCase):
         # Idle starts after the other two tabs are loaded: the sample must come later than the idle gate's.
         self.assertIn("TABS_SECONDS=35; TABS_SAMPLE=30", body)
 
+    def test_the_restored_launch_has_a_warm_up_and_the_same_tabs_as_the_tabs_launch(self):
+        body = text()
+        line = [l for l in self.plan_lines() if l.startswith('echo "first-rows-restored|')][0]
+        self.assertIn("$DATASET_ARGS --tab $TAB_B --tab $TAB_C", line)
+        self.assertIn("$RESTORED_RUNS", line)
+        names = [re.match(r'echo "([a-z-]+)\|', l).group(1) for l in self.plan_lines() if re.match(r'echo "([a-z-]+)\|', l)]
+        self.assertGreater(names.index("first-rows-restored"), names.index("idle-tabs"))
+        self.assertIn('first-rows-restored) ', body)  # its copies and its warm-up are handled by name
+        self.assertIn('"first-rows-restored": int(os.environ["RESTORED_RUNS"])', body)
+
     def test_the_new_figures_are_planned_under_the_recorded_plan_not_the_gate_plan(self):
         body = text()
         machine = body.split("write_machine() {")[1].split("PYEOF")[1]
