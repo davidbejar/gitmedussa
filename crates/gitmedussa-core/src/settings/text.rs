@@ -274,8 +274,9 @@ struct Reader {
     recents: Vec<PathBuf>,
     settings: Settings,
     repos: Vec<RepoFolds>,
-    /// The identity of each entry of `repos`.
-    repo_ids: Vec<PathBuf>,
+    /// The place in `repos` of each identity (a map, so that a file of thousands of different
+    /// headers is read in time proportionate to its size).
+    repo_ids: std::collections::HashMap<PathBuf, usize>,
     part: Part,
     malformed: usize,
     unknown: usize,
@@ -289,7 +290,7 @@ impl Default for Reader {
             recents: Vec::new(),
             settings: Settings::new(),
             repos: Vec::new(),
-            repo_ids: Vec::new(),
+            repo_ids: std::collections::HashMap::new(),
             part: Part::Top,
             malformed: 0,
             unknown: 0,
@@ -381,10 +382,10 @@ impl Reader {
             return;
         };
         let id = lexical_id(&path);
-        if let Some(at) = self.repo_ids.iter().position(|other| *other == id) {
-            self.part = Part::Folds(at);
+        if let Some(at) = self.repo_ids.get(&id) {
+            self.part = Part::Folds(*at);
         } else if self.repos.len() < MAX_REPO_SECTIONS {
-            self.repo_ids.push(id);
+            self.repo_ids.insert(id, self.repos.len());
             self.repos.push(RepoFolds {
                 repo: path,
                 folds: Vec::new(),
@@ -1182,5 +1183,154 @@ open = section tags
         let each = start.elapsed() / runs;
         eprintln!("parse of {} bytes: {each:?} (this build)", text.len());
         assert!(each < std::time::Duration::from_millis(100), "{each:?}");
+    }
+
+    /// A small fixed-seed generator, so a failure repeats.
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n.max(1) as u64) as usize
+        }
+    }
+
+    /// Reads `bytes`; whatever was understood must write and read back to the same settings.
+    fn assert_reads_and_resaves(bytes: &[u8]) {
+        let parsed = Settings::parse(bytes);
+        let again = Settings::parse(parsed.settings.to_text().as_bytes());
+        if parsed.version.is_some() {
+            assert_eq!(again.version, Some(FORMAT_VERSION));
+            assert_eq!(again.settings, parsed.settings);
+            assert_eq!(again.malformed_lines, 0);
+        }
+    }
+
+    fn valid_file() -> String {
+        let mut s = Settings::new();
+        for name in [
+            "a b",
+            " lead",
+            "trail ",
+            "100%41",
+            "caf\u{e9}",
+            "x\u{85}y",
+            "\u{2028}",
+        ] {
+            s.tabs.open(p(name), id);
+        }
+        s.tabs.close(0, id);
+        s.tabs.set_active(2);
+        s.view.columns.author = Some(123.5);
+        s.view.panels.left_width = Some(260.);
+        s.view.panels.details_collapsed = true;
+        s.view.diff.mode = DiffModeSetting::Split;
+        s.set_folds(
+            &p("100%41"),
+            vec![
+                (FoldKey::Section(Section::Tags), true),
+                (
+                    FoldKey::Folder {
+                        remote: Some("or igin".into()),
+                        path: "a/%b".into(),
+                    },
+                    false,
+                ),
+            ],
+            id,
+        );
+        s.to_text()
+    }
+
+    #[test]
+    fn fixed_seed_fuzz_never_panics_and_what_is_read_writes_back() {
+        let full = valid_file().into_bytes();
+        // Cut at every byte offset (also inside a multi-byte character).
+        for cut in 0..=full.len() {
+            assert_reads_and_resaves(&full[..cut]);
+        }
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+        for round in 0..3000 {
+            let mut bytes = full.clone();
+            for _ in 0..=rng.below(6) {
+                let at = rng.below(bytes.len() + 1);
+                match rng.below(4) {
+                    0 if at < bytes.len() => bytes[at] = rng.next() as u8,
+                    1 if at < bytes.len() => {
+                        bytes.remove(at);
+                    }
+                    2 => bytes.insert(at, b"%u=[]\n\r #\xff\xc3"[rng.below(11)]),
+                    _ => bytes.insert(at, rng.next() as u8),
+                }
+            }
+            let _ = round;
+            assert_reads_and_resaves(&bytes);
+        }
+        // Random bytes after a good header, and with no header at all.
+        for _ in 0..500 {
+            let mut bytes = b"gitmedussa-settings 1\n".to_vec();
+            for _ in 0..rng.below(300) {
+                bytes.push(rng.next() as u8);
+            }
+            assert_reads_and_resaves(&bytes);
+            assert_reads_and_resaves(&bytes[22..]);
+        }
+    }
+
+    #[test]
+    fn escape_edge_cases_never_panic() {
+        for value in [
+            "%",
+            "%u",
+            "%u1",
+            "%u12",
+            "%u123",
+            "%uD800",
+            "%uDC00",
+            "%uZZZZ",
+            "%4",
+            "%4G",
+            "%00",
+            "%u0000",
+            "a%",
+            "%%",
+            "%u+123",
+            "%\u{e9}1",
+            "%u\u{e9}12",
+        ] {
+            let _ = path(value);
+            let _ = name(value);
+            let _ = fold_key(&format!("folder {value}"));
+            let text = format!(
+                "gitmedussa-settings 1\ntab = {value}\n[folds {value}]\nopen = remote {value}\n"
+            );
+            assert_reads_and_resaves(text.as_bytes());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_byte_value_in_a_unix_path_round_trips() {
+        use std::os::unix::ffi::OsStringExt;
+        for byte in 1u8..=255 {
+            for bytes in [
+                vec![b'/', byte],
+                vec![byte, b'/', b'x'],
+                vec![b'/', byte, byte],
+            ] {
+                let mut s = Settings::new();
+                s.tabs.open(
+                    PathBuf::from(std::ffi::OsString::from_vec(bytes.clone())),
+                    id,
+                );
+                let back = Settings::parse(s.to_text().as_bytes());
+                assert_eq!(back.settings.tabs, s.tabs, "byte {byte:#x}");
+            }
+        }
     }
 }
