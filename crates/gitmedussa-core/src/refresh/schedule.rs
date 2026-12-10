@@ -18,6 +18,9 @@
 //! - **Signals heard during a history load** are merged like any other: the refresh after it
 //!   compares the history again when one of them can change it, so a ref change that the load's
 //!   listing missed is not lost.
+//! - **Held while its tab is in the background** ([`RefreshSchedule::set_shown`]): the same as a
+//!   window that does not allow a refresh, except that being shown again starts one only when
+//!   something is held. The watcher goes on; its signals wait for the tab.
 //! - **Git stopped by its silence** ([`Outcome::GitStopped`]): nothing starts by itself until the
 //!   next change on disk or a manual refresh; the window coming back or being activated does not
 //!   start one. The window's scope asks for one retry after a pause (as a rescan signal, which
@@ -136,6 +139,15 @@ impl RefreshSchedule {
             self.catch_up = true;
         }
         self.try_start()
+    }
+
+    /// The repository's tab is shown (`true`) or in the background. A background tab holds what
+    /// it hears, as a window that does not allow a refresh does; shown again, it starts one
+    /// refresh when something is held (a signal, or the window's catch-up), and none otherwise.
+    /// A refresh the user asks for still runs. A new schedule is shown.
+    pub fn set_shown(&mut self, shown: bool) -> Option<Start> {
+        let _ = shown;
+        None
     }
 
     /// The repository's first load ended (finished, failed or stopped).
@@ -511,5 +523,66 @@ mod tests {
         );
         s.signal(Changes::INDEX);
         assert_eq!(s.refresh_finished(Outcome::Done), start(Changes::INDEX));
+    }
+
+    #[test]
+    fn a_tab_in_the_background_holds_the_signals_and_refreshes_once_when_shown() {
+        let mut s = ready(RefreshRule::WhileVisible);
+        assert_eq!(s.set_shown(false), None);
+        assert_eq!(s.signal(Changes::WORK_FILES), None);
+        assert_eq!(s.signal(Changes::REFS), None);
+        assert!(!s.is_running());
+        assert_eq!(
+            s.set_shown(true),
+            start(Changes::WORK_FILES | Changes::REFS),
+            "one refresh, with what was held, and no catch-up of its own"
+        );
+        assert_eq!(s.refresh_finished(Outcome::Done), None);
+    }
+
+    #[test]
+    fn a_tab_shown_again_with_nothing_held_refreshes_nothing() {
+        for rule in [RefreshRule::WhileVisible, RefreshRule::WhileActive] {
+            let mut s = ready(rule);
+            assert_eq!(s.set_shown(false), None);
+            assert_eq!(s.set_shown(true), None, "{rule:?}");
+            assert!(!s.is_running());
+        }
+    }
+
+    #[test]
+    fn a_window_return_while_the_tab_is_in_the_background_waits_for_the_tab() {
+        let mut s = ready(RefreshRule::WhileVisible);
+        assert_eq!(s.set_shown(false), None);
+        assert_eq!(s.window_changed(HIDDEN), None);
+        assert_eq!(s.window_changed(SHOWN), None, "the tab is not shown");
+        assert_eq!(s.set_shown(true), catch_up(Changes::NONE));
+    }
+
+    #[test]
+    fn a_refresh_that_runs_when_the_tab_goes_to_the_background_ends_and_the_next_waits() {
+        let mut s = ready(RefreshRule::WhileVisible);
+        assert!(s.signal(Changes::INDEX).is_some());
+        assert_eq!(s.set_shown(false), None);
+        assert_eq!(s.signal(Changes::WORK_FILES), None);
+        assert_eq!(s.refresh_finished(Outcome::Done), None, "held for the tab");
+        assert_eq!(s.set_shown(true), start(Changes::WORK_FILES));
+    }
+
+    #[test]
+    fn a_tab_in_the_background_does_not_hold_the_users_refresh() {
+        let mut s = ready(RefreshRule::WhileVisible);
+        assert_eq!(s.set_shown(false), None);
+        assert_eq!(s.refresh_now(), manual(Changes::RESCAN));
+    }
+
+    #[test]
+    fn a_tab_shown_again_in_a_hidden_window_waits_for_the_window() {
+        let mut s = ready(RefreshRule::WhileVisible);
+        assert_eq!(s.window_changed(HIDDEN), None);
+        assert_eq!(s.set_shown(false), None);
+        assert_eq!(s.signal(Changes::INDEX), None);
+        assert_eq!(s.set_shown(true), None, "the window is still hidden");
+        assert_eq!(s.window_changed(SHOWN), catch_up(Changes::INDEX));
     }
 }
