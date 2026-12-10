@@ -165,6 +165,20 @@ fn a_folder_that_climbs_out_of_an_open_repository_is_not_its_tab(cx: &mut TestAp
     assert_eq!(rig.load_count(), 2);
 }
 
+/// The very same path, `..` and all, opened twice is the same tab: nothing is loaded twice.
+#[gpui::test]
+fn the_same_path_with_dot_dot_opened_again_switches_to_its_tab(cx: &mut TestAppContext) {
+    let mut rig = open(cx);
+    let climbed = folder("one").join("..").join("two");
+    rig.open_folder(&climbed);
+    let first = rig.active();
+    rig.open_and_load(&folder("three"), 5);
+    rig.open_folder(&climbed);
+    assert_eq!(rig.active(), first);
+    assert_eq!(rig.ids().len(), 2);
+    assert_eq!(rig.load_count(), 2);
+}
+
 #[gpui::test]
 fn opening_a_folder_that_is_open_but_never_started_switches_and_starts_it(cx: &mut TestAppContext) {
     let mut rig = open(cx);
