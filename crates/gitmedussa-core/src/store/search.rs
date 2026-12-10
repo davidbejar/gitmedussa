@@ -1140,7 +1140,8 @@ mod tests {
             table
         };
         let e = "é".repeat(255);
-        let cases: [(&str, CommitTable, String); 6] = [
+        type Case = (&'static str, CommitTable, String);
+        let cases: [Case; 6] = [
             (
                 "1,024 e-acute subjects",
                 build(&|_| "n".into(), &|_| "é".repeat(1024)),
