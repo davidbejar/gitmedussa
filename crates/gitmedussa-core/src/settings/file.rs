@@ -121,6 +121,12 @@ pub(super) enum FileRead {
 
 /// Reads `file` in one go, at most [`MAX_FILE_BYTES`].
 pub(super) fn read_file(file: &Path) -> FileRead {
+    // Opening a named pipe waits for a writer, and a device never ends: only a plain file is read.
+    match std::fs::metadata(file) {
+        Ok(meta) if !meta.is_file() => return FileRead::Unreadable(io::ErrorKind::InvalidInput),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return FileRead::Missing,
+        _ => {}
+    }
     let open = match std::fs::File::open(file) {
         Ok(open) => open,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return FileRead::Missing,
@@ -399,7 +405,10 @@ pub(super) mod tests {
         });
         let answered = rx.recv_timeout(std::time::Duration::from_secs(3));
         // Let a read that is stuck on the pipe go, so the test process can end.
-        let _ = std::fs::OpenOptions::new().write(true).open(&file);
+        let unstick = file.clone();
+        std::thread::spawn(move || {
+            let _ = std::fs::OpenOptions::new().write(true).open(unstick);
+        });
         assert_eq!(answered, Ok(true), "a pipe is not a settings file");
     }
 }
