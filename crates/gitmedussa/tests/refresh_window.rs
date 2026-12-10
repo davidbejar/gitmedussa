@@ -1511,7 +1511,6 @@ fn the_finders_refresh_entry_refreshes_as_the_users_command(cx: &mut TestAppCont
     rig.origins();
     rig.cx.simulate_keystrokes("secondary-p");
     rig.cx.simulate_input("refresh");
-    let f = rig.main.read_with(rig.cx, |m, _| m.finder_view().unwrap());
     rig.cx.simulate_keystrokes("enter");
     rig.cx.run_until_parked();
     assert_eq!(rig.origins(), (vec![("status", User)], vec![User]));
