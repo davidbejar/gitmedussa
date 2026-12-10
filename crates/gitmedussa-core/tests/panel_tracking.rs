@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use gitmedussa_core::panel::{
     compute_tracking, list_remotes, start_tracking, AheadBehind, TrackingMode, TrackingPolicy,
-    TrackingStop, UpstreamState,
+    TrackingSession, TrackingStop, UpstreamState,
 };
 use gitmedussa_core::{Git, Repository};
 use support::*;
@@ -129,7 +129,8 @@ fn only_the_checked_out_branch_gets_counts_in_the_cheap_path() {
     assert_eq!(t.mode(), TrackingMode::CheckedOutOnly);
     assert_eq!(t.state("main"), counts(2, 0));
     assert_eq!(t.state("dev"), Some(UpstreamState::NotCounted));
-    assert_eq!(t.state("sync"), Some(UpstreamState::NotCounted));
+    // In sync: the listing shows equal tips, so no count is needed.
+    assert_eq!(t.state("sync"), counts(0, 0));
     assert_eq!(t.state("feature/nested"), Some(UpstreamState::NotCounted));
     assert_eq!(t.state("old"), Some(UpstreamState::Gone));
     assert_eq!(t.state("local-only"), None);
@@ -200,6 +201,7 @@ fn the_step_runs_in_the_background_and_calls_the_sink_once() {
         repo,
         Some("main".into()),
         TrackingPolicy::All,
+        TrackingSession::new(),
         move |result| {
             tx.send(result).unwrap();
         },
@@ -223,9 +225,15 @@ fn a_failing_run_is_the_sinks_error_and_not_a_panic() {
     );
     assert!(result.is_err());
     let (tx, rx) = mpsc::channel();
-    let handle = start_tracking(repo, None, TrackingPolicy::CheckedOutOnly, move |r| {
-        tx.send(r).unwrap();
-    })
+    let handle = start_tracking(
+        repo,
+        None,
+        TrackingPolicy::CheckedOutOnly,
+        TrackingSession::new(),
+        move |r| {
+            tx.send(r).unwrap();
+        },
+    )
     .unwrap();
     assert!(rx.recv_timeout(Duration::from_secs(30)).unwrap().is_err());
     handle.join();
@@ -353,19 +361,20 @@ fn measure_full_count(repo: &Repository) -> Duration {
     full.elapsed()
 }
 
-/// A full count that takes two minutes unless it is killed: the fake `git` sleeps before the
-/// counting run (the other runs are the real `git`'s). The budget is a small fraction of that, so
-/// the outcome does not depend on the speed of the machine: the budget always expires while the
-/// count sleeps, and only a kill brings the call back in far less than the sleep.
+/// Batches that take two minutes unless they are killed: the fake `git` sleeps before each batch
+/// run (the other runs are the real `git`'s). The budget is a small fraction of that, so the
+/// outcome does not depend on the speed of the machine: the budget always expires while the
+/// batches sleep, and only a kill brings the call back in far less than the sleep. The
+/// checked-out branch is then counted alone, as before the batches.
 #[test]
-fn the_budget_kills_a_slow_full_count_and_the_fallback_comes_back_early() {
+fn the_budget_kills_slow_batches_and_the_fallback_comes_back_early() {
     const SLEEP: Duration = Duration::from_secs(120);
     let (dir, repo) = fixture();
     let root = repo.work_tree().unwrap().to_path_buf();
     let fake = install_fake_git(
         &dir.path().join("proxy"),
         &format!(
-            "proxy\n{}\nslow-counting {}\n",
+            "proxy\n{}\nslow-batches {}\n",
             system_git().display(),
             SLEEP.as_millis()
         ),
@@ -383,6 +392,8 @@ fn the_budget_kills_a_slow_full_count_and_the_fallback_comes_back_early() {
     assert_eq!(t.state("main"), counts(2, 0));
     assert_eq!(t.state("dev"), Some(UpstreamState::NotCounted));
     assert_eq!(t.state("old"), Some(UpstreamState::Gone));
+    // In sync: equal tips need no count.
+    assert_eq!(t.state("sync"), counts(0, 0));
     assert!(
         took >= budget,
         "the run was given up before the budget: {took:?} < {budget:?}"
@@ -390,7 +401,7 @@ fn the_budget_kills_a_slow_full_count_and_the_fallback_comes_back_early() {
     // Half the sleep: a count that was not killed would take all of it.
     assert!(
         took < SLEEP / 2,
-        "the fallback came back after {took:?}: the slow count was not killed"
+        "the fallback came back after {took:?}: the slow batches were not killed"
     );
 }
 
@@ -404,6 +415,7 @@ fn a_step_stopped_while_the_count_runs_stops_git_at_once_and_never_calls_the_sin
         repo,
         Some("b0".into()),
         TrackingPolicy::All,
+        TrackingSession::new(),
         move |result| {
             tx.send(result).unwrap();
         },
