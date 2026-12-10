@@ -231,7 +231,7 @@ mod tests {
         for step in 0..2000 {
             let width = width_at(f64::from(step) * 0.25);
             assert!(width <= last + 1e-6, "{step}: {width} after {last}");
-            assert!(width >= END_W - 1e-6 && width <= TAIL_W + 1e-6);
+            assert!((END_W - 1e-6..=TAIL_W + 1e-6).contains(&width));
             last = width;
         }
     }

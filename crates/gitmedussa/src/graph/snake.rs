@@ -302,7 +302,7 @@ mod tests {
             assert!((2. * widest - 11.52).abs() < 0.1, "{scale}: {widest}");
             let tongue_top = s.tongue[2].1 - s.tongue_w / 2.;
             let height = s.start.1 - tongue_top;
-            assert!(height >= 3.3 && height <= 4., "{scale}: {height}");
+            assert!((3.3..=4.).contains(&height), "{scale}: {height}");
             assert!((s.tongue_w - 1.04).abs() < 0.01);
             assert!(s.bounds.w <= NODE && s.bounds.h <= NODE);
         }
