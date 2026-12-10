@@ -2,7 +2,7 @@
 //! to the window. See [`RepositoryPage`].
 
 use crate::diff::DiffView;
-use crate::graph::RepositoryScope;
+use crate::graph::{GraphView, RepositoryScope};
 use crate::main_window::MainView;
 use crate::shell::{messages, status_bar, tab_bar};
 use gitmedussa_core::Error;
@@ -11,6 +11,12 @@ use std::path::{Path, PathBuf};
 
 /// The branch text when none is known.
 pub(crate) const NO_BRANCH: &str = "No branch";
+
+/// Which page: a number the window gives each page it makes, never used again. What runs for a
+/// page (its subscriptions, its tasks, its reads) carries the number and finds the page by it, so
+/// a page that is gone, or another page than the one shown, is never mistaken for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PageId(pub(crate) u64);
 
 /// One open repository in the window: what the window shows of it and everything that runs for
 /// it. The window holds at most one page for now ([`MainView`]); repository tabs will hold one per
@@ -23,6 +29,7 @@ pub(crate) const NO_BRANCH: &str = "No branch";
 /// view choices, the folder picker, the focus, and Git's silence prompt (the watchdog speaks for
 /// the whole process and its events name no repository).
 pub(crate) struct RepositoryPage {
+    id: PageId,
     /// The folder that was opened (it may be a subfolder of the work tree).
     path: PathBuf,
     /// The tab title and the repository folder as the status bar shows it, built when the
@@ -60,12 +67,19 @@ pub(crate) struct RepositoryPage {
     /// What runs for the repository (the loader's graph, the details worker, the work tree's
     /// port, the refresh and its watcher), once its load is started; closed with the page.
     pub(crate) scope: Option<RepositoryScope>,
+    /// The graph view of the repository: its loaded history, scroll and selection. Made when the
+    /// page's load starts (a window without a loader has none).
+    pub(crate) graph: Option<Entity<GraphView>>,
+    /// What the page listens to (its graph, the panels); dropped with the page, so nothing keeps
+    /// its entities alive after it is closed.
+    pub(crate) subscriptions: Vec<Subscription>,
 }
 
 impl RepositoryPage {
     /// The page of the repository at `path`, in the loading state.
-    pub(crate) fn new(path: PathBuf) -> RepositoryPage {
+    pub(crate) fn new(id: PageId, path: PathBuf) -> RepositoryPage {
         let mut page = RepositoryPage {
+            id,
             tab_title: tab_bar::folder_title(&path).into(),
             label: path.display().to_string().into(),
             path,
@@ -84,9 +98,21 @@ impl RepositoryPage {
             show_stash: false,
             refresh_note: None,
             scope: None,
+            graph: None,
+            subscriptions: Vec::new(),
         };
         page.rebuild_status();
         page
+    }
+
+    /// Which page this is.
+    pub(crate) fn id(&self) -> PageId {
+        self.id
+    }
+
+    /// True once the page's load was started (see [`crate::graph::start_page`]).
+    pub(crate) fn is_started(&self) -> bool {
+        self.graph.is_some()
     }
 
     /// The folder that was opened.
@@ -179,6 +205,46 @@ impl RepositoryPage {
             self.hint_visible = visible;
             cx.notify();
         }
+    }
+
+    /// Shows `note` in the status bar until the next refresh starts.
+    pub(crate) fn set_refresh_note(&mut self, note: &'static str, cx: &mut Context<MainView>) {
+        self.refresh_note = Some(SharedString::new_static(note));
+        cx.notify();
+    }
+
+    /// Sets the stash the user chose that has no row in the graph, or none. The status bar shows
+    /// its note until this is set again.
+    pub(crate) fn set_unplaced_stash(
+        &mut self,
+        id: Option<gitmedussa_core::ObjectId>,
+        cx: &mut Context<MainView>,
+    ) {
+        if self.unplaced_stash != id {
+            self.unplaced_stash = id;
+            cx.notify();
+        }
+    }
+
+    /// Shows the uncommitted-changes panel in the right panel or not.
+    pub(crate) fn set_uncommitted_shown(&mut self, shown: bool, cx: &mut Context<MainView>) {
+        if self.show_uncommitted != shown {
+            self.show_uncommitted = shown;
+            cx.notify();
+        }
+    }
+
+    /// Shows the stash panel in the right panel or not.
+    pub(crate) fn set_stash_shown(&mut self, shown: bool, cx: &mut Context<MainView>) {
+        if self.show_stash != shown {
+            self.show_stash = shown;
+            cx.notify();
+        }
+    }
+
+    /// The diff view shown in the centre, if any.
+    pub(crate) fn diff_view(&self) -> Option<Entity<DiffView>> {
+        self.diff.as_ref().map(|(view, _)| view.clone())
     }
 
     /// See [`MainView::clear_error`].

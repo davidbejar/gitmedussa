@@ -11,6 +11,7 @@
 use super::file_diff;
 use crate::diff::header_for;
 use crate::main_window::MainView;
+use crate::page::PageId;
 use crate::shell::stash_details::StashFileChosen;
 use gpui::{Context, Window};
 
@@ -18,18 +19,20 @@ use gpui::{Context, Window};
 /// is shown already is not loaded again.
 pub(super) fn open(
     main: &mut MainView,
+    id: PageId,
     chosen: &StashFileChosen,
     window: &mut Window,
     cx: &mut Context<MainView>,
 ) {
-    file_diff::release_wip_file(main, cx);
-    if file_diff::is_shown(main, chosen.commit, chosen.entry) {
+    file_diff::release_wip_file(main, id, cx);
+    if file_diff::is_shown(main, id, chosen.commit, chosen.entry) {
         return;
     }
     let request = &chosen.request;
     let header = header_for(&request.path, chosen.old_path.as_deref(), request.status);
     file_diff::open_request(
         main,
+        id,
         chosen.commit,
         chosen.entry,
         request.clone(),
@@ -38,7 +41,7 @@ pub(super) fn open(
         cx,
     );
     if let Some(open) = main
-        .scope_mut()
+        .scope_mut(id)
         .and_then(|scope| scope.details_mut())
         .and_then(|details| details.file.as_mut())
     {

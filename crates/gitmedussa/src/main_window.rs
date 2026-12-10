@@ -1,8 +1,8 @@
 //! The main window.
 
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
-use crate::graph::{GraphView, RepositoryScope, NARROW_W};
-use crate::page::{RepositoryPage, NO_BRANCH};
+use crate::graph::{GraphView, RepositoryScope, SharedColumns, Starters, NARROW_W};
+use crate::page::{PageId, RepositoryPage, NO_BRANCH};
 use crate::refresh::RefreshReason;
 use crate::shell::collapse::Collapse;
 use crate::shell::commit_details::CommitDetailsPanel;
@@ -205,8 +205,13 @@ pub struct MainView {
     /// owned here, not by the repository, so they outlive every diff view and every repository.
     /// Nothing is written to disk.
     diff_choices: SharedChoices,
-    /// The graph view of the window, once the loader is wired in.
-    graph: Option<Entity<GraphView>>,
+    /// The number of the next page made.
+    next_page: u64,
+    /// How the pages' loads are started; `None` until the loader is wired in.
+    starters: Option<Rc<Starters>>,
+    /// The column widths the user chose in the graph: one choice for the window, shared by the
+    /// graph views of its pages.
+    columns: SharedColumns,
     left_width: f32,
     right_width: f32,
     /// Whether the right panel is open or collapsed to the strip; `right_width` is kept while it
@@ -255,7 +260,9 @@ impl MainView {
             page: None,
             welcome_status: status_bar::status_text(false, 0, false).into(),
             diff_choices: SharedChoices::new(),
-            graph: None,
+            next_page: 0,
+            starters: None,
+            columns: SharedColumns::default(),
             left_width: panels::LEFT_DEFAULT,
             right_width: panels::RIGHT_DEFAULT,
             collapse: Collapse::default(),
@@ -280,19 +287,73 @@ impl MainView {
     /// Switches to the repository frame in the loading state: a new page for `path` replaces the
     /// page of the repository before, with its error, count, finished flag, hint and centre view.
     fn enter_repository(&mut self, path: PathBuf) {
-        self.page = Some(RepositoryPage::new(path));
+        let id = PageId(self.next_page);
+        self.next_page += 1;
+        self.page = Some(RepositoryPage::new(id, path));
         self.silence.clear_note(); // the note belongs to the repository before
                                    // The graph starts with nothing selected and says nothing: the panel collapses.
         self.collapse.selection_changed(false);
     }
 
-    /// Draws the graph as the one-column graph while a diff is shown beside it, and as the full
-    /// graph otherwise. Call after every change of `diff`.
-    fn sync_narrow(&self, cx: &mut Context<Self>) {
-        let narrow = self.has_diff();
-        if let Some(graph) = &self.graph {
+    /// Draws the graph of page `id` as the one-column graph while a diff is shown beside it, and
+    /// as the full graph otherwise. Call after every change of the page's diff.
+    fn sync_narrow(&self, id: PageId, cx: &mut Context<Self>) {
+        let Some(page) = self.page(id) else {
+            return;
+        };
+        let narrow = page.diff.is_some();
+        if let Some(graph) = &page.graph {
             graph.update(cx, |graph, cx| graph.set_narrow(narrow, cx));
         }
+    }
+
+    /// The page shown, if a repository is open.
+    pub(crate) fn active_page(&self) -> Option<PageId> {
+        self.page.as_ref().map(RepositoryPage::id)
+    }
+
+    /// Whether page `id` is the one shown.
+    pub(crate) fn is_active(&self, id: PageId) -> bool {
+        self.active_page() == Some(id)
+    }
+
+    /// Page `id`, if the window still has it.
+    pub(crate) fn page(&self, id: PageId) -> Option<&RepositoryPage> {
+        self.page.as_ref().filter(|page| page.id() == id)
+    }
+
+    /// Page `id`, to change it, if the window still has it.
+    pub(crate) fn page_mut(&mut self, id: PageId) -> Option<&mut RepositoryPage> {
+        self.page.as_mut().filter(|page| page.id() == id)
+    }
+
+    /// What runs for page `id`'s repository, once its load was started.
+    pub(crate) fn scope(&self, id: PageId) -> Option<&RepositoryScope> {
+        self.page(id)?.scope.as_ref()
+    }
+
+    /// What runs for page `id`'s repository, to change it.
+    pub(crate) fn scope_mut(&mut self, id: PageId) -> Option<&mut RepositoryScope> {
+        self.page_mut(id)?.scope.as_mut()
+    }
+
+    /// What runs for the repository shown.
+    fn active_scope(&self) -> Option<&RepositoryScope> {
+        self.page.as_ref()?.scope.as_ref()
+    }
+
+    /// How the pages' loads, workers and watchers are started, once the loader is wired in.
+    pub(crate) fn starters(&self) -> Option<Rc<Starters>> {
+        self.starters.clone()
+    }
+
+    pub(crate) fn set_starters(&mut self, starters: Starters) {
+        self.starters = Some(Rc::new(starters));
+    }
+
+    /// The column widths of the window, shared by the graph views of its pages.
+    pub(crate) fn columns(&self) -> SharedColumns {
+        self.columns.clone()
     }
 
     /// The folder of the open repository, if any.
@@ -408,7 +469,8 @@ impl MainView {
             .as_ref()
             .is_some_and(|page| page.error_page().is_none() && page.centre.is_some());
         let diff = self.page.as_ref().and_then(|page| page.diff.as_ref());
-        let focus = match (diff, &self.graph) {
+        let graph = self.page.as_ref().and_then(|page| page.graph.as_ref());
+        let focus = match (diff, graph) {
             (Some((diff, _)), _) if drawn => diff.focus_handle(cx),
             (None, Some(graph)) if drawn => graph.focus_handle(cx),
             _ => self.focus.clone(),
@@ -416,11 +478,12 @@ impl MainView {
         window.focus(&focus, cx);
     }
 
-    /// The graph view of this window, when the loader is wired in (see
-    /// [`open_main_window_with_loader`](crate::open_main_window_with_loader)). It is the same
-    /// entity for every repository the window opens, also while the centre slot is empty.
+    /// The graph view of the open repository, once its load was started by the loader that is
+    /// wired in (see [`open_main_window_with_loader`](crate::open_main_window_with_loader)). Each
+    /// repository the window opens has a graph view of its own; the column widths are the
+    /// window's.
     pub fn graph(&self) -> Option<Entity<GraphView>> {
-        self.graph.clone()
+        self.page.as_ref()?.graph.clone()
     }
 
     /// The commit details panel of this window.
@@ -433,31 +496,9 @@ impl MainView {
         self.uncommitted.clone()
     }
 
-    /// Shows the uncommitted-changes panel in the right panel (the row is selected) or the commit
-    /// details again.
-    pub(crate) fn set_uncommitted_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
-        if let Some(page) = self
-            .page
-            .as_mut()
-            .filter(|page| page.show_uncommitted != shown)
-        {
-            page.show_uncommitted = shown;
-            cx.notify();
-        }
-    }
-
     /// The stash details panel of this window.
     pub fn stash_panel(&self) -> Entity<StashPanel> {
         self.stash_panel.clone()
-    }
-
-    /// Shows the stash details panel in the right panel (a stash row is selected) or the commit
-    /// details again.
-    pub(crate) fn set_stash_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
-        if let Some(page) = self.page.as_mut().filter(|page| page.show_stash != shown) {
-            page.show_stash = shown;
-            cx.notify();
-        }
     }
 
     /// Whether the right panel shows the stash details panel.
@@ -480,10 +521,6 @@ impl MainView {
         self.panel.update(cx, |panel, _| panel.set_backend(backend));
     }
 
-    pub(crate) fn set_graph(&mut self, graph: Entity<GraphView>) {
-        self.graph = Some(graph);
-    }
-
     /// Whether a view is in the centre slot.
     pub fn has_centre(&self) -> bool {
         self.page.as_ref().is_some_and(|page| page.centre.is_some())
@@ -493,11 +530,10 @@ impl MainView {
     /// state (clearing the error, the count, the hint and the centre view of the repository
     /// before) and emits [`OpenRequested`], which whoever starts the load listens for.
     pub fn open_repository(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.close_scope(cx);
+        self.close_page(cx);
         self.enter_repository(path.clone());
         self.panel
             .update(cx, |panel, cx| panel.set_repository(Some(path.clone()), cx));
-        self.sync_narrow(cx);
         cx.emit(OpenRequested(path));
         cx.notify();
     }
@@ -533,22 +569,33 @@ impl MainView {
     /// Refreshes the open repository now: everything is read, whether the window allows an
     /// automatic refresh or not, once the refresh running (if any) has ended.
     pub fn refresh_now(&mut self, reason: crate::refresh::RefreshReason, cx: &mut Context<Self>) {
-        crate::graph::refresh_now(self, reason, cx);
+        if let Some(id) = self.active_page() {
+            crate::graph::refresh_now(self, id, reason, cx);
+        }
     }
 
     /// True when the open repository is not watched (its watcher could not start, or was lost
     /// and could not start again): changes on disk show only after a manual refresh or when the
     /// window comes back.
     pub fn automatic_refresh_off(&self) -> bool {
-        self.scope()
+        self.active_scope()
             .is_some_and(|scope| scope.automatic_refresh_off())
     }
 
     /// Takes the status bar note away. The refresh calls it when it starts again.
     pub fn clear_status_note(&mut self, cx: &mut Context<Self>) {
+        match self.active_page() {
+            Some(id) => self.clear_page_status_note(id, cx),
+            None if self.silence.clear_note() => cx.notify(),
+            None => {}
+        }
+    }
+
+    /// Takes the status bar notes of page `id` away, and Git's silence note with them: the
+    /// refresh of the page calls it when it starts again.
+    pub(crate) fn clear_page_status_note(&mut self, id: PageId, cx: &mut Context<Self>) {
         let refresh = self
-            .page
-            .as_mut()
+            .page_mut(id)
             .is_some_and(|page| page.refresh_note.take().is_some());
         if self.silence.clear_note() || refresh {
             cx.notify();
@@ -600,7 +647,9 @@ impl MainView {
         self.page
             .as_ref()
             .is_some_and(|page| page.error_page().is_none())
-            && self.scope().is_some_and(|scope| scope.watch_is_missing())
+            && self
+                .active_scope()
+                .is_some_and(|scope| scope.watch_is_missing())
     }
 
     /// True when the catch-up refresh after a lost watch runs. Not while the error page shows:
@@ -611,40 +660,19 @@ impl MainView {
             .as_ref()
             .is_some_and(|page| page.error_page().is_none())
             && self
-                .scope()
+                .active_scope()
                 .is_some_and(|scope| scope.catching_up_after_lost_watch())
     }
 
     /// True when a Refresh can run: a repository is open and its refresh is wired. Without one
     /// the Refresh action has no handler, which greys the menu item.
     fn can_refresh(&self) -> bool {
-        self.scope().is_some_and(|scope| scope.can_refresh())
+        self.active_scope().is_some_and(|scope| scope.can_refresh())
     }
 
-    /// Sets the stash the user chose that has no row in the graph, or none. The status bar shows
-    /// its note until this is set again.
-    pub(crate) fn set_unplaced_stash(
-        &mut self,
-        id: Option<gitmedussa_core::ObjectId>,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(page) = self.page.as_mut().filter(|page| page.unplaced_stash != id) {
-            page.unplaced_stash = id;
-            cx.notify();
-        }
-    }
-
-    /// The stash the unplaced note is about, if the note applies.
-    pub(crate) fn unplaced_stash(&self) -> Option<gitmedussa_core::ObjectId> {
+    /// The stash the unplaced note of the page shown is about, if the note applies.
+    fn unplaced_stash(&self) -> Option<gitmedussa_core::ObjectId> {
         self.page.as_ref().and_then(|page| page.unplaced_stash)
-    }
-
-    /// Shows `note` in the status bar until the next refresh starts.
-    pub(crate) fn set_refresh_note(&mut self, note: &'static str, cx: &mut Context<Self>) {
-        if let Some(page) = self.page.as_mut() {
-            page.refresh_note = Some(SharedString::new_static(note));
-            cx.notify();
-        }
     }
 
     /// Replaces how the user's answer reaches the watchdog (the tests record it instead).
@@ -676,13 +704,22 @@ impl MainView {
     /// Shows `error` in place of the centre content. The status bar stops saying "loading". When
     /// the partial graph is shown already, it stays: a later error only replaces the record.
     pub fn show_error(&mut self, error: Error, cx: &mut Context<Self>) {
-        let Some(page) = self.page.as_mut() else {
+        if let Some(id) = self.active_page() {
+            self.show_page_error(id, error, cx);
+        }
+    }
+
+    /// [`MainView::show_error`] for page `id`.
+    pub(crate) fn show_page_error(&mut self, id: PageId, error: Error, cx: &mut Context<Self>) {
+        let active = self.is_active(id);
+        let Some(page) = self.page_mut(id) else {
             return;
         };
         page.error = Some(error);
         // The graph view, which may have held the focus, is not drawn while the page shows.
-        self.refocus |= !page.partial_shown;
+        let refocus = active && !page.partial_shown;
         page.rebuild_status();
+        self.refocus |= refocus;
         cx.notify();
     }
 
@@ -711,7 +748,7 @@ impl MainView {
             return;
         };
         page.partial_shown = true;
-        if let Some(graph) = &self.graph {
+        if let Some(graph) = &page.graph {
             window.focus(&graph.focus_handle(cx), cx);
         }
         cx.notify();
@@ -772,27 +809,14 @@ impl MainView {
         }
     }
 
-    /// Hands the window the owner of the repository just opened (see [`RepositoryScope`]).
-    pub(crate) fn set_scope(&mut self, scope: RepositoryScope) {
-        debug_assert_eq!(Some(scope.path()), self.repository_path());
-        if let Some(page) = self.page.as_mut() {
-            page.scope = Some(scope);
-        }
-    }
-
-    /// What belongs to the open repository, if one is open.
-    pub(crate) fn scope(&self) -> Option<&RepositoryScope> {
-        self.page.as_ref()?.scope.as_ref()
-    }
-
-    /// What belongs to the open repository, to change it.
-    pub(crate) fn scope_mut(&mut self) -> Option<&mut RepositoryScope> {
-        self.page.as_mut()?.scope.as_mut()
-    }
-
-    /// Stops everything of the repository that is going away.
-    fn close_scope(&mut self, cx: &mut Context<Self>) {
-        if let Some(scope) = self.page.as_mut().and_then(|page| page.scope.take()) {
+    /// Closes the page of the repository that is going away: everything that runs for it stops
+    /// (see [`RepositoryScope::close`]), and the page is dropped with its graph view and what it
+    /// listens to.
+    fn close_page(&mut self, cx: &mut Context<Self>) {
+        let Some(mut page) = self.page.take() else {
+            return;
+        };
+        if let Some(scope) = page.scope.take() {
             scope.close(cx, &self.uncommitted);
             self.stash_panel
                 .update(cx, |panel, cx| panel.set_port(None, cx));
@@ -801,14 +825,12 @@ impl MainView {
 
     /// Goes back to the welcome screen, forgetting the repository and stopping everything of it.
     pub fn show_welcome(&mut self, cx: &mut Context<Self>) {
-        self.close_scope(cx);
+        self.close_page(cx);
         self.refocus = true;
-        self.page = None;
         // The graph stops with nothing selected and says nothing: the panel collapses.
         self.collapse.selection_changed(false);
         self.panel
             .update(cx, |panel, cx| panel.set_repository(None, cx));
-        self.sync_narrow(cx);
         cx.notify();
     }
 
@@ -837,55 +859,92 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let subscription =
-            cx.subscribe_in(&view, window, |this, _, event: &DiffEvent, window, cx| {
+        if let Some(id) = self.active_page() {
+            self.show_page_diff(id, view, window, cx);
+        }
+    }
+
+    /// [`MainView::set_diff`] for page `id`. The view takes the keyboard only when the page is
+    /// the one shown.
+    pub(crate) fn show_page_diff(
+        &mut self,
+        id: PageId,
+        view: Entity<DiffView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let subscription = cx.subscribe_in(
+            &view,
+            window,
+            move |this, _, event: &DiffEvent, window, cx| {
                 if *event == DiffEvent::CloseRequested {
-                    this.clear_diff(window, cx);
+                    this.clear_page_diff(id, window, cx);
                 }
-            });
-        let Some(page) = self.page.as_mut() else {
+            },
+        );
+        let active = self.is_active(id);
+        let Some(page) = self.page_mut(id) else {
             return;
         };
-        window.focus(&view.focus_handle(cx), cx);
+        if active {
+            window.focus(&view.focus_handle(cx), cx);
+        }
         page.diff = Some((view, subscription));
-        self.sync_narrow(cx);
+        self.sync_narrow(id, cx);
         cx.notify();
     }
 
     /// Hides the diff and gives the keyboard back to the graph (or to the window).
     pub fn clear_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self
-            .page
-            .as_mut()
-            .and_then(|page| page.diff.take())
-            .is_none()
-        {
+        if let Some(id) = self.active_page() {
+            self.clear_page_diff(id, window, cx);
+        }
+    }
+
+    /// [`MainView::clear_diff`] for page `id`. The keyboard moves only when the page is the one
+    /// shown.
+    pub(crate) fn clear_page_diff(
+        &mut self,
+        id: PageId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let active = self.is_active(id);
+        let uncommitted = self.uncommitted.clone();
+        let Some(page) = self.page_mut(id) else {
+            return;
+        };
+        if page.diff.take().is_none() {
             return;
         }
-        if let Some(scope) = self.page.as_mut().and_then(|page| page.scope.as_mut()) {
-            scope.diff_closed(cx, &self.uncommitted);
+        if let Some(scope) = page.scope.as_mut() {
+            scope.diff_closed(cx, &uncommitted);
         }
+        let graph = page.graph.clone();
         self.stash_panel
             .update(cx, |panel, cx| panel.clear_selection(cx));
-        self.sync_narrow(cx);
-        match &self.graph {
-            Some(graph) => window.focus(&graph.focus_handle(cx), cx),
-            None => window.focus(&self.focus, cx),
+        self.sync_narrow(id, cx);
+        if active {
+            match &graph {
+                Some(graph) => window.focus(&graph.focus_handle(cx), cx),
+                None => window.focus(&self.focus, cx),
+            }
         }
         cx.notify();
     }
 
     /// The diff view shown in the centre, if any.
     pub fn diff_view(&self) -> Option<Entity<DiffView>> {
-        let (view, _) = self.page.as_ref()?.diff.as_ref()?;
-        Some(view.clone())
+        self.page.as_ref()?.diff_view()
     }
 
     /// Takes one file reply of the details worker, as the window's reply task does: a reply to
     /// the request of the file shown becomes its document, anything else is dropped. Public so
     /// that a measurement can time exactly the UI thread's part of a reply.
     pub fn take_file_event(&mut self, event: gitmedussa_core::FileEvent, cx: &mut Context<Self>) {
-        crate::graph::file_diff::apply_file_event(self, event, cx);
+        if let Some(id) = self.active_page() {
+            crate::graph::file_diff::apply_file_event(self, id, event, cx);
+        }
     }
 
     /// Whether a diff is shown in the centre.
@@ -983,7 +1042,7 @@ impl Render for MainView {
         let open = self.collapse.is_open();
         let total = f32::from(window.viewport_size().width);
         let (left, right) = panels::drawn_widths(self.left_width, self.right_width, open, total);
-        if let Some(graph) = &self.graph {
+        if let Some(graph) = self.page.as_ref().and_then(|page| page.graph.as_ref()) {
             // The graph shares out the centre at the width it gets in this frame, not the one it
             // measured in the last: opening or closing the panel draws one frame, not two. Its
             // layout follows the centre the open panel leaves, so collapsing switches no layout.

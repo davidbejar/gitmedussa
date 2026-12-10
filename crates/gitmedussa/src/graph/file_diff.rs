@@ -14,6 +14,7 @@ use crate::diff::{
     DiffHeader, DiffView, Md5State, Side, TextDiff, FOREGROUND_BUILD_LINES,
 };
 use crate::main_window::MainView;
+use crate::page::PageId;
 use crate::shell::commit_details::model::Files;
 use crate::shell::commit_details::FileSelected;
 use gitmedussa_core::diff::FileDiff;
@@ -47,28 +48,38 @@ pub(crate) struct OpenFile {
 /// asked for it. The file that is shown already is not loaded again.
 pub(super) fn open_file(
     main: &mut MainView,
+    id: PageId,
     event: &FileSelected,
     window: &mut Window,
     cx: &mut Context<MainView>,
 ) {
-    release_wip_file(main, cx);
-    if is_shown(main, event.commit, event.index) {
+    release_wip_file(main, id, cx);
+    if is_shown(main, id, event.commit, event.index) {
         return;
     }
-    let Some(details) = main.scope_mut().and_then(|scope| scope.details_mut()) else {
+    let Some(details) = main.scope_mut(id).and_then(|scope| scope.details_mut()) else {
         return;
     };
     let Some(request) = request_for(details, event, cx) else {
         return;
     };
     let header = header_for(&event.path, event.old_path.as_deref(), event.status);
-    open_request(main, event.commit, event.index, request, header, window, cx);
+    open_request(
+        main,
+        id,
+        event.commit,
+        event.index,
+        request,
+        header,
+        window,
+        cx,
+    );
 }
 
 /// A working file's diff gives way: one diff at a time.
-pub(super) fn release_wip_file(main: &mut MainView, cx: &mut Context<MainView>) {
+pub(super) fn release_wip_file(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
     let wip = main
-        .scope_mut()
+        .scope_mut(id)
         .and_then(|scope| scope.work_tree_mut())
         .and_then(|work_tree| work_tree.file.take());
     if let Some(open) = wip {
@@ -80,10 +91,10 @@ pub(super) fn release_wip_file(main: &mut MainView, cx: &mut Context<MainView>) 
 
 /// Whether the diff of entry `index` of `commit`'s list is the one shown (and not waiting for
 /// another commit's list).
-pub(super) fn is_shown(main: &mut MainView, commit: ObjectId, index: usize) -> bool {
-    let shown_view = main.diff_view();
+pub(super) fn is_shown(main: &mut MainView, id: PageId, commit: ObjectId, index: usize) -> bool {
+    let shown_view = main.page(id).and_then(|page| page.diff_view());
     let Some(open) = main
-        .scope_mut()
+        .scope_mut(id)
         .and_then(|scope| scope.details_mut())
         .and_then(|details| details.file.as_ref())
     else {
@@ -100,6 +111,7 @@ pub(super) fn is_shown(main: &mut MainView, commit: ObjectId, index: usize) -> b
 /// commit, and for a file of a stash (see [`super::stash_diff`]).
 pub(super) fn open_request(
     main: &mut MainView,
+    id: PageId,
     commit: ObjectId,
     index: usize,
     mut request: FileRequest,
@@ -108,7 +120,7 @@ pub(super) fn open_request(
     cx: &mut Context<MainView>,
 ) {
     let choices = main.diff_choices();
-    let Some(details) = main.scope_mut().and_then(|scope| scope.details_mut()) else {
+    let Some(details) = main.scope_mut(id).and_then(|scope| scope.details_mut()) else {
         return;
     };
     request.ignore_whitespace = choices.get().ignore_whitespace;
@@ -116,9 +128,10 @@ pub(super) fn open_request(
         Some(open) => (open.view, open._events, false),
         None => {
             let view = cx.new(|cx| DiffView::new(choices, cx));
-            let events = cx.subscribe_in(&view, window, |main, _, event: &DiffEvent, _, cx| {
-                on_diff_event(main, event, cx)
-            });
+            let events =
+                cx.subscribe_in(&view, window, move |main, _, event: &DiffEvent, _, cx| {
+                    on_diff_event(main, id, event, cx)
+                });
             (view, events, true)
         }
     };
@@ -140,14 +153,14 @@ pub(super) fn open_request(
         _events: events,
     });
     if new_view {
-        main.set_diff(view, window, cx);
+        main.show_page_diff(id, view, window, cx);
     }
 }
 
 /// Closes the diff of a commit's file, if one is open, without closing the view: the worker lets
 /// go of the file and the panel no longer marks it. A working file's diff takes the view over.
-pub(super) fn release_commit_file(main: &mut MainView, cx: &mut Context<MainView>) {
-    let Some(details) = main.scope_mut().and_then(|scope| scope.details_mut()) else {
+pub(super) fn release_commit_file(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
+    let Some(details) = main.scope_mut(id).and_then(|scope| scope.details_mut()) else {
         return;
     };
     if let Some(open) = details.file.take() {
@@ -164,9 +177,9 @@ pub(super) fn release_commit_file(main: &mut MainView, cx: &mut Context<MainView
 /// Another commit was selected while a diff is open (the one-column graph beside it): the diff
 /// stays, loading and empty, and waits for the new commit's file list ([`files_arrived`]). False
 /// when no diff is open (the caller closes it as before).
-pub(super) fn follow(main: &mut MainView, cx: &mut Context<MainView>) -> bool {
+pub(super) fn follow(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) -> bool {
     let Some(open) = main
-        .scope_mut()
+        .scope_mut(id)
         .and_then(|scope| scope.details_mut())
         .and_then(|details| details.file.as_mut())
         .filter(|open| !open.stash)
@@ -181,9 +194,9 @@ pub(super) fn follow(main: &mut MainView, cx: &mut Context<MainView>) -> bool {
 /// Makes `generation`, the worker's generation of the new commit's request, the one the open file
 /// belongs to: no file reply of the old commit carries it, so a late one is dropped. Does nothing
 /// when the diff is not following.
-pub(super) fn park(main: &mut MainView, generation: Generation) {
+pub(super) fn park(main: &mut MainView, id: PageId, generation: Generation) {
     let open = main
-        .scope_mut()
+        .scope_mut(id)
         .and_then(|scope| scope.details_mut())
         .and_then(|details| details.file.as_mut())
         .filter(|open| open.following);
@@ -196,9 +209,14 @@ pub(super) fn park(main: &mut MainView, generation: Generation) {
 /// same path is opened, or, with no such file or no list, the diff closes. It happens once for a
 /// commit: the line counts that follow the list do not come here. The diff keeps waiting until
 /// `open_file` replaces the open file, so the file that was shown before is not taken for it.
-pub(super) fn files_arrived(main: &mut MainView, window: &mut Window, cx: &mut Context<MainView>) {
+pub(super) fn files_arrived(
+    main: &mut MainView,
+    id: PageId,
+    window: &mut Window,
+    cx: &mut Context<MainView>,
+) {
     let target = {
-        let Some(details) = main.scope_mut().and_then(|scope| scope.details_mut()) else {
+        let Some(details) = main.scope_mut(id).and_then(|scope| scope.details_mut()) else {
             return;
         };
         let Some(open) = details.file.as_mut().filter(|open| open.following) else {
@@ -219,7 +237,7 @@ pub(super) fn files_arrived(main: &mut MainView, window: &mut Window, cx: &mut C
     };
     match target {
         Some((panel, index)) => panel.update(cx, |panel, cx| panel.select_file_at(index, cx)),
-        None => main.clear_diff(window, cx),
+        None => main.clear_page_diff(id, window, cx),
     }
 }
 
@@ -243,14 +261,19 @@ fn request_for(
 
 /// One reply of the worker's file slot. Taken only when it answers the request of the file shown;
 /// anything else is dropped (a large text off the UI thread, see [`discard`]).
-pub(crate) fn apply_file_event(main: &mut MainView, event: FileEvent, cx: &mut Context<MainView>) {
+pub(crate) fn apply_file_event(
+    main: &mut MainView,
+    id: PageId,
+    event: FileEvent,
+    cx: &mut Context<MainView>,
+) {
     // The generation of the open file is the only check needed. The window moves it by asking for
     // a file (`open_file` and `reload` store the new generation in the open file), by releasing
     // it (`diff_closed`, which takes the open file away first) and by parking it on the worker's
     // generation of another commit's request (`park`), which no file reply carries; with no open
     // file nothing is taken.
     let open = main
-        .scope_mut()
+        .scope_mut(id)
         .and_then(|scope| scope.details_mut())
         .and_then(|details| details.file.as_ref())
         .filter(|open| open.generation == event.generation);
@@ -292,8 +315,8 @@ fn waiting_sides(view: &DiffView, blob: ObjectId) -> [Option<Side>; 2] {
 /// What the diff view's controls ask. Only "Load anyway", "Ignore whitespace" and "Compute MD5"
 /// need the worker: the layout, word diff and "Whole file" are the view's own business (the view
 /// applies "Whole file" to the text it has, without a new diff).
-fn on_diff_event(main: &mut MainView, event: &DiffEvent, cx: &mut Context<MainView>) {
-    let Some(details) = main.scope_mut().and_then(|scope| scope.details_mut()) else {
+fn on_diff_event(main: &mut MainView, id: PageId, event: &DiffEvent, cx: &mut Context<MainView>) {
+    let Some(details) = main.scope_mut(id).and_then(|scope| scope.details_mut()) else {
         return;
     };
     let DetailsScope { worker, file, .. } = details;

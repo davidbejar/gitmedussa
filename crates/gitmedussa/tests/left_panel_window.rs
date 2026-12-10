@@ -70,10 +70,17 @@ fn git_ref(kind: RefKind, name: &str, target: u32, checked_out: bool) -> GitRef 
 
 struct Rig {
     main: Entity<MainView>,
-    graph: Entity<GraphView>,
+    /// None on the welcome screen: each repository has a graph view of its own.
+    graph: Option<Entity<GraphView>>,
     panel: Entity<PanelView>,
     fake: Arc<Fake>,
     tx: UnboundedSender<LoadEvent<CommitBatch>>,
+}
+
+impl Rig {
+    fn graph(&self) -> &Entity<GraphView> {
+        self.graph.as_ref().expect("a repository is open")
+    }
 }
 
 fn open(
@@ -102,7 +109,7 @@ fn open(
         tx.unbounded_send(event).unwrap();
     }
     cx.run_until_parked();
-    let graph = main.read_with(cx, |m, _| m.graph().unwrap());
+    let graph = main.read_with(cx, |m, _| m.graph());
     let panel = main.read_with(cx, |m, _| m.left_panel());
     (
         Rig {
@@ -210,7 +217,7 @@ fn a_click_on_a_tag_selects_its_commit_in_the_graph_and_marks_the_row(cx: &mut T
     click_row(&rig, cx, "TAGS");
     click_row(&rig, cx, "v1");
     assert_eq!(
-        rig.graph.read_with(cx, |g, _| g.selection()),
+        rig.graph().read_with(cx, |g, _| g.selection()),
         Some(Selection::Commit(25))
     );
     assert_eq!(
@@ -218,11 +225,11 @@ fn a_click_on_a_tag_selects_its_commit_in_the_graph_and_marks_the_row(cx: &mut T
         Some(oid(25))
     );
     // The graph has the keyboard, as after a click in the graph.
-    let focused = cx.update(|window, app| rig.graph.focus_handle(app).is_focused(window));
+    let focused = cx.update(|window, app| rig.graph().focus_handle(app).is_focused(window));
     assert!(focused);
     click_row(&rig, cx, "main");
     assert_eq!(
-        rig.graph.read_with(cx, |g, _| g.selection()),
+        rig.graph().read_with(cx, |g, _| g.selection()),
         Some(Selection::Commit(0))
     );
 }
@@ -256,7 +263,7 @@ fn escape_in_the_filter_box_never_clears_the_selection(cx: &mut TestAppContext) 
     click_row(&rig, cx, "main");
     let state = |cx: &mut VisualTestContext| {
         (
-            rig.graph.read_with(cx, |g, _| g.selection()),
+            rig.graph().read_with(cx, |g, _| g.selection()),
             rig.main.read_with(cx, |m, _| m.right_panel_open()),
         )
     };
@@ -293,7 +300,7 @@ fn a_click_on_a_ref_whose_commit_is_not_loaded_changes_nothing(cx: &mut TestAppC
     click_row(&rig, cx, "v1");
     click_row(&rig, cx, "far");
     assert_eq!(
-        rig.graph.read_with(cx, |g, _| g.selection()),
+        rig.graph().read_with(cx, |g, _| g.selection()),
         Some(Selection::Commit(25))
     );
 }
@@ -326,7 +333,7 @@ fn escape_in_the_empty_filter_box_gives_the_keyboard_back_to_the_graph(cx: &mut 
     cx.simulate_click(at, Modifiers::none());
     cx.simulate_input("ma");
     let graph_focused = |cx: &mut VisualTestContext| {
-        cx.update(|window, app| rig.graph.focus_handle(app).is_focused(window))
+        cx.update(|window, app| rig.graph().focus_handle(app).is_focused(window))
     };
     assert!(!graph_focused(cx));
     cx.simulate_keystrokes("escape");
@@ -431,7 +438,7 @@ fn more_batches_with_the_same_refs_do_not_restart_the_ahead_and_behind_step(
         rig.tx.unbounded_send(LoadEvent::Commits(batch)).unwrap();
         cx.run_until_parked();
     }
-    assert!(rig.graph.read_with(cx, |g, _| g.row_count()) >= 40);
+    assert!(rig.graph().read_with(cx, |g, _| g.row_count()) >= 40);
     // The refs did not change, so nothing was built again and no second step started.
     assert_eq!(rig.panel.read_with(cx, |p, _| p.tracking_log().len()), 1);
     assert_eq!(rig.panel.read_with(cx, |p, _| p.model_builds()), builds);

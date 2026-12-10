@@ -6,8 +6,9 @@
 use super::view::{PanelEvent, PanelView};
 use crate::graph::{GraphEvent, GraphView, SelectionChanged};
 use crate::main_window::MainView;
+use crate::page::PageId;
 use gitmedussa_core::{panel::PanelEntry, Stash};
-use gpui::{Context, Entity, Focusable, Window};
+use gpui::{Context, Entity, Focusable, Subscription, Window};
 
 /// The panel's entries for `stashes`, in their order (newest first): `stash@{n}` for the name,
 /// the message for the row, the stash's own commit as the target.
@@ -24,21 +25,26 @@ fn stash_entries(stashes: &[Stash]) -> Vec<PanelEntry> {
         .collect()
 }
 
-/// Connects `panel` to `graph`, for the window `main`.
+/// Connects `panel` to `graph`, the graph of page `id` of the window `main`. What it listens to
+/// goes into `subscriptions`.
 pub(crate) fn connect_panel(
+    id: PageId,
     panel: &Entity<PanelView>,
     graph: &Entity<GraphView>,
+    subscriptions: &mut Vec<Subscription>,
     window: &mut Window,
     cx: &mut Context<MainView>,
 ) {
     // The refs: once the graph has rows and has been told its refs, the panel is told to read
     // them after the next frame. Nothing of the panel comes before the first rows.
     let target = panel.clone();
-    cx.subscribe(graph, move |main, graph, _: &GraphEvent, cx| {
+    subscriptions.push(cx.subscribe(graph, move |main, graph, _: &GraphEvent, cx| {
         // The stash of the note may have got a row, or gone from the list.
-        if let Some(id) = main.unplaced_stash() {
-            if !graph.read(cx).stash_is_unplaced(&id) {
-                main.set_unplaced_stash(None, cx);
+        if let Some(page) = main.page_mut(id) {
+            if let Some(stash) = page.unplaced_stash {
+                if !graph.read(cx).stash_is_unplaced(&stash) {
+                    page.set_unplaced_stash(None, cx);
+                }
             }
         }
         let (rows, version) = {
@@ -47,19 +53,18 @@ pub(crate) fn connect_panel(
         };
         if rows > 0 && version > 0 {
             // The refs of a refresh that is running are its own: the counts run as it does.
-            let origin = crate::graph::running_origin(main);
+            let origin = crate::graph::running_origin(main, id);
             target.update(cx, |panel, cx| {
                 panel.refs_available(&graph, version, origin, cx)
             });
         }
-    })
-    .detach();
+    }));
     // The stashes: handed over once the graph has rows, and again whenever its list changes (a
     // new load, or the loader announcing stashes). A stash entry points at the stash's own row,
     // so a click on it selects that row.
     let target = panel.clone();
     let fed = std::cell::Cell::new(0u32);
-    cx.subscribe(graph, move |_, graph, _: &GraphEvent, cx| {
+    subscriptions.push(cx.subscribe(graph, move |_, graph, _: &GraphEvent, cx| {
         let graph = graph.read(cx);
         let epoch = graph.stashes_epoch();
         if epoch == fed.get() || (graph.row_count() == 0 && !graph.stashes().is_empty()) {
@@ -68,39 +73,42 @@ pub(crate) fn connect_panel(
         fed.set(epoch);
         let entries = stash_entries(graph.stashes());
         target.update(cx, |panel, cx| panel.set_stashes(entries, cx));
-    })
-    .detach();
+    }));
     // The selected commit is marked in the panel.
     let target = panel.clone();
-    cx.subscribe(graph, move |main, graph, _: &SelectionChanged, cx| {
-        main.set_unplaced_stash(None, cx);
-        let id = graph.read(cx).selected_commit_id();
-        target.update(cx, |panel, cx| panel.set_selected_commit(id, cx));
-    })
-    .detach();
+    subscriptions.push(
+        cx.subscribe(graph, move |main, graph, _: &SelectionChanged, cx| {
+            if let Some(page) = main.page_mut(id) {
+                page.set_unplaced_stash(None, cx);
+            }
+            let commit = graph.read(cx).selected_commit_id();
+            target.update(cx, |panel, cx| panel.set_selected_commit(commit, cx));
+        }),
+    );
     // A click on a ref selects its commit as a click on its row would. A commit that is not among
     // the loaded rows changes nothing.
     let jump = graph.clone();
-    cx.subscribe_in(
+    subscriptions.push(cx.subscribe_in(
         panel,
         window,
         move |main, _, event: &PanelEvent, window, cx| match event {
-            PanelEvent::Jump(id) => {
+            PanelEvent::Jump(commit) => {
                 // A stash with no row is told in the status bar; anything else that is selected
                 // takes the note away.
                 let unplaced = jump.update(cx, |graph, cx| {
-                    !graph.select_commit_id(id, window, cx) && graph.stash_is_unplaced(id)
+                    !graph.select_commit_id(commit, window, cx) && graph.stash_is_unplaced(commit)
                 });
-                main.set_unplaced_stash(unplaced.then_some(*id), cx);
+                if let Some(page) = main.page_mut(id) {
+                    page.set_unplaced_stash(unplaced.then_some(*commit), cx);
+                }
             }
             PanelEvent::ReleaseFocus => {
-                let focus = match main.diff_view() {
+                let focus = match main.page(id).and_then(|page| page.diff_view()) {
                     Some(diff) => diff.focus_handle(cx),
                     None => jump.read(cx).focus_handle(cx),
                 };
                 window.focus(&focus, cx);
             }
         },
-    )
-    .detach();
+    ));
 }

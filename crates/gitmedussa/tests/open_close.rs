@@ -74,8 +74,13 @@ fn graph(view: &Entity<MainView>, cx: &mut VisualTestContext) -> Entity<GraphVie
     view.read_with(cx, |main, _| main.graph().expect("a graph view"))
 }
 
+/// The rows of the graph shown; none when no repository is open (each repository has a graph
+/// view of its own).
 fn rows(view: &Entity<MainView>, cx: &mut VisualTestContext) -> u32 {
-    graph(view, cx).read_with(cx, |graph, _| graph.row_count())
+    let Some(graph) = view.read_with(cx, |main, _| main.graph()) else {
+        return 0;
+    };
+    graph.read_with(cx, |graph, _| graph.row_count())
 }
 
 fn send_rows(tx: &Tx, count: u32) {

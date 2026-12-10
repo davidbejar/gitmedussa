@@ -16,6 +16,7 @@ use crate::diff::{
     Md5State,
 };
 use crate::main_window::MainView;
+use crate::page::PageId;
 use crate::shell::uncommitted::{FileChosen, List};
 use gitmedussa_core::{RunOrigin, WorkTreeFileRequest};
 use gpui::{AppContext, Context, Entity, Subscription, Task, Window};
@@ -62,6 +63,7 @@ fn header_of(
 /// shown already is not loaded again.
 pub(super) fn open(
     main: &mut MainView,
+    id: PageId,
     chosen: &FileChosen,
     window: &mut Window,
     cx: &mut Context<MainView>,
@@ -69,7 +71,7 @@ pub(super) fn open(
     let choices = main.diff_choices();
     let path: Box<[u8]> = chosen.request.path.clone();
     {
-        let Some(work_tree) = main.scope_mut().and_then(|scope| scope.work_tree_mut()) else {
+        let Some(work_tree) = main.scope_mut(id).and_then(|scope| scope.work_tree_mut()) else {
             return;
         };
         if let Some(open) = &work_tree.file {
@@ -79,20 +81,21 @@ pub(super) fn open(
         }
     }
     // A commit's file is closed: one diff at a time.
-    super::file_diff::release_commit_file(main, cx);
+    super::file_diff::release_commit_file(main, id, cx);
     let mut request = chosen.request.clone();
     request.ignore_whitespace = choices.get().ignore_whitespace;
     let header = header_of(&path, chosen.status, &chosen.old_path);
-    let Some(work_tree) = main.scope_mut().and_then(|scope| scope.work_tree_mut()) else {
+    let Some(work_tree) = main.scope_mut(id).and_then(|scope| scope.work_tree_mut()) else {
         return;
     };
     let (view, events, new_view) = match work_tree.file.take() {
         Some(open) => (open.view, open._events, false),
         None => {
             let view = cx.new(|cx| DiffView::new(choices, cx));
-            let events = cx.subscribe_in(&view, window, |main, _, event: &DiffEvent, _, cx| {
-                on_diff_event(main, event, cx)
-            });
+            let events =
+                cx.subscribe_in(&view, window, move |main, _, event: &DiffEvent, _, cx| {
+                    on_diff_event(main, id, event, cx)
+                });
             (view, events, true)
         }
     };
@@ -112,16 +115,16 @@ pub(super) fn open(
         task: None,
         _events: events,
     });
-    load(main, RunOrigin::User, cx);
+    load(main, id, RunOrigin::User, cx);
     if new_view {
-        main.set_diff(view, window, cx);
+        main.show_page_diff(id, view, window, cx);
     }
 }
 
 /// Starts reading the diff of the open file, as its request now stands, with Git's runs started
 /// by `origin`.
-fn load(main: &mut MainView, origin: RunOrigin, cx: &mut Context<MainView>) {
-    let Some(work_tree) = main.scope_mut().and_then(|scope| scope.work_tree_mut()) else {
+fn load(main: &mut MainView, id: PageId, origin: RunOrigin, cx: &mut Context<MainView>) {
+    let Some(work_tree) = main.scope_mut(id).and_then(|scope| scope.work_tree_mut()) else {
         return;
     };
     let WorkTreeScope { port, file, .. } = work_tree;
@@ -144,14 +147,20 @@ fn load(main: &mut MainView, origin: RunOrigin, cx: &mut Context<MainView>) {
                 (!same).then_some(document)
             })
             .await;
-        main.update(cx, |main, cx| apply(main, document, cx)).ok();
+        main.update(cx, |main, cx| apply(main, id, document, cx))
+            .ok();
     }));
 }
 
 /// The answer arrived: it becomes the view's document, unless it is what is shown (`None`).
-fn apply(main: &mut MainView, document: Option<DiffDocument>, cx: &mut Context<MainView>) {
+fn apply(
+    main: &mut MainView,
+    id: PageId,
+    document: Option<DiffDocument>,
+    cx: &mut Context<MainView>,
+) {
     let Some(open) = main
-        .scope_mut()
+        .scope_mut(id)
         .and_then(|scope| scope.work_tree_mut())
         .and_then(|work_tree| work_tree.file.as_mut())
     else {
@@ -186,9 +195,9 @@ fn same_document(shown: &DiffDocument, new: &DiffDocument) -> bool {
 
 /// What the diff view's controls ask: "Load anyway" and "Ignore whitespace" read the diff again
 /// with the flag. There is no object reader for the MD5 of a working file, so it says so.
-fn on_diff_event(main: &mut MainView, event: &DiffEvent, cx: &mut Context<MainView>) {
+fn on_diff_event(main: &mut MainView, id: PageId, event: &DiffEvent, cx: &mut Context<MainView>) {
     let Some(open) = main
-        .scope_mut()
+        .scope_mut(id)
         .and_then(|scope| scope.work_tree_mut())
         .and_then(|work_tree| work_tree.file.as_mut())
     else {
@@ -219,7 +228,7 @@ fn on_diff_event(main: &mut MainView, event: &DiffEvent, cx: &mut Context<MainVi
     open.view
         .update(cx, |view, cx| view.set_document(loading, cx));
     free_in_background(held, cx);
-    load(main, RunOrigin::User, cx);
+    load(main, id, RunOrigin::User, cx);
 }
 
 /// What decides whether the diff shown still tells the truth after a refresh.
@@ -247,13 +256,14 @@ fn can_keep(was: &Seen, now: &Seen) -> bool {
 /// the status read's (`origin`).
 pub(super) fn status_changed(
     main: &mut MainView,
+    id: PageId,
     origin: RunOrigin,
     window: &mut Window,
     cx: &mut Context<MainView>,
 ) {
     let panel = main.uncommitted();
     let Some(open) = main
-        .scope_mut()
+        .scope_mut(id)
         .and_then(|scope| scope.work_tree_mut())
         .and_then(|work_tree| work_tree.file.as_mut())
     else {
@@ -261,7 +271,7 @@ pub(super) fn status_changed(
     };
     let found = panel.read(cx).locate_file(open.list, &open.path);
     let Some((list, found)) = found else {
-        main.clear_diff(window, cx);
+        main.clear_page_diff(id, window, cx);
         return;
     };
     let mut request = found.request;
@@ -287,7 +297,7 @@ pub(super) fn status_changed(
     open.old_path = found.old_path;
     open.header = header_of(&open.path, open.status, &open.old_path);
     if !unchanged {
-        load(main, origin, cx);
+        load(main, id, origin, cx);
     }
 }
 
