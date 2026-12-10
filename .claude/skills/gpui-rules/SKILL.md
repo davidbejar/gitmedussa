@@ -459,6 +459,10 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
      back on close (the fallback if the handle's owner is gone), and call `window.focus` on the
      content's handle again at every frame it is not inside (`contains_focused`): the window's
      own `refocus` and `window.focus` calls from loads and errors run behind the layer.
+  6. With nothing focused (the focused handle was dropped with its page), a key is looked up from the
+     root node of the dispatch tree, which is the root view's own element: no `div`'s `on_action`
+     is on that path, so no window key works. `MainView::render` gives the keyboard back to its
+     own handle when nothing has it. Proof: `gpui:src/window.rs#fn focus_node_id_in_rendered_frame`.
   `on_mouse_down_out` is not needed (M3's reason stands for menus with submenus). Our code:
   `repo:crates/gitmedussa/src/overlay/mod.rs#pub struct Layer`, `repo:crates/gitmedussa/src/overlay/mod.rs#pub fn keep_focus`,
   `repo:crates/gitmedussa/src/main_window/finder_slot.rs#fn finder_layer`. Proof:
