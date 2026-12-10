@@ -232,9 +232,11 @@ impl GraphView {
                                 .id(("narrow-row", row as usize))
                                 .on_mouse_down(
                                     MouseButton::Left,
-                                    cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
-                                        this.click_commit(row, event.click_count, window, cx)
-                                    }),
+                                    cx.listener(
+                                        move |this, event: &gpui::MouseDownEvent, window, cx| {
+                                            this.click_commit(row, event.click_count, window, cx)
+                                        },
+                                    ),
                                 )
                                 .into_any_element()
                         }

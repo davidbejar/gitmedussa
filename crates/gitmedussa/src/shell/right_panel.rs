@@ -292,17 +292,16 @@ pub fn right_panel(
 /// product does not have), so the letters are stacked.
 pub fn strip(on_open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> impl IntoElement {
     let on_open: OnClick = Box::new(on_open);
-    let letters = STRIP_LABEL
-        .char_indices()
-        .enumerate()
-        .map(|(n, (at, ch))| {
-            div()
-                .debug_selector(move || format!("right-panel-strip-letter-{n}"))
-                .flex_none()
-                .h(px(13.))
-                .line_height(px(13.))
-                .child(SharedString::new_static(&STRIP_LABEL[at..at + ch.len_utf8()]))
-        });
+    let letters = STRIP_LABEL.char_indices().enumerate().map(|(n, (at, ch))| {
+        div()
+            .debug_selector(move || format!("right-panel-strip-letter-{n}"))
+            .flex_none()
+            .h(px(13.))
+            .line_height(px(13.))
+            .child(SharedString::new_static(
+                &STRIP_LABEL[at..at + ch.len_utf8()],
+            ))
+    });
     div()
         .id("right-panel-strip")
         .debug_selector(|| "right-panel-strip".into())

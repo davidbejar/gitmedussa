@@ -93,12 +93,18 @@ fn the_window_starts_with_the_panel_collapsed_to_the_strip(cx: &mut TestAppConte
     assert_eq!(w(strip), 28.);
     assert_eq!(f32::from(strip.right()), window_width(cx));
     for selector in PANEL_CONTENT {
-        assert!(!drawn(cx, selector), "`{selector}` is drawn while collapsed");
+        assert!(
+            !drawn(cx, selector),
+            "`{selector}` is drawn while collapsed"
+        );
     }
     // The centre gets the panel's width less the strip: 1280 - 240 - 28.
     assert_eq!(w(bounds(cx, "centre-slot")), 1012.);
     // The width the panel opens at is untouched.
-    assert_eq!(rig.main.read_with(cx, |m, _| m.right_panel_width()), px(380.));
+    assert_eq!(
+        rig.main.read_with(cx, |m, _| m.right_panel_width()),
+        px(380.)
+    );
 }
 
 #[gpui::test]
@@ -132,8 +138,16 @@ fn the_rows_stay_where_they_are_when_the_panel_opens_and_closes(cx: &mut TestApp
     let top = bounds(cx, "graph-row-3").top();
     click(cx, "graph-row-3");
     assert!(is_open(&rig, cx));
-    assert_eq!(drawn(cx, "graph-header"), header, "the layout did not change");
-    assert_eq!(bounds(cx, "graph-row-3").top(), top, "the row moved under the pointer");
+    assert_eq!(
+        drawn(cx, "graph-header"),
+        header,
+        "the layout did not change"
+    );
+    assert_eq!(
+        bounds(cx, "graph-row-3").top(),
+        top,
+        "the row moved under the pointer"
+    );
     cx.simulate_keystrokes("escape");
     assert!(!is_open(&rig, cx));
     assert_eq!(drawn(cx, "graph-header"), header);
@@ -160,12 +174,66 @@ fn collapsing_gives_the_freed_width_to_the_message_column(cx: &mut TestAppContex
     cx.simulate_keystrokes("escape");
     let collapsed = rig.graph.read_with(cx, |g, _| g.column_budget());
     assert_eq!(open.mode, collapsed.mode);
-    assert_eq!(open.meta, collapsed.meta, "the columns right of the message keep theirs");
+    assert_eq!(
+        open.meta, collapsed.meta,
+        "the columns right of the message keep theirs"
+    );
     assert_eq!(open.graph, collapsed.graph, "the graph keeps its own rule");
     let freed = 380. - RIGHT_STRIP_W;
     let labels = collapsed.labels - open.labels;
     assert!((collapsed.message - open.message - (freed - labels)).abs() < 0.5);
     assert!(collapsed.message - open.message > freed / 2.);
+}
+
+#[gpui::test]
+fn a_click_on_the_uncommitted_row_opens_the_panel_with_its_lists(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "wip-row");
+    assert_eq!(selection(&rig, cx), Some(Selection::Wip));
+    assert!(is_open(&rig, cx));
+    assert!(rig.main.read_with(cx, |m, _| m.uncommitted_shown()));
+    assert!(drawn(cx, "uncommitted-panel"));
+    // Pressed again, it is cleared like any other row.
+    click(cx, "wip-row");
+    assert_eq!(selection(&rig, cx), None);
+    assert!(!is_open(&rig, cx));
+}
+
+#[gpui::test]
+fn the_arrow_leaves_the_uncommitted_panels_switch_uncovered(cx: &mut TestAppContext) {
+    let (_rig, cx) = open(cx);
+    click(cx, "wip-row");
+    let arrow = bounds(cx, "right-panel-close");
+    let tree = bounds(cx, "uncommitted-layout-tree");
+    assert!(
+        tree.right() <= arrow.left(),
+        "{tree:?} runs under {arrow:?}"
+    );
+}
+
+#[gpui::test]
+fn a_click_on_a_stash_row_opens_the_panel_with_the_stash(cx: &mut TestAppContext) {
+    let mut events = gitmedussa_test_history();
+    events.push(gitmedussa_core::LoadEvent::StashesKnown(vec![stash(
+        1,
+        2,
+        0,
+        "WIP on main: half done",
+    )]));
+    let (rig, cx) = open_with(cx, events);
+    assert!(!is_open(&rig, cx));
+    click(cx, "graph-row-1");
+    assert!(
+        rig.main.read_with(cx, |m, _| m.stash_shown()),
+        "row 1 is the stash"
+    );
+    assert!(is_open(&rig, cx));
+    assert!(drawn(cx, "stash-panel"));
+}
+
+/// Four commits in a chain (commit 1 is the stash's own commit in the test above).
+fn gitmedussa_test_history() -> Vec<gitmedussa_core::LoadEvent<gitmedussa_core::CommitBatch>> {
+    history_from(&[&[1], &[2], &[3], &[]], true)
 }
 
 // ---- by hand ------------------------------------------------------------------------------------
@@ -206,7 +274,10 @@ fn the_arrow_sits_in_the_header_right_of_everything_else(cx: &mut TestAppContext
     assert!(arrow.top() >= header.top() && arrow.bottom() <= header.bottom());
     assert!(arrow.right() <= panel.right() && arrow.left() > panel.center().x);
     let date = bounds(cx, "details-relative-date");
-    assert!(date.right() <= arrow.left(), "{date:?} runs under {arrow:?}");
+    assert!(
+        date.right() <= arrow.left(),
+        "{date:?} runs under {arrow:?}"
+    );
     let _ = rig;
 }
 
@@ -217,7 +288,10 @@ fn the_choice_by_hand_holds_until_the_selection_changes(cx: &mut TestAppContext)
     click(cx, "right-panel-close");
     assert!(!is_open(&rig, cx));
     click(cx, "graph-row-5");
-    assert!(is_open(&rig, cx), "another commit: the automatic rule again");
+    assert!(
+        is_open(&rig, cx),
+        "another commit: the automatic rule again"
+    );
     // Opened by hand with nothing selected, then a selection that ends: collapsed.
     cx.simulate_keystrokes("escape");
     assert!(!is_open(&rig, cx));
@@ -292,12 +366,18 @@ fn the_strip_has_an_arrow_at_the_top_and_its_label_written_down_it(cx: &mut Test
     let strip = bounds(cx, "right-panel-strip");
     let arrow = bounds(cx, "right-panel-strip-arrow");
     assert!(strip.contains(&arrow.center()));
-    assert!(arrow.top() - strip.top() < px(24.), "the arrow is at the top");
+    assert!(
+        arrow.top() - strip.top() < px(24.),
+        "the arrow is at the top"
+    );
     assert_eq!(STRIP_LABEL, "Details");
     let mut above = arrow.bottom();
     for i in 0..STRIP_LABEL.len() {
         let letter = bounds(cx, leak(format!("right-panel-strip-letter-{i}")));
-        assert!(letter.top() >= above - px(0.5), "letter {i} is below the one above");
+        assert!(
+            letter.top() >= above - px(0.5),
+            "letter {i} is below the one above"
+        );
         assert!(
             (letter.center().x - strip.center().x).abs() < px(1.),
             "letter {i} is centred"
@@ -355,7 +435,10 @@ fn closed_by_hand_the_panel_lays_out_nothing_of_its_content(cx: &mut TestAppCont
     assert!(drawn(cx, "details-header"));
     click(cx, "right-panel-close");
     for selector in PANEL_CONTENT {
-        assert!(!drawn(cx, selector), "`{selector}` is drawn while collapsed");
+        assert!(
+            !drawn(cx, selector),
+            "`{selector}` is drawn while collapsed"
+        );
     }
 }
 
@@ -477,7 +560,10 @@ fn escape_with_nothing_selected_changes_nothing(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx);
     click(cx, "right-panel-strip");
     cx.simulate_keystrokes("escape");
-    assert!(is_open(&rig, cx), "opened by hand, and no selection changed");
+    assert!(
+        is_open(&rig, cx),
+        "opened by hand, and no selection changed"
+    );
 }
 
 // ---- the repository goes away -------------------------------------------------------------------

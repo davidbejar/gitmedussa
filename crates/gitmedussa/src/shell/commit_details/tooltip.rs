@@ -3,8 +3,7 @@
 use crate::theme;
 use gpui::{
     div, px, AnyView, App, AppContext, Context, InteractiveElement, IntoElement, ParentElement,
-    Render, SharedString,
-    Styled, Window,
+    Render, SharedString, Styled, Window,
 };
 
 struct TextTip(SharedString);

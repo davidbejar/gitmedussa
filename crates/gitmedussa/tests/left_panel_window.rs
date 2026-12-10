@@ -228,6 +228,60 @@ fn a_click_on_a_tag_selects_its_commit_in_the_graph_and_marks_the_row(cx: &mut T
 }
 
 #[gpui::test]
+fn a_click_on_a_ref_opens_the_collapsed_right_panel(cx: &mut TestAppContext) {
+    let refs = vec![
+        git_ref(RefKind::LocalBranch, "main", 0, true),
+        git_ref(RefKind::Tag, "v1", 25, false),
+    ];
+    let (rig, cx) = open(cx, repository(), history(refs));
+    let open = |cx: &mut VisualTestContext| rig.main.read_with(cx, |m, _| m.right_panel_open());
+    assert!(!open(cx), "nothing is selected at start");
+    click_row(&rig, cx, "TAGS");
+    click_row(&rig, cx, "v1");
+    assert!(open(cx));
+    // Closed by hand, a jump to another ref opens it again.
+    rig.main
+        .update(cx, |m, cx| m.set_right_panel_open(false, cx));
+    click_row(&rig, cx, "main");
+    assert!(open(cx));
+}
+
+#[gpui::test]
+fn escape_in_the_filter_box_never_clears_the_selection(cx: &mut TestAppContext) {
+    let (rig, cx) = open(
+        cx,
+        repository(),
+        history(vec![git_ref(RefKind::LocalBranch, "main", 0, true)]),
+    );
+    click_row(&rig, cx, "main");
+    let state = |cx: &mut VisualTestContext| {
+        (
+            rig.graph.read_with(cx, |g, _| g.selection()),
+            rig.main.read_with(cx, |m, _| m.right_panel_open()),
+        )
+    };
+    assert_eq!(state(cx), (Some(Selection::Commit(0)), true));
+    let at = cx.debug_bounds("lp-filter").expect("the box").center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.simulate_input("ma");
+    cx.simulate_keystrokes("escape");
+    assert_eq!(
+        state(cx),
+        (Some(Selection::Commit(0)), true),
+        "the box was emptied"
+    );
+    cx.simulate_keystrokes("escape");
+    assert_eq!(
+        state(cx),
+        (Some(Selection::Commit(0)), true),
+        "the keys went back"
+    );
+    // The graph has the keys now: the next Escape is the graph's.
+    cx.simulate_keystrokes("escape");
+    assert_eq!(state(cx), (None, false));
+}
+
+#[gpui::test]
 fn a_click_on_a_ref_whose_commit_is_not_loaded_changes_nothing(cx: &mut TestAppContext) {
     let refs = vec![
         git_ref(RefKind::LocalBranch, "main", 0, true),

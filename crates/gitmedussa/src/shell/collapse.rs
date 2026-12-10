@@ -37,7 +37,8 @@ impl Collapse {
         }
     }
 
-    /// What the user chose by hand, if anything.
+    /// What the user chose by hand, if anything (read by the tests).
+    #[cfg(test)]
     pub fn manual(self) -> Manual {
         self.manual
     }
@@ -138,7 +139,10 @@ mod tests {
         assert!(state.choose(false), "closed by hand");
         assert!(!state.choose(false), "already closed");
         assert!(state.choose(true), "opened by hand");
-        assert!(state.selection_changed(false), "nothing selected: collapses");
+        assert!(
+            state.selection_changed(false),
+            "nothing selected: collapses"
+        );
         assert!(!state.selection_changed(false));
     }
 }

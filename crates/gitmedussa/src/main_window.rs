@@ -1148,9 +1148,9 @@ impl Render for MainView {
             .map(|row| {
                 if !open {
                     // Collapsed, none of the panel's content is built or laid out.
-                    return row.child(right_panel::strip(cx.listener(|this, _, window, cx| {
-                        this.toggle_by_hand(true, window, cx)
-                    })));
+                    return row.child(right_panel::strip(
+                        cx.listener(|this, _, window, cx| this.toggle_by_hand(true, window, cx)),
+                    ));
                 }
                 row.child(right_panel::right_panel(
                     right,

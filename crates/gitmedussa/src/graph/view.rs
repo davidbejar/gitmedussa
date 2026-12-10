@@ -1129,9 +1129,9 @@ impl GraphView {
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_previous))
-            .on_action(cx.listener(|this, _: &CloseOpenDiff, window, cx| {
-                this.clear_selection(window, cx)
-            }))
+            .on_action(
+                cx.listener(|this, _: &CloseOpenDiff, window, cx| this.clear_selection(window, cx)),
+            )
             .on_drag_move(
                 cx.listener(|this, event: &DragMoveEvent<DividerDrag>, _window, cx| {
                     let DividerDrag(divider) = *event.drag(cx);

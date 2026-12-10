@@ -214,7 +214,9 @@ fn the_date_sits_at_the_right_edge_and_the_kind_at_the_left(cx: &mut TestAppCont
     let (panel, cx) = open(cx);
     show(&panel, cx, summary(&[(1, Some(6))]), 1);
     let host = bounds(cx, "host");
-    assert!((bounds(cx, "details-relative-date").right() - host.right()).abs() < px(17.));
+    // The header keeps 36 points clear on its right for the arrow that collapses the panel.
+    let end = host.right() - bounds(cx, "details-relative-date").right();
+    assert!((end - px(gitmedussa::HEADER_END)).abs() < px(1.), "{end:?}");
     assert!(bounds(cx, "details-kind").left() - host.left() < px(17.));
     assert_eq!(bounds(cx, "details-header").size.height, px(44.));
 }

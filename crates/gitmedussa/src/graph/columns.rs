@@ -618,7 +618,10 @@ mod tests {
                         (shut.meta, shut.author, shut.date, shut.sha),
                         "{why}"
                     );
-                    assert!(shut.labels >= open.labels && shut.graph >= open.graph, "{why}");
+                    assert!(
+                        shut.labels >= open.labels && shut.graph >= open.graph,
+                        "{why}"
+                    );
                     if shut.mode == Mode::Compact {
                         assert!(shut.labels <= LABEL_MAX && shut.graph <= GRAPH_MAX, "{why}");
                     }

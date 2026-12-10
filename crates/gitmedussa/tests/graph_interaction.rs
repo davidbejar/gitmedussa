@@ -163,9 +163,11 @@ fn highlight_quads(cx: &mut VisualTestContext, row_bounds: Bounds<Pixels>) -> us
 #[gpui::test]
 fn the_selected_row_is_highlighted_in_the_accent_colour_and_no_other_is(cx: &mut TestAppContext) {
     let (_view, cx, _tx) = open(cx, history(50, true));
-    let (b3, b4) = (bounds(cx, row(3)), bounds(cx, row(4)));
+    let b3 = bounds(cx, row(3));
     assert_eq!(highlight_quads(cx, b3), 0);
     click(cx, row(3));
+    // The selection opened the right panel, so the rows are narrower now: measure them again.
+    let (b3, b4) = (bounds(cx, row(3)), bounds(cx, row(4)));
     assert_eq!(highlight_quads(cx, b3), 1);
     assert_eq!(highlight_quads(cx, b4), 0);
     click(cx, row(4));

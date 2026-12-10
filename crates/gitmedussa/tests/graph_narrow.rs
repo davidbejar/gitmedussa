@@ -447,15 +447,14 @@ fn escape_while_the_list_is_pending_drops_the_wish_to_open_the_file(cx: &mut Tes
 }
 
 #[gpui::test]
-fn escape_in_the_full_graph_does_nothing(cx: &mut TestAppContext) {
+fn escape_in_the_full_graph_clears_the_selection(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx);
     click(cx, "graph-row-3");
     cx.simulate_keystrokes("escape");
     assert!(present(cx, "graph-view"));
-    assert_eq!(
-        rig.graph.read_with(cx, |g, _| g.selection()),
-        Some(Selection::Commit(3))
-    );
+    // Since 2026-12-10 Escape with no diff open clears the selection (and the right panel
+    // collapses).
+    assert_eq!(rig.graph.read_with(cx, |g, _| g.selection()), None);
 }
 
 // ---- the window --------------------------------------------------------------------------------
