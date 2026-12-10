@@ -20,9 +20,9 @@ def search_result(**over):
     return made(dict(
         scenario="search", search_rows=COMMITS, search_reps=5, search_warmups=1,
         search_common_query="the", search_common_ms=[40.0, 42.0, 41.0, 44.0, 43.0],
-        search_common_matches=28263, search_common_heap_bytes=120000,
+        search_common_matches=28263, search_common_heap_bytes=120000, search_common_slices=40,
         search_none_query="zzqx", search_none_ms=[30.0, 31.0, 29.0, 33.0, 32.0],
-        search_none_matches=0, search_none_heap_bytes=0), over)
+        search_none_matches=0, search_none_heap_bytes=0, search_none_slices=38), over)
 
 
 def tabs_result(**over):
@@ -104,6 +104,20 @@ class Sections(Rig):
         self.assertEqual(s["none"]["matches"], 0)
         self.assertEqual(s["none"]["ms"]["median"], 31.0)
         self.assertEqual(s["warnings"], [])
+
+    def test_the_slices_each_query_took_are_recorded_and_a_result_without_them_still_counts(self):
+        summary = self.add_all()
+        s = summary["recorded"]["search"]
+        self.assertEqual(s["common"]["slices"]["median"], 40)
+        self.assertEqual(s["none"]["slices"]["median"], 38)
+        self.assertIn("slices", "\n".join(analyze.render_iteration4_figures(summary["recorded"])))
+
+    def test_a_search_result_without_slices_still_counts(self):
+        self.machine(recorded_plan={"search": 1})
+        self.add("search", {k: v for k, v in search_result().items() if "slices" not in k})
+        old = self.run_analysis()["recorded"]["search"]
+        self.assertEqual(old["status"], "RECORDED")
+        self.assertIsNone(old["common"]["slices"]["median"])
 
     def test_a_search_whose_counts_look_wrong_is_recorded_with_a_warning_not_failed(self):
         self.machine(recorded_plan={"search": 1})
