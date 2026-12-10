@@ -318,17 +318,21 @@ impl RepositoryPage {
         self.status = status_bar::status_text(true, self.commits_loaded, loading).into();
     }
 
-    /// Names the repository by the top of its work tree; see [`MainView::set_work_tree`].
-    pub(crate) fn set_work_tree(&mut self, top: &Path, cx: &mut Context<MainView>) {
-        if self.work_tree.as_deref() != Some(top) {
-            self.work_tree = Some(top.to_path_buf());
+    /// Names the repository by the top of its work tree; see [`MainView::set_work_tree`]. True
+    /// when the top is new (the page's identity changed); called after every drain, it then
+    /// allocates nothing.
+    pub(crate) fn set_work_tree(&mut self, top: &Path, cx: &mut Context<MainView>) -> bool {
+        if self.work_tree.as_deref() == Some(top) {
+            return false;
         }
+        self.work_tree = Some(top.to_path_buf());
         let label = top.display().to_string();
         if self.label != label {
             self.tab_title = tab_bar::folder_title(top).into();
             self.label = label.into();
             cx.notify();
         }
+        true
     }
 
     /// See [`MainView::set_branch`].

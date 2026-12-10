@@ -949,9 +949,9 @@ fn sync(main: &mut MainView, id: PageId, graph: &Entity<GraphView>, cx: &mut Con
     let Some(page) = main.page_mut(id) else {
         return;
     };
-    if let Some(top) = work_tree.as_deref() {
-        page.set_work_tree(top, cx);
-    }
+    let named = work_tree
+        .as_deref()
+        .is_some_and(|top| page.set_work_tree(top, cx));
     page.set_branch(head.as_deref(), cx);
     page.set_commits_loaded(count, cx);
     // The count only grows, so once the threshold is passed the hint stays: no flicker.
@@ -975,8 +975,8 @@ fn sync(main: &mut MainView, id: PageId, graph: &Entity<GraphView>, cx: &mut Con
         }
         _ => {}
     }
-    // The top of the work tree may be the repository of another tab: one tab for each.
-    if work_tree.is_some() {
+    // A top just found may be the repository of another tab: one tab for each.
+    if named {
         main.close_duplicate_of(id, cx);
     }
 }
