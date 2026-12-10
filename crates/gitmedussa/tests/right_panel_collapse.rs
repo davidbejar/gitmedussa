@@ -120,7 +120,8 @@ fn the_keys_open_the_panel_too(cx: &mut TestAppContext) {
         window.focus(&focus, app);
     });
     cx.simulate_keystrokes("down");
-    assert_eq!(selection(&rig, cx), Some(Selection::Commit(0)));
+    // The rig shows the uncommitted-changes row, the first row of the list.
+    assert_eq!(selection(&rig, cx), Some(Selection::Wip));
     assert!(is_open(&rig, cx));
 }
 
