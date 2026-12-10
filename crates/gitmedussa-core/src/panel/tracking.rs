@@ -450,15 +450,15 @@ pub fn compute_tracking(
 
 /// [`compute_tracking`] for an open repository's `session`, whose counts it uses and keeps.
 /// `progress` gets every result before the last one, none complete: the states the listing
-/// settled, then the states after each batch. It is called from the counting threads, one call
-/// at a time, and must not block.
+/// settled, then the states after each batch, each a copy of its own, in order. It is called
+/// from the counting threads, one call at a time, and must not block.
 pub fn compute_tracking_in(
     repo: &Repository,
     checked_out: Option<&str>,
     policy: TrackingPolicy,
     session: &TrackingSession,
     stop: &TrackingStop,
-    progress: &(dyn Fn(&Tracking) + Sync),
+    progress: &(dyn Fn(Tracking) + Sync),
 ) -> Result<Option<Tracking>> {
     let started = Instant::now();
     // A stop wakes the waits for a process place.
@@ -497,14 +497,14 @@ pub fn compute_tracking_in(
     if planned.pending.is_empty() {
         return Ok(Some(result(TrackingMode::All, planned.states)));
     }
-    let partial = |states: &HashMap<String, UpstreamState>| Tracking {
+    let partial = |states: HashMap<String, UpstreamState>| Tracking {
         mode: TrackingMode::All,
         elapsed: started.elapsed(),
-        states: states.clone(),
+        states,
         complete: false,
     };
-    progress(&partial(&planned.states));
-    let report = |states: &HashMap<String, UpstreamState>| progress(&partial(states));
+    progress(partial(planned.states.clone()));
+    let report = |states: HashMap<String, UpstreamState>| progress(partial(states));
     let counted = batch::count(
         repo,
         checked_out,
@@ -653,7 +653,7 @@ where
                     sink(result);
                 }
             };
-            let progress = |t: &Tracking| send(Ok(t.clone()));
+            let progress = |t: Tracking| send(Ok(t));
             let checked_out = checked_out.as_deref();
             match compute_tracking_in(
                 &repo,

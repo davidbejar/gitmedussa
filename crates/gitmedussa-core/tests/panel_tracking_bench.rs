@@ -55,7 +55,7 @@ fn time_both_paths() {
         // The listing's report, then one per batch.
         let reports: Mutex<Vec<Duration>> = Mutex::new(Vec::new());
         let start = Instant::now();
-        let progress = |_: &Tracking| reports.lock().unwrap().push(start.elapsed());
+        let progress = |_: Tracking| reports.lock().unwrap().push(start.elapsed());
         let t = compute_tracking_in(
             &repo,
             branch.as_deref(),

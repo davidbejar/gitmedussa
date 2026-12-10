@@ -132,11 +132,16 @@ pub(crate) struct BatchLine {
 /// Parses `refname NUL objectname NUL upstream NUL track` per line, by full ref name, for the
 /// names `asked` only.
 pub(crate) fn parse_batch(output: &[u8], asked: &[RefName]) -> Result<HashMap<Vec<u8>, BatchLine>> {
-    let _ = asked;
-    let mut lines = HashMap::new();
+    let asked: HashSet<&[u8]> = asked.iter().map(|n| n.as_str().as_bytes()).collect();
+    let mut lines = HashMap::with_capacity(asked.len());
     for line in output.split(|&b| b == b'\n') {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
         if line.is_empty() {
+            continue;
+        }
+        // Git also lists the refs below each name asked for: they are skipped, not kept.
+        let name_end = line.iter().position(|&b| b == 0).unwrap_or(line.len());
+        if !asked.contains(&line[..name_end]) {
             continue;
         }
         let mut fields = line.split(|&b| b == 0);
@@ -229,6 +234,8 @@ struct Shared {
     stopped: Option<Error>,
     /// A batch was cut by the end of the budget.
     cut: bool,
+    /// How many snapshots of `states` were taken for `report`.
+    taken: u64,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -236,7 +243,8 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// Counts `pending` in batches, up to [`BATCH_PROCESSES`] runs at once, starting from `states`.
-/// `report` gets the states after each batch. With a `budget`, the runs still going when it is
+/// `report` gets the states after each batch, in order, one call at a time, and never under the
+/// lock the counting threads share. With a `budget`, the runs still going when it is
 /// over are stopped and nothing more starts. `Ok(None)` when `stop` was used.
 ///
 /// A batch that fails leaves its branches not counted and the others go on; the first failure
@@ -251,7 +259,7 @@ pub(crate) fn count(
     session: &TrackingSession,
     stop: &TrackingStop,
     budget: Option<Duration>,
-    report: &(dyn Fn(&HashMap<String, UpstreamState>) + Sync),
+    report: &(dyn Fn(HashMap<String, UpstreamState>) + Sync),
 ) -> Result<Option<Counted>> {
     let workers = pending.len().div_ceil(BATCH_BRANCHES).min(BATCH_PROCESSES);
     let queue = Mutex::new(Queue::new(pending, checked_out));
@@ -260,7 +268,10 @@ pub(crate) fn count(
         failed: None,
         stopped: None,
         cut: false,
+        taken: 0,
     });
+    // The number of the last snapshot handed on: an older one that comes later is dropped.
+    let reported = Mutex::new(0u64);
     let (ended, ending) = mpsc::channel::<()>();
     std::thread::scope(|scope| {
         if let Some(budget) = budget {
@@ -275,7 +286,7 @@ pub(crate) fn count(
                 std::thread::Builder::new()
                     .name("gitmedussa-tracking-batch".into())
                     .spawn_scoped(scope, || {
-                        work(repo, &queue, &shared, session, stop, report);
+                        work(repo, &queue, &shared, &reported, session, stop, report);
                     })
                     .ok()
             })
@@ -309,9 +320,10 @@ fn work(
     repo: &Repository,
     queue: &Mutex<Queue>,
     shared: &Mutex<Shared>,
+    reported: &Mutex<u64>,
     session: &TrackingSession,
     stop: &TrackingStop,
-    report: &(dyn Fn(&HashMap<String, UpstreamState>) + Sync),
+    report: &(dyn Fn(HashMap<String, UpstreamState>) + Sync),
 ) {
     let ended = || stop.is_stopped() || stop.is_halted();
     loop {
@@ -346,8 +358,19 @@ fn work(
                 shared.failed.get_or_insert(e);
             }
         }
-        if !stop.is_stopped() {
-            report(&shared.states);
+        // One copy of the states per batch, taken under the lock so that it is whole; it is
+        // handed on after the lock is let go.
+        let snapshot = (!stop.is_stopped()).then(|| {
+            shared.taken += 1;
+            (shared.taken, shared.states.clone())
+        });
+        drop(shared);
+        if let Some((number, states)) = snapshot {
+            let mut last = lock(reported);
+            if number > *last && !stop.is_stopped() {
+                *last = number;
+                report(states);
+            }
         }
     }
 }
@@ -612,7 +635,7 @@ mod tests {
         lines.extend(below.iter().map(|n| (n.as_str(), 3, "", "")));
         let parsed = parse_batch(&out(&lines), &asked).unwrap();
         assert_eq!(parsed.len(), 2);
-        assert!(!parsed.contains_key(&b"refs/heads/a/0".to_vec()));
+        assert!(!parsed.contains_key(b"refs/heads/a/0".as_slice()));
     }
 
     /// A repository with `n` branches `b000`.., each one commit ahead of its upstream, opened
@@ -667,7 +690,7 @@ mod tests {
         let session = TrackingSession::new();
         let stop = TrackingStop::new();
         // The halt lands in the report of the last batch: after it is in, before the step ends.
-        let report = |_: &HashMap<String, UpstreamState>| stop.halt();
+        let report = |_: HashMap<String, UpstreamState>| stop.halt();
         let counted = count(
             &repo,
             None,
@@ -701,9 +724,9 @@ mod tests {
             .collect();
         let (first_tx, first_rx) = mpsc::channel::<HashMap<String, UpstreamState>>();
         let first_tx = Mutex::new(Some(first_tx));
-        let report = |states: &HashMap<String, UpstreamState>| {
+        let report = |states: HashMap<String, UpstreamState>| {
             if let Some(tx) = first_tx.lock().unwrap().take() {
-                tx.send(states.clone()).ok();
+                tx.send(states).ok();
             }
         };
         std::thread::scope(|scope| {

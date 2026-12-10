@@ -543,14 +543,27 @@ impl PanelView {
         self.focus_told = None;
         self.focus_names.clear();
         self.tell_focus_now(&folder);
-        let (tx, mut rx) = futures::channel::mpsc::unbounded::<Result<Tracking>>();
+        // The sink keeps the newest result only, and wakes the panel; a wake already waiting
+        // covers any number of results (the channel holds at most one).
+        let latest = Arc::new(Mutex::new(Latest::default()));
+        let (wake, mut woken) = futures::channel::mpsc::channel::<()>(0);
         let guard = self.backend.start_tracking_as(
             &folder,
             self.checked_out.clone(),
             policy,
             self.tracking_origin,
-            Box::new(move |result| {
-                tx.unbounded_send(result).ok();
+            Box::new({
+                let latest = Arc::clone(&latest);
+                let wake = Mutex::new(wake);
+                move |result| {
+                    if let Ok(mut latest) = latest.lock() {
+                        latest.put(result);
+                    }
+                    if let Ok(mut wake) = wake.lock() {
+                        // Full: a wake is waiting already and will find this result.
+                        let _ = wake.try_send(());
+                    }
+                }
             }),
         );
         self.tracking_log
@@ -558,14 +571,16 @@ impl PanelView {
         self.tracking_guard = guard;
         let generation = self.generation;
         self.tracking_task = Some(cx.spawn(async move |this, cx| {
-            while let Some(first) = rx.next().await {
-                // Everything that is in already is used at once: the rows are built once.
-                let mut results = vec![first];
-                while let Ok(more) = rx.try_recv() {
-                    results.push(more);
+            while woken.next().await.is_some() {
+                let (newest, failed) = match latest.lock() {
+                    Ok(mut latest) => latest.take(),
+                    Err(_) => return,
+                };
+                if newest.is_none() && !failed {
+                    continue;
                 }
                 let used = this.update(cx, |this, cx| {
-                    this.tracking_arrived(generation, results, cx)
+                    this.tracking_arrived(generation, newest, failed, cx)
                 });
                 if used.is_err() {
                     return;
@@ -574,24 +589,17 @@ impl PanelView {
         }));
     }
 
-    /// Results of the step started for `generation`, oldest first. Each holds every count known
-    /// so far, so the newest is the one shown.
+    /// The newest result of the step started for `generation` (it holds every count known so
+    /// far), and whether the step failed.
     fn tracking_arrived(
         &mut self,
         generation: u64,
-        results: Vec<Result<Tracking>>,
+        newest: Option<Tracking>,
+        failed: bool,
         cx: &mut Context<Self>,
     ) {
         if generation != self.generation {
             return;
-        }
-        let mut newest = None;
-        let mut failed = false;
-        for result in results {
-            match result {
-                Ok(tracking) => newest = Some(tracking),
-                Err(_) => failed = true,
-            }
         }
         if let Some(tracking) = newest {
             if tracking.is_complete() {
@@ -715,27 +723,28 @@ fn rows_in_view(offset: f32, max_offset: f32, height: f32, len: usize) -> Range<
 /// holds every count known so far, so an older one is of no use once a newer one is in.
 #[derive(Default)]
 struct Latest {
-    waiting: Vec<Tracking>,
+    newest: Option<Tracking>,
     failed: bool,
 }
 
 impl Latest {
+    /// Keeps `result`; a result kept before is dropped.
     fn put(&mut self, result: Result<Tracking>) {
         match result {
-            Ok(tracking) => self.waiting.push(tracking),
+            Ok(tracking) => self.newest = Some(tracking),
             Err(_) => self.failed = true,
         }
     }
 
     /// The newest result and whether the step failed, leaving nothing behind.
     fn take(&mut self) -> (Option<Tracking>, bool) {
-        let newest = self.waiting.pop();
-        (newest, std::mem::take(&mut self.failed))
+        (self.newest.take(), std::mem::take(&mut self.failed))
     }
 
-    /// How many results are held.
+    /// How many results are held (tests).
+    #[cfg(test)]
     fn held(&self) -> usize {
-        self.waiting.len()
+        usize::from(self.newest.is_some())
     }
 }
 

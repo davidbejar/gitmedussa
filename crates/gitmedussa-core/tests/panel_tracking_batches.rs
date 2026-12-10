@@ -164,7 +164,7 @@ fn step(
         policy,
         session,
         &TrackingStop::new(),
-        &|t: &Tracking| seen.lock().unwrap().push(t.clone()),
+        &|t: Tracking| seen.lock().unwrap().push(t),
     );
     (result, seen.into_inner().unwrap())
 }
