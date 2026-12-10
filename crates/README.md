@@ -547,8 +547,9 @@ the two columns next to the divider (`columns::drag`, a pure function) and moves
 the graph, author, date, SHA and compact date columns trade with their neighbour, the message
 column takes or gives what is left and keeps its 160 px. Limits: branch/tag 40 to 420, graph 72
 to 720, author 72 to 400, date 56 to 240, SHA 56 to 160, compact date 56 to 240. The chosen
-widths (`columns::Chosen`) live in the window for the session, shared by the graph views of all
-its repositories (`SharedColumns`, read once per frame), and are not saved; a column that was
+widths (`columns::Chosen`) live in the window, shared by the graph views of all
+its repositories (`SharedColumns`, read once per frame), and are saved with the other view
+choices (the settings file, iteration 4); a column that was
 not dragged keeps its own width (the graph its automatic one). Which layout is used depends on
 the centre's width alone, never on the chosen widths; if the window shrinks, too much chosen is
 given back graph first, then branch/tag, then author, date and SHA.
