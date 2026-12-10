@@ -152,6 +152,19 @@ fn opening_a_folder_that_is_open_switches_to_its_tab(cx: &mut TestAppContext) {
     assert_eq!(rig.load_count(), 2);
 }
 
+/// A path that climbs out with `..` is not inside the repository it starts from:
+/// `projects/one/../two` is `projects/two`, not a folder of `projects/one`. Nothing is read from
+/// the disk to find out where it leads, so it opens a tab of its own.
+#[gpui::test]
+fn a_folder_that_climbs_out_of_an_open_repository_is_not_its_tab(cx: &mut TestAppContext) {
+    let mut rig = open(cx);
+    let one = rig.open_and_load(&folder("one"), 40);
+    rig.open_folder(&folder("one").join("..").join("two"));
+    assert_ne!(rig.active(), one, "another repository");
+    assert_eq!(rig.ids().len(), 2);
+    assert_eq!(rig.load_count(), 2);
+}
+
 #[gpui::test]
 fn opening_a_folder_that_is_open_but_never_started_switches_and_starts_it(cx: &mut TestAppContext) {
     let mut rig = open(cx);
