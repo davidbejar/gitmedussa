@@ -101,7 +101,7 @@ fn counts(host: &Entity<Host>, cx: &mut VisualTestContext) -> (u32, u32, f32) {
 fn without_a_layer_a_click_and_the_wheel_reach_what_is_behind(cx: &mut TestAppContext) {
     let (host, cx) = open(cx, false);
     cx.simulate_click(behind_centre(), Modifiers::none());
-    cx.simulate_event(gpui::ScrollWheelEvent {
+    cx.simulate_event(gpui::ScrollEvent {
         position: behind_centre(),
         delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-50.))),
         ..Default::default()
@@ -116,7 +116,7 @@ fn with_a_layer_nothing_behind_can_be_clicked_or_scrolled(cx: &mut TestAppContex
     let (host, cx) = open(cx, true);
     host.update_in(cx, |host, window, cx| window.focus(&host.content, cx));
     cx.simulate_click(behind_centre(), Modifiers::none());
-    cx.simulate_event(gpui::ScrollWheelEvent {
+    cx.simulate_event(gpui::ScrollEvent {
         position: behind_centre(),
         delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-50.))),
         ..Default::default()

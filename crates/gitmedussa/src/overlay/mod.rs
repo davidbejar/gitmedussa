@@ -24,7 +24,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     actions, deferred, div, AnyElement, App, FocusHandle, InteractiveElement, IntoElement,
     KeyBinding, MouseButton, ParentElement, Pixels, RenderOnce,
-    StatefulInteractiveElement as _, Styled, WeakFocusHandle, Window,
+    Styled, WeakFocusHandle, Window,
 };
 use std::rc::Rc;
 

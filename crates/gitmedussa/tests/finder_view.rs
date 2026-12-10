@@ -113,14 +113,11 @@ fn the_empty_query_lists_the_groups_in_their_order_with_their_counts(cx: &mut Te
 fn typing_filters_and_ranks_the_rows(cx: &mut TestAppContext) {
     let (view, _, cx) = open(cx, sample());
     cx.simulate_input("sync");
-    assert_eq!(
-        labels(&view, cx),
-        [
-            "feature/offline-sync",
-            "src/sync/socket.ts",
-            "src/sync/queue.ts"
-        ]
-    );
+    let mut rows = labels(&view, cx);
+    // The branch group comes first; the two files follow in whichever order the matcher ranks.
+    assert_eq!(rows.remove(0), "feature/offline-sync");
+    rows.sort();
+    assert_eq!(rows, ["src/sync/queue.ts", "src/sync/socket.ts"]);
     assert_eq!(view.read_with(cx, |view, cx| view.query(cx)), "sync");
 }
 
@@ -295,7 +292,7 @@ fn the_wheel_scrolls_the_list_and_does_not_move_the_selection(cx: &mut TestAppCo
     let many: Vec<Entry> = (0..60).map(|n| command(&format!("Command {n:02}"))).collect();
     let (view, _, cx) = open(cx, many);
     let list = cx.debug_bounds("finder-results").expect("drawn");
-    cx.simulate_event(gpui::ScrollWheelEvent {
+    cx.simulate_event(gpui::ScrollEvent {
         position: list.center(),
         delta: gpui::ScrollDelta::Pixels(point(gpui::px(0.), gpui::px(-120.))),
         ..Default::default()

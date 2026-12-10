@@ -171,11 +171,6 @@ impl Model {
         self.tops.push(top);
     }
 
-    /// The query.
-    pub fn query(&self) -> &str {
-        &self.query
-    }
-
     /// The groups with a match, in their fixed order.
     pub fn groups(&self) -> &[ShownGroup] {
         &self.groups
