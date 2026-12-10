@@ -302,6 +302,11 @@ fn the_tab_keys_do_nothing_while_the_finder_is_open(cx: &mut TestAppContext) {
         main.add_page(std::path::PathBuf::from("projects").join("other"), cx);
     });
     let shown = main.read_with(cx, |main, _| main.active_page());
+    // The keys work while the finder is closed: there and back.
+    cx.simulate_keystrokes("ctrl-tab");
+    assert_ne!(main.read_with(cx, |main, _| main.active_page()), shown);
+    cx.simulate_keystrokes("ctrl-tab");
+    assert_eq!(main.read_with(cx, |main, _| main.active_page()), shown);
     cx.simulate_keystrokes("secondary-p secondary-w ctrl-tab ctrl-shift-tab secondary-2");
     cx.run_until_parked();
     assert_eq!(main.read_with(cx, |main, _| main.tabs().len()), 2);

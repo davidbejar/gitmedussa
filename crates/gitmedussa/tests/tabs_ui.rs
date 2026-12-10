@@ -409,10 +409,20 @@ fn a_repository_that_moved_while_its_tab_was_in_the_background_opens_again_when_
     assert_ne!(ids[0], one, "the page is made again, in its place");
     assert_eq!(rig.active(), ids[0]);
     assert_eq!(rig.load_count(), 4, "and loads again");
-    assert!(events
-        .borrow()
-        .iter()
-        .any(|event| matches!(event, TabEvent::Reloaded { old, index: 0, .. } if *old == one)));
+    assert_eq!(
+        *events.borrow(),
+        [
+            TabEvent::Reloaded {
+                old: one,
+                new: ids[0],
+                index: 0
+            },
+            TabEvent::Selected {
+                id: ids[0],
+                index: 0
+            },
+        ]
+    );
 }
 
 // ---- what all the tabs share ------------------------------------------------------------------
@@ -706,5 +716,76 @@ fn the_search_of_a_tab_in_the_background_runs_nothing_and_asks_for_no_frame(
     assert!(
         graph.read_with(rig.cx, |g, _| g.search_advances()) > advances,
         "shown again, it goes on"
+    );
+}
+
+/// The tab shown turns out to be a duplicate and is closed while the finder is open over it: the
+/// finder keeps the keyboard, and once it is closed the window's keys still work.
+#[gpui::test]
+fn a_duplicate_closed_behind_the_open_finder_leaves_the_keys_working(cx: &mut TestAppContext) {
+    let mut rig = open(cx);
+    let one = rig.open_and_load(&folder("one"), 10);
+    let two = rig.open_and_load(&folder("two"), 10);
+    let sub = folder("elsewhere").join("sub");
+    rig.open_folder(&sub);
+    rig.cx.simulate_keystrokes("secondary-p");
+    let finder = rig
+        .main
+        .read_with(rig.cx, |m, _| m.finder_view())
+        .expect("the finder is open");
+    rig.feed(&sub, history(&folder("one"), 10));
+    assert_eq!(rig.ids(), [one, two], "the newer tab is closed");
+    assert_eq!(rig.active(), one);
+    assert!(
+        rig.main.read_with(rig.cx, |m, _| m.finder_view()).is_some(),
+        "the finder stays open"
+    );
+    let handle = finder.read_with(rig.cx, gpui::Focusable::focus_handle);
+    assert!(
+        rig.cx
+            .update(|window, cx| handle.contains_focused(window, cx)),
+        "and keeps the keyboard"
+    );
+    rig.cx.simulate_keystrokes("escape");
+    assert!(rig.main.read_with(rig.cx, |m, _| m.finder_view()).is_none());
+    rig.cx.simulate_keystrokes("ctrl-tab");
+    assert_eq!(rig.active(), two, "the window's keys work after the finder");
+}
+
+/// Closing the tab shown with a neighbour is `Closed` then `Selected` of the neighbour; opening a
+/// folder that is open in another tab is one `Selected`, and none when it is the tab shown.
+#[gpui::test]
+fn closing_the_shown_tab_and_opening_an_open_folder_announce_these_events(cx: &mut TestAppContext) {
+    let mut rig = three(cx);
+    let ids = rig.ids();
+    let seen = rig.events();
+    rig.select(ids[1]);
+    rig.close(ids[1]);
+    rig.open_folder(&folder("one"));
+    rig.open_folder(&folder("one").join("src"));
+    assert_eq!(
+        *seen.borrow(),
+        [
+            TabEvent::Selected {
+                id: ids[1],
+                index: 1
+            },
+            TabEvent::Closed {
+                tab: gitmedussa::ClosedTab {
+                    id: ids[1],
+                    path: folder("two"),
+                    identity: folder("two"),
+                },
+                index: 1,
+            },
+            TabEvent::Selected {
+                id: ids[2],
+                index: 1
+            },
+            TabEvent::Selected {
+                id: ids[0],
+                index: 0
+            },
+        ]
     );
 }
