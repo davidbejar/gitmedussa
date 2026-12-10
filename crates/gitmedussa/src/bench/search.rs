@@ -268,6 +268,10 @@ mod tests {
         // The count is the one of the whole history: the search had looked at every row.
         assert_eq!(field(&json, "search_common_matches"), "1111");
         assert_eq!(field(&json, "search_none_matches"), "0");
+        // The slices the search ran, each one a frame: what the time is made of.
+        for key in ["search_common_slices", "search_none_slices"] {
+            assert!(field(&json, key).parse::<u64>().unwrap() >= 1, "{key}");
+        }
         for key in ["search_common_ms", "search_none_ms"] {
             let times = list(&json, key);
             assert_eq!(times.len(), 2, "{key}: only the timed repetitions");
