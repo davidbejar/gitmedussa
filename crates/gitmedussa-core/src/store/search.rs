@@ -47,7 +47,7 @@ impl Advance {
 /// One query string. A commit matches when the query occurs, ignoring case, in its subject (the
 /// first line of the message), in its author's name or in its author's email; or when the query
 /// is 4 to 40 hex digits and the commit's id starts with it. The message body is not searched.
-/// The query is trimmed, and cut at 512 characters. How case is folded, and its limits, are in
+/// The query is trimmed, and cut at 256 characters. How case is folded, and its limits, are in
 /// the rules of the private `Needle` type: one character at a time, no normalisation, no full
 /// case folding, and a non-ASCII letter never matches an ASCII one.
 ///
@@ -119,8 +119,17 @@ impl AuthorHits {
                 .is_some_and(|w| w >> (author % 64) & 1 == 1)
     }
 
-    /// Tests authors up to number `upto`, at most `budget` of them; returns how many.
-    fn test(&mut self, needle: &Needle, table: &CommitTable, upto: u32, budget: usize) -> u32 {
+    /// Tests authors up to number `upto`: at most `budget` of them, and only while `bytes` of
+    /// author text are left to look at (each author tested takes its text and one byte off; one
+    /// is always tested). Returns how many.
+    fn test(
+        &mut self,
+        needle: &Needle,
+        table: &CommitTable,
+        upto: u32,
+        budget: usize,
+        bytes: &mut usize,
+    ) -> u32 {
         let end = upto.min(
             self.tested
                 .saturating_add(budget.try_into().unwrap_or(u32::MAX)),
@@ -130,7 +139,8 @@ impl AuthorHits {
         if self.bits.len() < words {
             self.bits.resize(words, 0);
         }
-        for n in start..end {
+        let mut n = start;
+        while n < end && (n == start || *bytes > 0) {
             let (name, email) = table.author(n);
             if needle.matches(name) || needle.matches(email) {
                 if let Some(word) = self.bits.get_mut((n / 64) as usize) {
@@ -138,9 +148,11 @@ impl AuthorHits {
                 }
                 self.matching += 1;
             }
+            *bytes = bytes.saturating_sub(name.len() + email.len() + 1);
+            n += 1;
         }
-        self.tested = end;
-        end - start
+        self.tested = n;
+        n - start
     }
 }
 
@@ -190,7 +202,8 @@ impl CommitSearch {
 
     /// Looks at up to `max_rows` more rows of `table`, and at the authors they need (each author
     /// tested counts as one row of the budget). A budget of 0 does nothing. A call is also kept
-    /// to about 32 KB of subject text, unless one subject is longer: it is looked at whole.
+    /// to about 32 KB of subject and author text, unless one subject or author is longer: it is
+    /// looked at whole.
     pub fn advance(&mut self, table: &CommitTable, max_rows: usize) -> Advance {
         let mut done = Advance::default();
         let CommitSearch {
@@ -221,7 +234,7 @@ impl CommitSearch {
             };
             let needed = batch.author_base + batch.author_starts.len() as u32;
             if authors.tested < needed {
-                let tested = authors.test(needle, table, needed, budget);
+                let tested = authors.test(needle, table, needed, budget, &mut bytes);
                 done.authors += tested;
                 budget = budget.saturating_sub(tested as usize);
                 if authors.tested < needed {
@@ -242,9 +255,17 @@ impl CommitSearch {
         done
     }
 
-    /// Looks at more rows until `budget` has passed or the search has caught up. It always looks
-    /// at some rows (up to 512) first, so a zero budget still makes progress, and it can pass
-    /// the budget by one such step.
+    /// Looks at more rows until `budget` has passed or the search has caught up, in steps of
+    /// [`advance`](CommitSearch::advance) with 512 rows. It always takes one step, so a zero
+    /// budget still makes progress, and the clock is read between steps, so a call can last one
+    /// step longer than `budget`.
+    ///
+    /// A step is bounded in work whatever the query and the text: at most 512 rows, authors
+    /// included, and about 32 KB of subject and author text (a step is not cut inside one
+    /// subject, which is at most a few KB, or inside one author, which is about 2 KB). Matching
+    /// takes time linear in that text, never in the length of the query times the text. A step
+    /// took 2 to 70 microseconds on ordinary history and at most about 1 ms on hostile text of
+    /// the same size (see "Commit search" in `crates/README.md`).
     pub fn advance_within(&mut self, table: &CommitTable, budget: Duration) -> Advance {
         let started = Instant::now();
         let mut total = Advance::default();
@@ -389,22 +410,49 @@ fn scan_subjects_ascii(
     let len = needle.byte_len();
     let mut pos = head.subject_start as usize;
     let mut j = 0;
-    while let Some(at) = needle.find_ascii(hay, pos) {
+    // The comparisons that failed in row `spent_row`; past a few times its length the rest of
+    // the row is searched by the linear search, so a row costs time in proportion to its length
+    // however long the query is.
+    let (mut spent_row, mut spent) = (usize::MAX, 0usize);
+    while let Some(at) = needle.candidate(hay, pos) {
         while rows
             .get(j + 1)
             .is_some_and(|next| next.subject_start as usize <= at)
         {
             j += 1;
         }
+        let Some(row) = rows.get(j) else {
+            return;
+        };
+        let row_start = row.subject_start as usize;
         let row_end = rows
             .get(j + 1)
             .map_or(end, |next| next.subject_start as usize);
+        // A needle that would run over into the next subject fits nowhere from here on in this
+        // row: not a hit, and not worth comparing.
+        let mut hit = false;
         if at + len <= row_end {
-            hits.insert(base + j as RowIndex);
-            pos = row_end;
-        } else {
-            pos = at + 1;
+            if spent_row != j {
+                (spent_row, spent) = (j, 0);
+            }
+            let (same, cost) = needle.verify(hay, at);
+            if same {
+                hit = true;
+            } else {
+                spent += cost;
+                if spent <= Needle::allowance(row_end - row_start) {
+                    pos = at + 1;
+                    continue;
+                }
+                hit = hay
+                    .get(at + 1..row_end)
+                    .is_some_and(|rest| needle.search_ascii(rest).is_some());
+            }
         }
+        if hit {
+            hits.insert(base + j as RowIndex);
+        }
+        pos = row_end;
     }
 }
 
@@ -1023,6 +1071,29 @@ mod tests {
     }
 
     #[test]
+    fn hostile_subjects_that_do_match_are_still_found() {
+        let mut builder = CommitBatchBuilder::new();
+        let mut table = CommitTable::new();
+        for i in 0..40 {
+            let end = if i % 2 == 0 { "e" } else { "y" };
+            one_commit(&mut builder, i, "n", &format!("{}{end}", "x".repeat(1500)));
+        }
+        table.append(builder.take_batch());
+        for query in [
+            format!("{}e", "x".repeat(255)),
+            format!("{}E", "X".repeat(200)),
+        ] {
+            let worst = worst_step(&table, &query);
+            assert!(worst <= STEP_WORK_LIMIT, "{worst} comparisons");
+            let mut s = CommitSearch::new();
+            s.set_query(&query);
+            run(&mut s, &table, 512);
+            assert_eq!(s.match_count(), 20);
+            assert!(s.is_match(0) && !s.is_match(1));
+        }
+    }
+
+    #[test]
     fn a_step_over_hostile_long_authors_does_a_bounded_number_of_comparisons_and_the_search_completes(
     ) {
         let mut builder = CommitBatchBuilder::new();
@@ -1044,6 +1115,83 @@ mod tests {
         s.set_query(&query);
         run(&mut s, &table, 512);
         assert_eq!(s.match_count(), 111); // the numbers 19, 190 to 199 and 1900 to 1999
+    }
+
+    /// The slowest single `advance_within(500 us)` call over a whole search, for hostile text
+    /// (long subjects and authors of one repeated character, long queries of that character).
+    /// Ignored (it times, it does not gate); run it in release mode, alone:
+    ///
+    /// ```sh
+    /// cargo test -p gitmedussa-core --release --lib -- --ignored --nocapture hostile_text
+    /// ```
+    #[test]
+    #[ignore = "a timing, run on request"]
+    fn the_slowest_call_on_hostile_text() {
+        let build = |name: &dyn Fn(u32) -> String, subject: &dyn Fn(u32) -> String| {
+            let mut builder = CommitBatchBuilder::new();
+            let mut table = CommitTable::new();
+            for i in 0..4000u32 {
+                one_commit(&mut builder, i, &name(i), &subject(i));
+                if i % 1024 == 1023 {
+                    table.append(builder.take_batch());
+                }
+            }
+            table.append(builder.take_batch());
+            table
+        };
+        let e = "é".repeat(255);
+        let cases: [(&str, CommitTable, String); 6] = [
+            (
+                "1,024 e-acute subjects",
+                build(&|_| "n".into(), &|_| "é".repeat(1024)),
+                format!("{e}x"),
+            ),
+            (
+                "2,048 U+FFFD subjects",
+                build(&|_| "n".into(), &|_| "\u{fffd}".repeat(2048)),
+                format!("{}x", "\u{fffd}".repeat(255)),
+            ),
+            (
+                "2,000-byte x subjects",
+                build(&|_| "n".into(), &|_| "x".repeat(2000)),
+                format!("{}e", "x".repeat(255)),
+            ),
+            (
+                "2,000-byte e subjects",
+                build(&|_| "n".into(), &|_| "e".repeat(2000)),
+                format!("{}x", "e".repeat(255)),
+            ),
+            (
+                "500-char authors",
+                build(&|i| format!("{}{i}", "é".repeat(500)), &|_| "s".into()),
+                format!("{e}x"),
+            ),
+            (
+                "ordinary text",
+                table(4000, &[1024]),
+                "fix parser crash".to_string(),
+            ),
+        ];
+        for (label, table, query) in &cases {
+            let mut worst = std::time::Duration::ZERO;
+            let mut total = std::time::Duration::ZERO;
+            for _ in 0..5 {
+                let mut s = CommitSearch::new();
+                s.set_query(query);
+                let started = Instant::now();
+                while !s.is_caught_up(table) {
+                    let call = Instant::now();
+                    s.advance_within(table, std::time::Duration::from_micros(500));
+                    worst = worst.max(call.elapsed());
+                }
+                total += started.elapsed();
+            }
+            eprintln!(
+                "{label:<24} whole search {:>8.3} ms, slowest call {:>8.3} ms",
+                total.as_secs_f64() * 1e3 / 5.0,
+                worst.as_secs_f64() * 1e3
+            );
+        }
     }
 
     /// The search against the plain way: `commit(row)` for each row and the same matcher on each

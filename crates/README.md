@@ -315,7 +315,7 @@ the matches and dims the other rows, the graph stays whole.
 
 | Item | What it does |
 |---|---|
-| `CommitSearch::new()`, `set_query(&str) -> bool` | The query. True when it changed (the results start again). The query is trimmed and cut at 512 characters; an empty one is no search and frees what it held. The same query again changes nothing. |
+| `CommitSearch::new()`, `set_query(&str) -> bool` | The query. True when it changed (the results start again). The query is trimmed and cut at 256 characters; an empty one is no search and frees what it held. The same query again changes nothing. |
 | `advance(&table, max_rows) -> Advance` | Looks at up to `max_rows` more rows and the authors they need (one row of budget each). Also stops at about 32 KB of subject text. `Advance { rows, authors, new_matches }`. |
 | `advance_within(&table, Duration) -> Advance` | Calls `advance` in steps of 512 rows until the time has passed or the search has caught up; always does one step. |
 | `is_caught_up(&table)` | True when every loaded row has been looked at, or there is no query. Rows appended later make it false: the search goes on from where it was. |
@@ -358,11 +358,16 @@ times faster on ASCII queries and 2.7 times on a non-ASCII one. The result set h
 0.06 ms at 100,000 and 10,000 `next_match` steps 0.6 ms. Narrowing the previous result when a query
 is extended was not built: the full search of a new query costs under 4 ms at 100,000 rows.
 
-**Known limit.** Matching compares the query at each candidate place, so its worst case grows with
-the query length times the text. A hostile repository (2 KB subjects or 1 KB author names of one
-repeated character) searched with a long query of that same character made one 500 us call take
-10 to 280 ms in a reviewer's probe; author tests are not under the 32 KB cap. Ordinary text and
-queries stay in the figures above.
+**Bounded work.** Matching is linear in the text and does not depend on the query's length: an
+ASCII query looks for its rarest byte and compares around it, and when those comparisons cost more
+than about twice the distance travelled (a long query of the text's own repeated byte) the rest of
+the subject is searched by the linear search (Knuth, Morris, Pratt); a non-ASCII query always
+uses that. A call of `advance` is kept to 512 rows (authors count as rows) and about 32 KB of
+subject and author text together; author text is charged against the same 32 KB. The tests count
+comparisons (`needle.rs`, test only) and require one step to make at most 8 for each byte it may
+look at, for queries of 16, 64 and 255 characters on 1,024-character subjects, 2,048-character
+subjects of U+FFFD, 2,000-byte subjects of one repeated byte, and 2,000 authors of 500 characters.
+A step is not cut inside one subject (a few KB at most) or one author (about 2 KB).
 
 ## Graph layout
 

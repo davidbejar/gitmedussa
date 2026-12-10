@@ -28,7 +28,7 @@ pub(super) fn take_work() -> u64 {
 }
 
 /// The longest query, in characters. A longer text is cut at this many characters.
-pub(super) const MAX_QUERY_CHARS: usize = 512;
+pub(super) const MAX_QUERY_CHARS: usize = 256;
 
 /// Folds one character for comparing: ASCII letters to lower case, and any other character to its
 /// lower-case form when that is exactly one character, which is not ASCII. Anything else stays as
@@ -68,6 +68,26 @@ pub(super) struct Needle {
     pivot: usize,
     /// The hex digits as values 0 to 15, for a query that can be a hash prefix.
     nibbles: Option<Vec<u8>>,
+    /// The failure table of the linear search (Knuth, Morris and Pratt) over `bytes`, or over
+    /// `chars` for a query that is not ASCII: where to go on after a mismatch.
+    fail: Vec<u32>,
+}
+
+/// The failure table of `pattern`: for each place, the length of the longest proper prefix of
+/// the pattern up to there that is also its suffix.
+fn failure<T: PartialEq>(pattern: &[T]) -> Vec<u32> {
+    let mut table = vec![0u32; pattern.len()];
+    let mut k = 0usize;
+    for i in 1..pattern.len() {
+        while k > 0 && pattern[i] != pattern[k] {
+            k = table[k - 1] as usize;
+        }
+        if pattern[i] == pattern[k] {
+            k += 1;
+        }
+        table[i] = k as u32;
+    }
+    table
 }
 
 impl Needle {
@@ -99,14 +119,21 @@ impl Needle {
             .enumerate()
             .max_by_key(|&(i, &b)| (rarity(b), std::cmp::Reverse(i)))
             .map_or(0, |(i, _)| i);
+        let chars: Vec<char> = if ascii {
+            Vec::new()
+        } else {
+            text.chars().map(fold).collect()
+        };
+        let fail = if ascii {
+            failure(&bytes)
+        } else {
+            failure(&chars)
+        };
         Some(Needle {
+            fail,
             text: text.to_string(),
             pivot,
-            chars: if ascii {
-                Vec::new()
-            } else {
-                text.chars().map(fold).collect()
-            },
+            chars,
             bytes,
             nibbles,
         })
@@ -125,65 +152,116 @@ impl Needle {
     /// The first place at or after `from` where an ASCII needle occurs in `hay`, ignoring ASCII
     /// case. Bytes of other scripts never match, so a hit always starts at a character.
     ///
-    /// It looks for the needle's rarest byte (in either case) and only then compares the whole
-    /// needle around it, so a query like "rarezz" is not slowed by every `r` of the text.
+    /// The time is linear in `hay`, whatever the query. It looks for the needle's rarest byte (in
+    /// either case) and compares the whole needle around it, which is fast on ordinary text; when
+    /// the comparisons cost more than a few times the distance travelled (a long query of the
+    /// text's own repeated byte) it goes on with the linear search.
     pub(super) fn find_ascii(&self, hay: &[u8], from: usize) -> Option<usize> {
-        let needle = self.bytes.as_slice();
-        let pivot = *needle.get(self.pivot)?;
-        let upper = pivot.to_ascii_uppercase();
-        let last_start = hay.len().checked_sub(needle.len())?;
+        let mut spent = 0usize;
         let mut at = from;
-        while at <= last_start {
-            // Entry `i` of this window is the pivot byte of a needle that starts at `at + i`.
-            let window = hay.get(at + self.pivot..=last_start + self.pivot)?;
-            let start = at + first_of(window, pivot, upper)?;
-            let candidate = hay.get(start..start + needle.len())?;
-            tick(
-                candidate
-                    .iter()
-                    .zip(needle)
-                    .take_while(|(h, n)| h.to_ascii_lowercase() == **n)
-                    .count()
-                    + 1,
-            );
-            if candidate
-                .iter()
-                .zip(needle)
-                .all(|(h, n)| h.to_ascii_lowercase() == *n)
-            {
+        while let Some(start) = self.candidate(hay, at) {
+            let (same, cost) = self.verify(hay, start);
+            if same {
                 return Some(start);
+            }
+            spent += cost;
+            if spent > Self::allowance(start - from) {
+                let rest = hay.get(start + 1..)?;
+                return self.search_ascii(rest).map(|k| start + 1 + k);
             }
             at = start + 1;
         }
         None
     }
 
-    /// True when the needle occurs in `text`, ignoring case.
+    /// The comparisons that failed candidates may cost after `distance` bytes of text.
+    pub(super) fn allowance(distance: usize) -> usize {
+        2 * distance + 64
+    }
+
+    /// The first place at or after `from` where the needle's rarest byte (in either case) stands
+    /// with room around it for the whole needle: a place the needle might start at, not yet
+    /// compared. An ASCII needle only.
+    pub(super) fn candidate(&self, hay: &[u8], from: usize) -> Option<usize> {
+        let pivot = *self.bytes.get(self.pivot)?;
+        let last_start = hay.len().checked_sub(self.bytes.len())?;
+        if from > last_start {
+            return None;
+        }
+        // Entry `i` of this window is the pivot byte of a needle that starts at `from + i`.
+        let window = hay.get(from + self.pivot..=last_start + self.pivot)?;
+        Some(from + first_of(window, pivot, pivot.to_ascii_uppercase())?)
+    }
+
+    /// Compares the needle with `hay` at `start`, ignoring ASCII case: whether it is there, and
+    /// how many bytes were compared.
+    pub(super) fn verify(&self, hay: &[u8], start: usize) -> (bool, usize) {
+        let Some(found) = hay.get(start..start + self.bytes.len()) else {
+            return (false, 0);
+        };
+        let mut compared = 0;
+        let mut same = true;
+        for (h, n) in found.iter().zip(&self.bytes) {
+            compared += 1;
+            if h.to_ascii_lowercase() != *n {
+                same = false;
+                break;
+            }
+        }
+        tick(compared);
+        (same, compared)
+    }
+
+    /// The first place in `hay` where an ASCII needle occurs, ignoring ASCII case, by the linear
+    /// search: one look at each byte of `hay` and a bounded number of steps back along the needle.
+    pub(super) fn search_ascii(&self, hay: &[u8]) -> Option<usize> {
+        let mut matched = 0usize;
+        let mut steps = 0;
+        let mut found = None;
+        for (i, &byte) in hay.iter().enumerate() {
+            let byte = byte.to_ascii_lowercase();
+            steps += 1;
+            while matched > 0 && self.bytes.get(matched) != Some(&byte) {
+                steps += 1;
+                matched = self.fail.get(matched - 1).map_or(0, |&k| k as usize);
+            }
+            if self.bytes.get(matched) == Some(&byte) {
+                matched += 1;
+            }
+            if matched == self.bytes.len() {
+                found = Some(i + 1 - matched);
+                break;
+            }
+        }
+        tick(steps);
+        found
+    }
+
+    /// True when the needle occurs in `text`, ignoring case. The time is linear in `text`.
     pub(super) fn matches(&self, text: &str) -> bool {
         if self.is_ascii() {
             return self.find_ascii(text.as_bytes(), 0).is_some();
         }
-        let Some((&first, rest)) = self.chars.split_first() else {
-            return false;
-        };
-        let mut chars = text.chars();
-        while let Some(c) = chars.next() {
-            if fold(c) == first {
-                let mut tail = chars.clone();
-                let mut same = true;
-                for &n in rest {
-                    tick(1);
-                    if !tail.next().is_some_and(|h| fold(h) == n) {
-                        same = false;
-                        break;
-                    }
-                }
-                if same {
-                    return true;
-                }
+        let mut matched = 0usize;
+        let mut steps = 0;
+        let mut found = false;
+        for c in text.chars() {
+            let c = fold(c);
+            steps += 1;
+            while matched > 0 && self.chars.get(matched) != Some(&c) {
+                steps += 1;
+                matched = self.fail.get(matched - 1).map_or(0, |&k| k as usize);
+            }
+            if self.chars.get(matched) == Some(&c) {
+                matched += 1;
+            }
+            if matched == self.chars.len() {
+                found = true;
+                break;
             }
         }
-        false
+        tick(steps);
+        found
     }
 
     /// True when the query counts as a hash prefix and `id` starts with it.
@@ -371,6 +449,77 @@ mod tests {
         let one = needle("e");
         assert_eq!(one.find_ascii(b"xxE", 0), Some(2));
         assert_eq!(one.find_ascii(b"xxE", 3), None);
+    }
+
+    /// The plain way, for the tests: fold both and look for the needle at every place.
+    fn plain_contains(hay: &str, query: &str) -> bool {
+        let h: Vec<char> = hay.chars().map(fold).collect();
+        let n: Vec<char> = query.trim().chars().map(fold).collect();
+        h.windows(n.len()).any(|w| w == n.as_slice())
+    }
+
+    #[test]
+    fn the_linear_searches_agree_with_the_plain_way_on_repetitive_text() {
+        // Small alphabets make long partial matches, which is what the failure table is for.
+        let alphabets: [&[char]; 3] = [&['a', 'A', 'b'], &['é', 'É', 'è'], &['a', 'é', ' ']];
+        let mut x = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move |n: usize| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x % n as u64) as usize
+        };
+        for alphabet in alphabets {
+            for _ in 0..3000 {
+                let word = |len: usize, next: &mut dyn FnMut(usize) -> usize| {
+                    (0..len)
+                        .map(|_| alphabet[next(alphabet.len())])
+                        .collect::<String>()
+                };
+                let query = word(1 + next(6), &mut next);
+                let hay = word(next(40), &mut next);
+                if query.trim().is_empty() {
+                    continue;
+                }
+                let query = query.trim().to_string();
+                let n = needle(&query);
+                assert_eq!(
+                    n.matches(&hay),
+                    plain_contains(&hay, &query),
+                    "{query:?} in {hay:?}"
+                );
+                if n.is_ascii() {
+                    let first = hay.to_ascii_lowercase().find(&query.to_ascii_lowercase());
+                    assert_eq!(
+                        n.find_ascii(hay.as_bytes(), 0),
+                        first,
+                        "{query:?} in {hay:?}"
+                    );
+                    assert_eq!(
+                        n.search_ascii(hay.as_bytes()),
+                        first,
+                        "{query:?} in {hay:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_query_of_the_texts_own_byte_costs_time_in_proportion_to_the_text() {
+        let query = format!("{}e", "x".repeat(200));
+        let n = needle(&query);
+        let hay = "x".repeat(3000);
+        take_work();
+        assert_eq!(n.find_ascii(hay.as_bytes(), 0), None);
+        let ascii = take_work();
+        assert!(ascii <= 6 * 3000 + 300, "{ascii}");
+        let hay = format!("{}e", "x".repeat(3000));
+        assert_eq!(n.find_ascii(hay.as_bytes(), 0), Some(3000 - 200));
+        assert!(take_work() <= 6 * 3000 + 300);
+        let n = needle(&format!("{}e", "é".repeat(200)));
+        assert!(!n.matches(&"é".repeat(3000)));
+        assert!(take_work() <= 2 * 3000 + 300);
     }
 
     #[test]
