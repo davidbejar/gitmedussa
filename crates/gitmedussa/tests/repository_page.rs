@@ -212,6 +212,45 @@ fn the_panel_backend_given_to_the_window_serves_the_next_repository(cx: &mut Tes
     assert_eq!(*backend.opened.lock().unwrap(), [repo("one"), repo("two")]);
 }
 
+/// A page made without a start opens nothing: no load, and the left panel does not open its
+/// repository (its Git work is the backend's, which counts every folder it opens).
+#[gpui::test]
+fn a_page_made_without_a_start_opens_nothing(cx: &mut TestAppContext) {
+    let starts = Starts::default();
+    let backend = Arc::new(Backend::default());
+    let (main, cx) = open(cx, &starts, Arc::clone(&backend));
+    main.update(cx, |m, cx| m.add_page(repo("one"), cx));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert_eq!(starts.count(), 0, "no load");
+    assert!(
+        backend.opened.lock().unwrap().is_empty(),
+        "the panel opens nothing"
+    );
+    assert!(main.read_with(cx, |m, _| m.graph().is_none()));
+}
+
+/// The open request starts the page it made, not whichever page is shown when the request is
+/// handled: a page made after it in the same turn (a restored tab that was never selected) stays
+/// unstarted.
+#[gpui::test]
+fn an_open_request_starts_the_page_it_made_and_no_other(cx: &mut TestAppContext) {
+    let starts = Starts::default();
+    let (main, cx) = open(cx, &starts, Arc::new(Backend::default()));
+    main.update(cx, |m, cx| {
+        m.open_repository(repo("one"), cx);
+        m.add_page(repo("two"), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        starts.count(),
+        0,
+        "the page of the request is gone; the other is not started"
+    );
+    assert!(main.read_with(cx, |m, _| m.graph().is_none()));
+}
+
 /// A folder is in the repository of a page when it is the top of the page's work tree or inside
 /// it: opening it again switches to that page (iteration 4). Before the loader found the top of the
 /// work tree, the folder that was opened stands for the repository.
