@@ -296,3 +296,100 @@ fn the_one_column_graph_has_the_same_tail(cx: &mut TestAppContext) {
         .count();
     assert_eq!(dashed, 0);
 }
+
+/// A wide history: eight tips (lanes 1 to 7 and the tip above `HEAD` in lane 0) in the rows above
+/// `HEAD` in row 8, whose lane is 0; lanes 1 to 7 all go on through its row. The history is wider
+/// than the 240 points the graph column grows to by itself.
+fn wide_history() -> Vec<gitmedussa_core::LoadEvent<gitmedussa_core::CommitBatch>> {
+    history_from(
+        &[
+            &[8],
+            &[9],
+            &[10],
+            &[11],
+            &[12],
+            &[13],
+            &[14],
+            &[15],
+            &[16],
+            &[16],
+            &[16],
+            &[16],
+            &[16],
+            &[16],
+            &[16],
+            &[16],
+            &[],
+        ],
+        true,
+    )
+}
+
+#[gpui::test]
+fn the_tail_runs_in_a_column_no_lane_above_head_uses_even_in_a_wide_history(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open_with(cx, wide_history());
+    let colour = set_head(&rig, cx, 8);
+    let place = rig
+        .graph
+        .read_with(cx, |g, _| g.uncommitted_place())
+        .expect("the row is shown");
+    assert_eq!(place.column, 8, "eight lanes are used through HEAD's row");
+    let x = num(bounds(cx, "wip-node").center().x);
+    // Lanes 0 to 7 each have a commit circle in rows 0 to 7 (rows above HEAD) and run on through
+    // HEAD's row: the tail's column is none of them.
+    for row in 0..8 {
+        let lane_x = num(bounds(cx, leak(format!("graph-row-{row}-avatar")))
+            .center()
+            .x);
+        assert!(
+            (lane_x - x).abs() > 25.,
+            "the tail is in the lane of row {row}: {lane_x} {x}"
+        );
+    }
+    // The snake, its tail and the across run lie inside the graph cell.
+    let cell = bounds(cx, "graph-row-0-graph");
+    let snake = bounds(cx, "wip-snake");
+    assert!(
+        num(snake.left()) >= num(cell.left()) && num(snake.right()) <= num(cell.right()),
+        "the head is in the cell: {snake:?} {cell:?}"
+    );
+    let head_bottom = num(bounds(cx, "wip-node").bottom());
+    let mid = num(bounds(cx, "graph-row-8").top()) + MID;
+    let (all, scale) = quads(cx);
+    let bands = column_bands(&all, colour, x, head_bottom - 0.01, mid - 0.25);
+    assert_banded(&bands, head_bottom, scale, true);
+    let right = all
+        .iter()
+        .filter(|q| q.colour == Some(colour) && q.y < mid + 1. && q.y + q.h > mid - 1.)
+        .map(|q| q.x + q.w)
+        .fold(f32::MIN, f32::max);
+    assert!(
+        right <= num(cell.right()) + 0.01,
+        "the tail's corner is in the cell: {right}"
+    );
+}
+
+#[gpui::test]
+fn the_taper_counts_the_run_across_to_a_commit_in_another_lane(cx: &mut TestAppContext) {
+    // Row 1 is HEAD, in lane 1, with the tip of lane 0 above it: the tail comes down in column 2
+    // and turns across for 30 points, so it is still wide where it turns.
+    let (rig, cx) = open_with(cx, history_from(&[&[3], &[2], &[3], &[]], true));
+    let colour = set_head(&rig, cx, 1);
+    let x = num(bounds(cx, "wip-node").center().x);
+    let lane_x = num(bounds(cx, "graph-row-1-avatar").center().x);
+    assert!(
+        (x - lane_x - 30.).abs() < 1.,
+        "across for a lane: {x} {lane_x}"
+    );
+    let head_bottom = num(bounds(cx, "wip-node").bottom());
+    let mid = num(bounds(cx, "graph-row-1").top()) + MID;
+    let (all, _) = quads(cx);
+    let bands = column_bands(&all, colour, x, head_bottom - 0.01, mid - 0.25);
+    // The tail narrows over 85 points when the commit's circle is 94 away (taper 85); the last
+    // band before the turn starts 55 down and is about 4 points wide. A taper that forgot the
+    // 30 points across would have ended 55 down, with the band at its thinnest, 2.2.
+    let last = bands.last().expect("bands");
+    assert!(last.width > 3.2, "{last:?} of {bands:?}");
+}
