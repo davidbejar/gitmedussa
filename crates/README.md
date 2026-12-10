@@ -782,8 +782,9 @@ Quit) or set the choice (details panel, diff layout, word diff, whitespace, Path
 write commands are listed greyed out and never run. A command's key hint comes from the same
 constant the binding uses (`main_window::OPEN_KEY`, `NEXT_TAB_KEY`, ...);
 `tests/finder_sources_tabs.rs` checks each hint against `window.bindings_for_action`. Recent repositories come through one seam,
-`recent_repositories` in `real.rs`, which returns an empty list until the saving package gives
-`MainView` its list; `RealSource::with_recents` feeds it in tests. Tests:
+`recent_repositories` in `real.rs`, which returns `MainView::recent_repositories()` (the saved
+recents and the open tabs, at most ten; tested in `tests/session_finder.rs`);
+`RealSource::with_recents` feeds another list in tests. Tests:
 `tests/finder_sources_tabs.rs`, `tests/finder_sources_files.rs` and the unit tests of the two
 modules; the cost of building 5,700 entries is a unit test in `sources.rs` (release only).
 
