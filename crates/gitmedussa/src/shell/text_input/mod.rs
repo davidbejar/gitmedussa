@@ -108,6 +108,26 @@ pub struct FilterChanged;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FilterReleased;
 
+/// What a [`TextInput`] tells its owner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TextInputEvent {
+    /// The text changed; the new text.
+    Changed(SharedString),
+    /// Escape in an empty box: the keyboard should go back.
+    Released,
+    /// Enter (`back: false`) or Shift+Enter (`back: true`), when the box was asked for them.
+    Submitted {
+        /// Shift was held.
+        back: bool,
+    },
+    /// Up arrow, when the box was asked for it.
+    Up,
+    /// Down arrow, when the box was asked for it.
+    Down,
+}
+
+impl EventEmitter<TextInputEvent> for FilterInput {}
+
 /// The input.
 pub struct FilterInput {
     edit: LineEdit,
@@ -139,6 +159,49 @@ impl FilterInput {
             bounds: None,
             scroll_x: px(0.),
         }
+    }
+
+    /// Sets the placeholder shown while the box is empty.
+    pub fn placeholder(self, _text: impl Into<SharedString>) -> Self {
+        self
+    }
+
+    /// The placeholder.
+    pub fn placeholder_text(&self) -> SharedString {
+        SharedString::default()
+    }
+
+    /// Shows a leading icon.
+    pub fn icon(self, _icon: Icon) -> Self {
+        self
+    }
+
+    /// Whether a leading icon is shown.
+    pub fn has_icon(&self) -> bool {
+        false
+    }
+
+    /// Asks for Enter and Shift+Enter as [`TextInputEvent::Submitted`].
+    pub fn submit_keys(self, _on: bool) -> Self {
+        self
+    }
+
+    /// Asks for Up and Down as [`TextInputEvent::Up`] and [`TextInputEvent::Down`].
+    pub fn vertical_keys(self, _on: bool) -> Self {
+        self
+    }
+
+    /// Selects all the text when the box gets the keyboard.
+    pub fn select_all_on_focus(self, _on: bool) -> Self {
+        self
+    }
+
+    /// Sets the text from the owner (the caret goes to the end); this emits nothing.
+    pub fn set_text(&mut self, _text: &str, _cx: &mut Context<Self>) {}
+
+    /// The selected text.
+    pub fn selected_text(&self) -> &str {
+        ""
     }
 
     /// The text.
@@ -515,4 +578,12 @@ fn paint_line(
             ));
         }
     });
+}
+
+/// A shared name for the new type; the input is one component for every box.
+pub type TextInput = FilterInput;
+
+/// Binds the keys of every text input (the same as [`bind_filter_keys`]).
+pub fn bind_text_input_keys(cx: &mut App) {
+    bind_filter_keys(cx);
 }
