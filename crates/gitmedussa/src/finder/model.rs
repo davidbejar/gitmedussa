@@ -710,4 +710,101 @@ mod tests {
             assert_eq!(model.scroll_to_row(row, 0., model.content_height()), 0.);
         }
     }
+
+    /// A small generator with a fixed seed, so a failure repeats.
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn next(&mut self, below: u64) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (self.0 >> 33) % below
+        }
+    }
+
+    #[test]
+    fn scrolling_arithmetic_holds_for_random_lists_queries_offsets_and_heights() {
+        let mut rng = Lcg(0x5eed_f1de);
+        let words = ["sync", "d\u{e9}j\u{e0}", "\u{4e2d}\u{6587}", "main", "x", "feat", "a/b"];
+        for _ in 0..60 {
+            let count = 1 + rng.next(320) as usize;
+            let entries: Vec<Entry> = (0..count)
+                .map(|n| {
+                    let label = format!(
+                        "{}{}-{n}",
+                        words[rng.next(words.len() as u64) as usize],
+                        words[rng.next(words.len() as u64) as usize]
+                    );
+                    let entry = match rng.next(3) {
+                        0 => branch(&label),
+                        1 => command(&label),
+                        _ => file(&label),
+                    };
+                    if rng.next(7) == 0 {
+                        entry.disabled()
+                    } else {
+                        entry
+                    }
+                })
+                .collect();
+            let mut model = Model::new(entries);
+            for _ in 0..6 {
+                let query = if rng.next(3) == 0 {
+                    ""
+                } else {
+                    words[rng.next(words.len() as u64) as usize]
+                };
+                model.set_query(query);
+                // Every range of the emphasis splits the label on character boundaries.
+                for row in 0..model.rows().len() {
+                    let label = model.entry(row).label.clone();
+                    for range in &model.rows()[row].ranges {
+                        assert!(label.is_char_boundary(range.start));
+                        assert!(label.is_char_boundary(range.end));
+                    }
+                }
+                let lines = model.lines().len();
+                for line in 0..lines {
+                    assert!(model.line_top(line) < model.line_top(line + 1));
+                }
+                assert_eq!(model.content_height(), model.line_top(lines) + LIST_PAD);
+                if let Some(selected) = model.selected() {
+                    assert!(selected < model.rows().len());
+                }
+                for _ in 0..12 {
+                    let height = 90. + rng.next(500) as f32;
+                    let max = (model.content_height() - height).max(0.);
+                    let offset = max * (rng.next(1001) as f32 / 1000.);
+                    let range = model.visible_lines(offset, height, 0.);
+                    assert!(range.end <= lines);
+                    // Every line that shows in the window is built; the spacers and the built
+                    // lines add up to the whole content.
+                    for line in 0..lines {
+                        let (top, bottom) = (model.line_top(line), model.line_top(line + 1));
+                        let shows = bottom > offset && top < offset + height;
+                        if shows {
+                            assert!(range.contains(&line), "line {line} shows but is not built");
+                        }
+                    }
+                    let built: f32 = (range.start..range.end)
+                        .map(|line| model.line_top(line + 1) - model.line_top(line))
+                        .sum();
+                    let above = model.line_top(range.start.min(lines));
+                    let below = model.content_height() - model.line_top(range.end);
+                    assert!((above + built + below - model.content_height()).abs() < 0.01);
+                    if model.rows().is_empty() {
+                        continue;
+                    }
+                    let row = rng.next(model.rows().len() as u64) as usize;
+                    let moved = model.scroll_to_row(row, offset, height);
+                    assert!((0. ..=max + 0.001).contains(&moved));
+                    let top = model.line_top(model.row_line(row));
+                    assert!(top >= moved - 0.001 && top + ROW_H <= moved + height + 0.001);
+                    assert_eq!(model.scroll_to_row(row, moved, height), moved);
+                }
+            }
+        }
+    }
 }
