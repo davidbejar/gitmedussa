@@ -91,7 +91,7 @@ fn what_the_loader_already_sent_is_in_the_very_first_frame(cx: &mut TestAppConte
     let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(StartState::Repository(repo()), Some(session), loader, cx)
     });
-    // No `run_until_parked`: only the draw inside `open_window` has happened.
+    // No `run_until_parked`: only the open's task, and so the window's own draw, has run.
     let view = window.root(cx).expect("the window is open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     assert_eq!(rows(&view, cx), 64);

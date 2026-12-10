@@ -19,8 +19,8 @@ fn repo() -> PathBuf {
     PathBuf::from("projects").join("lumen-notes")
 }
 
-/// Opens the main window with `start`, without letting it run: only the draw inside `open_window`
-/// has happened.
+/// Opens the main window with `start`, without letting it run: only the open's task has run, so
+/// only the window's own first draw has happened.
 fn open_raw(
     cx: &mut TestAppContext,
     start: StartState,
@@ -206,7 +206,7 @@ fn the_user_can_dismiss_the_hint_and_it_stays_dismissed_for_this_repository(
 
 #[gpui::test]
 fn a_repository_given_at_start_is_in_the_very_first_drawn_frame(cx: &mut TestAppContext) {
-    // Nothing has run after `open_window`: only its own draw has happened.
+    // Nothing has run after the open's task: only the window's own draw has happened.
     let (view, cx) = open_raw(cx, StartState::Repository(repo()));
     assert!(present(cx, "tab-bar"));
     assert!(present(cx, "centre-slot"));
