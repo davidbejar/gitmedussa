@@ -47,8 +47,12 @@ pub struct TabSet {
 /// neither do letter case or the kind of slash. It does not touch the disk; use it when no
 /// better identity (the repository's top folder) is known.
 pub fn lexical_id(path: &Path) -> PathBuf {
-    let _ = path;
-    todo!()
+    let clean: PathBuf = path.components().collect();
+    if cfg!(windows) {
+        PathBuf::from(clean.to_string_lossy().to_lowercase())
+    } else {
+        clean
+    }
 }
 
 impl TabSet {
@@ -67,8 +71,45 @@ impl TabSet {
         recents: Vec<PathBuf>,
         id: impl Fn(&Path) -> K,
     ) -> TabSet {
-        let _ = (tabs, active, recents, id);
-        todo!()
+        let wanted = active.and_then(|i| tabs.get(i));
+        let wanted = wanted.map(|path| id(path));
+        let mut set = TabSet::new();
+        // Identities of the tabs kept, in step with `set.tabs`.
+        let mut seen: Vec<K> = Vec::new();
+        let mut active = None;
+        for path in tabs.into_iter().take(2 * MAX_SAVED_TABS) {
+            if set.tabs.len() == MAX_SAVED_TABS {
+                break;
+            }
+            let key = id(&path);
+            if seen.contains(&key) {
+                continue;
+            }
+            if active.is_none() && wanted.as_ref() == Some(&key) {
+                active = Some(set.tabs.len());
+            }
+            seen.push(key);
+            set.tabs.push(path);
+        }
+        // Only the first `2 * MAX_SAVED_TABS` tabs are looked at, so a damaged file cannot make
+        // the search for duplicates slow.
+        set.active = if set.tabs.is_empty() {
+            None
+        } else {
+            Some(active.unwrap_or(0))
+        };
+        for path in recents.into_iter().take(2 * MAX_SAVED_TABS) {
+            if set.recents.len() == MAX_RECENTS {
+                break;
+            }
+            let key = id(&path);
+            if seen.contains(&key) {
+                continue;
+            }
+            seen.push(key);
+            set.recents.push(path);
+        }
+        set
     }
 
     /// The open tabs, left to right.
@@ -93,8 +134,15 @@ impl TabSet {
 
     /// Opens `path`: see the module documentation. A path that was a recent leaves the recents.
     pub fn open<K: PartialEq>(&mut self, path: PathBuf, id: impl Fn(&Path) -> K) -> Opened {
-        let _ = (path, id);
-        todo!()
+        let key = id(&path);
+        if let Some(at) = self.tabs.iter().position(|tab| id(tab) == key) {
+            self.active = Some(at);
+            return Opened::Switched(at);
+        }
+        self.recents.retain(|recent| id(recent) != key);
+        self.tabs.push(path);
+        self.active = Some(self.tabs.len() - 1);
+        Opened::Added(self.tabs.len() - 1)
     }
 
     /// Closes the tab at `index` and returns its path, which is now the first recent. `None`
@@ -104,32 +152,67 @@ impl TabSet {
         index: usize,
         id: impl Fn(&Path) -> K,
     ) -> Option<PathBuf> {
-        let _ = (index, id);
-        todo!()
+        if index >= self.tabs.len() {
+            return None;
+        }
+        let path = self.tabs.remove(index);
+        let key = id(&path);
+        self.recents.retain(|recent| id(recent) != key);
+        self.recents.insert(0, path.clone());
+        self.recents.truncate(MAX_RECENTS);
+        self.active = match self.active {
+            _ if self.tabs.is_empty() => None,
+            Some(active) if active > index => Some(active - 1),
+            Some(active) if active == index => Some(index.min(self.tabs.len() - 1)),
+            other => other,
+        };
+        Some(path)
     }
 
     /// Activates the tab at `index`; `false` (and nothing changes) if there is no such tab.
     pub fn set_active(&mut self, index: usize) -> bool {
-        let _ = index;
-        todo!()
+        if index >= self.tabs.len() {
+            return false;
+        }
+        self.active = Some(index);
+        true
     }
 
     /// Moves the tab at `from` so that it ends up at index `to`; the active tab stays the same
     /// tab. `false` (and nothing changes) if either index is out of range.
     pub fn move_tab(&mut self, from: usize, to: usize) -> bool {
-        let _ = (from, to);
-        todo!()
+        let len = self.tabs.len();
+        if from >= len || to >= len {
+            return false;
+        }
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        self.active = self.active.map(|active| {
+            if active == from {
+                to
+            } else if from < active && active <= to {
+                active - 1
+            } else if to <= active && active < from {
+                active + 1
+            } else {
+                active
+            }
+        });
+        true
     }
 
     /// Removes the recent at `index`; `false` if there is none.
     pub fn forget_recent(&mut self, index: usize) -> bool {
-        let _ = index;
-        todo!()
+        if index >= self.recents.len() {
+            return false;
+        }
+        self.recents.remove(index);
+        true
     }
 
     /// Removes every recent.
     pub fn clear_recents(&mut self) {
-        todo!()
+        self.recents.clear();
     }
 }
 
