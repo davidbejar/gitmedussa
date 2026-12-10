@@ -1824,6 +1824,28 @@ fn closing_the_repository_drops_its_watcher(cx: &mut TestAppContext) {
     assert_eq!(rig.watches.dropped.load(Ordering::SeqCst), 1);
 }
 
+/// What runs for a repository stops when it is closed, even while its graph view and its panels
+/// are still held somewhere: closing does not wait for the views to be dropped.
+#[gpui::test]
+fn closing_the_repository_stops_what_runs_for_it_while_its_views_are_held(cx: &mut TestAppContext) {
+    // Held: the load is still running.
+    let rig = open(cx, true);
+    let graph = rig.graph.clone();
+    let panels = rig.main.read_with(rig.cx, |m, _| {
+        (m.left_panel().unwrap(), m.uncommitted().unwrap())
+    });
+    let load = rig.loads.borrow()[0].clone();
+    assert!(!load.is_closed());
+    assert!(Arc::strong_count(&rig.status) > 2, "the repository holds the port");
+    rig.main.update(rig.cx, |m, cx| m.close_repository(cx));
+    rig.cx.run_until_parked();
+    assert!(load.is_closed(), "the load is stopped");
+    assert_eq!(rig.watches.dropped.load(Ordering::SeqCst), 1, "the watcher");
+    // The test and the window's way of making ports keep the work tree's port; nothing else.
+    assert_eq!(Arc::strong_count(&rig.status), 2, "the work tree's port");
+    drop((graph, panels));
+}
+
 // The quiet period of a repository that cannot be watched (decision item 6).
 
 /// The unwatched window, its refresh ended just now (the lost watch's refresh).
