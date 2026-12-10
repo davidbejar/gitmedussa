@@ -22,9 +22,10 @@
 use std::io;
 use std::path::PathBuf;
 
-use super::file::{read_file, write_atomic, Fs, RealFs};
+use super::file::{read_file, write_atomic, FileRead, Fs, RealFs};
 use super::folder::{default_folder, resolve_folder, Platform, FILE_NAME};
 use super::model::Settings;
+use super::text::FORMAT_VERSION;
 use std::ffi::OsString;
 
 /// Something worth telling the person once. It never carries a path or file content.
@@ -111,8 +112,44 @@ impl SettingsStore {
     /// Opens the store on `folder` (`None` for memory only) and reads the settings file in it. A
     /// missing, empty, damaged or huge file gives the defaults; it never fails.
     pub fn open(folder: Option<PathBuf>) -> SettingsStore {
-        let _ = folder;
-        todo!()
+        let mut store = SettingsStore {
+            folder,
+            settings: Settings::new(),
+            last_text: None,
+            revision: 0,
+            saved_revision: 0,
+            in_flight: false,
+            notices: Vec::new(),
+        };
+        let Some(folder) = &store.folder else {
+            store.notices.push(Notice::NoFolder);
+            return store;
+        };
+        match read_file(&folder.join(FILE_NAME)) {
+            FileRead::Missing => {}
+            FileRead::TooLarge => store.notices.push(Notice::TooLarge),
+            FileRead::Unreadable(kind) => store.notices.push(Notice::Unreadable(kind)),
+            FileRead::Bytes(bytes) if bytes.is_empty() => {}
+            FileRead::Bytes(bytes) => {
+                let parsed = Settings::parse(&bytes);
+                match parsed.version {
+                    None => store.notices.push(Notice::NotSettings),
+                    Some(version) => {
+                        if version > FORMAT_VERSION {
+                            store.notices.push(Notice::NewerVersion(version));
+                        }
+                        if parsed.malformed_lines > 0 {
+                            store.notices.push(Notice::Damaged {
+                                lines: parsed.malformed_lines,
+                            });
+                        }
+                        store.settings = parsed.settings;
+                        store.last_text = String::from_utf8(bytes).ok();
+                    }
+                }
+            }
+        }
+        store
     }
 
     /// [`open`](SettingsStore::open) on the folder of this system and the real environment (or
@@ -137,18 +174,18 @@ impl SettingsStore {
 
     /// Changes the settings with `change` and marks them changed.
     pub fn update<R>(&mut self, change: impl FnOnce(&mut Settings) -> R) -> R {
-        let _ = change;
-        todo!()
+        self.revision += 1;
+        change(&mut self.settings)
     }
 
     /// Marks the settings changed (after a change made some other way).
     pub fn mark_changed(&mut self) {
-        todo!()
+        self.revision += 1;
     }
 
     /// Whether something changed since the last write or read.
     pub fn is_changed(&self) -> bool {
-        todo!()
+        self.revision != self.saved_revision
     }
 
     /// The folder the file is in; `None` in memory-only mode.
@@ -165,19 +202,46 @@ impl SettingsStore {
     /// (memory only, nothing changed, the text equals what the disk has, or another save is in
     /// flight).
     pub fn begin_save(&mut self) -> Option<PendingSave> {
-        todo!()
+        let folder = self.folder.clone()?;
+        if self.in_flight || !self.is_changed() {
+            return None;
+        }
+        let text = self.settings.to_text();
+        if self.last_text.as_deref() == Some(text.as_str()) {
+            self.saved_revision = self.revision;
+            return None;
+        }
+        self.in_flight = true;
+        Some(PendingSave {
+            folder,
+            text,
+            revision: self.revision,
+        })
     }
 
     /// Step three of a save: takes back what [`PendingSave::write`] did. A failure leaves the
     /// changes marked, so the next save tries again.
     pub fn finish_save(&mut self, done: SaveDone) -> io::Result<()> {
-        let _ = done;
-        todo!()
+        self.in_flight = false;
+        done.result?;
+        self.last_text = Some(done.text);
+        self.saved_revision = done.revision;
+        Ok(())
     }
 
     /// All three steps on this thread.
     pub fn save(&mut self) -> io::Result<SaveOutcome> {
-        todo!()
+        if self.folder.is_none() {
+            return Ok(SaveOutcome::MemoryOnly);
+        }
+        match self.begin_save() {
+            None => Ok(SaveOutcome::Unchanged),
+            Some(pending) => {
+                let done = pending.write();
+                self.finish_save(done)?;
+                Ok(SaveOutcome::Written)
+            }
+        }
     }
 }
 

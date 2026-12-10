@@ -58,8 +58,33 @@ impl Fs for RealFs {
 /// Writes `bytes` as the file `name` in `folder`, atomically; see the module documentation.
 /// `name` must be a plain file name.
 pub(super) fn write_atomic(fs: &dyn Fs, folder: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
-    let _ = (fs, folder, name, bytes);
-    todo!()
+    fs.create_dir_all(folder)?;
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let temp = folder.join(format!(
+        "{name}.{}-{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    if let Err(error) = fs.write_new(&temp, bytes) {
+        let _ = fs.remove_file(&temp);
+        return Err(error);
+    }
+    let target = folder.join(name);
+    let mut attempt = 0;
+    loop {
+        match fs.rename(&temp, &target) {
+            Ok(()) => return Ok(()),
+            // Another program (a virus scanner) can hold the target open for a moment.
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied && attempt < 3 => {
+                attempt += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(error) => {
+                let _ = fs.remove_file(&temp);
+                return Err(error);
+            }
+        }
+    }
 }
 
 /// What reading the settings file found.
@@ -77,8 +102,19 @@ pub(super) enum FileRead {
 
 /// Reads `file` in one go, at most [`MAX_FILE_BYTES`].
 pub(super) fn read_file(file: &Path) -> FileRead {
-    let _ = file;
-    todo!()
+    let open = match std::fs::File::open(file) {
+        Ok(open) => open,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return FileRead::Missing,
+        Err(error) => return FileRead::Unreadable(error.kind()),
+    };
+    let size = open.metadata().map_or(0, |meta| meta.len());
+    let hint = usize::try_from(size).unwrap_or(0).min(MAX_FILE_BYTES);
+    let mut bytes = Vec::with_capacity(hint + 1);
+    match open.take(MAX_FILE_BYTES as u64 + 1).read_to_end(&mut bytes) {
+        Ok(_) if bytes.len() > MAX_FILE_BYTES => FileRead::TooLarge,
+        Ok(_) => FileRead::Bytes(bytes),
+        Err(error) => FileRead::Unreadable(error.kind()),
+    }
 }
 
 #[cfg(test)]
