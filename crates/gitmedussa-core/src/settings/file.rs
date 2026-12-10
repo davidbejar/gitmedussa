@@ -11,7 +11,7 @@
 //! another program (a virus scanner) the rename is tried again a few times.
 
 use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::text::MAX_FILE_BYTES;
@@ -122,6 +122,7 @@ pub(super) mod tests {
     use super::*;
     use crate::test_support::TempDir;
     use std::cell::RefCell;
+    use std::path::PathBuf;
 
     /// The real disk, remembering every path it is given.
     #[derive(Default)]
