@@ -1,12 +1,16 @@
 //! The finder's commands: what the window can do from the keyboard, as entries, and which of
 //! them can run now.
 
-use super::source::Entry;
+use super::source::{Entry, EntryIcon, Group};
 use crate::diff::{DiffChoices, DiffMode};
 use crate::main_window::{
     refresh_keys, CLOSE_TAB_KEY, FOCUS_SEARCH_KEY, NEXT_TAB_KEY, OPEN_KEY, PREVIOUS_TAB_KEY,
+    QUIT_KEY,
 };
 use crate::shell::commit_details::FileLayout;
+use crate::shell::left_panel::icons::Icon;
+use crate::theme;
+use gitmedussa_core::PRODUCT_NAME;
 use gpui::SharedString;
 
 /// One command of the finder. The name of each is the text after `cmd:` in its entry id.
@@ -137,21 +141,298 @@ pub(crate) struct WindowState {
     pub(crate) files: FileLayout,
 }
 
+impl Command {
+    /// Whether the command can run now. A write is never enabled (milestone 1 is read-only).
+    pub(crate) fn enabled(self, state: &WindowState) -> bool {
+        match self {
+            Command::OpenRepository
+            | Command::DiffUnified
+            | Command::DiffSplit
+            | Command::DiffInline
+            | Command::WordDiff
+            | Command::IgnoreWhitespace
+            | Command::FilesAsPath
+            | Command::FilesAsTree
+            | Command::Quit => true,
+            Command::Refresh => state.can_refresh,
+            Command::SearchCommits => state.can_search,
+            Command::CloseTab | Command::ToggleDetails => state.tabs > 0,
+            Command::NextTab | Command::PreviousTab => state.tabs > 1,
+            Command::CopyHash => state.commit_selected,
+            Command::Undo
+            | Command::Redo
+            | Command::StageAll
+            | Command::UnstageAll
+            | Command::DiscardAll
+            | Command::StashChanges
+            | Command::PopStash
+            | Command::CreateBranch
+            | Command::Fetch
+            | Command::Pull
+            | Command::Push
+            | Command::ExternalDiff => false,
+        }
+    }
+}
+
 /// The entries of every command, enabled or not, for `state`.
-pub(crate) fn command_entries(_state: &WindowState) -> Vec<Entry> {
-    Vec::new()
+pub(crate) fn command_entries(state: &WindowState) -> Vec<Entry> {
+    Command::ALL
+        .into_iter()
+        .enumerate()
+        .map(|(order, command)| command_entry(command, state).order(order as u32))
+        .collect()
+}
+
+fn command_entry(command: Command, state: &WindowState) -> Entry {
+    let mac = cfg!(target_os = "macos");
+    let plain = |icon: Icon| Some(EntryIcon::plain(icon));
+    let s = SharedString::new_static;
+    // The label, the second line, the icon and the key of the command.
+    let (label, description, icon, keys): (SharedString, &'static str, _, Vec<SharedString>) =
+        match command {
+            Command::OpenRepository => (
+                s("Open repository\u{2026}"),
+                "Choose a folder with a Git repository",
+                plain(Icon::Folder),
+                hint(OPEN_KEY, mac),
+            ),
+            Command::Refresh => (
+                s("Refresh"),
+                "Read the repository again",
+                plain(Icon::Fetch),
+                hint(refresh_keys(mac)[0], mac),
+            ),
+            Command::SearchCommits => (
+                s("Search commits"),
+                "Put the caret in the search box above the graph",
+                plain(Icon::Search),
+                hint(FOCUS_SEARCH_KEY, mac),
+            ),
+            Command::CloseTab => (
+                s("Close tab"),
+                "Close the repository shown",
+                plain(Icon::Repo),
+                hint(CLOSE_TAB_KEY, mac),
+            ),
+            Command::NextTab => (
+                s("Next tab"),
+                "Show the tab to the right",
+                plain(Icon::Repo),
+                hint(NEXT_TAB_KEY, mac),
+            ),
+            Command::PreviousTab => (
+                s("Previous tab"),
+                "Show the tab to the left",
+                plain(Icon::Repo),
+                hint(PREVIOUS_TAB_KEY, mac),
+            ),
+            Command::ToggleDetails => (
+                s(if state.details_open {
+                    "Hide details panel"
+                } else {
+                    "Show details panel"
+                }),
+                "The panel at the right of the window",
+                plain(Icon::ChevronLeft),
+                Vec::new(),
+            ),
+            Command::DiffUnified => (
+                s("Diff layout: unified"),
+                "Old and new lines in one column",
+                plain(Icon::Diff),
+                Vec::new(),
+            ),
+            Command::DiffSplit => (
+                s("Diff layout: split"),
+                "Old and new side by side",
+                plain(Icon::Diff),
+                Vec::new(),
+            ),
+            Command::DiffInline => (
+                s("Diff layout: inline"),
+                "Changed lines merged into one row",
+                plain(Icon::Diff),
+                Vec::new(),
+            ),
+            Command::WordDiff => (
+                s(if state.diff.word_diff {
+                    "Turn word diff off"
+                } else {
+                    "Turn word diff on"
+                }),
+                "Mark the changes inside a line",
+                plain(Icon::Diff),
+                Vec::new(),
+            ),
+            Command::IgnoreWhitespace => (
+                s(if state.diff.ignore_whitespace {
+                    "Stop ignoring whitespace in diffs"
+                } else {
+                    "Ignore whitespace in diffs"
+                }),
+                "Compare lines without their whitespace",
+                plain(Icon::Diff),
+                Vec::new(),
+            ),
+            Command::FilesAsPath => (
+                s("Show changed files as a path list"),
+                "One row for each file",
+                plain(Icon::Folder),
+                Vec::new(),
+            ),
+            Command::FilesAsTree => (
+                s("Show changed files as a tree"),
+                "A row for each folder, then its files",
+                plain(Icon::Folder),
+                Vec::new(),
+            ),
+            Command::CopyHash => (
+                s("Copy the commit hash"),
+                "The full hash of the selected commit",
+                None,
+                Vec::new(),
+            ),
+            Command::Quit => (
+                SharedString::from(format!("Quit {PRODUCT_NAME}")),
+                "Close the window and stop the program",
+                None,
+                if mac { hint(QUIT_KEY, mac) } else { Vec::new() },
+            ),
+            // The commands that write: listed as the mockup lists them, greyed out.
+            Command::Undo => (
+                s("Undo"),
+                "Undo the last action",
+                plain(Icon::Undo),
+                Vec::new(),
+            ),
+            Command::Redo => (
+                s("Redo"),
+                "Redo what was undone",
+                plain(Icon::Redo),
+                Vec::new(),
+            ),
+            Command::StageAll => (
+                s("Stage all changes"),
+                "Put every changed file in the next commit",
+                plain(Icon::StageAll),
+                Vec::new(),
+            ),
+            Command::UnstageAll => (
+                s("Unstage all changes"),
+                "Take every file out of the next commit",
+                plain(Icon::UnstageAll),
+                Vec::new(),
+            ),
+            Command::DiscardAll => (
+                s("Discard all changes"),
+                "Revert every changed file",
+                Some(EntryIcon::new(Icon::Discard, theme::danger())),
+                Vec::new(),
+            ),
+            Command::StashChanges => (
+                s("Stash changes"),
+                "Put the changes aside",
+                plain(Icon::StashPut),
+                Vec::new(),
+            ),
+            Command::PopStash => (
+                s("Pop stash"),
+                "Bring back the latest stash",
+                plain(Icon::StashPop),
+                Vec::new(),
+            ),
+            Command::CreateBranch => (
+                s("Create branch"),
+                "Start a branch at the selected commit",
+                plain(Icon::NewBranch),
+                Vec::new(),
+            ),
+            Command::Fetch => (
+                s("Fetch all remotes"),
+                "Read new commits from every remote",
+                plain(Icon::Fetch),
+                Vec::new(),
+            ),
+            Command::Pull => (
+                s("Pull"),
+                "Fetch and merge the branch it follows",
+                plain(Icon::Fetch),
+                Vec::new(),
+            ),
+            Command::Push => (
+                s("Push"),
+                "Send the branch to its remote",
+                plain(Icon::Fetch),
+                Vec::new(),
+            ),
+            Command::ExternalDiff => (
+                s("Open in external diff tool"),
+                "Compare the file with the last commit",
+                plain(Icon::Diff),
+                Vec::new(),
+            ),
+        };
+    let mut entry = Entry::new(
+        format!("cmd:{}", command.name()),
+        label,
+        Group::COMMANDS,
+    )
+    .description(s(description))
+    .keys(keys);
+    entry.icon = icon;
+    if !command.enabled(state) {
+        entry = entry.disabled();
+    }
+    let in_use = match command {
+        Command::DiffUnified => state.diff.mode == DiffMode::Unified,
+        Command::DiffSplit => state.diff.mode == DiffMode::Split,
+        Command::DiffInline => state.diff.mode == DiffMode::Inline,
+        Command::FilesAsPath => state.files == FileLayout::Path,
+        Command::FilesAsTree => state.files == FileLayout::Tree,
+        _ => false,
+    };
+    if in_use {
+        entry = entry.current();
+    }
+    entry
 }
 
 /// The key hint of the binding `binding` (as `KeyBinding::new` is given it), one chip for each
-/// key: on macOS `["\u{2318}", "\u{21e7}", "P"]`, elsewhere `["Ctrl", "Shift", "P"]`.
-pub(crate) fn hint(_binding: &str, _mac: bool) -> Vec<SharedString> {
-    Vec::new()
+/// key: on macOS `["\u{2318}", "\u{21e7}", "P"]`, elsewhere `["Ctrl", "Shift", "P"]`. The
+/// modifiers come in the order control, alt, command, shift, as the mockup writes them.
+pub(crate) fn hint(binding: &str, mac: bool) -> Vec<SharedString> {
+    let (modifiers, key) = match binding.rsplit_once('-') {
+        Some((modifiers, key)) => (modifiers, key),
+        None => ("", binding),
+    };
+    let has = |name: &str| modifiers.split('-').any(|m| m == name);
+    let mut chips = Vec::with_capacity(4);
+    let mut chip = |mac_text: &'static str, other: &'static str, on: bool| {
+        if on {
+            chips.push(SharedString::new_static(if mac { mac_text } else { other }));
+        }
+    };
+    chip("\u{2303}", "Ctrl", has("ctrl"));
+    chip("\u{2325}", "Alt", has("alt"));
+    chip("\u{2318}", "Win", has("cmd") || has("super") || has("win"));
+    chip("\u{21e7}", "Shift", has("shift"));
+    chips.push(key_text(key).into());
+    chips
+}
+
+/// A key as a chip shows it: a letter in capitals, a name with its first letter in capitals.
+fn key_text(key: &str) -> String {
+    let mut chars = key.chars();
+    match chars.next() {
+        None => String::new(),
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::finder::source::Group;
     use gitmedussa_core::fuzzy::MatchKind;
 
     fn welcome() -> WindowState {
