@@ -9,6 +9,18 @@
   A fast, light and beautiful Git client for macOS and Windows, built around a visual commit graph.
 </p>
 
+<p align="center">
+  <img src="docs/design/screenshots/main-window.png" alt="The gitMedussa main window on a sample repository: a coloured commit graph with branch labels and avatars in the middle, the branch list on the left" width="900">
+</p>
+
+<p align="center">
+  <em>The current build (iteration 3) on a synthetic sample repository of about 100,000 commits.</em>
+</p>
+
+Note on the pictures: the greyed-out toolbar buttons (Undo, Redo, Pull, Push, Branch, Stash and
+Pop), the search box and the commit panel on the right belong to features that are designed but
+not built yet. Today gitMedussa only reads.
+
 ## What is gitMedussa?
 
 Every project has a story: who changed what, on which branch, and when. Git keeps that story, but
@@ -43,6 +55,24 @@ and with the remotes and credentials you already use.
   with no reload.
 - **Safe by design.** This stage only reads. gitMedussa never changes your repository.
 
+<p align="center">
+  <img src="docs/design/screenshots/diff-view.png" alt="A file diff in gitMedussa in the unified view, with changed words highlighted inside the removed and added lines" width="900">
+</p>
+
+<p align="center">
+  <em>A diff in the unified view, with word-level highlighting. The current build on the same
+  synthetic sample repository.</em>
+</p>
+
+<p align="center">
+  <img src="docs/design/screenshots/uncommitted-changes.png" alt="The top of the commit graph in gitMedussa: a work-in-progress row marked 2 unstaged and 2 untracked, joined by a dashed line to the commit it hangs from" width="900">
+</p>
+
+<p align="center">
+  <em>The uncommitted-changes row at the top of the graph ("2 unstaged, 2 untracked"), joined to
+  the commit it hangs from. The current build on the same sample repository.</em>
+</p>
+
 **Coming** (designed and approved, not built yet):
 
 - Search for commits by message, author and hash, a fuzzy finder and a command palette
@@ -53,7 +83,7 @@ and with the remotes and credentials you already use.
   branch onto another to merge or rebase
 - A merge conflict tool and an interactive rebase
 
-You can see how these look in the [design mockups](docs/design/mockup/README.md), and the
+You can see how all of these are meant to look in the [design mockups](docs/design/mockup/README.md), and the
 choices behind them are in the [design decisions](docs/design/decisions.md).
 
 ## Why it is special
@@ -126,9 +156,9 @@ a working application and a speed measurement. The full plan is in the [roadmap]
   growth of -4.1 % over five minutes of scrolling (limit 10 %). Measured on a MacBook Pro (M1 Pro,
   16 GB); see the
   [iteration 3 results](docs/benchmarks/iteration-3/attempt-1-20261209T131906Z/summary.md).
-- **Next:** a round of fixes after iteration 3, then iteration 4 (search, fuzzy finder and
-  repository tabs), which starts when the maintainer gives the go. The details are in the
-  [roadmap](docs/roadmap.md).
+- **Now and next:** a round of fixes after iteration 3 is in progress. Then comes iteration 4
+  (search, fuzzy finder and repository tabs), which starts when the maintainer gives the go. The
+  details are in the [roadmap](docs/roadmap.md).
 - **No public release yet.** CI builds unsigned installers for macOS (a `.dmg`) and for Windows
   (a setup program for x64 and for ARM64). Because they are unsigned, both systems show a warning
   when you open them. The minimum system is macOS 27 on Apple Silicon, or Windows on x64 or
