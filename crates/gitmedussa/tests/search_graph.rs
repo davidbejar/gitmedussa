@@ -221,11 +221,11 @@ fn the_count_says_how_many_match_and_where_the_selected_one_stands(cx: &mut Test
     let (graph, cx, _tx) = open(cx, whole_load(30, 30, false));
     query(&graph, "number 1", cx);
     assert_eq!(count_text(&graph, cx).as_deref(), Some("11 matches"));
-    graph.update(cx, |g, cx| g.select_commit_row_quietly(12, cx));
+    graph.update(cx, |g, cx| g.select_commit_row_keeping_focus(12, cx));
     settle(cx);
     assert_eq!(count_text(&graph, cx).as_deref(), Some("4 of 11"));
     // A selected row that is not a match leaves the total alone.
-    graph.update(cx, |g, cx| g.select_commit_row_quietly(5, cx));
+    graph.update(cx, |g, cx| g.select_commit_row_keeping_focus(5, cx));
     settle(cx);
     assert_eq!(count_text(&graph, cx).as_deref(), Some("11 matches"));
 }
@@ -241,7 +241,7 @@ fn next_goes_to_the_first_match_with_nothing_selected_then_on_and_round(cx: &mut
     assert_eq!(selection(&graph, cx), Some(Selection::Commit(2)));
     assert_eq!(step(&graph, false, cx), Some(20));
     assert_eq!(step(&graph, false, cx), Some(21));
-    graph.update(cx, |g, cx| g.select_commit_row_quietly(29, cx));
+    graph.update(cx, |g, cx| g.select_commit_row_keeping_focus(29, cx));
     assert_eq!(step(&graph, false, cx), Some(2), "wraps round");
 }
 
@@ -251,7 +251,7 @@ fn previous_goes_back_and_round_and_from_nothing_to_the_last_match(cx: &mut Test
     query(&graph, "number 2", cx);
     assert_eq!(step(&graph, true, cx), Some(29), "from nothing: the last");
     assert_eq!(step(&graph, true, cx), Some(28));
-    graph.update(cx, |g, cx| g.select_commit_row_quietly(2, cx));
+    graph.update(cx, |g, cx| g.select_commit_row_keeping_focus(2, cx));
     assert_eq!(step(&graph, true, cx), Some(29), "wraps round");
 }
 
@@ -261,9 +261,9 @@ fn stepping_from_a_row_that_is_not_a_match_goes_to_the_next_match_after_it(
 ) {
     let (graph, cx, _tx) = open(cx, whole_load(30, 30, false));
     query(&graph, "number 2", cx);
-    graph.update(cx, |g, cx| g.select_commit_row_quietly(10, cx));
+    graph.update(cx, |g, cx| g.select_commit_row_keeping_focus(10, cx));
     assert_eq!(step(&graph, false, cx), Some(20));
-    graph.update(cx, |g, cx| g.select_commit_row_quietly(10, cx));
+    graph.update(cx, |g, cx| g.select_commit_row_keeping_focus(10, cx));
     assert_eq!(step(&graph, true, cx), Some(2));
 }
 
