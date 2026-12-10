@@ -96,8 +96,12 @@ pub struct PanelSettings {
 pub struct ViewSettings {
     /// The diff view.
     pub diff: DiffSettings,
-    /// The changed-files layout of the details panel.
+    /// The changed-files layout of the details panel (the file key is `details.layout`).
     pub file_layout: FileLayoutSetting,
+    /// The file layout of the uncommitted changes panel.
+    pub uncommitted_layout: FileLayoutSetting,
+    /// The file layout of the stash panel.
+    pub stash_layout: FileLayoutSetting,
     /// The graph's column widths.
     pub columns: ColumnWidths,
     /// The side panels.
@@ -241,6 +245,8 @@ mod tests {
         assert!(s.view.diff.word_diff);
         assert!(!s.view.diff.ignore_whitespace && !s.view.diff.whole_file);
         assert_eq!(s.view.file_layout, FileLayoutSetting::Path);
+        assert_eq!(s.view.uncommitted_layout, FileLayoutSetting::Path);
+        assert_eq!(s.view.stash_layout, FileLayoutSetting::Path);
         assert_eq!(s.view.columns, ColumnWidths::default());
         assert_eq!(s.view.panels, PanelSettings::default());
         assert!(s.fold_repos().is_empty());

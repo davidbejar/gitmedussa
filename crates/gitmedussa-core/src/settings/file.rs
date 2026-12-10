@@ -121,6 +121,12 @@ pub(super) enum FileRead {
 
 /// Reads `file` in one go, at most [`MAX_FILE_BYTES`].
 pub(super) fn read_file(file: &Path) -> FileRead {
+    // Opening a named pipe waits for a writer, and a device never ends: only a plain file is read.
+    match std::fs::metadata(file) {
+        Ok(meta) if !meta.is_file() => return FileRead::Unreadable(io::ErrorKind::InvalidInput),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return FileRead::Missing,
+        _ => {}
+    }
     let open = match std::fs::File::open(file) {
         Ok(open) => open,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return FileRead::Missing,
@@ -380,5 +386,19 @@ pub(super) mod tests {
         std::fs::remove_file(&file).unwrap();
         std::fs::create_dir(&file).unwrap();
         assert!(matches!(read_file(&file), FileRead::Unreadable(_)));
+    }
+
+    /// Only a plain file is read. A named pipe would hang the open until a writer comes and a
+    /// device never ends; neither can be made here without starting a process (the test of
+    /// `only_the_engine_starts_processes` forbids it), so two devices stand for them.
+    #[cfg(unix)]
+    #[test]
+    fn a_device_in_place_of_the_file_is_not_read() {
+        for device in ["/dev/null", "/dev/zero"] {
+            assert!(
+                matches!(read_file(Path::new(device)), FileRead::Unreadable(_)),
+                "{device}"
+            );
+        }
     }
 }

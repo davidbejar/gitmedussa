@@ -23,6 +23,7 @@
 //! | `diff.mode` | `unified`, `split` or `inline` |
 //! | `diff.word`, `diff.ignore_whitespace`, `diff.whole_file` | `on` or `off` |
 //! | `details.layout` | `path` or `tree` |
+//! | `uncommitted.layout`, `stash.layout` | `tree`; written only when it is `tree` |
 //! | `columns.<name>` (labels, graph, author, date, sha, meta) | a width in pixels, or absent |
 //! | `panel.left`, `panel.right` | a width in pixels; absent for "the default" |
 //! | `panel.details_collapsed` | `on` or `off` |
@@ -146,6 +147,16 @@ impl Settings {
             FileLayoutSetting::Tree => "tree",
         };
         let _ = writeln!(out, "details.layout = {layout}");
+        // The other two are written only when they are not the default, so a file that never
+        // changed them reads the same on an older version.
+        for (key, layout) in [
+            ("uncommitted.layout", view.uncommitted_layout),
+            ("stash.layout", view.stash_layout),
+        ] {
+            if layout == FileLayoutSetting::Tree {
+                let _ = writeln!(out, "{key} = tree");
+            }
+        }
         let columns = &view.columns;
         for (key, width) in [
             ("columns.labels", columns.labels),
@@ -421,12 +432,9 @@ impl Reader {
             "diff.word" => flag(value).map(|on| view.diff.word_diff = on),
             "diff.ignore_whitespace" => flag(value).map(|on| view.diff.ignore_whitespace = on),
             "diff.whole_file" => flag(value).map(|on| view.diff.whole_file = on),
-            "details.layout" => match value {
-                "path" => Some(FileLayoutSetting::Path),
-                "tree" => Some(FileLayoutSetting::Tree),
-                _ => None,
-            }
-            .map(|layout| view.file_layout = layout),
+            "details.layout" => layout_word(value).map(|layout| view.file_layout = layout),
+            "uncommitted.layout" => layout_word(value).map(|l| view.uncommitted_layout = l),
+            "stash.layout" => layout_word(value).map(|l| view.stash_layout = l),
             "columns.labels" => width(value).map(|w| view.columns.labels = Some(w)),
             "columns.graph" => width(value).map(|w| view.columns.graph = Some(w)),
             "columns.author" => width(value).map(|w| view.columns.author = Some(w)),
@@ -472,6 +480,14 @@ fn path(value: &str) -> Option<PathBuf> {
     unescape_os(value)
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
+}
+
+fn layout_word(value: &str) -> Option<FileLayoutSetting> {
+    match value {
+        "path" => Some(FileLayoutSetting::Path),
+        "tree" => Some(FileLayoutSetting::Tree),
+        _ => None,
+    }
 }
 
 fn flag(value: &str) -> Option<bool> {
@@ -563,6 +579,7 @@ mod tests {
                 right_width: None,
                 details_collapsed: true,
             },
+            ..ViewSettings::default()
         };
         s.set_folds(
             &p("other"),
@@ -602,6 +619,43 @@ panel.details_collapsed = on
 closed = folder feature/ui
 open = section tags
 ";
+
+    #[test]
+    fn the_other_two_file_layouts_are_written_only_when_they_are_tree() {
+        let mut s = Settings::new();
+        assert!(!s.to_text().contains("uncommitted.layout"));
+        assert!(!s.to_text().contains("stash.layout"));
+        s.view.uncommitted_layout = FileLayoutSetting::Tree;
+        s.view.stash_layout = FileLayoutSetting::Tree;
+        let text = s.to_text();
+        assert!(text.contains("\nuncommitted.layout = tree\n"), "{text}");
+        assert!(text.contains("\nstash.layout = tree\n"), "{text}");
+        let again = Settings::parse(text.as_bytes());
+        assert_eq!(again.settings.view, s.view);
+        assert_eq!((again.malformed_lines, again.unknown_lines), (0, 0));
+    }
+
+    #[test]
+    fn a_bad_word_for_the_other_layouts_is_read_as_the_default() {
+        let parsed = Settings::parse(
+            b"gitmedussa-settings 1\nuncommitted.layout = grid\nstash.layout = tree\n",
+        );
+        assert_eq!(parsed.malformed_lines, 1);
+        let view = parsed.settings.view;
+        assert_eq!(view.uncommitted_layout, FileLayoutSetting::Path);
+        assert_eq!(view.stash_layout, FileLayoutSetting::Tree);
+    }
+
+    #[test]
+    fn a_file_written_before_the_other_layouts_existed_reads_with_them_at_path() {
+        let parsed = Settings::parse(SAMPLE_TEXT.as_bytes());
+        assert_eq!((parsed.malformed_lines, parsed.unknown_lines), (0, 0));
+        assert_eq!(
+            parsed.settings.view.uncommitted_layout,
+            FileLayoutSetting::Path
+        );
+        assert_eq!(parsed.settings.view.stash_layout, FileLayoutSetting::Path);
+    }
 
     #[test]
     fn the_text_is_the_documented_format() {

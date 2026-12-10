@@ -87,7 +87,7 @@ pub struct Budget {
 }
 
 /// The column widths the user has chosen by dragging; `None` where the user has not. Kept for the
-/// session, not saved.
+/// session; the window saves them in the settings file (see `crate::session`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Chosen {
     /// The branch and tag column.

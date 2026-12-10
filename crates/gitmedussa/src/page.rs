@@ -88,7 +88,7 @@ impl PagePanels {
 /// What the user chose in the panels that is the window's, not the repository's: Path or Tree in
 /// each of the three right-panel contents (an app-wide view choice, decided for iteration 4). The
 /// window keeps it while no page is shown, reads it back from a page that goes away and gives it
-/// to each page it makes. Nothing is written to disk.
+/// to each page it makes. They are saved in the settings file (see `crate::session`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PanelChoices {
     /// Path or Tree in the commit details panel.

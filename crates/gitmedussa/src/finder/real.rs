@@ -58,10 +58,10 @@ impl Default for RealSource {
     }
 }
 
-/// The recent repositories of the window, most recent first. The one place that reads them:
-/// the saving of tabs (package 10) gives `MainView` its list, and this function returns it.
-fn recent_repositories(_main: &MainView) -> Vec<PathBuf> {
-    Vec::new()
+/// The recent repositories of the window, most recent first: [`MainView::recent_repositories`],
+/// at most ten paths, cloned once per finder open.
+fn recent_repositories(main: &MainView) -> Vec<PathBuf> {
+    main.recent_repositories().to_vec()
 }
 
 impl FinderSource for RealSource {

@@ -19,6 +19,8 @@
 //! while a debounced write is still running, and a [`PendingSave`] that is dropped without being
 //! written blocks nothing.
 //!
+//! A file written by a newer program is never written over ([`SettingsStore::newer_version`]).
+//!
 //! Without a folder (the home folder could not be told, or a test asks for none) the store works
 //! in memory only: everything works, nothing is written. [`Notice::NoFolder`] says so once.
 
@@ -45,7 +47,8 @@ pub enum Notice {
     /// save replaces it.
     NotSettings,
     /// The file was written by a newer gitMedussa (this version number). It was read as far as
-    /// understood, and a save writes the older format.
+    /// understood, and it is never written over: a save does nothing for the whole run (see
+    /// [`SettingsStore::newer_version`]).
     NewerVersion(u32),
     /// Some lines were damaged and skipped.
     Damaged {
@@ -63,6 +66,8 @@ pub enum SaveOutcome {
     Unchanged,
     /// There is no folder: nothing was written, and nothing will be.
     MemoryOnly,
+    /// The file was written by a newer gitMedussa and is kept as it is.
+    Kept,
 }
 
 /// The work of one save, ready to run on any thread: the folder and the text to write.
@@ -122,6 +127,8 @@ pub struct SettingsStore {
     /// saves, which run on other threads.
     written: Arc<Mutex<u64>>,
     notices: Vec<Notice>,
+    /// The version of a file of a newer program, which is kept as it is.
+    newer: Option<u32>,
 }
 
 impl SettingsStore {
@@ -136,6 +143,7 @@ impl SettingsStore {
             saved_revision: 0,
             written: Arc::new(Mutex::new(0)),
             notices: Vec::new(),
+            newer: None,
         };
         let Some(folder) = &store.folder else {
             store.notices.push(Notice::NoFolder);
@@ -152,6 +160,7 @@ impl SettingsStore {
                     None => store.notices.push(Notice::NotSettings),
                     Some(version) => {
                         if version > FORMAT_VERSION {
+                            store.newer = Some(version);
                             store.notices.push(Notice::NewerVersion(version));
                         }
                         if parsed.malformed_lines > 0 {
@@ -181,6 +190,16 @@ impl SettingsStore {
         var: impl Fn(&str) -> Option<OsString>,
     ) -> SettingsStore {
         SettingsStore::open(resolve_folder(platform, var))
+    }
+
+    /// The format version of the file read at start-up when it is newer than this program
+    /// knows; `None` otherwise.
+    ///
+    /// Such a file is read as far as it is understood and the settings work in memory, but
+    /// nothing is written for the whole run, so an older program never destroys what a newer
+    /// one saved.
+    pub fn newer_version(&self) -> Option<u32> {
+        self.newer
     }
 
     /// The settings now.
@@ -215,11 +234,11 @@ impl SettingsStore {
     }
 
     /// Step one of a save: the work to write the file, or `None` if there is nothing to write
-    /// (memory only, nothing changed, the text equals what the disk has, or another save is in
-    /// flight).
+    /// (memory only, nothing changed, the text equals what the disk has, another save is in
+    /// flight, or the file was written by a newer version, which is never written over).
     pub fn begin_save(&mut self) -> Option<PendingSave> {
         let folder = self.folder.clone()?;
-        if !self.is_changed() {
+        if self.newer.is_some() || !self.is_changed() {
             return None;
         }
         let text = self.settings.to_text();
@@ -251,6 +270,9 @@ impl SettingsStore {
     pub fn save(&mut self) -> io::Result<SaveOutcome> {
         if self.folder.is_none() {
             return Ok(SaveOutcome::MemoryOnly);
+        }
+        if self.newer.is_some() {
+            return Ok(SaveOutcome::Kept);
         }
         match self.begin_save() {
             None => Ok(SaveOutcome::Unchanged),
@@ -598,6 +620,46 @@ mod tests {
             store.take_notices(),
             [Notice::NewerVersion(9), Notice::Damaged { lines: 1 }]
         );
+    }
+
+    #[test]
+    fn a_file_of_a_newer_version_is_never_written_over() {
+        let dir = TempDir::new("settings-newer-keep");
+        let original = "gitmedussa-settings 9\ntab = ~/code/a\nfuture = 1\n";
+        std::fs::write(file(&dir), original).unwrap();
+        let mut store = SettingsStore::open(Some(dir.path().to_path_buf()));
+        assert_eq!(store.newer_version(), Some(9));
+        store.update(|s| {
+            s.tabs.open(p("b"), id);
+        });
+        assert!(store.begin_save().is_none(), "no pending write is made");
+        assert_eq!(store.save().unwrap(), SaveOutcome::Kept);
+        assert_eq!(std::fs::read_to_string(file(&dir)).unwrap(), original);
+        // The settings still work in memory for the rest of the run.
+        assert_eq!(store.settings().tabs.tabs(), [p("a"), p("b")]);
+    }
+
+    #[test]
+    fn a_file_of_this_version_or_a_damaged_one_is_not_protected() {
+        let dir = TempDir::new("settings-not-newer");
+        std::fs::write(
+            file(&dir),
+            "gitmedussa-settings 1\ntab = ~/code/a\nbroken\n",
+        )
+        .unwrap();
+        let mut store = SettingsStore::open(Some(dir.path().to_path_buf()));
+        assert_eq!(store.newer_version(), None);
+        store.update(|s| {
+            s.tabs.open(p("b"), id);
+        });
+        assert_eq!(store.save().unwrap(), SaveOutcome::Written);
+        std::fs::write(file(&dir), "not a settings file at all\n").unwrap();
+        let mut store = SettingsStore::open(Some(dir.path().to_path_buf()));
+        assert_eq!(store.newer_version(), None);
+        store.update(|s| {
+            s.tabs.open(p("c"), id);
+        });
+        assert_eq!(store.save().unwrap(), SaveOutcome::Written);
     }
 
     #[test]

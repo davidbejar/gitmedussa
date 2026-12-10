@@ -35,7 +35,9 @@ ditto "$app" "$work/gitMedussa.app"
 hdiutil detach "$mnt" -quiet
 codesign --verify --strict "$work/gitMedussa.app"
 log="$work/run.log"
-GITMEDUSSA_DEBUG=1 "$work/gitMedussa.app/Contents/MacOS/gitmedussa" >"$log" 2>&1 &
+# A settings folder of its own: the smoke test never reads or writes the settings of the person who
+# runs it.
+GITMEDUSSA_SETTINGS_DIR="$work/settings" GITMEDUSSA_DEBUG=1 "$work/gitMedussa.app/Contents/MacOS/gitmedussa" >"$log" 2>&1 &
 pid=$!
 sleep 6
 if kill -0 "$pid" 2>/dev/null; then

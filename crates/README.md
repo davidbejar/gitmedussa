@@ -639,7 +639,7 @@ shown checks its folder; a page in the background checks it when shown. Git's si
 the window's (the events name no repository), so it stays window-level; the note is cleared when
 the tab changes.
 
-**The tab list, for the saving of tabs (package 10), the finder and the commands.**
+**The tab list, for the saving of tabs, the finder and the commands.**
 
 - `tabs() -> Vec<TabInfo>`: `id`, `path` (the folder opened), `identity` (the top of the work
   tree once the load found it), `title`, `active`, `started`, in order. `page_at(index)`,
@@ -685,6 +685,46 @@ Refresh, Next Tab and Previous Tab.
 **Tab bar.** Tabs are as wide as their title, at most 240 px and at least 100 px; when the
 minimum widths do not fit, the strip scrolls sideways (wheel or trackpad) and the window scrolls
 the tab it shows into view. The tooltip is the whole path. A middle click closes a tab.
+
+## Saving and restoring
+
+What the window remembers between launches, in the settings file (format:
+[settings-file.md](../docs/development/settings-file.md)): the open tabs and the active one, the
+recent repositories, the view choices and the left panel's folds. Pure rules and data are in
+`src/session/` (tested with no window); the window's side is `src/main_window/session.rs`.
+
+- **Start.** `launch` reads the file once, before GPUI starts (one small file read), unless it is
+  a `--bench` run, which reads and writes no settings (`store_for_run`). The result is
+  `StartState::Restored(Box<Remembered>)`: `Remembered::new(&settings, command_line)` holds the
+  `TabSet`, the `ViewSettings` and the folds, and the folder given on the command line is opened
+  in addition to the saved tabs (the tab that has it when there is one) and shown. The window
+  makes its pages in `MainView::new`: view choices and folds first (pages copy them), then the
+  tabs with `add_page`, none started, then the active one shown. `launch` starts the history load
+  of the active tab before the window opens, as it does for a folder on the command line; the
+  others load the first time they are selected. A tab whose folder is gone, or is not a
+  repository, is kept and shows the message page when it is started (`tests/session_missing.rs`).
+  `StartState::first_path()` is the folder to load first.
+- **Recents.** `MainView::recent_repositories() -> &[PathBuf]`, most recent first, at most ten, kept
+  with or without a store. A repository enters when it is opened or shown and moves to the front
+  when it is opened or shown again; closing its tab keeps it; the open tabs are in the list. It
+  is listed by its repository (the top of the work tree once loaded). The file keeps the ones that
+  are not open tabs (`Recents::tab_set`), so a start changes nothing on disk.
+- **Saving.** `MainView::attach_settings(store, window, cx)` (the program does it in `wire`, once
+  the window has drawn; tests use `attach_settings_with(store, writer, window, cx)` with a
+  `SaveWriter` that counts). A tab event, a change of window focus, a drag of a panel
+  divider, a change of Path or Tree (`set_panel_choices`) or a choice in the diff view
+  (mode, word diff, ignore whitespace, whole file) asks for a save; a pause of `SAVE_PAUSE` (0.4 s) follows; then the snapshot is taken
+  on the main thread (`settings_snapshot(cx)`, the tabs, view choices and folds of the live window
+  over the store's settings) and `begin_save` / `PendingSave::write` / `finish_save` run, the write on
+  the background executor. `Saver` makes it one write for a burst and at most one more after a
+  write in flight; a failed write is not repeated until something changes. `save_settings_now(cx)`
+  is the synchronous write the quit action and the window's close call. A `MainView` with no
+  store touches no file.
+- **Never written.** A file of a newer format version (`SettingsStore::newer_version`) is kept as
+  it is for the whole run. A damaged or foreign file gives the defaults and is replaced by the
+  next save.
+- **Not seen as events.** The column widths and the folds are shared cells with no event; they
+  are sampled when a write starts.
 
 ## Overlay layer and the finder
 
@@ -742,8 +782,9 @@ Quit) or set the choice (details panel, diff layout, word diff, whitespace, Path
 write commands are listed greyed out and never run. A command's key hint comes from the same
 constant the binding uses (`main_window::OPEN_KEY`, `NEXT_TAB_KEY`, ...);
 `tests/finder_sources_tabs.rs` checks each hint against `window.bindings_for_action`. Recent repositories come through one seam,
-`recent_repositories` in `real.rs`, which returns an empty list until the saving package gives
-`MainView` its list; `RealSource::with_recents` feeds it in tests. Tests:
+`recent_repositories` in `real.rs`, which returns `MainView::recent_repositories()` (the saved
+recents and the open tabs, at most ten; tested in `tests/session_finder.rs`);
+`RealSource::with_recents` feeds another list in tests. Tests:
 `tests/finder_sources_tabs.rs`, `tests/finder_sources_files.rs` and the unit tests of the two
 modules; the cost of building 5,700 entries is a unit test in `sources.rs` (release only).
 
@@ -821,9 +862,13 @@ are in [docs/benchmarks/README.md](../docs/benchmarks/README.md).
 
 - `gitmedussa <folder>` opens the window already showing that folder (a relative folder is made
   absolute first; it is not checked here: whether it is a Git repository is for the loader to
-  say). With no argument the window opens at the welcome screen. The folder cannot be combined
-  with other arguments.
+  say). With no argument the window opens with the tabs of the last run (see "Saving and
+  restoring"), or at the welcome screen when there were none. A folder is shown in addition to the
+  saved tabs. The folder cannot be combined with other arguments. `GITMEDUSSA_SETTINGS_DIR`, when
+  set, names the folder of the settings file instead of the user's own.
 - `--version` prints `gitMedussa <version>` and exits 0 without a window.
+- Every `--bench` run reads and writes no settings, whatever `GITMEDUSSA_SETTINGS_DIR` says, and
+  starts at the welcome screen (or on its `--repo` folder).
 - `--bench startup --out <file> [--launch-epoch-ms <n>]` opens the main window and, when the first
   frame has been presented, writes a JSON result to `<file>` and exits 0.
 - `--bench idle --seconds <n> --out <file> [--launch-epoch-ms <n>]` does the same, then stays idle
