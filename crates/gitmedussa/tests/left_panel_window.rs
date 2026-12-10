@@ -72,7 +72,8 @@ struct Rig {
     main: Entity<MainView>,
     /// None on the welcome screen: each repository has a graph view of its own.
     graph: Option<Entity<GraphView>>,
-    panel: Entity<PanelView>,
+    /// None on the welcome screen: each repository has a left panel of its own.
+    panel: Option<Entity<PanelView>>,
     fake: Arc<Fake>,
     tx: UnboundedSender<LoadEvent<CommitBatch>>,
 }
@@ -80,6 +81,10 @@ struct Rig {
 impl Rig {
     fn graph(&self) -> &Entity<GraphView> {
         self.graph.as_ref().expect("a repository is open")
+    }
+
+    fn panel(&self) -> &Entity<PanelView> {
+        self.panel.as_ref().expect("a repository is open")
     }
 }
 
@@ -137,13 +142,13 @@ fn history(refs: Vec<GitRef>) -> Vec<LoadEvent<CommitBatch>> {
 }
 
 fn labels(rig: &Rig, cx: &mut VisualTestContext) -> Vec<String> {
-    rig.panel.read_with(cx, |p, _| {
+    rig.panel().read_with(cx, |p, _| {
         p.rows().iter().map(|r| r.label.clone()).collect()
     })
 }
 
 fn click_row(rig: &Rig, cx: &mut VisualTestContext, label: &str) {
-    let ix = rig.panel.read_with(cx, |p, _| {
+    let ix = rig.panel().read_with(cx, |p, _| {
         p.rows()
             .iter()
             .position(|r| r.label == label)
@@ -169,7 +174,7 @@ fn remote_names_read_again_regroup_the_remote_branches(cx: &mut TestAppContext) 
     let before = labels(&rig, cx);
     // A remote whose name has a slash was added: its branches group under it.
     *rig.fake.later.lock().unwrap() = Some(vec!["origin".into(), "team/one".into()]);
-    rig.panel.update(cx, |p, cx| {
+    rig.panel().update(cx, |p, cx| {
         p.read_remotes_again(gitmedussa_core::RunOrigin::Refresh, cx)
     });
     cx.run_until_parked();
@@ -182,15 +187,15 @@ fn remote_names_read_again_regroup_the_remote_branches(cx: &mut TestAppContext) 
         *rig.fake.reread.lock().unwrap(),
         [gitmedussa_core::RunOrigin::Refresh]
     );
-    let builds = rig.panel.read_with(cx, |p, _| p.model_builds());
+    let builds = rig.panel().read_with(cx, |p, _| p.model_builds());
     // The same names again: nothing is built again.
-    rig.panel.update(cx, |p, cx| {
+    rig.panel().update(cx, |p, cx| {
         p.read_remotes_again(gitmedussa_core::RunOrigin::Refresh, cx)
     });
     cx.run_until_parked();
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
-    assert_eq!(rig.panel.read_with(cx, |p, _| p.model_builds()), builds);
+    assert_eq!(rig.panel().read_with(cx, |p, _| p.model_builds()), builds);
 }
 
 #[gpui::test]
@@ -221,7 +226,7 @@ fn a_click_on_a_tag_selects_its_commit_in_the_graph_and_marks_the_row(cx: &mut T
         Some(Selection::Commit(25))
     );
     assert_eq!(
-        rig.panel.read_with(cx, |p, _| p.selected_commit()),
+        rig.panel().read_with(cx, |p, _| p.selected_commit()),
         Some(oid(25))
     );
     // The graph has the keyboard, as after a click in the graph.
@@ -400,7 +405,7 @@ fn in_the_window_the_list_is_as_tall_as_the_panel_and_draws_only_the_visible_row
         })
         .collect();
     let (rig, cx) = open(cx, repository(), history(refs));
-    assert_eq!(rig.panel.read_with(cx, |p, _| p.rows().len()), 3000 + 4);
+    assert_eq!(rig.panel().read_with(cx, |p, _| p.rows().len()), 3000 + 4);
     let panel = cx.debug_bounds("left-panel").expect("the panel");
     let list = cx.debug_bounds("lp-list").expect("the list");
     assert!(list.bottom() <= panel.bottom(), "{list:?} in {panel:?}");
@@ -429,10 +434,10 @@ fn more_batches_with_the_same_refs_do_not_restart_the_ahead_and_behind_step(
         LoadEvent::RefsKnown(vec![git_ref(RefKind::LocalBranch, "main", 0, true)]),
     ];
     let (rig, cx) = open(cx, repository(), events);
-    let started = rig.panel.read_with(cx, |p, _| p.tracking_log().len());
+    let started = rig.panel().read_with(cx, |p, _| p.tracking_log().len());
     assert_eq!(started, 1);
     // Built when the refs came, and again when `origin`, which has no branch here, was known.
-    let builds = rig.panel.read_with(cx, |p, _| p.model_builds());
+    let builds = rig.panel().read_with(cx, |p, _| p.model_builds());
     assert_eq!(builds, 2);
     for batch in later {
         rig.tx.unbounded_send(LoadEvent::Commits(batch)).unwrap();
@@ -440,6 +445,6 @@ fn more_batches_with_the_same_refs_do_not_restart_the_ahead_and_behind_step(
     }
     assert!(rig.graph().read_with(cx, |g, _| g.row_count()) >= 40);
     // The refs did not change, so nothing was built again and no second step started.
-    assert_eq!(rig.panel.read_with(cx, |p, _| p.tracking_log().len()), 1);
-    assert_eq!(rig.panel.read_with(cx, |p, _| p.model_builds()), builds);
+    assert_eq!(rig.panel().read_with(cx, |p, _| p.tracking_log().len()), 1);
+    assert_eq!(rig.panel().read_with(cx, |p, _| p.model_builds()), builds);
 }

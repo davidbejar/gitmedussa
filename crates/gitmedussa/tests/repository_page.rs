@@ -134,14 +134,14 @@ fn open_and_load(
 }
 
 fn labels(main: &Entity<MainView>, cx: &mut VisualTestContext) -> Vec<String> {
-    let panel = main.read_with(cx, |m, _| m.left_panel());
+    let panel = main.read_with(cx, |m, _| m.left_panel().unwrap());
     panel.read_with(cx, |p, _| {
         p.rows().iter().map(|r| r.label.clone()).collect()
     })
 }
 
 fn click_row(main: &Entity<MainView>, cx: &mut VisualTestContext, label: &str) {
-    let panel = main.read_with(cx, |m, _| m.left_panel());
+    let panel = main.read_with(cx, |m, _| m.left_panel().unwrap());
     let ix = panel.read_with(cx, |p, _| {
         p.rows()
             .iter()
@@ -162,11 +162,15 @@ fn the_layouts_of_the_right_panels_outlive_the_repository(cx: &mut TestAppContex
     let starts = Starts::default();
     let (main, cx) = open(cx, &starts, Arc::default());
     open_and_load(&main, &starts, cx, repo("one"));
-    let (uncommitted, stash) = main.read_with(cx, |m, _| (m.uncommitted(), m.stash_panel()));
+    let (uncommitted, stash) = main.read_with(cx, |m, _| {
+        (m.uncommitted().unwrap(), m.stash_panel().unwrap())
+    });
     uncommitted.update(cx, |p, cx| p.set_layout(FileLayout::Tree, cx));
     stash.update(cx, |p, cx| p.set_layout(FileLayout::Tree, cx));
     open_and_load(&main, &starts, cx, repo("two"));
-    let (uncommitted, stash) = main.read_with(cx, |m, _| (m.uncommitted(), m.stash_panel()));
+    let (uncommitted, stash) = main.read_with(cx, |m, _| {
+        (m.uncommitted().unwrap(), m.stash_panel().unwrap())
+    });
     assert_eq!(
         uncommitted.read_with(cx, |p, _| p.layout()),
         FileLayout::Tree

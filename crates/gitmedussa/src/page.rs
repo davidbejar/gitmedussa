@@ -4,10 +4,15 @@
 use crate::diff::DiffView;
 use crate::graph::{GraphView, RepositoryScope};
 use crate::main_window::MainView;
+use crate::shell::commit_details::{CommitDetailsPanel, DetailsChoices, FileLayout};
+use crate::shell::left_panel::{PanelBackend, PanelView, SharedFolds};
+use crate::shell::stash_details::StashPanel;
+use crate::shell::uncommitted::UncommittedPanel;
 use crate::shell::{messages, status_bar, tab_bar};
 use gitmedussa_core::Error;
-use gpui::{AnyView, Context, Entity, SharedString, Subscription};
+use gpui::{AnyView, App, AppContext, Context, Entity, SharedString, Subscription};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// The branch text when none is known.
 pub(crate) const NO_BRANCH: &str = "No branch";
@@ -17,6 +22,89 @@ pub(crate) const NO_BRANCH: &str = "No branch";
 /// a page that is gone, or another page than the one shown, is never mistaken for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PageId(pub(crate) u64);
+
+/// The panels of one page: the left panel (its references) and the three contents of the right
+/// panel (commit details, uncommitted changes, stash details).
+///
+/// One set per page, not one for the window re-pointed at the page shown, for two reasons. What a
+/// panel holds (the files of the commit shown, the uncommitted lists, the remote names) is read
+/// with Git: a page brought back from the background shows it again without a Git run. And every
+/// page listens to its own panels' events (a status read that ended, a file chosen): with panels
+/// shared, one event would reach every page. Making the four is cheap and runs no Git (the left
+/// panel opens its repository only when the graph offers refs). What the user chose in them that
+/// is the window's (Path or Tree, what was folded) is kept by the window: see [`PanelChoices`].
+#[derive(Clone)]
+pub(crate) struct PagePanels {
+    pub(crate) details: Entity<CommitDetailsPanel>,
+    pub(crate) uncommitted: Entity<UncommittedPanel>,
+    pub(crate) stash: Entity<StashPanel>,
+    pub(crate) left: Entity<PanelView>,
+}
+
+impl PagePanels {
+    /// The panels of a page for the repository at `path`, with the window's `choices`, its
+    /// memory of what was folded (`folds`), and the left panel's Git work replaced by `backend`
+    /// when the window was given one (tests). Runs no Git.
+    pub(crate) fn new(
+        path: &Path,
+        choices: PanelChoices,
+        folds: &SharedFolds,
+        backend: Option<Arc<dyn PanelBackend>>,
+        cx: &mut App,
+    ) -> PagePanels {
+        let details = cx.new(|cx| {
+            let mut panel = CommitDetailsPanel::new(cx);
+            panel.set_layout(choices.details.file_layout, cx);
+            panel
+        });
+        let uncommitted = cx.new(|cx| {
+            let mut panel = UncommittedPanel::new(cx);
+            panel.set_layout(choices.uncommitted, cx);
+            panel
+        });
+        let stash = cx.new(|cx| {
+            let mut panel = StashPanel::new(cx);
+            panel.set_layout(choices.stash, cx);
+            panel
+        });
+        let left = cx.new(|cx| {
+            let mut panel = PanelView::with_folds(folds.clone(), cx);
+            if let Some(backend) = backend {
+                panel.set_backend(backend);
+            }
+            panel.set_repository(Some(path.to_path_buf()), cx);
+            panel
+        });
+        PagePanels {
+            details,
+            uncommitted,
+            stash,
+            left,
+        }
+    }
+}
+
+/// What the user chose in the panels that is the window's, not the repository's: Path or Tree in
+/// each of the three right-panel contents (an app-wide view choice, decided for iteration 4). The
+/// window keeps it while no page is shown, reads it back from a page that goes away and gives it
+/// to each page it makes. Nothing is written to disk.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PanelChoices {
+    pub(crate) details: DetailsChoices,
+    pub(crate) uncommitted: FileLayout,
+    pub(crate) stash: FileLayout,
+}
+
+impl PanelChoices {
+    /// The choices `panels` hold now.
+    pub(crate) fn read(panels: &PagePanels, cx: &App) -> PanelChoices {
+        PanelChoices {
+            details: panels.details.read(cx).choices(),
+            uncommitted: panels.uncommitted.read(cx).layout(),
+            stash: panels.stash.read(cx).layout(),
+        }
+    }
+}
 
 /// One open repository in the window: what the window shows of it and everything that runs for
 /// it. The window holds at most one page for now ([`MainView`]); repository tabs will hold one per
@@ -28,6 +116,11 @@ pub struct PageId(pub(crate) u64);
 /// window by nature or by decision: the panel widths, whether the right panel is open, the diff
 /// view choices, the folder picker, the focus, and Git's silence prompt (the watchdog speaks for
 /// the whole process and its events name no repository).
+///
+/// The page is a plain struct the window owns, not an entity: what in it must be an entity (the
+/// graph view, the panels, the diff view) already is, and everything that runs for the page finds
+/// it through the window by its [`PageId`]. So a page needs no handle of its own and cannot be kept
+/// alive by one after the window let it go.
 pub(crate) struct RepositoryPage {
     id: PageId,
     /// The folder that was opened (it may be a subfolder of the work tree).
@@ -73,11 +166,14 @@ pub(crate) struct RepositoryPage {
     /// What the page listens to (its graph, the panels); dropped with the page, so nothing keeps
     /// its entities alive after it is closed.
     pub(crate) subscriptions: Vec<Subscription>,
+    /// The left panel and the contents of the right panel.
+    pub(crate) panels: PagePanels,
 }
 
 impl RepositoryPage {
-    /// The page of the repository at `path`, in the loading state.
-    pub(crate) fn new(id: PageId, path: PathBuf) -> RepositoryPage {
+    /// The page of the repository at `path`, in the loading state, with its `panels`. Nothing
+    /// runs for it until it is started (see [`crate::graph::start_page`]).
+    pub(crate) fn new(id: PageId, path: PathBuf, panels: PagePanels) -> RepositoryPage {
         let mut page = RepositoryPage {
             id,
             tab_title: tab_bar::folder_title(&path).into(),
@@ -100,6 +196,7 @@ impl RepositoryPage {
             scope: None,
             graph: None,
             subscriptions: Vec::new(),
+            panels,
         };
         page.rebuild_status();
         page
@@ -245,6 +342,22 @@ impl RepositoryPage {
     /// The diff view shown in the centre, if any.
     pub(crate) fn diff_view(&self) -> Option<Entity<DiffView>> {
         self.diff.as_ref().map(|(view, _)| view.clone())
+    }
+
+    /// Closes the page: everything that runs for it stops (the load, the refresh and its
+    /// watcher, the details worker, the work tree's port, the left panel's Git work; see
+    /// [`RepositoryScope::close`]), and the page is dropped with its graph view, its panels and
+    /// what it listens to. What was folded in the left panel is kept by the window.
+    pub(crate) fn close(mut self, cx: &mut App) {
+        if let Some(scope) = self.scope.take() {
+            scope.close(cx, &self.panels.uncommitted);
+            self.panels
+                .stash
+                .update(cx, |panel, cx| panel.set_port(None, cx));
+        }
+        self.panels
+            .left
+            .update(cx, |panel, cx| panel.set_repository(None, cx));
     }
 
     /// See [`MainView::clear_error`].

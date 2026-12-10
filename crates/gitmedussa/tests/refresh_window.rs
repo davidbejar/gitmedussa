@@ -705,7 +705,7 @@ fn a_selected_commit_that_is_gone_says_so_in_the_details_of_heads_commit(cx: &mu
         Some(Selection::Commit(0))
     );
     let (shown, note) = rig.main.read_with(rig.cx, |m, cx| {
-        let panel = m.details().read(cx);
+        let panel = m.details().unwrap().read(cx);
         (
             panel.shown().map(|shown| shown.summary.id),
             panel.note().map(str::to_string),
@@ -880,6 +880,7 @@ fn the_details_of_a_selected_stash_follow_its_new_number_and_message(cx: &mut Te
     let shown = |rig: &mut Rig<'_>| {
         rig.main.read_with(rig.cx, |m, cx| {
             m.stash_panel()
+                .unwrap()
                 .read(cx)
                 .shown_stash()
                 .map(|s| (s.index, s.message.to_vec()))
@@ -1099,7 +1100,7 @@ fn a_status_read_the_refresh_did_not_start_is_not_taken_for_its_own(cx: &mut Tes
     // read, queued after it, goes well.
     rig.status.stop_next.store(1, Ordering::SeqCst);
     rig.main.update(rig.cx, |m, cx| {
-        m.uncommitted().update(cx, |p, cx| p.refresh(cx));
+        m.uncommitted().unwrap().update(cx, |p, cx| p.refresh(cx));
         m.refresh_now(RefreshReason::Manual, cx);
     });
     rig.cx.run_until_parked();
@@ -1349,7 +1350,7 @@ fn a_selected_commit_that_is_gone_says_so(cx: &mut TestAppContext) {
     );
     let details_note = |rig: &mut Rig<'_>| {
         rig.main.read_with(rig.cx, |m, cx| {
-            m.details().read(cx).note().map(str::to_string)
+            m.details().unwrap().read(cx).note().map(str::to_string)
         })
     };
     // In the details panel, beside HEAD's commit; not in the status bar.
@@ -2434,7 +2435,7 @@ fn open_with_unplaced_stash(cx: &mut TestAppContext) -> Rig<'_> {
 impl Rig<'_> {
     /// A click on the left panel row with this label.
     fn click_panel_row(&mut self, label: &str) {
-        let panel = self.main.read_with(self.cx, |m, _| m.left_panel());
+        let panel = self.main.read_with(self.cx, |m, _| m.left_panel().unwrap());
         let ix = panel.read_with(self.cx, |p, _| {
             p.rows()
                 .iter()

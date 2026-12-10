@@ -86,7 +86,7 @@ fn open(
     }
     cx.run_until_parked();
     let graph = main.read_with(cx, |m, _| m.graph().unwrap());
-    let panel = main.read_with(cx, |m, _| m.left_panel());
+    let panel = main.read_with(cx, |m, _| m.left_panel().unwrap());
     (
         Rig {
             main,

@@ -2,12 +2,12 @@
 
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
 use crate::graph::{GraphView, RepositoryScope, SharedColumns, Starters, NARROW_W};
-use crate::page::{PageId, RepositoryPage, NO_BRANCH};
+use crate::page::{PageId, PagePanels, PanelChoices, RepositoryPage, NO_BRANCH};
 use crate::refresh::RefreshReason;
 use crate::shell::collapse::Collapse;
 use crate::shell::commit_details::CommitDetailsPanel;
 use crate::shell::git_prompt::GitSilence;
-use crate::shell::left_panel::{PanelBackend, PanelView};
+use crate::shell::left_panel::{PanelBackend, PanelView, SharedFolds};
 use crate::shell::panels::Edge;
 use crate::shell::stash_details::StashPanel;
 use crate::shell::status_note::NoteKind;
@@ -225,16 +225,16 @@ pub struct MainView {
     /// The root takes the focus at the next frame (at start on the welcome screen, and after a
     /// repository goes away with the view that had it).
     refocus: bool,
-    /// The right panel's content: the commit details. Owned by the window, not by the
-    /// repository, so what the user chose in it outlives a repository.
-    details: Entity<CommitDetailsPanel>,
-    /// The right panel's content while the uncommitted-changes row is selected: the three lists.
-    uncommitted: Entity<UncommittedPanel>,
-    /// The right panel's content while a stash row is selected.
-    stash_panel: Entity<StashPanel>,
-    /// The left panel: the references of the open repository. Owned by the window, which tells it
-    /// which repository is open; it keeps what the user folded for each repository.
-    panel: Entity<PanelView>,
+    /// What the user chose in the panels (Path or Tree) that outlives a repository: each page's
+    /// panels start with it, and it is read back from a page that goes away. The panels
+    /// themselves are the page's (see [`PagePanels`]).
+    choices: PanelChoices,
+    /// What the user folded in the left panel, per repository folder: shared by the left panels
+    /// of all pages, so it outlives each of them.
+    folds: SharedFolds,
+    /// The left panel's Git work, when the window was given a stand-in (tests): every page's
+    /// left panel gets it.
+    panel_backend: Option<Arc<dyn PanelBackend>>,
     /// What the watchdog said about Git not answering: the question and the status bar note.
     silence: GitSilence,
     /// How an answer to the question reaches the watchdog.
@@ -269,27 +269,31 @@ impl MainView {
             picker_open: false,
             focus: cx.focus_handle(),
             refocus,
-            details: cx.new(CommitDetailsPanel::new),
-            uncommitted: cx.new(UncommittedPanel::new),
-            stash_panel: cx.new(StashPanel::new),
-            panel: cx.new(PanelView::new),
+            choices: PanelChoices::default(),
+            folds: SharedFolds::default(),
+            panel_backend: None,
             silence: GitSilence::default(),
             answer: Rc::new(gitmedussa_core::answer_silence),
         };
         if let StartState::Repository(path) = start {
-            view.enter_repository(path.clone());
-            view.panel
-                .update(cx, |panel, cx| panel.set_repository(Some(path), cx));
+            view.enter_repository(path, cx);
         }
         view
     }
 
     /// Switches to the repository frame in the loading state: a new page for `path` replaces the
     /// page of the repository before, with its error, count, finished flag, hint and centre view.
-    fn enter_repository(&mut self, path: PathBuf) {
+    fn enter_repository(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let id = PageId(self.next_page);
         self.next_page += 1;
-        self.page = Some(RepositoryPage::new(id, path));
+        let panels = PagePanels::new(
+            &path,
+            self.choices,
+            &self.folds,
+            self.panel_backend.clone(),
+            cx,
+        );
+        self.page = Some(RepositoryPage::new(id, path, panels));
         self.silence.clear_note(); // the note belongs to the repository before
                                    // The graph starts with nothing selected and says nothing: the panel collapses.
         self.collapse.selection_changed(false);
@@ -486,19 +490,24 @@ impl MainView {
         self.page.as_ref()?.graph.clone()
     }
 
-    /// The commit details panel of this window.
-    pub fn details(&self) -> Entity<CommitDetailsPanel> {
-        self.details.clone()
+    /// The panels of page `id`, if the window still has it.
+    pub(crate) fn panels(&self, id: PageId) -> Option<PagePanels> {
+        Some(self.page(id)?.panels.clone())
     }
 
-    /// The uncommitted-changes panel of this window.
-    pub fn uncommitted(&self) -> Entity<UncommittedPanel> {
-        self.uncommitted.clone()
+    /// The commit details panel of the open repository.
+    pub fn details(&self) -> Option<Entity<CommitDetailsPanel>> {
+        Some(self.page.as_ref()?.panels.details.clone())
     }
 
-    /// The stash details panel of this window.
-    pub fn stash_panel(&self) -> Entity<StashPanel> {
-        self.stash_panel.clone()
+    /// The uncommitted-changes panel of the open repository.
+    pub fn uncommitted(&self) -> Option<Entity<UncommittedPanel>> {
+        Some(self.page.as_ref()?.panels.uncommitted.clone())
+    }
+
+    /// The stash details panel of the open repository.
+    pub fn stash_panel(&self) -> Option<Entity<StashPanel>> {
+        Some(self.page.as_ref()?.panels.stash.clone())
     }
 
     /// Whether the right panel shows the stash details panel.
@@ -511,14 +520,21 @@ impl MainView {
         self.page.as_ref().is_some_and(|page| page.show_uncommitted)
     }
 
-    /// The left panel of this window.
-    pub fn left_panel(&self) -> Entity<PanelView> {
-        self.panel.clone()
+    /// The left panel of the open repository.
+    pub fn left_panel(&self) -> Option<Entity<PanelView>> {
+        Some(self.page.as_ref()?.panels.left.clone())
     }
 
-    /// Replaces the Git work of the left panel (tests put a stand-in here).
+    /// Replaces the Git work of the left panel, for the repository open and every repository
+    /// opened after (tests put a stand-in here).
     pub fn set_panel_backend(&mut self, backend: Arc<dyn PanelBackend>, cx: &mut Context<Self>) {
-        self.panel.update(cx, |panel, _| panel.set_backend(backend));
+        if let Some(page) = &self.page {
+            let backend = Arc::clone(&backend);
+            page.panels
+                .left
+                .update(cx, |panel, _| panel.set_backend(backend));
+        }
+        self.panel_backend = Some(backend);
     }
 
     /// Whether a view is in the centre slot.
@@ -531,9 +547,7 @@ impl MainView {
     /// before) and emits [`OpenRequested`], which whoever starts the load listens for.
     pub fn open_repository(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.close_page(cx);
-        self.enter_repository(path.clone());
-        self.panel
-            .update(cx, |panel, cx| panel.set_repository(Some(path.clone()), cx));
+        self.enter_repository(path.clone(), cx);
         cx.emit(OpenRequested(path));
         cx.notify();
     }
@@ -813,14 +827,11 @@ impl MainView {
     /// (see [`RepositoryScope::close`]), and the page is dropped with its graph view and what it
     /// listens to.
     fn close_page(&mut self, cx: &mut Context<Self>) {
-        let Some(mut page) = self.page.take() else {
+        let Some(page) = self.page.take() else {
             return;
         };
-        if let Some(scope) = page.scope.take() {
-            scope.close(cx, &self.uncommitted);
-            self.stash_panel
-                .update(cx, |panel, cx| panel.set_port(None, cx));
-        }
+        self.choices = PanelChoices::read(&page.panels, cx);
+        page.close(cx);
     }
 
     /// Goes back to the welcome screen, forgetting the repository and stopping everything of it.
@@ -829,8 +840,6 @@ impl MainView {
         self.refocus = true;
         // The graph stops with nothing selected and says nothing: the panel collapses.
         self.collapse.selection_changed(false);
-        self.panel
-            .update(cx, |panel, cx| panel.set_repository(None, cx));
         cx.notify();
     }
 
@@ -910,18 +919,19 @@ impl MainView {
         cx: &mut Context<Self>,
     ) {
         let active = self.is_active(id);
-        let uncommitted = self.uncommitted.clone();
         let Some(page) = self.page_mut(id) else {
             return;
         };
         if page.diff.take().is_none() {
             return;
         }
+        let panels = page.panels.clone();
         if let Some(scope) = page.scope.as_mut() {
-            scope.diff_closed(cx, &uncommitted);
+            scope.diff_closed(cx, &panels.uncommitted);
         }
         let graph = page.graph.clone();
-        self.stash_panel
+        panels
+            .stash
             .update(cx, |panel, cx| panel.clear_selection(cx));
         self.sync_narrow(id, cx);
         if active {
@@ -1136,10 +1146,9 @@ impl Render for MainView {
 
         // The live panel with a repository open; without one, and when it failed to load, the
         // empty panel as before.
-        let left_body = if current.is_some() && page.is_none() {
-            self.panel.clone().into_any_element()
-        } else {
-            left_panel::placeholder().into_any_element()
+        let left_body = match current {
+            Some(current) if page.is_none() => current.panels.left.clone().into_any_element(),
+            _ => left_panel::placeholder().into_any_element(),
         };
         let main_row = div()
             .relative()
@@ -1161,14 +1170,18 @@ impl Render for MainView {
                         cx.listener(|this, _, window, cx| this.toggle_by_hand(true, window, cx)),
                     ));
                 }
+                // With no repository, what the details panel shows with nothing selected.
                 row.child(right_panel::right_panel(
                     right,
-                    if current.is_some_and(|page| page.show_uncommitted) {
-                        self.uncommitted.clone().into_any_element()
-                    } else if current.is_some_and(|page| page.show_stash) {
-                        self.stash_panel.clone().into_any_element()
-                    } else {
-                        self.details.clone().into_any_element()
+                    match current {
+                        Some(page) if page.show_uncommitted => {
+                            page.panels.uncommitted.clone().into_any_element()
+                        }
+                        Some(page) if page.show_stash => {
+                            page.panels.stash.clone().into_any_element()
+                        }
+                        Some(page) => page.panels.details.clone().into_any_element(),
+                        None => right_panel::idle_content().into_any_element(),
                     },
                     cx.listener(|this, _, window, cx| this.toggle_by_hand(false, window, cx)),
                 ))

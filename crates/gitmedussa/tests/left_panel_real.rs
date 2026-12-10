@@ -122,7 +122,7 @@ fn a_real_clone_shows_its_sections_and_its_ahead_and_behind_counts(cx: &mut Test
     });
     let main: Entity<MainView> = window.root(cx).expect("open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
-    let panel: Entity<PanelView> = main.read_with(cx, |m, _| m.left_panel());
+    let panel: Entity<PanelView> = main.read_with(cx, |m, _| m.left_panel().unwrap());
     poll(cx, "the sections", |cx| {
         panel.read_with(cx, |p, _| p.counts().local == 2)
     });

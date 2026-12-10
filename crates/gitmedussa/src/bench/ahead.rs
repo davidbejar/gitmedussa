@@ -64,7 +64,7 @@ struct State {
 }
 
 pub(crate) fn ahead(run: Run, window: WindowHandle<MainView>, cx: &mut App, exit: Exit) {
-    let Ok(panel) = window.read(cx).map(|main| main.left_panel()) else {
+    let Some(panel) = window.read(cx).ok().and_then(|main| main.left_panel()) else {
         return fail(&run, &exit, WINDOW_GONE);
     };
     let state = Rc::new(RefCell::new(State::default()));

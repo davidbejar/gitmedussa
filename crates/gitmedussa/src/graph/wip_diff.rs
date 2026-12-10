@@ -261,7 +261,9 @@ pub(super) fn status_changed(
     window: &mut Window,
     cx: &mut Context<MainView>,
 ) {
-    let panel = main.uncommitted();
+    let Some(panel) = main.panels(id).map(|panels| panels.uncommitted) else {
+        return;
+    };
     let Some(open) = main
         .scope_mut(id)
         .and_then(|scope| scope.work_tree_mut())

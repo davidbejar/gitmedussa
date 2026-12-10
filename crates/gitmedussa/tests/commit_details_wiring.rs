@@ -444,7 +444,7 @@ fn the_next_repository_shows_its_files_in_the_layout_chosen_before(cx: &mut Test
     rig.main
         .update(cx, |m, cx| m.open_repository(PathBuf::from("other"), cx));
     cx.run_until_parked();
-    let panel = rig.main.read_with(cx, |m, _| m.details());
+    let panel = rig.main.read_with(cx, |m, _| m.details().unwrap());
     assert_eq!(
         panel.read_with(cx, |p, _| p.choices()),
         DetailsChoices {

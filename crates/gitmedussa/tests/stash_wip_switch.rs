@@ -86,7 +86,7 @@ fn a_stash_file_takes_the_place_of_a_working_diff_and_the_working_mark_goes(
     let repo = messy("stash-after-wip");
     let (rig, cx) = open_full(cx, events(), Some(start(&repo)));
     click(cx, "graph-row-1");
-    let uncommitted = rig.main.read_with(cx, |m, _| m.uncommitted());
+    let uncommitted = rig.main.read_with(cx, |m, _| m.uncommitted().unwrap());
     uncommitted.update(cx, |p, cx| p.choose_file(List::Unstaged, b"edit.txt", cx));
     cx.run_until_parked();
     assert_eq!(shown_path(&rig, cx), "edit.txt");
@@ -107,9 +107,9 @@ fn a_working_diff_takes_the_place_of_a_stash_file_and_the_stash_mark_goes(cx: &m
     click(cx, "graph-row-1");
     click(cx, "stash-row-0");
     assert_eq!(shown_path(&rig, cx), "a.txt");
-    let panel = rig.main.read_with(cx, |m, _| m.stash_panel());
+    let panel = rig.main.read_with(cx, |m, _| m.stash_panel().unwrap());
     assert_eq!(panel.read_with(cx, |p, _| p.selected_entry()), Some(0));
-    let uncommitted = rig.main.read_with(cx, |m, _| m.uncommitted());
+    let uncommitted = rig.main.read_with(cx, |m, _| m.uncommitted().unwrap());
     uncommitted.update(cx, |p, cx| p.choose_file(List::Staged, b"new.txt", cx));
     cx.run_until_parked();
     assert_eq!(shown_path(&rig, cx), "new.txt");

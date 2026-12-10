@@ -256,7 +256,7 @@ impl CommitDetailsPanel {
     }
 
     /// Switches the file list between Path and Tree, keeping the marked file in view.
-    fn set_layout(&mut self, layout: FileLayout, cx: &mut Context<Self>) {
+    pub(crate) fn set_layout(&mut self, layout: FileLayout, cx: &mut Context<Self>) {
         if self.choices.file_layout == layout {
             return;
         }

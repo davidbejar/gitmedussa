@@ -84,8 +84,11 @@ pub(super) fn release_wip_file(main: &mut MainView, id: PageId, cx: &mut Context
         .and_then(|work_tree| work_tree.file.take());
     if let Some(open) = wip {
         wip_diff::closed(open, cx);
-        main.uncommitted()
-            .update(cx, |panel, cx| panel.clear_selection(cx));
+        if let Some(panels) = main.panels(id) {
+            panels
+                .uncommitted
+                .update(cx, |panel, cx| panel.clear_selection(cx));
+        }
     }
 }
 
@@ -109,6 +112,7 @@ pub(super) fn is_shown(main: &mut MainView, id: PageId, commit: ObjectId, index:
 /// Opens the diff of `request` in the centre, loading, and asks the worker for it. `commit` and
 /// `index` say which file of which list it is (what [`is_shown`] compares). Used for a file of a
 /// commit, and for a file of a stash (see [`super::stash_diff`]).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn open_request(
     main: &mut MainView,
     id: PageId,
@@ -169,8 +173,11 @@ pub(super) fn release_commit_file(main: &mut MainView, id: PageId, cx: &mut Cont
         details
             .panel
             .update(cx, |panel, cx| panel.clear_file_mark(cx));
-        main.stash_panel()
-            .update(cx, |panel, cx| panel.clear_selection(cx));
+        if let Some(panels) = main.panels(id) {
+            panels
+                .stash
+                .update(cx, |panel, cx| panel.clear_selection(cx));
+        }
     }
 }
 

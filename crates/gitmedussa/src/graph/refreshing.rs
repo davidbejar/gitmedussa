@@ -550,7 +550,10 @@ fn begin(main: &mut MainView, id: PageId, start: Option<Start>, cx: &mut Context
     let with_status = main
         .scope_mut(id)
         .is_some_and(|scope| scope.work_tree_mut().is_some());
-    let uncommitted = main.uncommitted();
+    let Some(panels) = main.panels(id) else {
+        return;
+    };
+    let uncommitted = panels.uncommitted.clone();
     let Some(refresh) = refresh_of(main, id) else {
         return;
     };
@@ -585,7 +588,8 @@ fn begin(main: &mut MainView, id: PageId, start: Option<Start>, cx: &mut Context
     // and a stash change compares the history.
     if plan.reads.contains(Reads::REMOTES) {
         // The left panel's remote names: the panel reads them only when it opens otherwise.
-        main.left_panel()
+        panels
+            .left
             .update(cx, |panel, cx| panel.read_remotes_again(origin, cx));
     }
     let port = main
@@ -793,7 +797,10 @@ fn compare_moved(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
     let with_status = main
         .scope_mut(id)
         .is_some_and(|scope| scope.work_tree_mut().is_some());
-    let uncommitted = main.uncommitted();
+    let Some(panels) = main.panels(id) else {
+        return;
+    };
+    let uncommitted = panels.uncommitted.clone();
     let Some(refresh) = refresh_of(main, id) else {
         return;
     };
@@ -816,7 +823,8 @@ fn compare_moved(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
         ask_status(main, id, &uncommitted, origin, cx);
     }
     // The refs moved: the remote names may have too.
-    main.left_panel()
+    panels
+        .left
         .update(cx, |panel, cx| panel.read_remotes_again(origin, cx));
     if done {
         finish(main, id, cx);
@@ -830,7 +838,10 @@ pub(crate) fn status_read(
     read: std::result::Result<bool, &Error>,
     cx: &mut Context<MainView>,
 ) {
-    let ended = main.uncommitted().read(cx).reads_ended();
+    let Some(panels) = main.panels(id) else {
+        return;
+    };
+    let ended = panels.uncommitted.read(cx).reads_ended();
     let Some(refresh) = refresh_of(main, id) else {
         return;
     };
@@ -1053,8 +1064,11 @@ pub(crate) fn graph_refreshed(
     match event {
         RefreshEvent::SelectedGone => {
             // Beside `HEAD`'s commit, selected in its place, until the user selects something.
-            main.details()
-                .update(cx, |panel, cx| panel.set_note(Some(COMMIT_GONE_NOTE), cx));
+            if let Some(panels) = main.panels(id) {
+                panels
+                    .details
+                    .update(cx, |panel, cx| panel.set_note(Some(COMMIT_GONE_NOTE), cx));
+            }
             return;
         }
         RefreshEvent::RowsMoved => return,
@@ -1101,7 +1115,9 @@ pub(crate) fn graph_refreshed(
         }
         RefreshEvent::Labels | RefreshEvent::Rebuilt => {
             // A stash shown in the details panel follows its new number and message.
-            let panel = main.stash_panel();
+            let Some(panel) = main.panels(id).map(|panels| panels.stash) else {
+                return;
+            };
             let renamed = panel.read(cx).shown_stash().and_then(|shown| {
                 graph
                     .read(cx)

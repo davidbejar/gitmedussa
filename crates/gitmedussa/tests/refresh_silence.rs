@@ -200,7 +200,7 @@ fn a_silent_git_stops_an_automatic_refresh_by_itself_and_asks_about_a_manual_one
     main.update(cx, |m, cx| m.watch_git_silence(receiver, cx));
     let graph = main.read_with(cx, |m, _| m.graph().unwrap());
     let mut rig = Rig { main, graph, cx };
-    let uncommitted = rig.main.read_with(rig.cx, |m, _| m.uncommitted());
+    let uncommitted = rig.main.read_with(rig.cx, |m, _| m.uncommitted().unwrap());
     rig.poll(
         "the first load and status",
         Duration::from_secs(30),
