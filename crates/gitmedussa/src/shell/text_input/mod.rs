@@ -356,7 +356,13 @@ impl TextInput {
     }
 
     fn submitted(&mut self, back: bool, cx: &mut Context<Self>) {
-        if self.submit_keys {
+        if self.edit.marked().is_some() {
+            // Enter belongs to the input method: it confirms the composition, nothing more.
+            // (The platforms hand the key to the method first; this guards a platform that
+            // does not.)
+            self.edit.unmark();
+            cx.notify();
+        } else if self.submit_keys {
             cx.emit(TextInputEvent::Submitted { back });
         } else {
             cx.propagate();
