@@ -156,9 +156,7 @@ fn choosing_a_branch_selects_its_commit_as_a_click_in_the_left_panel_does(cx: &m
         .read_with(cx, |p, _| p.shown().map(|s| s.summary.id));
     assert_eq!(shown, Some(oid(3)), "the details panel shows the commit");
     // The graph has the keyboard, so the arrows go on from there.
-    let handle = rig
-        .graph
-        .read_with(cx, gpui::Focusable::focus_handle);
+    let handle = rig.graph.read_with(cx, gpui::Focusable::focus_handle);
     assert!(cx.update(|window, _| handle.is_focused(window)));
 }
 
