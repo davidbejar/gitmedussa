@@ -135,8 +135,11 @@ impl Settings {
         repo: &Path,
         id: impl Fn(&Path) -> K,
     ) -> &[(FoldKey, bool)] {
-        let _ = (repo, id);
-        todo!()
+        let key = id(repo);
+        self.folds
+            .iter()
+            .find(|entry| id(&entry.repo) == key)
+            .map_or(&[], |entry| entry.folds.as_slice())
     }
 
     /// Keeps `folds` as the choices of `repo` (cut to [`MAX_FOLDS_PER_REPO`]); an empty list
@@ -147,8 +150,26 @@ impl Settings {
         folds: Vec<(FoldKey, bool)>,
         id: impl Fn(&Path) -> K,
     ) {
-        let _ = (repo, folds, id);
-        todo!()
+        let key = id(repo);
+        let at = self.folds.iter().position(|entry| id(&entry.repo) == key);
+        match (at, folds.is_empty()) {
+            (Some(at), true) => {
+                self.folds.remove(at);
+            }
+            (None, true) => {}
+            (found, false) => {
+                let mut folds = folds;
+                folds.truncate(MAX_FOLDS_PER_REPO);
+                let entry = RepoFolds {
+                    repo: repo.to_path_buf(),
+                    folds,
+                };
+                match found {
+                    Some(at) => self.folds[at] = entry,
+                    None => self.folds.push(entry),
+                }
+            }
+        }
     }
 
     /// Every repository that has fold choices, in the order they are written.
@@ -159,8 +180,13 @@ impl Settings {
     /// Forgets the fold choices of every repository that is neither a tab nor a recent. Call it
     /// after tabs and recents change, so the file stays bounded.
     pub fn prune_folds<K: PartialEq>(&mut self, id: impl Fn(&Path) -> K) {
-        let _ = id;
-        todo!()
+        let mut old = std::mem::take(&mut self.folds);
+        for path in self.tabs.tabs().iter().chain(self.tabs.recents()) {
+            let key = id(path);
+            if let Some(at) = old.iter().position(|entry| id(&entry.repo) == key) {
+                self.folds.push(old.remove(at));
+            }
+        }
     }
 
     /// Replaces the fold lists as they were read (used by the file reader).

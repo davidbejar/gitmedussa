@@ -55,8 +55,26 @@ pub fn resolve_folder(
     platform: Platform,
     var: impl Fn(&str) -> Option<OsString>,
 ) -> Option<PathBuf> {
-    let _ = (platform, var);
-    todo!()
+    let non_empty = |name: &str| var(name).filter(|value| !value.is_empty());
+    if let Some(dir) = non_empty(OVERRIDE_VAR) {
+        return Some(PathBuf::from(dir));
+    }
+    let absolute = |name: &str| {
+        non_empty(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    match platform {
+        Platform::MacOs => absolute("HOME").map(|home| {
+            home.join("Library")
+                .join("Application Support")
+                .join(FOLDER_NAME)
+        }),
+        Platform::Windows => absolute("APPDATA").map(|dir| dir.join(FOLDER_NAME)),
+        Platform::Other => absolute("XDG_CONFIG_HOME")
+            .map(|dir| dir.join(FOLDER_NAME))
+            .or_else(|| absolute("HOME").map(|home| home.join(".config").join(FOLDER_NAME))),
+    }
 }
 
 /// [`resolve_folder`] for this system and the real environment.
