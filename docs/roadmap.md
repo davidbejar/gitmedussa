@@ -1207,14 +1207,21 @@ ignored, 259 Python tests, the orphans check). A local macOS CI is owed to itera
 that iteration's explanation and go; whether it is a script in the repository or a self-hosted
 runner is not decided.
 
-Corrected on 2026-12-10, against the CI runs on GitHub. This part first said that the merge of 14b
-(`8a24442`) and the merge of the document update (`17c7a39`) both went in without a macOS CI run.
-What happened: the macOS jobs of CI (run 48350312733) and of Package (run 48350312780) ran and were
-green on `c65a4f0`, the tip of the document branch before its merge, which held all of 14b's code.
-On the merge commit `17c7a39` the Package run was green on all platforms, and both CI runs had
-Windows x64, Windows ARM64 and the benchmark tools green and the macOS job cancelled in the queue.
-So only the CI workflow on the final merge commits lacked a macOS result. The maintainer merged the
-pull request that carried these commits.
+Corrected on 2026-12-10, against the CI runs on GitHub and `git`. This part first said that the
+merge of 14b (`8a24442`) and the merge of the document update (`17c7a39`) went in without a macOS
+CI result. What the records show:
+
+- The second parent of `17c7a39` is `835b066`, and its tree is identical to the tree of `17c7a39`
+  (both `5355e88`). The CI run 48355991244 on `835b066` was green on all four jobs, macOS arm64
+  included, and the Package run 48355991207 on `835b066` was green. So a macOS result exists for
+  the exact content of `17c7a39`.
+- The two CI runs on `17c7a39` itself (48356631628 and 48356651275) had Windows x64, Windows ARM64
+  and the benchmark tools green and the macOS job cancelled in the queue. Both Package runs on
+  `17c7a39` (48356631841 and 48356651089) were green on all platforms.
+- The CI runs on the 14b merge `8a24442` that were read had the macOS job cancelled. This part did
+  not check whether the macOS jobs ran green on other commits of 14b's branch.
+
+The maintainer merged the pull request that carried these commits.
 
 **Test-first: uses of the approved exception.** Code written without a test because GPUI's test
 platform cannot observe it:
@@ -1262,10 +1269,10 @@ platform cannot observe it:
 - A usage limit cut subagents mid-task twice. Earlier subagents could not be resumed after a
   restart, so fresh authors and reviewers took over with full briefs.
 - The first try of package I ran on a locked screen and measured nothing.
-- The project rule "CI green on three platforms before a merge" was not met for the CI workflow's
-  macOS job on the merge commits of 14b (`8a24442`) and of the document update (`17c7a39`),
-  because GitHub gave no macOS runner (see "Checks"; the macOS jobs had run green on `c65a4f0`
-  before). It was decided as "for now" (a working choice of the main agent): green Windows CI and
+- The project rule "CI green on three platforms before a merge" was not met on the merge commits
+  themselves for the CI workflow's macOS job, on the 14b merge (`8a24442`) and on the document
+  update (`17c7a39`), because GitHub gave no macOS runner (see "Checks"; the content of `17c7a39`
+  had a green macOS CI run on its second parent `835b066`). It was decided as "for now" (a working choice of the main agent): green Windows CI and
   the full local checks on macOS.
 - The benchmark fix branch's history was rewritten and force-pushed once, on the main agent's
   instruction, before merge, to remove the machine's short host name from test examples and from
@@ -1480,8 +1487,7 @@ a second subagent and merged into it. The tip of this part of the record is `c92
 commits below are the first-parent merges of `iteration/3-fixes`, checked against
 `git log --first-parent origin/main..origin/iteration/3-fixes`. The model that made each merge is in
 its `Co-Authored-By` line. The numbers P1 to P11 are the main agent's working numbers of the round,
-not the maintainer's. The close-out gate run and the pull request that ends the round are not
-part of this record.
+not the maintainer's.
 
 **What was built.** Test counts are those the main agent recorded for the merge result; where the
 table has a dash, no count was recorded for that merge.
@@ -1506,7 +1512,7 @@ table has a dash, no count was recorded for that merge.
 | | The collapsible right panel | `c92ea84` | 2,733 |
 
 P5 (the batch size study) and P6 (the ahead and behind measurement) built nothing. Their figures
-are below. P9 is this document work. P10 is the close-out, not recorded here.
+are below. P9 is this document work.
 
 Authors and reviewers, from the main agent's notes (model, effort): P2, P3, P6b, P1 and the panel
 were written by Opus at high effort; P2, P3, P6b and P1 were reviewed by Opus at high effort, the
@@ -1579,8 +1585,7 @@ builds, `synthetic-100k`, window of 2560 x 1600 pixels. Raw files were kept outs
   p95 about 9 ms, p99 about 11 ms, 57 to 71 frames over 16.67 ms of about 35,800.
 - All three gates passed on both builds (worst values 275.3 ms, 95.4 MB, +4.33 %). The margin of
   the idle gate at the high level is about 4.6 MB.
-- This is a comparison of two builds. It is not an official gate attempt and it was not made on
-  the tip of the round.
+- This is a comparison of the two builds named above, not an official gate attempt.
 - Caveats. The run conditions were not met: 94 of the 130 launches started above the planned
   load limit of 3 (highest 8.0). Data from a smoke accident was excluded. Two first-rows launches
   on the before build (107.0 and 113.2 MB) and one on the after build (112.8 MB) had a peak that
@@ -1661,9 +1666,11 @@ decision; the gate decision waits for it.
   for this to become a rule. In the words of this record: the start of the path in the status bar
   is redacted in every published screenshot. The rule is in `CLAUDE.md`. (His message gave an
   example path with a home folder; it is not repeated here.)
-- Branch housekeeping, done on 2026-12-10 with the maintainer's approval: the two probe branches
-  are kept as the tags `archive/it3-drawables` and `archive/it3-mem-investigation`, and 65 merged
-  remote branches were deleted.
+- Branch housekeeping, done on 2026-12-10 with the maintainer's agreement. His words: "Do as
+  recommended with those branches. I agree." What was recommended: tag the two probe branches as
+  `archive/...`, delete those two branches, and delete the branches already merged into `main`. The
+  tags are `archive/it3-drawables` and `archive/it3-mem-investigation`; 65 merged remote branches
+  were deleted.
 
 **Test-first: uses of the approved exception in this round.** Code written without a test because
 GPUI's test platform cannot observe it, collected from the packages' own records:
@@ -1709,7 +1716,8 @@ decision files):
 - Windows hand tests, none done: close and quit (#67847), glyph edges at scaling (#67659),
   right-to-left text, emoji, the taffy layout, tooltips on scroll, the macOS menu items (#67831),
   display sleep and wake, the strip and its stacked label, and the snake head.
-- Git 2.31.0, the minimum, was never run. The reviewer of P6b could not run it.
+- Git 2.31.0, the minimum: the reviewer of P6b could not run it, and no run on Git 2.31.0 is
+  recorded in this round.
 - `parse_autocrlf` reads values more loosely than Git does (found in P2, not fixed).
 - A Windows within-tree move of a listed ignored folder (`target` to `old/target`) is expected to
   arrive as removed and added; unverified.
