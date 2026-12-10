@@ -1431,6 +1431,35 @@ the last visible lane, a documented limit. A dragged width still wins, and the m
 keeps its minimum; the room comes from the message column first in the wide layout and from the
 labels first in the compact one (details in `docs/design/decisions.md`).
 
+**A collapsible right panel (2026-12-10), built in the fix round after iteration 3.** The
+maintainer asked: "Can we make the right panel collapsable with auto-collapse if no node is
+selected? In the case I saw that would allow the extra width to be visible and perhaps even more
+text of the commit messages." The decisions, in the words of the chosen options:
+
+- When: "In this fix round".
+- Collapsed shape: "A thin strip at the right edge".
+- Strip content: "An arrow and a vertical label". Label: "\"Details\" (Recommended)".
+- Manual toggle: "Yes, until the selection changes (Recommended)" (option text: clicking the strip
+  opens the panel even with nothing selected, and a small arrow in the open panel's header closes
+  it even with a commit selected; the manual choice holds until the next change of selection,
+  then the automatic rule applies again).
+- Motion: "1. We may put slide in iteration 4 if I observe it being too ugly" (option 1 was:
+  instantly, in one frame).
+- Clearing a selection: "Escape, and a click on the selected row (Recommended)" (option text:
+  Escape first closes an open diff; pressed again, or with no diff open, it clears the selection
+  and the panel collapses; clicking the already selected row also clears it).
+- Freed width: "To the commit message column (Recommended)" (the graph column keeps its own rule).
+- Models: "Opus high, reviewed by Sonnet high".
+
+Built: the panel is open while a commit, a stash or the uncommitted-changes row is selected, and
+collapsed to the strip while nothing is; the app starts collapsed; the panel opens again at the
+width it had. The strip says "Show details" when the pointer rests on it. Collapsed, none of the
+panel's content is built or laid out; opening it again reads nothing that is already loaded. The
+working choices of the build (strip width, stacked letters, the header arrow, the layout rule, the
+edge cases of Escape and clicks) are listed in "Right panel, collapsible" in
+`docs/design/decisions.md`; they are not decisions of the maintainer. Not judged without eyes: how
+the strip, the stacked label and the arrow look on macOS and on Windows.
+
 ### Iteration 4: search and filter, fuzzy finder, repository tabs
 
 **Goal.** Find things quickly and come back to the same place.
