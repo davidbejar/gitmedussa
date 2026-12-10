@@ -786,7 +786,13 @@ maintainer unless it is marked PROPOSAL.
   not counted in the Local count.
 - Ahead and behind counts for every local branch that tracks a remote, computed in the background
   after the panel is drawn. If this takes more than 500 ms for 500 branches on the 100,000-commit
-  data, only the checked-out branch gets counts, and the report says so.
+  data, only the checked-out branch gets counts, and the report says so. Replaced on 2026-12-10
+  (the maintainer's answers "Batches, parallel, cache", "3 second safety net" and "Retry on the
+  next refresh"): the counts are made in batches, the checked-out branch first, then the rows in
+  view, then the rest, with up to four Git processes at once, and are cached by the two commit
+  ids, so a refresh counts again only what moved. A 3 s safety net covers the whole count; past
+  it only the checked-out branch is counted on, and the next refresh tries again. The full
+  record is in the [architecture decisions](architecture/decisions.md).
 - PROPOSAL: the remote's own `HEAD` pointer (`origin/HEAD`) is not listed.
 
 **Stashes.**

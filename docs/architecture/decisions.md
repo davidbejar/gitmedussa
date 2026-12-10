@@ -527,7 +527,9 @@ close-out. The maintainer gave the go for them on 2026-12-08 and they are built;
 **Earlier packages**
 
 29. Ahead/behind default is Auto: count for all branches; past 500 ms, show counts only for the
-    checked-out branch for the rest of the session.
+    checked-out branch for the rest of the session. Replaced on 2026-12-10: the count runs in
+    batches with a 3 s safety net, and a fallback is tried again on the next refresh (see
+    "Decisions of 2026-12-10 (fix round after iteration 3, ahead and behind)").
 30. Filtered (Git LFS) files: a same-size change cannot be judged; it is counted and the count is
     shown. Accepted.
 31. The Git engine's environment rule is decided: Git inherits the environment except every
@@ -763,3 +765,33 @@ roadmap outcome.
 **Leftover test processes.** The maintainer approved stopping three test processes left over
 from 2026-12-07 (stash listing runs blocked on a pipe, from an early version of a test). They were
 stopped. The test now cleans up after itself (package F's `Unblock` guard).
+
+## Decisions of 2026-12-10 (fix round after iteration 3, ahead and behind)
+
+Answered by the maintainer in the question dialog, after item 13 of 2026-12-09 ("Ahead and behind
+falling back at 400 tracking branches"). Each is recorded with the chosen option, verbatim. They
+replace item 29 of the earlier packages, which stays above as it was.
+
+1. How to count: "Batches, parallel, cache". The counts are made in batches: the checked-out
+   branch first, then the rows in view, then the rest. Up to four Git processes run at once. The
+   counts are cached by the two commit ids (the branch tip and the upstream tip), so a refresh
+   counts again only what moved.
+2. Count limit: "3 second safety net (Recommended)". The 500 ms rule is replaced. A budget of 3 s
+   covers the whole batched count: past it, the running batches are stopped, nothing more
+   starts, the counts already in stay, and the checked-out branch is counted alone.
+3. Fallback: "Retry on the next refresh (Recommended)". A repository whose count fell back is not
+   kept on the checked-out branch for the session: each later refresh tries the batched count
+   again, and the counts already cached are kept, so repeated attempts go further.
+
+Not asked, and so working choices of the build (package 6b of the fix round), not decisions:
+
+- 25 branches per batch, from measurements on the 100,000-commit data set with 400 tracking
+  branches: smaller batches pay process start-up, larger ones delay the first counts.
+- The engine's bounds for one batch run: at most 64 ref names and 8 KiB of names.
+- The cache: at most 4096 pairs (about 230 KB); after each listing it keeps only that listing's
+  pairs, and past the bound new pairs are not stored. It is kept in memory per open repository
+  and dropped on close. Counts are stored only when the batch run itself showed both tips as the
+  listing did.
+- Before the list has been laid out, its first 40 rows count as the rows in view.
+- A branch whose name is not UTF-8, is not a valid ref name, or does not fit in one run is shown
+  without counts and never goes to Git.
