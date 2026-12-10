@@ -653,14 +653,25 @@ the tab changes.
   or a worktree gets its own tab), else adds a tab, shows it and starts it. Nothing is loaded
   twice. Two tabs that turn out to be one repository (their identities are equal once loaded)
   become one: the newer closes and the older is shown.
+  A folder with a `..` in it is never taken for a folder of an open repository (nothing is read
+  to find out where it leads): it opens a tab, and the duplicate rule merges it once loaded.
 - `close_tab(id, cx) -> Option<ClosedTab>` (`path` and `identity`, for the recents),
-  `close_active_tab`, `show_welcome` (closes every tab), `move_tab(id, to)`. The tab shown that closes gives way
-  to its right neighbour, else its left; the last shows the welcome screen. Closing stops the
-  load, the watcher, the worker and the left panel's Git work at once.
+  `close_active_tab`, `show_welcome` (closes every tab), `move_tab(id, to)`. The tab shown that
+  closes gives way to its right neighbour, else its left (a neighbour that was never started
+  loads at the next frame); the last shows the welcome screen. Closing stops the load, the
+  watcher, the worker and the left panel's Git work at once.
 - Events (`TabEvent`, on the window's entity): `Opened { id, index }`, `Selected { id, index }`,
   `Closed { tab, index }`, `Moved { id, from, to }`, `Reloaded { old, new, index }` (the page of
   a tab was made again in place: Retry, or a repository that moved on disk; the tab keeps its
-  place and gets a new id).
+  place and gets a new id). The sequences, each pinned by a test in `tests/tabs.rs` or
+  `tests/tabs_ui.rs`: opening a new folder is `Opened` then `Selected`; opening a folder that is
+  open is `Selected` (none when it is the tab shown); closing the tab shown is `Closed` then
+  `Selected` of the neighbour (only `Closed` for the last tab or a background tab); a duplicate
+  found while shown is `Closed` (the newer) then `Selected` (the older); Retry on the tab shown
+  is one `Reloaded` and no `Selected`; a repository that moved while its tab was in the
+  background is `Reloaded` then `Selected` (the new id) when the tab is selected; the welcome
+  screen is one `Closed` per tab, from the last to the first. A store that applies the events in
+  order never holds an id that is gone.
 - `panel_choices(cx)` and `set_panel_choices` are the window's Path or Tree choices: a change in
   the tab shown goes to the other tabs when they are shown. `remembered_folds(cx)` is what was
   folded in the left panel of every repository this run, open tabs and closed ones.

@@ -152,7 +152,8 @@ pub fn bind_main_keys(cx: &mut App) {
 }
 
 /// Sets the application menu bar: the application menu (with Quit), File (Open Repository,
-/// Close Tab) and View (Refresh, Next Tab, Previous Tab), and handles Quit. On macOS this is the native menu bar.
+/// Close Tab) and View (Refresh, Next Tab, Previous Tab), and handles Quit. On macOS this is the
+/// native menu bar.
 /// On Windows GPUI keeps the menus but draws no native menu bar, so there the shortcuts, the "+"
 /// button on the tab and the Refresh button of the toolbar do the work of the menu items.
 pub fn install_app_menus(cx: &mut App) {
