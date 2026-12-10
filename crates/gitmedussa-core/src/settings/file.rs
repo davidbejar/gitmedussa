@@ -123,9 +123,8 @@ pub(super) fn write_atomic(fs: &dyn Fs, folder: &Path, name: &str, bytes: &[u8])
     }
     let target = folder.join(name);
     // Another program (a virus scanner) can hold the target open for a moment.
-    retry_while_held_open(|| fs.rename(&temp, &target)).map_err(|error| {
+    retry_while_held_open(|| fs.rename(&temp, &target)).inspect_err(|_| {
         let _ = fs.remove_file(&temp);
-        error
     })
 }
 
