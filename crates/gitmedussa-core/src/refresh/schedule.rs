@@ -578,6 +578,20 @@ mod tests {
     }
 
     #[test]
+    fn a_catch_up_asked_for_by_the_caller_is_not_made_after_git_stopped_a_refresh() {
+        let mut s = ready(RefreshRule::WhileVisible);
+        assert!(s.signal(Changes::WORK_FILES).is_some());
+        assert_eq!(s.refresh_finished(Outcome::GitStopped), None);
+        assert_eq!(
+            s.catch_up_now(),
+            None,
+            "nothing starts by itself after a stop"
+        );
+        assert_eq!(s.set_shown(false), None);
+        assert_eq!(s.set_shown(true), None, "and nothing was held for later");
+    }
+
+    #[test]
     fn a_catch_up_asked_for_by_the_caller_is_not_made_during_the_first_load() {
         let mut s = RefreshSchedule::new(RefreshRule::WhileVisible, SHOWN);
         assert_eq!(s.catch_up_now(), None);
