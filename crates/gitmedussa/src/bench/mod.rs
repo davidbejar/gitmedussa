@@ -12,7 +12,9 @@ mod idle;
 mod pattern;
 mod repo;
 mod report;
+mod search;
 mod startup;
+mod tabs;
 
 use crate::cli::BenchArgs;
 use crate::{on_first_frame_presented, MainView};
@@ -85,6 +87,9 @@ pub enum RepoUse {
     Optional,
     /// `--repo` and `--dataset` are required.
     Required,
+    /// Like `Required`, and `--tab <folder>` is required too, once for each other repository
+    /// the scenario opens as a tab.
+    Tabs,
 }
 
 /// One bench scenario.
@@ -110,6 +115,8 @@ pub const SCENARIOS: &[ScenarioDef] = &[
     diff::DEF,
     ahead::DEF,
     change::DEF,
+    search::DEF,
+    tabs::DEF,
 ];
 
 /// What one bench launch was asked to do, and when the process started.
@@ -126,6 +133,8 @@ pub struct Run {
     pub repo: Option<PathBuf>,
     /// The name of the dataset the scenario runs on, written to every result of the run.
     pub dataset: Option<String>,
+    /// The other repositories of a tabs scenario, opened as tabs after the first, in order.
+    pub tabs: Vec<PathBuf>,
 }
 
 /// Starts the scenario the command line asked for, once the main window is open.
@@ -138,6 +147,7 @@ pub fn start(args: BenchArgs, t0: Instant, window: WindowHandle<MainView>, cx: &
         launch_epoch_ms: args.launch_epoch_ms,
         repo: args.repo,
         dataset: args.dataset,
+        tabs: args.tabs,
     };
     (args.scenario.run)(run, window, cx);
 }
@@ -431,7 +441,9 @@ mod tests {
                 "scroll",
                 "diff",
                 "ahead-behind",
-                "change-to-view"
+                "change-to-view",
+                "search",
+                "idle-tabs"
             ]
         );
         let uses: Vec<RepoUse> = SCENARIOS.iter().map(|s| s.repo).collect();
@@ -444,7 +456,9 @@ mod tests {
                 RepoUse::Required,
                 RepoUse::Required,
                 RepoUse::Required,
-                RepoUse::Required
+                RepoUse::Required,
+                RepoUse::Required,
+                RepoUse::Tabs
             ]
         );
     }

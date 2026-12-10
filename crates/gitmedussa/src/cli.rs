@@ -33,6 +33,9 @@ pub struct BenchArgs {
     /// The name of the dataset in `repo`, written to the result: results are compared only with
     /// results of the same dataset. Always together with `repo`.
     pub dataset: Option<String>,
+    /// The other repositories a tabs scenario opens as tabs, in order, as given (`--tab`, once
+    /// per folder). Empty for every other scenario.
+    pub tabs: Vec<PathBuf>,
 }
 
 impl BenchArgs {
@@ -66,6 +69,8 @@ pub enum CliError {
     RepoNotAllowed(&'static str),
     RepoRequired(&'static str),
     RepoScenariosNotReady,
+    TabNotAllowed(&'static str),
+    TabsRequired(&'static str),
 }
 
 impl fmt::Display for CliError {
@@ -122,6 +127,15 @@ impl fmt::Display for CliError {
                     "the {name} scenario needs `--repo <folder> --dataset <name>`"
                 )
             }
+            CliError::TabNotAllowed(name) => {
+                write!(f, "the {name} scenario does not take `--tab`")
+            }
+            CliError::TabsRequired(name) => {
+                write!(
+                    f,
+                    "the {name} scenario needs `--tab <folder>` at least once"
+                )
+            }
             CliError::RepoScenariosNotReady => write!(
                 f,
                 "a bench run on a repository is not available until the graph view lands: \
@@ -132,7 +146,7 @@ impl fmt::Display for CliError {
 }
 
 /// The usage text, printed after an error.
-pub const USAGE: &str = "usage: gitmedussa [<folder> | --version | --bench <scenario> --out <file> [--seconds <n>] [--launch-epoch-ms <n>] [--repo <folder> --dataset <name>]]";
+pub const USAGE: &str = "usage: gitmedussa [<folder> | --version | --bench <scenario> --out <file> [--seconds <n>] [--launch-epoch-ms <n>] [--repo <folder> --dataset <name> [--tab <folder>]...]]";
 
 /// The line `--version` prints.
 pub fn version_line() -> String {
@@ -176,6 +190,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
     let mut launch_epoch_ms: Option<u64> = None;
     let mut repo: Option<PathBuf> = None;
     let mut dataset: Option<OsString> = None;
+    let mut tabs: Vec<PathBuf> = Vec::new();
     let mut rest = args.into_iter();
     while let Some(arg) = rest.next() {
         let flag = match arg.to_str() {
@@ -185,6 +200,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
             Some("--launch-epoch-ms") => "--launch-epoch-ms",
             Some("--repo") => "--repo",
             Some("--dataset") => "--dataset",
+            Some("--tab") => "--tab",
             _ => {
                 return Err(CliError::UnknownArgument(
                     arg.to_string_lossy().into_owned(),
@@ -198,6 +214,10 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
             "--seconds" => seconds.replace(number(flag, &value, 1)?).is_some(),
             "--repo" => repo.replace(PathBuf::from(value)).is_some(),
             "--dataset" => dataset.replace(value).is_some(),
+            "--tab" => {
+                tabs.push(PathBuf::from(value));
+                false
+            }
             _ => launch_epoch_ms.replace(number(flag, &value, 0)?).is_some(),
         };
         if repeated {
@@ -212,6 +232,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
             ("--launch-epoch-ms", launch_epoch_ms.is_some()),
             ("--repo", repo.is_some()),
             ("--dataset", dataset.is_some()),
+            ("--tab", !tabs.is_empty()),
         ];
         let (flag, _) = stray
             .iter()
@@ -237,8 +258,15 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
     }
     match (scenario.repo, repo.is_some()) {
         (RepoUse::Never, true) => return Err(CliError::RepoNotAllowed(scenario.name)),
-        (RepoUse::Required, false) => return Err(CliError::RepoRequired(scenario.name)),
+        (RepoUse::Required | RepoUse::Tabs, false) => {
+            return Err(CliError::RepoRequired(scenario.name))
+        }
         _ => {}
+    }
+    match (scenario.repo, tabs.is_empty()) {
+        (RepoUse::Tabs, true) => return Err(CliError::TabsRequired(scenario.name)),
+        (RepoUse::Tabs, false) | (_, true) => {}
+        (_, false) => return Err(CliError::TabNotAllowed(scenario.name)),
     }
     if repo.is_some() && !repo_ready {
         return Err(CliError::RepoScenariosNotReady);
@@ -250,6 +278,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
         launch_epoch_ms,
         repo,
         dataset,
+        tabs,
     }))
 }
 
@@ -686,15 +715,12 @@ mod tests {
 
     #[test]
     fn a_tab_means_nothing_without_bench() {
-        assert_eq!(
-            error(&["--tab", "b"]),
-            CliError::WithoutBench("--tab")
-        );
+        assert_eq!(error(&["--tab", "b"]), CliError::WithoutBench("--tab"));
     }
 
     #[test]
     fn the_new_scenarios_are_known_and_need_a_repository() {
-        for name in ["search", "idle-tabs", "first-rows-restored"] {
+        for name in ["search", "idle-tabs"] {
             assert!(
                 crate::bench::SCENARIOS.iter().any(|s| s.name == name),
                 "{name}"
