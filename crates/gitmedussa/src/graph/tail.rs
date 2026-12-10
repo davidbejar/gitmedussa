@@ -33,6 +33,8 @@ pub struct Band {
     pub to: f32,
     /// How thick it is.
     pub width: f32,
+    /// Whether the band goes on past the end of the piece, into the next one.
+    pub continues: bool,
 }
 
 /// The width of the tail at distance `d` from the head.
@@ -64,6 +66,7 @@ pub fn bands(d_start: f64, len: f32, mut emit: impl FnMut(Band)) {
                 from: (from.max(d_start) - d_start) as f32,
                 to: (to.min(end) - d_start) as f32,
                 width: width_at(from + SOLID / 2.),
+                continues: false,
             });
         }
         k += 1.;
@@ -235,6 +238,7 @@ mod tests {
                     from: 2.,
                     to: 6.,
                     width,
+                    continues: false,
                 };
                 let r = vertical_band(36.3, 100., 17., band, scale);
                 let device_w = r.w * scale;
@@ -261,11 +265,13 @@ mod tests {
                 from: 30.,
                 to: 34.,
                 width: 5.1,
+                continues: true,
             };
             let lower = Band {
                 from: 0.,
                 to: 4.,
                 width: 5.1,
+                continues: false,
             };
             let a = vertical_band(30.7, 0., 34., upper, scale);
             let b = vertical_band(30.7, 34., 34., lower, scale);
@@ -282,11 +288,43 @@ mod tests {
     }
 
     #[test]
+    fn a_band_is_marked_as_continuing_only_when_the_piece_cuts_it() {
+        // The band [0, 8) of the path, seen from a piece that starts 3 in.
+        assert!(
+            !collect(3., 5.)[0].continues,
+            "it ends exactly where the piece ends"
+        );
+        assert!(
+            collect(3., 4.)[0].continues,
+            "it goes on into the next piece"
+        );
+        assert!(!collect(3., 6.)[0].continues, "it ends inside the piece");
+        assert!(!collect(0., 34.).iter().any(|b| b.to < 34. && b.continues));
+        assert!(
+            collect(0., 34.)[3].continues,
+            "the sliver at the end goes on"
+        );
+    }
+
+    #[test]
+    fn a_band_ending_exactly_at_the_end_of_a_piece_gets_no_overlap_into_the_gap() {
+        let ends_there = Band {
+            from: 0.,
+            to: 8.,
+            width: 5.,
+            continues: false,
+        };
+        let r = vertical_band(10., 0., 8., ends_there, 2.);
+        assert_eq!((r.y, r.h), (0., 8.));
+    }
+
+    #[test]
     fn a_band_ending_inside_the_piece_has_no_extra_length() {
         let band = Band {
             from: 0.,
             to: 8.,
             width: 7.,
+            continues: false,
         };
         let r = vertical_band(10., 0., 34., band, 2.);
         assert_eq!((r.y, r.h), (0., 8.));
@@ -300,6 +338,7 @@ mod tests {
                     from: 0.,
                     to: 5.,
                     width: 2.6,
+                    continues: false,
                 };
                 let r = horizontal_band(50., dir, 17., at_corner, scale);
                 let reach = 2.6 / 2.;
@@ -320,6 +359,7 @@ mod tests {
                     from: 11.,
                     to: 19.,
                     width: 2.2,
+                    continues: false,
                 };
                 let l = horizontal_band(50., dir, 17., later, scale);
                 assert!(
