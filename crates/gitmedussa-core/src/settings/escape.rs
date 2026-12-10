@@ -33,28 +33,200 @@ pub(super) enum Place {
 
 /// Appends `text` to `out`, escaped.
 pub(super) fn escape_str(text: &str, place: Place, out: &mut String) {
-    let _ = (text, place, out);
-    todo!()
+    let start = out.len();
+    for c in text.chars() {
+        push_char(c, place, out.len() == start, out);
+    }
+    close(place, start, out);
 }
 
 /// Appends `path`, escaped; see the module documentation for what is written for text that is
 /// not valid Unicode.
 pub(super) fn escape_os(path: &OsStr, place: Place, out: &mut String) {
-    let _ = (path, place, out);
-    todo!()
+    let start = out.len();
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        for chunk in path.as_bytes().utf8_chunks() {
+            for c in chunk.valid().chars() {
+                push_char(c, place, out.len() == start, out);
+            }
+            for byte in chunk.invalid() {
+                push_byte(*byte, out);
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        for unit in char::decode_utf16(path.encode_wide()) {
+            match unit {
+                Ok(c) => push_char(c, place, out.len() == start, out),
+                Err(lone) => push_unit(lone.unpaired_surrogate(), out),
+            }
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        for c in path.to_string_lossy().chars() {
+            push_char(c, place, out.len() == start, out);
+        }
+    }
+    close(place, start, out);
 }
 
 /// The text `text` stands for, or `None` for a damaged escape or text that is not valid
 /// Unicode.
 pub(super) fn unescape_str(text: &str) -> Option<String> {
-    let _ = text;
-    todo!()
+    let mut bytes = Vec::with_capacity(text.len());
+    let ok = scan(text, &mut |piece| {
+        match piece {
+            Piece::Text(s) => bytes.extend_from_slice(s.as_bytes()),
+            Piece::Byte(b) => bytes.push(b),
+            Piece::Unit(u) => {
+                let c = char::from_u32(u32::from(u))?;
+                bytes.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+            }
+        }
+        Some(())
+    });
+    if ok {
+        String::from_utf8(bytes).ok()
+    } else {
+        None
+    }
 }
 
 /// The path `text` stands for, or `None` for a damaged escape or an embedded NUL.
 pub(super) fn unescape_os(text: &str) -> Option<OsString> {
-    let _ = text;
-    todo!()
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        let mut units: Vec<u16> = Vec::with_capacity(text.len());
+        let ok = scan(text, &mut |piece| {
+            match piece {
+                Piece::Text(s) => units.extend(s.encode_utf16()),
+                Piece::Byte(b) => units.push(u16::from(b)),
+                Piece::Unit(u) => units.push(u),
+            }
+            Some(())
+        });
+        ok.then(|| OsString::from_wide(&units))
+    }
+    #[cfg(not(windows))]
+    {
+        let mut bytes = Vec::with_capacity(text.len());
+        let ok = scan(text, &mut |piece| {
+            match piece {
+                Piece::Text(s) => bytes.extend_from_slice(s.as_bytes()),
+                Piece::Byte(b) => bytes.push(b),
+                Piece::Unit(u) => {
+                    let c = char::from_u32(u32::from(u)).unwrap_or(char::REPLACEMENT_CHARACTER);
+                    bytes.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+                }
+            }
+            Some(())
+        });
+        if !ok {
+            return None;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            Some(OsString::from_vec(bytes))
+        }
+        #[cfg(not(unix))]
+        {
+            String::from_utf8(bytes).ok().map(OsString::from)
+        }
+    }
+}
+
+/// One piece of an escaped text.
+enum Piece<'a> {
+    /// A run of text that stood for itself.
+    Text(&'a str),
+    /// `%XX`.
+    Byte(u8),
+    /// `%uXXXX`.
+    Unit(u16),
+}
+
+/// Hands the pieces of `text` to `emit` in order. `false` for a damaged escape or a NUL.
+fn scan<'a>(text: &'a str, emit: &mut impl FnMut(Piece<'a>) -> Option<()>) -> bool {
+    let mut rest = text;
+    while !rest.is_empty() {
+        let (literal, tail) = match rest.find('%') {
+            Some(at) => (&rest[..at], Some(&rest[at + 1..])),
+            None => (rest, None),
+        };
+        if literal.contains('\0') {
+            return false;
+        }
+        if !literal.is_empty() && emit(Piece::Text(literal)).is_none() {
+            return false;
+        }
+        let Some(tail) = tail else { return true };
+        let bytes = tail.as_bytes();
+        let (piece, used) = if bytes.first() == Some(&b'u') {
+            let Some(unit) = bytes.get(1..5).and_then(hex) else {
+                return false;
+            };
+            (Piece::Unit(unit as u16), 5)
+        } else {
+            let Some(byte) = bytes.get(..2).and_then(hex) else {
+                return false;
+            };
+            (Piece::Byte(byte as u8), 2)
+        };
+        let nul = matches!(piece, Piece::Byte(0) | Piece::Unit(0));
+        if nul || emit(piece).is_none() {
+            return false;
+        }
+        rest = &tail[used..];
+    }
+    true
+}
+
+/// The number the hex digits `digits` write, or `None` if one is not a hex digit.
+fn hex(digits: &[u8]) -> Option<u32> {
+    let mut n = 0u32;
+    for d in digits {
+        n = n << 4 | char::from(*d).to_digit(16)?;
+    }
+    Some(n)
+}
+
+/// Writes `c`, escaped if it has to be. `at_start` is true for the first thing of a value.
+fn push_char(c: char, place: Place, at_start: bool, out: &mut String) {
+    match c {
+        '%' => out.push_str("%25"),
+        ' ' if place == Place::Token || at_start => out.push_str("%20"),
+        '\0'..='\x1f' | '\x7f' => push_byte(c as u8, out),
+        '\u{80}'..='\u{9f}' | '\u{2028}' | '\u{2029}' => push_unit(c as u16, out),
+        _ => out.push(c),
+    }
+}
+
+/// Writes `%XX`.
+fn push_byte(byte: u8, out: &mut String) {
+    use std::fmt::Write;
+    let _ = write!(out, "%{byte:02X}");
+}
+
+/// Writes `%uXXXX`.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn push_unit(unit: u16, out: &mut String) {
+    use std::fmt::Write;
+    let _ = write!(out, "%u{unit:04X}");
+}
+
+/// Escapes a space the value ends with, which [`push_char`] could not know was the last.
+fn close(place: Place, start: usize, out: &mut String) {
+    if place == Place::EndOfLine && out.len() > start && out.ends_with(' ') {
+        out.pop();
+        out.push_str("%20");
+    }
 }
 
 #[cfg(test)]
