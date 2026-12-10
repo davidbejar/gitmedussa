@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/design/screenshots/main-window.png" alt="The gitMedussa main window on a sample repository with three repository tabs (harbor, lantern and atlas) above the toolbar and its Search commits box: a coloured commit graph with branch labels and avatars in the middle, the branch list on the left, and the right panel collapsed to a thin Details strip"" width="900">
+  <img src="docs/design/screenshots/main-window.png" alt="The gitMedussa main window on a sample repository with three repository tabs (harbor, lantern and atlas) above the toolbar and its Search commits box: a coloured commit graph with branch labels and avatars in the middle, the branch list on the left, and the right panel collapsed to a thin Details strip" width="900">
 </p>
 
 <p align="center">
@@ -176,8 +176,8 @@ a working application and a speed measurement. The full plan is in the [roadmap]
   16 GB); see the
   [iteration 4 results](docs/benchmarks/iteration-4/attempt-1-20261210T212136Z/summary.md). The
   limits were lifted from 300 ms and 100 MB for iteration 4. Searching 100,000 commits for a
-  common word settles in about 150 ms, and three tabs of that size open together use about 104 MB
-  (both recorded, not limits).
+  common word settles in about 150 ms, and three tabs of that size open together use about 104 MB, at worst
+  120 MB over three runs (both recorded, not limits: three full 100,000-commit histories).
 - **Next:** iteration 5 (file history and blame) starts when the maintainer gives the go. The
   details are in the [roadmap](docs/roadmap.md).
 - **No public release yet.** CI builds unsigned installers for macOS (a `.dmg`) and for Windows
