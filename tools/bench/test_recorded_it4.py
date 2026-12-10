@@ -117,7 +117,7 @@ class Sections(Rig):
         self.add("search", {k: v for k, v in search_result().items() if "slices" not in k})
         old = self.run_analysis()["recorded"]["search"]
         self.assertEqual(old["status"], "RECORDED")
-        self.assertIsNone(old["common"]["slices"]["median"])
+        self.assertIsNone(old["common"]["slices"])
 
     def test_a_search_whose_counts_look_wrong_is_recorded_with_a_warning_not_failed(self):
         self.machine(recorded_plan={"search": 1})

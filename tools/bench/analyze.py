@@ -799,12 +799,14 @@ def search_section(launches, machine):
             "matches": first["search_common_matches"],
             "ms": stats(pooled_numbers(usable, "search_common_ms")),
             "heap_bytes": stats([number(r.get("search_common_heap_bytes")) for r in usable if number(r.get("search_common_heap_bytes")) is not None]),
+            "slices": stats([number(r.get("search_common_slices")) for r in usable if number(r.get("search_common_slices")) is not None]),
         },
         none={
             "query": first.get("search_none_query"),
             "matches": first["search_none_matches"],
             "ms": stats(pooled_numbers(usable, "search_none_ms")),
             "heap_bytes": stats([number(r.get("search_none_heap_bytes")) for r in usable if number(r.get("search_none_heap_bytes")) is not None]),
+            "slices": stats([number(r.get("search_none_slices")) for r in usable if number(r.get("search_none_slices")) is not None]),
         },
         warnings=sorted(set(warnings)),
     )
@@ -1244,11 +1246,16 @@ def render_iteration4_figures(rec):
             " (the frames drive the search). %s timed repetitions after %s discarded, in each of %d launches, pooled."
             % (thousands(q["rows"]), q["reps"], q["warmups"], q["runs"]))
         add("")
-        add("| Query | Matches | Median | Min | Max | Samples |")
-        add("|---|---|---|---|---|---|")
+        add("The time is paced by the frames: the search runs one slice of about half a millisecond in each frame, so the"
+            " figure is mostly the number of slices times the frame interval. It is the time a user waits for the count"
+            " to settle, not processor time. Slices: the median over the launches, of the last repetition of each.")
+        add("")
+        add("| Query | Matches | Median | Min | Max | Samples | Slices |")
+        add("|---|---|---|---|---|---|---|")
         for label, part in (("common word", q["common"]), ("matches nothing", q["none"])):
             st = part["ms"]
-            add("| `%s` (%s) | %s | %s | %s | %s | %d |" % (part["query"], label, thousands(part["matches"]), ms(st["median"]), ms(st["min"]), ms(st["max"]), st["n"]))
+            sl = part["slices"] and part["slices"]["median"]
+            add("| `%s` (%s) | %s | %s | %s | %s | %d | %s |" % (part["query"], label, thousands(part["matches"]), ms(st["median"]), ms(st["min"]), ms(st["max"]), st["n"], "n/a" if sl is None else thousands(sl)))
         for w in q["warnings"]:
             add("- WARNING: %s" % w)
     for why in q["skipped"]:
