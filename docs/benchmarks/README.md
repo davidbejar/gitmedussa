@@ -215,8 +215,8 @@ every other figure are the same with and without them, valid or not.
 
 **Queries.** Chosen from what the dataset generator writes (`crates/gitmedussa-testrepo/src/sim.rs`,
 `data.rs`), searched as the box does it: case-insensitive substring in the first message line and the author's
-name, the hash by prefix. `the` is a common word: it matches about 28,000 of the 100,000 commits (28,263 on the
-cached dataset; the analysis warns, and still records, when the count is outside 10 % to 50 % of the rows). `zzqx`
+name, the hash by prefix. `the` is a common word: it matches about 28,800 of the 100,000 commits (28,825 in a smoke
+run on the cached dataset; the analysis warns, and still records, when the count is outside 10 % to 50 % of the rows). `zzqx`
 matches nothing (it is not hexadecimal, so not a hash prefix either): the whole history is scanned and no row is
 marked. Both are single-line and far under 256 characters, which a test pins: a query the search box would alter
 makes the window redraw for ever.
