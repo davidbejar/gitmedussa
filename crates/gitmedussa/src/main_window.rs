@@ -91,7 +91,7 @@ pub const REFRESHING_NOTE: &str = "Refreshing\u{2026}";
 pub const STASH_UNPLACED_NOTE: &str = "This stash is not in the rows loaded.";
 
 /// The key that opens a repository: Cmd+O on macOS, Ctrl+O elsewhere.
-const OPEN_KEY: &str = if cfg!(target_os = "macos") {
+pub(crate) const OPEN_KEY: &str = if cfg!(target_os = "macos") {
     "cmd-o"
 } else {
     "ctrl-o"
@@ -110,11 +110,20 @@ const SELECT_TAB_KEYS: [&str; 9] = if cfg!(target_os = "macos") {
 
 /// The key that closes the tab shown: Cmd+W on macOS, Ctrl+W elsewhere. Nothing else is bound
 /// to it (GPUI binds no key to closing the window).
-const CLOSE_TAB_KEY: &str = if cfg!(target_os = "macos") {
+pub(crate) const CLOSE_TAB_KEY: &str = if cfg!(target_os = "macos") {
     "cmd-w"
 } else {
     "ctrl-w"
 };
+
+/// The key that shows the tab after the one shown.
+pub(crate) const NEXT_TAB_KEY: &str = "ctrl-tab";
+
+/// The key that shows the tab before the one shown.
+pub(crate) const PREVIOUS_TAB_KEY: &str = "ctrl-shift-tab";
+
+/// The key that quits, bound on macOS only (Windows has no key for it).
+pub(crate) const QUIT_KEY: &str = "cmd-q";
 
 /// The key that puts the caret in "Search commits": Cmd+F on macOS, Ctrl+F elsewhere.
 pub const FOCUS_SEARCH_KEY: &str = if cfg!(target_os = "macos") {
@@ -131,8 +140,8 @@ pub fn bind_main_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new(OPEN_KEY, OpenRepository, None),
         KeyBinding::new(CLOSE_TAB_KEY, CloseTab, None),
-        KeyBinding::new("ctrl-tab", NextTab, None),
-        KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
+        KeyBinding::new(NEXT_TAB_KEY, NextTab, None),
+        KeyBinding::new(PREVIOUS_TAB_KEY, PreviousTab, None),
     ]);
     cx.bind_keys(
         SELECT_TAB_KEYS
@@ -147,7 +156,7 @@ pub fn bind_main_keys(cx: &mut App) {
             .map(|key| KeyBinding::new(key, Refresh, None)),
     );
     if cfg!(target_os = "macos") {
-        cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+        cx.bind_keys([KeyBinding::new(QUIT_KEY, Quit, None)]);
     }
 }
 
