@@ -271,15 +271,15 @@ impl RepositoryPage {
 
     /// The top that makes `folder` part of the page's repository: the identity or the folder that
     /// was opened, whichever `folder` is in (the deeper one when both are). A folder with a `..`
-    /// in it is in neither: `one/../two` starts with `one` but is not inside it, and nothing is
-    /// read from the disk to find out where it leads (the duplicate rule merges the tabs once
-    /// its load has named the repository).
+    /// in it is in neither, unless it is the very folder that was opened: `one/../two` starts
+    /// with `one` but is not inside it, and nothing is read from the disk to find out where it
+    /// leads (the duplicate rule merges the tabs once its load has named the repository).
     pub(crate) fn top_holding(&self, folder: &Path) -> Option<&Path> {
         if folder
             .components()
             .any(|part| part == std::path::Component::ParentDir)
         {
-            return None;
+            return (folder == self.path).then_some(self.path.as_path());
         }
         let identity = folder
             .starts_with(self.identity())
