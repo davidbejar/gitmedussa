@@ -69,10 +69,16 @@ const TONGUE_W: f32 = 1.04;
 /// The eyes: the distance from the lane, the depth below the top of the head, and the radius.
 const EYE: (f32, f32, f32) = (2.4, 6.6, 1.2);
 
+/// The row-local y of the bottom of the head at `scale`: on a whole device pixel. The tail
+/// starts here.
+pub fn bottom_y(scale: f32) -> f32 {
+    (BOTTOM * scale).round() / scale
+}
+
 /// The snake head centred on `centre_x`, for a window with `scale` device pixels per logical one.
 /// The bottom sits on a whole device pixel.
 pub fn snake_head(centre_x: f32, scale: f32) -> SnakeHead {
-    let bottom = (BOTTOM * scale).round() / scale;
+    let bottom = bottom_y(scale);
     let top = bottom - HEAD_H;
     // A point given in points from the top centre of the head, `side` 1 right, -1 left.
     let at = |side: f32, (dx, dy): (f32, f32)| (centre_x + side * dx, top + dy);

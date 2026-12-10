@@ -9,6 +9,10 @@
 //! boundaries. Lengths are logical pixels.
 
 use super::geometry::{Rect, ROW_H};
+use gpui::{
+    canvas, div, fill, point, px, size, Bounds, Div, InteractiveElement, ParentElement, Pixels,
+    Rgba, Styled,
+};
 
 /// The width of the tail at the head: as wide as the flat bottom of the head.
 pub const TAIL_W: f32 = 7.2;
@@ -118,6 +122,84 @@ pub fn horizontal_band(corner_x: f32, dir: f32, centre_y: f32, band: Band, scale
         w: (b - a).abs(),
         h: across / scale,
     }
+}
+
+/// A piece of the tail that runs down: a box `TAIL_W` wide centred on `centre_x`, from `top`,
+/// `len` long, that paints its bands in `color`. `d_start` is the distance of its top from the
+/// head. `selector` names the box for the tests.
+///
+/// Painting is one quad for each band in the piece, two or three. Nothing is allocated, and the
+/// box has no hit testing, so it does not change what a click or a hover reaches.
+pub fn down_piece(
+    selector: impl Fn() -> String + 'static,
+    centre_x: f32,
+    (top, len): (f32, f32),
+    d_start: f64,
+    color: Rgba,
+) -> Div {
+    div()
+        .debug_selector(selector)
+        .absolute()
+        .left(px(centre_x - TAIL_W / 2.))
+        .top(px(top))
+        .w(px(TAIL_W))
+        .h(px(len))
+        .child(
+            canvas(
+                |_, _, _| (),
+                move |cell, (), window, _| {
+                    let scale = window.scale_factor();
+                    let centre = f32::from(cell.origin.x) + TAIL_W / 2.;
+                    let top = f32::from(cell.origin.y);
+                    bands(d_start, len, |band| {
+                        let r = vertical_band(centre, top, band, scale);
+                        window.paint_quad(fill(bounds_of(r), color));
+                    });
+                },
+            )
+            .size_full(),
+        )
+}
+
+/// A piece of the tail that runs along the middle of a row, from the corner at `corner_x` to
+/// `lane_x`, to either side. `d_start` is the distance of the corner from the head.
+pub fn across_piece(
+    selector: impl Fn() -> String + 'static,
+    (corner_x, lane_x): (f32, f32),
+    d_start: f64,
+    color: Rgba,
+) -> Div {
+    let left = corner_x.min(lane_x) - TAIL_W / 2.;
+    let len = (lane_x - corner_x).abs();
+    let dir = if lane_x >= corner_x { 1. } else { -1. };
+    div()
+        .debug_selector(selector)
+        .absolute()
+        .left(px(left))
+        .top(px(ROW_H / 2. - TAIL_W / 2.))
+        .w(px(len + TAIL_W))
+        .h(px(TAIL_W))
+        .child(
+            canvas(
+                |_, _, _| (),
+                move |cell, (), window, _| {
+                    let scale = window.scale_factor();
+                    let corner = f32::from(cell.origin.x) + (corner_x - left);
+                    let middle = f32::from(cell.origin.y) + TAIL_W / 2.;
+                    bands(d_start, len, |band| {
+                        let r = horizontal_band(corner, dir, middle, band, scale);
+                        window.paint_quad(fill(bounds_of(r), color));
+                    });
+                },
+            )
+            .size_full(),
+        )
+}
+
+/// A rectangle in window coordinates as GPUI bounds. Not covered by a test (the standing
+/// exception for painting): the rectangles come from the functions above, which are.
+fn bounds_of(r: Rect) -> Bounds<Pixels> {
+    Bounds::new(point(px(r.x), px(r.y)), size(px(r.w), px(r.h)))
 }
 
 #[cfg(test)]

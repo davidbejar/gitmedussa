@@ -148,7 +148,7 @@ fn the_link_is_a_banded_tail_in_every_row_down_to_the_commit_row(cx: &mut TestAp
     let head_bottom = num(bounds(cx, "wip-node").bottom());
     let row_3_mid = num(bounds(cx, "graph-row-3").top()) + MID;
     let (all, scale) = quads(cx);
-    let bands = column_bands(&all, colour, x, head_bottom - 0.01, row_3_mid + 0.5);
+    let bands = column_bands(&all, colour, x, head_bottom - 0.01, row_3_mid - 0.25);
     assert_banded(&bands, head_bottom, scale, true);
     assert!(
         bands.len() >= 10,
@@ -216,7 +216,7 @@ fn when_the_commit_is_the_first_row_the_tail_ends_in_the_middle_of_its_row(
     let head_bottom = num(bounds(cx, "wip-node").bottom());
     let mid = num(bounds(cx, "graph-row-0").top()) + MID;
     let (all, scale) = quads(cx);
-    let bands = column_bands(&all, colour, x, head_bottom - 0.01, mid + 0.5);
+    let bands = column_bands(&all, colour, x, head_bottom - 0.01, mid - 0.25);
     assert_banded(&bands, head_bottom, scale, false);
     assert!((bands.last().unwrap().bottom - mid).abs() <= 1.01 / scale);
     assert!(
@@ -286,7 +286,7 @@ fn the_one_column_graph_has_the_same_tail(cx: &mut TestAppContext) {
     let head_bottom = num(bounds(cx, "narrow-wip-node").bottom());
     let mid = num(bounds(cx, "narrow-row-3").top()) + MID;
     let (all, scale) = quads(cx);
-    let bands = column_bands(&all, colour, x, head_bottom - 0.01, mid + 0.5);
+    let bands = column_bands(&all, colour, x, head_bottom - 0.01, mid - 0.25);
     assert_banded(&bands, head_bottom, scale, true);
     assert!(bands.len() >= 10, "{}", bands.len());
     let dashed = all
