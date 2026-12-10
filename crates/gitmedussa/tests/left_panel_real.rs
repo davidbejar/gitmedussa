@@ -116,6 +116,7 @@ fn a_real_clone_shows_its_sections_and_its_ahead_and_behind_counts(cx: &mut Test
             )),
             real_loader(),
             |_, _| {},
+            |_, _| {},
             cx,
         )
     });

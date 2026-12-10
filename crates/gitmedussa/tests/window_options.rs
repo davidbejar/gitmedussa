@@ -26,6 +26,7 @@ fn the_adjust_function_changes_the_options_the_window_is_opened_with(cx: &mut Te
                     size(px(900.), px(700.)),
                 )));
             },
+            |_, _| {},
             cx,
         )
     });
@@ -46,6 +47,7 @@ fn the_adjust_function_sees_the_options_the_application_uses(cx: &mut TestAppCon
             None,
             loader(),
             move |options, _| *recorder.borrow_mut() = Some(options.window_bounds),
+            |_, _| {},
             cx,
         )
     });

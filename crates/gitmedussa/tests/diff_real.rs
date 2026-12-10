@@ -157,6 +157,7 @@ fn a_real_file_diff_opens_shows_its_lines_computes_an_md5_and_leaves_nothing_beh
             )),
             real_loader(),
             |_, _| {},
+            |_, _| {},
             cx,
         )
     });

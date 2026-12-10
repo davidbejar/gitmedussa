@@ -86,6 +86,7 @@ fn the_details_of_a_real_commit_arrive_in_the_panel(cx: &mut TestAppContext) {
             )),
             real_loader(),
             |_, _| {},
+            |_, _| {},
             cx,
         )
     });

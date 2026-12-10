@@ -279,16 +279,21 @@ pub fn open_main_window_with_loader(
     )
 }
 
-/// [`open_main_window_with_loader`], where `adjust` may change the window options
-/// ([`main_window_options`]) before the window is opened. The bench runs use it to pin the window
-/// and lift the frame-rate cap of an inactive window; the application passes nothing.
+/// The application's window: [`open_main_window_with_loader`] with the real details worker, work
+/// tree reads and watcher. `adjust` may change the window options ([`main_window_options`]) before
+/// the window is opened; the bench runs use it to pin the window and lift the frame-rate cap of an
+/// inactive window, and the application passes nothing. `opened` gets the window once it is open:
+/// what the application wires to the window handle goes there.
 pub fn open_main_window_with_options(
     start: StartState,
     first_load: Option<Session>,
     start_load: StartLoad,
     adjust: impl FnOnce(&mut WindowOptions, &App),
+    opened: impl FnOnce(WindowHandle<MainView>, &mut App) + 'static,
     cx: &mut App,
 ) -> Task<gpui::Result<WindowHandle<MainView>>> {
+    // Stub: the wiring is not run yet.
+    drop(opened);
     open_window(
         start,
         first_load,

@@ -132,6 +132,7 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
                         bench::pin_window(options, cx);
                     }
                 },
+                |_, _| {},
                 cx,
             );
             cx.spawn(async move |cx| {

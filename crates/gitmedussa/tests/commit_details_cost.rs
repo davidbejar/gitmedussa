@@ -103,6 +103,7 @@ fn selecting_commits_of_the_large_repository(cx: &mut TestAppContext) {
             Some(Session::start(&folder, LoadOptions::default())),
             real_loader(),
             |_, _| {},
+            |_, _| {},
             cx,
         )
     });

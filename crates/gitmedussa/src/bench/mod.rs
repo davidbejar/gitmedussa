@@ -778,6 +778,7 @@ pub(crate) mod test_support {
                 )),
                 crate::real_loader(),
                 |_, _| {},
+                |_, _| {},
                 cx,
             )
         });
