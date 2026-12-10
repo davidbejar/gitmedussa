@@ -619,7 +619,7 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 - **X6. After building a window call `cx.run_until_parked()`** (`add_window_view` already does it once;
   the test context's `add_window*` still open synchronously). A window from `cx.open_window(..)` exists
   only once its task has run: await it, run the scheduler, or use the product's `open_now` test helper,
-  which runs the scheduler until the open has run and nothing the open started
+  which runs that one task and asserts nothing else ran first
   (`reference/testing-pattern.md`). After time-dependent code advance the
   clock first (`cx.executor().advance_clock(d)`), then `run_until_parked()` (see `gpui-test`
   `PINNED-VERSION-NOTES.md`, items 1 and 2). Proof: `gpui:src/executor.rs#pub fn advance_clock`.

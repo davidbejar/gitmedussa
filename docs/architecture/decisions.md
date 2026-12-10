@@ -771,11 +771,12 @@ and the main agent runs a benchmark before and after.
   Rebuild the view's display link when a window becomes visible (#67878)": the smallest commit that
   contains the fix. `spikes/` keeps the old pin.
 - Every commit with the fix also contains #66285: `App::open_window` returns a `Task` and opens the
-  window when that task runs. The product's `open_main_window*` return that task. What the
-  application wires to the window handle (the first-frame line, the Git silence watch, the bench,
-  the diff demo, activation) runs in a defer registered by the open's build closure: in the open's
-  own update, after its first draw, in the same turn of the main queue. Awaiting the task instead
-  would add one more turn.
+  window when that task runs. The product's `open_main_window*` return that task.
+- Working choice of the package's author, not a decision of the maintainer: what the application
+  wires to the window handle (the first-frame line, the Git silence watch, the bench, the diff
+  demo, activation) runs in a defer registered by the open's build closure, in the open's own
+  update, after its first draw, in the same turn of the main queue. Awaiting the task, as Zed's own
+  call sites do, would add one more turn.
 - Dependencies, all through GPUI: `chrono`, `iana-time-zone` and `iana-time-zone-haiku` are gone;
   `jiff`, `jiff-core`, `jiff-static`, `jiff-tzdb` and `jiff-tzdb-platform` are new; `taffy` moves
   from 0.15.0 to 0.16.1. No direct dependency changes.

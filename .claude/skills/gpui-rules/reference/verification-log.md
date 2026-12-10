@@ -47,7 +47,7 @@ Classes (a rule can have several):
 | S6 | B |
 | S7 | A, B, E |
 | S8 | A, C, E |
-| S9 | A, B |
+| S9 | A, D |
 | E1 | A |
 | E2 | A |
 | E3 | A |
@@ -257,13 +257,21 @@ also contains #66285, which made `App::open_window` return a `Task`.
 - **Rewritten for the asynchronous open:** S3 (the open is a task), S8 (the build closure and first
   draw run in the open's task), A6 (when benchmark hooks may be armed), F4 (nothing between the open
   and the wiring), X6 (how a test waits for the open). **New:** S9 (wire the handle with a defer from
-  the build closure, not after awaiting the task), class A for the GPUI part and B because the
-  product's tests `tests/window_opened.rs` run it on the test platform. T1 and T2 name the new pin;
-  T1's proof is now the product's manifest, because the probe keeps the old pin.
+  the build closure, not after awaiting the task): class A for the GPUI part, D for the choice. The
+  probe never ran it; the product's tests (`crates/gitmedussa/tests/window_opened.rs`) run it on the
+  test platform, and nobody has timed it on a screen. T1 and T2 name the new pin; T1's proof is now
+  the product's manifest, because the probe keeps the old pin.
 - Read again for this move and unchanged in substance: the test platform's `add_window*` (now
   `open_window_sync`), `run_until_parked` and `tick` in the scheduler, `QuitMode::LastWindowClosed`
   (checked only when a window closes, so no window during start-up does not quit).
 - The copied `gpui-test` skill is byte-identical at both commits; its notes were re-read against the
   new source (see `../gpui-test/PINNED-VERSION-NOTES.md`).
-- Other changes in the 110 commits that the product's build and tests surfaced: see the report of
-  the fix round package; none needed a rule change here.
+- Other GPUI changes in the 110 commits, read in their commit messages and, where they touch a
+  rule's ground, in the diff: glyphs placed from an anchor on long lines (#67667, P7 unchanged),
+  tooltips dropped by a scroll before they show and following a moved element (#66681, M9
+  unchanged), app-level action handlers counted by `is_action_available` (#67831), a self-balancing
+  hit-test tree (#67446, same hit-test rules as P11), colour glyphs found from font tables (#67539),
+  reversed right-to-left text fixed on Windows (#67281), Windows window teardown order (#67847),
+  sized CoreText fonts cached per font and size (#67600), `taffy` 0.15 to 0.16 (`gpui:src/taffy.rs`
+  itself unchanged). None needed a rule change here. The product compiled with no change beyond the
+  asynchronous open, and its tests pass on macOS.

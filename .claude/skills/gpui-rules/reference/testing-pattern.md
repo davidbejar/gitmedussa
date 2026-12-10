@@ -78,13 +78,14 @@ let view = window.root(cx).expect("the window is open");
 let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
 ```
 
-`open_now` ticks the scheduler until the open's task is done and then stops. The window has been
-built and drawn once and the open's effects are flushed; no task the open started has run. That is
-the moment the old synchronous open returned at, so a test can still read the first drawn frame and
-see what "only the open's own draw" leaves. Tasks queued before the open may run first (one
-context's foreground tasks run in order). Do not use `run_until_parked` to wait for the open when
-the test needs that moment: it also runs everything the open started. Do not drop the task before
-it ran: that cancels the open. Proof: `repo:crates/gitmedussa/tests/common/mod.rs#pub fn open_now`,
+`open_now` runs one scheduler tick and asserts that it ran the open. The window has been built and
+drawn once and the open's effects are flushed; no other task has run. That is the moment the old
+synchronous open returned at, so a test can still read the first drawn frame and see what "only the
+open's own draw" leaves. If the test still has work queued (one context's foreground tasks run in
+order, so that work would go first), `open_now` fails: let that work finish before opening, as
+`tests/diff_wiring.rs` does for its second window. Do not use `run_until_parked` to wait for the
+open when the test needs that moment: it also runs everything the open started. Do not drop the
+task before it ran: that cancels the open. Proof: `repo:crates/gitmedussa/tests/common/mod.rs#pub fn open_now`,
 `scheduler:src/test_scheduler.rs#only the first task from each session`, `gpui:src/executor.rs#In tests, run one task.`.
 
 Effects of the open are flushed inside its task, before the test's next `cx.update`. A test that
