@@ -483,7 +483,6 @@ fn blur(cx: &mut VisualTestContext) {
 fn the_finder_key_opens_the_finder_when_nothing_has_the_keyboard(cx: &mut TestAppContext) {
     let (main, _, _, cx) = open(cx);
     blur(cx);
-    assert!(cx.update(|window, cx| window.focused(cx).is_none()));
     cx.simulate_keystrokes("secondary-p");
     assert!(is_open(&main, cx), "Cmd/Ctrl+P works with nothing focused");
 }

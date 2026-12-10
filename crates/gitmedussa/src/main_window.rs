@@ -1322,6 +1322,12 @@ impl Render for MainView {
         // focused element upward, and the shell's own handlers (open, close, refresh) must not
         // be above the finder's query box.
         let finder = self.finder_layer(window, cx);
+        // Nothing has the keyboard (what had it was dropped, a page closed): with no focused
+        // element a key is looked up at the root of the tree only, where no handler of the window
+        // is. The window takes the keyboard itself, so Cmd/Ctrl+P, O, R and F keep working.
+        if finder.is_none() && window.focused(cx).is_none() {
+            window.focus(&self.focus, cx);
+        }
         div()
             .size_full()
             .relative()
