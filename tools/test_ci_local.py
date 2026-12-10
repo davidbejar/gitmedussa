@@ -254,6 +254,7 @@ class Drift(unittest.TestCase):
         ci = [c for c in ci if c != "cargo --version"]
         want = [cmds[k] for k in ("fmt", "clippy", "test", "orphans", "release", "bench_tools")]
         want.append(SELF_TEST)  # the bench-tools job runs this script's own test too
+        want.append("tools/test-check-test-orphans.sh")  # and the orphan check's shell test
         self.assertEqual(sorted(ci), sorted(want))
 
     def test_package_yml_commands_are_the_script_commands(self):

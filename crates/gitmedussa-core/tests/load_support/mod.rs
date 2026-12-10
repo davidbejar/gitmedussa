@@ -121,6 +121,16 @@ pub fn start(
 
 /// Runs a load to its last event, handling the events as the graph view's model does.
 pub fn load(folder: &Path, options: LoadOptions) -> Load {
+    load_seeing(folder, options, |_| {})
+}
+
+/// Like [`load`]; `seen` is called with each event as it arrives, before it is handled. For a
+/// test that has to do something once a given event has come (and not on a clock).
+pub fn load_seeing(
+    folder: &Path,
+    options: LoadOptions,
+    mut seen: impl FnMut(&LoadEvent<CommitBatch>),
+) -> Load {
     let (handle, rx) = start(folder, options);
     let mut events = Vec::new();
     let mut store = CommitTable::new();
@@ -128,6 +138,7 @@ pub fn load(folder: &Path, options: LoadOptions) -> Load {
         let ev = rx.recv_timeout(WAIT).unwrap_or_else(|e| {
             panic!("no event from the load for {WAIT:?} ({e}): a run of Git is waiting for input, or the load hangs")
         });
+        seen(&ev);
         match ev {
             LoadEvent::Opened(i) => events.push(Ev::Opened(i)),
             LoadEvent::Commits(b) => {

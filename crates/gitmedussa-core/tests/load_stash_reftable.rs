@@ -656,10 +656,14 @@ fn refs_later_than_the_wait_but_before_the_listing_ends_are_used() {
     assert_eq!(l.total(), Some(5), "{:?}", l.shape());
 }
 
-/// Refs later than the end of the listing plus the stash wait: the wait that starts when the
-/// listing ends is over, so nothing is hidden (the helpers are rows) and the load says its
-/// stashes are unresolved, in bounded time. Ordered by events, not clocks: the refs run waits
-/// until the listing has ended, then forty times the stash wait.
+/// Refs later than the stash wait that starts when the listing ends: nothing is hidden (the
+/// helpers are rows) and the load says its stashes are unresolved, in bounded time.
+///
+/// Ordered by events, not clocks: the refs run waits until the test releases it, and the test
+/// does so when the first rows arrive. The first record is a stash, whose row needs the refs, so
+/// no row is sent before the wait is over; refs released after that are late however slow the
+/// machine is. (The refs run once waited forty times the stash wait after the listing, which a
+/// stall of two seconds between the end of the listing and the start of the wait made too short.)
 #[test]
 fn refs_later_than_the_wait_after_the_listing_hide_nothing() {
     if !reftable_or_skip("refs late after the listing") {
@@ -668,10 +672,8 @@ fn refs_later_than_the_wait_after_the_listing_hide_nothing() {
     let dir = TempDir::new("reftable-later-refs");
     let root = with_stashes(&dir, "reftable");
     let wait = std::time::Duration::from_millis(50);
-    let program = proxy(
-        &dir,
-        &format!("refs-after-stashes {}", (wait * 40).as_millis()),
-    );
+    let program = proxy(&dir, "refs-until-released");
+    let release = program.with_file_name("release-refs");
     let options = LoadOptions {
         git: Some(program),
         stash_wait: wait,
@@ -679,7 +681,11 @@ fn refs_later_than_the_wait_after_the_listing_hide_nothing() {
     };
     let root_in = root.clone();
     let l = within(40, "refs after the listing", move || {
-        load(&root_in, options)
+        load_seeing(&root_in, options, |event| {
+            if matches!(event, LoadEvent::Commits(_)) {
+                std::fs::write(&release, b"x").unwrap();
+            }
+        })
     });
     assert!(l.failure().is_none(), "{:?}", l.failure());
     assert_eq!(l.stashes_unresolved(), Some(true), "{:?}", l.shape());

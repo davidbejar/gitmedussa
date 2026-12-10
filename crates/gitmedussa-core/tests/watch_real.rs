@@ -227,6 +227,14 @@ fn a_linked_worktree_sees_its_own_files_and_not_the_main_index() {
 /// opening the repository and reading its status, as the product does, never rewrite the index
 /// and cannot start a refresh loop. Plain `git status` does rewrite it when the index's file
 /// times are stale; that is the control.
+///
+/// Two checks, each one that holds on a busy machine. On the files: every file of the git dir,
+/// content and modification time, is the same after the product's read, and the same check does
+/// see the plain run's rewrite. On the watcher: no signal of the `INDEX` class comes out of the
+/// read. A rescan stands for every class and the system sends one when it drops events, so a
+/// round with a rescan in it proves nothing and the read is made again (up to three rounds);
+/// the test does not ask the watcher for silence. (It once failed with `WORK_FILES|RESCAN` on a
+/// busy machine. The cause is probable, not proven: dropped or late events, not reproduced.)
 #[test]
 fn the_products_own_status_read_writes_nothing_the_watcher_reports() {
     let dir = TempDir::new("watch-own-status");
@@ -234,26 +242,65 @@ fn the_products_own_status_read_writes_nothing_the_watcher_reports() {
     age_file(&root.join("a.txt"));
     let w = watch(&root);
 
+    let before = git_dir_state(&root);
     let repository = Git::start(None)
         .expect("tests need git on PATH")
         .open(&root)
         .unwrap();
-    let status = read_status(&repository).unwrap().expect("a work tree");
-    // Git had to compare `a.txt`, whose times no longer match the index, and found it unchanged.
-    assert_eq!(status.unstaged().count(), 0);
-    // A change of our own after the status run: the first signals up to it must not hold the
-    // index.
-    std::fs::write(root.join("probe.txt"), "p\n").unwrap();
-    // A rescan would end the wait and hide an index change: it must be absent too.
-    let (seen, _) = w.until_quiet(Changes::WORK_FILES);
-    assert!(
-        !seen.intersects(Changes::INDEX | Changes::RESCAN),
-        "{seen:?}"
-    );
+    // The product's read, and what it must leave: nothing written into the git dir.
+    let read = || {
+        let status = read_status(&repository).unwrap().expect("a work tree");
+        // Git had to compare `a.txt`, whose times no longer match the index, and found it
+        // unchanged.
+        assert_eq!(status.unstaged().count(), 0);
+        assert!(
+            git_dir_state(&root) == before,
+            "the product's read wrote into the git dir"
+        );
+    };
+    read();
 
+    // The watcher's side: no `INDEX` signal comes out of the read. A rescan among the signals
+    // stands for every class and may come from events the system dropped, so such a round proves
+    // nothing: the read is made again. (Files made and removed within the read, which the
+    // check above cannot see, are the watcher's `*.lock` and `objects/` noise, dropped by
+    // design, or an unknown name, which is a rescan: not told apart from a dropped event.)
+    for _ in 0..3 {
+        let seen = w.settle();
+        if seen.contains(Changes::RESCAN) {
+            read();
+            continue;
+        }
+        assert!(
+            !seen.contains(Changes::INDEX),
+            "the product's read made the watcher report the index: {seen:?}"
+        );
+        break;
+    }
+
+    // Whatever the operating system still delivers is out first.
+    w.settle();
     plain_status(&root);
-    let (seen, _) = w.until_quiet(Changes::INDEX);
-    assert!(!seen.contains(Changes::RESCAN), "{seen:?}");
+    assert!(
+        git_dir_state(&root) != before,
+        "the control did not rewrite the index: the check above could not see a write"
+    );
+    // The class itself must arrive; a rescan does not stand for it.
+    w.until_class(Changes::INDEX, || {});
+}
+
+/// The files of the git dir with their content, and the modification time of the index.
+fn git_dir_state(
+    root: &Path,
+) -> (
+    std::collections::BTreeMap<std::path::PathBuf, Vec<u8>>,
+    std::time::SystemTime,
+) {
+    let git_dir = root.join(".git");
+    let modified = std::fs::metadata(git_dir.join("index"))
+        .and_then(|m| m.modified())
+        .expect("the index has a modification time");
+    (snapshot(&git_dir), modified)
 }
 
 /// `git status` as a person runs it, optional locks allowed.
