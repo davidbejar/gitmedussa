@@ -128,3 +128,9 @@ one; later incremental builds take a few seconds and 0.3 GB.
 - Any number of subagents can edit, read and run git at once; only builds and test runs count.
 - Each worktree costs about 0.9 GB of disk once built (for this load), plus the source, which is
   small. Remove worktrees when their work is merged.
+
+## Checking a change before a merge
+
+`tools/ci-local.sh` runs the macOS steps of CI on this Mac, so a branch can be checked without
+waiting for a hosted runner. Pass the build-slot wrapper with `GITMEDUSSA_BUILD_SLOT`. See
+[local CI](local-ci.md).

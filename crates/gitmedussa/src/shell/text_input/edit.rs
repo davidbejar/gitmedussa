@@ -1,5 +1,5 @@
 //! The text of the filter box and its editing, without any drawing: a single line, a cursor and a
-//! selection, all as byte offsets on character boundaries. The input view in [`super::input`]
+//! selection, all as byte offsets on character boundaries. The input view in [`super`]
 //! turns key presses and the platform's text input into calls on this.
 
 use std::ops::Range;
