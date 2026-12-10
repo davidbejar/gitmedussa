@@ -381,4 +381,25 @@ pub(super) mod tests {
         std::fs::create_dir(&file).unwrap();
         assert!(matches!(read_file(&file), FileRead::Unreadable(_)));
     }
+
+    /// A named pipe at the path must not hang the start: `open` on one blocks until a writer comes.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_in_place_of_the_file_does_not_hang_the_read() {
+        let dir = TempDir::new("settings-fifo");
+        let file = dir.path().join("settings.txt");
+        let made = std::process::Command::new("mkfifo").arg(&file).status();
+        if !matches!(made, Ok(status) if status.success()) {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let path = file.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(matches!(read_file(&path), FileRead::Unreadable(_)));
+        });
+        let answered = rx.recv_timeout(std::time::Duration::from_secs(3));
+        // Let a read that is stuck on the pipe go, so the test process can end.
+        let _ = std::fs::OpenOptions::new().write(true).open(&file);
+        assert_eq!(answered, Ok(true), "a pipe is not a settings file");
+    }
 }
