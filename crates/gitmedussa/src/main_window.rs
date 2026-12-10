@@ -855,8 +855,8 @@ impl MainView {
     }
 
     /// The page whose repository holds `folder`: the folder is its identity (see
-    /// [`MainView::repository_identity`]) or inside it, compared by path components, with no Git
-    /// run and nothing read from the disk. Opening such a folder switches to that page.
+    /// [`MainView::repository_identity`]) or the folder that was opened, or inside one of them,
+    /// compared by path components, with no Git run and nothing read from the disk. Opening such a folder switches to that page.
     pub fn page_for_folder(&self, folder: &Path) -> Option<PageId> {
         self.page
             .as_ref()

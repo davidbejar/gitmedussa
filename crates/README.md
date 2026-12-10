@@ -509,8 +509,8 @@ nothing and stops. A page's subscriptions are stored in the page, so they end wi
   the work tree's port and the left panel's Git work stop at once, even while someone still holds
   the page's views; then the page is dropped.
 - `MainView::repository_identity()` is the top of the work tree once the load found it, else the
-  folder opened. `MainView::page_for_folder(folder)` finds the page whose identity is the folder
-  or holds it, by path components (`projects/one-two` is not in `projects/one`), with no Git run
+  folder opened. `MainView::page_for_folder(folder)` finds the page whose identity or opened
+  folder is the folder or holds it (Git names the top with links resolved), by path components (`projects/one-two` is not in `projects/one`), with no Git run
   and nothing read from the disk.
 
 ## Build, test and run

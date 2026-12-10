@@ -234,11 +234,13 @@ impl RepositoryPage {
         self.work_tree.as_deref().unwrap_or(&self.path)
     }
 
-    /// Whether `folder` is in the page's repository: its identity or inside it. Compared by
-    /// path components (`projects/one-two` is not inside `projects/one`); nothing is read from
-    /// the disk, so a link or another spelling of the same folder is not recognised.
+    /// Whether `folder` is in the page's repository: its identity or inside it, or the folder
+    /// that was opened or inside that (Git names the top with links resolved, so the folder the
+    /// user opened may be spelled otherwise). Compared by path components (`projects/one-two` is
+    /// not inside `projects/one`); nothing is read from the disk, so another spelling of the
+    /// same folder that neither the user nor Git gave is not recognised.
     pub(crate) fn holds(&self, folder: &Path) -> bool {
-        folder.starts_with(self.identity())
+        folder.starts_with(self.identity()) || folder.starts_with(&self.path)
     }
 
     /// The tab title: the name of the top of the work tree once the loader has found it, the
