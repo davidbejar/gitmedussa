@@ -795,3 +795,12 @@ Not asked, and so working choices of the build (package 6b of the fix round), no
 - Before the list has been laid out, its first 40 rows count as the rows in view.
 - A branch whose name is not UTF-8, is not a valid ref name, or does not fit in one run is shown
   without counts and never goes to Git.
+
+Known limits of the build, not decisions: a branch whose upstream lies outside `refs/heads` and
+`refs/remotes` (a fetch refspec that maps elsewhere) is never cached, because the listing does not
+give that tip and neither the listing nor the batch run is widened for it; and past 4,096 pairs
+(more than about 4,000 branches tracking a remote branch) new pairs are not cached. In both cases
+an unmoved branch shows no counts on a refresh until its batch is in again. Git reads each name of
+a batch run, and the one name of the single-branch count, as a pattern that also matches the refs
+below it, so a repository with many refs below a branch name makes one run list and count each of
+them; only the 3 s safety net bounds that work, and none of those lines is kept.

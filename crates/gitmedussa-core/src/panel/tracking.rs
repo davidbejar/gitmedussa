@@ -105,13 +105,12 @@ impl TrackingPolicy {
     /// The maintainer's decisions of 2026-12-10: "Batches, parallel, cache" replaced the one full
     /// count, and "3 second safety net" replaced its 500 ms budget with this one, over the whole
     /// batched count. It is a safety net for repositories whose branches are far from their
-    /// upstreams. On
-    /// the 100,000-commit data set with 400 tracking branches (a loaded Mac, release build), one
-    /// full count took about 1.1 s and the batches about 0.43 s, 2.7 times faster; one full count
-    /// of 500 branches far from their upstreams took about 2.7 s, so at that ratio the batches
-    /// would take about 1 s (an estimate, not measured), and 3 s is reached only by far larger
-    /// or slower cases. Past it the counting stops, which caps the background work at four
-    /// processes for 3 s.
+    /// upstreams. On the 100,000-commit data set with 400 tracking branches (a loaded Mac,
+    /// release build), one full count took about 1.1 s and the batches about 0.43 s, 2.7 times
+    /// faster; one full count of 500 branches far from their upstreams took about 2.7 s, so at
+    /// that ratio the batches would take about 1 s (an estimate, not measured), and 3 s is
+    /// reached only by far larger or slower cases. Past it the counting stops, which caps the
+    /// background work at four processes for 3 s.
     pub const BUDGET: Duration = Duration::from_secs(3);
 
     /// The default: every branch gets counts in batches, unless that passes

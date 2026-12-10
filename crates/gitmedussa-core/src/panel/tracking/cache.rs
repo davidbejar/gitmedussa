@@ -6,10 +6,15 @@
 //! arrives, so it never holds more pairs than the repository has branches with an upstream, and
 //! never more than [`CACHE_PAIRS`]. It lives in memory only, for one open repository.
 //!
-//! Two things can change the walk for the same two ids, and the cache does not see them:
-//! replace refs, and a shallow history that is made deeper. Both are rare in the repositories
-//! gitMedussa reads; the counts come right again when either tip moves or the repository is
-//! opened again.
+//! Three things can change the walk for the same two ids, and the cache does not see them:
+//! replace refs, grafts (`info/grafts`), and a shallow history that is made deeper. All are rare
+//! in the repositories gitMedussa reads; the counts come right again when either tip moves or
+//! the repository is opened again.
+//!
+//! Two kinds of branch are never cached, so on a refresh they show no counts until their batch
+//! is in again, even when nothing moved: a branch whose upstream lies outside `refs/heads` and
+//! `refs/remotes` (see [`plan`](super::listing::plan)), and the pairs past [`CACHE_PAIRS`],
+//! which only a repository with more than about 4,000 branches tracking a remote branch has.
 
 use std::collections::{HashMap, HashSet};
 
@@ -20,7 +25,9 @@ use crate::oid::ObjectId;
 pub(crate) type Pair = (ObjectId, ObjectId);
 
 /// The most pairs the cache holds: about 56 bytes each, so at most about 230 KB. A repository
-/// with more branches that track a remote branch counts the pairs past it on every refresh.
+/// with more branches that track a remote branch (more than about 4,000) counts the pairs past
+/// it on every refresh, and their counts go blank on each refresh until their batch is in
+/// again: a known limit.
 pub(crate) const CACHE_PAIRS: usize = 4096;
 
 /// The counts of the pairs counted so far.

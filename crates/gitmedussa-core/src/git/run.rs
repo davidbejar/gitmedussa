@@ -33,14 +33,19 @@
 //! - `TrackingAll`, `Upstreams`: `for-each-ref` with a fixed format on fixed ref folders.
 //!   No input.
 //! - `TrackingOf`: `for-each-ref` with a fixed format on one [`RefName`]. It starts with
-//!   `refs/heads/` by construction, never with `-`, and holds no glob character.
+//!   `refs/heads/` by construction, never with `-`, and holds no glob character. Git reads it as
+//!   a pattern, as for `TrackingBatch` below: the refs below it are listed and counted too.
 //! - `TrackingBatch`: `for-each-ref` with a fixed format, `--`, then [`RefName`]s. Each starts
 //!   with `refs/heads/` or `refs/remotes/` (checked), so none starts with `-`, and `--` ends the
 //!   options anyway. Git reads each name as a pattern: one with no glob character matches that
 //!   ref and the refs below it (`refs/heads/a` also matches `refs/heads/a/b`), and a
 //!   [`RefName`] holds no glob character (`*`, `?`, `[`, `\` are refused). The caller keeps
 //!   only the lines of the names it asked for. The list is never empty (that would match every
-//!   ref) and is bounded by [`BATCH_REFS`] names and [`BATCH_BYTES`] bytes.
+//!   ref) and is bounded by [`BATCH_REFS`] names and [`BATCH_BYTES`] bytes. The cost, for the
+//!   threat model: a repository with many refs below a branch name (`refs/heads/a/...` under
+//!   `refs/heads/a`) makes one run list and count each of them, and the engine puts no cap on
+//!   the output, so the work is bounded only by the repository's refs and by the 3 s budget of
+//!   the batched count; the caller keeps none of those lines.
 //! - `Objects`: `cat-file --batch` or `--batch-check`. Ids go through stdin, 40 hex digits each.
 //! - `Attributes`: `check-attr -z --stdin` and names from a closed enum. Paths go through stdin.
 //! - `ConversionConfig`: `config -z --includes --get-regexp` with [`CONVERSION_KEYS`]. No input;

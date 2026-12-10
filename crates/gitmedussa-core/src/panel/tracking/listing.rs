@@ -165,7 +165,10 @@ fn pending(
 ) -> Option<Pending> {
     let name = RefName::new(std::str::from_utf8(name).ok()?)?;
     // The upstream is named in the run only from the two folders the run takes; elsewhere it is
-    // counted without its tip, and the counts are not kept.
+    // counted without its tip, and the counts are not kept. The listing could give that tip only
+    // by listing more folders, and the batch only by taking names from other folders; neither
+    // is widened for this rare set-up (a fetch refspec that maps outside `refs/remotes`), so
+    // such a branch's counts go blank on each refresh until its batch is in again.
     let upstream = if in_listed_folders {
         Some(RefName::new(std::str::from_utf8(upstream).ok()?)?)
     } else {
