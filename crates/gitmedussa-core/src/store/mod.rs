@@ -22,6 +22,7 @@
 mod batch;
 mod compare;
 mod labels;
+mod needle;
 mod table;
 
 pub use batch::{CommitBatch, CommitBatchBuilder};
