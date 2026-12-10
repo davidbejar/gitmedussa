@@ -27,7 +27,8 @@ What we observed (macOS, Apple Silicon, window of 2560 x 1600 pixels at scale 2.
   So three is the allowed maximum, and a window reaches it under load.
 - Some starts reach three by chance, with no input. Any scrolling takes the window to three.
 - In our tests it never went back down on its own, with the limit unchanged: not after 30 s
-  idle, not with another window covering it, not after minimise and restore, not after hide and unhide.
+  idle, not with another window covering it, not after minimise and restore, not after hide
+  and unhide.
 - In a probe, after 36.8 s at three drawables, we set the layer's maximum to 2 and asked for
   three redraws. The window was at 33.3 MB of IOSurface at the next sample, 2.1 s later (49.9 to
   33.3 MB). The drop happened in one run only.
