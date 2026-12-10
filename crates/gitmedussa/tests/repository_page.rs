@@ -248,3 +248,33 @@ fn a_folder_inside_an_open_repository_belongs_to_its_page(cx: &mut TestAppContex
     );
     assert_eq!(found(cx, repo("two")), None);
 }
+
+/// The top of the work tree Git names may be spelled otherwise than the folder that was opened (a
+/// link, such as `/tmp` on macOS): the folder opened, and what is inside it, still belong to the
+/// page after the load named the top.
+#[gpui::test]
+fn the_folder_opened_still_belongs_to_its_page_when_git_names_the_top_otherwise(
+    cx: &mut TestAppContext,
+) {
+    let starts = Starts::default();
+    let (main, cx) = open(cx, &starts, Arc::new(Backend::default()));
+    let opened = PathBuf::from("links").join("one");
+    main.update(cx, |m, cx| m.open_repository(opened.clone(), cx));
+    cx.run_until_parked();
+    let id = main.read_with(cx, |m, _| m.active_page()).unwrap();
+    starts.feed_last(vec![LoadEvent::Opened(RepositoryInfo {
+        work_tree: Some(repo("one")),
+        git_dir: repo("one").join(".git"),
+        common_dir: repo("one").join(".git"),
+        is_bare: false,
+        commit_graph: CommitGraph::Single,
+    })]);
+    cx.run_until_parked();
+    let found = |cx: &mut VisualTestContext, folder: PathBuf| {
+        main.read_with(cx, |m, _| m.page_for_folder(&folder))
+    };
+    assert_eq!(found(cx, repo("one").join("docs")), Some(id));
+    assert_eq!(found(cx, opened.clone()), Some(id));
+    assert_eq!(found(cx, opened.join("src")), Some(id));
+    assert_eq!(found(cx, PathBuf::from("links")), None);
+}
