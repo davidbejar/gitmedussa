@@ -1,0 +1,349 @@
+//! What the tabs show and what a tab in the background costs: the tab bar, the keys, what a
+//! page in the background does not redraw, and what is shared by all the tabs of a window.
+
+mod common;
+mod tabs_common;
+
+use gitmedussa::{
+    CloseTab, FileLayout, NextTab, PanelChoices, PreviousTab, SelectTab, TabEvent, UncommittedPanel,
+};
+use gpui::{Modifiers, MouseButton, TestAppContext};
+use std::cell::Cell;
+use std::rc::Rc;
+use tabs_common::*;
+
+fn click(rig: &mut Rig<'_>, selector: &'static str) {
+    let at = rig
+        .cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("`{selector}` is not drawn"))
+        .center();
+    rig.cx.simulate_click(at, Modifiers::none());
+    rig.cx.run_until_parked();
+}
+
+/// A window with the repositories `one`, `two` and `three` open, `three` shown.
+fn three(cx: &mut TestAppContext) -> Rig<'_> {
+    let mut rig = open(cx);
+    for name in ["one", "two", "three"] {
+        rig.open_and_load(&folder(name), 30);
+    }
+    rig
+}
+
+/// How many times the window's view told the window to redraw, from now on.
+fn redraws(rig: &mut Rig<'_>) -> Rc<Cell<usize>> {
+    let seen = Rc::new(Cell::new(0));
+    let count = Rc::clone(&seen);
+    let subscription = rig
+        .cx
+        .update(|_, cx| cx.observe(&rig.main, move |_, _| count.set(count.get() + 1)));
+    std::mem::forget(subscription);
+    seen
+}
+
+// ---- the tab bar --------------------------------------------------------------------------------
+
+#[gpui::test]
+fn the_tab_bar_draws_a_tab_for_each_repository_and_the_plus_after_the_last(
+    cx: &mut TestAppContext,
+) {
+    let rig = three(cx);
+    for selector in [
+        "tab-0",
+        "tab-1",
+        "tab-2",
+        "tab-close-0",
+        "tab-close-2",
+        "tab-new",
+    ] {
+        assert!(rig.cx.debug_bounds(selector).is_some(), "{selector}");
+    }
+    let last = rig.cx.debug_bounds("tab-2").unwrap();
+    let plus = rig.cx.debug_bounds("tab-new").unwrap();
+    assert!(
+        plus.left() >= last.right(),
+        "the plus comes after the last tab"
+    );
+    let (first, second) = (
+        rig.cx.debug_bounds("tab-0").unwrap(),
+        rig.cx.debug_bounds("tab-1").unwrap(),
+    );
+    assert!(second.left() >= first.right(), "in the order of the list");
+}
+
+#[gpui::test]
+fn a_click_on_a_tab_shows_it_and_a_click_on_its_cross_closes_it(cx: &mut TestAppContext) {
+    let mut rig = three(cx);
+    let ids = rig.ids();
+    click(&mut rig, "tab-0");
+    assert_eq!(rig.active(), ids[0]);
+    click(&mut rig, "tab-close-1");
+    assert_eq!(rig.ids(), [ids[0], ids[2]], "the middle tab went");
+    assert_eq!(
+        rig.active(),
+        ids[0],
+        "a tab in the background closed: the shown one stays"
+    );
+}
+
+#[gpui::test]
+fn a_middle_click_closes_the_tab_under_it(cx: &mut TestAppContext) {
+    let mut rig = three(cx);
+    let ids = rig.ids();
+    let at = rig.cx.debug_bounds("tab-1").unwrap().center();
+    rig.cx
+        .simulate_mouse_down(at, MouseButton::Middle, Modifiers::none());
+    rig.cx
+        .simulate_mouse_up(at, MouseButton::Middle, Modifiers::none());
+    rig.cx.run_until_parked();
+    assert_eq!(rig.ids(), [ids[0], ids[2]]);
+}
+
+#[gpui::test]
+fn many_tabs_shrink_to_the_minimum_and_the_shown_one_is_in_view(cx: &mut TestAppContext) {
+    let mut rig = open(cx);
+    for n in 0..30 {
+        rig.open_and_load(&folder(&format!("repository-with-a-long-name-{n}")), 5);
+    }
+    let bar = rig.cx.debug_bounds("tab-bar").unwrap();
+    let shown = rig
+        .cx
+        .debug_bounds("tab-29")
+        .expect("the shown tab is drawn");
+    assert!(shown.size.width >= gpui::px(gitmedussa::TAB_MIN_W - 1.));
+    assert!(
+        shown.right() <= bar.right() && shown.left() >= bar.left(),
+        "the strip scrolled the shown tab into view: {shown:?} in {bar:?}"
+    );
+    let first = rig.ids()[0];
+    rig.select(first);
+    let shown = rig
+        .cx
+        .debug_bounds("tab-0")
+        .expect("the first tab is drawn");
+    assert!(shown.left() >= bar.left() && shown.right() <= bar.right());
+    assert!(
+        rig.cx.debug_bounds("tab-new").is_some(),
+        "the plus stays reachable"
+    );
+}
+
+#[gpui::test]
+fn the_welcome_screen_has_one_tab_that_cannot_be_closed(cx: &mut TestAppContext) {
+    let mut rig = open(cx);
+    assert!(rig.cx.debug_bounds("tab-0").is_some());
+    assert!(rig.cx.debug_bounds("tab-1").is_none());
+    click(&mut rig, "tab-close-0");
+    assert!(rig.main.read_with(rig.cx, |m, _| m.tabs().is_empty()));
+}
+
+// ---- the keys -----------------------------------------------------------------------------------
+
+const NUMBER_KEYS: [&str; 3] = if cfg!(target_os = "macos") {
+    ["cmd-1", "cmd-2", "cmd-3"]
+} else {
+    ["ctrl-1", "ctrl-2", "ctrl-3"]
+};
+
+#[gpui::test]
+fn the_number_keys_select_the_tab_of_that_number(cx: &mut TestAppContext) {
+    let mut rig = three(cx);
+    let ids = rig.ids();
+    rig.cx.simulate_keystrokes(NUMBER_KEYS[0]);
+    assert_eq!(rig.active(), ids[0]);
+    rig.cx.simulate_keystrokes(NUMBER_KEYS[1]);
+    assert_eq!(rig.active(), ids[1]);
+    rig.cx.simulate_keystrokes(NUMBER_KEYS[2]);
+    assert_eq!(rig.active(), ids[2]);
+    // A number with no tab does nothing.
+    rig.cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-9"
+    } else {
+        "ctrl-9"
+    });
+    assert_eq!(rig.active(), ids[2]);
+}
+
+#[gpui::test]
+fn control_tab_goes_to_the_next_tab_and_around_and_shift_goes_back(cx: &mut TestAppContext) {
+    let mut rig = three(cx);
+    let ids = rig.ids();
+    rig.cx.simulate_keystrokes("ctrl-tab");
+    assert_eq!(rig.active(), ids[0], "after the last comes the first");
+    rig.cx.simulate_keystrokes("ctrl-tab");
+    assert_eq!(rig.active(), ids[1]);
+    rig.cx.simulate_keystrokes("ctrl-shift-tab");
+    assert_eq!(rig.active(), ids[0]);
+    rig.cx.simulate_keystrokes("ctrl-shift-tab");
+    assert_eq!(rig.active(), ids[2], "before the first comes the last");
+}
+
+#[gpui::test]
+fn the_close_key_closes_the_tab_shown(cx: &mut TestAppContext) {
+    let mut rig = three(cx);
+    let ids = rig.ids();
+    rig.cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-w"
+    } else {
+        "ctrl-w"
+    });
+    assert_eq!(rig.ids(), [ids[0], ids[1]]);
+    rig.cx.dispatch_action(CloseTab);
+    rig.cx.run_until_parked();
+    assert_eq!(rig.ids(), [ids[0]]);
+}
+
+#[gpui::test]
+fn the_actions_of_the_tabs_work_when_dispatched(cx: &mut TestAppContext) {
+    let mut rig = three(cx);
+    let ids = rig.ids();
+    rig.cx.dispatch_action(SelectTab(0));
+    assert_eq!(rig.active(), ids[0]);
+    rig.cx.dispatch_action(NextTab);
+    assert_eq!(rig.active(), ids[1]);
+    rig.cx.dispatch_action(PreviousTab);
+    assert_eq!(rig.active(), ids[0]);
+}
+
+// ---- a page in the background redraws nothing ------------------------------------------------
+
+#[gpui::test]
+fn what_a_page_in_the_background_loads_does_not_redraw_the_window(cx: &mut TestAppContext) {
+    let mut rig = open(cx);
+    rig.open_folder(&folder("one"));
+    rig.open_and_load(&folder("two"), 20);
+    let redraws = redraws(&mut rig);
+    let history = history(&folder("one"), 200);
+    rig.feed(&folder("one"), history);
+    assert_eq!(redraws.get(), 0, "the page shown was not touched");
+    let one = rig.ids()[0];
+    rig.select(one);
+    assert!(redraws.get() > 0);
+    assert_eq!(rig.graph().read_with(rig.cx, |g, _| g.commit_count()), 200);
+}
+
+#[gpui::test]
+fn the_page_shown_still_redraws_for_what_it_loads(cx: &mut TestAppContext) {
+    let mut rig = open(cx);
+    rig.open_folder(&folder("one"));
+    let redraws = redraws(&mut rig);
+    rig.feed(&folder("one"), history(&folder("one"), 50));
+    assert!(redraws.get() > 0);
+}
+
+#[gpui::test]
+fn an_error_of_a_page_in_the_background_waits_for_its_tab(cx: &mut TestAppContext) {
+    let mut rig = open(cx);
+    rig.open_folder(&folder("one"));
+    let two = rig.open_and_load(&folder("two"), 20);
+    let redraws = redraws(&mut rig);
+    rig.feed(&folder("one"), vec![failed()]);
+    assert_eq!(redraws.get(), 0);
+    assert_eq!(rig.active(), two);
+    assert!(
+        rig.main.read_with(rig.cx, |m, _| m.error().is_none()),
+        "not the shown page's"
+    );
+    let one = rig.ids()[0];
+    rig.select(one);
+    assert!(rig.main.read_with(rig.cx, |m, _| m.error().is_some()));
+    assert!(rig.cx.debug_bounds("error-message").is_some());
+}
+
+#[gpui::test]
+fn a_selection_in_a_page_in_the_background_leaves_the_right_panel_of_the_page_shown(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx);
+    rig.open_and_load(&folder("one"), 30);
+    let graph_one = rig.graph();
+    rig.open_and_load(&folder("two"), 30);
+    assert!(!rig.main.read_with(rig.cx, |m, _| m.right_panel_open()));
+    rig.cx.update(|window, cx| {
+        graph_one.update(cx, |g, cx| g.select_commit_id(&common::oid(3), window, cx));
+    });
+    rig.cx.run_until_parked();
+    assert!(
+        !rig.main.read_with(rig.cx, |m, _| m.right_panel_open()),
+        "nothing is selected in the page shown"
+    );
+    let one = rig.ids()[0];
+    rig.select(one);
+    assert!(
+        rig.main.read_with(rig.cx, |m, _| m.right_panel_open()),
+        "the panel follows the selection of the page that comes back"
+    );
+    let two = rig.ids()[1];
+    rig.select(two);
+    assert!(!rig.main.read_with(rig.cx, |m, _| m.right_panel_open()));
+}
+
+#[gpui::test]
+fn a_repository_that_moved_while_its_tab_was_in_the_background_opens_again_when_shown(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx);
+    let one = rig.open_and_load(&folder("one"), 30);
+    // The watcher of the tab shown is lost: everything is read again, and the tab goes to the
+    // background while that runs.
+    {
+        let sinks = rig.counts.sinks.lock().unwrap();
+        sinks[0].1(gitmedussa_core::WatchSignal::Lost(
+            gitmedussa_core::CannotWatch::Internal,
+        ));
+    }
+    rig.cx.run_until_parked();
+    assert_eq!(rig.load_count(), 2, "the refresh loads the history again");
+    let two = rig.open_and_load(&folder("two"), 20);
+    let events = rig.events();
+    // The refresh finds the repository's folders somewhere else.
+    rig.feed(&folder("one"), history(&folder("one-moved"), 30));
+    assert_eq!(rig.ids(), [one, two], "nothing happens to the tabs");
+    assert_eq!(rig.active(), two);
+    assert_eq!(rig.load_count(), 3);
+    assert!(events.borrow().is_empty());
+    rig.select(one);
+    let ids = rig.ids();
+    assert_ne!(ids[0], one, "the page is made again, in its place");
+    assert_eq!(rig.active(), ids[0]);
+    assert_eq!(rig.load_count(), 4, "and loads again");
+    assert!(events
+        .borrow()
+        .iter()
+        .any(|event| matches!(event, TabEvent::Reloaded { old, index: 0, .. } if *old == one)));
+}
+
+// ---- what all the tabs share ------------------------------------------------------------------
+
+fn uncommitted(rig: &mut Rig<'_>) -> gpui::Entity<UncommittedPanel> {
+    rig.main.read_with(rig.cx, |m, _| m.uncommitted().unwrap())
+}
+
+#[gpui::test]
+fn the_path_or_tree_choice_follows_the_window_from_tab_to_tab(cx: &mut TestAppContext) {
+    let mut rig = three(cx);
+    let (ids, panel) = (rig.ids(), uncommitted(&mut rig));
+    panel.update(rig.cx, |p, cx| p.set_layout(FileLayout::Tree, cx));
+    rig.select(ids[0]);
+    let panel = uncommitted(&mut rig);
+    assert_eq!(panel.read_with(rig.cx, |p, _| p.layout()), FileLayout::Tree);
+    let choices: PanelChoices = rig.main.read_with(rig.cx, |m, cx| m.panel_choices(cx));
+    assert_eq!(choices.uncommitted, FileLayout::Tree);
+    // And back: a change made in this tab goes to the tab left.
+    panel.update(rig.cx, |p, cx| p.set_layout(FileLayout::Path, cx));
+    rig.select(ids[1]);
+    let panel = uncommitted(&mut rig);
+    assert_eq!(panel.read_with(rig.cx, |p, _| p.layout()), FileLayout::Path);
+}
+
+#[gpui::test]
+fn a_tab_opened_later_starts_with_the_choice_of_the_window(cx: &mut TestAppContext) {
+    let mut rig = open(cx);
+    rig.open_and_load(&folder("one"), 30);
+    let panel = uncommitted(&mut rig);
+    panel.update(rig.cx, |p, cx| p.set_layout(FileLayout::Tree, cx));
+    rig.open_and_load(&folder("two"), 30);
+    let panel = uncommitted(&mut rig);
+    assert_eq!(panel.read_with(rig.cx, |p, _| p.layout()), FileLayout::Tree);
+}

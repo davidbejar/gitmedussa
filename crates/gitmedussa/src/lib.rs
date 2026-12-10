@@ -62,6 +62,7 @@ pub use shell::stash_details::{
     model::{Entry as StashEntry, Listing as StashListing, Part as StashPart},
     StashFileChosen, StashPanel, StashPressed,
 };
+pub use shell::tab_bar::{TAB_MAX_W, TAB_MIN_W};
 pub use shell::text_input::{bind_text_input_keys, TextInput, TextInputEvent};
 pub use shell::uncommitted::{
     build_rows as build_uncommitted_rows, real_work_tree, FileChosen, FileFound, FolderState,
