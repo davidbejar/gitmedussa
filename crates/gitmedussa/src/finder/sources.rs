@@ -5,10 +5,15 @@
 //! Git run, no file system read.
 
 use super::commands::Command;
-use super::source::Entry;
+use super::source::{Entry, EntryIcon, Group};
 use crate::main_window::TabInfo;
 use crate::page::PageId;
-use gitmedussa_core::{ChangeStatus, GitRef, ObjectId, Stash};
+use crate::shell::left_panel::icons::Icon;
+use crate::theme;
+use gitmedussa_core::fuzzy::MatchKind;
+use gitmedussa_core::panel::cmp_names;
+use gitmedussa_core::{ChangeStatus, GitRef, ObjectId, RefKind, Stash};
+use gpui::SharedString;
 use std::path::{Path, PathBuf};
 
 /// Which list of the right panel a file entry came from.
@@ -65,32 +70,247 @@ pub(crate) enum RefTarget<'a> {
     Stash(ObjectId),
 }
 
-/// The entries of the open tabs and the recent repositories.
-pub(crate) fn repository_entries(_tabs: &[TabInfo], _recents: &[PathBuf]) -> Vec<Entry> {
-    Vec::new()
+impl FileList {
+    /// The word in the entry id.
+    fn key(self) -> &'static str {
+        match self {
+            FileList::Commit => "commit",
+            FileList::Stash => "stash",
+            FileList::Staged => "staged",
+            FileList::Unstaged => "unstaged",
+            FileList::Untracked => "untracked",
+        }
+    }
+
+    fn from_key(key: &str) -> Option<FileList> {
+        Some(match key {
+            "commit" => FileList::Commit,
+            "stash" => FileList::Stash,
+            "staged" => FileList::Staged,
+            "unstaged" => FileList::Unstaged,
+            "untracked" => FileList::Untracked,
+            _ => return None,
+        })
+    }
+
+    /// What a row of this list says under its path: the status for a commit or a stash, the
+    /// list for the work in progress.
+    fn description(self, status: ChangeStatus) -> &'static str {
+        match self {
+            FileList::Staged => "Staged",
+            FileList::Unstaged => "Unstaged",
+            FileList::Untracked => "Untracked",
+            FileList::Commit | FileList::Stash => match status {
+                ChangeStatus::Added => "Added",
+                ChangeStatus::Modified => "Modified",
+                ChangeStatus::Deleted => "Deleted",
+                ChangeStatus::Renamed => "Renamed",
+                ChangeStatus::TypeChanged => "Type changed",
+            },
+        }
+    }
 }
 
-/// The entries of the refs and the stashes of a repository.
-pub(crate) fn ref_entries(_refs: &[GitRef], _stashes: &[Stash]) -> Vec<Entry> {
-    Vec::new()
+/// The entries of the open tabs and the recent repositories. A recent repository that is open
+/// (its folder is a tab's folder or the top of its work tree) is left out: the tab stands for it.
+/// A path that is not valid text is left out too: its id could not name it.
+pub(crate) fn repository_entries(tabs: &[TabInfo], recents: &[PathBuf]) -> Vec<Entry> {
+    let mut entries = Vec::with_capacity(tabs.len() + recents.len());
+    for (n, tab) in tabs.iter().enumerate() {
+        let mut entry = Entry::new(
+            format!("repo:{}", tab.id.0),
+            tab.title.clone(),
+            Group::REPOSITORIES,
+        )
+        .kind(MatchKind::Path)
+        .description(format!("Open tab \u{b7} {}", tab.identity.display()))
+        .icon(EntryIcon::plain(Icon::Repo))
+        .order(n as u32);
+        if tab.active {
+            entry = entry.current();
+        }
+        entries.push(entry);
+    }
+    let open = |path: &Path| {
+        tabs.iter()
+            .any(|tab| tab.path == path || tab.identity == path)
+    };
+    for (n, recent) in recents.iter().enumerate() {
+        let Some(text) = recent.to_str() else {
+            continue;
+        };
+        if open(recent) {
+            continue;
+        }
+        let name = recent
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(text);
+        entries.push(
+            Entry::new(
+                format!("recent:{text}"),
+                name.to_string(),
+                Group::REPOSITORIES,
+            )
+            .kind(MatchKind::Path)
+            .description(format!("Recent \u{b7} {text}"))
+            .icon(EntryIcon::plain(Icon::Repo))
+            .order((tabs.len() + n) as u32),
+        );
+    }
+    entries
 }
 
-/// The entries of changed files.
-pub(crate) fn file_entries<'a>(_facts: impl IntoIterator<Item = FileFact<'a>>) -> Vec<Entry> {
-    Vec::new()
+/// The entries of the refs and the stashes of a repository: the detached HEAD, local branches,
+/// remote branches and tags, each kind by name, then the stashes newest first. A remote's own
+/// `HEAD` pointer and the stash entries of `refs` are left out (the stashes come from `stashes`).
+pub(crate) fn ref_entries(refs: &[GitRef], stashes: &[Stash]) -> Vec<Entry> {
+    let mut sorted: Vec<&GitRef> = refs
+        .iter()
+        .filter(|r| match r.kind {
+            RefKind::Stash => false,
+            RefKind::RemoteBranch => !r.name.ends_with("/HEAD"),
+            _ => true,
+        })
+        .collect();
+    sorted.sort_by(|a, b| {
+        a.kind
+            .cmp(&b.kind)
+            .then_with(|| cmp_names(&a.name, &b.name))
+    });
+    let mut entries = Vec::with_capacity(sorted.len() + stashes.len());
+    for r in sorted {
+        let order = entries.len() as u32;
+        let entry = match r.kind {
+            RefKind::Head => Entry::new(
+                "ref:HEAD",
+                format!("HEAD (detached at {})", r.target.short_hex(7).as_str()),
+                Group::BRANCHES,
+            )
+            .description("Detached HEAD")
+            .icon(EntryIcon::new(Icon::Branch, theme::accent()))
+            .current(),
+            RefKind::LocalBranch => {
+                let entry = Entry::new(
+                    format!("ref:refs/heads/{}", r.name),
+                    r.name.clone(),
+                    Group::BRANCHES,
+                );
+                if r.is_checked_out {
+                    entry
+                        .description("Checked-out branch")
+                        .icon(EntryIcon::new(Icon::Branch, theme::accent()))
+                        .current()
+                } else {
+                    entry
+                        .description("Local branch")
+                        .icon(EntryIcon::new(Icon::Branch, theme::lane_color(1)))
+                }
+            }
+            RefKind::RemoteBranch => Entry::new(
+                format!("ref:refs/remotes/{}", r.name),
+                r.name.clone(),
+                Group::BRANCHES,
+            )
+            .description("Remote branch")
+            .icon(EntryIcon::new(Icon::Cloud, theme::lane_color(2))),
+            RefKind::Tag => Entry::new(
+                format!("ref:refs/tags/{}", r.name),
+                r.name.clone(),
+                Group::BRANCHES,
+            )
+            .description("Tag")
+            .icon(EntryIcon::new(Icon::Tag, theme::lane_color(6))),
+            RefKind::Stash => continue,
+        };
+        entries.push(entry.kind(MatchKind::Name).order(order));
+    }
+    for stash in stashes {
+        let order = entries.len() as u32;
+        entries.push(
+            Entry::new(
+                format!("ref:refs/stash/{}", stash.id.to_hex().as_str()),
+                format!(
+                    "stash@{{{}}}: {}",
+                    stash.index,
+                    String::from_utf8_lossy(&stash.message)
+                ),
+                Group::BRANCHES,
+            )
+            .kind(MatchKind::Name)
+            .description("Stash")
+            .icon(EntryIcon::new(Icon::Stash, theme::lane_color(5)))
+            .order(order),
+        );
+    }
+    entries
+}
+
+/// The entries of changed files, in the order given.
+pub(crate) fn file_entries<'a>(facts: impl IntoIterator<Item = FileFact<'a>>) -> Vec<Entry> {
+    facts
+        .into_iter()
+        .enumerate()
+        .map(|(order, fact)| {
+            let text = String::from_utf8_lossy(fact.path);
+            Entry::new(
+                format!("file:{}:{}:{}", fact.list.key(), fact.index, text),
+                text.into_owned(),
+                Group::FILES,
+            )
+            .kind(MatchKind::Path)
+            .description(SharedString::new_static(
+                fact.list.description(fact.status),
+            ))
+            .icon(EntryIcon::plain(Icon::Diff))
+            .order(order as u32)
+        })
+        .collect()
 }
 
 /// What `id` names, or `None` for any text that names nothing.
-pub(crate) fn parse(_id: &str) -> Option<Target<'_>> {
-    None
+pub(crate) fn parse(id: &str) -> Option<Target<'_>> {
+    let (kind, rest) = id.split_once(':')?;
+    match kind {
+        "repo" => rest
+            .parse::<u64>()
+            .ok()
+            .map(|page| Target::Repository(PageId(page))),
+        "recent" => (!rest.is_empty()).then(|| Target::Recent(Path::new(rest))),
+        "ref" => parse_ref(rest).map(Target::Ref),
+        "file" => {
+            let (list, rest) = rest.split_once(':')?;
+            let (index, path) = rest.split_once(':')?;
+            Some(Target::File {
+                list: FileList::from_key(list)?,
+                index: index.parse().ok()?,
+                path: Some(path).filter(|path| !path.is_empty())?,
+            })
+        }
+        "cmd" => Command::from_name(rest).map(Target::Command),
+        _ => None,
+    }
+}
+
+fn parse_ref(rest: &str) -> Option<RefTarget<'_>> {
+    let named = |prefix: &str| rest.strip_prefix(prefix).filter(|name| !name.is_empty());
+    if rest == "HEAD" {
+        Some(RefTarget::Head)
+    } else if let Some(name) = named("refs/heads/") {
+        Some(RefTarget::Local(name))
+    } else if let Some(name) = named("refs/remotes/") {
+        Some(RefTarget::Remote(name))
+    } else if let Some(name) = named("refs/tags/") {
+        Some(RefTarget::Tag(name))
+    } else {
+        let hex = named("refs/stash/")?;
+        ObjectId::from_hex(hex).ok().map(RefTarget::Stash)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::finder::source::Group;
-    use gitmedussa_core::fuzzy::MatchKind;
-    use gitmedussa_core::RefKind;
 
     fn oid(n: u8) -> ObjectId {
         ObjectId::from_bytes([n; 20])
