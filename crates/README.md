@@ -350,9 +350,11 @@ There is no lock, and the main thread never `join`s the loader.
 
 **One struct per load.** `Session` holds the `LoadHandle`, the receiver, the `CommitTable` (store),
 the `LaneLayout`, the repository info and the `LoadStatus` (`Loading`, `Finished`, `Failed`,
-`Stopped`). `GraphView` owns `Option<Session>` and replaces it as a whole when a repository is
-opened: the old handle is dropped (which stops its load), the old receiver is dropped, and the old
-drain task is cancelled in the same step. A new load starts a fresh channel. `Session::start`
+`Stopped`). `GraphView` owns `Option<Session>` and replaces it as a whole when a refresh reloads
+the history: the old handle is dropped (which stops its load), the old receiver is dropped, and the
+old drain task is cancelled in the same step. A new load starts a fresh channel. Each repository
+the window opens gets a graph view of its own (see "Repository pages" below); closing it stops
+the view's load before the view is dropped. `Session::start`
 needs no window or GPUI app, so `launch` starts the load for a folder on the command line before
 `application().run`, and the first frame shows the rows that had arrived.
 
@@ -363,8 +365,9 @@ for the rows that returned (so the store and layout always have the same row cou
 the cached label text; `Finished` marks the load finished; `Failed` shows the error. The checked-out branch (or "HEAD
 detached at" and the short id) is taken from the refs and shown in the toolbar and the status bar. A channel that
 closes with no final event is a failure, unless the view stopped the load itself. After each drain
-`GraphView` emits `GraphEvent`; `wiring.rs` listens and updates the window (status count, hint,
-error). The row count shown in the status bar changes once per drain, not once per batch.
+`GraphView` emits `GraphEvent`; `wiring.rs` listens and updates the repository's page (status
+count, hint, error). The row count shown in the status bar changes once per drain, not once per
+batch.
 
 **Painting.** `uniform_list` asks for the visible rows only. `rows()` fills a single reused
 `RowWindow` with `fill_window` for the visible commit range, then builds the row elements, taking
@@ -397,7 +400,8 @@ the two columns next to the divider (`columns::drag`, a pure function) and moves
 the graph, author, date, SHA and compact date columns trade with their neighbour, the message
 column takes or gives what is left and keeps its 160 px. Limits: branch/tag 40 to 420, graph 72
 to 720, author 72 to 400, date 56 to 240, SHA 56 to 160, compact date 56 to 240. The chosen
-widths (`columns::Chosen`) live in the view for the session and are not saved; a column that was
+widths (`columns::Chosen`) live in the window for the session, shared by the graph views of all
+its repositories (`SharedColumns`, read once per frame), and are not saved; a column that was
 not dragged keeps its own width (the graph its automatic one). Which layout is used depends on
 the centre's width alone, never on the chosen widths; if the window shrinks, too much chosen is
 given back graph first, then branch/tag, then author, date and SHA.
@@ -424,6 +428,50 @@ application does from the wiring it passes to the open, never inside the open's 
 `scroll_by(pixels)` and `scroll_top()` drive and read the scroll position; `row_count()` and
 `load_finished()` read the load. The window handle reaches the view with `MainView::graph()`.
 GPUI's test platform draws but never presents, so tests prove the order, not the presentation.
+
+## Repository pages
+
+Everything of one open repository is gathered in a `RepositoryPage` (`src/page.rs`), so that the
+window can hold one per tab. The window (`MainView`) holds at most one page for now
+(`Option<RepositoryPage>`): opening another repository replaces it, closing drops it. Tests are
+`tests/repository_page.rs` and the page tests in `tests/refresh_window.rs`.
+
+**What a page holds.** The folder opened and the top of its work tree; its status (tab title,
+label, branch, commits loaded, load finished, error and the partial graph, hint, refresh note,
+unplaced stash); its graph view (history, scroll, selection); the diff it shows; its panels (left
+panel, commit details, uncommitted changes, stash details: `PagePanels`); the subscriptions that
+connect them; and its `RepositoryScope` (details worker, work tree's port, refresh schedule and
+watcher).
+
+**What the window keeps.** What is one per window or an app-wide view choice: the panel widths,
+whether the right panel is open, the folder picker, the focus, the diff view choices, the graph's
+column widths (`SharedColumns`), Path or Tree in the right panel (`PanelChoices`, read back from a
+page that goes away and given to each new page), what was folded in the left panel per repository
+folder (`SharedFolds`), a stand-in for the left panel's Git work (tests), how to start a page
+(`Starters`), and Git's silence prompt (the watchdog speaks for the whole process).
+
+**Page ids.** The page is a plain struct, not an entity. Every subscription and task of a page
+carries its `PageId` and finds the page through the window; work for a page that is gone finds
+nothing and stops. A page's subscriptions are stored in the page, so they end with it.
+
+**Life of a page.**
+
+- `MainView::add_page(path)` makes a page and starts nothing: no load, no watcher, no worker,
+  no Git run (the left panel opens its repository only once the graph has refs).
+- `MainView::start_page(id)` makes its graph view, connects it, and starts the load, the
+  details worker, the work tree's port and, once the load has opened the repository, the watcher.
+  A page starts once. `open_repository` is `add_page` and then `OpenRequested`, on which the
+  loader wiring starts the page.
+- `MainView::deactivate_page(id)` / `activate_page(id)`: in the background the watcher goes on and
+  the refreshes are held (`RefreshSchedule::set_shown`); shown again, the page refreshes once if
+  something was heard meanwhile. The window still draws its one page; tabs draw another.
+- Closing (`RepositoryPage::close`): the load, the refresh and its watcher, the details worker,
+  the work tree's port and the left panel's Git work stop at once, even while someone still holds
+  the page's views; then the page is dropped.
+- `MainView::repository_identity()` is the top of the work tree once the load found it, else the
+  folder opened. `MainView::page_for_folder(folder)` finds the page whose identity is the folder
+  or holds it, by path components (`projects/one-two` is not in `projects/one`), with no Git run
+  and nothing read from the disk.
 
 ## Build, test and run
 

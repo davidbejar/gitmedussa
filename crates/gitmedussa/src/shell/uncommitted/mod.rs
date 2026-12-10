@@ -2,10 +2,10 @@
 //! Untracked) with their exact counts, a notice for an operation in progress, and a quiet line
 //! for the files whose filter could not be checked.
 //!
-//! [`UncommittedPanel`] is one entity that the main window owns for its whole life. It holds a
-//! capped copy of the work tree's state ([`Snapshot`]: at most 1,000 entries per list) and draws
-//! only the rows in view. Git is read in the background through a [`WorkTreePort`]: the owner
-//! gives the panel its port ([`UncommittedPanel::set_port`]) and asks for a read
+//! [`UncommittedPanel`] is one entity per repository page (see `crate::page::PagePanels`). It
+//! holds a capped copy of the work tree's state ([`Snapshot`]: at most 1,000 entries per list)
+//! and draws only the rows in view. Git is read in the background through a [`WorkTreePort`]: the
+//! owner gives the panel its port ([`UncommittedPanel::set_port`]) and asks for a read
 //! ([`UncommittedPanel::refresh`]) or hands it a fresh status
 //! ([`UncommittedPanel::apply_status`]); those two are the entry points of a later refresh
 //! package. A refresh keeps the selected file, the opened untracked folders and the scroll
