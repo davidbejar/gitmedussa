@@ -30,8 +30,11 @@ pub struct Collapse {
 impl Collapse {
     /// Whether the panel is open.
     pub fn is_open(self) -> bool {
-        let _ = self;
-        false
+        match self.manual {
+            Manual::Automatic => self.selected,
+            Manual::Open => true,
+            Manual::Closed => false,
+        }
     }
 
     /// What the user chose by hand, if anything.
@@ -42,14 +45,17 @@ impl Collapse {
     /// The selection changed; `selected` says whether something is selected now. The choice made
     /// by hand ends. True when the panel opened or closed.
     pub fn selection_changed(&mut self, selected: bool) -> bool {
-        let _ = selected;
-        false
+        let was = self.is_open();
+        self.selected = selected;
+        self.manual = Manual::Automatic;
+        was != self.is_open()
     }
 
     /// The user opens (`true`) or closes the panel by hand. True when the panel opened or closed.
     pub fn choose(&mut self, open: bool) -> bool {
-        let _ = open;
-        false
+        let was = self.is_open();
+        self.manual = if open { Manual::Open } else { Manual::Closed };
+        was != self.is_open()
     }
 }
 

@@ -55,14 +55,22 @@ pub const STRIP_W: f32 = 28.;
 /// while the panel is open, the strip's width while it is collapsed. The stored width is not
 /// changed by collapsing, so the panel opens again at it.
 pub fn right_edge(open: bool, right: f32) -> f32 {
-    let _ = open;
-    right
+    if open {
+        right
+    } else {
+        STRIP_W
+    }
 }
 
 /// [`fit_to_window`] with the right panel open or collapsed: collapsed, the right side is
 /// [`STRIP_W`], which never gives way, and only the left panel is cut.
 pub fn drawn_widths(left: f32, right: f32, open: bool, total: f32) -> (f32, f32) {
-    fit_to_window(left, right_edge(open, right), total)
+    if open {
+        return fit_to_window(left, right, total);
+    }
+    let excess = left + STRIP_W + CENTRE_MIN - total;
+    let from_left = excess.min(left - LEFT_MIN).max(0.);
+    (left - from_left, STRIP_W)
 }
 
 /// `desired` between `min` and the smaller of `max` and `room`, the minimum winning.
