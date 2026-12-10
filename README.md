@@ -31,7 +31,7 @@ by side as coloured lanes, every commit has a face and a name, and one click sho
 what changed. It is made for developers, reviewers and team leads who want to understand a
 project's history at a glance, without waiting for a heavy application to catch up.
 
-It is free, it is open source, and it needs no account. It works with the Git you already have
+It is free forever, it is open source, and it needs no account. It works with the Git you already have
 and with the remotes and credentials you already use.
 
 ## What it does
@@ -109,7 +109,7 @@ built by CI, and none has been released yet.
 bundles none of its own, so it behaves like the Git you know. It talks to any remote through your
 existing credentials: no sign-in, no account, no cloud.
 
-**Free and open.** gitMedussa is released under the GPL-3.0 licence.
+**Free forever, and open.** gitMedussa is free and will stay free: no paid tier, no account, no feature behind a paywall. It is released under the GPL-3.0 licence.
 
 **An open showcase of agentic coding.** This repository is also an experiment in how software
 can be built with AI. A human maintainer sets the direction and makes every decision. AI
