@@ -300,67 +300,6 @@ fn the_model_built_from_the_loaded_refs_and_the_real_remotes_splits_and_counts()
     assert!(model.detached.is_none());
 }
 
-/// A long linear history made with `git fast-import`, and many branches at its tip whose
-/// upstreams sit at its root, so that counting every branch walks the whole history each time.
-fn slow_fixture(commits: usize, branches: usize) -> (TempDir, Repository) {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-
-    let dir = TempDir::new("slow");
-    let root = dir.path().join("repo");
-    make_repo(&root, 0);
-    let mut stream = String::new();
-    for i in 1..=commits {
-        stream += &format!(
-            "commit refs/heads/main\nmark :{i}\ncommitter T <t@x.test> {} +0000\ndata 2\nc\n\n",
-            1_000_000_000 + i
-        );
-    }
-    for b in 0..branches {
-        stream += &format!("reset refs/heads/b{b}\nfrom :{commits}\n\n");
-        stream += &format!("reset refs/remotes/origin/b{b}\nfrom :1\n\n");
-    }
-    let mut child = Command::new(system_git())
-        .current_dir(&root)
-        .args(["fast-import", "--quiet", "--date-format=raw"])
-        .stdin(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(stream.as_bytes())
-        .unwrap();
-    assert!(child.wait().unwrap().success());
-    let mut config = std::fs::read_to_string(root.join(".git/config")).unwrap();
-    config += "[remote \"origin\"]\n\turl = https://example.invalid/x.git\n";
-    config += "\tfetch = +refs/heads/*:refs/remotes/origin/*\n";
-    for b in 0..branches {
-        config += &format!("[branch \"b{b}\"]\n\tremote = origin\n\tmerge = refs/heads/b{b}\n");
-    }
-    std::fs::write(root.join(".git/config"), config).unwrap();
-    git(&root, ["symbolic-ref", "HEAD", "refs/heads/b0"]);
-    let repo = Git::start(None).unwrap().open(&root).unwrap();
-    (dir, repo)
-}
-
-const SLOW_COMMITS: usize = 80_000;
-const SLOW_BRANCHES: usize = 100;
-
-/// The two slow tests time git runs, so they must not run beside each other.
-static SLOW_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// The time one full count takes here and now, measured on the slow fixture.
-fn measure_full_count(repo: &Repository) -> Duration {
-    let full = compute_tracking(repo, Some("b0"), TrackingPolicy::All, &TrackingStop::new())
-        .unwrap()
-        .unwrap();
-    assert_eq!(full.state("b7"), counts(SLOW_COMMITS as u32 - 1, 0));
-    assert_eq!(full.len(), SLOW_BRANCHES);
-    full.elapsed()
-}
-
 /// Batches that take two minutes unless they are killed: the fake `git` sleeps before each batch
 /// run (the other runs are the real `git`'s). The budget is a small fraction of that, so the
 /// outcome does not depend on the speed of the machine: the budget always expires while the
@@ -405,15 +344,33 @@ fn the_budget_kills_slow_batches_and_the_fallback_comes_back_early() {
     );
 }
 
+/// A stop while the full count runs ends it at once and calls nothing. The count is a fake `git`
+/// that sleeps two minutes unless it is killed, as in the budget test above, so the outcome does
+/// not depend on the speed of the machine or on a time measured before: the stop comes when the
+/// fake says its count has started (a file it writes), and only a kill brings the join back in
+/// far less than the sleep. (The test timed a real count of a long history first, and stopped
+/// after a fifth of that time; a slow measurement or a stalled thread made both its checks
+/// wrong.)
 #[test]
 fn a_step_stopped_while_the_count_runs_stops_git_at_once_and_never_calls_the_sink() {
-    let _serial = SLOW_TESTS.lock().unwrap_or_else(|e| e.into_inner());
-    let (_dir, repo) = slow_fixture(SLOW_COMMITS, SLOW_BRANCHES);
-    let full_time = measure_full_count(&repo);
+    const SLEEP: Duration = Duration::from_secs(120);
+    let (dir, repo) = fixture();
+    let root = repo.work_tree().unwrap().to_path_buf();
+    let proxy = dir.path().join("proxy");
+    let fake = install_fake_git(
+        &proxy,
+        &format!(
+            "proxy\n{}\nslow-counting {}\n",
+            system_git().display(),
+            SLEEP.as_millis()
+        ),
+    );
+    warm_up(&fake);
+    let repo = Git::start(Some(&fake)).unwrap().open(&root).unwrap();
     let (tx, rx) = mpsc::channel();
     let handle = start_tracking(
         repo,
-        Some("b0".into()),
+        Some("main".into()),
         TrackingPolicy::All,
         TrackingSession::new(),
         move |result| {
@@ -421,21 +378,38 @@ fn a_step_stopped_while_the_count_runs_stops_git_at_once_and_never_calls_the_sin
         },
     )
     .unwrap();
-    // Stop a fifth of the way into a count that takes `full_time`.
-    std::thread::sleep(full_time / 5);
-    assert!(
-        !handle.is_finished(),
-        "the count ended within a fifth of {full_time:?}"
-    );
+    // The count run is going on: from here only a kill ends it before the sleep does.
+    let end = Instant::now() + Duration::from_secs(60);
+    while !proxy.join("counting-started").exists() {
+        assert!(Instant::now() < end, "the count run never started");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!handle.is_finished(), "the count ended while it sleeps");
     let stopped = Instant::now();
     handle.cancel();
     handle.join();
     let joined_in = stopped.elapsed();
-    // If the stop did not kill git, the join would wait for the rest of the count (about four
-    // fifths of `full_time`).
+    // A kill takes milliseconds. The bound is far above that, for a loaded machine, and far
+    // below the sleep (the fake also ends by itself after 45 s, so a bound near that would let
+    // a count that was never killed pass).
     assert!(
-        joined_in < full_time / 2,
-        "joined {joined_in:?} after the stop, a full count takes {full_time:?}: git was not killed"
+        joined_in < Duration::from_secs(10),
+        "joined {joined_in:?} after the stop, the count sleeps {SLEEP:?}: git was not killed"
     );
+    // The count process itself is gone, not left running after the join.
+    #[cfg(unix)]
+    {
+        let pid = std::fs::read_to_string(proxy.join("counting-pid")).unwrap();
+        let alive = std::process::Command::new("kill")
+            .args(["-0", pid.trim()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(
+            !alive,
+            "the count process {pid} is still running after the join"
+        );
+    }
     assert_eq!(rx.try_iter().count(), 0, "the sink must not be called");
 }

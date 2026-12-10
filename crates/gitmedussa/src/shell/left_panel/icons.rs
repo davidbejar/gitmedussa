@@ -122,6 +122,8 @@ const FILTER: &[Op] = &[
     L(14., 18.),
 ];
 
+const SEARCH: &[Op] = &[Circle(11., 11., 6.5), M(20., 20.), L(15.8, 15.8)];
+
 /// Which icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
@@ -151,6 +153,8 @@ pub enum Icon {
     ArrowDown,
     /// The filter box's icon.
     Filter,
+    /// The search box's icon: a magnifying glass.
+    Search,
 }
 
 impl Icon {
@@ -169,6 +173,7 @@ impl Icon {
             Icon::ArrowUp => ARROW_UP,
             Icon::ArrowDown => ARROW_DOWN,
             Icon::Filter => FILTER,
+            Icon::Search => SEARCH,
         }
     }
 }

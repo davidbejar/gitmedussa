@@ -29,15 +29,15 @@ pub use graph::{
     bind_keys as bind_graph_keys, open_main_window_with_loader, open_main_window_with_options,
     open_main_window_with_refresh, open_main_window_with_work_tree, open_main_window_with_worker,
     real_loader, real_worker, Checked, CommitSummary, DetailsPort, GraphEvent, GraphView, HeadPos,
-    LoadStatus, OpenedHook, PaintedRows, ParentLink, RefreshEvent, Selection, SelectionChanged,
-    Session, StartLoad, StartWorker, UncommittedPlace, UncommittedSummary, STOPPED_RETRY_AFTER,
-    UNWATCHED_CATCH_UP_QUIET,
+    LoadStatus, OpenedHook, PaintedRows, ParentLink, RefreshEvent, RowMark, Selection,
+    SelectionChanged, Session, StartLoad, StartWorker, UncommittedPlace, UncommittedSummary,
+    STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET,
 };
 pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
-    open_main_window, refresh_keys, CloseTab, ClosedTab, MainView, NextTab, OpenRepository,
-    OpenRequested, PreviousTab, Quit, Refresh, SelectTab, StartState, TabEvent, TabInfo,
-    AUTOMATIC_REFRESH_OFF_NOTE, REFRESHING_NOTE, STASH_UNPLACED_NOTE,
+    open_main_window, refresh_keys, CloseTab, ClosedTab, FocusSearch, MainView, NextTab,
+    OpenRepository, OpenRequested, PreviousTab, Quit, Refresh, SelectTab, StartState, TabEvent,
+    TabInfo, AUTOMATIC_REFRESH_OFF_NOTE, FOCUS_SEARCH_KEY, REFRESHING_NOTE, STASH_UNPLACED_NOTE,
 };
 pub use page::{PageId, PanelChoices};
 pub use refresh::{real_watch, RefreshReason, StartWatch, WatchPort, WatchSink};

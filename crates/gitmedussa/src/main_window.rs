@@ -9,8 +9,10 @@ use crate::shell::commit_details::CommitDetailsPanel;
 use crate::shell::git_prompt::GitSilence;
 use crate::shell::left_panel::{PanelBackend, PanelView, SharedFolds};
 use crate::shell::panels::Edge;
+use crate::shell::search_box::SearchBox;
 use crate::shell::stash_details::StashPanel;
 use crate::shell::status_note::NoteKind;
+use crate::shell::text_input::TextInput;
 use crate::shell::uncommitted::UncommittedPanel;
 use crate::shell::{
     git_prompt, left_panel, messages, notices, panels, right_panel, status_bar, status_note,
@@ -48,6 +50,9 @@ actions!(
         /// View > Refresh: read the open repository again now. Without a repository nothing
         /// handles it, so the menu item is disabled.
         Refresh,
+        /// Edit > Search Commits: put the caret in the toolbar's "Search commits" box. Without a
+        /// repository shown nothing handles it, so the menu item is disabled.
+        FocusSearch,
         /// Quit the application.
         Quit
     ]
@@ -107,6 +112,13 @@ const CLOSE_TAB_KEY: &str = if cfg!(target_os = "macos") {
     "ctrl-w"
 };
 
+/// The key that puts the caret in "Search commits": Cmd+F on macOS, Ctrl+F elsewhere.
+pub const FOCUS_SEARCH_KEY: &str = if cfg!(target_os = "macos") {
+    "cmd-f"
+} else {
+    "ctrl-f"
+};
+
 /// Binds the keys of the main window. Call once at start-up (and in tests), before
 /// [`install_app_menus`], which shows the keys next to the menu items.
 pub fn bind_main_keys(cx: &mut App) {
@@ -122,6 +134,7 @@ pub fn bind_main_keys(cx: &mut App) {
             .enumerate()
             .map(|(n, key)| KeyBinding::new(key, SelectTab(n), None)),
     );
+    cx.bind_keys([KeyBinding::new(FOCUS_SEARCH_KEY, FocusSearch, None)]);
     cx.bind_keys(
         refresh_keys(cfg!(target_os = "macos"))
             .iter()
@@ -146,6 +159,7 @@ pub fn install_app_menus(cx: &mut App) {
         ]),
         Menu::new("View").items([
             MenuItem::action("Refresh", Refresh),
+            MenuItem::action("Search Commits", FocusSearch),
             MenuItem::separator(),
             MenuItem::action("Next Tab", NextTab),
             MenuItem::action("Previous Tab", PreviousTab),
@@ -299,6 +313,8 @@ pub struct MainView {
     silence: GitSilence,
     /// How an answer to the question reaches the watchdog.
     answer: SilenceAnswerFn,
+    /// The toolbar's "Search commits" box; the search itself is the page's graph view's.
+    search: SearchBox,
 }
 
 impl EventEmitter<OpenRequested> for MainView {}
@@ -338,6 +354,7 @@ impl MainView {
             panel_backend: None,
             silence: GitSilence::default(),
             answer: Rc::new(gitmedussa_core::answer_silence),
+            search: SearchBox::new(cx),
         };
         if let StartState::Repository(path) = start {
             view.add_page(path, cx);
@@ -568,6 +585,12 @@ impl MainView {
     /// window's.
     pub fn graph(&self) -> Option<Entity<GraphView>> {
         self.shown()?.graph.clone()
+    }
+
+    /// The toolbar's "Search commits" box. It shows the query of the page shown; to set the query
+    /// from code use [`GraphView::set_search_query`] on [`MainView::graph`].
+    pub fn search_input(&self) -> Entity<TextInput> {
+        self.search.input()
     }
 
     /// The panels of page `id`, if the window still has it.
@@ -999,7 +1022,7 @@ impl MainView {
     }
 
     /// [`MainView::clear_diff`] for page `id`. The keyboard moves only when the page is the one
-    /// shown.
+    /// shown and the diff had the keyboard.
     pub(crate) fn clear_page_diff(
         &mut self,
         id: PageId,
@@ -1010,9 +1033,12 @@ impl MainView {
         let Some(page) = self.page_mut(id) else {
             return;
         };
-        if page.diff.take().is_none() {
+        let Some((view, _subscription)) = page.diff.take() else {
             return;
-        }
+        };
+        // The keyboard goes back to the graph only when the diff had it: a step through the
+        // search matches closes the diff from the search box, which keeps the keyboard.
+        let had_keyboard = view.focus_handle(cx).contains_focused(window, cx);
         let panels = page.panels.clone();
         if let Some(scope) = page.scope.as_mut() {
             scope.diff_closed(cx, &panels.uncommitted);
@@ -1022,7 +1048,7 @@ impl MainView {
             .stash
             .update(cx, |panel, cx| panel.clear_selection(cx));
         self.sync_narrow(id, cx);
-        if active {
+        if active && had_keyboard {
             match &graph {
                 Some(graph) => window.focus(&graph.focus_handle(cx), cx),
                 None => window.focus(&self.focus, cx),
@@ -1168,6 +1194,12 @@ impl Render for MainView {
             Box::new(cx.listener(|this, _, window, cx| this.show_rows_loaded(window, cx)))
                 as Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>
         });
+        // The graph the search box works on: the page's, while its graph is what is shown.
+        let searched = self
+            .shown()
+            .filter(|page| page.error_page().is_none())
+            .and_then(|page| page.graph.clone());
+        let search = self.search.frame(searched.as_ref(), window, cx);
         let current = self.shown();
         let page = current.and_then(RepositoryPage::error_page);
         let content = if let Some(error) = page {
@@ -1351,6 +1383,11 @@ impl Render for MainView {
             .on_action(cx.listener(|this, tab: &SelectTab, window, cx| {
                 this.select_tab_at(tab.0, window, cx);
             }))
+            .when(searched.is_some(), |root| {
+                root.on_action(
+                    cx.listener(|this, _: &FocusSearch, window, cx| this.search.focus(window, cx)),
+                )
+            })
             .when(self.can_refresh(), |root| {
                 root.on_action(cx.listener(|this, _: &Refresh, _window, cx| {
                     this.refresh_now(RefreshReason::Manual, cx)
@@ -1374,6 +1411,7 @@ impl Render for MainView {
                 self.can_refresh().then(|| {
                     cx.listener(|_, _, window, cx| window.dispatch_action(Box::new(Refresh), cx))
                 }),
+                search,
             ))
             .child(main_row)
             .child(status_bar::status_bar(

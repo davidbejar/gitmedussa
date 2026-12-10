@@ -12,15 +12,25 @@ use gpui::{TestAppContext, VisualTestContext};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// The marked sizes, one per test (the tests run side by side): odd, so nothing else frees them
-/// (the small one only in this binary's tests, which free no other block of that size).
+/// The marked sizes, one per test (the tests run side by side): odd, so nothing else frees them.
+/// The small block is counted per thread (see `FREED_SMALL`); the large ones are freed by a
+/// background task, so their counts are process-wide, and a size nothing else frees keeps them
+/// exact.
 const REPLACED: usize = 3_000_017;
 const CLOSED: usize = 3_000_029;
 const SMALL: usize = 1_009;
 
 static FREED_REPLACED: AtomicUsize = AtomicUsize::new(0);
 static FREED_CLOSED: AtomicUsize = AtomicUsize::new(0);
-static FREED_SMALL: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    /// The frees of a `SMALL` block made by this thread. A small reply is freed at once, in the
+    /// window's own update, which is the test's thread; counting only that thread means that no
+    /// other thread, whatever it frees (another test of this binary runs beside it, and the
+    /// libraries allocate sizes of their own), can change the count. `const`-initialised, with no
+    /// destructor: bumping it never allocates.
+    static FREED_SMALL: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 struct Counting;
 
@@ -41,7 +51,10 @@ unsafe impl GlobalAlloc for Counting {
         match layout.size() {
             REPLACED => FREED_REPLACED.fetch_add(1, Ordering::SeqCst),
             CLOSED => FREED_CLOSED.fetch_add(1, Ordering::SeqCst),
-            SMALL => FREED_SMALL.fetch_add(1, Ordering::SeqCst),
+            SMALL => {
+                let _ = FREED_SMALL.try_with(|n| n.set(n.get() + 1));
+                0
+            }
             _ => 0,
         };
         unsafe { System.dealloc(ptr, layout) }
@@ -123,7 +136,7 @@ fn a_small_reply_the_window_does_not_take_is_freed_at_once(cx: &mut TestAppConte
     };
     take_now(&rig, cx, stale);
     assert_eq!(
-        FREED_SMALL.load(Ordering::SeqCst),
+        FREED_SMALL.with(|n| n.get()),
         1,
         "no background task for a small text"
     );
