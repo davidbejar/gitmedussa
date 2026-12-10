@@ -332,9 +332,15 @@ pub fn drag(
 }
 
 /// The width of the graph column before the user drags it: the width the lanes loaded so far
-/// need, between [`GRAPH_MIN`] and [`GRAPH_AUTO_MAX`].
+/// need, between [`GRAPH_MIN`] and [`GRAPH_AUTO_MAX`]; and, when it is wider than that, the width
+/// that shows the snake's lane, at most [`GRAPH_MARKER_MAX`].
 pub fn auto_graph_width(lanes: impl Into<Lanes>) -> f32 {
-    natural_width(lanes.into().history).clamp(GRAPH_MIN, GRAPH_AUTO_MAX)
+    let lanes = lanes.into();
+    let history = natural_width(lanes.history).clamp(GRAPH_MIN, GRAPH_AUTO_MAX);
+    if lanes.marker == 0 {
+        return history;
+    }
+    history.max(natural_width(lanes.marker).min(GRAPH_MARKER_MAX))
 }
 
 /// The widest a label chip is.

@@ -122,8 +122,13 @@ pub struct Drawn {
 }
 
 /// The exact column when it fits in the cell, else the last lane that is fully visible. Only a
-/// comparison with the width of the cell, so it can follow the width at every frame. In the
-/// fallback the tail may overlap commit lines.
+/// comparison with the width of the cell, so it can follow the width at every frame.
+///
+/// The automatic graph column grows to show the exact column, to at most
+/// `GRAPH_MARKER_MAX` (360 points, eleven lanes fully visible). The fallback therefore applies
+/// beyond that, and when the user has dragged the column narrower: the snake and its tail are
+/// then drawn on the last visible lane, where the tail may run along commit lines and behind
+/// their circles. This is a documented limit, not a fault of the lane computation.
 pub fn drawn_place(place: &UncommittedPlace, visible_lanes: u16) -> Drawn {
     let visible = visible_lanes.max(1);
     let marker = place.column.min(visible - 1);

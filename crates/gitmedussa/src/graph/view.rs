@@ -6,7 +6,9 @@
 //! small cache (see [`super::rowtext`]). Nothing in `render` is proportional to the number of
 //! commits.
 
-use super::columns::{budget, drag, fit_labels, Budget, Chosen, Divider, Mode, MORE_W, RIGHT_PAD};
+use super::columns::{
+    budget, drag, fit_labels, Budget, Chosen, Divider, Lanes, Mode, MORE_W, RIGHT_PAD,
+};
 use super::geometry::{lane_center, node_square, Item, ListMap, NODE, ROW_H};
 use super::paint;
 use super::rowtext::{LabelText, RowText, TextCache};
@@ -741,19 +743,23 @@ impl GraphView {
         self.budget
     }
 
-    /// Works out the budget for this frame: from the width the last frame measured, or, before
-    /// there is one, from the window less the panels at their default widths.
-    /// The lanes the graph column has to show: the widest row, and the uncommitted row's column
-    /// when it lies further right.
-    fn lanes(&self) -> u32 {
-        let widest = match &self.frozen {
+    /// The lanes the graph column has to show: the widest row, and, apart, the lanes up to the
+    /// uncommitted row's column. A column that lies further right than the history's own cap lets
+    /// the column grow, up to a cap of its own (`GRAPH_MARKER_MAX`).
+    ///
+    /// While `HEAD` is not loaded the column is the widest row loaded so far, so it can follow
+    /// the batches that come in, and it is worked out again once `HEAD`'s row is in.
+    fn lanes(&self) -> Lanes {
+        let history = match &self.frozen {
             Some(frozen) => frozen.lanes,
             None => self.session.as_ref().map_or(0, |s| s.max_width()),
         };
-        let column = self.place.map_or(0, |place| u32::from(place.column) + 1);
-        widest.max(column)
+        let marker = self.place.map_or(0, |place| u32::from(place.column) + 1);
+        Lanes { history, marker }
     }
 
+    /// Works out the budget for this frame: from the width the last frame measured, or, before
+    /// there is one, from the window less the panels at their default widths.
     fn plan(&mut self, window: &Window) {
         let measured = self.measured_width.get();
         let centre = if measured > 0. {

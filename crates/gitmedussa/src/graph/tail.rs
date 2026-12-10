@@ -67,6 +67,11 @@ pub fn taper_len(centre_distance: Option<f64>) -> f64 {
 /// `d_start` and is `len` long, cut to the piece. The width of a band is the width at its start,
 /// whichever piece cuts it, so the first band is as wide as the bottom of the head. `taper` is the
 /// length over which the tail narrows, see [`taper_len`]. Does not allocate.
+///
+/// A band is a plain rectangle, where the mock-up drew a narrowing trapezoid: at the far end of a
+/// band the rectangle is wider than the trapezoid by `(TAIL_W - END_W) * SOLID / taper`, which is
+/// 0.47 points for the full taper (under a quarter point on each side of the axis) and up to
+/// 2.35 points (1.2 on each side) for the shortest, 17-point taper of a commit in the next row.
 pub fn bands(d_start: f64, len: f32, taper: f64, mut emit: impl FnMut(Band)) {
     let end = d_start + f64::from(len);
     // The band that holds `d_start`, or the one before the first gap that follows it.
