@@ -61,9 +61,9 @@ pub const AUTOMATIC_REFRESH_OFF_NOTE: &str =
 /// When that refresh ends and the watch is still lost, [`AUTOMATIC_REFRESH_OFF_NOTE`] shows.
 pub const REFRESHING_NOTE: &str = "Refreshing\u{2026}";
 
-/// The status bar note of a selected stash that has no place in the graph (decided 2026-12-09).
+/// The status bar note of a selected stash that is not in the rows loaded (decided 2026-12-10).
 /// It shows while that stash is the one the user chose and it still has no row.
-pub const STASH_UNPLACED_NOTE: &str = "This stash has no place in the graph.";
+pub const STASH_UNPLACED_NOTE: &str = "This stash is not in the rows loaded.";
 
 /// The key that opens a repository: Cmd+O on macOS, Ctrl+O elsewhere.
 const OPEN_KEY: &str = if cfg!(target_os = "macos") {
