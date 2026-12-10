@@ -122,7 +122,9 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
             bind_main_keys(cx);
             install_app_menus(cx);
             // A bench run pins the window and lifts the frame-rate cap of an inactive one; a normal
-            // run opens the window exactly as before.
+            // run opens the window exactly as before. GPUI opens it in a task of its own, on the
+            // next turn of the main thread's queue; the wiring runs inside that open, right after
+            // the window's first draw (GPUI rules S9).
             let open = open_main_window_with_options(
                 start,
                 first_load,
@@ -132,18 +134,20 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
                         bench::pin_window(options, cx);
                     }
                 },
-                |_, _| {},
+                move |window, cx| wire(window, bench, t0, cx),
                 cx,
             );
-            cx.spawn(async move |cx| {
-                let window = open.await.expect("the main window can be opened");
-                cx.update(|cx| wire(window, bench, t0, cx));
+            // Holding the task keeps the open from being cancelled. A window that cannot be opened
+            // ends the process, as it always did: there is nothing to show.
+            cx.spawn(async move |_| {
+                open.await.expect("the main window can be opened");
             })
             .detach();
         });
 }
 
-/// What the application connects to its window once it is open, in this order.
+/// What the application connects to its window, in this order, once the window has drawn its
+/// first frame: inside the open's own task, before any task the open started has run.
 fn wire(
     window: gpui::WindowHandle<MainView>,
     bench: Option<cli::BenchArgs>,

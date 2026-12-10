@@ -1195,6 +1195,27 @@ pub fn open_main_window(start: StartState, cx: &mut App) -> Task<Result<WindowHa
     })
 }
 
+/// Runs `opened` with the main window when its open has finished: call it from the build closure
+/// given to `App::open_window`, as its last step.
+///
+/// The open runs in a foreground task of its own, inside one update that is the outermost one, so
+/// an effect deferred here runs when that update ends: after the window has drawn once and been
+/// stored, in the same turn of the main thread's queue, before any task the open started. Awaiting
+/// the open's task instead would run `opened` one turn later, as a separate entry in that queue,
+/// where a frame can come first (GPUI rules S9). Effects queued after this one in the same update
+/// (the window's appearance callback, effects of the first draw) run after `opened`.
+pub(crate) fn when_opened(
+    window: &Window,
+    cx: &mut App,
+    opened: impl FnOnce(WindowHandle<MainView>, &mut App) + 'static,
+) {
+    let handle = window
+        .window_handle()
+        .downcast::<MainView>()
+        .expect("the main window's root view is a MainView");
+    cx.defer(move |cx| opened(handle, cx));
+}
+
 /// Runs `callback` once, when the platform has drawn and presented the next frame of `window`.
 ///
 /// Call it after the window has opened: the draw inside the open has no `present()`. It makes

@@ -9,7 +9,7 @@ use super::view::{
     unix_now, DiffCloseRequested, GraphEvent, GraphView, RefreshEvent, Selection, SelectionChanged,
 };
 use super::wip_diff::{self, OpenWipFile};
-use crate::main_window::{main_window_options, MainView, OpenRequested, StartState};
+use crate::main_window::{main_window_options, when_opened, MainView, OpenRequested, StartState};
 use crate::refresh::StartWatch;
 use crate::shell::commit_details::{
     CommitDetailsPanel, FileSelected, FilesArrived, PanelPressed, ParentSelected,
@@ -275,6 +275,7 @@ pub fn open_main_window_with_loader(
         None,
         None,
         |_, _| {},
+        |_, _| {},
         cx,
     )
 }
@@ -282,8 +283,12 @@ pub fn open_main_window_with_loader(
 /// The application's window: [`open_main_window_with_loader`] with the real details worker, work
 /// tree reads and watcher. `adjust` may change the window options ([`main_window_options`]) before
 /// the window is opened; the bench runs use it to pin the window and lift the frame-rate cap of an
-/// inactive window, and the application passes nothing. `opened` gets the window once it is open:
-/// what the application wires to the window handle goes there.
+/// inactive window, and the application passes nothing.
+///
+/// `opened` gets the window handle once, in the open's own task: after the window has drawn once,
+/// and before any task the open started runs (see [`crate::main_window::when_opened`]). What the
+/// application wires to the handle goes there, so start-up has no extra turn of the main thread's
+/// queue between the open and that wiring.
 pub fn open_main_window_with_options(
     start: StartState,
     first_load: Option<Session>,
@@ -292,8 +297,6 @@ pub fn open_main_window_with_options(
     opened: impl FnOnce(WindowHandle<MainView>, &mut App) + 'static,
     cx: &mut App,
 ) -> Task<gpui::Result<WindowHandle<MainView>>> {
-    // Stub: the wiring is not run yet.
-    drop(opened);
     open_window(
         start,
         first_load,
@@ -302,6 +305,7 @@ pub fn open_main_window_with_options(
         Some(real_work_tree()),
         Some(crate::refresh::real_watch()),
         adjust,
+        opened,
         cx,
     )
 }
@@ -324,6 +328,7 @@ pub fn open_main_window_with_worker(
         None,
         None,
         adjust,
+        |_, _| {},
         cx,
     )
 }
@@ -348,6 +353,7 @@ pub fn open_main_window_with_work_tree(
         Some(start_work_tree),
         None,
         adjust,
+        |_, _| {},
         cx,
     )
 }
@@ -373,6 +379,7 @@ pub fn open_main_window_with_refresh(
         start_work_tree,
         Some(start_watch),
         |_, _| {},
+        |_, _| {},
         cx,
     )
 }
@@ -386,6 +393,7 @@ fn open_window(
     start_work_tree: Option<StartWorkTree>,
     start_watch: Option<StartWatch>,
     adjust: impl FnOnce(&mut WindowOptions, &App),
+    opened: impl FnOnce(WindowHandle<MainView>, &mut App) + 'static,
     cx: &mut App,
 ) -> Task<gpui::Result<WindowHandle<MainView>>> {
     let mut options = main_window_options(cx);
@@ -406,6 +414,7 @@ fn open_window(
                 cx,
             )
         });
+        when_opened(window, cx, opened);
         main
     })
 }
