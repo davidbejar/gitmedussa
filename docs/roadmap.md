@@ -1397,6 +1397,9 @@ the words of the chosen options:
   dashed line down to the commit reads as the snake's body. About the size of a commit node.
 - Approval: "Merge, I look myself". No screenshot; it merges after review and the maintainer
   judges it when running the app.
+- Screenshots: on 2026-12-10 the maintainer asked that screenshots in the README redact the
+  beginning of the status bar path, leaving it visible from the repository's folder onwards. This
+  became a standing rule; it is in `CLAUDE.md`.
 
 Built: the snake head in the full graph and in the one-column graph beside a diff (the shape and
 sizes are in "Work-in-progress node, snake head" in `docs/design/decisions.md`). The tongue takes
