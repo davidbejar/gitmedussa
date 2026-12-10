@@ -16,9 +16,9 @@
 //! - The ahead and behind step starts after the panel has been drawn with the refs (the frame that
 //!   draws them asks for it, and it runs after that frame) and runs on its own threads. It sends
 //!   the counts batch by batch; each arrival is shown at once, and the outcome is settled by the
-//!   last. A result is used only when no newer model was built meanwhile. When a result says the
-//!   step fell back to the checked-out branch, that is remembered for the repository until the
-//!   program quits.
+//!   last. A result is used only when no newer model was built meanwhile. A step that fell back
+//!   to the checked-out branch (the 3 s safety net) is not remembered: the next refresh tries
+//!   every count again, and the counts the repository's session kept make it go further.
 //! - While a step runs, the panel tells it which local branches are in view (when it starts, then
 //!   from the frames whose rows in view changed), so they are counted next. That never starts the
 //!   step again.
@@ -29,7 +29,7 @@ use crate::graph::GraphView;
 use futures::StreamExt as _;
 use gitmedussa_core::panel::{
     filter_model, flatten_into, FilterResult, FoldKey, FoldState, PanelCounts, PanelEntry,
-    PanelModel, PanelRow, RowKind, Tracking, TrackingMode, TrackingPolicy,
+    PanelModel, PanelRow, RowKind, Tracking, TrackingPolicy,
 };
 use gitmedussa_core::{GitRef, ObjectId, RefKind, Result, RunOrigin};
 use gpui::{
@@ -37,7 +37,7 @@ use gpui::{
     UniformListScrollHandle, WeakEntity,
 };
 use std::any::Any;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -119,8 +119,6 @@ pub struct PanelView {
     fold: FoldState,
     /// What was folded in the repositories closed since the program started.
     folds: HashMap<PathBuf, FoldState>,
-    /// The repositories whose full ahead and behind count was too slow.
-    fallback: HashSet<PathBuf>,
     filter_text: String,
     filter: FilterResult,
     tracking: Tracking,
@@ -188,7 +186,6 @@ impl PanelView {
             checked_out: None,
             fold: FoldState::new(),
             folds: HashMap::new(),
-            fallback: HashSet::new(),
             filter_text: String::new(),
             filter: FilterResult::inactive(),
             tracking: Tracking::empty(),
@@ -539,11 +536,9 @@ impl PanelView {
         let Some(folder) = self.folder.clone() else {
             return;
         };
-        let policy = if self.fallback.contains(&folder) {
-            TrackingPolicy::CheckedOutOnly
-        } else {
-            TrackingPolicy::DEFAULT
-        };
+        // A step that fell back is not remembered: each refresh tries every count again, and
+        // the counts the session already holds make each try go further.
+        let policy = TrackingPolicy::DEFAULT;
         // The step counts the branches in view first: it hears them before it starts.
         self.focus_told = None;
         self.focus_names.clear();
@@ -600,11 +595,6 @@ impl PanelView {
         }
         if let Some(tracking) = newest {
             if tracking.is_complete() {
-                if tracking.mode() == TrackingMode::CheckedOutOnly {
-                    if let Some(folder) = &self.folder {
-                        self.fallback.insert(folder.clone());
-                    }
-                }
                 self.tracking_outcome = TrackingOutcome::Counted;
             }
             self.tracking = tracking;

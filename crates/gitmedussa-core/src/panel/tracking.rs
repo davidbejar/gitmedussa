@@ -102,9 +102,10 @@ pub enum TrackingPolicy {
 impl TrackingPolicy {
     /// The safety net of the batched count: 3 s.
     ///
-    /// The roadmap first set a 500 ms budget for one full count; the batches replaced that
-    /// count (the maintainer's decision of 2026-12-10, "Batches, parallel, cache"). The budget
-    /// stays as a safety net for repositories whose branches are far from their upstreams. On
+    /// The maintainer's decisions of 2026-12-10: "Batches, parallel, cache" replaced the one full
+    /// count, and "3 second safety net" replaced its 500 ms budget with this one, over the whole
+    /// batched count. It is a safety net for repositories whose branches are far from their
+    /// upstreams. On
     /// the 100,000-commit data set with 400 tracking branches (a loaded Mac, release build), one
     /// full count took about 1.1 s and the batches about 0.43 s, 2.7 times faster; one full count
     /// of 500 branches far from their upstreams took about 2.7 s, so at that ratio the batches
@@ -117,9 +118,10 @@ impl TrackingPolicy {
     /// [`TrackingPolicy::BUDGET`], in which case the counts already in stay and only the
     /// checked-out branch is counted on.
     ///
-    /// The caller should remember that a step fell back (see [`Tracking::mode`]) and use
-    /// [`TrackingPolicy::CheckedOutOnly`] for the rest of the session, not try every count
-    /// again on every refresh.
+    /// A step that fell back (see [`Tracking::mode`]) is not remembered: the next refresh uses
+    /// this policy again (the maintainer's decision of 2026-12-10, "Retry on the next
+    /// refresh"). The counts the [`TrackingSession`] kept from the finished batches are not
+    /// counted again, so each try goes further.
     pub const DEFAULT: TrackingPolicy = TrackingPolicy::Auto {
         budget: TrackingPolicy::BUDGET,
     };
