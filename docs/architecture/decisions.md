@@ -690,7 +690,8 @@ not planned work: the round needs its own explanation and go.
 2. Move the GPUI pin past the upstream display-sleep fix: Asked "In the fix round" with a benchmark
    before and after; answer: "1, but we dont need to rerun the benchmarks". In the fix round, with
    the full tests (the option's text said "with the full tests and a benchmark run before and
-   after"), without an extra benchmark run.
+   after"), without an extra benchmark run. (Note: superseded on 2026-12-10: the pin move is now a larger package with a benchmark before and after; see "Decision of
+   2026-12-10" below.)
 3. The extra `git config` run for `ignoreCase`: "Fold into existing run". The value is read in the
    run that already reads the conversion settings, in the fix round. The `ignoreCase` cache was not
    built, because it cannot be exact.
@@ -762,10 +763,11 @@ stopped. The test now cleans up after itself (package F's `Unblock` guard).
 
 ## Decision of 2026-12-10 (fix round after iteration 3): the GPUI pin
 
-The maintainer's answer: "Do it now, larger package". The pin moves past the upstream fix for a
-macOS window that stops drawing after an external display sleeps and wakes, in the fix round,
-with what that forces: the product opens its window asynchronously, the test helpers are reworked,
-and the main agent runs a benchmark before and after.
+On 2026-12-10 the maintainer chose the option "Do it now, larger package". That option was put to
+him as including a benchmark run before and after, by the main agent. The pin moves past the
+upstream fix for a macOS window that stops drawing after an external display sleeps and wakes, in
+the fix round, with what that forces: the product opens its window asynchronously and the test
+helpers are reworked.
 
 - The pin is Zed commit `0b8d056a5f11bb26f25ab3370523102612b20d84` (2026-12-05), "gpui_macos:
   Rebuild the view's display link when a window becomes visible (#67878)": the smallest commit that
