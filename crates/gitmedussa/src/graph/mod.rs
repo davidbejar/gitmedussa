@@ -10,9 +10,9 @@ mod paint;
 mod record_at_rest;
 mod refreshing;
 mod rowtext;
-mod search;
 pub(crate) mod scrollbar;
 pub(crate) mod scrollbar_view;
+mod search;
 mod session;
 mod snake;
 pub(crate) mod stash_diff;
@@ -26,6 +26,7 @@ mod wiring;
 
 pub(crate) use refreshing::{page_shown, refresh_now, running_origin};
 pub use refreshing::{STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET};
+pub use search::RowMark;
 pub use session::{Checked, LoadStatus, OpenedHook, Session};
 pub use summary::{CommitSummary, ParentLink};
 #[allow(unused_imports)]

@@ -9,9 +9,7 @@ use gitmedussa::{
     bind_graph_keys, bind_main_keys, bind_text_input_keys, open_main_window_with_loader, GraphView,
     MainView, RowMark, Selection, Session, StartState, TextInput,
 };
-use gpui::{
-    Entity, Focusable, Modifiers, TestAppContext, VisualTestContext, Window,
-};
+use gpui::{Entity, Focusable, Modifiers, TestAppContext, VisualTestContext, Window};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -37,12 +35,7 @@ fn open(
         bind_main_keys(cx);
     });
     let window = common::open_now(cx, |cx| {
-        open_main_window_with_loader(
-            start,
-            session,
-            Rc::new(|_, _| Session::injected().1),
-            cx,
-        )
+        open_main_window_with_loader(start, session, Rc::new(|_, _| Session::injected().1), cx)
     });
     let view: Entity<MainView> = window.root(cx).expect("the window is open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
@@ -51,9 +44,10 @@ fn open(
     (Shown { view, input }, cx)
 }
 
-fn repository(cx: &mut TestAppContext, events: Vec<gitmedussa_core::LoadEvent<gitmedussa_core::CommitBatch>>)
-    -> (Shown, &mut VisualTestContext)
-{
+fn repository(
+    cx: &mut TestAppContext,
+    events: Vec<gitmedussa_core::LoadEvent<gitmedussa_core::CommitBatch>>,
+) -> (Shown, &mut VisualTestContext) {
     let (tx, session) = Session::injected();
     for event in events {
         tx.unbounded_send(event).unwrap();
@@ -113,7 +107,9 @@ fn the_box_is_a_live_input_with_a_repository_open(cx: &mut TestAppContext) {
     let (shown, cx) = repository(cx, whole_load(30, 30, false));
     assert!(present(cx, "toolbar-search"));
     assert_eq!(
-        shown.input.read_with(cx, |i, _| i.placeholder_text().to_string()),
+        shown
+            .input
+            .read_with(cx, |i, _| i.placeholder_text().to_string()),
         "Search commits"
     );
     assert!(shown.input.read_with(cx, |i, _| i.has_icon()));
@@ -152,7 +148,10 @@ fn typing_marks_the_graph_and_shows_the_count(cx: &mut TestAppContext) {
     assert!(!present(cx, "toolbar-search-count"));
     type_in_box(&shown, "number 1", cx);
     let g = graph(&shown, cx);
-    assert_eq!(g.read_with(cx, |g, _| g.search_query().to_string()), "number 1");
+    assert_eq!(
+        g.read_with(cx, |g, _| g.search_query().to_string()),
+        "number 1"
+    );
     let marks = g.read_with(cx, |g, _| g.search_marks());
     assert!(marks.contains(&(10, RowMark::Match)));
     assert!(marks.contains(&(5, RowMark::Dim)));
@@ -178,7 +177,11 @@ fn enter_and_shift_enter_step_through_the_matches_and_the_box_keeps_the_keyboard
     cx.simulate_keystrokes("shift-enter");
     assert_eq!(selection(&shown, cx), Some(Selection::Commit(20)));
     cx.simulate_keystrokes("shift-enter shift-enter");
-    assert_eq!(selection(&shown, cx), Some(Selection::Commit(29)), "back round");
+    assert_eq!(
+        selection(&shown, cx),
+        Some(Selection::Commit(29)),
+        "back round"
+    );
     assert!(box_focused(&shown, cx));
     let g = graph(&shown, cx);
     assert_eq!(
@@ -194,7 +197,10 @@ fn escape_clears_the_box_then_gives_the_keyboard_back_to_the_graph(cx: &mut Test
     cx.simulate_keystrokes("escape");
     assert_eq!(shown.input.read_with(cx, |i, _| i.text().to_string()), "");
     let g = graph(&shown, cx);
-    assert!(!g.read_with(cx, |g, _| g.search_active()), "the search ended");
+    assert!(
+        !g.read_with(cx, |g, _| g.search_active()),
+        "the search ended"
+    );
     assert!(box_focused(&shown, cx), "the first Escape only clears");
     assert!(g
         .read_with(cx, |g, _| g.search_marks())
@@ -215,7 +221,10 @@ fn the_box_shows_the_query_of_the_graph_of_the_page_shown(cx: &mut TestAppContex
         g.set_search_query("grace", cx);
     });
     settle(cx);
-    assert_eq!(shown.input.read_with(cx, |i, _| i.text().to_string()), "grace");
+    assert_eq!(
+        shown.input.read_with(cx, |i, _| i.text().to_string()),
+        "grace"
+    );
     // Closing the repository empties the box; it is a different page's box after that.
     shown.view.update(cx, |m, cx| m.close_repository(cx));
     settle(cx);

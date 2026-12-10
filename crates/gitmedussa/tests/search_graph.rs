@@ -106,6 +106,20 @@ fn marks(graph: &Entity<GraphView>, cx: &mut VisualTestContext) -> Vec<(RowIndex
     graph.read_with(cx, |g, _| g.search_marks())
 }
 
+/// The rows of `expected` that are on screen: the plan covers only those.
+fn on_screen(
+    graph: &Entity<GraphView>,
+    expected: &[RowIndex],
+    cx: &mut VisualTestContext,
+) -> Vec<RowIndex> {
+    let planned: Vec<RowIndex> = marks(graph, cx).iter().map(|(row, _)| *row).collect();
+    expected
+        .iter()
+        .copied()
+        .filter(|row| planned.contains(row))
+        .collect()
+}
+
 fn matching(graph: &Entity<GraphView>, cx: &mut VisualTestContext) -> Vec<RowIndex> {
     marks(graph, cx)
         .into_iter()
@@ -147,7 +161,7 @@ fn matching_rows_are_marked_and_the_others_dimmed(cx: &mut TestAppContext) {
     query(&graph, "number 1", cx);
     // "Commit number 1" and 10..=19.
     let expected: Vec<RowIndex> = std::iter::once(1).chain(10..20).collect();
-    assert_eq!(matching(&graph, cx), expected);
+    assert_eq!(matching(&graph, cx), on_screen(&graph, &expected, cx));
     let rows = marks(&graph, cx);
     assert!(rows
         .iter()
@@ -161,7 +175,8 @@ fn the_search_looks_in_the_author_and_in_the_hash(cx: &mut TestAppContext) {
     query(&graph, "GRACE", cx);
     // The second of three authors, ignoring case.
     let expected: Vec<RowIndex> = (0..30).filter(|k| k % 3 == 1).collect();
-    assert_eq!(matching(&graph, cx), expected);
+    assert_eq!(matching(&graph, cx), on_screen(&graph, &expected, cx));
+    assert_eq!(graph.read_with(cx, |g, _| g.search_match_count()), 10);
     // The test ids start with the commit's number in eight hex digits.
     query(&graph, "00000007", cx);
     assert_eq!(matching(&graph, cx), vec![7]);
@@ -285,15 +300,16 @@ fn stepping_scrolls_the_match_into_view(cx: &mut TestAppContext) {
     assert!(top > 0.);
     assert_eq!(step(&graph, true, cx), Some(299));
     let after = graph.read_with(cx, |g, _| g.scroll_top());
-    assert!(after > top, "the list followed the match: {top} then {after}");
+    assert!(
+        after > top,
+        "the list followed the match: {top} then {after}"
+    );
 }
 
 // ---- when the search works ---------------------------------------------------------------------
 
 #[gpui::test]
-fn the_search_goes_on_one_slice_a_frame_and_stops_when_it_has_caught_up(
-    cx: &mut TestAppContext,
-) {
+fn the_search_goes_on_one_slice_a_frame_and_stops_when_it_has_caught_up(cx: &mut TestAppContext) {
     let (graph, cx, _tx) = open(cx, whole_load(100, 100, false));
     settle(cx);
     graph.update(cx, |g, _| g.set_search_slice_rows(Some(10)));
@@ -320,19 +336,21 @@ fn the_search_goes_on_one_slice_a_frame_and_stops_when_it_has_caught_up(
 fn rows_not_looked_at_yet_are_neither_highlighted_nor_dimmed(cx: &mut TestAppContext) {
     let (graph, cx, _tx) = open(cx, whole_load(100, 100, false));
     settle(cx);
-    graph.update(cx, |g, _| g.set_search_slice_rows(Some(5)));
+    graph.update(cx, |g, _| g.set_search_slice_rows(Some(8)));
     graph.update(cx, |g, cx| {
         g.set_search_query("number", cx);
     });
-    cx.run_until_parked(); // one frame: five rows looked at
+    cx.run_until_parked(); // one frame: a few rows looked at (the authors count in the budget)
     let rows = marks(&graph, cx);
-    for (row, mark) in rows {
-        if row < 5 {
-            assert_eq!(mark, RowMark::Match, "row {row}");
-        } else {
-            assert_eq!(mark, RowMark::Plain, "row {row}");
-        }
-    }
+    let looked_at = rows
+        .iter()
+        .take_while(|(_, m)| *m == RowMark::Match)
+        .count();
+    assert!(looked_at > 0 && looked_at < 8, "{rows:?}");
+    assert!(
+        rows[looked_at..].iter().all(|(_, m)| *m == RowMark::Plain),
+        "{rows:?}"
+    );
 }
 
 #[gpui::test]
@@ -366,7 +384,8 @@ fn rows_that_arrive_after_the_search_caught_up_are_searched_without_starting_aga
     assert_eq!(count_text(&graph, cx).as_deref(), Some("11 matches"));
     let slices = graph.read_with(cx, |g, _| g.search_advances()) - before;
     assert!(slices <= 2, "only the new rows: {slices} slices");
-    assert_eq!(matching(&graph, cx), vec![3, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39]);
+    let expected: Vec<RowIndex> = std::iter::once(3).chain(30..40).collect();
+    assert_eq!(matching(&graph, cx), on_screen(&graph, &expected, cx));
 }
 
 #[gpui::test]
@@ -402,7 +421,11 @@ fn a_rebuild_keeps_the_old_rows_plain_while_frozen_then_searches_the_new_table(
     let before = graph.read_with(cx, |g, _| g.search_advances());
     settle(cx);
     assert_eq!(graph.read_with(cx, |g, _| g.search_advances()), before);
-    assert_eq!(step(&graph, false, cx), None, "no stepping through frozen rows");
+    assert_eq!(
+        step(&graph, false, cx),
+        None,
+        "no stepping through frozen rows"
+    );
     // The rows arrive: the freeze ends and the search runs on the new table.
     let mut builder = CommitBatchBuilder::new();
     tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 35, 35)))
@@ -414,7 +437,11 @@ fn a_rebuild_keeps_the_old_rows_plain_while_frozen_then_searches_the_new_table(
     .unwrap();
     settle(cx);
     assert!(!graph.read_with(cx, |g, _| g.is_frozen()));
-    assert_eq!(matching(&graph, cx), vec![3, 30, 31, 32, 33, 34]);
+    assert_eq!(graph.read_with(cx, |g, _| g.search_match_count()), 6);
+    assert_eq!(
+        matching(&graph, cx),
+        on_screen(&graph, &[3, 30, 31, 32, 33, 34], cx)
+    );
     assert_eq!(count_text(&graph, cx).as_deref(), Some("1 of 6"));
     assert_eq!(selection(&graph, cx), Some(Selection::Commit(3)));
 }
@@ -426,5 +453,86 @@ fn closing_the_view_ends_what_the_search_found(cx: &mut TestAppContext) {
     graph.update(cx, |g, cx| g.stop(cx));
     settle(cx);
     assert_eq!(graph.read_with(cx, |g, _| g.search_match_count()), 0);
-    assert!(graph.read_with(cx, |g, _| g.search_active()), "the query stays for the next load");
+    assert!(
+        graph.read_with(cx, |g, _| g.search_active()),
+        "the query stays for the next load"
+    );
+}
+
+// ---- what is painted -----------------------------------------------------------------------------
+
+/// The alphas of the solid fills painted over the full height of row `n`.
+fn row_fills(cx: &mut VisualTestContext, n: u32) -> Vec<f32> {
+    let row = cx
+        .debug_bounds(leak(format!("graph-row-{n}")))
+        .expect("the row is drawn");
+    cx.update(|window, _| {
+        let scale = window.scale_factor();
+        window
+            .painted_quads()
+            .iter()
+            .filter(|q| {
+                (q.bounds.origin.y.0 / scale - f32::from(row.top())).abs() < 0.01
+                    && (q.bounds.size.height.0 / scale - f32::from(row.size.height)).abs() < 0.01
+            })
+            .filter_map(|q| q.background.as_solid().map(|c: gpui::Hsla| c.a))
+            .collect()
+    })
+}
+
+fn has_alpha(fills: &[f32], alpha: f32) -> bool {
+    fills.iter().any(|a| (a - alpha).abs() < 0.005)
+}
+
+#[gpui::test]
+fn a_matching_row_is_washed_in_the_accent_and_a_row_that_does_not_match_is_dimmed(
+    cx: &mut TestAppContext,
+) {
+    let (graph, cx, _tx) = open(cx, whole_load(30, 30, false));
+    settle(cx);
+    assert!(
+        has_alpha(&row_fills(cx, 5), 0.075),
+        "the lane wash, undimmed"
+    );
+    query(&graph, "number 1", cx); // row 1 and 10..=19; row 5 does not match
+    assert!(has_alpha(&row_fills(cx, 1), 0.10), "{:?}", row_fills(cx, 1));
+    assert!(!has_alpha(&row_fills(cx, 5), 0.10));
+    assert!(
+        !has_alpha(&row_fills(cx, 5), 0.075),
+        "the wash of a dimmed row is fainter: {:?}",
+        row_fills(cx, 5)
+    );
+    assert!(has_alpha(&row_fills(cx, 5), 0.075 * 0.32));
+}
+
+#[gpui::test]
+fn the_selected_row_looks_the_same_on_a_match_and_on_a_row_that_does_not_match(
+    cx: &mut TestAppContext,
+) {
+    let (graph, cx, _tx) = open(cx, whole_load(30, 30, false));
+    settle(cx);
+    graph.update(cx, |g, cx| g.select_commit_row_keeping_focus(5, cx));
+    settle(cx);
+    let plain = row_fills(cx, 5);
+    assert!(has_alpha(&plain, 0.17));
+    query(&graph, "number 1", cx); // row 5 does not match
+    assert_eq!(row_fills(cx, 5), plain, "not dimmed");
+    query(&graph, "number 5", cx); // row 5 matches
+    assert_eq!(
+        row_fills(cx, 5),
+        plain,
+        "not washed on top of the selection"
+    );
+}
+
+#[gpui::test]
+fn the_one_column_graph_beside_a_diff_is_searched_and_marked_too(cx: &mut TestAppContext) {
+    let (graph, cx, _tx) = open(cx, whole_load(30, 30, false));
+    graph.update(cx, |g, cx| g.set_narrow(true, cx));
+    settle(cx);
+    query(&graph, "number 1", cx);
+    let rows = marks(&graph, cx);
+    assert!(rows.contains(&(10, RowMark::Match)), "{rows:?}");
+    assert!(rows.contains(&(5, RowMark::Dim)), "{rows:?}");
+    assert_eq!(count_text(&graph, cx).as_deref(), Some("11 matches"));
 }

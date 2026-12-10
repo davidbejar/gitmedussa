@@ -9,8 +9,10 @@ use crate::shell::commit_details::CommitDetailsPanel;
 use crate::shell::git_prompt::GitSilence;
 use crate::shell::left_panel::{PanelBackend, PanelView, SharedFolds};
 use crate::shell::panels::Edge;
+use crate::shell::search_box::SearchBox;
 use crate::shell::stash_details::StashPanel;
 use crate::shell::status_note::NoteKind;
+use crate::shell::text_input::TextInput;
 use crate::shell::uncommitted::UncommittedPanel;
 use crate::shell::{
     git_prompt, left_panel, messages, notices, panels, right_panel, status_bar, status_note,
@@ -40,6 +42,9 @@ actions!(
         /// View > Refresh: read the open repository again now. Without a repository nothing
         /// handles it, so the menu item is disabled.
         Refresh,
+        /// Edit > Search Commits: put the caret in the toolbar's "Search commits" box. Without a
+        /// repository shown nothing handles it, so the menu item is disabled.
+        FocusSearch,
         /// Quit the application.
         Quit
     ]
@@ -74,10 +79,18 @@ const OPEN_KEY: &str = if cfg!(target_os = "macos") {
     "ctrl-o"
 };
 
+/// The key that puts the caret in "Search commits": Cmd+F on macOS, Ctrl+F elsewhere.
+pub const FOCUS_SEARCH_KEY: &str = if cfg!(target_os = "macos") {
+    "cmd-f"
+} else {
+    "ctrl-f"
+};
+
 /// Binds the keys of the main window. Call once at start-up (and in tests), before
 /// [`install_app_menus`], which shows the keys next to the menu items.
 pub fn bind_main_keys(cx: &mut App) {
     cx.bind_keys([KeyBinding::new(OPEN_KEY, OpenRepository, None)]);
+    cx.bind_keys([KeyBinding::new(FOCUS_SEARCH_KEY, FocusSearch, None)]);
     cx.bind_keys(
         refresh_keys(cfg!(target_os = "macos"))
             .iter()
@@ -100,7 +113,10 @@ pub fn install_app_menus(cx: &mut App) {
             MenuItem::action("Open Repository\u{2026}", OpenRepository),
             MenuItem::action("Close Repository", CloseRepository),
         ]),
-        Menu::new("View").items([MenuItem::action("Refresh", Refresh)]),
+        Menu::new("View").items([
+            MenuItem::action("Refresh", Refresh),
+            MenuItem::action("Search Commits", FocusSearch),
+        ]),
     ]);
 }
 
@@ -240,6 +256,8 @@ pub struct MainView {
     silence: GitSilence,
     /// How an answer to the question reaches the watchdog.
     answer: SilenceAnswerFn,
+    /// The toolbar's "Search commits" box; the search itself is the page's graph view's.
+    search: SearchBox,
 }
 
 impl EventEmitter<OpenRequested> for MainView {}
@@ -275,6 +293,7 @@ impl MainView {
             panel_backend: None,
             silence: GitSilence::default(),
             answer: Rc::new(gitmedussa_core::answer_silence),
+            search: SearchBox::new(cx),
         };
         if let StartState::Repository(path) = start {
             view.enter_repository(path, cx);
@@ -491,6 +510,12 @@ impl MainView {
     /// window's.
     pub fn graph(&self) -> Option<Entity<GraphView>> {
         self.page.as_ref()?.graph.clone()
+    }
+
+    /// The toolbar's "Search commits" box. It shows the query of the page shown; to set the query
+    /// from code use [`GraphView::set_search_query`] on [`MainView::graph`].
+    pub fn search_input(&self) -> Entity<TextInput> {
+        self.search.input()
     }
 
     /// The panels of page `id`, if the window still has it.
@@ -1125,6 +1150,11 @@ impl Render for MainView {
         });
         let current = self.page.as_ref();
         let page = current.and_then(RepositoryPage::error_page);
+        // The graph the search box works on: the page's, while its graph is what is shown.
+        let searched = current
+            .filter(|_| page.is_none())
+            .and_then(|page| page.graph.clone());
+        let search = self.search.frame(searched.as_ref(), window, cx);
         let content = if let Some(error) = page {
             notices::error_view(
                 error,
@@ -1261,6 +1291,11 @@ impl Render for MainView {
             .on_action(
                 cx.listener(|this, _: &CloseRepository, _window, cx| this.close_repository(cx)),
             )
+            .when(searched.is_some(), |root| {
+                root.on_action(
+                    cx.listener(|this, _: &FocusSearch, window, cx| this.search.focus(window, cx)),
+                )
+            })
             .when(self.can_refresh(), |root| {
                 root.on_action(cx.listener(|this, _: &Refresh, _window, cx| {
                     this.refresh_now(RefreshReason::Manual, cx)
@@ -1289,6 +1324,7 @@ impl Render for MainView {
                 self.can_refresh().then(|| {
                     cx.listener(|_, _, window, cx| window.dispatch_action(Box::new(Refresh), cx))
                 }),
+                search,
             ))
             .child(main_row)
             .child(status_bar::status_bar(
