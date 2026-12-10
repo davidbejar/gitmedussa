@@ -1054,8 +1054,16 @@ fn a_batch_is_refused_when_empty_past_its_bounds_or_outside_the_branch_folders()
     assert!(Run::TrackingBatch(&full).command(&repo).is_ok());
     full[7] = RefName::new(&format!("{}y", full[7].as_str())).unwrap();
     assert!(Run::TrackingBatch(&full).command(&repo).is_err(), "bytes");
-    for outside in ["refs/tags/v1", "refs/stash", "refs/notes/x", "refs/headsx/y"] {
-        let names = [RefName::new("refs/heads/main").unwrap(), RefName::new(outside).unwrap()];
+    for outside in [
+        "refs/tags/v1",
+        "refs/stash",
+        "refs/notes/x",
+        "refs/headsx/y",
+    ] {
+        let names = [
+            RefName::new("refs/heads/main").unwrap(),
+            RefName::new(outside).unwrap(),
+        ];
         assert!(
             Run::TrackingBatch(&names).command(&repo).is_err(),
             "{outside}"
@@ -1070,7 +1078,10 @@ fn the_names_of_a_batch_follow_the_end_of_the_options_in_order() {
     let names = branches(super::BATCH_REFS, 20);
     let cmd = Run::TrackingBatch(&names).command(&repo).unwrap();
     let argv: Vec<String> = cmd.argv().iter().map(text).collect();
-    let end = argv.iter().position(|a| a == "--").expect("an end of options");
+    let end = argv
+        .iter()
+        .position(|a| a == "--")
+        .expect("an end of options");
     let after: Vec<&str> = argv[end + 1..].iter().map(String::as_str).collect();
     let want: Vec<&str> = names.iter().map(RefName::as_str).collect();
     assert_eq!(after, want);

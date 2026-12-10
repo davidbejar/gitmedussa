@@ -239,8 +239,9 @@ pub(crate) fn parse_tracked(output: &[u8]) -> Result<Vec<TrackedLine>> {
     Ok(lines)
 }
 
-/// Parses the output of the cheap listing: `refname NUL upstream` per line, for `refs/heads` and
-/// `refs/remotes`. Returns the local branches with an upstream and the set of all names.
+/// Parses the output of the cheap listing: `refname NUL objectname NUL upstream` per line, for
+/// `refs/heads` and `refs/remotes`. Returns the local branches with an upstream and the set of
+/// all names.
 pub(crate) fn parse_upstreams(output: &[u8]) -> Result<Upstreams> {
     let mut found = Upstreams::default();
     for line in output.split(|&b| b == b'\n') {
@@ -249,11 +250,12 @@ pub(crate) fn parse_upstreams(output: &[u8]) -> Result<Upstreams> {
             continue;
         }
         let mut fields = line.split(|&b| b == 0);
-        let (Some(name), Some(upstream), None) = (fields.next(), fields.next(), fields.next())
+        let (Some(name), Some(_id), Some(upstream), None) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
         else {
             return Err(Error::malformed_output(
                 COMMAND,
-                "a line without its two fields",
+                "a line without its three fields",
             ));
         };
         let name = String::from_utf8_lossy(name).into_owned();
@@ -642,11 +644,11 @@ mod tests {
 
     #[test]
     fn the_cheap_listing_finds_upstreams_and_what_exists() {
-        let out = b"refs/heads/main\0refs/remotes/origin/main\n\
-                    refs/heads/lonely\0\n\
-                    refs/heads/old\0refs/remotes/origin/old\n\
-                    refs/remotes/origin/main\0\n\
-                    refs/remotes/origin/feature\0\n";
+        let out = b"refs/heads/main\0id\0refs/remotes/origin/main\n\
+                    refs/heads/lonely\0id\0\n\
+                    refs/heads/old\0id\0refs/remotes/origin/old\n\
+                    refs/remotes/origin/main\0id\0\n\
+                    refs/remotes/origin/feature\0id\0\n";
         let u = parse_upstreams(out).unwrap();
         assert_eq!(
             u.branches,

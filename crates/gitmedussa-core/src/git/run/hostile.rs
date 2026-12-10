@@ -363,7 +363,16 @@ fn every_typed_run_on_hostile_data() {
         }
     }
     // A batch: names that look like options, an option end, a format and a missing branch are
-    // ref names, and Git answers for exactly the refs that exist.
+    // ref names, and Git answers for exactly the refs that exist. A fetch refspec maps the
+    // configured merge refs to `origin/main`, so two branches have an upstream.
+    crate::test_support::git(
+        &armed.root,
+        [
+            "config",
+            "remote.origin.fetch",
+            "+refs/heads/*:refs/remotes/origin/*",
+        ],
+    );
     let batch: Vec<RefName> = [
         "refs/heads/--output=x",
         "refs/remotes/origin/main",

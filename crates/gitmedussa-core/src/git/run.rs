@@ -34,6 +34,13 @@
 //!   No input.
 //! - `TrackingOf`: `for-each-ref` with a fixed format on one [`RefName`]. It starts with
 //!   `refs/heads/` by construction, never with `-`, and holds no glob character.
+//! - `TrackingBatch`: `for-each-ref` with a fixed format, `--`, then [`RefName`]s. Each starts
+//!   with `refs/heads/` or `refs/remotes/` (checked), so none starts with `-`, and `--` ends the
+//!   options anyway. Git reads each name as a pattern: one with no glob character matches that
+//!   ref and the refs below it (`refs/heads/a` also matches `refs/heads/a/b`), and a
+//!   [`RefName`] holds no glob character (`*`, `?`, `[`, `\` are refused). The caller keeps
+//!   only the lines of the names it asked for. The list is never empty (that would match every
+//!   ref) and is bounded by [`BATCH_REFS`] names and [`BATCH_BYTES`] bytes.
 //! - `Objects`: `cat-file --batch` or `--batch-check`. Ids go through stdin, 40 hex digits each.
 //! - `Attributes`: `check-attr -z --stdin` and names from a closed enum. Paths go through stdin.
 //! - `ConversionConfig`: `config -z --includes --get-regexp` with [`CONVERSION_KEYS`]. No input;
@@ -52,10 +59,10 @@
 //! - `Untracked`: `ls-files --others --exclude-standard -z --` and `<folder>/`. After `--`,
 //!   literal pathspecs.
 //!
-//! `--` ends the options of `log`, `diff-tree` and `ls-files` in every Git version; nothing else
-//! is needed, so no run uses `--end-of-options`. Every `--format` holds a `%`: Git's `pretty.c`
-//! then reads it as a format of its own and never looks up a `pretty.<name>` alias, and an
-//! explicit format means `format.pretty` is never read. No run asks for a signature (`%G`,
+//! `--` ends the options of `log`, `diff-tree`, `ls-files` and `for-each-ref` in every Git
+//! version; nothing else is needed, so no run uses `--end-of-options`. Every `--format` holds a
+//! `%`: Git's `pretty.c` then reads it as a format of its own and never looks up a
+//! `pretty.<name>` alias, and an explicit format means `format.pretty` is never read. No run asks for a signature (`%G`,
 //! `%(signature)`, `--show-signature`), a patch, `--output`, `-O`, `--remerge-diff`, `-v` on
 //! `status`, `--ext-diff` or `--textconv`.
 //!
@@ -258,7 +265,8 @@ const HISTORY: &[&str] = &[
 const DIFF_SAFE: [&str; 3] = ["--no-ext-diff", "--no-textconv", "--submodule=short"];
 
 const COUNTING_FORMAT: &str = "--format=%(refname)%00%(upstream)%00%(upstream:track)";
-const UPSTREAM_FORMAT: &str = "--format=%(refname)%00%(upstream)";
+const UPSTREAM_FORMAT: &str = "--format=%(refname)%00%(objectname)%00%(upstream)";
+const BATCH_FORMAT: &str = "--format=%(refname)%00%(objectname)%00%(upstream)%00%(upstream:track)";
 
 /// The most ref names one [`Run::TrackingBatch`] takes.
 pub(crate) const BATCH_REFS: usize = 64;
@@ -353,7 +361,9 @@ impl Run<'_> {
             Run::TrackingOf(name) => {
                 in_repository(repo).args(["for-each-ref", COUNTING_FORMAT, name.as_str()])
             }
-            Run::TrackingBatch(_names) => in_repository(repo).arg("for-each-ref"),
+            Run::TrackingBatch(names) => in_repository(repo)
+                .args(["for-each-ref", BATCH_FORMAT, "--"])
+                .args(batch_names(names)?),
             Run::Objects(mode) => in_repository(repo)
                 .args(["cat-file", mode.flag()])
                 .piped_stdin(),
@@ -560,6 +570,31 @@ fn reading_work_tree(repo: &Repository, config: &ConversionConfig) -> Result<Git
         cmd = cmd.env(key, value);
     }
     Ok(cmd)
+}
+
+/// The names of a batch, checked: at least one, at most [`BATCH_REFS`] adding up to at most
+/// [`BATCH_BYTES`], each under `refs/heads/` or `refs/remotes/`. An empty list would make Git
+/// list every ref and count every branch.
+fn batch_names<'a>(names: &'a [RefName]) -> Result<impl Iterator<Item = &'a str>> {
+    let refuse = |why: &str| {
+        Err(Error::git_io(
+            "git for-each-ref",
+            &std::io::Error::new(std::io::ErrorKind::InvalidInput, why.to_string()),
+        ))
+    };
+    if names.is_empty() {
+        return refuse("no branch to count");
+    }
+    if names.len() > BATCH_REFS
+        || names.iter().map(|n| n.as_str().len()).sum::<usize>() > BATCH_BYTES
+    {
+        return refuse("too many branch names for one run");
+    }
+    let inside = |name: &str| name.starts_with("refs/heads/") || name.starts_with("refs/remotes/");
+    if !names.iter().all(|n| inside(n.as_str())) {
+        return refuse("a name that is not a branch or a remote-tracking branch");
+    }
+    Ok(names.iter().map(RefName::as_str))
 }
 
 /// A path as a command-line argument.
