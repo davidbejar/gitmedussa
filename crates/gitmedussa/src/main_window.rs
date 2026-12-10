@@ -547,10 +547,9 @@ impl MainView {
     /// state (clearing the error, the count, the hint and the centre view of the repository
     /// before) and emits [`OpenRequested`], which whoever starts the load listens for.
     pub fn open_repository(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.close_page(cx);
-        self.enter_repository(path.clone(), cx);
+        // A page that is not started yet; the loader wired in starts it on the event.
+        self.add_page(path.clone(), cx);
         cx.emit(OpenRequested(path));
-        cx.notify();
     }
 
     /// Takes in what the watchdog said about Git not answering (see [`GitSilence`]): shows or
