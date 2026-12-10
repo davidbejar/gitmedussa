@@ -3,8 +3,8 @@
 
 use gitmedussa::{bind_text_input_keys, Icon, TextInput, TextInputEvent};
 use gpui::{
-    div, point, px, AppContext, Context, Entity, Focusable, IntoElement, Modifiers, ParentElement,
-    Render, Styled, TestAppContext, VisualTestContext, Window,
+    div, point, px, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement,
+    Modifiers, ParentElement, Render, Styled, TestAppContext, VisualTestContext, Window,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -224,4 +224,170 @@ fn the_placeholder_and_the_icon_are_options(cx: &mut TestAppContext) {
     assert!(a.read_with(cx, |i, _| i.has_icon()));
     assert_eq!(b.read_with(cx, |i, _| i.placeholder_text()), "");
     assert!(!b.read_with(cx, |i, _| i.has_icon()));
+}
+
+// ---- Review additions -------------------------------------------------------------------
+
+gpui::actions!(review, [OuterEnter, OuterUp]);
+
+/// A parent with its own bindings for Enter and Up, around one box.
+struct Outer {
+    input: Entity<TextInput>,
+    seen: Rc<RefCell<Vec<&'static str>>>,
+}
+
+impl Render for Outer {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .key_context("Outer")
+            .on_action(
+                cx.listener(|this, _: &OuterEnter, _, _| this.seen.borrow_mut().push("enter")),
+            )
+            .on_action(cx.listener(|this, _: &OuterUp, _, _| this.seen.borrow_mut().push("up")))
+            .child(div().w(px(200.)).h(px(30.)).child(self.input.clone()))
+    }
+}
+
+fn open_outer(
+    cx: &mut TestAppContext,
+    asked: bool,
+) -> (
+    Entity<Outer>,
+    Rc<RefCell<Vec<&'static str>>>,
+    &mut VisualTestContext,
+) {
+    cx.update(|cx| {
+        bind_text_input_keys(cx);
+        cx.bind_keys([
+            gpui::KeyBinding::new("enter", OuterEnter, Some("Outer")),
+            gpui::KeyBinding::new("up", OuterUp, Some("Outer")),
+        ]);
+    });
+    let seen: Rc<RefCell<Vec<&'static str>>> = Rc::default();
+    let sink = Rc::clone(&seen);
+    let (outer, cx) = cx.add_window_view(move |_: &mut Window, cx: &mut Context<Outer>| {
+        let input = cx.new(|cx| TextInput::new(cx).submit_keys(asked).vertical_keys(asked));
+        Outer { input, seen: sink }
+    });
+    let handle = outer.read_with(cx, |o, cx| o.input.read(cx).focus_handle(cx));
+    cx.update(|window, cx| window.focus(&handle, cx));
+    (outer, seen, cx)
+}
+
+#[gpui::test]
+fn keys_a_box_did_not_ask_for_reach_the_parents_bindings(cx: &mut TestAppContext) {
+    let (_, seen, cx) = open_outer(cx, false);
+    cx.simulate_keystrokes("enter up");
+    assert_eq!(*seen.borrow(), vec!["enter", "up"]);
+}
+
+#[gpui::test]
+fn keys_a_box_asked_for_do_not_reach_the_parents_bindings(cx: &mut TestAppContext) {
+    let (_, seen, cx) = open_outer(cx, true);
+    cx.simulate_keystrokes("enter up");
+    assert!(seen.borrow().is_empty());
+}
+
+#[gpui::test]
+fn up_and_down_say_nothing_without_vertical_keys_even_with_submit_keys(cx: &mut TestAppContext) {
+    cx.update(bind_text_input_keys);
+    let log: Log = Rc::default();
+    let sink = Rc::clone(&log);
+    let (input, cx) = cx.add_window_view(move |_: &mut Window, cx: &mut Context<One>| {
+        let input = cx.new(|cx| TextInput::new(cx).submit_keys(true));
+        cx.subscribe(&input, move |_, _, e: &TextInputEvent, _| {
+            sink.borrow_mut().push((0, e.clone()))
+        })
+        .detach();
+        One(input)
+    });
+    let handle = input.read_with(cx, |o, cx| o.0.read(cx).focus_handle(cx));
+    cx.update(|window, cx| window.focus(&handle, cx));
+    cx.simulate_keystrokes("up down enter");
+    assert_eq!(
+        *log.borrow(),
+        vec![(0, TextInputEvent::Submitted { back: false })]
+    );
+}
+
+struct One(Entity<TextInput>);
+
+impl Render for One {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .child(div().w(px(200.)).h(px(30.)).child(self.0.clone()))
+    }
+}
+
+#[gpui::test]
+fn enter_during_a_composition_does_not_submit(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler as _;
+    let (host, log, cx) = open(cx);
+    focus(&host, 0, cx);
+    let a = host.read_with(cx, |h, _| h.a.clone());
+    a.update_in(cx, |a, window, cx| {
+        a.replace_and_mark_text_in_range(None, "ni", None, window, cx)
+    });
+    log.borrow_mut().clear();
+    cx.simulate_keystrokes("enter");
+    assert!(
+        !log.borrow()
+            .iter()
+            .any(|(_, e)| matches!(e, TextInputEvent::Submitted { .. })),
+        "Enter belongs to the composition"
+    );
+    assert!(a
+        .update_in(cx, |a, w, cx| a.marked_text_range(w, cx))
+        .is_none());
+    cx.simulate_keystrokes("enter");
+    assert_eq!(
+        log.borrow().last(),
+        Some(&(0, TextInputEvent::Submitted { back: false }))
+    );
+}
+
+#[gpui::test]
+fn pasted_lines_become_one_line(cx: &mut TestAppContext) {
+    let (host, _, cx) = open(cx);
+    focus(&host, 0, cx);
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("one\r\ntwo\nthree".into()));
+    cx.simulate_keystrokes("secondary-v");
+    let t = text(&host, 0, cx);
+    assert!(!t.contains('\n') && !t.contains('\r'), "got {t:?}");
+    assert_eq!(t, "onetwothree");
+}
+
+#[gpui::test]
+fn set_text_replaces_a_selection_and_cuts_a_long_text(cx: &mut TestAppContext) {
+    let (host, _, cx) = open(cx);
+    let a = host.read_with(cx, |h, _| h.a.clone());
+    a.update(cx, |a, cx| a.set_text("hello", cx));
+    focus(&host, 0, cx);
+    cx.simulate_keystrokes("secondary-a");
+    a.update(cx, |a, cx| a.set_text("new", cx));
+    assert_eq!(text(&host, 0, cx), "new");
+    a.update(cx, |a, cx| a.set_text(&"x".repeat(300), cx));
+    assert_eq!(text(&host, 0, cx).chars().count(), 256);
+    a.update(cx, |a, cx| a.set_text("a\nb", cx));
+    assert_eq!(text(&host, 0, cx), "ab");
+}
+
+#[gpui::test]
+fn clipboard_and_select_all_go_to_the_focused_box_only(cx: &mut TestAppContext) {
+    let (host, _, cx) = open(cx);
+    focus(&host, 0, cx);
+    cx.simulate_input("alpha");
+    focus(&host, 1, cx);
+    cx.simulate_input("beta");
+    cx.simulate_keystrokes("secondary-a secondary-c");
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some("beta")
+    );
+    focus(&host, 0, cx);
+    cx.simulate_keystrokes("secondary-a secondary-v");
+    assert_eq!(text(&host, 0, cx), "beta");
+    assert_eq!(text(&host, 1, cx), "beta");
 }
