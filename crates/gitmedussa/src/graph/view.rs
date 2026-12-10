@@ -14,7 +14,7 @@ use super::scrollbar_view::{scrollbar, ScrollbarState};
 use super::session::{LoadStatus, Session};
 use super::snake::{bottom_y, snake_head, snake_marker};
 use super::summary::{CommitSummary, ParentLink};
-use super::tail::{across_piece, down_piece, row_distance, TAPER_LEN};
+use super::tail::{across_piece, down_piece, head_distance, row_distance, taper_len};
 use super::uncommitted::{
     drawn_place, link_of_commit_row, row_parts, visible_lanes, CountKind, HeadPos, Link,
     UncommittedPlace, UncommittedSummary, ROW_LABEL,
@@ -466,7 +466,7 @@ impl GraphView {
 
     /// Works out the column of the snake head and the link. `HEAD` at the first commit row keeps
     /// its own lane. Otherwise the column is right of every lane the rows above `HEAD` use (exact,
-    /// from a checkpoint and a short replay, see `LaneLayout::max_width_through`), so the dashed
+    /// from a checkpoint and a short replay, see `LaneLayout::max_width_through`), so the tail
     /// line crosses no commit line; while `HEAD` is not loaded it is right of every lane loaded so
     /// far. Once placed for a `HEAD`, the column stays.
     fn place_wip(&mut self) {
@@ -883,6 +883,13 @@ impl GraphView {
         let link_x = drawn.map_or(0., |drawn| lane_center(drawn.marker));
         let link_color = head.map_or(theme::muted(), |h| theme::lane_color(h.color));
         let snake_bottom = bottom_y(scale);
+        // How far the tail takes to narrow: it is thin where it reaches the commit's circle.
+        let across_len = drawn
+            .and_then(|drawn| drawn.across)
+            .map_or(0., |(marker, lane)| {
+                (lane_center(marker) - lane_center(lane)).abs()
+            });
+        let taper = taper_len(head.map(|h| head_distance(h.row, snake_bottom, across_len)));
         let mut elements = Vec::with_capacity(range.len());
         for index in range {
             let element = match map.item(index) {
@@ -891,7 +898,7 @@ impl GraphView {
                     let Some(summary) = self.uncommitted else {
                         continue;
                     };
-                    wip_row(&plan, &summary, place, selected, scale)
+                    wip_row(&plan, &summary, place, selected, (scale, taper))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, window, cx| {
@@ -932,6 +939,7 @@ impl GraphView {
                             // The uncommitted row is list item 0, so commit row `row` is item
                             // `row + 1`.
                             link_d: row_distance(row as usize + 1, snake_bottom),
+                            taper,
                             link_across: drawn
                                 .and_then(|drawn| drawn.across)
                                 .filter(|_| head_row == Some(row))
@@ -1245,14 +1253,14 @@ fn badge(text: &'static str) -> gpui::Div {
         .child(text)
 }
 
-/// The uncommitted-changes row: a snake head in the lane of `HEAD`, the dashed line from its chin
+/// The uncommitted-changes row: a snake head in the lane of `HEAD`, the tail from its flat bottom
 /// down to `HEAD`, a "WIP" tag, the notice of an operation in progress, the label and the counts.
 fn wip_row(
     plan: &Budget,
     summary: &UncommittedSummary,
     place: Option<UncommittedPlace>,
     selected: bool,
-    scale: f32,
+    (scale, taper): (f32, f64),
 ) -> gpui::Div {
     let graph_w = plan.graph;
     let head = place.and_then(|place| place.head);
@@ -1279,7 +1287,7 @@ fn wip_row(
                         || "wip-link".into(),
                         lane_center(lane),
                         (snake.bottom, ROW_H - snake.bottom),
-                        (0., TAPER_LEN),
+                        (0., taper),
                         color,
                     ))
                 })
@@ -1349,13 +1357,15 @@ struct CommitRow<'a> {
     /// Whether the row tints under the pointer: not while the scrollbar thumb is held.
     hoverable: bool,
     scale: f32,
-    /// The halves of the row the dashed link to the uncommitted row crosses, the x of the line
+    /// The halves of the row the tail from the uncommitted row crosses, the x of the line
     /// and its colour.
     link: Link,
     link_x: f32,
     link_color: gpui::Rgba,
     /// The distance along the tail from the snake head to the top of this row.
     link_d: f64,
+    /// The length over which the tail narrows, see [`taper_len`].
+    taper: f64,
     /// In `HEAD`'s row, when the link comes down in a column of its own: the x of the column
     /// and of `HEAD`'s lane, joined by the tail across the row.
     link_across: Option<(f32, f32)>,
@@ -1434,7 +1444,7 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                         move || format!("graph-row-{row}-link-up"),
                         p.link_x,
                         (0., ROW_H / 2.),
-                        (p.link_d, TAPER_LEN),
+                        (p.link_d, p.taper),
                         p.link_color,
                     ))
                 })
@@ -1443,7 +1453,7 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                         move || format!("graph-row-{row}-link-down"),
                         p.link_x,
                         (ROW_H / 2., ROW_H / 2.),
-                        (p.link_d + f64::from(ROW_H / 2.), TAPER_LEN),
+                        (p.link_d + f64::from(ROW_H / 2.), p.taper),
                         p.link_color,
                     ))
                 })
@@ -1451,7 +1461,7 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                     cell.child(across_piece(
                         move || format!("graph-row-{row}-link-across"),
                         span,
-                        (p.link_d + f64::from(ROW_H / 2.), TAPER_LEN),
+                        (p.link_d + f64::from(ROW_H / 2.), p.taper),
                         p.link_color,
                     ))
                 })

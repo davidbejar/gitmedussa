@@ -116,8 +116,9 @@ fn assert_banded(bands: &[Band], head_bottom: f32, scale: f32, last_may_be_cut: 
         (bands[0].top - head_bottom).abs() <= tol,
         "starts at the head: {bands:?}"
     );
+    // As wide as the bottom of the head, 7.2 points, within a device pixel either way.
     assert!(
-        bands[0].width >= 6.5 && bands[0].width <= 7.5,
+        (bands[0].width - 7.2).abs() <= 1.01 / scale,
         "{:?}",
         bands[0]
     );
@@ -220,8 +221,8 @@ fn when_the_commit_is_the_first_row_the_tail_ends_in_the_middle_of_its_row(
     assert_banded(&bands, head_bottom, scale, false);
     assert!((bands.last().unwrap().bottom - mid).abs() <= 1.01 / scale);
     assert!(
-        bands.last().unwrap().width >= 5.,
-        "a short tail has not narrowed much"
+        bands.last().unwrap().width <= 4.5,
+        "a short tail is thin where it reaches the circle: {bands:?}"
     );
 }
 
@@ -242,7 +243,7 @@ fn the_snake_has_two_round_eyes_in_the_background_colour(cx: &mut TestAppContext
         })
         .collect();
     eyes.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
-    // A frame can be painted more than once into the same scene: count each place once.
+    // GPUI splits a rounded quad into a few clipped strips: count each eye once.
     eyes.dedup_by(|a, b| (a.x, a.y) == (b.x, b.y));
     assert_eq!(eyes.len(), 2, "{eyes:?}");
     let centre = num(head.center().x);

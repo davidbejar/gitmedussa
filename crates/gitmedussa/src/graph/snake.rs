@@ -127,8 +127,8 @@ pub fn snake_head(centre_x: f32, scale: f32) -> SnakeHead {
 
 /// The marker box of the uncommitted row: the snake `head` in the lane colour `color`, as a box
 /// at its place in the row. `node` names the box and `snake` the element inside it, for the
-/// tests. The pixels are not observable on the test platform (the standing exception for
-/// painting); the boxes are.
+/// tests. The shape of the paths is not observable on the test platform (the standing exception
+/// for painting); the boxes and the eyes, which are quads, are.
 pub fn snake_marker(head: SnakeHead, color: Rgba, node: &'static str, snake: &'static str) -> Div {
     let bounds = head.bounds;
     div()
@@ -150,8 +150,9 @@ pub fn snake_marker(head: SnakeHead, color: Rgba, node: &'static str, snake: &'s
 }
 
 /// Paints the head, tongue and eyes into `cell`, the box that sits at `head.bounds`. Not covered
-/// by a test: GPUI's test platform cannot read pixels, so the look is checked by eye. What is
-/// painted is a function of [`SnakeHead`], which the tests do cover.
+/// by a test for the two paths (the head's fill and the tongue's stroke): GPUI's test platform
+/// cannot read paths back, so their look is checked by eye. What they are made from is
+/// [`SnakeHead`], which the tests cover; the eyes are quads, which the tests read.
 fn paint_snake(head: &SnakeHead, cell: Bounds<Pixels>, color: Rgba, window: &mut Window) {
     let at = |(x, y): (f32, f32)| {
         point(
@@ -330,6 +331,30 @@ mod tests {
         for (x, y) in s.eyes {
             assert!(y - s.eye_r > s.start.1 && y + s.eye_r < s.bottom);
             assert!((x - lane_center(0)).abs() + s.eye_r < 4.);
+        }
+    }
+
+    #[test]
+    fn the_first_band_of_the_tail_starts_on_the_bottom_of_the_head_and_is_as_wide_as_it() {
+        use crate::graph::tail::{bands, taper_len, vertical_band};
+        for scale in SCALES {
+            let centre = lane_center(2);
+            let s = snake_head(centre, scale);
+            assert_eq!(bottom_y(scale), s.bottom);
+            let mut first = None;
+            bands(0., ROW_H, taper_len(None), |band| {
+                first.get_or_insert(band);
+            });
+            let r = vertical_band(centre, s.bottom, first.expect("a band"), scale);
+            assert_eq!(
+                r.y, s.bottom,
+                "{scale}: the tail's top edge is the head's bottom edge"
+            );
+            assert!((r.w - TAIL_W).abs() <= 1.01 / scale, "{scale}: {}", r.w);
+            assert!(
+                (r.x + r.w / 2. - centre).abs() < 0.51 / scale,
+                "{scale}: on the axis"
+            );
         }
     }
 }

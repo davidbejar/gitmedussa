@@ -8,7 +8,8 @@
 //! so each row paints its own piece without knowing the others, and the bands meet across row
 //! boundaries. Lengths are logical pixels.
 
-use super::geometry::{Rect, ROW_H};
+use super::geometry::{Rect, NODE, ROW_H};
+use gitmedussa_core::RowIndex;
 use gpui::{
     canvas, div, fill, point, px, size, Bounds, Div, InteractiveElement, ParentElement, Pixels,
     Rgba, Styled,
@@ -56,13 +57,16 @@ pub fn width_at(d: f64, taper: f64) -> f32 {
 /// along the path from the head (`None` while the commit is not known): the tail is as thin as it
 /// gets where it reaches the commit's circle, but never takes more than [`TAPER_LEN`] to get
 /// there.
-pub fn taper_len(_centre_distance: Option<f64>) -> f64 {
-    TAPER_LEN
+pub fn taper_len(centre_distance: Option<f64>) -> f64 {
+    centre_distance.map_or(TAPER_LEN, |d| {
+        (d - f64::from(NODE / 2.)).clamp(1., TAPER_LEN)
+    })
 }
 
 /// Calls `emit` for every solid band that lies in the piece of path that starts at distance
-/// `d_start` and is `len` long, cut to the piece. The width of a band is the width at its middle,
-/// whichever piece cuts it. Does not allocate.
+/// `d_start` and is `len` long, cut to the piece. The width of a band is the width at its start,
+/// whichever piece cuts it, so the first band is as wide as the bottom of the head. `taper` is the
+/// length over which the tail narrows, see [`taper_len`]. Does not allocate.
 pub fn bands(d_start: f64, len: f32, taper: f64, mut emit: impl FnMut(Band)) {
     let end = d_start + f64::from(len);
     // The band that holds `d_start`, or the one before the first gap that follows it.
@@ -77,7 +81,7 @@ pub fn bands(d_start: f64, len: f32, taper: f64, mut emit: impl FnMut(Band)) {
             emit(Band {
                 from: (from.max(d_start) - d_start) as f32,
                 to: (to.min(end) - d_start) as f32,
-                width: width_at(from + SOLID / 2., taper),
+                width: width_at(from, taper),
                 continues: to > end,
             });
         }
@@ -92,16 +96,32 @@ pub fn row_distance(list_index: usize, bottom: f32) -> f64 {
     list_index as f64 * f64::from(ROW_H) - f64::from(bottom)
 }
 
-/// The device pixels a width of `width` takes at `scale`, at least one.
-fn device(width: f32, scale: f32) -> f32 {
-    (width * scale).round().max(1.)
+/// The distance along the path from the head's bottom (`bottom`, row-local) to the centre of the
+/// circle of the commit in commit row `head_row`: down to the middle of that row, and `across`
+/// further when the tail turns into the commit's lane.
+pub fn head_distance(head_row: RowIndex, bottom: f32, across: f32) -> f64 {
+    row_distance(head_row as usize + 1, bottom) + f64::from(ROW_H / 2.) + f64::from(across)
+}
+
+/// The device pixels a band of `width` takes at `scale` when centred on `centre` (in device
+/// pixels): the whole number nearest to the width that still puts the band's edges on whole
+/// device pixels, so the band is symmetric about the axis. At least one pixel.
+fn device(width: f32, scale: f32, centre: f32) -> f32 {
+    let wanted = width * scale;
+    // Edges at `centre -/+ n / 2` are whole pixels when `n` and `2 * centre` have the same parity.
+    let parity = (2. * centre).round().rem_euclid(2.);
+    let mut n = wanted.round();
+    if (n - parity).rem_euclid(2.) != 0. {
+        n += if wanted >= n { 1. } else { -1. };
+    }
+    n.max(if parity == 0. { 2. } else { 1. })
 }
 
 /// The rectangle of `band` in a vertical piece centred on `centre_x` whose top is at `top`, made
 /// of whole device pixels across. A band that goes on into the next piece is one device pixel
 /// longer, so two pieces meet without a seam.
 pub fn vertical_band(centre_x: f32, top: f32, band: Band, scale: f32) -> Rect {
-    let across = device(band.width, scale);
+    let across = device(band.width, scale, centre_x * scale);
     let left = (centre_x * scale - across / 2.).round();
     let overlap = if band.continues { 1. / scale } else { 0. };
     Rect {
@@ -116,7 +136,7 @@ pub fn vertical_band(centre_x: f32, top: f32, band: Band, scale: f32) -> Rect {
 /// `dir` (1 right, -1 left), centred on `centre_y`. A band that starts at the corner reaches back
 /// half its width, so that the corner of the turn is filled.
 pub fn horizontal_band(corner_x: f32, dir: f32, centre_y: f32, band: Band, scale: f32) -> Rect {
-    let across = device(band.width, scale);
+    let across = device(band.width, scale, centre_y * scale);
     let top = (centre_y * scale - across / 2.).round();
     let start = if band.from <= 1e-4 {
         -band.width / 2.
@@ -250,6 +270,16 @@ mod tests {
         assert_eq!(taper_len(Some(30.)), 17.);
         assert_eq!(taper_len(Some(64.)), 51.);
         assert!(taper_len(Some(5.)) >= 1., "never zero or negative");
+    }
+
+    #[test]
+    fn the_distance_to_a_commit_counts_down_to_the_middle_of_its_row_and_across() {
+        assert_eq!(head_distance(0, 21., 0.), 30.);
+        assert_eq!(head_distance(0, 21., 30.), 60.);
+        // The mock-up's commit: two rows below the first commit row, 98 points to its middle.
+        assert_eq!(head_distance(2, 21., 0.), 98.);
+        assert_eq!(taper_len(Some(head_distance(2, 21., 0.))), TAPER_LEN);
+        assert_eq!(taper_len(Some(head_distance(0, 21., 0.))), 17.);
     }
 
     #[test]
