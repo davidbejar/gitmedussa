@@ -18,7 +18,7 @@
 </p>
 
 Note on the pictures: the greyed-out toolbar buttons (Undo, Redo, Pull, Push, Branch, Stash and
-Pop), the search box and the commit panel on the right belong to features that are designed but
+Pop), the search box and the staging and commit panel on the right belong to features that are designed but
 not built yet. Today gitMedussa only reads.
 
 ## What is gitMedussa?
@@ -60,8 +60,8 @@ and with the remotes and credentials you already use.
 </p>
 
 <p align="center">
-  <em>A diff in the unified view, with word-level highlighting. The current build on the same
-  synthetic sample repository.</em>
+  <em>A diff in the unified view, with word-level highlighting. The diff shown is the
+  application's built-in sample document, in the window of the synthetic sample repository.</em>
 </p>
 
 <p align="center">
