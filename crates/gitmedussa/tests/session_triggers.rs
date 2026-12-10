@@ -145,3 +145,22 @@ fn three_restored_tabs_are_in_the_recents_active_first_then_in_tab_order(cx: &mu
         );
     });
 }
+
+#[gpui::test]
+fn switching_apps_with_nothing_changed_rewrites_nothing(cx: &mut TestAppContext) {
+    let dir = TempDir::new("focus-quiet");
+    let mut rig = open_start(cx, false, StartState::Welcome);
+    let count = attach(&mut rig, &dir);
+    rig.open_folder(&folder("one"));
+    pass_the_pause(&mut rig);
+    assert_eq!(writes(&count), 1);
+    let before = std::fs::read(dir.file()).unwrap();
+    for _ in 0..3 {
+        rig.cx.deactivate_window();
+        pass_the_pause(&mut rig);
+        rig.cx.update(|window, _| window.activate_window());
+        pass_the_pause(&mut rig);
+    }
+    assert_eq!(writes(&count), 1, "the snapshot is what the disk has");
+    assert_eq!(std::fs::read(dir.file()).unwrap(), before);
+}

@@ -83,4 +83,7 @@ fn a_saved_tab_of_a_missing_or_plain_folder_keeps_its_tab_and_shows_a_message(
         m.tabs().iter().map(|tab| tab.title.to_string()).collect()
     });
     assert_eq!(titles, ["gone", "also-gone", "plain"]);
+    // A tab that shows a message stays in the saved list until the user closes it.
+    let saved = main.read_with(cx, |m, cx| m.settings_snapshot(cx).tabs.tabs().to_vec());
+    assert_eq!(saved, [gone, also_gone, plain]);
 }
