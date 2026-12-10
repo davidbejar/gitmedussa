@@ -13,6 +13,7 @@ use super::geometry::{lane_center, node_square, Item, ListMap, NODE, ROW_H};
 use super::paint;
 use super::rowtext::{LabelText, RowText, TextCache};
 use super::scrollbar_view::{scrollbar, ScrollbarState};
+use super::search::{GraphSearch, RowMark};
 use super::session::{LoadStatus, Session};
 use super::snake::{bottom_y, snake_head, snake_marker};
 use super::summary::{CommitSummary, ParentLink};
@@ -36,6 +37,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 mod narrow;
 mod refresh;
+mod searching;
 pub(crate) use narrow::NARROW_W;
 
 /// The column widths the user chose by dragging, kept by the window and shared by the graph
@@ -188,6 +190,11 @@ pub struct GraphView {
     /// for.
     stashes_epoch: u32,
     stashes_seen: u32,
+    /// The commit search of this view (see [`searching`]); it holds nothing without a query.
+    search: GraphSearch,
+    /// How the last planned commit rows are marked by the search; filled only while a search is
+    /// active, in one reused buffer.
+    marks: Vec<(RowIndex, RowMark)>,
 }
 
 impl EventEmitter<GraphEvent> for GraphView {}
@@ -239,6 +246,8 @@ impl GraphView {
             summary_stale: false,
             stashes_epoch: 0,
             stashes_seen: 0,
+            search: GraphSearch::default(),
+            marks: Vec::new(),
         }
     }
 
@@ -312,6 +321,8 @@ impl GraphView {
         self.place = None;
         self.stashes_seen = 0;
         self.stashes_epoch += 1;
+        self.search.restart();
+        self.marks.clear();
     }
 
     /// Applies what is queued and registers the task's waker for the next event. `Ready` when
@@ -668,6 +679,18 @@ impl GraphView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.go_to_row(row, Some(window), cx);
+    }
+
+    /// [`GraphView::select_commit_row`] without taking the keyboard: whoever has it keeps it (the
+    /// search box, which steps through the matches with Enter).
+    pub fn select_commit_row_keeping_focus(&mut self, row: RowIndex, cx: &mut Context<Self>) {
+        self.go_to_row(row, None, cx);
+    }
+
+    /// Selects commit `row` and scrolls it into view; gives the graph the keyboard when `window`
+    /// is given.
+    fn go_to_row(&mut self, row: RowIndex, window: Option<&mut Window>, cx: &mut Context<Self>) {
         if row >= self.row_count() || self.frozen.is_some() {
             return;
         }
@@ -681,7 +704,7 @@ impl GraphView {
             ScrollStrategy::Center
         };
         let index = self.list_map().index_of(row);
-        self.select(Selection::Commit(row), window, cx);
+        self.select_with(Selection::Commit(row), window, cx);
         self.scroll.scroll_to_item(index, strategy);
     }
 
@@ -828,13 +851,25 @@ impl GraphView {
 
     /// Makes `selection` the selected row and takes the keyboard.
     fn select(&mut self, selection: Selection, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_with(selection, Some(window), cx);
+    }
+
+    /// Makes `selection` the selected row; takes the keyboard when `window` is given.
+    fn select_with(
+        &mut self,
+        selection: Selection,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(frozen) = self.frozen.as_mut() {
             frozen.selected = None;
         }
         self.drop_wanted();
         let changed = self.selected != Some(selection);
         self.selected = Some(selection);
-        window.focus(&self.focus, cx);
+        if let Some(window) = window {
+            window.focus(&self.focus, cx);
+        }
         if changed {
             cx.emit(SelectionChanged(self.selected));
         }
@@ -964,6 +999,9 @@ impl GraphView {
             session.layout().fill_window(rows, &mut painted.window);
         }
         let store = session.store();
+        // The search marks rows only while it has a query and the rows are the store's.
+        let searching = self.frozen.is_none() && self.search.is_active();
+        self.marks.clear();
         let hoverable = !self.scrollbar.dragging();
         let place = self.place.filter(|_| map.has_wip);
         let head = place.and_then(|place| place.head);
@@ -1015,8 +1053,16 @@ impl GraphView {
                             Some(frozen) => frozen.selected == Some(row),
                             None => self.selected == Some(Selection::Commit(row)),
                         };
+                        let mark = if searching {
+                            let mark = self.search.mark(store, row);
+                            self.marks.push((row, mark));
+                            mark
+                        } else {
+                            RowMark::Plain
+                        };
                         commit_row(&CommitRow {
                             row,
+                            mark,
                             text: &text,
                             plan,
                             painted: &self.painted,
@@ -1310,6 +1356,25 @@ fn selected_background() -> Hsla {
     Hsla::from(theme::accent()).opacity(0.17)
 }
 
+/// The accent wash of a row that matches the search: fainter than the selected row's, so that the
+/// selected match still stands out.
+fn match_background() -> Hsla {
+    Hsla::from(theme::accent()).opacity(0.10)
+}
+
+/// How much of a row shows when the search does not match it (the mockup's 0.32).
+const DIM_OPACITY: f32 = 0.32;
+
+/// Marks `row` as the search says: a match is washed, a non-match is dimmed. The selected row is
+/// neither washed nor dimmed, so that it stays as readable as without a search.
+fn searched<E: Styled>(row: E, mark: RowMark, selected: bool) -> E {
+    match mark {
+        RowMark::Match if !selected => row.bg(match_background()),
+        RowMark::Dim if !selected => row.opacity(DIM_OPACITY),
+        _ => row,
+    }
+}
+
 fn blank_row(row: RowIndex) -> impl IntoElement {
     row_shell().debug_selector(move || format!("graph-row-{row}"))
 }
@@ -1443,6 +1508,8 @@ const STASH_MARK: f32 = 14.;
 /// What a commit row is made from.
 struct CommitRow<'a> {
     row: RowIndex,
+    /// What the search says of the row.
+    mark: RowMark,
     text: &'a Rc<RowText>,
     plan: Budget,
     painted: &'a Rc<RefCell<PaintedRows>>,
@@ -1495,6 +1562,7 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
         .id(("graph-row", row as usize))
         .debug_selector(move || format!("graph-row-{row}"))
         .when(p.selected, |r| r.bg(selected_background()))
+        .map(|r| searched(r, p.mark, p.selected))
         .when(!p.selected && p.hoverable, |r| {
             r.hover(|style| style.bg(Hsla::from(theme::text()).opacity(0.04)))
         })

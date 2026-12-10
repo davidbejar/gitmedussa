@@ -727,7 +727,15 @@ mod tests {
     #[test]
     fn scrolling_arithmetic_holds_for_random_lists_queries_offsets_and_heights() {
         let mut rng = Lcg(0x5eed_f1de);
-        let words = ["sync", "d\u{e9}j\u{e0}", "\u{4e2d}\u{6587}", "main", "x", "feat", "a/b"];
+        let words = [
+            "sync",
+            "d\u{e9}j\u{e0}",
+            "\u{4e2d}\u{6587}",
+            "main",
+            "x",
+            "feat",
+            "a/b",
+        ];
         for _ in 0..60 {
             let count = 1 + rng.next(320) as usize;
             let entries: Vec<Entry> = (0..count)

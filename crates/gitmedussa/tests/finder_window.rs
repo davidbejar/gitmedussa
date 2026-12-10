@@ -503,3 +503,29 @@ fn the_open_key_of_the_window_works_when_nothing_has_the_keyboard(cx: &mut TestA
     cx.run_until_parked();
     assert!(cx.did_prompt_for_paths());
 }
+
+#[gpui::test]
+fn the_search_key_does_nothing_behind_the_finder_and_the_box_gets_the_keyboard_back(
+    cx: &mut TestAppContext,
+) {
+    let (main, _, _, cx) = open_loaded(cx);
+    let search = main.read_with(cx, |main, cx| main.search_input().read(cx).focus_handle(cx));
+    // The control: with the finder closed the key puts the caret in the box.
+    cx.simulate_keystrokes("secondary-f");
+    assert!(focused_is(cx, &search));
+    cx.simulate_keystrokes("secondary-p");
+    assert!(is_open(&main, cx));
+    assert!(!focused_is(cx, &search));
+    cx.simulate_keystrokes("secondary-f");
+    assert!(is_open(&main, cx));
+    assert!(!focused_is(cx, &search), "the key acted behind the finder");
+    let finder = main.read_with(cx, |main, _| main.finder_view().unwrap());
+    let query = finder.read_with(cx, |finder, cx| gpui::Focusable::focus_handle(finder, cx));
+    assert!(focused_is(cx, &query));
+    cx.simulate_keystrokes("escape");
+    assert!(!is_open(&main, cx));
+    assert!(
+        focused_is(cx, &search),
+        "the search box has the keyboard back"
+    );
+}
