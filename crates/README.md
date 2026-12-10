@@ -341,6 +341,22 @@ is a bit per row plus one count for every 512 rows: 13 KB at 100,000 rows, 130 K
 whatever the query matches. A search allocates a constant number of times, not per commit
 (`tests/search_alloc.rs`).
 
+**Measured** (Apple M1 Pro, release build; the machine was busy, load average 12 to 25 with about ten
+compiler processes, so read these as rough and a little pessimistic). `cargo run --release -p
+gitmedussa-core --example search-timing -- [rows | repository folder] [runs]` builds a synthetic
+table (100,000 rows by default) or loads a repository such as `synthetic-100k`, and prints, for
+eight queries, the best and median time of a whole search and the time of one slice. On 100,000
+synthetic commits (medians of 7): a rare word 0.47 ms, a common letter 1.9 ms, a word in 16% of
+the subjects 3.1 ms, an author 2.0 ms, no match 0.4 ms, a 7-digit hash prefix 0.7 ms; a non-ASCII
+query 3.5 ms (it goes row by row, with no byte scan). At 1,000,000 rows about ten times that.
+One 512-row step takes 2 to 20 microseconds on average (worst seen 70), one call is capped at 32 KB
+of subject text (about 1,000 rows here). The ignored test `contiguous_scan_against_a_commit_per_row`
+in `store/search.rs` runs the same matcher over `commit(row)`: the contiguous scan was 5 to 11
+times faster on ASCII queries and 2.7 times on a non-ASCII one. The result set holds 13.4 KB at
+100,000 rows and 133 KB at 1,000,000, even when every row matches; `is_match` over every row takes
+0.06 ms at 100,000 and 10,000 `next_match` steps 0.6 ms. Narrowing the previous result when a query
+is extended was not built: the full search of a new query costs under 4 ms at 100,000 rows.
+
 ## Graph layout
 
 `gitmedussa-core::layout` holds `LaneLayout`, the `GraphLayout` the graph view uses, and

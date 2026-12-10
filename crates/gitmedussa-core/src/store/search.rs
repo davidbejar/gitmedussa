@@ -414,6 +414,8 @@ mod tests {
     use crate::commit::{CommitRows, CommitStore, CommitView};
     use crate::oid::ObjectId;
     use crate::store::batch::CommitBatchBuilder;
+    use crate::store::needle::Needle;
+    use std::time::Instant;
 
     const NAMES: [(&str, &str); 5] = [
         ("Ada Lovelace", "ada@example.com"),
@@ -450,7 +452,7 @@ mod tests {
 
     fn subject_of(n: u32) -> String {
         let base = SUBJECTS[(n.wrapping_mul(7) % 9) as usize];
-        if n % 5 == 0 {
+        if n.is_multiple_of(5) {
             format!("{base} #{n}")
         } else {
             base.to_string()
@@ -856,5 +858,66 @@ mod tests {
         run(&mut s, &table, 100);
         assert_eq!(found(&s), oracle(&table, "person 29"));
         assert_eq!(s.match_count(), 111);
+    }
+
+    /// The search against the plain way: `commit(row)` for each row and the same matcher on each
+    /// field. Ignored (it times, it does not gate); run it in release mode, alone:
+    ///
+    /// ```sh
+    /// cargo test -p gitmedussa-core --release --lib -- --ignored --nocapture contiguous
+    /// ```
+    #[test]
+    #[ignore = "a timing, run on request"]
+    fn contiguous_scan_against_a_commit_per_row() {
+        let table = table(100_000, &[4096]);
+        let per_row = |needle: &Needle| -> Vec<RowIndex> {
+            (0..table.row_count())
+                .filter(|&r| {
+                    let c = table.commit(r).unwrap();
+                    needle.matches(c.subject)
+                        || needle.matches(c.author_name)
+                        || needle.matches(c.author_email)
+                        || needle.is_hash_prefix_of(&c.id)
+                })
+                .collect()
+        };
+        fn best<F: FnMut() -> usize>(mut f: F) -> std::time::Duration {
+            (0..7)
+                .map(|_| {
+                    let started = Instant::now();
+                    std::hint::black_box(f());
+                    started.elapsed()
+                })
+                .min()
+                .unwrap()
+        }
+        for query in [
+            "#99995",
+            "typo",
+            "fix",
+            "e",
+            "école",
+            "grace hopper",
+            "deadbeef",
+        ] {
+            let needle = Needle::new(query).unwrap();
+            let engine = best(|| {
+                let mut s = CommitSearch::new();
+                s.set_query(query);
+                run(&mut s, &table, 1 << 20);
+                s.match_count() as usize
+            });
+            let plain = best(|| per_row(&needle).len());
+            let mut s = CommitSearch::new();
+            s.set_query(query);
+            run(&mut s, &table, 1 << 20);
+            assert_eq!(found(&s), per_row(&needle), "{query}");
+            eprintln!(
+                "{query:<14} {:>6} matches: search {:>7.3} ms, a commit per row {:>7.3} ms",
+                s.match_count(),
+                engine.as_secs_f64() * 1e3,
+                plain.as_secs_f64() * 1e3
+            );
+        }
     }
 }

@@ -1,7 +1,8 @@
 //! Times the commit search on a table of many commits, and on the plain way of doing it.
 //!
 //! ```text
-//! cargo run --release -p gitmedussa-core --example search-timing -- [rows | repository folder] [runs]
+//! cargo run --release -p gitmedussa-core --example search-timing -- \
+//!     [rows | repository folder] [runs]
 //! ```
 //!
 //! With a number (100,000 by default) it builds a synthetic table of that many commits, in
@@ -11,10 +12,11 @@
 //! and times the same queries there.
 //!
 //! For each query it prints the best and the median of `runs` (7 by default) whole searches,
-//! first with one big slice, then in 512-row slices through `advance_within` as a view would
-//! drive it, and then the plain per-row way (`commit(row)` and an ASCII test per field) on the
-//! same table. After that it prints the time of one slice (mean and worst) for several slice
-//! sizes, and the memory of the results. Run it alone on the machine: the figures are wall clock.
+//! first with the biggest slices, then in 512-row steps through `advance_within` as a view would
+//! drive it, and then a naive per-row way (`commit(row)` and an ASCII windowed compare per field,
+//! no folding of non-ASCII) on the same table. The test `contiguous_scan_against_a_commit_per_row`
+//! in `store/search.rs` compares with the same matcher instead. After that it prints the time of
+//! one slice (mean and worst) for several slice sizes, and the memory of the results. Run it alone on the machine: the figures are wall clock.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -136,7 +138,7 @@ fn best_and_median(mut times: Vec<Duration>) -> (f64, f64) {
     (ms(times[0]), ms(times[times.len() / 2]))
 }
 
-/// The plain way: one `commit(row)` per row and an ASCII case-insensitive test on each field.
+/// A naive way: one `commit(row)` per row and an ASCII case-insensitive test on each field.
 fn plain(table: &CommitTable, query: &str) -> u32 {
     let q = query.to_ascii_lowercase();
     let q = q.as_bytes();
@@ -196,7 +198,7 @@ fn main() {
     ];
     println!(
         "\n{:<17} {:>9} | {:>16} | {:>16} | {:>16}",
-        "query", "matches", "one slice ms", "512-row steps ms", "plain per-row ms"
+        "query", "matches", "one slice ms", "512-row steps ms", "naive per-row ms"
     );
     println!(
         "{:<17} {:>9} | {:>7} {:>8} | {:>7} {:>8} | {:>7} {:>8}",
