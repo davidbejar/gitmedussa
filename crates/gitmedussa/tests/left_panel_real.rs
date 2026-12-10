@@ -181,3 +181,41 @@ fn the_real_backend_lets_go_of_a_repository_when_it_is_closed() {
     backend.close(Path::new("nowhere"));
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// The counts of an open repository are kept by its tips; closing it forgets them.
+#[test]
+fn the_real_backend_keeps_the_counts_of_an_open_repository_and_forgets_them_when_closed() {
+    let (base, work) = clone("cache");
+    let backend = RealBackend::default();
+    backend.open(&work).expect("the clone opens");
+    let (tx, rx) = std::sync::mpsc::channel();
+    let guard = backend.start_tracking(
+        &work,
+        Some("main".to_string()),
+        TrackingPolicy::DEFAULT,
+        Box::new(move |result| {
+            if let Ok(t) = result {
+                if t.is_complete() {
+                    tx.send(t).ok();
+                }
+            }
+        }),
+    );
+    assert!(guard.is_some());
+    let t = rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the counts");
+    assert!(matches!(
+        t.state("main"),
+        Some(gitmedussa_core::panel::UpstreamState::Counts(_))
+    ));
+    let session = backend.session(&work).expect("a session while open");
+    assert_eq!(session.cached_pairs(), 1, "main and its upstream");
+    drop(guard);
+    backend.close(&work);
+    assert!(backend.session(&work).is_none(), "closed: nothing kept");
+    backend.open(&work).expect("opens again");
+    assert_eq!(backend.session(&work).unwrap().cached_pairs(), 0);
+    backend.close(&work);
+    let _ = std::fs::remove_dir_all(&base);
+}

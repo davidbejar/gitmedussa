@@ -86,6 +86,7 @@ struct Values<'a> {
     repo: &'a Repository,
     config: &'a ConversionConfig,
     branch: &'a RefName,
+    batch: &'a [RefName],
     commit: ObjectId,
     attributes: &'a [Attribute],
     paths: &'a [&'a [u8]],
@@ -104,7 +105,8 @@ fn next_sample<'a>(row: &Row<'a>, v: &Values<'a>) -> Option<Row<'a>> {
             Run::Remotes => Run::TrackingAll,
             Run::TrackingAll => Run::Upstreams,
             Run::Upstreams => Run::TrackingOf(v.branch),
-            Run::TrackingOf(_) => Run::Objects(Mode::Check),
+            Run::TrackingOf(_) => Run::TrackingBatch(v.batch),
+            Run::TrackingBatch(_) => Run::Objects(Mode::Check),
             Run::Objects(_) => Run::Attributes {
                 names: v.attributes,
                 paths: v.paths,
@@ -234,6 +236,7 @@ fn kind(run: &Row) -> &'static str {
             Run::TrackingAll => "TrackingAll",
             Run::Upstreams => "Upstreams",
             Run::TrackingOf(_) => "TrackingOf",
+            Run::TrackingBatch(_) => "TrackingBatch",
             Run::Objects(_) => "Objects",
             Run::Attributes { .. } => "Attributes",
             Run::ConversionConfig => "ConversionConfig",
@@ -303,6 +306,7 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
         ConversionConfig::parse(b"filter.lfs.clean\ngit-lfs clean -- %f\0core.autocrlf\ninput\0");
     let no_filters = ConversionConfig::parse(b"");
     let branch = RefName::branch("--output=x").unwrap();
+    let batch = hostile_batch();
     let commit = ObjectId::from_hex(COMMIT).unwrap();
     let parent = ObjectId::from_hex(PARENT).unwrap();
     let all_attributes = [
@@ -530,7 +534,7 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
                 IN_WORK_TREE,
                 &[
                     "for-each-ref",
-                    "--format=%(refname)%00%(upstream)",
+                    "--format=%(refname)%00%(objectname)%00%(upstream)",
                     "refs/heads",
                     "refs/remotes",
                 ],
@@ -550,6 +554,39 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
                 ],
                 &[],
                 cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(&repo, Run::TrackingBatch(&batch)),
+            expect(
+                IN_WORK_TREE,
+                &[
+                    "for-each-ref",
+                    "--format=%(refname)%00%(objectname)%00%(upstream)%00%(upstream:track)",
+                    "--",
+                    "refs/heads/--output=x",
+                    "refs/remotes/origin/--output=x",
+                    "refs/heads/--end-of-options",
+                    "refs/heads/%(objectname)",
+                ],
+                &[],
+                cwd,
+                Stdin::Null,
+            ),
+        ),
+        (
+            Row::In(&bare, Run::TrackingBatch(&batch[..1])),
+            expect(
+                BARE,
+                &[
+                    "for-each-ref",
+                    "--format=%(refname)%00%(objectname)%00%(upstream)%00%(upstream:track)",
+                    "--",
+                    "refs/heads/--output=x",
+                ],
+                &["GIT_IMPLICIT_WORK_TREE=0"],
+                bare_cwd,
                 Stdin::Null,
             ),
         ),
@@ -819,6 +856,7 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
         repo: &repo,
         config: &config,
         branch: &branch,
+        batch: &batch,
         commit,
         attributes: &all_attributes,
         paths: &paths,
@@ -958,4 +996,93 @@ fn the_history_that_waits_for_its_starts_is_the_pinned_history_with_starts() {
             assert!(waiting.is_watched(), "it is watched for silence");
         }
     }
+}
+
+/// A batch whose names look like options, an option end and a format: each is a ref name after
+/// `--`, never an option.
+fn hostile_batch() -> Vec<RefName> {
+    [
+        "refs/heads/--output=x",
+        "refs/remotes/origin/--output=x",
+        "refs/heads/--end-of-options",
+        "refs/heads/%(objectname)",
+    ]
+    .iter()
+    .map(|name| RefName::new(name).unwrap())
+    .collect()
+}
+
+fn pinned_repository() -> Repository {
+    let git = Git {
+        program: PathBuf::from("/pin/bin/git"),
+        version: GitVersion::new(2, 31, 0),
+        policy: crate::git::silence::Policy::new(crate::git::RunOrigin::User),
+    };
+    Repository::for_tests(
+        &git,
+        Path::new("/pin/repo/.git"),
+        Some(Path::new("/pin/repo")),
+    )
+}
+
+/// `n` branch names of `len` bytes each.
+fn branches(n: usize, len: usize) -> Vec<RefName> {
+    (0..n)
+        .map(|i| {
+            let head = format!("refs/heads/{i}-");
+            let name = format!("{head}{}", "x".repeat(len - head.len()));
+            assert_eq!(name.len(), len);
+            RefName::new(&name).unwrap()
+        })
+        .collect()
+}
+
+/// An empty batch would list every ref and count every branch; a batch past the bounds could
+/// pass the system's command-line limit; a name outside the two folders is not a branch or the
+/// ref a branch tracks. The engine refuses each, and builds nothing.
+#[test]
+fn a_batch_is_refused_when_empty_past_its_bounds_or_outside_the_branch_folders() {
+    let repo = pinned_repository();
+    assert!(Run::TrackingBatch(&[]).command(&repo).is_err(), "empty");
+    let most = branches(super::BATCH_REFS, 40);
+    assert!(Run::TrackingBatch(&most).command(&repo).is_ok());
+    let over = branches(super::BATCH_REFS + 1, 40);
+    assert!(Run::TrackingBatch(&over).command(&repo).is_err(), "names");
+    // The names' lengths add up to exactly the bound, then to one byte more.
+    let len = super::BATCH_BYTES / 8;
+    let mut full = branches(8, len);
+    assert!(Run::TrackingBatch(&full).command(&repo).is_ok());
+    full[7] = RefName::new(&format!("{}y", full[7].as_str())).unwrap();
+    assert!(Run::TrackingBatch(&full).command(&repo).is_err(), "bytes");
+    for outside in [
+        "refs/tags/v1",
+        "refs/stash",
+        "refs/notes/x",
+        "refs/headsx/y",
+    ] {
+        let names = [
+            RefName::new("refs/heads/main").unwrap(),
+            RefName::new(outside).unwrap(),
+        ];
+        assert!(
+            Run::TrackingBatch(&names).command(&repo).is_err(),
+            "{outside}"
+        );
+    }
+}
+
+/// Every name of a batch sits after `--`, once each, in the order given.
+#[test]
+fn the_names_of_a_batch_follow_the_end_of_the_options_in_order() {
+    let repo = pinned_repository();
+    let names = branches(super::BATCH_REFS, 20);
+    let cmd = Run::TrackingBatch(&names).command(&repo).unwrap();
+    let argv: Vec<String> = cmd.argv().iter().map(text).collect();
+    let end = argv
+        .iter()
+        .position(|a| a == "--")
+        .expect("an end of options");
+    let after: Vec<&str> = argv[end + 1..].iter().map(String::as_str).collect();
+    let want: Vec<&str> = names.iter().map(RefName::as_str).collect();
+    assert_eq!(after, want);
 }

@@ -362,6 +362,48 @@ fn every_typed_run_on_hostile_data() {
             assert!(String::from_utf8_lossy(&out).contains("refs/heads/--output=x"));
         }
     }
+    // A batch: names that look like options, an option end, a format and a missing branch are
+    // ref names, and Git answers for exactly the refs that exist. A fetch refspec maps the
+    // configured merge refs to `origin/main`, so two branches have an upstream.
+    crate::test_support::git(
+        &armed.root,
+        [
+            "config",
+            "remote.origin.fetch",
+            "+refs/heads/*:refs/remotes/origin/*",
+        ],
+    );
+    let batch: Vec<RefName> = [
+        "refs/heads/--output=x",
+        "refs/remotes/origin/main",
+        "refs/heads/--end-of-options",
+        "refs/heads/%(objectname)",
+        "refs/heads/evil",
+        "refs/heads/-t",
+        "refs/heads/main",
+    ]
+    .iter()
+    .map(|name| RefName::new(name).unwrap())
+    .collect();
+    let out = check(&armed, "tracking of a batch", || {
+        repo.run(Run::TrackingBatch(&batch))
+    });
+    let head = git_text(&armed.root, &["rev-parse", "HEAD"]);
+    let remote = git_text(&armed.root, &["rev-parse", "refs/remotes/origin/main"]);
+    let lines: Vec<String> = String::from_utf8_lossy(&out)
+        .lines()
+        .map(|line| line.replace('\0', "|"))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            format!("refs/heads/--output=x|{head}|refs/remotes/origin/main|[ahead 2]"),
+            format!("refs/heads/evil|{head}||"),
+            format!("refs/heads/main|{head}|refs/remotes/origin/main|[ahead 2]"),
+            format!("refs/remotes/origin/main|{remote}||"),
+        ],
+        "one line per existing ref asked for, and nothing else"
+    );
 
     let head = git_text(&armed.root, &["rev-parse", "HEAD"]);
     let blob = git_text(&armed.root, &["rev-parse", "HEAD:a.txt"]);

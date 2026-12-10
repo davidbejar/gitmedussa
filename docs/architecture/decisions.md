@@ -33,7 +33,7 @@ Design decisions are in [docs/design/decisions.md](../design/decisions.md).
 | Benchmark results | Results are recorded in the repository under `docs/benchmarks/`, one folder per iteration attempt, with an index in its README. See [docs/benchmarks/README.md](../benchmarks/README.md). | 2026-12-03 |
 | Parallel work | Parallel subagents work in separate git worktrees under `.worktrees/`, each with its own build folder, at most two builds at once. See [parallel-work.md](../development/parallel-work.md). | 2026-12-03 |
 | UI parts | UI parts are built by us on Zed's GPUI. `gpui-component` is not adopted: the trial put it outside all three limits (start-up, idle memory, binary size), see `spikes/trial-gpui-component/NOTES.md`. | 2026-12-04 |
-| GPUI pin | The GPUI pin stays on the Zed commit in use, `7ac54b354902618be46dccf90c06edffdf0b87dd`, the same as the probe. Moved on 2026-12-10 to `0b8d056a5f11bb26f25ab3370523102612b20d84`: see "Decision of 2026-12-10" at the end. | 2026-12-04 |
+| GPUI pin | The GPUI pin stays on the Zed commit in use, `7ac54b354902618be46dccf90c06edffdf0b87dd`, the same as the probe. Moved on 2026-12-10 to `0b8d056a5f11bb26f25ab3370523102612b20d84`: see "Decision of 2026-12-10 (fix round after iteration 3): the GPUI pin" at the end. | 2026-12-04 |
 | Milestone 1 never writes into a repository | When the commit-graph file is missing, the history loads slower and, when the history has 10,000 commits or more (the maintainer's decision of 2026-12-05), the application shows a hint with the Git command that creates it. It does not create the file itself. Measured on the Mac, first commit after about 65 to 95 ms with the file and 520 to 630 ms without it (`spikes/git-cost/README.md`). | 2026-12-04 |
 | When the long-lived `git` process is built | The long-lived `git` process for single-object reads is built in iteration 2, together with its first user (commit details and diffs). Iteration 1 reads the history with one streaming `git` run per load. This refines the "Git read path" row above, which stays as decided. | 2026-12-04 |
 | Test-first exception | Code that GPUI's test platform cannot observe (pixel painting, window size and placement, the program entry point, quit behaviour) may be written without a test. Everything else stays test-first, and each end-of-iteration report lists exactly which code used this exception. This is a standing exception to test-driven development, approved by the maintainer; it is also in `CLAUDE.md`. | 2026-12-04 |
@@ -100,6 +100,7 @@ against the tags).
 | `check-attr -z --stdin`, `ls-files --debug -z`, `ls-files --others --exclude-standard -z`, `git --literal-pathspecs`, `config -z --includes --get-regexp` | Attributes of working files, recorded sizes, untracked folder listing, filter drivers (iteration 3) | 2.31.0 or older | hard | `Documentation/git-check-attr.txt`, `git-ls-files.txt`, `git.txt` and `git-config.txt` at v2.31.0 |
 | `log -g --ignore-missing` on `refs/stash` | Listing every stash without the `stash` or `reflog` commands (iteration 3) | 2.31.0 or older | hard | `Documentation/rev-list-options.txt` at v2.31.0 (`--walk-reflogs`, `--ignore-missing`); `revision.c` at v2.31.0: a missing argument under `--ignore-missing` still counts as given, so nothing else is walked |
 | `for-each-ref --format` with `%(HEAD)`, `log -z --format=%H %P %an %ae %at %s` | The loader's ref list and walk | 1.9 and older | hard | RelNotes 1.9.0 (`%(HEAD)`) |
+| `for-each-ref --format=%(refname)%00%(objectname)%00%(upstream)%00%(upstream:track) -- <ref names>` | Counting ahead and behind in batches, by exact ref name (fix round after iteration 3) | 2.31.0 or older | hard | `Documentation/git-for-each-ref.txt` at v2.31.0 (`%(upstream)` with `:track`, `%(objectname)`; a pattern matches "completely or from the beginning up to a slash", so the caller keeps only the names it asked for); `builtin/for-each-ref.c` at v2.31.0 calls `parse_options` with no flags, so `--` ends the options |
 
 **What users have.**
 
@@ -316,7 +317,8 @@ dir does.
 **Typed runs (package 2b).** Nobody outside the Git engine can express a Git run. The engine
 (`crates/gitmedussa-core/src/git/run.rs`) holds a closed set of typed runs, one per run the product
 makes: `--version`, the open (`rev-parse`), the history (`log`), the refs, `HEAD`, the remotes,
-three tracking listings (`for-each-ref`), the two object readers (`cat-file --batch` and
+four tracking listings (`for-each-ref`: the upstreams with every tip, every count, the count of one
+branch, and the count of a batch of named branches), the two object readers (`cat-file --batch` and
 `--batch-check`), `check-attr`, the conversion config read (`config`, which since the fix round
 after iteration 3 also reads `core.ignoreCase`), the `core.ignoreCase` read (`config --type=bool
 --get`, added by fixes package B; since the fix round, made only for a value whose meaning differs
@@ -325,8 +327,10 @@ the stashes (`log -g`, which the history load runs in a reftable repository only
 (`rev-parse --show-ref-format`), `status`, the ignored folders for the file watcher (`status
 --ignored=matching`), the index sizes and the untracked folder (`ls-files`). It builds every command
 line from a fixed template; a caller passes typed values only: object ids (hex by construction), a
-ref name checked like `git check-ref-format` and never starting with `-` (the one ref name on a
-command line starts with `refs/heads/` by construction), paths (after `--`, with
+ref name checked like `git check-ref-format` and never starting with `-` (a single ref name on a
+command line starts with `refs/heads/` by construction; the batch count's names follow `--`, are
+under `refs/heads/` or `refs/remotes/`, contain no glob character, and are at most 64 names and
+8 KiB, well inside the 32,767 characters of a Windows command line), paths (after `--`, with
 `--literal-pathspecs`, or through stdin), numbers and closed enums. There is no public builder, no
 option or format string, no environment variable and no feature flag. The engine guarantees, for
 every run:
@@ -523,7 +527,9 @@ close-out. The maintainer gave the go for them on 2026-12-08 and they are built;
 **Earlier packages**
 
 29. Ahead/behind default is Auto: count for all branches; past 500 ms, show counts only for the
-    checked-out branch for the rest of the session.
+    checked-out branch for the rest of the session. Replaced on 2026-12-10: the count runs in
+    batches with a 3 s safety net, and a fallback is tried again on the next refresh (see
+    "Decisions of 2026-12-10 (fix round after iteration 3, ahead and behind)").
 30. Filtered (Git LFS) files: a same-size change cannot be judged; it is counted and the count is
     shown. Accepted.
 31. The Git engine's environment rule is decided: Git inherits the environment except every
@@ -690,8 +696,9 @@ not planned work: the round needs its own explanation and go.
 2. Move the GPUI pin past the upstream display-sleep fix: Asked "In the fix round" with a benchmark
    before and after; answer: "1, but we dont need to rerun the benchmarks". In the fix round, with
    the full tests (the option's text said "with the full tests and a benchmark run before and
-   after"), without an extra benchmark run. (Note: superseded on 2026-12-10: the pin move is now a larger package with a benchmark before and after; see "Decision of
-   2026-12-10" below.)
+   after"), without an extra benchmark run. (Note: superseded on 2026-12-10: the pin move is now a
+   larger package with a benchmark before and after; see the GPUI pin decision of 2026-12-10
+   below.)
 3. The extra `git config` run for `ignoreCase`: "Fold into existing run". The value is read in the
    run that already reads the conversion settings, in the fix round. The `ignoreCase` cache was not
    built, because it cannot be exact.
@@ -760,6 +767,45 @@ roadmap outcome.
 **Leftover test processes.** The maintainer approved stopping three test processes left over
 from 2026-12-07 (stash listing runs blocked on a pipe, from an early version of a test). They were
 stopped. The test now cleans up after itself (package F's `Unblock` guard).
+
+## Decisions of 2026-12-10 (fix round after iteration 3, ahead and behind)
+
+Answered by the maintainer in the question dialog, after item 13 of 2026-12-09 ("Ahead and behind
+falling back at 400 tracking branches"). Each is recorded with the chosen option, verbatim. They
+replace item 29 of the earlier packages, which stays above as it was.
+
+1. How to count: "Batches, parallel, cache". The counts are made in batches: the checked-out
+   branch first, then the rows in view, then the rest. Up to four Git processes run at once. The
+   counts are cached by the two commit ids (the branch tip and the upstream tip), so a refresh
+   counts again only what moved.
+2. Count limit: "3 second safety net (Recommended)". The 500 ms rule is replaced. A budget of 3 s
+   covers the whole batched count: past it, the running batches are stopped, nothing more
+   starts, the counts already in stay, and the checked-out branch is counted alone.
+3. Fallback: "Retry on the next refresh (Recommended)". A repository whose count fell back is not
+   kept on the checked-out branch for the session: each later refresh tries the batched count
+   again, and the counts already cached are kept, so repeated attempts go further.
+
+Not asked, and so working choices of the build (package 6b of the fix round), not decisions:
+
+- 25 branches per batch, from measurements on the 100,000-commit data set with 400 tracking
+  branches: smaller batches pay process start-up, larger ones delay the first counts.
+- The engine's bounds for one batch run: at most 64 ref names and 8 KiB of names.
+- The cache: at most 4096 pairs (about 230 KB); after each listing it keeps only that listing's
+  pairs, and past the bound new pairs are not stored. It is kept in memory per open repository
+  and dropped on close. Counts are stored only when the batch run itself showed both tips as the
+  listing did.
+- Before the list has been laid out, its first 40 rows count as the rows in view.
+- A branch whose name is not UTF-8, is not a valid ref name, or does not fit in one run is shown
+  without counts and never goes to Git.
+
+Known limits of the build, not decisions: a branch whose upstream lies outside `refs/heads` and
+`refs/remotes` (a fetch refspec that maps elsewhere) is never cached, because the listing does not
+give that tip and neither the listing nor the batch run is widened for it; and past 4,096 pairs
+(more than about 4,000 branches tracking a remote branch) new pairs are not cached. In both cases
+an unmoved branch shows no counts on a refresh until its batch is in again. Git reads each name of
+a batch run, and the one name of the single-branch count, as a pattern that also matches the refs
+below it, so a repository with many refs below a branch name makes one run list and count each of
+them; only the 3 s safety net bounds that work, and none of those lines is kept.
 
 ## Decision of 2026-12-10 (fix round after iteration 3): the GPUI pin
 

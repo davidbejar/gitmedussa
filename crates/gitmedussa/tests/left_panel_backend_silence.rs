@@ -1,7 +1,8 @@
 //! The left panel's real backend runs its Git work with the origin it is given: the remote names
 //! and the ahead and behind step of an automatic refresh are stopped by themselves when Git is
 //! silent (and a note says so), those of the user are asked about. A refresh's ahead and behind
-//! counts reach Git as the refresh's, not as the user's (decision item 8).
+//! counts reach Git as the refresh's, not as the user's (decision item 8). The same holds for a
+//! batch of the batched count: the step ends with the stop.
 //!
 //! A stand-in `git` first on `PATH` runs the real Git, except that a command naming the word in
 //! its `silent` file prints nothing. The process runs with short silent periods, set through the
@@ -103,6 +104,30 @@ fn the_real_backend_runs_the_remote_names_and_the_counts_with_the_origin_given()
     std::fs::write(repo.join("one"), "one").unwrap();
     git(&real, &repo, &["add", "."]);
     git(&real, &repo, &["commit", "-q", "-m", "one"]);
+    // main is one commit ahead of its upstream, so the batched count has a batch to run.
+    git(
+        &real,
+        &repo,
+        &["update-ref", "refs/remotes/origin/main", "HEAD"],
+    );
+    std::fs::write(repo.join("two"), "two").unwrap();
+    git(&real, &repo, &["add", "."]);
+    git(&real, &repo, &["commit", "-q", "-m", "two"]);
+    git(
+        &real,
+        &repo,
+        &[
+            "config",
+            "remote.origin.fetch",
+            "+refs/heads/*:refs/remotes/origin/*",
+        ],
+    );
+    git(&real, &repo, &["config", "branch.main.remote", "origin"]);
+    git(
+        &real,
+        &repo,
+        &["config", "branch.main.merge", "refs/heads/main"],
+    );
     stand_in(&fake, &real);
     let path = std::env::var_os("PATH").unwrap();
     let mut dirs = vec![fake.clone()];
@@ -153,6 +178,36 @@ fn the_real_backend_runs_the_remote_names_and_the_counts_with_the_origin_given()
                 start.elapsed() < Duration::from_secs(20),
                 "{origin:?}: ended"
             );
+            drop(guard);
+        });
+        check(origin, "for-each-ref", &said);
+
+        // A batch of the batched count: only the batch runs name `--`, so the listing before
+        // it answers.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let sink: TrackingSink = Box::new(move |result| {
+            tx.send(result.is_err()).ok();
+        });
+        let said = silent_while(&fake, "--", &heard, || {
+            let guard = backend.start_tracking_as(
+                &repo,
+                Some("main".to_string()),
+                TrackingPolicy::DEFAULT,
+                origin,
+                sink,
+            );
+            assert!(guard.is_some(), "the step starts");
+            let deadline = Instant::now() + Duration::from_secs(20);
+            let mut failed = false;
+            while let Ok(is_err) =
+                rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            {
+                if is_err {
+                    failed = true;
+                    break;
+                }
+            }
+            assert!(failed, "{origin:?}: the batched step ends with the stop");
             drop(guard);
         });
         check(origin, "for-each-ref", &said);

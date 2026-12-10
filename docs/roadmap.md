@@ -786,13 +786,21 @@ maintainer unless it is marked PROPOSAL.
   not counted in the Local count.
 - Ahead and behind counts for every local branch that tracks a remote, computed in the background
   after the panel is drawn. If this takes more than 500 ms for 500 branches on the 100,000-commit
-  data, only the checked-out branch gets counts, and the report says so.
+  data, only the checked-out branch gets counts, and the report says so. Replaced on 2026-12-10
+  (the maintainer's answers "Batches, parallel, cache", "3 second safety net" and "Retry on the
+  next refresh"): the counts are made in batches, the checked-out branch first, then the rows in
+  view, then the rest, with up to four Git processes at once, and are cached by the two commit
+  ids, so a refresh counts again only what moved. A 3 s safety net covers the whole count; past
+  it only the checked-out branch is counted on, and the next refresh tries again. The full
+  record is in the [architecture decisions](architecture/decisions.md).
 - PROPOSAL: the remote's own `HEAD` pointer (`origin/HEAD`) is not listed.
 
 **Stashes.**
 
 - Each stash is its own row in the graph, attached to the commit it was made on, as the mockup
   draws it (a dashed square). The stash's internal helper commits are never drawn.
+  Fix round after iteration 3: each stash row also carries a "STASH" badge in front of its message,
+  like the "WIP" badge, so a stash is not taken for uncommitted work.
 - Selecting a stash shows its message, date and branch, and one file list with everything the
   stash holds, the untracked files it saved included. Each file opens its diff against the commit
   the stash was made on.
@@ -800,8 +808,9 @@ maintainer unless it is marked PROPOSAL.
 **Uncommitted changes (read-only).**
 
 - The work-in-progress row is drawn only when the repository has uncommitted changes. It is joined
-  to `HEAD` by a dashed line. Its node is a hollow ring: a solid outlined circle with an empty
-  centre, in the lane colour.
+  to `HEAD` by a dashed line. Its node was built as a hollow ring (a solid outlined circle with an
+  empty centre, in the lane colour); since the fix round of 2026-12-10 it is a snake head, see
+  "An idea of the maintainer (2026-12-09)" in "Iteration 3 outcome".
 - Row text: "Uncommitted changes" followed by counts per kind (staged, unstaged, untracked), a zero
   count left out. The author, date and hash cells stay empty. During a merge, rebase, cherry-pick
   or revert, a notice such as "Merge in progress" stands in front.
@@ -1373,18 +1382,27 @@ mockup; the uncommitted row's link details; the 250 ms stash wait and what shows
 missed; frozen rows during a rebuild; stash details capped at 1,000 files; filtered (LFS) files;
 the ahead/behind default.
 
-**An idea of the maintainer (2026-12-09), owed to iteration 4.** The maintainer said: "The
-dotted hollow circle that we use to indicate WIP not committed, we could use instead snake heads
-with the tongue out like in the logo of gitMedussa. It would align with the logo and I think would
-be a nice design touch." Asked where it belongs, the maintainer answered: "Iteration 4". It still
-needs that iteration's own explanation and go. Questions to settle then:
+**An idea of the maintainer (2026-12-09), built in the fix round after iteration 3.** The
+maintainer said: "The dotted hollow circle that we use to indicate WIP not committed, we could use
+instead snake heads with the tongue out like in the logo of gitMedussa. It would align with the
+logo and I think would be a nice design touch." Asked where it belongs, the maintainer first
+answered "Iteration 4"; on 2026-12-10 the maintainer moved it into the fix round and decided, in
+the words of the chosen options:
 
-- Placement: where the snake head sits in the work-in-progress row and how it joins the link to
-  the commit it hangs from.
-- Size: whether a snake head with a tongue stays readable at the row height of the graph.
-- The one-column graph beside the diff: how it looks in that narrow column.
-- Stash rows: whether they keep their own marker.
-- Both platforms checked by eye, on macOS and on Windows.
+- Which rows: "The WIP row only". The uncommitted-changes row gets the snake head. Stashes keep
+  their dashed circles, so the two kinds stay easy to tell apart.
+- Colour: "The lane's colour". Same colour as the lane it sits on, like every other node, so the
+  graph's colour coding stays intact. The tongue could take the logo's accent colour.
+- Placement: "Head up, body is the line". The head faces up with the tongue out above it, and the
+  dashed line down to the commit reads as the snake's body. About the size of a commit node.
+- Approval: "Merge, I look myself". No screenshot; it merges after review and the maintainer
+  judges it when running the app.
+
+Built: the snake head in the full graph and in the one-column graph beside a diff (the shape and
+sizes are in "Work-in-progress node, snake head" in `docs/design/decisions.md`). The tongue takes
+the accent green of the logo. The approved mockup still shows the old circle. Not judged without
+eyes: how it looks on macOS and on Windows, at the scalings of each, and whether it stays
+readable at the row height; that is the maintainer's look in the running app.
 
 ### Iteration 4: search and filter, fuzzy finder, repository tabs
 

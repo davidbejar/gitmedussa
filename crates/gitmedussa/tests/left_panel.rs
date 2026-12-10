@@ -6,7 +6,8 @@ mod common;
 
 use common::oid;
 use gitmedussa::{
-    bind_filter_keys, FilterInput, PanelBackend, PanelEvent, PanelView, TrackingSink,
+    bind_filter_keys, FilterInput, PanelBackend, PanelEvent, PanelView, TrackingOutcome,
+    TrackingSink,
 };
 use gitmedussa_core::panel::{PanelEntry, PanelRow, RowKind, Section, Tracking, TrackingPolicy};
 use gitmedussa_core::{GitRef, RefKind};
@@ -583,37 +584,45 @@ fn the_ahead_and_behind_step_starts_after_the_refs_were_drawn(cx: &mut TestAppCo
     assert!(matches!(log[0].0, TrackingPolicy::Auto { .. }));
 }
 
+/// A step that fell back to the checked-out branch is not remembered: the next refresh tries the
+/// batched count again (the session's cached counts make each try go further).
 #[gpui::test]
-fn a_step_that_fell_back_is_remembered_for_that_repository(cx: &mut TestAppContext) {
+fn a_step_that_fell_back_is_tried_in_batches_again_on_the_next_refresh(cx: &mut TestAppContext) {
     let (rig, cx) = loaded(cx);
     let policies = |rig: &Rig, cx: &mut VisualTestContext| {
         rig.view.read_with(cx, |v, _| {
             v.tracking_log().iter().map(|l| l.0).collect::<Vec<_>>()
         })
     };
+    // Every step of the stand-in falls back.
     assert!(matches!(
         policies(&rig, cx)[..],
         [TrackingPolicy::Auto { .. }]
     ));
     rig.view.update(cx, |v, cx| v.set_refs(&refs(), cx));
     cx.run_until_parked();
+    rig.view.update(cx, |v, cx| v.set_refs(&refs(), cx));
+    cx.run_until_parked();
     assert!(matches!(
         policies(&rig, cx)[..],
-        [TrackingPolicy::Auto { .. }, TrackingPolicy::CheckedOutOnly]
+        [
+            TrackingPolicy::Auto { .. },
+            TrackingPolicy::Auto { .. },
+            TrackingPolicy::Auto { .. }
+        ]
     ));
-    // Another repository is tried in full again; the first one is still remembered.
+    // Opening it again after another repository, the same.
     rig.view.update(cx, |v, cx| {
         v.set_repository(Some(PathBuf::from("/work/two")), cx);
         v.set_refs(&refs(), cx);
     });
     cx.run_until_parked();
-    assert!(matches!(policies(&rig, cx)[2], TrackingPolicy::Auto { .. }));
     rig.view.update(cx, |v, cx| {
         v.set_repository(Some(PathBuf::from("/work/one")), cx);
         v.set_refs(&refs(), cx);
     });
     cx.run_until_parked();
-    assert_eq!(policies(&rig, cx)[3], TrackingPolicy::CheckedOutOnly);
+    assert!(matches!(policies(&rig, cx)[4], TrackingPolicy::Auto { .. }));
 }
 
 #[gpui::test]
@@ -627,20 +636,19 @@ fn a_result_that_arrives_after_a_newer_model_is_dropped(cx: &mut TestAppContext)
     cx.run_until_parked();
     rig.view.update(cx, |v, cx| v.set_refs(&refs(), cx));
     cx.run_until_parked();
-    // The first step answers late, with a fall back: it must not be remembered.
+    // The first step answers late: its result is not the newer model's.
     rig.fake.answer_first_held();
     cx.run_until_parked();
-    *rig.fake.hold.lock().unwrap() = false;
-    rig.view.update(cx, |v, cx| v.set_refs(&refs(), cx));
+    assert_eq!(
+        rig.view.read_with(cx, |v, _| v.tracking_outcome()),
+        TrackingOutcome::Waiting
+    );
+    // The newer model's own answer is used.
+    rig.fake.answer_first_held();
     cx.run_until_parked();
-    let last = rig
-        .view
-        .read_with(cx, |v, _| v.tracking_log().last().copied())
-        .unwrap();
-    assert!(
-        matches!(last.0, TrackingPolicy::Auto { .. }),
-        "{:?}",
-        last.0
+    assert_eq!(
+        rig.view.read_with(cx, |v, _| v.tracking_outcome()),
+        TrackingOutcome::Counted
     );
 }
 
