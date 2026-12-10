@@ -171,8 +171,8 @@ a working application and a speed measurement. The full plan is in the [roadmap]
   ARM64. The Windows builds are built and tested by CI, but they have not yet been measured or
   tried by hand on a Windows machine.
 - **Want to try it now?** Build it yourself, with
-  [packaging and installers](docs/development/packaging.md) and the [guide to the code](crates/README.md). To run CI's macOS steps on your own Mac, see
-  [local CI](docs/development/local-ci.md).
+  [packaging and installers](docs/development/packaging.md) and the [guide to the code](crates/README.md).
+  To run CI's macOS steps on your own Mac, see [local CI](docs/development/local-ci.md).
 
 ## Licence
 

@@ -38,15 +38,21 @@ while `bench-mac.sh` is running, because a build would disturb the benchmark's t
 | `smoke` | `smoke-test.sh` on that dmg: starts the app for 6 seconds | package.yml |
 
 The smoke step is stricter than CI: CI only notes a missing `first frame presented` (a hosted
-runner may have no display), the script fails then, because a Mac has one.
+runner may have no display), the script fails then, because a Mac has one. GPUI draws no frame
+while the screen is locked, so unlock the Mac first or use `--skip-smoke`.
+
+The `orphans` step looks for fake git programs left by any test run on the machine, so it fails
+falsely while another test run (another worktree, an agent) is going on. Run it again when the
+machine is quiet.
 
 ## What it does not cover
 
 - The Windows jobs (x64 and ARM64), and the Windows installer and its smoke test. Only CI builds
   those.
 - GitHub services: installing the toolchain, the cargo cache, the artifact upload, and the
-  package workflow's gate job. The toolchain is the one `cargo` finds, not CI's pin (1.100.1),
-  and `CARGO_INCREMENTAL` is left alone, so the local build cache stays warm.
+  package workflow's gate job. The toolchain is the one `cargo` finds, not CI's pin; the script
+  prints the toolchain it used and warns when it differs from the pin. `CARGO_INCREMENTAL` is left
+  alone, so the local build cache stays warm.
 
 ## Keeping it in step with CI
 
@@ -57,5 +63,8 @@ it, with the other tests of the script (fake cargo, no build), with:
 ```sh
 python3 -m unittest discover -s tools -p 'test_ci_local.py'
 ```
+
+CI runs this test too (the `bench-tools` job of `ci.yml`), and the drift check fails when a macOS
+job gains any `cargo`, `tools/`, `python3` or `sh` command the script lacks.
 
 When you change a command in a workflow, change the same `CMD_` line.

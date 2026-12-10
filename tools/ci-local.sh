@@ -55,6 +55,14 @@ if ! command -v cargo >/dev/null 2>&1; then
   command -v cargo >/dev/null 2>&1 || die "cargo not found (not on PATH, nor in /opt/homebrew/opt/rustup/bin)"
 fi
 
+# CI pins the toolchain (RUST_TOOLCHAIN in ci.yml); say which one this run uses, warn when it differs.
+PIN=$(sed -n 's/^ *RUST_TOOLCHAIN: *"\(.*\)"/\1/p' .github/workflows/ci.yml 2>/dev/null | head -n 1)
+HAVE=$(rustc --version 2>/dev/null | awk '{print $2}')
+echo "ci-local: toolchain ${HAVE:-unknown} (CI pins ${PIN:-unknown})"
+if [ -n "$PIN" ] && [ "$HAVE" != "$PIN" ]; then
+  echo "ci-local: WARNING: the toolchain differs from CI's pin; results may differ from CI" >&2
+fi
+
 SLOT=${GITMEDUSSA_BUILD_SLOT:-}
 if [ -n "$SLOT" ] && [ ! -x "$SLOT" ]; then
   die "GITMEDUSSA_BUILD_SLOT is not an executable: $SLOT"
@@ -83,7 +91,7 @@ run_step() {
     # Stricter than CI, which only notes a missing first frame: a Mac has a display.
     out=$(mktemp); eval "$cmd" 2>&1 | tee "$out"; rc=${PIPESTATUS[0]}
     if [ "$rc" -eq 0 ] && ! grep -q "OK: a first frame was presented" "$out"; then
-      echo "ci-local: the smoke test never presented a first frame" >&2; rc=1
+      echo "ci-local: the smoke test never presented a first frame (a locked screen or no display draws none)" >&2; rc=1
     fi
     rm -f "$out"
   else

@@ -14,6 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SCRIPT = os.path.join(HERE, "ci-local.sh")
 TARGET = "aarch64-apple-darwin"
+SELF_TEST = "python3 -m unittest discover -s tools -p 'test_ci_local.py'"
 ALL = ["fmt", "clippy", "test", "orphans", "release", "bench-tools", "package", "smoke"]
 
 
@@ -249,15 +250,16 @@ class Drift(unittest.TestCase):
     def test_ci_yml_commands_are_the_script_commands(self):
         cmds = script_commands()
         ci = workflow_commands(workflow_lines("ci.yml"),
-                               ("cargo fmt", "cargo clippy", "cargo test", "cargo build",
-                                "tools/check-test-orphans.sh", "python3 -m unittest"))
+                               ("cargo ", "tools/", "python3 ", "sh "))
+        ci = [c for c in ci if c != "cargo --version"]
         want = [cmds[k] for k in ("fmt", "clippy", "test", "orphans", "release", "bench_tools")]
+        want.append(SELF_TEST)  # the bench-tools job runs this script's own test too
         self.assertEqual(sorted(ci), sorted(want))
 
     def test_package_yml_commands_are_the_script_commands(self):
         cmds = script_commands()
         pk = workflow_commands(workflow_lines("package.yml"),
-                               ("cargo build", "sh packaging/macos/"))
+                               ("cargo ", "sh "))
         want = [cmds[k] for k in ("release", "package", "smoke")]
         self.assertEqual(sorted(pk), sorted(want))
 
