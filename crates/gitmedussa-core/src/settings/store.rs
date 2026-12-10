@@ -596,6 +596,25 @@ mod tests {
     }
 
     #[test]
+    fn a_file_held_open_at_launch_is_never_written_over() {
+        let dir = TempDir::new("settings-held");
+        let text = "gitmedussa-settings 1\ntab = ~/code/keep\n";
+        std::fs::write(file(&dir), text).unwrap();
+        let fs = Recording {
+            read_always: Some(io::ErrorKind::PermissionDenied),
+            ..Recording::default()
+        };
+        let mut store = SettingsStore::open_with(&fs, Some(dir.path().to_path_buf()));
+        assert!(matches!(store.take_notices()[..], [Notice::Unreadable(_)]));
+        store.update(|s| {
+            s.tabs.open(p("a"), id);
+        });
+        assert!(store.begin_save().is_none());
+        assert_eq!(store.save().unwrap(), SaveOutcome::Kept);
+        assert_eq!(std::fs::read_to_string(file(&dir)).unwrap(), text);
+    }
+
+    #[test]
     fn a_huge_file_is_ignored() {
         let dir = TempDir::new("settings-huge");
         let mut bytes = b"gitmedussa-settings 1\ntab = ~/code/a\n".to_vec();

@@ -157,6 +157,12 @@ pub(super) mod tests {
         /// How many renames fail with `PermissionDenied` before one may succeed.
         pub denied_renames: std::cell::Cell<u32>,
         pub fail_write: bool,
+        /// Errors the next reads fail with, one each, before a read may succeed.
+        pub read_failures: RefCell<std::collections::VecDeque<io::Error>>,
+        /// Every read fails with this kind.
+        pub read_always: Option<io::ErrorKind>,
+        /// How many reads were asked for.
+        pub reads: std::cell::Cell<u32>,
     }
 
     impl Fs for Recording {
@@ -191,6 +197,95 @@ pub(super) mod tests {
             self.calls.borrow_mut().push(("remove".into(), file.into()));
             RealFs.remove_file(file)
         }
+        fn read(&self, file: &Path, max_bytes: usize) -> io::Result<Vec<u8>> {
+            self.reads.set(self.reads.get() + 1);
+            if let Some(kind) = self.read_always {
+                return Err(kind.into());
+            }
+            if let Some(error) = self.read_failures.borrow_mut().pop_front() {
+                return Err(error);
+            }
+            RealFs.read(file, max_bytes)
+        }
+    }
+
+    fn file_with(text: &[u8]) -> (TempDir, PathBuf) {
+        let dir = TempDir::new("settings-read-retry");
+        let file = dir.path().join("settings.txt");
+        std::fs::write(&file, text).unwrap();
+        (dir, file)
+    }
+
+    fn denied() -> io::Error {
+        io::ErrorKind::PermissionDenied.into()
+    }
+
+    #[test]
+    fn a_read_held_up_for_a_moment_is_tried_again() {
+        for held in 1..=3 {
+            let (_dir, file) = file_with(b"hello");
+            let fs = Recording::default();
+            fs.read_failures
+                .borrow_mut()
+                .extend((0..held).map(|_| denied()));
+            assert!(matches!(read_file(&fs, &file), FileRead::Bytes(b) if b == b"hello"));
+            assert_eq!(fs.reads.get(), held + 1);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_sharing_violation_on_a_read_is_tried_again() {
+        let (_dir, file) = file_with(b"hello");
+        let fs = Recording::default();
+        fs.read_failures
+            .borrow_mut()
+            .push_back(io::Error::from_raw_os_error(32));
+        assert!(matches!(read_file(&fs, &file), FileRead::Bytes(b) if b == b"hello"));
+        assert_eq!(fs.reads.get(), 2);
+    }
+
+    #[test]
+    fn a_read_held_for_good_gives_up_after_a_few_tries_as_busy() {
+        let (_dir, file) = file_with(b"hello");
+        let fs = Recording {
+            read_always: Some(io::ErrorKind::PermissionDenied),
+            ..Recording::default()
+        };
+        let started = std::time::Instant::now();
+        assert!(matches!(
+            read_file(&fs, &file),
+            FileRead::Busy(io::ErrorKind::PermissionDenied)
+        ));
+        assert_eq!(fs.reads.get(), 4, "one try and three more");
+        assert!(started.elapsed() < std::time::Duration::from_millis(500));
+    }
+
+    #[test]
+    fn a_missing_file_is_missing_at_once_without_a_pause() {
+        let dir = TempDir::new("settings-read-missing");
+        let fs = Recording::default();
+        let started = std::time::Instant::now();
+        assert!(matches!(
+            read_file(&fs, &dir.path().join("settings.txt")),
+            FileRead::Missing
+        ));
+        assert_eq!(fs.reads.get(), 1);
+        assert!(started.elapsed() < std::time::Duration::from_millis(15));
+    }
+
+    #[test]
+    fn another_failure_is_unreadable_without_a_second_try() {
+        let (_dir, file) = file_with(b"hello");
+        let fs = Recording {
+            read_always: Some(io::ErrorKind::Other),
+            ..Recording::default()
+        };
+        assert!(matches!(
+            read_file(&fs, &file),
+            FileRead::Unreadable(io::ErrorKind::Other)
+        ));
+        assert_eq!(fs.reads.get(), 1);
     }
 
     fn names(folder: &Path) -> Vec<String> {
@@ -374,18 +469,18 @@ pub(super) mod tests {
     fn reading_tells_the_cases_apart() {
         let dir = TempDir::new("settings-read");
         let file = dir.path().join("settings.txt");
-        assert!(matches!(read_file(&file), FileRead::Missing));
+        assert!(matches!(read_file(&RealFs, &file), FileRead::Missing));
         std::fs::write(&file, b"").unwrap();
-        assert!(matches!(read_file(&file), FileRead::Bytes(b) if b.is_empty()));
+        assert!(matches!(read_file(&RealFs, &file), FileRead::Bytes(b) if b.is_empty()));
         std::fs::write(&file, b"\xff\xfe not utf8").unwrap();
-        assert!(matches!(read_file(&file), FileRead::Bytes(b) if b.len() == 11));
+        assert!(matches!(read_file(&RealFs, &file), FileRead::Bytes(b) if b.len() == 11));
         std::fs::write(&file, vec![b'x'; MAX_FILE_BYTES]).unwrap();
-        assert!(matches!(read_file(&file), FileRead::Bytes(b) if b.len() == MAX_FILE_BYTES));
+        assert!(matches!(read_file(&RealFs, &file), FileRead::Bytes(b) if b.len() == MAX_FILE_BYTES));
         std::fs::write(&file, vec![b'x'; MAX_FILE_BYTES + 1]).unwrap();
-        assert!(matches!(read_file(&file), FileRead::TooLarge));
+        assert!(matches!(read_file(&RealFs, &file), FileRead::TooLarge));
         std::fs::remove_file(&file).unwrap();
         std::fs::create_dir(&file).unwrap();
-        assert!(matches!(read_file(&file), FileRead::Unreadable(_)));
+        assert!(matches!(read_file(&RealFs, &file), FileRead::Unreadable(_)));
     }
 
     /// Only a plain file is read. A named pipe would hang the open until a writer comes and a
@@ -396,7 +491,7 @@ pub(super) mod tests {
     fn a_device_in_place_of_the_file_is_not_read() {
         for device in ["/dev/null", "/dev/zero"] {
             assert!(
-                matches!(read_file(Path::new(device)), FileRead::Unreadable(_)),
+                matches!(read_file(&RealFs, Path::new(device)), FileRead::Unreadable(_)),
                 "{device}"
             );
         }
