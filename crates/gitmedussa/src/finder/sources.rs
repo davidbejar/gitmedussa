@@ -650,6 +650,59 @@ mod tests {
     }
 
     #[test]
+    fn a_colon_in_a_path_round_trips_through_the_id() {
+        let recents = [
+            PathBuf::from("C:\\code\\proj"),
+            PathBuf::from("~/code/odd:name"),
+        ];
+        let entries = repository_entries(&[], &recents);
+        for (entry, recent) in entries.iter().zip(&recents) {
+            assert_eq!(
+                parse(entry.id.as_str()),
+                Some(Target::Recent(recent.as_path())),
+                "{:?}",
+                entry.id
+            );
+        }
+        let files = file_entries([
+            FileFact {
+                list: FileList::Commit,
+                index: 3,
+                path: b"a:b.txt",
+                status: ChangeStatus::Added,
+            },
+            FileFact {
+                list: FileList::Staged,
+                index: 0,
+                path: b":::",
+                status: ChangeStatus::Added,
+            },
+        ]);
+        assert_eq!(
+            parse(files[0].id.as_str()),
+            Some(Target::File {
+                list: FileList::Commit,
+                index: 3,
+                path: "a:b.txt"
+            })
+        );
+        assert_eq!(
+            parse(files[1].id.as_str()),
+            Some(Target::File {
+                list: FileList::Staged,
+                index: 0,
+                path: ":::"
+            })
+        );
+        let refs = [git_ref(RefKind::Tag, "v:1", 3, false)];
+        let entries = ref_entries(&refs, &[]);
+        assert_eq!(
+            parse(entries[0].id.as_str()),
+            Some(Target::Ref(RefTarget::Tag("v:1")))
+        );
+    }
+
+    #[test]
     fn text_that_names_nothing_parses_to_nothing() {
         for id in [
             "",

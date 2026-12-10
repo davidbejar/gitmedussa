@@ -6,8 +6,8 @@ mod common;
 mod tabs_common;
 
 use gitmedussa::{
-    CloseTab, DiffMode, FileLayout, FinderMode, FinderSource, FinderView, NextTab, PreviousTab,
-    Quit, RealSource,
+    CloseTab, DiffMode, EntryId, FileLayout, FinderMode, FinderSource, FinderView, NextTab,
+    PreviousTab, Quit, RealSource,
 };
 use gpui::{Entity, TestAppContext};
 use std::cell::Cell;
@@ -553,4 +553,93 @@ fn every_key_hint_is_a_real_binding(cx: &mut TestAppContext) {
             bindings.iter().map(chips_of).collect::<Vec<_>>()
         );
     }
+}
+
+/// Runs `id` through the source's `run` directly, as nothing in the finder's own list could.
+fn run_id(rig: &mut Rig<'_>, id: &str) {
+    let source = RealSource::new();
+    let id = EntryId::new(id);
+    rig.main
+        .update_in(rig.cx, |m, window, cx| source.run(&id, m, window, cx));
+    rig.cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_crafted_id_of_a_write_command_does_nothing(cx: &mut TestAppContext) {
+    let mut rig = three(cx);
+    let before = (rig.ids(), rig.active(), rig.load_count());
+    rig.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string("untouched".into()));
+    for name in [
+        "undo",
+        "redo",
+        "stage-all",
+        "unstage-all",
+        "discard-all",
+        "stash",
+        "pop-stash",
+        "create-branch",
+        "fetch",
+        "pull",
+        "push",
+        "external-diff",
+    ] {
+        run_id(&mut rig, &format!("cmd:{name}"));
+    }
+    for id in [
+        "cmd:",
+        "cmd:nope",
+        "file:",
+        "file:x:y",
+        "repo:99999999999999999999",
+        "repo:",
+        "recent:",
+        "ref:",
+        "ref:refs/stash/zz",
+        "file:commit:0:a:b.txt",
+        "file:commit:99999999999999999999:x",
+        "x",
+        "",
+    ] {
+        run_id(&mut rig, id);
+    }
+    assert_eq!((rig.ids(), rig.active(), rig.load_count()), before);
+    assert!(!rig.cx.did_prompt_for_paths());
+    let copied = rig.cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some("untouched"));
+}
+
+#[gpui::test]
+fn a_click_on_a_disabled_real_command_runs_nothing(cx: &mut TestAppContext) {
+    let mut rig = three(cx);
+    rig.cx.simulate_keystrokes(MODE_COMMANDS);
+    rig.cx.simulate_input("Push");
+    assert_eq!(selected(&mut rig).as_deref(), Some("Push"));
+    let rows = labels(&mut rig);
+    let row = rows.iter().position(|l| l == "Push").expect("listed");
+    let bounds = rig
+        .cx
+        .debug_bounds(common::leak(format!("finder-row-{row}")))
+        .expect("drawn");
+    rig.cx
+        .simulate_click(bounds.center(), gpui::Modifiers::none());
+    rig.cx.run_until_parked();
+    assert!(is_open(&mut rig), "the finder stays open");
+    assert_eq!(titles(&mut rig).len(), 3);
+}
+
+#[gpui::test]
+fn a_recent_with_a_colon_in_its_path_opens(cx: &mut TestAppContext) {
+    let mut rig = three(cx);
+    let odd = PathBuf::from("projects").join("odd:name");
+    rig.main.update(rig.cx, |m, _| {
+        m.set_finder_source(Rc::new(RealSource::with_recents({
+            let odd = odd.clone();
+            move |_| vec![odd.clone()]
+        })))
+    });
+    let loads = rig.load_count();
+    run(&mut rig, MODE_ALL, "odd:name", "odd:name");
+    assert_eq!(rig.load_count(), loads + 1);
+    assert_eq!(titles(&mut rig).len(), 4);
 }
