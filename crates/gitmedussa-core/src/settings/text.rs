@@ -650,7 +650,10 @@ open = section tags
     fn a_file_written_before_the_other_layouts_existed_reads_with_them_at_path() {
         let parsed = Settings::parse(SAMPLE_TEXT.as_bytes());
         assert_eq!((parsed.malformed_lines, parsed.unknown_lines), (0, 0));
-        assert_eq!(parsed.settings.view.uncommitted_layout, FileLayoutSetting::Path);
+        assert_eq!(
+            parsed.settings.view.uncommitted_layout,
+            FileLayoutSetting::Path
+        );
         assert_eq!(parsed.settings.view.stash_layout, FileLayoutSetting::Path);
     }
 

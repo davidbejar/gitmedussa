@@ -108,14 +108,20 @@ impl FoldState {
     /// The choices that differ from the default, as `(what, open)`: what the settings file keeps.
     /// The choices made while a filter was on are not part of it.
     pub fn choices(&self) -> Vec<(FoldKey, bool)> {
-        Vec::new()
+        self.normal
+            .iter()
+            .map(|(key, open)| (key.clone(), *open))
+            .collect()
     }
 
     /// A state with these choices (see [`FoldState::choices`]); a choice equal to the default is
     /// dropped, and of a key given twice the last one counts.
     pub fn from_choices(choices: impl IntoIterator<Item = (FoldKey, bool)>) -> FoldState {
-        let _ = choices.into_iter().count();
-        FoldState::new()
+        let mut state = FoldState::new();
+        for (key, open) in choices {
+            state.set_open(key, open, false);
+        }
+        state
     }
 
     /// How many choices are stored (the ones that differ from the default).
@@ -237,8 +243,8 @@ mod tests {
         assert_eq!(
             choices,
             [
+                (folder(None, "feature"), false),
                 (FoldKey::Section(Section::Tags), true),
-                (folder(None, "feature"), false)
             ]
         );
         let rebuilt = FoldState::from_choices(choices);
