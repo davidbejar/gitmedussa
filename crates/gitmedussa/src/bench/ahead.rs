@@ -8,8 +8,9 @@
 //! both in. Figures: `ahead_behind_ms` (from the first statement of `main`),
 //! `ahead_behind_since_launch_ms`, `tracking_elapsed_ms` (the step's own time, Git's work),
 //! `tracked_branches` (the local branches that have an upstream: zero means there is nothing to
-//! time on this data set) and `tracking_mode` (`all`, or `checked-out-only` when the full count was
-//! too slow and the step fell back). The first arrival after the open is the one recorded.
+//! time on this data set) and `tracking_mode` (`all`, or `checked-out-only` when the batches passed
+//! the 3 s safety net and the step fell back). The counts arrive batch by batch; the arrival
+//! recorded is the step's last result, with every count in, the first after the open.
 
 use super::repo::{fail, finish_ok, gateway, ready_report, Failure, Ready};
 use super::{deadline, epoch_ms_now, Exit, RepoUse, Run, ScenarioDef};
