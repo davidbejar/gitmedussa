@@ -40,8 +40,9 @@ pub(crate) use narrow::NARROW_W;
 
 actions!(graph_view, [SelectPrevious, SelectNext, CloseOpenDiff]);
 
-/// Binds the keys of the graph view: up and down move the selection, and Escape asks to close
-/// the diff beside the one-column graph. Call once at start-up (and in tests).
+/// Binds the keys of the graph view: up and down move the selection, and Escape closes the diff
+/// beside the one-column graph or, in the full graph, clears the selection. Call once at start-up
+/// (and in tests).
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("up", SelectPrevious, Some(KEY_CONTEXT)),
@@ -772,8 +773,16 @@ impl GraphView {
         }
     }
 
+    /// The width the view is about to be drawn at, from the window that lays it out: the next
+    /// frame shares it out without waiting for its own measurement. A wrong value costs one more
+    /// draw, as before: the frame's measuring canvas corrects it.
+    pub(crate) fn expect_width(&self, width: f32) {
+        self.measured_width.set(width);
+    }
+
     /// Works out the budget for this frame: from the width the last frame measured, or, before
-    /// there is one, from the window less the panels at their default widths.
+    /// there is one, from the window less the left panel at its default width and the strip of
+    /// the right panel, which is collapsed at start (nothing is selected).
     fn plan(&mut self, window: &Window) {
         let measured = self.measured_width.get();
         let centre = if measured > 0. {
@@ -781,7 +790,7 @@ impl GraphView {
         } else {
             let guess = f32::from(window.viewport_size().width)
                 - crate::shell::panels::LEFT_DEFAULT
-                - crate::shell::panels::RIGHT_DEFAULT;
+                - crate::shell::panels::STRIP_W;
             // Taken as measured: the frame's measuring canvas asks for another draw only when
             // the real width differs from the guess.
             self.measured_width.set(guess);
@@ -804,6 +813,41 @@ impl GraphView {
             cx.emit(SelectionChanged(self.selected));
         }
         cx.notify();
+    }
+
+    /// Clears the selection (Escape in the full graph, a click on the selected row) and keeps the
+    /// keyboard. Does nothing with nothing selected, and while the rows are frozen (as the arrow
+    /// keys): the selection there is a commit still looked for in the new load.
+    fn clear_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        if self.frozen.is_some() || self.selected.is_none() {
+            return;
+        }
+        self.drop_wanted();
+        self.selected = None;
+        cx.emit(SelectionChanged(None));
+        cx.notify();
+    }
+
+    /// A press on the row of `selection`, the `click_count`th of a run of clicks. The selected
+    /// row's first press ends the selection: in the full graph it clears it, in the one-column
+    /// graph it closes the diff beside it first (as Escape does). A double click keeps the row
+    /// selected. Any other row is selected.
+    fn press_row(
+        &mut self,
+        selection: Selection,
+        click_count: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.selected != Some(selection) || click_count > 1 {
+            self.select(selection, window, cx);
+        } else if self.narrow {
+            window.focus(&self.focus, cx);
+            cx.emit(DiffCloseRequested);
+        } else {
+            self.clear_selection(window, cx);
+        }
     }
 
     /// Moves the selection `delta` list rows, keeping it in view. With nothing selected, the
@@ -922,8 +966,8 @@ impl GraphView {
                     wip_row(&plan, &summary, place, selected, (scale, taper))
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(|this, _, window, cx| {
-                                this.select(Selection::Wip, window, cx)
+                            cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                                this.press_row(Selection::Wip, event.click_count, window, cx)
                             }),
                         )
                         .into_any_element()
@@ -968,8 +1012,8 @@ impl GraphView {
                         })
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(move |this, _, window, cx| {
-                                this.click_commit(row, window, cx)
+                            cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                                this.click_commit(row, event.click_count, window, cx)
                             }),
                         )
                         .into_any_element()
@@ -1072,6 +1116,9 @@ impl GraphView {
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_previous))
+            .on_action(cx.listener(|this, _: &CloseOpenDiff, window, cx| {
+                this.clear_selection(window, cx)
+            }))
             .on_drag_move(
                 cx.listener(|this, event: &DragMoveEvent<DividerDrag>, _window, cx| {
                     let DividerDrag(divider) = *event.drag(cx);

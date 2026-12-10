@@ -651,6 +651,9 @@ fn connect_details(
         graph,
         window,
         |main, graph, event: &SelectionChanged, window, cx| {
+            // A selection opens the right panel and none collapses it; a choice made by hand
+            // ends here. First, before the branches below that return early.
+            main.selection_changed(event.0.is_some(), cx);
             // A note of the commit shown before goes with it.
             main.details()
                 .update(cx, |panel, cx| panel.set_note(None, cx));

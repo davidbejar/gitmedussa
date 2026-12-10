@@ -2,7 +2,8 @@
 
 use crate::theme;
 use gpui::{
-    div, px, AnyView, App, AppContext, Context, IntoElement, ParentElement, Render, SharedString,
+    div, px, AnyView, App, AppContext, Context, InteractiveElement, IntoElement, ParentElement,
+    Render, SharedString,
     Styled, Window,
 };
 
@@ -10,7 +11,9 @@ struct TextTip(SharedString);
 
 impl Render for TextTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let text = self.0.clone();
         div()
+            .debug_selector(move || format!("text-tip: {text}"))
             .max_w(px(480.))
             .px(px(8.))
             .py(px(4.))

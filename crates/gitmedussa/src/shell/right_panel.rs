@@ -1,9 +1,15 @@
 //! The right panel's frame, and what it shows when no commit is selected: the staging form of the
 //! mockup, empty and dimmed. The commit details are in [`super::commit_details`].
 
+use super::commit_details::tooltip::text_tip;
+use super::left_panel::icons::{icon, Icon};
+use super::panels::STRIP_W;
 use super::{count_chip, dimmed};
 use crate::theme;
-use gpui::{div, px, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, Styled};
+use gpui::{
+    div, px, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels,
+    SharedString, StatefulInteractiveElement, Styled, Window,
+};
 
 /// The tooltip of the strip the right panel collapses to (decided 2026-12-10).
 pub const SHOW_DETAILS: &str = "Show details";
@@ -11,6 +17,16 @@ pub const SHOW_DETAILS: &str = "Show details";
 pub const HIDE_DETAILS: &str = "Hide details";
 /// The label of the strip, written vertically (decided 2026-12-10).
 pub const STRIP_LABEL: &str = "Details";
+
+/// The right padding a 44-point header of the panel keeps, so that nothing of it runs under the
+/// arrow that collapses the panel: the arrow's box and the room each side of it.
+pub const HEADER_END: f32 = CLOSE_RIGHT + CLOSE_BOX + 8.;
+/// The arrow's box in the header, and how far it is from the panel's right edge.
+const CLOSE_BOX: f32 = 20.;
+const CLOSE_RIGHT: f32 = 8.;
+
+/// What a click runs.
+type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// A section heading of the staging form: title, count, and the buttons at the right.
 fn list_heading(title: &'static str, buttons: impl IntoElement) -> impl IntoElement {
@@ -229,10 +245,17 @@ fn staging_form() -> impl IntoElement {
 }
 
 /// The right panel, `width` wide, with `content` inside: the commit details panel, which shows
-/// [`idle_content`] itself while no commit is selected.
-pub fn right_panel(width: Pixels, content: impl IntoElement) -> impl IntoElement {
+/// [`idle_content`] itself while no commit is selected. The arrow at the right end of the header
+/// collapses it (`on_close`); every header keeps [`HEADER_END`] clear for it.
+pub fn right_panel(
+    width: Pixels,
+    content: impl IntoElement,
+    on_close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let on_close: OnClick = Box::new(on_close);
     div()
         .debug_selector(|| "right-panel".into())
+        .relative()
         .flex()
         .flex_col()
         .flex_none()
@@ -242,6 +265,79 @@ pub fn right_panel(width: Pixels, content: impl IntoElement) -> impl IntoElement
         .border_l_1()
         .border_color(theme::border())
         .child(content)
+        .child(
+            div()
+                .id("right-panel-close")
+                .debug_selector(|| "right-panel-close".into())
+                .absolute()
+                .top(px((44. - CLOSE_BOX) / 2.))
+                .right(px(CLOSE_RIGHT))
+                .size(px(CLOSE_BOX))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(5.))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme::chip()))
+                .tooltip(text_tip(SharedString::new_static(HIDE_DETAILS)))
+                .on_click(on_close)
+                .child(icon(Icon::ChevronRight, 14., 2., theme::muted())),
+        )
+}
+
+/// The strip the right panel collapses to: [`STRIP_W`] wide, the whole of it a button that opens
+/// the panel (`on_open`), with an arrow pointing left at the top and [`STRIP_LABEL`] written down
+/// it, one letter under the other. GPUI paints text glyphs unrotated (its glyph sprites carry the
+/// unit transformation, and its `svg` element, which can rotate, needs an asset source the
+/// product does not have), so the letters are stacked.
+pub fn strip(on_open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> impl IntoElement {
+    let on_open: OnClick = Box::new(on_open);
+    let letters = STRIP_LABEL
+        .char_indices()
+        .enumerate()
+        .map(|(n, (at, ch))| {
+            div()
+                .debug_selector(move || format!("right-panel-strip-letter-{n}"))
+                .flex_none()
+                .h(px(13.))
+                .line_height(px(13.))
+                .child(SharedString::new_static(&STRIP_LABEL[at..at + ch.len_utf8()]))
+        });
+    div()
+        .id("right-panel-strip")
+        .debug_selector(|| "right-panel-strip".into())
+        .flex()
+        .flex_col()
+        .items_center()
+        .flex_none()
+        .min_h_0()
+        .w(px(STRIP_W))
+        .pt(px(12.))
+        .gap(px(10.))
+        .bg(theme::right_panel())
+        .border_l_1()
+        .border_color(theme::border())
+        .cursor_pointer()
+        .hover(|style| style.bg(theme::chip()))
+        .tooltip(text_tip(SharedString::new_static(SHOW_DETAILS)))
+        .on_click(on_open)
+        .child(
+            div()
+                .debug_selector(|| "right-panel-strip-arrow".into())
+                .flex_none()
+                .child(icon(Icon::ChevronLeft, 14., 2., theme::muted())),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .flex_none()
+                .text_size(px(11.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme::muted())
+                .children(letters),
+        )
 }
 
 /// What the right panel shows with no commit selected, and while the work-tree row is selected:

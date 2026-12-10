@@ -371,15 +371,17 @@ impl GraphView {
         }
     }
 
-    /// A click on commit row `row`: selects it, or, on a frozen row, its commit once loaded.
+    /// A press on commit row `row`, the `click_count`th of a run of clicks: see `press_row`; on
+    /// a frozen row it selects its commit once loaded.
     pub(super) fn click_commit(
         &mut self,
         row: RowIndex,
+        click_count: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(frozen) = self.frozen.as_mut() else {
-            self.select(Selection::Commit(row), window, cx);
+            self.press_row(Selection::Commit(row), click_count, window, cx);
             return;
         };
         if let Some(id) = frozen.id(row) {

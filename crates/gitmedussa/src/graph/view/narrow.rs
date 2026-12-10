@@ -161,8 +161,8 @@ impl GraphView {
                     row.id("narrow-wip")
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(|this, _, window, cx| {
-                                this.select(Selection::Wip, window, cx)
+                            cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                                this.press_row(Selection::Wip, event.click_count, window, cx)
                             }),
                         )
                         .into_any_element()
@@ -232,8 +232,8 @@ impl GraphView {
                                 .id(("narrow-row", row as usize))
                                 .on_mouse_down(
                                     MouseButton::Left,
-                                    cx.listener(move |this, _, window, cx| {
-                                        this.click_commit(row, window, cx)
+                                    cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                                        this.click_commit(row, event.click_count, window, cx)
                                     }),
                                 )
                                 .into_any_element()
