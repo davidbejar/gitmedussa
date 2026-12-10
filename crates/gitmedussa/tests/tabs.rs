@@ -486,3 +486,38 @@ fn a_window_activation_in_the_background_is_checked_when_the_tab_is_shown(cx: &m
     );
     assert!(count(&rig.counts.watchers_dropped) > dropped);
 }
+
+/// Tabs switched back and forth while both load: each keeps its own load, and each shows its own
+/// rows and status once its load is done. Nothing is loaded twice.
+#[gpui::test]
+fn switching_while_two_tabs_load_keeps_each_load_with_its_tab(cx: &mut TestAppContext) {
+    let mut rig = open(cx);
+    rig.open_folder(&folder("one"));
+    let one = rig.active();
+    rig.open_folder(&folder("two"));
+    let two = rig.active();
+    let mut events = history(&folder("one"), 30);
+    let tail = events.split_off(2);
+    rig.feed(&folder("one"), events);
+    for _ in 0..3 {
+        rig.select(one);
+        rig.select(two);
+    }
+    rig.feed(&folder("two"), history(&folder("two"), 12));
+    rig.feed(&folder("one"), tail);
+    assert_eq!(rig.load_count(), 2, "one load for each tab");
+    assert_eq!(rig.active(), two);
+    assert_eq!(rig.graph().read_with(rig.cx, |g, _| g.commit_count()), 12);
+    assert_eq!(
+        rig.main
+            .read_with(rig.cx, |m, _| m.status_text().to_string()),
+        "12 commits loaded"
+    );
+    rig.select(one);
+    assert_eq!(rig.graph().read_with(rig.cx, |g, _| g.commit_count()), 30);
+    assert_eq!(
+        rig.main
+            .read_with(rig.cx, |m, _| m.status_text().to_string()),
+        "30 commits loaded"
+    );
+}
