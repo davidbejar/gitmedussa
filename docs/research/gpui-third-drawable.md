@@ -26,8 +26,8 @@ What we observed (macOS, Apple Silicon, window of 2560 x 1600 pixels at scale 2.
 - `crates/gpui_apple/src/metal_renderer.rs` line 195 calls `layer.setMaximumDrawableCount(3)`.
   So three is the allowed maximum, and a window reaches it under load.
 - Some starts reach three by chance, with no input. Any scrolling takes the window to three.
-- In our tests it never went back down on its own, with the limit unchanged: not after 30 s idle, not with another window covering it,
-  not after minimise and restore, not after hide and unhide.
+- In our tests it never went back down on its own, with the limit unchanged: not after 30 s
+  idle, not with another window covering it, not after minimise and restore, not after hide and unhide.
 - In a probe, after 36.8 s at three drawables, we set the layer's maximum to 2 and asked for
   three redraws. The window was at 33.3 MB of IOSurface at the next sample, 2.1 s later (49.9 to
   33.3 MB). The drop happened in one run only.
@@ -124,7 +124,9 @@ reported 2) and three redraws were requested; the frame counter went from 34 to 
 the surface was 33.3 MB and the footprint 79.1 MB (95.7 MB before). The outside sampler first
 saw 33,292,288 bytes at 39.25 s on its own clock, which started a little before the app's.
 So the drop follows the limit change within about 2 s. The log does not show which frame
-released it. The footprint fell from about 96 MB to about 79 MB. A second probe started at 33,292,288 and went to 49,938,432 and more during activity.
+released it. The footprint fell from about 96 MB to about 79 MB.
+A second probe started at 33,292,288 and went to 49,938,432 and more
+during activity.
 
 ### Options and costs
 
