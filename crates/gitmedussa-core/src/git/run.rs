@@ -62,9 +62,9 @@
 //! `--` ends the options of `log`, `diff-tree`, `ls-files` and `for-each-ref` in every Git
 //! version; nothing else is needed, so no run uses `--end-of-options`. Every `--format` holds a
 //! `%`: Git's `pretty.c` then reads it as a format of its own and never looks up a
-//! `pretty.<name>` alias, and an explicit format means `format.pretty` is never read. No run asks for a signature (`%G`,
-//! `%(signature)`, `--show-signature`), a patch, `--output`, `-O`, `--remerge-diff`, `-v` on
-//! `status`, `--ext-diff` or `--textconv`.
+//! `pretty.<name>` alias, and an explicit format means `format.pretty` is never read. No run
+//! asks for a signature (`%G`, `%(signature)`, `--show-signature`), a patch, `--output`, `-O`,
+//! `--remerge-diff`, `-v` on `status`, `--ext-diff` or `--textconv`.
 //!
 //! # The environment
 //!

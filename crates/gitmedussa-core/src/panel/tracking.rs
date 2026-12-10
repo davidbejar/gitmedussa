@@ -19,7 +19,8 @@
 //!   [`BATCH_BRANCHES`], up to [`BATCH_PROCESSES`] runs at once, the checked-out branch first,
 //!   then the branches the panel shows, then the rest; each batch's counts are handed on as they
 //!   arrive. A refresh with nothing moved starts the listing only. When the budget runs out first,
-//!   the batches stop and the checked-out branch is counted alone ([`TrackingMode::CheckedOutOnly`]).
+//!   the batches stop and the checked-out branch is counted alone
+//!   ([`TrackingMode::CheckedOutOnly`]).
 //! - [`TrackingPolicy::CheckedOutOnly`]: only the checked-out branch is counted.
 //! - [`TrackingPolicy::All`]: one `for-each-ref` over `refs/heads` counts every branch, with no
 //!   listing and no cache (measurements and tests).
