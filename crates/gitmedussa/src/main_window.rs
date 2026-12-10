@@ -1,7 +1,11 @@
 //! The main window.
 
+mod finder_slot;
+
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
+use crate::finder::{bind_finder_keys, FinderMode, OpenFinder, OpenFinderCommands};
 use crate::graph::{GraphView, RepositoryScope, SharedColumns, Starters, NARROW_W};
+use crate::overlay::bind_overlay_keys;
 use crate::page::{PageId, PagePanels, PanelChoices, RepositoryPage, NO_BRANCH};
 use crate::refresh::RefreshReason;
 use crate::shell::collapse::Collapse;
@@ -77,6 +81,8 @@ const OPEN_KEY: &str = if cfg!(target_os = "macos") {
 /// Binds the keys of the main window. Call once at start-up (and in tests), before
 /// [`install_app_menus`], which shows the keys next to the menu items.
 pub fn bind_main_keys(cx: &mut App) {
+    bind_overlay_keys(cx);
+    bind_finder_keys(cx);
     cx.bind_keys([KeyBinding::new(OPEN_KEY, OpenRepository, None)]);
     cx.bind_keys(
         refresh_keys(cfg!(target_os = "macos"))
@@ -240,6 +246,8 @@ pub struct MainView {
     silence: GitSilence,
     /// How an answer to the question reaches the watchdog.
     answer: SilenceAnswerFn,
+    /// The finder: its source, and the finder itself while it is open.
+    finder: finder_slot::FinderSlot,
 }
 
 impl EventEmitter<OpenRequested> for MainView {}
@@ -275,6 +283,7 @@ impl MainView {
             panel_backend: None,
             silence: GitSilence::default(),
             answer: Rc::new(gitmedussa_core::answer_silence),
+            finder: finder_slot::FinderSlot::new(),
         };
         if let StartState::Repository(path) = start {
             view.enter_repository(path, cx);
@@ -1252,7 +1261,7 @@ impl Render for MainView {
         let branch = current.map_or(SharedString::new_static(NO_BRANCH), |page| {
             page.branch.clone()
         });
-        div()
+        let shell = div()
             .size_full()
             .flex()
             .flex_col()
@@ -1308,7 +1317,22 @@ impl Render for MainView {
                             cx.listener(|this, _, _window, cx| this.show_error_page(cx)),
                         )
                     }),
-            ))
+            ));
+        // The finder is a sibling of the shell, not a child: an action is looked up from the
+        // focused element upward, and the shell's own handlers (open, close, refresh) must not
+        // be above the finder's query box.
+        let finder = self.finder_layer(window, cx);
+        div()
+            .size_full()
+            .relative()
+            .on_action(cx.listener(|this, _: &OpenFinder, window, cx| {
+                this.toggle_finder(FinderMode::Everything, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenFinderCommands, window, cx| {
+                this.toggle_finder(FinderMode::Commands, window, cx)
+            }))
+            .child(shell)
+            .children(finder)
     }
 }
 
