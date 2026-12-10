@@ -33,7 +33,7 @@ fn a_working_diff_takes_the_place_of_a_commit_files_diff_and_the_worker_lets_go(
     click(cx, "details-row-0");
     assert_eq!(shown_path(&rig, cx), "src/lib.rs");
     assert_eq!(rig.log().releases.get(), 0);
-    let panel = rig.main.read_with(cx, |m, _| m.uncommitted());
+    let panel = rig.main.read_with(cx, |m, _| m.uncommitted().unwrap());
     panel.update(cx, |p, cx| p.choose_file(List::Staged, b"new.txt", cx));
     cx.run_until_parked();
     assert_eq!(shown_path(&rig, cx), "new.txt");
@@ -52,7 +52,7 @@ fn a_commit_files_diff_takes_the_place_of_a_working_diff_and_the_mark_goes(
     let repo = messy("switch-to-commit");
     let (rig, cx) = open_full(cx, chain(50, 50), Some(start(&repo)));
     select_commit(&rig, cx);
-    let panel = rig.main.read_with(cx, |m, _| m.uncommitted());
+    let panel = rig.main.read_with(cx, |m, _| m.uncommitted().unwrap());
     panel.update(cx, |p, cx| p.choose_file(List::Unstaged, b"edit.txt", cx));
     cx.run_until_parked();
     assert_eq!(shown_path(&rig, cx), "edit.txt");

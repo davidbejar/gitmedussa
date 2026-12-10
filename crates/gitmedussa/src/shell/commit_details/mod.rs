@@ -1,11 +1,12 @@
 //! The commit details panel: what the right panel shows when a commit is selected.
 //!
-//! [`CommitDetailsPanel`] is one entity that the main window owns for its whole life (not the
-//! repository scope: its choices survive closing a repository). With nothing selected, or the
-//! work-tree row, it draws what the right panel always drew ([`super::right_panel::idle_content`]).
-//! With a commit, it draws the mockup's details: what the commit store knows at once (author,
-//! date, subject, parents, id), then the message body, the changed files and their line counts as
-//! the details worker ([`gitmedussa_core::DetailsWorker`]) answers.
+//! [`CommitDetailsPanel`] is one entity per repository page (see `crate::page::PagePanels`); the
+//! window keeps its choices across repositories (`crate::page::PanelChoices`). With nothing
+//! selected, or the work-tree row, it draws what the right panel always drew
+//! ([`super::right_panel::idle_content`]). With a commit, it draws the mockup's details: what the
+//! commit store knows at once (author, date, subject, parents, id), then the message body, the
+//! changed files and their line counts as the details worker
+//! ([`gitmedussa_core::DetailsWorker`]) answers.
 //!
 //! The panel never talks to the worker: whoever owns the repository (see
 //! [`crate::graph::RepositoryScope`]) sends the request, hands the panel the generation with
@@ -256,7 +257,7 @@ impl CommitDetailsPanel {
     }
 
     /// Switches the file list between Path and Tree, keeping the marked file in view.
-    fn set_layout(&mut self, layout: FileLayout, cx: &mut Context<Self>) {
+    pub(crate) fn set_layout(&mut self, layout: FileLayout, cx: &mut Context<Self>) {
         if self.choices.file_layout == layout {
             return;
         }

@@ -401,6 +401,62 @@ fn dragged_widths_are_kept_when_the_layout_changes_and_comes_back(cx: &mut TestA
     assert_eq!(w(bounds(cx, "graph-header-author")), 157.);
 }
 
+#[gpui::test]
+fn dragged_widths_are_kept_when_another_repository_is_opened(cx: &mut TestAppContext) {
+    // The second repository's load: its sender is kept to feed it.
+    let next = Rc::new(std::cell::RefCell::new(None));
+    let kept = next.clone();
+    let (tx, session) = Session::injected();
+    tx.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Single)))
+        .unwrap();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(
+        &mut CommitBatchBuilder::new(),
+        0,
+        500,
+        500,
+    )))
+    .unwrap();
+    let window = common::open_now(cx, |cx| {
+        open_main_window_with_loader(
+            StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
+            Some(session),
+            Rc::new(move |_, _| {
+                let (tx, session) = Session::injected();
+                *kept.borrow_mut() = Some(tx);
+                session
+            }),
+            cx,
+        )
+    });
+    let view = window.root(cx).expect("the window is open");
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    cx.simulate_resize(size(px(WIDE.0), px(WIDE.1)));
+    cx.run_until_parked();
+    let at = grab_point(cx, AUTHOR_DATE.strip, Grab::Header);
+    drag_to(cx, at, at.x + px(25.));
+    assert_eq!(w(bounds(cx, "graph-header-author")), 157.);
+    view.update(cx, |m, cx| {
+        m.open_repository(PathBuf::from("projects").join("other"), cx)
+    });
+    cx.run_until_parked();
+    let tx2 = next
+        .borrow_mut()
+        .take()
+        .expect("the other repository is loaded");
+    tx2.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Single)))
+        .unwrap();
+    tx2.unbounded_send(LoadEvent::Commits(chain_batch(
+        &mut CommitBatchBuilder::new(),
+        0,
+        500,
+        500,
+    )))
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(w(bounds(cx, "graph-header-author")), 157.);
+    drop((tx, tx2));
+}
+
 // ---- the SHA cell never wraps -----------------------------------------------------------------
 
 /// The height of a one-line cell of the row: the date next to the SHA, which is 12 px, never wraps

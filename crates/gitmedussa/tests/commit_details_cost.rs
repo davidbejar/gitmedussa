@@ -110,7 +110,7 @@ fn selecting_commits_of_the_large_repository(cx: &mut TestAppContext) {
     let main = window.root(cx).expect("open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     let graph = main.read_with(cx, |m: &MainView, _| m.graph().unwrap());
-    let panel = main.read_with(cx, |m: &MainView, _| m.details());
+    let panel = main.read_with(cx, |m: &MainView, _| m.details().unwrap());
     let started = Instant::now();
     loop {
         cx.run_until_parked();

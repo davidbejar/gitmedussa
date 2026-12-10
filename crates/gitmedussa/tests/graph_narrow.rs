@@ -469,7 +469,9 @@ fn another_repository_gets_the_full_graph_again(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!rig.has_diff(cx));
     assert!(!present(cx, "graph-narrow"));
-    assert!(!rig.graph.read_with(cx, |g, _| g.is_narrow()));
+    // The other repository has a graph view of its own.
+    let graph = rig.main.read_with(cx, |m, _| m.graph().unwrap());
+    assert!(!graph.read_with(cx, |g, _| g.is_narrow()));
 }
 
 #[gpui::test]
@@ -483,5 +485,7 @@ fn closing_the_repository_and_opening_one_again_gets_the_full_graph(cx: &mut Tes
     });
     cx.run_until_parked();
     assert!(!present(cx, "graph-narrow"));
-    assert!(!rig.graph.read_with(cx, |g, _| g.is_narrow()));
+    // The repository opened again has a graph view of its own.
+    let graph = rig.main.read_with(cx, |m, _| m.graph().unwrap());
+    assert!(!graph.read_with(cx, |g, _| g.is_narrow()));
 }

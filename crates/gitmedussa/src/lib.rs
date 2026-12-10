@@ -5,6 +5,7 @@ mod cli;
 mod diff;
 mod graph;
 mod main_window;
+mod page;
 mod refresh;
 mod shell;
 mod theme;
@@ -37,6 +38,7 @@ pub use main_window::{
     open_main_window, refresh_keys, CloseRepository, MainView, OpenRepository, OpenRequested, Quit,
     Refresh, StartState, AUTOMATIC_REFRESH_OFF_NOTE, REFRESHING_NOTE, STASH_UNPLACED_NOTE,
 };
+pub use page::PageId;
 pub use refresh::{real_watch, RefreshReason, StartWatch, WatchPort, WatchSink};
 pub use shell::commit_details::{
     format as details_format,

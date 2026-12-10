@@ -15,6 +15,7 @@ mod view;
 pub use super::text_input::{bind_filter_keys, TextInput as FilterInput};
 pub use backend::{PanelBackend, RealBackend, TrackingSink};
 pub(crate) use link::connect_panel;
+pub(crate) use view::SharedFolds;
 pub use view::{PanelEvent, PanelView, TrackingOutcome};
 
 use super::{dimmed, section_count_chip};

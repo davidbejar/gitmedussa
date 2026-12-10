@@ -303,7 +303,7 @@ fn a_commit_made_outside_reaches_the_graph_and_keeps_the_selection(cx: &mut Test
 fn a_stash_made_outside_reaches_the_graph_and_the_left_panel(cx: &mut TestAppContext) {
     let (base, repo) = repository("stash");
     let mut rig = open(cx, base, &repo);
-    let panel: Entity<PanelView> = rig.main.read_with(rig.cx, |m, _| m.left_panel());
+    let panel: Entity<PanelView> = rig.main.read_with(rig.cx, |m, _| m.left_panel().unwrap());
     assert_eq!(rig.row_count(), 3);
     std::fs::write(repo.join("one"), "changed, then stashed").unwrap();
     git(&repo, &["stash", "push", "-q", "-m", "made outside"]);
@@ -340,7 +340,7 @@ fn a_stash_made_outside_reaches_the_graph_and_the_left_panel(cx: &mut TestAppCon
 fn a_branch_created_outside_appears_in_the_left_panel(cx: &mut TestAppContext) {
     let (base, repo) = repository("branch");
     let mut rig = open(cx, base, &repo);
-    let panel: Entity<PanelView> = rig.main.read_with(rig.cx, |m, _| m.left_panel());
+    let panel: Entity<PanelView> = rig.main.read_with(rig.cx, |m, _| m.left_panel().unwrap());
     rig.poll("the panel's first sections", |rig| {
         panel.read_with(rig.cx, |p, _| p.counts().local == 1)
     });
