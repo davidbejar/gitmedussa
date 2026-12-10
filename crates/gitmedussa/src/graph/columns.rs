@@ -944,6 +944,41 @@ mod tests {
     }
 
     #[test]
+    fn a_drag_with_the_right_panel_collapsed_keeps_every_column_between_its_limits() {
+        // The centre the open panel leaves chooses the layout; the strip's centre is shared out.
+        for (open, shut) in [(380., 732.), (660., 1012.), (733., 1085.), (1180., 1532.)] {
+            for lanes in [1, 85] {
+                let b = budget_in(open, shut, lanes, &none());
+                for d in DIVIDERS {
+                    let mut x = -80.;
+                    while x < shut + 80. {
+                        let chosen = drag(&none(), &b, lanes, d, x);
+                        let after = budget_in(open, shut, lanes, &chosen);
+                        let why = format!("{d:?} to {x} at {open}/{shut}: {after:?}");
+                        assert_eq!(after.mode, b.mode, "{why}");
+                        assert!(after.message >= MESSAGE_MIN, "{why}");
+                        assert!((sum(&after) - shut).abs() < 0.01, "{why}");
+                        assert!(
+                            after.labels >= LABEL_MIN && after.graph >= GRAPH_FLOOR,
+                            "{why}"
+                        );
+                        if after.mode == Mode::Compact {
+                            assert!(after.meta >= META_MIN && after.meta <= META_MAX, "{why}");
+                        }
+                        let changed = columns(&after)
+                            .iter()
+                            .zip(columns(&b))
+                            .filter(|(a, b)| (*a - b).abs() > 0.01)
+                            .count();
+                        assert!(changed <= 2, "{why}: {changed} columns changed");
+                        x += 11.;
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn dragging_keeps_what_was_chosen_before() {
         let b = budget(1400., 1, &none());
         let first = drag(

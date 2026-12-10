@@ -200,6 +200,38 @@ fn a_click_on_the_uncommitted_row_opens_the_panel_with_its_lists(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn the_uncommitted_row_that_goes_while_selected_moves_the_selection_to_head(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    click(cx, "wip-row");
+    click(cx, "right-panel-close");
+    // The work tree is clean now: the row goes, `HEAD`'s commit (row 0) is selected, and that
+    // change of selection opens the panel closed by hand.
+    rig.graph
+        .update(cx, |g, cx| g.set_uncommitted(Some(clean(Some(0))), cx));
+    cx.run_until_parked();
+    assert_eq!(selection(&rig, cx), Some(Selection::Commit(0)));
+    assert!(is_open(&rig, cx));
+}
+
+#[gpui::test]
+fn the_uncommitted_row_that_goes_with_no_head_row_collapses_the_panel(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    // `HEAD` at a commit that is not loaded.
+    rig.graph
+        .update(cx, |g, cx| g.set_uncommitted(Some(dirty(Some(900))), cx));
+    cx.run_until_parked();
+    click(cx, "wip-row");
+    assert!(is_open(&rig, cx));
+    rig.graph
+        .update(cx, |g, cx| g.set_uncommitted(Some(clean(Some(900))), cx));
+    cx.run_until_parked();
+    assert_eq!(selection(&rig, cx), None);
+    assert!(!is_open(&rig, cx));
+}
+
+#[gpui::test]
 fn the_arrow_leaves_the_uncommitted_panels_switch_uncovered(cx: &mut TestAppContext) {
     let (_rig, cx) = open(cx);
     click(cx, "wip-row");
@@ -483,6 +515,41 @@ fn opening_and_closing_draws_the_graph_once_at_its_new_width(cx: &mut TestAppCon
     let budget = rig.graph.read_with(cx, |g, _| g.column_budget());
     let sum = budget.labels + budget.graph + budget.message + budget.meta + 14.;
     assert!((sum - 660.).abs() < 0.5, "{budget:?}");
+}
+
+#[gpui::test]
+fn at_fractional_scales_the_width_the_window_gives_the_graph_settles(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    for scale in [1.25, 1.5, 1.75] {
+        cx.simulate_scale_factor_change(scale);
+        cx.run_until_parked();
+        // A left panel at a width that is no whole number of device pixels.
+        let handle = bounds(cx, "left-panel-resize").center();
+        let none = Modifiers::none();
+        let to = point(px(301.3), handle.y);
+        cx.simulate_mouse_down(handle, MouseButton::Left, none);
+        cx.simulate_mouse_move(handle + point(px(5.), px(0.)), MouseButton::Left, none);
+        cx.simulate_mouse_move(to, MouseButton::Left, none);
+        cx.simulate_mouse_up(to, MouseButton::Left, none);
+        cx.run_until_parked();
+        for open in [true, false] {
+            set_open(&rig.main, cx, open);
+            let notified = std::rc::Rc::new(std::cell::Cell::new(0));
+            let counter = notified.clone();
+            let _watch = cx.update(|_, app| {
+                app.observe(&rig.graph, move |_: Entity<GraphView>, _| {
+                    counter.set(counter.get() + 1)
+                })
+            });
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+            assert_eq!(
+                notified.get(),
+                0,
+                "scale {scale}, open {open}: the graph drew again"
+            );
+        }
+    }
 }
 
 // ---- ending a selection -------------------------------------------------------------------------
