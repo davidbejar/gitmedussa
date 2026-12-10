@@ -92,6 +92,20 @@ impl CommitBatch {
         })
     }
 
+    /// The subject of the `i`th commit; empty for a row not in the batch.
+    pub(super) fn subject(&self, i: usize) -> &str {
+        let Some(record) = self.rows.get(i) else {
+            return "";
+        };
+        let end = self
+            .rows
+            .get(i + 1)
+            .map_or(self.subjects.len(), |n| n.subject_start as usize);
+        self.subjects
+            .get(record.subject_start as usize..end)
+            .unwrap_or_default()
+    }
+
     /// The name and the email of the `j`th author new in this batch.
     pub(super) fn new_author(&self, j: usize) -> Option<(&str, &str)> {
         let [name_start, email_start] = *self.author_starts.get(j)?;

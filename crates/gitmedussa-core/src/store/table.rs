@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use std::mem::size_of;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::commit::{CommitRows, CommitStore, CommitView, RowIndex};
 use crate::oid::ObjectId;
@@ -23,8 +24,10 @@ struct Chunk {
 /// Lives on the main thread, inside the graph view's model. [`append`](CommitStore::append) moves
 /// a batch in and copies only its few new authors; reading a row is a binary search over the
 /// batches and allocates nothing.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct CommitTable {
+    /// Different for every table made in the process, so that a reload's table is told apart.
+    id: u64,
     chunks: Vec<Chunk>,
     rows: RowIndex,
     /// The text of every author: name then email, one after the other.
@@ -34,10 +37,32 @@ pub struct CommitTable {
     labels: Labels,
 }
 
+/// The identity the next table gets.
+static NEXT_TABLE_ID: AtomicU64 = AtomicU64::new(1);
+
+impl Default for CommitTable {
+    fn default() -> CommitTable {
+        CommitTable {
+            id: NEXT_TABLE_ID.fetch_add(1, Ordering::Relaxed),
+            chunks: Vec::new(),
+            rows: 0,
+            author_text: String::new(),
+            authors: Vec::new(),
+            labels: Labels::default(),
+        }
+    }
+}
+
 impl CommitTable {
     /// An empty store.
     pub fn new() -> CommitTable {
         CommitTable::default()
+    }
+
+    /// A number that no other table of this process has (never 0): a search tells a reload's
+    /// new table from the old one by it.
+    pub fn id(&self) -> u64 {
+        self.id
     }
 
     /// The number of distinct authors seen.
@@ -249,6 +274,27 @@ mod tests {
 
     fn names(rows: &CommitTable, row: RowIndex) -> Vec<&str> {
         rows.labels(row).iter().map(|r| r.name.as_str()).collect()
+    }
+
+    #[test]
+    fn every_table_has_an_identity_of_its_own() {
+        let (a, b) = (CommitTable::new(), CommitTable::default());
+        assert!(a.id() != 0 && b.id() != 0);
+        assert_ne!(a.id(), b.id());
+    }
+
+    #[test]
+    fn a_batch_gives_the_subject_of_a_row_and_nothing_past_its_end() {
+        let mut b = CommitBatchBuilder::new();
+        b.push(view(1, &[], "A", "first"));
+        b.push(view(2, &[], "A", ""));
+        b.push(view(3, &[], "A", "third ✓"));
+        let batch = b.take_batch();
+        assert_eq!(
+            [batch.subject(0), batch.subject(1), batch.subject(2)],
+            ["first", "", "third ✓"]
+        );
+        assert_eq!(batch.subject(3), "");
     }
 
     #[test]
