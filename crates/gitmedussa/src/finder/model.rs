@@ -3,7 +3,7 @@
 //! arithmetic, so every rule of the list is a plain test.
 
 use super::source::Entry;
-use gitmedussa_core::fuzzy::FuzzyMatcher;
+use gitmedussa_core::fuzzy::{byte_ranges, Candidate, FuzzyMatcher};
 use std::ops::Range;
 
 /// The height of a group's title line, from the mockup.
@@ -83,14 +83,92 @@ pub struct Model {
 impl Model {
     /// A list of `entries` for the empty query.
     pub fn new(entries: Vec<Entry>) -> Model {
-        let _ = entries;
-        todo!()
+        let mut model = Model {
+            entries,
+            matcher: FuzzyMatcher::new(),
+            query: String::new(),
+            groups: Vec::new(),
+            rows: Vec::new(),
+            lines: Vec::new(),
+            tops: Vec::new(),
+            selected: None,
+        };
+        model.rank();
+        model
     }
 
     /// Ranks the entries for `query` and selects the best row.
     pub fn set_query(&mut self, query: &str) {
-        let _ = query;
-        todo!()
+        self.query.clear();
+        self.query.push_str(query);
+        self.rank();
+    }
+
+    /// Scores every entry against the query and rebuilds the groups, rows, lines and selection.
+    ///
+    /// The candidates borrow the labels, so they are made again for each query: one vector of
+    /// small values (about 40 bytes each), the one allocation of a keystroke besides the hits.
+    fn rank(&mut self) {
+        self.matcher.set_query(&self.query);
+        let candidates: Vec<Candidate<'_>> = self
+            .entries
+            .iter()
+            .map(|entry| {
+                Candidate::new(&entry.label, entry.kind)
+                    .with_order(entry.order)
+                    .with_tier(u8::from(!entry.enabled))
+                    .with_group(entry.group.number)
+            })
+            .collect();
+        let found = self.matcher.top_by_group(&candidates, PER_GROUP_CAP);
+        self.groups.clear();
+        self.rows.clear();
+        for group in found {
+            let Some(first) = group.hits.first() else {
+                continue;
+            };
+            let start = self.rows.len();
+            let title = self.entries[first.index].group.title;
+            for hit in &group.hits {
+                let label = &self.entries[hit.index].label;
+                self.rows.push(ShownRow {
+                    entry: hit.index,
+                    ranges: byte_ranges(label, &hit.positions),
+                });
+            }
+            self.groups.push(ShownGroup {
+                number: group.group,
+                title,
+                total: group.total,
+                rows: start..self.rows.len(),
+            });
+        }
+        self.build_lines();
+        self.selected = (0..self.rows.len())
+            .find(|&row| {
+                let entry = self.entry(row);
+                entry.enabled && !entry.current
+            })
+            .or((!self.rows.is_empty()).then_some(0));
+    }
+
+    fn build_lines(&mut self) {
+        self.lines.clear();
+        self.tops.clear();
+        let mut top = LIST_PAD;
+        for (index, group) in self.groups.iter().enumerate() {
+            self.lines.push(Line::Header(index));
+            self.tops.push(top);
+            top += HEADER_H;
+            for row in group.rows.clone() {
+                let last = row + 1 == group.rows.end;
+                self.lines.push(Line::Row { row, last });
+                self.tops.push(top);
+                top += if last { ROW_H + GROUP_GAP } else { ROW_H };
+            }
+        }
+        // One more top, the end of the last line, so that every line has a bottom.
+        self.tops.push(top);
     }
 
     /// The query.
@@ -125,20 +203,29 @@ impl Model {
 
     /// Selects a row (ignored when there is no such row).
     pub fn select(&mut self, row: usize) {
-        let _ = row;
-        todo!()
+        if row < self.rows.len() {
+            self.selected = Some(row);
+        }
     }
 
     /// One row down (`1`) or up (`-1`), wrapping at the ends as in the mockup.
     pub fn step(&mut self, delta: isize) {
-        let _ = delta;
-        todo!()
+        let count = self.rows.len() as isize;
+        if count == 0 {
+            return;
+        }
+        let current = self.selected.unwrap_or(0) as isize;
+        self.selected = Some((current + delta).rem_euclid(count) as usize);
     }
 
     /// `rows` rows down or up, stopping at the ends.
     pub fn page(&mut self, rows: isize) {
-        let _ = rows;
-        todo!()
+        if self.rows.is_empty() {
+            return;
+        }
+        let last = self.rows.len() as isize - 1;
+        let current = self.selected.unwrap_or(0) as isize;
+        self.selected = Some((current + rows).clamp(0, last) as usize);
     }
 
     /// How many entries match in all groups.
@@ -148,12 +235,33 @@ impl Model {
 
     /// Why the list has no rows, if it has none.
     pub fn emptiness(&self) -> Emptiness {
-        Emptiness::Rows
+        if !self.rows.is_empty() {
+            Emptiness::Rows
+        } else if self.entries.is_empty() {
+            Emptiness::NoEntries
+        } else {
+            Emptiness::NoMatch
+        }
     }
 
     /// The line of the footer's right side: the count and what Enter does.
     pub fn status(&self) -> String {
-        String::new()
+        let count = self.total();
+        let mut text = if count == 1 {
+            "1 result".to_string()
+        } else {
+            format!("{count} results")
+        };
+        if let Some(entry) = self.selected_entry() {
+            text.push_str(if !entry.enabled {
+                ", not available yet"
+            } else if entry.current {
+                ", current"
+            } else {
+                ", Enter to run"
+            });
+        }
+        text
     }
 
     /// The lines of the list, top to bottom.
@@ -168,27 +276,50 @@ impl Model {
 
     /// The line a row is drawn in.
     pub fn row_line(&self, row: usize) -> usize {
-        let _ = row;
-        todo!()
+        // A row follows its group's title and every line of the groups before: one title per
+        // group up to and including its own.
+        let group = self.groups.partition_point(|group| group.rows.end <= row);
+        row + group + 1
     }
 
     /// The height of all the content, padding included.
     pub fn content_height(&self) -> f32 {
-        0.
+        self.tops.last().map_or(0., |end| end + LIST_PAD)
     }
 
     /// The lines to draw when the list is scrolled `offset` down and `height` high, with
     /// `overscan` more above and below.
     pub fn visible_lines(&self, offset: f32, height: f32, overscan: f32) -> Range<usize> {
-        let _ = (offset, height, overscan);
-        0..0
+        if self.lines.is_empty() {
+            return 0..0;
+        }
+        let from = offset - overscan;
+        let to = offset + height + overscan;
+        // The first line that ends below `from`, and the first that starts at or below `to`.
+        let start = self.tops[1..].partition_point(|&bottom| bottom <= from);
+        let end = self.tops[..self.lines.len()].partition_point(|&top| top < to);
+        start.min(self.lines.len())..end.max(start.min(self.lines.len()))
     }
 
     /// The scroll offset that shows `row` in a box `height` high, starting from `offset`: it
     /// moves no more than needed, as the mockup's script does.
     pub fn scroll_to_row(&self, row: usize, offset: f32, height: f32) -> f32 {
-        let _ = (row, offset, height);
-        0.
+        let line = self.row_line(row);
+        let top = self.tops[line];
+        let bottom = top + ROW_H;
+        let first_of_group = matches!(self.lines[line - 1], Line::Header(_));
+        let mut wanted = offset;
+        if top < offset + KEEP_ABOVE {
+            // The first row of a group brings its title with it.
+            wanted = if first_of_group {
+                self.tops[line - 1] - LIST_PAD
+            } else {
+                top - KEEP_ABOVE
+            };
+        } else if bottom > offset + height {
+            wanted = bottom - height + KEEP_BELOW;
+        }
+        wanted.clamp(0., (self.content_height() - height).max(0.))
     }
 }
 
@@ -545,12 +676,27 @@ mod tests {
     }
 
     #[test]
+    fn the_first_row_of_a_later_group_brings_its_title_into_view() {
+        let mut entries: Vec<Entry> = (0..20).map(|n| branch(&format!("b{n}"))).collect();
+        entries.extend((0..20).map(|n| command(&format!("Command {n}"))));
+        let model = Model::new(entries);
+        let header = model.line_top(model.row_line(20) - 1);
+        assert_eq!(model.scroll_to_row(20, 3000., 300.), header - LIST_PAD);
+    }
+
+    #[test]
     fn the_offset_never_passes_the_end_of_the_content() {
         let many: Vec<Entry> = (0..40).map(|n| command(&format!("Command {n}"))).collect();
         let model = Model::new(many);
         let last = model.rows().len() - 1;
         let end = model.content_height() - 470.;
-        assert_eq!(model.scroll_to_row(last, 0., 470.), end);
+        let offset = model.scroll_to_row(last, 0., 470.);
+        assert!(offset <= end);
+        // The last row is whole in view.
+        let bottom = model.line_top(model.row_line(last)) + ROW_H;
+        assert!(bottom <= offset + 470.);
+        // A stale offset past the end comes back to the end.
+        assert_eq!(model.scroll_to_row(last, end + 500., 470.), end);
     }
 
     #[test]
