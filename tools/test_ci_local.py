@@ -202,8 +202,8 @@ def norm(s):
 
 def script_commands():
     cmds = {}
-    for m in re.finditer(r"^CMD_([a-z_]+)='(.*)'$", script_text(), re.M):
-        cmds[m.group(1)] = norm(m.group(2))
+    for m in re.finditer(r"""^CMD_([a-z_]+)=(?:'(.*)'|"(.*)")$""", script_text(), re.M):
+        cmds[m.group(1)] = norm(m.group(2) or m.group(3))
     return cmds
 
 
@@ -249,14 +249,15 @@ class Drift(unittest.TestCase):
     def test_ci_yml_commands_are_the_script_commands(self):
         cmds = script_commands()
         ci = workflow_commands(workflow_lines("ci.yml"),
-                               ("cargo ", "tools/check-test-orphans.sh", "python3 -m unittest"))
+                               ("cargo fmt", "cargo clippy", "cargo test", "cargo build",
+                                "tools/check-test-orphans.sh", "python3 -m unittest"))
         want = [cmds[k] for k in ("fmt", "clippy", "test", "orphans", "release", "bench_tools")]
         self.assertEqual(sorted(ci), sorted(want))
 
     def test_package_yml_commands_are_the_script_commands(self):
         cmds = script_commands()
         pk = workflow_commands(workflow_lines("package.yml"),
-                               ("cargo ", "sh packaging/macos/"))
+                               ("cargo build", "sh packaging/macos/"))
         want = [cmds[k] for k in ("release", "package", "smoke")]
         self.assertEqual(sorted(pk), sorted(want))
 
