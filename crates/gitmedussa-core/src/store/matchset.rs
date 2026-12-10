@@ -257,6 +257,70 @@ mod tests {
         }
     }
 
+    /// A small fixed-seed generator for the randomised tests.
+    fn xorshift(state: &mut u64) -> u64 {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        *state
+    }
+
+    #[test]
+    fn random_sets_agree_with_a_list_of_flags() {
+        let mut seed = 0x5eed_1234_abcd_ef01u64;
+        for round in 0..300 {
+            let rows = (xorshift(&mut seed) % 3000) as u32;
+            // From no match to every row, and sometimes matches only in the last partial block.
+            let density = xorshift(&mut seed) % 5;
+            let tail_only = round % 7 == 0;
+            let mut flags = vec![false; rows as usize];
+            for (r, flag) in flags.iter_mut().enumerate() {
+                let in_tail = (r as u32) >= rows / BLOCK_ROWS * BLOCK_ROWS;
+                *flag = match density {
+                    0 => false,
+                    4 => true,
+                    d => xorshift(&mut seed) % (d * 9) == 0,
+                } && (!tail_only || in_tail);
+            }
+            let mut set = MatchSet::default();
+            let mut from = 0;
+            while from < rows {
+                let to = (from + 1 + (xorshift(&mut seed) % 700) as u32).min(rows);
+                set.reserve_rows(to);
+                for r in from..to {
+                    if flags[r as usize] {
+                        set.insert(r);
+                    }
+                }
+                set.seal(from, to);
+                from = to;
+            }
+            let list: Vec<u32> = (0..rows).filter(|&r| flags[r as usize]).collect();
+            let n = list.len();
+            assert_eq!(set.len() as usize, n, "round {round}");
+            for r in 0..rows + 600 {
+                let below = list.partition_point(|&x| x < r);
+                let at = list.binary_search(&r).is_ok();
+                assert_eq!(set.contains(r), at, "round {round} row {r}");
+                assert_eq!(set.rank(r) as usize, below, "round {round} row {r}");
+                let after = list.partition_point(|&x| x <= r);
+                let next = list.get(after).or(list.first()).copied();
+                let prev = below
+                    .checked_sub(1)
+                    .map(|k| list[k])
+                    .or(list.last().copied());
+                assert_eq!(set.next_wrapping(r), next, "round {round} row {r}");
+                assert_eq!(set.prev_wrapping(r), prev, "round {round} row {r}");
+            }
+            for (k, &r) in list.iter().enumerate() {
+                assert_eq!(set.select(k as u32), Some(r));
+            }
+            assert_eq!(set.select(n as u32), None);
+            assert_eq!(set.next_wrapping(u32::MAX), list.first().copied());
+            assert_eq!(set.prev_wrapping(u32::MAX), list.last().copied());
+        }
+    }
+
     #[test]
     fn clearing_keeps_the_room_and_releasing_frees_it() {
         let (mut set, _) = build(10_000, 1000, |r| r % 2 == 0);

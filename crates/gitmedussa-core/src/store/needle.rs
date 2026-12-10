@@ -273,6 +273,39 @@ mod tests {
     }
 
     #[test]
+    fn case_pairs_of_different_utf8_lengths_match_both_ways() {
+        // Upper and lower case of different byte lengths: the comparison is by characters.
+        let pairs = [
+            ("\u{23a}", "\u{2c65}"), // Ⱥ (2 bytes) and ⱥ (3 bytes)
+            ("\u{1e9e}", "\u{df}"),  // ẞ (3 bytes) and ß (2 bytes)
+            ("\u{2126}", "\u{3c9}"), // Ohm sign (3 bytes) and ω (2 bytes)
+            ("\u{212b}", "\u{e5}"),  // Angstrom sign (3 bytes) and å (2 bytes)
+            ("Σ", "σ"),
+            ("Ж", "ж"),
+            ("É", "é"),
+            ("\u{1c5}", "\u{1c6}"), // the title-case ǅ and ǆ
+        ];
+        for (upper, lower) in pairs {
+            let hay_upper = format!("x{upper}{upper}y");
+            let hay_lower = format!("X{lower}{lower}Y");
+            let q_upper = format!("{upper}y");
+            let q_lower = format!("{lower}y");
+            assert!(
+                needle(&q_upper).matches(&hay_lower),
+                "{upper} in {hay_lower}"
+            );
+            assert!(
+                needle(&q_lower).matches(&hay_upper),
+                "{lower} in {hay_upper}"
+            );
+            assert!(needle(&q_lower).matches(&hay_lower));
+        }
+        // ẞ lower-cases to ß, but ß does not become SS, nor the reverse.
+        assert!(!needle("ss").matches("\u{df}"));
+        assert!(!needle("\u{df}").matches("SS"));
+    }
+
+    #[test]
     fn the_scan_finds_the_first_hit_from_a_start() {
         let n = needle("Fix");
         assert!(n.is_ascii());

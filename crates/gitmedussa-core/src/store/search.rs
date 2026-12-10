@@ -634,6 +634,68 @@ mod tests {
         assert_eq!(s.match_count(), 0);
     }
 
+    /// Short random subjects over a small alphabet (so that hits across two subjects would be
+    /// common if the scan let them through), many empty, in batches of random sizes, searched in
+    /// random slices while the table grows: always what the simple way finds.
+    #[test]
+    fn random_short_subjects_in_random_batches_and_slices() {
+        let mut seed = 0x0123_4567_89ab_cdefu64;
+        let mut next = move |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n
+        };
+        const PIECES: [&str; 8] = ["a", "b", "c", "A", "é", "É", "ж", " "];
+        const PEOPLE: [(&str, &str); 3] = [("Ab", "c@x"), ("Éa", "b@y"), ("", "")];
+        for round in 0..60 {
+            let mut table = CommitTable::new();
+            let mut builder = CommitBatchBuilder::new();
+            let mut subjects: Vec<String> = Vec::new();
+            let query: String = (0..1 + next(3))
+                .map(|_| PIECES[next(PIECES.len() as u64) as usize])
+                .collect();
+            if query.trim().is_empty() {
+                continue;
+            }
+            let mut s = CommitSearch::new();
+            s.set_query(&query);
+            for _ in 0..1 + next(6) {
+                let size = 1 + next(40) as u32;
+                for i in 0..size {
+                    let len = if next(4) == 0 { 0 } else { next(4) };
+                    let subject: String = (0..len)
+                        .map(|_| PIECES[next(PIECES.len() as u64) as usize])
+                        .collect();
+                    let (name, email) = PEOPLE[next(3) as usize];
+                    builder.push(CommitView {
+                        id: oid(round * 1000 + subjects.len() as u32 + i),
+                        parents: &[],
+                        author_name: name,
+                        author_email: email,
+                        author_time: 0,
+                        author_utc_offset_minutes: 0,
+                        subject: &subject,
+                    });
+                    subjects.push(subject);
+                }
+                table.append(builder.take_batch());
+                // Part-way through, sometimes, before the next batch arrives.
+                if next(2) == 0 {
+                    s.advance(&table, 1 + next(30) as usize);
+                }
+            }
+            while !s.is_caught_up(&table) {
+                s.advance(&table, 1 + next(30) as usize);
+            }
+            assert_eq!(
+                found(&s),
+                oracle(&table, &query),
+                "{query:?} in {subjects:?}"
+            );
+        }
+    }
+
     #[test]
     fn a_word_that_is_also_hex_matches_the_text_and_the_hash() {
         let table = table(300, &[64]);
