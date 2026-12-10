@@ -793,6 +793,8 @@ maintainer unless it is marked PROPOSAL.
 
 - Each stash is its own row in the graph, attached to the commit it was made on, as the mockup
   draws it (a dashed square). The stash's internal helper commits are never drawn.
+  Fix round after iteration 3: each stash row also carries a "STASH" badge in front of its message,
+  like the "WIP" badge, so a stash is not taken for uncommitted work.
 - Selecting a stash shows its message, date and branch, and one file list with everything the
   stash holds, the untracked files it saved included. Each file opens its diff against the commit
   the stash was made on.
