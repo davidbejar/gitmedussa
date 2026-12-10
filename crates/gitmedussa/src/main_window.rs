@@ -8,10 +8,11 @@ use crate::shell::git_prompt::GitSilence;
 use crate::shell::left_panel::{PanelBackend, PanelView};
 use crate::shell::panels::Edge;
 use crate::shell::stash_details::StashPanel;
+use crate::shell::status_note::NoteKind;
 use crate::shell::uncommitted::UncommittedPanel;
 use crate::shell::{
-    git_prompt, left_panel, messages, notices, panels, right_panel, status_bar, tab_bar, toolbar,
-    welcome,
+    git_prompt, left_panel, messages, notices, panels, right_panel, status_bar, status_note,
+    tab_bar, toolbar, welcome,
 };
 use crate::theme;
 use futures::StreamExt as _;
@@ -56,6 +57,14 @@ pub fn refresh_keys(macos: bool) -> &'static [&'static str] {
 pub const AUTOMATIC_REFRESH_OFF_NOTE: &str =
     "Automatic refresh is off for this repository. Use Refresh.";
 
+/// The status bar note while the catch-up refresh after a lost watch runs (decided 2026-12-10).
+/// When that refresh ends and the watch is still lost, [`AUTOMATIC_REFRESH_OFF_NOTE`] shows.
+pub const REFRESHING_NOTE: &str = "Refreshing\u{2026}";
+
+/// The status bar note of a selected stash that has no place in the graph (decided 2026-12-09).
+/// It shows while that stash is the one the user chose and it still has no row.
+pub const STASH_UNPLACED_NOTE: &str = "This stash has no place in the graph.";
+
 /// The key that opens a repository: Cmd+O on macOS, Ctrl+O elsewhere.
 const OPEN_KEY: &str = if cfg!(target_os = "macos") {
     "cmd-o"
@@ -96,24 +105,36 @@ pub fn install_app_menus(cx: &mut App) {
 /// The note of the status bar (see [`MainView::note`]).
 #[derive(Clone, Copy)]
 enum Note<'a> {
+    /// The partial graph is shown: [`messages::HISTORY_INCOMPLETE`], a button back to the page.
+    Incomplete,
     /// A note the window keeps: Git's silence or the last refresh's.
     Kept(&'a SharedString),
     /// No watcher runs: [`AUTOMATIC_REFRESH_OFF_NOTE`].
     WatchOff,
+    /// A stash the user chose has no row: [`STASH_UNPLACED_NOTE`].
+    StashUnplaced,
+    /// The catch-up after a lost watch runs: [`REFRESHING_NOTE`].
+    Refreshing,
 }
 
 impl<'a> Note<'a> {
     fn text(self) -> &'a str {
         match self {
+            Note::Incomplete => messages::HISTORY_INCOMPLETE,
             Note::Kept(note) => note.as_ref(),
             Note::WatchOff => AUTOMATIC_REFRESH_OFF_NOTE,
+            Note::StashUnplaced => STASH_UNPLACED_NOTE,
+            Note::Refreshing => REFRESHING_NOTE,
         }
     }
 
     fn shared(self) -> SharedString {
         match self {
+            Note::Incomplete => SharedString::new_static(messages::HISTORY_INCOMPLETE),
             Note::Kept(note) => note.clone(),
             Note::WatchOff => SharedString::new_static(AUTOMATIC_REFRESH_OFF_NOTE),
+            Note::StashUnplaced => SharedString::new_static(STASH_UNPLACED_NOTE),
+            Note::Refreshing => SharedString::new_static(REFRESHING_NOTE),
         }
     }
 }
@@ -184,6 +205,9 @@ pub struct MainView {
     /// The user chose "Show the rows loaded": the graph of the rows that arrived before `error`
     /// is shown, with a note, in place of the error page. Only ever true while `error` is set.
     partial_shown: bool,
+    /// The stash the user chose in the left panel that has no row in the graph, while it has
+    /// none and the selection has not moved. It makes the status bar note of that stash.
+    unplaced_stash: Option<gitmedussa_core::ObjectId>,
     commits_loaded: usize,
     load_finished: bool,
     /// The status bar text for the commit count, rebuilt when its inputs change.
@@ -258,6 +282,7 @@ impl MainView {
             repository_label: SharedString::new_static(NO_REPOSITORY),
             error: None,
             partial_shown: false,
+            unplaced_stash: None,
             commits_loaded: 0,
             load_finished: false,
             status: SharedString::default(),
@@ -303,6 +328,7 @@ impl MainView {
         self.refresh_note = None;
         self.error = None;
         self.partial_shown = false;
+        self.unplaced_stash = None;
         self.commits_loaded = 0;
         self.load_finished = false;
         self.hint_visible = false;
@@ -547,18 +573,35 @@ impl MainView {
         }
     }
 
-    /// The status bar note, most urgent first: Git's silence, the last refresh's (failed, or the
-    /// repository is gone), and last the lasting one, that nothing watches the repository. The
-    /// window draws this and the tests read it: there is no other place that picks the note.
+    /// The one status bar note, the most important of those that apply (see
+    /// [`status_note::chosen`]). The window draws this and the tests read it: there is no other
+    /// place that picks the note. A note hidden by a more important one is not dropped: it shows
+    /// when the more important one goes away, because this runs at every frame.
     fn note(&self) -> Option<Note<'_>> {
-        self.stored_note()
-            .map(Note::Kept)
-            .or_else(|| self.watch_is_missing().then_some(Note::WatchOff))
+        match status_note::chosen(self.applying_notes())? {
+            NoteKind::HistoryIncomplete => Some(Note::Incomplete),
+            NoteKind::GitSilent => self.silence.note().map(Note::Kept),
+            NoteKind::RefreshStopped => self.refresh_note.as_ref().map(Note::Kept),
+            NoteKind::WatchOff => Some(Note::WatchOff),
+            NoteKind::StashUnplaced => Some(Note::StashUnplaced),
+            NoteKind::Refreshing => Some(Note::Refreshing),
+        }
     }
 
-    /// The notes the window keeps: Git's silence first, else the last refresh's.
-    fn stored_note(&self) -> Option<&SharedString> {
-        self.silence.note().or(self.refresh_note.as_ref())
+    /// The notes that apply now. A new note adds its line here and its variant to [`NoteKind`].
+    fn applying_notes(&self) -> impl Iterator<Item = NoteKind> + '_ {
+        [
+            self.partial_shown.then_some(NoteKind::HistoryIncomplete),
+            self.silence.note().map(|_| NoteKind::GitSilent),
+            self.refresh_note.as_ref().map(|_| NoteKind::RefreshStopped),
+            (self.watch_is_missing() && !self.catching_up_after_lost_watch())
+                .then_some(NoteKind::WatchOff),
+            self.catching_up_after_lost_watch()
+                .then_some(NoteKind::Refreshing),
+            self.unplaced_stash.map(|_| NoteKind::StashUnplaced),
+        ]
+        .into_iter()
+        .flatten()
     }
 
     /// True when the open repository's first load has ended and no watcher runs: the note that
@@ -572,10 +615,39 @@ impl MainView {
                 .is_some_and(|scope| scope.watch_is_missing())
     }
 
+    /// True when the catch-up refresh after a lost watch runs. Not while the error page shows:
+    /// the page is the whole message then. The note stays until that refresh ends, also when
+    /// the watch is back before (the end of the refresh redraws the window).
+    fn catching_up_after_lost_watch(&self) -> bool {
+        (self.error.is_none() || self.partial_shown)
+            && self
+                .scope
+                .as_ref()
+                .is_some_and(|scope| scope.catching_up_after_lost_watch())
+    }
+
     /// True when a Refresh can run: a repository is open and its refresh is wired. Without one
     /// the Refresh action has no handler, which greys the menu item.
     fn can_refresh(&self) -> bool {
         self.scope.as_ref().is_some_and(|scope| scope.can_refresh())
+    }
+
+    /// Sets the stash the user chose that has no row in the graph, or none. The status bar shows
+    /// its note until this is set again.
+    pub(crate) fn set_unplaced_stash(
+        &mut self,
+        id: Option<gitmedussa_core::ObjectId>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.unplaced_stash != id {
+            self.unplaced_stash = id;
+            cx.notify();
+        }
+    }
+
+    /// The stash the unplaced note is about, if the note applies.
+    pub(crate) fn unplaced_stash(&self) -> Option<gitmedussa_core::ObjectId> {
+        self.unplaced_stash
     }
 
     /// Shows `note` in the status bar until the next refresh starts.
@@ -1081,13 +1153,17 @@ impl Render for MainView {
                 self.repository_label.clone(),
                 self.branch.clone(),
                 self.status.clone(),
-                self.note().map(|note| note.shared()),
-                self.incomplete_note().map(|note| {
-                    status_bar::incomplete_note(
-                        note,
-                        cx.listener(|this, _, _window, cx| this.show_error_page(cx)),
-                    )
-                }),
+                self.note()
+                    .filter(|note| !matches!(note, Note::Incomplete))
+                    .map(Note::shared),
+                self.note()
+                    .filter(|note| matches!(note, Note::Incomplete))
+                    .map(|_| {
+                        status_bar::incomplete_note(
+                            messages::HISTORY_INCOMPLETE,
+                            cx.listener(|this, _, _window, cx| this.show_error_page(cx)),
+                        )
+                    }),
             ))
     }
 }

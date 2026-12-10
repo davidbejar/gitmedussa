@@ -314,25 +314,27 @@ git dir: it then claims the repository as its work tree, as a linked worktree or
 dir does.
 
 **Typed runs (package 2b).** Nobody outside the Git engine can express a Git run. The engine
-(`crates/gitmedussa-core/src/git/run.rs`) holds a closed set of typed runs, one per run the
-product makes: `--version`, the open (`rev-parse`), the history (`log`), the refs, `HEAD`, the
-remotes, three tracking listings (`for-each-ref`), the two object readers (`cat-file --batch`
-and `--batch-check`), `check-attr`, the conversion config read (`config`), the `core.ignoreCase`
-read (`config --type=bool --get`, added by fixes package B), the changed files (`diff-tree`, two
-runs), the stashes (`log -g`, which the history load runs in a reftable repository only), the ref
-format (`rev-parse --show-ref-format`), `status`, the ignored folders for the file watcher
-(`status --ignored=matching`), the index sizes and the untracked folder (`ls-files`). It builds
-every command line from a fixed template; a caller passes typed
-values only: object ids (hex by construction), a ref name checked like `git check-ref-format`
-and never starting with `-` (the one ref name on a command line starts with `refs/heads/` by
-construction), paths (after `--`, with `--literal-pathspecs`, or through stdin), numbers and
-closed enums. There is no public builder, no option or format string, no environment variable
-and no feature flag. The engine guarantees, for every run:
+(`crates/gitmedussa-core/src/git/run.rs`) holds a closed set of typed runs, one per run the product
+makes: `--version`, the open (`rev-parse`), the history (`log`), the refs, `HEAD`, the remotes,
+three tracking listings (`for-each-ref`), the two object readers (`cat-file --batch` and
+`--batch-check`), `check-attr`, the conversion config read (`config`, which since the fix round
+after iteration 3 also reads `core.ignoreCase`), the `core.ignoreCase` read (`config --type=bool
+--get`, added by fixes package B; since the fix round, made only for a value whose meaning differs
+between the supported Git versions or that Git refuses), the changed files (`diff-tree`, two runs),
+the stashes (`log -g`, which the history load runs in a reftable repository only), the ref format
+(`rev-parse --show-ref-format`), `status`, the ignored folders for the file watcher (`status
+--ignored=matching`), the index sizes and the untracked folder (`ls-files`). It builds every command
+line from a fixed template; a caller passes typed values only: object ids (hex by construction), a
+ref name checked like `git check-ref-format` and never starting with `-` (the one ref name on a
+command line starts with `refs/heads/` by construction), paths (after `--`, with
+`--literal-pathspecs`, or through stdin), numbers and closed enums. There is no public builder, no
+option or format string, no environment variable and no feature flag. The engine guarantees, for
+every run:
 
 - an explicit `--format` with a `%` wherever Git would read `format.pretty` or a `pretty.<name>`
   alias; no `%G` or `%(signature)`, no `--show-signature`, `--output`, `-O`, `--remerge-diff`,
   `-v` on `status`, `--ext-diff` or `--textconv`; `config` only in two fixed read forms (the
-  conversion keys, and `core.ignoreCase`);
+  conversion keys with `core.ignoreCase`, and `core.ignoreCase` alone);
 - `--no-ext-diff --no-textconv --submodule=short` right after `log` and `diff-tree`; every
   filter driver switched off for `status` and `ls-files`, and `--ignore-submodules=dirty` on
   `status`;
@@ -447,6 +449,46 @@ close-out. The maintainer gave the go for them on 2026-12-08 and they are built;
     INDEX, on that class, on RESCAN, on the window-return
     catch-up and on a manual refresh; an ordinary file edit costs one status read. (Fixes
     package.)
+
+    Built in the fix round after iteration 3, for item 5 of the answers of 2026-12-09 (package
+    `it3f/ignored-gaps`). The watcher hears only the path of a folder that is made, renamed or
+    moved, never what moved with it. So when that path is a listed folder, or a folder that holds
+    one, the watcher now adds the ignore-rules class to the work files, and the refresh reads the
+    list again. What raises it: on Windows a record that says the path was added or renamed
+    (old or new name); on macOS an event flagged created or renamed. The cost: one folder read
+    (usually two `git` processes; one when the case guard fires, three for a rare
+    `core.ignoreCase` form) on top of the status read, one more status read when the new list
+    lost a folder, and at most one folder read per signal however many such events it groups.
+    Gap 1 (a renamed folder that held a `.gitignore` and a listed folder below it) and gap 2 (a
+    listed folder made again, renamed, or replaced by a file) are closed, and with gap 2 the
+    Windows gap: a file that replaced a listed folder leaves the new list, so its edits are heard
+    again. Still without a folder read: any change inside a listed folder, a change of a listed
+    folder's metadata, and on Windows a record that only says such a folder was modified. Gap 3
+    stays a known limit: an excludes file (`core.excludesFile`) inside the work tree is an
+    ordinary work file to the watcher, so editing it does not read the list again; the
+    window-return catch-up and a manual Refresh do.
+
+    PROPOSAL (working choice of the package's author, for the maintainer to confirm):
+
+    - (a) A deletion alone, of a listed folder or of a folder that holds one, does not read the
+      list again, although the package brief listed "deleted" among the changes that should.
+      Nothing is left at that path to change, and whatever is made there later does read the
+      list again. Reading it on the deletion would drop `target` from the list right after
+      `cargo clean` (or `node_modules` after removing it), so the rebuild that follows would
+      cost a status read for each signal until the next read of the list. The cost of the
+      choice: the list keeps an entry for a path that is gone, which drops nothing. On macOS a
+      folder deleted a few seconds after it was made may still cost one folder read, because
+      FSEvents repeats the creation flag (measured: made 5 s before the deletion, reported made
+      and removed; made 20 s before, removed only).
+    - (b) A folder moved to a new place that Git ignores as a whole is not added to the list
+      until the next read of the list. This costs extra status reads for changes inside it,
+      never a hidden change. It happens when the place it left held no listed folder (a folder
+      renamed to a name a rule ignores), and on Windows also when a listed folder, or a folder
+      that holds one, is moved into another folder inside the work tree (`target` to
+      `old/target`): `ReadDirectoryChangesW` is expected to report such a move as removed and
+      added, not as a rename, so neither record raises the class. That Windows behaviour is
+      expected from the documented records, not verified on a Windows machine. macOS reports
+      both paths of the move as renamed, which raises the class.
 17. A deleted ignored folder replaced by a file of the same name is missed until the next change
     (`IgnoredDirs::covers` matches the folder's own path). Known issue; fixed in the same watcher
     change as item 16.

@@ -608,7 +608,7 @@ fn every_typed_run_has_exactly_the_pinned_command_line_and_environment() {
                     "-z",
                     "--includes",
                     "--get-regexp",
-                    r"^(filter\..+|core\.autocrlf)$",
+                    r"^(filter\..+|core\.autocrlf|core\.ignorecase)$",
                 ],
                 &[],
                 cwd,

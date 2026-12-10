@@ -26,13 +26,11 @@ pub(crate) const MOUNT: u32 = 0x0000_0040;
 /// `kFSEventStreamEventFlagUnmount`.
 pub(crate) const UNMOUNT: u32 = 0x0000_0080;
 /// `kFSEventStreamEventFlagItemCreated`.
-#[cfg(test)]
 pub(crate) const ITEM_CREATED: u32 = 0x0000_0100;
 /// `kFSEventStreamEventFlagItemRemoved`.
 #[cfg(test)]
 pub(crate) const ITEM_REMOVED: u32 = 0x0000_0200;
 /// `kFSEventStreamEventFlagItemRenamed`.
-#[cfg(test)]
 pub(crate) const ITEM_RENAMED: u32 = 0x0000_0800;
 /// `kFSEventStreamEventFlagItemIsDir`.
 #[cfg(test)]
@@ -54,6 +52,10 @@ pub(crate) const ITEM_IS_FILE: u32 = 0x0001_0000;
 ///   work files for a listed ignored folder, which may itself have been replaced); a rescan
 ///   otherwise.
 /// - Event ids wrapping and the end of a history replay: nothing (no history is asked for).
+/// - Something created or renamed (either name of a rename: FSEvents does not say which): the
+///   class of its path, plus the rules class on a listed folder or a folder that holds one
+///   (see `Classifier::classify_made_or_moved`). A deletion alone, an edit and a change of
+///   metadata do not add it.
 /// - Anything else: the class of its path.
 pub(crate) fn event_changes(
     flags: u32,
@@ -73,6 +75,9 @@ pub(crate) fn event_changes(
     }
     if flags & (EVENT_IDS_WRAPPED | HISTORY_DONE) != 0 {
         return Changes::NONE;
+    }
+    if flags & (ITEM_CREATED | ITEM_RENAMED) != 0 {
+        return classifier.classify_made_or_moved(path, ignored);
     }
     classifier.classify(path, ignored)
 }
@@ -127,17 +132,16 @@ mod tests {
 
     #[test]
     fn a_listed_folder_deleted_or_replaced_is_heard() {
+        let rules = Changes::WORK_FILES | Changes::IGNORE_RULES;
         assert_eq!(
             changes(ITEM_REMOVED | ITEM_IS_DIR, "/r/target"),
             Changes::WORK_FILES
         );
+        assert_eq!(changes(ITEM_CREATED | ITEM_IS_FILE, "/r/target"), rules);
+        assert_eq!(changes(ITEM_RENAMED | ITEM_IS_DIR, "/r/target"), rules);
         assert_eq!(
-            changes(ITEM_CREATED | ITEM_IS_FILE, "/r/target"),
-            Changes::WORK_FILES
-        );
-        assert_eq!(
-            changes(ITEM_RENAMED | ITEM_IS_DIR, "/r/target"),
-            Changes::WORK_FILES
+            changes(ITEM_REMOVED | ITEM_CREATED | ITEM_IS_DIR, "/r/target"),
+            rules
         );
         // Below it everything is noise, but the folder itself may have changed: its own class,
         // never a rescan.
@@ -149,6 +153,57 @@ mod tests {
             changes(ITEM_CREATED | ITEM_IS_FILE, "/r/target/x.o"),
             Changes::NONE
         );
+    }
+
+    /// An event flagged created or renamed (FSEvents flags both paths of a move) on the path of
+    /// a listed folder or of a folder above one can change what Git ignores there: the rules
+    /// class asks for the list again. Removed alone it cannot, and an edit of the folder's own
+    /// metadata does not move anything. Other folders keep their class.
+    #[test]
+    fn a_listed_folder_or_one_above_it_made_or_moved_raises_the_rules_class() {
+        let c = Classifier::new(
+            Some(PathBuf::from("/r")),
+            PathBuf::from("/r/.git"),
+            PathBuf::from("/r/.git"),
+        );
+        let ignored = IgnoredDirs::new([PathBuf::from("target"), PathBuf::from("web/deps/js")]);
+        let at = |flags, path: &str| event_changes(flags, Path::new(path), &c, &ignored);
+        let rules = Changes::WORK_FILES | Changes::IGNORE_RULES;
+        const META: u32 = 0x0000_0400; // kFSEventStreamEventFlagItemInodeMetaMod
+        for path in ["/r/target", "/r/web/deps/js", "/r/web/deps", "/r/web"] {
+            for flags in [ITEM_CREATED, ITEM_RENAMED, ITEM_CREATED | ITEM_REMOVED] {
+                assert_eq!(at(flags | ITEM_IS_DIR, path), rules, "{path} {flags:#x}");
+            }
+            for flags in [ITEM_REMOVED, ITEM_MODIFIED, META] {
+                assert_eq!(
+                    at(flags | ITEM_IS_DIR, path),
+                    Changes::WORK_FILES,
+                    "{path} {flags:#x}"
+                );
+            }
+        }
+        for path in ["/r/src", "/r/web/src", "/r/webs", "/r/web/deps/jsx"] {
+            for flags in [ITEM_CREATED, ITEM_RENAMED, ITEM_REMOVED] {
+                assert_eq!(at(flags | ITEM_IS_DIR, path), Changes::WORK_FILES, "{path}");
+            }
+        }
+        assert_eq!(
+            at(ITEM_CREATED | ITEM_IS_FILE, "/r/target/x.o"),
+            Changes::NONE
+        );
+        assert_eq!(
+            at(ITEM_RENAMED | ITEM_IS_DIR, "/r/web/deps/js/a"),
+            Changes::NONE
+        );
+        // A subtree rescan on a listed folder stays a status read: what changed is inside it.
+        assert_eq!(
+            at(MUST_SCAN_SUB_DIRS, "/r/web/deps/js"),
+            Changes::WORK_FILES
+        );
+        // Above a listed folder it is a rescan, as anywhere that is not noise.
+        assert_eq!(at(MUST_SCAN_SUB_DIRS, "/r/web"), Changes::RESCAN);
+        // The work tree itself stays a rescan.
+        assert_eq!(at(ITEM_RENAMED | ITEM_IS_DIR, "/r"), Changes::RESCAN);
     }
 
     #[test]

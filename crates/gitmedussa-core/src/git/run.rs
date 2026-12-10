@@ -37,9 +37,10 @@
 //! - `Objects`: `cat-file --batch` or `--batch-check`. Ids go through stdin, 40 hex digits each.
 //! - `Attributes`: `check-attr -z --stdin` and names from a closed enum. Paths go through stdin.
 //! - `ConversionConfig`: `config -z --includes --get-regexp` with [`CONVERSION_KEYS`]. No input;
-//!   one fixed read form.
+//!   one fixed read form. It also reads `core.ignoreCase`, for the ignored-folder guard.
 //! - `IgnoreCase`: `config --includes --type=bool --get core.ignorecase`. No input; one fixed
 //!   key. Git prints the effective value as `true` or `false`; exit code 1 means it is not set.
+//!   Made only for a value the conversion read leaves to Git (see `work_tree.rs`).
 //! - `ChangedFiles`: `diff-tree`, the diff-safe options, `--raw` or `--numstat`, `-l<n>`, then a
 //!   parent or `--root`, the commit and `--`. Ids are hex by construction; `n` is a number.
 //! - `Stashes`: `log`, the diff-safe options, [`STASHES`]. No input.
@@ -130,7 +131,7 @@ pub(crate) enum Run<'a> {
         names: &'a [Attribute],
         paths: &'a [&'a [u8]],
     },
-    /// The filter drivers and `core.autocrlf` from every config scope.
+    /// The filter drivers, `core.autocrlf` and `core.ignoreCase` from every config scope.
     ConversionConfig,
     /// The effective `core.ignoreCase`, from every config scope, as Git parses a boolean.
     IgnoreCase,
@@ -254,8 +255,9 @@ const DIFF_SAFE: [&str; 3] = ["--no-ext-diff", "--no-textconv", "--submodule=sho
 const COUNTING_FORMAT: &str = "--format=%(refname)%00%(upstream)%00%(upstream:track)";
 const UPSTREAM_FORMAT: &str = "--format=%(refname)%00%(upstream)";
 
-/// The keys the conversion config read asks for.
-const CONVERSION_KEYS: &str = r"^(filter\..+|core\.autocrlf)$";
+/// The keys the conversion config read asks for. `core.ignorecase` is not a conversion setting;
+/// it is read here so the ignored-folder guard needs no run of its own in the common case.
+const CONVERSION_KEYS: &str = r"^(filter\..+|core\.autocrlf|core\.ignorecase)$";
 
 const RENAME_SCORE: &str = "-M50%";
 

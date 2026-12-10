@@ -37,21 +37,38 @@ use super::Changes;
 #[derive(Debug, Default)]
 pub(crate) struct IgnoredDirs {
     dirs: HashSet<PathBuf>,
+    /// Every folder that holds one of `dirs` at some depth, below the work tree itself.
+    above: HashSet<PathBuf>,
 }
 
 impl IgnoredDirs {
     pub(crate) fn new(dirs: impl IntoIterator<Item = PathBuf>) -> IgnoredDirs {
-        IgnoredDirs {
-            dirs: dirs
-                .into_iter()
-                .filter(|d| d.components().next().is_some())
-                .collect(),
-        }
+        let dirs: HashSet<PathBuf> = dirs
+            .into_iter()
+            .filter(|d| d.components().next().is_some())
+            .collect();
+        let above = dirs
+            .iter()
+            .flat_map(|d| {
+                d.ancestors()
+                    .skip(1)
+                    .take_while(|a| !a.as_os_str().is_empty())
+            })
+            .map(Path::to_path_buf)
+            .collect();
+        IgnoredDirs { dirs, above }
     }
 
     /// True when `rel` is one of the folders itself.
     pub(crate) fn lists(&self, rel: &Path) -> bool {
         self.dirs.contains(rel)
+    }
+
+    /// True when `rel` is one of the folders, or a folder that holds one at some depth. Making,
+    /// renaming or moving something at such a path can change which folders Git ignores
+    /// there, so the list should be read again.
+    pub(crate) fn lists_or_holds(&self, rel: &Path) -> bool {
+        self.dirs.contains(rel) || self.above.contains(rel)
     }
 
     /// True when `rel` lies strictly below one of the folders. Compares whole components. The
@@ -157,6 +174,28 @@ impl Classifier {
             .as_ref()
             .and_then(|work| path.strip_prefix(work).ok())
             .is_some_and(|rel| ignored.lists(rel))
+    }
+
+    /// The classes of a change at `path` that the system reports as a creation or a rename
+    /// there (not a deletion alone, not a change of contents or metadata): its own class, plus
+    /// [`Changes::IGNORE_RULES`] when `path` is an ignored folder or a folder that holds one.
+    /// A folder made again where a listed one was, a file that replaced it, or a folder above
+    /// it renamed (with the `.gitignore` it holds) can each change which folders Git ignores,
+    /// and the watcher hears only the path itself, never what moved with it. Which system
+    /// reports a move as a rename is in the callers (`records.rs`, `fsevents_flags.rs`).
+    pub(crate) fn classify_made_or_moved(&self, path: &Path, ignored: &IgnoredDirs) -> Changes {
+        let changes = self.classify(path, ignored);
+        let moves_listed = changes == Changes::WORK_FILES
+            && self
+                .work
+                .as_ref()
+                .and_then(|work| path.strip_prefix(work).ok())
+                .is_some_and(|rel| ignored.lists_or_holds(rel));
+        if moves_listed {
+            changes | Changes::IGNORE_RULES
+        } else {
+            changes
+        }
     }
 
     /// True when nothing below `path` can matter: the object store, a nested repository's object
@@ -732,6 +771,56 @@ mod tests {
         assert!(!ignored.lists(Path::new("target/x")));
         assert!(!ignored.covers(Path::new("target")));
         assert!(ignored.covers(Path::new("target/x")));
+    }
+
+    /// The folders whose own creation or move asks for the list again: the listed ones and every
+    /// folder above one, by whole components, never the work tree itself.
+    #[test]
+    fn a_listed_folder_and_the_folders_above_it_are_held() {
+        let ignored = IgnoredDirs::new([p("target"), p("web/deps/js"), p("")]);
+        for rel in ["target", "web/deps/js", "web/deps", "web"] {
+            assert!(ignored.lists_or_holds(Path::new(rel)), "{rel}");
+        }
+        for rel in [
+            "",
+            "targets",
+            "target/x",
+            "web/deps/js/x",
+            "web/dep",
+            "we",
+            "src",
+        ] {
+            assert!(!ignored.lists_or_holds(Path::new(rel)), "{rel}");
+        }
+        assert!(!IgnoredDirs::default().lists_or_holds(Path::new("web")));
+        let c = normal();
+        let rules = Changes::WORK_FILES | Changes::IGNORE_RULES;
+        assert_eq!(c.classify_made_or_moved(&p("/r/web"), &ignored), rules);
+        assert_eq!(c.classify_made_or_moved(&p("/r/target"), &ignored), rules);
+        assert_eq!(
+            c.classify_made_or_moved(&p("/r/target/x"), &ignored),
+            Changes::NONE
+        );
+        assert_eq!(
+            c.classify_made_or_moved(&p("/r/src"), &ignored),
+            Changes::WORK_FILES
+        );
+        assert_eq!(
+            c.classify_made_or_moved(&p("/r"), &ignored),
+            Changes::RESCAN
+        );
+        assert_eq!(
+            c.classify_made_or_moved(&p("/r/.git/index"), &ignored),
+            Changes::INDEX
+        );
+        // A git dir inside a listed folder keeps its own class.
+        let inside = Classifier::new(Some(p("/r")), p("/r/build/gd"), p("/r/build/gd"));
+        let build = IgnoredDirs::new([p("build")]);
+        assert_eq!(
+            inside.classify_made_or_moved(&p("/r/build/gd/HEAD"), &build),
+            Changes::REFS
+        );
+        assert_eq!(inside.classify_made_or_moved(&p("/r/build"), &build), rules);
     }
 
     #[test]
