@@ -73,6 +73,13 @@ pub fn drawn_widths(left: f32, right: f32, open: bool, total: f32) -> (f32, f32)
     (left - from_left, STRIP_W)
 }
 
+/// The width the centre has while the right panel is open, in a row `total` wide with the stored
+/// widths `left` and `right`: what the graph chooses its layout from, open or collapsed.
+pub fn open_centre(left: f32, right: f32, total: f32) -> f32 {
+    let (left, right) = fit_to_window(left, right, total);
+    total - left - right
+}
+
 /// `desired` between `min` and the smaller of `max` and `room`, the minimum winning.
 fn clamp(desired: f32, min: f32, max: f32, room: f32) -> f32 {
     desired.min(max.min(room)).max(min)
@@ -223,6 +230,13 @@ mod tests {
         assert_eq!(clamp_left(470., 1000., right_edge(true, 380.)), 260.);
         assert_eq!(clamp_left(470., 1000., right_edge(false, 380.)), 470.);
         assert_eq!(clamp_left(5000., 1000., right_edge(false, 380.)), LEFT_MAX);
+    }
+
+    #[test]
+    fn the_open_centre_is_the_row_less_both_panels_as_drawn_open() {
+        assert_eq!(open_centre(240., 380., 1280.), 660.);
+        // 240 + 380 + 360 = 980: in 900 the right panel gives 80, the centre keeps its 360.
+        assert_eq!(open_centre(240., 380., 900.), 360.);
     }
 
     #[test]

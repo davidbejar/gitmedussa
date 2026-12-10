@@ -474,9 +474,11 @@ impl MainView {
     /// from the selection.
     fn toggle_by_hand(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.set_right_panel_open(open, cx);
+        let page = self.error.is_some() && !self.partial_shown;
+        let drawn = self.repository.is_some() && !page && self.centre.is_some();
         let focus = match (&self.diff, &self.graph) {
-            (Some((diff, _)), _) => diff.focus_handle(cx),
-            (None, Some(graph)) if self.centre.is_some() => graph.focus_handle(cx),
+            (Some((diff, _)), _) if drawn => diff.focus_handle(cx),
+            (None, Some(graph)) if drawn => graph.focus_handle(cx),
             _ => self.focus.clone(),
         };
         window.focus(&focus, cx);
@@ -1036,8 +1038,10 @@ impl Render for MainView {
         let (left, right) = panels::drawn_widths(self.left_width, self.right_width, open, total);
         if let Some(graph) = &self.graph {
             // The graph shares out the centre at the width it gets in this frame, not the one it
-            // measured in the last: opening or closing the panel draws one frame, not two.
-            graph.read(cx).expect_width(total - left - right);
+            // measured in the last: opening or closing the panel draws one frame, not two. Its
+            // layout follows the centre the open panel leaves, so collapsing switches no layout.
+            let layout = panels::open_centre(self.left_width, self.right_width, total);
+            graph.read(cx).expect_width(total - left - right, layout);
         }
         let (left, right) = (px(left), px(right));
         if std::mem::take(&mut self.refocus) {

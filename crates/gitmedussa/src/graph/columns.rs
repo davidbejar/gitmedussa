@@ -155,14 +155,13 @@ pub fn budget(centre: f32, lanes: impl Into<Lanes>, chosen: &Chosen) -> Budget {
 /// move under the pointer, and the width the panel gives up goes to the message column (the
 /// columns on its left grow back only to their own widths).
 pub fn budget_in(layout: f32, centre: f32, lanes: impl Into<Lanes>, chosen: &Chosen) -> Budget {
-    let _ = layout;
     let lanes = lanes.into();
     let auto_graph = auto_graph_width(lanes);
     let labels_wanted = chosen
         .labels
         .map_or(LABEL_W, |w| w.clamp(LABEL_MIN, LABEL_MAX));
     let wide_meta = AUTHOR_W + DATE_W + SHA_W;
-    if centre >= LABEL_W + GRAPH_MIN + MESSAGE_MIN + wide_meta + RIGHT_PAD {
+    if layout.min(centre) >= LABEL_W + GRAPH_MIN + MESSAGE_MIN + wide_meta + RIGHT_PAD {
         let graph_wanted = chosen
             .graph
             .map_or(auto_graph, |w| w.clamp(GRAPH_MIN, GRAPH_MAX));

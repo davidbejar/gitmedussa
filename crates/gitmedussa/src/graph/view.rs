@@ -7,7 +7,7 @@
 //! commits.
 
 use super::columns::{
-    budget, drag, fit_labels, Budget, Chosen, Divider, Lanes, Mode, MORE_W, RIGHT_PAD,
+    budget, budget_in, drag, fit_labels, Budget, Chosen, Divider, Lanes, Mode, MORE_W, RIGHT_PAD,
 };
 use super::geometry::{lane_center, node_square, Item, ListMap, NODE, ROW_H};
 use super::paint;
@@ -142,6 +142,9 @@ pub struct GraphView {
     budget: Budget,
     /// The width of the view as the last frame measured it; 0 until the first frame has.
     measured_width: Rc<Cell<f32>>,
+    /// The width the layout (wide or compact) is chosen from: the centre the right panel leaves
+    /// while it is open, as the window says; 0 until it has, and then the measured width counts.
+    layout_width: Cell<f32>,
     /// What the row canvases paint from; see [`PaintedRows`].
     painted: Rc<RefCell<PaintedRows>>,
     focus: FocusHandle,
@@ -203,6 +206,7 @@ impl GraphView {
             chosen: Chosen::default(),
             budget: budget(0., 0, &Chosen::default()),
             measured_width: Rc::default(),
+            layout_width: Cell::new(0.),
             painted: Rc::default(),
             focus: cx.focus_handle(),
             selected: None,
@@ -775,29 +779,38 @@ impl GraphView {
 
     /// The width the view is about to be drawn at, from the window that lays it out: the next
     /// frame shares it out without waiting for its own measurement. A wrong value costs one more
-    /// draw, as before: the frame's measuring canvas corrects it.
-    pub(crate) fn expect_width(&self, width: f32) {
+    /// draw, as before: the frame's measuring canvas corrects it. `layout` is the width the
+    /// centre has while the right panel is open, which chooses the layout, so that collapsing the
+    /// panel does not switch it.
+    pub(crate) fn expect_width(&self, width: f32, layout: f32) {
         self.measured_width.set(width);
+        self.layout_width.set(layout);
     }
 
     /// Works out the budget for this frame: from the width the last frame measured, or, before
     /// there is one, from the window less the left panel at its default width and the strip of
-    /// the right panel, which is collapsed at start (nothing is selected).
+    /// the right panel, which is collapsed at start (nothing is selected). The layout is chosen
+    /// from the width the window gave (see [`GraphView::expect_width`]), else from the window less
+    /// both panels at their default widths.
     fn plan(&mut self, window: &Window) {
+        use crate::shell::panels::{LEFT_DEFAULT, RIGHT_DEFAULT, STRIP_W};
+        let viewport = f32::from(window.viewport_size().width);
         let measured = self.measured_width.get();
+        let layout = match self.layout_width.get() {
+            given if given > 0. => given,
+            _ => viewport - LEFT_DEFAULT - RIGHT_DEFAULT,
+        };
         let centre = if measured > 0. {
             measured
         } else {
-            let guess = f32::from(window.viewport_size().width)
-                - crate::shell::panels::LEFT_DEFAULT
-                - crate::shell::panels::STRIP_W;
+            let guess = viewport - LEFT_DEFAULT - STRIP_W;
             // Taken as measured: the frame's measuring canvas asks for another draw only when
             // the real width differs from the guess.
             self.measured_width.set(guess);
             guess
         };
         let lanes = self.lanes();
-        self.budget = budget(centre, lanes, &self.chosen);
+        self.budget = budget_in(layout, centre, lanes, &self.chosen);
     }
 
     /// Makes `selection` the selected row and takes the keyboard.
