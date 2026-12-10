@@ -1922,6 +1922,34 @@ fn closing_the_repository_stops_what_runs_for_it_while_its_views_are_held(cx: &m
     drop((graph, panels));
 }
 
+/// Nothing keeps the graph view and the panels of a closed repository alive: each repository the
+/// window opens makes new ones, so a handle left behind would keep one set per open.
+#[gpui::test]
+fn a_closed_repository_lets_go_of_its_graph_view_and_its_panels(cx: &mut TestAppContext) {
+    let rig = open(cx, false);
+    let held = rig.main.read_with(rig.cx, |m, _| {
+        (
+            m.graph().unwrap().downgrade(),
+            m.left_panel().unwrap().downgrade(),
+            m.details().unwrap().downgrade(),
+            m.uncommitted().unwrap().downgrade(),
+            m.stash_panel().unwrap().downgrade(),
+        )
+    });
+    // The rig's own handle on the graph view goes first.
+    let Rig {
+        main, cx, graph, ..
+    } = rig;
+    drop(graph);
+    main.update(cx, |m, cx| m.close_repository(cx));
+    cx.run_until_parked();
+    assert!(held.0.upgrade().is_none(), "the graph view");
+    assert!(held.1.upgrade().is_none(), "the left panel");
+    assert!(held.2.upgrade().is_none(), "the details panel");
+    assert!(held.3.upgrade().is_none(), "the uncommitted panel");
+    assert!(held.4.upgrade().is_none(), "the stash panel");
+}
+
 // The quiet period of a repository that cannot be watched (decision item 6).
 
 /// The unwatched window, its refresh ended just now (the lost watch's refresh).
