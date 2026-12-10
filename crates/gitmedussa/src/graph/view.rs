@@ -744,18 +744,32 @@ impl GraphView {
     }
 
     /// The lanes the graph column has to show: the widest row, and, apart, the lanes up to the
-    /// uncommitted row's column. A column that lies further right than the history's own cap lets
-    /// the column grow, up to a cap of its own (`GRAPH_MARKER_MAX`).
+    /// uncommitted row's column once `HEAD`'s row is placed. That column lets the column grow
+    /// past the history's own cap, to a cap of its own (`GRAPH_MARKER_MAX`).
     ///
-    /// While `HEAD` is not loaded the column is the widest row loaded so far, so it can follow
-    /// the batches that come in, and it is worked out again once `HEAD`'s row is in.
+    /// While `HEAD` is not loaded the snake's column is the widest row loaded so far; it counts
+    /// among the history's lanes, so the graph is not widened and narrowed again as batches come
+    /// in, and grows once when `HEAD`'s row is in.
     fn lanes(&self) -> Lanes {
-        let history = match &self.frozen {
+        let widest = match &self.frozen {
             Some(frozen) => frozen.lanes,
             None => self.session.as_ref().map_or(0, |s| s.max_width()),
         };
-        let marker = self.place.map_or(0, |place| u32::from(place.column) + 1);
-        Lanes { history, marker }
+        let column = |place: UncommittedPlace| u32::from(place.column) + 1;
+        match self.place {
+            Some(place) if place.head.is_some() => Lanes {
+                history: widest,
+                marker: column(place),
+            },
+            Some(place) => Lanes {
+                history: widest.max(column(place)),
+                marker: 0,
+            },
+            None => Lanes {
+                history: widest,
+                marker: 0,
+            },
+        }
     }
 
     /// Works out the budget for this frame: from the width the last frame measured, or, before
