@@ -3,6 +3,7 @@
 mod bench;
 mod cli;
 mod diff;
+mod finder;
 mod graph;
 mod main_window;
 mod page;
