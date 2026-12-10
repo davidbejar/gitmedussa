@@ -42,6 +42,8 @@ pub(super) struct Needle {
     chars: Vec<char>,
     /// The lower-case bytes, for a query that is all ASCII; empty otherwise.
     bytes: Vec<u8>,
+    /// Which of those bytes the scan looks for first: the one least common in text.
+    pivot: usize,
     /// The hex digits as values 0 to 15, for a query that can be a hash prefix.
     nibbles: Option<Vec<u8>>,
 }
@@ -65,18 +67,25 @@ impl Needle {
                     .collect::<Option<Vec<u8>>>()
             })
             .flatten();
+        let bytes: Vec<u8> = if ascii {
+            text.bytes().map(|b| b.to_ascii_lowercase()).collect()
+        } else {
+            Vec::new()
+        };
+        let pivot = bytes
+            .iter()
+            .enumerate()
+            .max_by_key(|&(i, &b)| (rarity(b), std::cmp::Reverse(i)))
+            .map_or(0, |(i, _)| i);
         Some(Needle {
             text: text.to_string(),
+            pivot,
             chars: if ascii {
                 Vec::new()
             } else {
                 text.chars().map(fold).collect()
             },
-            bytes: if ascii {
-                text.bytes().map(|b| b.to_ascii_lowercase()).collect()
-            } else {
-                Vec::new()
-            },
+            bytes,
             nibbles,
         })
     }
@@ -93,23 +102,28 @@ impl Needle {
 
     /// The first place at or after `from` where an ASCII needle occurs in `hay`, ignoring ASCII
     /// case. Bytes of other scripts never match, so a hit always starts at a character.
+    ///
+    /// It looks for the needle's rarest byte (in either case) and only then compares the whole
+    /// needle around it, so a query like "rarezz" is not slowed by every `r` of the text.
     pub(super) fn find_ascii(&self, hay: &[u8], from: usize) -> Option<usize> {
         let needle = self.bytes.as_slice();
-        let (&first, rest) = needle.split_first()?;
+        let pivot = *needle.get(self.pivot)?;
+        let upper = pivot.to_ascii_uppercase();
         let last_start = hay.len().checked_sub(needle.len())?;
-        let upper = first.to_ascii_uppercase();
         let mut at = from;
         while at <= last_start {
-            let found = at + first_of(hay.get(at..=last_start)?, first, upper)?;
-            let tail = hay.get(found + 1..found + needle.len())?;
-            if tail
+            // Entry `i` of this window is the pivot byte of a needle that starts at `at + i`.
+            let window = hay.get(at + self.pivot..=last_start + self.pivot)?;
+            let start = at + first_of(window, pivot, upper)?;
+            let candidate = hay.get(start..start + needle.len())?;
+            if candidate
                 .iter()
-                .zip(rest)
+                .zip(needle)
                 .all(|(h, n)| h.to_ascii_lowercase() == *n)
             {
-                return Some(found);
+                return Some(start);
             }
-            at = found + 1;
+            at = start + 1;
         }
         None
     }
@@ -169,6 +183,19 @@ impl Needle {
     /// True when the query can be a hash prefix: 4 to 40 hex digits.
     pub(super) fn is_hash_query(&self) -> bool {
         self.nibbles.is_some()
+    }
+}
+
+/// How rare a lower-case ASCII byte is in the text of commit subjects, from 0 (a space) to 255.
+/// A guess from English: letters in the usual order of frequency, then digits, then the rest.
+fn rarity(byte: u8) -> u8 {
+    const LETTERS: &[u8] = b"etaoinsrhldcumfpgwybvkxjqz";
+    match byte {
+        b' ' => 0,
+        b'a'..=b'z' => 1 + LETTERS.iter().position(|&l| l == byte).unwrap_or(25) as u8,
+        b'0'..=b'9' => 30,
+        b'.' | b'-' | b'_' | b'/' | b',' | b':' => 35,
+        _ => 60,
     }
 }
 
@@ -258,6 +285,24 @@ mod tests {
         assert_eq!(n.find_ascii(b"xxfix", 0), Some(2));
         assert_eq!(n.find_ascii(b"fix", 7), None);
         assert_eq!(n.find_ascii("é fix".as_bytes(), 0), Some(3));
+    }
+
+    #[test]
+    fn the_scan_looks_for_the_rarest_byte_and_still_finds_every_place() {
+        // "fix" is looked for through its `x`; hits before the `x` could fit are not hits.
+        let n = needle("fix");
+        assert_eq!(n.find_ascii(b"x fix", 0), Some(2));
+        assert_eq!(n.find_ascii(b"ix fix", 0), Some(3));
+        assert_eq!(n.find_ascii(b"xxxfi", 0), None);
+        assert_eq!(n.find_ascii(b"fiXfiX", 0), Some(0));
+        assert_eq!(n.find_ascii(b"fiXfiX", 1), Some(3));
+        let z = needle("Razzle zoo");
+        assert_eq!(z.find_ascii(b"a Razzle ZOO, razzle zoo", 0), Some(2));
+        assert_eq!(z.find_ascii(b"a Razzle ZOO, razzle zoo", 3), Some(14));
+        assert_eq!(z.find_ascii(b"zz zoo", 0), None);
+        let one = needle("e");
+        assert_eq!(one.find_ascii(b"xxE", 0), Some(2));
+        assert_eq!(one.find_ascii(b"xxE", 3), None);
     }
 
     #[test]

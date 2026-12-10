@@ -199,7 +199,7 @@ graph view's model owns the channel and the store; the loader knows neither.
 | `LoadHandle` | `cancel()` (kills `git`, the thread ends promptly, no further event), `is_finished()`, `join()` (waits for the thread). Dropping it cancels. |
 | `CommitBatch` | The owned, `Send`, compact chunk in `LoadEvent::Commits`: `len()`, `id(i)`, `heap_bytes()`. Not `Clone`; it moves into the store. |
 | `CommitBatchBuilder` | Builds batches: `push(CommitView)`, `len()`, `take_batch()`. It interns authors across the batches it makes, so one builder serves one load. The loader uses it; tests and the view's own tests can too. |
-| `CommitTable` | The store: implements `CommitRows` and `CommitStore<Batch = CommitBatch>`. Also `new()`, `author_count()`, `heap_bytes()`. |
+| `CommitTable` | The store: implements `CommitRows` and `CommitStore<Batch = CommitBatch>`. Also `new()`, `id()` (unique per table), `author_count()`, `heap_bytes()`. |
 
 **Events, in order.** `Opened(RepositoryInfo)`; then commit batches and one `RefsKnown` (either
 may come first, and `RefsKnown` goes out the moment it is ready after `Opened`); then one
@@ -305,6 +305,41 @@ Git commands) and compares every row with `git log` itself; `tests/load_fake.rs`
 what a test scripts) for a log that is cut short, dies, hangs or garbles, a failing ref listing,
 dubious ownership, the retry without `HEAD`, and every way to stop. Unit tests cover the field
 reader, the record parser (hostile bytes included), the ref parser, the batch and the store.
+
+## Commit search
+
+`gitmedussa_core::CommitSearch` (in `store`) searches a `CommitTable` for the box "Search commits".
+It runs on the thread that owns the table, in slices, so drawing never waits; the view highlights
+the matches and dims the other rows, the graph stays whole.
+
+| Item | What it does |
+|---|---|
+| `CommitSearch::new()`, `set_query(&str) -> bool` | The query. True when it changed (the results start again). The query is trimmed and cut at 512 characters; an empty one is no search and frees what it held. The same query again changes nothing. |
+| `advance(&table, max_rows) -> Advance` | Looks at up to `max_rows` more rows and the authors they need (one row of budget each). Also stops at about 32 KB of subject text. `Advance { rows, authors, new_matches }`. |
+| `advance_within(&table, Duration) -> Advance` | Calls `advance` in steps of 512 rows until the time has passed or the search has caught up; always does one step. |
+| `is_caught_up(&table)` | True when every loaded row has been looked at, or there is no query. Rows appended later make it false: the search goes on from where it was. |
+| `is_match(row)`, `ordinal(row)`, `match_count()` | O(1) test (for painting), the place of a match from 1 ("12 of 340"), the matches so far. |
+| `next_match(row)`, `prev_match(row)`, `nth_match(k)` | From a row, the next or previous match, wrapping; no row is scanned (counts and a few popcounts). |
+| `restart()`, `scanned_rows()`, `heap_bytes()`, `query()`, `is_active()` | A new table is noticed by itself (`CommitTable::id()` is unique per table); `restart` forces it. |
+
+Per frame: `if !search.is_caught_up(&table) { search.advance_within(&table, 500 us); }`, then
+request another frame while it is not caught up. Matches keep their numbers while more are found.
+
+**What matches** (working choices, easy to change in `store/needle.rs`): the query occurs as a
+substring, ignoring case, in the subject (first message line), the author name or the author
+email; or, when it is 4 to 40 hex digits, the commit id starts with it (compared by nibbles). The
+body is not searched. Case is folded one character at a time: ASCII letters, and any other
+character whose lower case is one non-ASCII character. Limits: no normalisation (`é` and `e` plus
+a combining accent differ), no full case folding (`ß` and `SS`, final `ς` and `σ` differ), no
+locale rules (Turkish I), and a non-ASCII letter never matches an ASCII one (the Kelvin sign is
+not `k`). An ASCII query is searched byte by byte, which gives the same result.
+
+**How it is built.** The subject text of a slice is searched as one stretch and each hit is mapped
+back to its row (a hit that runs over the end of a subject is dropped); no `commit(row)` per row.
+Each author is tested once (a bit per author), then rows are tested by author number. The result
+is a bit per row plus one count for every 512 rows: 13 KB at 100,000 rows, 130 KB at 1,000,000,
+whatever the query matches. A search allocates a constant number of times, not per commit
+(`tests/search_alloc.rs`).
 
 ## Graph layout
 
