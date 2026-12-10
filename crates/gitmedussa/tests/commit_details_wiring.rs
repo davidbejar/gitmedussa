@@ -436,6 +436,24 @@ fn the_choices_of_the_panel_belong_to_the_window_and_outlive_the_repository(
 }
 
 #[gpui::test]
+fn the_next_repository_shows_its_files_in_the_layout_chosen_before(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx, chain(50, 50));
+    click(cx, "graph-row-3");
+    reply(&rig, cx, 1, DetailsReply::Files(files()));
+    click(cx, "details-layout-tree");
+    rig.main
+        .update(cx, |m, cx| m.open_repository(PathBuf::from("other"), cx));
+    cx.run_until_parked();
+    let panel = rig.main.read_with(cx, |m, _| m.details());
+    assert_eq!(
+        panel.read_with(cx, |p, _| p.choices()),
+        DetailsChoices {
+            file_layout: FileLayout::Tree
+        }
+    );
+}
+
+#[gpui::test]
 fn a_second_repository_gets_its_own_worker(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx, chain(50, 50));
     click(cx, "graph-row-3");
