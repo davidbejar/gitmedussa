@@ -1286,12 +1286,12 @@ fn reopening_another_repository_drops_the_read_that_is_out(cx: &mut TestAppConte
         1,
         "the read is out and has not asked Git"
     );
-    let other = std::env::temp_dir().join("gitmedussa-refresh-ignored-other");
+    let other = PathBuf::from("/work/other");
     rig.main
         .update(rig.cx, |m, cx| m.open_repository(other, cx));
     rig.cx.run_until_parked();
     assert_eq!(rig.history_loads(), 1, "the other repository loads");
-    rig.feed(chain(main_at(0)));
+    rig.feed(as_repo(chain(main_at(0)), "other"));
     assert_eq!(rig.watches.started.lock().unwrap().len(), 2);
     assert_eq!(
         rig.lists(),

@@ -230,11 +230,6 @@ impl RepositoryPage {
         self.id
     }
 
-    /// Whether this is the page the window shows.
-    pub(crate) fn is_active(&self) -> bool {
-        self.active
-    }
-
     /// Set by the window's tab list, and only by it.
     pub(crate) fn set_active(&mut self, active: bool) {
         self.active = active;

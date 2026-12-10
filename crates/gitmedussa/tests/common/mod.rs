@@ -49,10 +49,26 @@ pub fn chain_batch(
 }
 
 pub fn info(work_tree: bool, commit_graph: CommitGraph) -> RepositoryInfo {
+    info_of("repo", work_tree, commit_graph)
+}
+
+/// `events` with the repository they open renamed to `/work/<name>` (see [`info_of`]).
+pub fn as_repo<B>(mut events: Vec<LoadEvent<B>>, name: &str) -> Vec<LoadEvent<B>> {
+    for event in &mut events {
+        if let LoadEvent::Opened(info) = event {
+            *info = info_of(name, info.work_tree.is_some(), info.commit_graph);
+        }
+    }
+    events
+}
+
+/// The facts of the repository `/work/<name>`: two windows' tabs with different names are two
+/// repositories (the window keeps one tab for each).
+pub fn info_of(name: &str, work_tree: bool, commit_graph: CommitGraph) -> RepositoryInfo {
     RepositoryInfo {
-        work_tree: work_tree.then(|| PathBuf::from("/work/repo")),
-        git_dir: PathBuf::from("/work/repo/.git"),
-        common_dir: PathBuf::from("/work/repo/.git"),
+        work_tree: work_tree.then(|| PathBuf::from("/work").join(name)),
+        git_dir: PathBuf::from("/work").join(name).join(".git"),
+        common_dir: PathBuf::from("/work").join(name).join(".git"),
         is_bare: !work_tree,
         commit_graph,
     }

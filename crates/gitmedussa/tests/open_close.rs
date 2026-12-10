@@ -6,7 +6,7 @@ mod common;
 use common::*;
 use futures::channel::mpsc::UnboundedSender;
 use gitmedussa::{
-    open_main_window_with_loader, CloseRepository, GraphView, MainView, OpenRepository, Session,
+    open_main_window_with_loader, CloseTab, GraphView, MainView, OpenRepository, Session,
     StartLoad, StartState,
 };
 use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, Error, LoadEvent};
@@ -117,8 +117,15 @@ fn present(cx: &mut VisualTestContext, selector: &'static str) -> bool {
     cx.debug_bounds(selector).is_some()
 }
 
+/// Closes the first tab of the window, as its close button does.
+fn close_first_tab(view: &Entity<MainView>, cx: &mut VisualTestContext) {
+    let first = view.read_with(cx, |main, _| main.tabs()[0].id);
+    view.update(cx, |main, cx| main.close_tab(first, cx));
+    cx.run_until_parked();
+}
+
 #[gpui::test]
-fn the_open_action_asks_for_a_folder_and_replaces_the_repository(cx: &mut TestAppContext) {
+fn the_open_action_asks_for_a_folder_and_opens_it_in_a_new_tab(cx: &mut TestAppContext) {
     let starts = Starts::default();
     let (view, cx) = open(cx, StartState::Repository(repo("old")), &starts);
     send_rows(&starts.tx(0), 40);
@@ -127,7 +134,12 @@ fn the_open_action_asks_for_a_folder_and_replaces_the_repository(cx: &mut TestAp
     cx.dispatch_action(OpenRepository);
     choose(cx, repo("new"));
     assert_eq!(starts.folders(), vec![repo("old"), repo("new")]);
+    assert!(
+        !starts.tx(0).is_closed(),
+        "the old repository stays open in its tab"
+    );
     view.read_with(cx, |main, _| {
+        assert_eq!(main.tabs().len(), 2);
         assert_eq!(main.repository_path(), Some(repo("new").as_path()));
         assert_eq!(main.tab_title(), "new");
         assert_eq!(main.status_text(), "Loading commits\u{2026}");
@@ -178,6 +190,8 @@ fn a_late_event_of_the_old_load_is_ignored(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.dispatch_action(OpenRepository);
     choose(cx, repo("new"));
+    assert!(!old.is_closed(), "the old tab goes on in the background");
+    close_first_tab(&view, cx);
     // The old loader is stopped: its channel is closed, and what it still sends goes nowhere.
     assert!(old.is_closed(), "the old loader's channel is closed");
     let _ = old.unbounded_send(LoadEvent::Opened(info(true, CommitGraph::Missing)));
@@ -220,7 +234,7 @@ fn closing_shows_the_welcome_screen_and_stops_the_load(cx: &mut TestAppContext) 
     let old = starts.tx(0);
     send_rows(&old, 20);
     cx.run_until_parked();
-    cx.dispatch_action(CloseRepository);
+    cx.dispatch_action(CloseTab);
     cx.run_until_parked();
     assert!(present(cx, "welcome"));
     assert!(old.is_closed(), "the loader's channel is closed");
@@ -243,7 +257,7 @@ fn closing_shows_the_welcome_screen_and_stops_the_load(cx: &mut TestAppContext) 
 fn closing_on_the_welcome_screen_does_nothing(cx: &mut TestAppContext) {
     let starts = Starts::default();
     let (view, cx) = open(cx, StartState::Welcome, &starts);
-    cx.dispatch_action(CloseRepository);
+    cx.dispatch_action(CloseTab);
     cx.run_until_parked();
     assert!(present(cx, "welcome"));
     view.read_with(cx, |main, _| assert_eq!(main.repository_path(), None));
@@ -259,38 +273,54 @@ fn open_close_open_works_repeatedly_and_leaves_one_live_session(cx: &mut TestApp
         send_rows(&starts.tx(n), 3 + n as u32);
         cx.run_until_parked();
         assert_eq!(rows(&view, cx), 3 + n as u32);
-        cx.dispatch_action(CloseRepository);
+        cx.dispatch_action(CloseTab);
         cx.run_until_parked();
         assert!(present(cx, "welcome"));
     }
-    // Opening again without closing replaces, and exactly the latest session is open.
+    // Opening again without closing adds a tab: both sessions are open, and closing the tabs
+    // closes them.
     cx.dispatch_action(OpenRepository);
     choose(cx, repo("x"));
     cx.dispatch_action(OpenRepository);
     choose(cx, repo("y"));
-    let open_sessions = starts
-        .0
-        .borrow()
-        .iter()
-        .filter(|(_, tx)| !tx.is_closed())
-        .count();
-    assert_eq!(open_sessions, 1);
+    let open_sessions = |starts: &Starts| {
+        starts
+            .0
+            .borrow()
+            .iter()
+            .filter(|(_, tx)| !tx.is_closed())
+            .count()
+    };
+    assert_eq!(open_sessions(&starts), 2);
     view.read_with(cx, |main, _| {
-        assert_eq!(main.repository_path(), Some(repo("y").as_path()))
+        assert_eq!(main.repository_path(), Some(repo("y").as_path()));
+        assert_eq!(main.tabs().len(), 2);
     });
+    close_first_tab(&view, cx);
+    assert_eq!(
+        open_sessions(&starts),
+        1,
+        "exactly the latest session is open"
+    );
+    cx.dispatch_action(CloseTab);
+    cx.run_until_parked();
+    assert_eq!(open_sessions(&starts), 0);
 }
 
 #[gpui::test]
-fn opening_the_folder_that_is_already_open_reloads_it(cx: &mut TestAppContext) {
+fn opening_the_folder_that_is_already_open_switches_to_its_tab_and_loads_nothing(
+    cx: &mut TestAppContext,
+) {
     let starts = Starts::default();
     let (view, cx) = open(cx, StartState::Repository(repo("same")), &starts);
     send_rows(&starts.tx(0), 12);
     cx.run_until_parked();
     cx.dispatch_action(OpenRepository);
     choose(cx, repo("same"));
-    assert_eq!(starts.folders().len(), 2);
-    assert!(starts.tx(0).is_closed());
-    assert_eq!(rows(&view, cx), 0);
+    assert_eq!(starts.folders().len(), 1, "no second load");
+    assert!(!starts.tx(0).is_closed());
+    assert_eq!(rows(&view, cx), 12);
+    view.read_with(cx, |main, _| assert_eq!(main.tabs().len(), 1));
 }
 
 #[gpui::test]
@@ -311,13 +341,17 @@ fn a_failed_open_shows_the_error_and_open_another_still_works(cx: &mut TestAppCo
     click(cx, "open-another-folder");
     choose(cx, repo("good"));
     assert!(!present(cx, "error-message"));
-    assert!(starts.tx(0).is_closed());
     view.read_with(cx, |main, _| {
         assert!(main.error().is_none());
         assert_eq!(main.repository_path(), Some(repo("good").as_path()));
+        assert_eq!(main.tabs().len(), 2, "the folder opens in a tab of its own");
     });
+    // The tab that failed is still there, with its error; closing the good one shows it.
+    cx.dispatch_action(CloseTab);
+    cx.run_until_parked();
+    assert!(present(cx, "error-message"));
     // And the error can be closed away too.
-    cx.dispatch_action(CloseRepository);
+    cx.dispatch_action(CloseTab);
     cx.run_until_parked();
     assert!(present(cx, "welcome"));
 }
@@ -346,7 +380,7 @@ fn the_plus_button_also_works_on_the_welcome_screen(cx: &mut TestAppContext) {
 fn the_tab_close_button_closes_the_repository(cx: &mut TestAppContext) {
     let starts = Starts::default();
     let (view, cx) = open(cx, StartState::Repository(repo("old")), &starts);
-    click(cx, "tab-close");
+    click(cx, "tab-close-0");
     assert!(present(cx, "welcome"));
     assert!(starts.tx(0).is_closed());
     view.read_with(cx, |main, _| assert_eq!(main.repository_path(), None));
@@ -356,7 +390,7 @@ fn the_tab_close_button_closes_the_repository(cx: &mut TestAppContext) {
 fn the_tab_close_button_does_nothing_on_the_welcome_screen(cx: &mut TestAppContext) {
     let starts = Starts::default();
     let (_view, cx) = open(cx, StartState::Welcome, &starts);
-    click(cx, "tab-close");
+    click(cx, "tab-close-0");
     assert!(present(cx, "welcome"));
     assert!(!cx.did_prompt_for_paths());
 }
@@ -383,7 +417,7 @@ fn the_open_key_is_bound_for_the_platform_and_opens_the_picker(cx: &mut TestAppC
 }
 
 #[gpui::test]
-fn the_file_menu_has_open_and_close_repository(cx: &mut TestAppContext) {
+fn the_file_menu_has_open_repository_and_close_tab(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gitmedussa::bind_main_keys(cx);
         gitmedussa::install_app_menus(cx);
@@ -397,7 +431,7 @@ fn the_file_menu_has_open_and_close_repository(cx: &mut TestAppContext) {
                 _ => None,
             })
             .collect();
-        assert_eq!(names, ["Open Repository\u{2026}", "Close Repository"]);
+        assert_eq!(names, ["Open Repository\u{2026}", "Close Tab"]);
     });
 }
 
@@ -465,7 +499,7 @@ fn the_open_key_works_after_a_failed_open(cx: &mut TestAppContext) {
 fn the_open_key_works_after_closing_the_repository(cx: &mut TestAppContext) {
     let starts = Starts::default();
     let (view, cx) = open(cx, StartState::Repository(repo("old")), &starts);
-    cx.dispatch_action(CloseRepository);
+    cx.dispatch_action(CloseTab);
     cx.run_until_parked();
     assert!(present(cx, "welcome"));
     cx.simulate_keystrokes(KEY);

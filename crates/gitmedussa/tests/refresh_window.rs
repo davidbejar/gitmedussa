@@ -1872,47 +1872,47 @@ fn a_page_made_for_a_folder_starts_nothing_until_it_is_started(cx: &mut TestAppC
     let mut rig = open(cx, false);
     let loads = rig.loads.borrow().len();
     assert_eq!(rig.starts(), 1);
+    let ports = Arc::strong_count(&rig.status);
     let id = rig
         .main
         .update(rig.cx, |m, cx| m.add_page(PathBuf::from("/work/other"), cx));
     rig.cx.run_until_parked();
     assert_eq!(rig.loads.borrow().len(), loads, "no load");
     assert_eq!(rig.starts(), 1, "no watcher");
-    // The page before was closed with its port; the new one has none yet.
-    assert_eq!(Arc::strong_count(&rig.status), 2, "no work tree port");
+    assert_eq!(Arc::strong_count(&rig.status), ports, "no work tree port");
+    // The first page stays the one shown; the new one waits in its tab, started by nobody.
+    let main = rig.main.clone();
+    rig.cx
+        .update(|window, cx| main.update(cx, |m, cx| m.select_page(id, window, cx)));
+    rig.cx.run_until_parked();
     rig.main.read_with(rig.cx, |m, _| {
         assert_eq!(m.active_page(), Some(id));
         assert_eq!(m.repository_path(), Some(Path::new("/work/other")));
-        assert!(m.graph().is_none());
     });
-    let main = rig.main.clone();
-    rig.cx
-        .update(|window, cx| main.update(cx, |m, cx| m.start_page(id, window, cx)));
-    rig.cx.run_until_parked();
     assert_eq!(rig.loads.borrow().len(), loads + 1, "the load starts");
     assert!(
-        Arc::strong_count(&rig.status) > 2,
+        Arc::strong_count(&rig.status) > ports,
         "and the work tree's port"
     );
     assert!(rig.main.read_with(rig.cx, |m, _| m.graph().is_some()));
     rig.feed(vec![LoadEvent::Opened(info(true, CommitGraph::Single))]);
     assert_eq!(rig.starts(), 2, "and the watcher with it");
     rig.cx
-        .update(|window, cx| main.update(cx, |m, cx| m.start_page(id, window, cx)));
+        .update(|window, cx| main.update(cx, |m, cx| m.select_page(id, window, cx)));
     rig.cx.run_until_parked();
     assert_eq!(rig.loads.borrow().len(), loads + 1, "a page starts once");
 }
 
-/// A signal of the watcher of a repository that was replaced reaches nothing: the repository
-/// opened after it does not refresh for it.
+/// A signal of the watcher of a repository whose tab went to the background refreshes nothing:
+/// the repository shown does not refresh for it, and the tab holds it for when it is shown.
 #[gpui::test]
-fn a_signal_of_the_watcher_of_a_replaced_repository_refreshes_nothing(cx: &mut TestAppContext) {
+fn a_signal_of_the_watcher_of_a_background_repository_refreshes_nothing(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
     rig.main.update(rig.cx, |m, cx| {
-        m.open_repository(std::env::temp_dir().join("other"), cx)
+        m.open_repository(PathBuf::from("/work/other"), cx)
     });
     rig.cx.run_until_parked();
-    rig.feed(chain(0, 100, main_at(0)));
+    rig.feed(as_repo(chain(0, 100, main_at(0)), "other"));
     assert_eq!(rig.starts(), 2, "the second repository is watched");
     let (reads, refs_reads, loads) = (rig.reads(), rig.refs_reads(), rig.loads.borrow().len());
     {
@@ -2352,12 +2352,17 @@ fn closing_the_repository_cancels_the_pending_retry(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
     rig.stopped_by_silence();
     // Another repository takes the window: a timer that outlived the first one would refresh it.
-    let other = std::env::temp_dir().join("gitmedussa-refresh-rules-other");
+    let other = PathBuf::from("/work/other");
     rig.main
         .update(rig.cx, |m, cx| m.open_repository(other, cx));
     rig.cx.run_until_parked();
     assert_eq!(rig.loads.borrow().len(), 2, "the other repository loads");
-    rig.feed(chain(0, 100, main_at(0)));
+    rig.main.update(rig.cx, |m, cx| {
+        let first = m.tabs()[0].id;
+        m.close_tab(first, cx);
+    });
+    rig.cx.run_until_parked();
+    rig.feed(as_repo(chain(0, 100, main_at(0)), "other"));
     let (reads, refs, loads) = (rig.reads(), rig.refs_reads(), rig.loads.borrow().len());
     rig.advance(STOPPED_RETRY_AFTER * 2);
     assert_eq!(
