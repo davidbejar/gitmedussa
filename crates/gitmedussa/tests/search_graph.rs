@@ -378,3 +378,53 @@ fn the_search_does_not_run_for_a_frame_that_is_not_drawn_with_a_query(cx: &mut T
     assert_eq!(graph.read_with(cx, |g, _| g.search_advances()), 0);
     assert_eq!(graph.read_with(cx, |g, _| g.search_heap_bytes()), 0);
 }
+
+// ---- a refresh that replaces the table -----------------------------------------------------------
+
+#[gpui::test]
+fn a_rebuild_keeps_the_old_rows_plain_while_frozen_then_searches_the_new_table(
+    cx: &mut TestAppContext,
+) {
+    let (graph, cx, _tx) = open(cx, whole_load(30, 30, false));
+    query(&graph, "number 3", cx); // row 3 only
+    graph.update(cx, |g, cx| g.select_commit_row_keeping_focus(3, cx));
+    settle(cx);
+    assert_eq!(count_text(&graph, cx).as_deref(), Some("1 of 1"));
+    // The new load has the same commits and five more at the bottom; nothing has reached the
+    // visible rows yet, so the view stays frozen on the old ones.
+    let (tx, fresh) = Session::injected();
+    tx.unbounded_send(LoadEvent::Opened(info(false, CommitGraph::Single)))
+        .unwrap();
+    graph.update(cx, |g, cx| g.rebuild(fresh, cx));
+    settle(cx);
+    assert!(graph.read_with(cx, |g, _| g.is_frozen()));
+    assert!(marks(&graph, cx).iter().all(|(_, m)| *m == RowMark::Plain));
+    let before = graph.read_with(cx, |g, _| g.search_advances());
+    settle(cx);
+    assert_eq!(graph.read_with(cx, |g, _| g.search_advances()), before);
+    assert_eq!(step(&graph, false, cx), None, "no stepping through frozen rows");
+    // The rows arrive: the freeze ends and the search runs on the new table.
+    let mut builder = CommitBatchBuilder::new();
+    tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 35, 35)))
+        .unwrap();
+    tx.unbounded_send(LoadEvent::Finished {
+        total: 35,
+        stashes_unresolved: false,
+    })
+    .unwrap();
+    settle(cx);
+    assert!(!graph.read_with(cx, |g, _| g.is_frozen()));
+    assert_eq!(matching(&graph, cx), vec![3, 30, 31, 32, 33, 34]);
+    assert_eq!(count_text(&graph, cx).as_deref(), Some("1 of 6"));
+    assert_eq!(selection(&graph, cx), Some(Selection::Commit(3)));
+}
+
+#[gpui::test]
+fn closing_the_view_ends_what_the_search_found(cx: &mut TestAppContext) {
+    let (graph, cx, _tx) = open(cx, whole_load(30, 30, false));
+    query(&graph, "number 1", cx);
+    graph.update(cx, |g, cx| g.stop(cx));
+    settle(cx);
+    assert_eq!(graph.read_with(cx, |g, _| g.search_match_count()), 0);
+    assert!(graph.read_with(cx, |g, _| g.search_active()), "the query stays for the next load");
+}
