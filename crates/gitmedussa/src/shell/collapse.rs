@@ -2,8 +2,8 @@
 //! (decided 2026-12-10). Plain data: the window keeps one and asks it, nothing here draws.
 //!
 //! The automatic rule: the panel is open while a commit, a stash or the uncommitted-changes row is
-//! selected, and collapsed while nothing is. The user may open it (a click on the strip) or close it
-//! (the arrow in its header) by hand; that choice holds until the next change of selection, and
+//! selected, and collapsed while nothing is. The user may open it (a click on the strip) or close
+//! it (the arrow in its header) by hand; that choice holds until the next change of selection, and
 //! then the automatic rule applies again.
 
 /// What the user chose by hand, until the next change of selection.
