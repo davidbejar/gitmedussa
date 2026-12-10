@@ -1269,6 +1269,21 @@ fn count_selector(kind: CountKind) -> &'static str {
     }
 }
 
+/// A small tag in front of a row's text: the "WIP" of the uncommitted-changes row and the "STASH"
+/// of a stash row. One shape, so the two read as a family. The text is a static string.
+fn badge(text: &'static str) -> gpui::Div {
+    div()
+        .flex_none()
+        .px(px(6.))
+        .py(px(1.))
+        .rounded(px(4.))
+        .bg(theme::chip())
+        .text_color(theme::text())
+        .font_family(theme::MONO)
+        .text_size(px(11.))
+        .child(text)
+}
+
 /// The uncommitted-changes row: a snake head in the lane of `HEAD`, the dashed line from its chin
 /// down to `HEAD`, a "WIP" tag, the notice of an operation in progress, the label and the counts.
 fn wip_row(
@@ -1316,18 +1331,7 @@ fn wip_row(
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(
-                    div()
-                        .flex_none()
-                        .px(px(6.))
-                        .py(px(1.))
-                        .rounded(px(4.))
-                        .bg(theme::chip())
-                        .text_color(theme::text())
-                        .font_family(theme::MONO)
-                        .text_size(px(11.))
-                        .child("WIP"),
-                )
+                .child(badge("WIP").debug_selector(|| "wip-badge".into()))
                 .children(parts.notice.map(|notice| {
                     div()
                         .debug_selector(|| "wip-notice".into())
@@ -1521,22 +1525,41 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                     )
                 }),
         )
-        .child(
-            div()
+        .child({
+            let message = div()
                 .debug_selector(move || format!("graph-row-{row}-message"))
                 .flex_1()
                 .min_w_0()
                 .pl(px(12.))
-                .truncate()
                 .text_color(
                     if p.node.as_ref().is_some_and(|n| n.merge) || text.is_stash {
                         theme::muted()
                     } else {
                         theme::text()
                     },
-                )
-                .child(text.subject.clone()),
-        )
+                );
+            if text.is_stash {
+                // The badge first, then the message, which still truncates with an ellipsis.
+                message
+                    .overflow_hidden()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        badge("STASH")
+                            .debug_selector(move || format!("graph-row-{row}-stash-badge")),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(move || format!("graph-row-{row}-subject"))
+                            .min_w_0()
+                            .truncate()
+                            .child(text.subject.clone()),
+                    )
+            } else {
+                message.truncate().child(text.subject.clone())
+            }
+        })
         .children(match p.plan.mode {
             Mode::Wide => Some(wide_cells(row, text, &p.plan)),
             Mode::Compact => None,
