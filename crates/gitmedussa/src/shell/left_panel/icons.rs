@@ -122,6 +122,177 @@ const FILTER: &[Op] = &[
     L(14., 18.),
 ];
 
+// The finder's icons, from the paths of docs/design/mockup/Finder.dc.html (arcs are drawn with
+// the same cubic curves the circles use).
+const SEARCH: &[Op] = &[Circle(11., 11., 6.5), M(20., 20.), L(15.8, 15.8)];
+const UNDO: &[Op] = &[
+    M(9., 14.),
+    L(4., 9.),
+    L(9., 4.),
+    M(4., 9.),
+    L(14.5, 9.),
+    C(17.54, 9., 20., 11.46, 20., 14.5),
+    C(20., 17.54, 17.54, 20., 14.5, 20.),
+    L(11., 20.),
+];
+const REDO: &[Op] = &[
+    M(15., 14.),
+    L(20., 9.),
+    L(15., 4.),
+    M(20., 9.),
+    L(9.5, 9.),
+    C(6.46, 9., 4., 11.46, 4., 14.5),
+    C(4., 17.54, 6.46, 20., 9.5, 20.),
+    L(13., 20.),
+];
+const STAGE_ALL: &[Op] = &[
+    M(4., 6.5),
+    Q(4., 4., 6.5, 4.),
+    L(17.5, 4.),
+    Q(20., 4., 20., 6.5),
+    L(20., 17.5),
+    Q(20., 20., 17.5, 20.),
+    L(6.5, 20.),
+    Q(4., 20., 4., 17.5),
+    Z,
+    M(12., 8.5),
+    L(12., 15.5),
+    M(8.5, 12.),
+    L(15.5, 12.),
+];
+const UNSTAGE_ALL: &[Op] = &[
+    M(4., 6.5),
+    Q(4., 4., 6.5, 4.),
+    L(17.5, 4.),
+    Q(20., 4., 20., 6.5),
+    L(20., 17.5),
+    Q(20., 20., 17.5, 20.),
+    L(6.5, 20.),
+    Q(4., 20., 4., 17.5),
+    Z,
+    M(8.5, 12.),
+    L(15.5, 12.),
+];
+const DISCARD: &[Op] = &[
+    M(4., 7.),
+    L(20., 7.),
+    M(10., 11.),
+    L(10., 17.),
+    M(14., 11.),
+    L(14., 17.),
+    M(6., 7.),
+    L(7., 20.),
+    L(17., 20.),
+    L(18., 7.),
+    M(9., 7.),
+    L(9., 4.),
+    L(15., 4.),
+    L(15., 7.),
+];
+const STASH_PUT: &[Op] = &[
+    M(4., 13.),
+    L(8.2, 13.),
+    L(9.8, 15.6),
+    L(14.2, 15.6),
+    L(15.8, 13.),
+    L(20., 13.),
+    L(20., 19.),
+    Q(20., 20.5, 18.5, 20.5),
+    L(5.5, 20.5),
+    Q(4., 20.5, 4., 19.),
+    Z,
+    M(12., 3.),
+    L(12., 10.5),
+    M(8.8, 7.5),
+    L(12., 10.7),
+    L(15.2, 7.5),
+];
+const STASH_POP: &[Op] = &[
+    M(4., 13.),
+    L(8.2, 13.),
+    L(9.8, 15.6),
+    L(14.2, 15.6),
+    L(15.8, 13.),
+    L(20., 13.),
+    L(20., 19.),
+    Q(20., 20.5, 18.5, 20.5),
+    L(5.5, 20.5),
+    Q(4., 20.5, 4., 19.),
+    Z,
+    M(12., 10.5),
+    L(12., 3.),
+    M(8.8, 6.2),
+    L(12., 3.),
+    L(15.2, 6.2),
+];
+const NEW_BRANCH: &[Op] = &[
+    Circle(6., 5., 2.2),
+    Circle(6., 19., 2.2),
+    M(6., 7.2),
+    L(6., 16.8),
+    M(17., 4.),
+    L(17., 11.),
+    M(13.5, 7.5),
+    L(20.5, 7.5),
+    M(17., 14.),
+    C(17., 17., 12., 17., 7.5, 17.6),
+];
+const FETCH: &[Op] = &[
+    M(7.5, 18.5),
+    L(17., 18.5),
+    C(19.5, 18.5, 21.5, 16.8, 21.5, 14.5),
+    C(21.5, 12.4, 19.8, 10.7, 17.6, 10.55),
+    C(17.2, 7.9, 14.8, 6., 12., 6.),
+    C(9., 6., 6.6, 8.3, 6.1, 11.4),
+    C(4., 11.6, 2.4, 13.2, 2.4, 15.),
+    C(2.4, 17., 4.5, 18.5, 7.5, 18.5),
+    Z,
+    M(12., 10.),
+    L(12., 16.),
+    M(9.5, 13.5),
+    L(12., 16.),
+    L(14.5, 13.5),
+];
+const DIFF: &[Op] = &[
+    M(7., 4.),
+    L(7., 14.),
+    M(2., 9.),
+    L(12., 9.),
+    M(14., 19.),
+    L(22., 19.),
+    M(15., 3.),
+    L(9., 21.),
+];
+const HISTORY: &[Op] = &[
+    M(14., 3.),
+    L(6.5, 3.),
+    Q(5., 3., 5., 4.5),
+    L(5., 19.5),
+    Q(5., 21., 6.5, 21.),
+    L(10.5, 21.),
+    M(14., 3.),
+    L(14., 8.),
+    L(19., 8.),
+    M(19., 8.),
+    L(19., 10.),
+    Circle(17., 17., 4.5),
+    M(17., 15.),
+    L(17., 17.),
+    L(18.4, 18.4),
+];
+const REPO: &[Op] = &[
+    M(5., 4.5),
+    Q(5., 3., 6.5, 3.),
+    L(18., 3.),
+    L(18., 18.),
+    L(6.5, 18.),
+    Q(5., 18., 5., 19.5),
+    Z,
+    M(5., 19.5),
+    Q(5., 21., 6.5, 21.),
+    L(18., 21.),
+];
+
 /// Which icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
@@ -151,6 +322,32 @@ pub enum Icon {
     ArrowDown,
     /// The filter box's icon.
     Filter,
+    /// The finder's magnifying glass.
+    Search,
+    /// Undo.
+    Undo,
+    /// Redo.
+    Redo,
+    /// Stage all changes.
+    StageAll,
+    /// Unstage all changes.
+    UnstageAll,
+    /// Discard changes (a bin).
+    Discard,
+    /// Put changes on the stash.
+    StashPut,
+    /// Pop the stash.
+    StashPop,
+    /// Create a branch.
+    NewBranch,
+    /// Fetch from the remotes.
+    Fetch,
+    /// A diff.
+    Diff,
+    /// A file's history.
+    History,
+    /// A repository (a book).
+    Repo,
 }
 
 impl Icon {
@@ -169,6 +366,19 @@ impl Icon {
             Icon::ArrowUp => ARROW_UP,
             Icon::ArrowDown => ARROW_DOWN,
             Icon::Filter => FILTER,
+            Icon::Search => SEARCH,
+            Icon::Undo => UNDO,
+            Icon::Redo => REDO,
+            Icon::StageAll => STAGE_ALL,
+            Icon::UnstageAll => UNSTAGE_ALL,
+            Icon::Discard => DISCARD,
+            Icon::StashPut => STASH_PUT,
+            Icon::StashPop => STASH_POP,
+            Icon::NewBranch => NEW_BRANCH,
+            Icon::Fetch => FETCH,
+            Icon::Diff => DIFF,
+            Icon::History => HISTORY,
+            Icon::Repo => REPO,
         }
     }
 }

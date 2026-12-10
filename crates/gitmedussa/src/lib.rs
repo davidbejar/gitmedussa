@@ -6,6 +6,7 @@ mod diff;
 mod finder;
 mod graph;
 mod main_window;
+mod overlay;
 mod page;
 mod refresh;
 mod shell;
@@ -26,6 +27,10 @@ pub use diff::{
     FOREGROUND_BUILD_HUNKS, FOREGROUND_BUILD_LINES, HEADER_H, HUNK_GAP, LINE_H, MAX_LINE_BYTES,
     NO_NEWLINE_MARKER, TAB_WIDTH,
 };
+pub use finder::{
+    bind_finder_keys, platform_keys, Entry, EntryIcon, EntryId, FinderEvent, FinderMode,
+    FinderSource, FinderView, Group, OpenFinder, OpenFinderCommands,
+};
 pub use graph::{
     bind_keys as bind_graph_keys, open_main_window_with_loader, open_main_window_with_options,
     open_main_window_with_refresh, open_main_window_with_work_tree, open_main_window_with_worker,
@@ -39,6 +44,7 @@ pub use main_window::{
     open_main_window, refresh_keys, CloseRepository, MainView, OpenRepository, OpenRequested, Quit,
     Refresh, StartState, AUTOMATIC_REFRESH_OFF_NOTE, REFRESHING_NOTE, STASH_UNPLACED_NOTE,
 };
+pub use overlay::{bind_overlay_keys, keep_focus, Dismiss, Layer, Restore};
 pub use page::PageId;
 pub use refresh::{real_watch, RefreshReason, StartWatch, WatchPort, WatchSink};
 pub use shell::commit_details::{

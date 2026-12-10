@@ -3,7 +3,7 @@
 
 pub mod model;
 pub mod source;
+mod view;
 
-pub use source::{
-    platform_keys, Entry, EntryIcon, EntryId, FinderMode, FinderSource, Group,
-};
+pub use source::{platform_keys, Entry, EntryIcon, EntryId, FinderMode, FinderSource, Group};
+pub use view::{bind_finder_keys, FinderEvent, FinderView, OpenFinder, OpenFinderCommands};
