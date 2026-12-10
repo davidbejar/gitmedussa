@@ -13,13 +13,12 @@ pub(crate) type Folds = (PathBuf, Vec<(FoldKey, bool)>);
 /// not mention stay as the file had them, as long as the repository is a tab or a recent; the
 /// others are dropped, so the file stays small.
 pub(crate) fn fill(settings: &mut Settings, tabs: TabSet, view: ViewSettings, folds: Vec<Folds>) {
-    let _ = (
-        settings,
-        tabs,
-        view,
-        folds,
-        lexical_id as fn(&std::path::Path) -> PathBuf,
-    );
+    settings.tabs = tabs;
+    settings.view = view;
+    for (repo, choices) in folds {
+        settings.set_folds(&repo, choices, lexical_id);
+    }
+    settings.prune_folds(lexical_id);
 }
 
 #[cfg(test)]

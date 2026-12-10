@@ -138,7 +138,7 @@ fn the_view_choices_and_the_folds_are_in_place_before_anything_is_drawn(cx: &mut
         vec![(FoldKey::Section(Section::Tags), true)],
         |path: &Path| lexical_id(path),
     );
-    let mut rig = open_start(cx, false, start(&saved, None));
+    let rig = open_start(cx, false, start(&saved, None));
     rig.main.read_with(rig.cx, |m, cx| {
         let diff = m.diff_choices().get();
         assert_eq!(diff.mode, DiffMode::Split);
@@ -156,7 +156,7 @@ fn the_view_choices_and_the_folds_are_in_place_before_anything_is_drawn(cx: &mut
 
 #[gpui::test]
 fn a_window_that_was_not_restored_has_the_defaults(cx: &mut TestAppContext) {
-    let mut rig = tabs_common::open(cx);
+    let rig = tabs_common::open(cx);
     rig.main.read_with(rig.cx, |m, cx| {
         assert_eq!(m.diff_choices().get().mode, DiffMode::Unified);
         assert_eq!(m.panel_choices(cx).uncommitted, FileLayout::Path);

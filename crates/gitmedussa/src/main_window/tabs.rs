@@ -122,6 +122,7 @@ impl MainView {
         if let Some(id) = self.active {
             self.apply_choices(id, cx);
         }
+        self.request_save(cx);
     }
 
     /// What was folded in the left panel of every repository the window has had open since the
@@ -231,7 +232,7 @@ impl MainView {
     /// refreshes are held), `id` is shown, the right panel follows its selection, and the keys
     /// go to its graph or diff at the next frame. Does not start the page. False when `id` is
     /// shown already or gone.
-    fn show_page(&mut self, id: PageId, cx: &mut Context<Self>) -> bool {
+    pub(super) fn show_page(&mut self, id: PageId, cx: &mut Context<Self>) -> bool {
         if self.active == Some(id) {
             return false;
         }

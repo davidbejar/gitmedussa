@@ -9,7 +9,7 @@ use crate::graph::{GraphView, RepositoryScope, SharedColumns, Starters, NARROW_W
 use crate::overlay::bind_overlay_keys;
 use crate::page::{PageId, PagePanels, PanelChoices, RepositoryPage, NO_BRANCH};
 use crate::refresh::RefreshReason;
-use crate::session::Remembered;
+use crate::session::{Recents, Remembered};
 use crate::shell::collapse::Collapse;
 use crate::shell::commit_details::CommitDetailsPanel;
 use crate::shell::git_prompt::GitSilence;
@@ -341,6 +341,11 @@ pub struct MainView {
     finder: finder_slot::FinderSlot,
     /// The toolbar's "Search commits" box; the search itself is the page's graph view's.
     search: SearchBox,
+    /// The recent repositories (see [`MainView::recent_repositories`]); kept with or without a
+    /// settings store.
+    recents: Recents,
+    /// The settings store and what writes it, once [`MainView::attach_settings`] gave one.
+    link: Option<session::Link>,
 }
 
 impl EventEmitter<OpenRequested> for MainView {}
@@ -356,7 +361,15 @@ impl MainView {
     pub(crate) fn new(start: StartState, cx: &mut Context<Self>) -> Self {
         // A repository given at start hands the focus to the graph view; the welcome screen has
         // nothing to focus, so the root takes it.
-        let refocus = start == StartState::Welcome;
+        let refocus = match &start {
+            StartState::Welcome => true,
+            StartState::Repository(_) => false,
+            StartState::Restored(restored) => restored.tabs.tabs().is_empty(),
+        };
+        let recents = match &start {
+            StartState::Restored(restored) => Recents::from_saved(&restored.tabs),
+            _ => Recents::default(),
+        };
         let mut view = MainView {
             on_frame: Vec::new(),
             pages: Vec::new(),
@@ -382,10 +395,23 @@ impl MainView {
             answer: Rc::new(gitmedussa_core::answer_silence),
             finder: finder_slot::FinderSlot::new(),
             search: SearchBox::new(cx),
+            recents,
+            link: None,
         };
-        if let StartState::Repository(path) = start {
-            view.add_page(path, cx);
+        match start {
+            StartState::Welcome => {}
+            StartState::Repository(path) => {
+                view.add_page(path, cx);
+            }
+            StartState::Restored(restored) => view.restore(&restored, cx),
         }
+        view.seed_recents();
+        // The recents follow the tab events of the window itself; the tabs made above were
+        // seeded, so nobody needs to have heard them.
+        cx.subscribe(&cx.entity(), |this, _, event: &TabEvent, cx| {
+            this.tab_event(event, cx)
+        })
+        .detach();
         view
     }
 
@@ -1173,6 +1199,7 @@ impl MainView {
         if *slot != width {
             *slot = width;
             cx.notify();
+            self.request_save(cx);
         }
     }
 }

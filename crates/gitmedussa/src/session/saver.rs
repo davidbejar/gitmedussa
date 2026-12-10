@@ -78,6 +78,7 @@ impl Saver {
     }
 
     /// Whether no work is pending or running.
+    #[cfg(test)]
     pub fn is_idle(&self) -> bool {
         self.phase == Phase::Idle
     }
