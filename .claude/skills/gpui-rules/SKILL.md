@@ -529,6 +529,15 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   Proof: `probe:src/text_input.rs#ClipboardItem::new_string`.
 - **I4. Tests type with `cx.simulate_input("text")` after clicking the input.** Proof:
   `probe:tests/interactions.rs#simulate_input`.
+- **I5. Many inputs in one window share one key context; only the focused one gets a key.**
+  Bindings resolve from the focused element upward, so bind once under `"TextInput"` and give
+  every input `key_context` + `track_focus`. An action an input does not want (Enter, Up) must
+  call `cx.propagate()` or it is swallowed. Focus-in listeners (`cx.on_focus_in`) run only from a
+  draw and only for an active window, so do "on focus" work by comparing `is_focused(window)` in
+  `render` with the value of the last draw; a test needs a frame after `window.focus` (a
+  `simulate_*` call draws). Proof: `gpui:src/window.rs#self.focus_listeners`,
+  `gpui:src/window.rs#pub fn focus(&mut self, handle: &FocusHandle`,
+  `repo:crates/gitmedussa/src/shell/text_input/mod.rs#was_focused`.
 
 ## 12. macOS and Windows
 

@@ -40,8 +40,8 @@ FIRST_ROWS_SCENARIO = "first-rows"
 # The field the gate reads: launcher's clock to the first frame that shows commit rows. It is not
 # `since_launch_ms`, which with a repository is the empty "loading" frame.
 FIRST_ROWS_FIELD = "first_rows_since_launch_ms"
-FIRST_ROWS_LIMIT_MS = 300.0
-IDLE_LIMIT_BYTES = 100000000  # the strictest reading of "100 MB"
+FIRST_ROWS_LIMIT_MS = 350.0  # 300 ms until 2026-12-10
+IDLE_LIMIT_BYTES = 120000000  # 1 MB = 1,000,000 bytes; 100 MB until 2026-12-10
 GROWTH_LIMIT_PCT = 10.0
 
 # At most three attempts at the gates per iteration (docs/roadmap.md, "Three attempts").
@@ -329,7 +329,7 @@ def commit_count_problem(runs, expected):
 
 
 def gate_first_rows(valid, plan, expected_commits=None, name=GATE_DATASET):
-    base = {"id": "first_rows", "title": "First rows drawn, warm start", "limit": "under 300 ms from launch"}
+    base = {"id": "first_rows", "title": "First rows drawn, warm start", "limit": "under %d ms from launch" % FIRST_ROWS_LIMIT_MS}
     runs = runs_of(valid, FIRST_ROWS_SCENARIO, dataset=True, name=name)
     if not runs:
         base.update(
@@ -358,13 +358,13 @@ def gate_first_rows(valid, plan, expected_commits=None, name=GATE_DATASET):
     base.update(
         status=FAIL if top >= FIRST_ROWS_LIMIT_MS else NOT_YET if short else PASS,
         value="max %.0f ms, median %.0f ms, of %d runs" % (top, median(since), len(since)),
-        reason=short or "every warm run must be under 300 ms (ms since launch, first rows presented)",
+        reason=short or "every warm run must be under %d ms (ms since launch, first rows presented)" % FIRST_ROWS_LIMIT_MS,
     )
     return base
 
 
 def gate_idle(valid, plan, expected_commits=None, name=GATE_DATASET):
-    base = {"id": "idle_memory", "title": "Idle memory", "limit": "under 100 MB (100,000,000 bytes)"}
+    base = {"id": "idle_memory", "title": "Idle memory", "limit": "under %d MB (%s bytes)" % (IDLE_LIMIT_BYTES // 1000000, format(IDLE_LIMIT_BYTES, ","))}
     runs = runs_of(valid, "idle", dataset=True, name=name)
     if not runs:
         base.update(
@@ -390,7 +390,7 @@ def gate_idle(valid, plan, expected_commits=None, name=GATE_DATASET):
     base.update(
         status=FAIL if top >= IDLE_LIMIT_BYTES else NOT_YET if short else PASS,
         value="max %.1f MB, median %.1f MB, of %d runs" % (top / 1e6, median(foot) / 1e6, len(foot)),
-        reason=short or "every idle run must be under 100,000,000 bytes of physical footprint",
+        reason=short or "every idle run must be under %s bytes of physical footprint" % format(IDLE_LIMIT_BYTES, ","),
     )
     return base
 

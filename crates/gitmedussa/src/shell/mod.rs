@@ -18,6 +18,7 @@ pub mod stash_details;
 pub mod status_bar;
 pub mod status_note;
 pub mod tab_bar;
+pub mod text_input;
 pub mod toolbar;
 pub mod uncommitted;
 pub mod welcome;
