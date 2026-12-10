@@ -112,10 +112,18 @@ impl PanelChoices {
 /// nothing of a repository outlives its page.
 ///
 /// What is here and what stays on the window: a page keeps what must survive while its tab is in
-/// the background (its status, its error, the diff it shows). The window keeps what is one per
-/// window by nature or by decision: the panel widths, whether the right panel is open, the diff
-/// view choices, the folder picker, the focus, and Git's silence prompt (the watchdog speaks for
-/// the whole process and its events name no repository).
+/// the background (its status, its error, its graph view with scroll and selection, the diff it
+/// shows, its panels, and what runs for it). The window keeps what is one per window by nature or
+/// by decision (view choices are app-wide in iteration 4): the panel widths, whether the right
+/// panel is open, the diff view choices, the graph's column widths, Path or Tree in the right
+/// panel ([`PanelChoices`]), what was folded in the left panel, the folder picker, the focus, how
+/// to start a page, and Git's silence prompt (the watchdog speaks for the whole process and its
+/// events name no repository).
+///
+/// The window holds an `Option<RepositoryPage>` for now, not a list with an active index: one
+/// repository in one tab is all this package changes, and the tabs (iteration 4, package 9) decide
+/// the list, its order and which page is shown. Everything a second page needs is already routed
+/// by [`PageId`], so the change is in the window's few page accessors.
 ///
 /// The page is a plain struct the window owns, not an entity: what in it must be an entity (the
 /// graph view, the panels, the diff view) already is, and everything that runs for the page finds
