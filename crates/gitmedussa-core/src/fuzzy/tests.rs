@@ -474,3 +474,182 @@ fn a_very_long_candidate_does_not_panic() {
     matcher.set_query("end");
     assert_eq!(matcher.top(&candidates, 3).len(), 1);
 }
+
+// Review additions: edge cases of text and query.
+
+fn all_positions(kind: MatchKind, query: &str, text: &str) -> Option<Vec<u32>> {
+    let mut matcher = FuzzyMatcher::new();
+    matcher.set_query(query);
+    let mut out = Vec::new();
+    matcher
+        .positions(&Candidate::new(text, kind), &mut out)
+        .map(|_| out)
+}
+
+fn assert_valid_positions(text: &str, positions: &[u32]) {
+    let chars = text.chars().count() as u32;
+    assert!(positions.windows(2).all(|w| w[0] < w[1]), "{positions:?}");
+    assert!(
+        positions.iter().all(|&p| p < chars),
+        "{positions:?} in {text:?}"
+    );
+    for r in byte_ranges(text, positions) {
+        assert!(text.is_char_boundary(r.start) && text.is_char_boundary(r.end));
+    }
+}
+
+#[test]
+fn positions_stay_valid_with_multi_byte_text_in_every_kind() {
+    let texts = [
+        "日本語/ünï/café-menu.rs",
+        "src/日本語/main_window.rs",
+        "é\\ü\\ö.txt",
+        "émoji 😀/😀 grin.rs",
+    ];
+    for kind in [MatchKind::Name, MatchKind::Path, MatchKind::Words] {
+        for text in texts {
+            for query in ["menu", "cm", "gr", "rs", "main win", "o", "txt", "grin"] {
+                if let Some(p) = all_positions(kind, query, text) {
+                    assert_valid_positions(text, &p);
+                }
+            }
+        }
+    }
+    let p = all_positions(MatchKind::Path, "main", "src/日本語/main_window.rs").unwrap();
+    assert_eq!(p, vec![8, 9, 10, 11]);
+    assert_eq!(byte_ranges("src/日本語/main_window.rs", &p), vec![14..18]);
+}
+
+#[test]
+fn a_decomposed_accent_in_the_text_does_not_break_positions() {
+    // `e` followed by a combining acute accent: two characters, one on screen.
+    let text = "cafe\u{301}/sync";
+    let p = all_positions(MatchKind::Name, "sync", text).unwrap();
+    assert_valid_positions(text, &p);
+    assert_eq!(byte_ranges(text, &p), vec![7..11]);
+}
+
+#[test]
+fn multi_word_positions_are_sorted_and_unique() {
+    for kind in [MatchKind::Name, MatchKind::Path, MatchKind::Words] {
+        for (query, text) in [
+            ("a a", "banana/a.rs"),
+            ("rs main", "src/main.rs"),
+            ("main src", "src/main.rs"),
+            ("ma main", "src/main.rs"),
+        ] {
+            let p = all_positions(kind, query, text).unwrap();
+            assert_valid_positions(text, &p);
+        }
+    }
+}
+
+#[test]
+fn pattern_syntax_characters_are_taken_literally() {
+    let list = [
+        "^caret", "a^b", "it's", "!bang", "x!y", "end$", "$dollar", "plain",
+    ];
+    // `^` is not an anchor, `'` not an exact marker, `!` not a negation, `$` not an anchor.
+    assert_eq!(ranked(MatchKind::Name, "^caret", &list), vec!["^caret"]);
+    assert_eq!(ranked(MatchKind::Name, "!bang", &list), vec!["!bang"]);
+    assert_eq!(ranked(MatchKind::Name, "'s", &list), vec!["it's"]);
+    assert_eq!(ranked(MatchKind::Name, "end$", &list), vec!["end$"]);
+    assert_eq!(ranked(MatchKind::Name, "$dollar", &list), vec!["$dollar"]);
+    assert_eq!(ranked(MatchKind::Name, "!", &list), vec!["!bang", "x!y"]);
+    assert_eq!(ranked(MatchKind::Name, "\\", &list).len(), 0);
+}
+
+#[test]
+fn odd_queries_and_candidates_do_not_panic() {
+    let list = ["", "a", "src/", "/", "\\", "src/main.rs", "日"];
+    let c = candidates(MatchKind::Path, &list);
+    let mut matcher = FuzzyMatcher::new();
+    for query in [
+        "",
+        "   ",
+        "\t\n",
+        "a",
+        "src/main.rs and a very long tail that is longer than every candidate",
+        &"x".repeat(5000),
+        &"ab ".repeat(3000),
+        "日本",
+    ] {
+        matcher.set_query(query);
+        let hits = matcher.top(&c, 10);
+        for h in &hits {
+            assert_valid_positions(list[h.index], &h.positions);
+        }
+        let _ = matcher.top_by_group(&c, 3);
+    }
+    matcher.set_query("   ");
+    assert!(matcher.is_empty_query());
+    assert_eq!(matcher.top(&c, 100).len(), list.len());
+    matcher.set_query("a");
+    assert!(matcher
+        .score(&Candidate::new("", MatchKind::Name))
+        .is_none());
+}
+
+#[test]
+fn a_candidate_beyond_the_matrix_limit_still_matches_with_valid_positions() {
+    for len in [2_100usize, 70_000] {
+        let text = format!("{}日本/end.rs", "dir/".repeat(len / 4));
+        let p = all_positions(MatchKind::Path, "end rs", &text).unwrap();
+        assert_valid_positions(&text, &p);
+        assert!(!p.is_empty());
+    }
+}
+
+#[test]
+fn the_top_n_equals_the_head_of_the_full_sort_on_random_input() {
+    let mut seed = 0x2545_f491_4f6c_dd1du64;
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    let alphabet: Vec<char> = "abcdefg/_-.é日 ".chars().collect();
+    let texts: Vec<String> = (0..400)
+        .map(|_| {
+            let len = 1 + (next() % 20) as usize;
+            (0..len)
+                .map(|_| alphabet[(next() % alphabet.len() as u64) as usize])
+                .collect()
+        })
+        .collect();
+    let candidates: Vec<Candidate<'_>> = texts
+        .iter()
+        .map(|t| {
+            Candidate::new(t, MatchKind::Path)
+                .with_order((next() % 4) as u32)
+                .with_tier((next() % 2) as u8)
+                .with_group((next() % 3) as u8)
+        })
+        .collect();
+    let mut matcher = FuzzyMatcher::new();
+    for query in ["a", "ab", "a b", "e/", "日", "gf", ""] {
+        matcher.set_query(query);
+        let full = matcher.top(&candidates, usize::MAX);
+        for limit in [0, 1, 5, 50, 399] {
+            let head = matcher.top(&candidates, limit);
+            assert_eq!(head[..], full[..limit.min(full.len())], "q={query:?}");
+        }
+        let groups = matcher.top_by_group(&candidates, usize::MAX);
+        let total: usize = groups.iter().map(|g| g.total).sum();
+        assert_eq!(total, full.len());
+        for g in &groups {
+            assert_eq!(g.hits.len(), g.total);
+            let expect = full
+                .iter()
+                .filter(|h| candidates[h.index].group == g.group)
+                .count();
+            assert_eq!(g.total, expect);
+        }
+        // Tier beats score, and the same input gives the same output.
+        assert!(full
+            .windows(2)
+            .all(|w| candidates[w[0].index].tier <= candidates[w[1].index].tier));
+        assert_eq!(matcher.top(&candidates, usize::MAX), full);
+    }
+}
