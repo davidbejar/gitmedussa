@@ -100,6 +100,7 @@ against the tags).
 | `check-attr -z --stdin`, `ls-files --debug -z`, `ls-files --others --exclude-standard -z`, `git --literal-pathspecs`, `config -z --includes --get-regexp` | Attributes of working files, recorded sizes, untracked folder listing, filter drivers (iteration 3) | 2.31.0 or older | hard | `Documentation/git-check-attr.txt`, `git-ls-files.txt`, `git.txt` and `git-config.txt` at v2.31.0 |
 | `log -g --ignore-missing` on `refs/stash` | Listing every stash without the `stash` or `reflog` commands (iteration 3) | 2.31.0 or older | hard | `Documentation/rev-list-options.txt` at v2.31.0 (`--walk-reflogs`, `--ignore-missing`); `revision.c` at v2.31.0: a missing argument under `--ignore-missing` still counts as given, so nothing else is walked |
 | `for-each-ref --format` with `%(HEAD)`, `log -z --format=%H %P %an %ae %at %s` | The loader's ref list and walk | 1.9 and older | hard | RelNotes 1.9.0 (`%(HEAD)`) |
+| `for-each-ref --format=%(refname)%00%(objectname)%00%(upstream)%00%(upstream:track) -- <ref names>` | Counting ahead and behind in batches, by exact ref name (fix round after iteration 3) | 2.31.0 or older | hard | `Documentation/git-for-each-ref.txt` at v2.31.0 (`%(upstream)` with `:track`, `%(objectname)`; a pattern matches "completely or from the beginning up to a slash", so the caller keeps only the names it asked for); `builtin/for-each-ref.c` at v2.31.0 calls `parse_options` with no flags, so `--` ends the options |
 
 **What users have.**
 
@@ -316,7 +317,8 @@ dir does.
 **Typed runs (package 2b).** Nobody outside the Git engine can express a Git run. The engine
 (`crates/gitmedussa-core/src/git/run.rs`) holds a closed set of typed runs, one per run the product
 makes: `--version`, the open (`rev-parse`), the history (`log`), the refs, `HEAD`, the remotes,
-three tracking listings (`for-each-ref`), the two object readers (`cat-file --batch` and
+four tracking listings (`for-each-ref`: the upstreams with every tip, every count, the count of one
+branch, and the count of a batch of named branches), the two object readers (`cat-file --batch` and
 `--batch-check`), `check-attr`, the conversion config read (`config`, which since the fix round
 after iteration 3 also reads `core.ignoreCase`), the `core.ignoreCase` read (`config --type=bool
 --get`, added by fixes package B; since the fix round, made only for a value whose meaning differs
@@ -325,8 +327,10 @@ the stashes (`log -g`, which the history load runs in a reftable repository only
 (`rev-parse --show-ref-format`), `status`, the ignored folders for the file watcher (`status
 --ignored=matching`), the index sizes and the untracked folder (`ls-files`). It builds every command
 line from a fixed template; a caller passes typed values only: object ids (hex by construction), a
-ref name checked like `git check-ref-format` and never starting with `-` (the one ref name on a
-command line starts with `refs/heads/` by construction), paths (after `--`, with
+ref name checked like `git check-ref-format` and never starting with `-` (a single ref name on a
+command line starts with `refs/heads/` by construction; the batch count's names follow `--`, are
+under `refs/heads/` or `refs/remotes/`, contain no glob character, and are at most 64 names and
+8 KiB, well inside the 32,767 characters of a Windows command line), paths (after `--`, with
 `--literal-pathspecs`, or through stdin), numbers and closed enums. There is no public builder, no
 option or format string, no environment variable and no feature flag. The engine guarantees, for
 every run:
