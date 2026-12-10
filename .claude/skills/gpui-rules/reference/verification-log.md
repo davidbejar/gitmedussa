@@ -275,3 +275,30 @@ also contains #66285, which made `App::open_window` return a `Task`.
   sized CoreText fonts cached per font and size (#67600), `taffy` 0.15 to 0.16 (`gpui:src/taffy.rs`
   itself unchanged). None needed a rule change here. The product compiled with no change beyond the
   asynchronous open, and its tests pass on macOS.
+- **GPU sprite atlases rewritten (#67659, `bedb37f6da`).** The Metal, wgpu and DirectX atlases
+  changed together: packed pages use the `etagere` allocator (already in the lock file before the
+  move), tiles over 512 px in either side get a texture of their own at exact size, image pages are
+  kept apart from glyph and SVG pages, Metal frees packed tiles only after the frames that used them
+  are done and counts a texture by its allocated size, inactive image tiles are evicted past 64 MiB,
+  glyphs and SVGs are purged when the scale factor changes, and DirectX samples with `CLAMP` instead
+  of `WRAP` and clears its shader slot after drawing. What it may change here: idle memory (atlas
+  pages are sized and kept differently; the benchmark's idle figure is the check) and how glyphs
+  and icons look on Windows at their edges (`CLAMP`; to be looked at by eye). Nothing here was
+  measured or seen.
+- Lower risk, read in the commit messages:
+  - #67843: the variable-height `list` uses its sum tree less; same public API. The product's long
+    lists are `uniform_list`, which it does not touch.
+  - #67831: `Window::is_action_available` now also counts app-level handlers (`cx.on_action`), and
+    `App::is_action_available` leaves that to the window when one is active. Where it may show:
+    whether a macOS menu item for an app-level action (the product's Quit) is enabled.
+  - #66556: macOS system window tabs re-read their group when a window becomes active. The product
+    does not turn system window tabs on.
+  - #66680: Windows 11 pop-up windows (`WindowKind::PopUp`) lose the system border. The product
+    opens no pop-up window.
+  - #67738: Windows toast notifications are posted outside the caller's update. The product shows
+    no system notifications.
+  - #67753: the test platform records `open_with_system` and accepts URL scheme registration
+    instead of panicking. Tests only.
+  - #67671: `App::set_restart_arguments`, new and unused here.
+  - #67686: mouse presses over native views follow the usual hitbox rules. The product has no
+    native views.
