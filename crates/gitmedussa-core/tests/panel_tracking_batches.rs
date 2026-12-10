@@ -203,7 +203,12 @@ fn a_refresh_counts_only_what_moved_and_nothing_when_nothing_moved() {
     let batches = 75usize.div_ceil(BATCH_BRANCHES);
     assert_eq!(runs.len(), 1 + batches, "the listing and {batches} batches");
     assert_eq!(runs.iter().filter(|r| is_batch(r)).count(), batches);
-    assert_eq!(session.cached_pairs(), 75);
+    // Branches at the same two tips share one pair.
+    let pairs: std::collections::HashSet<(usize, usize)> = (0..100)
+        .filter(|b| b % 4 != 0)
+        .map(|b| (b % 7, b % 5))
+        .collect();
+    assert_eq!(session.cached_pairs(), pairs.len());
 
     // Nothing moved: the listing alone.
     let (again, _) = step(&repo, Some("b001"), auto(), &session);

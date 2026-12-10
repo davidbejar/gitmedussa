@@ -107,8 +107,80 @@ pub(crate) struct Planned {
 /// line, or whose names do not fit in one run, is not counted: a name changed to be shown is never
 /// given back to Git.
 pub(crate) fn plan(listing: &Listing, cache: &PairCache) -> Planned {
-    let _ = (listing, cache);
-    Planned::default()
+    let tips: HashMap<&[u8], ObjectId> = listing
+        .refs
+        .iter()
+        .map(|r| (r.name.as_slice(), r.id))
+        .collect();
+    let mut planned = Planned::default();
+    for listed in &listing.refs {
+        let Some(short) = listed.name.strip_prefix(HEADS.as_bytes()) else {
+            continue;
+        };
+        if listed.upstream.is_empty() {
+            continue;
+        }
+        let branch = String::from_utf8_lossy(short).into_owned();
+        let upstream = listed.upstream.as_slice();
+        let in_listed_folders =
+            upstream.starts_with(HEADS.as_bytes()) || upstream.starts_with(REMOTES.as_bytes());
+        let upstream_tip = tips.get(upstream).copied();
+        if in_listed_folders && upstream_tip.is_none() {
+            planned.states.insert(branch, UpstreamState::Gone);
+            continue;
+        }
+        let pair = upstream_tip.map(|tip| (listed.id, tip));
+        if let Some(pair) = pair {
+            planned.live.insert(pair);
+            let known = if pair.0 == pair.1 {
+                Some(super::AheadBehind {
+                    ahead: 0,
+                    behind: 0,
+                })
+            } else {
+                cache.get(&pair)
+            };
+            if let Some(counts) = known {
+                planned.states.insert(branch, UpstreamState::Counts(counts));
+                continue;
+            }
+        }
+        planned
+            .states
+            .insert(branch.clone(), UpstreamState::NotCounted);
+        if let Some(pending) = pending(branch, &listed.name, upstream, in_listed_folders, pair) {
+            planned.pending.push(pending);
+        }
+    }
+    planned
+}
+
+/// The branch to count, when its names can go to Git as they are and fit in one run.
+fn pending(
+    branch: String,
+    name: &[u8],
+    upstream: &[u8],
+    in_listed_folders: bool,
+    pair: Option<Pair>,
+) -> Option<Pending> {
+    let name = RefName::new(std::str::from_utf8(name).ok()?)?;
+    // The upstream is named in the run only from the two folders the run takes; elsewhere it is
+    // counted without its tip, and the counts are not kept.
+    let upstream = if in_listed_folders {
+        Some(RefName::new(std::str::from_utf8(upstream).ok()?)?)
+    } else {
+        // Its name never goes on the command line, but a name Git would not print is no upstream
+        // gitMedussa can trust either.
+        std::str::from_utf8(upstream).ok()?;
+        None
+    };
+    let pending = Pending {
+        pair: pair.filter(|_| upstream.is_some()),
+        branch,
+        name,
+        upstream,
+    };
+    (pending.bytes() <= BATCH_BYTES).then_some(pending)
 }
 
 #[cfg(test)]

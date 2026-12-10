@@ -76,8 +76,20 @@ impl Slots {
     /// Takes a place, waiting while all are taken. `None`, without a place, as soon as
     /// `give_up` says so; whoever makes it say so calls [`Slots::wake`].
     pub(crate) fn take(&self, give_up: impl Fn() -> bool) -> Option<Slot<'_>> {
-        let _ = give_up;
-        Some(Slot { slots: self })
+        let mut taken = lock(&self.taken);
+        loop {
+            if give_up() {
+                return None;
+            }
+            if *taken < PROCESSES {
+                *taken += 1;
+                return Some(Slot { slots: self });
+            }
+            taken = self
+                .freed
+                .wait(taken)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
     }
 
     /// Wakes every step that waits for a place, so that it looks at its `give_up` again.
@@ -88,6 +100,8 @@ impl Slots {
 
     /// Counts a process as alive until the returned value is dropped.
     pub(crate) fn alive(&self) -> Alive<'_> {
+        let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most.fetch_max(now, Ordering::SeqCst);
         Alive { slots: self }
     }
 }
@@ -100,7 +114,9 @@ pub(crate) struct Slot<'a> {
 
 impl Drop for Slot<'_> {
     fn drop(&mut self) {
-        let _ = self.slots;
+        let mut taken = lock(&self.slots.taken);
+        *taken = taken.saturating_sub(1);
+        self.slots.freed.notify_all();
     }
 }
 
@@ -112,7 +128,7 @@ pub(crate) struct Alive<'a> {
 
 impl Drop for Alive<'_> {
     fn drop(&mut self) {
-        let _ = self.slots;
+        self.slots.running.fetch_sub(1, Ordering::SeqCst);
     }
 }
 

@@ -6,14 +6,16 @@
 //! the branches shown reorders what has not started and never starts again what has.
 
 use std::collections::{HashMap, HashSet};
+use std::io::Read;
+use std::sync::{mpsc, Mutex, PoisonError};
 use std::time::Duration;
 
 use super::cache::PairCache;
 use super::listing::Pending;
-use super::session::TrackingSession;
+use super::session::{Slots, TrackingSession};
 use super::{parse_track, Track, TrackingStop, UpstreamState, BATCH_BRANCHES, BATCH_PROCESSES};
 use crate::error::{Error, Result};
-use crate::git::{RefName, Repository, BATCH_BYTES, BATCH_REFS};
+use crate::git::{RefName, Repository, Run, BATCH_BYTES, BATCH_REFS};
 use crate::oid::ObjectId;
 
 const COMMAND: &str = "git for-each-ref";
@@ -47,8 +49,42 @@ impl Queue {
     /// then the rest in listing order, up to [`BATCH_BRANCHES`] branches whose names fit in one
     /// run. Empty when nothing waits.
     pub(crate) fn take(&mut self, focus: &[String]) -> Vec<Pending> {
-        let _ = focus;
-        Vec::new()
+        let mut batch = Batch::default();
+        let first = self.checked_out.iter().chain(focus);
+        let wanted: Vec<usize> = first.filter_map(|b| self.at.get(b).copied()).collect();
+        for ix in wanted {
+            if !self.add(ix, &mut batch) {
+                return batch.items;
+            }
+        }
+        while self.next < self.waiting.len() {
+            if self.waiting[self.next].is_some() && !self.add(self.next, &mut batch) {
+                return batch.items;
+            }
+            self.next += 1;
+        }
+        batch.items
+    }
+
+    /// Moves the branch at `ix` into `batch` when it still waits and fits. False when the batch
+    /// is full.
+    fn add(&mut self, ix: usize, batch: &mut Batch) -> bool {
+        let Some(item) = &self.waiting[ix] else {
+            return true;
+        };
+        let fits = batch.items.len() < BATCH_BRANCHES
+            && batch.names + item.names() <= BATCH_REFS
+            && batch.bytes + item.bytes() <= BATCH_BYTES;
+        if !fits {
+            return false;
+        }
+        batch.names += item.names();
+        batch.bytes += item.bytes();
+        if let Some(item) = self.waiting[ix].take() {
+            self.at.remove(&item.branch);
+            batch.items.push(item);
+        }
+        true
     }
 
     /// Drops everything still waiting.
@@ -59,10 +95,25 @@ impl Queue {
     }
 }
 
+#[derive(Default)]
+struct Batch {
+    items: Vec<Pending>,
+    names: usize,
+    bytes: usize,
+}
+
 /// The ref names of a batch for the run: each branch, then its upstream unless already named.
 pub(crate) fn batch_names(batch: &[Pending]) -> Vec<RefName> {
-    let _ = batch;
-    Vec::new()
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut names = Vec::with_capacity(batch.len() * 2);
+    for item in batch {
+        for name in std::iter::once(&item.name).chain(&item.upstream) {
+            if seen.insert(name.as_str()) {
+                names.push(name.clone());
+            }
+        }
+    }
+    names
 }
 
 /// One line of a batch run.
@@ -75,8 +126,40 @@ pub(crate) struct BatchLine {
 
 /// Parses `refname NUL objectname NUL upstream NUL track` per line, by full ref name.
 pub(crate) fn parse_batch(output: &[u8]) -> Result<HashMap<Vec<u8>, BatchLine>> {
-    let _ = output;
-    Ok(HashMap::new())
+    let mut lines = HashMap::new();
+    for line in output.split(|&b| b == b'\n') {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if line.is_empty() {
+            continue;
+        }
+        let mut fields = line.split(|&b| b == 0);
+        let (Some(name), Some(id), Some(upstream), Some(track), None) = (
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+        ) else {
+            return Err(Error::malformed_output(
+                COMMAND,
+                "a line without its four fields",
+            ));
+        };
+        let id = std::str::from_utf8(id)
+            .ok()
+            .and_then(|hex| ObjectId::from_hex(hex).ok())
+            .ok_or_else(|| Error::malformed_output(COMMAND, "an object id that is not one"))?;
+        let track = parse_track(&String::from_utf8_lossy(track))?;
+        lines.insert(
+            name.to_vec(),
+            BatchLine {
+                id,
+                upstream: upstream.to_vec(),
+                track,
+            },
+        );
+    }
+    Ok(lines)
 }
 
 /// Puts the counts of `batch` from `lines` into `states`, and into `cache` when the same run
@@ -90,7 +173,36 @@ pub(crate) fn apply(
     states: &mut HashMap<String, UpstreamState>,
     cache: &mut PairCache,
 ) {
-    let _ = (batch, lines, states, cache, parse_track);
+    for item in batch {
+        let Some(line) = lines.get(item.name.as_str().as_bytes()) else {
+            continue;
+        };
+        if line.upstream.is_empty() {
+            states.remove(&item.branch);
+            continue;
+        }
+        let state = match line.track {
+            Track::Gone => UpstreamState::Gone,
+            Track::InSync => UpstreamState::Counts(super::AheadBehind {
+                ahead: 0,
+                behind: 0,
+            }),
+            Track::Counts(counts) => UpstreamState::Counts(counts),
+        };
+        states.insert(item.branch.clone(), state);
+        let (Some((tip, upstream_tip)), Some(upstream), UpstreamState::Counts(counts)) =
+            (item.pair, &item.upstream, state)
+        else {
+            continue;
+        };
+        let upstream = upstream.as_str().as_bytes();
+        let shown = line.id == tip
+            && line.upstream == upstream
+            && lines.get(upstream).is_some_and(|u| u.id == upstream_tip);
+        if shown {
+            cache.insert((tip, upstream_tip), counts);
+        }
+    }
 }
 
 /// What a batched count came to.
@@ -101,9 +213,26 @@ pub(crate) struct Counted {
     pub(crate) halted: bool,
 }
 
+/// What the counting threads share.
+struct Shared {
+    states: HashMap<String, UpstreamState>,
+    /// The first failure of a batch; the other batches still count.
+    failed: Option<Error>,
+    /// A batch that Git did not answer and that was stopped: nothing more starts.
+    stopped: Option<Error>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Counts `pending` in batches, up to [`BATCH_PROCESSES`] runs at once, starting from `states`.
 /// `report` gets the states after each batch. With a `budget`, the runs still going when it is
 /// over are stopped and nothing more starts. `Ok(None)` when `stop` was used.
+///
+/// A batch that fails leaves its branches not counted and the others go on; the first failure
+/// is the result. A batch that Git did not answer, and that was stopped for it, ends the step:
+/// the next batches would wait the same way.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn count(
     repo: &Repository,
@@ -115,26 +244,125 @@ pub(crate) fn count(
     budget: Option<Duration>,
     report: &(dyn Fn(&HashMap<String, UpstreamState>) + Sync),
 ) -> Result<Option<Counted>> {
-    let _ = (
-        repo,
-        checked_out,
-        pending,
-        session,
-        stop,
-        budget,
-        report,
-        BATCH_PROCESSES,
-        BATCH_REFS,
-        BATCH_BYTES,
-    );
-    Ok(Some(Counted {
+    let workers = pending.len().div_ceil(BATCH_BRANCHES).min(BATCH_PROCESSES);
+    let queue = Mutex::new(Queue::new(pending, checked_out));
+    let shared = Mutex::new(Shared {
         states,
-        halted: false,
+        failed: None,
+        stopped: None,
+    });
+    stop.wake_on(session.slots());
+    let (ended, ending) = mpsc::channel::<()>();
+    std::thread::scope(|scope| {
+        if let Some(budget) = budget {
+            scope.spawn(move || {
+                if ending.recv_timeout(budget) == Err(mpsc::RecvTimeoutError::Timeout) {
+                    stop.halt();
+                }
+            });
+        }
+        let threads: Vec<_> = (0..workers)
+            .filter_map(|_| {
+                std::thread::Builder::new()
+                    .name("gitmedussa-tracking-batch".into())
+                    .spawn_scoped(scope, || {
+                        work(repo, &queue, &shared, session, stop, report);
+                    })
+                    .ok()
+            })
+            .collect();
+        for thread in threads {
+            let _ = thread.join();
+        }
+        drop(ended);
+    });
+    if stop.is_stopped() {
+        return Ok(None);
+    }
+    let shared = shared.into_inner().unwrap_or_else(PoisonError::into_inner);
+    if let Some(stopped) = shared.stopped {
+        return Err(stopped);
+    }
+    if let Some(failed) = shared.failed {
+        return Err(failed);
+    }
+    Ok(Some(Counted {
+        states: shared.states,
+        halted: stop.is_halted(),
     }))
 }
 
-#[allow(dead_code)]
-fn unused(_: HashSet<()>, _: Error) {}
+/// One counting thread: takes a batch, waits for a process place, counts, hands the states on,
+/// until nothing waits or the step ends.
+fn work(
+    repo: &Repository,
+    queue: &Mutex<Queue>,
+    shared: &Mutex<Shared>,
+    session: &TrackingSession,
+    stop: &TrackingStop,
+    report: &(dyn Fn(&HashMap<String, UpstreamState>) + Sync),
+) {
+    let ended = || stop.is_stopped() || stop.is_halted();
+    loop {
+        if ended() {
+            return;
+        }
+        let batch = {
+            let mut queue = lock(queue);
+            let focus = session.focus();
+            queue.take(&focus)
+        };
+        if batch.is_empty() {
+            return;
+        }
+        let Some(slot) = session.slots().take(ended) else {
+            return;
+        };
+        let ran = run_batch(repo, &batch_names(&batch), stop, session.slots());
+        drop(slot);
+        let mut shared = lock(shared);
+        match ran.and_then(|out| out.map(|out| parse_batch(&out)).transpose()) {
+            Ok(Some(lines)) => apply(&batch, &lines, &mut shared.states, &mut session.cache()),
+            Ok(None) => {}
+            Err(e @ Error::GitStopped { .. }) => {
+                shared.stopped.get_or_insert(e);
+                lock(queue).clear();
+            }
+            Err(_) if ended() => {}
+            Err(e) => {
+                shared.failed.get_or_insert(e);
+            }
+        }
+        if !stop.is_stopped() {
+            report(&shared.states);
+        }
+    }
+}
+
+/// Runs one batch to its end. `Ok(None)` when the step was stopped or halted before it ended
+/// well. The process counts as alive from its start until it has been reaped.
+fn run_batch(
+    repo: &Repository,
+    names: &[RefName],
+    stop: &TrackingStop,
+    slots: &Slots,
+) -> Result<Option<Vec<u8>>> {
+    let mut stream = repo.stream(Run::TrackingBatch(names))?;
+    let alive = slots.alive();
+    let run = stop.register(stream.canceller(), true);
+    let mut out = Vec::new();
+    let read = stream.read_to_end(&mut out);
+    stop.unregister(run);
+    let label = stream.label().to_string();
+    let finished = stream.finish();
+    drop(alive);
+    match (read, finished) {
+        (Ok(_), Ok(())) => Ok(Some(out)),
+        _ if stop.is_stopped() || stop.is_halted() => Ok(None),
+        (_, Err(e)) => Err(e),
+        (Err(e), Ok(())) => Err(Error::git_io(label, &e)),
+    }
+}
 
 #[cfg(test)]
 mod tests {

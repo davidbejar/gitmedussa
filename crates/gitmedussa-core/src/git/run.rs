@@ -575,7 +575,7 @@ fn reading_work_tree(repo: &Repository, config: &ConversionConfig) -> Result<Git
 /// The names of a batch, checked: at least one, at most [`BATCH_REFS`] adding up to at most
 /// [`BATCH_BYTES`], each under `refs/heads/` or `refs/remotes/`. An empty list would make Git
 /// list every ref and count every branch.
-fn batch_names<'a>(names: &'a [RefName]) -> Result<impl Iterator<Item = &'a str>> {
+fn batch_names(names: &[RefName]) -> Result<impl Iterator<Item = &str>> {
     let refuse = |why: &str| {
         Err(Error::git_io(
             "git for-each-ref",

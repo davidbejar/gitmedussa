@@ -5,6 +5,11 @@
 //! the counts of the pairs the latest listing showed and forgets every other pair when a listing
 //! arrives, so it never holds more pairs than the repository has branches with an upstream, and
 //! never more than [`CACHE_PAIRS`]. It lives in memory only, for one open repository.
+//!
+//! Two things can change the walk for the same two ids, and the cache does not see them:
+//! replace refs, and a shallow history that is made deeper. Both are rare in the repositories
+//! gitMedussa reads; the counts come right again when either tip moves or the repository is
+//! opened again.
 
 use std::collections::{HashMap, HashSet};
 
@@ -27,18 +32,19 @@ pub(crate) struct PairCache {
 impl PairCache {
     /// The counts of `pair`, when they were counted.
     pub(crate) fn get(&self, pair: &Pair) -> Option<AheadBehind> {
-        let _ = pair;
-        None
+        self.counts.get(pair).copied()
     }
 
     /// Keeps the counts of `pair`. Past [`CACHE_PAIRS`] a new pair is not kept.
     pub(crate) fn insert(&mut self, pair: Pair, counts: AheadBehind) {
-        let _ = (pair, counts);
+        if self.counts.len() < CACHE_PAIRS || self.counts.contains_key(&pair) {
+            self.counts.insert(pair, counts);
+        }
     }
 
     /// Forgets every pair that is not in `live` (the pairs of the latest listing).
     pub(crate) fn retain(&mut self, live: &HashSet<Pair>) {
-        let _ = live;
+        self.counts.retain(|pair, _| live.contains(pair));
     }
 
     /// How many pairs are kept.
