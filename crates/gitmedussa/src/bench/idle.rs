@@ -53,6 +53,7 @@ mod tests {
             launch_epoch_ms: None,
             repo: None,
             dataset: None,
+            tabs: Vec::new(),
         };
         let window = open_now(cx, |cx| open_main_window(StartState::Welcome, cx));
         cx.update(|cx| (DEF.run)(run, window, cx));

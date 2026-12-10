@@ -765,6 +765,7 @@ mod tests {
             launch_epoch_ms: None,
             repo: Some(folder.to_owned()),
             dataset: Some("synthetic-100k-diff".to_owned()),
+            tabs: Vec::new(),
         }
     }
 

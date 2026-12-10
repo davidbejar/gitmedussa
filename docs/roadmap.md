@@ -1898,6 +1898,9 @@ the fix round after iteration 3.
 
 **Risks.** Search over 100,000 commits must not hold memory beyond the budget or block drawing.
 Memory with several tabs open is recorded, not gated, in this iteration.
+*As built (package 14):* the benchmark records, without a gate, the search time on 100,000 commits (two
+queries), the idle memory with three tabs open and the first rows with restored tabs, in their own section of
+the summary; see [the benchmark README](benchmarks/README.md#search-tabs-and-restored-tabs-recorded-not-gated).
 
 ### Iteration 5: file history and blame
 

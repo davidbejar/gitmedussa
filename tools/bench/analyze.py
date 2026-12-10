@@ -81,7 +81,19 @@ DIFF_TIME_KEYS = (
 CHANGE_PLAN_NAME = "change-to-view"
 CPU_PLAN_NAME = "idle-cpu"
 AHEAD_PLAN_NAME = "ahead-behind"
-RECORDED_SPEED_NAMES = (CHANGE_PLAN_NAME, CPU_PLAN_NAME, AHEAD_PLAN_NAME)
+# Iteration 4 records three more figures the same way (crates/gitmedussa/src/bench/{search,tabs}.rs):
+# the search time on the whole history, the idle memory with three tabs open, and the first rows with
+# restored tabs. Own plan names, recorded beside the gates, never gated.
+SEARCH_PLAN_NAME = "search"
+TABS_PLAN_NAME = "idle-tabs"
+RESTORED_PLAN_NAME = "first-rows-restored"
+RECORDED_SPEED_NAMES = (CHANGE_PLAN_NAME, CPU_PLAN_NAME, AHEAD_PLAN_NAME, SEARCH_PLAN_NAME, TABS_PLAN_NAME, RESTORED_PLAN_NAME)
+# The tabs of the tab measurements: the active one and two in the background.
+TABS_EXPECTED = 3
+# The words the search figure uses (bench/search.rs) match this share of the commits of the generated
+# history, loosely: the common word about 28 in 100, the other none. Outside the range the figure is
+# still recorded, with a warning.
+SEARCH_COMMON_SHARE = (0.10, 0.50)
 NOT_APPLICABLE = "NOT APPLICABLE"
 # The two processor readings must lie inside the idle stretch, with this much room (milliseconds) at
 # each end for the script's whole-second clock.
@@ -732,6 +744,155 @@ def ahead_behind_section(launches, machine):
     return section
 
 
+def pooled_numbers(results, key):
+    """Every usable number of the list field `key` of each result, in order."""
+    out = []
+    for result in results:
+        listed = result.get(key)
+        for value in listed if isinstance(listed, list) else []:
+            if number(value) is not None:
+                out.append(number(value))
+    return out
+
+
+def search_section(launches, machine):
+    found, skipped = recorded_launches(launches, SEARCH_PLAN_NAME, machine)
+    section = recorded_base("search", "Search time on the whole history", SEARCH_PLAN_NAME, machine, found, skipped)
+    section.update(rows=None, common=None, none=None, reps=None, warmups=None, warnings=[])
+    if not launches:
+        return not_measured(section, "no search run in this result (the product sets a query and times the search to the end of the loaded history)")
+    if not found:
+        return not_measured(section, "the search run does not count: %s" % "; ".join(skipped))
+    commits = (machine.get("dataset") or {}).get("commits")
+    usable = []
+    for launch in found:
+        result = launch["result"]
+        if result.get("search_rows") != result.get("commits"):
+            section["skipped"].append("%s: the search looked at %s rows, not at every one of the %s commits" % (launch.get("file"), result.get("search_rows"), result.get("commits")))
+        elif not (pooled_numbers([result], "search_common_ms") and pooled_numbers([result], "search_none_ms")):
+            section["skipped"].append("%s: a query has no usable time" % launch.get("file"))
+        elif type(result.get("search_common_matches")) is not int or type(result.get("search_none_matches")) is not int:
+            section["skipped"].append("%s: a query has no match count" % launch.get("file"))
+        else:
+            usable.append(result)
+    section["runs"] = len(usable)
+    if not usable:
+        return not_measured(section, "the search run does not count: %s" % "; ".join(section["skipped"]))
+    first = usable[0]
+    rows = first["search_rows"]
+    warnings = []
+    for result in usable:
+        if result["search_none_matches"] != 0:
+            warnings.append("the query that should match nothing matched %d rows: the figure may not be a scan with no match" % result["search_none_matches"])
+        low, high = SEARCH_COMMON_SHARE
+        if not (low * rows <= result["search_common_matches"] <= high * rows):
+            warnings.append("the common query matched %d of %d rows (expected %d%% to %d%%): the generated history may have changed" % (
+                result["search_common_matches"], rows, round(low * 100), round(high * 100)))
+    section.update(
+        status="RECORDED",
+        reason="recorded beside the gates, never gated; the repetitions are inside each launch.",
+        rows=rows,
+        reps=first.get("search_reps"),
+        warmups=first.get("search_warmups"),
+        common={
+            "query": first.get("search_common_query"),
+            "matches": first["search_common_matches"],
+            "ms": stats(pooled_numbers(usable, "search_common_ms")),
+            "heap_bytes": stats([number(r.get("search_common_heap_bytes")) for r in usable if number(r.get("search_common_heap_bytes")) is not None]),
+            "slices": stats([number(r.get("search_common_slices")) for r in usable if number(r.get("search_common_slices")) is not None]),
+        },
+        none={
+            "query": first.get("search_none_query"),
+            "matches": first["search_none_matches"],
+            "ms": stats(pooled_numbers(usable, "search_none_ms")),
+            "heap_bytes": stats([number(r.get("search_none_heap_bytes")) for r in usable if number(r.get("search_none_heap_bytes")) is not None]),
+            "slices": stats([number(r.get("search_none_slices")) for r in usable if number(r.get("search_none_slices")) is not None]),
+        },
+        warnings=sorted(set(warnings)),
+    )
+    return section
+
+
+def tab_count_problem(result, exact=TABS_EXPECTED):
+    """Why a result of a tabs run does not show the tabs it should, or None. `exact` None: any
+    count of at least two (the restored start takes its tab count as an argument)."""
+    opened = result.get("tabs_open")
+    if exact is None:
+        if type(opened) is not int or opened < 2:
+            return "%s tabs were open, fewer than two" % opened
+    elif opened != exact:
+        return "%s tabs were open, not %d" % (opened, exact)
+    return None
+
+
+def idle_tabs_section(launches, machine):
+    found, skipped = recorded_launches(launches, TABS_PLAN_NAME, machine)
+    section = recorded_base("idle_tabs", "Idle memory with three tabs open", TABS_PLAN_NAME, machine, [], skipped)
+    section.update(footprint_bytes=None, rss_bytes=None, sample_t_s=None, idle_seconds=None, tabs_open=None, loaded_ms=None)
+    if not launches:
+        return not_measured(section, "no idle-tabs run in this result (three repositories open as tabs, all loaded, idle, the memory read from outside)")
+    usable = []
+    for launch in found:
+        result, idle = launch["result"], sample(launch, "idle")
+        why = tab_count_problem(result)
+        if why is None and result.get("tabs_started") != TABS_EXPECTED:
+            why = "%s of the tabs were loaded, not all %d" % (result.get("tabs_started"), TABS_EXPECTED)
+        if why is None and (idle is None or number(idle.get("footprint_bytes")) is None):
+            why = "no memory sample"
+        if why is None:
+            usable.append((result, idle))
+        else:
+            section["skipped"].append("%s: %s" % (launch.get("file"), why))
+    section["runs"] = len(usable)
+    if not usable:
+        return not_measured(section, "the idle-tabs run does not count: %s" % "; ".join(section["skipped"]))
+    section.update(
+        status="RECORDED",
+        reason="recorded beside the gates, never gated.",
+        footprint_bytes=stats([number(i["footprint_bytes"]) for _, i in usable]),
+        rss_bytes=stats([number(i.get("rss_bytes")) for _, i in usable if number(i.get("rss_bytes")) is not None]),
+        sample_t_s=usable[0][1].get("t_s"),
+        idle_seconds=number(usable[0][0].get("idle_seconds")),
+        tabs_open=TABS_EXPECTED,
+        loaded_ms=stats([number(r.get("tabs_loaded_ms")) for r, _ in usable if number(r.get("tabs_loaded_ms")) is not None]),
+    )
+    return section
+
+
+def first_rows_restored_section(launches, machine):
+    found, skipped = recorded_launches(launches, RESTORED_PLAN_NAME, machine)
+    section = recorded_base("first_rows_restored", "First rows with restored tabs", RESTORED_PLAN_NAME, machine, [], skipped)
+    section.update(since_launch_ms=None, since_main_ms=None, tabs_open=None, tabs_started=None, warnings=[])
+    if not launches:
+        return not_measured(section, "no first-rows-restored run in this result (the window starts from a saved session of three tabs)")
+    usable = []
+    for launch in found:
+        result = launch["result"]
+        why = tab_count_problem(result, exact=None)
+        if why is None and number(result.get("first_rows_since_launch_ms")) is None:
+            why = "no first_rows_since_launch_ms"
+        if why is None:
+            usable.append(result)
+        else:
+            section["skipped"].append("%s: %s" % (launch.get("file"), why))
+    section["runs"] = len(usable)
+    if not usable:
+        return not_measured(section, "the first-rows-restored run does not count: %s" % "; ".join(section["skipped"]))
+    warnings = []
+    if any(r.get("tabs_started") != 1 for r in usable):
+        warnings.append("more than the active tab was loaded at the first rows: the restored start should load only the tab that was active")
+    section.update(
+        status="RECORDED",
+        reason="recorded beside the gates, never gated.",
+        since_launch_ms=stats([number(r["first_rows_since_launch_ms"]) for r in usable]),
+        since_main_ms=stats([number(r.get("first_rows_ms")) for r in usable if number(r.get("first_rows_ms")) is not None]),
+        tabs_open=usable[0].get("tabs_open"),
+        tabs_started=usable[0].get("tabs_started"),
+        warnings=warnings,
+    )
+    return section
+
+
 def recorded_sections(launches, machine):
     """The three speed measurements of iteration 3, recorded and never gated: from the launches of
     their own plan names. A launch that failed or does not count leaves its section NOT MEASURED with
@@ -740,6 +901,9 @@ def recorded_sections(launches, machine):
         "change_to_view": change_to_view_section(launches, machine),
         "idle_cpu": idle_cpu_section(launches, machine),
         "ahead_behind": ahead_behind_section(launches, machine),
+        "search": search_section(launches, machine),
+        "idle_tabs": idle_tabs_section(launches, machine),
+        "first_rows_restored": first_rows_restored_section(launches, machine),
     }
 
 
@@ -1053,6 +1217,86 @@ def render_speed_section(s):
         add(stat_row("From the first statement of `main` to the counts", a["since_main_ms"], ms))
         add(stat_row("From the launcher's clock to the counts", a["since_launch_ms"], ms))
         add(stat_row("The step's own time (Git work)", a["step_ms"], ms))
+    add("")
+    lines.extend(render_iteration4_figures(rec))
+    return lines
+
+
+def thousands(value):
+    return "{:,}".format(int(value))
+
+
+def render_iteration4_figures(rec):
+    """The three figures of iteration 4: recorded, not gated."""
+    lines = []
+    add = lines.append
+    add("## Search, tabs and restored tabs (RECORDED, NOT GATED)")
+    add("")
+    add("Three figures the maintainer asked to record from iteration 4 without a gate (decision of 2026-12-10).")
+    add("Nothing here changes a gate, the verdict, the exit code or whether the run is official. A figure that could")
+    add("not be taken says NOT MEASURED with the reason, loudly, and is never a pass or a failure.")
+    add("")
+    q = rec["search"]
+    add("### %s (RECORDED, NOT GATED)" % q["title"])
+    add("")
+    if q["status"] != "RECORDED":
+        add("**%s**: %s" % (q["status"], q["reason"]))
+    else:
+        add("From the query being set to the search having caught up with all %s loaded commits, in the real window"
+            " (the frames drive the search). %s timed repetitions after %s discarded, in each of %d launches, pooled."
+            % (thousands(q["rows"]), q["reps"], q["warmups"], q["runs"]))
+        add("")
+        add("The time is paced by the frames: the search runs one slice of about half a millisecond in each frame, so the"
+            " figure is mostly the number of slices times the frame interval. It is the time a user waits for the count"
+            " to settle, not processor time. Slices: the median over the launches, of the last repetition of each.")
+        add("")
+        add("| Query | Matches | Median | Min | Max | Samples | Slices |")
+        add("|---|---|---|---|---|---|---|")
+        for label, part in (("common word", q["common"]), ("matches nothing", q["none"])):
+            st = part["ms"]
+            sl = part["slices"] and part["slices"]["median"]
+            add("| `%s` (%s) | %s | %s | %s | %s | %d | %s |" % (part["query"], label, thousands(part["matches"]), ms(st["median"]), ms(st["min"]), ms(st["max"]), st["n"], "n/a" if sl is None else thousands(sl)))
+        for w in q["warnings"]:
+            add("- WARNING: %s" % w)
+    for why in q["skipped"]:
+        add("- Not counted: %s" % why)
+    add("")
+    t = rec["idle_tabs"]
+    add("### %s (RECORDED, NOT GATED)" % t["title"])
+    add("")
+    if t["status"] != "RECORDED":
+        add("**%s**: %s" % (t["status"], t["reason"]))
+    else:
+        add("Three repositories open as tabs (the active one and two in the background, all loaded, refresh paused),"
+            " idle for %.0f s, the physical footprint read with `/usr/bin/footprint` %s s after launch. Megabytes"
+            " (1 MB = 1,000,000 bytes)." % (t["idle_seconds"] or 0, t["sample_t_s"]))
+        add("")
+        add("| Figure | Median | Min | Max | Runs |")
+        add("|---|---|---|---|---|")
+        add(stat_row("Footprint", t["footprint_bytes"], mb))
+        add(stat_row("Resident size", t["rss_bytes"], mb))
+        add(stat_row("Time to open and load the two other tabs", t["loaded_ms"], ms))
+    for why in t["skipped"]:
+        add("- Not counted: %s" % why)
+    add("")
+    r = rec["first_rows_restored"]
+    add("### %s (RECORDED, NOT GATED)" % r["title"])
+    add("")
+    if r["status"] != "RECORDED":
+        add("**%s**: %s" % (r["status"], r["reason"]))
+    else:
+        add("The window starts from a saved session of %d tabs (copies of the data set) with the 100,000-commit repository as the active tab;"
+            " measured as the first rows gate is (launcher's clock to the first frame with rows). %s tab(s) loaded at that point."
+            % (r["tabs_open"], r["tabs_started"]))
+        add("")
+        add("| Figure | Median | Min | Max | Runs |")
+        add("|---|---|---|---|---|")
+        add(stat_row("First rows since launch", r["since_launch_ms"], ms))
+        add(stat_row("First rows since the first statement of `main`", r["since_main_ms"], ms))
+        for w in r["warnings"]:
+            add("- WARNING: %s" % w)
+    for why in r["skipped"]:
+        add("- Not counted: %s" % why)
     add("")
     return lines
 

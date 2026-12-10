@@ -70,6 +70,91 @@ class Script(unittest.TestCase):
         self.assertIn("--repo $CHANGE_COPY", body)
         self.assertNotIn("drive --sync-dir \"${file%.json}.sync\" --repo \"$DATASET_DIR\"", body)
 
+    # ---- iteration 4: the search time, the memory with three tabs --------------------------------
+
+    def test_the_header_names_the_iteration_4_recorded_figures(self):
+        header = text().split("set -u")[0]
+        for needle in ("search", "idle-tabs", "three tabs", "not gated", "GITMEDUSSA_SETTINGS_DIR"):
+            self.assertIn(needle.lower(), header.lower())
+
+    def test_the_new_launches_are_planned_after_every_gate_line_the_diff_and_the_old_recorded_ones(self):
+        names = [re.match(r'echo "([a-z-]+)\|', l).group(1) for l in self.plan_lines() if re.match(r'echo "([a-z-]+)\|', l)]
+        for name in ("search", "idle-tabs"):
+            self.assertIn(name, names)
+        last_old = max(names.index(n) for n in ("startup", "idle", "first-rows", "idle-repo", "scroll", "diff", "ahead-behind", "idle-cpu", "change-to-view"))
+        for name in ("search", "idle-tabs"):
+            self.assertGreater(names.index(name), last_old, name)
+
+    def test_the_new_launches_run_only_with_a_dataset_like_the_other_recorded_ones(self):
+        body = text().split("plan_main() {")[1].split("\n}\n")[0]
+        block = body.split('echo "ahead-behind|')[0].rsplit("HAVE_DATASET", 1)[1]
+        self.assertIn('echo "search|search|', body)
+        self.assertGreater(body.index('echo "search|search|'), body.rindex("HAVE_DATASET", 0, body.index('echo "ahead-behind|')))
+
+    def test_the_search_launch_uses_the_dataset_itself_read_only(self):
+        lines = self.plan_lines()
+        search = [l for l in lines if l.startswith('echo "search|')][0]
+        self.assertIn("$DATASET_ARGS", search)
+
+    def test_the_tabs_launch_opens_two_throwaway_copies_and_never_the_cached_folder_twice(self):
+        body = text()
+        line = [l for l in self.plan_lines() if l.startswith('echo "idle-tabs|')][0]
+        self.assertIn("--tab $TAB_B --tab $TAB_C", line)
+        self.assertIn("$DATASET_ARGS", line)
+        self.assertIn('copy "$DATASET_DIR" "$TAB_B"', body)
+        self.assertIn('copy "$DATASET_DIR" "$TAB_C"', body)
+        # The folders are inside the script's own temporary folder, which the exit trap removes.
+        self.assertRegex(body, r'TAB_B="\$\(cd "\$WORK" && pwd -P\)/tab-b"')
+        self.assertRegex(body, r'TAB_C="\$\(cd "\$WORK" && pwd -P\)/tab-c"')
+
+    def test_the_tabs_memory_is_sampled_inside_the_idle_stretch_with_the_gates_label(self):
+        line = [l for l in self.plan_lines() if l.startswith('echo "idle-tabs|')][0]
+        self.assertIn("|idle:$TABS_SAMPLE", line)
+        body = text()
+        # Idle starts after the other two tabs are loaded: the sample must come later than the idle gate's.
+        self.assertIn("TABS_SECONDS=35; TABS_SAMPLE=30", body)
+
+    def test_the_restored_launch_has_a_warm_up_and_the_same_tabs_as_the_tabs_launch(self):
+        body = text()
+        line = [l for l in self.plan_lines() if l.startswith('echo "first-rows-restored|')][0]
+        self.assertIn("$DATASET_ARGS --tab $TAB_B --tab $TAB_C", line)
+        self.assertIn("$RESTORED_RUNS", line)
+        names = [re.match(r'echo "([a-z-]+)\|', l).group(1) for l in self.plan_lines() if re.match(r'echo "([a-z-]+)\|', l)]
+        self.assertGreater(names.index("first-rows-restored"), names.index("idle-tabs"))
+        self.assertIn('first-rows-restored) ', body)  # its copies and its warm-up are handled by name
+        self.assertIn('"first-rows-restored": int(os.environ["RESTORED_RUNS"])', body)
+
+    def test_the_new_figures_are_planned_under_the_recorded_plan_not_the_gate_plan(self):
+        body = text()
+        machine = body.split("write_machine() {")[1].split("PYEOF")[1]
+        recorded = machine.split('"recorded_plan"')[1].split("}")[0]
+        for key in ('"search"', '"idle-tabs"'):
+            self.assertIn(key, recorded)
+        plan = machine.split("plan = {")[1].split("}")[0]
+        for key in ("search", "idle-tabs"):
+            self.assertNotIn(key, plan)
+
+    def test_every_launch_gets_a_fresh_settings_folder_that_is_removed_after_it(self):
+        body = text()
+        launch = body.split("run_launch() {")[1].split("\n}\n")[0]
+        self.assertIn('SETTINGS_DIR=$(mktemp -d "$WORK/settings.XXXXXX")', launch)
+        # The product's own start is the one command that carries it, never exported for the script.
+        self.assertRegex(launch, r'env -u GITMEDUSSA_DEBUG GITMEDUSSA_SETTINGS_DIR="\$SETTINGS_DIR" ')
+        self.assertIn('rm -rf "$SETTINGS_DIR"', launch)
+        self.assertNotIn("export GITMEDUSSA_SETTINGS_DIR", body)
+        # Made before the product starts, removed after it has ended.
+        self.assertLess(launch.index("mktemp -d"), launch.index("env -u GITMEDUSSA_DEBUG"))
+        self.assertGreater(launch.index('rm -rf "$SETTINGS_DIR"'), launch.index("wait $pid"))
+
+    def test_a_new_launch_that_fails_is_only_discarded_and_changes_no_exit_code(self):
+        body = text()
+        # run_slot prints GAVE UP and goes on; nothing in the plan loop exits on a failed slot.
+        loop = body.split("done < <(plan_main)")[0].split("while IFS='|' read")[1]
+        self.assertNotIn("exit", loop)
+        self.assertNotIn("die ", loop)
+        # The tab copies are made inside the launch, which records a failure as a discard and returns.
+        self.assertIn("the throwaway copies of the dataset for the tabs could not be made", body)
+
     def test_the_recorded_launches_are_planned_under_their_own_key_in_machine_json(self):
         self.assertIn('"recorded_plan"', text())
 

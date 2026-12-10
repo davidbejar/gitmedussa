@@ -33,14 +33,22 @@ pub struct BenchArgs {
     /// The name of the dataset in `repo`, written to the result: results are compared only with
     /// results of the same dataset. Always together with `repo`.
     pub dataset: Option<String>,
+    /// The other repositories a tabs scenario opens as tabs, in order, as given (`--tab`, once
+    /// per folder). Empty for every other scenario.
+    pub tabs: Vec<PathBuf>,
 }
 
 impl BenchArgs {
     /// What the window shows when the bench run opens it: the repository folder when `--repo` was
     /// given (opened the way a folder on the command line is, so the load starts before GPUI does),
-    /// otherwise the welcome screen.
+    /// otherwise the welcome screen. The `first-rows-restored` scenario starts from a session of
+    /// tabs built in memory instead.
     pub fn start_state(&self) -> StartState {
         match &self.repo {
+            // A saved session of several tabs, made in memory: no settings file is read.
+            Some(path) if self.scenario.name == "first-rows-restored" => {
+                crate::bench::restored_state(path, &self.tabs)
+            }
             Some(path) => StartState::from_command_line(Some(path.clone())),
             None => StartState::Welcome,
         }
@@ -66,6 +74,8 @@ pub enum CliError {
     RepoNotAllowed(&'static str),
     RepoRequired(&'static str),
     RepoScenariosNotReady,
+    TabNotAllowed(&'static str),
+    TabsRequired(&'static str),
 }
 
 impl fmt::Display for CliError {
@@ -122,6 +132,15 @@ impl fmt::Display for CliError {
                     "the {name} scenario needs `--repo <folder> --dataset <name>`"
                 )
             }
+            CliError::TabNotAllowed(name) => {
+                write!(f, "the {name} scenario does not take `--tab`")
+            }
+            CliError::TabsRequired(name) => {
+                write!(
+                    f,
+                    "the {name} scenario needs `--tab <folder>` at least once"
+                )
+            }
             CliError::RepoScenariosNotReady => write!(
                 f,
                 "a bench run on a repository is not available until the graph view lands: \
@@ -132,7 +151,7 @@ impl fmt::Display for CliError {
 }
 
 /// The usage text, printed after an error.
-pub const USAGE: &str = "usage: gitmedussa [<folder> | --version | --bench <scenario> --out <file> [--seconds <n>] [--launch-epoch-ms <n>] [--repo <folder> --dataset <name>]]";
+pub const USAGE: &str = "usage: gitmedussa [<folder> | --version | --bench <scenario> --out <file> [--seconds <n>] [--launch-epoch-ms <n>] [--repo <folder> --dataset <name> [--tab <folder>]...]]";
 
 /// The line `--version` prints.
 pub fn version_line() -> String {
@@ -176,6 +195,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
     let mut launch_epoch_ms: Option<u64> = None;
     let mut repo: Option<PathBuf> = None;
     let mut dataset: Option<OsString> = None;
+    let mut tabs: Vec<PathBuf> = Vec::new();
     let mut rest = args.into_iter();
     while let Some(arg) = rest.next() {
         let flag = match arg.to_str() {
@@ -185,6 +205,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
             Some("--launch-epoch-ms") => "--launch-epoch-ms",
             Some("--repo") => "--repo",
             Some("--dataset") => "--dataset",
+            Some("--tab") => "--tab",
             _ => {
                 return Err(CliError::UnknownArgument(
                     arg.to_string_lossy().into_owned(),
@@ -198,6 +219,10 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
             "--seconds" => seconds.replace(number(flag, &value, 1)?).is_some(),
             "--repo" => repo.replace(PathBuf::from(value)).is_some(),
             "--dataset" => dataset.replace(value).is_some(),
+            "--tab" => {
+                tabs.push(PathBuf::from(value));
+                false
+            }
             _ => launch_epoch_ms.replace(number(flag, &value, 0)?).is_some(),
         };
         if repeated {
@@ -212,6 +237,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
             ("--launch-epoch-ms", launch_epoch_ms.is_some()),
             ("--repo", repo.is_some()),
             ("--dataset", dataset.is_some()),
+            ("--tab", !tabs.is_empty()),
         ];
         let (flag, _) = stray
             .iter()
@@ -237,8 +263,15 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
     }
     match (scenario.repo, repo.is_some()) {
         (RepoUse::Never, true) => return Err(CliError::RepoNotAllowed(scenario.name)),
-        (RepoUse::Required, false) => return Err(CliError::RepoRequired(scenario.name)),
+        (RepoUse::Required | RepoUse::Tabs, false) => {
+            return Err(CliError::RepoRequired(scenario.name))
+        }
         _ => {}
+    }
+    match (scenario.repo, tabs.is_empty()) {
+        (RepoUse::Tabs, true) => return Err(CliError::TabsRequired(scenario.name)),
+        (RepoUse::Tabs, false) | (_, true) => {}
+        (_, false) => return Err(CliError::TabNotAllowed(scenario.name)),
     }
     if repo.is_some() && !repo_ready {
         return Err(CliError::RepoScenariosNotReady);
@@ -250,6 +283,7 @@ fn parse_inner<I: IntoIterator<Item = OsString>>(
         launch_epoch_ms,
         repo,
         dataset,
+        tabs,
     }))
 }
 
@@ -624,6 +658,96 @@ mod tests {
         );
     }
 
+    const TABS: [&str; 10] = [
+        "--bench",
+        "idle-tabs",
+        "--seconds",
+        "35",
+        "--out",
+        "r.json",
+        "--repo",
+        "a",
+        "--dataset",
+        "d",
+    ];
+
+    fn with(args: &[&'static str], more: &[&'static str]) -> Vec<&'static str> {
+        args.iter().chain(more).copied().collect()
+    }
+
+    #[test]
+    fn a_tabs_scenario_takes_its_other_tabs_in_order() {
+        let b = ready_bench(&with(&TABS, &["--tab", "b", "--tab", "c"]));
+        assert_eq!(b.scenario.name, "idle-tabs");
+        assert_eq!(b.tabs, vec![PathBuf::from("b"), PathBuf::from("c")]);
+        assert_eq!(b.repo, Some(PathBuf::from("a")));
+    }
+
+    #[test]
+    fn a_tabs_scenario_needs_at_least_one_other_tab() {
+        assert_eq!(ready_error(&TABS), CliError::TabsRequired("idle-tabs"));
+    }
+
+    #[test]
+    fn only_a_tabs_scenario_takes_a_tab_and_the_others_carry_none() {
+        assert_eq!(
+            ready_error(&[
+                "--bench",
+                "first-rows",
+                "--out",
+                "r",
+                "--repo",
+                "x",
+                "--dataset",
+                "d",
+                "--tab",
+                "b"
+            ]),
+            CliError::TabNotAllowed("first-rows")
+        );
+        let b = ready_bench(&[
+            "--bench",
+            "first-rows",
+            "--out",
+            "r",
+            "--repo",
+            "x",
+            "--dataset",
+            "d",
+        ]);
+        assert!(b.tabs.is_empty());
+    }
+
+    #[test]
+    fn a_tab_means_nothing_without_bench() {
+        assert_eq!(error(&["--tab", "b"]), CliError::WithoutBench("--tab"));
+    }
+
+    #[test]
+    fn the_new_scenarios_are_known_and_need_a_repository() {
+        for name in ["search", "idle-tabs"] {
+            assert!(
+                crate::bench::SCENARIOS.iter().any(|s| s.name == name),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            ready_error(&["--bench", "search", "--out", "r"]),
+            CliError::RepoRequired("search")
+        );
+        let b = ready_bench(&[
+            "--bench",
+            "search",
+            "--out",
+            "r",
+            "--repo",
+            "x",
+            "--dataset",
+            "d",
+        ]);
+        assert_eq!(b.scenario.name, "search");
+    }
+
     #[test]
     fn a_repository_and_a_dataset_name_come_together_or_not_at_all() {
         assert_eq!(
@@ -777,6 +901,33 @@ mod tests {
         assert_eq!(b.start_state(), StartState::Welcome);
         let b = bench(&["--bench", "idle", "--seconds", "3", "--out", "r.json"]);
         assert_eq!(b.start_state(), StartState::Welcome);
+    }
+
+    #[test]
+    fn a_restored_run_starts_from_a_saved_session_made_in_memory_with_the_repository_active() {
+        let b = ready_bench(&[
+            "--bench",
+            "first-rows-restored",
+            "--out",
+            "r.json",
+            "--repo",
+            "a",
+            "--dataset",
+            "d",
+            "--tab",
+            "b",
+            "--tab",
+            "c",
+        ]);
+        let StartState::Restored(restored) = b.start_state() else {
+            panic!("a restored run starts from a restored session");
+        };
+        let tabs = restored.tabs.tabs();
+        assert_eq!(tabs.len(), 3);
+        assert!(tabs.iter().all(|path| path.is_absolute()), "{tabs:?}");
+        assert!(tabs[0].ends_with("a") && tabs[1].ends_with("b") && tabs[2].ends_with("c"));
+        assert_eq!(restored.tabs.active(), Some(0));
+        assert!(restored.first_path().unwrap().ends_with("a"));
     }
 
     #[test]
