@@ -78,7 +78,7 @@ gives the defaults. Otherwise each line is read on its own:
 - a newer format version is read as far as it is understood.
 
 Skipped lines are dropped, not preserved: the next save writes only what this version knows. At
-most 100 tabs, 10 recents and 1000 fold choices per repository are kept.
+most 100 tabs, 10 recents and 200 fold choices per repository are kept.
 
 ### Writing is atomic
 

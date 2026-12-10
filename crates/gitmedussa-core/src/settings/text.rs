@@ -23,7 +23,7 @@
 //! | `diff.mode` | `unified`, `split` or `inline` |
 //! | `diff.word`, `diff.ignore_whitespace`, `diff.whole_file` | `on` or `off` |
 //! | `details.layout` | `path` or `tree` |
-//! | `columns.labels`, `.graph`, `.author`, `.date`, `.sha`, `.meta` | a width in pixels; absent for "the default" |
+//! | `columns.<name>` (labels, graph, author, date, sha, meta) | a width in pixels, or absent |
 //! | `panel.left`, `panel.right` | a width in pixels; absent for "the default" |
 //! | `panel.details_collapsed` | `on` or `off` |
 //!
