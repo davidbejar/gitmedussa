@@ -1272,8 +1272,8 @@ platform cannot observe it:
 - The project rule "CI green on three platforms before a merge" was not met on the merge commits
   themselves for the CI workflow's macOS job, on the 14b merge (`8a24442`) and on the document
   update (`17c7a39`), because GitHub gave no macOS runner (see "Checks"; the content of `17c7a39`
-  had a green macOS CI run on its second parent `835b066`). It was decided as "for now" (a working choice of the main agent): green Windows CI and
-  the full local checks on macOS.
+  had a green macOS CI run on its second parent `835b066`). It was decided as "for now" (a working
+  choice of the main agent): green Windows CI and the full local checks on macOS.
 - The benchmark fix branch's history was rewritten and force-pushed once, on the main agent's
   instruction, before merge, to remove the machine's short host name from test examples and from
   one commit message. It was an unmerged work branch, and the results commits were untouched.
