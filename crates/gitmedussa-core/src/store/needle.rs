@@ -505,6 +505,91 @@ mod tests {
         }
     }
 
+    /// Whether `find_ascii` from 0 hands over to the linear search: its own steps, replayed.
+    fn hands_over(n: &Needle, hay: &[u8]) -> bool {
+        let (mut spent, mut at) = (0, 0);
+        while let Some(start) = n.candidate(hay, at) {
+            let (same, cost) = n.verify(hay, start);
+            if same {
+                return false;
+            }
+            spent += cost;
+            if spent > Needle::allowance(start) {
+                return true;
+            }
+            at = start + 1;
+        }
+        false
+    }
+
+    #[test]
+    fn the_switch_to_the_linear_search_misses_no_hit_and_finds_the_first() {
+        // Mostly the pivot byte with a few others: long repetitive queries fail late at many
+        // places, which passes the allowance and hands over to the linear search part-way through.
+        let mut x = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move |n: usize| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x % n as u64) as usize
+        };
+        let mut switched = 0;
+        for _ in 0..1500 {
+            let hay: String = (0..next(900))
+                .map(|_| match next(40) {
+                    0 => 'a',
+                    1 => 'A',
+                    2 => 'e',
+                    3 => 'B',
+                    _ => 'b',
+                })
+                .collect();
+            // `b` is the rarest byte of these queries, so it is the pivot, and it is everywhere.
+            let run = 1 + next(80);
+            let tail = ["a", "ba", "aB", "", "bA", "ab"][next(6)];
+            let query = format!("{}{tail}", "B".repeat(run));
+            let n = needle(&query);
+            let first = hay.to_ascii_lowercase().find(&query.to_ascii_lowercase());
+            let from = next(hay.len() + 1);
+            let first_from = hay
+                .to_ascii_lowercase()
+                .get(from..)
+                .and_then(|h| h.find(&query.to_ascii_lowercase()))
+                .map(|k| k + from);
+            assert_eq!(
+                n.find_ascii(hay.as_bytes(), 0),
+                first,
+                "{query:?} in {hay:?}"
+            );
+            if hands_over(&n, hay.as_bytes()) {
+                switched += 1;
+            }
+            assert_eq!(
+                n.find_ascii(hay.as_bytes(), from),
+                first_from,
+                "{query:?} from {from}"
+            );
+            // The whole text as the query.
+            if !hay.is_empty() {
+                assert_eq!(needle(&hay).find_ascii(hay.as_bytes(), 0), Some(0));
+            }
+        }
+        assert!(
+            switched > 100,
+            "the linear search was reached {switched} times"
+        );
+    }
+
+    #[test]
+    fn the_heap_bytes_count_the_failure_table() {
+        let n = needle(&"ab".repeat(100));
+        assert!(
+            n.heap_bytes() >= n.text().len() + n.byte_len() + 4 * n.byte_len(),
+            "{}",
+            n.heap_bytes()
+        );
+    }
+
     #[test]
     fn a_long_query_of_the_texts_own_byte_costs_time_in_proportion_to_the_text() {
         let query = format!("{}e", "x".repeat(200));
