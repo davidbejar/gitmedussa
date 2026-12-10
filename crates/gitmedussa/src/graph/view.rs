@@ -6,14 +6,17 @@
 //! small cache (see [`super::rowtext`]). Nothing in `render` is proportional to the number of
 //! commits.
 
-use super::columns::{budget, drag, fit_labels, Budget, Chosen, Divider, Mode, MORE_W, RIGHT_PAD};
+use super::columns::{
+    budget, drag, fit_labels, Budget, Chosen, Divider, Lanes, Mode, MORE_W, RIGHT_PAD,
+};
 use super::geometry::{lane_center, node_square, Item, ListMap, NODE, ROW_H};
 use super::paint;
 use super::rowtext::{LabelText, RowText, TextCache};
 use super::scrollbar_view::{scrollbar, ScrollbarState};
 use super::session::{LoadStatus, Session};
-use super::snake::{snake_head, snake_marker};
+use super::snake::{bottom_y, snake_head, snake_marker};
 use super::summary::{CommitSummary, ParentLink};
+use super::tail::{across_piece, down_piece, head_distance, row_distance, taper_len};
 use super::uncommitted::{
     drawn_place, link_of_commit_row, row_parts, visible_lanes, CountKind, HeadPos, Link,
     UncommittedPlace, UncommittedSummary, ROW_LABEL,
@@ -465,7 +468,7 @@ impl GraphView {
 
     /// Works out the column of the snake head and the link. `HEAD` at the first commit row keeps
     /// its own lane. Otherwise the column is right of every lane the rows above `HEAD` use (exact,
-    /// from a checkpoint and a short replay, see `LaneLayout::max_width_through`), so the dashed
+    /// from a checkpoint and a short replay, see `LaneLayout::max_width_through`), so the tail
     /// line crosses no commit line; while `HEAD` is not loaded it is right of every lane loaded so
     /// far. Once placed for a `HEAD`, the column stays.
     fn place_wip(&mut self) {
@@ -740,19 +743,37 @@ impl GraphView {
         self.budget
     }
 
-    /// Works out the budget for this frame: from the width the last frame measured, or, before
-    /// there is one, from the window less the panels at their default widths.
-    /// The lanes the graph column has to show: the widest row, and the uncommitted row's column
-    /// when it lies further right.
-    fn lanes(&self) -> u32 {
+    /// The lanes the graph column has to show: the widest row, and, apart, the lanes up to the
+    /// uncommitted row's column once `HEAD`'s row is placed. That column lets the column grow
+    /// past the history's own cap, to a cap of its own (`GRAPH_MARKER_MAX`).
+    ///
+    /// While `HEAD` is not loaded the snake's column is the widest row loaded so far; it counts
+    /// among the history's lanes, so the graph is not widened and narrowed again as batches come
+    /// in, and grows once when `HEAD`'s row is in.
+    fn lanes(&self) -> Lanes {
         let widest = match &self.frozen {
             Some(frozen) => frozen.lanes,
             None => self.session.as_ref().map_or(0, |s| s.max_width()),
         };
-        let column = self.place.map_or(0, |place| u32::from(place.column) + 1);
-        widest.max(column)
+        let column = |place: UncommittedPlace| u32::from(place.column) + 1;
+        match self.place {
+            Some(place) if place.head.is_some() => Lanes {
+                history: widest,
+                marker: column(place),
+            },
+            Some(place) => Lanes {
+                history: widest.max(column(place)),
+                marker: 0,
+            },
+            None => Lanes {
+                history: widest,
+                marker: 0,
+            },
+        }
     }
 
+    /// Works out the budget for this frame: from the width the last frame measured, or, before
+    /// there is one, from the window less the panels at their default widths.
     fn plan(&mut self, window: &Window) {
         let measured = self.measured_width.get();
         let centre = if measured > 0. {
@@ -882,6 +903,14 @@ impl GraphView {
         let drawn = place.map(|place| drawn_place(&place, visible_lanes(plan.graph)));
         let link_x = drawn.map_or(0., |drawn| lane_center(drawn.marker));
         let link_color = head.map_or(theme::muted(), |h| theme::lane_color(h.color));
+        let snake_bottom = bottom_y(scale);
+        // How far the tail takes to narrow: it is thin where it reaches the commit's circle.
+        let across_len = drawn
+            .and_then(|drawn| drawn.across)
+            .map_or(0., |(marker, lane)| {
+                (lane_center(marker) - lane_center(lane)).abs()
+            });
+        let taper = taper_len(head.map(|h| head_distance(h.row, snake_bottom, across_len)));
         let mut elements = Vec::with_capacity(range.len());
         for index in range {
             let element = match map.item(index) {
@@ -890,7 +919,7 @@ impl GraphView {
                     let Some(summary) = self.uncommitted else {
                         continue;
                     };
-                    wip_row(&plan, &summary, place, selected, scale)
+                    wip_row(&plan, &summary, place, selected, (scale, taper))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, window, cx| {
@@ -928,10 +957,14 @@ impl GraphView {
                             link: link_of_commit_row(row, head_row, pending),
                             link_x,
                             link_color,
+                            // The uncommitted row is list item 0, so commit row `row` is item
+                            // `row + 1`.
+                            link_d: row_distance(row as usize + 1, snake_bottom),
+                            taper,
                             link_across: drawn
                                 .and_then(|drawn| drawn.across)
                                 .filter(|_| head_row == Some(row))
-                                .map(|(marker, lane)| (lane_center(lane), lane_center(marker))),
+                                .map(|(marker, lane)| (lane_center(marker), lane_center(lane))),
                         })
                         .on_mouse_down(
                             MouseButton::Left,
@@ -1208,50 +1241,6 @@ fn blank_row(row: RowIndex) -> impl IntoElement {
     row_shell().debug_selector(move || format!("graph-row-{row}"))
 }
 
-/// A dashed vertical line of the link to the uncommitted row: `x` is the lane's centre in the
-/// graph cell, `top` where it starts and `height` how far it runs.
-/// Pixel painting of the dashes is not observable on the test platform; its place is.
-pub(super) fn dashed_line(
-    selector: impl Fn() -> String + 'static,
-    x: f32,
-    (top, height): (f32, f32),
-    color: gpui::Rgba,
-) -> gpui::Div {
-    div()
-        .debug_selector(selector)
-        .absolute()
-        .left(px(x - LINK_W / 2.))
-        .top(px(top))
-        .h(px(height))
-        .w(px(LINK_W))
-        .border_l_2()
-        .border_dashed()
-        .border_color(color)
-}
-
-/// A dashed horizontal line of the link, in the middle of a row, from the x of one lane's centre
-/// to the other's: it joins the vertical line to `HEAD`'s node.
-fn dashed_across(
-    selector: impl Fn() -> String + 'static,
-    (from, to): (f32, f32),
-    color: gpui::Rgba,
-) -> gpui::Div {
-    let (left, right) = if from < to { (from, to) } else { (to, from) };
-    div()
-        .debug_selector(selector)
-        .absolute()
-        .left(px(left - LINK_W / 2.))
-        .top(px(ROW_H / 2. - LINK_W / 2.))
-        .w(px(right - left + LINK_W))
-        .h(px(LINK_W))
-        .border_t_2()
-        .border_dashed()
-        .border_color(color)
-}
-
-/// The thickness of the dashed link, as a lane line.
-const LINK_W: f32 = 2.;
-
 /// The colour of a count of the uncommitted row.
 fn count_color(kind: CountKind) -> gpui::Rgba {
     match kind {
@@ -1285,14 +1274,14 @@ fn badge(text: &'static str) -> gpui::Div {
         .child(text)
 }
 
-/// The uncommitted-changes row: a snake head in the lane of `HEAD`, the dashed line from its chin
+/// The uncommitted-changes row: a snake head in the lane of `HEAD`, the tail from its flat bottom
 /// down to `HEAD`, a "WIP" tag, the notice of an operation in progress, the label and the counts.
 fn wip_row(
     plan: &Budget,
     summary: &UncommittedSummary,
     place: Option<UncommittedPlace>,
     selected: bool,
-    scale: f32,
+    (scale, taper): (f32, f64),
 ) -> gpui::Div {
     let graph_w = plan.graph;
     let head = place.and_then(|place| place.head);
@@ -1315,10 +1304,11 @@ fn wip_row(
                 .h(px(ROW_H))
                 .overflow_hidden()
                 .when(linked, |cell| {
-                    cell.child(dashed_line(
+                    cell.child(down_piece(
                         || "wip-link".into(),
                         lane_center(lane),
-                        (snake.tip, ROW_H - snake.tip),
+                        (snake.bottom, ROW_H - snake.bottom),
+                        (0., taper),
                         color,
                     ))
                 })
@@ -1388,13 +1378,17 @@ struct CommitRow<'a> {
     /// Whether the row tints under the pointer: not while the scrollbar thumb is held.
     hoverable: bool,
     scale: f32,
-    /// The halves of the row the dashed link to the uncommitted row crosses, the x of the line
+    /// The halves of the row the tail from the uncommitted row crosses, the x of the line
     /// and its colour.
     link: Link,
     link_x: f32,
     link_color: gpui::Rgba,
-    /// In `HEAD`'s row, when the link comes down in a column of its own: the x of `HEAD`'s lane
-    /// and of the column, joined by a dashed line across the row.
+    /// The distance along the tail from the snake head to the top of this row.
+    link_d: f64,
+    /// The length over which the tail narrows, see [`taper_len`].
+    taper: f64,
+    /// In `HEAD`'s row, when the link comes down in a column of its own: the x of the column
+    /// and of `HEAD`'s lane, joined by the tail across the row.
     link_across: Option<(f32, f32)>,
 }
 
@@ -1467,25 +1461,28 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                     .size_full(),
                 )
                 .when(p.link.up, |cell| {
-                    cell.child(dashed_line(
+                    cell.child(down_piece(
                         move || format!("graph-row-{row}-link-up"),
                         p.link_x,
                         (0., ROW_H / 2.),
+                        (p.link_d, p.taper),
                         p.link_color,
                     ))
                 })
                 .when(p.link.down, |cell| {
-                    cell.child(dashed_line(
+                    cell.child(down_piece(
                         move || format!("graph-row-{row}-link-down"),
                         p.link_x,
                         (ROW_H / 2., ROW_H / 2.),
+                        (p.link_d + f64::from(ROW_H / 2.), p.taper),
                         p.link_color,
                     ))
                 })
                 .when_some(p.link_across, |cell, span| {
-                    cell.child(dashed_across(
+                    cell.child(across_piece(
                         move || format!("graph-row-{row}-link-across"),
                         span,
+                        (p.link_d + f64::from(ROW_H / 2.), p.taper),
                         p.link_color,
                     ))
                 })

@@ -259,7 +259,7 @@ impl GraphView {
             texts,
             map: self.list_map(),
             len: self.list_map().len(store.row_count()),
-            lanes: self.lanes(),
+            lanes: self.lanes().history,
             selected,
             anchor,
             index,

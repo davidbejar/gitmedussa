@@ -1395,14 +1395,41 @@ the words of the chosen options:
   graph's colour coding stays intact. The tongue could take the logo's accent colour.
 - Placement: "Head up, body is the line". The head faces up with the tongue out above it, and the
   dashed line down to the commit reads as the snake's body. About the size of a commit node.
+  (Changed by the rework below: the line became a tapering banded tail.)
 - Approval: "Merge, I look myself". No screenshot; it merges after review and the maintainer
   judges it when running the app.
 
-Built: the snake head in the full graph and in the one-column graph beside a diff (the shape and
-sizes are in "Work-in-progress node, snake head" in `docs/design/decisions.md`). The tongue takes
-the accent green of the logo. The approved mockup still shows the old circle. Not judged without
-eyes: how it looks on macOS and on Windows, at the scalings of each, and whether it stays
-readable at the row height; that is the maintainer's look in the running app.
+First version built (replaced the same day, see below): a snake head with a green tongue on a
+dashed line, in the full graph and in the one-column graph beside a diff.
+
+**Rework of the snake head (2026-12-10).** The maintainer saw the first version on screen: "I think
+it doesn't look too much alike" to the logo. As built, that version had a small head, a green tongue
+that read as a sprout and a head on a hairline that read as a balloon. Two sheets of variants
+followed. The decisions, in the words of the chosen options: tongue colour "The lane's colour, as in
+the logo (Recommended)"; head shape "As in J"; tail "Banded, tapering (Recommended)" (thick at the
+head, about 7 points, thin at the commit, about 2 points, in solid segments with small gaps);
+priority "Balanced (Recommended)". Built: a shield-shaped head 12 points wide and 12 high with a
+short forked tongue in the lane colour and the logo's eyes, and the link to the commit drawn as the
+snake's tail, banded and tapering, in the lane colour, from the head down to the commit's circle, in
+the full graph and in the one-column graph. The shape, the numbers and the working choices of the
+build (taper length, short and bent tails, band shape) are in "Work-in-progress node, snake head and
+tail (rework)" in `docs/design/decisions.md`. The approved mockup still shows the old circle. Not
+judged without eyes: how it looks on macOS and on Windows, at the scalings of each, and whether it
+reads as a snake at a glance; that is the maintainer's look in the running app.
+
+**Placement of the tail (2026-12-10).** The maintainer saw a real capture and said: "The design
+looks good but the mock has an error, the snake comes from a branch that has a yellowish color, so
+the snake should follow that color, in the mock it is blue." The changes hang from the checked-out
+commit, so the colour (that commit's lane, blue for `main`) was right and the path was wrong: in a
+wide history the graph column stopped growing at 240 points, the snake's lane did not fit and the
+tail was drawn down the yellow branch's lane, behind its circle (the old dashed link did the same).
+Decision, 2026-12-10: "Fix the path, keep the colour (Recommended)". Width decision, 2026-12-10:
+"Grow, up to 360 points (Recommended)": the automatic graph column grows just enough to show the
+snake's lane, to at most 360 points (eleven lanes fully visible; twelve would need 372, open for
+the maintainer); beyond that, or when the user dragged the column narrower, the tail is drawn on
+the last visible lane, a documented limit. A dragged width still wins, and the message column
+keeps its minimum; the room comes from the message column first in the wide layout and from the
+labels first in the compact one (details in `docs/design/decisions.md`).
 
 ### Iteration 4: search and filter, fuzzy finder, repository tabs
 

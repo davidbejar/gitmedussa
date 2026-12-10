@@ -1,5 +1,5 @@
 //! The uncommitted-changes row of the graph: what the view keeps of the work tree's state (a few
-//! numbers, never the file lists), the words of the row, and where the dashed link to `HEAD` runs.
+//! numbers, never the file lists), the words of the row, and where the tail to `HEAD` runs.
 //!
 //! Everything here is plain data and pure functions, so that it can be tested without a window.
 
@@ -89,10 +89,10 @@ pub fn row_parts(summary: &UncommittedSummary) -> RowParts {
     }
 }
 
-/// Where the uncommitted row's snake head and its dashed link are drawn.
+/// Where the uncommitted row's snake head and its tail are drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UncommittedPlace {
-    /// The lane of the snake head and of the dashed line down to `HEAD`: `HEAD`'s own lane when
+    /// The lane of the snake head and of the tail down to `HEAD`: `HEAD`'s own lane when
     /// `HEAD` is the first commit row, otherwise a lane no line of the rows above `HEAD` uses.
     pub column: u16,
     /// `HEAD`'s commit, once it is among the loaded rows.
@@ -113,17 +113,22 @@ pub fn visible_lanes(graph_width: f32) -> u16 {
 /// `visible_lanes` lanes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Drawn {
-    /// The lane of the snake head and of the dashed line down to `HEAD`'s row.
+    /// The lane of the snake head and of the tail down to `HEAD`'s row.
     pub marker: u16,
-    /// In `HEAD`'s row: the lanes the dashed join runs between (marker lane, `HEAD`'s lane); `None`
+    /// In `HEAD`'s row: the lanes the tail runs between (marker lane, `HEAD`'s lane); `None`
     /// when they are the same lane, when there is no `HEAD` row, or when `HEAD`'s node is not
     /// visible.
     pub across: Option<(u16, u16)>,
 }
 
 /// The exact column when it fits in the cell, else the last lane that is fully visible. Only a
-/// comparison with the width of the cell, so it can follow the width at every frame. In the
-/// fallback the dashed line may overlap commit lines.
+/// comparison with the width of the cell, so it can follow the width at every frame.
+///
+/// The automatic graph column grows to show the exact column, to at most
+/// `GRAPH_MARKER_MAX` (360 points, eleven lanes fully visible). The fallback therefore applies
+/// beyond that, and when the user has dragged the column narrower: the snake and its tail are
+/// then drawn on the last visible lane, where the tail may run along commit lines and behind
+/// their circles. This is a documented limit, not a fault of the lane computation.
 pub fn drawn_place(place: &UncommittedPlace, visible_lanes: u16) -> Drawn {
     let visible = visible_lanes.max(1);
     let marker = place.column.min(visible - 1);
@@ -147,7 +152,7 @@ pub struct HeadPos {
     pub color: u8,
 }
 
-/// Which halves of a row the dashed link to `HEAD` crosses.
+/// Which halves of a row the tail to `HEAD` crosses.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Link {
     /// The half above the node.
@@ -156,7 +161,7 @@ pub struct Link {
     pub down: bool,
 }
 
-/// The link of the commit row `row`. The dashed line leaves the uncommitted row, runs down
+/// The link of the commit row `row`. The tail leaves the uncommitted row, runs down
 /// through every commit row above `HEAD`'s and ends in the top half of `HEAD`'s row. While
 /// `HEAD` is named but not loaded yet (`pending`) it runs through every loaded row, out of view.
 /// With no `HEAD` at all (no commit yet) it is not drawn.

@@ -1,7 +1,7 @@
 //! The uncommitted-changes row is marked by a snake head with its tongue out (the head of the
 //! logo), in the full graph and in the one-column graph, and by nothing else of the kind: stash
-//! rows keep their dashed squares. The pixels are not observable on the test platform; the
-//! boxes and where the dashed link meets them are.
+//! rows keep their dashed squares. The paths are not observable on the test platform; the boxes
+//! and where the tail meets them are (the tail's bands are read in `wip_tail.rs`).
 
 mod diff_wiring_common;
 
@@ -35,7 +35,7 @@ fn with_stash() -> Vec<LoadEvent<gitmedussa_core::CommitBatch>> {
 }
 
 #[gpui::test]
-fn the_full_graph_marks_the_work_tree_row_with_a_snake_head_and_the_link_leaves_its_chin(
+fn the_full_graph_marks_the_work_tree_row_with_a_snake_head_and_the_tail_leaves_its_flat_bottom(
     cx: &mut TestAppContext,
 ) {
     let (_rig, cx) = open_with(cx, with_stash());
@@ -49,7 +49,7 @@ fn the_full_graph_marks_the_work_tree_row_with_a_snake_head_and_the_link_leaves_
     assert!(head.bottom() <= row.bottom());
     assert!(
         (px_of(link.top()) - px_of(head.bottom())).abs() < 0.01,
-        "the link starts at the chin: {link:?} {head:?}"
+        "the tail starts at the flat bottom: {link:?} {head:?}"
     );
     assert_eq!(link.bottom(), row.bottom(), "and runs on to the commit");
     assert!((centre_x(head) - centre_x(link)).abs() < 0.6, "on the lane");
@@ -82,7 +82,7 @@ fn the_one_column_graph_has_the_snake_head_on_its_line(cx: &mut TestAppContext) 
     assert!(head.top() >= row.top() && head.bottom() <= row.bottom());
     assert!(
         (px_of(link.top()) - px_of(head.bottom())).abs() < 0.01,
-        "the link starts at the chin: {link:?} {head:?}"
+        "the tail starts at the flat bottom: {link:?} {head:?}"
     );
     assert_eq!(link.bottom(), row.bottom());
     assert!((centre_x(head) - centre_x(link)).abs() < 0.6, "on the line");
