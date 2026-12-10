@@ -1,4 +1,5 @@
-//! Helpers shared by the integration tests: histories built in memory, as the loader's batches.
+//! Helpers shared by the integration tests: histories built in memory, as the loader's batches,
+//! and the window open.
 #![allow(dead_code)]
 
 use gitmedussa_core::CommitGraph;
@@ -172,4 +173,23 @@ pub fn stash(id: u32, base: u32, index: usize, message: &str) -> gitmedussa_core
         index_commit: oid(9_000 + id),
         untracked_commit: None,
     }
+}
+
+/// Opens a window with `open` (one of the `open_main_window*` calls), runs that open and nothing
+/// else, and returns the window.
+///
+/// GPUI opens a window in a foreground task of its own. This runs exactly that task (one scheduler
+/// tick), so the window has been built and drawn once, the open's effects have been flushed, and
+/// no other task has run: the moment a synchronous open used to return at. It panics if the open
+/// was not the next task to run: a test that still has work queued lets it finish first.
+pub fn open_now<V: 'static>(
+    cx: &mut gpui::TestAppContext,
+    open: impl FnOnce(&mut gpui::App) -> gpui::Task<gpui::Result<gpui::WindowHandle<V>>>,
+) -> gpui::WindowHandle<V> {
+    use futures::FutureExt as _;
+    let task = cx.update(open);
+    assert!(cx.executor().tick(), "the open is queued as a task");
+    task.now_or_never()
+        .expect("the open was the next task to run")
+        .expect("the window can be opened")
 }

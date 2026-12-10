@@ -1,10 +1,11 @@
 # Checking `SKILL.md` against the pinned GPUI
 
 `SKILL.md` was written in the Zed repository and copied unmodified (see [NOTICE.md](NOTICE.md)).
-It comes from the same commit as our GPUI pin (`7ac54b354902618be46dccf90c06edffdf0b87dd`), so
-there is no version drift. What follows are the places where the text is imprecise, written for
-Zed's own workspace, or does not apply to gitMedussa, each checked against the source in
-`~/.cargo/git/checkouts/zed-*/7ac54b3/crates/`. The macro arguments, parameter types and
+It is byte-identical at our GPUI pin (`0b8d056a5f11bb26f25ab3370523102612b20d84`, since 2026-12-10)
+and at the commit it was first copied from (`7ac54b3`), so there is no version drift. What follows
+are the places where the text is imprecise, written for Zed's own workspace, or does not apply to
+gitMedussa, each checked against the source in `~/.cargo/git/checkouts/zed-*/0b8d056/crates/`
+(re-read item by item on 2026-12-10 after the pin move; every item still holds). The macro arguments, parameter types and
 environment variables of the skill were each read in the source (next section); the diagnosis advice
 and the debugging workflow were not tested by running anything.
 
@@ -90,4 +91,7 @@ for how gitMedussa writes UI tests.
   `debug_bounds`), which is what our UI tests mostly use. That is in
   `../gpui-rules/reference/testing-pattern.md`.
 - `gpui/examples/testing.rs` and `gpui/examples/view_example/example_tests.rs` are small, current
-  examples of tests that the skill does not mention.
+  examples of tests that the skill does not mention. At this pin `testing.rs` awaits
+  `cx.open_window(..)`, which now returns a `Task`; the test context's own `add_window*` still open
+  synchronously. How gitMedussa's tests wait for the product's window is in
+  `../gpui-rules/reference/testing-pattern.md` ("Opening the product's window in a test").

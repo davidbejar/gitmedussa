@@ -576,6 +576,9 @@ fn selecting_another_commit_keeps_the_diff_until_its_list_arrives_and_closes_it_
 fn the_work_tree_row_or_no_selection_leaves_no_diff(cx: &mut TestAppContext) {
     for selection in [Some(gitmedussa::Selection::Wip), None] {
         let mut app = cx.clone();
+        // The window of the round before leaves work queued; let it finish, so the open below is
+        // the next task to run (GPUI opens a window in a task of its own).
+        app.run_until_parked();
         let (rig, cx) = open(&mut app);
         select_commit(&rig, cx);
         click(cx, "details-row-0");

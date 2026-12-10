@@ -665,7 +665,7 @@ fn start(ready: Ready, exit: Exit, plan: Plan, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bench::test_support::{field, temp_path, Exits};
+    use crate::bench::test_support::{field, open_now, temp_path, Exits};
     use crate::bench::{Run, EXIT_LOAD_FAILED};
     use crate::{open_main_window_with_options, real_loader, Session, StartState};
     use gitmedussa_testrepo::{DiffFixtures, Options};
@@ -775,7 +775,7 @@ mod tests {
         cx.executor().allow_parking();
         let out = temp_path(name);
         let exits = Exits::default();
-        let window = cx.update(|cx| {
+        let window = open_now(cx, |cx| {
             open_main_window_with_options(
                 StartState::Repository(folder.to_owned()),
                 Some(Session::start(
@@ -783,6 +783,7 @@ mod tests {
                     gitmedussa_core::LoadOptions::default(),
                 )),
                 real_loader(),
+                |_, _| {},
                 |_, _| {},
                 cx,
             )

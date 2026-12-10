@@ -24,7 +24,7 @@ fn open_graph(
         tx.unbounded_send(event).unwrap();
     }
     std::mem::forget(tx);
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),

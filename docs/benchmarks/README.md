@@ -246,13 +246,15 @@ attempts are committed too.
 Every figure says what exactly was timed.
 
 - **`first_frame_ms`**: milliseconds on the monotonic clock from the first statement of `main`
-  to the first frame GPUI presented. The product arms a hook after `open_window` returned (the draw
-  inside `open_window` has no `present()`), which also makes the window draw once more. In that
+  to the first frame GPUI presented. The product arms a hook once the window's open has drawn its
+  first frame (that draw has no `present()`): since the GPUI pin of 2026-12-10 the open is a task of
+  its own and the hook is armed from the wiring the open runs right after that draw. Arming also
+  makes the window draw once more. In that
   draw `render` asks GPUI to run the hook at the end of the update. GPUI draws and presents inside
   one update, so the hook runs after `Window::present()` returned. On macOS that means the Metal
   command buffer was committed; the frame is not yet on the glass, which is a few milliseconds
   more. The first thing the hook does is read the clocks. Without the extra draw the first presented frame
-  would, by GPUI's source, show the draw made inside `open_window`, and the hook would run in a later
+  would, by GPUI's source, show the draw made inside the open, and the hook would run in a later
   frame (about 40 ms later on the maintainer's Mac, measured); with it, the hook runs in the first presented frame. Users
   who pass no flag do not get the extra draw.
 - **`since_launch_ms`**: the same moment on the wall clock minus the launcher's epoch. The

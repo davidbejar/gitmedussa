@@ -1,7 +1,8 @@
 # How the rules were checked, what was dropped, what is unproven
 
 Checked on 2026-12-03 against Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd`, read from
-cargo's git checkout. Re-run `python3 -I .claude/skills/gpui-rules/check-citations.py` whenever the
+cargo's git checkout. Re-checked on 2026-12-10 against `0b8d056a5f11bb26f25ab3370523102612b20d84`,
+the pin since then (see "Pin move to 0b8d056" at the end). Re-run `python3 -I .claude/skills/gpui-rules/check-citations.py` whenever the
 pin or a rule changes.
 
 ## Method
@@ -46,6 +47,7 @@ Classes (a rule can have several):
 | S6 | B |
 | S7 | A, B, E |
 | S8 | A, C, E |
+| S9 | A, D |
 | E1 | A |
 | E2 | A |
 | E3 | A |
@@ -242,3 +244,61 @@ scales 1 to 3: no failure; logical 1 px and 2 px widths as P10 states, and 2.25 
 - **O2** notes `run_until_parked()` before `did_prompt_for_paths()` when the code asks inside a task.
 - "Read, never run" was added to the text of P11, P12, O1, O3 and the executor half of A10 (class E
   added to A10).
+
+## Pin move to 0b8d056 (2026-12-10, fix round after iteration 3)
+
+The pin moved from `7ac54b3` (2026-11-30) to `0b8d056` (2026-12-05), 110 commits, the smallest
+move that contains Zed #67878 (macOS: rebuild a view's display link when its window becomes visible,
+so a window keeps drawing after an external display sleeps and wakes). Every commit with that fix
+also contains #66285, which made `App::open_window` return a `Task`.
+
+- `check-citations.py` found all 274 citations at the new pin before any rule was edited: no
+  citation moved out of its file.
+- **Rewritten for the asynchronous open:** S3 (the open is a task), S8 (the build closure and first
+  draw run in the open's task), A6 (when benchmark hooks may be armed), F4 (nothing between the open
+  and the wiring), X6 (how a test waits for the open). **New:** S9 (wire the handle with a defer from
+  the build closure, not after awaiting the task): class A for the GPUI part, D for the choice. The
+  probe never ran it; the product's tests (`crates/gitmedussa/tests/window_opened.rs`) run it on the
+  test platform, and nobody has timed it on a screen. T1 and T2 name the new pin; T1's proof is now
+  the product's manifest, because the probe keeps the old pin.
+- Read again for this move and unchanged in substance: the test platform's `add_window*` (now
+  `open_window_sync`), `run_until_parked` and `tick` in the scheduler, `QuitMode::LastWindowClosed`
+  (checked only when a window closes, so no window during start-up does not quit).
+- The copied `gpui-test` skill is byte-identical at both commits; its notes were re-read against the
+  new source (see `../gpui-test/PINNED-VERSION-NOTES.md`).
+- Other GPUI changes in the 110 commits, read in their commit messages and, where they touch a
+  rule's ground, in the diff: glyphs placed from an anchor on long lines (#67667, P7 unchanged),
+  tooltips dropped by a scroll before they show and following a moved element (#66681, M9
+  unchanged), app-level action handlers counted by `is_action_available` (#67831), a self-balancing
+  hit-test tree (#67446, same hit-test rules as P11), colour glyphs found from font tables (#67539),
+  reversed right-to-left text fixed on Windows (#67281), Windows window teardown order (#67847),
+  sized CoreText fonts cached per font and size (#67600), `taffy` 0.15 to 0.16 (`gpui:src/taffy.rs`
+  itself unchanged). None needed a rule change here. The product compiled with no change beyond the
+  asynchronous open, and its tests pass on macOS.
+- **GPU sprite atlases rewritten (#67659, `bedb37f6da`).** The Metal, wgpu and DirectX atlases
+  changed together: packed pages use the `etagere` allocator (already in the lock file before the
+  move), tiles over 512 px in either side get a texture of their own at exact size, image pages are
+  kept apart from glyph and SVG pages, Metal frees packed tiles only after the frames that used them
+  are done and counts a texture by its allocated size, inactive image tiles are evicted past 64 MiB,
+  glyphs and SVGs are purged when the scale factor changes, and DirectX samples with `CLAMP` instead
+  of `WRAP` and clears its shader slot after drawing. What it may change here: idle memory (atlas
+  pages are sized and kept differently; the benchmark's idle figure is the check) and how glyphs
+  and icons look on Windows at their edges (`CLAMP`; to be looked at by eye). Nothing here was
+  measured or seen.
+- Lower risk, read in the commit messages:
+  - #67843: the variable-height `list` uses its sum tree less; same public API. The product's long
+    lists are `uniform_list`, which it does not touch.
+  - #67831: `Window::is_action_available` now also counts app-level handlers (`cx.on_action`), and
+    `App::is_action_available` leaves that to the window when one is active. Where it may show:
+    whether a macOS menu item for an app-level action (the product's Quit) is enabled.
+  - #66556: macOS system window tabs re-read their group when a window becomes active. The product
+    does not turn system window tabs on.
+  - #66680: Windows 11 pop-up windows (`WindowKind::PopUp`) lose the system border. The product
+    opens no pop-up window.
+  - #67738: Windows toast notifications are posted outside the caller's update. The product shows
+    no system notifications.
+  - #67753: the test platform records `open_with_system` and accepts URL scheme registration
+    instead of panicking. Tests only.
+  - #67671: `App::set_restart_arguments`, new and unused here.
+  - #67686: mouse presses over native views follow the usual hitbox rules. The product has no
+    native views.

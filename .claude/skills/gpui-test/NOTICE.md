@@ -8,9 +8,9 @@ it is byte-identical to the source file (checked with `cmp`). Our own notes abou
 |---|---|
 | Repository | https://github.com/zed-industries/zed |
 | Path in that repository | `.agents/skills/gpui-test/SKILL.md` |
-| Commit | `7ac54b354902618be46dccf90c06edffdf0b87dd` (2026-11-30), the exact commit gitMedussa pins for GPUI |
+| Commit | `0b8d056a5f11bb26f25ab3370523102612b20d84` (2026-12-05), the exact commit gitMedussa pins for GPUI (first copied at `7ac54b354902618be46dccf90c06edffdf0b87dd`; the file is the same at both) |
 | Last commit that touched the file | `9b4737b0d78b17ee33f8d916a946bc6c34cd9742`, "Introduce a skill for `#[gpui::test]` (#57806)", Lukas Wirth, 2026-05-27 |
-| Copied on | 2026-12-03, from the local cargo checkout `~/.cargo/git/checkouts/zed-*/7ac54b3/` |
+| Copied on | 2026-12-03, from the local cargo checkout `~/.cargo/git/checkouts/zed-*/7ac54b3/`; compared on 2026-12-10 with `cmp` against `~/.cargo/git/checkouts/zed-*/0b8d056/`, identical |
 | Copyright | Zed Industries, Inc. and its contributors |
 | Licence | GPL-3.0-or-later (see below) |
 

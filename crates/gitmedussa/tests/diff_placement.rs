@@ -28,7 +28,7 @@ fn open_window(cx: &mut TestAppContext) -> (WindowHandle<MainView>, &mut VisualT
     tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 50, 50)))
         .unwrap();
     std::mem::forget(tx);
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),

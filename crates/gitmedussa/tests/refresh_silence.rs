@@ -14,6 +14,8 @@
 //! and the user's answer is given from another thread, as the strip's button would.
 #![cfg(unix)]
 
+mod common;
+
 use gitmedussa::{
     open_main_window_with_refresh, real_loader, real_watch, real_work_tree, GraphView, MainView,
     RefreshReason, Session, StartState, REFRESH_STOPPED_NOTE,
@@ -164,7 +166,7 @@ fn a_silent_git_stops_an_automatic_refresh_by_itself_and_asks_about_a_manual_one
 
     cx.executor().allow_parking();
     let first = Session::start(&repo, LoadOptions::default());
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_refresh(
             StartState::Repository(repo.clone()),
             Some(first),

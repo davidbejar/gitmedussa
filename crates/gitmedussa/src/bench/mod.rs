@@ -570,6 +570,21 @@ pub(crate) mod test_support {
 
     pub type Tx = UnboundedSender<LoadEvent<CommitBatch>>;
 
+    /// Opens a window with `open`, runs that open and nothing else (one scheduler tick), and
+    /// returns the window. The same helper as `open_now` in `tests/common`, which says what it
+    /// guarantees; it panics if the open was not the next task to run.
+    pub fn open_now<V: 'static>(
+        cx: &mut TestAppContext,
+        open: impl FnOnce(&mut gpui::App) -> gpui::Task<gpui::Result<WindowHandle<V>>>,
+    ) -> WindowHandle<V> {
+        use futures::FutureExt as _;
+        let task = cx.update(open);
+        assert!(cx.executor().tick(), "the open is queued as a task");
+        task.now_or_never()
+            .expect("the open was the next task to run")
+            .expect("the window can be opened")
+    }
+
     /// The folder every test window is "opened" on: nothing is read from it.
     pub fn fake_repo() -> PathBuf {
         PathBuf::from("projects").join("lumen-notes")
@@ -667,7 +682,7 @@ pub(crate) mod test_support {
         cx.update(crate::bind_graph_keys);
         let (tx, session) = Session::injected();
         send_all(&tx, first);
-        let window = cx.update(|cx| {
+        let window = open_now(cx, |cx| {
             open_main_window_with_loader(
                 StartState::from_command_line(Some(fake_repo())),
                 Some(session),
@@ -753,7 +768,7 @@ pub(crate) mod test_support {
     ) -> WindowHandle<MainView> {
         cx.update(crate::bind_graph_keys);
         cx.executor().allow_parking();
-        let window = cx.update(|cx| {
+        let window = open_now(cx, |cx| {
             crate::open_main_window_with_options(
                 StartState::Repository(folder.to_owned()),
                 Some(Session::start(
@@ -761,6 +776,7 @@ pub(crate) mod test_support {
                     gitmedussa_core::LoadOptions::default(),
                 )),
                 crate::real_loader(),
+                |_, _| {},
                 |_, _| {},
                 cx,
             )

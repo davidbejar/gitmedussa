@@ -12,8 +12,8 @@ publish = false
 
 [workspace.dependencies]
 gitmedussa-core = { path = "crates/gitmedussa-core" }
-gpui = { git = "https://github.com/zed-industries/zed", rev = "7ac54b354902618be46dccf90c06edffdf0b87dd" }
-gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "7ac54b354902618be46dccf90c06edffdf0b87dd", features = ["font-kit"] }
+gpui = { git = "https://github.com/zed-industries/zed", rev = "0b8d056a5f11bb26f25ab3370523102612b20d84" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "0b8d056a5f11bb26f25ab3370523102612b20d84", features = ["font-kit"] }
 
 # Mirrors the [patch.crates-io] entries of the Zed workspace at the pinned commit
 # that gpui's dependency graph needs (a git dependency does not inherit them).
