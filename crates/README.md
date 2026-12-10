@@ -943,5 +943,14 @@ next presented frame against it. The idle processor use needs no scenario of its
 twice during the product's `idle` scenario. See
 [docs/benchmarks/README.md](../docs/benchmarks/README.md).
 
+**The `search` and `idle-tabs` scenarios** (`bench/search.rs`, `bench/tabs.rs`, iteration 4): recorded, never
+gated. Both go through the same gateway. `search` sets each of two queries on the graph view
+(`set_search_query`) and polls every millisecond for `search_caught_up()`, one discarded and five timed
+repetitions, clearing the query between; the queries are single-line and short (the search box alters others and
+the window would redraw for ever). `idle-tabs` takes `--tab <folder>` once for each other repository
+(`RepoUse::Tabs`; `BenchArgs::tabs`, `Run::tabs`; any other scenario refuses `--tab`): it opens each as
+`MainView::open_repository` does, waits for its load, shows the first tab again, and is idle for `--seconds`; the
+script reads the memory from outside. Neither opens a settings store.
+
 Tests are written first: a commit that adds a failing test comes before the commit that makes it
 pass.

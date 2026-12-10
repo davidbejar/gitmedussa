@@ -194,6 +194,46 @@ tools/bench/bench-mac.sh --recorded-only --label iteration-3-recorded-refs --dat
 Result fields of these scenarios are in "Result file of the product" below. In the script, `--quick` runs each
 once (`idle-cpu` for 14 s, readings at 6 s and 12 s) and tests the script, never a result.
 
+## Search, tabs and restored tabs (recorded, not gated)
+
+By the maintainer's decision of 2026-12-10 the gates stay exactly as above (first rows under 350 ms, idle
+memory under 120 MB, growth under 10 %), and from iteration 4 the benchmark also records, without any gate,
+the figures below. They run after every gate launch, the diff launch and the speed measurements, only when
+there is a dataset, and are planned under `recorded_plan` in `machine.json` (not `plan`): so they are kept out
+of every gate, group figure, problem, verdict, comparison and the exit code, valid or not. A figure that could
+not be taken is discarded by the script (it says `DISCARD` or `GAVE UP`) and the summary says **NOT MEASURED**
+with the reason, in its own section "Search, tabs and restored tabs (RECORDED, NOT GATED)"; it is never a pass
+or a failure and never stops the gates. They have their own keys in `summary.json` (`recorded.search`,
+`recorded.idle_tabs`, `recorded.first_rows_restored`). The tests of the analysis check that gates, verdict and
+every other figure are the same with and without them, valid or not.
+
+| Figure | Plan name (launches) | Product scenario | What is read |
+|---|---|---|---|
+| Search time on 100,000 commits | `search` (3) | `search` | After the load and the first rows (the gates' gateway), for each of two queries, in the real window: the time from `GraphView::set_search_query` to `search_caught_up()` over every loaded row, then the query is cleared. The frames of the window drive the search, one slice each, so the frames are inside the figure. One discarded repetition then 5 timed ones, for each query, inside each launch; the summary pools the samples of the 3 launches (15 a query) and gives median, min and max. Beside each time it records the match count (`search_common_matches`, `search_none_matches`), the rows scanned (`search_rows`, which must equal the commits or the launch does not count) and the heap the search held (`search_*_heap_bytes`). |
+| Idle memory with three tabs open | `idle-tabs` (3) | `idle-tabs`, 35 s | Three repositories open as tabs: the dataset (the active tab) and two throwaway copies of it opened as the user would open them (`MainView::open_repository`), each loaded ("Loaded, refresh paused" is the decided behaviour of a background tab), then the first tab is shown again and the window is idle for 35 s. The memory is the gate's measure: the physical footprint from `/usr/bin/footprint`, read from outside 30 s after launch (the idle gate reads at 25 s; idle starts later here because two more repositories are loaded first, about 10 s after launch), with the resident size from `ps`. A launch whose result does not show 3 open and 3 started tabs does not count. |
+
+**Queries.** Chosen from what the dataset generator writes (`crates/gitmedussa-testrepo/src/sim.rs`,
+`data.rs`), searched as the box does it: case-insensitive substring in the first message line and the author's
+name, the hash by prefix. `the` is a common word: it matches about 28,000 of the 100,000 commits (28,263 on the
+cached dataset; the analysis warns, and still records, when the count is outside 10 % to 50 % of the rows). `zzqx`
+matches nothing (it is not hexadecimal, so not a hash prefix either): the whole history is scanned and no row is
+marked. Both are single-line and far under 256 characters, which a test pins: a query the search box would alter
+makes the window redraw for ever.
+
+**What the tabs figure means.** The two other tabs are APFS clones of the dataset (made once per run by
+`bench_helpers.py copy`, in the script's temporary folder, removed at the end): three *distinct* folders of the same
+100,000-commit history, because the same folder three times would be one tab by the "already open" rule. It is
+therefore the worst realistic case for memory: three full-size histories, not three small repositories. It says what
+three large repositories cost, not what the average user's three tabs cost. Compare it with the single-repository
+idle figure of the same run to see the cost of two more tabs.
+
+**Settings.** The script sets `GITMEDUSSA_SETTINGS_DIR` to a fresh temporary folder for every launch it makes and
+removes it afterwards. The bench modes open no settings store anyway; the variable is belt and braces so a benchmark
+run can never touch the real settings.
+
+**Cost.** About 3 x 25 s for `search` and 3 x 55 s for `idle-tabs`, plus the two copies (a few seconds): about 5
+minutes more than before.
+
 ## The refs dataset (recorded, not gated)
 
 By the maintainer's decision of 2026-12-06 the three speed gates keep running on the unchanged
@@ -349,7 +389,8 @@ tools/bench/bench-mac.sh --quick --label validation --out-root /some/scratch/fol
 After the `scroll` launch the script runs one `diff` launch on the diff dataset (see "The diff
 measurements"), recorded and not gated, and then, with a dataset, the three speed measurements of the
 automatic refresh (3 `ahead-behind`, 2 `idle-cpu` of 50 s and 1 `change-to-view` launch; see "The speed
-measurements of the automatic refresh"), recorded and not gated too.
+measurements of the automatic refresh"), recorded and not gated too, and then, from iteration 4, 3 `search` and 3
+`idle-tabs` launches (see "Search, tabs and restored tabs"), recorded and not gated as well.
 
 Options for the dataset: `--dataset NAME` (`synthetic-100k`, the default, or `synthetic-100k-refs`: see
 "The refs dataset"), `--dataset-dir DIR` (where it is kept; the diff dataset is `DIR-diff`),
@@ -419,9 +460,9 @@ other. `summary.json` keeps `figures.startup` and `figures.idle` for the runs wi
 | Field | Meaning |
 |---|---|
 | `schema_version` | 1 |
-| `scenario` | `startup`, `idle`, `first-rows`, `scroll`, `diff`, `ahead-behind`, `change-to-view` |
+| `scenario` | `startup`, `idle`, `first-rows`, `scroll`, `diff`, `ahead-behind`, `change-to-view`, `search`, `idle-tabs` |
 | `product_version` | the package version |
-| `status` | `ok`; `timeout` (no frame within 30 s, no first rows or no end of the load within 45 s, or a scroll that did not end within its seconds plus 30 s; exit code 3); `load-failed` (the load failed, was stopped or found no commits), `no-fixtures` (`diff` only: the repository has no diff fixtures), `tracking-failed` (`ahead-behind` only: the step failed) and `sync-failed` (`change-to-view` only: the helper's marks or clock reading did not come) and `repository-not-open` (the window did not show the repository of the run): exit code 6. Only `ok` counts. |
+| `status` | `ok`; `timeout` (no frame within 30 s, no first rows or no end of the load within 45 s, or a scroll that did not end within its seconds plus 30 s; exit code 3); `load-failed` (the load failed, was stopped or found no commits), `no-fixtures` (`diff` only: the repository has no diff fixtures), `tracking-failed` (`ahead-behind` only: the step failed) and `sync-failed` (`change-to-view` only: the helper's marks or clock reading did not come) and `repository-not-open` (the window did not show the repository of the run) and `tab-not-opened` (`idle-tabs` only: a folder given as a tab did not become a new tab): exit code 6. Only `ok` counts. |
 | `dataset` | the name given with `--dataset`, `null` for none; `synthetic-100k` for the gates. Never the folder. |
 | `commits` | the number of commits the run loaded (the load's own total, checked against the rows); `null` without a repository, and in every non-ok result. The gates require it to equal `dataset.commits` of `machine.json`. |
 | `first_frame_ms`, `since_launch_ms`, `main_start_after_launch_ms` | as defined above; `null` without a frame, and the last two `null` without a launcher epoch |
@@ -446,6 +487,11 @@ other. `summary.json` keeps `figures.startup` and `figures.idle` for the runs wi
 | `change_to_state_ms`, `change_to_view_ms` | `change-to-view`: arrays, one number per kept repetition: from the helper's clock reading, taken just before the file was made, to the state knowing it, and to the end of the frame that draws it |
 | `ahead_behind_ms`, `ahead_behind_since_launch_ms` | `ahead-behind`: from the first statement of `main` (and from the launcher's epoch) to the moment the panel had the result of the step |
 | `tracking_elapsed_ms`, `tracked_branches`, `tracking_mode` | `ahead-behind`: the step's own time, how many local branches have an upstream (0: nothing to time), and `all` or `checked-out-only` |
+| `search_rows`, `search_reps`, `search_warmups` | `search`: the rows the search covered (the loaded commits), and the timed and discarded repetitions of each query |
+| `search_common_query`, `search_none_query` | `search`: the two query texts |
+| `search_common_ms`, `search_none_ms` | `search`: arrays, one time per timed repetition: from the query being set to the search having caught up with every row |
+| `search_common_matches`, `search_none_matches`, `search_common_heap_bytes`, `search_none_heap_bytes` | `search`: the matches found over the whole history and the heap the search held, of the last repetition |
+| `tabs_open`, `tabs_started`, `tabs_loaded_ms` | `idle-tabs`: the tabs open and the tabs started at the end (3 and 3), and the milliseconds from the first extra open to the last load; `idle_seconds` is as for `idle` |
 | `error` | non-ok results only: a fixed message, never the text of a Git error (it can name the folder) |
 
 The schema version stays 1: the fields above were added, and none changed meaning. The `scenario`
