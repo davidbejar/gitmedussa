@@ -740,8 +740,8 @@ file id carries its path, so a refresh in between cannot open another file). A r
 Commands dispatch the real actions (Open, Refresh, FocusSearch, CloseTab, NextTab, PreviousTab,
 Quit) or set the choice (details panel, diff layout, word diff, whitespace, Path/Tree), and the
 write commands are listed greyed out and never run. A command's key hint comes from the same
-constant the binding uses (`main_window::OPEN_KEY`, `NEXT_TAB_KEY`, ...); `tests/finder_sources_tabs.rs`
-checks each hint against `window.bindings_for_action`. Recent repositories come through one seam,
+constant the binding uses (`main_window::OPEN_KEY`, `NEXT_TAB_KEY`, ...);
+`tests/finder_sources_tabs.rs` checks each hint against `window.bindings_for_action`. Recent repositories come through one seam,
 `recent_repositories` in `real.rs`, which returns an empty list until the saving package gives
 `MainView` its list; `RealSource::with_recents` feeds it in tests. Tests:
 `tests/finder_sources_tabs.rs`, `tests/finder_sources_files.rs` and the unit tests of the two

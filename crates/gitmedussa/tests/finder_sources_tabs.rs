@@ -212,6 +212,7 @@ fn with_no_repository_a_command_that_needs_one_does_not_run(cx: &mut TestAppCont
     let mut rig = start(cx);
     rig.cx.simulate_keystrokes(MODE_ALL);
     rig.cx.simulate_input("Close tab");
+    assert_eq!(selected(&mut rig).as_deref(), Some("Close tab"));
     rig.cx.simulate_keystrokes("enter");
     rig.cx.run_until_parked();
     assert!(
@@ -398,6 +399,7 @@ fn copy_the_commit_hash_needs_a_selected_commit(cx: &mut TestAppContext) {
         .write_to_clipboard(gpui::ClipboardItem::new_string("untouched".into()));
     rig.cx.simulate_keystrokes(MODE_COMMANDS);
     rig.cx.simulate_input("Copy the commit");
+    assert_eq!(selected(&mut rig).as_deref(), Some("Copy the commit hash"));
     rig.cx.simulate_keystrokes("enter");
     rig.cx.run_until_parked();
     assert!(
