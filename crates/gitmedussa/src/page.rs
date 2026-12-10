@@ -122,8 +122,10 @@ impl PanelChoices {
 ///
 /// The window holds an `Option<RepositoryPage>` for now, not a list with an active index: one
 /// repository in one tab is all this package changes, and the tabs (iteration 4, package 9) decide
-/// the list, its order and which page is shown. Everything a second page needs is already routed
-/// by [`PageId`], so the change is in the window's few page accessors.
+/// the list, its order and which page is shown. What runs for a page is already routed by
+/// [`PageId`]; the window's own methods still reach "the page shown" through `self.page` (in
+/// `main_window.rs`, about fifty places, most of them `self.page.as_ref()`), which the list
+/// replaces with the active page.
 ///
 /// The page is a plain struct the window owns, not an entity: what in it must be an entity (the
 /// graph view, the panels, the diff view) already is, and everything that runs for the page finds

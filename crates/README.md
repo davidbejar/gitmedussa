@@ -504,8 +504,8 @@ nothing and stops. A page's subscriptions are stored in the page, so they end wi
   no Git run (the left panel opens its repository only once the graph has refs).
 - `MainView::start_page(id)` makes its graph view, connects it, and starts the load, the
   details worker, the work tree's port and, once the load has opened the repository, the watcher.
-  A page starts once. `open_repository` is `add_page` and then `OpenRequested`, on which the
-  loader wiring starts the page.
+  A page starts once. `open_repository` is `add_page` and then `OpenRequested(path, id)`, on
+  which the loader wiring starts page `id` (that page and no other).
 - `MainView::deactivate_page(id)` / `activate_page(id)`: in the background the watcher goes on and
   the refreshes are held (`RefreshSchedule::set_shown`); shown again, the page refreshes once if
   something was heard meanwhile. The window still draws its one page; tabs draw another.
