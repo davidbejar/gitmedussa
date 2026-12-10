@@ -129,8 +129,10 @@ pub(crate) struct BatchLine {
     pub(crate) track: Track,
 }
 
-/// Parses `refname NUL objectname NUL upstream NUL track` per line, by full ref name.
-pub(crate) fn parse_batch(output: &[u8]) -> Result<HashMap<Vec<u8>, BatchLine>> {
+/// Parses `refname NUL objectname NUL upstream NUL track` per line, by full ref name, for the
+/// names `asked` only.
+pub(crate) fn parse_batch(output: &[u8], asked: &[RefName]) -> Result<HashMap<Vec<u8>, BatchLine>> {
+    let _ = asked;
     let mut lines = HashMap::new();
     for line in output.split(|&b| b == b'\n') {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
@@ -328,10 +330,11 @@ fn work(
         if batch.is_empty() {
             return;
         }
-        let ran = run_batch(repo, &batch_names(&batch), stop, session.slots());
+        let names = batch_names(&batch);
+        let ran = run_batch(repo, &names, stop, session.slots());
         drop(slot);
         let mut shared = lock(shared);
-        match ran.and_then(|out| out.map(|out| parse_batch(&out)).transpose()) {
+        match ran.and_then(|out| out.map(|out| parse_batch(&out, &names)).transpose()) {
             Ok(Some(lines)) => apply(&batch, &lines, &mut shared.states, &mut session.cache()),
             Ok(None) => shared.cut = true,
             Err(e @ Error::GitStopped { .. }) => {
@@ -505,17 +508,25 @@ mod tests {
             .into_bytes()
     }
 
+    fn names(names: &[&str]) -> Vec<RefName> {
+        names.iter().map(|n| RefName::new(n).unwrap()).collect()
+    }
+
     #[test]
     fn the_batch_output_is_read_by_full_ref_name() {
-        let lines = parse_batch(&out(&[
-            (
-                "refs/heads/a",
-                1,
-                "refs/remotes/origin/a",
-                "[ahead 1, behind 2]",
-            ),
-            ("refs/remotes/origin/a", 2, "", ""),
-        ]))
+        let asked = names(&["refs/heads/a", "refs/remotes/origin/a"]);
+        let lines = parse_batch(
+            &out(&[
+                (
+                    "refs/heads/a",
+                    1,
+                    "refs/remotes/origin/a",
+                    "[ahead 1, behind 2]",
+                ),
+                ("refs/remotes/origin/a", 2, "", ""),
+            ]),
+            &asked,
+        )
         .unwrap();
         assert_eq!(lines.len(), 2);
         let a = &lines[&b"refs/heads/a".to_vec()];
@@ -530,7 +541,7 @@ mod tests {
         );
         for bad in [&b"refs/heads/a\0x\0\n"[..], b"refs/heads/a\0zz\0\0\n"] {
             assert!(matches!(
-                parse_batch(bad),
+                parse_batch(bad, &asked),
                 Err(Error::MalformedOutput { .. })
             ));
         }
@@ -547,26 +558,30 @@ mod tests {
             ..pending(b, Some(&format!("refs/remotes/origin/{b}")))
         };
         let batch = vec![p("same", 1, 2), p("moved", 3, 4), p("up-moved", 5, 6)];
-        let lines = parse_batch(&out(&[
-            (
-                "refs/heads/same",
-                1,
-                "refs/remotes/origin/same",
-                "[ahead 1]",
-            ),
-            ("refs/remotes/origin/same", 2, "", ""),
-            // The branch moved since the listing: shown, not kept.
-            (
-                "refs/heads/moved",
-                9,
-                "refs/remotes/origin/moved",
-                "[behind 1]",
-            ),
-            ("refs/remotes/origin/moved", 4, "", ""),
-            // Its upstream moved.
-            ("refs/heads/up-moved", 5, "refs/remotes/origin/up-moved", ""),
-            ("refs/remotes/origin/up-moved", 9, "", ""),
-        ]))
+        let asked = batch_names(&batch);
+        let lines = parse_batch(
+            &out(&[
+                (
+                    "refs/heads/same",
+                    1,
+                    "refs/remotes/origin/same",
+                    "[ahead 1]",
+                ),
+                ("refs/remotes/origin/same", 2, "", ""),
+                // The branch moved since the listing: shown, not kept.
+                (
+                    "refs/heads/moved",
+                    9,
+                    "refs/remotes/origin/moved",
+                    "[behind 1]",
+                ),
+                ("refs/remotes/origin/moved", 4, "", ""),
+                // Its upstream moved.
+                ("refs/heads/up-moved", 5, "refs/remotes/origin/up-moved", ""),
+                ("refs/remotes/origin/up-moved", 9, "", ""),
+            ]),
+            &asked,
+        )
         .unwrap();
         let mut states = HashMap::new();
         let mut cache = PairCache::default();
@@ -582,6 +597,22 @@ mod tests {
             })
         );
         assert_eq!(cache.len(), 1);
+    }
+
+    /// Git also lists the refs below a name asked for (prefix matching): they are not kept, so
+    /// the parsed output holds no more lines than names asked.
+    #[test]
+    fn the_refs_below_a_name_asked_for_are_not_kept() {
+        let asked = names(&["refs/heads/a", "refs/remotes/origin/a"]);
+        let mut lines = vec![
+            ("refs/heads/a", 1, "refs/remotes/origin/a", "[ahead 1]"),
+            ("refs/remotes/origin/a", 2, "", ""),
+        ];
+        let below: Vec<String> = (0..200).map(|i| format!("refs/heads/a/{i}")).collect();
+        lines.extend(below.iter().map(|n| (n.as_str(), 3, "", "")));
+        let parsed = parse_batch(&out(&lines), &asked).unwrap();
+        assert_eq!(parsed.len(), 2);
+        assert!(!parsed.contains_key(&b"refs/heads/a/0".to_vec()));
     }
 
     /// A repository with `n` branches `b000`.., each one commit ahead of its upstream, opened
@@ -710,16 +741,20 @@ mod tests {
             pending("far", Some("refs/remotes/origin/far")),
         ];
         // `feat` was deleted and `feat/x` made: Git matches it below the name asked for.
-        let lines = parse_batch(&out(&[
-            (
-                "refs/heads/feat/x",
-                1,
-                "refs/remotes/origin/feat",
-                "[ahead 9]",
-            ),
-            ("refs/heads/lost", 1, "", ""),
-            ("refs/heads/far", 1, "refs/remotes/origin/far", "[gone]"),
-        ]))
+        let asked = batch_names(&batch);
+        let lines = parse_batch(
+            &out(&[
+                (
+                    "refs/heads/feat/x",
+                    1,
+                    "refs/remotes/origin/feat",
+                    "[ahead 9]",
+                ),
+                ("refs/heads/lost", 1, "", ""),
+                ("refs/heads/far", 1, "refs/remotes/origin/far", "[gone]"),
+            ]),
+            &asked,
+        )
         .unwrap();
         let mut states: HashMap<String, UpstreamState> = ["feat", "gone-now", "lost", "far"]
             .iter()

@@ -711,9 +711,64 @@ fn rows_in_view(offset: f32, max_offset: f32, height: f32, len: usize) -> Range<
     first..last
 }
 
+/// What a step's sink leaves for the panel: its newest result and whether it failed. Each result
+/// holds every count known so far, so an older one is of no use once a newer one is in.
+#[derive(Default)]
+struct Latest {
+    waiting: Vec<Tracking>,
+    failed: bool,
+}
+
+impl Latest {
+    fn put(&mut self, result: Result<Tracking>) {
+        match result {
+            Ok(tracking) => self.waiting.push(tracking),
+            Err(_) => self.failed = true,
+        }
+    }
+
+    /// The newest result and whether the step failed, leaving nothing behind.
+    fn take(&mut self) -> (Option<Tracking>, bool) {
+        let newest = self.waiting.pop();
+        (newest, std::mem::take(&mut self.failed))
+    }
+
+    /// How many results are held.
+    fn held(&self) -> usize {
+        self.waiting.len()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// However fast the batches arrive, the panel holds one result: the newest.
+    #[test]
+    fn the_sink_holds_only_the_newest_result() {
+        let mut latest = Latest::default();
+        for n in 0..100u32 {
+            let states = [(
+                format!("b{n}"),
+                gitmedussa_core::panel::UpstreamState::NotCounted,
+            )];
+            latest.put(Ok(Tracking::from_states(
+                gitmedussa_core::panel::TrackingMode::All,
+                states.into_iter().collect(),
+                false,
+            )));
+            assert!(latest.held() <= 1, "{} held", latest.held());
+        }
+        latest.put(Err(gitmedussa_core::Error::GitIo {
+            command: "git for-each-ref".to_string(),
+            detail: "fatal".to_string(),
+        }));
+        let (newest, failed) = latest.take();
+        assert!(newest.unwrap().state("b99").is_some());
+        assert!(failed);
+        assert_eq!(latest.held(), 0);
+        assert_eq!(latest.take().0, None);
+    }
 
     #[test]
     fn the_rows_in_view_follow_the_offset_and_the_height() {
