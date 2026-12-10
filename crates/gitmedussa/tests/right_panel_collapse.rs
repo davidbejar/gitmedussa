@@ -460,6 +460,29 @@ fn the_arrow_says_hide_details_when_the_pointer_rests_on_it(cx: &mut TestAppCont
     assert!(drawn(cx, "text-tip: Hide details"));
 }
 
+/// Whether the open diff of `rig` has the keyboard.
+fn diff_focused(rig: &Rig, cx: &mut VisualTestContext) -> bool {
+    let diff = rig.diff(cx).expect("a diff is open");
+    cx.update(|window, app| gpui::Focusable::focus_handle(diff.read(app), app).is_focused(window))
+}
+
+#[gpui::test]
+fn after_a_click_on_the_strip_or_the_arrow_an_open_diff_keeps_the_keys(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    rig.answer(cx, text("a\n", "b\n"));
+    assert!(diff_focused(&rig, cx));
+    click(cx, "right-panel-close");
+    assert!(rig.has_diff(cx), "closing the panel keeps the diff");
+    assert!(diff_focused(&rig, cx), "after the arrow");
+    click(cx, "right-panel-strip");
+    assert!(diff_focused(&rig, cx), "after the strip");
+    // The next key goes to the diff: Escape closes it.
+    cx.simulate_keystrokes("escape");
+    assert!(!rig.has_diff(cx));
+}
+
 #[gpui::test]
 fn after_a_click_on_the_strip_or_the_arrow_the_graph_keeps_the_keys(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx);
