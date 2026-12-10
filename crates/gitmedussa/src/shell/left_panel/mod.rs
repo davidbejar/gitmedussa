@@ -12,8 +12,8 @@ pub(crate) mod icons;
 mod link;
 mod view;
 
+pub use super::text_input::{bind_filter_keys, TextInput as FilterInput};
 pub use backend::{PanelBackend, RealBackend, TrackingSink};
-pub use super::text_input::{bind_filter_keys, FilterChanged, FilterInput, FilterReleased};
 pub(crate) use link::connect_panel;
 pub use view::{PanelEvent, PanelView, TrackingOutcome};
 

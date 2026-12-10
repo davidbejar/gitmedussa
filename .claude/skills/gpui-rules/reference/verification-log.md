@@ -126,6 +126,7 @@ Classes (a rule can have several):
 | I2 | A, B |
 | I3 | B |
 | I4 | B |
+| I5 | A, B |
 | W1 | A, C |
 | W2 | A, C |
 | W3 | B, C |

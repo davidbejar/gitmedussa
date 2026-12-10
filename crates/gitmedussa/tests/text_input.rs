@@ -3,8 +3,8 @@
 
 use gitmedussa::{bind_text_input_keys, Icon, TextInput, TextInputEvent};
 use gpui::{
-    div, px, AppContext, Context, Entity, Focusable, IntoElement, ParentElement, Render, Styled, TestAppContext,
-    VisualTestContext, Window,
+    div, point, px, AppContext, Context, Entity, Focusable, IntoElement, Modifiers, ParentElement,
+    Render, Styled, TestAppContext, VisualTestContext, Window,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -51,9 +51,7 @@ fn open(cx: &mut TestAppContext) -> (Entity<Host>, Log, &mut VisualTestContext) 
 }
 
 fn focus(host: &Entity<Host>, which: usize, cx: &mut VisualTestContext) {
-    let handle = host.read_with(cx, |h, cx| {
-        [&h.a, &h.b][which].read(cx).focus_handle(cx)
-    });
+    let handle = host.read_with(cx, |h, cx| [&h.a, &h.b][which].read(cx).focus_handle(cx));
     cx.update(|window, cx| window.focus(&handle, cx));
 }
 
@@ -159,6 +157,8 @@ fn select_all_on_focus_is_an_option(cx: &mut TestAppContext) {
         cx.run_until_parked();
         let handle = input.read_with(cx, |i, cx| i.focus_handle(cx));
         cx.update(|window, cx| window.focus(&handle, cx));
+        // The focus change is delivered with the next frame; a mouse move draws one.
+        cx.simulate_mouse_move(point(px(300.), px(300.)), None, Modifiers::none());
         cx.run_until_parked();
         let selected = input.read_with(cx, |i, _| i.selected_text().to_string());
         assert_eq!(selected, if pick { "query" } else { "" });
@@ -189,10 +189,19 @@ fn two_boxes_alive_each_get_only_their_own_keys(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter up backspace");
     assert_eq!(text(&host, 0, cx), "one");
     assert_eq!(text(&host, 1, cx), "tw");
-    let from_a: Vec<_> = log.borrow().iter().filter(|(w, _)| *w == 0).cloned().collect();
-    assert!(from_a.iter().all(|(_, e)| matches!(e, TextInputEvent::Changed(_))));
+    let from_a: Vec<_> = log
+        .borrow()
+        .iter()
+        .filter(|(w, _)| *w == 0)
+        .cloned()
+        .collect();
+    assert!(from_a
+        .iter()
+        .all(|(_, e)| matches!(e, TextInputEvent::Changed(_))));
     assert!(
-        log.borrow().iter().all(|(w, e)| *w == 0 || matches!(e, TextInputEvent::Changed(_))),
+        log.borrow()
+            .iter()
+            .all(|(w, e)| *w == 0 || matches!(e, TextInputEvent::Changed(_))),
         "the second box asked for no Enter or arrows"
     );
     focus(&host, 0, cx);
@@ -208,7 +217,10 @@ fn two_boxes_alive_each_get_only_their_own_keys(cx: &mut TestAppContext) {
 fn the_placeholder_and_the_icon_are_options(cx: &mut TestAppContext) {
     let (host, _, cx) = open(cx);
     let (a, b) = host.read_with(cx, |h, _| (h.a.clone(), h.b.clone()));
-    assert_eq!(a.read_with(cx, |i, _| i.placeholder_text()), "Search commits");
+    assert_eq!(
+        a.read_with(cx, |i, _| i.placeholder_text()),
+        "Search commits"
+    );
     assert!(a.read_with(cx, |i, _| i.has_icon()));
     assert_eq!(b.read_with(cx, |i, _| i.placeholder_text()), "");
     assert!(!b.read_with(cx, |i, _| i.has_icon()));
