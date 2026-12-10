@@ -19,7 +19,6 @@ use std::any::Any;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 type Tx = UnboundedSender<LoadEvent<CommitBatch>>;

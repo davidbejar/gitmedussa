@@ -5,6 +5,7 @@ mod cli;
 mod diff;
 mod graph;
 mod main_window;
+mod page;
 mod refresh;
 mod shell;
 mod theme;
