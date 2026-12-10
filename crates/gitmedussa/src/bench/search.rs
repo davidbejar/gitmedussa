@@ -11,7 +11,7 @@
 //! millisecond (and the frame that ran the last slice).
 //!
 //! Fields, for each query: the text, a list of the times in milliseconds, the match count (the
-//! count of the whole history) and the heap the search held. The queries are single-line and short
+//! count of the whole history), the heap the search held and the slices it ran (one a frame). The queries are single-line and short
 //! on purpose: a query the box would change makes the window redraw for ever.
 
 use super::repo::{fail, finish_ok, gateway, open_graph, poll_until, ready_report};
@@ -37,6 +37,9 @@ pub(super) struct Query {
     pub(super) ms_key: &'static str,
     pub(super) matches_key: &'static str,
     pub(super) heap_key: &'static str,
+    /// The slices the search ran for the query (the frames it took): the time is mostly these
+    /// times the frame interval.
+    pub(super) slices_key: &'static str,
 }
 
 /// What a run does: the queries, the timed repetitions of each and the discarded ones before.
@@ -56,6 +59,7 @@ pub(super) const COMMON: Query = Query {
     ms_key: "search_common_ms",
     matches_key: "search_common_matches",
     heap_key: "search_common_heap_bytes",
+    slices_key: "search_common_slices",
 };
 
 /// Text no generated commit has, and not a hash prefix (it is not hexadecimal): no match, the
@@ -66,6 +70,7 @@ pub(super) const NOTHING: Query = Query {
     ms_key: "search_none_ms",
     matches_key: "search_none_matches",
     heap_key: "search_none_heap_bytes",
+    slices_key: "search_none_slices",
 };
 
 pub(super) const QUERIES: [Query; 2] = [COMMON, NOTHING];
@@ -118,11 +123,16 @@ pub(super) fn search_with(
             let mut times: Vec<Vec<f64>> = vec![Vec::new(); plan.queries.len()];
             let mut matches = vec![0u64; plan.queries.len()];
             let mut heap = vec![0u64; plan.queries.len()];
+            let mut slices = vec![0u64; plan.queries.len()];
             for rep in 0..plan.warmups + plan.reps {
                 for (i, query) in plan.queries.iter().enumerate() {
                     let started = Instant::now();
-                    cx.update(|app| {
-                        graph.update(app, |graph, cx| graph.set_search_query(query.text, cx))
+                    let before = cx.update(|app| {
+                        graph.update(app, |graph, cx| {
+                            let before = graph.search_advances();
+                            graph.set_search_query(query.text, cx);
+                            before
+                        })
                     });
                     let caught_up = |app: &mut App| {
                         let graph = graph.read(app);
@@ -131,11 +141,12 @@ pub(super) fn search_with(
                     let Some(ms) = poll_until(cx, started, &done, caught_up).await else {
                         return;
                     };
-                    let (count, bytes) = cx.update(|app| {
+                    let (count, bytes, ran) = cx.update(|app| {
                         graph.update(app, |graph, cx| {
                             let figures = (
                                 u64::from(graph.search_match_count()),
                                 graph.search_heap_bytes() as u64,
+                                u64::from(graph.search_advances().saturating_sub(before)),
                             );
                             graph.clear_search(cx);
                             figures
@@ -146,6 +157,7 @@ pub(super) fn search_with(
                     }
                     matches[i] = count;
                     heap[i] = bytes;
+                    slices[i] = ran;
                     cx.background_executor().timer(REST).await;
                 }
             }
@@ -160,7 +172,8 @@ pub(super) fn search_with(
                     .with(query.query_key, query.text)
                     .with(query.ms_key, std::mem::take(&mut times[i]))
                     .with(query.matches_key, matches[i])
-                    .with(query.heap_key, heap[i]);
+                    .with(query.heap_key, heap[i])
+                    .with(query.slices_key, slices[i]);
             }
             cx.update(|app| finish_ok(&ready, report, &done_exit, app));
         })
@@ -186,6 +199,7 @@ mod tests {
             ms_key: "search_common_ms",
             matches_key: "search_common_matches",
             heap_key: "search_common_heap_bytes",
+            slices_key: "search_common_slices",
         },
         Query {
             text: "zzqx",
@@ -193,6 +207,7 @@ mod tests {
             ms_key: "search_none_ms",
             matches_key: "search_none_matches",
             heap_key: "search_none_heap_bytes",
+            slices_key: "search_none_slices",
         },
     ];
     const TEST_PLAN: Plan = Plan {
