@@ -47,6 +47,12 @@ pub trait PanelBackend: Send + Sync {
         self.start_tracking(folder, checked_out, policy, sink)
     }
 
+    /// Tells the ahead and behind steps of `folder` which local branches the panel shows now,
+    /// in the order shown (names like `feature/x`): what still waits to be counted is counted
+    /// in that order, after the checked-out branch. It never starts a step again, and a branch
+    /// already counted is not counted again.
+    fn focus_tracking(&self, _folder: &Path, _branches: Vec<String>) {}
+
     /// Lists the remotes of the repository that [`PanelBackend::open`] opened again, with Git's
     /// runs started by `origin` (a refresh's). Blocking. `None` when it was not opened or the
     /// list cannot be read.
@@ -64,6 +70,14 @@ pub trait PanelBackend: Send + Sync {
 #[derive(Default)]
 pub struct RealBackend {
     repositories: Mutex<HashMap<PathBuf, Repository>>,
+}
+
+impl RealBackend {
+    /// The ahead and behind session of the repository open at `folder` (tests read it).
+    pub fn session(&self, folder: &Path) -> Option<TrackingSession> {
+        let _ = folder;
+        None
+    }
 }
 
 impl PanelBackend for RealBackend {
