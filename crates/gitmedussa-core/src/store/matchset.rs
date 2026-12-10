@@ -18,6 +18,9 @@ pub(super) struct MatchSet {
     count: u32,
 }
 
+/// Words in one counted block.
+const BLOCK_WORDS: usize = (BLOCK_ROWS / 64) as usize;
+
 impl MatchSet {
     /// Forgets every match; keeps the allocation.
     pub(super) fn clear(&mut self) {
@@ -31,20 +34,49 @@ impl MatchSet {
         *self = MatchSet::default();
     }
 
-    /// Makes room for rows below `rows`.
+    /// Makes room for rows below `rows`. Whole blocks are added, so the counts can be read for
+    /// any row below `rows` after [`MatchSet::seal`].
     pub(super) fn reserve_rows(&mut self, rows: RowIndex) {
-        let _ = rows;
+        let blocks = rows.div_ceil(BLOCK_ROWS) as usize;
+        if self.words.len() < blocks * BLOCK_WORDS {
+            self.words.resize(blocks * BLOCK_WORDS, 0);
+        }
     }
 
-    /// Marks `row` as a match. The counts are right again after [`MatchSet::seal`].
+    /// Marks `row` as a match. The counts are right again after [`MatchSet::seal`]. The row must
+    /// be below the `rows` of the last [`MatchSet::reserve_rows`].
     pub(super) fn insert(&mut self, row: RowIndex) {
-        let _ = row;
+        if let Some(word) = self.words.get_mut((row / 64) as usize) {
+            *word |= 1 << (row % 64);
+        }
     }
 
     /// Recomputes the counts for the rows `from..to`, which were just added (rows before `from`
     /// are sealed already, and no row at or after `to` is set).
     pub(super) fn seal(&mut self, from: RowIndex, to: RowIndex) {
-        let _ = (from, to);
+        if to <= from {
+            return;
+        }
+        let first = (from / BLOCK_ROWS) as usize;
+        let last = ((to - 1) / BLOCK_ROWS) as usize;
+        // The block `first` either has a known count, or is new and everything before it is
+        // counted already.
+        let mut running = self.before.get(first).copied().unwrap_or(self.count);
+        for block in first..=last {
+            match self.before.get_mut(block) {
+                Some(slot) => *slot = running,
+                None => self.before.push(running),
+            }
+            running += self.block(block).iter().map(|w| w.count_ones()).sum::<u32>();
+        }
+        self.count = running;
+    }
+
+    /// The words of one block.
+    fn block(&self, block: usize) -> &[u64] {
+        let start = (block * BLOCK_WORDS).min(self.words.len());
+        let end = (start + BLOCK_WORDS).min(self.words.len());
+        self.words.get(start..end).unwrap_or_default()
     }
 
     /// How many rows match.
@@ -54,32 +86,69 @@ impl MatchSet {
 
     /// True when `row` matches.
     pub(super) fn contains(&self, row: RowIndex) -> bool {
-        let _ = row;
-        false
+        self.words
+            .get((row / 64) as usize)
+            .is_some_and(|w| w >> (row % 64) & 1 == 1)
     }
 
     /// The matches before `row`.
     pub(super) fn rank(&self, row: RowIndex) -> u32 {
-        let _ = row;
-        0
+        let block = (row / BLOCK_ROWS) as usize;
+        let Some(&before) = self.before.get(block) else {
+            return self.count;
+        };
+        let word = (row / 64) as usize;
+        let whole: u32 = self
+            .words
+            .get(block * BLOCK_WORDS..word.min(self.words.len()))
+            .unwrap_or_default()
+            .iter()
+            .map(|w| w.count_ones())
+            .sum();
+        let part = self
+            .words
+            .get(word)
+            .map_or(0, |w| (w & ((1u64 << (row % 64)) - 1)).count_ones());
+        before + whole + part
     }
 
     /// The `k`th match (from 0), as a row.
     pub(super) fn select(&self, k: u32) -> Option<RowIndex> {
-        let _ = k;
+        if k >= self.count {
+            return None;
+        }
+        let block = self.before.partition_point(|&b| b <= k).checked_sub(1)?;
+        let mut left = k - self.before[block];
+        for (i, &w) in self.block(block).iter().enumerate() {
+            let ones = w.count_ones();
+            if left < ones {
+                let mut w = w;
+                for _ in 0..left {
+                    w &= w - 1;
+                }
+                let row = (block * BLOCK_WORDS + i) * 64 + w.trailing_zeros() as usize;
+                return RowIndex::try_from(row).ok();
+            }
+            left -= ones;
+        }
         None
     }
 
     /// The first match after `row`, or the first match when there is none after it.
     pub(super) fn next_wrapping(&self, row: RowIndex) -> Option<RowIndex> {
-        let _ = row;
-        None
+        let through = match row.checked_add(1) {
+            Some(next) => self.rank(next),
+            None => self.count,
+        };
+        self.select(through).or_else(|| self.select(0))
     }
 
     /// The last match before `row`, or the last match when there is none before it.
     pub(super) fn prev_wrapping(&self, row: RowIndex) -> Option<RowIndex> {
-        let _ = row;
-        None
+        match self.rank(row).checked_sub(1) {
+            Some(k) => self.select(k),
+            None => self.select(self.count.checked_sub(1)?),
+        }
     }
 
     /// The heap bytes held (allocated).
