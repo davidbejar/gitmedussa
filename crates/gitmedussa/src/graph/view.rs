@@ -12,6 +12,7 @@ use super::paint;
 use super::rowtext::{LabelText, RowText, TextCache};
 use super::scrollbar_view::{scrollbar, ScrollbarState};
 use super::session::{LoadStatus, Session};
+use super::snake::{snake_head, snake_marker};
 use super::summary::{CommitSummary, ParentLink};
 use super::uncommitted::{
     drawn_place, link_of_commit_row, row_parts, visible_lanes, CountKind, HeadPos, Link,
@@ -153,7 +154,7 @@ pub struct GraphView {
     /// Where `HEAD`'s commit is, once it is loaded; worked out when the state or the rows change,
     /// never per frame.
     head: Option<HeadPos>,
-    /// Where the uncommitted row's ring and link are drawn; worked out with `head`.
+    /// Where the uncommitted row's snake head and link are drawn; worked out with `head`.
     place: Option<UncommittedPlace>,
     /// A refresh's comparison, and the task that takes its events.
     checking: Option<Session>,
@@ -456,18 +457,17 @@ impl GraphView {
         cx.notify();
     }
 
-    /// Finds `HEAD`'s commit among the loaded rows and places the uncommitted row's ring.
+    /// Finds `HEAD`'s commit among the loaded rows and places the uncommitted row's snake head.
     fn resolve_head(&mut self) {
         self.find_head();
         self.place_wip();
     }
 
-    /// Works out the column of the ring and the link. `HEAD` at the first commit row keeps its own
-    /// lane. Otherwise the column is right of every lane the rows above `HEAD` use (exact, from
-    /// a checkpoint and a short replay, see `LaneLayout::max_width_through`), so the dashed line
-    /// crosses no commit line; while `HEAD`
-    /// is not loaded it is right of every lane loaded so far. Once placed for a `HEAD`, the
-    /// column stays.
+    /// Works out the column of the snake head and the link. `HEAD` at the first commit row keeps
+    /// its own lane. Otherwise the column is right of every lane the rows above `HEAD` use (exact,
+    /// from a checkpoint and a short replay, see `LaneLayout::max_width_through`), so the dashed
+    /// line crosses no commit line; while `HEAD` is not loaded it is right of every lane loaded so
+    /// far. Once placed for a `HEAD`, the column stays.
     fn place_wip(&mut self) {
         let Some(summary) = self.uncommitted else {
             self.place = None;
@@ -520,7 +520,7 @@ impl GraphView {
         }
     }
 
-    /// Where the uncommitted row's ring and link are drawn; `None` without the row.
+    /// Where the uncommitted row's snake head and link are drawn; `None` without the row.
     pub fn uncommitted_place(&self) -> Option<UncommittedPlace> {
         self.place
     }
@@ -879,7 +879,7 @@ impl GraphView {
         let pending = place.is_some_and(|place| place.pending);
         // The exact column when it fits the cell as it is now, else the last visible lane.
         let drawn = place.map(|place| drawn_place(&place, visible_lanes(plan.graph)));
-        let link_x = drawn.map_or(0., |drawn| lane_center(drawn.ring));
+        let link_x = drawn.map_or(0., |drawn| lane_center(drawn.marker));
         let link_color = head.map_or(theme::muted(), |h| theme::lane_color(h.color));
         let mut elements = Vec::with_capacity(range.len());
         for index in range {
@@ -930,7 +930,7 @@ impl GraphView {
                             link_across: drawn
                                 .and_then(|drawn| drawn.across)
                                 .filter(|_| head_row == Some(row))
-                                .map(|(ring, lane)| (lane_center(lane), lane_center(ring))),
+                                .map(|(marker, lane)| (lane_center(lane), lane_center(marker))),
                         })
                         .on_mouse_down(
                             MouseButton::Left,
@@ -1208,12 +1208,12 @@ fn blank_row(row: RowIndex) -> impl IntoElement {
 }
 
 /// A dashed vertical line of the link to the uncommitted row: `x` is the lane's centre in the
-/// graph cell, `top` where it starts; it ends at the middle of the row or at its bottom edge.
+/// graph cell, `top` where it starts and `height` how far it runs.
 /// Pixel painting of the dashes is not observable on the test platform; its place is.
 pub(super) fn dashed_line(
     selector: impl Fn() -> String + 'static,
     x: f32,
-    top: f32,
+    (top, height): (f32, f32),
     color: gpui::Rgba,
 ) -> gpui::Div {
     div()
@@ -1221,7 +1221,7 @@ pub(super) fn dashed_line(
         .absolute()
         .left(px(x - LINK_W / 2.))
         .top(px(top))
-        .h(px(ROW_H / 2.))
+        .h(px(height))
         .w(px(LINK_W))
         .border_l_2()
         .border_dashed()
@@ -1269,8 +1269,8 @@ fn count_selector(kind: CountKind) -> &'static str {
     }
 }
 
-/// The uncommitted-changes row: a hollow ring in the lane of `HEAD`, the dashed line down to
-/// `HEAD`, a "WIP" tag, the notice of an operation in progress, the label and the counts.
+/// The uncommitted-changes row: a snake head in the lane of `HEAD`, the dashed line from its chin
+/// down to `HEAD`, a "WIP" tag, the notice of an operation in progress, the label and the counts.
 fn wip_row(
     plan: &Budget,
     summary: &UncommittedSummary,
@@ -1281,11 +1281,11 @@ fn wip_row(
     let graph_w = plan.graph;
     let head = place.and_then(|place| place.head);
     let lane = place.map_or(0, |place| {
-        drawn_place(&place, visible_lanes(plan.graph)).ring
+        drawn_place(&place, visible_lanes(plan.graph)).marker
     });
     let linked = place.is_some_and(|place| place.head.is_some() || place.pending);
     let color: gpui::Rgba = head.map_or(theme::muted(), |h| theme::lane_color(h.color));
-    let node = node_square(lane, NODE - 6., scale);
+    let snake = snake_head(lane_center(lane), scale);
     let parts = row_parts(summary);
     row_shell()
         .debug_selector(|| "wip-row".into())
@@ -1302,23 +1302,11 @@ fn wip_row(
                     cell.child(dashed_line(
                         || "wip-link".into(),
                         lane_center(lane),
-                        ROW_H / 2.,
+                        (snake.tip, ROW_H - snake.tip),
                         color,
                     ))
                 })
-                .child(
-                    // A solid ring with an empty centre, in the lane colour.
-                    div()
-                        .debug_selector(|| "wip-node".into())
-                        .absolute()
-                        .left(px(node.x))
-                        .top(px(node.y))
-                        .size(px(node.w))
-                        .rounded_full()
-                        .border_2()
-                        .border_color(color)
-                        .bg(theme::centre()),
-                ),
+                .child(snake_marker(snake, color, "wip-node", "wip-snake")),
         )
         .child(
             div()
@@ -1477,7 +1465,7 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                     cell.child(dashed_line(
                         move || format!("graph-row-{row}-link-up"),
                         p.link_x,
-                        0.,
+                        (0., ROW_H / 2.),
                         p.link_color,
                     ))
                 })
@@ -1485,7 +1473,7 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                     cell.child(dashed_line(
                         move || format!("graph-row-{row}-link-down"),
                         p.link_x,
-                        ROW_H / 2.,
+                        (ROW_H / 2., ROW_H / 2.),
                         p.link_color,
                     ))
                 })

@@ -13,6 +13,7 @@ use super::{
 };
 use crate::graph::geometry::{Item, ROW_H};
 use crate::graph::rowtext::RowText;
+use crate::graph::snake::{snake_head, snake_marker};
 use crate::graph::uncommitted::link_of_commit_row;
 use crate::theme;
 use gitmedussa_core::{CommitRows, GraphLayout, RowIndex};
@@ -26,20 +27,20 @@ pub const NARROW_W: f32 = 44.;
 const LINE_X: f32 = 21.;
 /// The y where the upper line ends and the lower one starts: the middle of the row.
 const MID: f32 = ROW_H / 2.;
-/// The lane colour of the dashed line and ring of the work-tree row (the mockup's head colour).
+/// The lane colour of the dashed line and the snake head of the work-tree row (the mockup's head
+/// colour).
 const HEAD_LANE: u8 = 2;
-/// The size of a commit node, a merge dot, a stash square and the work-tree node.
+/// The size of a commit node, a merge dot and a stash square. The work-tree row has a snake head
+/// instead, see [`crate::graph::snake`].
 const COMMIT_D: f32 = 22.;
 const MERGE_D: f32 = 10.;
 const STASH_D: f32 = 12.;
-const WIP_D: f32 = 18.;
 /// The ring of the background colour around a node, on each side.
 const HALO: f32 = 2.;
 
 /// What a narrow row draws, taken from the row model.
 #[derive(Clone, Copy)]
 enum Kind {
-    Wip,
     Commit,
     Merge,
     Stash,
@@ -65,8 +66,8 @@ impl GraphView {
         let list = uniform_list(
             "graph-narrow-rows",
             len,
-            cx.processor(move |this, range: Range<usize>, _window, cx| {
-                this.narrow_rows(range, super::unix_now(), cx)
+            cx.processor(move |this, range: Range<usize>, window, cx| {
+                this.narrow_rows(range, super::unix_now(), window.scale_factor(), cx)
             }),
         )
         .track_scroll(&self.scroll)
@@ -102,6 +103,7 @@ impl GraphView {
         &mut self,
         range: Range<usize>,
         now: i64,
+        scale: f32,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let map = self.list_map();
@@ -126,10 +128,13 @@ impl GraphView {
             let element = match map.item(index) {
                 Item::Wip => {
                     let selected = self.selected == Some(Selection::Wip);
+                    // The link to `HEAD` leaves the chin of the snake head.
+                    let snake = snake_head(LINE_X + 1., scale);
                     let strip = Strip {
                         up: false,
                         up_dashed: false,
                         down_dashed: head_row.is_some() || pending,
+                        down_top: snake.tip,
                         link_color,
                     };
                     let row = strip_row(
@@ -141,7 +146,12 @@ impl GraphView {
                         selected,
                         hoverable,
                     )
-                    .child(node(Kind::Wip, link_color, None, Name::Wip, None));
+                    .child(snake_marker(
+                        snake,
+                        link_color.into(),
+                        "narrow-wip-node",
+                        "narrow-wip-snake",
+                    ));
                     row.id("narrow-wip")
                         .on_mouse_down(
                             MouseButton::Left,
@@ -175,6 +185,7 @@ impl GraphView {
                                 up: index > 0,
                                 up_dashed: link.up,
                                 down_dashed: link.down,
+                                down_top: MID,
                                 link_color,
                             };
                             let selected = match &self.frozen {
@@ -256,6 +267,8 @@ struct Strip {
     up_dashed: bool,
     /// Whether the line below the node is dashed: it leads on to `HEAD`'s row.
     down_dashed: bool,
+    /// The y where the line below the node starts.
+    down_top: f32,
     /// The colour of the dashed parts: the lane colour of `HEAD`.
     link_color: Hsla,
 }
@@ -273,7 +286,7 @@ fn strip_row(
             .absolute()
             .left(px(LINE_X))
             .top(px(top))
-            .h(px(MID))
+            .h(px(if top < MID { MID } else { ROW_H - top }))
             .w(px(2.));
         if dashed {
             line.debug_selector(move || format!("{}-link-{which}", name.prefix()))
@@ -302,7 +315,7 @@ fn strip_row(
             ))
         })
         .child(line(
-            MID,
+            strip.down_top,
             strip.down_dashed,
             if strip.down_dashed { head } else { grey },
             "down",
@@ -318,7 +331,6 @@ fn node(
     row: Option<RowIndex>,
 ) -> gpui::Div {
     let d = match kind {
-        Kind::Wip => WIP_D,
         Kind::Commit => COMMIT_D,
         Kind::Merge => MERGE_D,
         Kind::Stash => STASH_D,
@@ -333,7 +345,6 @@ fn node(
         .border_2()
         .border_color(color);
     let inner = match kind {
-        Kind::Wip => ring.rounded_full().bg(theme::centre()).into_any_element(),
         Kind::Merge => ring
             .debug_selector(inner_selector("merge"))
             .rounded_full()
