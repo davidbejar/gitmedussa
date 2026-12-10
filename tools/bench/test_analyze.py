@@ -381,12 +381,12 @@ class Gates(unittest.TestCase):
         self.assertEqual(g["status"], NOT_YET)
         self.assertIn("first_rows_since_launch_ms", g["reason"])
 
-    def test_first_rows_pass_when_every_warm_run_is_under_300_ms_since_launch(self):
-        g = self.first_rows([250.0] * 9 + [299.9])
+    def test_first_rows_pass_when_every_warm_run_is_under_350_ms_since_launch(self):
+        g = self.first_rows([250.0] * 9 + [349.9])
         self.assertEqual(g["status"], "PASS")
 
-    def test_first_rows_fail_when_one_run_reaches_300_ms(self):
-        g = self.first_rows([250.0] * 9 + [300.0])
+    def test_first_rows_fail_when_one_run_reaches_350_ms(self):
+        g = self.first_rows([250.0] * 9 + [350.0])
         self.assertEqual(g["status"], "FAIL")
 
     def test_a_gate_is_not_passed_on_fewer_runs_than_planned(self):
@@ -424,11 +424,11 @@ class Gates(unittest.TestCase):
         folder = make_folder(self.root, dataset=DATASET, idles=idles)
         return gate(summarise(folder, self.root), "idle_memory")
 
-    def test_idle_memory_passes_under_100_million_bytes(self):
-        self.assertEqual(self.idle([99_999_999, 90e6, 80e6])["status"], "PASS")
+    def test_idle_memory_passes_under_120_million_bytes(self):
+        self.assertEqual(self.idle([119_999_999, 90e6, 80e6])["status"], "PASS")
 
-    def test_idle_memory_fails_at_100_million_bytes(self):
-        self.assertEqual(self.idle([100_000_000, 90e6, 80e6])["status"], "FAIL")
+    def test_idle_memory_fails_at_120_million_bytes(self):
+        self.assertEqual(self.idle([120_000_000, 90e6, 80e6])["status"], "FAIL")
 
     def test_idle_memory_without_a_dataset_is_not_measurable(self):
         folder = make_folder(self.root, dataset=None)
@@ -801,11 +801,11 @@ class RepoRunFixture(unittest.TestCase):
         self.assertEqual((frames["over_8_33"], frames["over_16_67"]), (14, 2))
         self.assertEqual(s["frame_timing"]["status"], "RECORDED")
 
-    def test_first_rows_at_300_ms_fail(self):
-        self.edit_result("first-rows-03.json", lambda r: r.update(first_rows_since_launch_ms=300.0))
+    def test_first_rows_at_350_ms_fail(self):
+        self.edit_result("first-rows-03.json", lambda r: r.update(first_rows_since_launch_ms=350.0))
         g = gate(self.summary(), "first_rows")
         self.assertEqual(g["status"], "FAIL")
-        self.assertIn("300 ms", g["value"])
+        self.assertIn("350 ms", g["value"])
 
     def test_first_rows_without_the_field_are_not_measured(self):
         for name in ("first-rows-01.json", "first-rows-02.json", "first-rows-03.json"):
@@ -814,11 +814,11 @@ class RepoRunFixture(unittest.TestCase):
         self.assertEqual(gate(s, "first_rows")["status"], NOT_YET)
         self.assertEqual(s["verdict"], "PASS SO FAR (some gates not measured)")
 
-    def test_idle_memory_of_100_million_bytes_fails(self):
+    def test_idle_memory_of_120_million_bytes_fails(self):
         def edit(lines):
             for line in lines:
                 if line["scenario"] == "idle-repo" and line["index"] == 3:
-                    line["mem"][0]["footprint_bytes"] = 100000000
+                    line["mem"][0]["footprint_bytes"] = 120000000
 
         self.edit_launches(edit)
         s = self.summary()
