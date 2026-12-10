@@ -1,9 +1,11 @@
 //! The finder: a fuzzy search box over a list of entries (repositories, refs, files, commands),
 //! drawn over the window on the overlay layer. See [`FinderView`] and [`FinderSource`].
 
+mod commands;
 mod draw;
 pub mod model;
 pub mod source;
+mod sources;
 mod view;
 
 pub use source::{platform_keys, Entry, EntryIcon, EntryId, FinderMode, FinderSource, Group};
