@@ -472,7 +472,8 @@ close-out. The maintainer gave the go for them on 2026-12-08 and they are built;
     ordinary work file to the watcher, so editing it does not read the list again; the
     window-return catch-up and a manual Refresh do.
 
-    PROPOSAL (working choice of the package's author, for the maintainer to confirm):
+    Two choices of the package's author, confirmed by the maintainer on 2026-12-10 in the question
+    dialog with the answer "Both stand (Recommended)":
 
     - (a) A deletion alone, of a listed folder or of a folder that holds one, does not read the
       list again, although the package brief listed "deleted" among the changes that should.
@@ -805,7 +806,12 @@ give that tip and neither the listing nor the batch run is widened for it; and p
 an unmoved branch shows no counts on a refresh until its batch is in again. Git reads each name of
 a batch run, and the one name of the single-branch count, as a pattern that also matches the refs
 below it, so a repository with many refs below a branch name makes one run list and count each of
-them; only the 3 s safety net bounds that work, and none of those lines is kept.
+them, and none of those lines is kept. The 3 s safety net bounds that work for the batch runs.
+The count of the checked-out branch alone (`Run::TrackingOf`), which also runs after the net has
+run out, has no budget: the end of the budget does not stop it (`run` in
+`crates/gitmedussa-core/src/panel/tracking.rs`). Only the number of refs below that one branch
+name bounds it. Corrected on 2026-12-10: the sentence before said that only the net bounds that
+work.
 
 ## Decision of 2026-12-10 (fix round after iteration 3): the GPUI pin
 
@@ -828,3 +834,18 @@ helpers are reworked.
 - Dependencies, all through GPUI: `chrono`, `iana-time-zone` and `iana-time-zone-haiku` are gone;
   `jiff`, `jiff-core`, `jiff-static`, `jiff-tzdb` and `jiff-tzdb-platform` are new; `taffy` moves
   from 0.15.0 to 0.16.1. No direct dependency changes.
+
+## Decisions of 2026-12-10 (fix round after iteration 3): the third window drawable
+
+The two idle memory levels of a macOS window (about 78 and about 95 MB) differ by one window
+drawable of 16,646,144 bytes; the evidence is in
+[the research note](../research/gpui-third-drawable.md). The maintainer decided, in the question
+dialog:
+
+1. The buffers: "1 and 4, in the sense that we go with 1 but we also report to upstream and see if
+   we get an answer before iteration 4 tackles this." Iteration 4 measures two drawing buffers
+   properly; the evidence is prepared so that the maintainer can raise it with the GPUI project.
+2. The idle memory gate: "Decide with the buffer question in iteration 4".
+
+Nothing is built for either. Both are owed to iteration 4, which needs its own explanation and go.
+

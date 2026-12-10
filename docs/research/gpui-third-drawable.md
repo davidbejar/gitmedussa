@@ -143,8 +143,28 @@ during activity.
    window with a fixed scroll first, so every run starts at three, and report the high level as
    the baseline. Costs nothing upstream, but it does not save the memory.
 
+5. Shrink the layer to 1 x 1 while the window is idle, so that the drawables are released
+   (the technique of `zed-industries/zed#67482`, below). This is a third way to release the
+   drawable when idle. We have not measured it.
+
 Iteration 4 will measure option 2 properly (heavy frames, 60 Hz, resize, lock and sleep) while
 the question is open upstream.
+
+### Related upstream work
+
+Facts found by a search of the Zed repository on 2026-12-10. They are cited by number only.
+
+- No issue or discussion on this topic exists.
+- Pull request `zed-industries/zed#67482`, "gpui_macos: Free the spare drawable while the display
+  link is paused" (2026-11-25), reported the same spare drawable: about 12 MB at a window of
+  1100 x 700 at 2x, and an idle footprint of about 60 to 48 MB in the author's app. It shrinks the
+  layer to 1 x 1 while idle. It was closed unreviewed on 2026-12-05 because the contributor
+  agreement was not signed.
+- Pull request `zed-industries/zed#67486`, "gpui_macos: Replace CAMetalDisplayLink with
+  CADisplayLink" (merged 2026-11-27), describes the delay when all three drawables are in use.
+- Pull request `zed-industries/zed#44382` (closed, not merged) holds a remark of a team member
+  that frames often finish before the next refresh.
+- The Discussions category for such a topic is "Zed GPUI".
 
 ### What is still unknown
 
