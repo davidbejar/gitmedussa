@@ -988,7 +988,7 @@ impl MainView {
     }
 
     /// [`MainView::clear_diff`] for page `id`. The keyboard moves only when the page is the one
-    /// shown.
+    /// shown and the diff had the keyboard.
     pub(crate) fn clear_page_diff(
         &mut self,
         id: PageId,
@@ -999,9 +999,12 @@ impl MainView {
         let Some(page) = self.page_mut(id) else {
             return;
         };
-        if page.diff.take().is_none() {
+        let Some((view, _subscription)) = page.diff.take() else {
             return;
-        }
+        };
+        // The keyboard goes back to the graph only when the diff had it: a step through the
+        // search matches closes the diff from the search box, which keeps the keyboard.
+        let had_keyboard = view.focus_handle(cx).contains_focused(window, cx);
         let panels = page.panels.clone();
         if let Some(scope) = page.scope.as_mut() {
             scope.diff_closed(cx, &panels.uncommitted);
@@ -1011,7 +1014,7 @@ impl MainView {
             .stash
             .update(cx, |panel, cx| panel.clear_selection(cx));
         self.sync_narrow(id, cx);
-        if active {
+        if active && had_keyboard {
             match &graph {
                 Some(graph) => window.focus(&graph.focus_handle(cx), cx),
                 None => window.focus(&self.focus, cx),

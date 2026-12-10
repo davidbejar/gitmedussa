@@ -8,8 +8,9 @@ mod diff_common;
 use common::*;
 use diff_common::{document, hunks, numbered};
 use gitmedussa::{
-    bind_diff_keys, bind_graph_keys, bind_main_keys, bind_text_input_keys, open_main_window_with_loader, GraphView,
-    DiffView, MainView, RowMark, Selection, Session, StartState, TextInput,
+    bind_diff_keys, bind_graph_keys, bind_main_keys, bind_text_input_keys,
+    open_main_window_with_loader, DiffView, GraphView, MainView, RowMark, Selection, Session,
+    StartState, TextInput,
 };
 use gpui::{AppContext, Entity, Focusable, Modifiers, TestAppContext, VisualTestContext, Window};
 use std::path::PathBuf;
@@ -331,7 +332,10 @@ fn the_find_key_works_while_the_diff_has_the_keyboard_and_escape_twice_goes_to_t
     cx.simulate_keystrokes("escape");
     assert!(box_focused(&shown, cx), "the first Escape only clears");
     cx.simulate_keystrokes("escape");
-    assert!(graph_focused(&shown, cx), "the second Escape gives the graph the keyboard");
+    assert!(
+        graph_focused(&shown, cx),
+        "the second Escape gives the graph the keyboard"
+    );
     assert!(!box_focused(&shown, cx));
 }
 
@@ -354,4 +358,21 @@ fn a_quiet_window_asks_for_no_frame_with_no_query_and_after_a_search_has_caught_
         0,
         "caught up: a draw asks for no next frame"
     );
+}
+
+#[gpui::test]
+fn at_the_smallest_window_the_box_and_its_count_stay_inside_the_toolbar(cx: &mut TestAppContext) {
+    let (shown, cx) = repository(cx, whole_load(30, 30, false));
+    cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(600.)));
+    type_in_box(&shown, "number 1", cx);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    let count = cx.debug_bounds("toolbar-search-count").expect("a count");
+    let search = cx.debug_bounds("toolbar-search").expect("the box");
+    let toolbar = cx.debug_bounds("toolbar").expect("the toolbar");
+    assert!(
+        search.right() <= toolbar.right(),
+        "the box is not pushed off: {search:?}"
+    );
+    assert!(count.left() >= toolbar.left() && count.right() <= search.left());
 }

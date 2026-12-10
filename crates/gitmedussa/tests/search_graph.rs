@@ -113,11 +113,16 @@ fn on_screen(
     cx: &mut VisualTestContext,
 ) -> Vec<RowIndex> {
     let planned: Vec<RowIndex> = marks(graph, cx).iter().map(|(row, _)| *row).collect();
-    expected
+    let shown: Vec<RowIndex> = expected
         .iter()
         .copied()
         .filter(|row| planned.contains(row))
-        .collect()
+        .collect();
+    assert!(
+        !shown.is_empty(),
+        "none of the expected rows is on screen: the comparison would prove nothing"
+    );
+    shown
 }
 
 fn matching(graph: &Entity<GraphView>, cx: &mut VisualTestContext) -> Vec<RowIndex> {
