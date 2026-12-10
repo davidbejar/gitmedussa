@@ -377,12 +377,7 @@ impl Render for FinderView {
             .text_size(px(11.5))
             .child(legend())
             .child(div().flex_1())
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .child(self.model.status()),
-            );
+            .child(div().min_w_0().truncate().child(self.model.status()));
 
         div()
             .id("finder")
@@ -420,10 +415,15 @@ impl FinderView {
         content_height: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let above = self.model.line_top(range.start.min(self.model.lines().len()));
+        let above = self
+            .model
+            .line_top(range.start.min(self.model.lines().len()));
         let below = content_height - self.model.line_top(range.end);
         let selected = self.model.selected();
-        let mut column = div().flex().flex_col().child(div().flex_none().h(px(above)));
+        let mut column = div()
+            .flex()
+            .flex_col()
+            .child(div().flex_none().h(px(above)));
         for line in &self.model.lines()[range] {
             match *line {
                 Line::Header(group) => {
@@ -432,9 +432,9 @@ impl FinderView {
                 }
                 Line::Row { row, last } => {
                     let entry = self.model.entry(row);
-                    let on_click = entry.enabled.then(|| {
-                        cx.listener(move |this, _, _, cx| this.run_row(row, cx))
-                    });
+                    let on_click = entry
+                        .enabled
+                        .then(|| cx.listener(move |this, _, _, cx| this.run_row(row, cx)));
                     column = column.child(draw::row(
                         row,
                         entry,

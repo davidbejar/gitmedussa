@@ -192,7 +192,11 @@ impl Entry {
 
 /// The key hints of the platform the program runs on: `mac` on macOS, `other` elsewhere.
 pub fn platform_keys(mac: &[&'static str], other: &[&'static str]) -> Vec<SharedString> {
-    let chosen = if cfg!(target_os = "macos") { mac } else { other };
+    let chosen = if cfg!(target_os = "macos") {
+        mac
+    } else {
+        other
+    };
     chosen
         .iter()
         .map(|key| SharedString::new_static(key))

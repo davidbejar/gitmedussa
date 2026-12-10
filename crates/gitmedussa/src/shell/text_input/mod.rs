@@ -562,7 +562,13 @@ impl Render for TextInput {
                     .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
                     .cursor_text()
                     .size_full()
-                    .pl(px(if icon_at.is_some() { 30. } else if bare { 0. } else { 10. }))
+                    .pl(px(if icon_at.is_some() {
+                        30.
+                    } else if bare {
+                        0.
+                    } else {
+                        10.
+                    }))
                     .pr(px(if bare { 0. } else { 10. }))
                     .when(!bare, |field| {
                         field

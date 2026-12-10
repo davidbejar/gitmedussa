@@ -110,6 +110,8 @@ Classes (a rule can have several):
 | M8 | A, C |
 | M9 | A, E |
 | M10 | A, B |
+| M11 | A, B |
+| M12 | A, B |
 | A1 | A |
 | A2 | A, B |
 | A3 | A, B, E |

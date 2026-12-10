@@ -71,7 +71,6 @@ pub(super) fn header(title: &'static str, count: usize) -> impl IntoElement {
 
 /// A result row: icon box, label with the matched characters emphasised, description and key
 /// chips. `on_click` is `None` for a disabled entry, which is dimmed and reacts to nothing.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn row(
     index: usize,
     entry: &Entry,
@@ -88,9 +87,9 @@ pub(super) fn row(
     };
     let label = StyledText::new(entry.label.clone())
         .with_highlights(ranges.iter().map(|range| (range.clone(), emphasis)));
-    let glyph = entry.icon.map(|entry_icon| {
-        icon(entry_icon.icon, 16., 1.8, entry_icon.color)
-    });
+    let glyph = entry
+        .icon
+        .map(|entry_icon| icon(entry_icon.icon, 16., 1.8, entry_icon.color));
     let border = if selected {
         theme::with_alpha(theme::accent(), 0.45)
     } else {
@@ -166,9 +165,7 @@ pub(super) fn row(
                     row.bg(theme::with_alpha(theme::accent(), 0.16))
                 })
                 .when(!selected && enabled, |row| {
-                    row.hover(|style| {
-                        style.bg(theme::with_alpha(gpui::rgb(0xffffff), 0.04))
-                    })
+                    row.hover(|style| style.bg(theme::with_alpha(gpui::rgb(0xffffff), 0.04)))
                 })
                 .when_some(on_click, |row, handler| {
                     row.cursor_pointer().on_click(handler)

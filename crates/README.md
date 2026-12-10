@@ -518,6 +518,89 @@ nothing and stops. A page's subscriptions are stored in the page, so they end wi
   (`projects/one-two` is not in `projects/one`), with no Git run
   and nothing read from the disk.
 
+## Overlay layer and the finder
+
+`src/overlay/` is the layer over the window; `src/finder/` is the fuzzy finder of
+`docs/design/mockup/Finder.dc.html`, built on it; `src/main_window/finder_slot.rs` is the window's
+side. The pattern of the layer is rule M11 of the `gpui-rules` skill.
+
+**The layer** (`overlay::Layer`). `Layer::new(content).dim().top(px(64.)).on_dismiss(|window, cx| ..)`
+draws `deferred`, over the whole window, with an `occlude`d element: nothing behind can be clicked,
+hovered or scrolled. `dim()` is the mockup's scrim (`theme::scrim()`); a press outside the content,
+and Escape when no more specific Escape binding applies (`Dismiss`, key context `Overlay`), call
+`on_dismiss`. `Restore::capture(window, cx, &fallback)` remembers who had the keyboard,
+`restore.give_back(window, cx)` returns it (to the fallback if that holder is gone), and
+`keep_focus(&handle, window, cx)` takes it back into the content when something behind took it
+(call it every frame the layer is drawn). The window draws the layer as a **sibling** of its shell,
+so the shell's own actions (Open, Close, Refresh) are not above the layer's text box.
+
+**Keys.** Cmd+P (Ctrl+P on Windows) is `OpenFinder`: everything in one box. Cmd+Shift+P
+(Ctrl+Shift+P) is `OpenFinderCommands`: commands only. Both are bound with no key context, in
+`bind_main_keys` (through `bind_finder_keys`), and handled on the window's root: the key again
+closes the finder, the other key switches the mode. Inside the finder: Up and Down move the
+selection and wrap at the ends (as the mockup's script does); Page Up and Page Down move a page and
+stop at the ends; Enter runs the selected entry; a click on a row runs it; Escape closes at once
+(the input's own Escape, which would first empty the box, is caught on the panel); a press on the
+dimmed window closes. Cmd+Q still quits (it is a global action). Home and End move the caret.
+Hovering tints a row and does not move the selection. Typing puts the selection on the first row
+that is usable and not `current`, and scrolls to the top.
+
+**What the finder shows.** The panel is 640 wide (the window less 32 in a narrower one), 64 from the
+top. The results are at most 470 high (the window less 250 when smaller, never under two rows). Each
+group has a title and a count of all its matches; at most 100 rows of a group are listed. Only the
+lines in view are built, between two spacers (rule M12), so 5,000 entries cost a screenful. The
+footer has the key legend and, on the right, `N results, Enter to run` (`current` and `not available
+yet` say so for such a row). With nothing matching it says `Nothing matches "query"` and the hint of
+the mockup. The matched characters are in the accent colour and bold. Fonts follow the system, as
+everywhere in the product.
+
+**The source** (`finder::FinderSource`, for the window's owner; package 13 fills it).
+
+```rust
+struct Real;
+impl FinderSource for Real {
+    // Asked once, when the finder opens; the list is kept while it is open. `main` is the window.
+    fn entries(&self, mode: FinderMode, main: &MainView, cx: &App) -> Vec<Entry> {
+        vec![
+            Entry::new("cmd:refresh", "Refresh", Group::COMMANDS)   // id, label (matched), group
+                .description("Read the repository again")
+                .icon(EntryIcon::plain(Icon::Fetch))                // or EntryIcon::new(icon, colour)
+                .keys(platform_keys(&["\u{2318}", "R"], &["Ctrl", "R"]))
+                .kind(MatchKind::Words)                             // Name (refs), Path (files), Words
+                .order(1),                                          // recency: lower first
+            Entry::new("cmd:push", "Push", Group::COMMANDS).disabled(), // greyed out, ranks last
+        ]
+    }
+    // The finder has closed and the keyboard is back where it was.
+    fn run(&self, id: &EntryId, main: &mut MainView, window: &mut Window, cx: &mut Context<MainView>) {
+        match id.as_str() { "cmd:refresh" => window.dispatch_action(Box::new(Refresh), cx), _ => {} }
+    }
+}
+// main.set_finder_source(Rc::new(Real));   // takes effect at the next open
+```
+
+`FinderMode::Everything` or `Commands` tells the source what to list (the source decides; the finder
+only changes its placeholder and the key hint). Groups are `Group::new(number, "TITLE")`; the mockup's
+four are `Group::BRANCHES`, `COMMANDS`, `FILES`, `REPOSITORIES` (0 to 3), and a lower number is listed
+first. An entry's `current` flag (`.current()`) means "this is the checked-out branch or the open
+tab": the finder does not select it first. A disabled entry shows dimmed, cannot be run by Enter or
+a click, and ranks below the usable ones of its group (`Candidate::tier`). The finder itself emits
+`FinderEvent::Run(EntryId)` or `FinderEvent::Closed`; the window turns `Run` into `source.run(..)`
+after closing the finder. Icons are `shell::left_panel::icons::Icon` (the finder added `Search`, `Undo`,
+`Redo`, `StageAll`, `UnstageAll`, `Discard`, `StashPut`, `StashPop`, `NewBranch`, `Fetch`, `Diff`,
+`History`, `Repo`; `Branch`, `Cloud`, `Stash`, `Tag`, `Folder` already existed), drawn in the 30 px
+box of the row. Key hints are the text of each chip, one string per key: use `platform_keys(mac,
+other)` to pick by platform. A window with no source of its own offers "Open repository..." and
+"Refresh" (greyed out without a repository), wired to the existing actions.
+
+**Cost.** Closed, the finder is a `None` in the window and a source: no entity, no matcher, no
+candidate list, no drawing. Opened, it makes one entity, the query box (an entity) and one
+`FuzzyMatcher` (about 135 KB), all dropped on close. The candidates borrow the labels, so a keystroke
+builds one `Vec<Candidate>` again (about 40 bytes each) before the matcher runs. Tests:
+`tests/finder_view.rs` (the panel), `tests/overlay_layer.rs` (the layer), `tests/finder_window.rs`
+(inside the window), and the model's unit tests in `src/finder/model.rs`; `tests/finder_timing.rs`
+prints the open and keystroke times with 5,000 entries (run it with `--release`).
+
 ## Build, test and run
 
 Run these from the repository root. You need the Rust toolchain pinned in

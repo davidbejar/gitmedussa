@@ -3,9 +3,9 @@
 use gitmedussa::{bind_overlay_keys, keep_focus, Layer, Restore};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    div, point, px, AppContext as _, Context, Entity, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, Modifiers, ParentElement, Render, ScrollHandle,
-    StatefulInteractiveElement, Styled, TestAppContext, VisualTestContext, Window,
+    div, point, px, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement,
+    IntoElement, Modifiers, ParentElement, Render, ScrollHandle, StatefulInteractiveElement,
+    Styled, TestAppContext, VisualTestContext, Window,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -41,15 +41,15 @@ impl Render for Host {
             )
             .when(self.open, |root| {
                 let layer = Layer::new(
-                        div()
-                            .id("content")
-                            .debug_selector(|| "content".into())
-                            .track_focus(&self.content)
-                            .w(px(300.))
-                            .h(px(100.)),
-                    )
-                    .top(px(64.))
-                    .on_dismiss(move |_, _| dismissed.set(dismissed.get() + 1));
+                    div()
+                        .id("content")
+                        .debug_selector(|| "content".into())
+                        .track_focus(&self.content)
+                        .w(px(300.))
+                        .h(px(100.)),
+                )
+                .top(px(64.))
+                .on_dismiss(move |_, _| dismissed.set(dismissed.get() + 1));
                 root.child(if self.dim { layer.dim() } else { layer })
             })
             .on_action(cx.listener(|_, _: &gitmedussa::Dismiss, _, _| {

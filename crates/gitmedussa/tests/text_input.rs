@@ -398,14 +398,14 @@ struct BareHost(Entity<TextInput>);
 
 impl Render for BareHost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().child(div().w(px(200.)).child(self.0.clone()))
+        div()
+            .size_full()
+            .child(div().w(px(200.)).child(self.0.clone()))
     }
 }
 
 #[gpui::test]
-fn a_bare_box_has_the_height_it_was_asked_for_and_no_border_or_background(
-    cx: &mut TestAppContext,
-) {
+fn a_bare_box_has_the_height_it_was_asked_for_and_no_border_or_background(cx: &mut TestAppContext) {
     cx.update(bind_text_input_keys);
     let (_, cx) = cx.add_window_view(|_: &mut Window, cx: &mut Context<BareHost>| {
         BareHost(cx.new(|cx| TextInput::new(cx).bare(36., 15.)))

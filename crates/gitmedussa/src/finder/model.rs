@@ -393,7 +393,10 @@ mod tests {
     fn a_query_keeps_only_matches_and_counts_them_per_group() {
         let mut model = sample();
         model.set_query("sync");
-        assert_eq!(labels(&model), ["feature/offline-sync", "src/sync/socket.ts"]);
+        assert_eq!(
+            labels(&model),
+            ["feature/offline-sync", "src/sync/socket.ts"]
+        );
         let counts: Vec<_> = model.groups().iter().map(|g| (g.title, g.total)).collect();
         assert_eq!(counts, [("BRANCHES", 1), ("FILES", 1)]);
         assert_eq!(model.total(), 2);
@@ -578,10 +581,16 @@ mod tests {
             model.lines(),
             [
                 Header(0),
-                Row { row: 0, last: false },
+                Row {
+                    row: 0,
+                    last: false
+                },
                 Row { row: 1, last: true },
                 Header(1),
-                Row { row: 2, last: false },
+                Row {
+                    row: 2,
+                    last: false
+                },
                 Row { row: 3, last: true },
                 Header(2),
                 Row { row: 4, last: true },

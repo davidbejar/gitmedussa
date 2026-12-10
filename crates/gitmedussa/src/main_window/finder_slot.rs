@@ -115,11 +115,10 @@ impl MainView {
         let source = Rc::clone(&self.finder.source);
         let entries = source.entries(mode, self, cx);
         let view = cx.new(|cx| FinderView::new(entries, mode, cx));
-        let subscription = cx.subscribe_in(
-            &view,
-            window,
-            |this, _, event: &FinderEvent, window, cx| this.finder_event(event, window, cx),
-        );
+        let subscription =
+            cx.subscribe_in(&view, window, |this, _, event: &FinderEvent, window, cx| {
+                this.finder_event(event, window, cx)
+            });
         let handle = view.focus_handle(cx);
         window.focus(&handle, cx);
         self.finder.open = Some(Open {

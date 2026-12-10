@@ -9,9 +9,7 @@ use gitmedussa::{
     open_main_window_with_loader, DiffView, Entry, EntryId, FinderMode, FinderSource, Group,
     MainView, Session, StartLoad, StartState,
 };
-use gitmedussa_core::{
-    CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind,
-};
+use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
 use gpui::{
     px, size, AppContext as _, Context, Entity, Focusable, Modifiers, TestAppContext,
     VisualTestContext, Window,
@@ -100,7 +98,9 @@ fn open(cx: &mut TestAppContext) -> (Entity<MainView>, Recorder, Starts, &mut Vi
     let main: Entity<MainView> = window.root(cx).expect("the window is open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     let source = Recorder::default();
-    main.update(cx, |main, _| main.set_finder_source(Rc::new(source.clone())));
+    main.update(cx, |main, _| {
+        main.set_finder_source(Rc::new(source.clone()))
+    });
     cx.run_until_parked();
     (main, source, starts, cx)
 }
@@ -110,7 +110,9 @@ fn open_loaded(
     cx: &mut TestAppContext,
 ) -> (Entity<MainView>, Recorder, Starts, &mut VisualTestContext) {
     let (main, source, starts, cx) = open(cx);
-    main.update(cx, |main, cx| main.open_repository(PathBuf::from("projects/one"), cx));
+    main.update(cx, |main, cx| {
+        main.open_repository(PathBuf::from("projects/one"), cx)
+    });
     cx.run_until_parked();
     starts.feed(history());
     cx.run_until_parked();
@@ -124,7 +126,9 @@ fn is_open(main: &Entity<MainView>, cx: &mut VisualTestContext) -> bool {
 }
 
 fn labels(main: &Entity<MainView>, cx: &mut VisualTestContext) -> Vec<String> {
-    let finder = main.read_with(cx, |main, _| main.finder_view().expect("the finder is open"));
+    let finder = main.read_with(cx, |main, _| {
+        main.finder_view().expect("the finder is open")
+    });
     finder.read_with(cx, |finder, _| finder.row_labels())
 }
 
@@ -140,7 +144,10 @@ fn root_focus(main: &Entity<MainView>, cx: &mut VisualTestContext) -> gpui::Focu
 fn nothing_of_the_finder_exists_while_it_is_closed(cx: &mut TestAppContext) {
     let (main, source, _, cx) = open(cx);
     assert!(!is_open(&main, cx));
-    assert!(source.asked.borrow().is_empty(), "the source is asked on open only");
+    assert!(
+        source.asked.borrow().is_empty(),
+        "the source is asked on open only"
+    );
     assert!(cx.debug_bounds("finder-panel").is_none());
 }
 
@@ -149,7 +156,10 @@ fn the_open_key_shows_everything_and_asks_the_source_once(cx: &mut TestAppContex
     let (main, source, _, cx) = open(cx);
     cx.simulate_keystrokes("secondary-p");
     assert!(is_open(&main, cx));
-    assert_eq!(labels(&main, cx), ["main", "Command one", "Command two", "Write something"]);
+    assert_eq!(
+        labels(&main, cx),
+        ["main", "Command one", "Command two", "Write something"]
+    );
     cx.simulate_input("c");
     cx.simulate_input("o");
     assert_eq!(*source.asked.borrow(), [FinderMode::Everything]);
@@ -159,7 +169,10 @@ fn the_open_key_shows_everything_and_asks_the_source_once(cx: &mut TestAppContex
 fn the_commands_key_shows_commands_only(cx: &mut TestAppContext) {
     let (main, source, _, cx) = open(cx);
     cx.simulate_keystrokes("secondary-shift-p");
-    assert_eq!(labels(&main, cx), ["Command one", "Command two", "Write something"]);
+    assert_eq!(
+        labels(&main, cx),
+        ["Command one", "Command two", "Write something"]
+    );
     assert_eq!(*source.asked.borrow(), [FinderMode::Commands]);
 }
 
@@ -173,7 +186,8 @@ fn the_finder_is_drawn_in_the_middle_near_the_top_over_a_dimmed_window(cx: &mut 
     assert_eq!(panel.size.width, px(640.));
     assert!((panel.center().x - window.width / 2.).abs() < px(1.));
     let scrim = gpui::Hsla::from(gpui::rgba(0x080a0e9e));
-    let dimmed = cx.update(|window, _| window.painted_quads())
+    let dimmed = cx
+        .update(|window, _| window.painted_quads())
         .iter()
         .any(|quad| quad.background.as_solid() == Some(scrim));
     assert!(dimmed);
@@ -221,7 +235,11 @@ fn the_open_key_again_closes_it_and_the_other_key_switches_the_mode(cx: &mut Tes
     assert!(!is_open(&main, cx));
     assert_eq!(
         *source.asked.borrow(),
-        [FinderMode::Everything, FinderMode::Everything, FinderMode::Commands]
+        [
+            FinderMode::Everything,
+            FinderMode::Everything,
+            FinderMode::Commands
+        ]
     );
 }
 
@@ -233,7 +251,10 @@ fn running_an_entry_closes_the_finder_and_tells_the_source(cx: &mut TestAppConte
     cx.simulate_keystrokes("secondary-p down enter");
     assert!(!is_open(&main, cx));
     assert_eq!(*source.ran.borrow(), [EntryId::new("cmd:one")]);
-    assert!(focused_is(cx, &root), "the keyboard is back before the source acts");
+    assert!(
+        focused_is(cx, &root),
+        "the keyboard is back before the source acts"
+    );
 }
 
 #[gpui::test]
@@ -249,7 +270,10 @@ fn the_keys_of_the_window_do_nothing_while_the_finder_is_open(cx: &mut TestAppCo
     let (main, _, _, cx) = open(cx);
     cx.simulate_keystrokes("secondary-p secondary-o");
     cx.run_until_parked();
-    assert!(!cx.did_prompt_for_paths(), "Open Repository must not act behind the finder");
+    assert!(
+        !cx.did_prompt_for_paths(),
+        "Open Repository must not act behind the finder"
+    );
     assert!(is_open(&main, cx));
 }
 
@@ -276,7 +300,9 @@ fn the_arrows_move_the_finders_list_and_not_the_graph_behind(cx: &mut TestAppCon
 #[gpui::test]
 fn the_graph_gets_the_keyboard_back_when_the_finder_closes(cx: &mut TestAppContext) {
     let (main, _, _, cx) = open_loaded(cx);
-    let graph = main.read_with(cx, |main, cx| main.graph().expect("a graph").focus_handle(cx));
+    let graph = main.read_with(cx, |main, cx| {
+        main.graph().expect("a graph").focus_handle(cx)
+    });
     cx.update(|window, cx| window.focus(&graph, cx));
     cx.simulate_keystrokes("secondary-p");
     assert!(!focused_is(cx, &graph));
@@ -297,7 +323,10 @@ fn a_diff_stays_open_behind_the_finder_and_gets_the_keyboard_back(cx: &mut TestA
     cx.run_until_parked();
     assert!(focused_is(cx, &handle));
     cx.simulate_keystrokes("secondary-p escape");
-    assert!(main.read_with(cx, |main, _| main.has_diff()), "Escape closed the finder, not the diff");
+    assert!(
+        main.read_with(cx, |main, _| main.has_diff()),
+        "Escape closed the finder, not the diff"
+    );
     assert!(focused_is(cx, &handle));
 }
 
@@ -307,12 +336,18 @@ fn a_page_change_behind_the_finder_does_not_take_the_keyboard(cx: &mut TestAppCo
     // drawn any more); while the finder is open it must keep the keyboard.
     let (main, _, _, cx) = open_loaded(cx);
     cx.simulate_keystrokes("secondary-p");
-    main.update(cx, |main, cx| main.show_error(gitmedussa_core::Error::GitNotFound, cx));
+    main.update(cx, |main, cx| {
+        main.show_error(gitmedussa_core::Error::GitNotFound, cx)
+    });
     cx.run_until_parked();
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     cx.simulate_input("two");
-    assert_eq!(labels(&main, cx), ["Command two"], "the typing went into the finder");
+    assert_eq!(
+        labels(&main, cx),
+        ["Command two"],
+        "the typing went into the finder"
+    );
 }
 
 #[gpui::test]
@@ -351,7 +386,10 @@ fn a_small_window_keeps_the_panel_inside_it(cx: &mut TestAppContext) {
     cx.simulate_resize(size(px(420.), px(300.)));
     cx.simulate_keystrokes("secondary-p");
     let panel = cx.debug_bounds("finder-panel").expect("the panel is drawn");
-    assert!(panel.left() >= px(0.) && panel.right() <= px(420.), "{panel:?}");
+    assert!(
+        panel.left() >= px(0.) && panel.right() <= px(420.),
+        "{panel:?}"
+    );
     assert!(panel.bottom() <= px(300.), "{panel:?}");
     cx.simulate_resize(size(px(1280.), px(800.)));
     let panel = cx.debug_bounds("finder-panel").expect("the panel is drawn");

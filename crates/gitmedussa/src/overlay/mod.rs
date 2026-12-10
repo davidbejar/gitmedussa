@@ -23,8 +23,7 @@ use crate::theme;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     actions, deferred, div, AnyElement, App, FocusHandle, InteractiveElement, IntoElement,
-    KeyBinding, MouseButton, ParentElement, Pixels, RenderOnce,
-    Styled, WeakFocusHandle, Window,
+    KeyBinding, MouseButton, ParentElement, Pixels, RenderOnce, Styled, WeakFocusHandle, Window,
 };
 use std::rc::Rc;
 

@@ -52,9 +52,8 @@ fn open(
         bind_overlay_keys(cx);
         bind_finder_keys(cx);
     });
-    let (view, cx) = cx.add_window_view(move |_, cx| {
-        FinderView::new(entries, FinderMode::Everything, cx)
-    });
+    let (view, cx) =
+        cx.add_window_view(move |_, cx| FinderView::new(entries, FinderMode::Everything, cx));
     let log: Log = Rc::default();
     let sink = Rc::clone(&log);
     cx.update(|_, cx| {
@@ -135,7 +134,10 @@ fn the_best_match_is_selected_after_each_keystroke(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("down down");
     assert_eq!(selected(&view, cx).as_deref(), Some("Refresh"));
     cx.simulate_input("s");
-    assert_eq!(selected(&view, cx), view.read_with(cx, |v, _| v.row_labels().first().cloned()));
+    assert_eq!(
+        selected(&view, cx),
+        view.read_with(cx, |v, _| v.row_labels().first().cloned())
+    );
 }
 
 #[gpui::test]
@@ -151,7 +153,10 @@ fn the_arrows_move_the_selection_and_wrap(cx: &mut TestAppContext) {
 fn enter_runs_the_selected_entry_once(cx: &mut TestAppContext) {
     let (_, log, cx) = open(cx, sample());
     cx.simulate_keystrokes("down down enter");
-    assert_eq!(*log.borrow(), [FinderEvent::Run(EntryId::new("cmd:Refresh"))]);
+    assert_eq!(
+        *log.borrow(),
+        [FinderEvent::Run(EntryId::new("cmd:Refresh"))]
+    );
 }
 
 #[gpui::test]
@@ -236,7 +241,9 @@ fn the_footer_counts_the_results_and_says_what_enter_does(cx: &mut TestAppContex
 
 #[gpui::test]
 fn page_down_and_page_up_move_by_a_page(cx: &mut TestAppContext) {
-    let many: Vec<Entry> = (0..60).map(|n| command(&format!("Command {n:02}"))).collect();
+    let many: Vec<Entry> = (0..60)
+        .map(|n| command(&format!("Command {n:02}")))
+        .collect();
     let (view, _, cx) = open(cx, many);
     cx.simulate_keystrokes("pagedown");
     let after = selected(&view, cx).unwrap();
@@ -248,20 +255,31 @@ fn page_down_and_page_up_move_by_a_page(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_selected_row_is_always_scrolled_into_view(cx: &mut TestAppContext) {
-    let many: Vec<Entry> = (0..60).map(|n| command(&format!("Command {n:02}"))).collect();
+    let many: Vec<Entry> = (0..60)
+        .map(|n| command(&format!("Command {n:02}")))
+        .collect();
     let (view, _, cx) = open(cx, many);
     assert_eq!(view.read_with(cx, |view, _| view.scroll_offset()), 0.);
     // Up from the first row wraps to the last.
     cx.simulate_keystrokes("up");
     assert_eq!(selected(&view, cx).as_deref(), Some("Command 59"));
     assert!(view.read_with(cx, |view, _| view.scroll_offset()) > 0.);
-    let list = cx.debug_bounds("finder-results").expect("the list is drawn");
-    let row = cx.debug_bounds("finder-row-59").expect("the selected row is drawn");
-    assert!(row.top() >= list.top() && row.bottom() <= list.bottom(), "{row:?} in {list:?}");
+    let list = cx
+        .debug_bounds("finder-results")
+        .expect("the list is drawn");
+    let row = cx
+        .debug_bounds("finder-row-59")
+        .expect("the selected row is drawn");
+    assert!(
+        row.top() >= list.top() && row.bottom() <= list.bottom(),
+        "{row:?} in {list:?}"
+    );
     // And back to the top.
     cx.simulate_keystrokes("down");
     assert_eq!(view.read_with(cx, |view, _| view.scroll_offset()), 0.);
-    let row = cx.debug_bounds("finder-row-0").expect("the first row is drawn");
+    let row = cx
+        .debug_bounds("finder-row-0")
+        .expect("the first row is drawn");
     assert!(row.top() >= list.top());
 }
 
@@ -279,7 +297,9 @@ fn thousands_of_entries_draw_only_the_rows_in_view(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn typing_scrolls_the_list_back_to_the_top(cx: &mut TestAppContext) {
-    let many: Vec<Entry> = (0..60).map(|n| command(&format!("Command {n:02}"))).collect();
+    let many: Vec<Entry> = (0..60)
+        .map(|n| command(&format!("Command {n:02}")))
+        .collect();
     let (view, _, cx) = open(cx, many);
     cx.simulate_keystrokes("up");
     assert!(view.read_with(cx, |view, _| view.scroll_offset()) > 0.);
@@ -289,7 +309,9 @@ fn typing_scrolls_the_list_back_to_the_top(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_wheel_scrolls_the_list_and_does_not_move_the_selection(cx: &mut TestAppContext) {
-    let many: Vec<Entry> = (0..60).map(|n| command(&format!("Command {n:02}"))).collect();
+    let many: Vec<Entry> = (0..60)
+        .map(|n| command(&format!("Command {n:02}")))
+        .collect();
     let (view, _, cx) = open(cx, many);
     let list = cx.debug_bounds("finder-results").expect("drawn");
     cx.simulate_event(gpui::ScrollEvent {
