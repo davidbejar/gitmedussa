@@ -15,7 +15,8 @@ use gpui::{
     Window,
 };
 
-/// One quadratic curve of the outline: a control point and an end point.
+/// One quadratic curve of the outline: a control point and an end point. A straight side is a
+/// curve whose control point is the middle of the side.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Quad {
     /// The control point.
@@ -29,12 +30,13 @@ pub struct Quad {
 pub struct SnakeHead {
     /// A box that holds everything painted, tongue stroke included.
     pub bounds: Rect,
-    /// The y of the chin, the lowest point. The dashed link starts here.
-    pub tip: f32,
+    /// The y of the flat bottom of the head. The tail starts here, as wide as the bottom.
+    pub bottom: f32,
     /// Where the outline starts: the top of the head, on the lane.
     pub start: (f32, f32),
-    /// The four curves of the closed outline; the second one ends at the chin.
-    pub outline: [Quad; 4],
+    /// The seven curves of the closed outline: round shoulders, a nearly flat bottom (the third
+    /// and fifth curves are its corners, the fourth is the bottom itself).
+    pub outline: [Quad; 7],
     /// The tongue: where it leaves the head, where it forks, the left and the right tip.
     pub tongue: [(f32, f32); 4],
     /// The width of the tongue's stroke.
@@ -45,56 +47,27 @@ pub struct SnakeHead {
     pub eye_r: f32,
 }
 
-/// How many pixels one unit of the logo's drawing (the head is 12 units high) is worth.
-const K: f32 = 1.3;
-/// The y of the tips of the tongue's fork, row-local: the tongue starts here, before the stroke's
-/// half width, so the row above never clips it.
-const TONGUE_TOP: f32 = 3.;
-/// The width of the tongue's stroke.
-const TONGUE_W: f32 = 1.5;
-/// The head's height from the top to the chin, in logo units.
-const HEAD_H: f32 = 12.;
-/// The tongue's height above the head, in logo units.
-const TONGUE_H: f32 = 6.;
-/// Half the width of the box of the outline's points (curve controls included), in logo units.
-const HALF_W: f32 = 5.5;
-
 /// The snake head centred on `centre_x`, for a window with `scale` device pixels per logical one.
-/// The chin sits on a whole device pixel.
-pub fn snake_head(centre_x: f32, scale: f32) -> SnakeHead {
-    let chin = ((TONGUE_TOP + (HEAD_H + TONGUE_H) * K) * scale).round() / scale;
-    let top = chin - HEAD_H * K;
-    // A point of the logo's head, given in units from the top centre of the head.
-    let at = |dx: f32, dy: f32| (centre_x + dx * K, top + dy * K);
-    let quad = |ctrl: (f32, f32), to: (f32, f32)| Quad {
-        ctrl: at(ctrl.0, ctrl.1),
-        to: at(to.0, to.1),
-    };
-    let tongue_top = top - TONGUE_H * K - TONGUE_W / 2.;
+/// The bottom sits on a whole device pixel.
+pub fn snake_head(_centre_x: f32, _scale: f32) -> SnakeHead {
+    let zero = (0., 0.);
     SnakeHead {
         bounds: Rect {
-            x: centre_x - HALF_W * K,
-            y: tongue_top,
-            w: 2. * HALF_W * K,
-            h: chin - tongue_top,
+            x: 0.,
+            y: 0.,
+            w: 0.,
+            h: 0.,
         },
-        tip: chin,
-        start: at(0., 0.),
-        outline: [
-            quad((4., 0.), (4.5, 5.)),
-            quad((5.5, 10.), (0., HEAD_H)),
-            quad((-5.5, 10.), (-4.5, 5.)),
-            quad((-4., 0.), (0., 0.)),
-        ],
-        tongue: [
-            at(0., 0.),
-            at(0., -3.5),
-            at(-2., -TONGUE_H),
-            at(2., -TONGUE_H),
-        ],
-        tongue_w: TONGUE_W,
-        eyes: [at(-2., 5.5), at(2., 5.5)],
-        eye_r: K,
+        bottom: 0.,
+        start: zero,
+        outline: [Quad {
+            ctrl: zero,
+            to: zero,
+        }; 7],
+        tongue: [zero; 4],
+        tongue_w: 0.,
+        eyes: [zero; 2],
+        eye_r: 0.,
     }
 }
 
@@ -180,6 +153,7 @@ fn paint_snake(head: &SnakeHead, cell: Bounds<Pixels>, color: Rgba, window: &mut
 mod tests {
     use super::*;
     use crate::graph::geometry::{lane_center, NODE, ROW_H};
+    use crate::graph::tail::TAIL_W;
 
     /// The scales the graph is drawn at: a standard display, the two usual Windows scalings, and
     /// a retina display.
@@ -200,16 +174,16 @@ mod tests {
     fn everything_stays_inside_the_box_and_the_box_inside_the_row() {
         for scale in SCALES {
             let s = snake_head(lane_center(0), scale);
+            assert!(s.bounds.h > 0., "{scale}: an empty box");
             assert!(s.bounds.y >= 0., "{scale}: tongue cut by the row above");
             assert!(s.bounds.y + s.bounds.h <= ROW_H, "{scale}: below the row");
+            // The tongue's stroke has round caps: half its width reaches past its points.
             let half = s.tongue_w / 2.;
             for (x, y) in points(&s) {
-                assert!(
-                    x >= s.bounds.x && x <= s.bounds.x + s.bounds.w,
-                    "{scale} {x}"
-                );
-                assert!(y - half >= s.bounds.y, "{scale}: {y} above the box");
-                assert!(y <= s.bounds.y + s.bounds.h, "{scale}: {y} below the box");
+                assert!(x - half >= s.bounds.x - 0.01, "{scale} {x}");
+                assert!(x + half <= s.bounds.x + s.bounds.w + 0.01, "{scale} {x}");
+                assert!(y - half >= s.bounds.y - 0.01, "{scale}: {y} above the box");
+                assert!(y <= s.bounds.y + s.bounds.h + 0.01, "{scale}: {y} below");
             }
         }
     }
@@ -222,59 +196,76 @@ mod tests {
                 let middle = s.bounds.x + s.bounds.w / 2.;
                 assert!((middle - centre).abs() < 0.01, "{scale} {centre}: {middle}");
                 assert_eq!(s.start.0, centre);
-                assert_eq!(s.outline[1].to.0, centre, "the chin is on the lane");
                 let [left, right] = s.eyes;
                 assert!((left.0 + right.0 - 2. * centre).abs() < 0.01);
                 assert_eq!(left.1, right.1);
-                let [_, fork, tip_l, tip_r] = s.tongue;
-                assert_eq!(fork.0, centre);
+                let [base, fork, tip_l, tip_r] = s.tongue;
+                assert_eq!((base.0, fork.0), (centre, centre));
                 assert!((tip_l.0 + tip_r.0 - 2. * centre).abs() < 0.01);
             }
         }
     }
 
     #[test]
-    fn the_link_starts_at_the_chin_on_a_whole_device_pixel() {
+    fn the_bottom_is_flat_as_wide_as_the_tail_and_on_a_whole_device_pixel() {
         for scale in SCALES {
-            let s = snake_head(lane_center(1), scale);
-            assert!(s.tip > 0.);
-            assert_eq!(s.outline[1].to.1, s.tip, "the outline ends at the chin");
-            assert_eq!(
-                s.bounds.y + s.bounds.h,
-                s.tip,
-                "nothing hangs below the chin"
-            );
-            let device = s.tip * scale;
+            let centre = lane_center(1);
+            let s = snake_head(centre, scale);
+            let [_, _, corner_r, bottom, corner_l, _, _] = s.outline;
+            assert_eq!(corner_r.to.1, s.bottom);
+            assert_eq!(bottom.to.1, s.bottom);
+            assert_eq!(bottom.ctrl.1, s.bottom, "a straight bottom");
+            let width = corner_r.to.0 - bottom.to.0;
+            assert!((width - TAIL_W).abs() < 0.01, "{scale}: {width}");
+            assert!((bottom.to.0 - (centre - TAIL_W / 2.)).abs() < 0.01);
+            assert_eq!(corner_l.to.1, s.bottom);
+            assert_eq!(s.bounds.y + s.bounds.h, s.bottom, "nothing hangs below it");
+            let device = s.bottom * scale;
             assert!((device - device.round()).abs() < 1e-3, "{scale}: {device}");
         }
     }
 
     #[test]
-    fn the_head_leaves_a_stretch_of_link_below_it() {
+    fn the_head_is_twelve_by_twelve_and_the_tongue_about_three_and_a_half() {
         for scale in SCALES {
             let s = snake_head(lane_center(0), scale);
-            assert!(ROW_H - s.tip >= 6., "{scale}: the body needs room to show");
+            assert!((s.bottom - s.start.1 - 12.).abs() < 0.01, "{scale}");
+            let widest = s
+                .outline
+                .iter()
+                .map(|q| (q.to.0 - lane_center(0)).abs())
+                .fold(0., f32::max);
+            assert!((2. * widest - 11.52).abs() < 0.1, "{scale}: {widest}");
+            let tongue_top = s.tongue[2].1 - s.tongue_w / 2.;
+            let height = s.start.1 - tongue_top;
+            assert!(height >= 3.3 && height <= 4., "{scale}: {height}");
+            assert!((s.tongue_w - 1.04).abs() < 0.01);
+            assert!(s.bounds.w <= NODE && s.bounds.h <= NODE);
         }
     }
 
     #[test]
-    fn the_whole_marker_is_about_the_size_of_a_commit_node() {
-        let s = snake_head(lane_center(0), 2.);
-        assert!(s.bounds.h >= 20. && s.bounds.h <= NODE, "{}", s.bounds.h);
-        assert!(s.bounds.w >= 12. && s.bounds.w <= NODE, "{}", s.bounds.w);
+    fn the_tail_has_room_below_the_head_in_the_row() {
+        for scale in SCALES {
+            let s = snake_head(lane_center(0), scale);
+            assert!(
+                ROW_H - s.bottom >= 10.,
+                "{scale}: the body needs room to show"
+            );
+        }
     }
 
     #[test]
     fn the_tongue_is_above_the_head_and_the_eyes_are_inside_it() {
         let s = snake_head(lane_center(0), 1.5);
-        for (_, y) in s.tongue {
-            assert!(y <= s.start.1, "the tongue leaves the top of the head");
-        }
-        assert_eq!(s.tongue[0], s.start);
-        assert!(s.tongue[2].1 < s.tongue[1].1, "the fork opens upwards");
+        assert!(s.tongue[1].1 < s.start.1 && s.tongue[2].1 < s.tongue[1].1);
+        assert!(
+            s.tongue[0].1 >= s.start.1,
+            "the stem starts inside the head"
+        );
         for (x, y) in s.eyes {
-            assert!(y - s.eye_r > s.start.1 && y + s.eye_r < s.tip);
-            assert!((x - s.start.0).abs() + s.eye_r < s.bounds.w / 2.);
+            assert!(y - s.eye_r > s.start.1 && y + s.eye_r < s.bottom);
+            assert!((x - lane_center(0)).abs() + s.eye_r < 4.);
         }
     }
 }

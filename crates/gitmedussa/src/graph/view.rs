@@ -1317,7 +1317,7 @@ fn wip_row(
                     cell.child(dashed_line(
                         || "wip-link".into(),
                         lane_center(lane),
-                        (snake.tip, ROW_H - snake.tip),
+                        (snake.bottom, ROW_H - snake.bottom),
                         color,
                     ))
                 })

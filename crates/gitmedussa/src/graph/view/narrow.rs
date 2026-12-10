@@ -134,7 +134,7 @@ impl GraphView {
                         up: false,
                         up_dashed: false,
                         down_dashed: head_row.is_some() || pending,
-                        down_top: snake.tip,
+                        down_top: snake.bottom,
                         link_color,
                     };
                     let row = strip_row(

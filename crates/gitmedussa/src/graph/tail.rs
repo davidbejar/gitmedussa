@@ -1,0 +1,298 @@
+//! The tail of the snake: the link from the uncommitted-changes row down to the commit it hangs
+//! from, drawn as a banded, tapering body. As pure numbers, so the widths and the band edges are
+//! checked without a window.
+//!
+//! The tail is seen as one path from the bottom of the snake head: down the lane, and across to
+//! another lane in `HEAD`'s row when the commit is in another lane. Every point of it has a
+//! distance `d` from the head along the path. The width and the bands are functions of `d` alone,
+//! so each row paints its own piece without knowing the others, and the bands meet across row
+//! boundaries. Lengths are logical pixels.
+
+use super::geometry::Rect;
+
+/// The width of the tail at the head: as wide as the flat bottom of the head.
+pub const TAIL_W: f32 = 7.2;
+/// The width of the tail from [`TAPER_LEN`] on, and at the commit.
+pub const END_W: f32 = 2.2;
+/// The distance over which the tail narrows from [`TAIL_W`] to [`END_W`]: what the mock-up
+/// showed for a commit three rows down. Further on the tail keeps the end width.
+pub const TAPER_LEN: f64 = 85.;
+/// The length of a solid band.
+pub const SOLID: f64 = 8.;
+/// The length of the gap after a band.
+pub const GAP: f64 = 3.;
+/// One band and one gap.
+pub const PERIOD: f64 = SOLID + GAP;
+
+/// A solid piece of the tail inside one piece of the path, in the piece's own coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Band {
+    /// Where it starts along the piece.
+    pub from: f32,
+    /// Where it ends along the piece.
+    pub to: f32,
+    /// How thick it is.
+    pub width: f32,
+}
+
+/// The width of the tail at distance `d` from the head.
+pub fn width_at(_d: f64) -> f32 {
+    0.
+}
+
+/// Calls `emit` for every solid band that lies in the piece of path that starts at distance
+/// `d_start` and is `len` long, cut to the piece. The width of a band is the width at its middle,
+/// whichever piece cuts it. Does not allocate.
+pub fn bands(_d_start: f64, _len: f32, _emit: impl FnMut(Band)) {}
+
+/// The distance from the head's bottom (`bottom`, row-local) to the top of the list item at
+/// `list_index`, where item 0 is the uncommitted-changes row and every item is `ROW_H` high.
+/// Computed in `f64`: at 100,000 rows the distance is millions of pixels.
+pub fn row_distance(_list_index: usize, _bottom: f32) -> f64 {
+    0.
+}
+
+/// The device pixels a width of `width` takes at `scale`, at least one.
+fn device(width: f32, scale: f32) -> f32 {
+    (width * scale).round().max(1.)
+}
+
+/// The rectangle of `band` in a vertical piece centred on `centre_x` whose top is at `top` and
+/// that is `len` long, made of whole device pixels across. A band that runs to the end of the
+/// piece is one device pixel longer, so two pieces meet without a seam.
+pub fn vertical_band(_centre_x: f32, _top: f32, _len: f32, _band: Band, _scale: f32) -> Rect {
+    Rect {
+        x: 0.,
+        y: 0.,
+        w: 0.,
+        h: 0.,
+    }
+}
+
+/// The rectangle of `band` in a horizontal piece that starts at `corner_x` and runs in direction
+/// `dir` (1 right, -1 left), centred on `centre_y`. A band that starts at the corner reaches back
+/// half its width, so that the corner of the turn is filled.
+pub fn horizontal_band(
+    _corner_x: f32,
+    _dir: f32,
+    _centre_y: f32,
+    _band: Band,
+    _scale: f32,
+) -> Rect {
+    Rect {
+        x: 0.,
+        y: 0.,
+        w: 0.,
+        h: 0.,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::geometry::ROW_H;
+
+    const SCALES: [f32; 4] = [1., 1.25, 1.5, 2.];
+
+    fn collect(d_start: f64, len: f32) -> Vec<Band> {
+        let mut all = Vec::new();
+        bands(d_start, len, |band| all.push(band));
+        all
+    }
+
+    #[test]
+    fn the_tail_is_as_wide_as_the_head_at_the_head_and_narrows_to_the_end_width() {
+        assert!((width_at(0.) - TAIL_W).abs() < 1e-4);
+        assert!((width_at(TAPER_LEN) - END_W).abs() < 1e-4);
+        assert_eq!(width_at(TAPER_LEN + 1.), END_W);
+        assert_eq!(width_at(1.0e7), END_W);
+        let mid = width_at(TAPER_LEN / 2.);
+        assert!((mid - (TAIL_W + END_W) / 2.).abs() < 1e-3, "{mid}");
+    }
+
+    #[test]
+    fn the_width_never_grows_with_the_distance() {
+        let mut last = f32::MAX;
+        for step in 0..2000 {
+            let width = width_at(f64::from(step) * 0.25);
+            assert!(width <= last + 1e-6, "{step}: {width} after {last}");
+            assert!(width >= END_W - 1e-6 && width <= TAIL_W + 1e-6);
+            last = width;
+        }
+    }
+
+    #[test]
+    fn a_piece_holds_bands_of_eight_with_gaps_of_three_starting_at_the_head() {
+        let all = collect(0., 34.);
+        let edges: Vec<(f32, f32)> = all.iter().map(|b| (b.from, b.to)).collect();
+        assert_eq!(edges, [(0., 8.), (11., 19.), (22., 30.)]);
+        assert!(all[0].width > all[1].width && all[1].width > all[2].width);
+    }
+
+    #[test]
+    fn a_piece_in_the_middle_of_a_band_holds_the_cut_band() {
+        let all = collect(5., 10.);
+        let edges: Vec<(f32, f32)> = all.iter().map(|b| (b.from, b.to)).collect();
+        assert_eq!(edges, [(0., 3.), (6., 10.)]);
+    }
+
+    #[test]
+    fn the_bands_of_consecutive_rows_join_into_the_whole_bands() {
+        let bottom = 21.;
+        // Merge the bands of rows 1 to 60 as absolute intervals; touching ones are one band.
+        let mut merged: Vec<(f64, f64, f32)> = Vec::new();
+        for index in 1..60usize {
+            let d_top = row_distance(index, bottom);
+            bands(d_top, ROW_H, |band| {
+                let (from, to) = (d_top + f64::from(band.from), d_top + f64::from(band.to));
+                match merged.last_mut() {
+                    Some(last) if (last.1 - from).abs() < 1e-9 => {
+                        assert!((band.width - last.2).abs() < 1e-6, "one band, one width");
+                        last.1 = to;
+                    }
+                    _ => merged.push((from, to, band.width)),
+                }
+            });
+        }
+        assert!(merged.len() > 10);
+        for pair in merged.windows(2) {
+            let gap = pair[1].0 - pair[0].1;
+            assert!(
+                (gap - GAP).abs() < 1e-9,
+                "a gap of {gap}: no seam, no doubled gap"
+            );
+        }
+        for band in &merged[1..merged.len() - 1] {
+            assert!((band.1 - band.0 - SOLID).abs() < 1e-9, "{band:?}");
+        }
+    }
+
+    #[test]
+    fn row_distances_step_by_a_row_exactly_even_a_hundred_thousand_rows_down() {
+        for index in [0usize, 1, 7, 99_999, 100_000] {
+            let step = row_distance(index + 1, 21.) - row_distance(index, 21.);
+            assert_eq!(step, f64::from(ROW_H));
+        }
+        assert_eq!(row_distance(0, 21.), -21.);
+        assert_eq!(row_distance(3, 21.), 3. * f64::from(ROW_H) - 21.);
+    }
+
+    #[test]
+    fn far_down_the_bands_are_the_thin_ones_and_the_phase_still_holds() {
+        let d_top = row_distance(100_000, 21.);
+        let all = collect(d_top, ROW_H);
+        assert!(all.len() >= 3);
+        for band in &all {
+            assert_eq!(band.width, END_W);
+        }
+        let phase = d_top.rem_euclid(PERIOD);
+        let first = f64::from(all[0].from);
+        assert!(
+            (d_top + first).rem_euclid(PERIOD) < 1e-6 || first == 0.,
+            "{phase}"
+        );
+    }
+
+    #[test]
+    fn a_vertical_band_is_whole_device_pixels_wide_and_centred() {
+        for scale in SCALES {
+            for width in [7.2, 5., 2.2, 0.3] {
+                let band = Band {
+                    from: 2.,
+                    to: 6.,
+                    width,
+                };
+                let r = vertical_band(36.3, 100., 17., band, scale);
+                let device_w = r.w * scale;
+                assert!(
+                    (device_w - device_w.round()).abs() < 1e-3,
+                    "{scale} {width}"
+                );
+                assert!(device_w.round() >= 1.);
+                let left = r.x * scale;
+                assert!((left - left.round()).abs() < 1e-3);
+                assert!(
+                    (r.x + r.w / 2. - 36.3).abs() <= 0.5 / scale + 1e-3,
+                    "centred"
+                );
+                assert_eq!((r.y, r.h), (102., 4.));
+            }
+        }
+    }
+
+    #[test]
+    fn two_pieces_cut_one_band_into_rectangles_with_the_same_columns() {
+        for scale in SCALES {
+            let upper = Band {
+                from: 30.,
+                to: 34.,
+                width: 5.1,
+            };
+            let lower = Band {
+                from: 0.,
+                to: 4.,
+                width: 5.1,
+            };
+            let a = vertical_band(30.7, 0., 34., upper, scale);
+            let b = vertical_band(30.7, 34., 34., lower, scale);
+            assert_eq!((a.x, a.w), (b.x, b.w));
+            assert!(
+                a.y + a.h >= b.y,
+                "the upper rectangle reaches the lower one"
+            );
+            assert!(
+                (a.y + a.h - b.y - 1. / scale).abs() < 1e-4,
+                "by one device pixel"
+            );
+        }
+    }
+
+    #[test]
+    fn a_band_ending_inside_the_piece_has_no_extra_length() {
+        let band = Band {
+            from: 0.,
+            to: 8.,
+            width: 7.,
+        };
+        let r = vertical_band(10., 0., 34., band, 2.);
+        assert_eq!((r.y, r.h), (0., 8.));
+    }
+
+    #[test]
+    fn a_horizontal_band_runs_from_the_corner_and_the_band_at_the_corner_reaches_back() {
+        for scale in SCALES {
+            for dir in [1., -1.] {
+                let at_corner = Band {
+                    from: 0.,
+                    to: 5.,
+                    width: 2.6,
+                };
+                let r = horizontal_band(50., dir, 17., at_corner, scale);
+                let reach = 2.6 / 2.;
+                let (near, far) = if dir > 0. {
+                    (r.x, r.x + r.w)
+                } else {
+                    (r.x + r.w, r.x)
+                };
+                assert!(
+                    (near - (50. - dir * reach)).abs() <= 1. / scale + 1e-3,
+                    "{near}"
+                );
+                assert!((far - (50. + dir * 5.)).abs() <= 1e-3, "{far}");
+                let device_h = r.h * scale;
+                assert!((device_h - device_h.round()).abs() < 1e-3);
+                assert!((r.y + r.h / 2. - 17.).abs() <= 0.5 / scale + 1e-3);
+                let later = Band {
+                    from: 11.,
+                    to: 19.,
+                    width: 2.2,
+                };
+                let l = horizontal_band(50., dir, 17., later, scale);
+                assert!(
+                    (l.w - 8.).abs() < 1e-3,
+                    "no reach-back away from the corner"
+                );
+            }
+        }
+    }
+}
