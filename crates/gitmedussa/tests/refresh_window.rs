@@ -1495,6 +1495,26 @@ fn the_keys_of_refresh_refresh(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_keys_of_refresh_do_nothing_while_the_finder_is_open(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.cx.simulate_keystrokes("secondary-p");
+    let loads = rig.history_loads();
+    rig.type_refresh_key(0);
+    assert_eq!(rig.history_loads(), loads);
+}
+
+#[gpui::test]
+fn the_finders_refresh_entry_refreshes_as_the_users_command(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.origins();
+    rig.cx.simulate_keystrokes("secondary-p");
+    rig.cx.simulate_input("refresh");
+    rig.cx.simulate_keystrokes("enter");
+    rig.cx.run_until_parked();
+    assert_eq!(rig.origins(), (vec![("status", User)], vec![User]));
+}
+
+#[gpui::test]
 fn the_toolbar_button_refreshes_as_the_users_command(cx: &mut TestAppContext) {
     let mut rig = open(cx, false);
     rig.origins();

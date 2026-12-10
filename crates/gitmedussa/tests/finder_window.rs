@@ -351,6 +351,47 @@ fn a_page_change_behind_the_finder_does_not_take_the_keyboard(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn the_window_keys_work_after_the_finder_closes_over_a_page_that_changed(cx: &mut TestAppContext) {
+    // The graph had the keyboard; behind the finder it is replaced by the error page. Closing the
+    // finder must not hand the keyboard to the graph that is no longer drawn.
+    let (main, _, _, cx) = open_loaded(cx);
+    let graph = main.read_with(cx, |main, cx| main.graph().expect("a graph").focus_handle(cx));
+    cx.update(|window, cx| window.focus(&graph, cx));
+    cx.simulate_keystrokes("secondary-p");
+    main.update(cx, |main, cx| main.show_error(gitmedussa_core::Error::GitNotFound, cx));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    assert!(!is_open(&main, cx));
+    cx.simulate_keystrokes("secondary-o");
+    cx.run_until_parked();
+    assert!(cx.did_prompt_for_paths(), "Open Repository works again");
+    cx.simulate_keystrokes("secondary-p");
+    assert!(is_open(&main, cx), "and so does the finder's key");
+}
+
+#[gpui::test]
+fn the_keyboard_goes_back_to_the_filter_box_of_the_left_panel(cx: &mut TestAppContext) {
+    let (main, _, _, cx) = open_loaded(cx);
+    let filter = main.read_with(cx, |main, cx| {
+        let panel = main.left_panel().expect("a left panel");
+        let input = panel.read(cx).input();
+        input.read(cx).focus_handle(cx)
+    });
+    cx.update(|window, cx| window.focus(&filter, cx));
+    cx.simulate_keystrokes("secondary-p");
+    assert!(!focused_is(cx, &filter));
+    cx.simulate_input("one");
+    cx.simulate_keystrokes("escape");
+    assert!(focused_is(cx, &filter));
+    let text = main.read_with(cx, |main, cx| {
+        main.left_panel().unwrap().read(cx).filter_text().to_string()
+    });
+    assert_eq!(text, "", "what was typed in the finder did not go into the filter");
+}
+
+#[gpui::test]
 fn the_open_key_of_the_window_works_without_the_finder(cx: &mut TestAppContext) {
     // The control of the tests that say a key does nothing while the finder is open.
     let (_, _, _, cx) = open(cx);

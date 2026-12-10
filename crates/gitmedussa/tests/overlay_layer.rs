@@ -222,15 +222,32 @@ fn the_keyboard_goes_to_the_fallback_when_what_had_it_is_gone(cx: &mut TestAppCo
 struct Gone(FocusHandle);
 
 #[gpui::test]
-fn keep_focus_takes_the_keyboard_back_only_when_it_left(cx: &mut TestAppContext) {
+fn keep_focus_takes_the_keyboard_back_only_when_it_left_and_says_who_had_it(
+    cx: &mut TestAppContext,
+) {
     let (host, cx) = open(cx, true);
     let (behind, content) = host.read_with(cx, |h, _| (h.behind.clone(), h.content.clone()));
     cx.update(|window, cx| {
         window.focus(&content, cx);
-        keep_focus(&content, window, cx);
+        assert!(keep_focus(&content, window, cx).is_none());
         assert!(content.is_focused(window));
         window.focus(&behind, cx);
-        keep_focus(&content, window, cx);
+        let displaced = keep_focus(&content, window, cx);
+        assert_eq!(displaced.as_ref(), Some(&behind));
         assert!(content.is_focused(window));
+    });
+}
+
+#[gpui::test]
+fn the_keyboard_can_be_handed_to_another_holder_before_it_goes_back(cx: &mut TestAppContext) {
+    let (host, cx) = open(cx, true);
+    let (behind, content) = host.read_with(cx, |h, _| (h.behind.clone(), h.content.clone()));
+    let other = host.update(cx, |_, cx| cx.focus_handle());
+    let mut restore = cx.update(|window, cx| Restore::capture(window, cx, &content));
+    restore.hand_over(&other);
+    cx.update(|window, cx| {
+        window.focus(&behind, cx);
+        restore.give_back(window, cx);
+        assert!(other.is_focused(window));
     });
 }
