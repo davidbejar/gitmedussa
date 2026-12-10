@@ -49,7 +49,8 @@
 //!   `fail-refs` (the `for-each-ref` run fails at once), `fail-after-status` (a `status` run prints
 //!   what the real `git` prints and then exits with an error), `slow-counting <ms>` (the
 //!   `for-each-ref` run that counts every local branch (`refs/heads` and a format with
-//!   `upstream:track`, not the count of one branch) writes `counting-started` beside the program
+//!   `upstream:track`, not the count of one branch) writes `counting-pid` and then
+//!   `counting-started` beside the program
 //!   and sleeps that long: a count that only a kill can end in time), `slow-batches <ms>` (a
 //!   `for-each-ref` run that counts a batch of branches, one whose format has `%(objectname)` and
 //!   `upstream:track`, sleeps that long first), `slow-batch-with <ref> <ms>` (such a batch run
@@ -386,6 +387,7 @@ fn main() {
                     && args.iter().any(|a| a.contains("upstream:track")),
             ) {
                 // Tells the test that the count run is going on and now only a kill ends it.
+                let _ = std::fs::write(beside("counting-pid"), std::process::id().to_string());
                 let _ = std::fs::write(beside("counting-started"), b"x");
                 sleep_checking(ms);
             }

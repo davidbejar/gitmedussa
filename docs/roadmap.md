@@ -1305,23 +1305,31 @@ known oddity and nothing is rewritten.
 **Flaky test candidates (investigated in iteration 4, package 3).**
 
 - `panel_tracking`: `a_step_stopped_while_the_count_runs...` timed one real count and used that
-  time as the clock of a second run. Fixed: it uses a fake `git` that sleeps until killed and
-  stops it when the fake says its count has started.
+  time as the clock of a second run. Cause confirmed by reading the test (the race is the
+  machine's speed between two runs; not reproduced on demand). Fixed: it uses a fake `git`
+  that sleeps until killed, stops it when the fake says its count has started, requires the
+  join within 10 s and checks that the count process is gone.
 - `watch_real::the_products_own_status_read_writes_nothing_the_watcher_reports` saw
   `WORK_FILES|RESCAN`. The watcher sends a rescan when the system drops events (seen in the
   burst tests) or delivers the creation of the repository folder late, which a busy machine
-  does. The product was right; the test asked for a silence the system cannot promise. Fixed:
-  the test checks the files of the git dir directly, and the watcher must report the control's
-  index rewrite. The same fragility may remain in other `watch_real` tests that assert no
-  rescan; none has been seen to fail.
+  does. The product was right; the test asked for a silence the system cannot promise. The
+  cause is PROBABLE, NOT PROVEN (found by reasoning and by reading the stream's events; the
+  failure was not reproduced on demand). Changed: the test checks the files of the git dir
+  directly, treats a round with a rescan as inconclusive and reads again, asserts no `INDEX`
+  signal in a conclusive round, and the watcher must report the control's index rewrite. The
+  same fragility may remain in other `watch_real` tests that assert no rescan; none has been
+  seen to fail. A file made and removed in the git dir within the read, under a name the
+  watcher does not drop, is a rescan and cannot be told from a dropped event.
 - `load_stash_reftable::refs_later_than_the_wait_after_the_listing_hide_nothing` assumed the
-  load starts its stash wait within two seconds of the listing's end. Fixed: the refs run waits
-  for a release the test gives when the first rows arrive.
+  load starts its stash wait within two seconds of the listing's end. Cause confirmed: forcing a
+  stall of 2.5 s between the end of the listing and the start of the wait made the old test
+  fail. Fixed: the refs run waits for a release the test gives when the first rows arrive;
+  with the same forced stall the new test passes.
 - `watch/tests.rs`: `a_panicking_sink_loses_the_watch_without_crossing_the_boundary` is not
   flaky; the panic message is printed because the panic is on a dispatch thread, which the test
   harness does not capture. Nothing to do.
 - Windows ARM64 CI: 13 `work_tree_diff` tests failed once with Git exit code 0xC0000142 (a runner
-  fault; the rerun passed). Not investigated.
+  fault; the rerun passed). Not investigated; the cause is unexplained.
 
 **Known issues, nothing built.**
 
@@ -1794,7 +1802,7 @@ decision files):
   arrive as removed and added; unverified.
 - Flaky tests: `watch_real` (flaked 2 of 4 full runs in the pin move; the base failed 3 of 10 under
   load), and a new one, `refs_later_than_the_wait_after_the_listing_hide_nothing` in
-  `load_stash_reftable`. Investigated in iteration 4 (package 3); see the list above.
+  `load_stash_reftable`. Investigated in iteration 4 (package 3); see the list above (one cause probable, not proven).
 - In `crates/gitmedussa-core/src/store/batch.rs`, the guard on the report order in `work()`
   (`number > *last`) is untested (a refactor can remove it unseen), and `parse_batch` runs while
   the lock is held.
@@ -2058,7 +2066,7 @@ except the proposals, which the maintainer confirms or changes.
 | Working-tree diffs need protection against clean filters; showing signatures would start `gpg.program`; `stash` and `reflog` have no safe builder; the work-tree check and replacing `GIT_IMPLICIT_WORK_TREE` | BUILT in iteration 3 (packages 2 and 2b) | Iteration 3 outcome |
 | The parent lookup scans the store (about 1.1 to 1.5 ms at 100,000 commits when the parent is not loaded) | Open | Iteration 2 outcome |
 | Three small test gaps in the core worker: the tests cannot tell "cancel at once" from "cancel when stalled" for large reads and MD5 streams, and `release_file` cancelling a small read at once is untested | Open | `crates/gitmedussa-core/src/details/` |
-| One test counts frees of a 1,009-byte block process-wide; timing tests in `diff_words.rs` now run in parallel | Iteration 4 (package 3): the count is per thread now; the `diff_words.rs` bounds are 100 times or more above the measured times and stay | Tests |
+| One test counts frees of a 1,009-byte block process-wide; timing tests in `diff_words.rs` now run in parallel | Iteration 4 (package 3): the count is per thread now (hardening; no failure was ever seen); the `diff_words.rs` bounds are 100 times or more above the measured times and stay | Tests |
 | Many doc-comment lines are over 100 columns (about 50 in `crates`, among them `git/mod.rs:23` and `git/repo.rs:120`) | Comment lines in `.rs` files rewrapped in the iteration 3 close-out; some prose lines in `crates/README.md` and in other documents are still longer | `crates/` |
 | The local toolchain lacks `libLLVM.dylib` (`rust-objcopy` warns on release builds) | Open; listed as a known issue in iteration 3, not fixed | Local setup |
 | The orphan-check script (`tools/check-test-orphans.sh`) fails falsely when another test run is going on the same machine | Fixed in iteration 4 (package 3): it counts only fixtures whose test binary is gone | `tools/` |
@@ -2082,6 +2090,6 @@ the open questions of the iteration 3 outcome. None is a decision.
 | Four commits of package C's branch hold a stray file that Windows cannot check out | Answered 2026-12-09: "Merge as usual". A known oddity of the history, nothing rewritten | Iteration 3 outcome |
 | `MainView::set_scope` does not notify | Open, not fixed | Iteration 3 outcome |
 | Windows: nothing in iteration 3 was measured or tried by hand on a real Windows machine | The maintainer tried it on 2026-12-10 (see Iteration 4); the rest stays open: "will try after we merge iteration 3, we may add a bug fixing round before iteration 4." | Iteration 3 outcome |
-| Three flaky test candidates with no owner | Investigated and fixed in iteration 4 (package 3); see the flaky test list above | Iteration 3 outcome |
+| Three flaky test candidates with no owner | Investigated in iteration 4 (package 3): two fixed with a confirmed cause, one changed on a probable cause, the Windows ARM64 fault unexplained; see the flaky test list above | Iteration 3 outcome |
 | The fix round after iteration 3: points for the maintainer (snake lanes, panel layout and edge cases, working choices) | Open; listed once in the fix round outcome, as is the list of leftovers carried forward | Iteration 3 fix round outcome |
 | Windows hand tests of the fix round (close and quit, glyph edges, right-to-left text, emoji, layout, tooltips on scroll, menu items, display sleep and wake, the strip, the snake) | Open; not done | Iteration 3 fix round outcome |

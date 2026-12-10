@@ -389,10 +389,27 @@ fn a_step_stopped_while_the_count_runs_stops_git_at_once_and_never_calls_the_sin
     handle.cancel();
     handle.join();
     let joined_in = stopped.elapsed();
-    // Half the sleep: a count that was not killed would take all of it.
+    // A kill takes milliseconds. The bound is far above that, for a loaded machine, and far
+    // below the sleep (the fake also ends by itself after 45 s, so a bound near that would let
+    // a count that was never killed pass).
     assert!(
-        joined_in < SLEEP / 2,
+        joined_in < Duration::from_secs(10),
         "joined {joined_in:?} after the stop, the count sleeps {SLEEP:?}: git was not killed"
     );
+    // The count process itself is gone, not left running after the join.
+    #[cfg(unix)]
+    {
+        let pid = std::fs::read_to_string(proxy.join("counting-pid")).unwrap();
+        let alive = std::process::Command::new("kill")
+            .args(["-0", pid.trim()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(
+            !alive,
+            "the count process {pid} is still running after the join"
+        );
+    }
     assert_eq!(rx.try_iter().count(), 0, "the sink must not be called");
 }
