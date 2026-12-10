@@ -5,7 +5,7 @@
 mod diff_wiring_common;
 
 use diff_wiring_common::*;
-use gitmedussa_core::{GitRef, LoadEvent, RefKind};
+use gitmedussa_core::{CommitBatchBuilder, CommitView, GitRef, LoadEvent, RefKind};
 use gpui::{Bounds, Pixels, TestAppContext, VisualTestContext};
 
 fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
@@ -92,4 +92,72 @@ fn the_one_column_graph_has_no_message_and_no_badge(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(drawn(cx, "narrow-row-1-stash"));
     assert!(!drawn(cx, "graph-row-1-stash-badge"));
+}
+
+/// Commit 1 is a stash whose subject is far longer than the message column.
+fn with_long_stash() -> Vec<LoadEvent<gitmedussa_core::CommitBatch>> {
+    let long = format!("WIP on main: {}", "a very long stash message ".repeat(60));
+    let mut builder = CommitBatchBuilder::new();
+    for k in 0..4u32 {
+        let parents = if k < 3 { vec![oid(k + 1)] } else { vec![] };
+        let subject = if k == 1 {
+            long.clone()
+        } else {
+            format!("Commit number {k}")
+        };
+        builder.push(CommitView {
+            id: oid(k),
+            parents: &parents,
+            author_name: "Ada Lovelace",
+            author_email: "ada@example.org",
+            author_time: 1_700_000_000 - i64::from(k) * 3600,
+            author_utc_offset_minutes: 0,
+            subject: &subject,
+        });
+    }
+    vec![
+        LoadEvent::Opened(info(true, gitmedussa_core::CommitGraph::Single)),
+        LoadEvent::Commits(builder.take_batch()),
+        LoadEvent::StashesKnown(vec![stash(1, 2, 0, &long)]),
+    ]
+}
+
+#[gpui::test]
+fn a_long_stash_message_truncates_after_the_badge_and_moves_no_column(cx: &mut TestAppContext) {
+    let (_rig, cx) = open_with(cx, with_long_stash());
+    let message = bounds(cx, "graph-row-1-message");
+    let badge = bounds(cx, "graph-row-1-stash-badge");
+    let subject = bounds(cx, "graph-row-1-subject");
+    assert!(
+        subject.right() <= message.right(),
+        "the subject stays in the message cell: {subject:?} {message:?}"
+    );
+    assert!(badge.right() <= subject.left());
+    // Without the ellipsis the text would wrap onto many lines and grow the row.
+    assert_eq!(
+        subject.size.height, badge.size.height,
+        "one line, not wrapped: {subject:?}"
+    );
+    assert_eq!(
+        message.size.height,
+        bounds(cx, "graph-row-2-message").size.height
+    );
+    assert_eq!(
+        badge.size.width,
+        bounds(cx, "wip-badge").size.width.max(badge.size.width),
+        "the badge is not squeezed below the WIP badge"
+    );
+    assert!(f32::from(badge.size.width) > 20., "{badge:?}");
+    let column = |cx: &mut VisualTestContext, row: u32| {
+        let wide = leak(format!("graph-row-{row}-date"));
+        let compact = leak(format!("graph-row-{row}-meta"));
+        cx.debug_bounds(wide).or_else(|| cx.debug_bounds(compact))
+    };
+    let (a, b) = (column(cx, 1), column(cx, 2));
+    assert!(a.is_some());
+    assert_eq!(a.map(|b| b.left()), b.map(|b| b.left()));
+    assert_eq!(
+        message.size.width,
+        bounds(cx, "graph-row-2-message").size.width
+    );
 }
