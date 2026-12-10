@@ -964,7 +964,7 @@ mod tests {
 
     #[test]
     fn what_the_wider_graph_takes_comes_from_the_columns_that_give_way_first() {
-        // Wide, 1000: 184 + 360 + 304 would leave the message 134; the graph itself gives up the
+        // Wide, 1000: 184 + 360 + 304 would leave the message 138; the graph itself gives up the
         // 22 points that are missing, the labels and the columns on the right keep theirs.
         let b = budget(1000., lanes(85, 30), &none());
         assert_eq!(b.mode, Mode::Wide);
