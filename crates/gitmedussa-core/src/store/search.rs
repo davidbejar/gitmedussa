@@ -805,6 +805,38 @@ mod tests {
     }
 
     #[test]
+    fn a_new_query_part_way_through_starts_again_and_finds_everything() {
+        let table = table(3000, &[700]);
+        let mut s = CommitSearch::new();
+        s.set_query("fix");
+        s.advance(&table, 900);
+        assert!(s.scanned_rows() > 0 && !s.is_caught_up(&table));
+        assert!(s.set_query("ADA@"));
+        assert_eq!((s.scanned_rows(), s.match_count()), (0, 0));
+        run(&mut s, &table, 250);
+        assert_eq!(found(&s), oracle(&table, "ada@"));
+    }
+
+    #[test]
+    fn new_refs_leave_the_results_alone() {
+        let mut table = table(1000, &[300]);
+        let mut s = CommitSearch::new();
+        s.set_query("typo");
+        run(&mut s, &table, 1000);
+        let before = found(&s);
+        let head = table.commit(17).unwrap().id;
+        table.set_refs(vec![crate::refs::GitRef {
+            name: "main".into(),
+            kind: crate::refs::RefKind::LocalBranch,
+            target: head,
+            is_checked_out: true,
+        }]);
+        assert!(s.is_caught_up(&table));
+        assert_eq!(s.advance(&table, 100), Advance::default());
+        assert_eq!(found(&s), before);
+    }
+
+    #[test]
     fn matches_are_numbered_and_stepped_through() {
         let table = table(400, &[64]);
         let mut s = CommitSearch::new();
@@ -854,7 +886,8 @@ mod tests {
         let mut s = CommitSearch::new();
         s.set_query("fix");
         let step = s.advance(&table, 10);
-        assert!(step.rows > 0 && step.rows + step.authors <= 10, "{step:?}");
+        // The five authors of the first batch take five rows of the budget.
+        assert_eq!((step.authors, step.rows), (5, 5), "{step:?}");
         let step = s.advance_within(&table, Duration::ZERO);
         assert!(step.rows > 0);
         while !s.is_caught_up(&table) {

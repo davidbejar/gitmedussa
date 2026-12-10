@@ -357,6 +357,12 @@ times faster on ASCII queries and 2.7 times on a non-ASCII one. The result set h
 0.06 ms at 100,000 and 10,000 `next_match` steps 0.6 ms. Narrowing the previous result when a query
 is extended was not built: the full search of a new query costs under 4 ms at 100,000 rows.
 
+**Known limit.** Matching compares the query at each candidate place, so its worst case grows with
+the query length times the text. A hostile repository (2 KB subjects or 1 KB author names of one
+repeated character) searched with a long query of that same character made one 500 us call take
+10 to 280 ms in a reviewer's probe; author tests are not under the 32 KB cap. Ordinary text and
+queries stay in the figures above.
+
 ## Graph layout
 
 `gitmedussa-core::layout` holds `LaneLayout`, the `GraphLayout` the graph view uses, and
