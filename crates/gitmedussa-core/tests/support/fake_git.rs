@@ -50,7 +50,10 @@
 //!   what the real `git` prints and then exits with an error), `slow-counting <ms>` (the
 //!   `for-each-ref` run that counts every local branch (`refs/heads` and a format with
 //!   `upstream:track`, not the count of one branch) sleeps that long first: a count that only a
-//!   kill can end in time), `refs-unresolved` (the `for-each-ref` run prints what the real `git`
+//!   kill can end in time), `slow-batches <ms>` (a `for-each-ref` run that counts a batch of
+//!   branches, one whose format has `%(objectname)` and `upstream:track`, sleeps that long
+//!   first), `fail-batch-with <ref>` (such a batch run that names the full ref `<ref>` fails at
+//!   once), `refs-unresolved` (the `for-each-ref` run prints what the real `git`
 //!   prints and one more line: a tag whose tag is no commit, as Git 2.31 prints for a tag of a tag,
 //!   which `git log --tags` still walks). For the stash listing (a run with `-g`): `delay-stashes
 //!   <ms>` (it waits that long first), `fail-stashes` (it fails at once), `hang-stashes` (it writes
@@ -386,6 +389,27 @@ fn main() {
                     && args.iter().any(|a| a.contains("upstream:track")),
             ) {
                 std::thread::sleep(Duration::from_millis(ms));
+            }
+            let batch = has("for-each-ref")
+                && args
+                    .iter()
+                    .any(|a| a.contains("%(objectname)") && a.contains("upstream:track"));
+            let batch_delay = directives
+                .iter()
+                .find_map(|d| d.strip_prefix("slow-batches "))
+                .and_then(|ms| ms.trim().parse::<u64>().ok());
+            if let (Some(ms), true) = (batch_delay, batch) {
+                sleep_checking(ms);
+            }
+            let failing = directives
+                .iter()
+                .find_map(|d| d.strip_prefix("fail-batch-with "))
+                .map(str::trim);
+            if let (Some(name), true) = (failing, batch) {
+                if has(name) {
+                    eprintln!("fatal: the fake git failed the batch with {name}");
+                    exit(3);
+                }
             }
             if directives.contains(&"fail-format") && has("--show-ref-format") {
                 eprintln!("fatal: the fake git failed the format run");

@@ -40,7 +40,8 @@ pub use model::{
 pub use remotes::list_remotes;
 pub use rows::{flatten, flatten_into, PanelRow, RowKind};
 pub use tracking::{
-    compute_tracking, start_tracking, AheadBehind, Tracking, TrackingHandle, TrackingMode,
-    TrackingPolicy, TrackingStop, UpstreamState,
+    compute_tracking, compute_tracking_in, start_tracking, AheadBehind, Tracking, TrackingHandle,
+    TrackingMode, TrackingPolicy, TrackingSession, TrackingStop, UpstreamState, BATCH_BRANCHES,
+    BATCH_PROCESSES,
 };
 pub use version::tag_order;

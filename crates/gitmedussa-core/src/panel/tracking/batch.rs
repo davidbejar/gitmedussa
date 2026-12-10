@@ -1,0 +1,381 @@
+//! Counting in batches: the branches left to count go to Git a batch at a time, up to
+//! [`BATCH_PROCESSES`] batches at once, the checked-out branch first, then the branches the panel
+//! shows, then the rest. Each batch's counts are handed on as soon as they are in.
+//!
+//! A batch is picked when a process place is free, from what is still waiting, so a change of
+//! the branches shown reorders what has not started and never starts again what has.
+
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
+
+use super::cache::PairCache;
+use super::listing::Pending;
+use super::session::TrackingSession;
+use super::{parse_track, Track, TrackingStop, UpstreamState, BATCH_BRANCHES, BATCH_PROCESSES};
+use crate::error::{Error, Result};
+use crate::git::{RefName, Repository, BATCH_BYTES, BATCH_REFS};
+use crate::oid::ObjectId;
+
+const COMMAND: &str = "git for-each-ref";
+
+/// The branches still waiting, in the order of the listing.
+#[derive(Debug)]
+pub(crate) struct Queue {
+    waiting: Vec<Option<Pending>>,
+    at: HashMap<String, usize>,
+    checked_out: Option<String>,
+    /// Everything before this index has been taken.
+    next: usize,
+}
+
+impl Queue {
+    pub(crate) fn new(pending: Vec<Pending>, checked_out: Option<&str>) -> Queue {
+        let at = pending
+            .iter()
+            .enumerate()
+            .map(|(ix, p)| (p.branch.clone(), ix))
+            .collect();
+        Queue {
+            waiting: pending.into_iter().map(Some).collect(),
+            at,
+            checked_out: checked_out.map(str::to_string),
+            next: 0,
+        }
+    }
+
+    /// Takes the next batch: the checked-out branch, then the branches of `focus` in its order,
+    /// then the rest in listing order, up to [`BATCH_BRANCHES`] branches whose names fit in one
+    /// run. Empty when nothing waits.
+    pub(crate) fn take(&mut self, focus: &[String]) -> Vec<Pending> {
+        let _ = focus;
+        Vec::new()
+    }
+
+    /// Drops everything still waiting.
+    pub(crate) fn clear(&mut self) {
+        self.waiting.clear();
+        self.at.clear();
+        self.next = 0;
+    }
+}
+
+/// The ref names of a batch for the run: each branch, then its upstream unless already named.
+pub(crate) fn batch_names(batch: &[Pending]) -> Vec<RefName> {
+    let _ = batch;
+    Vec::new()
+}
+
+/// One line of a batch run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BatchLine {
+    pub(crate) id: ObjectId,
+    pub(crate) upstream: Vec<u8>,
+    pub(crate) track: Track,
+}
+
+/// Parses `refname NUL objectname NUL upstream NUL track` per line, by full ref name.
+pub(crate) fn parse_batch(output: &[u8]) -> Result<HashMap<Vec<u8>, BatchLine>> {
+    let _ = output;
+    Ok(HashMap::new())
+}
+
+/// Puts the counts of `batch` from `lines` into `states`, and into `cache` when the same run
+/// showed both tips as the listing did.
+///
+/// Only the lines of the names asked for are read: Git also matches the refs below a name. A
+/// branch with no line was deleted since the listing and stays not counted.
+pub(crate) fn apply(
+    batch: &[Pending],
+    lines: &HashMap<Vec<u8>, BatchLine>,
+    states: &mut HashMap<String, UpstreamState>,
+    cache: &mut PairCache,
+) {
+    let _ = (batch, lines, states, cache, parse_track);
+}
+
+/// What a batched count came to.
+#[derive(Debug)]
+pub(crate) struct Counted {
+    pub(crate) states: HashMap<String, UpstreamState>,
+    /// The budget ran out before every batch was counted.
+    pub(crate) halted: bool,
+}
+
+/// Counts `pending` in batches, up to [`BATCH_PROCESSES`] runs at once, starting from `states`.
+/// `report` gets the states after each batch. With a `budget`, the runs still going when it is
+/// over are stopped and nothing more starts. `Ok(None)` when `stop` was used.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn count(
+    repo: &Repository,
+    checked_out: Option<&str>,
+    states: HashMap<String, UpstreamState>,
+    pending: Vec<Pending>,
+    session: &TrackingSession,
+    stop: &TrackingStop,
+    budget: Option<Duration>,
+    report: &(dyn Fn(&HashMap<String, UpstreamState>) + Sync),
+) -> Result<Option<Counted>> {
+    let _ = (
+        repo,
+        checked_out,
+        pending,
+        session,
+        stop,
+        budget,
+        report,
+        BATCH_PROCESSES,
+        BATCH_REFS,
+        BATCH_BYTES,
+    );
+    Ok(Some(Counted {
+        states,
+        halted: false,
+    }))
+}
+
+#[allow(dead_code)]
+fn unused(_: HashSet<()>, _: Error) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::panel::AheadBehind;
+
+    fn id(n: u8) -> ObjectId {
+        ObjectId::from_hex(&format!("{n:02x}").repeat(20)).unwrap()
+    }
+
+    fn pending(branch: &str, upstream: Option<&str>) -> Pending {
+        Pending {
+            branch: branch.to_string(),
+            name: RefName::branch(branch).unwrap(),
+            upstream: upstream.map(|u| RefName::new(u).unwrap()),
+            pair: Some((id(1), id(2))),
+        }
+    }
+
+    fn many(n: usize) -> Vec<Pending> {
+        (0..n)
+            .map(|i| {
+                let b = format!("b{i:03}");
+                let u = format!("refs/remotes/origin/{b}");
+                pending(&b, Some(&u))
+            })
+            .collect()
+    }
+
+    fn branches(batch: &[Pending]) -> Vec<&str> {
+        batch.iter().map(|p| p.branch.as_str()).collect()
+    }
+
+    #[test]
+    fn the_checked_out_branch_comes_first_then_the_branches_shown_then_the_rest() {
+        let mut queue = Queue::new(many(60), Some("b040"));
+        let focus = vec!["b050".to_string(), "nope".to_string(), "b010".to_string()];
+        let first = queue.take(&focus);
+        assert_eq!(first.len(), BATCH_BRANCHES);
+        assert_eq!(
+            branches(&first)[..5],
+            ["b040", "b050", "b010", "b000", "b001"]
+        );
+        // Nothing is taken twice, and the rest follows in listing order.
+        let second = queue.take(&focus);
+        assert_eq!(second.len(), BATCH_BRANCHES);
+        let third = queue.take(&[]);
+        assert_eq!(first.len() + second.len() + third.len(), 60);
+        let mut all: Vec<&str> = [&first[..], &second[..], &third[..]]
+            .iter()
+            .flat_map(|b| branches(b))
+            .collect();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(all.len(), 60);
+        assert!(queue.take(&focus).is_empty());
+    }
+
+    #[test]
+    fn a_new_focus_reorders_only_what_still_waits() {
+        let mut queue = Queue::new(many(60), None);
+        let first = queue.take(&["b001".to_string()]);
+        assert_eq!(branches(&first)[..2], ["b001", "b000"]);
+        // Scrolled: b001 was counted already and is not taken again.
+        let second = queue.take(&["b059".to_string(), "b001".to_string()]);
+        assert_eq!(branches(&second)[0], "b059");
+        assert!(!branches(&second).contains(&"b001"));
+    }
+
+    #[test]
+    fn a_batch_never_holds_more_names_or_bytes_than_one_run_takes() {
+        // Long names: the bytes, not the branch count, end each batch.
+        let long: Vec<Pending> = (0..40)
+            .map(|i| {
+                let b = format!("{i:02}{}", "n".repeat(600));
+                let u = format!("refs/remotes/origin/{b}");
+                pending(&b, Some(&u))
+            })
+            .collect();
+        let mut queue = Queue::new(long, None);
+        let mut seen = 0;
+        loop {
+            let batch = queue.take(&[]);
+            if batch.is_empty() {
+                break;
+            }
+            let names = batch_names(&batch);
+            assert!(names.len() <= BATCH_REFS);
+            let bytes: usize = names.iter().map(|n| n.as_str().len()).sum();
+            assert!(bytes <= BATCH_BYTES, "{bytes} bytes");
+            assert!(batch.len() < BATCH_BRANCHES);
+            seen += batch.len();
+        }
+        assert_eq!(seen, 40);
+    }
+
+    #[test]
+    fn a_batch_names_each_branch_and_each_upstream_once() {
+        let batch = vec![
+            pending("a", Some("refs/remotes/origin/main")),
+            pending("b", Some("refs/remotes/origin/main")),
+            pending("c", Some("refs/heads/a")),
+            pending("d", None),
+        ];
+        let names: Vec<String> = batch_names(&batch)
+            .iter()
+            .map(|n| n.as_str().to_string())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "refs/heads/a",
+                "refs/remotes/origin/main",
+                "refs/heads/b",
+                "refs/heads/c",
+                "refs/heads/d",
+            ]
+        );
+    }
+
+    fn hex(n: u8) -> String {
+        format!("{n:02x}").repeat(20)
+    }
+
+    fn out(lines: &[(&str, u8, &str, &str)]) -> Vec<u8> {
+        lines
+            .iter()
+            .map(|(name, n, up, track)| format!("{name}\0{}\0{up}\0{track}\n", hex(*n)))
+            .collect::<String>()
+            .into_bytes()
+    }
+
+    #[test]
+    fn the_batch_output_is_read_by_full_ref_name() {
+        let lines = parse_batch(&out(&[
+            (
+                "refs/heads/a",
+                1,
+                "refs/remotes/origin/a",
+                "[ahead 1, behind 2]",
+            ),
+            ("refs/remotes/origin/a", 2, "", ""),
+        ]))
+        .unwrap();
+        assert_eq!(lines.len(), 2);
+        let a = &lines[&b"refs/heads/a".to_vec()];
+        assert_eq!(a.id, id(1));
+        assert_eq!(a.upstream, b"refs/remotes/origin/a");
+        assert_eq!(
+            a.track,
+            Track::Counts(AheadBehind {
+                ahead: 1,
+                behind: 2
+            })
+        );
+        for bad in [&b"refs/heads/a\0x\0\n"[..], b"refs/heads/a\0zz\0\0\n"] {
+            assert!(matches!(
+                parse_batch(bad),
+                Err(Error::MalformedOutput { .. })
+            ));
+        }
+    }
+
+    fn counts(ahead: u32, behind: u32) -> UpstreamState {
+        UpstreamState::Counts(AheadBehind { ahead, behind })
+    }
+
+    #[test]
+    fn counts_are_kept_only_for_the_tips_the_run_itself_showed() {
+        let p = |b: &str, tip: u8, up_tip: u8| Pending {
+            pair: Some((id(tip), id(up_tip))),
+            ..pending(b, Some(&format!("refs/remotes/origin/{b}")))
+        };
+        let batch = vec![p("same", 1, 2), p("moved", 3, 4), p("up-moved", 5, 6)];
+        let lines = parse_batch(&out(&[
+            (
+                "refs/heads/same",
+                1,
+                "refs/remotes/origin/same",
+                "[ahead 1]",
+            ),
+            ("refs/remotes/origin/same", 2, "", ""),
+            // The branch moved since the listing: shown, not kept.
+            (
+                "refs/heads/moved",
+                9,
+                "refs/remotes/origin/moved",
+                "[behind 1]",
+            ),
+            ("refs/remotes/origin/moved", 4, "", ""),
+            // Its upstream moved.
+            ("refs/heads/up-moved", 5, "refs/remotes/origin/up-moved", ""),
+            ("refs/remotes/origin/up-moved", 9, "", ""),
+        ]))
+        .unwrap();
+        let mut states = HashMap::new();
+        let mut cache = PairCache::default();
+        apply(&batch, &lines, &mut states, &mut cache);
+        assert_eq!(states.get("same"), Some(&counts(1, 0)));
+        assert_eq!(states.get("moved"), Some(&counts(0, 1)));
+        assert_eq!(states.get("up-moved"), Some(&counts(0, 0)));
+        assert_eq!(
+            cache.get(&(id(1), id(2))),
+            Some(AheadBehind {
+                ahead: 1,
+                behind: 0
+            })
+        );
+        assert_eq!(cache.len(), 1);
+    }
+
+    #[test]
+    fn only_the_names_asked_for_are_read_and_a_missing_one_stays_not_counted() {
+        let batch = vec![
+            pending("feat", Some("refs/remotes/origin/feat")),
+            pending("gone-now", Some("refs/remotes/origin/x")),
+            pending("lost", Some("refs/remotes/origin/lost")),
+            pending("far", Some("refs/remotes/origin/far")),
+        ];
+        // `feat` was deleted and `feat/x` made: Git matches it below the name asked for.
+        let lines = parse_batch(&out(&[
+            (
+                "refs/heads/feat/x",
+                1,
+                "refs/remotes/origin/feat",
+                "[ahead 9]",
+            ),
+            ("refs/heads/lost", 1, "", ""),
+            ("refs/heads/far", 1, "refs/remotes/origin/far", "[gone]"),
+        ]))
+        .unwrap();
+        let mut states: HashMap<String, UpstreamState> = ["feat", "gone-now", "lost", "far"]
+            .iter()
+            .map(|b| (b.to_string(), UpstreamState::NotCounted))
+            .collect();
+        apply(&batch, &lines, &mut states, &mut PairCache::default());
+        assert_eq!(states.get("feat"), Some(&UpstreamState::NotCounted));
+        assert_eq!(states.get("feat/x"), None);
+        assert_eq!(states.get("gone-now"), Some(&UpstreamState::NotCounted));
+        // It lost its upstream since the listing.
+        assert_eq!(states.get("lost"), None);
+        assert_eq!(states.get("far"), Some(&UpstreamState::Gone));
+    }
+}

@@ -531,8 +531,13 @@ impl PanelView {
             self.checked_out.clone(),
             policy,
             self.tracking_origin,
-            Box::new(move |result| {
-                tx.send(result).ok();
+            Box::new({
+                let tx = Mutex::new(Some(tx));
+                move |result| {
+                    if let Some(tx) = tx.lock().ok().and_then(|mut tx| tx.take()) {
+                        tx.send(result).ok();
+                    }
+                }
             }),
         );
         self.tracking_log

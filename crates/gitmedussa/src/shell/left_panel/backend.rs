@@ -1,16 +1,19 @@
 //! What the panel asks of Git, behind a small trait so that a test can stand in for it: the
 //! names of the remotes (which need the repository opened) and the ahead and behind step.
 
-use gitmedussa_core::panel::{list_remotes, start_tracking, Tracking, TrackingPolicy};
+use gitmedussa_core::panel::{
+    list_remotes, start_tracking, Tracking, TrackingPolicy, TrackingSession,
+};
 use gitmedussa_core::{Git, Repository, Result, RunOrigin};
 use std::any::Any;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// Where the ahead and behind result goes. Called once, on the thread that did the work, unless
-/// the step was stopped by dropping what [`PanelBackend::start_tracking`] returned.
-pub type TrackingSink = Box<dyn FnOnce(Result<Tracking>) + Send>;
+/// Where the ahead and behind results go, on a thread that does the work: the partial results
+/// first, then the complete one or the failure. Nothing more is sent once the step was stopped
+/// by dropping what [`PanelBackend::start_tracking`] returned. It must not block.
+pub type TrackingSink = Box<dyn Fn(Result<Tracking>) + Send>;
 
 /// The Git work of the left panel.
 pub trait PanelBackend: Send + Sync {
@@ -99,7 +102,14 @@ impl PanelBackend for RealBackend {
     ) -> Option<Box<dyn Any>> {
         let repository = self.repositories.lock().ok()?.get(folder)?.clone();
         let repository = repository.with_origin(origin);
-        let handle = start_tracking(repository, checked_out, policy, sink).ok()?;
+        let handle = start_tracking(
+            repository,
+            checked_out,
+            policy,
+            TrackingSession::new(),
+            sink,
+        )
+        .ok()?;
         Some(Box::new(handle))
     }
 
