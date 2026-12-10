@@ -17,7 +17,7 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub type Tx = UnboundedSender<LoadEvent<CommitBatch>>;
@@ -31,6 +31,10 @@ pub struct Counts {
     pub workers_dropped: AtomicUsize,
     /// Status reads of every work tree port.
     pub status_reads: AtomicUsize,
+    /// Watchers refuse to start while this is set.
+    pub refuse: AtomicBool,
+    /// What every watcher answers to "do your folders still lead where you started?".
+    pub moved: AtomicBool,
     /// The sinks of the watchers started, in order, with the folders they watch.
     pub sinks: Mutex<Vec<(WatchRoots, WatchSink)>>,
 }
@@ -45,7 +49,7 @@ struct Hand(Arc<Counts>);
 
 impl WatchPort for Hand {
     fn still_valid(&self) -> bool {
-        true
+        !self.0.moved.load(Ordering::SeqCst)
     }
     fn events_heard(&self) -> u64 {
         0
@@ -139,13 +143,26 @@ pub struct Rig<'a> {
 }
 
 pub fn open(cx: &mut TestAppContext) -> Rig<'_> {
+    open_with(cx, false)
+}
+
+/// [`open`] with watchers that refuse to start: no repository has automatic refreshes.
+pub fn open_unwatched(cx: &mut TestAppContext) -> Rig<'_> {
+    open_with(cx, true)
+}
+
+fn open_with(cx: &mut TestAppContext, refuse: bool) -> Rig<'_> {
     cx.update(gitmedussa::bind_graph_keys);
     cx.update(gitmedussa::bind_main_keys);
     let loads: Rc<RefCell<Vec<(PathBuf, Tx)>>> = Rc::default();
     let made = Rc::clone(&loads);
     let counts = Arc::new(Counts::default());
+    counts.refuse.store(refuse, Ordering::SeqCst);
     let c = Arc::clone(&counts);
     let start_watch: StartWatch = Arc::new(move |roots: &WatchRoots, sink: WatchSink| {
+        if c.refuse.load(Ordering::SeqCst) {
+            return Err(gitmedussa_core::CannotWatch::Unsupported);
+        }
         c.watchers_started.fetch_add(1, Ordering::SeqCst);
         c.sinks.lock().unwrap().push((roots.clone(), sink));
         Ok(Box::new(Hand(Arc::clone(&c))) as Box<dyn WatchPort>)

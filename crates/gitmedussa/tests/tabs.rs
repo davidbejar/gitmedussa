@@ -407,3 +407,69 @@ fn a_page_that_learns_an_identity_another_page_has_is_closed_when_it_is_the_newe
         "the older page with that identity is shown"
     );
 }
+
+// ---- a tab that was in the background when the window or the folder changed --------------------
+
+/// A repository with no working watcher is caught up when its tab is shown again, as a window
+/// activation does for it (after the quiet period that follows a refresh).
+#[gpui::test]
+fn a_tab_shown_again_catches_up_when_its_repository_has_no_watcher(cx: &mut TestAppContext) {
+    let mut rig = open_unwatched(cx);
+    let one = rig.open_and_load(&folder("one"), 40);
+    rig.open_and_load(&folder("two"), 25);
+    let loads = rig.load_count();
+    rig.cx
+        .executor()
+        .advance_clock(gitmedussa::UNWATCHED_CATCH_UP_QUIET);
+    rig.cx.run_until_parked();
+    assert_eq!(
+        rig.load_count(),
+        loads,
+        "nothing runs for the tab in the background"
+    );
+    rig.select(one);
+    assert_eq!(
+        rig.load_count(),
+        loads + 1,
+        "one refresh when it comes back"
+    );
+    rig.feed(&folder("one"), history(&folder("one"), 40));
+    rig.select(one);
+    assert_eq!(rig.load_count(), loads + 1, "and none for staying");
+}
+
+/// A repository that has a watcher is not compared again when its tab is shown: the watcher
+/// held what it heard, and nothing was heard.
+#[gpui::test]
+fn a_tab_shown_again_with_a_working_watcher_runs_nothing(cx: &mut TestAppContext) {
+    let mut rig = open(cx);
+    let one = rig.open_and_load(&folder("one"), 40);
+    rig.open_and_load(&folder("two"), 25);
+    let loads = rig.load_count();
+    let reads = count(&rig.counts.status_reads);
+    rig.select(one);
+    assert_eq!(rig.load_count(), loads);
+    assert_eq!(count(&rig.counts.status_reads), reads);
+}
+
+/// The window was activated while a tab was in the background: that tab checks that its folder
+/// is still there when it is shown, not before.
+#[gpui::test]
+fn a_window_activation_in_the_background_is_checked_when_the_tab_is_shown(cx: &mut TestAppContext) {
+    use std::sync::atomic::Ordering;
+    let mut rig = open(cx);
+    let one = rig.open_and_load(&folder("one"), 40);
+    rig.open_and_load(&folder("two"), 25);
+    rig.cx.deactivate_window();
+    rig.cx.run_until_parked();
+    rig.counts.moved.store(true, Ordering::SeqCst);
+    rig.cx.update(|window, _| window.activate_window());
+    rig.cx.run_until_parked();
+    let dropped = count(&rig.counts.watchers_dropped);
+    rig.select(one);
+    assert!(
+        rig.main.read_with(rig.cx, |m, _| m.automatic_refresh_off()),
+        "the tab found out its folder moved"
+    );
+    assert!(count(&rig.counts.watchers_dropped) > dropped);
+}
