@@ -93,6 +93,16 @@ colours! {
     error_border = 0x5a2630;
 }
 
+/// The dimming layer over the window behind an overlay, `rgba(8, 10, 14, 0.62)`.
+pub fn scrim() -> Rgba {
+    gpui::rgba(0x080a0e9e)
+}
+
+/// `colour` with transparency `alpha` (0 clear, 1 solid).
+pub fn with_alpha(colour: Rgba, alpha: f32) -> Rgba {
+    Rgba { a: alpha, ..colour }
+}
+
 /// How dim a control is that does not work yet (the mockup's disabled buttons use 0.42).
 pub const DISABLED_OPACITY: f32 = 0.42;
 
