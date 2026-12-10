@@ -66,7 +66,7 @@ pub fn bands(d_start: f64, len: f32, mut emit: impl FnMut(Band)) {
                 from: (from.max(d_start) - d_start) as f32,
                 to: (to.min(end) - d_start) as f32,
                 width: width_at(from + SOLID / 2.),
-                continues: false,
+                continues: to > end,
             });
         }
         k += 1.;
@@ -85,17 +85,13 @@ fn device(width: f32, scale: f32) -> f32 {
     (width * scale).round().max(1.)
 }
 
-/// The rectangle of `band` in a vertical piece centred on `centre_x` whose top is at `top` and
-/// that is `len` long, made of whole device pixels across. A band that runs to the end of the
-/// piece is one device pixel longer, so two pieces meet without a seam.
-pub fn vertical_band(centre_x: f32, top: f32, len: f32, band: Band, scale: f32) -> Rect {
+/// The rectangle of `band` in a vertical piece centred on `centre_x` whose top is at `top`, made
+/// of whole device pixels across. A band that goes on into the next piece is one device pixel
+/// longer, so two pieces meet without a seam.
+pub fn vertical_band(centre_x: f32, top: f32, band: Band, scale: f32) -> Rect {
     let across = device(band.width, scale);
     let left = (centre_x * scale - across / 2.).round();
-    let overlap = if band.to >= len - 1e-4 {
-        1. / scale
-    } else {
-        0.
-    };
+    let overlap = if band.continues { 1. / scale } else { 0. };
     Rect {
         x: left / scale,
         y: top + band.from,
@@ -240,7 +236,7 @@ mod tests {
                     width,
                     continues: false,
                 };
-                let r = vertical_band(36.3, 100., 17., band, scale);
+                let r = vertical_band(36.3, 100., band, scale);
                 let device_w = r.w * scale;
                 assert!(
                     (device_w - device_w.round()).abs() < 1e-3,
@@ -273,8 +269,8 @@ mod tests {
                 width: 5.1,
                 continues: false,
             };
-            let a = vertical_band(30.7, 0., 34., upper, scale);
-            let b = vertical_band(30.7, 34., 34., lower, scale);
+            let a = vertical_band(30.7, 0., upper, scale);
+            let b = vertical_band(30.7, 34., lower, scale);
             assert_eq!((a.x, a.w), (b.x, b.w));
             assert!(
                 a.y + a.h >= b.y,
@@ -314,7 +310,7 @@ mod tests {
             width: 5.,
             continues: false,
         };
-        let r = vertical_band(10., 0., 8., ends_there, 2.);
+        let r = vertical_band(10., 0., ends_there, 2.);
         assert_eq!((r.y, r.h), (0., 8.));
     }
 
@@ -326,7 +322,7 @@ mod tests {
             width: 7.,
             continues: false,
         };
-        let r = vertical_band(10., 0., 34., band, 2.);
+        let r = vertical_band(10., 0., band, 2.);
         assert_eq!((r.y, r.h), (0., 8.));
     }
 
