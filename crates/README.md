@@ -12,6 +12,10 @@ frozen reference code outside the workspace.
   graph lane layout (see "Graph layout" below). It also holds the file watcher (`watch`) and the
   refresh planning (`refresh`), and the finder's fuzzy matching (see "Fuzzy matching" below); see
   the [architecture decisions](../docs/architecture/decisions.md).
+  Its `settings` module is what the program remembers between launches (open tabs, recent
+  repositories, view choices, panel folds): plain data, a text file in the per-user application
+  folder and an atomic, change-only store. The format is in
+  [settings-file.md](../docs/development/settings-file.md).
 - `gitmedussa` is the application. It builds the `gitmedussa` program with GPUI and depends on the
   core crate. It opens one window, with the native title bar, that draws the Main mockup: tab bar,
   toolbar, a left and a right panel you can drag wider or narrower, a centre that holds the welcome
