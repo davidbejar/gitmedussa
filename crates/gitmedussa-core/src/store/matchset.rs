@@ -279,7 +279,7 @@ mod tests {
                 *flag = match density {
                     0 => false,
                     4 => true,
-                    d => xorshift(&mut seed) % (d * 9) == 0,
+                    d => xorshift(&mut seed).is_multiple_of(d * 9),
                 } && (!tail_only || in_tail);
             }
             let mut set = MatchSet::default();
