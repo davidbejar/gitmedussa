@@ -15,7 +15,7 @@
 
 <p align="center">
   <em>The current build (iteration 4) with three synthetic sample repositories open as tabs. The
-  window shows the middle one's history of 3,000 commits; the start of the path in the status bar
+  window shows the third one's history of 3,000 commits; the start of the path in the status bar
   is covered.</em>
 </p>
 
