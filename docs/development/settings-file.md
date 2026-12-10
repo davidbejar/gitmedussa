@@ -38,6 +38,7 @@ diff.word = off
 diff.ignore_whitespace = on
 diff.whole_file = off
 details.layout = tree
+uncommitted.layout = tree
 columns.labels = 200
 panel.left = 260
 panel.details_collapsed = on
@@ -48,6 +49,12 @@ open = section tags
 ```
 
 - `key = value` lines hold the choices. A width key is left out for "the program's own default".
+  `details.layout` is the Path or Tree choice of the commit details panel; `uncommitted.layout`
+  and `stash.layout` are the same choice of the other two panels of the right side, written only
+  when they are `tree` (a file written before they existed reads as `path`, and an older version
+  skips them as unknown keys).
+- `panel.details_collapsed` is read and written by the file code, but the application does not use
+  it: the right panel follows the selection.
 - `[folds <path>]` starts the fold choices of one repository (only what differs from the panel's
   default). They are kept for open tabs and recents only, so the file stays small.
 - Comments start with `#`. A `\r\n` line end and a leading byte order mark are read.
@@ -75,9 +82,12 @@ gives the defaults. Otherwise each line is read on its own:
 - a value out of range (a width not in `(0, 4096]`, a word that is not a choice) is read as "not
   set", which means the program's default;
 - a line that is not valid UTF-8 is skipped;
-- a newer format version is read as far as it is understood.
+- a newer format version is read as far as it is understood, and then never written over (see
+  below).
 
-Skipped lines are dropped, not preserved: the next save writes only what this version knows. At
+Skipped lines are dropped, not preserved: the next save writes only what this version knows.
+The exception is a file of a newer format version: the store keeps it as it is for the whole run
+(`SettingsStore::newer_version`), so an older program never destroys what a newer one saved. At
 most 100 tabs, 10 recents and 200 fold choices per repository are kept.
 
 ### Writing is atomic
@@ -87,4 +97,9 @@ counter), flushed to the disk, and renamed over `settings.txt`. A reader sees th
 new one, never half of one. Two running copies end with the last writer's text. The store writes
 nothing if nothing changed since it last wrote or read, and only inside its own folder. It
 writes after a pause and at quit (the application decides when; the disk work can run off the
-main thread). It logs nothing of the file's content: the file holds the user's folder paths.
+main thread). The application waits 0.4 s after a change (a tab event, a change of window focus,
+a drag of a panel divider, a change of Path or Tree, a choice in the diff view), writes once for
+a burst, and writes the last state at the quit and when the window is closed. The column widths
+and the folds have no change event: they are written with the next of those. A benchmark run (`--bench`) reads and
+writes nothing. The store logs nothing of the file's content: the file holds the user's folder
+paths.

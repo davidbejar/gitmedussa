@@ -9,13 +9,16 @@ mod main_window;
 mod overlay;
 mod page;
 mod refresh;
+mod session;
 mod shell;
 mod theme;
 
 use cli::Command;
+use gitmedussa_core::settings::SettingsStore;
 use gitmedussa_core::LoadOptions;
 use gpui::{App, AppContext as _, QuitMode};
 use std::ffi::OsString;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -42,12 +45,14 @@ pub use graph::{
 pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
     open_main_window, refresh_keys, CloseTab, ClosedTab, FocusSearch, MainView, NextTab,
-    OpenRepository, OpenRequested, PreviousTab, Quit, Refresh, SelectTab, StartState, TabEvent,
-    TabInfo, AUTOMATIC_REFRESH_OFF_NOTE, FOCUS_SEARCH_KEY, REFRESHING_NOTE, STASH_UNPLACED_NOTE,
+    OpenRepository, OpenRequested, PreviousTab, Quit, Refresh, SaveWriter, SelectTab, StartState,
+    TabEvent, TabInfo, AUTOMATIC_REFRESH_OFF_NOTE, FOCUS_SEARCH_KEY, REFRESHING_NOTE, SAVE_PAUSE,
+    STASH_UNPLACED_NOTE,
 };
 pub use overlay::{bind_overlay_keys, keep_focus, Dismiss, Layer, Restore};
 pub use page::{PageId, PanelChoices};
 pub use refresh::{real_watch, RefreshReason, StartWatch, WatchPort, WatchSink};
+pub use session::Remembered;
 pub use shell::commit_details::{
     format as details_format,
     model::{Counts, Files, Part, Shown},
@@ -102,8 +107,8 @@ pub fn run(t0: Instant, args: impl IntoIterator<Item = OsString>) -> ExitCode {
         Ok(Command::Version) => {
             println!("{}", cli::version_line());
         }
-        Ok(Command::Run { path }) => launch(StartState::from_command_line(path), None, t0),
-        Ok(Command::Bench(args)) => launch(args.start_state(), Some(args), t0),
+        Ok(Command::Run { path }) => launch(path, None, t0),
+        Ok(Command::Bench(args)) => launch(None, Some(args), t0),
         Err(error) => {
             eprintln!("gitmedussa: {error}\n{}", cli::USAGE);
             return ExitCode::from(2);
@@ -112,19 +117,31 @@ pub fn run(t0: Instant, args: impl IntoIterator<Item = OsString>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
+fn launch(command_line: Option<PathBuf>, bench: Option<cli::BenchArgs>, t0: Instant) {
+    // The settings file is read once, here, before GPUI starts: one small file. A bench run reads
+    // and writes none.
+    let store = store_for_run(bench.is_some(), SettingsStore::open_default);
+    let start = match (&bench, &store) {
+        (Some(args), _) => args.start_state(),
+        // The saved tabs, and the folder given on the command line (shown in addition).
+        (None, Some(store)) => {
+            let given = command_line.map(|path| std::path::absolute(&path).unwrap_or(path));
+            StartState::Restored(Box::new(Remembered::new(
+                store.settings(),
+                given.as_deref(),
+            )))
+        }
+        (None, None) => StartState::from_command_line(command_line),
+    };
     // A folder given on the command line is loaded before GPUI starts, so that Git runs while the
     // window opens; the receiving end moves into the `run` closure, and the window's first frame
     // already shows what has arrived (GPUI rules S7 and S8).
-    let first_load = match &start {
-        StartState::Repository(path) => {
-            let mut session = Session::start(path, LoadOptions::default());
-            // The watcher starts when the load has opened the repository, before the history.
-            session.watch_with(real_watch());
-            Some(session)
-        }
-        StartState::Welcome => None,
-    };
+    let first_load = start.first_path().map(|path| {
+        let mut session = Session::start(path, LoadOptions::default());
+        // The watcher starts when the load has opened the repository, before the history.
+        session.watch_with(real_watch());
+        session
+    });
     let is_bench = bench.is_some();
     // GPUI's default keeps a macOS application alive with no windows. The first window is the whole
     // application for now, so closing it quits on both systems.
@@ -149,7 +166,7 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
                         bench::pin_window(options, cx);
                     }
                 },
-                move |window, cx| wire(window, bench, t0, cx),
+                move |window, cx| wire(window, bench, t0, store, cx),
                 cx,
             );
             // Holding the task keeps the open from being cancelled. A window that cannot be opened
@@ -161,12 +178,19 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
         });
 }
 
+/// The settings store of this run: none in a bench mode (nothing is read and nothing is ever
+/// written there, whatever `GITMEDUSSA_SETTINGS_DIR` says), else what `open` makes.
+fn store_for_run(bench: bool, open: impl FnOnce() -> SettingsStore) -> Option<SettingsStore> {
+    (!bench).then(open)
+}
+
 /// What the application connects to its window, in this order, once the window has drawn its
 /// first frame: inside the open's own task, before any task the open started has run.
 fn wire(
     window: gpui::WindowHandle<MainView>,
     bench: Option<cli::BenchArgs>,
     t0: Instant,
+    store: Option<SettingsStore>,
     cx: &mut App,
 ) {
     if std::env::var_os("GITMEDUSSA_DEBUG").is_some() {
@@ -175,6 +199,11 @@ fn wire(
         });
     }
     watch_git_silence(window, cx);
+    if let Some(store) = store {
+        let _ = window.update(cx, |main, window, cx| {
+            main.attach_settings(store, window, cx)
+        });
+    }
     if let Some(args) = bench {
         bench::start(args, t0, window, cx);
     }
@@ -218,4 +247,21 @@ fn show_diff_demo(window: gpui::WindowHandle<MainView>, value: &str, cx: &mut Ap
             main.set_diff(view, window, cx);
         })
         .ok();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bench_run_never_opens_the_settings() {
+        let store = store_for_run(true, || panic!("a bench run must not read the settings"));
+        assert!(store.is_none());
+    }
+
+    #[test]
+    fn a_normal_run_opens_them() {
+        let store = store_for_run(false, || SettingsStore::open(None));
+        assert!(store.is_some());
+    }
 }

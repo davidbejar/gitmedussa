@@ -1,6 +1,7 @@
 //! The main window.
 
 mod finder_slot;
+mod session;
 
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
 use crate::finder::{bind_finder_keys, FinderMode, OpenFinder, OpenFinderCommands};
@@ -8,6 +9,7 @@ use crate::graph::{GraphView, RepositoryScope, SharedColumns, Starters, NARROW_W
 use crate::overlay::bind_overlay_keys;
 use crate::page::{PageId, PagePanels, PanelChoices, RepositoryPage, NO_BRANCH};
 use crate::refresh::RefreshReason;
+use crate::session::{Recents, Remembered};
 use crate::shell::collapse::Collapse;
 use crate::shell::commit_details::CommitDetailsPanel;
 use crate::shell::git_prompt::GitSilence;
@@ -37,6 +39,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 mod tabs;
+pub use session::{SaveWriter, SAVE_PAUSE};
 pub use tabs::{ClosedTab, TabEvent, TabInfo};
 
 actions!(
@@ -224,13 +227,17 @@ impl<'a> Note<'a> {
 type FrameCallback = Box<dyn FnOnce(&mut App)>;
 
 /// What the window shows when it opens.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum StartState {
     /// No repository: the welcome screen.
     Welcome,
     /// A repository folder, given on the command line: the first frame is already the repository
     /// frame, in the loading state.
     Repository(PathBuf),
+    /// What the last run left (and the folder given on the command line, if any): the saved
+    /// tabs, of which only the active one is started, the view choices and the folds. The
+    /// application starts with this; with no saved tab it is the welcome screen.
+    Restored(Box<Remembered>),
 }
 
 impl StartState {
@@ -241,6 +248,16 @@ impl StartState {
         match path {
             None => StartState::Welcome,
             Some(path) => StartState::Repository(std::path::absolute(&path).unwrap_or(path)),
+        }
+    }
+
+    /// The folder of the tab that is shown first: the one whose history is loaded before the
+    /// window opens.
+    pub fn first_path(&self) -> Option<&Path> {
+        match self {
+            StartState::Welcome => None,
+            StartState::Repository(path) => Some(path),
+            StartState::Restored(restore) => restore.first_path(),
         }
     }
 }
@@ -293,7 +310,7 @@ pub struct MainView {
     welcome_status: SharedString,
     /// The diff view choices of the window (layout, word diff, ignore whitespace, whole file):
     /// owned here, not by the repository, so they outlive every diff view and every repository.
-    /// Nothing is written to disk.
+    /// They are saved in the settings file (see `session`).
     diff_choices: SharedChoices,
     /// The number of the next page made.
     next_page: u64,
@@ -333,6 +350,11 @@ pub struct MainView {
     finder: finder_slot::FinderSlot,
     /// The toolbar's "Search commits" box; the search itself is the page's graph view's.
     search: SearchBox,
+    /// The recent repositories (see [`MainView::recent_repositories`]); kept with or without a
+    /// settings store.
+    recents: Recents,
+    /// The settings store and what writes it, once [`MainView::attach_settings`] gave one.
+    link: Option<session::Link>,
 }
 
 impl EventEmitter<OpenRequested> for MainView {}
@@ -348,7 +370,15 @@ impl MainView {
     pub(crate) fn new(start: StartState, cx: &mut Context<Self>) -> Self {
         // A repository given at start hands the focus to the graph view; the welcome screen has
         // nothing to focus, so the root takes it.
-        let refocus = start == StartState::Welcome;
+        let refocus = match &start {
+            StartState::Welcome => true,
+            StartState::Repository(_) => false,
+            StartState::Restored(restored) => restored.tabs.tabs().is_empty(),
+        };
+        let recents = match &start {
+            StartState::Restored(restored) => Recents::from_saved(&restored.tabs),
+            _ => Recents::default(),
+        };
         let mut view = MainView {
             on_frame: Vec::new(),
             pages: Vec::new(),
@@ -374,10 +404,23 @@ impl MainView {
             answer: Rc::new(gitmedussa_core::answer_silence),
             finder: finder_slot::FinderSlot::new(),
             search: SearchBox::new(cx),
+            recents,
+            link: None,
         };
-        if let StartState::Repository(path) = start {
-            view.add_page(path, cx);
+        match start {
+            StartState::Welcome => {}
+            StartState::Repository(path) => {
+                view.add_page(path, cx);
+            }
+            StartState::Restored(restored) => view.restore(&restored, cx),
         }
+        view.seed_recents();
+        // The recents follow the tab events of the window itself; the tabs made above were
+        // seeded, so nobody needs to have heard them.
+        cx.subscribe(&cx.entity(), |this, _, event: &TabEvent, cx| {
+            this.tab_event(event, cx)
+        })
+        .detach();
         view
     }
 
@@ -1016,8 +1059,14 @@ impl MainView {
             &view,
             window,
             move |this, _, event: &DiffEvent, window, cx| {
-                if *event == DiffEvent::CloseRequested {
-                    this.clear_page_diff(id, window, cx);
+                match event {
+                    DiffEvent::CloseRequested => this.clear_page_diff(id, window, cx),
+                    // A choice of the diff view: the settings file keeps it.
+                    DiffEvent::ModeChanged(_)
+                    | DiffEvent::WordDiffChanged(_)
+                    | DiffEvent::IgnoreWhitespaceChanged(_)
+                    | DiffEvent::WholeFileChanged(_) => this.request_save(cx),
+                    _ => {}
                 }
             },
         );
@@ -1165,6 +1214,7 @@ impl MainView {
         if *slot != width {
             *slot = width;
             cx.notify();
+            self.request_save(cx);
         }
     }
 }

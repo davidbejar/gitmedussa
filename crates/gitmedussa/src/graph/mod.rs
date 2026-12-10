@@ -24,6 +24,7 @@ mod view;
 pub(crate) mod wip_diff;
 mod wiring;
 
+pub(crate) use columns::Chosen;
 pub(crate) use refreshing::{page_shown, refresh_now, running_origin};
 pub use refreshing::{STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET};
 pub use search::RowMark;
