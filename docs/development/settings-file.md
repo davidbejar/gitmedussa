@@ -98,8 +98,8 @@ new one, never half of one. Two running copies end with the last writer's text. 
 nothing if nothing changed since it last wrote or read, and only inside its own folder. It
 writes after a pause and at quit (the application decides when; the disk work can run off the
 main thread). The application waits 0.4 s after a change (a tab event, a change of window focus,
-a drag of a panel divider), writes once for a burst, and writes the last state at the quit and
-when the window is closed. The diff choices, the column widths, Path or Tree and the folds have
-no change event: they are written with the next of those. A benchmark run (`--bench`) reads and
+a drag of a panel divider, a change of Path or Tree, a choice in the diff view), writes once for
+a burst, and writes the last state at the quit and when the window is closed. The column widths
+and the folds have no change event: they are written with the next of those. A benchmark run (`--bench`) reads and
 writes nothing. The store logs nothing of the file's content: the file holds the user's folder
 paths.

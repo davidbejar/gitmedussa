@@ -1050,8 +1050,14 @@ impl MainView {
             &view,
             window,
             move |this, _, event: &DiffEvent, window, cx| {
-                if *event == DiffEvent::CloseRequested {
-                    this.clear_page_diff(id, window, cx);
+                match event {
+                    DiffEvent::CloseRequested => this.clear_page_diff(id, window, cx),
+                    // A choice of the diff view: the settings file keeps it.
+                    DiffEvent::ModeChanged(_)
+                    | DiffEvent::WordDiffChanged(_)
+                    | DiffEvent::IgnoreWhitespaceChanged(_)
+                    | DiffEvent::WholeFileChanged(_) => this.request_save(cx),
+                    _ => {}
                 }
             },
         );

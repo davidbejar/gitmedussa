@@ -711,8 +711,9 @@ recent repositories, the view choices and the left panel's folds. Pure rules and
   are not open tabs (`Recents::tab_set`), so a start changes nothing on disk.
 - **Saving.** `MainView::attach_settings(store, window, cx)` (the program does it in `wire`, once
   the window has drawn; tests use `attach_settings_with(store, writer, window, cx)` with a
-  `SaveWriter` that counts). A tab event, a change of window focus or a drag of a panel
-  divider asks for a save; a pause of `SAVE_PAUSE` (0.4 s) follows; then the snapshot is taken
+  `SaveWriter` that counts). A tab event, a change of window focus, a drag of a panel
+  divider, a change of Path or Tree (`set_panel_choices`) or a choice in the diff view
+  (mode, word diff, ignore whitespace, whole file) asks for a save; a pause of `SAVE_PAUSE` (0.4 s) follows; then the snapshot is taken
   on the main thread (`settings_snapshot(cx)`, the tabs, view choices and folds of the live window
   over the store's settings) and `begin_save` / `PendingSave::write` / `finish_save` run, the write on
   the background executor. `Saver` makes it one write for a burst and at most one more after a
@@ -722,8 +723,8 @@ recent repositories, the view choices and the left panel's folds. Pure rules and
 - **Never written.** A file of a newer format version (`SettingsStore::newer_version`) is kept as
   it is for the whole run. A damaged or foreign file gives the defaults and is replaced by the
   next save.
-- **Not seen as events.** The diff choices, the column widths, Path or Tree and the folds are
-  shared cells with no event; they are sampled when a write starts.
+- **Not seen as events.** The column widths and the folds are shared cells with no event; they
+  are sampled when a write starts.
 
 ## Overlay layer and the finder
 

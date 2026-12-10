@@ -234,8 +234,8 @@ impl SettingsStore {
     }
 
     /// Step one of a save: the work to write the file, or `None` if there is nothing to write
-    /// (memory only, nothing changed, the text equals what the disk has, or another save is in
-    /// flight).
+    /// (memory only, nothing changed, the text equals what the disk has, another save is in
+    /// flight, or the file was written by a newer version, which is never written over).
     pub fn begin_save(&mut self) -> Option<PendingSave> {
         let folder = self.folder.clone()?;
         if self.newer.is_some() || !self.is_changed() {

@@ -9,13 +9,13 @@
 //! - What is written is sampled from the live window ([`MainView::settings_snapshot`]) when a
 //!   write starts, never kept up to date event by event.
 //!
-//! Saving never blocks the window. A tab event (or a change of focus, or a drag of a panel
-//! divider) asks for a save; one pause of [`SAVE_PAUSE`] follows, whatever else is asked
-//! meanwhile; then the snapshot is taken on the main thread and the write runs on the background
-//! executor. A change during a write makes one more write after it, not one each
-//! ([`Saver`]). The choices the window keeps in shared cells with no event (the diff choices, the
-//! column widths, Path or Tree, folds) are sampled when a write starts: they are written at the
-//! next tab event, change of focus or the quit, not the moment they change.
+//! Saving never blocks the window. A tab event, a change of focus, a drag of a panel divider, a
+//! change of Path or Tree or a choice in the diff view asks for a save; one pause of
+//! [`SAVE_PAUSE`] follows, whatever else is asked meanwhile; then the snapshot is taken on the
+//! main thread and the write runs on the background executor. A change during a write makes one
+//! more write after it, not one each ([`Saver`]). The choices the window keeps in shared cells
+//! with no event (the column widths, the folds) are sampled when a write starts: they are written
+//! with the next of those, or at the quit, not the moment they change.
 //!
 //! The last state reaches the disk at the quit with one small synchronous write: from the quit
 //! action and from the window being closed, while the view is still alive.
