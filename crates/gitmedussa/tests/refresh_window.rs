@@ -1960,7 +1960,11 @@ fn a_signal_of_the_watcher_of_a_background_repository_refreshes_nothing(cx: &mut
         (reads + 1, loads + 1),
         "the held refresh runs when its tab is shown: the status, and the history for the refs"
     );
-    assert_eq!(rig.refs_reads(), refs_reads, "the refs come with the history");
+    assert_eq!(
+        rig.refs_reads(),
+        refs_reads,
+        "the refs come with the history"
+    );
     // Closed, its watcher's signals reach nothing.
     let other = main.read_with(rig.cx, |m, _| m.tabs()[1].id);
     rig.cx
