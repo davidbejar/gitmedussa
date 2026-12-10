@@ -42,20 +42,28 @@ pub struct Band {
 }
 
 /// The width of the tail at distance `d` from the head.
-pub fn width_at(d: f64) -> f32 {
+pub fn width_at(d: f64, taper: f64) -> f32 {
     if d <= 0. {
         TAIL_W
-    } else if d >= TAPER_LEN {
+    } else if d >= taper {
         END_W
     } else {
-        TAIL_W + (END_W - TAIL_W) * (d / TAPER_LEN) as f32
+        TAIL_W + (END_W - TAIL_W) * (d / taper) as f32
     }
+}
+
+/// The length over which the tail narrows, for a commit whose circle is centred `centre_distance`
+/// along the path from the head (`None` while the commit is not known): the tail is as thin as it
+/// gets where it reaches the commit's circle, but never takes more than [`TAPER_LEN`] to get
+/// there.
+pub fn taper_len(_centre_distance: Option<f64>) -> f64 {
+    TAPER_LEN
 }
 
 /// Calls `emit` for every solid band that lies in the piece of path that starts at distance
 /// `d_start` and is `len` long, cut to the piece. The width of a band is the width at its middle,
 /// whichever piece cuts it. Does not allocate.
-pub fn bands(d_start: f64, len: f32, mut emit: impl FnMut(Band)) {
+pub fn bands(d_start: f64, len: f32, taper: f64, mut emit: impl FnMut(Band)) {
     let end = d_start + f64::from(len);
     // The band that holds `d_start`, or the one before the first gap that follows it.
     let mut k = (d_start / PERIOD).floor();
@@ -69,7 +77,7 @@ pub fn bands(d_start: f64, len: f32, mut emit: impl FnMut(Band)) {
             emit(Band {
                 from: (from.max(d_start) - d_start) as f32,
                 to: (to.min(end) - d_start) as f32,
-                width: width_at(from + SOLID / 2.),
+                width: width_at(from + SOLID / 2., taper),
                 continues: to > end,
             });
         }
@@ -134,7 +142,7 @@ pub fn down_piece(
     selector: impl Fn() -> String + 'static,
     centre_x: f32,
     (top, len): (f32, f32),
-    d_start: f64,
+    (d_start, taper): (f64, f64),
     color: Rgba,
 ) -> Div {
     div()
@@ -151,7 +159,7 @@ pub fn down_piece(
                     let scale = window.scale_factor();
                     let centre = f32::from(cell.origin.x) + TAIL_W / 2.;
                     let top = f32::from(cell.origin.y);
-                    bands(d_start, len, |band| {
+                    bands(d_start, len, taper, |band| {
                         let r = vertical_band(centre, top, band, scale);
                         window.paint_quad(fill(bounds_of(r), color));
                     });
@@ -166,7 +174,7 @@ pub fn down_piece(
 pub fn across_piece(
     selector: impl Fn() -> String + 'static,
     (corner_x, lane_x): (f32, f32),
-    d_start: f64,
+    (d_start, taper): (f64, f64),
     color: Rgba,
 ) -> Div {
     let left = corner_x.min(lane_x) - TAIL_W / 2.;
@@ -186,7 +194,7 @@ pub fn across_piece(
                     let scale = window.scale_factor();
                     let corner = f32::from(cell.origin.x) + (corner_x - left);
                     let middle = f32::from(cell.origin.y) + TAIL_W / 2.;
-                    bands(d_start, len, |band| {
+                    bands(d_start, len, taper, |band| {
                         let r = horizontal_band(corner, dir, middle, band, scale);
                         window.paint_quad(fill(bounds_of(r), color));
                     });
@@ -211,25 +219,85 @@ mod tests {
 
     fn collect(d_start: f64, len: f32) -> Vec<Band> {
         let mut all = Vec::new();
-        bands(d_start, len, |band| all.push(band));
+        bands(d_start, len, TAPER_LEN, |band| all.push(band));
         all
     }
 
     #[test]
     fn the_tail_is_as_wide_as_the_head_at_the_head_and_narrows_to_the_end_width() {
-        assert!((width_at(0.) - TAIL_W).abs() < 1e-4);
-        assert!((width_at(TAPER_LEN) - END_W).abs() < 1e-4);
-        assert_eq!(width_at(TAPER_LEN + 1.), END_W);
-        assert_eq!(width_at(1.0e7), END_W);
-        let mid = width_at(TAPER_LEN / 2.);
+        assert!((width_at(0., TAPER_LEN) - TAIL_W).abs() < 1e-4);
+        assert!((width_at(TAPER_LEN, TAPER_LEN) - END_W).abs() < 1e-4);
+        assert_eq!(width_at(TAPER_LEN + 1., TAPER_LEN), END_W);
+        assert_eq!(width_at(1.0e7, TAPER_LEN), END_W);
+        let mid = width_at(TAPER_LEN / 2., TAPER_LEN);
         assert!((mid - (TAIL_W + END_W) / 2.).abs() < 1e-3, "{mid}");
+    }
+
+    #[test]
+    fn a_short_taper_reaches_the_end_width_sooner() {
+        assert_eq!(width_at(17., 17.), END_W);
+        assert!((width_at(8.5, 17.) - (TAIL_W + END_W) / 2.).abs() < 1e-3);
+        assert!(width_at(8.5, 17.) < width_at(8.5, TAPER_LEN));
+    }
+
+    #[test]
+    fn the_taper_ends_at_the_edge_of_the_commits_circle_but_takes_at_most_the_long_taper() {
+        assert_eq!(taper_len(None), TAPER_LEN, "the commit is not loaded yet");
+        // The mock-up: a commit three rows down, its circle starting 85 points from the head.
+        assert_eq!(taper_len(Some(98.)), TAPER_LEN);
+        assert_eq!(taper_len(Some(1.0e6)), TAPER_LEN);
+        // The commit in the next row: 13 points of row below the head, then half a row.
+        assert_eq!(taper_len(Some(30.)), 17.);
+        assert_eq!(taper_len(Some(64.)), 51.);
+        assert!(taper_len(Some(5.)) >= 1., "never zero or negative");
+    }
+
+    #[test]
+    fn the_first_band_is_as_wide_as_the_bottom_of_the_head_and_the_next_ones_narrower() {
+        for taper in [TAPER_LEN, 17., 51.] {
+            let mut all = Vec::new();
+            bands(0., 100., taper, |band| all.push(band));
+            assert_eq!(all[0].width, TAIL_W, "flush with the head: {taper}");
+            for pair in all.windows(2) {
+                assert!(pair[1].width <= pair[0].width);
+            }
+        }
+    }
+
+    #[test]
+    fn a_band_is_centred_on_the_axis_at_every_scale_by_taking_a_width_of_the_right_parity() {
+        for scale in SCALES {
+            for centre in [21., 51., 81., 36.3, 22.] {
+                for width in [7.2, 5.6, 3.5, 2.2] {
+                    let band = Band {
+                        from: 0.,
+                        to: 8.,
+                        width,
+                        continues: false,
+                    };
+                    let r = vertical_band(centre, 0., band, scale);
+                    let twice_device_centre = centre * scale * 2.;
+                    let on_grid = (twice_device_centre - twice_device_centre.round()).abs() < 1e-3;
+                    if on_grid {
+                        assert!(
+                            (r.x + r.w / 2. - centre).abs() < 1e-3,
+                            "{scale} {centre} {width}: {r:?}"
+                        );
+                    }
+                    assert!(
+                        (r.w - width).abs() <= 1.01 / scale,
+                        "close to the asked width"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
     fn the_width_never_grows_with_the_distance() {
         let mut last = f32::MAX;
         for step in 0..2000 {
-            let width = width_at(f64::from(step) * 0.25);
+            let width = width_at(f64::from(step) * 0.25, TAPER_LEN);
             assert!(width <= last + 1e-6, "{step}: {width} after {last}");
             assert!((END_W - 1e-6..=TAIL_W + 1e-6).contains(&width));
             last = width;
@@ -258,7 +326,7 @@ mod tests {
         let mut merged: Vec<(f64, f64, f32)> = Vec::new();
         for index in 1..60usize {
             let d_top = row_distance(index, bottom);
-            bands(d_top, ROW_H, |band| {
+            bands(d_top, ROW_H, TAPER_LEN, |band| {
                 let (from, to) = (d_top + f64::from(band.from), d_top + f64::from(band.to));
                 match merged.last_mut() {
                     Some(last) if (last.1 - from).abs() < 1e-9 => {

@@ -14,7 +14,7 @@ use super::{
 use crate::graph::geometry::{Item, ROW_H};
 use crate::graph::rowtext::RowText;
 use crate::graph::snake::{bottom_y, snake_head, snake_marker};
-use crate::graph::tail::{down_piece, row_distance};
+use crate::graph::tail::{down_piece, row_distance, TAPER_LEN};
 use crate::graph::uncommitted::link_of_commit_row;
 use crate::theme;
 use gitmedussa_core::{CommitRows, GraphLayout, RowIndex};
@@ -299,7 +299,7 @@ fn strip_row(
                 move || format!("{}-link-{which}", name.prefix()),
                 LINE_X + 1.,
                 (top, len),
-                d,
+                (d, TAPER_LEN),
                 color.into(),
             )
         } else {

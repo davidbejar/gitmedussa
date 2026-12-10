@@ -14,7 +14,7 @@ use super::scrollbar_view::{scrollbar, ScrollbarState};
 use super::session::{LoadStatus, Session};
 use super::snake::{bottom_y, snake_head, snake_marker};
 use super::summary::{CommitSummary, ParentLink};
-use super::tail::{across_piece, down_piece, row_distance};
+use super::tail::{across_piece, down_piece, row_distance, TAPER_LEN};
 use super::uncommitted::{
     drawn_place, link_of_commit_row, row_parts, visible_lanes, CountKind, HeadPos, Link,
     UncommittedPlace, UncommittedSummary, ROW_LABEL,
@@ -1279,7 +1279,7 @@ fn wip_row(
                         || "wip-link".into(),
                         lane_center(lane),
                         (snake.bottom, ROW_H - snake.bottom),
-                        0.,
+                        (0., TAPER_LEN),
                         color,
                     ))
                 })
@@ -1434,7 +1434,7 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                         move || format!("graph-row-{row}-link-up"),
                         p.link_x,
                         (0., ROW_H / 2.),
-                        p.link_d,
+                        (p.link_d, TAPER_LEN),
                         p.link_color,
                     ))
                 })
@@ -1443,7 +1443,7 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                         move || format!("graph-row-{row}-link-down"),
                         p.link_x,
                         (ROW_H / 2., ROW_H / 2.),
-                        p.link_d + f64::from(ROW_H / 2.),
+                        (p.link_d + f64::from(ROW_H / 2.), TAPER_LEN),
                         p.link_color,
                     ))
                 })
@@ -1451,7 +1451,7 @@ fn commit_row(p: &CommitRow<'_>) -> gpui::Stateful<gpui::Div> {
                     cell.child(across_piece(
                         move || format!("graph-row-{row}-link-across"),
                         span,
-                        p.link_d + f64::from(ROW_H / 2.),
+                        (p.link_d + f64::from(ROW_H / 2.), TAPER_LEN),
                         p.link_color,
                     ))
                 })
