@@ -373,6 +373,47 @@ look at, for queries of 16, 64 and 255 characters on 1,024-character subjects, 2
 subjects of U+FFFD, 2,000-byte subjects of one repeated byte, and 2,000 authors of 500 characters.
 A step is not cut inside one subject (a few KB at most) or one author (about 2 KB).
 
+### Commit search in the window
+
+The toolbar's "Search commits" box is a `TextInput` (placeholder, `Icon::Search`, `submit_keys`,
+`select_all_on_focus`) owned by the window (`shell/search_box.rs`, `MainView::search_input()`). The
+search itself belongs to the page: each `GraphView` holds a `GraphSearch` (`graph/search.rs`) around
+a `CommitSearch`, so each tab keeps its own query and results, and nothing is allocated until a
+query is set. Without a repository the box is the old dimmed label and takes nothing.
+
+- **One slice per frame.** `MainView::render` calls `SearchBox::frame`, which calls
+  `GraphView::drive_search()` (one `advance_within` of 500 microseconds, only while the search is
+  behind) and asks for another frame with `window.request_animation_frame()` only while it still
+  is. No timer and no thread; with no query, or caught up, a frame does nothing here. Rows that
+  arrive and a replaced table make the search "behind" again by themselves (the engine sees the new
+  table's id). The search runs before the toolbar reads the count and before the rows are planned,
+  so the count and the rows of one frame agree. While the view is frozen behind a refresh nothing
+  is advanced and no row is marked; the search goes on on the new table when the freeze ends.
+- **Marks.** For each visible commit row the view asks `GraphSearch::mark` once when it plans the
+  rows: `RowMark::Match` (a faint accent wash, 10 % alpha, under the 17 % of the selected row),
+  `RowMark::Dim` (the row at 0.32 opacity, the mockup's `op`), or `Plain` (no query, a row not
+  looked at yet, or the selected row, which is never dimmed or washed). Stash rows are rows of the
+  table and are searched like any commit; the work-tree row is never marked (the mockup's `isWip`).
+  The strip beside an open diff is marked the same way. `GraphView::search_marks()` reads back the
+  planned rows (tests).
+- **The count** (left of the box, 11.5 px muted): "12 of 340" with a match selected, "340 matches",
+  "1 match", "No matches" (only when caught up and the load has ended), nothing while no match has
+  been found and rows may still come. It is rebuilt only when what it says changes.
+- **Stepping.** Enter and Shift+Enter call `GraphView::step_search(back, cx)`: the next match after
+  the selected commit (the first with none selected), the previous one, or the last with none
+  selected, wrapping. It selects as a click does (details panel, scroll: nearest when on screen,
+  else centred) but does not move the keyboard (`select_commit_row_keeping_focus`). Typing never
+  jumps. Escape clears the box, a second Escape gives the keyboard to the graph.
+- **Keys.** `FocusSearch` (action), Cmd+F on macOS and Ctrl+F elsewhere (`FOCUS_SEARCH_KEY`, bound by
+  `bind_main_keys`; View > Search Commits on macOS). Handled only while a graph is shown.
+- **For a bench mode or the command palette:** `MainView::graph()` then `set_search_query(text,
+  cx)`, `clear_search(cx)`, `step_search(back, cx)`, `search_caught_up()`, `search_match_count()`,
+  `search_count_text()`, `search_advances()` (slices run, a seam), `search_heap_bytes()`, and
+  `MainView::search_input()` plus the `FocusSearch` action to put the caret in the box.
+  `set_search_slice_rows(Some(n))` replaces the time budget by a row budget (tests).
+
+Selectors: `toolbar-search` (the box), `toolbar-search-count`.
+
 ## Graph layout
 
 `gitmedussa-core::layout` holds `LaneLayout`, the `GraphLayout` the graph view uses, and
