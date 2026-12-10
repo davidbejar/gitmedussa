@@ -440,10 +440,8 @@ fn attach(
     cx.subscribe_in(
         &cx.entity(),
         window,
-        move |main, _, _: &OpenRequested, window, cx| {
-            if let Some(id) = main.active_page() {
-                start_page(main, id, None, window, cx);
-            }
+        move |main, _, request: &OpenRequested, window, cx| {
+            start_page(main, request.1, None, window, cx)
         },
     )
     .detach();

@@ -166,9 +166,10 @@ impl StartState {
     }
 }
 
-/// Emitted by [`MainView`] when the user chose a folder to open (with the folder picker).
+/// Emitted by [`MainView`] when the user chose a folder to open (with the folder picker): the
+/// folder, and the page made for it, which whoever starts the load starts (and no other page).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OpenRequested(pub PathBuf);
+pub struct OpenRequested(pub PathBuf, pub PageId);
 
 /// Which panel handle is being dragged. The payload of the drag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -549,8 +550,8 @@ impl MainView {
     /// before) and emits [`OpenRequested`], which whoever starts the load listens for.
     pub fn open_repository(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         // A page that is not started yet; the loader wired in starts it on the event.
-        self.add_page(path.clone(), cx);
-        cx.emit(OpenRequested(path));
+        let id = self.add_page(path.clone(), cx);
+        cx.emit(OpenRequested(path, id));
     }
 
     /// Takes in what the watchdog said about Git not answering (see [`GitSilence`]): shows or
