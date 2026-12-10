@@ -24,7 +24,7 @@
 //!   step again.
 
 use super::backend::{PanelBackend, RealBackend};
-use super::input::{FilterChanged, FilterInput, FilterReleased};
+use crate::shell::text_input::{FilterChanged, FilterInput, FilterReleased};
 use crate::graph::GraphView;
 use futures::StreamExt as _;
 use gitmedussa_core::panel::{

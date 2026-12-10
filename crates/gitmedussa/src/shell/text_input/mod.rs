@@ -1,5 +1,5 @@
 //! The filter box: a single-line text input. GPUI has none, so this one is built here from the
-//! platform's text input protocol ([`EntityInputHandler`]), the pure editing in [`super::edit`]
+//! platform's text input protocol ([`EntityInputHandler`]), the pure editing in [`edit`]
 //! and a canvas that shapes and paints the line, the selection and the caret.
 //!
 //! What the user can do: type, backspace, delete, left and right (with shift to select), home and
@@ -11,8 +11,10 @@
 //! The pixels painted by the canvas are not observable on the test platform (the standing
 //! exception for painting); the editing, the keys and the platform's text input are.
 
-use super::edit::LineEdit;
-use super::icons::{icon, Icon};
+mod edit;
+
+use crate::shell::left_panel::icons::{icon, Icon};
+use edit::LineEdit;
 use crate::theme;
 use gpui::{
     actions, canvas, div, fill, point, px, size, App, Bounds, ClipboardItem, ContentMask, Context,
