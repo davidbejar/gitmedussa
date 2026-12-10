@@ -291,6 +291,7 @@ impl Needle {
             + self.chars.capacity() * size_of::<char>()
             + self.bytes.capacity()
             + self.nibbles.as_ref().map_or(0, Vec::capacity)
+            + self.fail.capacity() * size_of::<u32>()
     }
 
     /// True when the query can be a hash prefix: 4 to 40 hex digits.
