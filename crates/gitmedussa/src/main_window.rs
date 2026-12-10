@@ -197,9 +197,11 @@ enum PanelHandle {
 pub struct MainView {
     /// Armed by [`on_first_frame_presented`]; each runs once, at the end of the next frame.
     on_frame: Vec<FrameCallback>,
-    /// The open repository; `None` shows the welcome screen. Opening another repository replaces
-    /// it, closing the repository drops it (see [`RepositoryPage`]).
-    page: Option<RepositoryPage>,
+    /// The open repositories, one page each, in tab order (see [`RepositoryPage`]); empty shows
+    /// the welcome screen. Closing a tab drops its page.
+    pages: Vec<RepositoryPage>,
+    /// The page shown: one of `pages`, or `None` when there are none.
+    active: Option<PageId>,
     /// The status bar text about the commits on the welcome screen.
     welcome_status: SharedString,
     /// The diff view choices of the window (layout, word diff, ignore whitespace, whole file):
@@ -258,7 +260,8 @@ impl MainView {
         let refocus = start == StartState::Welcome;
         let mut view = MainView {
             on_frame: Vec::new(),
-            page: None,
+            pages: Vec::new(),
+            active: None,
             welcome_status: status_bar::status_text(false, 0, false).into(),
             diff_choices: SharedChoices::new(),
             next_page: 0,
@@ -294,7 +297,8 @@ impl MainView {
             self.panel_backend.clone(),
             cx,
         );
-        self.page = Some(RepositoryPage::new(id, path, panels));
+        self.pages.push(RepositoryPage::new(id, path, panels));
+        self.active = Some(id);
         // The note belongs to the repository before.
         self.silence.clear_note();
         // The graph starts with nothing selected and says nothing: the panel collapses.
@@ -316,7 +320,18 @@ impl MainView {
 
     /// The page shown, if a repository is open.
     pub fn active_page(&self) -> Option<PageId> {
-        self.page.as_ref().map(RepositoryPage::id)
+        self.active
+    }
+
+    /// The page shown.
+    fn shown(&self) -> Option<&RepositoryPage> {
+        self.page(self.active?)
+    }
+
+    /// The page shown, to change it.
+    fn shown_mut(&mut self) -> Option<&mut RepositoryPage> {
+        let id = self.active?;
+        self.page_mut(id)
     }
 
     /// Whether page `id` is the one shown.
@@ -326,12 +341,12 @@ impl MainView {
 
     /// Page `id`, if the window still has it.
     pub(crate) fn page(&self, id: PageId) -> Option<&RepositoryPage> {
-        self.page.as_ref().filter(|page| page.id() == id)
+        self.pages.iter().find(|page| page.id() == id)
     }
 
     /// Page `id`, to change it, if the window still has it.
     pub(crate) fn page_mut(&mut self, id: PageId) -> Option<&mut RepositoryPage> {
-        self.page.as_mut().filter(|page| page.id() == id)
+        self.pages.iter_mut().find(|page| page.id() == id)
     }
 
     /// What runs for page `id`'s repository, once its load was started.
@@ -346,7 +361,7 @@ impl MainView {
 
     /// What runs for the repository shown.
     fn active_scope(&self) -> Option<&RepositoryScope> {
-        self.page.as_ref()?.scope.as_ref()
+        self.shown()?.scope.as_ref()
     }
 
     /// How the pages' loads, workers and watchers are started, once the loader is wired in.
@@ -365,13 +380,12 @@ impl MainView {
 
     /// The folder of the open repository, if any.
     pub fn repository_path(&self) -> Option<&Path> {
-        self.page.as_ref().map(RepositoryPage::path)
+        self.shown().map(RepositoryPage::path)
     }
 
     /// The title of the tab: the folder name, or "Welcome" with no repository.
     pub fn tab_title(&self) -> &str {
-        self.page
-            .as_ref()
+        self.shown()
             .map_or(WELCOME_TITLE, |page| page.tab_title())
     }
 
@@ -379,15 +393,14 @@ impl MainView {
     /// run) instead of the folder that was opened, which may be a subfolder. Cheap to call after
     /// every drain: it redraws only when the name changes.
     pub fn set_work_tree(&mut self, work_tree: Option<&Path>, cx: &mut Context<Self>) {
-        if let (Some(top), Some(page)) = (work_tree, self.page.as_mut()) {
+        if let (Some(top), Some(page)) = (work_tree, self.shown_mut()) {
             page.set_work_tree(top, cx);
         }
     }
 
     /// The repository folder as the status bar shows it, or "No repository".
     pub fn repository_label(&self) -> &str {
-        self.page
-            .as_ref()
+        self.shown()
             .map_or(NO_REPOSITORY, |page| page.label())
     }
 
@@ -395,43 +408,42 @@ impl MainView {
     /// while loading, "N commits loaded" when the load is finished or stopped by an error, and
     /// "No repository open" on the welcome screen.
     pub fn status_text(&self) -> &str {
-        self.page
-            .as_ref()
+        self.shown()
             .map_or(&self.welcome_status, |page| page.status())
     }
 
     /// What the toolbar and the status bar say the repository is on: a branch name, "HEAD
     /// detached at" and a short id, or "No branch" while that is not known.
     pub fn branch_text(&self) -> &str {
-        self.page.as_ref().map_or(NO_BRANCH, |page| &page.branch)
+        self.shown().map_or(NO_BRANCH, |page| &page.branch)
     }
 
     /// Sets the branch text (`None` for "No branch"). Cheap to call after every drain: it redraws
     /// only when the text changes. Opening another repository forgets it.
     pub fn set_branch(&mut self, branch: Option<&str>, cx: &mut Context<Self>) {
-        if let Some(page) = self.page.as_mut() {
+        if let Some(page) = self.shown_mut() {
             page.set_branch(branch, cx);
         }
     }
 
     /// The error shown in place of the centre content, if any.
     pub fn error(&self) -> Option<&Error> {
-        self.page.as_ref().and_then(|page| page.error.as_ref())
+        self.shown().and_then(|page| page.error.as_ref())
     }
 
     /// How many commits the status bar says are loaded.
     pub fn commits_loaded(&self) -> usize {
-        self.page.as_ref().map_or(0, |page| page.commits_loaded)
+        self.shown().map_or(0, |page| page.commits_loaded)
     }
 
     /// Whether the load is finished.
     pub fn load_finished(&self) -> bool {
-        self.page.as_ref().is_some_and(|page| page.load_finished)
+        self.shown().is_some_and(|page| page.load_finished)
     }
 
     /// Whether the commit-graph hint is shown.
     pub fn commit_graph_hint_visible(&self) -> bool {
-        self.page.as_ref().is_some_and(|page| page.hint_visible)
+        self.shown().is_some_and(|page| page.hint_visible)
     }
 
     /// The width of the left panel as the user set it (the default until a drag). It is drawn
@@ -472,11 +484,10 @@ impl MainView {
     fn toggle_by_hand(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.set_right_panel_open(open, cx);
         let drawn = self
-            .page
-            .as_ref()
+            .shown()
             .is_some_and(|page| page.error_page().is_none() && page.centre.is_some());
-        let diff = self.page.as_ref().and_then(|page| page.diff.as_ref());
-        let graph = self.page.as_ref().and_then(|page| page.graph.as_ref());
+        let diff = self.shown().and_then(|page| page.diff.as_ref());
+        let graph = self.shown().and_then(|page| page.graph.as_ref());
         let focus = match (diff, graph) {
             (Some((diff, _)), _) if drawn => diff.focus_handle(cx),
             (None, Some(graph)) if drawn => graph.focus_handle(cx),
@@ -490,7 +501,7 @@ impl MainView {
     /// repository the window opens has a graph view of its own; the column widths are the
     /// window's.
     pub fn graph(&self) -> Option<Entity<GraphView>> {
-        self.page.as_ref()?.graph.clone()
+        self.shown()?.graph.clone()
     }
 
     /// The panels of page `id`, if the window still has it.
@@ -500,38 +511,38 @@ impl MainView {
 
     /// The commit details panel of the open repository.
     pub fn details(&self) -> Option<Entity<CommitDetailsPanel>> {
-        Some(self.page.as_ref()?.panels.details.clone())
+        Some(self.shown()?.panels.details.clone())
     }
 
     /// The uncommitted-changes panel of the open repository.
     pub fn uncommitted(&self) -> Option<Entity<UncommittedPanel>> {
-        Some(self.page.as_ref()?.panels.uncommitted.clone())
+        Some(self.shown()?.panels.uncommitted.clone())
     }
 
     /// The stash details panel of the open repository.
     pub fn stash_panel(&self) -> Option<Entity<StashPanel>> {
-        Some(self.page.as_ref()?.panels.stash.clone())
+        Some(self.shown()?.panels.stash.clone())
     }
 
     /// Whether the right panel shows the stash details panel.
     pub fn stash_shown(&self) -> bool {
-        self.page.as_ref().is_some_and(|page| page.show_stash)
+        self.shown().is_some_and(|page| page.show_stash)
     }
 
     /// Whether the right panel shows the uncommitted-changes panel.
     pub fn uncommitted_shown(&self) -> bool {
-        self.page.as_ref().is_some_and(|page| page.show_uncommitted)
+        self.shown().is_some_and(|page| page.show_uncommitted)
     }
 
     /// The left panel of the open repository.
     pub fn left_panel(&self) -> Option<Entity<PanelView>> {
-        Some(self.page.as_ref()?.panels.left.clone())
+        Some(self.shown()?.panels.left.clone())
     }
 
     /// Replaces the Git work of the left panel, for the repository open and every repository
     /// opened after (tests put a stand-in here).
     pub fn set_panel_backend(&mut self, backend: Arc<dyn PanelBackend>, cx: &mut Context<Self>) {
-        if let Some(page) = &self.page {
+        if let Some(page) = &self.shown() {
             let backend = Arc::clone(&backend);
             page.panels
                 .left
@@ -542,7 +553,7 @@ impl MainView {
 
     /// Whether a view is in the centre slot.
     pub fn has_centre(&self) -> bool {
-        self.page.as_ref().is_some_and(|page| page.centre.is_some())
+        self.shown().is_some_and(|page| page.centre.is_some())
     }
 
     /// Opens `path` as if the user had chosen it: switches to the repository frame in the loading
@@ -627,8 +638,7 @@ impl MainView {
             NoteKind::HistoryIncomplete => Some(Note::Incomplete),
             NoteKind::GitSilent => self.silence.note().map(Note::Kept),
             NoteKind::RefreshStopped => self
-                .page
-                .as_ref()
+                .shown()
                 .and_then(|page| page.refresh_note.as_ref())
                 .map(Note::Kept),
             NoteKind::WatchOff => Some(Note::WatchOff),
@@ -639,7 +649,7 @@ impl MainView {
 
     /// The notes that apply now. A new note adds its line here and its variant to [`NoteKind`].
     fn applying_notes(&self) -> impl Iterator<Item = NoteKind> + '_ {
-        let page = self.page.as_ref();
+        let page = self.shown();
         [
             self.partial_graph_shown()
                 .then_some(NoteKind::HistoryIncomplete),
@@ -660,8 +670,7 @@ impl MainView {
     /// automatic refresh is off is due. Before the first load has ended no watcher has been
     /// tried yet. Not while the error page shows: the page is the whole message then.
     fn watch_is_missing(&self) -> bool {
-        self.page
-            .as_ref()
+        self.shown()
             .is_some_and(|page| page.error_page().is_none())
             && self
                 .active_scope()
@@ -672,8 +681,7 @@ impl MainView {
     /// the page is the whole message then. The note stays until that refresh ends, also when
     /// the watch is back before (the end of the refresh redraws the window).
     fn catching_up_after_lost_watch(&self) -> bool {
-        self.page
-            .as_ref()
+        self.shown()
             .is_some_and(|page| page.error_page().is_none())
             && self
                 .active_scope()
@@ -688,7 +696,7 @@ impl MainView {
 
     /// The stash the unplaced note of the page shown is about, if the note applies.
     fn unplaced_stash(&self) -> Option<gitmedussa_core::ObjectId> {
-        self.page.as_ref().and_then(|page| page.unplaced_stash)
+        self.shown().and_then(|page| page.unplaced_stash)
     }
 
     /// Replaces how the user's answer reaches the watchdog (the tests record it instead).
@@ -741,26 +749,25 @@ impl MainView {
 
     /// Whether the partial graph is shown in place of the error page ("Show the rows loaded").
     pub fn partial_graph_shown(&self) -> bool {
-        self.page.as_ref().is_some_and(|page| page.partial_shown)
+        self.shown().is_some_and(|page| page.partial_shown)
     }
 
     /// The note the partial graph carries while it is shown.
     pub fn incomplete_note(&self) -> Option<&'static str> {
-        self.page.as_ref().and_then(RepositoryPage::incomplete_note)
+        self.shown().and_then(RepositoryPage::incomplete_note)
     }
 
     /// Whether the error page offers "Show the rows loaded" (see
     /// [`RepositoryPage::can_show_rows`]).
     fn can_show_rows(&self) -> bool {
-        self.page
-            .as_ref()
+        self.shown()
             .is_some_and(RepositoryPage::can_show_rows)
     }
 
     /// Shows the rows that arrived before the error, with the incomplete note, and gives the
     /// graph the keyboard. Does nothing unless the page offers the button.
     fn show_rows_loaded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(page) = self.page.as_mut().filter(|page| page.can_show_rows()) else {
+        let Some(page) = self.shown_mut().filter(|page| page.can_show_rows()) else {
             return;
         };
         page.partial_shown = true;
@@ -773,7 +780,7 @@ impl MainView {
     /// Goes back from the partial graph to the error page. The rows are not dropped. The click
     /// that asked for it has put the keys on the window already.
     fn show_error_page(&mut self, cx: &mut Context<Self>) {
-        if let Some(page) = self.page.as_mut().filter(|page| page.partial_shown) {
+        if let Some(page) = self.shown_mut().filter(|page| page.partial_shown) {
             page.partial_shown = false;
             cx.notify();
         }
@@ -788,7 +795,7 @@ impl MainView {
 
     /// Removes the error: the centre content shows again.
     pub fn clear_error(&mut self, cx: &mut Context<Self>) {
-        if let Some(page) = self.page.as_mut() {
+        if let Some(page) = self.shown_mut() {
             page.clear_error(cx);
         }
     }
@@ -796,14 +803,14 @@ impl MainView {
     /// Sets the number of commits the status bar says are loaded. Cheap to call for every batch:
     /// it redraws only when the number changes.
     pub fn set_commits_loaded(&mut self, count: usize, cx: &mut Context<Self>) {
-        if let Some(page) = self.page.as_mut() {
+        if let Some(page) = self.shown_mut() {
             page.set_commits_loaded(count, cx);
         }
     }
 
     /// Sets whether the load is finished (the status bar then drops its "loading" wording).
     pub fn set_load_finished(&mut self, finished: bool, cx: &mut Context<Self>) {
-        if let Some(page) = self.page.as_mut() {
+        if let Some(page) = self.shown_mut() {
             page.set_load_finished(finished, cx);
         }
     }
@@ -812,7 +819,7 @@ impl MainView {
     /// history). The user can close it too; after that it stays hidden
     /// (a later `true` does nothing) until another repository is opened.
     pub fn set_commit_graph_hint_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
-        if let Some(page) = self.page.as_mut() {
+        if let Some(page) = self.shown_mut() {
             page.set_commit_graph_hint_visible(visible, cx);
         }
     }
@@ -836,7 +843,9 @@ impl MainView {
     /// [`MainView::start_page`] starts it. The window holds one page for now, so the new page
     /// replaces the open one, which is closed.
     pub fn add_page(&mut self, path: PathBuf, cx: &mut Context<Self>) -> PageId {
-        self.close_page(cx);
+        if let Some(id) = self.active {
+            self.close_page(id, cx);
+        }
         let id = self.enter_repository(path, cx);
         cx.notify();
         id
@@ -853,7 +862,7 @@ impl MainView {
     /// else the folder that was opened. What "the same repository" means when a folder is opened
     /// again (see [`MainView::page_for_folder`]).
     pub fn repository_identity(&self) -> Option<&Path> {
-        self.page.as_ref().map(RepositoryPage::identity)
+        self.shown().map(RepositoryPage::identity)
     }
 
     /// The page whose repository holds `folder`: the folder is its identity (see
@@ -861,16 +870,16 @@ impl MainView {
     /// compared by path components, with no Git run and nothing read from the disk. Opening such
     /// a folder switches to that page.
     pub fn page_for_folder(&self, folder: &Path) -> Option<PageId> {
-        self.page
-            .as_ref()
-            .filter(|page| page.holds(folder))
+        self.pages
+            .iter()
+            .find(|page| page.holds(folder))
             .map(RepositoryPage::id)
     }
 
     /// Closes the open repository and returns to the welcome screen. Does nothing on the welcome
     /// screen. The same as [`MainView::show_welcome`].
     pub fn close_repository(&mut self, cx: &mut Context<Self>) {
-        if self.page.is_some() {
+        if self.active.is_some() {
             self.show_welcome(cx);
         }
     }
@@ -878,17 +887,23 @@ impl MainView {
     /// Closes the page of the repository that is going away: everything that runs for it stops
     /// (see [`RepositoryScope::close`]), and the page is dropped with its graph view and what it
     /// listens to.
-    fn close_page(&mut self, cx: &mut Context<Self>) {
-        let Some(page) = self.page.take() else {
+    fn close_page(&mut self, id: PageId, cx: &mut Context<Self>) {
+        let Some(at) = self.pages.iter().position(|page| page.id() == id) else {
             return;
         };
+        let page = self.pages.remove(at);
+        if self.active == Some(id) {
+            self.active = None;
+        }
         self.choices = PanelChoices::read(&page.panels, cx);
         page.close(cx);
     }
 
     /// Goes back to the welcome screen, forgetting the repository and stopping everything of it.
     pub fn show_welcome(&mut self, cx: &mut Context<Self>) {
-        self.close_page(cx);
+        if let Some(id) = self.active {
+            self.close_page(id, cx);
+        }
         self.refocus = true;
         // The graph stops with nothing selected and says nothing: the panel collapses.
         self.collapse.selection_changed(false);
@@ -900,7 +915,7 @@ impl MainView {
     /// repository and no error). [`MainView::open_repository`] empties the slot: set the
     /// view of the new load again after it.
     pub fn set_centre(&mut self, view: impl Into<AnyView>, cx: &mut Context<Self>) {
-        if let Some(page) = self.page.as_mut() {
+        if let Some(page) = self.shown_mut() {
             page.centre = Some(view.into());
             cx.notify();
         }
@@ -997,7 +1012,7 @@ impl MainView {
 
     /// The diff view shown in the centre, if any.
     pub fn diff_view(&self) -> Option<Entity<DiffView>> {
-        self.page.as_ref()?.diff_view()
+        self.shown()?.diff_view()
     }
 
     /// Takes one file reply of the details worker, as the window's reply task does: a reply to
@@ -1011,14 +1026,13 @@ impl MainView {
 
     /// Whether a diff is shown in the centre.
     pub fn has_diff(&self) -> bool {
-        self.page.as_ref().is_some_and(|page| page.diff.is_some())
+        self.shown().is_some_and(|page| page.diff.is_some())
     }
 
     /// Empties the centre slot.
     pub fn clear_centre(&mut self, cx: &mut Context<Self>) {
         if self
-            .page
-            .as_mut()
+            .shown_mut()
             .and_then(|page| page.centre.take())
             .is_some()
         {
@@ -1104,7 +1118,7 @@ impl Render for MainView {
         let open = self.collapse.is_open();
         let total = f32::from(window.viewport_size().width);
         let (left, right) = panels::drawn_widths(self.left_width, self.right_width, open, total);
-        if let Some(graph) = self.page.as_ref().and_then(|page| page.graph.as_ref()) {
+        if let Some(graph) = self.shown().and_then(|page| page.graph.as_ref()) {
             // The graph shares out the centre at the width it gets in this frame, not the one it
             // measured in the last: opening or closing the panel draws one frame, not two. Its
             // layout follows the centre the open panel leaves, so collapsing switches no layout.
@@ -1123,7 +1137,7 @@ impl Render for MainView {
             Box::new(cx.listener(|this, _, window, cx| this.show_rows_loaded(window, cx)))
                 as Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>
         });
-        let current = self.page.as_ref();
+        let current = self.shown();
         let page = current.and_then(RepositoryPage::error_page);
         let content = if let Some(error) = page {
             notices::error_view(
@@ -1179,7 +1193,7 @@ impl Render for MainView {
             .when(current.is_some_and(|page| page.hint_visible), |column| {
                 column.child(notices::commit_graph_hint(cx.listener(
                     |this, _, _window, cx| {
-                        if let Some(page) = this.page.as_mut() {
+                        if let Some(page) = this.shown_mut() {
                             page.hint_dismissed = true;
                             page.hint_visible = false;
                             cx.notify();
