@@ -5,9 +5,9 @@
 mod common;
 
 use common::*;
-use gitmedussa::{open_main_window_with_loader, MainView, Session, StartState};
+use gitmedussa::{open_main_window_with_loader, GraphView, MainView, Session, StartState};
 use gitmedussa_core::{CommitBatchBuilder, CommitGraph, LoadEvent};
-use gpui::{px, size, Bounds, Entity, Pixels, TestAppContext, VisualTestContext};
+use gpui::{px, size, Bounds, Context, Entity, Pixels, TestAppContext, VisualTestContext};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -22,7 +22,7 @@ fn open_graph(
     tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 50, 50)))
         .unwrap();
     std::mem::forget(tx);
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),
@@ -215,18 +215,22 @@ fn at_the_default_window_size_the_first_frame_needs_no_second_draw(cx: &mut Test
     .unwrap();
     let notified = Rc::new(std::cell::Cell::new(0));
     let counter = notified.clone();
-    let (window, _subscription) = cx.update(|cx| {
-        let window = open_main_window_with_loader(
+    // The open runs in a task of its own and flushes its effects there, so the graph view is
+    // observed from the moment it is made: a notify during the open's own draw counts too.
+    let _subscription = cx.update(|cx| {
+        cx.observe_new(move |_: &mut GraphView, _, cx: &mut Context<GraphView>| {
+            let counter = counter.clone();
+            cx.observe_self(move |_, _| counter.set(counter.get() + 1))
+                .detach();
+        })
+    });
+    let window = open_now(cx, |cx| {
+        open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),
             Rc::new(|_, _| Session::injected().1),
             cx,
-        );
-        let graph = window
-            .update(cx, |main, _, _| main.graph().expect("the graph view"))
-            .expect("the window is open");
-        let subscription = cx.observe(&graph, move |_, _| counter.set(counter.get() + 1));
-        (window, subscription)
+        )
     });
     cx.run_until_parked();
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();

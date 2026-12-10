@@ -50,7 +50,7 @@ fn open_with_first_load<'a>(
 ) -> (Entity<MainView>, &'a mut VisualTestContext, Tx) {
     let (tx, session) = Session::injected();
     let loader = starts.loader();
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(StartState::Repository(repo()), Some(session), loader, cx)
     });
     let view = window.root(cx).expect("the window is open");
@@ -88,7 +88,7 @@ fn what_the_loader_already_sent_is_in_the_very_first_frame(cx: &mut TestAppConte
         ],
     );
     let loader = starts.loader();
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(StartState::Repository(repo()), Some(session), loader, cx)
     });
     // No `run_until_parked`: only the draw inside `open_window` has happened.
@@ -307,8 +307,9 @@ fn opening_another_folder_starts_a_new_load_and_puts_the_graph_in_the_centre_aga
 fn a_window_without_a_first_load_still_loads_folders_the_user_opens(cx: &mut TestAppContext) {
     let starts = Starts::default();
     let loader = starts.loader();
-    let window =
-        cx.update(|cx| open_main_window_with_loader(StartState::Welcome, None, loader, cx));
+    let window = common::open_now(cx, |cx| {
+        open_main_window_with_loader(StartState::Welcome, None, loader, cx)
+    });
     let view = window.root(cx).expect("the window is open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     cx.run_until_parked();

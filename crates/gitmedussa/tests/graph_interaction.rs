@@ -29,7 +29,7 @@ fn open(
     for event in events {
         tx.unbounded_send(event).unwrap();
     }
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),
@@ -57,7 +57,7 @@ fn open_again(
     for event in events {
         tx.unbounded_send(event).unwrap();
     }
-    let window = cx.update(|_, cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("other")),
             Some(session),
@@ -642,13 +642,15 @@ fn arming_in_the_same_update_that_opened_the_window_runs_the_hook_once_after_the
     let runs = Rc::new(Cell::new(0));
     let window_free = Rc::new(Cell::new(false));
     let (counter, free) = (runs.clone(), window_free.clone());
-    let window = cx.update(|cx| {
-        let window = open_main_window_with_loader(
+    let window = open_now(cx, |cx| {
+        open_main_window_with_loader(
             StartState::Repository(PathBuf::from("x")),
             Some(session),
             Rc::new(|_, _| Session::injected().1),
             cx,
-        );
+        )
+    });
+    cx.update(|cx| {
         let graph = window
             .update(cx, |main, _, _| main.graph().unwrap())
             .unwrap();
@@ -658,7 +660,6 @@ fn arming_in_the_same_update_that_opened_the_window_runs_the_hook_once_after_the
                 free.set(window.update(cx, |_, _, _| ()).is_ok());
             })
         });
-        window
     });
     assert_eq!(
         runs.get(),

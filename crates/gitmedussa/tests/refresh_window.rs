@@ -315,7 +315,7 @@ fn open_with(cx: &mut TestAppContext, held: bool, folder: PathBuf, refuse: bool)
     let status = Arc::new(Status::default());
     let s = Arc::clone(&status);
     let start_work_tree: StartWorkTree = Rc::new(move |_| s.clone() as Arc<dyn WorkTreePort>);
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_refresh(
             // By default a folder that exists: a failed refresh then says so, not that it is gone.
             StartState::Repository(folder),

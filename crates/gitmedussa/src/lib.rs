@@ -123,7 +123,7 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
             install_app_menus(cx);
             // A bench run pins the window and lifts the frame-rate cap of an inactive one; a normal
             // run opens the window exactly as before.
-            let window = open_main_window_with_options(
+            let open = open_main_window_with_options(
                 start,
                 first_load,
                 real_loader(),
@@ -134,20 +134,34 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
                 },
                 cx,
             );
-            if std::env::var_os("GITMEDUSSA_DEBUG").is_some() {
-                on_first_frame_presented(window, cx, |_| {
-                    eprintln!("gitmedussa: first frame presented")
-                });
-            }
-            watch_git_silence(window, cx);
-            if let Some(args) = bench {
-                bench::start(args, t0, window, cx);
-            }
-            if let Some(value) = std::env::var_os(diff::DEMO_VARIABLE) {
-                show_diff_demo(window, &value.to_string_lossy(), cx);
-            }
-            cx.activate(true);
+            cx.spawn(async move |cx| {
+                let window = open.await.expect("the main window can be opened");
+                cx.update(|cx| wire(window, bench, t0, cx));
+            })
+            .detach();
         });
+}
+
+/// What the application connects to its window once it is open, in this order.
+fn wire(
+    window: gpui::WindowHandle<MainView>,
+    bench: Option<cli::BenchArgs>,
+    t0: Instant,
+    cx: &mut App,
+) {
+    if std::env::var_os("GITMEDUSSA_DEBUG").is_some() {
+        on_first_frame_presented(window, cx, |_| {
+            eprintln!("gitmedussa: first frame presented")
+        });
+    }
+    watch_git_silence(window, cx);
+    if let Some(args) = bench {
+        bench::start(args, t0, window, cx);
+    }
+    if let Some(value) = std::env::var_os(diff::DEMO_VARIABLE) {
+        show_diff_demo(window, &value.to_string_lossy(), cx);
+    }
+    cx.activate(true);
 }
 
 /// Sends what the Git watchdog says (a silent run, a stopped refresh) to the window. The

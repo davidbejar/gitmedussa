@@ -29,7 +29,7 @@ fn open(cx: &mut TestAppContext, refs: Vec<GitRef>) -> (Entity<GraphView>, &mut 
     tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut builder, 0, 40, 40)))
         .unwrap();
     tx.unbounded_send(LoadEvent::RefsKnown(refs)).unwrap();
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),

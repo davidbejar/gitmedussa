@@ -196,7 +196,7 @@ pub fn open_full(
         made_files.borrow_mut().push(files);
         Box::new(Hand(log))
     });
-    let window = cx.update(|cx| match start_work_tree {
+    let window = common::open_now(cx, |cx| match start_work_tree {
         None => open_main_window_with_worker(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),

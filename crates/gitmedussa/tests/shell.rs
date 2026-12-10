@@ -2,6 +2,8 @@
 //! GPUI's test platform: no window and no GPU. Element positions are read through debug selectors,
 //! which exist only in debug builds, so these tests run with plain `cargo test`.
 
+mod common;
+
 use gitmedussa::{MainView, OpenRequested, Refresh, StartState};
 use gitmedussa_core::Error;
 use gpui::{
@@ -23,7 +25,7 @@ fn open_raw(
     cx: &mut TestAppContext,
     start: StartState,
 ) -> (Entity<MainView>, &mut VisualTestContext) {
-    let window = cx.update(|cx| gitmedussa::open_main_window(start, cx));
+    let window = common::open_now(cx, |cx| gitmedussa::open_main_window(start, cx));
     let view = window.root(cx).expect("the window is open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     (view, cx)

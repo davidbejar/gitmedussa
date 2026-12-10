@@ -28,7 +28,7 @@ fn open<'a>(
     for event in history_from(parents, true) {
         tx.unbounded_send(event).unwrap();
     }
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),

@@ -4,6 +4,8 @@
 //! is polled while the threads work, with a long time-out; no sleep is an assertion except the
 //! quiet period of the last test, which can only be shown by waiting.
 
+mod common;
+
 use gitmedussa::{
     open_main_window_with_refresh, real_watch, GraphView, MainView, PanelView, RealWorkTree,
     RefreshReason, Session, StartLoad, StartState, StartWatch, StartWorkTree, WatchPort,
@@ -177,7 +179,7 @@ fn open<'a>(cx: &'a mut TestAppContext, base: PathBuf, repo: &Path) -> Rig<'a> {
         )
     });
     let first = Session::start(repo, LoadOptions::default());
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_refresh(
             StartState::Repository(repo.to_path_buf()),
             Some(first),

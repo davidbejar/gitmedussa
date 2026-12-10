@@ -8,6 +8,8 @@
 //! process stops beating promptly), which both give.
 #![cfg(unix)]
 
+mod common;
+
 use gitmedussa::{
     open_main_window_with_loader, CloseRepository, MainView, OpenRepository, Session, StartLoad,
     StartState,
@@ -141,7 +143,7 @@ fn open<'a>(
     init_repository(&folder);
     init_repository(&fakes.new.1.parent().unwrap().join("new"));
     let first = loader(&folder, gitmedussa_core::RunOrigin::User);
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         gitmedussa::bind_main_keys(cx);
         open_main_window_with_loader(StartState::Repository(folder), Some(first), loader, cx)
     });

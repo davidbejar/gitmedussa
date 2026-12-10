@@ -48,7 +48,7 @@ fn open<'a>(
     starts: &Starts,
 ) -> (Entity<MainView>, &'a mut VisualTestContext) {
     let loader = starts.loader();
-    let window = cx.update(|cx| {
+    let window = open_now(cx, |cx| {
         gitmedussa::bind_main_keys(cx);
         gitmedussa::bind_graph_keys(cx);
         let first = match &start {

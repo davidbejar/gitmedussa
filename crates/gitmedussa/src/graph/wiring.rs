@@ -258,12 +258,15 @@ pub fn real_worker() -> StartWorker {
 /// `first_load` is a load that was started before the window existed (the folder given on the
 /// command line): the very first frame already shows what it has produced so far. Later folders
 /// (the picker) arrive as [`OpenRequested`] and are started with `start_load`.
+///
+/// Like every `open_main_window*`, it returns GPUI's open task: the window exists once the task
+/// has run (see [`crate::open_main_window`]).
 pub fn open_main_window_with_loader(
     start: StartState,
     first_load: Option<Session>,
     start_load: StartLoad,
     cx: &mut App,
-) -> WindowHandle<MainView> {
+) -> Task<gpui::Result<WindowHandle<MainView>>> {
     open_window(
         start,
         first_load,
@@ -285,7 +288,7 @@ pub fn open_main_window_with_options(
     start_load: StartLoad,
     adjust: impl FnOnce(&mut WindowOptions, &App),
     cx: &mut App,
-) -> WindowHandle<MainView> {
+) -> Task<gpui::Result<WindowHandle<MainView>>> {
     open_window(
         start,
         first_load,
@@ -307,7 +310,7 @@ pub fn open_main_window_with_worker(
     start_worker: StartWorker,
     adjust: impl FnOnce(&mut WindowOptions, &App),
     cx: &mut App,
-) -> WindowHandle<MainView> {
+) -> Task<gpui::Result<WindowHandle<MainView>>> {
     open_window(
         start,
         first_load,
@@ -331,7 +334,7 @@ pub fn open_main_window_with_work_tree(
     start_work_tree: StartWorkTree,
     adjust: impl FnOnce(&mut WindowOptions, &App),
     cx: &mut App,
-) -> WindowHandle<MainView> {
+) -> Task<gpui::Result<WindowHandle<MainView>>> {
     open_window(
         start,
         first_load,
@@ -356,7 +359,7 @@ pub fn open_main_window_with_refresh(
     start_work_tree: Option<StartWorkTree>,
     start_watch: crate::refresh::StartWatch,
     cx: &mut App,
-) -> WindowHandle<MainView> {
+) -> Task<gpui::Result<WindowHandle<MainView>>> {
     open_window(
         start,
         first_load,
@@ -379,10 +382,10 @@ fn open_window(
     start_watch: Option<StartWatch>,
     adjust: impl FnOnce(&mut WindowOptions, &App),
     cx: &mut App,
-) -> WindowHandle<MainView> {
+) -> Task<gpui::Result<WindowHandle<MainView>>> {
     let mut options = main_window_options(cx);
     adjust(&mut options, cx);
-    cx.open_window(options, |window, cx| {
+    cx.open_window(options, move |window, cx| {
         let main = cx.new(|cx| MainView::new(start, cx));
         let graph = cx.new(GraphView::new);
         main.update(cx, |main, cx| {
@@ -400,7 +403,6 @@ fn open_window(
         });
         main
     })
-    .expect("the main window can be opened")
 }
 
 /// Connects `graph` to `main`: the status bar follows the load, and a folder the user opens is

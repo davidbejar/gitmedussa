@@ -186,7 +186,7 @@ fn open(cx: &mut TestAppContext, events: Vec<LoadEvent<CommitBatch>>) -> Rig<'_>
     let start_work_tree: StartWorkTree = Rc::new(move |_| shared.clone() as Arc<dyn WorkTreePort>);
     let start_details: StartWorker =
         Rc::new(|_: &Path, _, _| Box::new(Silent(AtomicU64::new(0))) as Box<dyn DetailsPort>);
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_refresh(
             StartState::Repository(folder),
             Some(session),

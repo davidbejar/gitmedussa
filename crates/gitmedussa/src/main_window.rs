@@ -20,8 +20,9 @@ use gitmedussa_core::{Error, SilenceAnswer, SilenceEvent, PRODUCT_NAME};
 use gpui::PathPromptOptions;
 use gpui::{
     actions, div, prelude::*, px, size, AnyView, App, Bounds, ClickEvent, Context, DragMoveEvent,
-    Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, SharedString,
-    Subscription, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
+    Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, Result,
+    SharedString, Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowHandle,
+    WindowOptions,
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -1184,16 +1185,19 @@ pub fn main_window_options(cx: &App) -> WindowOptions {
 }
 
 /// Opens the main window showing `start`.
-pub fn open_main_window(start: StartState, cx: &mut App) -> WindowHandle<MainView> {
+///
+/// GPUI opens a window in a foreground task of its own: the window exists, and has drawn once,
+/// when the returned task has run. Dropping the task before then cancels the open. The task fails
+/// only when the platform cannot make a window or the application is quitting.
+pub fn open_main_window(start: StartState, cx: &mut App) -> Task<Result<WindowHandle<MainView>>> {
     cx.open_window(main_window_options(cx), |_window, cx| {
         cx.new(|cx| MainView::new(start, cx))
     })
-    .expect("the main window can be opened")
 }
 
 /// Runs `callback` once, when the platform has drawn and presented the next frame of `window`.
 ///
-/// Call it after `open_window` returned: the draw inside `open_window` has no `present()`. It makes
+/// Call it after the window has opened: the draw inside the open has no `present()`. It makes
 /// the window draw once more, so the next frame renders the view and `render` can ask GPUI to run
 /// the callback at the end of that frame. GPUI's frame callback draws and presents inside one
 /// update, and effects deferred during it run when that update ends, after `present()` returned
@@ -1206,7 +1210,7 @@ pub fn on_first_frame_presented(
     window
         .update(cx, |view, _window, cx| {
             view.on_frame.push(Box::new(callback));
-            // `open_window` has already drawn once, without presenting. Without this, the
+            // The open has already drawn once, without presenting. Without this, the
             // platform's next frame would only present that old draw, and `render` would run in a
             // later frame (about 40 ms later on the maintainer's Mac). With it, the first presented
             // frame is the one that runs the callback.

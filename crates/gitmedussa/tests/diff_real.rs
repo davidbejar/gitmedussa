@@ -3,6 +3,8 @@
 //! `git`. The window is polled while the threads work. Alone in its test binary, so that the `git`
 //! children counted at the end are this test's.
 
+mod common;
+
 use gitmedussa::{
     open_main_window_with_options, real_loader, DiffBody, Files, MainView, Md5State, Side,
     StartState,
@@ -146,7 +148,7 @@ fn a_real_file_diff_opens_shows_its_lines_computes_an_md5_and_leaves_nothing_beh
     });
     cx.executor().allow_parking();
     let folder = repository();
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_options(
             StartState::Repository(folder.clone()),
             Some(gitmedussa::Session::start(

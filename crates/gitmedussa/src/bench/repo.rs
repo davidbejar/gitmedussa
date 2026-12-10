@@ -730,7 +730,7 @@ mod tests {
         let out = temp_path("first-rows-welcome");
         let exits = Exits::default();
         cx.update(crate::bind_graph_keys);
-        let window = cx.update(|cx| {
+        let window = open_now(cx, |cx| {
             open_main_window_with_loader(
                 StartState::Welcome,
                 None,
