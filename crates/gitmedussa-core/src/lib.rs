@@ -71,7 +71,9 @@ pub use stash::{
     list_stashes, stash_file_diff, stash_files, stash_files_capped, Stash, StashFiles,
     STASH_FILES_CAP,
 };
-pub use store::{CommitBatch, CommitBatchBuilder, CommitTable, LoadComparison};
+pub use store::{
+    Advance, CommitBatch, CommitBatchBuilder, CommitSearch, CommitTable, LoadComparison,
+};
 pub use version::{GitVersion, ParseVersionError};
 pub use watch::{CannotWatch, Changes, WatchRoots, WatchSignal, Watcher};
 pub use work_tree::{ignored_folders, IgnoredFolders, MAX_IGNORED_FOLDERS};

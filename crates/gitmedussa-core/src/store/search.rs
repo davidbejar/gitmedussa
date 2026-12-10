@@ -1,23 +1,147 @@
 //! Searching the commits of a [`CommitTable`]: see [`CommitSearch`].
 
-use std::time::Duration;
+use std::mem::size_of;
+use std::time::{Duration, Instant};
 
-use crate::commit::RowIndex;
+use crate::commit::{CommitRows, RowIndex};
+use crate::store::batch::{CommitBatch, NO_AUTHOR};
+use crate::store::matchset::MatchSet;
+use crate::store::needle::Needle;
 use crate::store::table::CommitTable;
+
+/// Rows [`CommitSearch::advance_within`] looks at between two looks at the clock.
+const STEP_ROWS: usize = 512;
+
+/// The most subject text one slice looks at, in bytes, unless a single subject is longer. This
+/// bounds a slice when subjects are long, whatever row budget the caller gave.
+const SLICE_BYTES: usize = 32 << 10;
 
 /// What one call to [`CommitSearch::advance`] did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Advance {
     /// Rows looked at in this call.
     pub rows: u32,
+    /// Authors tested in this call (each is tested once for the whole search).
+    pub authors: u32,
     /// Matches found in this call.
     pub new_matches: u32,
 }
 
-/// A search over the commits of one [`CommitTable`], run in slices.
+impl Advance {
+    fn add(&mut self, other: Advance) {
+        self.rows += other.rows;
+        self.authors += other.authors;
+        self.new_matches += other.new_matches;
+    }
+
+    fn is_empty(&self) -> bool {
+        self.rows == 0 && self.authors == 0
+    }
+}
+
+/// A search over the commits of one [`CommitTable`], run in slices on the thread that owns the
+/// table, so that drawing never waits for it.
+///
+/// # What matches
+///
+/// One query string. A commit matches when the query occurs, ignoring case, in its subject (the
+/// first line of the message), in its author's name or in its author's email; or when the query
+/// is 4 to 40 hex digits and the commit's id starts with it. The message body is not searched.
+/// The query is trimmed, and cut at 512 characters. How case is folded, and its limits, are in
+/// the rules of the private `Needle` type: one character at a time, no normalisation, no full
+/// case folding, and a non-ASCII letter never matches an ASCII one.
+///
+/// # Driving it
+///
+/// The search holds no borrow of the table: every call that reads rows is given `&CommitTable`.
+/// The owner calls [`advance_within`](CommitSearch::advance_within) (or
+/// [`advance`](CommitSearch::advance) with a row budget) once per frame while
+/// [`is_caught_up`](CommitSearch::is_caught_up) is false, and asks for the results while painting.
+///
+/// ```
+/// use std::time::Duration;
+/// use gitmedussa_core::{CommitSearch, CommitTable};
+///
+/// let table = CommitTable::new();
+/// let mut search = CommitSearch::new();
+/// search.set_query("fix");                       // the search box changed
+/// // Once per frame, before painting:
+/// if !search.is_caught_up(&table) {
+///     search.advance_within(&table, Duration::from_micros(500));
+///     // ask for another frame while the search is not caught up
+/// }
+/// // Painting a visible row, and the count shown in the box:
+/// let dimmed = search.is_active() && !search.is_match(7);
+/// let shown = format!("{} matches", search.match_count());
+/// // Enter and Shift+Enter, from the selected row:
+/// let next = search.next_match(7);
+/// let previous = search.prev_match(7);
+/// # let _ = (dimmed, shown, next, previous);
+/// ```
+///
+/// Rows are looked at in order, so a match keeps its number while more are found, and rows that
+/// arrive later (more batches appended to the table) are searched without starting again. When
+/// the table is replaced by a reload the search notices (each table has an identity) and starts
+/// again with the same query; [`restart`](CommitSearch::restart) does the same on demand.
+///
+/// # Cost
+///
+/// The results are one bit a row plus one 4-byte count for every 512 rows: 13 KB at 100,000 rows
+/// and 130 KB at 1,000,000, whatever the query matches. A per-author bit set adds one bit an
+/// author. Nothing is allocated per commit and no copy of the table is made. Each author is
+/// tested once, not once per row.
 #[derive(Debug, Default)]
 pub struct CommitSearch {
-    query: String,
+    needle: Option<Needle>,
+    /// The identity of the table the results are about; 0 before the first look.
+    table: u64,
+    /// Rows `0..scanned` are looked at.
+    scanned: RowIndex,
+    hits: MatchSet,
+    authors: AuthorHits,
+}
+
+/// Which authors match, by author number, as far as they have been tested.
+#[derive(Debug, Default)]
+struct AuthorHits {
+    /// Authors `0..tested` have been tested.
+    tested: u32,
+    matching: u32,
+    bits: Vec<u64>,
+}
+
+impl AuthorHits {
+    fn contains(&self, author: u32) -> bool {
+        author != NO_AUTHOR
+            && self
+                .bits
+                .get((author / 64) as usize)
+                .is_some_and(|w| w >> (author % 64) & 1 == 1)
+    }
+
+    /// Tests authors up to number `upto`, at most `budget` of them; returns how many.
+    fn test(&mut self, needle: &Needle, table: &CommitTable, upto: u32, budget: usize) -> u32 {
+        let end = upto.min(
+            self.tested
+                .saturating_add(budget.try_into().unwrap_or(u32::MAX)),
+        );
+        let start = self.tested;
+        let words = end.div_ceil(64) as usize;
+        if self.bits.len() < words {
+            self.bits.resize(words, 0);
+        }
+        for n in start..end {
+            let (name, email) = table.author(n);
+            if needle.matches(name) || needle.matches(email) {
+                if let Some(word) = self.bits.get_mut((n / 64) as usize) {
+                    *word |= 1 << (n % 64);
+                }
+                self.matching += 1;
+            }
+        }
+        self.tested = end;
+        end - start
+    }
 }
 
 impl CommitSearch {
@@ -26,87 +150,261 @@ impl CommitSearch {
         CommitSearch::default()
     }
 
-    /// Sets the query. Returns true when it changed (the results start again).
+    /// Sets the query. Returns true when it changed: the results start again, and an empty query
+    /// ends the search and frees what it held. The same query (after trimming) changes nothing.
     pub fn set_query(&mut self, query: &str) -> bool {
-        let _ = query;
-        false
+        let needle = Needle::new(query);
+        if needle.as_ref().map(Needle::text) == self.needle.as_ref().map(Needle::text) {
+            return false;
+        }
+        let active = needle.is_some();
+        self.needle = needle;
+        self.restart();
+        if !active {
+            self.hits.release();
+            self.authors = AuthorHits::default();
+        }
+        true
     }
 
     /// The query as searched: trimmed, and cut when too long. Empty when there is no search.
     pub fn query(&self) -> &str {
-        &self.query
+        self.needle.as_ref().map_or("", Needle::text)
     }
 
     /// True when there is a query.
     pub fn is_active(&self) -> bool {
-        false
+        self.needle.is_some()
     }
 
-    /// Drops the results and starts again with the same query: call it when the table is
-    /// replaced by a reload.
-    pub fn restart(&mut self) {}
+    /// Drops the results and starts again with the same query. The search notices a new table by
+    /// itself; this is for a caller that wants to start again on the same table.
+    pub fn restart(&mut self) {
+        self.table = 0;
+        self.scanned = 0;
+        self.hits.clear();
+        self.authors.tested = 0;
+        self.authors.matching = 0;
+        self.authors.bits.clear();
+    }
 
-    /// Looks at up to `max_rows` more rows of `table`.
+    /// Looks at up to `max_rows` more rows of `table`, and at the authors they need (each author
+    /// tested counts as one row of the budget). A budget of 0 does nothing. A call is also kept
+    /// to about 32 KB of subject text, unless one subject is longer: it is looked at whole.
     pub fn advance(&mut self, table: &CommitTable, max_rows: usize) -> Advance {
-        let _ = (table, max_rows);
-        Advance::default()
+        let mut done = Advance::default();
+        let CommitSearch {
+            needle: Some(needle),
+            table: searched,
+            scanned,
+            hits,
+            authors,
+        } = self
+        else {
+            return done;
+        };
+        if *searched != table.id() {
+            *searched = table.id();
+            *scanned = 0;
+            hits.clear();
+            *authors = AuthorHits::default();
+        }
+        // One allocation for all the rows loaded so far, not one every time a slice passes a
+        // power of two.
+        hits.reserve_rows(table.row_count());
+        let mut budget = max_rows;
+        let mut bytes = SLICE_BYTES;
+        let found_before = hits.len();
+        while budget > 0 && bytes > 0 {
+            let Some((batch, first)) = table.locate(*scanned) else {
+                break;
+            };
+            let needed = batch.author_base + batch.author_starts.len() as u32;
+            if authors.tested < needed {
+                let tested = authors.test(needle, table, needed, budget);
+                done.authors += tested;
+                budget = budget.saturating_sub(tested as usize);
+                if authors.tested < needed {
+                    break;
+                }
+            }
+            let (rows, text) = slice_rows(batch, first, budget, bytes);
+            if rows == 0 {
+                break;
+            }
+            scan(needle, authors, hits, batch, first..first + rows, *scanned);
+            *scanned += rows as RowIndex;
+            done.rows += rows as u32;
+            budget -= rows;
+            bytes = bytes.saturating_sub(text);
+        }
+        done.new_matches = hits.len() - found_before;
+        done
     }
 
-    /// Looks at more rows until `budget` has passed or the search has caught up.
+    /// Looks at more rows until `budget` has passed or the search has caught up. It always looks
+    /// at some rows (up to 512) first, so a zero budget still makes progress, and it can pass
+    /// the budget by one such step.
     pub fn advance_within(&mut self, table: &CommitTable, budget: Duration) -> Advance {
-        let _ = (table, budget);
-        Advance::default()
+        let started = Instant::now();
+        let mut total = Advance::default();
+        loop {
+            let step = self.advance(table, STEP_ROWS);
+            total.add(step);
+            if step.is_empty() || self.is_caught_up(table) || started.elapsed() >= budget {
+                return total;
+            }
+        }
     }
 
-    /// True when every row of `table` has been looked at (or there is no query).
+    /// True when every row of `table` has been looked at, or there is no query. Rows appended to
+    /// the table later make it false again.
     pub fn is_caught_up(&self, table: &CommitTable) -> bool {
-        let _ = table;
-        true
+        self.needle.is_none() || (self.table == table.id() && self.scanned >= table.row_count())
     }
 
-    /// The rows looked at so far.
+    /// The rows looked at so far: every row below this one is known to match or not.
     pub fn scanned_rows(&self) -> RowIndex {
-        0
+        self.scanned
     }
 
     /// The matches so far.
     pub fn match_count(&self) -> u32 {
-        0
+        self.hits.len()
     }
 
-    /// True when `row` is a match.
+    /// True when `row` is a match. Constant time; false for a row not looked at yet.
     pub fn is_match(&self, row: RowIndex) -> bool {
-        let _ = row;
-        false
+        self.hits.contains(row)
     }
 
-    /// The place of `row` among the matches, from 1, when it is one.
+    /// The place of `row` among the matches, from 1 ("12 of 340"), when it is one.
     pub fn ordinal(&self, row: RowIndex) -> Option<u32> {
-        let _ = row;
-        None
+        self.hits.contains(row).then(|| self.hits.rank(row) + 1)
     }
 
     /// The `k`th match (from 0).
     pub fn nth_match(&self, k: u32) -> Option<RowIndex> {
-        let _ = k;
-        None
+        self.hits.select(k)
     }
 
-    /// The first match after `row`, or the first one when there is none after it.
+    /// The first match after `row`, or the first one when there is none after it. `None` only
+    /// when there is no match. It looks at no row: it uses the counts.
     pub fn next_match(&self, row: RowIndex) -> Option<RowIndex> {
-        let _ = row;
-        None
+        self.hits.next_wrapping(row)
     }
 
     /// The last match before `row`, or the last one when there is none before it.
     pub fn prev_match(&self, row: RowIndex) -> Option<RowIndex> {
-        let _ = row;
-        None
+        self.hits.prev_wrapping(row)
     }
 
-    /// The heap bytes the search holds.
+    /// The heap bytes the search holds (allocated).
     pub fn heap_bytes(&self) -> usize {
-        0
+        self.hits.heap_bytes()
+            + self.authors.bits.capacity() * size_of::<u64>()
+            + self.needle.as_ref().map_or(0, Needle::heap_bytes)
+    }
+}
+
+/// How many rows of `batch` from `first` one slice takes, and how many bytes of subject text they
+/// hold: at most `budget` rows, and at most the rows that start within `bytes` of subject text
+/// (but one at least, however long its subject).
+fn slice_rows(batch: &CommitBatch, first: usize, budget: usize, bytes: usize) -> (usize, usize) {
+    let rows = batch.rows.get(first..).unwrap_or_default();
+    let n = rows.len().min(budget);
+    let Some(head) = rows.first() else {
+        return (0, 0);
+    };
+    let limit = (head.subject_start as usize).saturating_add(bytes);
+    let within = rows
+        .get(..n)
+        .unwrap_or_default()
+        .partition_point(|r| (r.subject_start as usize) < limit);
+    let taken = within.clamp(1, n.max(1)).min(n);
+    let end = batch
+        .rows
+        .get(first + taken)
+        .map_or(batch.subjects.len(), |r| r.subject_start as usize);
+    (taken, end.saturating_sub(head.subject_start as usize))
+}
+
+/// Looks at rows `range` of `batch` (the first of them is row `base`) and records the matches.
+fn scan(
+    needle: &Needle,
+    authors: &AuthorHits,
+    hits: &mut MatchSet,
+    batch: &CommitBatch,
+    range: std::ops::Range<usize>,
+    base: RowIndex,
+) {
+    let count = range.len() as RowIndex;
+    hits.reserve_rows(base + count);
+    if needle.is_ascii() {
+        scan_subjects_ascii(needle, hits, batch, range.clone(), base);
+    } else {
+        for (k, i) in range.clone().enumerate() {
+            if needle.matches(batch.subject(i)) {
+                hits.insert(base + k as RowIndex);
+            }
+        }
+    }
+    if authors.matching > 0 || needle.is_hash_query() {
+        let ids = batch.ids.get(range.clone()).unwrap_or_default();
+        let rows = batch.rows.get(range).unwrap_or_default();
+        for (k, (row, id)) in rows.iter().zip(ids).enumerate() {
+            let at = base + k as RowIndex;
+            if !hits.contains(at) && (authors.contains(row.author) || needle.is_hash_prefix_of(id))
+            {
+                hits.insert(at);
+            }
+        }
+    }
+    hits.seal(base, base + count);
+}
+
+/// The subjects of rows `range`, as one stretch of the batch's text: find the query in it, and
+/// map each hit back to its row. A hit that runs over the end of a subject is not a match.
+fn scan_subjects_ascii(
+    needle: &Needle,
+    hits: &mut MatchSet,
+    batch: &CommitBatch,
+    range: std::ops::Range<usize>,
+    base: RowIndex,
+) {
+    let Some(rows) = batch.rows.get(range.clone()) else {
+        return;
+    };
+    let Some(head) = rows.first() else {
+        return;
+    };
+    let text = batch.subjects.as_bytes();
+    let end = batch
+        .rows
+        .get(range.end)
+        .map_or(text.len(), |r| r.subject_start as usize);
+    let Some(hay) = text.get(..end) else {
+        return;
+    };
+    let len = needle.byte_len();
+    let mut pos = head.subject_start as usize;
+    let mut j = 0;
+    while let Some(at) = needle.find_ascii(hay, pos) {
+        while rows
+            .get(j + 1)
+            .is_some_and(|next| next.subject_start as usize <= at)
+        {
+            j += 1;
+        }
+        let row_end = rows
+            .get(j + 1)
+            .map_or(end, |next| next.subject_start as usize);
+        if at + len <= row_end {
+            hits.insert(base + j as RowIndex);
+            pos = row_end;
+        } else {
+            pos = at + 1;
+        }
     }
 }
 
@@ -159,6 +457,24 @@ mod tests {
         }
     }
 
+    /// Appends commits `from..to` to `table` as one batch.
+    fn grow(table: &mut CommitTable, builder: &mut CommitBatchBuilder, from: u32, to: u32) {
+        for i in from..to {
+            let (name, email) = NAMES[(i.wrapping_mul(3) % 5) as usize];
+            let subject = subject_of(i);
+            builder.push(CommitView {
+                id: oid(i),
+                parents: &[],
+                author_name: name,
+                author_email: email,
+                author_time: 1_700_000_000,
+                author_utc_offset_minutes: 0,
+                subject: &subject,
+            });
+        }
+        table.append(builder.take_batch());
+    }
+
     /// A table of `rows` commits built from batches of the given sizes (repeating the last).
     fn table(rows: u32, sizes: &[u32]) -> CommitTable {
         let mut table = CommitTable::new();
@@ -168,21 +484,8 @@ mod tests {
         while n < rows {
             let size = sizes[k.min(sizes.len() - 1)];
             k += 1;
-            for i in n..(n + size).min(rows) {
-                let (name, email) = NAMES[(i.wrapping_mul(3) % 5) as usize];
-                let subject = subject_of(i);
-                builder.push(CommitView {
-                    id: oid(i),
-                    parents: &[],
-                    author_name: name,
-                    author_email: email,
-                    author_time: 1_700_000_000,
-                    author_utc_offset_minutes: 0,
-                    subject: &subject,
-                });
-            }
+            grow(&mut table, &mut builder, n, (n + size).min(rows));
             n = (n + size).min(rows);
-            table.append(builder.take_batch());
         }
         table
     }
@@ -231,15 +534,33 @@ mod tests {
         let mut guard = 0;
         while !search.is_caught_up(table) {
             let step = search.advance(table, slice);
-            assert!(step.rows > 0, "no progress");
+            assert!(step.rows + step.authors > 0, "no progress");
             guard += 1;
             assert!(guard < 1_000_000);
         }
     }
 
     const QUERIES: [&str; 20] = [
-        "fix", "FIX", "e", "é", "école", "ÉCOLE de", "zoë", "müller", "мир", "исправить", "ИВАН",
-        "ada@", "example.org", "taro", "dead", "added", "1.2.3", "#10", "branch 'f", "nothing",
+        "fix",
+        "FIX",
+        "e",
+        "é",
+        "école",
+        "ÉCOLE de",
+        "zoë",
+        "müller",
+        "мир",
+        "исправить",
+        "ИВАН",
+        "ada@",
+        "example.org",
+        "taro",
+        "dead",
+        "added",
+        "1.2.3",
+        "#10",
+        "branch 'f",
+        "nothing",
     ];
 
     #[test]
@@ -337,22 +658,25 @@ mod tests {
     #[test]
     fn rows_that_arrive_later_are_searched_without_starting_again() {
         let mut table = CommitTable::new();
-        let full = self::table(500, &[100]);
+        let mut builder = CommitBatchBuilder::new();
         let mut s = CommitSearch::new();
         s.set_query("fix");
-        // Append the batches of `full` one at a time by rebuilding with growing sizes.
-        let mut grown = 0;
+        let mut rows = 0;
         for upto in [100u32, 250, 251, 500] {
-            table = self::table(upto, &[100]);
+            grow(&mut table, &mut builder, rows, upto);
+            rows = upto;
+            assert!(!s.is_caught_up(&table));
             let before = s.scanned_rows();
-            assert!(before <= grown);
             s.advance(&table, 17);
-            assert!(s.scanned_rows() >= before);
+            assert!(
+                s.scanned_rows() > before,
+                "{upto} rows: searched on, not again"
+            );
             run(&mut s, &table, 33);
+            assert!(s.is_caught_up(&table));
             assert_eq!(found(&s), oracle(&table, "fix"), "{upto} rows");
-            grown = upto;
         }
-        assert_eq!(table.row_count(), full.row_count());
+        assert_eq!(s.scanned_rows(), 500);
     }
 
     #[test]
@@ -388,7 +712,10 @@ mod tests {
         assert!(s.set_query("   "));
         assert!(!s.is_active());
         assert_eq!(s.query(), "");
-        assert_eq!((s.match_count(), s.scanned_rows(), s.heap_bytes()), (0, 0, 0));
+        assert_eq!(
+            (s.match_count(), s.scanned_rows(), s.heap_bytes()),
+            (0, 0, 0)
+        );
         assert!(!s.is_match(0));
         assert!(s.is_caught_up(&table));
         assert_eq!(s.advance(&table, 100), Advance::default());
@@ -431,7 +758,11 @@ mod tests {
         }
         let non_match = (0..400).find(|r| !s.is_match(*r)).unwrap();
         assert_eq!(s.ordinal(non_match), None);
-        let after = rows.iter().copied().find(|&r| r > non_match).or(Some(rows[0]));
+        let after = rows
+            .iter()
+            .copied()
+            .find(|&r| r > non_match)
+            .or(Some(rows[0]));
         assert_eq!(s.next_match(non_match), after);
         assert_eq!(s.next_match(u32::MAX), Some(rows[0]));
         assert_eq!(s.prev_match(0), rows.last().copied());
@@ -459,7 +790,7 @@ mod tests {
         let mut s = CommitSearch::new();
         s.set_query("fix");
         let step = s.advance(&table, 10);
-        assert_eq!(step.rows, 10);
+        assert!(step.rows > 0 && step.rows + step.authors <= 10, "{step:?}");
         let step = s.advance_within(&table, Duration::ZERO);
         assert!(step.rows > 0);
         while !s.is_caught_up(&table) {
@@ -524,6 +855,6 @@ mod tests {
         s.set_query("PERSON 29");
         run(&mut s, &table, 100);
         assert_eq!(found(&s), oracle(&table, "person 29"));
-        assert_eq!(s.match_count(), 11);
+        assert_eq!(s.match_count(), 111);
     }
 }

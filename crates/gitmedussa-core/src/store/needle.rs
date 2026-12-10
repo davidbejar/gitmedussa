@@ -1,6 +1,8 @@
 //! The text a search looks for, folded once, and the matching of it against subjects, author
 //! names and emails, and object ids. See [`Needle`] for the rules.
 
+use std::mem::size_of;
+
 use crate::oid::{ObjectId, OBJECT_ID_HEX_LEN};
 
 /// The longest query, in characters. A longer text is cut at this many characters.
@@ -100,7 +102,11 @@ impl Needle {
         while at <= last_start {
             let found = at + first_of(hay.get(at..=last_start)?, first, upper)?;
             let tail = hay.get(found + 1..found + needle.len())?;
-            if tail.iter().zip(rest).all(|(h, n)| h.to_ascii_lowercase() == *n) {
+            if tail
+                .iter()
+                .zip(rest)
+                .all(|(h, n)| h.to_ascii_lowercase() == *n)
+            {
                 return Some(found);
             }
             at = found + 1;
@@ -120,7 +126,10 @@ impl Needle {
         while let Some(c) = chars.next() {
             if fold(c) == first {
                 let mut tail = chars.clone();
-                if rest.iter().all(|&n| tail.next().is_some_and(|h| fold(h) == n)) {
+                if rest
+                    .iter()
+                    .all(|&n| tail.next().is_some_and(|h| fold(h) == n))
+                {
                     return true;
                 }
             }
@@ -134,11 +143,27 @@ impl Needle {
             return false;
         };
         let bytes = id.as_bytes();
-        nibbles.chunks(2).zip(bytes).all(|(pair, &byte)| match pair {
-            [high, low] => byte == high << 4 | low,
-            [high] => byte >> 4 == *high,
-            _ => false,
-        })
+        nibbles
+            .chunks(2)
+            .zip(bytes)
+            .all(|(pair, &byte)| match pair {
+                [high, low] => byte == high << 4 | low,
+                [high] => byte >> 4 == *high,
+                _ => false,
+            })
+    }
+
+    /// The length of an ASCII query in bytes (0 for another query).
+    pub(super) fn byte_len(&self) -> usize {
+        self.bytes.len()
+    }
+
+    /// The heap bytes the needle holds.
+    pub(super) fn heap_bytes(&self) -> usize {
+        self.text.capacity()
+            + self.chars.capacity() * size_of::<char>()
+            + self.bytes.capacity()
+            + self.nibbles.as_ref().map_or(0, Vec::capacity)
     }
 
     /// True when the query can be a hash prefix: 4 to 40 hex digits.
@@ -152,7 +177,10 @@ impl Needle {
 fn first_of(window: &[u8], lower: u8, upper: u8) -> Option<usize> {
     let mut base = 0;
     for chunk in window.chunks(16) {
-        if chunk.iter().fold(false, |any, &b| any | (b == lower) | (b == upper)) {
+        if chunk
+            .iter()
+            .fold(false, |any, &b| any | (b == lower) | (b == upper))
+        {
             let k = chunk.iter().position(|&b| b == lower || b == upper)?;
             return Some(base + k);
         }

@@ -40,6 +40,8 @@ impl MatchSet {
         let blocks = rows.div_ceil(BLOCK_ROWS) as usize;
         if self.words.len() < blocks * BLOCK_WORDS {
             self.words.resize(blocks * BLOCK_WORDS, 0);
+            self.before
+                .reserve(blocks.saturating_sub(self.before.len()));
         }
     }
 
@@ -67,7 +69,11 @@ impl MatchSet {
                 Some(slot) => *slot = running,
                 None => self.before.push(running),
             }
-            running += self.block(block).iter().map(|w| w.count_ones()).sum::<u32>();
+            running += self
+                .block(block)
+                .iter()
+                .map(|w| w.count_ones())
+                .sum::<u32>();
         }
         self.count = running;
     }
@@ -198,7 +204,11 @@ mod tests {
             for modulus in [1u32, 2, 3, 97, 1500] {
                 let rows = 3000;
                 let (set, expected) = build(rows, slice, |r| r % modulus == 0);
-                assert_eq!(set.len() as usize, expected.len(), "slice {slice} mod {modulus}");
+                assert_eq!(
+                    set.len() as usize,
+                    expected.len(),
+                    "slice {slice} mod {modulus}"
+                );
                 for r in (0..rows + 70).step_by(1) {
                     assert_eq!(set.contains(r), expected.binary_search(&r).is_ok());
                     let below = expected.partition_point(|&x| x < r);
@@ -262,7 +272,11 @@ mod tests {
     #[test]
     fn the_memory_is_one_bit_a_row_and_a_count_a_block() {
         let (set, _) = build(100_000, 1024, |_| true);
-        assert!(set.heap_bytes() < 100_000 / 8 * 2 + 4096, "{}", set.heap_bytes());
+        assert!(
+            set.heap_bytes() < 100_000 / 8 * 2 + 4096,
+            "{}",
+            set.heap_bytes()
+        );
         let (set, _) = build(100_000, 1024, |_| false);
         assert!(set.heap_bytes() < 100_000 / 8 * 2 + 4096);
     }
