@@ -1,0 +1,90 @@
+# The settings file
+
+What gitMedussa remembers between launches: the open tabs and which one is active, up to 10 recent
+repositories, the view choices (diff mode, word diff, ignore whitespace, whole file, Path or Tree,
+column widths, panel widths, the collapsed details panel) and the folds of the left panel. The
+code is `crates/gitmedussa-core/src/settings/`. The maintainer decided on 2026-12-10: one small
+file in the per-user application folder, in our own line-based text format, no new dependency,
+never inside a repository.
+
+The details of the format below (key names, escaping, limits) are a working choice of the package
+that built it; the maintainer decided only the place, the kind of file and the contents.
+
+## Where
+
+| System | Folder |
+| --- | --- |
+| macOS | `~/Library/Application Support/gitMedussa` |
+| Windows | `%APPDATA%\gitMedussa` |
+
+The file is `settings.txt` in that folder. `GITMEDUSSA_SETTINGS_DIR`, when set, names the folder
+instead on every system: tests and the benchmark set it so that they never read or write the
+settings of the person running them. If no folder can be told (no `HOME` or `APPDATA`), the
+program works with settings in memory only and says so once.
+
+## The format
+
+Plain UTF-8, one item per line, in a stable order, with the version on the first line:
+
+```text
+gitmedussa-settings 1
+# Written by gitMedussa. Edit it only while gitMedussa is closed.
+tab = ~/code/example
+tab = ~/code/other
+active = 1
+recent = ~/code/old
+diff.mode = split
+diff.word = off
+diff.ignore_whitespace = on
+diff.whole_file = off
+details.layout = tree
+columns.labels = 200
+panel.left = 260
+panel.details_collapsed = on
+
+[folds ~/code/other]
+closed = folder feature/ui
+open = section tags
+```
+
+- `key = value` lines hold the choices. A width key is left out for "the program's own default".
+- `[folds <path>]` starts the fold choices of one repository (only what differs from the panel's
+  default). They are kept for open tabs and recents only, so the file stays small.
+- Comments start with `#`. A `\r\n` line end and a leading byte order mark are read.
+
+### Paths and names
+
+Any file name fits on one line. Text stays as it is (spaces, `=`, `#`, `[`, non-ASCII), except:
+
+- `%XX` stands for a byte: `%` itself, control characters (a newline in a macOS file name is
+  `%0A`), DEL, and on macOS every byte that is not valid UTF-8.
+- `%uXXXX` stands for a UTF-16 unit: U+0080 to U+009F, U+2028, U+2029, and on Windows an unpaired
+  surrogate (a Windows file name need not be valid UTF-16).
+- A space at the start or end of a path is `%20`, and in a name followed by more text on the line
+  every space is `%20`.
+
+A file moved between the two systems reads back as well as the target system can represent it.
+
+### Reading is tolerant
+
+Reading never fails and never panics. No usable first line, an empty file or a file over 1 MiB
+gives the defaults. Otherwise each line is read on its own:
+
+- an unknown key or section, and the lines of an unknown section, are skipped;
+- a damaged line (no `=`, a broken escape, an unknown word) is skipped, and the rest is kept;
+- a value out of range (a width not in `(0, 4096]`, a word that is not a choice) is read as "not
+  set", which means the program's default;
+- a line that is not valid UTF-8 is skipped;
+- a newer format version is read as far as it is understood.
+
+Skipped lines are dropped, not preserved: the next save writes only what this version knows. At
+most 100 tabs, 10 recents and 1000 fold choices per repository are kept.
+
+### Writing is atomic
+
+The new text is written to a file of its own in the same folder (named after the process and a
+counter), flushed to the disk, and renamed over `settings.txt`. A reader sees the old file or the
+new one, never half of one. Two running copies end with the last writer's text. The store writes
+nothing if nothing changed since it last wrote or read, and only inside its own folder. It
+writes after a pause and at quit (the application decides when; the disk work can run off the
+main thread). It logs nothing of the file's content: the file holds the user's folder paths.

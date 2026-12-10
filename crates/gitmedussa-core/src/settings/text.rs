@@ -64,7 +64,18 @@
 //! If the same key appears twice the last one counts (for `tab` and `recent`, every line counts,
 //! and a repeated repository is read once).
 
-use super::model::Settings;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use super::escape::{escape_os, escape_str, unescape_os, unescape_str, Place};
+use super::model::{
+    DiffModeSetting, FileLayoutSetting, RepoFolds, Settings, MAX_FOLDS_PER_REPO, MAX_WIDTH,
+};
+use super::tabs::{lexical_id, TabSet, MAX_SAVED_TABS};
+use crate::panel::{FoldKey, Section};
+
+/// How many `[folds ...]` sections are read; far more than tabs and recents together.
+const MAX_REPO_SECTIONS: usize = 2 * MAX_SAVED_TABS;
 
 /// The format version this program writes and fully understands.
 pub const FORMAT_VERSION: u32 = 1;
@@ -92,15 +103,405 @@ pub struct Parsed {
 impl Settings {
     /// Reads the text of a settings file; see the module documentation.
     pub fn parse(bytes: &[u8]) -> Parsed {
-        let _ = bytes;
-        todo!()
+        let mut reader = Reader::default();
+        let version = reader.read(bytes);
+        match version {
+            Some(_) => reader.finish(version),
+            None => Parsed {
+                settings: Settings::new(),
+                version: None,
+                malformed_lines: 0,
+                unknown_lines: 0,
+            },
+        }
     }
 
     /// The text of the settings file for these settings, in the stable order of the module
     /// documentation.
     pub fn to_text(&self) -> String {
-        todo!()
+        let mut out = String::with_capacity(1024);
+        let _ = writeln!(out, "{HEADER_WORD} {FORMAT_VERSION}");
+        out.push_str("# Written by gitMedussa. Edit it only while gitMedussa is closed.\n");
+        for tab in self.tabs.tabs() {
+            line_path(&mut out, "tab", tab);
+        }
+        if let Some(active) = self.tabs.active() {
+            let _ = writeln!(out, "active = {active}");
+        }
+        for recent in self.tabs.recents() {
+            line_path(&mut out, "recent", recent);
+        }
+        let view = &self.view;
+        let _ = writeln!(out, "diff.mode = {}", diff_mode_word(view.diff.mode));
+        line_flag(&mut out, "diff.word", view.diff.word_diff);
+        line_flag(
+            &mut out,
+            "diff.ignore_whitespace",
+            view.diff.ignore_whitespace,
+        );
+        line_flag(&mut out, "diff.whole_file", view.diff.whole_file);
+        let layout = match view.file_layout {
+            FileLayoutSetting::Path => "path",
+            FileLayoutSetting::Tree => "tree",
+        };
+        let _ = writeln!(out, "details.layout = {layout}");
+        let columns = &view.columns;
+        for (key, width) in [
+            ("columns.labels", columns.labels),
+            ("columns.graph", columns.graph),
+            ("columns.author", columns.author),
+            ("columns.date", columns.date),
+            ("columns.sha", columns.sha),
+            ("columns.meta", columns.meta),
+            ("panel.left", view.panels.left_width),
+            ("panel.right", view.panels.right_width),
+        ] {
+            if let Some(width) = width {
+                let _ = writeln!(out, "{key} = {width}");
+            }
+        }
+        line_flag(
+            &mut out,
+            "panel.details_collapsed",
+            view.panels.details_collapsed,
+        );
+        let kept: Vec<_> = self.tabs.tabs().iter().chain(self.tabs.recents()).collect();
+        for repo in self.fold_repos() {
+            let id = lexical_id(&repo.repo);
+            if !kept.iter().any(|path| lexical_id(path) == id) {
+                continue;
+            }
+            out.push_str("\n[folds ");
+            escape_os(repo.repo.as_os_str(), Place::EndOfLine, &mut out);
+            out.push_str("]\n");
+            let mut lines: Vec<(String, bool)> = repo
+                .folds
+                .iter()
+                .map(|(key, open)| (fold_text(key), *open))
+                .collect();
+            lines.sort();
+            for (what, open) in lines {
+                let _ = writeln!(out, "{} = {what}", if open { "open" } else { "closed" });
+            }
+        }
+        out
     }
+}
+
+fn diff_mode_word(mode: DiffModeSetting) -> &'static str {
+    match mode {
+        DiffModeSetting::Unified => "unified",
+        DiffModeSetting::Split => "split",
+        DiffModeSetting::Inline => "inline",
+    }
+}
+
+fn line_flag(out: &mut String, key: &str, on: bool) {
+    let _ = writeln!(out, "{key} = {}", if on { "on" } else { "off" });
+}
+
+fn line_path(out: &mut String, key: &str, path: &Path) {
+    let _ = write!(out, "{key} = ");
+    escape_os(path.as_os_str(), Place::EndOfLine, out);
+    out.push('\n');
+}
+
+fn section_word(section: Section) -> &'static str {
+    match section {
+        Section::Local => "local",
+        Section::Remote => "remote",
+        Section::Stashes => "stashes",
+        Section::Tags => "tags",
+    }
+}
+
+/// What a fold line says it is about.
+pub(super) fn fold_text(key: &FoldKey) -> String {
+    let mut out = String::new();
+    match key {
+        FoldKey::Section(section) => {
+            let _ = write!(out, "section {}", section_word(*section));
+        }
+        FoldKey::Remote(name) => {
+            out.push_str("remote ");
+            escape_str(name, Place::Token, &mut out);
+        }
+        FoldKey::Folder { remote: None, path } => {
+            out.push_str("folder ");
+            escape_str(path, Place::Token, &mut out);
+        }
+        FoldKey::Folder {
+            remote: Some(remote),
+            path,
+        } => {
+            out.push_str("remote-folder ");
+            escape_str(remote, Place::Token, &mut out);
+            out.push(' ');
+            escape_str(path, Place::Token, &mut out);
+        }
+    }
+    out
+}
+
+/// What the reader is in the middle of.
+enum Part {
+    /// Before the first section header.
+    Top,
+    /// The lines of this entry of `repos`.
+    Folds(usize),
+    /// A section this version does not know or cannot read: its lines are skipped.
+    Skip,
+}
+
+/// The state of one pass over the text.
+struct Reader {
+    tabs: Vec<PathBuf>,
+    active: Option<usize>,
+    recents: Vec<PathBuf>,
+    settings: Settings,
+    repos: Vec<RepoFolds>,
+    part: Part,
+    malformed: usize,
+    unknown: usize,
+}
+
+impl Default for Reader {
+    fn default() -> Self {
+        Reader {
+            tabs: Vec::new(),
+            active: None,
+            recents: Vec::new(),
+            settings: Settings::new(),
+            repos: Vec::new(),
+            part: Part::Top,
+            malformed: 0,
+            unknown: 0,
+        }
+    }
+}
+
+impl Reader {
+    /// Reads all lines; the version of the header, or `None` if there is no usable header.
+    fn read(&mut self, bytes: &[u8]) -> Option<u32> {
+        if bytes.len() > MAX_FILE_BYTES {
+            return None;
+        }
+        let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+        let mut lines = bytes.split(|byte| *byte == b'\n');
+        let header = std::str::from_utf8(lines.next()?)
+            .ok()?
+            .trim_end_matches('\r');
+        let version = header
+            .strip_prefix(HEADER_WORD)?
+            .strip_prefix(' ')?
+            .trim()
+            .parse::<u32>()
+            .ok()?;
+        for raw in lines {
+            let Ok(line) = std::str::from_utf8(raw) else {
+                self.malformed += 1;
+                continue;
+            };
+            let line = line.trim_matches([' ', '\t', '\r']);
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if line.starts_with('[') {
+                self.section(line);
+            } else if matches!(self.part, Part::Skip) {
+                self.unknown += 1;
+            } else if let Some((key, value)) = line.split_once('=') {
+                let (key, value) = (key.trim_end(), value.trim_start());
+                if key.is_empty() {
+                    self.malformed += 1;
+                    continue;
+                }
+                match self.part {
+                    Part::Top => self.top(key, value),
+                    Part::Folds(at) => self.fold(at, key, value),
+                    Part::Skip => {}
+                }
+            } else {
+                self.malformed += 1;
+            }
+        }
+        Some(version)
+    }
+
+    fn finish(mut self, version: Option<u32>) -> Parsed {
+        let tabs = std::mem::take(&mut self.tabs);
+        let recents = std::mem::take(&mut self.recents);
+        self.settings.tabs = TabSet::from_parts(tabs, self.active, recents, lexical_id);
+        for repo in &mut self.repos {
+            repo.folds.sort_by_cached_key(|(key, _)| fold_text(key));
+        }
+        self.settings.set_fold_repos(self.repos);
+        self.settings.prune_folds(lexical_id);
+        Parsed {
+            settings: self.settings,
+            version,
+            malformed_lines: self.malformed,
+            unknown_lines: self.unknown,
+        }
+    }
+
+    /// A `[...]` line.
+    fn section(&mut self, line: &str) {
+        let Some(inner) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) else {
+            self.malformed += 1;
+            self.part = Part::Skip;
+            return;
+        };
+        let Some(path) = inner.strip_prefix("folds ") else {
+            self.unknown += 1;
+            self.part = Part::Skip;
+            return;
+        };
+        let path = unescape_os(path.trim()).filter(|path| !path.is_empty());
+        let Some(path) = path.map(PathBuf::from) else {
+            self.malformed += 1;
+            self.part = Part::Skip;
+            return;
+        };
+        let id = lexical_id(&path);
+        if let Some(at) = self.repos.iter().position(|r| lexical_id(&r.repo) == id) {
+            self.part = Part::Folds(at);
+        } else if self.repos.len() < MAX_REPO_SECTIONS {
+            self.repos.push(RepoFolds {
+                repo: path,
+                folds: Vec::new(),
+            });
+            self.part = Part::Folds(self.repos.len() - 1);
+        } else {
+            self.part = Part::Skip;
+        }
+    }
+
+    /// A `key = value` line before any section.
+    fn top(&mut self, key: &str, value: &str) {
+        let view = &mut self.settings.view;
+        let ok = match key {
+            "tab" => path(value).map(|p| {
+                if self.tabs.len() < 2 * MAX_SAVED_TABS {
+                    self.tabs.push(p);
+                }
+            }),
+            "recent" => path(value).map(|p| {
+                if self.recents.len() < 2 * MAX_SAVED_TABS {
+                    self.recents.push(p);
+                }
+            }),
+            "active" => value.parse::<usize>().ok().map(|n| self.active = Some(n)),
+            "diff.mode" => match value {
+                "unified" => Some(DiffModeSetting::Unified),
+                "split" => Some(DiffModeSetting::Split),
+                "inline" => Some(DiffModeSetting::Inline),
+                _ => None,
+            }
+            .map(|mode| view.diff.mode = mode),
+            "diff.word" => flag(value).map(|on| view.diff.word_diff = on),
+            "diff.ignore_whitespace" => flag(value).map(|on| view.diff.ignore_whitespace = on),
+            "diff.whole_file" => flag(value).map(|on| view.diff.whole_file = on),
+            "details.layout" => match value {
+                "path" => Some(FileLayoutSetting::Path),
+                "tree" => Some(FileLayoutSetting::Tree),
+                _ => None,
+            }
+            .map(|layout| view.file_layout = layout),
+            "columns.labels" => width(value).map(|w| view.columns.labels = Some(w)),
+            "columns.graph" => width(value).map(|w| view.columns.graph = Some(w)),
+            "columns.author" => width(value).map(|w| view.columns.author = Some(w)),
+            "columns.date" => width(value).map(|w| view.columns.date = Some(w)),
+            "columns.sha" => width(value).map(|w| view.columns.sha = Some(w)),
+            "columns.meta" => width(value).map(|w| view.columns.meta = Some(w)),
+            "panel.left" => width(value).map(|w| view.panels.left_width = Some(w)),
+            "panel.right" => width(value).map(|w| view.panels.right_width = Some(w)),
+            "panel.details_collapsed" => flag(value).map(|on| view.panels.details_collapsed = on),
+            _ => {
+                self.unknown += 1;
+                return;
+            }
+        };
+        if ok.is_none() {
+            self.malformed += 1;
+        }
+    }
+
+    /// An `open = ...` or `closed = ...` line in a `[folds ...]` section.
+    fn fold(&mut self, at: usize, key: &str, value: &str) {
+        let open = match key {
+            "open" => true,
+            "closed" => false,
+            _ => {
+                self.unknown += 1;
+                return;
+            }
+        };
+        let Some(fold_key) = fold_key(value) else {
+            self.malformed += 1;
+            return;
+        };
+        let folds = &mut self.repos[at].folds;
+        if let Some(existing) = folds.iter_mut().find(|(k, _)| *k == fold_key) {
+            existing.1 = open;
+        } else if folds.len() < MAX_FOLDS_PER_REPO {
+            folds.push((fold_key, open));
+        }
+    }
+}
+
+fn path(value: &str) -> Option<PathBuf> {
+    unescape_os(value)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+}
+
+fn flag(value: &str) -> Option<bool> {
+    match value {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    }
+}
+
+fn width(value: &str) -> Option<f32> {
+    let width = value.parse::<f32>().ok()?;
+    (width.is_finite() && width > 0. && width <= MAX_WIDTH).then_some(width)
+}
+
+/// The thing a fold line is about.
+fn fold_key(value: &str) -> Option<FoldKey> {
+    let mut words = value.split(' ');
+    let kind = words.next()?;
+    let mut word = || words.next().filter(|w| !w.is_empty());
+    let key = match kind {
+        "section" => FoldKey::Section(match word()? {
+            "local" => Section::Local,
+            "remote" => Section::Remote,
+            "stashes" => Section::Stashes,
+            "tags" => Section::Tags,
+            _ => return None,
+        }),
+        "remote" => FoldKey::Remote(name(word()?)?),
+        "folder" => FoldKey::Folder {
+            remote: None,
+            path: name(word()?)?,
+        },
+        "remote-folder" => {
+            let remote = name(word()?)?;
+            FoldKey::Folder {
+                remote: Some(remote),
+                path: name(word()?)?,
+            }
+        }
+        _ => return None,
+    };
+    // Nothing may follow.
+    words.next().is_none().then_some(key)
+}
+
+fn name(token: &str) -> Option<String> {
+    unescape_str(token).filter(|name| !name.is_empty())
 }
 
 #[cfg(test)]
@@ -495,7 +896,7 @@ open = section tags
             let again = parsed.settings.to_text();
             assert_eq!(parse(&again).settings, parsed.settings, "cut at {cut}");
         }
-        let cut = full.find("diff.word").unwrap() + "diff.wo".len();
+        let cut = full.find("diff.mode = ").unwrap() + "diff.mode = sp".len();
         let parsed = parse(&full[..cut]);
         assert_eq!(parsed.settings.tabs.tabs().len(), 2);
         assert_eq!(parsed.settings.view.diff, DiffSettings::default());

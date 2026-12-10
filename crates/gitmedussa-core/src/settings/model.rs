@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use super::tabs::TabSet;
+use super::text::fold_text;
 use crate::panel::FoldKey;
 
 /// The widest a saved width may be, in logical pixels. A width outside `(0, MAX_WIDTH]` (or not a
@@ -142,8 +143,8 @@ impl Settings {
             .map_or(&[], |entry| entry.folds.as_slice())
     }
 
-    /// Keeps `folds` as the choices of `repo` (cut to [`MAX_FOLDS_PER_REPO`]); an empty list
-    /// forgets the repository.
+    /// Keeps `folds` as the choices of `repo` (cut to [`MAX_FOLDS_PER_REPO`], then put in the
+    /// order they are written in); an empty list forgets the repository.
     pub fn set_folds<K: PartialEq>(
         &mut self,
         repo: &Path,
@@ -160,6 +161,7 @@ impl Settings {
             (found, false) => {
                 let mut folds = folds;
                 folds.truncate(MAX_FOLDS_PER_REPO);
+                folds.sort_by_cached_key(|(key, _)| fold_text(key));
                 let entry = RepoFolds {
                     repo: repo.to_path_buf(),
                     folds,
