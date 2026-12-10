@@ -1292,16 +1292,26 @@ merge). Commit `ef647f1` removes the file. The final tree is clean and CI is gre
 decided on 2026-12-09: "Merge as usual". Those four commits will be in `main`'s history; it is a
 known oddity and nothing is rewritten.
 
-**Flaky test candidates (no owner yet).**
+**Flaky test candidates (investigated in iteration 4, package 3).**
 
-- `panel_tracking`: `a_step_stopped_while_the_count_runs...` (it depends on timing).
+- `panel_tracking`: `a_step_stopped_while_the_count_runs...` timed one real count and used that
+  time as the clock of a second run. Fixed: it uses a fake `git` that sleeps until killed and
+  stops it when the fake says its count has started.
 - `watch_real::the_products_own_status_read_writes_nothing_the_watcher_reports` saw
-  `WORK_FILES|RESCAN` once, and passed 3 of 3 on rerun.
+  `WORK_FILES|RESCAN`. The watcher sends a rescan when the system drops events (seen in the
+  burst tests) or delivers the creation of the repository folder late, which a busy machine
+  does. The product was right; the test asked for a silence the system cannot promise. Fixed:
+  the test checks the files of the git dir directly, and the watcher must report the control's
+  index rewrite. The same fragility may remain in other `watch_real` tests that assert no
+  rescan; none has been seen to fail.
+- `load_stash_reftable::refs_later_than_the_wait_after_the_listing_hide_nothing` assumed the
+  load starts its stash wait within two seconds of the listing's end. Fixed: the refs run waits
+  for a release the test gives when the first rows arrive.
+- `watch/tests.rs`: `a_panicking_sink_loses_the_watch_without_crossing_the_boundary` is not
+  flaky; the panic message is printed because the panic is on a dispatch thread, which the test
+  harness does not capture. Nothing to do.
 - Windows ARM64 CI: 13 `work_tree_diff` tests failed once with Git exit code 0xC0000142 (a runner
-  fault; the rerun passed).
-- `gitmedussa-core`, `watch/tests.rs`:
-  `a_panicking_sink_loses_the_watch_without_crossing_the_boundary` printed its deliberate panic
-  under load and passed 10 of 10 run alone. This is not a failure; a note only.
+  fault; the rerun passed). Not investigated.
 
 **Known issues, nothing built.**
 
@@ -1765,7 +1775,7 @@ decision files):
   arrive as removed and added; unverified.
 - Flaky tests: `watch_real` (flaked 2 of 4 full runs in the pin move; the base failed 3 of 10 under
   load), and a new one, `refs_later_than_the_wait_after_the_listing_hide_nothing` in
-  `load_stash_reftable`.
+  `load_stash_reftable`. Investigated in iteration 4 (package 3); see the list above.
 - In `crates/gitmedussa-core/src/store/batch.rs`, the guard on the report order in `work()`
   (`number > *last`) is untested (a refactor can remove it unseen), and `parse_batch` runs while
   the lock is held.
@@ -1965,10 +1975,10 @@ except the proposals, which the maintainer confirms or changes.
 | Working-tree diffs need protection against clean filters; showing signatures would start `gpg.program`; `stash` and `reflog` have no safe builder; the work-tree check and replacing `GIT_IMPLICIT_WORK_TREE` | BUILT in iteration 3 (packages 2 and 2b) | Iteration 3 outcome |
 | The parent lookup scans the store (about 1.1 to 1.5 ms at 100,000 commits when the parent is not loaded) | Open | Iteration 2 outcome |
 | Three small test gaps in the core worker: the tests cannot tell "cancel at once" from "cancel when stalled" for large reads and MD5 streams, and `release_file` cancelling a small read at once is untested | Open | `crates/gitmedussa-core/src/details/` |
-| One test counts frees of a 1,009-byte block process-wide; timing tests in `diff_words.rs` now run in parallel | Open | Tests |
+| One test counts frees of a 1,009-byte block process-wide; timing tests in `diff_words.rs` now run in parallel | Iteration 4 (package 3): the count is per thread now; the `diff_words.rs` bounds are 100 times or more above the measured times and stay | Tests |
 | Many doc-comment lines are over 100 columns (about 50 in `crates`, among them `git/mod.rs:23` and `git/repo.rs:120`) | Comment lines in `.rs` files rewrapped in the iteration 3 close-out; some prose lines in `crates/README.md` and in other documents are still longer | `crates/` |
 | The local toolchain lacks `libLLVM.dylib` (`rust-objcopy` warns on release builds) | Open; listed as a known issue in iteration 3, not fixed | Local setup |
-| The orphan-check script (`tools/check-test-orphans.sh`) fails falsely when another test run is going on the same machine | Open | `tools/` |
+| The orphan-check script (`tools/check-test-orphans.sh`) fails falsely when another test run is going on the same machine | Fixed in iteration 4 (package 3): it counts only fixtures whose test binary is gone | `tools/` |
 | After reopening a repository, focus was seen not on the graph in a test rig. Not caused by this iteration; unresolved | Open | Iteration 2 outcome |
 | Start-up and first rows were 4.9 to 12.8 % slower than in iteration 1 in the official run, inside the gates. The run started under a load average of 24.38. The cause is not investigated. The official attempt is not re-run | The maintainer chooses: accept, an unofficial re-check on a quiet machine, or investigate in iteration 3 | Iteration 2 outcome |
 | Test-first slips of iteration 2 (packages 2, 4, 7, 8, 9, 10 and 12) | The maintainer decides whether they stand | Iteration 2 outcome |
@@ -1989,6 +1999,6 @@ the open questions of the iteration 3 outcome. None is a decision.
 | Four commits of package C's branch hold a stray file that Windows cannot check out | Answered 2026-12-09: "Merge as usual". A known oddity of the history, nothing rewritten | Iteration 3 outcome |
 | `MainView::set_scope` does not notify | Open, not fixed | Iteration 3 outcome |
 | Windows: nothing in iteration 3 was measured or tried by hand on a real Windows machine | Open; the maintainer: "will try after we merge iteration 3, we may add a bug fixing round before iteration 4." | Iteration 3 outcome |
-| Three flaky test candidates with no owner | Open | Iteration 3 outcome |
+| Three flaky test candidates with no owner | Investigated and fixed in iteration 4 (package 3); see the flaky test list above | Iteration 3 outcome |
 | The fix round after iteration 3: points for the maintainer (snake lanes, panel layout and edge cases, working choices) | Open; listed once in the fix round outcome, as is the list of leftovers carried forward | Iteration 3 fix round outcome |
 | Windows hand tests of the fix round (close and quit, glyph edges, right-to-left text, emoji, layout, tooltips on scroll, menu items, display sleep and wake, the strip, the snake) | Open; not done | Iteration 3 fix round outcome |
