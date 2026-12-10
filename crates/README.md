@@ -724,7 +724,30 @@ yet` say so for such a row). With nothing matching it says `Nothing matches "que
 the mockup. The matched characters are in the accent colour and bold. Fonts follow the system, as
 everywhere in the product.
 
-**The source** (`finder::FinderSource`, for the window's owner; package 13 fills it).
+**The window's own source** (`finder::RealSource`, in `src/finder/real.rs`; every window starts
+with it). The pure parts are `src/finder/sources.rs` (entries for repositories, refs and files, and
+the id parser) and `src/finder/commands.rs` (the `Command` enum, which of them can run, key hints).
+`entries` is asked once per open and builds from memory only: the tabs, the refs and stashes the
+graph loaded, the files the right panel lists. No Git run, no file system read. Everything mode
+lists the groups; Commands mode lists commands only. Ids are `repo:<page id>`, `recent:<path>`,
+`ref:HEAD`, `ref:refs/heads/<name>`, `ref:refs/remotes/<name>`, `ref:refs/tags/<name>`,
+`ref:refs/stash/<commit hex>`, `file:<list>:<index>:<path>` (list is `commit`, `stash`, `staged`,
+`unstaged` or `untracked`) and `cmd:<name>`. `run` gets only the id, after the finder closed, so it
+parses it and looks the thing up again in the state of that moment; anything gone does nothing (the
+file id carries its path, so a refresh in between cannot open another file). A ref jumps through
+`left_panel::jump_to_commit`, the function the left panel's click uses; a file through
+`select_file_at`, `select_entry` or `choose_file`, the calls a click in the right panel makes.
+Commands dispatch the real actions (Open, Refresh, FocusSearch, CloseTab, NextTab, PreviousTab,
+Quit) or set the choice (details panel, diff layout, word diff, whitespace, Path/Tree), and the
+write commands are listed greyed out and never run. A command's key hint comes from the same
+constant the binding uses (`main_window::OPEN_KEY`, `NEXT_TAB_KEY`, ...); `tests/finder_sources_tabs.rs`
+checks each hint against `window.bindings_for_action`. Recent repositories come through one seam,
+`recent_repositories` in `real.rs`, which returns an empty list until the saving package gives
+`MainView` its list; `RealSource::with_recents` feeds it in tests. Tests:
+`tests/finder_sources_tabs.rs`, `tests/finder_sources_files.rs` and the unit tests of the two
+modules; the cost of building 5,700 entries is a unit test in `sources.rs` (release only).
+
+**The source interface** (`finder::FinderSource`, for the window's owner).
 
 ```rust
 struct Real;
@@ -764,8 +787,8 @@ into `source.run(..)` after closing the finder. Icons are `shell::left_panel::ic
 finder added `Search`, `Undo`, `Redo`, `StageAll`, `UnstageAll`, `Discard`, `StashPut`, `StashPop`,
 `NewBranch`, `Fetch`, `Diff`, `History`, `Repo`; `Branch`, `Cloud`, `Stash`, `Tag`, `Folder` already
 existed), drawn in the 30 px box of the row. Key hints are the text of each chip, one string per
-key: use `platform_keys(mac, other)` to pick by platform. A window with no source of its own offers
-"Open repository..." and "Refresh" (greyed out without a repository), wired to the existing actions.
+key: use `platform_keys(mac, other)` to pick by platform. `MainView::use_built_in_finder_source()`
+puts back the two-command source ("Open repository..." and "Refresh") that tests use.
 
 **Cost.** Closed, the finder is a `None` in the window and a source: no entity, no matcher, no
 candidate list, no drawing. Opened, it makes one entity, the query box (an entity) and one

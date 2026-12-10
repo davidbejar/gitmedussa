@@ -21,8 +21,7 @@ const MODE_COMMANDS: &str = "secondary-shift-p";
 /// A window with the text input's keys bound.
 fn start(cx: &mut TestAppContext) -> Rig<'_> {
     let rig = open(cx);
-    rig.cx
-        .update(|_, cx| gitmedussa::bind_text_input_keys(cx));
+    rig.cx.update(|_, cx| gitmedussa::bind_text_input_keys(cx));
     rig
 }
 
@@ -148,7 +147,10 @@ fn a_recent_repository_opens_in_a_new_tab(cx: &mut TestAppContext) {
     run(&mut rig, MODE_ALL, "older", "older-project");
     assert_eq!(rig.load_count(), loads + 1, "its history load started");
     assert_eq!(titles(&mut rig).len(), 4);
-    assert_eq!(titles(&mut rig).last().map(String::as_str), Some("older-project"));
+    assert_eq!(
+        titles(&mut rig).last().map(String::as_str),
+        Some("older-project")
+    );
     assert!(
         rig.main
             .read_with(rig.cx, |m, _| m.tabs().last().is_some_and(|t| t.active)),
@@ -196,7 +198,10 @@ fn with_no_repository_the_finder_lists_the_commands_that_work_there(cx: &mut Tes
     let groups = groups(&mut rig);
     assert_eq!(groups.len(), 1, "only commands: {groups:?}");
     // The first usable command: Open repository. Enter asks for a folder.
-    assert_eq!(selected(&mut rig).as_deref(), Some("Open repository\u{2026}"));
+    assert_eq!(
+        selected(&mut rig).as_deref(),
+        Some("Open repository\u{2026}")
+    );
     rig.cx.simulate_keystrokes("enter");
     rig.cx.run_until_parked();
     assert!(rig.cx.did_prompt_for_paths());
@@ -209,7 +214,10 @@ fn with_no_repository_a_command_that_needs_one_does_not_run(cx: &mut TestAppCont
     rig.cx.simulate_input("Close tab");
     rig.cx.simulate_keystrokes("enter");
     rig.cx.run_until_parked();
-    assert!(is_open(&mut rig), "a disabled command leaves the finder open");
+    assert!(
+        is_open(&mut rig),
+        "a disabled command leaves the finder open"
+    );
 }
 
 // ---- commands --------------------------------------------------------------------------------
@@ -217,7 +225,12 @@ fn with_no_repository_a_command_that_needs_one_does_not_run(cx: &mut TestAppCont
 #[gpui::test]
 fn open_repository_asks_for_a_folder(cx: &mut TestAppContext) {
     let mut rig = three(cx);
-    run(&mut rig, MODE_COMMANDS, "Open repository", "Open repository\u{2026}");
+    run(
+        &mut rig,
+        MODE_COMMANDS,
+        "Open repository",
+        "Open repository\u{2026}",
+    );
     assert!(rig.cx.did_prompt_for_paths());
 }
 
@@ -264,9 +277,19 @@ fn the_details_command_hides_and_shows_the_right_panel(cx: &mut TestAppContext) 
     let mut rig = three(cx);
     // With nothing selected the panel is collapsed by the window's own rule.
     assert!(!rig.main.read_with(rig.cx, |m, _| m.right_panel_open()));
-    run(&mut rig, MODE_COMMANDS, "Show details", "Show details panel");
+    run(
+        &mut rig,
+        MODE_COMMANDS,
+        "Show details",
+        "Show details panel",
+    );
     assert!(rig.main.read_with(rig.cx, |m, _| m.right_panel_open()));
-    run(&mut rig, MODE_COMMANDS, "Hide details", "Hide details panel");
+    run(
+        &mut rig,
+        MODE_COMMANDS,
+        "Hide details",
+        "Hide details panel",
+    );
     assert!(!rig.main.read_with(rig.cx, |m, _| m.right_panel_open()));
 }
 
@@ -274,14 +297,34 @@ fn the_details_command_hides_and_shows_the_right_panel(cx: &mut TestAppContext) 
 fn the_diff_choices_change_for_the_next_diff(cx: &mut TestAppContext) {
     let mut rig = three(cx);
     let choices = rig.main.read_with(rig.cx, |m, _| m.diff_choices());
-    run(&mut rig, MODE_COMMANDS, "Diff layout: split", "Diff layout: split");
+    run(
+        &mut rig,
+        MODE_COMMANDS,
+        "Diff layout: split",
+        "Diff layout: split",
+    );
     assert_eq!(choices.get().mode, DiffMode::Split);
-    run(&mut rig, MODE_COMMANDS, "Diff layout: inline", "Diff layout: inline");
+    run(
+        &mut rig,
+        MODE_COMMANDS,
+        "Diff layout: inline",
+        "Diff layout: inline",
+    );
     assert_eq!(choices.get().mode, DiffMode::Inline);
-    run(&mut rig, MODE_COMMANDS, "Diff layout: unified", "Diff layout: unified");
+    run(
+        &mut rig,
+        MODE_COMMANDS,
+        "Diff layout: unified",
+        "Diff layout: unified",
+    );
     assert_eq!(choices.get().mode, DiffMode::Unified);
     assert!(choices.get().word_diff);
-    run(&mut rig, MODE_COMMANDS, "Turn word diff off", "Turn word diff off");
+    run(
+        &mut rig,
+        MODE_COMMANDS,
+        "Turn word diff off",
+        "Turn word diff off",
+    );
     assert!(!choices.get().word_diff);
     assert!(!choices.get().ignore_whitespace);
     run(
@@ -298,23 +341,36 @@ fn path_and_tree_are_chosen_for_every_list_of_the_right_panel(cx: &mut TestAppCo
     let mut rig = three(cx);
     let layouts = |rig: &mut Rig<'_>| {
         let choices = rig.main.read_with(rig.cx, |m, cx| m.panel_choices(cx));
-        (choices.details.file_layout, choices.uncommitted, choices.stash)
+        (
+            choices.details.file_layout,
+            choices.uncommitted,
+            choices.stash,
+        )
     };
-    assert_eq!(layouts(&mut rig), (FileLayout::Path, FileLayout::Path, FileLayout::Path));
+    assert_eq!(
+        layouts(&mut rig),
+        (FileLayout::Path, FileLayout::Path, FileLayout::Path)
+    );
     run(
         &mut rig,
         MODE_COMMANDS,
         "Show changed files as a tree",
         "Show changed files as a tree",
     );
-    assert_eq!(layouts(&mut rig), (FileLayout::Tree, FileLayout::Tree, FileLayout::Tree));
+    assert_eq!(
+        layouts(&mut rig),
+        (FileLayout::Tree, FileLayout::Tree, FileLayout::Tree)
+    );
     run(
         &mut rig,
         MODE_COMMANDS,
         "Show changed files as a path",
         "Show changed files as a path list",
     );
-    assert_eq!(layouts(&mut rig), (FileLayout::Path, FileLayout::Path, FileLayout::Path));
+    assert_eq!(
+        layouts(&mut rig),
+        (FileLayout::Path, FileLayout::Path, FileLayout::Path)
+    );
 }
 
 #[gpui::test]
@@ -325,7 +381,12 @@ fn copy_the_commit_hash_puts_the_full_hash_on_the_clipboard(cx: &mut TestAppCont
         assert!(g.select_commit_id(&common::oid(3), window, cx));
     });
     rig.cx.run_until_parked();
-    run(&mut rig, MODE_COMMANDS, "Copy the commit", "Copy the commit hash");
+    run(
+        &mut rig,
+        MODE_COMMANDS,
+        "Copy the commit",
+        "Copy the commit hash",
+    );
     let copied = rig.cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(copied, Some(common::oid(3).to_hex().as_str().to_string()));
 }
@@ -333,12 +394,16 @@ fn copy_the_commit_hash_puts_the_full_hash_on_the_clipboard(cx: &mut TestAppCont
 #[gpui::test]
 fn copy_the_commit_hash_needs_a_selected_commit(cx: &mut TestAppContext) {
     let mut rig = three(cx);
-    rig.cx.write_to_clipboard(gpui::ClipboardItem::new_string("untouched".into()));
+    rig.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string("untouched".into()));
     rig.cx.simulate_keystrokes(MODE_COMMANDS);
     rig.cx.simulate_input("Copy the commit");
     rig.cx.simulate_keystrokes("enter");
     rig.cx.run_until_parked();
-    assert!(is_open(&mut rig), "a disabled command leaves the finder open");
+    assert!(
+        is_open(&mut rig),
+        "a disabled command leaves the finder open"
+    );
     let copied = rig.cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(copied.as_deref(), Some("untouched"));
 }
@@ -351,7 +416,12 @@ fn quit_dispatches_the_quit_action_and_nothing_else(cx: &mut TestAppContext) {
     rig.cx.update(|_, cx| {
         cx.on_action(move |_: &Quit, _| seen.set(seen.get() + 1));
     });
-    run(&mut rig, MODE_COMMANDS, "Quit gitMedussa", "Quit gitMedussa");
+    run(
+        &mut rig,
+        MODE_COMMANDS,
+        "Quit gitMedussa",
+        "Quit gitMedussa",
+    );
     assert_eq!(quit.get(), 1);
     assert_eq!(titles(&mut rig).len(), 3, "no tab was closed");
 }
@@ -377,10 +447,17 @@ fn the_write_commands_are_listed_and_cannot_run(cx: &mut TestAppContext) {
     ] {
         rig.cx.simulate_keystrokes(MODE_COMMANDS);
         rig.cx.simulate_input(label);
-        assert_eq!(selected(&mut rig).as_deref(), Some(label), "{label} is listed");
+        assert_eq!(
+            selected(&mut rig).as_deref(),
+            Some(label),
+            "{label} is listed"
+        );
         rig.cx.simulate_keystrokes("enter");
         rig.cx.run_until_parked();
-        assert!(is_open(&mut rig), "{label} did not run: the finder is still open");
+        assert!(
+            is_open(&mut rig),
+            "{label} did not run: the finder is still open"
+        );
         rig.cx.simulate_keystrokes("escape");
         assert!(!is_open(&mut rig));
     }
@@ -420,7 +497,12 @@ fn chips_of(binding: &gpui::KeyBinding) -> Vec<String> {
     }
     let key = keystroke.key();
     let mut letters = key.chars();
-    let first = letters.next().unwrap().to_uppercase().chain(letters).collect();
+    let first = letters
+        .next()
+        .unwrap()
+        .to_uppercase()
+        .chain(letters)
+        .collect();
     chips.push(first);
     chips
 }
@@ -444,7 +526,10 @@ fn every_key_hint_is_a_real_binding(cx: &mut TestAppContext) {
         "Open, Refresh, Search, Close tab, Next tab and Previous tab show a key: {hints:?}"
     );
     let actions: Vec<(&str, Box<dyn gpui::Action>)> = vec![
-        ("Open repository\u{2026}", Box::new(gitmedussa::OpenRepository)),
+        (
+            "Open repository\u{2026}",
+            Box::new(gitmedussa::OpenRepository),
+        ),
         ("Refresh", Box::new(gitmedussa::Refresh)),
         ("Search commits", Box::new(gitmedussa::FocusSearch)),
         ("Close tab", Box::new(CloseTab)),
@@ -457,7 +542,9 @@ fn every_key_hint_is_a_real_binding(cx: &mut TestAppContext) {
             .iter()
             .find(|(name, _)| name == label)
             .unwrap_or_else(|| panic!("{label} shows a key but has no action here"));
-        let bindings = rig.cx.update(|window, _| window.bindings_for_action(action.as_ref()));
+        let bindings = rig
+            .cx
+            .update(|window, _| window.bindings_for_action(action.as_ref()));
         assert!(
             bindings.iter().any(|binding| &chips_of(binding) == chips),
             "{label} shows {chips:?} but its bindings are {:?}",

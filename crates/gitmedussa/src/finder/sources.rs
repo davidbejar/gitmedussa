@@ -259,9 +259,7 @@ pub(crate) fn file_entries<'a>(facts: impl IntoIterator<Item = FileFact<'a>>) ->
                 Group::FILES,
             )
             .kind(MatchKind::Path)
-            .description(SharedString::new_static(
-                fact.list.description(fact.status),
-            ))
+            .description(SharedString::new_static(fact.list.description(fact.status)))
             .icon(EntryIcon::plain(Icon::Diff))
             .order(order as u32)
         })
@@ -693,5 +691,49 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), Command::ALL.len());
+    }
+
+    /// Building every entry of a large state: 40 tabs and 100 recents, 600 refs and 50 stashes,
+    /// 5,000 changed files. Built in the finder's open, so it must be a few milliseconds. Run in
+    /// release for the figure; in a debug build it is printed and nothing is asserted.
+    #[test]
+    fn the_entries_of_a_large_state_are_built_in_a_few_milliseconds() {
+        let tabs: Vec<TabInfo> = (0..40)
+            .map(|n| tab(n, &format!("repo-{n}"), &format!("code/repo-{n}"), n == 3))
+            .collect();
+        let recents: Vec<PathBuf> = (0..100)
+            .map(|n| format!("old/project-{n}").into())
+            .collect();
+        let mut refs: Vec<GitRef> = (0..600)
+            .map(|n| {
+                let kind = match n % 3 {
+                    0 => RefKind::LocalBranch,
+                    1 => RefKind::RemoteBranch,
+                    _ => RefKind::Tag,
+                };
+                git_ref(kind, &format!("feature/topic-{n}-offline-sync"), 1, n == 0)
+            })
+            .collect();
+        refs.sort_by(|a, b| a.name.cmp(&b.name));
+        let stashes: Vec<Stash> = (0..50).map(|n| stash(n as u8, n, "WIP on main")).collect();
+        let paths: Vec<String> = (0..5000)
+            .map(|n| format!("crates/module{}/src/component_{n}.rs", n / 40))
+            .collect();
+        let started = std::time::Instant::now();
+        let facts = paths.iter().enumerate().map(|(index, path)| FileFact {
+            list: FileList::Commit,
+            index,
+            path: path.as_bytes(),
+            status: ChangeStatus::Modified,
+        });
+        let total = repository_entries(&tabs, &recents).len()
+            + ref_entries(&refs, &stashes).len()
+            + file_entries(facts).len();
+        let took = started.elapsed();
+        println!("finder entries, {total} of them: {took:?}");
+        assert!(total > 5_700);
+        if !cfg!(debug_assertions) {
+            assert!(took < std::time::Duration::from_millis(15), "took {took:?}");
+        }
     }
 }

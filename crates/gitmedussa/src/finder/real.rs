@@ -207,13 +207,16 @@ fn open_file(
             let Some(panel) = main.details() else {
                 return;
             };
-            let same = panel.read(cx).shown().is_some_and(|shown| match &shown.files {
-                Files::Listed { listing, .. } => listing
-                    .files()
-                    .get(index)
-                    .is_some_and(|file| lossy(file.path()) == path),
-                _ => false,
-            });
+            let same = panel
+                .read(cx)
+                .shown()
+                .is_some_and(|shown| match &shown.files {
+                    Files::Listed { listing, .. } => listing
+                        .files()
+                        .get(index)
+                        .is_some_and(|file| lossy(file.path()) == path),
+                    _ => false,
+                });
             if same {
                 panel.update(cx, |panel, cx| panel.select_file_at(index, cx));
             }

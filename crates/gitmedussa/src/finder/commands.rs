@@ -373,13 +373,9 @@ fn command_entry(command: Command, state: &WindowState) -> Entry {
                 Vec::new(),
             ),
         };
-    let mut entry = Entry::new(
-        format!("cmd:{}", command.name()),
-        label,
-        Group::COMMANDS,
-    )
-    .description(s(description))
-    .keys(keys);
+    let mut entry = Entry::new(format!("cmd:{}", command.name()), label, Group::COMMANDS)
+        .description(s(description))
+        .keys(keys);
     entry.icon = icon;
     if !command.enabled(state) {
         entry = entry.disabled();

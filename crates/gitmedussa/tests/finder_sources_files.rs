@@ -146,17 +146,19 @@ fn the_branches_group_lists_branches_tags_and_stashes_of_the_repository_shown(
 }
 
 #[gpui::test]
-fn choosing_a_branch_selects_its_commit_as_a_click_in_the_left_panel_does(
-    cx: &mut TestAppContext,
-) {
+fn choosing_a_branch_selects_its_commit_as_a_click_in_the_left_panel_does(cx: &mut TestAppContext) {
     let (rig, cx) = start(cx, with_stash(the_refs()));
     assert_eq!(selection(&rig, cx), None);
     choose(&rig, cx, "offline", "feature/offline");
     assert_eq!(selection(&rig, cx), Some(Selection::Commit(3)));
-    let shown = rig.panel.read_with(cx, |p, _| p.shown().map(|s| s.summary.id));
+    let shown = rig
+        .panel
+        .read_with(cx, |p, _| p.shown().map(|s| s.summary.id));
     assert_eq!(shown, Some(oid(3)), "the details panel shows the commit");
     // The graph has the keyboard, so the arrows go on from there.
-    let handle = rig.graph.read_with(cx, |g, cx| gpui::Focusable::focus_handle(g, cx));
+    let handle = rig
+        .graph
+        .read_with(cx, gpui::Focusable::focus_handle);
     assert!(cx.update(|window, _| handle.is_focused(window)));
 }
 
@@ -228,9 +230,7 @@ fn a_ref_whose_commit_is_not_loaded_yet_changes_nothing(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn a_stash_with_no_row_says_so_in_the_status_bar_as_the_left_panel_does(
-    cx: &mut TestAppContext,
-) {
+fn a_stash_with_no_row_says_so_in_the_status_bar_as_the_left_panel_does(cx: &mut TestAppContext) {
     let mut events = with_refs(50, vec![git_ref(RefKind::LocalBranch, "main", 0)]);
     events.push(LoadEvent::StashesKnown(vec![stash(
         9_000,
@@ -242,7 +242,8 @@ fn a_stash_with_no_row_says_so_in_the_status_bar_as_the_left_panel_does(
     choose(&rig, cx, "stash@", "stash@{0}: WIP on main: lost");
     assert_eq!(selection(&rig, cx), None);
     assert_eq!(
-        rig.main.read_with(cx, |m, _| m.status_note().map(str::to_string)),
+        rig.main
+            .read_with(cx, |m, _| m.status_note().map(str::to_string)),
         Some(STASH_UNPLACED_NOTE.to_string())
     );
 }
@@ -264,7 +265,10 @@ fn a_ref_that_a_refresh_took_away_behind_the_finder_does_nothing(cx: &mut TestAp
         .unwrap();
     cx.run_until_parked();
     let after = rig.graph.read_with(cx, |g, _| g.refs().len());
-    assert!(after < before, "the refs were replaced: {before} then {after}");
+    assert!(
+        after < before,
+        "the refs were replaced: {before} then {after}"
+    );
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert!(!is_open(&rig, cx));
@@ -413,7 +417,13 @@ fn the_changed_files_of_the_work_in_progress_are_listed_by_list_and_open_their_d
     assert!(rig.main.read_with(cx, |m, _| m.uncommitted_shown()));
     cx.simulate_keystrokes(MODE_ALL);
     let all = labels(&rig, cx);
-    for wanted in ["new.txt", "staged-gone.txt", "edit.txt", "gone.txt", "loose.txt"] {
+    for wanted in [
+        "new.txt",
+        "staged-gone.txt",
+        "edit.txt",
+        "gone.txt",
+        "loose.txt",
+    ] {
         assert!(all.iter().any(|l| l == wanted), "{wanted} in {all:?}");
     }
     assert!(
@@ -426,8 +436,7 @@ fn the_changed_files_of_the_work_in_progress_are_listed_by_list_and_open_their_d
     assert!(rig.has_diff(cx), "the working file's diff is in the centre");
     let panel = rig.main.read_with(cx, |m, _| m.uncommitted().unwrap());
     let marked = panel.read_with(cx, |p, _| {
-        p.selected()
-            .map(|(list, path)| (list, path.to_vec()))
+        p.selected().map(|(list, path)| (list, path.to_vec()))
     });
     assert_eq!(
         marked,
