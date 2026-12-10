@@ -10,11 +10,13 @@
 </p>
 
 <p align="center">
-  <img src="docs/design/screenshots/main-window.png" alt="The gitMedussa main window on a sample repository: a coloured commit graph with branch labels, avatars and stash rows in the middle, the branch list with ahead and behind counts on the left, and the right panel collapsed to a thin Details strip" width="900">
+  <img src="docs/design/screenshots/main-window.png" alt="The gitMedussa main window on a sample repository with three repository tabs (harbor, lantern and atlas) above the toolbar and its Search commits box: a coloured commit graph with branch labels and avatars in the middle, the branch list on the left, and the right panel collapsed to a thin Details strip"" width="900">
 </p>
 
 <p align="center">
-  <em>The current build (iteration 4) on a synthetic sample repository of about 100,000 commits.</em>
+  <em>The current build (iteration 4) with three synthetic sample repositories open as tabs. The
+  window shows the middle one's history of 3,000 commits; the start of the path in the status bar
+  is covered.</em>
 </p>
 
 Note on the pictures: the greyed-out toolbar buttons (Undo, Redo, Pull, Push, Branch, Stash and
