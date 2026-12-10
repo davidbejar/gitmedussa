@@ -1,7 +1,10 @@
 # GPUI on macOS: the third window drawable
 
-Status: evidence for the GPUI project, prepared 2026-12-10. Nothing here has been posted yet.
-The maintainer will post part 1 himself.
+Status: evidence for the GPUI project, prepared 2026-12-10. The maintainer raised the question
+with the GPUI project on 2026-12-10 as a discussion in the category "Zed GPUI":
+https://github.com/zed-industries/zed/discussions/68093. The text he posted is his own version of
+part 1, written in the first person and with the related upstream work added; part 1 below is the
+version prepared here.
 
 Decision of the maintainer, 2026-12-10, verbatim: "1 and 4, in the sense that we go with 1 but we
 also report to upstream and see if we get an answer before iteration 4 tackles this." Option 1 is
