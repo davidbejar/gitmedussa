@@ -180,6 +180,12 @@ pub(crate) struct RepositoryPage {
     pub(crate) subscriptions: Vec<Subscription>,
     /// The left panel and the contents of the right panel.
     pub(crate) panels: PagePanels,
+    /// Whether this is the page shown: only the window's tab list sets it (see
+    /// `MainView::set_active_page`). What a page changes in the background redraws nothing.
+    active: bool,
+    /// The repository moved while the page was in the background: it is opened again when its
+    /// tab is selected, not before.
+    pub(crate) reopen_on_select: bool,
 }
 
 impl RepositoryPage {
@@ -210,6 +216,8 @@ impl RepositoryPage {
             graph: None,
             subscriptions: Vec::new(),
             panels,
+            active: false,
+            reopen_on_select: false,
         };
         page.rebuild_status();
         page
@@ -218,6 +226,25 @@ impl RepositoryPage {
     /// Which page this is.
     pub(crate) fn id(&self) -> PageId {
         self.id
+    }
+
+    /// Whether this is the page the window shows.
+    pub(crate) fn is_active(&self) -> bool {
+        self.active
+    }
+
+    /// Set by the window's tab list, and only by it.
+    pub(crate) fn set_active(&mut self, active: bool) {
+        self.active = active;
+    }
+
+    /// Redraws the window for a change of what the page shows. A page in the background shows
+    /// nothing, so its changes cost no frame (the tab bar's title is the one exception, see
+    /// [`RepositoryPage::set_work_tree`]).
+    pub(crate) fn changed(&self, cx: &mut Context<MainView>) {
+        if self.active {
+            cx.notify();
+        }
     }
 
     /// True once the page's load was started (see [`crate::graph::start_page`]).
@@ -284,7 +311,7 @@ impl RepositoryPage {
         let text = branch.unwrap_or(NO_BRANCH);
         if self.branch != text {
             self.branch = text.to_string().into();
-            cx.notify();
+            self.changed(cx);
         }
     }
 
@@ -309,7 +336,7 @@ impl RepositoryPage {
         if self.commits_loaded != count {
             self.commits_loaded = count;
             self.rebuild_status();
-            cx.notify();
+            self.changed(cx);
         }
     }
 
@@ -318,7 +345,7 @@ impl RepositoryPage {
         if self.load_finished != finished {
             self.load_finished = finished;
             self.rebuild_status();
-            cx.notify();
+            self.changed(cx);
         }
     }
 
@@ -331,14 +358,14 @@ impl RepositoryPage {
         let visible = visible && !self.hint_dismissed;
         if self.hint_visible != visible {
             self.hint_visible = visible;
-            cx.notify();
+            self.changed(cx);
         }
     }
 
     /// Shows `note` in the status bar until the next refresh starts.
     pub(crate) fn set_refresh_note(&mut self, note: &'static str, cx: &mut Context<MainView>) {
         self.refresh_note = Some(SharedString::new_static(note));
-        cx.notify();
+        self.changed(cx);
     }
 
     /// Sets the stash the user chose that has no row in the graph, or none. The status bar shows
@@ -350,7 +377,7 @@ impl RepositoryPage {
     ) {
         if self.unplaced_stash != id {
             self.unplaced_stash = id;
-            cx.notify();
+            self.changed(cx);
         }
     }
 
@@ -358,7 +385,7 @@ impl RepositoryPage {
     pub(crate) fn set_uncommitted_shown(&mut self, shown: bool, cx: &mut Context<MainView>) {
         if self.show_uncommitted != shown {
             self.show_uncommitted = shown;
-            cx.notify();
+            self.changed(cx);
         }
     }
 
@@ -366,7 +393,7 @@ impl RepositoryPage {
     pub(crate) fn set_stash_shown(&mut self, shown: bool, cx: &mut Context<MainView>) {
         if self.show_stash != shown {
             self.show_stash = shown;
-            cx.notify();
+            self.changed(cx);
         }
     }
 
@@ -396,7 +423,7 @@ impl RepositoryPage {
         self.partial_shown = false;
         if self.error.take().is_some() {
             self.rebuild_status();
-            cx.notify();
+            self.changed(cx);
         }
     }
 }

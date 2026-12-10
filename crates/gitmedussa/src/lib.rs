@@ -35,8 +35,9 @@ pub use graph::{
 };
 pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
-    open_main_window, refresh_keys, CloseRepository, MainView, OpenRepository, OpenRequested, Quit,
-    Refresh, StartState, AUTOMATIC_REFRESH_OFF_NOTE, REFRESHING_NOTE, STASH_UNPLACED_NOTE,
+    open_main_window, refresh_keys, CloseRepository, ClosedTab, MainView, OpenRepository,
+    OpenRequested, Quit, Refresh, StartState, TabEvent, TabInfo, AUTOMATIC_REFRESH_OFF_NOTE,
+    REFRESHING_NOTE, STASH_UNPLACED_NOTE,
 };
 pub use page::PageId;
 pub use refresh::{real_watch, RefreshReason, StartWatch, WatchPort, WatchSink};

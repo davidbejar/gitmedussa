@@ -29,6 +29,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+mod tabs;
+pub use tabs::{ClosedTab, TabEvent, TabInfo};
+
 actions!(
     main_window,
     [
@@ -385,8 +388,7 @@ impl MainView {
 
     /// The title of the tab: the folder name, or "Welcome" with no repository.
     pub fn tab_title(&self) -> &str {
-        self.shown()
-            .map_or(WELCOME_TITLE, |page| page.tab_title())
+        self.shown().map_or(WELCOME_TITLE, |page| page.tab_title())
     }
 
     /// Names the repository by the top of its work tree (what the loader found, at no extra Git
@@ -400,8 +402,7 @@ impl MainView {
 
     /// The repository folder as the status bar shows it, or "No repository".
     pub fn repository_label(&self) -> &str {
-        self.shown()
-            .map_or(NO_REPOSITORY, |page| page.label())
+        self.shown().map_or(NO_REPOSITORY, |page| page.label())
     }
 
     /// The text the status bar shows about the commits: "Loading commits…", "N commits loaded…"
@@ -670,8 +671,7 @@ impl MainView {
     /// automatic refresh is off is due. Before the first load has ended no watcher has been
     /// tried yet. Not while the error page shows: the page is the whole message then.
     fn watch_is_missing(&self) -> bool {
-        self.shown()
-            .is_some_and(|page| page.error_page().is_none())
+        self.shown().is_some_and(|page| page.error_page().is_none())
             && self
                 .active_scope()
                 .is_some_and(|scope| scope.watch_is_missing())
@@ -681,8 +681,7 @@ impl MainView {
     /// the page is the whole message then. The note stays until that refresh ends, also when
     /// the watch is back before (the end of the refresh redraws the window).
     fn catching_up_after_lost_watch(&self) -> bool {
-        self.shown()
-            .is_some_and(|page| page.error_page().is_none())
+        self.shown().is_some_and(|page| page.error_page().is_none())
             && self
                 .active_scope()
                 .is_some_and(|scope| scope.catching_up_after_lost_watch())
@@ -760,8 +759,7 @@ impl MainView {
     /// Whether the error page offers "Show the rows loaded" (see
     /// [`RepositoryPage::can_show_rows`]).
     fn can_show_rows(&self) -> bool {
-        self.shown()
-            .is_some_and(RepositoryPage::can_show_rows)
+        self.shown().is_some_and(RepositoryPage::can_show_rows)
     }
 
     /// Shows the rows that arrived before the error, with the incomplete note, and gives the
