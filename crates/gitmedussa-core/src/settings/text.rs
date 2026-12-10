@@ -563,6 +563,7 @@ mod tests {
                 right_width: None,
                 details_collapsed: true,
             },
+            ..ViewSettings::default()
         };
         s.set_folds(
             &p("other"),
@@ -602,6 +603,40 @@ panel.details_collapsed = on
 closed = folder feature/ui
 open = section tags
 ";
+
+    #[test]
+    fn the_other_two_file_layouts_are_written_only_when_they_are_tree() {
+        let mut s = Settings::new();
+        assert!(!s.to_text().contains("uncommitted.layout"));
+        assert!(!s.to_text().contains("stash.layout"));
+        s.view.uncommitted_layout = FileLayoutSetting::Tree;
+        s.view.stash_layout = FileLayoutSetting::Tree;
+        let text = s.to_text();
+        assert!(text.contains("\nuncommitted.layout = tree\n"), "{text}");
+        assert!(text.contains("\nstash.layout = tree\n"), "{text}");
+        let again = Settings::parse(text.as_bytes());
+        assert_eq!(again.settings.view, s.view);
+        assert_eq!((again.malformed_lines, again.unknown_lines), (0, 0));
+    }
+
+    #[test]
+    fn a_bad_word_for_the_other_layouts_is_read_as_the_default() {
+        let parsed = Settings::parse(
+            b"gitmedussa-settings 1\nuncommitted.layout = grid\nstash.layout = tree\n",
+        );
+        assert_eq!(parsed.malformed_lines, 1);
+        let view = parsed.settings.view;
+        assert_eq!(view.uncommitted_layout, FileLayoutSetting::Path);
+        assert_eq!(view.stash_layout, FileLayoutSetting::Tree);
+    }
+
+    #[test]
+    fn a_file_written_before_the_other_layouts_existed_reads_with_them_at_path() {
+        let parsed = Settings::parse(SAMPLE_TEXT.as_bytes());
+        assert_eq!((parsed.malformed_lines, parsed.unknown_lines), (0, 0));
+        assert_eq!(parsed.settings.view.uncommitted_layout, FileLayoutSetting::Path);
+        assert_eq!(parsed.settings.view.stash_layout, FileLayoutSetting::Path);
+    }
 
     #[test]
     fn the_text_is_the_documented_format() {
