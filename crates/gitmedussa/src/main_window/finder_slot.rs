@@ -3,6 +3,7 @@
 //! on. Nothing here exists while the finder is closed except the source.
 
 use super::{MainView, OpenRepository, Refresh};
+use crate::finder::commands::WindowState;
 use crate::finder::{
     platform_keys, Entry, EntryIcon, EntryId, FinderEvent, FinderMode, FinderSource, FinderView,
     Group, RealSource, PANEL_TOP,
@@ -76,15 +77,35 @@ impl FinderSource for BuiltIn {
 }
 
 impl MainView {
-    /// Gives the finder another source of entries (package 13 puts the repositories, refs, files
-    /// and commands here). Takes effect the next time the finder opens.
+    /// Gives the finder another source of entries. Takes effect the next time the finder opens.
+    /// A new window has the [`RealSource`]: repositories, refs, changed files and commands.
     pub fn set_finder_source(&mut self, source: Rc<dyn FinderSource>) {
         self.finder.source = source;
     }
 
-    /// Puts the window's own two commands back as the source (what a new window has).
+    /// Puts the window's own two commands (Open repository and Refresh) as the source.
     pub fn use_built_in_finder_source(&mut self) {
         self.finder.source = Rc::new(BuiltIn);
+    }
+
+    /// What the finder's commands need to know to say which of them can run now. Cheap: a few
+    /// reads, no Git run.
+    pub(crate) fn finder_window_state(&self, cx: &App) -> WindowState {
+        WindowState {
+            tabs: self.pages.len(),
+            can_refresh: self.can_refresh(),
+            // The same condition as the handler of `FocusSearch` in `render`.
+            can_search: self
+                .shown()
+                .is_some_and(|page| page.error_page().is_none() && page.graph.is_some()),
+            details_open: self.collapse.is_open(),
+            commit_selected: self
+                .shown()
+                .and_then(|page| page.graph.as_ref())
+                .is_some_and(|graph| graph.read(cx).selected_commit_id().is_some()),
+            diff: self.diff_choices.get(),
+            files: self.panel_choices(cx).details.file_layout,
+        }
     }
 
     /// The finder, while it is open.

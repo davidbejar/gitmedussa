@@ -1,7 +1,7 @@
 //! The finder: a fuzzy search box over a list of entries (repositories, refs, files, commands),
 //! drawn over the window on the overlay layer. See [`FinderView`] and [`FinderSource`].
 
-mod commands;
+pub(crate) mod commands;
 mod draw;
 pub mod model;
 mod real;

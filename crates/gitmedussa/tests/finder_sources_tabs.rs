@@ -20,7 +20,7 @@ const MODE_COMMANDS: &str = "secondary-shift-p";
 
 /// A window with the text input's keys bound.
 fn start(cx: &mut TestAppContext) -> Rig<'_> {
-    let mut rig = open(cx);
+    let rig = open(cx);
     rig.cx
         .update(|_, cx| gitmedussa::bind_text_input_keys(cx));
     rig
@@ -262,11 +262,12 @@ fn next_and_previous_tab_move_between_tabs(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_details_command_hides_and_shows_the_right_panel(cx: &mut TestAppContext) {
     let mut rig = three(cx);
-    assert!(rig.main.read_with(rig.cx, |m, _| m.right_panel_open()));
-    run(&mut rig, MODE_COMMANDS, "Hide details", "Hide details panel");
+    // With nothing selected the panel is collapsed by the window's own rule.
     assert!(!rig.main.read_with(rig.cx, |m, _| m.right_panel_open()));
     run(&mut rig, MODE_COMMANDS, "Show details", "Show details panel");
     assert!(rig.main.read_with(rig.cx, |m, _| m.right_panel_open()));
+    run(&mut rig, MODE_COMMANDS, "Hide details", "Hide details panel");
+    assert!(!rig.main.read_with(rig.cx, |m, _| m.right_panel_open()));
 }
 
 #[gpui::test]
@@ -426,7 +427,7 @@ fn chips_of(binding: &gpui::KeyBinding) -> Vec<String> {
 
 #[gpui::test]
 fn every_key_hint_is_a_real_binding(cx: &mut TestAppContext) {
-    let mut rig = three(cx);
+    let rig = three(cx);
     let hints: Vec<(String, Vec<String>)> = rig.main.read_with(rig.cx, |m, cx| {
         RealSource::new()
             .entries(FinderMode::Commands, m, cx)
