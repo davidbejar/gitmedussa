@@ -46,6 +46,9 @@
 
 use std::ops::Range;
 
+use nucleo_matcher::pattern::{Atom, AtomKind, CaseMatching, Normalization};
+use nucleo_matcher::{Config, Matcher, Utf32Str};
+
 /// How a candidate's text is matched. See the module documentation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MatchKind {
@@ -130,12 +133,48 @@ pub struct GroupHits {
 /// Turns match positions (character indices) into byte ranges of `text`, joining neighbours, so
 /// that a view can style the matched runs.
 pub fn byte_ranges(text: &str, positions: &[u32]) -> Vec<Range<usize>> {
-    let _ = (text, positions);
-    Vec::new()
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    let mut wanted = positions.iter().copied().peekable();
+    for (index, (start, c)) in text.char_indices().enumerate() {
+        match wanted.peek() {
+            None => break,
+            Some(&next) if next as usize == index => {
+                wanted.next();
+                let end = start + c.len_utf8();
+                match ranges.last_mut() {
+                    Some(last) if last.end == start => last.end = end,
+                    _ => ranges.push(start..end),
+                }
+            }
+            Some(_) => {}
+        }
+    }
+    ranges
+}
+
+/// The sort key of a match: smaller is better. The derived order compares the fields in turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Key {
+    tier: u8,
+    /// `u32::MAX - score`, so that a higher score sorts first.
+    inverse_score: u32,
+    order: u32,
+    len: u32,
+    index: u32,
 }
 
 /// The fuzzy matcher: set a query, then score or rank candidates. Holds every buffer it needs.
-pub struct FuzzyMatcher {}
+pub struct FuzzyMatcher {
+    matcher: Matcher,
+    /// One atom per word of the query.
+    atoms: Vec<Atom>,
+    /// The candidate as characters, when it is not plain ASCII.
+    chars: Vec<char>,
+    /// Scratch for the match positions inside a path's file name.
+    name_positions: Vec<u32>,
+    /// Scratch for [`FuzzyMatcher::top`] and [`FuzzyMatcher::top_by_group`]: one bucket per group.
+    buckets: Vec<Vec<Key>>,
+}
 
 impl Default for FuzzyMatcher {
     fn default() -> Self {
@@ -146,39 +185,60 @@ impl Default for FuzzyMatcher {
 impl FuzzyMatcher {
     /// A matcher with an empty query. Allocates its buffers (about 135 KB): keep it.
     pub fn new() -> Self {
-        Self {}
+        Self {
+            matcher: Matcher::new(Config::DEFAULT),
+            atoms: Vec::new(),
+            chars: Vec::new(),
+            name_positions: Vec::new(),
+            buckets: Vec::new(),
+        }
     }
 
     /// Sets the query. Call once per keystroke, not per candidate.
     pub fn set_query(&mut self, query: &str) {
-        let _ = query;
+        self.atoms.clear();
+        self.atoms.extend(query.split_whitespace().map(|word| {
+            Atom::new(
+                word,
+                CaseMatching::Smart,
+                Normalization::Smart,
+                AtomKind::Fuzzy,
+                false,
+            )
+        }));
     }
 
     /// True when the query has no word: everything matches.
     pub fn is_empty_query(&self) -> bool {
-        true
+        self.atoms.is_empty()
     }
 
     /// The score of one candidate, or `None` when it does not match. Allocates nothing once warm.
     pub fn score(&mut self, candidate: &Candidate<'_>) -> Option<u32> {
-        let _ = candidate;
-        None
+        self.run(candidate, None)
     }
 
-    /// The score and, appended to `positions` (cleared first), the matched characters.
+    /// The score and, in `positions` (cleared first), the matched characters.
     pub fn positions(
         &mut self,
         candidate: &Candidate<'_>,
         positions: &mut Vec<u32>,
     ) -> Option<u32> {
-        let _ = (candidate, positions);
-        None
+        positions.clear();
+        let score = self.run(candidate, Some(positions));
+        if score.is_none() {
+            positions.clear();
+        }
+        score
     }
 
     /// The best `limit` matches over all candidates, best first.
     pub fn top(&mut self, candidates: &[Candidate<'_>], limit: usize) -> Vec<Hit> {
-        let _ = (candidates, limit);
-        Vec::new()
+        self.collect(candidates, false);
+        let mut bucket = std::mem::take(&mut self.buckets[0]);
+        let hits = self.finish(candidates, &mut bucket, limit);
+        self.buckets[0] = bucket;
+        hits
     }
 
     /// The best `limit_per_group` matches of every group that has a match, groups in ascending
@@ -188,9 +248,182 @@ impl FuzzyMatcher {
         candidates: &[Candidate<'_>],
         limit_per_group: usize,
     ) -> Vec<GroupHits> {
-        let _ = (candidates, limit_per_group);
-        Vec::new()
+        self.collect(candidates, true);
+        let mut out = Vec::new();
+        for group in 0..self.buckets.len() {
+            if self.buckets[group].is_empty() {
+                continue;
+            }
+            let mut bucket = std::mem::take(&mut self.buckets[group]);
+            let total = bucket.len();
+            let hits = self.finish(candidates, &mut bucket, limit_per_group);
+            self.buckets[group] = bucket;
+            out.push(GroupHits {
+                group: group as u8,
+                total,
+                hits,
+            });
+        }
+        out
     }
+
+    /// Scores every candidate into the buckets (one bucket, or one per group).
+    fn collect(&mut self, candidates: &[Candidate<'_>], by_group: bool) {
+        let wanted = if by_group {
+            candidates
+                .iter()
+                .map(|c| c.group as usize + 1)
+                .max()
+                .unwrap_or(1)
+        } else {
+            1
+        };
+        if self.buckets.len() < wanted {
+            self.buckets.resize_with(wanted, Vec::new);
+        }
+        for bucket in &mut self.buckets {
+            bucket.clear();
+        }
+        let empty = self.atoms.is_empty();
+        for (index, candidate) in candidates.iter().enumerate() {
+            let Some(score) = self.run(candidate, None) else {
+                continue;
+            };
+            let key = Key {
+                tier: candidate.tier,
+                inverse_score: u32::MAX - score,
+                order: candidate.order,
+                // An empty query keeps the caller's order: the length does not take part.
+                len: if empty {
+                    0
+                } else {
+                    candidate.text.len() as u32
+                },
+                index: index as u32,
+            };
+            let bucket = if by_group {
+                candidate.group as usize
+            } else {
+                0
+            };
+            self.buckets[bucket].push(key);
+        }
+    }
+
+    /// The best `limit` keys of a bucket, best first, with their positions.
+    fn finish(
+        &mut self,
+        candidates: &[Candidate<'_>],
+        keys: &mut Vec<Key>,
+        limit: usize,
+    ) -> Vec<Hit> {
+        if limit < keys.len() {
+            if limit == 0 {
+                return Vec::new();
+            }
+            keys.select_nth_unstable(limit - 1);
+            keys.truncate(limit);
+        }
+        keys.sort_unstable();
+        keys.iter()
+            .map(|key| {
+                let mut positions = Vec::new();
+                let candidate = &candidates[key.index as usize];
+                if !self.atoms.is_empty() {
+                    self.run(candidate, Some(&mut positions));
+                }
+                Hit {
+                    index: key.index as usize,
+                    score: u32::MAX - key.inverse_score,
+                    positions,
+                }
+            })
+            .collect()
+    }
+
+    /// Matches one candidate; with `out`, the matched characters are pushed onto it, ascending.
+    fn run(&mut self, candidate: &Candidate<'_>, mut out: Option<&mut Vec<u32>>) -> Option<u32> {
+        if self.atoms.is_empty() {
+            return Some(0);
+        }
+        self.matcher.config = match candidate.kind {
+            MatchKind::Words => Config::DEFAULT,
+            MatchKind::Name | MatchKind::Path => Config::DEFAULT.match_paths(),
+        };
+        let text = candidate.text;
+        let haystack = Utf32Str::new(text, &mut self.chars);
+        let start = out.as_ref().map_or(0, |o| o.len());
+        let mut total = 0u32;
+        for atom in &self.atoms {
+            let score = match out.as_deref_mut() {
+                Some(out) => atom.indices(haystack, &mut self.matcher, out),
+                None => atom.score(haystack, &mut self.matcher),
+            };
+            let Some(score) = score else {
+                if let Some(out) = out {
+                    out.truncate(start);
+                }
+                return None;
+            };
+            total += u32::from(score);
+        }
+        if candidate.kind == MatchKind::Path {
+            if let Some(slash) = text.rfind(['/', '\\']) {
+                total += file_name_bonus(
+                    &mut self.matcher,
+                    &self.atoms,
+                    &mut self.name_positions,
+                    haystack,
+                    (text, slash),
+                    out.as_deref_mut().map(|out| (out, start)),
+                );
+            }
+        }
+        if let Some(out) = out {
+            out[start..].sort_unstable();
+            let mut kept = start;
+            for i in start..out.len() {
+                if kept == start || out[i] != out[kept - 1] {
+                    out[kept] = out[i];
+                    kept += 1;
+                }
+            }
+            out.truncate(kept);
+        }
+        Some(total)
+    }
+}
+
+/// For a path: when every query word also matches inside the file name (the text after the last
+/// separator, at byte `slash`), the score of that match, to be added to the path's. With `out`
+/// (the positions and where this candidate's own start), they become those of the file name.
+fn file_name_bonus(
+    matcher: &mut Matcher,
+    atoms: &[Atom],
+    scratch: &mut Vec<u32>,
+    haystack: Utf32Str<'_>,
+    (text, slash): (&str, usize),
+    out: Option<(&mut Vec<u32>, usize)>,
+) -> u32 {
+    let first = if haystack.is_ascii() {
+        slash + 1
+    } else {
+        text[..=slash].chars().count()
+    };
+    let name = haystack.slice(first..);
+    scratch.clear();
+    let mut total = 0u32;
+    for atom in atoms {
+        match atom.indices(name, matcher, scratch) {
+            Some(score) => total += u32::from(score),
+            None => return 0,
+        }
+    }
+    if let Some((out, start)) = out {
+        out.truncate(start);
+        out.extend(scratch.iter().map(|p| p + first as u32));
+    }
+    total
 }
 
 #[cfg(test)]
