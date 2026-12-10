@@ -14,7 +14,7 @@ import os
 import re
 import sys
 
-PIN = "7ac54b354902618be46dccf90c06edffdf0b87dd"
+PIN = "0b8d056a5f11bb26f25ab3370523102612b20d84"
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 

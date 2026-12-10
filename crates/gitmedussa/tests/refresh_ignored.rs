@@ -409,7 +409,7 @@ fn open_with(cx: &mut TestAppContext, refuse: bool, answer: Answer) -> Rig<'_> {
     });
     let details: StartWorker =
         Rc::new(|_: &Path, _, _| Box::new(Silent(AtomicU64::new(0))) as Box<dyn DetailsPort>);
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_refresh(
             StartState::Repository(std::env::temp_dir()),
             Some(session),

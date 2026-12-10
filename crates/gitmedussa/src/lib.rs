@@ -122,8 +122,10 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
             bind_main_keys(cx);
             install_app_menus(cx);
             // A bench run pins the window and lifts the frame-rate cap of an inactive one; a normal
-            // run opens the window exactly as before.
-            let window = open_main_window_with_options(
+            // run opens the window exactly as before. GPUI opens it in a task of its own, on the
+            // next turn of the main thread's queue; the wiring runs inside that open, right after
+            // the window's first draw (GPUI rules S9).
+            let open = open_main_window_with_options(
                 start,
                 first_load,
                 real_loader(),
@@ -132,22 +134,39 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
                         bench::pin_window(options, cx);
                     }
                 },
+                move |window, cx| wire(window, bench, t0, cx),
                 cx,
             );
-            if std::env::var_os("GITMEDUSSA_DEBUG").is_some() {
-                on_first_frame_presented(window, cx, |_| {
-                    eprintln!("gitmedussa: first frame presented")
-                });
-            }
-            watch_git_silence(window, cx);
-            if let Some(args) = bench {
-                bench::start(args, t0, window, cx);
-            }
-            if let Some(value) = std::env::var_os(diff::DEMO_VARIABLE) {
-                show_diff_demo(window, &value.to_string_lossy(), cx);
-            }
-            cx.activate(true);
+            // Holding the task keeps the open from being cancelled. A window that cannot be opened
+            // ends the process, as it always did: there is nothing to show.
+            cx.spawn(async move |_| {
+                open.await.expect("the main window can be opened");
+            })
+            .detach();
         });
+}
+
+/// What the application connects to its window, in this order, once the window has drawn its
+/// first frame: inside the open's own task, before any task the open started has run.
+fn wire(
+    window: gpui::WindowHandle<MainView>,
+    bench: Option<cli::BenchArgs>,
+    t0: Instant,
+    cx: &mut App,
+) {
+    if std::env::var_os("GITMEDUSSA_DEBUG").is_some() {
+        on_first_frame_presented(window, cx, |_| {
+            eprintln!("gitmedussa: first frame presented")
+        });
+    }
+    watch_git_silence(window, cx);
+    if let Some(args) = bench {
+        bench::start(args, t0, window, cx);
+    }
+    if let Some(value) = std::env::var_os(diff::DEMO_VARIABLE) {
+        show_diff_demo(window, &value.to_string_lossy(), cx);
+    }
+    cx.activate(true);
 }
 
 /// Sends what the Git watchdog says (a silent run, a stopped refresh) to the window. The

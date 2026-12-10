@@ -33,7 +33,7 @@ Design decisions are in [docs/design/decisions.md](../design/decisions.md).
 | Benchmark results | Results are recorded in the repository under `docs/benchmarks/`, one folder per iteration attempt, with an index in its README. See [docs/benchmarks/README.md](../benchmarks/README.md). | 2026-12-03 |
 | Parallel work | Parallel subagents work in separate git worktrees under `.worktrees/`, each with its own build folder, at most two builds at once. See [parallel-work.md](../development/parallel-work.md). | 2026-12-03 |
 | UI parts | UI parts are built by us on Zed's GPUI. `gpui-component` is not adopted: the trial put it outside all three limits (start-up, idle memory, binary size), see `spikes/trial-gpui-component/NOTES.md`. | 2026-12-04 |
-| GPUI pin | The GPUI pin stays on the Zed commit in use, `7ac54b354902618be46dccf90c06edffdf0b87dd`, the same as the probe. | 2026-12-04 |
+| GPUI pin | The GPUI pin stays on the Zed commit in use, `7ac54b354902618be46dccf90c06edffdf0b87dd`, the same as the probe. Moved on 2026-12-10 to `0b8d056a5f11bb26f25ab3370523102612b20d84`: see "Decision of 2026-12-10 (fix round after iteration 3): the GPUI pin" at the end. | 2026-12-04 |
 | Milestone 1 never writes into a repository | When the commit-graph file is missing, the history loads slower and, when the history has 10,000 commits or more (the maintainer's decision of 2026-12-05), the application shows a hint with the Git command that creates it. It does not create the file itself. Measured on the Mac, first commit after about 65 to 95 ms with the file and 520 to 630 ms without it (`spikes/git-cost/README.md`). | 2026-12-04 |
 | When the long-lived `git` process is built | The long-lived `git` process for single-object reads is built in iteration 2, together with its first user (commit details and diffs). Iteration 1 reads the history with one streaming `git` run per load. This refines the "Git read path" row above, which stays as decided. | 2026-12-04 |
 | Test-first exception | Code that GPUI's test platform cannot observe (pixel painting, window size and placement, the program entry point, quit behaviour) may be written without a test. Everything else stays test-first, and each end-of-iteration report lists exactly which code used this exception. This is a standing exception to test-driven development, approved by the maintainer; it is also in `CLAUDE.md`. | 2026-12-04 |
@@ -696,7 +696,9 @@ not planned work: the round needs its own explanation and go.
 2. Move the GPUI pin past the upstream display-sleep fix: Asked "In the fix round" with a benchmark
    before and after; answer: "1, but we dont need to rerun the benchmarks". In the fix round, with
    the full tests (the option's text said "with the full tests and a benchmark run before and
-   after"), without an extra benchmark run.
+   after"), without an extra benchmark run. (Note: superseded on 2026-12-10: the pin move is now a
+   larger package with a benchmark before and after; see the GPUI pin decision of 2026-12-10
+   below.)
 3. The extra `git config` run for `ignoreCase`: "Fold into existing run". The value is read in the
    run that already reads the conversion settings, in the fix round. The `ignoreCase` cache was not
    built, because it cannot be exact.
@@ -804,3 +806,25 @@ an unmoved branch shows no counts on a refresh until its batch is in again. Git 
 a batch run, and the one name of the single-branch count, as a pattern that also matches the refs
 below it, so a repository with many refs below a branch name makes one run list and count each of
 them; only the 3 s safety net bounds that work, and none of those lines is kept.
+
+## Decision of 2026-12-10 (fix round after iteration 3): the GPUI pin
+
+On 2026-12-10 the maintainer chose the option "Do it now, larger package". That option was put to
+him as including a benchmark run before and after, by the main agent. The pin moves past the
+upstream fix for a macOS window that stops drawing after an external display sleeps and wakes, in
+the fix round, with what that forces: the product opens its window asynchronously and the test
+helpers are reworked.
+
+- The pin is Zed commit `0b8d056a5f11bb26f25ab3370523102612b20d84` (2026-12-05), "gpui_macos:
+  Rebuild the view's display link when a window becomes visible (#67878)": the smallest commit that
+  contains the fix. `spikes/` keeps the old pin.
+- Every commit with the fix also contains #66285: `App::open_window` returns a `Task` and opens the
+  window when that task runs. The product's `open_main_window*` return that task.
+- Working choice of the package's author, not a decision of the maintainer: what the application
+  wires to the window handle (the first-frame line, the Git silence watch, the bench, the diff
+  demo, activation) runs in a defer registered by the open's build closure, in the open's own
+  update, after its first draw, in the same turn of the main queue. Awaiting the task, as Zed's own
+  call sites do, would add one more turn.
+- Dependencies, all through GPUI: `chrono`, `iana-time-zone` and `iana-time-zone-haiku` are gone;
+  `jiff`, `jiff-core`, `jiff-static`, `jiff-tzdb` and `jiff-tzdb-platform` are new; `taffy` moves
+  from 0.15.0 to 0.16.1. No direct dependency changes.

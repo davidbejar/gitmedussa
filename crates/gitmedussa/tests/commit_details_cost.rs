@@ -97,11 +97,12 @@ fn selecting_commits_of_the_large_repository(cx: &mut TestAppContext) {
     cx.update(gitmedussa::bind_graph_keys);
     cx.executor().allow_parking();
     let folder = repository();
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_options(
             StartState::Repository(folder.clone()),
             Some(Session::start(&folder, LoadOptions::default())),
             real_loader(),
+            |_, _| {},
             |_, _| {},
             cx,
         )
@@ -237,7 +238,7 @@ fn the_parent_scan_when_the_parent_is_not_loaded(cx: &mut TestAppContext) {
     for event in common::history_from(&slices, true) {
         tx.unbounded_send(event).unwrap();
     }
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         gitmedussa::open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("big")),
             Some(session),

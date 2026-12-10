@@ -31,7 +31,7 @@ fn open(cx: &mut TestAppContext, commits: u32) -> (Entity<GraphView>, &mut Visua
         commits,
     )))
     .unwrap();
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),

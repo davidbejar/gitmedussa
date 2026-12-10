@@ -17,10 +17,10 @@ runners (`probe:NOTES.md#So GPUI's`).
 
 ```toml
 [dependencies]
-gpui = { git = "https://github.com/zed-industries/zed", rev = "7ac54b354902618be46dccf90c06edffdf0b87dd" }
+gpui = { git = "https://github.com/zed-industries/zed", rev = "0b8d056a5f11bb26f25ab3370523102612b20d84" }
 
 [dev-dependencies]
-gpui = { git = "https://github.com/zed-industries/zed", rev = "7ac54b354902618be46dccf90c06edffdf0b87dd", features = ["test-support"] }
+gpui = { git = "https://github.com/zed-industries/zed", rev = "0b8d056a5f11bb26f25ab3370523102612b20d84", features = ["test-support"] }
 # plus `rand` if a test takes a `StdRng` parameter
 ```
 
@@ -64,6 +64,33 @@ fn dragging_a_row_onto_another_opens_the_drop_menu(cx: &mut TestAppContext) {
 
 (From `probe:tests/drag_drop.rs#dragging_a_row_onto_another_opens_the_drop_menu_and_escape_closes_it`.)
 `add_window_view` shadows `cx` with a `VisualTestContext` that acts as window and app.
+
+## Opening the product's window in a test
+
+The test context's `add_window` and `add_window_view` open synchronously. The product's
+`open_main_window*` go through `App::open_window`, which returns a `Task`: the window exists only
+once that task has run (SKILL.md S3). Tests open it with `open_now` (`tests/common/mod.rs`, and a
+twin in the crate's `bench::test_support` for the unit tests):
+
+```rust
+let window = common::open_now(cx, |cx| open_main_window_with_loader(start, first, loader, cx));
+let view = window.root(cx).expect("the window is open");
+let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+```
+
+`open_now` runs one scheduler tick and asserts that it ran the open. The window has been built and
+drawn once and the open's effects are flushed; no other task has run. That is the moment the old
+synchronous open returned at, so a test can still read the first drawn frame and see what "only the
+open's own draw" leaves. If the test still has work queued (one context's foreground tasks run in
+order, so that work would go first), `open_now` fails: let that work finish before opening, as
+`tests/diff_wiring.rs` does for its second window. Do not use `run_until_parked` to wait for the
+open when the test needs that moment: it also runs everything the open started. Do not drop the
+task before it ran: that cancels the open. Proof: `repo:crates/gitmedussa/tests/common/mod.rs#pub fn open_now`,
+`scheduler:src/test_scheduler.rs#only the first task from each session`, `gpui:src/executor.rs#In tests, run one task.`.
+
+Effects of the open are flushed inside its task, before the test's next `cx.update`. A test that
+must see a notify from the open itself observes the view type before opening
+(`cx.observe_new::<GraphView>(..)`), as `tests/graph_layout.rs` does.
 
 ## Input recipes (each proven in the probe)
 

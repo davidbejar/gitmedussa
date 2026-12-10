@@ -1323,7 +1323,7 @@ in the [architecture decisions](architecture/decisions.md).
 | # | Question | The maintainer's answer | What it means |
 |---|---|---|---|
 | 1 | The watcher pick rule ("lower idle memory wins; within 1 MB, fewer dependencies") and the native watcher | "Rule and pick stand" | The rule is no longer a PROPOSAL. Windows stays unmeasured |
-| 2 | Move the GPUI pin past the upstream display-sleep fix | Asked "In the fix round" with a benchmark before and after; answer: "1, but we dont need to rerun the benchmarks" | In the fix round, with the full tests (the option's text said "with the full tests and a benchmark run before and after"), without an extra benchmark run |
+| 2 | Move the GPUI pin past the upstream display-sleep fix | Asked "In the fix round" with a benchmark before and after; answer: "1, but we dont need to rerun the benchmarks" | In the fix round, with the full tests (the option's text said "with the full tests and a benchmark run before and after"), without an extra benchmark run. (Note: superseded on 2026-12-10: the pin move is now a larger package with a benchmark before and after.) |
 | 3 | The extra `git config` run for `ignoreCase` | "Fold into existing run" | The value is read in the run that already reads the conversion settings, in the fix round. The `ignoreCase` cache was not built, because it cannot be exact |
 | 4 | An index change costs 5 Git processes instead of 2 | "Accept, look at 14b figures" | Accepted. The option's text said: "Accept it for now. The new change-to-view and idle processor measurements will show whether it matters; reduce it only if they do." The 14b change-to-view runs create a new untracked file, so they do not exercise an index change; the 5-process cost itself is not measured by them |
 | 5 | Ignored-folder gaps | "Fix 1 and 2 in the fix round" | In the fix round: a rename of a folder that holds a `.gitignore`, and a change on a listed folder's own path (which closes the Windows gap). An excludes file inside the work tree stays a known limit |
@@ -1348,6 +1348,7 @@ answers above and, later, from the maintainer's hand test on Windows. None is pl
 round needs its own explanation and go.
 
 - Move the GPUI pin past the display-sleep fix, with the full tests and no extra benchmark run (2).
+  (Note: superseded on 2026-12-10: the pin move is now a larger package with a benchmark before and after.)
 - Read the `ignoreCase` value in the run that already reads the conversion settings (3).
 - Close the two ignored-folder gaps: a renamed folder that holds a `.gitignore`, and a change on a
   listed folder's own path (5).
@@ -1541,7 +1542,7 @@ Settled before iteration 1 (the interview of 2026-12-04):
 | Point | Settled as | Where |
 |---|---|---|
 | Adopt the component library or build our own parts | Built by us on Zed's GPUI; `gpui-component` is not adopted | [architecture decisions](architecture/decisions.md) |
-| The GPUI pin | Stays on Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd` | [architecture decisions](architecture/decisions.md) |
+| The GPUI pin | Stays on Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd`; moved on 2026-12-10 to `0b8d056a5f11bb26f25ab3370523102612b20d84` (fix round after iteration 3) | [architecture decisions](architecture/decisions.md) |
 | Writing to a repository in milestone 1 | Never. A missing commit-graph file means a slower load and, for a history of 10,000 commits or more (the maintainer's decision of 2026-12-05), a hint with the Git command | [architecture decisions](architecture/decisions.md) |
 | When the long-lived `git` process is built | Iteration 2, with its first user | [architecture decisions](architecture/decisions.md) |
 | Exceptions to test-first | Code that GPUI's test platform cannot observe, listed in each end-of-iteration report | [CLAUDE.md](../CLAUDE.md) |
@@ -1626,7 +1627,7 @@ the open questions of the iteration 3 outcome. None is a decision.
 | The open questions of iteration 3 | Answered 2026-12-09, all but the items listed as not asked and as still open. A fix round after iteration 3 ("A fix round after iteration 3") needs its own explanation and go; candidates are listed, none planned | Iteration 3 outcome |
 | The snake-head idea for the work-in-progress marker | Owed to iteration 4 ("Iteration 4"); needs that iteration's own explanation and go. Questions to settle: placement; size at row height; the one-column graph; stash rows; both platforms by eye | Iteration 3 outcome |
 | The watcher pick rule ("lower idle memory wins; within 1 MB, fewer dependencies"), native calls picked; Windows not measured | Confirmed 2026-12-09: "Rule and pick stand" | Iteration 3 outcome; [watcher comparison](architecture/watcher-comparison.md) |
-| The pinned GPUI sits before an upstream fix for a window that can stop drawing after an external display sleeps and wakes | Decided 2026-12-09: move the pin in the fix round, with the full tests, without an extra benchmark run | Iteration 3 outcome |
+| The pinned GPUI sits before an upstream fix for a window that can stop drawing after an external display sleeps and wakes | Decided 2026-12-09: move the pin in the fix round, with the full tests, without an extra benchmark run. (Note: superseded on 2026-12-10: the pin move is now a larger package with a benchmark before and after.) | Iteration 3 outcome |
 | Watcher and refresh working choices of packages B, C, D, 11, E and H, and the stash choices of package F | Answered 2026-12-09, item by item (see the answers table); some changes are candidates for the fix round | Iteration 3 outcome |
 | Four commits of package C's branch hold a stray file that Windows cannot check out | Answered 2026-12-09: "Merge as usual". A known oddity of the history, nothing rewritten | Iteration 3 outcome |
 | `MainView::set_scope` does not notify | Open, not fixed | Iteration 3 outcome |

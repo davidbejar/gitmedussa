@@ -66,7 +66,7 @@ fn show(cx: &mut TestAppContext, first: u32, total: u32) -> Shown<'_> {
     cx.update(gitmedussa::bind_graph_keys);
     let (tx, s) = session(load(first, total, total, main_at(first)));
     std::mem::forget(tx);
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(s),

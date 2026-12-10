@@ -700,9 +700,10 @@ impl GraphView {
     /// Runs `callback` once, after the first frame that has at least one commit row has been
     /// presented. Works before rows exist and across reloads.
     ///
-    /// Arm it after `open_window` has returned: the draw inside `open_window` is never presented.
-    /// It asks for another draw, so a window that already has rows runs the callback after the
-    /// next presented frame.
+    /// Arm it once the window has drawn its first frame (the application arms it from the wiring
+    /// it gives `open_main_window_with_options`, which runs right after that draw), never inside
+    /// the open's build: the draw inside the open is never presented. It asks for another draw, so
+    /// a window that already has rows runs the callback after the next presented frame.
     pub fn on_first_rows_presented(
         &mut self,
         cx: &mut Context<Self>,

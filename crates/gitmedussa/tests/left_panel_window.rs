@@ -84,7 +84,7 @@ fn open(
     cx.update(gitmedussa::bind_graph_keys);
     cx.update(gitmedussa::bind_filter_keys);
     let (tx, session) = Session::injected();
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(
             start,
             Some(session),

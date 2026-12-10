@@ -3,6 +3,8 @@
 //! numbers, and the sections count what is really there. The window is polled while the threads
 //! work.
 
+mod common;
+
 use gitmedussa::{
     open_main_window_with_options, real_loader, MainView, PanelBackend, PanelView, RealBackend,
     StartState,
@@ -105,7 +107,7 @@ fn a_real_clone_shows_its_sections_and_its_ahead_and_behind_counts(cx: &mut Test
     cx.update(gitmedussa::bind_filter_keys);
     cx.executor().allow_parking();
     let (base, work) = clone("window");
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_options(
             StartState::Repository(work.clone()),
             Some(gitmedussa::Session::start(
@@ -113,6 +115,7 @@ fn a_real_clone_shows_its_sections_and_its_ahead_and_behind_counts(cx: &mut Test
                 gitmedussa_core::LoadOptions::default(),
             )),
             real_loader(),
+            |_, _| {},
             |_, _| {},
             cx,
         )
