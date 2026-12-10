@@ -520,7 +520,7 @@ fn the_search_key_does_nothing_behind_the_finder_and_the_box_gets_the_keyboard_b
     assert!(is_open(&main, cx));
     assert!(!focused_is(cx, &search), "the key acted behind the finder");
     let finder = main.read_with(cx, |main, _| main.finder_view().unwrap());
-    let query = finder.read_with(cx, |finder, cx| gpui::Focusable::focus_handle(finder, cx));
+    let query = finder.read_with(cx, gpui::Focusable::focus_handle);
     assert!(focused_is(cx, &query));
     cx.simulate_keystrokes("escape");
     assert!(!is_open(&main, cx));
