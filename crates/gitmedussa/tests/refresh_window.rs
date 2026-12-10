@@ -2676,3 +2676,11 @@ fn a_lost_watch_that_ran_nothing_for_a_missing_folder_leaves_no_refreshing_for_t
     assert_eq!(rig.history_loads(), loads + 1, "the refresh runs");
     assert_ne!(rig.note().as_deref(), Some(REFRESHING));
 }
+
+#[test]
+fn the_unplaced_stash_note_reads_as_decided() {
+    assert_eq!(
+        gitmedussa::STASH_UNPLACED_NOTE,
+        "This stash is not in the rows loaded."
+    );
+}
