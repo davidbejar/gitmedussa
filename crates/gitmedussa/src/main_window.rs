@@ -301,7 +301,7 @@ pub struct MainView {
     welcome_status: SharedString,
     /// The diff view choices of the window (layout, word diff, ignore whitespace, whole file):
     /// owned here, not by the repository, so they outlive every diff view and every repository.
-    /// Nothing is written to disk.
+    /// They are saved in the settings file (see `session`).
     diff_choices: SharedChoices,
     /// The number of the next page made.
     next_page: u64,

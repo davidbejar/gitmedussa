@@ -127,7 +127,7 @@ impl MainView {
 
     /// What was folded in the left panel of every repository the window has had open since the
     /// program started, the tabs open now included, for each folder: what the settings file
-    /// will keep (package 10 writes it; nothing is written here). A folder with nothing
+    /// will keep (see `crate::session`). A folder with nothing
     /// folded is left out.
     pub fn remembered_folds(&self, cx: &App) -> Vec<(PathBuf, FoldState)> {
         let mut folds: Vec<(PathBuf, FoldState)> = self

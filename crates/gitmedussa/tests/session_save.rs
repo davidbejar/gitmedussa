@@ -274,7 +274,7 @@ fn the_view_choices_make_the_round_trip_through_a_real_file(cx: &mut TestAppCont
     assert_eq!(file.view.uncommitted_layout, FileLayoutSetting::Path);
     assert_eq!(file.view.panels.left_width, Some(310.));
     assert_eq!(file.view.columns.labels, Some(190.));
-    assert_eq!(file.view.panels.details_collapsed, false);
+    assert!(!file.view.panels.details_collapsed);
 
     // A second run reads the file and has the same choices.
     drop(rig);

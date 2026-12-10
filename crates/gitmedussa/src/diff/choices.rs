@@ -16,7 +16,8 @@ pub enum DiffMode {
 }
 
 /// The view choices of the diff: they outlive one diff view and one repository (they belong to the
-/// window), and a new diff view starts from them. Nothing is written to disk.
+/// window), and a new diff view starts from them. The window saves them in the settings file (see
+/// `crate::session`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DiffChoices {
     /// The layout.
