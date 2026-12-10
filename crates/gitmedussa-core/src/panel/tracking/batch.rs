@@ -584,6 +584,123 @@ mod tests {
         assert_eq!(cache.len(), 1);
     }
 
+    /// A repository with `n` branches `b000`.., each one commit ahead of its upstream, opened
+    /// with the real Git, and the plan of its listing.
+    fn tracking_repo(label: &str, n: usize) -> (std::path::PathBuf, Repository) {
+        use crate::test_support::{git, make_repo};
+        let dir =
+            std::env::temp_dir().join(format!("gitmedussa-batch-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        make_repo(&dir, 2);
+        let old = git(&dir, ["rev-parse", "HEAD~1"]);
+        let new = git(&dir, ["rev-parse", "HEAD"]);
+        let mut updates = String::new();
+        let mut config = std::fs::read_to_string(dir.join(".git/config")).unwrap();
+        config += "[remote \"origin\"]\n\turl = https://example.invalid/x.git\n";
+        config += "\tfetch = +refs/heads/*:refs/remotes/origin/*\n";
+        for b in 0..n {
+            updates += &format!("update refs/heads/b{b:03} {new}\n");
+            updates += &format!("update refs/remotes/origin/b{b:03} {old}\n");
+            config += &format!("[branch \"b{b:03}\"]\n\tremote = origin\n");
+            config += &format!("\tmerge = refs/heads/b{b:03}\n");
+        }
+        std::fs::write(dir.join(".git/config"), config).unwrap();
+        std::fs::write(dir.join("updates"), updates).unwrap();
+        let status = std::process::Command::new(crate::test_support::system_git())
+            .current_dir(&dir)
+            .args(["update-ref", "--stdin"])
+            .stdin(std::fs::File::open(dir.join("updates")).unwrap())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let repo = crate::Git::start(None).unwrap().open(&dir).unwrap();
+        (dir, repo)
+    }
+
+    fn planned(repo: &Repository) -> super::super::listing::Planned {
+        use super::super::listing::{parse_listing, plan};
+        let mut out = Vec::new();
+        let mut stream = repo.stream(Run::Upstreams).unwrap();
+        stream.read_to_end(&mut out).unwrap();
+        stream.finish().unwrap();
+        plan(&parse_listing(&out).unwrap(), &PairCache::default())
+    }
+
+    /// Added after the code it checks (the halt fix of 2fbc615): a budget that runs out once
+    /// the last batch is in cut nothing, so the step is no fallback.
+    #[test]
+    fn a_halt_after_the_last_batch_is_in_is_no_fallback() {
+        let (dir, repo) = tracking_repo("halt", 1);
+        let planned = planned(&repo);
+        assert_eq!(planned.pending.len(), 1);
+        let session = TrackingSession::new();
+        let stop = TrackingStop::new();
+        // The halt lands in the report of the last batch: after it is in, before the step ends.
+        let report = |_: &HashMap<String, UpstreamState>| stop.halt();
+        let counted = count(
+            &repo,
+            None,
+            planned.states,
+            planned.pending,
+            &session,
+            &stop,
+            None,
+            &report,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(stop.is_halted());
+        assert!(!counted.halted, "every batch was in");
+        assert_eq!(counted.states.get("b000"), Some(&counts(1, 0)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Added after the code it checks (the order of 2fbc615): a batch is picked once its process
+    /// place is free, so a focus set while every place is taken decides the first batch.
+    #[test]
+    fn a_batch_is_picked_when_its_place_is_free_and_follows_the_focus_of_then() {
+        let (dir, repo) = tracking_repo("focus", 30);
+        let planned = planned(&repo);
+        assert_eq!(planned.pending.len(), 30);
+        let session = TrackingSession::new();
+        let stop = TrackingStop::new();
+        let slots = std::sync::Arc::clone(session.slots());
+        let mut held: Vec<_> = (0..BATCH_PROCESSES)
+            .map(|_| slots.take(|| false).unwrap())
+            .collect();
+        let (first_tx, first_rx) = mpsc::channel::<HashMap<String, UpstreamState>>();
+        let first_tx = Mutex::new(Some(first_tx));
+        let report = |states: &HashMap<String, UpstreamState>| {
+            if let Some(tx) = first_tx.lock().unwrap().take() {
+                tx.send(states.clone()).ok();
+            }
+        };
+        std::thread::scope(|scope| {
+            let counting = scope.spawn(|| {
+                count(
+                    &repo,
+                    None,
+                    planned.states,
+                    planned.pending,
+                    &session,
+                    &stop,
+                    None,
+                    &report,
+                )
+            });
+            // Let the counting threads reach their wait for a place.
+            std::thread::sleep(Duration::from_millis(300));
+            session.set_focus(vec!["b029".to_string()]);
+            held.pop();
+            let first = first_rx.recv_timeout(Duration::from_secs(20)).unwrap();
+            held.clear();
+            assert_eq!(first.get("b029"), Some(&counts(1, 0)), "the focus of then");
+            assert_eq!(first.get("b028"), Some(&UpstreamState::NotCounted));
+            counting.join().unwrap().unwrap().unwrap();
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn only_the_names_asked_for_are_read_and_a_missing_one_stays_not_counted() {
         let batch = vec![
