@@ -90,6 +90,12 @@ The exception is a file of a newer format version: the store keeps it as it is f
 (`SettingsStore::newer_version`), so an older program never destroys what a newer one saved. At
 most 100 tabs, 10 recents and 200 fold choices per repository are kept.
 
+A read that fails because another program holds the file open for a moment (access denied, or a
+sharing violation on Windows; a replacing write can cause it) is tried again up to three times, 20
+ms apart: 60 ms at the worst, and only in that rare case. A missing file is reported at once. If
+the file stays held, the store starts with the defaults, says the file was unreadable, and does not
+write for the whole run, so the file is never replaced by defaults it merely could not open.
+
 ### Writing is atomic
 
 The new text is written to a file of its own in the same folder (named after the process and a

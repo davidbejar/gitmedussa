@@ -8,7 +8,9 @@
 //! the disk, and is then renamed over the settings file. A reader sees the old file or the new
 //! one, never half of one. Two copies writing at once end with the last one's text (last writer
 //! wins). On Windows `rename` replaces an existing file; if the file is briefly held open by
-//! another program (a virus scanner) the rename is tried again a few times.
+//! another program (a virus scanner) the rename is tried again a few times. A read meets the same
+//! moment (opening a file that is being replaced can fail with access denied) and is tried
+//! again the same way.
 
 use std::io::{self, Read};
 use std::path::Path;
@@ -26,6 +28,9 @@ pub(super) trait Fs {
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     /// Removes a file.
     fn remove_file(&self, file: &Path) -> io::Result<()>;
+    /// Reads at most `max_bytes` and one byte more (so a caller can tell a file that is too big)
+    /// from `file`, which must be a plain file: anything else is `InvalidInput`.
+    fn read(&self, file: &Path, max_bytes: usize) -> io::Result<Vec<u8>>;
 }
 
 /// The real disk.
@@ -65,6 +70,41 @@ impl Fs for RealFs {
     fn remove_file(&self, file: &Path) -> io::Result<()> {
         std::fs::remove_file(file)
     }
+
+    fn read(&self, file: &Path, max_bytes: usize) -> io::Result<Vec<u8>> {
+        // Opening a named pipe waits for a writer, and a device never ends: only a plain file is
+        // read.
+        if !std::fs::metadata(file)?.is_file() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let open = std::fs::File::open(file)?;
+        let size = open.metadata().map_or(0, |meta| meta.len());
+        let hint = usize::try_from(size).unwrap_or(0).min(max_bytes);
+        let mut bytes = Vec::with_capacity(hint + 1);
+        open.take(max_bytes as u64 + 1).read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+}
+
+/// How many more tries a file call gets when another program holds the file for a moment.
+const HELD_OPEN_RETRIES: u32 = 3;
+/// The pause before each of those tries. The worst case added to a call is 60 ms, and only when
+/// the file stays held.
+const HELD_OPEN_PAUSE: std::time::Duration = std::time::Duration::from_millis(20);
+
+/// Runs `call`, and runs it again (at most [`HELD_OPEN_RETRIES`] times, after a pause) while it
+/// fails because the file is held open for a moment. Any other error is returned at once.
+fn retry_while_held_open<T>(mut call: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let mut retries = 0;
+    loop {
+        match call() {
+            Err(error) if retries < HELD_OPEN_RETRIES && is_held_open(&error) => {
+                retries += 1;
+                std::thread::sleep(HELD_OPEN_PAUSE);
+            }
+            result => return result,
+        }
+    }
 }
 
 /// Writes `bytes` as the file `name` in `folder`, atomically; see the module documentation.
@@ -82,24 +122,14 @@ pub(super) fn write_atomic(fs: &dyn Fs, folder: &Path, name: &str, bytes: &[u8])
         return Err(error);
     }
     let target = folder.join(name);
-    let mut attempt = 0;
-    loop {
-        match fs.rename(&temp, &target) {
-            Ok(()) => return Ok(()),
-            // Another program (a virus scanner) can hold the target open for a moment.
-            Err(error) if attempt < 3 && is_held_open(&error) => {
-                attempt += 1;
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            Err(error) => {
-                let _ = fs.remove_file(&temp);
-                return Err(error);
-            }
-        }
-    }
+    // Another program (a virus scanner) can hold the target open for a moment.
+    retry_while_held_open(|| fs.rename(&temp, &target)).map_err(|error| {
+        let _ = fs.remove_file(&temp);
+        error
+    })
 }
 
-/// Whether a failed rename may be a program holding the target open for a moment: access denied,
+/// Whether a failed rename or read may be a program holding the target open for a moment: access denied,
 /// or on Windows a sharing violation (error 32), which `std` does not give its own kind.
 fn is_held_open(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::PermissionDenied
@@ -115,29 +145,21 @@ pub(super) enum FileRead {
     Bytes(Vec<u8>),
     /// The file is bigger than [`MAX_FILE_BYTES`]; none of it was kept.
     TooLarge,
+    /// Another program held the file open for the whole of a few tries (access denied or a
+    /// sharing violation): the file is most likely good. The store must not write over it.
+    Busy(io::ErrorKind),
     /// The file could not be read (a folder in its place, no permission, a failing disk).
     Unreadable(io::ErrorKind),
 }
 
-/// Reads `file` in one go, at most [`MAX_FILE_BYTES`].
-pub(super) fn read_file(file: &Path) -> FileRead {
-    // Opening a named pipe waits for a writer, and a device never ends: only a plain file is read.
-    match std::fs::metadata(file) {
-        Ok(meta) if !meta.is_file() => return FileRead::Unreadable(io::ErrorKind::InvalidInput),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return FileRead::Missing,
-        _ => {}
-    }
-    let open = match std::fs::File::open(file) {
-        Ok(open) => open,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return FileRead::Missing,
-        Err(error) => return FileRead::Unreadable(error.kind()),
-    };
-    let size = open.metadata().map_or(0, |meta| meta.len());
-    let hint = usize::try_from(size).unwrap_or(0).min(MAX_FILE_BYTES);
-    let mut bytes = Vec::with_capacity(hint + 1);
-    match open.take(MAX_FILE_BYTES as u64 + 1).read_to_end(&mut bytes) {
-        Ok(_) if bytes.len() > MAX_FILE_BYTES => FileRead::TooLarge,
-        Ok(_) => FileRead::Bytes(bytes),
+/// Reads `file` in one go, at most [`MAX_FILE_BYTES`], trying again a few times when another
+/// program holds it open for a moment (a replacing write on Windows can do that to a reader).
+pub(super) fn read_file(fs: &dyn Fs, file: &Path) -> FileRead {
+    match retry_while_held_open(|| fs.read(file, MAX_FILE_BYTES)) {
+        Ok(bytes) if bytes.len() > MAX_FILE_BYTES => FileRead::TooLarge,
+        Ok(bytes) => FileRead::Bytes(bytes),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => FileRead::Missing,
+        Err(error) if is_held_open(&error) => FileRead::Busy(error.kind()),
         Err(error) => FileRead::Unreadable(error.kind()),
     }
 }
@@ -439,10 +461,19 @@ pub(super) mod tests {
             std::thread::spawn(move || {
                 let mut reads = 0u32;
                 while !stop.load(Ordering::Relaxed) {
-                    let bytes = std::fs::read(folder.join("settings.txt")).expect("always there");
-                    assert_eq!(bytes.len(), 4000, "a torn or empty file");
-                    assert!(bytes.iter().all(|b| *b == bytes[0]), "a mixed file");
-                    reads += 1;
+                    // The product's read. On Windows it may meet a file that is being replaced
+                    // for longer than its few tries while four writers never pause: `Busy` is
+                    // then the right answer (the store keeps the file) and is not counted. A
+                    // missing or unreadable file, or a torn one, is a failure.
+                    match read_file(&RealFs, &folder.join("settings.txt")) {
+                        FileRead::Bytes(bytes) => {
+                            assert_eq!(bytes.len(), 4000, "a torn or empty file");
+                            assert!(bytes.iter().all(|b| *b == bytes[0]), "a mixed file");
+                            reads += 1;
+                        }
+                        FileRead::Busy(_) => {}
+                        other => panic!("the file is always there and readable: {other:?}"),
+                    }
                 }
                 reads
             })
@@ -475,7 +506,9 @@ pub(super) mod tests {
         std::fs::write(&file, b"\xff\xfe not utf8").unwrap();
         assert!(matches!(read_file(&RealFs, &file), FileRead::Bytes(b) if b.len() == 11));
         std::fs::write(&file, vec![b'x'; MAX_FILE_BYTES]).unwrap();
-        assert!(matches!(read_file(&RealFs, &file), FileRead::Bytes(b) if b.len() == MAX_FILE_BYTES));
+        assert!(
+            matches!(read_file(&RealFs, &file), FileRead::Bytes(b) if b.len() == MAX_FILE_BYTES)
+        );
         std::fs::write(&file, vec![b'x'; MAX_FILE_BYTES + 1]).unwrap();
         assert!(matches!(read_file(&RealFs, &file), FileRead::TooLarge));
         std::fs::remove_file(&file).unwrap();
@@ -491,7 +524,10 @@ pub(super) mod tests {
     fn a_device_in_place_of_the_file_is_not_read() {
         for device in ["/dev/null", "/dev/zero"] {
             assert!(
-                matches!(read_file(&RealFs, Path::new(device)), FileRead::Unreadable(_)),
+                matches!(
+                    read_file(&RealFs, Path::new(device)),
+                    FileRead::Unreadable(_)
+                ),
                 "{device}"
             );
         }

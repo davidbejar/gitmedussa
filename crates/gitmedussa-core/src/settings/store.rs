@@ -39,7 +39,8 @@ use std::ffi::OsString;
 pub enum Notice {
     /// No settings folder could be told: the settings live in memory only.
     NoFolder,
-    /// The settings file exists but could not be read: the defaults are used.
+    /// The settings file exists but could not be read: the defaults are used. If another program
+    /// held it open for the whole of a few tries, it is not written over for the whole run.
     Unreadable(io::ErrorKind),
     /// The settings file is too big to be ours: the defaults are used.
     TooLarge,
@@ -129,12 +130,19 @@ pub struct SettingsStore {
     notices: Vec<Notice>,
     /// The version of a file of a newer program, which is kept as it is.
     newer: Option<u32>,
+    /// The file could not be opened at start-up because another program held it: it is kept as
+    /// it is, like a file of a newer version.
+    busy: bool,
 }
 
 impl SettingsStore {
     /// Opens the store on `folder` (`None` for memory only) and reads the settings file in it. A
     /// missing, empty, damaged or huge file gives the defaults; it never fails.
     pub fn open(folder: Option<PathBuf>) -> SettingsStore {
+        SettingsStore::open_with(&RealFs, folder)
+    }
+
+    fn open_with(fs: &dyn Fs, folder: Option<PathBuf>) -> SettingsStore {
         let mut store = SettingsStore {
             folder,
             settings: Settings::new(),
@@ -144,14 +152,21 @@ impl SettingsStore {
             written: Arc::new(Mutex::new(0)),
             notices: Vec::new(),
             newer: None,
+            busy: false,
         };
         let Some(folder) = &store.folder else {
             store.notices.push(Notice::NoFolder);
             return store;
         };
-        match read_file(&folder.join(FILE_NAME)) {
+        match read_file(fs, &folder.join(FILE_NAME)) {
             FileRead::Missing => {}
             FileRead::TooLarge => store.notices.push(Notice::TooLarge),
+            FileRead::Busy(kind) => {
+                // Most likely a good file that another program held for a moment: not ours to
+                // replace with the defaults.
+                store.busy = true;
+                store.notices.push(Notice::Unreadable(kind));
+            }
             FileRead::Unreadable(kind) => store.notices.push(Notice::Unreadable(kind)),
             FileRead::Bytes(bytes) if bytes.is_empty() => {}
             FileRead::Bytes(bytes) => {
@@ -238,7 +253,7 @@ impl SettingsStore {
     /// flight, or the file was written by a newer version, which is never written over).
     pub fn begin_save(&mut self) -> Option<PendingSave> {
         let folder = self.folder.clone()?;
-        if self.newer.is_some() || !self.is_changed() {
+        if self.newer.is_some() || self.busy || !self.is_changed() {
             return None;
         }
         let text = self.settings.to_text();
@@ -271,7 +286,7 @@ impl SettingsStore {
         if self.folder.is_none() {
             return Ok(SaveOutcome::MemoryOnly);
         }
-        if self.newer.is_some() {
+        if self.newer.is_some() || self.busy {
             return Ok(SaveOutcome::Kept);
         }
         match self.begin_save() {
