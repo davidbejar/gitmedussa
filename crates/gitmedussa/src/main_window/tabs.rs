@@ -128,8 +128,21 @@ impl MainView {
     /// program started, the tabs open now included, for each folder: what the settings file
     /// will keep (package 10 writes it; nothing is written here). A folder with nothing
     /// folded is left out.
-    pub fn remembered_folds(&self, _cx: &App) -> Vec<(PathBuf, FoldState)> {
-        Vec::new()
+    pub fn remembered_folds(&self, cx: &App) -> Vec<(PathBuf, FoldState)> {
+        let mut folds: Vec<(PathBuf, FoldState)> = self
+            .folds
+            .borrow()
+            .iter()
+            .filter(|(_, fold)| !fold.is_empty())
+            .map(|(folder, fold)| (folder.clone(), fold.clone()))
+            .collect();
+        for page in &self.pages {
+            if let Some((folder, fold)) = page.panels.left.read(cx).fold_snapshot() {
+                folds.retain(|(kept, _)| *kept != folder);
+                folds.push((folder, fold));
+            }
+        }
+        folds
     }
 
     /// Gives page `id`'s panels the window's choices. Lazy by design: a page in the background
