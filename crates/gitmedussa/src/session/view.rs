@@ -10,7 +10,9 @@ use crate::graph::Chosen;
 use crate::page::PanelChoices;
 use crate::shell::commit_details::{DetailsChoices, FileLayout};
 use crate::shell::panels::{LEFT_DEFAULT, LEFT_MAX, LEFT_MIN, RIGHT_DEFAULT, RIGHT_MAX, RIGHT_MIN};
-use gitmedussa_core::settings::ViewSettings;
+use gitmedussa_core::settings::{
+    ColumnWidths, DiffModeSetting, DiffSettings, FileLayoutSetting, PanelSettings, ViewSettings,
+};
 
 /// The view choices as the window holds them.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,24 +38,97 @@ impl Default for Live {
 
 /// What the file keeps for `live`: a width that is the default is left out.
 pub(crate) fn to_settings(live: &Live) -> ViewSettings {
-    let _ = live;
-    ViewSettings::default()
+    let diff = &live.diff;
+    let columns = &live.columns;
+    let not_default = |width: f32, default: f32| (width != default).then_some(width);
+    ViewSettings {
+        diff: DiffSettings {
+            mode: match diff.mode {
+                DiffMode::Unified => DiffModeSetting::Unified,
+                DiffMode::Split => DiffModeSetting::Split,
+                DiffMode::Inline => DiffModeSetting::Inline,
+            },
+            word_diff: diff.word_diff,
+            ignore_whitespace: diff.ignore_whitespace,
+            whole_file: diff.whole_file,
+        },
+        file_layout: layout_setting(live.panels.details.file_layout),
+        uncommitted_layout: layout_setting(live.panels.uncommitted),
+        stash_layout: layout_setting(live.panels.stash),
+        columns: ColumnWidths {
+            labels: columns.labels,
+            graph: columns.graph,
+            author: columns.author,
+            date: columns.date,
+            sha: columns.sha,
+            meta: columns.meta,
+        },
+        panels: PanelSettings {
+            left_width: not_default(live.left_width, LEFT_DEFAULT),
+            right_width: not_default(live.right_width, RIGHT_DEFAULT),
+            details_collapsed: false,
+        },
+    }
 }
 
 /// The choices the file holds, cut to the limits the window enforces on a drag.
 pub(crate) fn from_settings(view: &ViewSettings) -> Live {
-    let _ = (view, DiffMode::Unified, FileLayout::Path);
-    let _ = DetailsChoices::default();
-    let _ = (LEFT_MIN, LEFT_MAX, RIGHT_MIN, RIGHT_MAX);
-    Live::default()
+    let columns = &view.columns;
+    Live {
+        diff: DiffChoices {
+            mode: match view.diff.mode {
+                DiffModeSetting::Unified => DiffMode::Unified,
+                DiffModeSetting::Split => DiffMode::Split,
+                DiffModeSetting::Inline => DiffMode::Inline,
+            },
+            word_diff: view.diff.word_diff,
+            ignore_whitespace: view.diff.ignore_whitespace,
+            whole_file: view.diff.whole_file,
+        },
+        panels: PanelChoices {
+            details: DetailsChoices {
+                file_layout: layout(view.file_layout),
+            },
+            uncommitted: layout(view.uncommitted_layout),
+            stash: layout(view.stash_layout),
+        },
+        columns: Chosen {
+            labels: columns.labels,
+            graph: columns.graph,
+            author: columns.author,
+            date: columns.date,
+            sha: columns.sha,
+            meta: columns.meta,
+        },
+        left_width: view
+            .panels
+            .left_width
+            .map_or(LEFT_DEFAULT, |w| w.clamp(LEFT_MIN, LEFT_MAX)),
+        right_width: view
+            .panels
+            .right_width
+            .map_or(RIGHT_DEFAULT, |w| w.clamp(RIGHT_MIN, RIGHT_MAX)),
+    }
+}
+
+fn layout_setting(layout: FileLayout) -> FileLayoutSetting {
+    match layout {
+        FileLayout::Path => FileLayoutSetting::Path,
+        FileLayout::Tree => FileLayoutSetting::Tree,
+    }
+}
+
+fn layout(setting: FileLayoutSetting) -> FileLayout {
+    match setting {
+        FileLayoutSetting::Path => FileLayout::Path,
+        FileLayoutSetting::Tree => FileLayout::Tree,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gitmedussa_core::settings::{
-        DiffModeSetting, FileLayoutSetting, MAX_WIDTH,
-    };
+    use gitmedussa_core::settings::{DiffModeSetting, FileLayoutSetting, MAX_WIDTH};
 
     #[test]
     fn the_defaults_are_the_files_defaults_both_ways() {
@@ -64,9 +139,11 @@ mod tests {
     #[test]
     fn every_diff_choice_makes_the_round_trip() {
         for mode in [DiffMode::Unified, DiffMode::Split, DiffMode::Inline] {
-            for (word_diff, ignore_whitespace, whole_file) in
-                [(true, false, false), (false, true, true), (false, false, true)]
-            {
+            for (word_diff, ignore_whitespace, whole_file) in [
+                (true, false, false),
+                (false, true, true),
+                (false, false, true),
+            ] {
                 let live = Live {
                     diff: DiffChoices {
                         mode,
@@ -147,7 +224,10 @@ mod tests {
         let view = to_settings(&live);
         assert_eq!(view.panels.left_width, Some(300.));
         assert_eq!(view.panels.right_width, None);
-        assert!(!view.panels.details_collapsed, "the panel follows the selection");
+        assert!(
+            !view.panels.details_collapsed,
+            "the panel follows the selection"
+        );
         assert_eq!(from_settings(&view), live);
     }
 

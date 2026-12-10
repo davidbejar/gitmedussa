@@ -2,8 +2,8 @@
 
 use crate::main_window::{TabEvent, TabInfo};
 use crate::page::PageId;
-use gitmedussa_core::settings::TabSet;
-use std::path::PathBuf;
+use gitmedussa_core::settings::{lexical_id, TabSet, MAX_RECENTS};
+use std::path::{Path, PathBuf};
 
 /// One tab as the session sees it: what [`MainView::tabs`](crate::MainView::tabs) says, less
 /// what is not saved.
@@ -38,8 +38,10 @@ pub(crate) struct Recents {
 
 impl Recents {
     /// The saved recents (the repositories that were closed), nothing else.
-    pub fn from_saved(_saved: &TabSet) -> Recents {
-        Recents::default()
+    pub fn from_saved(saved: &TabSet) -> Recents {
+        let mut list = saved.recents().to_vec();
+        list.truncate(MAX_RECENTS);
+        Recents { list }
     }
 
     /// The repositories, most recent first.
@@ -48,16 +50,85 @@ impl Recents {
     }
 
     /// Takes the open tabs in: the others first and the tab shown in front of them.
-    pub fn seed(&mut self, _rows: &[TabRow]) {}
+    pub fn seed(&mut self, rows: &[TabRow]) {
+        for row in rows.iter().filter(|row| !row.active).rev() {
+            self.promote(&row.identity);
+        }
+        for row in rows.iter().filter(|row| row.active) {
+            self.promote(&row.identity);
+        }
+    }
 
     /// Takes in what a tab event says. `rows` are the tabs now, which may be later than the
     /// event (a subscriber runs after the update that emitted it).
-    pub fn apply(&mut self, _event: &TabEvent, _rows: &[TabRow]) {}
+    pub fn apply(&mut self, event: &TabEvent, rows: &[TabRow]) {
+        for row in rows {
+            self.rename(&row.path, &row.identity);
+        }
+        match event {
+            TabEvent::Opened { id, .. } | TabEvent::Selected { id, .. } => {
+                if let Some(row) = rows.iter().find(|row| row.id == *id) {
+                    self.promote(&row.identity);
+                }
+            }
+            TabEvent::Closed { tab, .. } => {
+                self.rename(&tab.path, &tab.identity);
+                if !self.contains(&tab.identity) {
+                    self.promote(&tab.identity);
+                }
+            }
+            TabEvent::Moved { .. } | TabEvent::Reloaded { .. } => {}
+        }
+    }
 
     /// The tab list the settings file keeps for `rows`: the tabs in order with the active one,
     /// and the recents that are not open tabs.
-    pub fn tab_set(&self, _rows: &[TabRow]) -> TabSet {
-        TabSet::new()
+    pub fn tab_set(&self, rows: &[TabRow]) -> TabSet {
+        let tabs = rows.iter().map(|row| row.path.clone()).collect();
+        let active = rows.iter().position(|row| row.active);
+        // Two spellings are one repository when their identities are: a tab is compared by its
+        // repository, a recent by its own path (which is a repository already).
+        let id = |path: &Path| {
+            let identity = rows
+                .iter()
+                .find(|row| row.path == path)
+                .map_or(path, |row| row.identity.as_path());
+            lexical_id(identity)
+        };
+        TabSet::from_parts(tabs, active, self.list.clone(), id)
+    }
+
+    fn contains(&self, path: &Path) -> bool {
+        let key = lexical_id(path);
+        self.list.iter().any(|entry| lexical_id(entry) == key)
+    }
+
+    /// Puts `path` first, once.
+    fn promote(&mut self, path: &Path) {
+        let key = lexical_id(path);
+        self.list.retain(|entry| lexical_id(entry) != key);
+        self.list.insert(0, path.to_path_buf());
+        self.list.truncate(MAX_RECENTS);
+    }
+
+    /// A tab opened as `path` turned out to be the repository `identity`: its entry is listed by
+    /// the repository from now on, and a repeat is dropped.
+    fn rename(&mut self, path: &Path, identity: &Path) {
+        let (old, new) = (lexical_id(path), lexical_id(identity));
+        if old == new {
+            return;
+        }
+        let Some(at) = self.list.iter().position(|entry| lexical_id(entry) == old) else {
+            return;
+        };
+        self.list[at] = identity.to_path_buf();
+        let mut seen: Vec<PathBuf> = Vec::new();
+        self.list.retain(|entry| {
+            let key = lexical_id(entry);
+            let first = !seen.contains(&key);
+            seen.push(key);
+            first
+        });
     }
 }
 
@@ -175,7 +246,11 @@ mod tests {
         let kept = recents.tab_set(&rows);
         assert_eq!(kept.tabs(), [p("a"), p("c")]);
         assert_eq!(kept.active(), Some(1));
-        assert_eq!(kept.recents(), [p("b")], "an open tab is not a saved recent");
+        assert_eq!(
+            kept.recents(),
+            [p("b")],
+            "an open tab is not a saved recent"
+        );
     }
 
     #[test]
@@ -215,8 +290,7 @@ mod tests {
             },
             &rows,
         );
-        let top = recents.list().iter().filter(|r| **r == p("top")).count();
-        assert_eq!(top, 1, "{:?}", recents.list());
+        assert_eq!(recents.list(), [p("top")]);
         let kept = recents.tab_set(&rows);
         assert_eq!(kept.tabs(), [p("top")]);
         assert!(kept.recents().is_empty(), "{:?}", kept.recents());

@@ -1,7 +1,7 @@
 //! What the window starts with: the saved tabs, the saved view choices and folds, and the folder
 //! given on the command line.
 
-use gitmedussa_core::settings::{RepoFolds, Settings, TabSet, ViewSettings};
+use gitmedussa_core::settings::{lexical_id, RepoFolds, Settings, TabSet, ViewSettings};
 use std::path::Path;
 
 /// What a start of the application restores. Plain data: [`StartState::Restored`](crate::StartState)
@@ -24,17 +24,20 @@ impl Restore {
     /// subfolder of an open repository is found to be the same repository when its load has
     /// opened it, and the newer tab closes then).
     pub fn new(settings: &Settings, command_line: Option<&Path>) -> Restore {
-        let _ = command_line;
+        let mut tabs = settings.tabs.clone();
+        if let Some(path) = command_line {
+            tabs.open(path.to_path_buf(), lexical_id);
+        }
         Restore {
-            tabs: TabSet::new(),
+            tabs,
             view: settings.view,
-            folds: Vec::new(),
+            folds: settings.fold_repos().to_vec(),
         }
     }
 
     /// The folder of the tab that is shown first, and the only one that loads at start.
     pub fn first_path(&self) -> Option<&Path> {
-        None
+        self.tabs.active_path()
     }
 }
 
@@ -115,11 +118,16 @@ mod tests {
 
     #[test]
     fn a_saved_list_with_the_same_folder_twice_has_one_tab() {
-        let text = b"gitmedussa-settings 1\ntab = ~/code/a\ntab = ~/code/b\ntab = ~/code/a/\nactive = 2\n";
+        let text =
+            b"gitmedussa-settings 1\ntab = ~/code/a\ntab = ~/code/b\ntab = ~/code/a/\nactive = 2\n";
         let parsed = Settings::parse(text);
         let restore = Restore::new(&parsed.settings, None);
         assert_eq!(restore.tabs.tabs(), [p("a"), p("b")]);
-        assert_eq!(restore.tabs.active(), Some(0), "the active tab was the repeat of the first");
+        assert_eq!(
+            restore.tabs.active(),
+            Some(0),
+            "the active tab was the repeat of the first"
+        );
     }
 
     #[test]

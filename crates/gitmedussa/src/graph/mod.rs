@@ -24,6 +24,7 @@ mod view;
 pub(crate) mod wip_diff;
 mod wiring;
 
+pub(crate) use columns::Chosen;
 pub(crate) use refreshing::{page_shown, refresh_now, running_origin};
 pub use refreshing::{STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET};
 pub use search::RowMark;
@@ -37,7 +38,6 @@ pub use uncommitted::{HeadPos, UncommittedPlace, UncommittedSummary};
 pub use view::{
     bind_keys, GraphEvent, GraphView, PaintedRows, RefreshEvent, Selection, SelectionChanged,
 };
-pub(crate) use columns::Chosen;
 pub(crate) use view::{SharedColumns, NARROW_W};
 pub use wiring::{
     open_main_window_with_loader, open_main_window_with_options, open_main_window_with_refresh,

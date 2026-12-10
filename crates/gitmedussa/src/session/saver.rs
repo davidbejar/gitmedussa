@@ -15,30 +15,71 @@ pub(crate) enum Step {
 /// flight is followed by at most one more. No retry loop: a write that failed is not repeated
 /// until something changes again.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Saver {}
+pub(crate) struct Saver {
+    phase: Phase,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Phase {
+    #[default]
+    Idle,
+    /// The pause runs.
+    Waiting,
+    /// A write runs; `again` says something changed since it began.
+    Writing { again: bool },
+}
 
 impl Saver {
     /// Something to save changed.
     pub fn changed(&mut self) -> Step {
-        Step::Nothing
+        match &mut self.phase {
+            Phase::Idle => {
+                self.phase = Phase::Waiting;
+                Step::Wait
+            }
+            Phase::Waiting => Step::Nothing,
+            Phase::Writing { again } => {
+                *again = true;
+                Step::Nothing
+            }
+        }
     }
 
     /// The pause is over.
     pub fn pause_over(&mut self) -> Step {
-        Step::Nothing
+        if self.phase == Phase::Waiting {
+            self.phase = Phase::Writing { again: false };
+            Step::Write
+        } else {
+            Step::Nothing
+        }
     }
 
     /// Nothing was written after all (the snapshot equals what the disk has).
-    pub fn nothing_to_write(&mut self) {}
+    pub fn nothing_to_write(&mut self) {
+        if matches!(self.phase, Phase::Writing { .. }) {
+            self.phase = Phase::Idle;
+        }
+    }
 
     /// The write ended, well or badly.
     pub fn write_done(&mut self) -> Step {
-        Step::Nothing
+        match self.phase {
+            Phase::Writing { again: true } => {
+                self.phase = Phase::Waiting;
+                Step::Wait
+            }
+            Phase::Writing { again: false } => {
+                self.phase = Phase::Idle;
+                Step::Nothing
+            }
+            _ => Step::Nothing,
+        }
     }
 
     /// Whether no work is pending or running.
     pub fn is_idle(&self) -> bool {
-        false
+        self.phase == Phase::Idle
     }
 }
 
