@@ -397,6 +397,72 @@ fn past_the_budget_the_batches_stop_and_only_the_checked_out_branch_is_counted()
     assert_eq!(t.state("b004"), counts(0, 0), "equal tips need no count");
 }
 
+/// A step that hit the budget keeps the counts its finished batches brought: the next step
+/// counts only what is left and can end with every count, and the one after runs the listing
+/// alone.
+#[test]
+fn after_the_budget_the_next_step_counts_only_what_is_left_and_can_finish() {
+    // 30 branches: a first batch of 25 (b001 and b000 to b024) and a second of 5. The tip pairs
+    // repeat every 35 branches, so no pair of the first batch is also in the second.
+    let f = fixture(30, 1000);
+    let session = TrackingSession::new();
+    // The first batch does not end in time; the second does.
+    let repo = f.open(&["slow-batch-with refs/heads/b010 120000"]);
+    let budget = Duration::from_millis(1500);
+    let (result, _) = step(
+        &repo,
+        Some("b001"),
+        TrackingPolicy::Auto { budget },
+        &session,
+    );
+    let t = result.unwrap().unwrap();
+    assert_eq!(t.mode(), TrackingMode::CheckedOutOnly, "the budget was hit");
+    assert_eq!(
+        t.state("b001"),
+        counts(10, 0),
+        "the safety net counted it alone"
+    );
+    assert_eq!(t.state("b010"), Some(UpstreamState::NotCounted));
+    assert_eq!(t.state("b027"), counts(14, 0));
+    let first = f.runs();
+    let cut: Vec<&str> = first
+        .iter()
+        .filter(|run| is_batch(run) && asked(run).contains(&"refs/heads/b010"))
+        .flat_map(|run| asked(run))
+        .filter(|name| name.starts_with("refs/heads/"))
+        .collect();
+    assert!(!cut.is_empty());
+    let kept = session.cached_pairs();
+    assert!(kept > 0, "the finished batches were kept");
+
+    // The next refresh: the batched count again, for the cut batch's branches only.
+    let repo = f.open(&[]);
+    let (result, _) = step(&repo, Some("b001"), auto(), &session);
+    let t = result.unwrap().unwrap();
+    assert_eq!(t.mode(), TrackingMode::All, "every count is in");
+    assert_eq!(t.state("b010"), counts(13, 0));
+    let second = f.runs();
+    let batches: Vec<_> = second.iter().filter(|run| is_batch(run)).collect();
+    assert_eq!(second.len(), 2, "the listing and one batch");
+    assert_eq!(batches.len(), 1);
+    let asked_again: Vec<&str> = batches
+        .iter()
+        .flat_map(|run| asked(run))
+        .filter(|name| name.starts_with("refs/heads/"))
+        .collect();
+    for name in &asked_again {
+        assert!(cut.contains(name), "{name} was counted before");
+    }
+    // b000's tips are equal: no pair to keep.
+    assert_eq!(session.cached_pairs(), 29);
+    assert!(kept < 29);
+
+    // Nothing left: the listing alone.
+    let (result, _) = step(&repo, Some("b001"), auto(), &session);
+    assert_eq!(result.unwrap().unwrap().mode(), TrackingMode::All);
+    assert_eq!(f.runs().len(), 1);
+}
+
 #[test]
 fn no_more_than_four_counting_processes_are_alive_even_across_a_refresh() {
     let f = fixture(220, 1000);

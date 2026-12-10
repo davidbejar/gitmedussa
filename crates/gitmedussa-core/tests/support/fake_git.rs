@@ -52,8 +52,9 @@
 //!   `upstream:track`, not the count of one branch) sleeps that long first: a count that only a
 //!   kill can end in time), `slow-batches <ms>` (a `for-each-ref` run that counts a batch of
 //!   branches, one whose format has `%(objectname)` and `upstream:track`, sleeps that long
-//!   first), `fail-batch-with <ref>` (such a batch run that names the full ref `<ref>` fails at
-//!   once), `refs-unresolved` (the `for-each-ref` run prints what the real `git`
+//!   first), `slow-batch-with <ref> <ms>` (such a batch run that names the full ref `<ref>`
+//!   sleeps that long first), `fail-batch-with <ref>` (such a batch run that names the full ref
+//!   `<ref>` fails at once), `refs-unresolved` (the `for-each-ref` run prints what the real `git`
 //!   prints and one more line: a tag whose tag is no commit, as Git 2.31 prints for a tag of a tag,
 //!   which `git log --tags` still walks). For the stash listing (a run with `-g`): `delay-stashes
 //!   <ms>` (it waits that long first), `fail-stashes` (it fails at once), `hang-stashes` (it writes
@@ -400,6 +401,16 @@ fn main() {
                 .and_then(|ms| ms.trim().parse::<u64>().ok());
             if let (Some(ms), true) = (batch_delay, batch) {
                 sleep_checking(ms);
+            }
+            let slow_one = directives
+                .iter()
+                .find_map(|d| d.strip_prefix("slow-batch-with "))
+                .and_then(|rest| rest.trim().split_once(' '))
+                .and_then(|(name, ms)| Some((name, ms.trim().parse::<u64>().ok()?)));
+            if let (Some((name, ms)), true) = (slow_one, batch) {
+                if has(name) {
+                    sleep_checking(ms);
+                }
             }
             let failing = directives
                 .iter()
