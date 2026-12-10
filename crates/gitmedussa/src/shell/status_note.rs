@@ -22,7 +22,7 @@ pub enum NoteKind {
     Refreshing,
     /// Nothing watches the repository: "Automatic refresh is off".
     WatchOff,
-    /// The stash the user selected has no place in the graph. It is about one item, not the
+    /// The stash the user selected is not in the rows loaded. It is about one item, not the
     /// whole view, so it comes last.
     StashUnplaced,
 }

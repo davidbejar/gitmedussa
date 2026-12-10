@@ -423,7 +423,7 @@ impl Rig<'_> {
             "Git did not answer. Refresh stopped.",
             "Refresh failed. What is shown may be out of date.",
             "This repository is no longer there.",
-            "This stash has no place in the graph.",
+            "This stash is not in the rows loaded.",
         ];
         let drawn: Vec<&'static str> = KNOWN
             .into_iter()
@@ -2418,7 +2418,7 @@ fn a_return_that_starts_nothing_still_checks_the_folder(cx: &mut TestAppContext)
     assert_eq!(rig.note().as_deref(), Some(GONE_NOTE));
 }
 
-const UNPLACED: &str = "This stash has no place in the graph.";
+const UNPLACED: &str = "This stash is not in the rows loaded.";
 
 /// A window whose first load showed the stashes "a" and "b" (placed) and "lost", whose commit is
 /// not among the rows. The STASHES section of the left panel is open.
@@ -2675,4 +2675,12 @@ fn a_lost_watch_that_ran_nothing_for_a_missing_folder_leaves_no_refreshing_for_t
     std::fs::remove_dir_all(&folder).ok();
     assert_eq!(rig.history_loads(), loads + 1, "the refresh runs");
     assert_ne!(rig.note().as_deref(), Some(REFRESHING));
+}
+
+#[test]
+fn the_unplaced_stash_note_reads_as_decided() {
+    assert_eq!(
+        gitmedussa::STASH_UNPLACED_NOTE,
+        "This stash is not in the rows loaded."
+    );
 }
