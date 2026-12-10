@@ -368,6 +368,7 @@ mod tests {
             launch_epoch_ms: None,
             repo: None,
             dataset: None,
+            tabs: Vec::new(),
         }
     }
 
@@ -393,6 +394,7 @@ mod tests {
         let run = Run {
             repo: Some(PathBuf::from("some/folder")),
             dataset: Some("synthetic-100k".to_owned()),
+            tabs: Vec::new(),
             ..run()
         };
         let json = run.report("timeout", None).to_json();
@@ -407,6 +409,7 @@ mod tests {
         let run = Run {
             repo: Some(PathBuf::from("/home/tester/stash/synthetic-100k")),
             dataset: Some("synthetic-100k".to_owned()),
+            tabs: Vec::new(),
             ..run()
         };
         let json = run.report("ok", None).to_json();

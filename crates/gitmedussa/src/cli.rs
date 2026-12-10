@@ -624,6 +624,99 @@ mod tests {
         );
     }
 
+    const TABS: [&str; 10] = [
+        "--bench",
+        "idle-tabs",
+        "--seconds",
+        "35",
+        "--out",
+        "r.json",
+        "--repo",
+        "a",
+        "--dataset",
+        "d",
+    ];
+
+    fn with(args: &[&'static str], more: &[&'static str]) -> Vec<&'static str> {
+        args.iter().chain(more).copied().collect()
+    }
+
+    #[test]
+    fn a_tabs_scenario_takes_its_other_tabs_in_order() {
+        let b = ready_bench(&with(&TABS, &["--tab", "b", "--tab", "c"]));
+        assert_eq!(b.scenario.name, "idle-tabs");
+        assert_eq!(b.tabs, vec![PathBuf::from("b"), PathBuf::from("c")]);
+        assert_eq!(b.repo, Some(PathBuf::from("a")));
+    }
+
+    #[test]
+    fn a_tabs_scenario_needs_at_least_one_other_tab() {
+        assert_eq!(ready_error(&TABS), CliError::TabsRequired("idle-tabs"));
+    }
+
+    #[test]
+    fn only_a_tabs_scenario_takes_a_tab_and_the_others_carry_none() {
+        assert_eq!(
+            ready_error(&[
+                "--bench",
+                "first-rows",
+                "--out",
+                "r",
+                "--repo",
+                "x",
+                "--dataset",
+                "d",
+                "--tab",
+                "b"
+            ]),
+            CliError::TabNotAllowed("first-rows")
+        );
+        let b = ready_bench(&[
+            "--bench",
+            "first-rows",
+            "--out",
+            "r",
+            "--repo",
+            "x",
+            "--dataset",
+            "d",
+        ]);
+        assert!(b.tabs.is_empty());
+    }
+
+    #[test]
+    fn a_tab_means_nothing_without_bench() {
+        assert_eq!(
+            error(&["--tab", "b"]),
+            CliError::WithoutBench("--tab")
+        );
+    }
+
+    #[test]
+    fn the_new_scenarios_are_known_and_need_a_repository() {
+        for name in ["search", "idle-tabs", "first-rows-restored"] {
+            assert!(
+                crate::bench::SCENARIOS.iter().any(|s| s.name == name),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            ready_error(&["--bench", "search", "--out", "r"]),
+            CliError::RepoRequired("search")
+        );
+        let b = ready_bench(&[
+            "--bench",
+            "search",
+            "--out",
+            "r",
+            "--repo",
+            "x",
+            "--dataset",
+            "d",
+        ]);
+        assert_eq!(b.scenario.name, "search");
+    }
+
     #[test]
     fn a_repository_and_a_dataset_name_come_together_or_not_at_all() {
         assert_eq!(

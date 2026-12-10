@@ -576,6 +576,7 @@ mod tests {
             launch_epoch_ms: Some(now - 5),
             repo: Some(fake_repo()),
             dataset: Some(DATASET.to_owned()),
+            tabs: Vec::new(),
         }
     }
 
