@@ -23,7 +23,8 @@ use gpui::PathPromptOptions;
 use gpui::{
     actions, div, prelude::*, px, size, AnyView, App, Bounds, ClickEvent, Context, DragMoveEvent,
     Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, Result,
-    SharedString, Task, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
+    ScrollHandle, SharedString, Task, TitlebarOptions, Window, WindowBounds, WindowHandle,
+    WindowOptions,
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -35,11 +36,15 @@ pub use tabs::{ClosedTab, TabEvent, TabInfo};
 actions!(
     main_window,
     [
-        /// File > Open Repository: choose a folder with the system picker and open it in this
-        /// window, replacing the repository that is open.
+        /// File > Open Repository: choose a folder with the system picker and open it in a new
+        /// tab of this window (or switch to the tab that has it).
         OpenRepository,
-        /// File > Close Repository: close the open repository and return to the welcome screen.
-        CloseRepository,
+        /// File > Close Tab: close the tab shown; with no tab left, the welcome screen shows.
+        CloseTab,
+        /// Show the tab after the one shown (the first after the last).
+        NextTab,
+        /// Show the tab before the one shown (the last before the first).
+        PreviousTab,
         /// View > Refresh: read the open repository again now. Without a repository nothing
         /// handles it, so the menu item is disabled.
         Refresh,
@@ -47,6 +52,12 @@ actions!(
         Quit
     ]
 );
+
+/// Show tab number `n` of the window, counted from 0: Cmd+1 to Cmd+9 on macOS, Ctrl+1 to Ctrl+9
+/// elsewhere select tabs 1 to 9. A data action, so it has no JSON form.
+#[derive(Clone, Debug, PartialEq, Eq, gpui::Action)]
+#[action(namespace = main_window, no_json)]
+pub struct SelectTab(pub usize);
 
 /// The keys of the manual Refresh: Cmd+R on macOS; Ctrl+R and F5 elsewhere (decided 2026-12-06).
 pub fn refresh_keys(macos: bool) -> &'static [&'static str] {
@@ -77,10 +88,40 @@ const OPEN_KEY: &str = if cfg!(target_os = "macos") {
     "ctrl-o"
 };
 
+/// The keys that select tab 1 to 9, as KeyBinding::new wants them: literals.
+const SELECT_TAB_KEYS: [&str; 9] = if cfg!(target_os = "macos") {
+    [
+        "cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-5", "cmd-6", "cmd-7", "cmd-8", "cmd-9",
+    ]
+} else {
+    [
+        "ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8", "ctrl-9",
+    ]
+};
+
+/// The key that closes the tab shown: Cmd+W on macOS, Ctrl+W elsewhere. Nothing else is bound
+/// to it (GPUI binds no key to closing the window).
+const CLOSE_TAB_KEY: &str = if cfg!(target_os = "macos") {
+    "cmd-w"
+} else {
+    "ctrl-w"
+};
+
 /// Binds the keys of the main window. Call once at start-up (and in tests), before
 /// [`install_app_menus`], which shows the keys next to the menu items.
 pub fn bind_main_keys(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new(OPEN_KEY, OpenRepository, None)]);
+    cx.bind_keys([
+        KeyBinding::new(OPEN_KEY, OpenRepository, None),
+        KeyBinding::new(CLOSE_TAB_KEY, CloseTab, None),
+        KeyBinding::new("ctrl-tab", NextTab, None),
+        KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
+    ]);
+    cx.bind_keys(
+        SELECT_TAB_KEYS
+            .iter()
+            .enumerate()
+            .map(|(n, key)| KeyBinding::new(key, SelectTab(n), None)),
+    );
     cx.bind_keys(
         refresh_keys(cfg!(target_os = "macos"))
             .iter()
@@ -92,7 +133,7 @@ pub fn bind_main_keys(cx: &mut App) {
 }
 
 /// Sets the application menu bar: the application menu (with Quit), File (Open Repository,
-/// Close Repository) and View (Refresh), and handles Quit. On macOS this is the native menu bar.
+/// Close Tab) and View (Refresh, Next Tab, Previous Tab), and handles Quit. On macOS this is the native menu bar.
 /// On Windows GPUI keeps the menus but draws no native menu bar, so there the shortcuts, the "+"
 /// button on the tab and the Refresh button of the toolbar do the work of the menu items.
 pub fn install_app_menus(cx: &mut App) {
@@ -101,9 +142,14 @@ pub fn install_app_menus(cx: &mut App) {
         Menu::new(PRODUCT_NAME).items([MenuItem::action(format!("Quit {PRODUCT_NAME}"), Quit)]),
         Menu::new("File").items([
             MenuItem::action("Open Repository\u{2026}", OpenRepository),
-            MenuItem::action("Close Repository", CloseRepository),
+            MenuItem::action("Close Tab", CloseTab),
         ]),
-        Menu::new("View").items([MenuItem::action("Refresh", Refresh)]),
+        Menu::new("View").items([
+            MenuItem::action("Refresh", Refresh),
+            MenuItem::separator(),
+            MenuItem::action("Next Tab", NextTab),
+            MenuItem::action("Previous Tab", PreviousTab),
+        ]),
     ]);
 }
 
@@ -205,6 +251,14 @@ pub struct MainView {
     pages: Vec<RepositoryPage>,
     /// The page shown: one of `pages`, or `None` when there are none.
     active: Option<PageId>,
+    /// Where the tab bar is scrolled (a bar with more tabs than fit scrolls sideways); selecting
+    /// a tab scrolls it into view.
+    tab_scroll: ScrollHandle,
+    /// The page shown takes the keys at the next frame: its diff or its graph, else the root.
+    refocus_page: bool,
+    /// A page that became the one shown without a window at hand and was never started: the
+    /// next frame starts it (a closed tab's neighbour that was only restored).
+    pending_start: Option<PageId>,
     /// The status bar text about the commits on the welcome screen.
     welcome_status: SharedString,
     /// The diff view choices of the window (layout, word diff, ignore whitespace, whole file):
@@ -265,6 +319,9 @@ impl MainView {
             on_frame: Vec::new(),
             pages: Vec::new(),
             active: None,
+            tab_scroll: ScrollHandle::new(),
+            refocus_page: false,
+            pending_start: None,
             welcome_status: status_bar::status_text(false, 0, false).into(),
             diff_choices: SharedChoices::new(),
             next_page: 0,
@@ -283,14 +340,14 @@ impl MainView {
             answer: Rc::new(gitmedussa_core::answer_silence),
         };
         if let StartState::Repository(path) = start {
-            view.enter_repository(path, cx);
+            view.add_page(path, cx);
         }
         view
     }
 
-    /// Switches to the repository frame in the loading state: a new page for `path` replaces the
-    /// page of the repository before, with its error, count, finished flag, hint and centre view.
-    fn enter_repository(&mut self, path: PathBuf, cx: &mut Context<Self>) -> PageId {
+    /// A page for `path`, in the loading state, with panels made from the window's choices. It
+    /// is not in the list, and nothing runs for it.
+    fn make_page(&mut self, path: PathBuf, cx: &mut Context<Self>) -> RepositoryPage {
         let id = PageId(self.next_page);
         self.next_page += 1;
         let panels = PagePanels::new(
@@ -300,13 +357,7 @@ impl MainView {
             self.panel_backend.clone(),
             cx,
         );
-        self.pages.push(RepositoryPage::new(id, path, panels));
-        self.active = Some(id);
-        // The note belongs to the repository before.
-        self.silence.clear_note();
-        // The graph starts with nothing selected and says nothing: the panel collapses.
-        self.collapse.selection_changed(false);
-        id
+        RepositoryPage::new(id, path, panels)
     }
 
     /// Draws the graph of page `id` as the one-column graph while a diff is shown beside it, and
@@ -484,17 +535,31 @@ impl MainView {
     /// from the selection.
     fn toggle_by_hand(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.set_right_panel_open(open, cx);
+        let focus = self.page_focus(cx);
+        window.focus(&focus, cx);
+    }
+
+    /// Where the keys belong with the page shown: its diff when one is drawn, else its graph,
+    /// else (an error page, a page not started, the welcome screen) the window.
+    fn page_focus(&self, cx: &App) -> FocusHandle {
         let drawn = self
             .shown()
             .is_some_and(|page| page.error_page().is_none() && page.centre.is_some());
         let diff = self.shown().and_then(|page| page.diff.as_ref());
         let graph = self.shown().and_then(|page| page.graph.as_ref());
-        let focus = match (diff, graph) {
+        match (diff, graph) {
             (Some((diff, _)), _) if drawn => diff.focus_handle(cx),
             (None, Some(graph)) if drawn => graph.focus_handle(cx),
             _ => self.focus.clone(),
-        };
-        window.focus(&focus, cx);
+        }
+    }
+
+    /// Redraws the window for a change of page `id`, if `id` is the page shown: a page in the
+    /// background shows nothing, so what it changes costs no frame.
+    pub(crate) fn notify_page(&self, id: PageId, cx: &mut Context<Self>) {
+        if self.is_active(id) {
+            cx.notify();
+        }
     }
 
     /// The graph view of the open repository, once its load was started by the loader that is
@@ -557,15 +622,6 @@ impl MainView {
         self.shown().is_some_and(|page| page.centre.is_some())
     }
 
-    /// Opens `path` as if the user had chosen it: switches to the repository frame in the loading
-    /// state (clearing the error, the count, the hint and the centre view of the repository
-    /// before) and emits [`OpenRequested`], which whoever starts the load listens for.
-    pub fn open_repository(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        // A page that is not started yet; the loader wired in starts it on the event.
-        let id = self.add_page(path.clone(), cx);
-        cx.emit(OpenRequested(path, id));
-    }
-
     /// Takes in what the watchdog said about Git not answering (see [`GitSilence`]): shows or
     /// removes the question above the centre, or sets the status bar note of a stopped refresh.
     pub fn apply_silence(&mut self, event: SilenceEvent, cx: &mut Context<Self>) {
@@ -625,7 +681,9 @@ impl MainView {
         let refresh = self
             .page_mut(id)
             .is_some_and(|page| page.refresh_note.take().is_some());
-        if self.silence.clear_note() || refresh {
+        // Git's silence note is the window's, and the page shown is the one it concerns.
+        let silence = self.is_active(id) && self.silence.clear_note();
+        if silence || (refresh && self.is_active(id)) {
             cx.notify();
         }
     }
@@ -743,7 +801,7 @@ impl MainView {
         let refocus = active && !page.partial_shown;
         page.rebuild_status();
         self.refocus |= refocus;
-        cx.notify();
+        self.notify_page(id, cx);
     }
 
     /// Whether the partial graph is shown in place of the error page ("Show the rows loaded").
@@ -784,10 +842,10 @@ impl MainView {
         }
     }
 
-    /// Loads the open repository again, as if its folder was opened again.
+    /// Loads the repository of the tab shown again, in the same tab.
     fn retry(&mut self, cx: &mut Context<Self>) {
-        if let Some(path) = self.repository_path().map(Path::to_path_buf) {
-            self.open_repository(path, cx);
+        if let Some(id) = self.active {
+            self.reload_page(id, cx);
         }
     }
 
@@ -822,10 +880,10 @@ impl MainView {
         }
     }
 
-    /// Puts page `id` in the background, as its tab will be when another tab is selected: its
+    /// Puts page `id` in the background, as its tab is when another tab is selected: its
     /// watcher goes on, and the refreshes it would start are held (a refresh already running
-    /// ends). Nothing else changes for now: the window holds one page and still draws it; the
-    /// tabs (iteration 4, package 9) draw another page in its place.
+    /// ends). Only the refresh schedule changes: selecting a tab ([`MainView::select_page`])
+    /// does the rest.
     pub fn deactivate_page(&mut self, id: PageId, cx: &mut Context<Self>) {
         crate::graph::page_shown(self, id, false, cx);
     }
@@ -834,19 +892,6 @@ impl MainView {
     /// something meanwhile (or a refresh fell due), and else not at all.
     pub fn activate_page(&mut self, id: PageId, cx: &mut Context<Self>) {
         crate::graph::page_shown(self, id, true, cx);
-    }
-
-    /// Makes a page for the repository at `path` without starting it: no load, no watcher, no
-    /// worker, no Git run (the left panel opens its repository only once the graph has refs).
-    /// [`MainView::start_page`] starts it. The window holds one page for now, so the new page
-    /// replaces the open one, which is closed.
-    pub fn add_page(&mut self, path: PathBuf, cx: &mut Context<Self>) -> PageId {
-        if let Some(id) = self.active {
-            self.close_page(id, cx);
-        }
-        let id = self.enter_repository(path, cx);
-        cx.notify();
-        id
     }
 
     /// Starts page `id`: its graph view is made and its history load, details worker, work
@@ -874,38 +919,16 @@ impl MainView {
             .map(RepositoryPage::id)
     }
 
-    /// Closes the open repository and returns to the welcome screen. Does nothing on the welcome
-    /// screen. The same as [`MainView::show_welcome`].
+    /// Closes the tab shown (see [`MainView::close_tab`]): the next tab is shown, or the welcome
+    /// screen when there is none. Does nothing on the welcome screen.
     pub fn close_repository(&mut self, cx: &mut Context<Self>) {
-        if self.active.is_some() {
-            self.show_welcome(cx);
-        }
+        self.close_active_tab(cx);
     }
 
-    /// Closes the page of the repository that is going away: everything that runs for it stops
-    /// (see [`RepositoryScope::close`]), and the page is dropped with its graph view and what it
-    /// listens to.
-    fn close_page(&mut self, id: PageId, cx: &mut Context<Self>) {
-        let Some(at) = self.pages.iter().position(|page| page.id() == id) else {
-            return;
-        };
-        let page = self.pages.remove(at);
-        if self.active == Some(id) {
-            self.active = None;
-        }
-        self.choices = PanelChoices::read(&page.panels, cx);
-        page.close(cx);
-    }
-
-    /// Goes back to the welcome screen, forgetting the repository and stopping everything of it.
+    /// Goes back to the welcome screen: every tab is closed and everything that ran for them
+    /// stops.
     pub fn show_welcome(&mut self, cx: &mut Context<Self>) {
-        if let Some(id) = self.active {
-            self.close_page(id, cx);
-        }
-        self.refocus = true;
-        // The graph stops with nothing selected and says nothing: the panel collapses.
-        self.collapse.selection_changed(false);
-        cx.notify();
+        self.close_all_tabs(cx);
     }
 
     /// Puts `view` in the centre slot (the graph view). It is drawn at the size of the slot, and
@@ -965,7 +988,7 @@ impl MainView {
         }
         page.diff = Some((view, subscription));
         self.sync_narrow(id, cx);
-        cx.notify();
+        self.notify_page(id, cx);
     }
 
     /// Hides the diff and gives the keyboard back to the graph (or to the window).
@@ -1005,7 +1028,7 @@ impl MainView {
                 None => window.focus(&self.focus, cx),
             }
         }
-        cx.notify();
+        self.notify_page(id, cx);
     }
 
     /// The diff view shown in the centre, if any.
@@ -1126,6 +1149,16 @@ impl Render for MainView {
         let (left, right) = (px(left), px(right));
         if std::mem::take(&mut self.refocus) {
             window.focus(&self.focus, cx);
+        }
+        if std::mem::take(&mut self.refocus_page) {
+            let focus = self.page_focus(cx);
+            window.focus(&focus, cx);
+        }
+        if let Some(id) = self.pending_start.take() {
+            // A tab that became the one shown without a window at hand loads now.
+            cx.defer_in(window, move |this, window, cx| {
+                this.start_page(id, window, cx)
+            });
         }
         for callback in self.on_frame.drain(..) {
             cx.defer(callback);
@@ -1261,6 +1294,40 @@ impl Render for MainView {
                 Edge::Left(left),
             ));
 
+        // The tab bar reads the pages' own texts only: no entity of a page in the background is
+        // read, so a change of its graph or its panels never redraws the window.
+        let mut tabs = Vec::with_capacity(self.pages.len().max(1));
+        for (index, page) in self.pages.iter().enumerate() {
+            let id = page.id();
+            tabs.push(tab_bar::tab(
+                index,
+                tab_bar::TabView {
+                    title: page.tab_title().clone(),
+                    path: page.label().clone(),
+                    active: self.active == Some(id),
+                },
+                true,
+                cx.listener(move |this, _, window, cx| {
+                    this.select_page(id, window, cx);
+                }),
+                cx.listener(move |this, _, _window, cx| {
+                    this.close_tab(id, cx);
+                }),
+            ));
+        }
+        if tabs.is_empty() {
+            tabs.push(tab_bar::tab(
+                0,
+                tab_bar::TabView {
+                    title: SharedString::new_static(WELCOME_TITLE),
+                    path: SharedString::new_static(NO_REPOSITORY),
+                    active: true,
+                },
+                false,
+                |_, _, _| {},
+                |_, _, _| {},
+            ));
+        }
         let branch = current.map_or(SharedString::new_static(NO_BRANCH), |page| {
             page.branch.clone()
         });
@@ -1270,9 +1337,20 @@ impl Render for MainView {
             .flex_col()
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &OpenRepository, _window, cx| this.choose_folder(cx)))
+            .on_action(cx.listener(|this, _: &CloseTab, _window, cx| {
+                this.close_active_tab(cx);
+            }))
             .on_action(
-                cx.listener(|this, _: &CloseRepository, _window, cx| this.close_repository(cx)),
+                cx.listener(|this, _: &NextTab, window, cx| this.select_next_tab(window, cx)),
             )
+            .on_action(
+                cx.listener(|this, _: &PreviousTab, window, cx| {
+                    this.select_previous_tab(window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, tab: &SelectTab, window, cx| {
+                this.select_tab_at(tab.0, window, cx);
+            }))
             .when(self.can_refresh(), |root| {
                 root.on_action(cx.listener(|this, _: &Refresh, _window, cx| {
                     this.refresh_now(RefreshReason::Manual, cx)
@@ -1282,15 +1360,10 @@ impl Render for MainView {
             .text_color(theme::text())
             .text_size(px(13.))
             .child(tab_bar::tab_bar(
-                current.map_or(SharedString::new_static(WELCOME_TITLE), |page| {
-                    page.tab_title().clone()
-                }),
-                current.is_some(),
+                tabs,
+                &self.tab_scroll,
                 cx.listener(|_, _, window, cx| {
                     window.dispatch_action(Box::new(OpenRepository), cx)
-                }),
-                cx.listener(|_, _, window, cx| {
-                    window.dispatch_action(Box::new(CloseRepository), cx)
                 }),
             ))
             .child(toolbar::toolbar(

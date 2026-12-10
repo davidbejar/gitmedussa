@@ -509,6 +509,10 @@ pub(crate) fn start_page(
         page.subscriptions = subscriptions;
         page.scope = Some(scope);
     }
+    // A page started in the background holds its refreshes, as one put there does.
+    if !main.is_active(id) {
+        refreshing::page_shown(main, id, false, cx);
+    }
     show_load(main, id, &graph, session, window, cx);
     arm_status_read(id, &graph, cx);
 }
@@ -921,7 +925,7 @@ fn show_load(
     graph.update(cx, |graph, cx| graph.start(session, cx));
     if let Some(page) = main.page_mut(id) {
         page.centre = Some(graph.clone().into());
-        cx.notify();
+        main.notify_page(id, cx);
     }
     if main.is_active(id) {
         let focus = graph.read(cx).focus_handle(cx);
@@ -970,5 +974,9 @@ fn sync(main: &mut MainView, id: PageId, graph: &Entity<GraphView>, cx: &mut Con
             main.show_page_error(id, error, cx)
         }
         _ => {}
+    }
+    // The top of the work tree may be the repository of another tab: one tab for each.
+    if work_tree.is_some() {
+        main.close_duplicate_of(id, cx);
     }
 }

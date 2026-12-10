@@ -1,21 +1,51 @@
-//! The tab bar: one tab, titled with the folder name.
+//! The tab bar of the mockup: one tab for each open repository, the one shown marked, a close
+//! button on each, and the "+" after the last.
+//!
+//! Tabs are as wide as their title up to a limit and shrink to a minimum, cutting the title with
+//! an ellipsis; when even the minimum widths do not fit, the strip of tabs scrolls sideways, and
+//! the window scrolls the tab it selects into view, so the tab shown is never hidden. The strip
+//! does not draw a scroll bar (the mockup has none): the mouse wheel or a trackpad scrolls it.
 
+use crate::shell::commit_details::tooltip::text_tip;
 use crate::theme;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    div, px, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Window,
+    div, px, AnyElement, App, ClickEvent, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window,
 };
 use std::path::Path;
+use std::rc::Rc;
 
-/// The tab bar of the mockup, with one tab titled `title`. `on_close` runs when the tab's close
-/// button is clicked; with no repository (`closable` false) that button is drawn dimmed and does
-/// nothing. `on_new` runs when the "+" button is clicked.
-pub fn tab_bar(
-    title: SharedString,
+/// The narrowest a tab is drawn before the strip scrolls.
+pub const TAB_MIN_W: f32 = 100.;
+/// The widest a tab is drawn: a longer title is cut with an ellipsis.
+pub const TAB_MAX_W: f32 = 240.;
+
+/// What the bar draws of one tab.
+pub struct TabView {
+    /// The folder name.
+    pub title: SharedString,
+    /// The whole path, in the tooltip.
+    pub path: SharedString,
+    /// This is the tab shown.
+    pub active: bool,
+}
+
+/// The tab number `index` (the debug selector is `tab-<index>`, its close button
+/// `tab-close-<index>`). Clicking the title runs `on_select`; the close button, and a middle
+/// click on the tab, run `on_close`. With no repository (`closable` false: the welcome tab) the
+/// close button is drawn dimmed and does nothing.
+///
+/// Not covered by a test of its own beyond what the window's tests read back (bounds and
+/// clicks): the look is the mockup's, seen by the maintainer.
+pub fn tab(
+    index: usize,
+    view: TabView,
     closable: bool,
-    on_new: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    on_select: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     on_close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
+) -> AnyElement {
+    let on_close = Rc::new(on_close);
     let close = div()
         .flex()
         .items_center()
@@ -27,6 +57,73 @@ pub fn tab_bar(
         .rounded(px(6.))
         .text_color(theme::muted())
         .child("\u{d7}");
+    let close = if closable {
+        let on_close = Rc::clone(&on_close);
+        close
+            .id(("tab-close", index))
+            .debug_selector(move || format!("tab-close-{index}"))
+            .cursor_pointer()
+            .hover(|style| style.bg(theme::chip()).text_color(theme::text()))
+            .on_click(move |event, window, cx| on_close(event, window, cx))
+            .into_any_element()
+    } else {
+        super::dimmed(close)
+            .debug_selector(move || format!("tab-close-{index}"))
+            .into_any_element()
+    };
+    let (colour, weight) = if view.active {
+        (theme::text(), FontWeight::SEMIBOLD)
+    } else {
+        (theme::muted(), FontWeight::MEDIUM)
+    };
+    let title = div()
+        .id(("tab-select", index))
+        .flex()
+        .items_center()
+        .flex_1()
+        .min_w_0()
+        .h(px(34.))
+        .pl(px(14.))
+        .pr(px(4.))
+        .text_size(px(13.))
+        .font_weight(weight)
+        .text_color(colour)
+        .cursor_pointer()
+        .on_click(on_select)
+        .on_aux_click(move |event, window, cx| {
+            if event.is_middle_click() && closable {
+                on_close(event, window, cx);
+            }
+        })
+        .tooltip(text_tip(view.path))
+        .child(div().min_w_0().truncate().child(view.title));
+    div()
+        .debug_selector(move || format!("tab-{index}"))
+        .flex()
+        .items_center()
+        .flex_shrink(1.)
+        .min_w(px(TAB_MIN_W))
+        .max_w(px(TAB_MAX_W))
+        .h(px(34.))
+        .rounded_t(px(8.))
+        .when(view.active, |tab| {
+            tab.bg(theme::toolbar())
+                .border_t_1()
+                .border_color(theme::border())
+        })
+        .child(title)
+        .child(close)
+        .into_any_element()
+}
+
+/// The tab bar of the mockup around `tabs` (made with [`tab`]), with the "+" button after the
+/// last. `scroll` is the strip's scroll state, kept by the window so that it can scroll a tab
+/// into view. `on_new` runs when the "+" is clicked.
+pub fn tab_bar(
+    tabs: Vec<AnyElement>,
+    scroll: &ScrollHandle,
+    on_new: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
     div()
         .debug_selector(|| "tab-bar".into())
         .flex()
@@ -38,37 +135,14 @@ pub fn tab_bar(
         .bg(theme::background())
         .child(
             div()
+                .id("tab-strip")
                 .flex()
-                .items_center()
-                .flex_none()
-                .max_w(px(280.))
-                .h(px(34.))
-                .rounded_t(px(8.))
-                .bg(theme::toolbar())
-                .border_t_1()
-                .border_color(theme::border())
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .pl(px(14.))
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
-                )
-                .child(if closable {
-                    close
-                        .id("tab-close")
-                        .debug_selector(|| "tab-close".into())
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme::chip()).text_color(theme::text()))
-                        .on_click(on_close)
-                        .into_any_element()
-                } else {
-                    super::dimmed(close)
-                        .debug_selector(|| "tab-close".into())
-                        .into_any_element()
-                }),
+                .items_end()
+                .gap(px(2.))
+                .min_w_0()
+                .overflow_x_scroll()
+                .track_scroll(scroll)
+                .children(tabs),
         )
         .child(
             div()

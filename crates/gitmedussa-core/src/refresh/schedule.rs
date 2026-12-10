@@ -562,7 +562,11 @@ mod tests {
         assert_eq!(s.catch_up_now(), catch_up(Changes::NONE));
         assert!(s.is_running());
         assert_eq!(s.catch_up_now(), None, "one at a time");
-        assert_eq!(s.refresh_finished(Outcome::Done), None, "and no second one after it");
+        assert_eq!(
+            s.refresh_finished(Outcome::Done),
+            None,
+            "and no second one after it"
+        );
     }
 
     #[test]
@@ -577,7 +581,11 @@ mod tests {
     fn a_catch_up_asked_for_by_the_caller_is_not_made_during_the_first_load() {
         let mut s = RefreshSchedule::new(RefreshRule::WhileVisible, SHOWN);
         assert_eq!(s.catch_up_now(), None);
-        assert_eq!(s.first_load_finished(), None, "the first load read everything");
+        assert_eq!(
+            s.first_load_finished(),
+            None,
+            "the first load read everything"
+        );
     }
 
     #[test]

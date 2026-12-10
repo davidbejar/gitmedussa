@@ -19,8 +19,9 @@ pub(crate) const NO_BRANCH: &str = "No branch";
 
 /// Which page: a number the window gives each page it makes, never used again. What runs for a
 /// page (its subscriptions, its tasks, its reads) carries the number and finds the page by it, so
-/// a page that is gone, or another page than the one shown, is never mistaken for it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// a page that is gone, or another page than the one shown, is never mistaken for it. A page made
+/// later has the greater number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PageId(pub(crate) u64);
 
 /// The panels of one page: the left panel (its references) and the three contents of the right
@@ -89,10 +90,13 @@ impl PagePanels {
 /// window keeps it while no page is shown, reads it back from a page that goes away and gives it
 /// to each page it makes. Nothing is written to disk.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct PanelChoices {
-    pub(crate) details: DetailsChoices,
-    pub(crate) uncommitted: FileLayout,
-    pub(crate) stash: FileLayout,
+pub struct PanelChoices {
+    /// Path or Tree in the commit details panel.
+    pub details: DetailsChoices,
+    /// Path or Tree in the uncommitted changes panel.
+    pub uncommitted: FileLayout,
+    /// Path or Tree in the stash panel.
+    pub stash: FileLayout,
 }
 
 impl PanelChoices {
@@ -107,9 +111,8 @@ impl PanelChoices {
 }
 
 /// One open repository in the window: what the window shows of it and everything that runs for
-/// it. The window holds at most one page for now ([`MainView`]); repository tabs will hold one per
-/// tab. Opening another repository replaces the page, and closing the repository drops it, so
-/// nothing of a repository outlives its page.
+/// it. The window ([`MainView`]) holds one page per repository tab, in tab order. Closing a tab
+/// drops its page, so nothing of a repository outlives its page.
 ///
 /// What is here and what stays on the window: a page keeps what must survive while its tab is in
 /// the background (its status, its error, its graph view with scroll and selection, the diff it
@@ -120,12 +123,11 @@ impl PanelChoices {
 /// to start a page, and Git's silence prompt (the watchdog speaks for the whole process and its
 /// events name no repository).
 ///
-/// The window holds an `Option<RepositoryPage>` for now, not a list with an active index: one
-/// repository in one tab is all this package changes, and the tabs (iteration 4, package 9) decide
-/// the list, its order and which page is shown. What runs for a page is already routed by
-/// [`PageId`]; the window's own methods still reach "the page shown" through `self.page` (in
-/// `main_window.rs`, about fifty places, most of them `self.page.as_ref()`), which the list
-/// replaces with the active page.
+/// The window holds the pages in a `Vec` in tab order, and the id of the one shown. What runs for
+/// a page is routed by [`PageId`]; the window's own methods reach "the page shown" through
+/// `shown()` and `shown_mut()`. A page in the background keeps everything it has (its graph
+/// view, scroll and selection, its diff, its panels, its watcher) and costs the window no frame:
+/// what it changes redraws only when it is the page shown (see [`RepositoryPage::changed`]).
 ///
 /// The page is a plain struct the window owns, not an entity: what in it must be an entity (the
 /// graph view, the panels, the diff view) already is, and everything that runs for the page finds
@@ -269,7 +271,26 @@ impl RepositoryPage {
     /// not inside `projects/one`); nothing is read from the disk, so another spelling of the
     /// same folder that neither the user nor Git gave is not recognised.
     pub(crate) fn holds(&self, folder: &Path) -> bool {
-        folder.starts_with(self.identity()) || folder.starts_with(&self.path)
+        self.top_holding(folder).is_some()
+    }
+
+    /// The top that makes `folder` part of the page's repository: the identity or the folder that
+    /// was opened, whichever `folder` is in (the deeper one when both are).
+    pub(crate) fn top_holding(&self, folder: &Path) -> Option<&Path> {
+        let identity = folder
+            .starts_with(self.identity())
+            .then_some(self.identity());
+        let opened = folder
+            .starts_with(&self.path)
+            .then_some(self.path.as_path());
+        match (identity, opened) {
+            (Some(a), Some(b)) => Some(if a.components().count() >= b.components().count() {
+                a
+            } else {
+                b
+            }),
+            (a, b) => a.or(b),
+        }
     }
 
     /// The tab title: the name of the top of the work tree once the loader has found it, the
