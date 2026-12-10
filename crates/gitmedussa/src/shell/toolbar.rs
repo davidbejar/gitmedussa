@@ -1,12 +1,71 @@
 //! The toolbar: the branch switcher, the seven tool buttons, the search box and settings. All of
 //! it is drawn dimmed in iteration 1.
 
+use super::text_input::TextInput;
 use super::{dimmed, rule};
 use crate::theme;
 use gpui::{
-    div, px, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    div, px, App, ClickEvent, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, Window,
 };
+
+/// What the toolbar draws of the commit search.
+pub(crate) enum SearchView {
+    /// No repository to search: the box is a dimmed label that takes nothing.
+    Off,
+    /// The live box, and the count beside it when there is something to say.
+    On {
+        input: Entity<TextInput>,
+        count: Option<SharedString>,
+    },
+}
+
+/// The search box of the toolbar: the mockup's 240 px box with its icon, and the count in small
+/// muted text to its left.
+fn search_box(search: SearchView) -> gpui::AnyElement {
+    match search {
+        SearchView::Off => dimmed(
+            div()
+                .debug_selector(|| "toolbar-search".into())
+                .flex()
+                .items_center()
+                .w(px(240.))
+                .min_w_0()
+                .h(px(32.))
+                .px(px(10.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(theme::border())
+                .bg(theme::background())
+                .text_color(theme::muted())
+                .child("Search commits"),
+        )
+        .into_any_element(),
+        SearchView::On { input, count } => div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .min_w_0()
+            .children(count.map(|count| {
+                div()
+                    .debug_selector(|| "toolbar-search-count".into())
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .text_size(px(11.5))
+                    .text_color(theme::muted())
+                    .child(count)
+            }))
+            .child(
+                div()
+                    .debug_selector(|| "toolbar-search".into())
+                    .w(px(240.))
+                    .min_w_0()
+                    .h(px(32.))
+                    .child(input),
+            )
+            .into_any_element(),
+    }
+}
 
 /// One tool button of the mockup: a glyph over a label. Plain text glyphs stand in for the icons
 /// of the mockup (no icon set is embedded yet).
@@ -80,10 +139,11 @@ fn refresh_button(
 
 /// The toolbar. `repository` is the name shown over the branch switcher, `branch` the branch.
 /// `on_refresh` is what the Refresh button does; `None` while nothing can be refreshed.
-pub fn toolbar(
+pub(crate) fn toolbar(
     repository: SharedString,
     branch: SharedString,
     on_refresh: Option<impl Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
+    search: SearchView,
 ) -> impl IntoElement {
     div()
         .debug_selector(|| "toolbar".into())
@@ -167,22 +227,7 @@ pub fn toolbar(
                 .gap(px(8.))
                 .min_w_0()
                 .child(refresh_button(on_refresh))
-                .child(dimmed(
-                    div()
-                        .debug_selector(|| "toolbar-search".into())
-                        .flex()
-                        .items_center()
-                        .w(px(240.))
-                        .min_w_0()
-                        .h(px(32.))
-                        .px(px(10.))
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(theme::border())
-                        .bg(theme::background())
-                        .text_color(theme::muted())
-                        .child("Search commits"),
-                ))
+                .child(search_box(search))
                 .child(dimmed(
                     div()
                         .flex()

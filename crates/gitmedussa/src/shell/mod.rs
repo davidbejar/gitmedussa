@@ -14,6 +14,7 @@ pub mod messages;
 pub mod notices;
 pub mod panels;
 pub mod right_panel;
+pub mod search_box;
 pub mod stash_details;
 pub mod status_bar;
 pub mod status_note;
