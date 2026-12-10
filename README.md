@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/design/screenshots/main-window.png" alt="The gitMedussa main window on a sample repository: a coloured commit graph with branch labels and avatars in the middle, the branch list on the left" width="900">
+  <img src="docs/design/screenshots/main-window.png" alt="The gitMedussa main window on a sample repository: a coloured commit graph with branch labels, avatars and stash rows in the middle, the branch list with ahead and behind counts on the left, and the right panel collapsed to a thin Details strip" width="900">
 </p>
 
 <p align="center">
@@ -18,8 +18,9 @@
 </p>
 
 Note on the pictures: the greyed-out toolbar buttons (Undo, Redo, Pull, Push, Branch, Stash and
-Pop), the search box and the staging and commit panel on the right belong to features that are
-designed but not built yet. Today gitMedussa only reads.
+Pop), the search box and the staging and commit panel belong to features that are designed but
+not built yet. Today gitMedussa only reads. The right panel shows the details of a selected commit;
+in the pictures nothing is selected, so it is collapsed to a thin "Details" strip.
 
 ## What is gitMedussa?
 
@@ -56,21 +57,23 @@ the Git you already have and with the remotes and credentials you already use.
 - **Safe by design.** This stage only reads. gitMedussa never changes your repository.
 
 <p align="center">
-  <img src="docs/design/screenshots/diff-view.png" alt="A file diff in gitMedussa in the unified view, with changed words highlighted inside the removed and added lines" width="900">
+  <img src="docs/design/screenshots/diff-view.png" alt="A file diff in gitMedussa in the unified view, with changed words highlighted inside the removed and added lines, beside the commit graph squeezed to one column" width="900">
 </p>
 
 <p align="center">
   <em>A diff in the unified view, with word-level highlighting. The diff shown is the
-  application's built-in sample document, in the window of the synthetic sample repository.</em>
+  application's built-in sample document, not a commit of the sample repository, shown in the
+  window of that repository.</em>
 </p>
 
 <p align="center">
-  <img src="docs/design/screenshots/uncommitted-changes.png" alt="The top of the commit graph in gitMedussa: a work-in-progress row marked 2 unstaged and 2 untracked, joined by a dashed line to the commit it hangs from" width="900">
+  <img src="docs/design/screenshots/uncommitted-changes.png" alt="The top of the commit graph in gitMedussa: a work-in-progress row marked 2 unstaged and 2 untracked, with a snake marker whose banded tail runs down its own lane to the commit it hangs from, and the stash rows below it" width="900">
 </p>
 
 <p align="center">
-  <em>The uncommitted-changes row at the top of the graph ("2 unstaged, 2 untracked"), joined to
-  the commit it hangs from. The current build on the same sample repository.</em>
+  <em>The uncommitted-changes row at the top of the graph ("2 unstaged, 2 untracked"), marked by a small
+  snake whose tapering, banded tail runs down its own lane to the commit it hangs from, with the
+  stash rows below. The current build on the same sample repository.</em>
 </p>
 
 **Coming** (designed and approved, not built yet):
