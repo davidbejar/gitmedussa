@@ -1856,7 +1856,7 @@ fn a_page_in_the_background_holds_the_signals_and_refreshes_once_when_shown(
 
 #[gpui::test]
 fn a_page_shown_again_with_nothing_seen_refreshes_nothing(cx: &mut TestAppContext) {
-    let mut rig = open(cx, false);
+    let rig = open(cx, false);
     let id = rig.main.read_with(rig.cx, |m, _| m.active_page()).unwrap();
     let (reads, refs_reads) = (rig.reads(), rig.refs_reads());
     rig.main.update(rig.cx, |m, cx| m.deactivate_page(id, cx));

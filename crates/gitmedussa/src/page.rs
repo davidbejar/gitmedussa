@@ -125,6 +125,8 @@ pub(crate) struct RepositoryPage {
     id: PageId,
     /// The folder that was opened (it may be a subfolder of the work tree).
     path: PathBuf,
+    /// The top of the work tree, once the load has found it.
+    work_tree: Option<PathBuf>,
     /// The tab title and the repository folder as the status bar shows it, built when the
     /// repository's name changes and not in `render`.
     tab_title: SharedString,
@@ -179,6 +181,7 @@ impl RepositoryPage {
             tab_title: tab_bar::folder_title(&path).into(),
             label: path.display().to_string().into(),
             path,
+            work_tree: None,
             error: None,
             partial_shown: false,
             unplaced_stash: None,
@@ -217,6 +220,19 @@ impl RepositoryPage {
         &self.path
     }
 
+    /// The repository the page stands for: the top of its work tree once the load has found it,
+    /// the folder that was opened before (and for a repository with no work tree).
+    pub(crate) fn identity(&self) -> &Path {
+        self.work_tree.as_deref().unwrap_or(&self.path)
+    }
+
+    /// Whether `folder` is in the page's repository: its identity or inside it. Compared by
+    /// path components (`projects/one-two` is not inside `projects/one`); nothing is read from
+    /// the disk, so a link or another spelling of the same folder is not recognised.
+    pub(crate) fn holds(&self, folder: &Path) -> bool {
+        folder.starts_with(self.identity())
+    }
+
     /// The tab title: the name of the top of the work tree once the loader has found it, the
     /// folder's name before.
     pub(crate) fn tab_title(&self) -> &SharedString {
@@ -240,6 +256,9 @@ impl RepositoryPage {
 
     /// Names the repository by the top of its work tree; see [`MainView::set_work_tree`].
     pub(crate) fn set_work_tree(&mut self, top: &Path, cx: &mut Context<MainView>) {
+        if self.work_tree.as_deref() != Some(top) {
+            self.work_tree = Some(top.to_path_buf());
+        }
         let label = top.display().to_string();
         if self.label != label {
             self.tab_title = tab_bar::folder_title(top).into();

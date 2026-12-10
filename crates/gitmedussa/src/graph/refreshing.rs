@@ -412,6 +412,17 @@ fn on_signal(
     begin(main, id, start, cx);
 }
 
+/// Page `id` went to the background (`shown` false) or came back. In the background its watcher
+/// goes on and what it hears is held; shown again, it refreshes once if something was heard
+/// meanwhile (see [`RefreshSchedule::set_shown`]).
+pub(crate) fn page_shown(main: &mut MainView, id: PageId, shown: bool, cx: &mut Context<MainView>) {
+    let Some(refresh) = refresh_of(main, id) else {
+        return;
+    };
+    let start = refresh.schedule.set_shown(shown);
+    begin(main, id, start, cx);
+}
+
 /// The user asked for a refresh.
 pub(crate) fn refresh_now(
     main: &mut MainView,

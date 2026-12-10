@@ -283,7 +283,7 @@ impl MainView {
 
     /// Switches to the repository frame in the loading state: a new page for `path` replaces the
     /// page of the repository before, with its error, count, finished flag, hint and centre view.
-    fn enter_repository(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    fn enter_repository(&mut self, path: PathBuf, cx: &mut Context<Self>) -> PageId {
         let id = PageId(self.next_page);
         self.next_page += 1;
         let panels = PagePanels::new(
@@ -297,6 +297,7 @@ impl MainView {
         self.silence.clear_note(); // the note belongs to the repository before
                                    // The graph starts with nothing selected and says nothing: the panel collapses.
         self.collapse.selection_changed(false);
+        id
     }
 
     /// Draws the graph of page `id` as the one-column graph while a diff is shown beside it, and
@@ -815,30 +816,53 @@ impl MainView {
         }
     }
 
-    /// Puts page `id` in the background. Not done yet (package 5 of iteration 4, test first).
-    pub fn deactivate_page(&mut self, _id: PageId, _cx: &mut Context<Self>) {}
+    /// Puts page `id` in the background, as its tab will be when another tab is selected: its
+    /// watcher goes on, and the refreshes it would start are held (a refresh already running
+    /// ends). Nothing else changes for now: the window holds one page and still draws it; the
+    /// tabs (iteration 4, package 9) draw another page in its place.
+    pub fn deactivate_page(&mut self, id: PageId, cx: &mut Context<Self>) {
+        crate::graph::page_shown(self, id, false, cx);
+    }
 
-    /// Brings page `id` back from the background. Not done yet.
-    pub fn activate_page(&mut self, _id: PageId, _cx: &mut Context<Self>) {}
+    /// Brings page `id` back from the background: it refreshes once if its watcher heard
+    /// something meanwhile (or a refresh fell due), and else not at all.
+    pub fn activate_page(&mut self, id: PageId, cx: &mut Context<Self>) {
+        crate::graph::page_shown(self, id, true, cx);
+    }
 
-    /// Makes a page for the repository at `path` without starting it. Not done yet: it opens the
-    /// repository as [`MainView::open_repository`] does.
+    /// Makes a page for the repository at `path` without starting it: no load, no watcher, no
+    /// worker, no Git run (the left panel opens its repository only once the graph has refs).
+    /// [`MainView::start_page`] starts it. The window holds one page for now, so the new page
+    /// replaces the open one, which is closed.
     pub fn add_page(&mut self, path: PathBuf, cx: &mut Context<Self>) -> PageId {
-        self.open_repository(path, cx);
-        self.active_page().expect("a page was made")
+        self.close_page(cx);
+        let id = self.enter_repository(path, cx);
+        cx.notify();
+        id
     }
 
-    /// Starts page `id`. Not done yet.
-    pub fn start_page(&mut self, _id: PageId, _window: &mut Window, _cx: &mut Context<Self>) {}
+    /// Starts page `id`: its graph view is made and its history load, details worker, work
+    /// tree's port and watcher start (the watcher once the load has opened the repository). Does
+    /// nothing for a page started already or gone, or in a window without a loader.
+    pub fn start_page(&mut self, id: PageId, window: &mut Window, cx: &mut Context<Self>) {
+        crate::graph::start_page(self, id, None, window, cx);
+    }
 
-    /// The repository the page shown stands for. Not done yet: the folder that was opened.
+    /// The repository of the page shown: the top of its work tree once the load has found it,
+    /// else the folder that was opened. What "the same repository" means when a folder is opened
+    /// again (see [`MainView::page_for_folder`]).
     pub fn repository_identity(&self) -> Option<&Path> {
-        self.repository_path()
+        self.page.as_ref().map(RepositoryPage::identity)
     }
 
-    /// The page whose repository holds `folder`. Not done yet.
-    pub fn page_for_folder(&self, _folder: &Path) -> Option<PageId> {
-        None
+    /// The page whose repository holds `folder`: the folder is its identity (see
+    /// [`MainView::repository_identity`]) or inside it, compared by path components, with no Git
+    /// run and nothing read from the disk. Opening such a folder switches to that page.
+    pub fn page_for_folder(&self, folder: &Path) -> Option<PageId> {
+        self.page
+            .as_ref()
+            .filter(|page| page.holds(folder))
+            .map(RepositoryPage::id)
     }
 
     /// Closes the open repository and returns to the welcome screen. Does nothing on the welcome
