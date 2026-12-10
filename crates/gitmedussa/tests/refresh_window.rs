@@ -1948,6 +1948,34 @@ fn a_signal_of_the_watcher_of_a_background_repository_refreshes_nothing(cx: &mut
     // The new repository's own watcher still refreshes it.
     rig.signal(Changes::WORK_FILES);
     assert_eq!(rig.reads(), reads + 1);
+    // The tab of the first repository held what its watcher heard: shown again, it refreshes.
+    let (reads, refs_reads, loads) = (rig.reads(), rig.refs_reads(), rig.loads.borrow().len());
+    let main = rig.main.clone();
+    let first = main.read_with(rig.cx, |m, _| m.tabs()[0].id);
+    rig.cx
+        .update(|window, cx| main.update(cx, |m, cx| m.select_page(first, window, cx)));
+    rig.cx.run_until_parked();
+    assert_eq!(
+        (rig.reads(), rig.loads.borrow().len()),
+        (reads + 1, loads + 1),
+        "the held refresh runs when its tab is shown: the status, and the history for the refs"
+    );
+    assert_eq!(rig.refs_reads(), refs_reads, "the refs come with the history");
+    // Closed, its watcher's signals reach nothing.
+    let other = main.read_with(rig.cx, |m, _| m.tabs()[1].id);
+    rig.cx
+        .update(|window, cx| main.update(cx, |m, cx| m.select_page(other, window, cx)));
+    main.update(rig.cx, |m, cx| m.close_tab(first, cx));
+    rig.cx.run_until_parked();
+    let (reads, refs_reads, loads) = (rig.reads(), rig.refs_reads(), rig.loads.borrow().len());
+    {
+        let started = rig.watches.started.lock().unwrap();
+        let (_, old_sink) = started.first().expect("the first watcher");
+        old_sink(WatchSignal::Changed(Changes::REFS | Changes::WORK_FILES));
+    }
+    rig.cx.run_until_parked();
+    assert_eq!((rig.reads(), rig.refs_reads()), (reads, refs_reads));
+    assert_eq!(rig.loads.borrow().len(), loads);
 }
 
 /// What runs for a repository stops when it is closed, even while its graph view and its panels

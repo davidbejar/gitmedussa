@@ -7,6 +7,7 @@ mod tabs_common;
 use gitmedussa::{
     CloseTab, FileLayout, NextTab, PanelChoices, PreviousTab, SelectTab, TabEvent, UncommittedPanel,
 };
+use gpui::AppContext as _;
 use gpui::{Modifiers, MouseButton, TestAppContext};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -220,6 +221,105 @@ fn what_a_page_in_the_background_loads_does_not_redraw_the_window(cx: &mut TestA
     let one = rig.ids()[0];
     rig.select(one);
     assert!(redraws.get() > 0);
+    assert_eq!(rig.graph().read_with(rig.cx, |g, _| g.commit_count()), 200);
+}
+
+/// A view that counts the frames it is drawn in. Put in the centre of the page shown, it is
+/// rendered by every draw of the window: a real count of draws, not of notifications.
+struct DrawProbe(Rc<Cell<usize>>);
+
+impl gpui::Render for DrawProbe {
+    fn render(
+        &mut self,
+        _window: &mut gpui::Window,
+        _cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        self.0.set(self.0.get() + 1);
+        gpui::Styled::size_full(gpui::div())
+    }
+}
+
+/// Puts a [`DrawProbe`] in the centre of the page shown and returns its count, zero after the
+/// draws the probe itself caused.
+fn draw_probe(rig: &mut Rig<'_>) -> Rc<Cell<usize>> {
+    let draws = Rc::new(Cell::new(0));
+    let probe = rig
+        .cx
+        .update(|_, cx| cx.new(|_| DrawProbe(Rc::clone(&draws))));
+    rig.main.update(rig.cx, |m, cx| m.set_centre(probe, cx));
+    rig.cx.run_until_parked();
+    assert!(draws.get() > 0, "the probe is drawn");
+    draws.set(0);
+    draws
+}
+
+/// The window is not drawn for anything a page in the background does: many load batches, the
+/// end of its load, and its watcher's signals (a change, and a lost watch). Counted as real
+/// draws of the window, not as notifications of its view.
+#[gpui::test]
+fn a_page_in_the_background_draws_no_frame_for_its_batches_or_its_watcher(cx: &mut TestAppContext) {
+    let mut rig = open(cx);
+    rig.open_folder(&folder("one"));
+    rig.open_and_load(&folder("two"), 20);
+    let draws = draw_probe(&mut rig);
+    let tx = rig
+        .loads
+        .borrow()
+        .iter()
+        .find(|(f, _)| *f == folder("one"))
+        .map(|(_, tx)| tx.clone())
+        .unwrap();
+    let mut events = history(&folder("one"), 0);
+    events.truncate(1); // Opened
+    let mut builder = gitmedussa_core::CommitBatchBuilder::new();
+    for n in 0..20 {
+        events.push(gitmedussa_core::LoadEvent::Commits(common::chain_batch(
+            &mut builder,
+            n * 10,
+            10,
+            200,
+        )));
+    }
+    events.push(gitmedussa_core::LoadEvent::RefsKnown(vec![common::branch(
+        "main", 0, true,
+    )]));
+    events.push(gitmedussa_core::LoadEvent::Finished {
+        total: 200,
+        stashes_unresolved: false,
+    });
+    for event in events {
+        tx.unbounded_send(event).unwrap();
+        rig.cx.run_until_parked();
+    }
+    assert_eq!(
+        draws.get(),
+        0,
+        "no frame for the loading tab in the background"
+    );
+    // Its watcher hears a change, then loses its watch.
+    let signal = |rig: &mut Rig<'_>, signal: gitmedussa_core::WatchSignal| {
+        {
+            let sinks = rig.counts.sinks.lock().unwrap();
+            assert_eq!(sinks.len(), 2, "both repositories are watched");
+            sinks[1].1(signal);
+        }
+        rig.cx.run_until_parked();
+    };
+    signal(
+        &mut rig,
+        gitmedussa_core::WatchSignal::Changed(gitmedussa_core::Changes::WORK_FILES),
+    );
+    signal(
+        &mut rig,
+        gitmedussa_core::WatchSignal::Lost(gitmedussa_core::CannotWatch::Internal),
+    );
+    assert_eq!(
+        draws.get(),
+        0,
+        "no frame for the watcher of the tab in the background"
+    );
+    let one = rig.ids()[0];
+    rig.select(one);
     assert_eq!(rig.graph().read_with(rig.cx, |g, _| g.commit_count()), 200);
 }
 

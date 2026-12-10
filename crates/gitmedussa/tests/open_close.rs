@@ -354,6 +354,11 @@ fn a_failed_open_shows_the_error_and_open_another_still_works(cx: &mut TestAppCo
     cx.dispatch_action(CloseTab);
     cx.run_until_parked();
     assert!(present(cx, "welcome"));
+    assert!(
+        starts.tx(0).is_closed(),
+        "nothing of the failed load is kept"
+    );
+    assert!(starts.tx(1).is_closed());
 }
 
 #[gpui::test]

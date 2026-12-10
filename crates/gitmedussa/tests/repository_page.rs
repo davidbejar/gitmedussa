@@ -256,6 +256,25 @@ fn an_open_request_starts_the_page_it_made_and_no_other(cx: &mut TestAppContext)
     });
 }
 
+/// Two folders opened in the same turn: each open request starts the page it made, not the page
+/// shown when the request is handled (the second, for both).
+#[gpui::test]
+fn two_open_requests_in_one_turn_start_their_own_pages(cx: &mut TestAppContext) {
+    let starts = Starts::default();
+    let (main, cx) = open(cx, &starts, Arc::new(Backend::default()));
+    main.update(cx, |m, cx| {
+        m.open_repository(repo("one"), cx);
+        m.open_repository(repo("two"), cx);
+    });
+    cx.run_until_parked();
+    let folders: Vec<PathBuf> = starts.0.borrow().iter().map(|(f, _)| f.clone()).collect();
+    assert_eq!(folders, [repo("one"), repo("two")]);
+    main.read_with(cx, |m, _| {
+        assert!(m.tabs().iter().all(|tab| tab.started));
+        assert_eq!(m.repository_path(), Some(repo("two").as_path()));
+    });
+}
+
 /// A folder is in the repository of a page when it is the top of the page's work tree or inside
 /// it: opening it again switches to that page (iteration 4). Before the loader found the top of the
 /// work tree, the folder that was opened stands for the repository.
