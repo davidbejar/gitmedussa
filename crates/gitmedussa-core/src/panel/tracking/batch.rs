@@ -87,6 +87,11 @@ impl Queue {
         true
     }
 
+    /// True when a branch still waits.
+    pub(crate) fn left(&self) -> bool {
+        self.waiting.iter().any(Option::is_some)
+    }
+
     /// Drops everything still waiting.
     pub(crate) fn clear(&mut self) {
         self.waiting.clear();
@@ -220,6 +225,8 @@ struct Shared {
     failed: Option<Error>,
     /// A batch that Git did not answer and that was stopped: nothing more starts.
     stopped: Option<Error>,
+    /// A batch was cut by the end of the budget.
+    cut: bool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -250,8 +257,8 @@ pub(crate) fn count(
         states,
         failed: None,
         stopped: None,
+        cut: false,
     });
-    stop.wake_on(session.slots());
     let (ended, ending) = mpsc::channel::<()>();
     std::thread::scope(|scope| {
         if let Some(budget) = budget {
@@ -286,9 +293,11 @@ pub(crate) fn count(
     if let Some(failed) = shared.failed {
         return Err(failed);
     }
+    // A budget that ran out once every batch was in cut nothing.
+    let left = lock(&queue).left();
     Ok(Some(Counted {
         states: shared.states,
-        halted: stop.is_halted(),
+        halted: stop.is_halted() && (shared.cut || left),
     }))
 }
 
@@ -307,6 +316,10 @@ fn work(
         if ended() {
             return;
         }
+        // The batch is picked once a place is free, so that it follows the latest focus.
+        let Some(slot) = session.slots().take(ended) else {
+            return;
+        };
         let batch = {
             let mut queue = lock(queue);
             let focus = session.focus();
@@ -315,20 +328,17 @@ fn work(
         if batch.is_empty() {
             return;
         }
-        let Some(slot) = session.slots().take(ended) else {
-            return;
-        };
         let ran = run_batch(repo, &batch_names(&batch), stop, session.slots());
         drop(slot);
         let mut shared = lock(shared);
         match ran.and_then(|out| out.map(|out| parse_batch(&out)).transpose()) {
             Ok(Some(lines)) => apply(&batch, &lines, &mut shared.states, &mut session.cache()),
-            Ok(None) => {}
+            Ok(None) => shared.cut = true,
             Err(e @ Error::GitStopped { .. }) => {
                 shared.stopped.get_or_insert(e);
                 lock(queue).clear();
             }
-            Err(_) if ended() => {}
+            Err(_) if ended() => shared.cut = true,
             Err(e) => {
                 shared.failed.get_or_insert(e);
             }

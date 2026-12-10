@@ -102,12 +102,14 @@ impl TrackingPolicy {
     /// The safety net of the batched count: 3 s.
     ///
     /// The roadmap first set a 500 ms budget for one full count; the batches replaced that
-    /// count (the maintainer's decision of 2026-12-10, "Batches, parallel, cache", with all
-    /// counts expected within about 1.5 s). The budget stays as a safety net for repositories
-    /// whose branches are far from their upstreams: measured on a 100,000-commit history with
-    /// 500 such branches, one full count took about 2.7 s, which four runs at once bring to
-    /// about 0.7 s, so 3 s is only reached by far larger or slower cases. Past it the counting
-    /// stops, which caps the background work at about four processes for 3 s.
+    /// count (the maintainer's decision of 2026-12-10, "Batches, parallel, cache"). The budget
+    /// stays as a safety net for repositories whose branches are far from their upstreams. On
+    /// the 100,000-commit data set with 400 tracking branches (a loaded Mac, release build), one
+    /// full count took about 1.1 s and the batches about 0.43 s, 2.7 times faster; one full count
+    /// of 500 branches far from their upstreams took about 2.7 s, so at that ratio the batches
+    /// would take about 1 s (an estimate, not measured), and 3 s is reached only by far larger
+    /// or slower cases. Past it the counting stops, which caps the background work at four
+    /// processes for 3 s.
     pub const BUDGET: Duration = Duration::from_secs(3);
 
     /// The default: every branch gets counts in batches, unless that passes
@@ -391,18 +393,28 @@ impl TrackingStop {
     }
 }
 
-/// Runs `what` to the end; [`None`] when the step was stopped.
-fn run(repo: &Repository, what: Run<'_>, stop: &TrackingStop) -> Result<Option<Vec<u8>>> {
-    if stop.is_stopped() {
+/// Runs `what` to the end once a process place in `slots` is free; [`None`] when the step was
+/// stopped. The end of the budget does not stop it.
+fn run(
+    repo: &Repository,
+    what: Run<'_>,
+    stop: &TrackingStop,
+    slots: &session::Slots,
+) -> Result<Option<Vec<u8>>> {
+    let Some(slot) = slots.take(|| stop.is_stopped()) else {
         return Ok(None);
-    }
+    };
     let mut stream = repo.stream(what)?;
+    let alive = slots.alive();
     let id = stop.register(stream.canceller(), false);
     let mut output = Vec::new();
     let read = std::io::Read::read_to_end(&mut stream, &mut output);
     stop.unregister(id);
     let label = stream.label().to_string();
     let finished = stream.finish();
+    // The place is given back only once the process has been reaped.
+    drop(alive);
+    drop(slot);
     if stop.is_stopped() {
         return Ok(None);
     }
@@ -446,6 +458,9 @@ pub fn compute_tracking_in(
     progress: &(dyn Fn(&Tracking) + Sync),
 ) -> Result<Option<Tracking>> {
     let started = Instant::now();
+    // A stop wakes the waits for a process place.
+    stop.wake_on(session.slots());
+    let slots = session.slots();
     let result = |mode, states: HashMap<String, UpstreamState>| Tracking {
         mode,
         elapsed: started.elapsed(),
@@ -453,9 +468,9 @@ pub fn compute_tracking_in(
         complete: true,
     };
     if policy == TrackingPolicy::All {
-        return Ok(count_all(repo, stop)?.map(|states| result(TrackingMode::All, states)));
+        return Ok(count_all(repo, stop, slots)?.map(|states| result(TrackingMode::All, states)));
     }
-    let Some(output) = run(repo, Run::Upstreams, stop)? else {
+    let Some(output) = run(repo, Run::Upstreams, stop, slots)? else {
         return Ok(None);
     };
     let planned = {
@@ -470,7 +485,7 @@ pub fn compute_tracking_in(
         TrackingPolicy::Auto { budget } => budget,
         _ => {
             let mut states = planned.states;
-            if !count_one(repo, checked_out, &mut states, stop)? {
+            if !count_one(repo, checked_out, &mut states, stop, slots)? {
                 return Ok(None);
             }
             return Ok(Some(result(TrackingMode::CheckedOutOnly, states)));
@@ -506,7 +521,7 @@ pub fn compute_tracking_in(
     // The safety net: the batches stopped; the checked-out branch is counted alone.
     let mut states = counted.states;
     let not_yet = checked_out.filter(|b| states.get(*b) == Some(&UpstreamState::NotCounted));
-    if !count_one(repo, not_yet, &mut states, stop)? {
+    if !count_one(repo, not_yet, &mut states, stop, slots)? {
         return Ok(None);
     }
     Ok(Some(result(TrackingMode::CheckedOutOnly, states)))
@@ -516,8 +531,9 @@ pub fn compute_tracking_in(
 fn count_all(
     repo: &Repository,
     stop: &TrackingStop,
+    slots: &session::Slots,
 ) -> Result<Option<HashMap<String, UpstreamState>>> {
-    let Some(output) = run(repo, Run::TrackingAll, stop)? else {
+    let Some(output) = run(repo, Run::TrackingAll, stop, slots)? else {
         return Ok(None);
     };
     let mut states = HashMap::new();
@@ -551,6 +567,7 @@ fn count_one(
     name: Option<&str>,
     states: &mut HashMap<String, UpstreamState>,
     stop: &TrackingStop,
+    slots: &session::Slots,
 ) -> Result<bool> {
     let Some(name) = name else {
         return Ok(true);
@@ -559,7 +576,7 @@ fn count_one(
     let Some(full) = RefName::branch(name) else {
         return Ok(true);
     };
-    let Some(output) = run(repo, Run::TrackingOf(&full), stop)? else {
+    let Some(output) = run(repo, Run::TrackingOf(&full), stop, slots)? else {
         return Ok(false);
     };
     for line in parse_tracked(&output)? {
