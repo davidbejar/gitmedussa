@@ -294,8 +294,9 @@ impl MainView {
             cx,
         );
         self.page = Some(RepositoryPage::new(id, path, panels));
-        self.silence.clear_note(); // the note belongs to the repository before
-                                   // The graph starts with nothing selected and says nothing: the panel collapses.
+        // The note belongs to the repository before.
+        self.silence.clear_note();
+        // The graph starts with nothing selected and says nothing: the panel collapses.
         self.collapse.selection_changed(false);
         id
     }
@@ -856,7 +857,8 @@ impl MainView {
 
     /// The page whose repository holds `folder`: the folder is its identity (see
     /// [`MainView::repository_identity`]) or the folder that was opened, or inside one of them,
-    /// compared by path components, with no Git run and nothing read from the disk. Opening such a folder switches to that page.
+    /// compared by path components, with no Git run and nothing read from the disk. Opening such
+    /// a folder switches to that page.
     pub fn page_for_folder(&self, folder: &Path) -> Option<PageId> {
         self.page
             .as_ref()
