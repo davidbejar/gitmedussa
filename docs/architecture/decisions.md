@@ -26,7 +26,7 @@ Design decisions are in [docs/design/decisions.md](../design/decisions.md).
 | Independent review | Every piece of work is reviewed by a second subagent that did not write it before it is merged into the iteration branch. Sensitive code keeps the stricter rule: Opus writes it, a separate reviewer checks it. | 2026-12-03 |
 | Park and continue | The main agent does not block on a question while other work can go on. It takes the conservative choice or leaves that piece, lists every open question and assumption in the end-of-iteration report, and stops only for something risky or irreversible, or when nothing else can move. | 2026-12-03 |
 | Installers from the start | Every iteration ends with a runnable application on both systems, built by CI: a `.dmg` for macOS and a Windows installer for x64 and for ARM64, unsigned. | 2026-12-03 |
-| Speed gates and who benchmarks | Gates per iteration: first rows under 300 ms warm, idle memory under 100 MB, memory growth under 10% after five minutes of scrolling. Frame timing is recorded and a clear drop is flagged, but it does not fail an iteration. No timing checks in CI. At the end of each iteration the main agent runs one benchmark script on the maintainer's Mac (100,000-commit data) and records the figures in the repository. A missed gate means a retry; after three failed attempts the figures become recorded, not gated, and the maintainer decides. Conditions are in the [roadmap](../roadmap.md). | 2026-12-03 |
+| Speed gates and who benchmarks | Gates per iteration (limits lifted on 2026-12-10, see the decisions of iteration 4 below; they were 300 ms and 100 MB until then): first rows under 350 ms warm, idle memory under 120 MB, memory growth under 10% after five minutes of scrolling. Frame timing is recorded and a clear drop is flagged, but it does not fail an iteration. No timing checks in CI. At the end of each iteration the main agent runs one benchmark script on the maintainer's Mac (100,000-commit data) and records the figures in the repository. A missed gate means a retry; after three failed attempts the figures become recorded, not gated, and the maintainer decides. Conditions are in the [roadmap](../roadmap.md). | 2026-12-03 |
 | Component library trial before adoption | `gpui-component` (Longbridge) gets a time-boxed trial first, at the start of iteration 0, in `spikes/trial-gpui-component/` as one last probe. It is adopted only if the cost is small. | 2026-12-03 |
 | Syntax colouring in diffs | Not in milestone 1. A later milestone, measured against the memory budget before adoption. | 2026-12-03 |
 | Agent tooling | Anthropic's rust-analyzer plugin; a copy of the Zed team's GPUI test skill in this repository's skills folder, if its licence allows; a project GPUI rules skill of our own, each rule checked against GPUI's source. Rust workflow commands are not added to CLAUDE.md: they belong in subagent briefs and CI. | 2026-12-03 |
@@ -645,7 +645,7 @@ returned and the effect should be smaller than on macOS. To verify on a real Win
 - The third drawing buffer (a third window drawing buffer of about 16 MB was seen in the memory
   investigation; what triggers it is not established): first "Investigate now" (package I), then,
   because the investigation could not finish, "Move it out of iteration 3". Package I is owed;
-  it was later given to iteration 4 (see below).
+  it was later given to iteration 4 (see below). Update 2026-12-10: moved to iteration 5.
 - The Retry button on the error page: "Keep Retry".
 - The close-out: "Prepare now, bench later". The recorded measurements of package 14b: "Later
   today, with the benchmark".
@@ -659,7 +659,8 @@ maintainer's answer in the question dialog, in the words given:
   the 100 MB gate; the official run read 79.8 to 80.5 MB): "I am currently ok with this, let's see
   if this becomes a problem later."
 - Package I, the investigation of the third window drawing buffer: "Iteration 4." It needs its own
-  explanation and go there. This replaces "no new home assigned".
+  explanation and go there. This replaces "no new home assigned". Update 2026-12-10: moved to
+  iteration 5 ("Postpone it to iteration 5", see the decisions of iteration 4 below).
 - The four commits of package C's branch that hold a stray file Windows cannot check out: "Merge as
   usual". A known oddity of the history, nothing rewritten.
 - Follow-ups from the open questions: "A fix round after iteration 3". It needs its own
@@ -678,8 +679,9 @@ it in the code, build it and test it for iteration 4, so we only rely on github 
 then for now we assume mac ci working since windows does work. my assumption is that mac resources
 are expensive and in high demand hence github  rations their availability". Decided: a local macOS
 CI is owed to iteration 4 and needs that iteration's explanation and go; whether it is a script in
-the repository or a self-hosted runner is not decided. Working choice of the main agent, not part of
-the decision: for now, the merge of 14b (`8a24442`) and of the document update went in on green
+the repository or a self-hosted runner is not decided. Update 2026-12-10: a script in the
+repository, to be built in iteration 4 (package 2), not a self-hosted runner. Working choice of
+the main agent, not part of the decision: for now, the merge of 14b (`8a24442`) and of the document update went in on green
 Windows CI plus the full local checks on macOS on the merge result (fmt, clippy, 2,538 Rust tests
 passed with 17 ignored, 259 Python tests, the orphans check). The rule "CI green on three platforms
 before a merge" was not met for macOS for these two merges.
@@ -736,7 +738,7 @@ not planned work: the round needs its own explanation and go.
 14. Two silence questions in a row in a hanging reftable repository: "Accept it". No change.
 15. A stash whose place in the graph is not known: "A note in the status bar". In the fix round.
 16. The snake-head idea (new): "Iteration 4". Owed to iteration 4, which still needs its own
-   explanation and go (see below).
+   explanation and go (see below). It was built in the fix round after iteration 3 instead.
 17. Five stash reading details: a stopped stash read shows the refresh as stopped; a failed read
    shows no stashes; an unknown storage format means the files format; in a reftable repository the
    250 ms wait starts after the listing ends; a Git too old for a reftable repository shows Git's
@@ -760,7 +762,8 @@ on a listed folder costs a status read. The full list is in the roadmap outcome.
 Still open and not asked: the threat model section stays a PROPOSAL until the end-of-milestone
 security pass; only a hand test on a real Windows machine shows that Stop kills the real `git.exe`.
 
-The snake-head idea (item 16) is a design idea, owed to iteration 4: snake heads with the tongue
+The snake-head idea (item 16) is a design idea, first owed to iteration 4 and built in the fix
+round after iteration 3: snake heads with the tongue
 out, from the logo, in place of the dotted hollow circle of the work-in-progress row. Its questions
 (placement, size at row height, the one-column graph, stash rows, both platforms by eye) are in the
 roadmap outcome.
@@ -847,7 +850,75 @@ dialog:
    properly; the evidence is prepared so that the maintainer can raise it with the GPUI project.
 2. The idle memory gate: "Decide with the buffer question in iteration 4".
 
-Nothing is built for either. Both are owed to iteration 4, which needs its own explanation and go.
+Nothing is built for either. Both were owed to iteration 4; on 2026-12-10 the maintainer moved the
+buffer question to iteration 5 and lifted the gate (see the decisions of iteration 4 below).
+
+## Decisions of 2026-12-10 (interview for iteration 4): gates, tabs, saving, matcher
+
+Answered by the maintainer in the question dialog. Text in quotes is the maintainer's own wording.
+The maintainer gave the go for the iteration as explained ("ok, undertood. Go.").
+
+**Gates.**
+
+- Idle memory: lifted from 100 MB to 120 MB, from iteration 4 on ("Lift to 120 MB now"). The
+  maintainer: "Probably for 100k repo, we should lift a bit the gates, I am quite happy with the
+  speed and memory footprint of the app so far." 1 MB stays 1,000,000 bytes.
+- First rows: lifted from 300 ms to 350 ms ("Lift to 350 ms"). The analyser's rule on which figure
+  is compared is unchanged; only the limit moves.
+- Memory growth: unchanged, under 10%.
+- The first-rows cost of the collapsed start (about 16 ms at the median) is accepted and not
+  investigated: "Frankly 16ms are not something a human notices, not worth bothering".
+- No measurement step before the work. The end-of-iteration benchmark gates on 350 ms and 120 MB
+  and records, without gating: search time on 100,000 commits, memory with three tabs open, and
+  first rows with restored tabs.
+- Package I, the third window drawing buffer, moves from iteration 4 to iteration 5: "Postpone it
+  to iteration 5, hopefully by then there's something in the discussion, otherwise we reconsider
+  between options 1, 2 and 3, or others" (1: measure only; 2: measure, then patch our GPUI pin if
+  clean; 3: drop it). The upstream discussion (zed-industries/zed discussion 68093) had no reply on
+  2026-12-10. The idle gate no longer waits for it.
+- At most two builds or test runs at once stays the rule (measured in iteration 0).
+
+**Tabs.**
+
+- A background tab stays loaded, so switching is instant. File watching goes on, but the refresh
+  runs only when the tab is selected again. The idle gate stays measured with one repository.
+- Opening a folder that is already open in a tab switches to that tab: no second tab, no reload.
+  A subfolder of an open repository counts as the same repository.
+
+**Saving between launches.**
+
+- Saved: the open tabs, the active tab, 10 recent repositories, and the view choices (diff mode,
+  word diff, ignore whitespace, Path/Tree, column widths, panel folding).
+- Where: one small file in the per-user application folder (macOS:
+  `~/Library/Application Support/gitMedussa`; Windows: `%APPDATA%\gitMedussa`), in our own simple
+  line-based text format, written and parsed by us. No new dependency. Never inside a repository.
+- At launch only the tab that was active loads. Each other tab shows its name and loads its history
+  the first time it is selected.
+- A saved tab whose folder is gone, or is no longer a Git repository, keeps its tab and shows the
+  existing message page when selected, with Close and Choose folder.
+- Working choice (not asked, not a decision): view choices and column widths are saved once for the
+  app, not per repository.
+
+**Matcher.** The `nucleo-matcher` crate alone, without `nucleo` and without rayon. The package
+measures the binary size before and after; more than 300 KB added comes back to the maintainer.
+No rayon thread pool in the product.
+
+**Search.** In the first message line, the author and the hash; not the message body. Working
+choices (main agent's, not asked): substring match, case-insensitive; the hash matches by prefix;
+results grow while the history loads.
+
+**Also in iteration 4.** A local macOS CI as a script in the repository (not a self-hosted
+runner): the same steps as CI (format check, clippy, tests, smoke test), run by subagents before a
+merge. The flaky tests are investigated and fixed.
+
+**Windows, tried by the maintainer on 2026-12-10.** gitMedussa's own repository (1,334 commits)
+opened on Windows: the first recorded run of a real repository there. Task Manager showed 34.7 MB
+(its default column, the private working set, which is not the same measure as the macOS
+footprint). The general view and the "Show details" tooltip looked right: "I have not found
+anything, this screenshot shows the tooltip and the general view, it looks good to me". On the Mac
+with the same repository Activity Monitor showed 84.7 MB at first and 51.1 MB after a while; not
+investigated. Still untried: close and quit, glyph edges at scaling, right-to-left text, emoji,
+display sleep and wake, and that Stop kills the real `git.exe`.
 
 ## Decision of 2026-12-10 (iteration 4, package 8): the finder's matcher
 
