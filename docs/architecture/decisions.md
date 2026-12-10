@@ -849,3 +849,20 @@ dialog:
 
 Nothing is built for either. Both are owed to iteration 4, which needs its own explanation and go.
 
+## Decision of 2026-12-10 (iteration 4, package 8): the finder's matcher
+
+The decision (maintainer, 2026-12-10): "nucleo-matcher, no rayon": the `nucleo-matcher` crate
+alone, not the high-level `nucleo` crate, and no rayon thread pool in the product. Condition: if
+the dependency adds more than 300 KB to the stripped release binary, that comes back to the
+maintainer. The rest of this section is the package author's finding, not a decision.
+
+| Topic | Finding |
+|---|---|
+| Crate | `nucleo-matcher` 0.3.1 (latest on crates.io; published 2024-02-20), licence MPL-2.0, which is compatible with GPL-3.0 (its section 3.3 allows a combination under the GPL). It declares no minimum Rust version; it builds with the pinned 1.100.1. |
+| Dependencies | Only `memchr` (already in the lock file at 2.8.3, so the versions unify) and, optionally, `unicode-segmentation`. The lock file gains one package: `nucleo-matcher`. No `nucleo`, no rayon. |
+| Features | Default features off; `unicode-casefold` (smart case) and `unicode-normalization` (`e` finds `é`) on. `unicode-segmentation` is off on purpose: with it the matcher counts graphemes, so match positions would not be character indices. |
+| Stripped release binary | Before: 7,421,584 bytes. After, with nothing calling the module: 7,421,584 bytes (+0; the linker drops the unused code). After, with a throwaway call that keeps the matcher and the ranking linked in: 7,570,336 bytes, +148,752 bytes (about 145 KB), under the 300 KB limit. The probe was not committed. |
+| rayon | In the lock file and in `cargo tree` through GPUI's `image` crate; no occurrence of the word `rayon` in the stripped binary strings, before or after. |
+| Matching time (macOS, release, 5,000 candidates: 500 names, 4,500 paths) | Score all, best of 30: query `d` 157 us, `mw` 175 us, `diff` 346 us, `sync vi` 197 us, `src gra` 591 us, no match 65 us. `top 50` adds 2 to 28 us (the most for an empty query, which has nothing to select); by group the same within 5 us. Well under a millisecond: no slicing is needed on the main thread. Not measured on Windows. |
+| Case and accents | Smart case, per query word; normalisation on (one way). |
+| Order | `tier`, score, caller's order, shorter text, list position. |
