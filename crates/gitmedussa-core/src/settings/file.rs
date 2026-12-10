@@ -193,6 +193,19 @@ pub(super) mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn the_file_and_the_folders_made_are_for_the_user_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new("settings-mode");
+        let folder = dir.path().join("deep").join("gitMedussa");
+        write_atomic(&RealFs, &folder, "settings.txt", b"hello").unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&folder.join("settings.txt")), 0o600);
+        assert_eq!(mode(&folder), 0o700);
+        assert_eq!(mode(folder.parent().unwrap()), 0o700);
+    }
+
     #[test]
     fn a_write_replaces_an_existing_file() {
         let dir = TempDir::new("settings-replace");
