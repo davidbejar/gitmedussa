@@ -286,7 +286,13 @@ fn opening_another_folder_starts_a_new_load_and_puts_the_graph_in_the_centre_aga
             "the count of the old repository is gone"
         );
     });
-    assert_eq!(rows(&view, cx), 0, "the old rows are gone");
+    assert_eq!(rows(&view, cx), 0, "the old rows are not the ones shown");
+    // The first repository goes on in its tab; closing the tab drops its load.
+    view.update(cx, |main, cx| {
+        let id = main.tabs()[0].id;
+        main.close_tab(id, cx);
+    });
+    cx.run_until_parked();
     assert!(
         first_tx
             .unbounded_send(LoadEvent::Finished {

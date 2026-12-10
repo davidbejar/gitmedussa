@@ -280,10 +280,37 @@ fn the_keys_of_the_window_do_nothing_while_the_finder_is_open(cx: &mut TestAppCo
 #[gpui::test]
 fn the_actions_of_the_window_do_nothing_while_the_finder_is_open(cx: &mut TestAppContext) {
     let (main, _, _, cx) = open_loaded(cx);
+    // A second tab, so that switching could be seen.
+    main.update(cx, |main, cx| {
+        main.add_page(std::path::PathBuf::from("projects").join("other"), cx);
+    });
+    let shown = main.read_with(cx, |main, _| main.active_page());
     cx.simulate_keystrokes("secondary-p");
-    cx.update(|window, cx| window.dispatch_action(Box::new(gitmedussa::CloseRepository), cx));
+    cx.update(|window, cx| window.dispatch_action(Box::new(gitmedussa::CloseTab), cx));
+    cx.update(|window, cx| window.dispatch_action(Box::new(gitmedussa::NextTab), cx));
+    cx.update(|window, cx| window.dispatch_action(Box::new(gitmedussa::SelectTab(1)), cx));
     cx.run_until_parked();
-    assert!(main.read_with(cx, |main, _| main.active_page().is_some()));
+    assert_eq!(main.read_with(cx, |main, _| main.tabs().len()), 2);
+    assert_eq!(main.read_with(cx, |main, _| main.active_page()), shown);
+    assert!(is_open(&main, cx));
+}
+
+#[gpui::test]
+fn the_tab_keys_do_nothing_while_the_finder_is_open(cx: &mut TestAppContext) {
+    let (main, _, _, cx) = open_loaded(cx);
+    main.update(cx, |main, cx| {
+        main.add_page(std::path::PathBuf::from("projects").join("other"), cx);
+    });
+    let shown = main.read_with(cx, |main, _| main.active_page());
+    // The keys work while the finder is closed: there and back.
+    cx.simulate_keystrokes("ctrl-tab");
+    assert_ne!(main.read_with(cx, |main, _| main.active_page()), shown);
+    cx.simulate_keystrokes("ctrl-tab");
+    assert_eq!(main.read_with(cx, |main, _| main.active_page()), shown);
+    cx.simulate_keystrokes("secondary-p secondary-w ctrl-tab ctrl-shift-tab secondary-2");
+    cx.run_until_parked();
+    assert_eq!(main.read_with(cx, |main, _| main.tabs().len()), 2);
+    assert_eq!(main.read_with(cx, |main, _| main.active_page()), shown);
     assert!(is_open(&main, cx));
 }
 

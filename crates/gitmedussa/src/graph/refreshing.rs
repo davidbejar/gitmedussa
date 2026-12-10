@@ -82,6 +82,9 @@ pub(crate) struct RefreshScope {
     first_load_done: bool,
     /// The window was active when last told.
     active: bool,
+    /// The window was activated while this page was in the background: the folder is checked
+    /// when the page is shown again (see [`window_changed`]).
+    check_owed: bool,
     /// The last history compare could not be used: the next refresh compares again.
     history_owed: bool,
     /// Who started the refresh that ended in the round of effects now running; cleared when it
@@ -193,6 +196,7 @@ impl RefreshScope {
             start_load,
             first_load_done: false,
             active: facts.active,
+            check_owed: false,
             history_owed: false,
             just_ended: None,
             gone: false,
@@ -394,6 +398,7 @@ fn on_signal(
     if lock(&refresh.handoff.slot).generation != generation {
         return; // from a watcher that was replaced
     }
+    let mut lost = false;
     let start = match signal {
         WatchSignal::Changed(changes) => {
             if !changes.is_empty() {
@@ -405,10 +410,13 @@ fn on_signal(
             refresh.cancel_retry();
             refresh.drop_watch();
             refresh.lost_watch_owed = true;
-            cx.notify();
+            lost = true;
             refresh.schedule.signal(Changes::RESCAN)
         }
     };
+    if lost {
+        main.notify_page(id, cx);
+    }
     begin(main, id, start, cx);
 }
 
@@ -419,7 +427,25 @@ pub(crate) fn page_shown(main: &mut MainView, id: PageId, shown: bool, cx: &mut 
     let Some(refresh) = refresh_of(main, id) else {
         return;
     };
-    let start = refresh.schedule.set_shown(shown);
+    let mut start = refresh.schedule.set_shown(shown);
+    let (owed, unwatched) = (
+        std::mem::take(&mut refresh.check_owed),
+        refresh.is_unwatched(),
+    );
+    if shown {
+        // A repository nobody watches may have changed while its tab was away: it is compared
+        // once, as a window return does (and as that does, not within the quiet period of a
+        // refresh).
+        if start.is_none() && unwatched {
+            if let Some(refresh) = refresh_of(main, id) {
+                start = refresh.schedule.catch_up_now();
+            }
+        }
+        // The window was activated while the tab was away: its folder is checked now.
+        if owed && start.is_none() {
+            check_folder(main, id, cx);
+        }
+    }
     begin(main, id, start, cx);
 }
 
@@ -467,8 +493,14 @@ pub(crate) fn window_changed(
     };
     let activated = facts.active && !refresh.active;
     refresh.active = facts.active;
+    // Only the page shown reacts to the window: the others keep the schedule up to date (a
+    // return is caught up when their tab is shown) and check their folder then.
     if activated {
-        check_folder(main, id, cx);
+        if main.is_active(id) {
+            check_folder(main, id, cx);
+        } else if let Some(refresh) = refresh_of(main, id) {
+            refresh.check_owed = true;
+        }
     }
     let Some(refresh) = refresh_of(main, id) else {
         return;
@@ -490,7 +522,7 @@ fn check_folder(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) -> 
     let was_off = refresh.is_off();
     let there = refresh.still_there(&path);
     if refresh.is_off() != was_off {
-        cx.notify();
+        main.notify_page(id, cx);
     }
     if !there {
         if let Some(page) = main.page_mut(id) {
@@ -1220,12 +1252,14 @@ fn finish(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
         let alone = refresh.schedule.signal(Changes::WORK_FILES);
         next = next.or(alone);
     }
-    cx.notify();
+    main.notify_page(id, cx);
     if moved {
-        // Opened again at the same path, which replaces the page; only the page shown is.
-        let path = main.page(id).map(|page| page.path().to_path_buf());
-        if let Some(path) = path.filter(|_| main.is_active(id)) {
-            main.open_repository(path, cx);
+        // Opened again in the same tab, which replaces the page. A page in the background
+        // opens again when its tab is shown, not before.
+        if main.is_active(id) {
+            main.reload_page(id, cx);
+        } else if let Some(page) = main.page_mut(id) {
+            page.reopen_on_select = true;
         }
         return;
     }

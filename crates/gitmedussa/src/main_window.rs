@@ -29,20 +29,28 @@ use gpui::PathPromptOptions;
 use gpui::{
     actions, div, prelude::*, px, size, AnyView, App, Bounds, ClickEvent, Context, DragMoveEvent,
     Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, Result,
-    SharedString, Task, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
+    ScrollHandle, SharedString, Task, TitlebarOptions, Window, WindowBounds, WindowHandle,
+    WindowOptions,
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+mod tabs;
+pub use tabs::{ClosedTab, TabEvent, TabInfo};
+
 actions!(
     main_window,
     [
-        /// File > Open Repository: choose a folder with the system picker and open it in this
-        /// window, replacing the repository that is open.
+        /// File > Open Repository: choose a folder with the system picker and open it in a new
+        /// tab of this window (or switch to the tab that has it).
         OpenRepository,
-        /// File > Close Repository: close the open repository and return to the welcome screen.
-        CloseRepository,
+        /// File > Close Tab: close the tab shown; with no tab left, the welcome screen shows.
+        CloseTab,
+        /// Show the tab after the one shown (the first after the last).
+        NextTab,
+        /// Show the tab before the one shown (the last before the first).
+        PreviousTab,
         /// View > Refresh: read the open repository again now. Without a repository nothing
         /// handles it, so the menu item is disabled.
         Refresh,
@@ -53,6 +61,12 @@ actions!(
         Quit
     ]
 );
+
+/// Show tab number `n` of the window, counted from 0: Cmd+1 to Cmd+9 on macOS, Ctrl+1 to Ctrl+9
+/// elsewhere select tabs 1 to 9. A data action, so it has no JSON form.
+#[derive(Clone, Debug, PartialEq, Eq, gpui::Action)]
+#[action(namespace = main_window, no_json)]
+pub struct SelectTab(pub usize);
 
 /// The keys of the manual Refresh: Cmd+R on macOS; Ctrl+R and F5 elsewhere (decided 2026-12-06).
 pub fn refresh_keys(macos: bool) -> &'static [&'static str] {
@@ -83,6 +97,25 @@ const OPEN_KEY: &str = if cfg!(target_os = "macos") {
     "ctrl-o"
 };
 
+/// The keys that select tab 1 to 9, as KeyBinding::new wants them: literals.
+const SELECT_TAB_KEYS: [&str; 9] = if cfg!(target_os = "macos") {
+    [
+        "cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-5", "cmd-6", "cmd-7", "cmd-8", "cmd-9",
+    ]
+} else {
+    [
+        "ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8", "ctrl-9",
+    ]
+};
+
+/// The key that closes the tab shown: Cmd+W on macOS, Ctrl+W elsewhere. Nothing else is bound
+/// to it (GPUI binds no key to closing the window).
+const CLOSE_TAB_KEY: &str = if cfg!(target_os = "macos") {
+    "cmd-w"
+} else {
+    "ctrl-w"
+};
+
 /// The key that puts the caret in "Search commits": Cmd+F on macOS, Ctrl+F elsewhere.
 pub const FOCUS_SEARCH_KEY: &str = if cfg!(target_os = "macos") {
     "cmd-f"
@@ -95,7 +128,18 @@ pub const FOCUS_SEARCH_KEY: &str = if cfg!(target_os = "macos") {
 pub fn bind_main_keys(cx: &mut App) {
     bind_overlay_keys(cx);
     bind_finder_keys(cx);
-    cx.bind_keys([KeyBinding::new(OPEN_KEY, OpenRepository, None)]);
+    cx.bind_keys([
+        KeyBinding::new(OPEN_KEY, OpenRepository, None),
+        KeyBinding::new(CLOSE_TAB_KEY, CloseTab, None),
+        KeyBinding::new("ctrl-tab", NextTab, None),
+        KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
+    ]);
+    cx.bind_keys(
+        SELECT_TAB_KEYS
+            .iter()
+            .enumerate()
+            .map(|(n, key)| KeyBinding::new(key, SelectTab(n), None)),
+    );
     cx.bind_keys([KeyBinding::new(FOCUS_SEARCH_KEY, FocusSearch, None)]);
     cx.bind_keys(
         refresh_keys(cfg!(target_os = "macos"))
@@ -108,7 +152,8 @@ pub fn bind_main_keys(cx: &mut App) {
 }
 
 /// Sets the application menu bar: the application menu (with Quit), File (Open Repository,
-/// Close Repository) and View (Refresh), and handles Quit. On macOS this is the native menu bar.
+/// Close Tab) and View (Refresh, Next Tab, Previous Tab), and handles Quit. On macOS this is the
+/// native menu bar.
 /// On Windows GPUI keeps the menus but draws no native menu bar, so there the shortcuts, the "+"
 /// button on the tab and the Refresh button of the toolbar do the work of the menu items.
 pub fn install_app_menus(cx: &mut App) {
@@ -117,11 +162,14 @@ pub fn install_app_menus(cx: &mut App) {
         Menu::new(PRODUCT_NAME).items([MenuItem::action(format!("Quit {PRODUCT_NAME}"), Quit)]),
         Menu::new("File").items([
             MenuItem::action("Open Repository\u{2026}", OpenRepository),
-            MenuItem::action("Close Repository", CloseRepository),
+            MenuItem::action("Close Tab", CloseTab),
         ]),
         Menu::new("View").items([
             MenuItem::action("Refresh", Refresh),
             MenuItem::action("Search Commits", FocusSearch),
+            MenuItem::separator(),
+            MenuItem::action("Next Tab", NextTab),
+            MenuItem::action("Previous Tab", PreviousTab),
         ]),
     ]);
 }
@@ -219,9 +267,19 @@ enum PanelHandle {
 pub struct MainView {
     /// Armed by [`on_first_frame_presented`]; each runs once, at the end of the next frame.
     on_frame: Vec<FrameCallback>,
-    /// The open repository; `None` shows the welcome screen. Opening another repository replaces
-    /// it, closing the repository drops it (see [`RepositoryPage`]).
-    page: Option<RepositoryPage>,
+    /// The open repositories, one page each, in tab order (see [`RepositoryPage`]); empty shows
+    /// the welcome screen. Closing a tab drops its page.
+    pages: Vec<RepositoryPage>,
+    /// The page shown: one of `pages`, or `None` when there are none.
+    active: Option<PageId>,
+    /// Where the tab bar is scrolled (a bar with more tabs than fit scrolls sideways); selecting
+    /// a tab scrolls it into view.
+    tab_scroll: ScrollHandle,
+    /// The page shown takes the keys at the next frame: its diff or its graph, else the root.
+    refocus_page: bool,
+    /// A page that became the one shown without a window at hand and was never started: the
+    /// next frame starts it (a closed tab's neighbour that was only restored).
+    pending_start: Option<PageId>,
     /// The status bar text about the commits on the welcome screen.
     welcome_status: SharedString,
     /// The diff view choices of the window (layout, word diff, ignore whitespace, whole file):
@@ -284,7 +342,11 @@ impl MainView {
         let refocus = start == StartState::Welcome;
         let mut view = MainView {
             on_frame: Vec::new(),
-            page: None,
+            pages: Vec::new(),
+            active: None,
+            tab_scroll: ScrollHandle::new(),
+            refocus_page: false,
+            pending_start: None,
             welcome_status: status_bar::status_text(false, 0, false).into(),
             diff_choices: SharedChoices::new(),
             next_page: 0,
@@ -305,14 +367,14 @@ impl MainView {
             search: SearchBox::new(cx),
         };
         if let StartState::Repository(path) = start {
-            view.enter_repository(path, cx);
+            view.add_page(path, cx);
         }
         view
     }
 
-    /// Switches to the repository frame in the loading state: a new page for `path` replaces the
-    /// page of the repository before, with its error, count, finished flag, hint and centre view.
-    fn enter_repository(&mut self, path: PathBuf, cx: &mut Context<Self>) -> PageId {
+    /// A page for `path`, in the loading state, with panels made from the window's choices. It
+    /// is not in the list, and nothing runs for it.
+    fn make_page(&mut self, path: PathBuf, cx: &mut Context<Self>) -> RepositoryPage {
         let id = PageId(self.next_page);
         self.next_page += 1;
         let panels = PagePanels::new(
@@ -322,12 +384,7 @@ impl MainView {
             self.panel_backend.clone(),
             cx,
         );
-        self.page = Some(RepositoryPage::new(id, path, panels));
-        // The note belongs to the repository before.
-        self.silence.clear_note();
-        // The graph starts with nothing selected and says nothing: the panel collapses.
-        self.collapse.selection_changed(false);
-        id
+        RepositoryPage::new(id, path, panels)
     }
 
     /// Draws the graph of page `id` as the one-column graph while a diff is shown beside it, and
@@ -344,7 +401,18 @@ impl MainView {
 
     /// The page shown, if a repository is open.
     pub fn active_page(&self) -> Option<PageId> {
-        self.page.as_ref().map(RepositoryPage::id)
+        self.active
+    }
+
+    /// The page shown.
+    fn shown(&self) -> Option<&RepositoryPage> {
+        self.page(self.active?)
+    }
+
+    /// The page shown, to change it.
+    fn shown_mut(&mut self) -> Option<&mut RepositoryPage> {
+        let id = self.active?;
+        self.page_mut(id)
     }
 
     /// Whether page `id` is the one shown.
@@ -354,12 +422,12 @@ impl MainView {
 
     /// Page `id`, if the window still has it.
     pub(crate) fn page(&self, id: PageId) -> Option<&RepositoryPage> {
-        self.page.as_ref().filter(|page| page.id() == id)
+        self.pages.iter().find(|page| page.id() == id)
     }
 
     /// Page `id`, to change it, if the window still has it.
     pub(crate) fn page_mut(&mut self, id: PageId) -> Option<&mut RepositoryPage> {
-        self.page.as_mut().filter(|page| page.id() == id)
+        self.pages.iter_mut().find(|page| page.id() == id)
     }
 
     /// What runs for page `id`'s repository, once its load was started.
@@ -374,7 +442,7 @@ impl MainView {
 
     /// What runs for the repository shown.
     fn active_scope(&self) -> Option<&RepositoryScope> {
-        self.page.as_ref()?.scope.as_ref()
+        self.shown()?.scope.as_ref()
     }
 
     /// How the pages' loads, workers and watchers are started, once the loader is wired in.
@@ -393,73 +461,68 @@ impl MainView {
 
     /// The folder of the open repository, if any.
     pub fn repository_path(&self) -> Option<&Path> {
-        self.page.as_ref().map(RepositoryPage::path)
+        self.shown().map(RepositoryPage::path)
     }
 
     /// The title of the tab: the folder name, or "Welcome" with no repository.
     pub fn tab_title(&self) -> &str {
-        self.page
-            .as_ref()
-            .map_or(WELCOME_TITLE, |page| page.tab_title())
+        self.shown().map_or(WELCOME_TITLE, |page| page.tab_title())
     }
 
     /// Names the repository by the top of its work tree (what the loader found, at no extra Git
     /// run) instead of the folder that was opened, which may be a subfolder. Cheap to call after
     /// every drain: it redraws only when the name changes.
     pub fn set_work_tree(&mut self, work_tree: Option<&Path>, cx: &mut Context<Self>) {
-        if let (Some(top), Some(page)) = (work_tree, self.page.as_mut()) {
+        if let (Some(top), Some(page)) = (work_tree, self.shown_mut()) {
             page.set_work_tree(top, cx);
         }
     }
 
     /// The repository folder as the status bar shows it, or "No repository".
     pub fn repository_label(&self) -> &str {
-        self.page
-            .as_ref()
-            .map_or(NO_REPOSITORY, |page| page.label())
+        self.shown().map_or(NO_REPOSITORY, |page| page.label())
     }
 
     /// The text the status bar shows about the commits: "Loading commits…", "N commits loaded…"
     /// while loading, "N commits loaded" when the load is finished or stopped by an error, and
     /// "No repository open" on the welcome screen.
     pub fn status_text(&self) -> &str {
-        self.page
-            .as_ref()
+        self.shown()
             .map_or(&self.welcome_status, |page| page.status())
     }
 
     /// What the toolbar and the status bar say the repository is on: a branch name, "HEAD
     /// detached at" and a short id, or "No branch" while that is not known.
     pub fn branch_text(&self) -> &str {
-        self.page.as_ref().map_or(NO_BRANCH, |page| &page.branch)
+        self.shown().map_or(NO_BRANCH, |page| &page.branch)
     }
 
     /// Sets the branch text (`None` for "No branch"). Cheap to call after every drain: it redraws
     /// only when the text changes. Opening another repository forgets it.
     pub fn set_branch(&mut self, branch: Option<&str>, cx: &mut Context<Self>) {
-        if let Some(page) = self.page.as_mut() {
+        if let Some(page) = self.shown_mut() {
             page.set_branch(branch, cx);
         }
     }
 
     /// The error shown in place of the centre content, if any.
     pub fn error(&self) -> Option<&Error> {
-        self.page.as_ref().and_then(|page| page.error.as_ref())
+        self.shown().and_then(|page| page.error.as_ref())
     }
 
     /// How many commits the status bar says are loaded.
     pub fn commits_loaded(&self) -> usize {
-        self.page.as_ref().map_or(0, |page| page.commits_loaded)
+        self.shown().map_or(0, |page| page.commits_loaded)
     }
 
     /// Whether the load is finished.
     pub fn load_finished(&self) -> bool {
-        self.page.as_ref().is_some_and(|page| page.load_finished)
+        self.shown().is_some_and(|page| page.load_finished)
     }
 
     /// Whether the commit-graph hint is shown.
     pub fn commit_graph_hint_visible(&self) -> bool {
-        self.page.as_ref().is_some_and(|page| page.hint_visible)
+        self.shown().is_some_and(|page| page.hint_visible)
     }
 
     /// The width of the left panel as the user set it (the default until a drag). It is drawn
@@ -499,18 +562,31 @@ impl MainView {
     /// from the selection.
     fn toggle_by_hand(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.set_right_panel_open(open, cx);
+        let focus = self.page_focus(cx);
+        window.focus(&focus, cx);
+    }
+
+    /// Where the keys belong with the page shown: its diff when one is drawn, else its graph,
+    /// else (an error page, a page not started, the welcome screen) the window.
+    fn page_focus(&self, cx: &App) -> FocusHandle {
         let drawn = self
-            .page
-            .as_ref()
+            .shown()
             .is_some_and(|page| page.error_page().is_none() && page.centre.is_some());
-        let diff = self.page.as_ref().and_then(|page| page.diff.as_ref());
-        let graph = self.page.as_ref().and_then(|page| page.graph.as_ref());
-        let focus = match (diff, graph) {
+        let diff = self.shown().and_then(|page| page.diff.as_ref());
+        let graph = self.shown().and_then(|page| page.graph.as_ref());
+        match (diff, graph) {
             (Some((diff, _)), _) if drawn => diff.focus_handle(cx),
             (None, Some(graph)) if drawn => graph.focus_handle(cx),
             _ => self.focus.clone(),
-        };
-        window.focus(&focus, cx);
+        }
+    }
+
+    /// Redraws the window for a change of page `id`, if `id` is the page shown: a page in the
+    /// background shows nothing, so what it changes costs no frame.
+    pub(crate) fn notify_page(&self, id: PageId, cx: &mut Context<Self>) {
+        if self.is_active(id) {
+            cx.notify();
+        }
     }
 
     /// The graph view of the open repository, once its load was started by the loader that is
@@ -518,7 +594,7 @@ impl MainView {
     /// repository the window opens has a graph view of its own; the column widths are the
     /// window's.
     pub fn graph(&self) -> Option<Entity<GraphView>> {
-        self.page.as_ref()?.graph.clone()
+        self.shown()?.graph.clone()
     }
 
     /// The toolbar's "Search commits" box. It shows the query of the page shown; to set the query
@@ -534,38 +610,38 @@ impl MainView {
 
     /// The commit details panel of the open repository.
     pub fn details(&self) -> Option<Entity<CommitDetailsPanel>> {
-        Some(self.page.as_ref()?.panels.details.clone())
+        Some(self.shown()?.panels.details.clone())
     }
 
     /// The uncommitted-changes panel of the open repository.
     pub fn uncommitted(&self) -> Option<Entity<UncommittedPanel>> {
-        Some(self.page.as_ref()?.panels.uncommitted.clone())
+        Some(self.shown()?.panels.uncommitted.clone())
     }
 
     /// The stash details panel of the open repository.
     pub fn stash_panel(&self) -> Option<Entity<StashPanel>> {
-        Some(self.page.as_ref()?.panels.stash.clone())
+        Some(self.shown()?.panels.stash.clone())
     }
 
     /// Whether the right panel shows the stash details panel.
     pub fn stash_shown(&self) -> bool {
-        self.page.as_ref().is_some_and(|page| page.show_stash)
+        self.shown().is_some_and(|page| page.show_stash)
     }
 
     /// Whether the right panel shows the uncommitted-changes panel.
     pub fn uncommitted_shown(&self) -> bool {
-        self.page.as_ref().is_some_and(|page| page.show_uncommitted)
+        self.shown().is_some_and(|page| page.show_uncommitted)
     }
 
     /// The left panel of the open repository.
     pub fn left_panel(&self) -> Option<Entity<PanelView>> {
-        Some(self.page.as_ref()?.panels.left.clone())
+        Some(self.shown()?.panels.left.clone())
     }
 
     /// Replaces the Git work of the left panel, for the repository open and every repository
     /// opened after (tests put a stand-in here).
     pub fn set_panel_backend(&mut self, backend: Arc<dyn PanelBackend>, cx: &mut Context<Self>) {
-        if let Some(page) = &self.page {
+        if let Some(page) = &self.shown() {
             let backend = Arc::clone(&backend);
             page.panels
                 .left
@@ -576,16 +652,7 @@ impl MainView {
 
     /// Whether a view is in the centre slot.
     pub fn has_centre(&self) -> bool {
-        self.page.as_ref().is_some_and(|page| page.centre.is_some())
-    }
-
-    /// Opens `path` as if the user had chosen it: switches to the repository frame in the loading
-    /// state (clearing the error, the count, the hint and the centre view of the repository
-    /// before) and emits [`OpenRequested`], which whoever starts the load listens for.
-    pub fn open_repository(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        // A page that is not started yet; the loader wired in starts it on the event.
-        let id = self.add_page(path.clone(), cx);
-        cx.emit(OpenRequested(path, id));
+        self.shown().is_some_and(|page| page.centre.is_some())
     }
 
     /// Takes in what the watchdog said about Git not answering (see [`GitSilence`]): shows or
@@ -647,7 +714,9 @@ impl MainView {
         let refresh = self
             .page_mut(id)
             .is_some_and(|page| page.refresh_note.take().is_some());
-        if self.silence.clear_note() || refresh {
+        // Git's silence note is the window's, and the page shown is the one it concerns.
+        let silence = self.is_active(id) && self.silence.clear_note();
+        if silence || (refresh && self.is_active(id)) {
             cx.notify();
         }
     }
@@ -661,8 +730,7 @@ impl MainView {
             NoteKind::HistoryIncomplete => Some(Note::Incomplete),
             NoteKind::GitSilent => self.silence.note().map(Note::Kept),
             NoteKind::RefreshStopped => self
-                .page
-                .as_ref()
+                .shown()
                 .and_then(|page| page.refresh_note.as_ref())
                 .map(Note::Kept),
             NoteKind::WatchOff => Some(Note::WatchOff),
@@ -673,7 +741,7 @@ impl MainView {
 
     /// The notes that apply now. A new note adds its line here and its variant to [`NoteKind`].
     fn applying_notes(&self) -> impl Iterator<Item = NoteKind> + '_ {
-        let page = self.page.as_ref();
+        let page = self.shown();
         [
             self.partial_graph_shown()
                 .then_some(NoteKind::HistoryIncomplete),
@@ -694,9 +762,7 @@ impl MainView {
     /// automatic refresh is off is due. Before the first load has ended no watcher has been
     /// tried yet. Not while the error page shows: the page is the whole message then.
     fn watch_is_missing(&self) -> bool {
-        self.page
-            .as_ref()
-            .is_some_and(|page| page.error_page().is_none())
+        self.shown().is_some_and(|page| page.error_page().is_none())
             && self
                 .active_scope()
                 .is_some_and(|scope| scope.watch_is_missing())
@@ -706,9 +772,7 @@ impl MainView {
     /// the page is the whole message then. The note stays until that refresh ends, also when
     /// the watch is back before (the end of the refresh redraws the window).
     fn catching_up_after_lost_watch(&self) -> bool {
-        self.page
-            .as_ref()
-            .is_some_and(|page| page.error_page().is_none())
+        self.shown().is_some_and(|page| page.error_page().is_none())
             && self
                 .active_scope()
                 .is_some_and(|scope| scope.catching_up_after_lost_watch())
@@ -722,7 +786,7 @@ impl MainView {
 
     /// The stash the unplaced note of the page shown is about, if the note applies.
     fn unplaced_stash(&self) -> Option<gitmedussa_core::ObjectId> {
-        self.page.as_ref().and_then(|page| page.unplaced_stash)
+        self.shown().and_then(|page| page.unplaced_stash)
     }
 
     /// Replaces how the user's answer reaches the watchdog (the tests record it instead).
@@ -770,31 +834,29 @@ impl MainView {
         let refocus = active && !page.partial_shown;
         page.rebuild_status();
         self.refocus |= refocus;
-        cx.notify();
+        self.notify_page(id, cx);
     }
 
     /// Whether the partial graph is shown in place of the error page ("Show the rows loaded").
     pub fn partial_graph_shown(&self) -> bool {
-        self.page.as_ref().is_some_and(|page| page.partial_shown)
+        self.shown().is_some_and(|page| page.partial_shown)
     }
 
     /// The note the partial graph carries while it is shown.
     pub fn incomplete_note(&self) -> Option<&'static str> {
-        self.page.as_ref().and_then(RepositoryPage::incomplete_note)
+        self.shown().and_then(RepositoryPage::incomplete_note)
     }
 
     /// Whether the error page offers "Show the rows loaded" (see
     /// [`RepositoryPage::can_show_rows`]).
     fn can_show_rows(&self) -> bool {
-        self.page
-            .as_ref()
-            .is_some_and(RepositoryPage::can_show_rows)
+        self.shown().is_some_and(RepositoryPage::can_show_rows)
     }
 
     /// Shows the rows that arrived before the error, with the incomplete note, and gives the
     /// graph the keyboard. Does nothing unless the page offers the button.
     fn show_rows_loaded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(page) = self.page.as_mut().filter(|page| page.can_show_rows()) else {
+        let Some(page) = self.shown_mut().filter(|page| page.can_show_rows()) else {
             return;
         };
         page.partial_shown = true;
@@ -807,22 +869,22 @@ impl MainView {
     /// Goes back from the partial graph to the error page. The rows are not dropped. The click
     /// that asked for it has put the keys on the window already.
     fn show_error_page(&mut self, cx: &mut Context<Self>) {
-        if let Some(page) = self.page.as_mut().filter(|page| page.partial_shown) {
+        if let Some(page) = self.shown_mut().filter(|page| page.partial_shown) {
             page.partial_shown = false;
             cx.notify();
         }
     }
 
-    /// Loads the open repository again, as if its folder was opened again.
+    /// Loads the repository of the tab shown again, in the same tab.
     fn retry(&mut self, cx: &mut Context<Self>) {
-        if let Some(path) = self.repository_path().map(Path::to_path_buf) {
-            self.open_repository(path, cx);
+        if let Some(id) = self.active {
+            self.reload_page(id, cx);
         }
     }
 
     /// Removes the error: the centre content shows again.
     pub fn clear_error(&mut self, cx: &mut Context<Self>) {
-        if let Some(page) = self.page.as_mut() {
+        if let Some(page) = self.shown_mut() {
             page.clear_error(cx);
         }
     }
@@ -830,14 +892,14 @@ impl MainView {
     /// Sets the number of commits the status bar says are loaded. Cheap to call for every batch:
     /// it redraws only when the number changes.
     pub fn set_commits_loaded(&mut self, count: usize, cx: &mut Context<Self>) {
-        if let Some(page) = self.page.as_mut() {
+        if let Some(page) = self.shown_mut() {
             page.set_commits_loaded(count, cx);
         }
     }
 
     /// Sets whether the load is finished (the status bar then drops its "loading" wording).
     pub fn set_load_finished(&mut self, finished: bool, cx: &mut Context<Self>) {
-        if let Some(page) = self.page.as_mut() {
+        if let Some(page) = self.shown_mut() {
             page.set_load_finished(finished, cx);
         }
     }
@@ -846,15 +908,15 @@ impl MainView {
     /// history). The user can close it too; after that it stays hidden
     /// (a later `true` does nothing) until another repository is opened.
     pub fn set_commit_graph_hint_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
-        if let Some(page) = self.page.as_mut() {
+        if let Some(page) = self.shown_mut() {
             page.set_commit_graph_hint_visible(visible, cx);
         }
     }
 
-    /// Puts page `id` in the background, as its tab will be when another tab is selected: its
+    /// Puts page `id` in the background, as its tab is when another tab is selected: its
     /// watcher goes on, and the refreshes it would start are held (a refresh already running
-    /// ends). Nothing else changes for now: the window holds one page and still draws it; the
-    /// tabs (iteration 4, package 9) draw another page in its place.
+    /// ends). Only the refresh schedule changes: selecting a tab ([`MainView::select_page`])
+    /// does the rest.
     pub fn deactivate_page(&mut self, id: PageId, cx: &mut Context<Self>) {
         crate::graph::page_shown(self, id, false, cx);
     }
@@ -863,17 +925,6 @@ impl MainView {
     /// something meanwhile (or a refresh fell due), and else not at all.
     pub fn activate_page(&mut self, id: PageId, cx: &mut Context<Self>) {
         crate::graph::page_shown(self, id, true, cx);
-    }
-
-    /// Makes a page for the repository at `path` without starting it: no load, no watcher, no
-    /// worker, no Git run (the left panel opens its repository only once the graph has refs).
-    /// [`MainView::start_page`] starts it. The window holds one page for now, so the new page
-    /// replaces the open one, which is closed.
-    pub fn add_page(&mut self, path: PathBuf, cx: &mut Context<Self>) -> PageId {
-        self.close_page(cx);
-        let id = self.enter_repository(path, cx);
-        cx.notify();
-        id
     }
 
     /// Starts page `id`: its graph view is made and its history load, details worker, work
@@ -887,7 +938,7 @@ impl MainView {
     /// else the folder that was opened. What "the same repository" means when a folder is opened
     /// again (see [`MainView::page_for_folder`]).
     pub fn repository_identity(&self) -> Option<&Path> {
-        self.page.as_ref().map(RepositoryPage::identity)
+        self.shown().map(RepositoryPage::identity)
     }
 
     /// The page whose repository holds `folder`: the folder is its identity (see
@@ -895,38 +946,22 @@ impl MainView {
     /// compared by path components, with no Git run and nothing read from the disk. Opening such
     /// a folder switches to that page.
     pub fn page_for_folder(&self, folder: &Path) -> Option<PageId> {
-        self.page
-            .as_ref()
-            .filter(|page| page.holds(folder))
+        self.pages
+            .iter()
+            .find(|page| page.holds(folder))
             .map(RepositoryPage::id)
     }
 
-    /// Closes the open repository and returns to the welcome screen. Does nothing on the welcome
-    /// screen. The same as [`MainView::show_welcome`].
+    /// Closes the tab shown (see [`MainView::close_tab`]): the next tab is shown, or the welcome
+    /// screen when there is none. Does nothing on the welcome screen.
     pub fn close_repository(&mut self, cx: &mut Context<Self>) {
-        if self.page.is_some() {
-            self.show_welcome(cx);
-        }
+        self.close_active_tab(cx);
     }
 
-    /// Closes the page of the repository that is going away: everything that runs for it stops
-    /// (see [`RepositoryScope::close`]), and the page is dropped with its graph view and what it
-    /// listens to.
-    fn close_page(&mut self, cx: &mut Context<Self>) {
-        let Some(page) = self.page.take() else {
-            return;
-        };
-        self.choices = PanelChoices::read(&page.panels, cx);
-        page.close(cx);
-    }
-
-    /// Goes back to the welcome screen, forgetting the repository and stopping everything of it.
+    /// Goes back to the welcome screen: every tab is closed and everything that ran for them
+    /// stops.
     pub fn show_welcome(&mut self, cx: &mut Context<Self>) {
-        self.close_page(cx);
-        self.refocus = true;
-        // The graph stops with nothing selected and says nothing: the panel collapses.
-        self.collapse.selection_changed(false);
-        cx.notify();
+        self.close_all_tabs(cx);
     }
 
     /// Puts `view` in the centre slot (the graph view). It is drawn at the size of the slot, and
@@ -934,7 +969,7 @@ impl MainView {
     /// repository and no error). [`MainView::open_repository`] empties the slot: set the
     /// view of the new load again after it.
     pub fn set_centre(&mut self, view: impl Into<AnyView>, cx: &mut Context<Self>) {
-        if let Some(page) = self.page.as_mut() {
+        if let Some(page) = self.shown_mut() {
             page.centre = Some(view.into());
             cx.notify();
         }
@@ -986,7 +1021,7 @@ impl MainView {
         }
         page.diff = Some((view, subscription));
         self.sync_narrow(id, cx);
-        cx.notify();
+        self.notify_page(id, cx);
     }
 
     /// Hides the diff and gives the keyboard back to the graph (or to the window).
@@ -1029,12 +1064,12 @@ impl MainView {
                 None => window.focus(&self.focus, cx),
             }
         }
-        cx.notify();
+        self.notify_page(id, cx);
     }
 
     /// The diff view shown in the centre, if any.
     pub fn diff_view(&self) -> Option<Entity<DiffView>> {
-        self.page.as_ref()?.diff_view()
+        self.shown()?.diff_view()
     }
 
     /// Takes one file reply of the details worker, as the window's reply task does: a reply to
@@ -1048,14 +1083,13 @@ impl MainView {
 
     /// Whether a diff is shown in the centre.
     pub fn has_diff(&self) -> bool {
-        self.page.as_ref().is_some_and(|page| page.diff.is_some())
+        self.shown().is_some_and(|page| page.diff.is_some())
     }
 
     /// Empties the centre slot.
     pub fn clear_centre(&mut self, cx: &mut Context<Self>) {
         if self
-            .page
-            .as_mut()
+            .shown_mut()
             .and_then(|page| page.centre.take())
             .is_some()
         {
@@ -1141,7 +1175,7 @@ impl Render for MainView {
         let open = self.collapse.is_open();
         let total = f32::from(window.viewport_size().width);
         let (left, right) = panels::drawn_widths(self.left_width, self.right_width, open, total);
-        if let Some(graph) = self.page.as_ref().and_then(|page| page.graph.as_ref()) {
+        if let Some(graph) = self.shown().and_then(|page| page.graph.as_ref()) {
             // The graph shares out the centre at the width it gets in this frame, not the one it
             // measured in the last: opening or closing the panel draws one frame, not two. Its
             // layout follows the centre the open panel leaves, so collapsing switches no layout.
@@ -1152,6 +1186,16 @@ impl Render for MainView {
         if std::mem::take(&mut self.refocus) {
             window.focus(&self.focus, cx);
         }
+        if std::mem::take(&mut self.refocus_page) {
+            let focus = self.page_focus(cx);
+            window.focus(&focus, cx);
+        }
+        if let Some(id) = self.pending_start.take() {
+            // A tab that became the one shown without a window at hand loads now.
+            cx.defer_in(window, move |this, window, cx| {
+                this.start_page(id, window, cx)
+            });
+        }
         for callback in self.on_frame.drain(..) {
             cx.defer(callback);
         }
@@ -1160,13 +1204,14 @@ impl Render for MainView {
             Box::new(cx.listener(|this, _, window, cx| this.show_rows_loaded(window, cx)))
                 as Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>
         });
-        let current = self.page.as_ref();
-        let page = current.and_then(RepositoryPage::error_page);
         // The graph the search box works on: the page's, while its graph is what is shown.
-        let searched = current
-            .filter(|_| page.is_none())
+        let searched = self
+            .shown()
+            .filter(|page| page.error_page().is_none())
             .and_then(|page| page.graph.clone());
         let search = self.search.frame(searched.as_ref(), window, cx);
+        let current = self.shown();
+        let page = current.and_then(RepositoryPage::error_page);
         let content = if let Some(error) = page {
             notices::error_view(
                 error,
@@ -1221,7 +1266,7 @@ impl Render for MainView {
             .when(current.is_some_and(|page| page.hint_visible), |column| {
                 column.child(notices::commit_graph_hint(cx.listener(
                     |this, _, _window, cx| {
-                        if let Some(page) = this.page.as_mut() {
+                        if let Some(page) = this.shown_mut() {
                             page.hint_dismissed = true;
                             page.hint_visible = false;
                             cx.notify();
@@ -1291,6 +1336,40 @@ impl Render for MainView {
                 Edge::Left(left),
             ));
 
+        // The tab bar reads the pages' own texts only: no entity of a page in the background is
+        // read, so a change of its graph or its panels never redraws the window.
+        let mut tabs = Vec::with_capacity(self.pages.len().max(1));
+        for (index, page) in self.pages.iter().enumerate() {
+            let id = page.id();
+            tabs.push(tab_bar::tab(
+                index,
+                tab_bar::TabView {
+                    title: page.tab_title().clone(),
+                    path: page.label().clone(),
+                    active: self.active == Some(id),
+                },
+                true,
+                cx.listener(move |this, _, window, cx| {
+                    this.select_page(id, window, cx);
+                }),
+                cx.listener(move |this, _, _window, cx| {
+                    this.close_tab(id, cx);
+                }),
+            ));
+        }
+        if tabs.is_empty() {
+            tabs.push(tab_bar::tab(
+                0,
+                tab_bar::TabView {
+                    title: SharedString::new_static(WELCOME_TITLE),
+                    path: SharedString::new_static(NO_REPOSITORY),
+                    active: true,
+                },
+                false,
+                |_, _, _| {},
+                |_, _, _| {},
+            ));
+        }
         let branch = current.map_or(SharedString::new_static(NO_BRANCH), |page| {
             page.branch.clone()
         });
@@ -1300,9 +1379,20 @@ impl Render for MainView {
             .flex_col()
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &OpenRepository, _window, cx| this.choose_folder(cx)))
+            .on_action(cx.listener(|this, _: &CloseTab, _window, cx| {
+                this.close_active_tab(cx);
+            }))
             .on_action(
-                cx.listener(|this, _: &CloseRepository, _window, cx| this.close_repository(cx)),
+                cx.listener(|this, _: &NextTab, window, cx| this.select_next_tab(window, cx)),
             )
+            .on_action(
+                cx.listener(|this, _: &PreviousTab, window, cx| {
+                    this.select_previous_tab(window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, tab: &SelectTab, window, cx| {
+                this.select_tab_at(tab.0, window, cx);
+            }))
             .when(searched.is_some(), |root| {
                 root.on_action(
                     cx.listener(|this, _: &FocusSearch, window, cx| this.search.focus(window, cx)),
@@ -1317,15 +1407,10 @@ impl Render for MainView {
             .text_color(theme::text())
             .text_size(px(13.))
             .child(tab_bar::tab_bar(
-                current.map_or(SharedString::new_static(WELCOME_TITLE), |page| {
-                    page.tab_title().clone()
-                }),
-                current.is_some(),
+                tabs,
+                &self.tab_scroll,
                 cx.listener(|_, _, window, cx| {
                     window.dispatch_action(Box::new(OpenRepository), cx)
-                }),
-                cx.listener(|_, _, window, cx| {
-                    window.dispatch_action(Box::new(CloseRepository), cx)
                 }),
             ))
             .child(toolbar::toolbar(

@@ -240,6 +240,12 @@ impl PanelView {
         self.backend = backend;
     }
 
+    /// The folder shown and what is folded in it, when anything is.
+    pub(crate) fn fold_snapshot(&self) -> Option<(PathBuf, FoldState)> {
+        let folder = self.folder.clone()?;
+        (!self.fold.is_empty()).then(|| (folder, self.fold.clone()))
+    }
+
     /// Switches to the repository at `folder` (`None`: no repository). Everything of the one
     /// before stops and is forgotten, except what was folded, which comes back if the same
     /// folder is opened again.

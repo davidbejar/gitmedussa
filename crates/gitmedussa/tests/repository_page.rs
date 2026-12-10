@@ -126,9 +126,10 @@ fn open_and_load(
     cx: &mut VisualTestContext,
     folder: PathBuf,
 ) {
+    let name = folder.file_name().unwrap().to_string_lossy().into_owned();
     main.update(cx, |m, cx| m.open_repository(folder, cx));
     cx.run_until_parked();
-    starts.feed_last(history());
+    starts.feed_last(as_repo(history(), &name));
     cx.run_until_parked();
     // The panel reads the refs after a frame has drawn the rows.
     cx.update(|window, _| window.refresh());
@@ -231,9 +232,8 @@ fn a_page_made_without_a_start_opens_nothing(cx: &mut TestAppContext) {
     assert!(main.read_with(cx, |m, _| m.graph().is_none()));
 }
 
-/// The open request starts the page it made, not whichever page is shown when the request is
-/// handled: a page made after it in the same turn (a restored tab that was never selected) stays
-/// unstarted.
+/// The open request starts the page it made, and no other: a page made after it in the same turn
+/// (a restored tab that was never selected) stays unstarted.
 #[gpui::test]
 fn an_open_request_starts_the_page_it_made_and_no_other(cx: &mut TestAppContext) {
     let starts = Starts::default();
@@ -245,10 +245,34 @@ fn an_open_request_starts_the_page_it_made_and_no_other(cx: &mut TestAppContext)
     cx.run_until_parked();
     assert_eq!(
         starts.count(),
-        0,
-        "the page of the request is gone; the other is not started"
+        1,
+        "the page of the request starts; the other does not"
     );
-    assert!(main.read_with(cx, |m, _| m.graph().is_none()));
+    assert_eq!(starts.0.borrow()[0].0, repo("one"));
+    assert!(main.read_with(cx, |m, _| m.graph().is_some()));
+    main.read_with(cx, |m, _| {
+        assert_eq!(m.tabs().len(), 2);
+        assert!(!m.tabs()[1].started);
+    });
+}
+
+/// Two folders opened in the same turn: each open request starts the page it made, not the page
+/// shown when the request is handled (the second, for both).
+#[gpui::test]
+fn two_open_requests_in_one_turn_start_their_own_pages(cx: &mut TestAppContext) {
+    let starts = Starts::default();
+    let (main, cx) = open(cx, &starts, Arc::new(Backend::default()));
+    main.update(cx, |m, cx| {
+        m.open_repository(repo("one"), cx);
+        m.open_repository(repo("two"), cx);
+    });
+    cx.run_until_parked();
+    let folders: Vec<PathBuf> = starts.0.borrow().iter().map(|(f, _)| f.clone()).collect();
+    assert_eq!(folders, [repo("one"), repo("two")]);
+    main.read_with(cx, |m, _| {
+        assert!(m.tabs().iter().all(|tab| tab.started));
+        assert_eq!(m.repository_path(), Some(repo("two").as_path()));
+    });
 }
 
 /// A folder is in the repository of a page when it is the top of the page's work tree or inside

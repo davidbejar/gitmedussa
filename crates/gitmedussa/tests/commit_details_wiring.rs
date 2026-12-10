@@ -478,7 +478,16 @@ fn a_second_repository_gets_its_own_worker(cx: &mut TestAppContext) {
         None,
         "the old commit is gone with the old repository"
     );
-    assert!(first.is_closed());
+    assert!(
+        !first.is_closed(),
+        "the first repository goes on in its tab"
+    );
+    rig.main.update(cx, |m, cx| {
+        let id = m.tabs()[0].id;
+        m.close_tab(id, cx);
+    });
+    cx.run_until_parked();
+    assert!(first.is_closed(), "and its worker stops with the tab");
     // Nothing is selected in the new repository: the right panel is collapsed (since
     // 2026-12-10), and opened it shows the panel of no selection.
     assert!(drawn(cx, "right-panel-strip"));

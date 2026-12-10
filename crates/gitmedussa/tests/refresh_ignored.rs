@@ -1270,9 +1270,9 @@ fn a_read_replaced_while_it_is_out_never_reaches_the_watcher(cx: &mut TestAppCon
     );
 }
 
-/// Another repository takes the window while a folder read of the first one is out (it waits
-/// for its turn to ask Git): its list reaches neither watcher, and the new repository's watcher
-/// gets its own list.
+/// The first repository's tab is closed, and another opened, while a folder read of the first
+/// one is out (it waits for its turn to ask Git): its list reaches neither watcher, and the new
+/// repository's watcher gets its own list.
 #[gpui::test(iterations = 8)]
 fn reopening_another_repository_drops_the_read_that_is_out(cx: &mut TestAppContext) {
     let mut rig = open_with(cx, false, Answer::ByRepository);
@@ -1286,12 +1286,17 @@ fn reopening_another_repository_drops_the_read_that_is_out(cx: &mut TestAppConte
         1,
         "the read is out and has not asked Git"
     );
-    let other = std::env::temp_dir().join("gitmedussa-refresh-ignored-other");
-    rig.main
-        .update(rig.cx, |m, cx| m.open_repository(other, cx));
+    let other = PathBuf::from("/work/other");
+    // The other repository opens in a tab of its own, and the first one's tab is closed in the
+    // same turn, while its read is out.
+    rig.main.update(rig.cx, |m, cx| {
+        let first = m.tabs()[0].id;
+        m.open_repository(other, cx);
+        m.close_tab(first, cx);
+    });
     rig.cx.run_until_parked();
     assert_eq!(rig.history_loads(), 1, "the other repository loads");
-    rig.feed(chain(main_at(0)));
+    rig.feed(as_repo(chain(main_at(0)), "other"));
     assert_eq!(rig.watches.started.lock().unwrap().len(), 2);
     assert_eq!(
         rig.lists(),

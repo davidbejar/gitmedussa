@@ -153,6 +153,19 @@ impl RefreshSchedule {
         self.try_start()
     }
 
+    /// The window's catch-up, asked for by the caller: what a window that comes back asks for,
+    /// for a tab that comes back when nothing is known to have changed (a repository that is not
+    /// watched hears nothing). Nothing is asked before the first load ended (it reads everything)
+    /// or after a refresh that Git's silence stopped (that one is not run by itself), and not
+    /// while a refresh runs (it reads what a catch-up would).
+    pub fn catch_up_now(&mut self) -> Option<Start> {
+        if self.first_load || self.stopped || self.running {
+            return None;
+        }
+        self.catch_up = true;
+        self.try_start()
+    }
+
     /// The repository's first load ended (finished, failed or stopped).
     pub fn first_load_finished(&mut self) -> Option<Start> {
         self.first_load = false;
@@ -541,6 +554,52 @@ mod tests {
             "one refresh, with what was held, and no catch-up of its own"
         );
         assert_eq!(s.refresh_finished(Outcome::Done), None);
+    }
+
+    #[test]
+    fn a_catch_up_asked_for_by_the_caller_starts_one_refresh_with_no_classes() {
+        let mut s = ready(RefreshRule::WhileVisible);
+        assert_eq!(s.catch_up_now(), catch_up(Changes::NONE));
+        assert!(s.is_running());
+        assert_eq!(s.catch_up_now(), None, "one at a time");
+        assert_eq!(
+            s.refresh_finished(Outcome::Done),
+            None,
+            "and no second one after it"
+        );
+    }
+
+    #[test]
+    fn a_catch_up_asked_for_by_the_caller_waits_for_a_tab_in_the_background() {
+        let mut s = ready(RefreshRule::WhileVisible);
+        assert_eq!(s.set_shown(false), None);
+        assert_eq!(s.catch_up_now(), None);
+        assert_eq!(s.set_shown(true), catch_up(Changes::NONE));
+    }
+
+    #[test]
+    fn a_catch_up_asked_for_by_the_caller_is_not_made_after_git_stopped_a_refresh() {
+        let mut s = ready(RefreshRule::WhileVisible);
+        assert!(s.signal(Changes::WORK_FILES).is_some());
+        assert_eq!(s.refresh_finished(Outcome::GitStopped), None);
+        assert_eq!(
+            s.catch_up_now(),
+            None,
+            "nothing starts by itself after a stop"
+        );
+        assert_eq!(s.set_shown(false), None);
+        assert_eq!(s.set_shown(true), None, "and nothing was held for later");
+    }
+
+    #[test]
+    fn a_catch_up_asked_for_by_the_caller_is_not_made_during_the_first_load() {
+        let mut s = RefreshSchedule::new(RefreshRule::WhileVisible, SHOWN);
+        assert_eq!(s.catch_up_now(), None);
+        assert_eq!(
+            s.first_load_finished(),
+            None,
+            "the first load read everything"
+        );
     }
 
     #[test]

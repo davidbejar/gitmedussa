@@ -11,7 +11,7 @@
 mod common;
 
 use gitmedussa::{
-    open_main_window_with_loader, CloseRepository, MainView, OpenRepository, Session, StartLoad,
+    open_main_window_with_loader, CloseTab, MainView, OpenRepository, Session, StartLoad,
     StartState,
 };
 use gitmedussa_core::LoadOptions;
@@ -154,18 +154,25 @@ fn open<'a>(
 }
 
 #[gpui::test]
-fn replacing_the_repository_kills_the_old_git(cx: &mut TestAppContext) {
-    let (fakes, _view, cx) = open(cx, "replace");
+fn closing_the_first_tab_kills_its_git_and_opening_another_does_not(cx: &mut TestAppContext) {
+    let (fakes, view, cx) = open(cx, "replace");
     wait_until_beating(&fakes.old.1);
     cx.dispatch_action(OpenRepository);
     let new = fakes.new.1.parent().unwrap().join("new");
     cx.simulate_path_prompt_response(move |_| Some(vec![new.clone()]));
     cx.run_until_parked();
     wait_until_beating(&fakes.new.1);
+    // The old repository goes on in its tab in the background.
+    wait_until_beating(&fakes.old.1);
+    view.update(cx, |main, cx| {
+        let first = main.tabs()[0].id;
+        main.close_tab(first, cx);
+    });
+    cx.run_until_parked();
     assert!(wait_until_silent(&fakes.old.1), "the old git still runs");
     wait_until_beating(&fakes.new.1);
     // Closing stops the new one too.
-    cx.dispatch_action(CloseRepository);
+    cx.dispatch_action(CloseTab);
     cx.run_until_parked();
     assert!(wait_until_silent(&fakes.new.1), "the new git still runs");
 }
@@ -174,7 +181,7 @@ fn replacing_the_repository_kills_the_old_git(cx: &mut TestAppContext) {
 fn closing_the_repository_kills_its_git(cx: &mut TestAppContext) {
     let (fakes, _view, cx) = open(cx, "close");
     wait_until_beating(&fakes.old.1);
-    cx.dispatch_action(CloseRepository);
+    cx.dispatch_action(CloseTab);
     cx.run_until_parked();
     assert!(wait_until_silent(&fakes.old.1), "the git still runs");
 }

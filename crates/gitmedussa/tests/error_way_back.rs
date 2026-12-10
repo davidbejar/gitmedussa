@@ -539,18 +539,24 @@ fn a_refresh_that_fails_after_it_started_a_new_graph_stays_on_the_graph(cx: &mut
 fn another_repository_starts_without_the_partial_graph(cx: &mut TestAppContext) {
     let mut rig = open(cx, partial(40, Some(broke())));
     rig.show_rows();
-    rig.main
-        .update(rig.cx, |m, cx| m.open_repository(std::env::temp_dir(), cx));
+    rig.main.update(rig.cx, |m, cx| {
+        m.open_repository(PathBuf::from("another"), cx)
+    });
     rig.cx.run_until_parked();
     assert!(!rig.partial_shown());
     assert_eq!(rig.error(), None);
     assert!(!rig.present("status-incomplete"));
-    rig.feed(partial(5, Some(broke())));
+    rig.feed(as_repo(partial(5, Some(broke())), "another"));
     assert!(
         rig.present("error-message"),
         "the next failure shows its page"
     );
     assert!(!rig.partial_shown());
+    // Closing the new tab shows the first one again, with its partial graph; closing that one
+    // leaves nothing.
+    rig.main.update(rig.cx, |m, cx| m.close_repository(cx));
+    rig.cx.run_until_parked();
+    assert!(rig.partial_shown());
     rig.main.update(rig.cx, |m, cx| m.close_repository(cx));
     rig.cx.run_until_parked();
     assert!(!rig.partial_shown());

@@ -579,9 +579,9 @@ GPUI's test platform draws but never presents, so tests prove the order, not the
 ## Repository pages
 
 Everything of one open repository is gathered in a `RepositoryPage` (`src/page.rs`), so that the
-window can hold one per tab. The window (`MainView`) holds at most one page for now
-(`Option<RepositoryPage>`): opening another repository replaces it, closing drops it. Tests are
-`tests/repository_page.rs` and the page tests in `tests/refresh_window.rs`.
+window can hold one per tab. The window (`MainView`) holds a list of pages in tab order and the id
+of the page shown (see "Tabs" below). Tests are `tests/repository_page.rs`, `tests/tabs.rs`,
+`tests/tabs_ui.rs` and the page tests in `tests/refresh_window.rs`.
 
 **What a page holds.** The folder opened and the top of its work tree; its status (tab title,
 label, branch, commits loaded, load finished, error and the partial graph, hint, refresh note,
@@ -611,7 +611,7 @@ nothing and stops. A page's subscriptions are stored in the page, so they end wi
   which the loader wiring starts page `id` (that page and no other).
 - `MainView::deactivate_page(id)` / `activate_page(id)`: in the background the watcher goes on and
   the refreshes are held (`RefreshSchedule::set_shown`); shown again, the page refreshes once if
-  something was heard meanwhile. The window still draws its one page; tabs draw another.
+  something was heard meanwhile. `MainView` calls them when it changes the page shown.
 - Closing (`RepositoryPage::close`): the load, the refresh and its watcher, the details worker,
   the work tree's port and the left panel's Git work stop at once, even while someone still holds
   the page's views; then the page is dropped.
@@ -620,6 +620,71 @@ nothing and stops. A page's subscriptions are stored in the page, so they end wi
   folder is the folder or holds it (Git names the top with links resolved), by path components
   (`projects/one-two` is not in `projects/one`), with no Git run
   and nothing read from the disk.
+
+## Tabs
+
+The window keeps `pages: Vec<RepositoryPage>` (the tab order) and `active: Option<PageId>`; the
+tab bar draws one tab for each page, and the welcome screen, with one tab that cannot be closed,
+when the list is empty. Code is in `src/main_window/tabs.rs`, the bar in `src/shell/tab_bar.rs`.
+
+**What a tab in the background costs.** Nothing on the screen: its graph, panels and diff are not
+drawn, and a change of the page reaches the window only through `MainView::notify_page(id)`,
+which redraws only when the page is shown (the page's own setters use `RepositoryPage::changed`
+the same way; the tab bar reads only the page's texts, so a title change still redraws). What
+runs for it goes on: the load, the watcher and the details worker. Its refreshes are held and run
+once when the tab is shown (`RefreshSchedule::set_shown`); a repository that has no working
+watcher is compared once when its tab is shown, as a window return does (`catch_up_now`, after
+the quiet period). The window's activation is passed to every page's schedule, but only the page
+shown checks its folder; a page in the background checks it when shown. Git's silence prompt is
+the window's (the events name no repository), so it stays window-level; the note is cleared when
+the tab changes.
+
+**The tab list, for the saving of tabs (package 10), the finder and the commands.**
+
+- `tabs() -> Vec<TabInfo>`: `id`, `path` (the folder opened), `identity` (the top of the work
+  tree once the load found it), `title`, `active`, `started`, in order. `page_at(index)`,
+  `tab_index(id)`, `active_page()`.
+- `add_page(path, cx) -> PageId`: a tab at the end, nothing started; shown only when there is no
+  tab shown. Use it to restore saved tabs; `select_page(id, window, cx)` shows a tab and starts
+  it when it was never started (`select_tab_at`, `select_next_tab`, `select_previous_tab` are
+  the same for the keys).
+- `open_repository(path, cx)`: switches to the tab of that repository when one is open
+  (the folder or a folder inside its work tree, with no `.git` entry between them: a submodule
+  or a worktree gets its own tab), else adds a tab, shows it and starts it. Nothing is loaded
+  twice. Two tabs that turn out to be one repository (their identities are equal once loaded)
+  become one: the newer closes and the older is shown.
+  A folder with a `..` in it is never taken for a folder of an open repository (nothing is read
+  to find out where it leads), unless it is the very folder a tab opened: it opens a tab, and the
+  duplicate rule merges it once loaded.
+- `close_tab(id, cx) -> Option<ClosedTab>` (`path` and `identity`, for the recents),
+  `close_active_tab`, `show_welcome` (closes every tab), `move_tab(id, to)`. The tab shown that
+  closes gives way to its right neighbour, else its left (a neighbour that was never started
+  loads at the next frame); the last shows the welcome screen. Closing stops the load, the
+  watcher, the worker and the left panel's Git work at once.
+- Events (`TabEvent`, on the window's entity): `Opened { id, index }`, `Selected { id, index }`,
+  `Closed { tab, index }`, `Moved { id, from, to }`, `Reloaded { old, new, index }` (the page of
+  a tab was made again in place: Retry, or a repository that moved on disk; the tab keeps its
+  place and gets a new id). The sequences, each pinned by a test in `tests/tabs.rs` or
+  `tests/tabs_ui.rs`: opening a new folder is `Opened` then `Selected`; opening a folder that is
+  open is `Selected` (none when it is the tab shown); closing the tab shown is `Closed` then
+  `Selected` of the neighbour (only `Closed` for the last tab or a background tab); a duplicate
+  found while shown is `Closed` (the newer) then `Selected` (the older); Retry on the tab shown
+  is one `Reloaded` and no `Selected`; a repository that moved while its tab was in the
+  background is `Reloaded` then `Selected` (the new id) when the tab is selected; the welcome
+  screen is one `Closed` per tab, from the last to the first. A store that applies the events in
+  order never holds an id that is gone.
+- `panel_choices(cx)` and `set_panel_choices` are the window's Path or Tree choices: a change in
+  the tab shown goes to the other tabs when they are shown. `remembered_folds(cx)` is what was
+  folded in the left panel of every repository this run, open tabs and closed ones.
+
+**Keys and actions.** `SelectTab(n)` (Cmd/Ctrl+1..9, a data action), `NextTab` (Ctrl+Tab),
+`PreviousTab` (Ctrl+Shift+Tab), `CloseTab` (Cmd/Ctrl+W), and `OpenRepository` (Cmd/Ctrl+O, the
+"+"), which adds a tab. The Mac File menu has Open Repository and Close Tab; the View menu has
+Refresh, Next Tab and Previous Tab.
+
+**Tab bar.** Tabs are as wide as their title, at most 240 px and at least 100 px; when the
+minimum widths do not fit, the strip scrolls sideways (wheel or trackpad) and the window scrolls
+the tab it shows into view. The tooltip is the whole path. A middle click closes a tab.
 
 ## Overlay layer and the finder
 

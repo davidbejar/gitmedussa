@@ -754,7 +754,7 @@ fn closing_the_repository_lets_go_of_the_port_and_the_panel_reads_nothing_more(
     let wip_view = rig.diff(cx).unwrap();
     // The panel of the repository that is closed: it goes with the repository.
     let panel = rig.panel(cx);
-    cx.dispatch_action(gitmedussa::CloseRepository);
+    cx.dispatch_action(gitmedussa::CloseTab);
     cx.run_until_parked();
     assert!(rig.diff(cx).is_none());
     let before = rig.statuses();
