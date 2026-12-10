@@ -899,6 +899,33 @@ mod tests {
     }
 
     #[test]
+    fn a_restored_run_starts_from_a_saved_session_made_in_memory_with_the_repository_active() {
+        let b = ready_bench(&[
+            "--bench",
+            "first-rows-restored",
+            "--out",
+            "r.json",
+            "--repo",
+            "a",
+            "--dataset",
+            "d",
+            "--tab",
+            "b",
+            "--tab",
+            "c",
+        ]);
+        let StartState::Restored(restored) = b.start_state() else {
+            panic!("a restored run starts from a restored session");
+        };
+        let tabs = restored.tabs.tabs();
+        assert_eq!(tabs.len(), 3);
+        assert!(tabs.iter().all(|path| path.is_absolute()), "{tabs:?}");
+        assert!(tabs[0].ends_with("a") && tabs[1].ends_with("b") && tabs[2].ends_with("c"));
+        assert_eq!(restored.tabs.active(), Some(0));
+        assert!(restored.first_path().unwrap().ends_with("a"));
+    }
+
+    #[test]
     fn the_usage_text_names_the_repository_options() {
         assert!(USAGE.contains("--repo <folder>") && USAGE.contains("--dataset <name>"));
     }
