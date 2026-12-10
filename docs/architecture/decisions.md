@@ -679,8 +679,10 @@ it in the code, build it and test it for iteration 4, so we only rely on github 
 then for now we assume mac ci working since windows does work. my assumption is that mac resources
 are expensive and in high demand hence github  rations their availability". Decided: a local macOS
 CI is owed to iteration 4 and needs that iteration's explanation and go; whether it is a script in
-the repository or a self-hosted runner is not decided. Update 2026-12-10: a script in the repository, built
-in iteration 4 (package 2), not a self-hosted runner. Working choice of the main agent, not part of
+the repository or a self-hosted runner is not decided. Update 2026-12-10: a script in the
+repository, to be
+to be built in iteration 4 (package 2), not a self-hosted runner. Working choice of the main agent, not
+part of
 the decision: for now, the merge of 14b (`8a24442`) and of the document update went in on green
 Windows CI plus the full local checks on macOS on the merge result (fmt, clippy, 2,538 Rust tests
 passed with 17 ignored, 259 Python tests, the orphans check). The rule "CI green on three platforms
@@ -762,7 +764,8 @@ on a listed folder costs a status read. The full list is in the roadmap outcome.
 Still open and not asked: the threat model section stays a PROPOSAL until the end-of-milestone
 security pass; only a hand test on a real Windows machine shows that Stop kills the real `git.exe`.
 
-The snake-head idea (item 16) is a design idea, first owed to iteration 4 and built in the fix round after iteration 3: snake heads with the tongue
+The snake-head idea (item 16) is a design idea, first owed to iteration 4 and built in the fix
+round after iteration 3: snake heads with the tongue
 out, from the logo, in place of the dotted hollow circle of the work-in-progress row. Its questions
 (placement, size at row height, the one-column graph, stash rows, both platforms by eye) are in the
 roadmap outcome.

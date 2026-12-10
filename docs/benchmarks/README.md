@@ -291,7 +291,7 @@ Every figure says what exactly was timed.
 - **Memory, the gate**: the physical footprint from `/usr/bin/footprint -f bytes --noCategories
   <pid>`, taken while the process idles. It is the number the system itself charges to the process
   (dirty, compressed and graphics memory included), which resident size misses. The gate uses
-  1 MB = 1,000,000 bytes, the strictest reading of "120 MB".
+  1 MB = 1,000,000 bytes (not 1,048,576), the stricter reading of "120 MB".
 - **Memory, recorded only**: resident size from `ps -o rss=`. It counts shared pages and ignores
   compressed ones, so it reads differently from the footprint; it is not gated.
 - **In-process memory** is not recorded: it would need a dependency or unsafe code, and the gate

@@ -390,7 +390,7 @@ def gate_idle(valid, plan, expected_commits=None, name=GATE_DATASET):
     base.update(
         status=FAIL if top >= IDLE_LIMIT_BYTES else NOT_YET if short else PASS,
         value="max %.1f MB, median %.1f MB, of %d runs" % (top / 1e6, median(foot) / 1e6, len(foot)),
-        reason=short or "every idle run must be under 100,000,000 bytes of physical footprint",
+        reason=short or "every idle run must be under %s bytes of physical footprint" % format(IDLE_LIMIT_BYTES, ","),
     )
     return base
 

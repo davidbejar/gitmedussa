@@ -10,7 +10,8 @@ Decision of the maintainer, 2026-12-10, verbatim: "1 and 4, in the sense that we
 also report to upstream and see if we get an answer before iteration 4 tackles this." Option 1 is
 to measure two drawing buffers properly in iteration 4 (on 2026-12-10 the maintainer moved this to
 iteration 5: "Postpone it to iteration 5, hopefully by then there's something in the discussion,
-otherwise we reconsider between options 1, 2 and 3, or others"). Option 4 is to prepare this evidence so
+otherwise we reconsider between options 1, 2 and 3, or others"). Option 4 is to prepare this
+evidence so
 the question can be raised with the GPUI project.
 
 ## Part 1: text ready to post
@@ -152,7 +153,8 @@ during activity.
    (the technique of `zed-industries/zed#67482`, below). This is a third way to release the
    drawable when idle. We have not measured it.
 
-Iteration 5 (moved from iteration 4 on 2026-12-10) will measure option 2 properly (heavy frames, 60 Hz, resize, lock and sleep) while
+Iteration 5 (moved from iteration 4 on 2026-12-10) will measure option 2 properly (heavy frames, 60
+Hz, resize, lock and sleep) while
 the question is open upstream.
 
 ### Related upstream work

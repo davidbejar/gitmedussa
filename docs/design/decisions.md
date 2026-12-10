@@ -79,7 +79,7 @@ Decided in the interview before iteration 2. The roadmap puts these parts into i
 | Commit details extras | Click a parent to jump to it; copy the hash; lines added and removed per file. Keyboard up/down in the file list was not chosen. | 2026-12-04 |
 | View choices | Diff mode, word diff, ignore whitespace and Path/Tree are remembered until the program quits. Remembering across restarts comes in a later iteration. | 2026-12-04 |
 | Copy button on the commit-graph hint | A copy button only. gitMedussa does not run the command. | 2026-12-04 |
-| Opening another repository | File > Open Repository, Cmd+O / Ctrl+O, the "+" beside the tab, and "Close repository", which returns to the welcome screen. Tabs are built in iteration 4 (decisions of 2026-12-10 below). | 2026-12-04 |
+| Opening another repository | File > Open Repository, Cmd+O / Ctrl+O, the "+" beside the tab, and "Close repository", which returns to the welcome screen. Tabs come in iteration 4 (decisions of 2026-12-10 below). | 2026-12-04 |
 | Graph layout tuning | Messages cut short and lanes wider than needed come after milestone 1, not in iteration 2. | 2026-12-04 |
 
 ### Built in iteration 2: proposals the maintainer confirms

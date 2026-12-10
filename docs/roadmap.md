@@ -1088,8 +1088,9 @@ recorded with the words given. The same list is in the
   run the mac CI? if so we can put it in the code, build it and test it for iteration 4, so we only
   rely on github for windows, and then for now we assume mac ci working since windows does work. my
   assumption is that mac resources are expensive and in high demand hence github  rations their
-  availability". It is owed to iteration 4 and needs that iteration's own explanation and go (Update 2026-12-10:
-  built in iteration 4, package 2, as a script in the repository). The
+  availability". It is owed to iteration 4 and needs that iteration's own explanation and go
+  (Update 2026-12-10:
+  to be built in iteration 4, package 2, as a script in the repository). The
   "for now" merges on green Windows CI plus local macOS checks were a working choice of the main
   agent.
 
@@ -1195,7 +1196,8 @@ test now cleans up after itself (package F's `Unblock` guard).
 **Package I (not done, owed).** The investigation of the third drawing buffer builds nothing. Its
 first try ran on a locked screen and measured nothing, so it is incomplete. The maintainer decided
 on 2026-12-09: "Move it out of iteration 3", and later the same day: "Iteration 4." It is owed to
-iteration 4, where it needs its own explanation and go. Update 2026-12-10: moved on to iteration 5 ("Postpone
+iteration 4, where it needs its own explanation and go. Update 2026-12-10: moved on to iteration 5
+("Postpone
 it to iteration 5").
 
 **Checks.** CI on the iteration branch is green at `0ac2923` (workflows CI and Package, on macOS
@@ -1325,7 +1327,8 @@ known oddity and nothing is rewritten.
 - Package I: moved to iteration 4 ("Iteration 4."), where it needs its own explanation and go.
   Update 2026-12-10: moved on to iteration 5.
 - A local macOS CI, for iteration 4 (it needs that iteration's explanation and go; a script in the
-  repository or a self-hosted runner, not decided). Update 2026-12-10: a script in the repository, package 2
+  repository or a self-hosted runner, not decided). Update 2026-12-10: a script in the repository,
+  package 2
   of iteration 4.
 - The fix round after iteration 3 ("A fix round after iteration 3"). It was explained and run on
   2026-12-10; see "Iteration 3 fix round outcome" below. The findings from trying the product by
@@ -1618,7 +1621,8 @@ is unknown and the text for the GPUI project are in
   project. Nobody has posted it.
 - The idle memory gate: "Decide with the buffer question in iteration 4".
 
-Both were owed to iteration 4. Update 2026-12-10: package I moved to iteration 5 and the gate was lifted (see
+Both were owed to iteration 4. Update 2026-12-10: package I moved to iteration 5 and the gate was
+lifted (see
 "Iteration 4" below).
 
 **The close-out gate run: all three gates passed, first attempt.** The build is `c92ea84`, the
@@ -1758,7 +1762,8 @@ decision files):
 - Batches of ahead and behind: 25 branches per batch, at most 64 names and 8 KiB per run, a cache
   of 4,096 pairs, 40 rows before the first layout (all working choices).
 - The idle memory gate and the third drawable: were owed to iteration 4 (above); settled on
-  2026-12-10: the gate is lifted to 120 MB and package I moved to iteration 5. The idle margin at the
+  2026-12-10: the gate is lifted to 120 MB and package I moved to iteration 5. The idle margin at
+  the
   high level is 2.3 MB (97.7 MB against 100 MB in the close-out gate run), tied to the
   third-drawable question.
 - The first-rows cost of the collapsed start: about 16 ms at the median (246.9 against 231.0 ms),
@@ -1768,7 +1773,8 @@ decision files):
 
 **Leftovers and open points carried forward.**
 
-- Windows hand tests, none done by 2026-12-09 (a first try on 2026-12-10 is noted under "Iteration 4"): close and quit (#67847), glyph edges at scaling (#67659),
+- Windows hand tests, none done by 2026-12-09 (a first try on 2026-12-10 is noted under "Iteration
+  4"): close and quit (#67847), glyph edges at scaling (#67659),
   right-to-left text, emoji, the taffy layout, tooltips on scroll, the macOS menu items (#67831),
   display sleep and wake, the strip and its stacked label, and the snake head.
 - Git 2.31.0, the minimum: the reviewer of P6b could not run it, and no run on Git 2.31.0 is
@@ -1785,7 +1791,7 @@ decision files):
 - The memory kept after a large diff stays a known issue (decided 2026-12-09); Windows behaviour
   is unknown.
 - The threat model stays a PROPOSAL until the end-of-milestone security pass.
-- A local macOS CI: built in iteration 4 (package 2).
+- A local macOS CI: planned for iteration 4 (package 2).
 - Only a real Windows machine shows that Stop kills the real `git.exe`.
 
 ### Iteration 4: search and filter, fuzzy finder, repository tabs
@@ -2011,7 +2017,7 @@ Raised by the maintainer after trying iteration 1 (2026-12-04):
 | Copy button on the commit-graph hint | In iteration 2 (decided 2026-12-04) | Iteration 2 above |
 | Letting gitMedussa run `git commit-graph write --reachable` itself, from a button on the hint | DECIDED 2026-12-04: no. Copy button only; milestone 1 stays read-only. | [architecture decisions](architecture/decisions.md) |
 | The Windows program has no embedded icon: the Start menu, the taskbar and the title bar show a generic icon. The installer file has the icon, the executable does not (there is no Windows resource build step), and the CI smoke test only checks that the shortcut exists. Wrong since iteration 0. | DECIDED 2026-12-04: fix in iteration 2 (embed `packaging/icons/gitmedussa.ico` in the executable; add a check to the Windows smoke test). | Iteration 2 above |
-| A repository that is open cannot be swapped for another: the folder picker is reachable only from the welcome screen and from the error messages, so the maintainer had to quit and start again. | DECIDED 2026-12-04: iteration 2, with File > Open Repository, Cmd+O / Ctrl+O, the "+" beside the tab and Close repository. Tabs are built in iteration 4. | Iterations 2 and 4 above |
+| A repository that is open cannot be swapped for another: the folder picker is reachable only from the welcome screen and from the error messages, so the maintainer had to quit and start again. | DECIDED 2026-12-04: iteration 2, with File > Open Repository, Cmd+O / Ctrl+O, the "+" beside the tab and Close repository. Tabs come in iteration 4. | Iterations 2 and 4 above |
 | The WIP row is always drawn, on a clean repository too, because iteration 1 runs no Git command for it. It is not joined to the `HEAD` commit by a line, and its dashed node can pass for a loading spinner. | DECIDED 2026-12-06: iteration 3. The row is drawn only when the repository has uncommitted changes, is joined to `HEAD` by a dashed line, and its node is a hollow ring (a solid outlined circle with an empty centre in the lane colour). BUILT in iteration 3 (packages 7 and 7b). | Iteration 3 outcome |
 | The left panel counts (local, remote, stashes, tags) show 0. | BUILT in iteration 3 (packages 4, 5 and 5b), with real counts | Iteration 3 outcome |
 | Commit messages are cut short beside empty space, in the compact and in the six-column layout: the graph column is sized for the widest point of the whole history, and the branch and tag column keeps its width when mostly empty. | DECIDED 2026-12-04: after milestone 1, not iteration 2. | After milestone 1 |
