@@ -124,6 +124,11 @@ pub(crate) enum Run<'a> {
     Upstreams,
     /// One local branch with its upstream and the ahead and behind counts.
     TrackingOf(&'a RefName),
+    /// The refs named, each with its object id, its upstream and the ahead and behind counts: a
+    /// batch of local branches and the refs they track. Every name is under `refs/heads/` or
+    /// `refs/remotes/`; there are at most [`BATCH_REFS`] of them and their lengths add up to at
+    /// most [`BATCH_BYTES`]. The engine refuses any other list.
+    TrackingBatch(&'a [RefName]),
     /// A long-lived object reader (`cat-file --batch` or `--batch-check`), its stdin piped.
     Objects(Mode),
     /// The attributes `names` of each of `paths`, which go through stdin.
@@ -255,6 +260,13 @@ const DIFF_SAFE: [&str; 3] = ["--no-ext-diff", "--no-textconv", "--submodule=sho
 const COUNTING_FORMAT: &str = "--format=%(refname)%00%(upstream)%00%(upstream:track)";
 const UPSTREAM_FORMAT: &str = "--format=%(refname)%00%(upstream)";
 
+/// The most ref names one [`Run::TrackingBatch`] takes.
+pub(crate) const BATCH_REFS: usize = 64;
+/// The most bytes the ref names of one [`Run::TrackingBatch`] add up to. With the global options
+/// and two long folder paths the command line stays far below the 32,767 characters Windows
+/// allows (a UTF-8 byte is at most one UTF-16 unit).
+pub(crate) const BATCH_BYTES: usize = 8 * 1024;
+
 /// The keys the conversion config read asks for. `core.ignorecase` is not a conversion setting;
 /// it is read here so the ignored-folder guard needs no run of its own in the common case.
 const CONVERSION_KEYS: &str = r"^(filter\..+|core\.autocrlf|core\.ignorecase)$";
@@ -341,6 +353,7 @@ impl Run<'_> {
             Run::TrackingOf(name) => {
                 in_repository(repo).args(["for-each-ref", COUNTING_FORMAT, name.as_str()])
             }
+            Run::TrackingBatch(_names) => in_repository(repo).arg("for-each-ref"),
             Run::Objects(mode) => in_repository(repo)
                 .args(["cat-file", mode.flag()])
                 .piped_stdin(),
