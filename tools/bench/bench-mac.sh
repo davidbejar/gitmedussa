@@ -57,6 +57,16 @@
 # copy of the dataset, made for the launch in the temporary folder and deleted after, never in the
 # cached folders; the helper tools/bench/bench_helpers.py makes the copy, reads `ps` and makes the change.
 #
+# From iteration 4 two more figures are recorded the same way (recorded, not gated), after the ones above:
+# `search` (the time from a query being set to the search having caught up with every loaded commit,
+# for one common word and one that matches nothing, in the real window) and `idle-tabs` (the memory
+# with three tabs open: the dataset plus two throwaway copies of it, all loaded, the first one
+# shown, idle, the footprint read from outside at a fixed time). A figure that could not be taken is
+# discarded and reported NOT MEASURED, loudly, by analyze.py; it never fails a gate or the script.
+# Every launch of the product gets GITMEDUSSA_SETTINGS_DIR set to a fresh temporary folder that is
+# removed after it (the bench modes open no settings store; this is belt and braces), so a run can
+# never touch the settings of the person who runs it.
+#
 # Adding a scenario later: add one line to `plan_main` below (name, product bench scenario, extra
 # product arguments, number of launches, nominal seconds, memory samples) and its launch count to
 # `plan` in write_machine. A scenario on the dataset takes $DATASET_ARGS as its extra arguments.
@@ -89,7 +99,7 @@ while [ $# -gt 0 ]; do
     --no-dataset) NO_DATASET=1 ;;
     --recorded-only) RECORDED_ONLY=1 ;;
     --prepare-dataset-only) PREPARE_ONLY=1 ;;
-    -h|--help) sed -n '2,63p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,73p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac
   shift
@@ -198,6 +208,9 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/gitmedussa-bench.XXXXXX") || die "cannot creat
 # The throwaway copy of the dataset that the change-to-view launch changes: inside WORK, by its physical
 # path (the watcher reports real paths), and with no space or | in it (the plan is split on |).
 CHANGE_COPY="$(cd "$WORK" && pwd -P)/change-copy"
+# The two other tabs of the idle-tabs launch: throwaway copies of the dataset, made once, in the same place.
+TAB_B="$(cd "$WORK" && pwd -P)/tab-b"
+TAB_C="$(cd "$WORK" && pwd -P)/tab-c"
 case "$CHANGE_COPY" in *[[:space:]\|]*) die "the temporary folder must not hold spaces or |: $CHANGE_COPY" ;; esac
 cleanup() {
   [ -n "$KILLER_PID" ] && { pkill -P "$KILLER_PID" 2>/dev/null; kill "$KILLER_PID" 2>/dev/null; }
@@ -299,10 +312,12 @@ if [ $QUICK -eq 1 ]; then
   IDLE_SECONDS=8; IDLE_SAMPLE=5; STARTUPS=2; IDLES=1
   FIRST_ROWS_RUNS=2; IDLE_REPO_RUNS=1; SCROLL_RUNS=1; SCROLL_SECONDS=20; GROWTH_START=5; GROWTH_END=15
   AHEAD_RUNS=1; CPU_RUNS=1; CPU_SECONDS=14; CPU_START=6; CPU_END=12
+  SEARCH_RUNS=1; TABS_RUNS=1; TABS_SECONDS=14; TABS_SAMPLE=12
 else
   IDLE_SECONDS=30; IDLE_SAMPLE=25; STARTUPS=10; IDLES=3
   FIRST_ROWS_RUNS=10; IDLE_REPO_RUNS=3; SCROLL_RUNS=1; SCROLL_SECONDS=300; GROWTH_START=15; GROWTH_END=285
   AHEAD_RUNS=3; CPU_RUNS=2; CPU_SECONDS=50; CPU_START=12; CPU_END=42
+  SEARCH_RUNS=3; TABS_RUNS=3; TABS_SECONDS=35; TABS_SAMPLE=30
 fi
 CHANGE_RUNS=1
 # The repository scenarios run only when there is a dataset: the product refuses one without a
@@ -341,6 +356,12 @@ plan_main() {
     echo "ahead-behind|ahead-behind|$DATASET_ARGS|$AHEAD_RUNS|40|"
     echo "idle-cpu|idle|--seconds $CPU_SECONDS $DATASET_ARGS|$CPU_RUNS|$((CPU_SECONDS + 4))|cpu_start:$CPU_START,cpu_end:$CPU_END"
     echo "change-to-view|change-to-view|--repo $CHANGE_COPY --dataset $DATASET_NAME|$CHANGE_RUNS|60|"
+    # Iteration 4, recorded and not gated, planned under `recorded_plan` too: the search time on the whole
+    # history (the dataset itself, read only); the memory with three tabs (the dataset and two copies of it,
+    # all loaded; idle starts when the two others are loaded, about 10 s after launch, so the sample is later
+    # than the idle gate's).
+    echo "search|search|$DATASET_ARGS|$SEARCH_RUNS|40|"
+    echo "idle-tabs|idle-tabs|--seconds $TABS_SECONDS $DATASET_ARGS --tab $TAB_B --tab $TAB_C|$TABS_RUNS|$((TABS_SECONDS + 20))|idle:$TABS_SAMPLE"
   fi
 }
 PAUSE=3
@@ -428,7 +449,7 @@ write_machine() {  # $1 = start | end
   SCROLL_SECONDS="$SCROLL_SECONDS" GROWTH_START="$GROWTH_START" GROWTH_END="$GROWTH_END" HAVE_DATASET="$HAVE_DATASET" \
   BIN="$BIN" VERSION_LINE="$VERSION_LINE" REPO="$REPO" DS_NAME="$([ -n "$DS_HEAD" ] && echo "$DATASET_NAME")" \
   DS_COMMITS="$DS_COMMITS" DS_HEAD="$DS_HEAD" DS_GRAPH="$DS_GRAPH" \
-  AHEAD_RUNS="$AHEAD_RUNS" CPU_RUNS="$CPU_RUNS" CHANGE_RUNS="$CHANGE_RUNS" \
+  AHEAD_RUNS="$AHEAD_RUNS" CPU_RUNS="$CPU_RUNS" CHANGE_RUNS="$CHANGE_RUNS" SEARCH_RUNS="$SEARCH_RUNS" TABS_RUNS="$TABS_RUNS" \
   HAVE_DIFF="$HAVE_DIFF" DIFF_RUNS="$DIFF_RUNS" DIFF_NAME="$DIFF_NAME" DD_COMMITS="$DD_COMMITS" DD_HEAD="$DD_HEAD" "$PY" - <<'PYEOF'
 import datetime, json, os, re, subprocess
 
@@ -513,6 +534,8 @@ else:
             "ahead-behind": int(os.environ["AHEAD_RUNS"]),
             "idle-cpu": int(os.environ["CPU_RUNS"]),
             "change-to-view": int(os.environ["CHANGE_RUNS"]),
+            "search": int(os.environ["SEARCH_RUNS"]),
+            "idle-tabs": int(os.environ["TABS_RUNS"]),
         } if os.environ["HAVE_DATASET"] == "1" else None,
         "scroll_seconds": int(os.environ["SCROLL_SECONDS"]) if os.environ["HAVE_DATASET"] == "1" else None,
         "growth_sample_s": [int(os.environ["GROWTH_START"]), int(os.environ["GROWTH_END"])] if os.environ["HAVE_DATASET"] == "1" else None,
@@ -563,12 +586,28 @@ run_launch() {
       return
     fi
   fi
+  # The idle-tabs launch opens two more folders: throwaway copies of the dataset, made once and reused by
+  # the later launches (the cached dataset is only read). Nothing is made for any other launch.
+  if [ "$bench" = idle-tabs ]; then
+    if [ ! -d "$TAB_B/.git" ] || [ ! -d "$TAB_C/.git" ]; then
+      rm -rf "$TAB_B" "$TAB_C"
+      if ! { "$PY" "$HERE/bench_helpers.py" copy "$DATASET_DIR" "$TAB_B" && "$PY" "$HERE/bench_helpers.py" copy "$DATASET_DIR" "$TAB_C"; } >/dev/null 2>"$WORK/copy-error.txt"; then
+        rm -rf "$TAB_B" "$TAB_C"
+        LAST_REASON="the throwaway copies of the dataset for the tabs could not be made"
+        printf '{"file":"%s","scenario":"%s","index":%s,"warmup":false,"slot_attempt":%s,"exit_code":null,"wall_s":0,"locked_before":false,"locked_after":false,"discarded":"%s","mem":[]}\n' \
+          "$rel" "$name" "$idx" "$att" "$LAST_REASON" >> "$LAUNCHES"
+        return
+      fi
+    fi
+  fi
   [ $WAIT -eq 1 ] && ensure_conditions again
   check_conditions
   fb=$(unforced_failures)
   case " $COND_FAIL " in *" lock "*) lb=true ;; *) lb=false ;; esac
+  # A settings folder of its own for this launch, removed after it: the product never sees the real one.
+  SETTINGS_DIR=$(mktemp -d "$WORK/settings.XXXXXX")
   # shellcheck disable=SC2086
-  env -u GITMEDUSSA_DEBUG "$PY" -c "$LAUNCH" "$BIN" --bench "$bench" --out "$file" $extra </dev/null >/dev/null 2>"$WORK/stderr.txt" &
+  env -u GITMEDUSSA_DEBUG GITMEDUSSA_SETTINGS_DIR="$SETTINGS_DIR" "$PY" -c "$LAUNCH" "$BIN" --bench "$bench" --out "$file" $extra </dev/null >/dev/null 2>"$WORK/stderr.txt" &
   pid=$!; CHILD_PID=$pid
   t0=$(now_s)
   if [ "$bench" = change-to-view ]; then
@@ -606,6 +645,7 @@ run_launch() {
   done
   wait $pid 2>/dev/null; ec=$?
   CHILD_PID=""
+  rm -rf "$SETTINGS_DIR"
   pkill -P $killer 2>/dev/null; kill $killer 2>/dev/null; wait $killer 2>/dev/null
   KILLER_PID=""
   if [ "$bench" = change-to-view ]; then

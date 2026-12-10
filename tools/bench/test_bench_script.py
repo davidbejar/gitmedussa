@@ -116,7 +116,7 @@ class Script(unittest.TestCase):
 
     def test_the_new_figures_are_planned_under_the_recorded_plan_not_the_gate_plan(self):
         body = text()
-        machine = body.split("write_machine() {")[1].split("PYEOF")[0]
+        machine = body.split("write_machine() {")[1].split("PYEOF")[1]
         recorded = machine.split('"recorded_plan"')[1].split("}")[0]
         for key in ('"search"', '"idle-tabs"'):
             self.assertIn(key, recorded)
