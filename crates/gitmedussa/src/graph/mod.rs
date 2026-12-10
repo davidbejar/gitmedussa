@@ -10,6 +10,7 @@ mod paint;
 mod record_at_rest;
 mod refreshing;
 mod rowtext;
+mod search;
 pub(crate) mod scrollbar;
 pub(crate) mod scrollbar_view;
 mod session;
