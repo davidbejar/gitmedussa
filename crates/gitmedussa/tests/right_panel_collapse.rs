@@ -125,6 +125,49 @@ fn the_keys_open_the_panel_too(cx: &mut TestAppContext) {
     assert!(is_open(&rig, cx));
 }
 
+#[gpui::test]
+fn the_rows_stay_where_they_are_when_the_panel_opens_and_closes(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    let header = drawn(cx, "graph-header");
+    let top = bounds(cx, "graph-row-3").top();
+    click(cx, "graph-row-3");
+    assert!(is_open(&rig, cx));
+    assert_eq!(drawn(cx, "graph-header"), header, "the layout did not change");
+    assert_eq!(bounds(cx, "graph-row-3").top(), top, "the row moved under the pointer");
+    cx.simulate_keystrokes("escape");
+    assert!(!is_open(&rig, cx));
+    assert_eq!(drawn(cx, "graph-header"), header);
+    assert_eq!(bounds(cx, "graph-row-3").top(), top);
+}
+
+#[gpui::test]
+fn two_clicks_at_one_place_select_a_row_and_clear_it_again(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    let at = bounds(cx, "graph-row-3").center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(selection(&rig, cx), Some(Selection::Commit(3)));
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(selection(&rig, cx), None);
+}
+
+#[gpui::test]
+fn collapsing_gives_the_freed_width_to_the_message_column(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-3");
+    let open = rig.graph.read_with(cx, |g, _| g.column_budget());
+    cx.simulate_keystrokes("escape");
+    let collapsed = rig.graph.read_with(cx, |g, _| g.column_budget());
+    assert_eq!(open.mode, collapsed.mode);
+    assert_eq!(open.meta, collapsed.meta, "the columns right of the message keep theirs");
+    assert_eq!(open.graph, collapsed.graph, "the graph keeps its own rule");
+    let freed = 380. - RIGHT_STRIP_W;
+    let labels = collapsed.labels - open.labels;
+    assert!((collapsed.message - open.message - (freed - labels)).abs() < 0.5);
+    assert!(collapsed.message - open.message > freed / 2.);
+}
+
 // ---- by hand ------------------------------------------------------------------------------------
 
 #[gpui::test]
@@ -223,6 +266,22 @@ fn collapsed_the_left_panel_may_take_the_room_the_right_panel_left(cx: &mut Test
     let left = f32::from(rig.main.read_with(cx, |m, _| m.left_panel_width()));
     assert!((left - 470.).abs() < 1.5, "{left}");
     assert!(w(bounds(cx, "centre-slot")) >= 360. - 0.5);
+}
+
+#[gpui::test]
+fn on_the_error_page_the_strip_leaves_the_keys_with_the_window(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    rig.main.update(cx, |m, cx| {
+        m.show_error(gitmedussa_core::Error::GitNotFound, cx)
+    });
+    cx.run_until_parked();
+    click(cx, "right-panel-strip");
+    assert!(is_open(&rig, cx));
+    let root = cx.update(|window, app| {
+        gpui::Focusable::focus_handle(rig.main.read(app), app).is_focused(window)
+    });
+    assert!(root, "the graph is not drawn: the window keeps the keys");
+    assert!(!graph_focused(&rig, cx));
 }
 
 // ---- the strip ----------------------------------------------------------------------------------
