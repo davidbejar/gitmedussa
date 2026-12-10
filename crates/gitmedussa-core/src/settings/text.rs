@@ -23,6 +23,7 @@
 //! | `diff.mode` | `unified`, `split` or `inline` |
 //! | `diff.word`, `diff.ignore_whitespace`, `diff.whole_file` | `on` or `off` |
 //! | `details.layout` | `path` or `tree` |
+//! | `uncommitted.layout`, `stash.layout` | `tree`; written only when it is `tree` |
 //! | `columns.<name>` (labels, graph, author, date, sha, meta) | a width in pixels, or absent |
 //! | `panel.left`, `panel.right` | a width in pixels; absent for "the default" |
 //! | `panel.details_collapsed` | `on` or `off` |
@@ -146,6 +147,16 @@ impl Settings {
             FileLayoutSetting::Tree => "tree",
         };
         let _ = writeln!(out, "details.layout = {layout}");
+        // The other two are written only when they are not the default, so a file that never
+        // changed them reads the same on an older version.
+        for (key, layout) in [
+            ("uncommitted.layout", view.uncommitted_layout),
+            ("stash.layout", view.stash_layout),
+        ] {
+            if layout == FileLayoutSetting::Tree {
+                let _ = writeln!(out, "{key} = tree");
+            }
+        }
         let columns = &view.columns;
         for (key, width) in [
             ("columns.labels", columns.labels),
@@ -421,12 +432,9 @@ impl Reader {
             "diff.word" => flag(value).map(|on| view.diff.word_diff = on),
             "diff.ignore_whitespace" => flag(value).map(|on| view.diff.ignore_whitespace = on),
             "diff.whole_file" => flag(value).map(|on| view.diff.whole_file = on),
-            "details.layout" => match value {
-                "path" => Some(FileLayoutSetting::Path),
-                "tree" => Some(FileLayoutSetting::Tree),
-                _ => None,
-            }
-            .map(|layout| view.file_layout = layout),
+            "details.layout" => layout_word(value).map(|layout| view.file_layout = layout),
+            "uncommitted.layout" => layout_word(value).map(|l| view.uncommitted_layout = l),
+            "stash.layout" => layout_word(value).map(|l| view.stash_layout = l),
             "columns.labels" => width(value).map(|w| view.columns.labels = Some(w)),
             "columns.graph" => width(value).map(|w| view.columns.graph = Some(w)),
             "columns.author" => width(value).map(|w| view.columns.author = Some(w)),
@@ -472,6 +480,14 @@ fn path(value: &str) -> Option<PathBuf> {
     unescape_os(value)
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
+}
+
+fn layout_word(value: &str) -> Option<FileLayoutSetting> {
+    match value {
+        "path" => Some(FileLayoutSetting::Path),
+        "tree" => Some(FileLayoutSetting::Tree),
+        _ => None,
+    }
 }
 
 fn flag(value: &str) -> Option<bool> {
