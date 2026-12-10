@@ -472,3 +472,35 @@ fn running_open_repository_from_the_built_in_source_asks_for_a_folder(cx: &mut T
     assert!(!is_open(&main, cx));
     assert!(cx.did_prompt_for_paths());
 }
+
+/// Nothing has the keyboard: dispatch starts at the root of the tree.
+fn blur(cx: &mut VisualTestContext) {
+    cx.update(|window, cx| window.blur(cx));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_finder_key_opens_the_finder_when_nothing_has_the_keyboard(cx: &mut TestAppContext) {
+    let (main, _, _, cx) = open(cx);
+    blur(cx);
+    assert!(cx.update(|window, cx| window.focused(cx).is_none()));
+    cx.simulate_keystrokes("secondary-p");
+    assert!(is_open(&main, cx), "Cmd/Ctrl+P works with nothing focused");
+}
+
+#[gpui::test]
+fn the_commands_key_opens_the_finder_when_nothing_has_the_keyboard(cx: &mut TestAppContext) {
+    let (main, _, _, cx) = open(cx);
+    blur(cx);
+    cx.simulate_keystrokes("secondary-shift-p");
+    assert!(is_open(&main, cx));
+}
+
+#[gpui::test]
+fn the_open_key_of_the_window_works_when_nothing_has_the_keyboard(cx: &mut TestAppContext) {
+    let (_, _, _, cx) = open(cx);
+    blur(cx);
+    cx.simulate_keystrokes("secondary-o");
+    cx.run_until_parked();
+    assert!(cx.did_prompt_for_paths());
+}
