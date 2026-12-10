@@ -1046,7 +1046,8 @@ mod tests {
     #[test]
     fn a_step_over_hostile_subjects_does_a_bounded_number_of_comparisons() {
         // Each case: the text of every subject, and the query for a length.
-        let cases: [(String, fn(usize) -> String); 3] = [
+        type Case = (String, fn(usize) -> String);
+        let cases: [Case; 3] = [
             ("é".repeat(1024), |n| format!("{}x", "é".repeat(n))),
             ("\u{fffd}".repeat(2048), |n| {
                 format!("{}x", "\u{fffd}".repeat(n))
