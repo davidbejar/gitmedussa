@@ -5,6 +5,13 @@ use super::{count_chip, dimmed};
 use crate::theme;
 use gpui::{div, px, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, Styled};
 
+/// The tooltip of the strip the right panel collapses to (decided 2026-12-10).
+pub const SHOW_DETAILS: &str = "Show details";
+/// The tooltip of the arrow in the open panel's header that collapses it (a working choice).
+pub const HIDE_DETAILS: &str = "Hide details";
+/// The label of the strip, written vertically (decided 2026-12-10).
+pub const STRIP_LABEL: &str = "Details";
+
 /// A section heading of the staging form: title, count, and the buttons at the right.
 fn list_heading(title: &'static str, buttons: impl IntoElement) -> impl IntoElement {
     div()

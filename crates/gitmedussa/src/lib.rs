@@ -52,6 +52,8 @@ pub use shell::left_panel::{
     PanelView, RealBackend, TrackingOutcome, TrackingSink,
 };
 pub use shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
+pub use shell::panels::STRIP_W as RIGHT_STRIP_W;
+pub use shell::right_panel::{HIDE_DETAILS, SHOW_DETAILS, STRIP_LABEL};
 pub use shell::stash_details::{
     model::{Entry as StashEntry, Listing as StashListing, Part as StashPart},
     StashFileChosen, StashPanel, StashPressed,

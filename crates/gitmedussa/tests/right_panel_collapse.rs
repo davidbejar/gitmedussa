@@ -1,0 +1,445 @@
+//! The right panel collapses to a thin strip at the right edge while nothing is selected (decided
+//! 2026-12-10): when it opens and closes, the strip itself, what the user does by hand, the keys
+//! and clicks that end a selection, and what a collapsed panel costs. The worker is a hand that
+//! records what is asked (see `diff_wiring_common`).
+
+mod diff_wiring_common;
+
+use diff_wiring_common::*;
+use gitmedussa::{GraphView, MainView, Selection, RIGHT_STRIP_W, SHOW_DETAILS, STRIP_LABEL};
+use gpui::{
+    point, px, Bounds, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels,
+    TestAppContext, VisualTestContext,
+};
+use std::time::Duration;
+
+fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
+    cx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("`{selector}` is not drawn"))
+}
+
+fn w(b: Bounds<Pixels>) -> f32 {
+    f32::from(b.size.width)
+}
+
+fn is_open(rig: &Rig, cx: &mut VisualTestContext) -> bool {
+    rig.main.read_with(cx, |m, _| m.right_panel_open())
+}
+
+fn selection(rig: &Rig, cx: &mut VisualTestContext) -> Option<Selection> {
+    rig.graph.read_with(cx, |g, _| g.selection())
+}
+
+fn set_open(main: &Entity<MainView>, cx: &mut VisualTestContext, open: bool) {
+    main.update(cx, |m, cx| m.set_right_panel_open(open, cx));
+    cx.run_until_parked();
+}
+
+fn window_width(cx: &mut VisualTestContext) -> f32 {
+    cx.update(|window, _| f32::from(window.viewport_size().width))
+}
+
+/// What the commit worker has been asked so far.
+fn requests(rig: &Rig) -> usize {
+    rig.log().commits.borrow().len()
+}
+
+fn graph_focused(rig: &Rig, cx: &mut VisualTestContext) -> bool {
+    cx.update(|window, app| {
+        gpui::Focusable::focus_handle(rig.graph.read(app), app).is_focused(window)
+    })
+}
+
+/// A second press of a double click on `selector`.
+fn double_click(cx: &mut VisualTestContext, selector: &'static str) {
+    let position = bounds(cx, selector).center();
+    let none = Modifiers::none();
+    for click_count in [1, 2] {
+        cx.simulate_event(MouseDownEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers: none,
+            click_count,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseUpEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers: none,
+            click_count,
+        });
+    }
+    cx.run_until_parked();
+}
+
+/// What the right panel draws while it is open, whatever it shows.
+const PANEL_CONTENT: [&str; 6] = [
+    "right-panel",
+    "staging-form",
+    "details-header",
+    "uncommitted-panel",
+    "stash-panel",
+    "right-panel-resize",
+];
+
+// ---- at start, and the automatic rule ----------------------------------------------------------
+
+#[gpui::test]
+fn the_window_starts_with_the_panel_collapsed_to_the_strip(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    assert!(!is_open(&rig, cx));
+    let strip = bounds(cx, "right-panel-strip");
+    assert_eq!(w(strip), RIGHT_STRIP_W);
+    assert_eq!(w(strip), 28.);
+    assert_eq!(f32::from(strip.right()), window_width(cx));
+    for selector in PANEL_CONTENT {
+        assert!(!drawn(cx, selector), "`{selector}` is drawn while collapsed");
+    }
+    // The centre gets the panel's width less the strip: 1280 - 240 - 28.
+    assert_eq!(w(bounds(cx, "centre-slot")), 1012.);
+    // The width the panel opens at is untouched.
+    assert_eq!(rig.main.read_with(cx, |m, _| m.right_panel_width()), px(380.));
+}
+
+#[gpui::test]
+fn a_click_on_a_commit_opens_the_panel_at_its_width_and_the_strip_goes(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-3");
+    assert!(is_open(&rig, cx));
+    assert_eq!(w(bounds(cx, "right-panel")), 380.);
+    assert!(drawn(cx, "right-panel-resize"));
+    assert!(!drawn(cx, "right-panel-strip"));
+    assert_eq!(w(bounds(cx, "centre-slot")), 660.);
+}
+
+#[gpui::test]
+fn the_keys_open_the_panel_too(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    cx.update(|window, app| {
+        let focus = gpui::Focusable::focus_handle(rig.graph.read(app), app);
+        window.focus(&focus, app);
+    });
+    cx.simulate_keystrokes("down");
+    assert_eq!(selection(&rig, cx), Some(Selection::Commit(0)));
+    assert!(is_open(&rig, cx));
+}
+
+// ---- by hand ------------------------------------------------------------------------------------
+
+#[gpui::test]
+fn a_click_on_the_strip_opens_the_panel_with_nothing_selected(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "right-panel-strip");
+    assert!(is_open(&rig, cx));
+    assert_eq!(selection(&rig, cx), None);
+    // Nothing is selected: the panel says so.
+    assert!(drawn(cx, "staging-form"));
+    assert_eq!(w(bounds(cx, "right-panel")), 380.);
+}
+
+#[gpui::test]
+fn the_arrow_in_the_header_collapses_the_panel_with_a_commit_selected(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    assert!(drawn(cx, "right-panel-close"));
+    click(cx, "right-panel-close");
+    assert!(!is_open(&rig, cx));
+    assert!(drawn(cx, "right-panel-strip"));
+    assert_eq!(
+        selection(&rig, cx),
+        Some(Selection::Commit(3)),
+        "the commit stays selected"
+    );
+}
+
+#[gpui::test]
+fn the_arrow_sits_in_the_header_right_of_everything_else(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    let panel = bounds(cx, "right-panel");
+    let header = bounds(cx, "details-header");
+    let arrow = bounds(cx, "right-panel-close");
+    assert!(arrow.top() >= header.top() && arrow.bottom() <= header.bottom());
+    assert!(arrow.right() <= panel.right() && arrow.left() > panel.center().x);
+    let date = bounds(cx, "details-relative-date");
+    assert!(date.right() <= arrow.left(), "{date:?} runs under {arrow:?}");
+    let _ = rig;
+}
+
+#[gpui::test]
+fn the_choice_by_hand_holds_until_the_selection_changes(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-3");
+    click(cx, "right-panel-close");
+    assert!(!is_open(&rig, cx));
+    click(cx, "graph-row-5");
+    assert!(is_open(&rig, cx), "another commit: the automatic rule again");
+    // Opened by hand with nothing selected, then a selection that ends: collapsed.
+    cx.simulate_keystrokes("escape");
+    assert!(!is_open(&rig, cx));
+    click(cx, "right-panel-strip");
+    assert!(is_open(&rig, cx));
+    click(cx, "graph-row-2");
+    cx.simulate_keystrokes("escape");
+    assert_eq!(selection(&rig, cx), None);
+    assert!(!is_open(&rig, cx));
+}
+
+#[gpui::test]
+fn the_panel_opens_again_at_the_width_the_user_dragged(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-3");
+    let total = window_width(cx);
+    let handle = bounds(cx, "right-panel-resize").center();
+    let none = Modifiers::none();
+    let to = point(px(total - 450.), handle.y);
+    cx.simulate_mouse_down(handle, MouseButton::Left, none);
+    cx.simulate_mouse_move(handle + point(px(-5.), px(0.)), MouseButton::Left, none);
+    cx.simulate_mouse_move(to, MouseButton::Left, none);
+    cx.simulate_mouse_up(to, MouseButton::Left, none);
+    cx.run_until_parked();
+    assert!((w(bounds(cx, "right-panel")) - 450.).abs() < 1.5);
+    click(cx, "right-panel-close");
+    assert!((f32::from(rig.main.read_with(cx, |m, _| m.right_panel_width())) - 450.).abs() < 1.5);
+    click(cx, "right-panel-strip");
+    assert!((w(bounds(cx, "right-panel")) - 450.).abs() < 1.5);
+}
+
+#[gpui::test]
+fn collapsed_the_left_panel_may_take_the_room_the_right_panel_left(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    cx.simulate_resize(gpui::size(px(1000.), px(700.)));
+    cx.run_until_parked();
+    let handle = bounds(cx, "left-panel-resize").center();
+    let none = Modifiers::none();
+    let to = point(px(470.), handle.y);
+    cx.simulate_mouse_down(handle, MouseButton::Left, none);
+    cx.simulate_mouse_move(handle + point(px(5.), px(0.)), MouseButton::Left, none);
+    cx.simulate_mouse_move(to, MouseButton::Left, none);
+    cx.simulate_mouse_up(to, MouseButton::Left, none);
+    cx.run_until_parked();
+    // Open, 1000 - 380 - 360 would leave only 260.
+    let left = f32::from(rig.main.read_with(cx, |m, _| m.left_panel_width()));
+    assert!((left - 470.).abs() < 1.5, "{left}");
+    assert!(w(bounds(cx, "centre-slot")) >= 360. - 0.5);
+}
+
+// ---- the strip ----------------------------------------------------------------------------------
+
+#[gpui::test]
+fn the_strip_has_an_arrow_at_the_top_and_its_label_written_down_it(cx: &mut TestAppContext) {
+    let (_rig, cx) = open(cx);
+    let strip = bounds(cx, "right-panel-strip");
+    let arrow = bounds(cx, "right-panel-strip-arrow");
+    assert!(strip.contains(&arrow.center()));
+    assert!(arrow.top() - strip.top() < px(24.), "the arrow is at the top");
+    assert_eq!(STRIP_LABEL, "Details");
+    let mut above = arrow.bottom();
+    for i in 0..STRIP_LABEL.len() {
+        let letter = bounds(cx, leak(format!("right-panel-strip-letter-{i}")));
+        assert!(letter.top() >= above - px(0.5), "letter {i} is below the one above");
+        assert!(
+            (letter.center().x - strip.center().x).abs() < px(1.),
+            "letter {i} is centred"
+        );
+        above = letter.bottom();
+    }
+    assert!(cx
+        .debug_bounds(leak(format!(
+            "right-panel-strip-letter-{}",
+            STRIP_LABEL.len()
+        )))
+        .is_none());
+}
+
+#[gpui::test]
+fn the_whole_strip_is_clickable(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    let strip = bounds(cx, "right-panel-strip");
+    // Near the bottom, far from the arrow and the label.
+    let at = point(strip.center().x, strip.bottom() - px(10.));
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    assert!(is_open(&rig, cx));
+}
+
+#[gpui::test]
+fn the_strip_says_show_details_when_the_pointer_rests_on_it(cx: &mut TestAppContext) {
+    let (_rig, cx) = open(cx);
+    assert_eq!(SHOW_DETAILS, "Show details");
+    let at = bounds(cx, "right-panel-strip").center();
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.executor().advance_clock(Duration::from_millis(600));
+    cx.run_until_parked();
+    assert!(drawn(cx, "text-tip: Show details"));
+}
+
+#[gpui::test]
+fn after_a_click_on_the_strip_or_the_arrow_the_graph_keeps_the_keys(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-3");
+    click(cx, "right-panel-close");
+    assert!(graph_focused(&rig, cx));
+    click(cx, "right-panel-strip");
+    assert!(graph_focused(&rig, cx));
+    cx.simulate_keystrokes("down");
+    assert_eq!(selection(&rig, cx), Some(Selection::Commit(4)));
+}
+
+// ---- what it costs ------------------------------------------------------------------------------
+
+#[gpui::test]
+fn closed_by_hand_the_panel_lays_out_nothing_of_its_content(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    assert!(drawn(cx, "details-header"));
+    click(cx, "right-panel-close");
+    for selector in PANEL_CONTENT {
+        assert!(!drawn(cx, selector), "`{selector}` is drawn while collapsed");
+    }
+}
+
+#[gpui::test]
+fn opening_again_reads_nothing_that_is_loaded(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    let generation = select_commit(&rig, cx);
+    let asked = requests(&rig);
+    assert_eq!(asked, 1);
+    click(cx, "right-panel-close");
+    click(cx, "right-panel-strip");
+    assert_eq!(requests(&rig), asked, "nothing is asked again");
+    assert_eq!(
+        rig.panel
+            .read_with(cx, |p, _| p.shown().map(|s| s.generation)),
+        Some(generation),
+        "the commit shown is the one that was loaded"
+    );
+    assert!(drawn(cx, "details-row-0"), "its files are there at once");
+}
+
+#[gpui::test]
+fn opening_and_closing_draws_the_graph_once_at_its_new_width(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-3");
+    let notified = std::rc::Rc::new(std::cell::Cell::new(0));
+    let counter = notified.clone();
+    let _watch = cx.update(|_, app| {
+        app.observe(&rig.graph, move |_: Entity<GraphView>, _| {
+            counter.set(counter.get() + 1)
+        })
+    });
+    set_open(&rig.main, cx, false);
+    assert_eq!(notified.get(), 0, "the graph asked for another draw");
+    let centre = w(bounds(cx, "centre-slot"));
+    assert_eq!(centre, 1012.);
+    let budget = rig.graph.read_with(cx, |g, _| g.column_budget());
+    let sum = budget.labels + budget.graph + budget.message + budget.meta + 14.;
+    assert!((sum - centre).abs() < 0.5, "{budget:?} for {centre}");
+    set_open(&rig.main, cx, true);
+    assert_eq!(notified.get(), 0, "the graph asked for another draw");
+    let budget = rig.graph.read_with(cx, |g, _| g.column_budget());
+    let sum = budget.labels + budget.graph + budget.message + budget.meta + 14.;
+    assert!((sum - 660.).abs() < 0.5, "{budget:?}");
+}
+
+// ---- ending a selection -------------------------------------------------------------------------
+
+#[gpui::test]
+fn escape_clears_the_selection_and_the_panel_collapses(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    cx.simulate_keystrokes("escape");
+    assert_eq!(selection(&rig, cx), None);
+    assert!(!is_open(&rig, cx));
+    // The details panel let go of the commit, and the worker was told.
+    assert!(rig.panel.read_with(cx, |p, _| p.shown().is_none()));
+}
+
+#[gpui::test]
+fn escape_first_closes_an_open_diff_and_clears_the_selection_when_pressed_again(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    rig.answer(cx, text("a\n", "b\n"));
+    assert!(rig.has_diff(cx));
+    cx.simulate_keystrokes("escape");
+    assert!(!rig.has_diff(cx), "the first Escape closes the diff");
+    assert_eq!(selection(&rig, cx), Some(Selection::Commit(3)));
+    assert!(is_open(&rig, cx));
+    cx.simulate_keystrokes("escape");
+    assert_eq!(selection(&rig, cx), None);
+    assert!(!is_open(&rig, cx));
+}
+
+#[gpui::test]
+fn a_click_on_the_selected_row_clears_the_selection(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-3");
+    click(cx, "graph-row-3");
+    assert_eq!(selection(&rig, cx), None);
+    assert!(!is_open(&rig, cx));
+    click(cx, "graph-row-3");
+    assert_eq!(selection(&rig, cx), Some(Selection::Commit(3)));
+    assert!(is_open(&rig, cx));
+}
+
+#[gpui::test]
+fn a_double_click_on_a_row_leaves_it_selected(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    double_click(cx, "graph-row-3");
+    assert_eq!(selection(&rig, cx), Some(Selection::Commit(3)));
+    assert!(is_open(&rig, cx));
+}
+
+#[gpui::test]
+fn in_the_one_column_graph_a_click_on_the_selected_row_closes_the_diff_first(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = open(cx);
+    select_commit(&rig, cx);
+    click(cx, "details-row-0");
+    rig.answer(cx, text("a\n", "b\n"));
+    assert!(drawn(cx, "narrow-row-3"));
+    click(cx, "narrow-row-3");
+    assert!(!rig.has_diff(cx), "the diff closed");
+    assert_eq!(selection(&rig, cx), Some(Selection::Commit(3)));
+    assert!(is_open(&rig, cx));
+    // The full graph is back: a click on the selected row now clears it.
+    click(cx, "graph-row-3");
+    assert_eq!(selection(&rig, cx), None);
+    assert!(!is_open(&rig, cx));
+}
+
+#[gpui::test]
+fn escape_with_nothing_selected_changes_nothing(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "right-panel-strip");
+    cx.simulate_keystrokes("escape");
+    assert!(is_open(&rig, cx), "opened by hand, and no selection changed");
+}
+
+// ---- the repository goes away -------------------------------------------------------------------
+
+#[gpui::test]
+fn closing_the_repository_collapses_the_panel(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "graph-row-3");
+    rig.main.update(cx, |m, cx| m.close_repository(cx));
+    cx.run_until_parked();
+    assert!(!is_open(&rig, cx));
+    assert!(drawn(cx, "right-panel-strip"));
+}
+
+#[gpui::test]
+fn opening_another_repository_collapses_the_panel(cx: &mut TestAppContext) {
+    let (rig, cx) = open(cx);
+    click(cx, "right-panel-strip");
+    assert!(is_open(&rig, cx));
+    rig.main.update(cx, |m, cx| {
+        m.open_repository(std::path::PathBuf::from("projects").join("other"), cx)
+    });
+    cx.run_until_parked();
+    assert!(!is_open(&rig, cx));
+}

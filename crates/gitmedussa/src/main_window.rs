@@ -441,6 +441,17 @@ impl MainView {
         px(self.right_width)
     }
 
+    /// Whether the right panel is open; collapsed, only the strip at the right edge is drawn.
+    pub fn right_panel_open(&self) -> bool {
+        true
+    }
+
+    /// Opens (`true`) or collapses the right panel as the user does by hand, with a click on the
+    /// strip or on the arrow in the panel's header. The choice holds until the selection changes.
+    pub fn set_right_panel_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        let _ = (open, cx);
+    }
+
     /// The graph view of this window, when the loader is wired in (see
     /// [`open_main_window_with_loader`](crate::open_main_window_with_loader)). It is the same
     /// entity for every repository the window opens, also while the centre slot is empty.
