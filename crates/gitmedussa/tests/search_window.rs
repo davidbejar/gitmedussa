@@ -3,13 +3,15 @@
 //! `search_graph.rs`.
 
 mod common;
+mod diff_common;
 
 use common::*;
+use diff_common::{document, hunks, numbered};
 use gitmedussa::{
-    bind_graph_keys, bind_main_keys, bind_text_input_keys, open_main_window_with_loader, GraphView,
-    MainView, RowMark, Selection, Session, StartState, TextInput,
+    bind_diff_keys, bind_graph_keys, bind_main_keys, bind_text_input_keys, open_main_window_with_loader, GraphView,
+    DiffView, MainView, RowMark, Selection, Session, StartState, TextInput,
 };
-use gpui::{Entity, Focusable, Modifiers, TestAppContext, VisualTestContext, Window};
+use gpui::{AppContext, Entity, Focusable, Modifiers, TestAppContext, VisualTestContext, Window};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -31,6 +33,7 @@ fn open(
 ) -> (Shown, &mut VisualTestContext) {
     cx.update(|cx| {
         bind_graph_keys(cx);
+        bind_diff_keys(cx);
         bind_text_input_keys(cx);
         bind_main_keys(cx);
     });
@@ -261,4 +264,94 @@ fn a_long_text_is_cut_by_the_box_and_the_search_goes_on(cx: &mut TestAppContext)
 fn the_find_key_is_listed_for_the_command_palette(cx: &mut TestAppContext) {
     let _ = cx;
     assert_eq!(gitmedussa::FOCUS_SEARCH_KEY, FIND);
+}
+
+// ---- review: focus with a diff open, frames at rest, a query from code --------------------------
+
+/// Draws the window once, as the platform does when it asks for a frame.
+fn draw_once(cx: &mut VisualTestContext) {
+    cx.update(|window, app| {
+        let needed = window.draw(app);
+        needed.clear(app);
+    });
+    cx.run_until_parked();
+}
+
+fn diff_focused(diff: &Entity<DiffView>, cx: &mut VisualTestContext) -> bool {
+    let handle = diff.read_with(cx, |d, cx| d.focus_handle(cx));
+    cx.update(|window: &mut Window, _| handle.is_focused(window))
+}
+
+fn show_diff(shown: &Shown, cx: &mut VisualTestContext) -> Entity<DiffView> {
+    let old = numbered(10);
+    let new = old.replace("line 5\n", "five\n");
+    let diff = shown.view.update_in(cx, |main, window, cx| {
+        let choices = main.diff_choices();
+        let view = cx.new(|cx| DiffView::new(choices, cx));
+        view.update(cx, |view, cx| {
+            view.set_document(document(&old, &new, hunks()), cx)
+        });
+        main.set_diff(view.clone(), window, cx);
+        view
+    });
+    cx.run_until_parked();
+    diff
+}
+
+#[gpui::test]
+fn enter_keeps_the_keyboard_in_the_box_when_the_selection_closes_a_diff(cx: &mut TestAppContext) {
+    let (shown, cx) = repository(cx, whole_load(30, 30, false));
+    let diff = show_diff(&shown, cx);
+    assert!(diff_focused(&diff, cx), "the diff has the keyboard first");
+    type_in_box(&shown, "number 2", cx);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(selection(&shown, cx), Some(Selection::Commit(2)));
+    assert!(
+        !shown.view.read_with(cx, |m, _| m.has_diff()),
+        "the new selection closed the diff"
+    );
+    assert!(box_focused(&shown, cx), "the box keeps the keyboard");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(
+        selection(&shown, cx),
+        Some(Selection::Commit(20)),
+        "the second Enter still reaches the box"
+    );
+    assert!(box_focused(&shown, cx));
+}
+
+#[gpui::test]
+fn the_find_key_works_while_the_diff_has_the_keyboard_and_escape_twice_goes_to_the_graph(
+    cx: &mut TestAppContext,
+) {
+    let (shown, cx) = repository(cx, whole_load(30, 30, false));
+    let diff = show_diff(&shown, cx);
+    type_in_box(&shown, "number 2", cx);
+    assert!(!diff_focused(&diff, cx));
+    cx.simulate_keystrokes("escape");
+    assert!(box_focused(&shown, cx), "the first Escape only clears");
+    cx.simulate_keystrokes("escape");
+    assert!(graph_focused(&shown, cx), "the second Escape gives the graph the keyboard");
+    assert!(!box_focused(&shown, cx));
+}
+
+#[gpui::test]
+fn a_quiet_window_asks_for_no_frame_with_no_query_and_after_a_search_has_caught_up(
+    cx: &mut TestAppContext,
+) {
+    let (shown, cx) = repository(cx, whole_load(30, 30, false));
+    settle(cx);
+    draw_once(cx);
+    assert_eq!(
+        cx.update(|window, app| window.simulate_next_frame(app)),
+        0,
+        "no query: a draw asks for no next frame"
+    );
+    type_in_box(&shown, "number 1", cx);
+    draw_once(cx);
+    assert_eq!(
+        cx.update(|window, app| window.simulate_next_frame(app)),
+        0,
+        "caught up: a draw asks for no next frame"
+    );
 }
