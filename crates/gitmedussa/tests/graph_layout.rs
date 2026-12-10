@@ -30,8 +30,11 @@ fn open_graph(
             cx,
         )
     });
-    let view = window.root(cx).expect("the window is open");
+    let view: Entity<MainView> = window.root(cx).expect("the window is open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    // The widths below are those of the centre with the right panel open, as a selection or a
+    // click on its strip opens it (the window starts with it collapsed).
+    view.update(cx, |view, cx| view.set_right_panel_open(true, cx));
     cx.simulate_resize(size(px(window_size.0), px(window_size.1)));
     cx.run_until_parked();
     (view, cx)
@@ -234,7 +237,9 @@ fn at_the_default_window_size_the_first_frame_needs_no_second_draw(cx: &mut Test
     });
     cx.run_until_parked();
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
-    assert_eq!(w(bounds(cx, "centre-slot")), 660., "the default window");
+    // The right panel starts collapsed to its 28-point strip: 1280 - 240 - 28. The layout is the
+    // one of the centre the open panel leaves (660), compact.
+    assert_eq!(w(bounds(cx, "centre-slot")), 1012., "the default window");
     assert_eq!(notified.get(), 0, "the graph view asked for another draw");
     assert!(cx.debug_bounds("graph-row-3-meta").is_some(), "compact");
 }

@@ -443,7 +443,8 @@ fn header_bar(header: &HeaderText) -> impl IntoElement {
         .gap(px(8.))
         .flex_none()
         .h(px(44.))
-        .px(px(PAD))
+        .pl(px(PAD))
+        .pr(px(crate::shell::right_panel::HEADER_END))
         .border_b_1()
         .border_color(theme::border())
         .child(

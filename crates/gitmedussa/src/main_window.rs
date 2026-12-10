@@ -3,6 +3,7 @@
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
 use crate::graph::{GraphView, RepositoryScope, NARROW_W};
 use crate::refresh::RefreshReason;
+use crate::shell::collapse::Collapse;
 use crate::shell::commit_details::CommitDetailsPanel;
 use crate::shell::git_prompt::GitSilence;
 use crate::shell::left_panel::{PanelBackend, PanelView};
@@ -229,6 +230,9 @@ pub struct MainView {
     branch: SharedString,
     left_width: f32,
     right_width: f32,
+    /// Whether the right panel is open or collapsed to the strip; `right_width` is kept while it
+    /// is collapsed.
+    collapse: Collapse,
     /// A folder picker is open: another click does not open a second one.
     picker_open: bool,
     /// Keeps the window's actions (open, close) reachable when nothing inside has the focus, as on
@@ -296,6 +300,7 @@ impl MainView {
             branch: SharedString::new_static(NO_BRANCH),
             left_width: panels::LEFT_DEFAULT,
             right_width: panels::RIGHT_DEFAULT,
+            collapse: Collapse::default(),
             picker_open: false,
             focus: cx.focus_handle(),
             refocus,
@@ -339,6 +344,8 @@ impl MainView {
         self.branch = SharedString::new_static(NO_BRANCH);
         self.show_uncommitted = false;
         self.show_stash = false;
+        // The graph starts with nothing selected and says nothing: the panel collapses.
+        self.collapse.selection_changed(false);
         self.rebuild_status();
     }
 
@@ -439,6 +446,42 @@ impl MainView {
     /// The width of the right panel as the user set it; see [`MainView::left_panel_width`].
     pub fn right_panel_width(&self) -> Pixels {
         px(self.right_width)
+    }
+
+    /// Whether the right panel is open; collapsed, only the strip at the right edge is drawn.
+    pub fn right_panel_open(&self) -> bool {
+        self.collapse.is_open()
+    }
+
+    /// Opens (`true`) or collapses the right panel as the user does by hand, with a click on the
+    /// strip or on the arrow in the panel's header. The choice holds until the selection changes.
+    pub fn set_right_panel_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        if self.collapse.choose(open) {
+            cx.notify();
+        }
+    }
+
+    /// The graph's selection changed; `selected` says whether something is selected now. The
+    /// panel follows the automatic rule again.
+    pub(crate) fn selection_changed(&mut self, selected: bool, cx: &mut Context<Self>) {
+        if self.collapse.selection_changed(selected) {
+            cx.notify();
+        }
+    }
+
+    /// The strip or the header arrow was clicked: opens or collapses the panel, and gives the keys
+    /// back to the diff when one is shown, else to the graph, so that the arrows and Escape go on
+    /// from the selection.
+    fn toggle_by_hand(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_right_panel_open(open, cx);
+        let page = self.error.is_some() && !self.partial_shown;
+        let drawn = self.repository.is_some() && !page && self.centre.is_some();
+        let focus = match (&self.diff, &self.graph) {
+            (Some((diff, _)), _) if drawn => diff.focus_handle(cx),
+            (None, Some(graph)) if drawn => graph.focus_handle(cx),
+            _ => self.focus.clone(),
+        };
+        window.focus(&focus, cx);
     }
 
     /// The graph view of this window, when the loader is wired in (see
@@ -827,6 +870,8 @@ impl MainView {
         self.diff = None;
         self.show_uncommitted = false;
         self.show_stash = false;
+        // The graph stops with nothing selected and says nothing: the panel collapses.
+        self.collapse.selection_changed(false);
         self.panel
             .update(cx, |panel, cx| panel.set_repository(None, cx));
         self.sync_narrow(cx);
@@ -955,7 +1000,11 @@ impl MainView {
         let total = f32::from(row.size.width);
         let (width, slot) = match handle {
             PanelHandle::Left => (
-                panels::clamp_left(f32::from(pointer_x - row.left()), total, self.right_width),
+                panels::clamp_left(
+                    f32::from(pointer_x - row.left()),
+                    total,
+                    panels::right_edge(self.collapse.is_open(), self.right_width),
+                ),
                 &mut self.left_width,
             ),
             PanelHandle::Right => (
@@ -982,12 +1031,18 @@ const NO_REPOSITORY: &str = "No repository";
 
 impl Render for MainView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The panels as drawn: the stored widths, cut when the window is too small for them.
-        let (left, right) = panels::fit_to_window(
-            self.left_width,
-            self.right_width,
-            f32::from(window.viewport_size().width),
-        );
+        // The panels as drawn: the stored widths, cut when the window is too small for them, and
+        // the strip in place of the right panel while it is collapsed.
+        let open = self.collapse.is_open();
+        let total = f32::from(window.viewport_size().width);
+        let (left, right) = panels::drawn_widths(self.left_width, self.right_width, open, total);
+        if let Some(graph) = &self.graph {
+            // The graph shares out the centre at the width it gets in this frame, not the one it
+            // measured in the last: opening or closing the panel draws one frame, not two. Its
+            // layout follows the centre the open panel leaves, so collapsing switches no layout.
+            let layout = panels::open_centre(self.left_width, self.right_width, total);
+            graph.read(cx).expect_width(total - left - right, layout);
+        }
         let (left, right) = (px(left), px(right));
         if std::mem::take(&mut self.refocus) {
             window.focus(&self.focus, cx);
@@ -1090,25 +1145,34 @@ impl Render for MainView {
             )
             .child(left_panel::left_panel(left, left_body))
             .child(centre)
-            .child(right_panel::right_panel(
-                right,
-                if self.show_uncommitted {
-                    self.uncommitted.clone().into_any_element()
-                } else if self.show_stash {
-                    self.stash_panel.clone().into_any_element()
-                } else {
-                    self.details.clone().into_any_element()
-                },
-            ))
+            .map(|row| {
+                if !open {
+                    // Collapsed, none of the panel's content is built or laid out.
+                    return row.child(right_panel::strip(
+                        cx.listener(|this, _, window, cx| this.toggle_by_hand(true, window, cx)),
+                    ));
+                }
+                row.child(right_panel::right_panel(
+                    right,
+                    if self.show_uncommitted {
+                        self.uncommitted.clone().into_any_element()
+                    } else if self.show_stash {
+                        self.stash_panel.clone().into_any_element()
+                    } else {
+                        self.details.clone().into_any_element()
+                    },
+                    cx.listener(|this, _, window, cx| this.toggle_by_hand(false, window, cx)),
+                ))
+                .child(panels::handle(
+                    "right-panel-resize",
+                    PanelHandle::Right,
+                    Edge::Right(right),
+                ))
+            })
             .child(panels::handle(
                 "left-panel-resize",
                 PanelHandle::Left,
                 Edge::Left(left),
-            ))
-            .child(panels::handle(
-                "right-panel-resize",
-                PanelHandle::Right,
-                Edge::Right(right),
             ));
 
         div()

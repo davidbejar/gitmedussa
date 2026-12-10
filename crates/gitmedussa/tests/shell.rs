@@ -31,9 +31,12 @@ fn open_raw(
     (view, cx)
 }
 
-/// Opens the main window with `start` and lets it settle.
+/// Opens the main window with `start` and lets it settle, with the right panel opened as a click
+/// on its strip opens it: these tests are about the frame with the panel open. (The window starts
+/// with the panel collapsed, nothing being selected: see `tests/right_panel_collapse.rs`.)
 fn open(cx: &mut TestAppContext, start: StartState) -> (Entity<MainView>, &mut VisualTestContext) {
     let (view, cx) = open_raw(cx, start);
+    view.update(cx, |view, cx| view.set_right_panel_open(true, cx));
     cx.run_until_parked();
     (view, cx)
 }
@@ -115,6 +118,19 @@ fn the_welcome_state_draws_the_frame_and_the_welcome_screen(cx: &mut TestAppCont
     for selector in ["error-message", "open-another-folder", "commit-graph-hint"] {
         assert!(!present(cx, selector), "`{selector}` should not be drawn");
     }
+}
+
+#[gpui::test]
+fn the_welcome_screen_starts_with_the_right_panel_collapsed_to_its_strip(cx: &mut TestAppContext) {
+    let (view, cx) = open_raw(cx, StartState::Welcome);
+    cx.run_until_parked();
+    assert!(!view.read_with(cx, |v, _| v.right_panel_open()));
+    assert!(present(cx, "right-panel-strip"));
+    assert!(!present(cx, "right-panel"));
+    assert!(!present(cx, "right-panel-resize"));
+    // A click on the strip opens the panel of no selection.
+    click(cx, "right-panel-strip");
+    assert!(present(cx, "staging-form"));
 }
 
 #[gpui::test]

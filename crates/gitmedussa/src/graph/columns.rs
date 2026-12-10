@@ -146,13 +146,22 @@ impl From<u32> for Lanes {
 /// fit is taken back from the columns in turn, never below their minimum, so that the message
 /// column keeps [`MESSAGE_MIN`].
 pub fn budget(centre: f32, lanes: impl Into<Lanes>, chosen: &Chosen) -> Budget {
+    budget_in(centre, centre, lanes, chosen)
+}
+
+/// [`budget`], with the layout chosen from `layout` (or from `centre`, if it is less) instead of
+/// from `centre` alone. The window passes the centre width the right panel leaves while it is
+/// open, so that collapsing the panel to its strip never switches the layout: the rows do not
+/// move under the pointer, and the width the panel gives up goes to the message column (the
+/// columns on its left grow back only to their own widths).
+pub fn budget_in(layout: f32, centre: f32, lanes: impl Into<Lanes>, chosen: &Chosen) -> Budget {
     let lanes = lanes.into();
     let auto_graph = auto_graph_width(lanes);
     let labels_wanted = chosen
         .labels
         .map_or(LABEL_W, |w| w.clamp(LABEL_MIN, LABEL_MAX));
     let wide_meta = AUTHOR_W + DATE_W + SHA_W;
-    if centre >= LABEL_W + GRAPH_MIN + MESSAGE_MIN + wide_meta + RIGHT_PAD {
+    if layout.min(centre) >= LABEL_W + GRAPH_MIN + MESSAGE_MIN + wide_meta + RIGHT_PAD {
         let graph_wanted = chosen
             .graph
             .map_or(auto_graph, |w| w.clamp(GRAPH_MIN, GRAPH_MAX));
@@ -588,6 +597,54 @@ mod tests {
     }
 
     #[test]
+    fn collapsing_the_right_panel_never_switches_the_layout_and_the_message_gets_the_room() {
+        // The centre the open panel leaves, and the one the strip leaves, for a window `total`
+        // wide with the default panels.
+        for total in (1000..2600).step_by(10) {
+            let open_centre = total as f32 - 240. - 380.;
+            let collapsed_centre = total as f32 - 240. - 28.;
+            for lanes in [0, 1, 7, 40, 85] {
+                for chosen in [none(), all_chosen()] {
+                    let open = budget_in(open_centre, open_centre, lanes, &chosen);
+                    let shut = budget_in(open_centre, collapsed_centre, lanes, &chosen);
+                    let why = format!("{total} {lanes} {chosen:?} {open:?} {shut:?}");
+                    assert_eq!(open, budget(open_centre, lanes, &chosen), "{why}");
+                    assert_eq!(open.mode, shut.mode, "{why}");
+                    assert!((sum(&shut) - collapsed_centre).abs() < 0.01, "{why}");
+                    assert!(shut.message >= MESSAGE_MIN, "{why}");
+                    assert!(shut.message >= open.message, "{why}");
+                    assert_eq!(
+                        (open.meta, open.author, open.date, open.sha),
+                        (shut.meta, shut.author, shut.date, shut.sha),
+                        "{why}"
+                    );
+                    assert!(
+                        shut.labels >= open.labels && shut.graph >= open.graph,
+                        "{why}"
+                    );
+                    if shut.mode == Mode::Compact {
+                        assert!(shut.labels <= LABEL_MAX && shut.graph <= GRAPH_MAX, "{why}");
+                    }
+                }
+            }
+        }
+        // At the default window, 1280: compact both ways (centres 660 and 1012). A narrow history:
+        // the message takes all 352 points.
+        let open = budget_in(660., 660., 1, &none());
+        let shut = budget_in(660., 1012., 1, &none());
+        assert_eq!((open.mode, shut.mode), (Mode::Compact, Mode::Compact));
+        assert_eq!((open.labels, shut.labels), (LABEL_W, LABEL_W));
+        assert_eq!(shut.message - open.message, 352.);
+        // A wide history (the graph at its automatic 240): open, the labels were cut to 138;
+        // collapsed they grow back to their 184, and the message takes the other 306.
+        let open = budget_in(660., 660., 40, &none());
+        let shut = budget_in(660., 1012., 40, &none());
+        assert_eq!((open.graph, shut.graph), (GRAPH_AUTO_MAX, GRAPH_AUTO_MAX));
+        assert_eq!((open.labels, shut.labels), (138., LABEL_W));
+        assert_eq!(shut.message - open.message, 306.);
+    }
+
+    #[test]
     fn a_chosen_graph_width_is_kept_when_there_is_room_and_cut_when_there_is_not() {
         assert_eq!(budget(1800., 1, &graph(300.)).graph, 300.);
         assert_eq!(budget(1800., 1, &graph(9000.)).graph, GRAPH_MAX);
@@ -881,6 +938,41 @@ mod tests {
                         .count();
                     assert!(changed <= 2, "{why}: {changed} columns changed");
                     x += 11.;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_drag_with_the_right_panel_collapsed_keeps_every_column_between_its_limits() {
+        // The centre the open panel leaves chooses the layout; the strip's centre is shared out.
+        for (open, shut) in [(380., 732.), (660., 1012.), (733., 1085.), (1180., 1532.)] {
+            for lanes in [1, 85] {
+                let b = budget_in(open, shut, lanes, &none());
+                for d in DIVIDERS {
+                    let mut x = -80.;
+                    while x < shut + 80. {
+                        let chosen = drag(&none(), &b, lanes, d, x);
+                        let after = budget_in(open, shut, lanes, &chosen);
+                        let why = format!("{d:?} to {x} at {open}/{shut}: {after:?}");
+                        assert_eq!(after.mode, b.mode, "{why}");
+                        assert!(after.message >= MESSAGE_MIN, "{why}");
+                        assert!((sum(&after) - shut).abs() < 0.01, "{why}");
+                        assert!(
+                            after.labels >= LABEL_MIN && after.graph >= GRAPH_FLOOR,
+                            "{why}"
+                        );
+                        if after.mode == Mode::Compact {
+                            assert!(after.meta >= META_MIN && after.meta <= META_MAX, "{why}");
+                        }
+                        let changed = columns(&after)
+                            .iter()
+                            .zip(columns(&b))
+                            .filter(|(a, b)| (*a - b).abs() > 0.01)
+                            .count();
+                        assert!(changed <= 2, "{why}: {changed} columns changed");
+                        x += 11.;
+                    }
                 }
             }
         }

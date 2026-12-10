@@ -28,6 +28,7 @@ use Op::{Circle, C, L, M, Q, Z};
 
 const CHEVRON_DOWN: &[Op] = &[M(6., 9.), L(12., 15.), L(18., 9.)];
 const CHEVRON_RIGHT: &[Op] = &[M(9., 6.), L(15., 12.), L(9., 18.)];
+const CHEVRON_LEFT: &[Op] = &[M(15., 6.), L(9., 12.), L(15., 18.)];
 const LOCAL: &[Op] = &[
     M(5., 15.),
     L(5., 6.5),
@@ -128,6 +129,8 @@ pub enum Icon {
     ChevronDown,
     /// A fold arrow pointing right: the thing is folded.
     ChevronRight,
+    /// An arrow pointing left: the strip of the collapsed right panel.
+    ChevronLeft,
     /// The Local section.
     Local,
     /// The Remote section and a remote group.
@@ -155,6 +158,7 @@ impl Icon {
         match self {
             Icon::ChevronDown => CHEVRON_DOWN,
             Icon::ChevronRight => CHEVRON_RIGHT,
+            Icon::ChevronLeft => CHEVRON_LEFT,
             Icon::Local => LOCAL,
             Icon::Cloud => CLOUD,
             Icon::Stash => STASH,
