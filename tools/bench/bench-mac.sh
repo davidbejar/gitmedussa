@@ -57,11 +57,13 @@
 # copy of the dataset, made for the launch in the temporary folder and deleted after, never in the
 # cached folders; the helper tools/bench/bench_helpers.py makes the copy, reads `ps` and makes the change.
 #
-# From iteration 4 two more figures are recorded the same way (recorded, not gated), after the ones above:
+# From iteration 4 three more figures are recorded the same way (recorded, not gated), after the ones above:
 # `search` (the time from a query being set to the search having caught up with every loaded commit,
 # for one common word and one that matches nothing, in the real window) and `idle-tabs` (the memory
 # with three tabs open: the dataset plus two throwaway copies of it, all loaded, the first one
-# shown, idle, the footprint read from outside at a fixed time). A figure that could not be taken is
+# shown, idle, the footprint read from outside at a fixed time) and `first-rows-restored` (the first rows
+# when the window starts from a saved session of those three tabs, built in memory by the product, the
+# dataset active; one discarded warm-up, then 10 launches). A figure that could not be taken is
 # discarded and reported NOT MEASURED, loudly, by analyze.py; it never fails a gate or the script.
 # Every launch of the product gets GITMEDUSSA_SETTINGS_DIR set to a fresh temporary folder that is
 # removed after it (the bench modes open no settings store; this is belt and braces), so a run can
@@ -99,7 +101,7 @@ while [ $# -gt 0 ]; do
     --no-dataset) NO_DATASET=1 ;;
     --recorded-only) RECORDED_ONLY=1 ;;
     --prepare-dataset-only) PREPARE_ONLY=1 ;;
-    -h|--help) sed -n '2,73p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,75p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
   esac
   shift
@@ -312,12 +314,12 @@ if [ $QUICK -eq 1 ]; then
   IDLE_SECONDS=8; IDLE_SAMPLE=5; STARTUPS=2; IDLES=1
   FIRST_ROWS_RUNS=2; IDLE_REPO_RUNS=1; SCROLL_RUNS=1; SCROLL_SECONDS=20; GROWTH_START=5; GROWTH_END=15
   AHEAD_RUNS=1; CPU_RUNS=1; CPU_SECONDS=14; CPU_START=6; CPU_END=12
-  SEARCH_RUNS=1; TABS_RUNS=1; TABS_SECONDS=14; TABS_SAMPLE=12
+  SEARCH_RUNS=1; TABS_RUNS=1; TABS_SECONDS=14; TABS_SAMPLE=12; RESTORED_RUNS=2
 else
   IDLE_SECONDS=30; IDLE_SAMPLE=25; STARTUPS=10; IDLES=3
   FIRST_ROWS_RUNS=10; IDLE_REPO_RUNS=3; SCROLL_RUNS=1; SCROLL_SECONDS=300; GROWTH_START=15; GROWTH_END=285
   AHEAD_RUNS=3; CPU_RUNS=2; CPU_SECONDS=50; CPU_START=12; CPU_END=42
-  SEARCH_RUNS=3; TABS_RUNS=3; TABS_SECONDS=35; TABS_SAMPLE=30
+  SEARCH_RUNS=3; TABS_RUNS=3; TABS_SECONDS=35; TABS_SAMPLE=30; RESTORED_RUNS=10
 fi
 CHANGE_RUNS=1
 # The repository scenarios run only when there is a dataset: the product refuses one without a
@@ -362,6 +364,10 @@ plan_main() {
     # than the idle gate's).
     echo "search|search|$DATASET_ARGS|$SEARCH_RUNS|40|"
     echo "idle-tabs|idle-tabs|--seconds $TABS_SECONDS $DATASET_ARGS --tab $TAB_B --tab $TAB_C|$TABS_RUNS|$((TABS_SECONDS + 20))|idle:$TABS_SAMPLE"
+    # The first rows when the window starts from a saved session of three tabs (the dataset active, the two
+    # copies behind it), measured as the first-rows gate is; the session is built in memory by the product
+    # from these arguments. One discarded warm-up launch first (see the run loop), then the planned ones.
+    echo "first-rows-restored|first-rows-restored|$DATASET_ARGS --tab $TAB_B --tab $TAB_C|$RESTORED_RUNS|10|"
   fi
 }
 PAUSE=3
@@ -449,7 +455,7 @@ write_machine() {  # $1 = start | end
   SCROLL_SECONDS="$SCROLL_SECONDS" GROWTH_START="$GROWTH_START" GROWTH_END="$GROWTH_END" HAVE_DATASET="$HAVE_DATASET" \
   BIN="$BIN" VERSION_LINE="$VERSION_LINE" REPO="$REPO" DS_NAME="$([ -n "$DS_HEAD" ] && echo "$DATASET_NAME")" \
   DS_COMMITS="$DS_COMMITS" DS_HEAD="$DS_HEAD" DS_GRAPH="$DS_GRAPH" \
-  AHEAD_RUNS="$AHEAD_RUNS" CPU_RUNS="$CPU_RUNS" CHANGE_RUNS="$CHANGE_RUNS" SEARCH_RUNS="$SEARCH_RUNS" TABS_RUNS="$TABS_RUNS" \
+  AHEAD_RUNS="$AHEAD_RUNS" CPU_RUNS="$CPU_RUNS" CHANGE_RUNS="$CHANGE_RUNS" SEARCH_RUNS="$SEARCH_RUNS" TABS_RUNS="$TABS_RUNS" RESTORED_RUNS="$RESTORED_RUNS" \
   HAVE_DIFF="$HAVE_DIFF" DIFF_RUNS="$DIFF_RUNS" DIFF_NAME="$DIFF_NAME" DD_COMMITS="$DD_COMMITS" DD_HEAD="$DD_HEAD" "$PY" - <<'PYEOF'
 import datetime, json, os, re, subprocess
 
@@ -536,6 +542,7 @@ else:
             "change-to-view": int(os.environ["CHANGE_RUNS"]),
             "search": int(os.environ["SEARCH_RUNS"]),
             "idle-tabs": int(os.environ["TABS_RUNS"]),
+            "first-rows-restored": int(os.environ["RESTORED_RUNS"]),
         } if os.environ["HAVE_DATASET"] == "1" else None,
         "scroll_seconds": int(os.environ["SCROLL_SECONDS"]) if os.environ["HAVE_DATASET"] == "1" else None,
         "growth_sample_s": [int(os.environ["GROWTH_START"]), int(os.environ["GROWTH_END"])] if os.environ["HAVE_DATASET"] == "1" else None,
@@ -588,7 +595,8 @@ run_launch() {
   fi
   # The idle-tabs launch opens two more folders: throwaway copies of the dataset, made once and reused by
   # the later launches (the cached dataset is only read). Nothing is made for any other launch.
-  if [ "$bench" = idle-tabs ]; then
+  case "$bench" in idle-tabs|first-rows-restored) NEEDS_TABS=1 ;; *) NEEDS_TABS=0 ;; esac
+  if [ $NEEDS_TABS -eq 1 ]; then
     if [ ! -d "$TAB_B/.git" ] || [ ! -d "$TAB_C/.git" ]; then
       rm -rf "$TAB_B" "$TAB_C"
       if ! { "$PY" "$HERE/bench_helpers.py" copy "$DATASET_DIR" "$TAB_B" && "$PY" "$HERE/bench_helpers.py" copy "$DATASET_DIR" "$TAB_C"; } >/dev/null 2>"$WORK/copy-error.txt"; then
@@ -715,6 +723,13 @@ while IFS='|' read -r name bench extra reps nominal samples; do
   [ -n "$name" ] || continue
   echo
   echo "== $name x $reps"
+  if [ "$name" = first-rows-restored ]; then
+    # A discarded launch, as for the first-rows gate: the copies are made and their files are in the cache.
+    # shellcheck disable=SC2086
+    run_launch "$name" "$bench" "$extra" "" "$nominal" 0 1 1
+    echo "  warm-up: ${LAST_REASON:-ok}"
+    sleep $PAUSE
+  fi
   i=1
   while [ "$i" -le "$reps" ]; do
     run_slot "$name" "$bench" "$extra" "$samples" "$nominal" "$i"

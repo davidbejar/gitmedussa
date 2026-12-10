@@ -110,14 +110,19 @@ mod tests {
         let window = open_now(cx, |cx| {
             open_main_window_with_options(
                 start,
-                Some(Session::start(&first, gitmedussa_core::LoadOptions::default())),
+                Some(Session::start(
+                    &first,
+                    gitmedussa_core::LoadOptions::default(),
+                )),
                 crate::real_loader(),
                 |_, _| {},
                 |_, _| {},
                 cx,
             )
         });
-        window.update(cx, |_, window, _| window.activate_window()).unwrap();
+        window
+            .update(cx, |_, window, _| window.activate_window())
+            .unwrap();
         cx.update(|cx| first_rows_restored(run, window, cx, exits.exit()));
         pump_until(cx, Duration::from_secs(60), "the result", || out.exists());
         let json = std::fs::read_to_string(&out).unwrap();
@@ -128,7 +133,12 @@ mod tests {
         assert_eq!(field(&json, "commits"), "3");
         assert_eq!(field(&json, "tabs_open"), "3");
         assert_eq!(field(&json, "tabs_started"), "1");
-        assert!(field(&json, "first_rows_since_launch_ms").parse::<f64>().unwrap() >= 0.0);
+        assert!(
+            field(&json, "first_rows_since_launch_ms")
+                .parse::<f64>()
+                .unwrap()
+                >= 0.0
+        );
         assert!(!json.contains("gitmedussa-bench-real"), "no folder: {json}");
         for folder in folders {
             let _ = std::fs::remove_dir_all(folder);

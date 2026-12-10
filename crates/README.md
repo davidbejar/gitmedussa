@@ -995,7 +995,9 @@ repetitions, clearing the query between; the queries are single-line and short (
 the window would redraw for ever). `idle-tabs` takes `--tab <folder>` once for each other repository
 (`RepoUse::Tabs`; `BenchArgs::tabs`, `Run::tabs`; any other scenario refuses `--tab`): it opens each as
 `MainView::open_repository` does, waits for its load, shows the first tab again, and is idle for `--seconds`; the
-script reads the memory from outside. Neither opens a settings store.
+script reads the memory from outside. Neither opens a settings store. `first-rows-restored` (`bench/restored.rs`) takes `--tab` too and starts from
+`StartState::Restored` built in memory (`bench::restored_state`, returned by `BenchArgs::start_state`): `--repo` is
+tab 0 and the active one, each `--tab` follows; it is `first-rows` plus `tabs_open` and `tabs_started`.
 
 Tests are written first: a commit that adds a failing test comes before the commit that makes it
 pass.

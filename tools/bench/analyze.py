@@ -811,10 +811,15 @@ def search_section(launches, machine):
     return section
 
 
-def tab_count_problem(result):
-    """Why a result of a tabs run does not show three tabs, or None."""
-    if result.get("tabs_open") != TABS_EXPECTED:
-        return "%s tabs were open, not %d" % (result.get("tabs_open"), TABS_EXPECTED)
+def tab_count_problem(result, exact=TABS_EXPECTED):
+    """Why a result of a tabs run does not show the tabs it should, or None. `exact` None: any
+    count of at least two (the restored start takes its tab count as an argument)."""
+    opened = result.get("tabs_open")
+    if exact is None:
+        if type(opened) is not int or opened < 2:
+            return "%s tabs were open, fewer than two" % opened
+    elif opened != exact:
+        return "%s tabs were open, not %d" % (opened, exact)
     return None
 
 
@@ -861,7 +866,7 @@ def first_rows_restored_section(launches, machine):
     usable = []
     for launch in found:
         result = launch["result"]
-        why = tab_count_problem(result)
+        why = tab_count_problem(result, exact=None)
         if why is None and number(result.get("first_rows_since_launch_ms")) is None:
             why = "no first_rows_since_launch_ms"
         if why is None:
@@ -879,7 +884,7 @@ def first_rows_restored_section(launches, machine):
         reason="recorded beside the gates, never gated.",
         since_launch_ms=stats([number(r["first_rows_since_launch_ms"]) for r in usable]),
         since_main_ms=stats([number(r.get("first_rows_ms")) for r in usable if number(r.get("first_rows_ms")) is not None]),
-        tabs_open=TABS_EXPECTED,
+        tabs_open=usable[0].get("tabs_open"),
         tabs_started=usable[0].get("tabs_started"),
         warnings=warnings,
     )
@@ -1273,7 +1278,7 @@ def render_iteration4_figures(rec):
     if r["status"] != "RECORDED":
         add("**%s**: %s" % (r["status"], r["reason"]))
     else:
-        add("The window starts from a saved session of %d tabs with the 100,000-commit repository as the active tab;"
+        add("The window starts from a saved session of %d tabs (copies of the data set) with the 100,000-commit repository as the active tab;"
             " measured as the first rows gate is (launcher's clock to the first frame with rows). %s tab(s) loaded at that point."
             % (r["tabs_open"], r["tabs_started"]))
         add("")
