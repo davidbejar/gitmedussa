@@ -17,9 +17,16 @@ The data is the synthetic 100,000-commit repository, on the maintainer's Mac
 
 | Gate | Limit | How it is decided |
 |---|---|---|
-| First rows drawn, warm start | under 300 ms | Every one of the 10 warm launches (after a discarded warm-up launch on the dataset) is under 300 ms, measured from the launcher's clock to the end of the first frame with rows (result field `first_rows_since_launch_ms`, scenario `first-rows`). The first frame itself is the empty "loading" frame and is not this figure. |
-| Idle memory | under 100 MB | Every one of the 3 idle launches is under 100,000,000 bytes of physical footprint, sampled 25 s after launch. |
+| First rows drawn, warm start | under 350 ms (300 ms until 2026-12-10) | Every one of the 10 warm launches (after a discarded warm-up launch on the dataset) is under 350 ms, measured from the launcher's clock to the end of the first frame with rows (result field `first_rows_since_launch_ms`, scenario `first-rows`). The first frame itself is the empty "loading" frame and is not this figure. |
+| Idle memory | under 120 MB (100 MB until 2026-12-10) | Every one of the 3 idle launches is under 120,000,000 bytes of physical footprint, sampled 25 s after launch. |
 | Memory growth after five minutes of scrolling | under 10% | (footprint at the end - footprint at the start) / footprint at the start. |
+
+The maintainer lifted the first rows limit from 300 ms to 350 ms and the idle memory limit from
+100 MB to 120 MB on 2026-12-10, from iteration 4 on ("Lift to 350 ms", "Lift to 120 MB now"; the
+memory growth limit stays under 10%). The results recorded under iteration 0 to 3 were judged
+against the old limits and stay as recorded; they are not analysed again. The end-of-iteration run
+of iteration 4 also records, without gating, the search time on 100,000 commits, the memory with
+three tabs open, and the first rows with restored tabs.
 
 A gate is never passed on part of its runs: with fewer valid runs than planned it stays "NOT
 MEASURED" (a run already over the limit still fails it).
@@ -284,7 +291,7 @@ Every figure says what exactly was timed.
 - **Memory, the gate**: the physical footprint from `/usr/bin/footprint -f bytes --noCategories
   <pid>`, taken while the process idles. It is the number the system itself charges to the process
   (dirty, compressed and graphics memory included), which resident size misses. The gate uses
-  1 MB = 1,000,000 bytes, the strictest reading of "100 MB".
+  1 MB = 1,000,000 bytes, the strictest reading of "120 MB".
 - **Memory, recorded only**: resident size from `ps -o rss=`. It counts shared pages and ignores
   compressed ones, so it reads differently from the footprint; it is not gated.
 - **In-process memory** is not recorded: it would need a dependency or unsafe code, and the gate

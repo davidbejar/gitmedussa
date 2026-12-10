@@ -163,7 +163,9 @@ a working application and a speed measurement. The full plan is in the [roadmap]
   16 GB); see the
   [iteration 3 results](docs/benchmarks/iteration-3/attempt-1-20261209T131906Z/summary.md).
 - **Now and next:** a round of fixes after iteration 3 is in progress. Then comes iteration 4
-  (search, fuzzy finder and repository tabs), which starts when the maintainer gives the go. The
+  (search, fuzzy finder and repository tabs), which starts when the maintainer gives the go. From
+  iteration 4 the speed limits are 350 ms for the first rows and 120 MB of idle memory (they were
+  300 ms and 100 MB; the results above were judged against those). The
   details are in the [roadmap](docs/roadmap.md).
 - **No public release yet.** CI builds unsigned installers for macOS (a `.dmg`) and for Windows
   (a setup program for x64 and for ARM64). Because they are unsigned, both systems show a warning
