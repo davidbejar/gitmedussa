@@ -26,11 +26,14 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
 
 ## 1. Where the truth is
 
-- **T1. The pin is Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd`.** Depend on `gpui` and
+- **T1. The pin is Zed commit `0b8d056a5f11bb26f25ab3370523102612b20d84` (2026-12-05).** It moved
+  from `7ac54b3` (2026-11-30, still the probe's pin) on 2026-12-10 to take the macOS fix that
+  rebuilds a window's display link when it becomes visible again (Zed #67878). Depend on `gpui` and
   `gpui_platform` by git `rev`, never by version. Reason: the crates.io `gpui` (0.2.2) is stale and
-  `gpui_platform` is not published (`probe:NOTES.md#Documentation gaps`). Proof: `probe:Cargo.toml#rev = "7ac54b354902618be46dccf90c06edffdf0b87dd"`.
+  `gpui_platform` is not published (`probe:NOTES.md#Documentation gaps`). Proof: `repo:Cargo.toml#rev = "0b8d056a5f11bb26f25ab3370523102612b20d84"`,
+  `macos:src/window.rs#fn rebuild_view_display_link`.
 - **T2. Read the source locally, not from the web.** It is at
-  `~/.cargo/git/checkouts/zed-*/7ac54b3*/` (any cargo build of the pin puts it there). Web pages,
+  `~/.cargo/git/checkouts/zed-*/0b8d056*/` (any cargo build of the pin puts it there). Web pages,
   blog posts and community skills describe other versions; use them only as a topic list. Proof:
   `probe:NOTES.md#There is no API reference beyond rustdoc comments`.
 - **T3. Read in this order:** `gpui:src/_ownership_and_data_flow.rs`, `gpui:docs/contexts.md`,
@@ -57,8 +60,14 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `Application::with_assets(..)`, so they exist when the first frame is drawn. Proof:
   `gpui:src/text_system.rs#pub fn add_fonts`, `gpui:src/app.rs#pub fn with_assets`,
   `probe:src/fonts.rs#pub fn load_fonts`.
-- **S3. `open_window` draws the window once before it returns.** Keep the root view's constructor
-  and first `render` cheap: they are on the start-up path (budget: first rows under 300 ms). Proof:
+- **S3. `cx.open_window(..)` returns a `Task`; the window is opened, and drawn once, when that task
+  runs.** It spawns a foreground task that builds the root view and draws once; the synchronous
+  `open_window_sync` is `pub(crate)`. Called in the `run` closure, the open runs on the next turn of
+  the main thread's queue, right after the closure returns. Dropping the task while it is pending
+  cancels the open; the task fails when the platform cannot make a window or the app is quitting.
+  The build closure must be `'static`. Keep the root view's constructor and first `render` cheap:
+  they are on the start-up path (budget: first rows under 300 ms). Proof:
+  `gpui:src/app.rs#Dropping a pending task cancels the request`, `gpui:src/app.rs#pub(crate) fn open_window_sync`,
   `gpui:src/app.rs#allow a window to draw at least once before returning`.
 - **S4. Build the root view inside the `open_window` closure and focus it there**
   (`window.focus(&handle, cx)`), then `cx.activate(true)`. Reason: key bindings are dispatched from the
@@ -77,8 +86,8 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `gpui:src/app.rs#blocks for the lifetime of the app`, `gpui:src/app.rs#pub fn background_executor(&self) -> BackgroundExecutor`,
   `probe:src/main.rs#Snapshot::load(&args.snapshot)`.
 - **S8. A view created later takes what the early work produced without waiting; the first frame
-  cannot wait for a task.** The `open_window` build closure and the first draw run inside
-  `open_window` (S3), before any foreground task can run: what the constructor takes from a channel
+  cannot wait for a task.** The build closure and the first draw run inside the open's own task
+  (S3), before any task they start can run: what the constructor takes from a channel
   with a non-blocking read is in the first draw, anything else costs at least one more draw (the
   probe's streamed first rows came after a first frame with zero rows). Shared state can be an entity
   made in the `run` closure before any window exists (`cx.new` is on `App`); one `cx.spawn` task
@@ -86,6 +95,17 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `render` (R1). Each part is read in the source; the whole was not run. Proof:
   `gpui:src/app.rs#allow a window to draw at least once before returning`, `probe:NOTES.md#after a first frame with zero`,
   `gpui:src/gpui.rs#fn new<T: 'static>(&mut self, build_entity`, `gpui:src/app/context.rs#pub fn observe<W>(`.
+- **S9. What needs the window handle right after the open runs in the open's own update: a
+  `cx.defer` registered in the build closure.** The open task's `cx.update` is the outermost update,
+  so its effects, this defer among them, run when it ends: after the first draw and after the window
+  is stored, in the same turn of the main queue, before any task the build started. The handle is
+  `window.window_handle().downcast::<V>()` (W6). Awaiting the open task (what Zed's own call sites
+  do) runs the rest one more turn later, as a separate entry in the main queue, where a frame can
+  come first. The defer runs before effects queued after it in that update (the window's appearance
+  callback, effects of the first draw), not after all of them. Run by the product's tests on the
+  test platform, never timed on a screen. Proof: `gpui:src/app.rs#cx.update(|cx| {`,
+  `gpui:src/app.rs#pub(crate) fn finish_update`, `gpui:src/app.rs#cx.windows.get_mut(id).unwrap().replace(Box::new(window));`,
+  `gpui:src/window.rs#pub fn downcast<T: 'static>(&self) -> Option<WindowHandle<T>>`, `repo:crates/gitmedussa/src/main_window.rs#pub(crate) fn when_opened`.
 
 ## 3. Entities, contexts, ownership
 
@@ -440,8 +460,9 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   outermost update ends. Use it to run something after the current update finished (E2). A defer
   registered while a frame is drawn (in `render` or paint) runs after `Window::present()` returned,
   because the platform's frame callback wraps `draw()` and `present()` in one update. Exception: the
-  first draw inside `open_window` has no `present()`, so a defer from that draw runs before anything
-  was presented; benchmark hooks must be armed after `open_window` returns. Proof:
+  first draw inside the open (S3) has no `present()`, so a defer from that draw runs before anything
+  was presented; benchmark hooks must be armed after that draw (S9: a defer from the build closure,
+  or after the open task). Proof:
   `gpui:src/app.rs#pub fn defer(&mut self`, `gpui:src/window.rs#drawing and presenting frame for window`,
   `gpui:src/app.rs#allow a window to draw at least once before returning`.
 - **A7. Frame callbacks: `window.on_next_frame(cb)` runs once after the current frame;
@@ -542,8 +563,9 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `request_animation_frame`, no blinking cursor without a stop. Proof: `probe:NOTES.md#"idle" when GPUI draws nothing`.
 - **F3. Never build per-frame `String`s or `Vec`s for rows you do not draw** (L4, R5), and do not
   clone data into closures per row (clone an `Rc`/`SharedString`, not the data). Proof: `probe:NOTES.md#copies nothing`.
-- **F4. Start-up path: no work before `open_window` that the first frame does not need.** Load the
-  repository in a background task and stream rows in (A3). In the probe's own early debug run (a
+- **F4. Start-up path: no work before `open_window` that the first frame does not need, and nothing
+  between the open and the wiring after it** (S9). Load the repository in a background task and
+  stream rows in (A3). In the probe's own early debug run (a
   breakdown from the superseded preliminary numbers, taken on a locked screen, so indicative only):
   snapshot load 7 ms, GPUI launch 73 ms, `open_window` 184 to 219 ms (Metal setup, shaders compiled
   at run time). Proof: `probe:NOTES.md#Start-up breakdown`.
@@ -594,7 +616,11 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `simulate_keystrokes` parses with the host OS, so `secondary-` works there, and it runs the
   executor until parked. Proof: `gpui:src/app/test_context.rs#pub fn simulate_keystrokes`,
   `probe:tests/drag_drop.rs#simulate_mouse_move`.
-- **X6. After building a window call `cx.run_until_parked()`** (`add_window_view` already does it once); after time-dependent code advance the
+- **X6. After building a window call `cx.run_until_parked()`** (`add_window_view` already does it once;
+  the test context's `add_window*` still open synchronously). A window from `cx.open_window(..)` exists
+  only once its task has run: await it, run the scheduler, or use the product's `open_now` test helper,
+  which runs the scheduler until the open has run and nothing the open started
+  (`reference/testing-pattern.md`). After time-dependent code advance the
   clock first (`cx.executor().advance_clock(d)`), then `run_until_parked()` (see `gpui-test`
   `PINNED-VERSION-NOTES.md`, items 1 and 2). Proof: `gpui:src/executor.rs#pub fn advance_clock`.
 - **X7. Pure logic (graph layout, parsing, git output) is tested without GPUI at all;** only code that

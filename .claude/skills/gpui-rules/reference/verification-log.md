@@ -1,7 +1,8 @@
 # How the rules were checked, what was dropped, what is unproven
 
 Checked on 2026-12-03 against Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd`, read from
-cargo's git checkout. Re-run `python3 -I .claude/skills/gpui-rules/check-citations.py` whenever the
+cargo's git checkout. Re-checked on 2026-12-10 against `0b8d056a5f11bb26f25ab3370523102612b20d84`,
+the pin since then (see "Pin move to 0b8d056" at the end). Re-run `python3 -I .claude/skills/gpui-rules/check-citations.py` whenever the
 pin or a rule changes.
 
 ## Method
@@ -46,6 +47,7 @@ Classes (a rule can have several):
 | S6 | B |
 | S7 | A, B, E |
 | S8 | A, C, E |
+| S9 | A, B |
 | E1 | A |
 | E2 | A |
 | E3 | A |
@@ -242,3 +244,26 @@ scales 1 to 3: no failure; logical 1 px and 2 px widths as P10 states, and 2.25 
 - **O2** notes `run_until_parked()` before `did_prompt_for_paths()` when the code asks inside a task.
 - "Read, never run" was added to the text of P11, P12, O1, O3 and the executor half of A10 (class E
   added to A10).
+
+## Pin move to 0b8d056 (2026-12-10, fix round after iteration 3)
+
+The pin moved from `7ac54b3` (2026-11-30) to `0b8d056` (2026-12-05), 110 commits, the smallest
+move that contains Zed #67878 (macOS: rebuild a view's display link when its window becomes visible,
+so a window keeps drawing after an external display sleeps and wakes). Every commit with that fix
+also contains #66285, which made `App::open_window` return a `Task`.
+
+- `check-citations.py` found all 274 citations at the new pin before any rule was edited: no
+  citation moved out of its file.
+- **Rewritten for the asynchronous open:** S3 (the open is a task), S8 (the build closure and first
+  draw run in the open's task), A6 (when benchmark hooks may be armed), F4 (nothing between the open
+  and the wiring), X6 (how a test waits for the open). **New:** S9 (wire the handle with a defer from
+  the build closure, not after awaiting the task), class A for the GPUI part and B because the
+  product's tests `tests/window_opened.rs` run it on the test platform. T1 and T2 name the new pin;
+  T1's proof is now the product's manifest, because the probe keeps the old pin.
+- Read again for this move and unchanged in substance: the test platform's `add_window*` (now
+  `open_window_sync`), `run_until_parked` and `tick` in the scheduler, `QuitMode::LastWindowClosed`
+  (checked only when a window closes, so no window during start-up does not quit).
+- The copied `gpui-test` skill is byte-identical at both commits; its notes were re-read against the
+  new source (see `../gpui-test/PINNED-VERSION-NOTES.md`).
+- Other changes in the 110 commits that the product's build and tests surfaced: see the report of
+  the fix round package; none needed a rule change here.

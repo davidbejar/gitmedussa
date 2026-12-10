@@ -1,6 +1,6 @@
 # Where to read in the pinned GPUI
 
-Root: `~/.cargo/git/checkouts/zed-*/7ac54b3*/crates/gpui/` (written `gpui:` in the rules). The whole
+Root: `~/.cargo/git/checkouts/zed-*/0b8d056*/crates/gpui/` (written `gpui:` in the rules). The whole
 Zed repository is there; `crates/gpui` is the toolkit, `crates/gpui_platform` picks the OS backend,
 `crates/gpui_macos` and `crates/gpui_windows` are the backends, `crates/scheduler` is the task
 scheduler under both the real and the test executor.
@@ -37,7 +37,7 @@ ideas, not files: the examples are Apache-2.0 (see I1).
 
 | Task | Read |
 |---|---|
-| start-up, `App`, windows | `gpui:src/app.rs` (`Application`, `open_window`, `spawn`, `defer`), `gpui:src/window.rs`, `gpuiplat:src/gpui_platform.rs` |
+| start-up, `App`, windows | `gpui:src/app.rs` (`Application`, `open_window` and its task, `open_window_sync`, `spawn`, `defer`), `gpui:src/window.rs`, `gpuiplat:src/gpui_platform.rs` |
 | entity and context methods | `gpui:src/app/context.rs`, `gpui:src/app/entity_map.rs`, `gpui:src/subscription.rs` |
 | elements and styling | `gpui:src/elements/div.rs` (the big one: handlers, hover, drag, focus), `gpui:src/styled.rs`, `gpuimacros:src/styles.rs`, `gpui:src/style.rs` |
 | lists | `gpui:src/elements/uniform_list.rs`, `gpui:src/elements/list.rs` |
