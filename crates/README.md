@@ -10,7 +10,12 @@ frozen reference code outside the workspace.
   pass between each other (see "Shared types" below), the Git engine (see "Git engine" below)
   the commit loader with its compact commit store (see "Commit loader and store" below) and the
   graph lane layout (see "Graph layout" below). It also holds the file watcher (`watch`) and the
-  refresh planning (`refresh`); see the [architecture decisions](../docs/architecture/decisions.md).
+  refresh planning (`refresh`), and the finder's fuzzy matching (see "Fuzzy matching" below); see
+  the [architecture decisions](../docs/architecture/decisions.md).
+  Its `settings` module is what the program remembers between launches (open tabs, recent
+  repositories, view choices, panel folds): plain data, a text file in the per-user application
+  folder and an atomic, change-only store. The format is in
+  [settings-file.md](../docs/development/settings-file.md).
 - `gitmedussa` is the application. It builds the `gitmedussa` program with GPUI and depends on the
   core crate. It opens one window, with the native title bar, that draws the Main mockup: tab bar,
   toolbar, a left and a right panel you can drag wider or narrower, a centre that holds the welcome
@@ -337,6 +342,45 @@ and 92 µs over runs), the next page when scrolling 21 µs (a one-row scroll cos
 jump); 2.95 bytes per row plus a checkpoint every 256 rows, 0.7 MB persistent in all; widest row 418
 lanes for 417 lines open, against 7,770 for a layout that never reuses a lane. No allocation per
 commit in the steady state and none per window once warm (`tests/layout_alloc.rs`).
+
+## Fuzzy matching (the finder)
+
+`gitmedussa-core::fuzzy` scores and ranks what a person types against a list: the finder's
+branches, tags, stashes, files, repositories and commands. The scoring is done by the
+`nucleo-matcher` crate (the scoring part of the Helix editor's matcher; MPL-2.0, compatible with
+the project's GPL-3.0). Decided by the maintainer on 2026-12-10: that crate alone, not the
+high-level `nucleo`, and no rayon thread pool. Nothing outside the module names the crate: the
+rest of the product uses `FuzzyMatcher`, `Candidate`, `MatchKind` and `Hit`, so it can be replaced.
+
+```rust
+let mut matcher = FuzzyMatcher::new();           // keep it: it holds ~135 KB of buffers
+matcher.set_query("mw crates");                  // once per keystroke
+let candidates: Vec<Candidate> = files.iter().enumerate()
+    .map(|(i, f)| Candidate::new(f, MatchKind::Path).with_order(i as u32).with_group(2))
+    .collect();                                  // borrows the texts; tier 1 = greyed out
+let hits = matcher.top(&candidates, 50);         // Vec<Hit { index, score, positions }>
+let groups = matcher.top_by_group(&candidates, 50); // Vec<GroupHits { group, total, hits }>
+let ranges = fuzzy::byte_ranges(text, &hit.positions); // byte ranges to highlight
+```
+
+- **Case and accents.** Smart case: a query word in lower case matches any case; one with a
+  capital must match it. Normalisation is on, one way: `e` finds `é`, `é` does not find `e`.
+- **Words.** A query is split on white space; every word must match; scores add up.
+- **Kinds.** `Name` (refs) and `Path` (files) reward a match at the start of a segment after `/`,
+  `-`, `_` or `.`; for a path the file name counts twice (when every word matches inside it, that
+  match is added and is the one highlighted). `Words` (repositories, commands) rewards word starts.
+- **Order.** `tier` (lower first; greyed-out commands are tier 1), then score, then the caller's
+  `order` (for example recency), then the shorter text, then the list position. An empty query
+  matches everything in `tier`, `order`, list order, with no positions.
+- **Cost.** Scoring a candidate allocates nothing once warm (`tests/fuzzy_alloc.rs`). `top` finds
+  the best N with a partial selection and works the positions out only for those N.
+  `tests/fuzzy_bench.rs` (ignored; release) measures 5,000 candidates.
+- **Groups.** The mockup shows results by kind, each with a title and a count, and the groups in
+  a fixed order. `Candidate::group` carries the kind; `top_by_group` returns the groups that have
+  a match in ascending group number, each with `total` (the count to show) and its best hits. A
+  group's hits are the same as the overall ranking restricted to that group.
+- **Positions** are character indices (the `unicode-segmentation` feature of the crate is off on
+  purpose, since it would count graphemes); `byte_ranges` turns them into byte ranges.
 
 ## Graph view and loader wiring
 

@@ -106,3 +106,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test the benchmark analysis
         run: python3 -m unittest discover -s tools/bench -p 'test_*.py'
+      - name: Test the local CI script
+        run: python3 -m unittest discover -s tools -p 'test_ci_local.py'
