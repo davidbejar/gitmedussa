@@ -4,10 +4,12 @@
 mod commands;
 mod draw;
 pub mod model;
+mod real;
 pub mod source;
 mod sources;
 mod view;
 
+pub use real::RealSource;
 pub use source::{platform_keys, Entry, EntryIcon, EntryId, FinderMode, FinderSource, Group};
 pub use view::{
     bind_finder_keys, FinderEvent, FinderView, OpenFinder, OpenFinderCommands, PANEL_TOP,

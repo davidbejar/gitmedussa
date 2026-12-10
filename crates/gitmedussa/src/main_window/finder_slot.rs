@@ -5,7 +5,7 @@
 use super::{MainView, OpenRepository, Refresh};
 use crate::finder::{
     platform_keys, Entry, EntryIcon, EntryId, FinderEvent, FinderMode, FinderSource, FinderView,
-    Group, PANEL_TOP,
+    Group, RealSource, PANEL_TOP,
 };
 use crate::overlay::{keep_focus, Layer, Restore};
 use crate::shell::left_panel::icons::Icon;
@@ -29,7 +29,7 @@ impl FinderSlot {
     pub(super) fn new() -> Self {
         FinderSlot {
             open: None,
-            source: Rc::new(BuiltIn),
+            source: Rc::new(RealSource::new()),
         }
     }
 }

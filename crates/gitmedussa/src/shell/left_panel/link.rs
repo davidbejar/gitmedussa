@@ -7,7 +7,7 @@ use super::view::{PanelEvent, PanelView};
 use crate::graph::{GraphEvent, GraphView, SelectionChanged};
 use crate::main_window::MainView;
 use crate::page::PageId;
-use gitmedussa_core::{panel::PanelEntry, Stash};
+use gitmedussa_core::{panel::PanelEntry, ObjectId, Stash};
 use gpui::{Context, Entity, Focusable, Subscription, Window};
 
 /// The panel's entries for `stashes`, in their order (newest first): `stash@{n}` for the name,
@@ -23,6 +23,27 @@ fn stash_entries(stashes: &[Stash]) -> Vec<PanelEntry> {
             )
         })
         .collect()
+}
+
+/// What a click on a ref of the left panel does, and what the finder does for a ref: selects the
+/// commit `commit` in `graph`, the graph of page `id`, as a click on its row would (details panel,
+/// scroll into view, the keyboard). A commit that is not among the loaded rows changes nothing; a
+/// stash with no row is told in the status bar, and anything else that is selected takes that
+/// note away.
+pub(crate) fn jump_to_commit(
+    main: &mut MainView,
+    id: PageId,
+    graph: &Entity<GraphView>,
+    commit: &ObjectId,
+    window: &mut Window,
+    cx: &mut Context<MainView>,
+) {
+    let unplaced = graph.update(cx, |graph, cx| {
+        !graph.select_commit_id(commit, window, cx) && graph.stash_is_unplaced(commit)
+    });
+    if let Some(page) = main.page_mut(id) {
+        page.set_unplaced_stash(unplaced.then_some(*commit), cx);
+    }
 }
 
 /// Connects `panel` to `graph`, the graph of page `id` of the window `main`. What it listens to
@@ -92,16 +113,7 @@ pub(crate) fn connect_panel(
         panel,
         window,
         move |main, _, event: &PanelEvent, window, cx| match event {
-            PanelEvent::Jump(commit) => {
-                // A stash with no row is told in the status bar; anything else that is selected
-                // takes the note away.
-                let unplaced = jump.update(cx, |graph, cx| {
-                    !graph.select_commit_id(commit, window, cx) && graph.stash_is_unplaced(commit)
-                });
-                if let Some(page) = main.page_mut(id) {
-                    page.set_unplaced_stash(unplaced.then_some(*commit), cx);
-                }
-            }
+            PanelEvent::Jump(commit) => jump_to_commit(main, id, &jump, commit, window, cx),
             PanelEvent::ReleaseFocus => {
                 let focus = match main.page(id).and_then(|page| page.diff_view()) {
                     Some(diff) => diff.focus_handle(cx),
