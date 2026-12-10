@@ -312,7 +312,7 @@ impl MainView {
     }
 
     /// The page shown, if a repository is open.
-    pub(crate) fn active_page(&self) -> Option<PageId> {
+    pub fn active_page(&self) -> Option<PageId> {
         self.page.as_ref().map(RepositoryPage::id)
     }
 
@@ -813,6 +813,32 @@ impl MainView {
         if let Some(page) = self.page.as_mut() {
             page.set_commit_graph_hint_visible(visible, cx);
         }
+    }
+
+    /// Puts page `id` in the background. Not done yet (package 5 of iteration 4, test first).
+    pub fn deactivate_page(&mut self, _id: PageId, _cx: &mut Context<Self>) {}
+
+    /// Brings page `id` back from the background. Not done yet.
+    pub fn activate_page(&mut self, _id: PageId, _cx: &mut Context<Self>) {}
+
+    /// Makes a page for the repository at `path` without starting it. Not done yet: it opens the
+    /// repository as [`MainView::open_repository`] does.
+    pub fn add_page(&mut self, path: PathBuf, cx: &mut Context<Self>) -> PageId {
+        self.open_repository(path, cx);
+        self.active_page().expect("a page was made")
+    }
+
+    /// Starts page `id`. Not done yet.
+    pub fn start_page(&mut self, _id: PageId, _window: &mut Window, _cx: &mut Context<Self>) {}
+
+    /// The repository the page shown stands for. Not done yet: the folder that was opened.
+    pub fn repository_identity(&self) -> Option<&Path> {
+        self.repository_path()
+    }
+
+    /// The page whose repository holds `folder`. Not done yet.
+    pub fn page_for_folder(&self, _folder: &Path) -> Option<PageId> {
+        None
     }
 
     /// Closes the open repository and returns to the welcome screen. Does nothing on the welcome

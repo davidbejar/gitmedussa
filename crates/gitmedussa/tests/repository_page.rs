@@ -13,7 +13,9 @@ use gitmedussa::{
     StartState, TrackingSink,
 };
 use gitmedussa_core::panel::{Tracking, TrackingPolicy};
-use gitmedussa_core::{CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind};
+use gitmedussa_core::{
+    CommitBatch, CommitBatchBuilder, CommitGraph, GitRef, LoadEvent, RefKind, RepositoryInfo,
+};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use std::any::Any;
 use std::cell::RefCell;
@@ -208,4 +210,41 @@ fn the_panel_backend_given_to_the_window_serves_the_next_repository(cx: &mut Tes
     open_and_load(&main, &starts, cx, repo("two"));
     assert_eq!(starts.count(), 2);
     assert_eq!(*backend.opened.lock().unwrap(), [repo("one"), repo("two")]);
+}
+
+/// A folder is in the repository of a page when it is the top of the page's work tree or inside
+/// it: opening it again switches to that page (iteration 4). Before the loader found the top of the
+/// work tree, the folder that was opened stands for the repository.
+#[gpui::test]
+fn a_folder_inside_an_open_repository_belongs_to_its_page(cx: &mut TestAppContext) {
+    let starts = Starts::default();
+    let (main, cx) = open(cx, &starts, Arc::new(Backend::default()));
+    main.update(cx, |m, cx| m.open_repository(repo("one").join("src"), cx));
+    cx.run_until_parked();
+    let id = main.read_with(cx, |m, _| m.active_page()).unwrap();
+    let found = |cx: &mut VisualTestContext, folder: PathBuf| {
+        main.read_with(cx, |m, _| m.page_for_folder(&folder))
+    };
+    assert_eq!(found(cx, repo("one").join("src")), Some(id));
+    assert_eq!(found(cx, repo("one").join("src").join("deep")), Some(id));
+    assert_eq!(found(cx, repo("one")), None, "the top is not known yet");
+    starts.feed_last(vec![LoadEvent::Opened(RepositoryInfo {
+        work_tree: Some(repo("one")),
+        git_dir: repo("one").join(".git"),
+        common_dir: repo("one").join(".git"),
+        is_bare: false,
+        commit_graph: CommitGraph::Single,
+    })]);
+    cx.run_until_parked();
+    main.read_with(cx, |m, _| {
+        assert_eq!(m.repository_identity(), Some(repo("one").as_path()));
+    });
+    assert_eq!(found(cx, repo("one")), Some(id));
+    assert_eq!(found(cx, repo("one").join("docs")), Some(id));
+    assert_eq!(
+        found(cx, repo("one-two")),
+        None,
+        "a name that only starts the same"
+    );
+    assert_eq!(found(cx, repo("two")), None);
 }

@@ -1824,6 +1824,79 @@ fn closing_the_repository_drops_its_watcher(cx: &mut TestAppContext) {
     assert_eq!(rig.watches.dropped.load(Ordering::SeqCst), 1);
 }
 
+// The page of a repository tab (package 5 of iteration 4): a page in the background keeps watching
+// but holds its refreshes; a page can be made without starting anything and started later.
+
+#[gpui::test]
+fn a_page_in_the_background_holds_the_signals_and_refreshes_once_when_shown(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = open(cx, false);
+    let id = rig.main.read_with(rig.cx, |m, _| m.active_page()).unwrap();
+    rig.main.update(rig.cx, |m, cx| m.deactivate_page(id, cx));
+    rig.cx.run_until_parked();
+    let (reads, refs_reads) = (rig.reads(), rig.refs_reads());
+    rig.signal(Changes::REFS);
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!((rig.reads(), rig.history_loads()), (reads, 0), "held");
+    assert_eq!(rig.refs_reads(), refs_reads);
+    assert_eq!(
+        rig.watches.dropped.load(Ordering::SeqCst),
+        0,
+        "still watched"
+    );
+    rig.main.update(rig.cx, |m, cx| m.activate_page(id, cx));
+    rig.cx.run_until_parked();
+    assert_eq!(
+        (rig.reads(), rig.history_loads()),
+        (reads + 1, 1),
+        "one refresh"
+    );
+}
+
+#[gpui::test]
+fn a_page_shown_again_with_nothing_seen_refreshes_nothing(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let id = rig.main.read_with(rig.cx, |m, _| m.active_page()).unwrap();
+    let (reads, refs_reads) = (rig.reads(), rig.refs_reads());
+    rig.main.update(rig.cx, |m, cx| m.deactivate_page(id, cx));
+    rig.cx.run_until_parked();
+    rig.main.update(rig.cx, |m, cx| m.activate_page(id, cx));
+    rig.cx.run_until_parked();
+    assert_eq!((rig.reads(), rig.refs_reads()), (reads, refs_reads));
+    assert_eq!(rig.history_loads(), 0);
+}
+
+#[gpui::test]
+fn a_page_made_for_a_folder_starts_nothing_until_it_is_started(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    let loads = rig.loads.borrow().len();
+    assert_eq!(rig.starts(), 1);
+    let id = rig
+        .main
+        .update(rig.cx, |m, cx| m.add_page(PathBuf::from("/work/other"), cx));
+    rig.cx.run_until_parked();
+    assert_eq!(rig.loads.borrow().len(), loads, "no load");
+    assert_eq!(rig.starts(), 1, "no watcher");
+    rig.main.read_with(rig.cx, |m, _| {
+        assert_eq!(m.active_page(), Some(id));
+        assert_eq!(m.repository_path(), Some(Path::new("/work/other")));
+        assert!(m.graph().is_none());
+    });
+    let main = rig.main.clone();
+    rig.cx
+        .update(|window, cx| main.update(cx, |m, cx| m.start_page(id, window, cx)));
+    rig.cx.run_until_parked();
+    assert_eq!(rig.loads.borrow().len(), loads + 1, "the load starts");
+    assert!(rig.main.read_with(rig.cx, |m, _| m.graph().is_some()));
+    rig.feed(vec![LoadEvent::Opened(info(true, CommitGraph::Single))]);
+    assert_eq!(rig.starts(), 2, "and the watcher with it");
+    rig.cx
+        .update(|window, cx| main.update(cx, |m, cx| m.start_page(id, window, cx)));
+    rig.cx.run_until_parked();
+    assert_eq!(rig.loads.borrow().len(), loads + 1, "a page starts once");
+}
+
 /// What runs for a repository stops when it is closed, even while its graph view and its panels
 /// are still held somewhere: closing does not wait for the views to be dropped.
 #[gpui::test]
@@ -1836,7 +1909,10 @@ fn closing_the_repository_stops_what_runs_for_it_while_its_views_are_held(cx: &m
     });
     let load = rig.loads.borrow()[0].clone();
     assert!(!load.is_closed());
-    assert!(Arc::strong_count(&rig.status) > 2, "the repository holds the port");
+    assert!(
+        Arc::strong_count(&rig.status) > 2,
+        "the repository holds the port"
+    );
     rig.main.update(rig.cx, |m, cx| m.close_repository(cx));
     rig.cx.run_until_parked();
     assert!(load.is_closed(), "the load is stopped");
