@@ -1403,8 +1403,8 @@ First version built (replaced the same day, see below): a snake head with a gree
 dashed line, in the full graph and in the one-column graph beside a diff.
 
 **Rework of the snake head (2026-12-10).** The maintainer saw the first version on screen: "I think
-it doesn't look too much alike" to the logo (on screen it was small, its green tongue read as a
-sprout and the head on a hairline read as a balloon). Two sheets of variants followed. The decisions, in the words
+it doesn't look too much alike" to the logo. As built, that version had a small head, a green
+tongue that read as a sprout and a head on a hairline that read as a balloon. Two sheets of variants followed. The decisions, in the words
 of the chosen options: tongue colour "The lane's colour, as in the logo (Recommended)"; head shape
 "As in J"; tail "Banded, tapering (Recommended)" (thick at the head, about 7 points, thin at the
 commit, about 2 points, in solid segments with small gaps); priority "Balanced (Recommended)".
@@ -1426,9 +1426,11 @@ wide history the graph column stopped growing at 240 points, the snake's lane di
 tail was drawn down the yellow branch's lane, behind its circle (the old dashed link did the same).
 Decision, 2026-12-10: "Fix the path, keep the colour (Recommended)". Width decision, 2026-12-10:
 "Grow, up to 360 points (Recommended)": the automatic graph column grows just enough to show the
-snake's lane, to at most 360 points; beyond that, or when the maintainer dragged the column
-narrower, the tail is drawn on the last visible lane, a documented limit. A dragged width still
-wins, and the message column keeps its minimum.
+snake's lane, to at most 360 points (eleven lanes fully visible; twelve would need 372, open for
+the maintainer); beyond that, or when the user dragged the column narrower, the tail is drawn on
+the last visible lane, a documented limit. A dragged width still wins, and the message column
+keeps its minimum; the room comes from the message column first in the wide layout and from the
+labels first in the compact one (details in `docs/design/decisions.md`).
 
 ### Iteration 4: search and filter, fuzzy finder, repository tabs
 
