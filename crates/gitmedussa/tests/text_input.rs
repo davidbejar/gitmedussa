@@ -391,3 +391,42 @@ fn clipboard_and_select_all_go_to_the_focused_box_only(cx: &mut TestAppContext) 
     assert_eq!(text(&host, 0, cx), "beta");
     assert_eq!(text(&host, 1, cx), "beta");
 }
+
+/// One bare box in a box of its own: the finder's query field draws the border and the
+/// background itself.
+struct BareHost(Entity<TextInput>);
+
+impl Render for BareHost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(div().w(px(200.)).child(self.0.clone()))
+    }
+}
+
+#[gpui::test]
+fn a_bare_box_has_the_height_it_was_asked_for_and_no_border_or_background(
+    cx: &mut TestAppContext,
+) {
+    cx.update(bind_text_input_keys);
+    let (_, cx) = cx.add_window_view(|_: &mut Window, cx: &mut Context<BareHost>| {
+        BareHost(cx.new(|cx| TextInput::new(cx).bare(36., 15.)))
+    });
+    let bounds = cx.debug_bounds("text-input").expect("the box is drawn");
+    assert_eq!(bounds.size.height, px(36.));
+    // The default box paints a border and a background quad; a bare one paints neither.
+    let border = gpui::Hsla::from(gpui::rgb(0x2e333c));
+    let painted = cx.update(|window, _| window.painted_quads());
+    assert!(painted.iter().all(|quad| quad.border_color != border));
+}
+
+#[gpui::test]
+fn a_plain_box_is_30_high_with_a_border(cx: &mut TestAppContext) {
+    cx.update(bind_text_input_keys);
+    let (_, cx) = cx.add_window_view(|_: &mut Window, cx: &mut Context<BareHost>| {
+        BareHost(cx.new(TextInput::new))
+    });
+    let bounds = cx.debug_bounds("text-input").expect("the box is drawn");
+    assert_eq!(bounds.size.height, px(30.));
+    let border = gpui::Hsla::from(gpui::rgb(0x2e333c));
+    let painted = cx.update(|window, _| window.painted_quads());
+    assert!(painted.iter().any(|quad| quad.border_color == border));
+}
