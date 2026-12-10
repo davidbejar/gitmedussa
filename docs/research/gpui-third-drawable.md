@@ -1,0 +1,155 @@
+# GPUI on macOS: the third window drawable
+
+Status: evidence for the GPUI project, prepared 2026-12-10. Nothing here has been posted yet.
+The maintainer will post part 1 himself.
+
+Decision of the maintainer, 2026-12-10, verbatim: "1 and 4, in the sense that we go with 1 but we
+also report to upstream and see if we get an answer before iteration 4 tackles this." Option 1 is
+to measure two drawing buffers properly in iteration 4. Option 4 is to prepare this evidence so
+the question can be raised with the GPUI project.
+
+## Part 1: text ready to post
+
+Title: Window memory on macOS: a third drawable is held after any scrolling. Can it be limited?
+
+Hello, and thank you for GPUI.
+
+We build a desktop application on GPUI and watch its memory closely. We found a step of about
+16.6 MB in the idle footprint that depends on how many drawables the window holds.
+
+What we observed (macOS, Apple Silicon, window of 2560 x 1600 pixels at scale 2.0):
+
+- The app sits at one of two idle levels, about 78.5 MB and about 95 MB.
+- The gap is one extra IOSurface of 16,646,144 bytes. That is 2560 x 1600 x 4 = 16,384,000 bytes
+  plus 262,144.
+- Low runs hold two window drawables (33.3 MB of IOSurface). High runs hold three (49.9 MB).
+- `crates/gpui_apple/src/metal_renderer.rs` line 195 calls `layer.setMaximumDrawableCount(3)`.
+  So three is the allowed maximum, and a window reaches it under load.
+- Some starts reach three by chance, with no input. Any scrolling takes the window to three.
+- In our tests it never went back down: not after 30 s idle, not with another window covering it,
+  not after minimise and restore, not after hide and unhide.
+- In a probe, we set the layer's maximum to 2 and drew three frames. The third drawable was
+  released at once (IOSurface 49.9 to 33.3 MB).
+
+How to reproduce in general terms: open a GPUI window on a large retina display, wait 25 s and
+read the app's physical footprint and IOSurface total (for example with `footprint`). Repeat
+launches. Then scroll a list for a while and read them again.
+
+Numbers (two GPUI pins, Zed commits `7ac54b3` and `0b8d056a5f11bb26f25ab3370523102612b20d84`,
+same levels on both):
+
+- Idle at 25 s: 78.3 to 79.4 MB (low) or 94.9 to 95.4 MB (high). High in 1 of 15 launches on
+  `7ac54b3` and 2 of 15 on `0b8d056`.
+- First-rows launches: peak footprint about 85 to 86 MB (low) or about 102 MB (high). High in
+  15 of 50 on `7ac54b3` and 8 of 50 on `0b8d056`.
+- After scrolling: IOSurface 49.9 MB, footprint 101 to 108 MB, on every scroll run.
+- Light scroll, 2 runs of 40 s each. Frames over 16.67 ms: 6 and 9 with maximum 2, against 18 and
+  17 with maximum 3. p95 was 9.5 ms against 8.8 to 9.2 ms. p99 was 11.3 ms against 12.2 to
+  13.4 ms.
+
+Questions:
+
+1. Would a way to limit a window to two drawables be acceptable? For example an option on the
+   window or renderer.
+2. Or would trimming the third drawable when the window is idle be acceptable?
+3. Is three required for a reason we do not see? For example latency, ProMotion, or a display
+   that needs it.
+
+Caveats. Machine load was above our planned limit in many launches. The cost of two drawables
+was measured on the old pin only, and only with light scrolling. We have not tested heavy
+frames, 60 Hz or external displays, window resize, screen lock or display sleep. We have not
+tested a normal launch outside our benchmark mode. Hardware is Apple Silicon, macOS 27.2.1
+(26B131). The test that the third drawable is never released was run on the old pin only.
+
+Thank you for your time. We can share the scripts and raw numbers.
+
+## Part 2: supporting detail
+
+### Where it is in the source
+
+At commit `0b8d056a5f11bb26f25ab3370523102612b20d84`, and also at `7ac54b3`:
+
+- `crates/gpui_apple/src/metal_renderer.rs` line 195: `layer.setMaximumDrawableCount(3);`.
+  Line 194 sets the layer opaque for direct-to-display presentation.
+- Lines 474 to 503 of the same file: a frame takes `layer.nextDrawable()` (line 474), encodes the
+  frame, then presents with `command_buffer.presentDrawable(...)` (line 502) followed by
+  `command_buffer.commit()` (line 503). Line 500 has a `drawable.present()` path next to it.
+- Nothing makes the count configurable. The value 3 is a literal. A search of the `gpui*` crates
+  for `maximumDrawableCount` and `drawable_count` finds only that line.
+
+### Method
+
+- Machine: Apple Silicon Mac, macOS 27.2.1 (26B131), window 2560 x 1600 pixels, scale 2.0.
+- Two builds of the app, one per GPUI pin. Launches in a benchmark mode that loads a synthetic
+  repository of 100,000 commits.
+- Per launch: physical footprint from `footprint`, IOSurface total and region count, peak
+  footprint, load average before the launch, and a check that the screen was unlocked.
+- Scroll runs: 5 minute scroll with frame timing (about 35,800 frames each), and short 40 s A/B
+  runs with `DRAWABLES_MAX` set in a local probe patch (not in the product). The probe sets the
+  layer maximum to 2 or 3.
+
+### Tables
+
+First rows, 50 launches per pin (peak footprint, MB):
+
+| GPUI pin | Low (about 85 to 86) | High (about 102 to 113) |
+| --- | --- | --- |
+| `7ac54b3` | 35 | 15 |
+| `0b8d056` | 42 | 8 |
+
+Idle at 25 s, 15 launches per pin:
+
+| GPUI pin | Low runs | High runs |
+| --- | --- | --- |
+| `7ac54b3` | 14, 78.4 to 79.4 MB | 1, 95.4 MB |
+| `0b8d056` | 13, 77.9 to 78.8 MB | 2, 94.9 and 95.2 MB |
+
+Our earlier count was 2 of 15 on each pin. The summary file shows 1 and 2, and the table uses the
+summary.
+
+Scroll, A/B of the layer maximum (2 runs of 40 s each, mid-run IOSurface):
+
+| Maximum | IOSurface | Footprint | Frames over 16.67 ms | p95 ms | p99 ms |
+| --- | --- | --- | --- | --- | --- |
+| 2 | 33,292,288 | 87.0 to 87.2 MB | 6 and 9 | 9.51, 9.46 | 11.34, 11.23 |
+| 3 | 49,938,432 | 105.8 to 105.9 MB | 18 and 17 | 8.79, 9.22 | 12.19, 13.35 |
+
+Frame counts per run were about 4,750 to 4,780. The median was 8.33 to 8.34 ms in all runs.
+A median of 8.3 ms suggests a 120 Hz display. Two runs per setting is a small sample.
+
+Release probe: in one run the IOSurface total stayed at 49,938,432 bytes from the first second
+until about 39 s, then dropped to 33,292,288 and the footprint fell from about 96 MB to about
+79 MB. A second probe started at 33,292,288 and went to 49,938,432 and more during activity.
+
+### Options and costs
+
+1. Leave it. Cost: 16.6 MB, one fifth of our idle footprint. It also makes any memory gate that
+   reads the idle level noisy, because the level depends on chance.
+2. Maximum 2 always. Saves 16.6 MB in every state. Risk: more waiting for a drawable under heavy
+   frames, and 120 Hz or 60 Hz effects we have not measured. Light tests showed no harm. It needs
+   a GPUI change or a local fork, and a fork costs us a maintenance burden.
+3. Trim when idle. Keeps three under load, then sets the maximum to 2 and draws a few frames
+   after a quiet period, then restores 3 on input. Saves the memory when idle. It adds
+   complexity and a possible stutter on the first frame after idle. Not measured.
+4. Make our own gate deterministic. We keep GPUI as it is and change our benchmark: warm the
+   window with a fixed scroll first, so every run starts at three, and report the high level as
+   the baseline. Costs nothing upstream, but it does not save the memory.
+
+Iteration 4 will measure option 2 properly (heavy frames, 60 Hz, resize, lock and sleep) while
+the question is open upstream.
+
+### What is still unknown
+
+- Whether three drawables are needed for correctness or latency in cases we did not test.
+- The cost of two drawables on the new pin, under heavy frames, and at 60 Hz or on an external
+  display.
+- Behaviour on resize, screen lock and display sleep.
+- Whether the third drawable is ever released on the new pin, and whether a normal launch (not
+  the benchmark mode) behaves the same.
+- Why some launches reach three with no input. Machine load above our limit may play a part.
+- Whether the Windows renderer has a similar step. We did not look.
+- Upstream: a web search found no issue or discussion on `maximumDrawableCount` or window
+  drawable memory. The closest item is a Zed change that set the layer opaque and the maximum
+  to 3 (a commit mirrored at git.secluded.site, patch `098adf3`), and the Zed blog post
+  "Optimizing the Metal pipeline to maintain 120 FPS in GPUI". Neither discusses memory. Search
+  the issue tracker by hand before posting.
