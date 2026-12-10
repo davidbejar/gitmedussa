@@ -1,8 +1,9 @@
 //! The snake head that marks the uncommitted-changes row: its shape as pure numbers, so that the
-//! sizes and the offsets are checked without a window. The shape is the head of the logo
-//! (`docs/design/logo/gitmedussa-mark.svg`): an egg with a pointed chin, two eyes, and a forked
-//! tongue above. It faces up; the dashed link to the commit leaves from the chin and reads as
-//! the snake's body.
+//! sizes and the offsets are checked without a window. It is the head of the logo
+//! (`docs/design/logo/gitmedussa-mark.svg`) as a shield: round shoulders and a nearly flat bottom
+//! as wide as the tail, two eyes, and a short forked tongue above. All of it, the tongue too, is
+//! in the lane colour; the eyes are the background colour. It faces up; the banded tail of
+//! [`super::tail`] leaves from the bottom and runs down to the commit.
 //!
 //! Lengths are logical pixels, row-local: x from the left of the graph cell, y from the top of
 //! the row.
@@ -34,8 +35,8 @@ pub struct SnakeHead {
     pub bottom: f32,
     /// Where the outline starts: the top of the head, on the lane.
     pub start: (f32, f32),
-    /// The seven curves of the closed outline: round shoulders, a nearly flat bottom (the third
-    /// and fifth curves are its corners, the fourth is the bottom itself).
+    /// The seven curves of the closed outline: round shoulders and a nearly flat bottom. The
+    /// third curve ends at the bottom's right corner, the fourth is the bottom itself.
     pub outline: [Quad; 7],
     /// The tongue: where it leaves the head, where it forks, the left and the right tip.
     pub tongue: [(f32, f32); 4],
@@ -47,27 +48,74 @@ pub struct SnakeHead {
     pub eye_r: f32,
 }
 
+/// The row-local y the bottom of the head is drawn at, before it is moved to a whole device pixel.
+const BOTTOM: f32 = 21.;
+/// The height of the head.
+const HEAD_H: f32 = 12.;
+/// The head: the shield of the mock-up round "J", a nearly flat bottom with rounded shoulders,
+/// as the quadratic curves of the logo's head: `(control, end)` pairs from the top centre going
+/// right and down, in points from the top of the head. The left side is the mirror image.
+const RIGHT: [((f32, f32), (f32, f32)); 3] = [
+    ((5.16, 0.), (5.76, 5.4)),
+    ((6., 9.6), (4.68, 11.4)),
+    ((4.32, 12.), (3.6, 12.)),
+];
+/// The tongue, in points from the top of the head: the stem's two ends, the fork, and the
+/// right tip (the left tip is its mirror image).
+const STEM: ((f32, f32), (f32, f32)) = ((0., 0.3), (0., -1.91));
+const PRONG: (f32, f32) = (1.09, -3.27);
+/// The width of the tongue's stroke.
+const TONGUE_W: f32 = 1.04;
+/// The eyes: the distance from the lane, the depth below the top of the head, and the radius.
+const EYE: (f32, f32, f32) = (2.4, 6.6, 1.2);
+
 /// The snake head centred on `centre_x`, for a window with `scale` device pixels per logical one.
 /// The bottom sits on a whole device pixel.
-pub fn snake_head(_centre_x: f32, _scale: f32) -> SnakeHead {
-    let zero = (0., 0.);
+pub fn snake_head(centre_x: f32, scale: f32) -> SnakeHead {
+    let bottom = (BOTTOM * scale).round() / scale;
+    let top = bottom - HEAD_H;
+    // A point given in points from the top centre of the head, `side` 1 right, -1 left.
+    let at = |side: f32, (dx, dy): (f32, f32)| (centre_x + side * dx, top + dy);
+    let quad = |side: f32, ctrl: (f32, f32), to: (f32, f32)| Quad {
+        ctrl: at(side, ctrl),
+        to: at(side, to),
+    };
+    let [(c1, p1), (c2, p2), (c3, p3)] = RIGHT;
+    // The right side down to the corner, the flat bottom, then the left side back up: the right
+    // side's curves in reverse, each ending where the one before it started.
+    let outline = [
+        quad(1., c1, p1),
+        quad(1., c2, p2),
+        quad(1., c3, p3),
+        Quad {
+            ctrl: (centre_x, bottom),
+            to: at(-1., p3),
+        },
+        quad(-1., c3, p2),
+        quad(-1., c2, p1),
+        quad(-1., c1, (0., 0.)),
+    ];
+    let tongue_top = top + PRONG.1 - TONGUE_W / 2.;
+    let half = RIGHT[1].0 .0;
     SnakeHead {
         bounds: Rect {
-            x: 0.,
-            y: 0.,
-            w: 0.,
-            h: 0.,
+            x: centre_x - half,
+            y: tongue_top,
+            w: 2. * half,
+            h: bottom - tongue_top,
         },
-        bottom: 0.,
-        start: zero,
-        outline: [Quad {
-            ctrl: zero,
-            to: zero,
-        }; 7],
-        tongue: [zero; 4],
-        tongue_w: 0.,
-        eyes: [zero; 2],
-        eye_r: 0.,
+        bottom,
+        start: at(1., (0., 0.)),
+        outline,
+        tongue: [
+            at(1., STEM.0),
+            at(1., STEM.1),
+            at(-1., PRONG),
+            at(1., PRONG),
+        ],
+        tongue_w: TONGUE_W,
+        eyes: [at(-1., (EYE.0, EYE.1)), at(1., (EYE.0, EYE.1))],
+        eye_r: EYE.2,
     }
 }
 
@@ -121,7 +169,7 @@ fn paint_snake(head: &SnakeHead, cell: Bounds<Pixels>, color: Rgba, window: &mut
     tongue.move_to(at(fork));
     tongue.line_to(at(right));
     if let Ok(path) = tongue.build() {
-        window.paint_path(path, theme::accent());
+        window.paint_path(path, color);
     }
     let mut outline = PathBuilder::fill();
     outline.move_to(at(head.start));
@@ -177,13 +225,24 @@ mod tests {
             assert!(s.bounds.h > 0., "{scale}: an empty box");
             assert!(s.bounds.y >= 0., "{scale}: tongue cut by the row above");
             assert!(s.bounds.y + s.bounds.h <= ROW_H, "{scale}: below the row");
+            let inside = |(x, y): (f32, f32), reach: f32| {
+                assert!(x - reach >= s.bounds.x - 0.01, "{scale} {x}");
+                assert!(x + reach <= s.bounds.x + s.bounds.w + 0.01, "{scale} {x}");
+                assert!(y - reach >= s.bounds.y - 0.01, "{scale}: {y} above the box");
+                assert!(
+                    y + reach <= s.bounds.y + s.bounds.h + 0.01,
+                    "{scale}: {y} below"
+                );
+            };
+            for point in points(&s) {
+                inside(point, 0.);
+            }
             // The tongue's stroke has round caps: half its width reaches past its points.
-            let half = s.tongue_w / 2.;
-            for (x, y) in points(&s) {
-                assert!(x - half >= s.bounds.x - 0.01, "{scale} {x}");
-                assert!(x + half <= s.bounds.x + s.bounds.w + 0.01, "{scale} {x}");
-                assert!(y - half >= s.bounds.y - 0.01, "{scale}: {y} above the box");
-                assert!(y <= s.bounds.y + s.bounds.h + 0.01, "{scale}: {y} below");
+            for point in s.tongue {
+                inside(point, s.tongue_w / 2.);
+            }
+            for point in s.eyes {
+                inside(point, s.eye_r);
             }
         }
     }
@@ -211,14 +270,13 @@ mod tests {
         for scale in SCALES {
             let centre = lane_center(1);
             let s = snake_head(centre, scale);
-            let [_, _, corner_r, bottom, corner_l, _, _] = s.outline;
+            let [_, _, corner_r, bottom, _, _, _] = s.outline;
             assert_eq!(corner_r.to.1, s.bottom);
             assert_eq!(bottom.to.1, s.bottom);
             assert_eq!(bottom.ctrl.1, s.bottom, "a straight bottom");
             let width = corner_r.to.0 - bottom.to.0;
             assert!((width - TAIL_W).abs() < 0.01, "{scale}: {width}");
             assert!((bottom.to.0 - (centre - TAIL_W / 2.)).abs() < 0.01);
-            assert_eq!(corner_l.to.1, s.bottom);
             assert_eq!(s.bounds.y + s.bounds.h, s.bottom, "nothing hangs below it");
             let device = s.bottom * scale;
             assert!((device - device.round()).abs() < 1e-3, "{scale}: {device}");

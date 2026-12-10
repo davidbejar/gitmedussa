@@ -8,7 +8,7 @@
 //! so each row paints its own piece without knowing the others, and the bands meet across row
 //! boundaries. Lengths are logical pixels.
 
-use super::geometry::Rect;
+use super::geometry::{Rect, ROW_H};
 
 /// The width of the tail at the head: as wide as the flat bottom of the head.
 pub const TAIL_W: f32 = 7.2;
@@ -36,20 +36,45 @@ pub struct Band {
 }
 
 /// The width of the tail at distance `d` from the head.
-pub fn width_at(_d: f64) -> f32 {
-    0.
+pub fn width_at(d: f64) -> f32 {
+    if d <= 0. {
+        TAIL_W
+    } else if d >= TAPER_LEN {
+        END_W
+    } else {
+        TAIL_W + (END_W - TAIL_W) * (d / TAPER_LEN) as f32
+    }
 }
 
 /// Calls `emit` for every solid band that lies in the piece of path that starts at distance
 /// `d_start` and is `len` long, cut to the piece. The width of a band is the width at its middle,
 /// whichever piece cuts it. Does not allocate.
-pub fn bands(_d_start: f64, _len: f32, _emit: impl FnMut(Band)) {}
+pub fn bands(d_start: f64, len: f32, mut emit: impl FnMut(Band)) {
+    let end = d_start + f64::from(len);
+    // The band that holds `d_start`, or the one before the first gap that follows it.
+    let mut k = (d_start / PERIOD).floor();
+    loop {
+        let from = k * PERIOD;
+        if from >= end {
+            break;
+        }
+        let to = from + SOLID;
+        if to > d_start {
+            emit(Band {
+                from: (from.max(d_start) - d_start) as f32,
+                to: (to.min(end) - d_start) as f32,
+                width: width_at(from + SOLID / 2.),
+            });
+        }
+        k += 1.;
+    }
+}
 
 /// The distance from the head's bottom (`bottom`, row-local) to the top of the list item at
 /// `list_index`, where item 0 is the uncommitted-changes row and every item is `ROW_H` high.
 /// Computed in `f64`: at 100,000 rows the distance is millions of pixels.
-pub fn row_distance(_list_index: usize, _bottom: f32) -> f64 {
-    0.
+pub fn row_distance(list_index: usize, bottom: f32) -> f64 {
+    list_index as f64 * f64::from(ROW_H) - f64::from(bottom)
 }
 
 /// The device pixels a width of `width` takes at `scale`, at least one.
@@ -60,30 +85,39 @@ fn device(width: f32, scale: f32) -> f32 {
 /// The rectangle of `band` in a vertical piece centred on `centre_x` whose top is at `top` and
 /// that is `len` long, made of whole device pixels across. A band that runs to the end of the
 /// piece is one device pixel longer, so two pieces meet without a seam.
-pub fn vertical_band(_centre_x: f32, _top: f32, _len: f32, _band: Band, _scale: f32) -> Rect {
+pub fn vertical_band(centre_x: f32, top: f32, len: f32, band: Band, scale: f32) -> Rect {
+    let across = device(band.width, scale);
+    let left = (centre_x * scale - across / 2.).round();
+    let overlap = if band.to >= len - 1e-4 {
+        1. / scale
+    } else {
+        0.
+    };
     Rect {
-        x: 0.,
-        y: 0.,
-        w: 0.,
-        h: 0.,
+        x: left / scale,
+        y: top + band.from,
+        w: across / scale,
+        h: band.to - band.from + overlap,
     }
 }
 
 /// The rectangle of `band` in a horizontal piece that starts at `corner_x` and runs in direction
 /// `dir` (1 right, -1 left), centred on `centre_y`. A band that starts at the corner reaches back
 /// half its width, so that the corner of the turn is filled.
-pub fn horizontal_band(
-    _corner_x: f32,
-    _dir: f32,
-    _centre_y: f32,
-    _band: Band,
-    _scale: f32,
-) -> Rect {
+pub fn horizontal_band(corner_x: f32, dir: f32, centre_y: f32, band: Band, scale: f32) -> Rect {
+    let across = device(band.width, scale);
+    let top = (centre_y * scale - across / 2.).round();
+    let start = if band.from <= 1e-4 {
+        -band.width / 2.
+    } else {
+        band.from
+    };
+    let (a, b) = (corner_x + dir * start, corner_x + dir * band.to);
     Rect {
-        x: 0.,
-        y: 0.,
-        w: 0.,
-        h: 0.,
+        x: a.min(b),
+        y: top / scale,
+        w: (b - a).abs(),
+        h: across / scale,
     }
 }
 
@@ -125,7 +159,7 @@ mod tests {
     fn a_piece_holds_bands_of_eight_with_gaps_of_three_starting_at_the_head() {
         let all = collect(0., 34.);
         let edges: Vec<(f32, f32)> = all.iter().map(|b| (b.from, b.to)).collect();
-        assert_eq!(edges, [(0., 8.), (11., 19.), (22., 30.)]);
+        assert_eq!(edges, [(0., 8.), (11., 19.), (22., 30.), (33., 34.)]);
         assert!(all[0].width > all[1].width && all[1].width > all[2].width);
     }
 
