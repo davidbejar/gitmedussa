@@ -682,6 +682,62 @@ mod tests {
         assert_eq!(s.match_count(), 0);
     }
 
+    /// Long repetitive subjects (mostly `a`) and long repetitive queries with a short tail, some
+    /// subjects equal to the query: the scan of a row passes its allowance and hands over to the
+    /// linear search, and still finds exactly what the simple way finds.
+    #[test]
+    fn repetitive_subjects_and_queries_hand_over_to_the_linear_search_correctly() {
+        let mut seed = 0x6a09_e667_f3bc_c908u64;
+        let mut next = move |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n
+        };
+        for round in 0..80u32 {
+            let reps = 1 + next(120) as usize;
+            let tail = ["b", "ab", "Ba", "", "bb"][next(5) as usize];
+            let query = format!("{}{tail}", "a".repeat(reps));
+            let mut table = CommitTable::new();
+            let mut builder = CommitBatchBuilder::new();
+            let mut n = 0;
+            for _ in 0..1 + next(4) {
+                for _ in 0..1 + next(60) {
+                    let subject: String = match next(6) {
+                        0 => query.to_uppercase(),
+                        1 => String::new(),
+                        _ => (0..next(700))
+                            .map(|_| match next(50) {
+                                0 => 'b',
+                                1 => 'B',
+                                _ => 'a',
+                            })
+                            .collect(),
+                    };
+                    builder.push(CommitView {
+                        id: oid(round * 10_000 + n),
+                        parents: &[],
+                        author_name: "n",
+                        author_email: "m",
+                        author_time: 0,
+                        author_utc_offset_minutes: 0,
+                        subject: &subject,
+                    });
+                    n += 1;
+                }
+                table.append(builder.take_batch());
+            }
+            let mut s = CommitSearch::new();
+            s.set_query(&query);
+            run(&mut s, &table, 1 + next(600) as usize);
+            assert_eq!(
+                found(&s),
+                oracle(&table, &query),
+                "round {round}: {query:?}"
+            );
+        }
+    }
+
     /// Short random subjects over a small alphabet (so that hits across two subjects would be
     /// common if the scan let them through), many empty, in batches of random sizes, searched in
     /// random slices while the table grows: always what the simple way finds.
