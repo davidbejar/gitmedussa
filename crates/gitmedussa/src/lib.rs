@@ -32,7 +32,7 @@ pub use diff::{
 };
 pub use finder::{
     bind_finder_keys, platform_keys, Entry, EntryIcon, EntryId, FinderEvent, FinderMode,
-    FinderSource, FinderView, Group, OpenFinder, OpenFinderCommands,
+    FinderSource, FinderView, Group, OpenFinder, OpenFinderCommands, RealSource,
 };
 pub use graph::{
     bind_keys as bind_graph_keys, open_main_window_with_loader, open_main_window_with_options,

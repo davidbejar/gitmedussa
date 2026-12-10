@@ -244,6 +244,11 @@ impl StashPanel {
         }
     }
 
+    /// The entries listed, in order (no copy: the finder reads the paths and statuses from here).
+    pub(crate) fn listed_entries(&self) -> &[model::Entry] {
+        self.listing().map_or(&[], Listing::entries)
+    }
+
     /// The paths of the entries listed, in order.
     pub fn entry_paths(&self) -> Vec<String> {
         self.listing().map_or_else(Vec::new, |listing| {
