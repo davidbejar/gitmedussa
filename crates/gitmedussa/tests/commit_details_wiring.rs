@@ -67,14 +67,19 @@ fn drawn(cx: &mut VisualTestContext, selector: &'static str) -> bool {
     cx.debug_bounds(selector).is_some()
 }
 
+/// The details panel of the repository open now, if one is: each repository has a panel of its
+/// own, so after another is opened `rig.panel` is the old one.
+fn current_panel(rig: &Rig, cx: &mut VisualTestContext) -> Option<Entity<CommitDetailsPanel>> {
+    rig.main.read_with(cx, |m, _| m.details())
+}
+
+/// The commit the details show; none with no repository open.
 fn shown_id(rig: &Rig, cx: &mut VisualTestContext) -> Option<gitmedussa_core::ObjectId> {
-    rig.panel
-        .read_with(cx, |p, _| p.shown().map(|s| s.summary.id))
+    current_panel(rig, cx)?.read_with(cx, |p, _| p.shown().map(|s| s.summary.id))
 }
 
 fn generation(rig: &Rig, cx: &mut VisualTestContext) -> Option<u64> {
-    rig.panel
-        .read_with(cx, |p, _| p.shown().map(|s| s.generation))
+    current_panel(rig, cx)?.read_with(cx, |p, _| p.shown().map(|s| s.generation))
 }
 
 fn reply(rig: &Rig, cx: &mut VisualTestContext, generation: u64, reply: DetailsReply) {
@@ -425,10 +430,17 @@ fn the_choices_of_the_panel_belong_to_the_window_and_outlive_the_repository(
     click(cx, "graph-row-3");
     reply(&rig, cx, 1, DetailsReply::Files(files()));
     click(cx, "details-layout-tree");
+    // Through the welcome screen: the window keeps the choice while no repository is open, and
+    // the next repository's own panel starts with it.
     rig.main.update(cx, |m, cx| m.close_repository(cx));
     cx.run_until_parked();
+    assert!(rig.main.read_with(cx, |m, _| m.details().is_none()));
+    rig.main
+        .update(cx, |m, cx| m.open_repository(PathBuf::from("other"), cx));
+    cx.run_until_parked();
+    let panel = rig.main.read_with(cx, |m, _| m.details().unwrap());
     assert_eq!(
-        rig.panel.read_with(cx, |p, _| p.choices()),
+        panel.read_with(cx, |p, _| p.choices()),
         DetailsChoices {
             file_layout: FileLayout::Tree
         }

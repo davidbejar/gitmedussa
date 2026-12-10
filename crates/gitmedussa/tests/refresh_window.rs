@@ -1878,6 +1878,8 @@ fn a_page_made_for_a_folder_starts_nothing_until_it_is_started(cx: &mut TestAppC
     rig.cx.run_until_parked();
     assert_eq!(rig.loads.borrow().len(), loads, "no load");
     assert_eq!(rig.starts(), 1, "no watcher");
+    // The page before was closed with its port; the new one has none yet.
+    assert_eq!(Arc::strong_count(&rig.status), 2, "no work tree port");
     rig.main.read_with(rig.cx, |m, _| {
         assert_eq!(m.active_page(), Some(id));
         assert_eq!(m.repository_path(), Some(Path::new("/work/other")));
@@ -1888,6 +1890,10 @@ fn a_page_made_for_a_folder_starts_nothing_until_it_is_started(cx: &mut TestAppC
         .update(|window, cx| main.update(cx, |m, cx| m.start_page(id, window, cx)));
     rig.cx.run_until_parked();
     assert_eq!(rig.loads.borrow().len(), loads + 1, "the load starts");
+    assert!(
+        Arc::strong_count(&rig.status) > 2,
+        "and the work tree's port"
+    );
     assert!(rig.main.read_with(rig.cx, |m, _| m.graph().is_some()));
     rig.feed(vec![LoadEvent::Opened(info(true, CommitGraph::Single))]);
     assert_eq!(rig.starts(), 2, "and the watcher with it");
@@ -1895,6 +1901,31 @@ fn a_page_made_for_a_folder_starts_nothing_until_it_is_started(cx: &mut TestAppC
         .update(|window, cx| main.update(cx, |m, cx| m.start_page(id, window, cx)));
     rig.cx.run_until_parked();
     assert_eq!(rig.loads.borrow().len(), loads + 1, "a page starts once");
+}
+
+/// A signal of the watcher of a repository that was replaced reaches nothing: the repository
+/// opened after it does not refresh for it.
+#[gpui::test]
+fn a_signal_of_the_watcher_of_a_replaced_repository_refreshes_nothing(cx: &mut TestAppContext) {
+    let mut rig = open(cx, false);
+    rig.main.update(rig.cx, |m, cx| {
+        m.open_repository(std::env::temp_dir().join("other"), cx)
+    });
+    rig.cx.run_until_parked();
+    rig.feed(chain(0, 100, main_at(0)));
+    assert_eq!(rig.starts(), 2, "the second repository is watched");
+    let (reads, refs_reads, loads) = (rig.reads(), rig.refs_reads(), rig.loads.borrow().len());
+    {
+        let started = rig.watches.started.lock().unwrap();
+        let (_, old_sink) = started.first().expect("the first watcher");
+        old_sink(WatchSignal::Changed(Changes::REFS | Changes::WORK_FILES));
+    }
+    rig.cx.run_until_parked();
+    assert_eq!((rig.reads(), rig.refs_reads()), (reads, refs_reads));
+    assert_eq!(rig.loads.borrow().len(), loads);
+    // The new repository's own watcher still refreshes it.
+    rig.signal(Changes::WORK_FILES);
+    assert_eq!(rig.reads(), reads + 1);
 }
 
 /// What runs for a repository stops when it is closed, even while its graph view and its panels

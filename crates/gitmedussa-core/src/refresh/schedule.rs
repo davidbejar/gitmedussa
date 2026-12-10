@@ -580,6 +580,36 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_shown_again_while_its_refresh_still_runs_starts_nothing_twice() {
+        let mut s = ready(RefreshRule::WhileVisible);
+        assert!(s.signal(Changes::INDEX).is_some());
+        assert_eq!(s.set_shown(false), None);
+        assert_eq!(s.signal(Changes::REFS), None);
+        assert_eq!(s.set_shown(true), None, "one refresh at a time");
+        assert_eq!(s.set_shown(true), None, "shown twice is shown once");
+        assert_eq!(s.refresh_finished(Outcome::Done), start(Changes::REFS));
+        assert_eq!(s.refresh_finished(Outcome::Done), None);
+    }
+
+    #[test]
+    fn a_tab_in_the_background_during_its_first_load_waits_for_the_tab_too() {
+        let mut s = RefreshSchedule::new(RefreshRule::WhileVisible, SHOWN);
+        assert_eq!(s.set_shown(false), None);
+        assert_eq!(s.signal(Changes::WORK_FILES), None);
+        assert_eq!(s.first_load_finished(), None, "held for the tab");
+        assert_eq!(s.set_shown(true), start(Changes::WORK_FILES));
+    }
+
+    #[test]
+    fn a_tab_in_the_background_after_git_stopped_its_refresh_starts_nothing_on_return() {
+        let mut s = ready(RefreshRule::WhileVisible);
+        assert!(s.signal(Changes::INDEX).is_some());
+        assert_eq!(s.refresh_finished(Outcome::GitStopped), None);
+        assert_eq!(s.set_shown(false), None);
+        assert_eq!(s.set_shown(true), None, "a stop is not undone by the tab");
+    }
+
+    #[test]
     fn a_tab_shown_again_in_a_hidden_window_waits_for_the_window() {
         let mut s = ready(RefreshRule::WhileVisible);
         assert_eq!(s.window_changed(HIDDEN), None);
