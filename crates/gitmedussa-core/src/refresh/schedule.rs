@@ -156,9 +156,14 @@ impl RefreshSchedule {
     /// The window's catch-up, asked for by the caller: what a window that comes back asks for,
     /// for a tab that comes back when nothing is known to have changed (a repository that is not
     /// watched hears nothing). Nothing is asked before the first load ended (it reads everything)
-    /// or after a refresh that Git's silence stopped (that one is not run by itself).
+    /// or after a refresh that Git's silence stopped (that one is not run by itself), and not
+    /// while a refresh runs (it reads what a catch-up would).
     pub fn catch_up_now(&mut self) -> Option<Start> {
-        None
+        if self.first_load || self.stopped || self.running {
+            return None;
+        }
+        self.catch_up = true;
+        self.try_start()
     }
 
     /// The repository's first load ended (finished, failed or stopped).
