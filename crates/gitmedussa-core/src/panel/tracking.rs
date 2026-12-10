@@ -659,6 +659,48 @@ where
 mod tests {
     use super::*;
 
+    /// A stopped step's runs may not be reaped yet when the next step starts: every tracking
+    /// run, the listing included, waits for a process place, so a repository never has more
+    /// than four alive.
+    #[test]
+    fn the_listing_waits_for_a_process_place_like_the_batches() {
+        let dir =
+            std::env::temp_dir().join(format!("gitmedussa-tracking-places-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let folder = crate::test_support::make_repo(&dir, 1);
+        let repo = crate::Git::start(None).unwrap().open(&folder).unwrap();
+        let session = TrackingSession::new();
+        let slots = session.slots();
+        let held: Vec<_> = (0..BATCH_PROCESSES)
+            .map(|_| slots.take(|| false).unwrap())
+            .collect();
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let stop = TrackingStop::new();
+                let t = compute_tracking_in(
+                    &repo,
+                    None,
+                    TrackingPolicy::DEFAULT,
+                    &session,
+                    &stop,
+                    &|_| {},
+                );
+                done.send(t.map(|t| t.is_some())).unwrap();
+            });
+            assert!(
+                finished.recv_timeout(Duration::from_millis(300)).is_err(),
+                "the listing ran while four places were taken"
+            );
+            assert_eq!(session.most_processes(), 0);
+            drop(held);
+            let ran = finished.recv_timeout(Duration::from_secs(20)).unwrap();
+            assert!(ran.unwrap());
+        });
+        assert_eq!(session.most_processes(), 1, "the listing counts as alive");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn counts(ahead: u32, behind: u32) -> Track {
         Track::Counts(AheadBehind { ahead, behind })
     }
