@@ -24,8 +24,10 @@ mod compare;
 mod labels;
 mod matchset;
 mod needle;
+mod search;
 mod table;
 
 pub use batch::{CommitBatch, CommitBatchBuilder};
 pub use compare::LoadComparison;
+pub use search::{Advance, CommitSearch};
 pub use table::CommitTable;
