@@ -14,7 +14,8 @@
 //!   owner's `on_dismiss`.
 //! - The owner takes a [`Restore`] just before it opens, moves the keyboard into the content, and
 //!   calls [`Restore::give_back`] when it closes. While open it calls [`keep_focus`] every frame,
-//!   because something behind may take the keyboard (a load that finishes puts it on the graph).
+//!   because something behind may take the keyboard (a load that finishes puts it on the graph);
+//!   what took it becomes the holder the keyboard goes back to ([`Restore::hand_over`]).
 //!
 //! Painting the layer is not observable on the test platform beyond its quads; what it does with
 //! the mouse and the keyboard is.
@@ -90,9 +91,9 @@ impl RenderOnce for Layer {
         let on_press = self.dismiss.clone();
         let on_escape = self.dismiss;
         // The whole window, in front of everything (`deferred`). `occlude` makes every hitbox
-        // behind it ignored for hover, clicks and the wheel. The content is its child and
-        // `occlude`s too (the owner's job, see below): a press on the layer itself, that is
-        // outside the content, is the dismissal.
+        // behind it ignored for hover, clicks and the wheel. The content sits in a wrapper that
+        // `occlude`s too, so that a press on the content does not count as a press on the layer:
+        // a press on the layer itself, outside the content, is the dismissal.
         let scrim = div()
             .id("overlay-layer")
             .key_context(KEY_CONTEXT)
@@ -135,6 +136,13 @@ impl Restore {
         }
     }
 
+    /// Makes `holder` the one the keyboard goes back to: something behind the overlay took the
+    /// keyboard while it was open (a load that ended, a page that changed), and what it took it
+    /// for is where the keyboard belongs now, not where it was when the overlay opened.
+    pub fn hand_over(&mut self, holder: &FocusHandle) {
+        self.previous = Some(holder.downgrade());
+    }
+
     /// Gives the keyboard back to what had it, or to the fallback if that no longer exists.
     pub fn give_back(self, window: &mut Window, cx: &mut App) {
         let target = self
@@ -145,9 +153,13 @@ impl Restore {
     }
 }
 
-/// Takes the keyboard back into `inside` if something else has it now.
-pub fn keep_focus(inside: &FocusHandle, window: &mut Window, cx: &mut App) {
-    if !inside.contains_focused(window, cx) {
-        window.focus(inside, cx);
+/// Takes the keyboard back into `inside` if something else has it now, and says what had it:
+/// that is where the keyboard belongs when the overlay closes (see [`Restore::hand_over`]).
+pub fn keep_focus(inside: &FocusHandle, window: &mut Window, cx: &mut App) -> Option<FocusHandle> {
+    if inside.contains_focused(window, cx) {
+        return None;
     }
+    let displaced = window.focused(cx);
+    window.focus(inside, cx);
+    displaced
 }

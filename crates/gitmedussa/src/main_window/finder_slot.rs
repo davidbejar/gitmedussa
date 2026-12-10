@@ -153,10 +153,14 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Layer> {
-        let view = self.finder.open.as_ref()?.view.clone();
+        let open = self.finder.open.as_mut()?;
+        let view = open.view.clone();
         // Something behind may have taken the keyboard since the last frame (a load that
-        // finishes puts it on the graph): the finder keeps it while it is open.
-        keep_focus(&view.focus_handle(cx), window, cx);
+        // finishes puts it on the graph, a page that changed puts it on the window): the finder
+        // keeps it while it is open, and what took it is where it goes back to.
+        if let Some(displaced) = keep_focus(&view.focus_handle(cx), window, cx) {
+            open.restore.hand_over(&displaced);
+        }
         let closing = view.clone();
         Some(
             Layer::new(view)
