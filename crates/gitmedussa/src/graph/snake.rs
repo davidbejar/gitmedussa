@@ -39,27 +39,56 @@ pub struct SnakeHead {
     pub eye_r: f32,
 }
 
+/// How many pixels one unit of the logo's drawing (the head is 12 units high) is worth.
+const K: f32 = 1.3;
+/// The y of the tips of the tongue's fork, row-local: the tongue starts here, before the stroke's
+/// half width, so the row above never clips it.
+const TONGUE_TOP: f32 = 3.;
+/// The width of the tongue's stroke.
+const TONGUE_W: f32 = 1.5;
+/// The head's height from the top to the chin, in logo units.
+const HEAD_H: f32 = 12.;
+/// The tongue's height above the head, in logo units.
+const TONGUE_H: f32 = 6.;
+/// Half the width of the box of the outline's points (curve controls included), in logo units.
+const HALF_W: f32 = 5.5;
+
 /// The snake head centred on `centre_x`, for a window with `scale` device pixels per logical one.
 /// The chin sits on a whole device pixel.
-pub fn snake_head(_centre_x: f32, _scale: f32) -> SnakeHead {
-    let zero = (0., 0.);
+pub fn snake_head(centre_x: f32, scale: f32) -> SnakeHead {
+    let chin = ((TONGUE_TOP + (HEAD_H + TONGUE_H) * K) * scale).round() / scale;
+    let top = chin - HEAD_H * K;
+    // A point of the logo's head, given in units from the top centre of the head.
+    let at = |dx: f32, dy: f32| (centre_x + dx * K, top + dy * K);
+    let quad = |ctrl: (f32, f32), to: (f32, f32)| Quad {
+        ctrl: at(ctrl.0, ctrl.1),
+        to: at(to.0, to.1),
+    };
+    let tongue_top = top - TONGUE_H * K - TONGUE_W / 2.;
     SnakeHead {
         bounds: Rect {
-            x: 0.,
-            y: 0.,
-            w: 0.,
-            h: 0.,
+            x: centre_x - HALF_W * K,
+            y: tongue_top,
+            w: 2. * HALF_W * K,
+            h: chin - tongue_top,
         },
-        tip: 0.,
-        start: zero,
-        outline: [Quad {
-            ctrl: zero,
-            to: zero,
-        }; 4],
-        tongue: [zero; 4],
-        tongue_w: 0.,
-        eyes: [zero; 2],
-        eye_r: 0.,
+        tip: chin,
+        start: at(0., 0.),
+        outline: [
+            quad((4., 0.), (4.5, 5.)),
+            quad((5.5, 10.), (0., HEAD_H)),
+            quad((-5.5, 10.), (-4.5, 5.)),
+            quad((-4., 0.), (0., 0.)),
+        ],
+        tongue: [
+            at(0., 0.),
+            at(0., -3.5),
+            at(-2., -TONGUE_H),
+            at(2., -TONGUE_H),
+        ],
+        tongue_w: TONGUE_W,
+        eyes: [at(-2., 5.5), at(2., 5.5)],
+        eye_r: K,
     }
 }
 
