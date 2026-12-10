@@ -53,7 +53,7 @@ fn open<'a>(
         gitmedussa::bind_graph_keys(cx);
         let first = match &start {
             StartState::Repository(_) => Some(Session::injected()),
-            StartState::Welcome => None,
+            StartState::Welcome | StartState::Restored(_) => None,
         };
         let (tx, first) = match first {
             Some((tx, session)) => (Some(tx), Some(session)),

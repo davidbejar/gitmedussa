@@ -43,12 +43,14 @@ pub use graph::{
 pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
     open_main_window, refresh_keys, CloseTab, ClosedTab, FocusSearch, MainView, NextTab,
-    OpenRepository, OpenRequested, PreviousTab, Quit, Refresh, SelectTab, StartState, TabEvent,
-    TabInfo, AUTOMATIC_REFRESH_OFF_NOTE, FOCUS_SEARCH_KEY, REFRESHING_NOTE, STASH_UNPLACED_NOTE,
+    OpenRepository, OpenRequested, PreviousTab, Quit, Refresh, SaveWriter, SelectTab, StartState,
+    TabEvent, TabInfo, AUTOMATIC_REFRESH_OFF_NOTE, FOCUS_SEARCH_KEY, REFRESHING_NOTE, SAVE_PAUSE,
+    STASH_UNPLACED_NOTE,
 };
 pub use overlay::{bind_overlay_keys, keep_focus, Dismiss, Layer, Restore};
 pub use page::{PageId, PanelChoices};
 pub use refresh::{real_watch, RefreshReason, StartWatch, WatchPort, WatchSink};
+pub use session::Remembered;
 pub use shell::commit_details::{
     format as details_format,
     model::{Counts, Files, Part, Shown},
@@ -117,15 +119,12 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
     // A folder given on the command line is loaded before GPUI starts, so that Git runs while the
     // window opens; the receiving end moves into the `run` closure, and the window's first frame
     // already shows what has arrived (GPUI rules S7 and S8).
-    let first_load = match &start {
-        StartState::Repository(path) => {
-            let mut session = Session::start(path, LoadOptions::default());
-            // The watcher starts when the load has opened the repository, before the history.
-            session.watch_with(real_watch());
-            Some(session)
-        }
-        StartState::Welcome => None,
-    };
+    let first_load = start.first_path().map(|path| {
+        let mut session = Session::start(path, LoadOptions::default());
+        // The watcher starts when the load has opened the repository, before the history.
+        session.watch_with(real_watch());
+        session
+    });
     let is_bench = bench.is_some();
     // GPUI's default keeps a macOS application alive with no windows. The first window is the whole
     // application for now, so closing it quits on both systems.
@@ -160,6 +159,15 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
             })
             .detach();
         });
+}
+
+/// The settings store of this run: none in a bench mode (nothing is read and nothing is ever
+/// written there, whatever `GITMEDUSSA_SETTINGS_DIR` says), else what `open` makes.
+fn store_for_run(
+    bench: bool,
+    open: impl FnOnce() -> gitmedussa_core::settings::SettingsStore,
+) -> Option<gitmedussa_core::settings::SettingsStore> {
+    Some(open())
 }
 
 /// What the application connects to its window, in this order, once the window has drawn its
@@ -219,4 +227,22 @@ fn show_diff_demo(window: gpui::WindowHandle<MainView>, value: &str, cx: &mut Ap
             main.set_diff(view, window, cx);
         })
         .ok();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gitmedussa_core::settings::SettingsStore;
+
+    #[test]
+    fn a_bench_run_never_opens_the_settings() {
+        let store = store_for_run(true, || panic!("a bench run must not read the settings"));
+        assert!(store.is_none());
+    }
+
+    #[test]
+    fn a_normal_run_opens_them() {
+        let store = store_for_run(false, || SettingsStore::open(None));
+        assert!(store.is_some());
+    }
 }

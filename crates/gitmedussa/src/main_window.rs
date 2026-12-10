@@ -1,6 +1,7 @@
 //! The main window.
 
 mod finder_slot;
+mod session;
 
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
 use crate::finder::{bind_finder_keys, FinderMode, OpenFinder, OpenFinderCommands};
@@ -8,6 +9,7 @@ use crate::graph::{GraphView, RepositoryScope, SharedColumns, Starters, NARROW_W
 use crate::overlay::bind_overlay_keys;
 use crate::page::{PageId, PagePanels, PanelChoices, RepositoryPage, NO_BRANCH};
 use crate::refresh::RefreshReason;
+use crate::session::Remembered;
 use crate::shell::collapse::Collapse;
 use crate::shell::commit_details::CommitDetailsPanel;
 use crate::shell::git_prompt::GitSilence;
@@ -37,6 +39,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 mod tabs;
+pub use session::{SaveWriter, SAVE_PAUSE};
 pub use tabs::{ClosedTab, TabEvent, TabInfo};
 
 actions!(
@@ -215,13 +218,17 @@ impl<'a> Note<'a> {
 type FrameCallback = Box<dyn FnOnce(&mut App)>;
 
 /// What the window shows when it opens.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum StartState {
     /// No repository: the welcome screen.
     Welcome,
     /// A repository folder, given on the command line: the first frame is already the repository
     /// frame, in the loading state.
     Repository(PathBuf),
+    /// What the last run left (and the folder given on the command line, if any): the saved
+    /// tabs, of which only the active one is started, the view choices and the folds. The
+    /// application starts with this; with no saved tab it is the welcome screen.
+    Restored(Box<Remembered>),
 }
 
 impl StartState {
@@ -232,6 +239,16 @@ impl StartState {
         match path {
             None => StartState::Welcome,
             Some(path) => StartState::Repository(std::path::absolute(&path).unwrap_or(path)),
+        }
+    }
+
+    /// The folder of the tab that is shown first: the one whose history is loaded before the
+    /// window opens.
+    pub fn first_path(&self) -> Option<&Path> {
+        match self {
+            StartState::Welcome => None,
+            StartState::Repository(path) => Some(path),
+            StartState::Restored(restore) => restore.first_path(),
         }
     }
 }

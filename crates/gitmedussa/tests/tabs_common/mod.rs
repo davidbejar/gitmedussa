@@ -152,6 +152,12 @@ pub fn open_unwatched(cx: &mut TestAppContext) -> Rig<'_> {
 }
 
 fn open_with(cx: &mut TestAppContext, refuse: bool) -> Rig<'_> {
+    open_start(cx, refuse, StartState::Welcome)
+}
+
+/// A window that starts with `start`; when it names a tab to show first, that tab's load is
+/// started before the window opens, as the application does (it is `loads[0]`).
+pub fn open_start(cx: &mut TestAppContext, refuse: bool, start: StartState) -> Rig<'_> {
     cx.update(gitmedussa::bind_graph_keys);
     cx.update(gitmedussa::bind_main_keys);
     let loads: Rc<RefCell<Vec<(PathBuf, Tx)>>> = Rc::default();
@@ -174,10 +180,15 @@ fn open_with(cx: &mut TestAppContext, refuse: bool) -> Rig<'_> {
         c.workers_made.fetch_add(1, Ordering::SeqCst);
         Box::new(Worker(c.clone())) as Box<dyn DetailsPort>
     });
+    let first_load = start.first_path().map(|path| {
+        let (tx, session) = Session::injected();
+        loads.borrow_mut().push((path.to_path_buf(), tx));
+        session
+    });
     let window = common::open_now(cx, |cx| {
         open_main_window_with_refresh(
-            StartState::Welcome,
-            None,
+            start,
+            first_load,
             Rc::new(move |folder: &Path, _| {
                 let (tx, session) = Session::injected();
                 made.borrow_mut().push((folder.to_path_buf(), tx));
