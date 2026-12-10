@@ -27,7 +27,8 @@ pub const NARROW_W: f32 = 44.;
 const LINE_X: f32 = 21.;
 /// The y where the upper line ends and the lower one starts: the middle of the row.
 const MID: f32 = ROW_H / 2.;
-/// The lane colour of the dashed line and the snake head of the work-tree row (the mockup's head colour).
+/// The lane colour of the dashed line and the snake head of the work-tree row (the mockup's head
+/// colour).
 const HEAD_LANE: u8 = 2;
 /// The size of a commit node, a merge dot and a stash square. The work-tree row has a snake head
 /// instead, see [`crate::graph::snake`].

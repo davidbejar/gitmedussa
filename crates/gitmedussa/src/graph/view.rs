@@ -463,12 +463,11 @@ impl GraphView {
         self.place_wip();
     }
 
-    /// Works out the column of the snake head and the link. `HEAD` at the first commit row keeps its own
-    /// lane. Otherwise the column is right of every lane the rows above `HEAD` use (exact, from
-    /// a checkpoint and a short replay, see `LaneLayout::max_width_through`), so the dashed line
-    /// crosses no commit line; while `HEAD`
-    /// is not loaded it is right of every lane loaded so far. Once placed for a `HEAD`, the
-    /// column stays.
+    /// Works out the column of the snake head and the link. `HEAD` at the first commit row keeps
+    /// its own lane. Otherwise the column is right of every lane the rows above `HEAD` use (exact,
+    /// from a checkpoint and a short replay, see `LaneLayout::max_width_through`), so the dashed
+    /// line crosses no commit line; while `HEAD` is not loaded it is right of every lane loaded so
+    /// far. Once placed for a `HEAD`, the column stays.
     fn place_wip(&mut self) {
         let Some(summary) = self.uncommitted else {
             self.place = None;
@@ -880,7 +879,7 @@ impl GraphView {
         let pending = place.is_some_and(|place| place.pending);
         // The exact column when it fits the cell as it is now, else the last visible lane.
         let drawn = place.map(|place| drawn_place(&place, visible_lanes(plan.graph)));
-        let link_x = drawn.map_or(0., |drawn| lane_center(drawn.ring));
+        let link_x = drawn.map_or(0., |drawn| lane_center(drawn.marker));
         let link_color = head.map_or(theme::muted(), |h| theme::lane_color(h.color));
         let mut elements = Vec::with_capacity(range.len());
         for index in range {
@@ -931,7 +930,7 @@ impl GraphView {
                             link_across: drawn
                                 .and_then(|drawn| drawn.across)
                                 .filter(|_| head_row == Some(row))
-                                .map(|(ring, lane)| (lane_center(lane), lane_center(ring))),
+                                .map(|(marker, lane)| (lane_center(lane), lane_center(marker))),
                         })
                         .on_mouse_down(
                             MouseButton::Left,
@@ -1282,7 +1281,7 @@ fn wip_row(
     let graph_w = plan.graph;
     let head = place.and_then(|place| place.head);
     let lane = place.map_or(0, |place| {
-        drawn_place(&place, visible_lanes(plan.graph)).ring
+        drawn_place(&place, visible_lanes(plan.graph)).marker
     });
     let linked = place.is_some_and(|place| place.head.is_some() || place.pending);
     let color: gpui::Rgba = head.map_or(theme::muted(), |h| theme::lane_color(h.color));

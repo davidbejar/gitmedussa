@@ -114,8 +114,8 @@ pub fn visible_lanes(graph_width: f32) -> u16 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Drawn {
     /// The lane of the snake head and of the dashed line down to `HEAD`'s row.
-    pub ring: u16,
-    /// In `HEAD`'s row: the lanes the dashed join runs between (ring lane, `HEAD`'s lane); `None`
+    pub marker: u16,
+    /// In `HEAD`'s row: the lanes the dashed join runs between (marker lane, `HEAD`'s lane); `None`
     /// when they are the same lane, when there is no `HEAD` row, or when `HEAD`'s node is not
     /// visible.
     pub across: Option<(u16, u16)>,
@@ -126,13 +126,13 @@ pub struct Drawn {
 /// fallback the dashed line may overlap commit lines.
 pub fn drawn_place(place: &UncommittedPlace, visible_lanes: u16) -> Drawn {
     let visible = visible_lanes.max(1);
-    let ring = place.column.min(visible - 1);
+    let marker = place.column.min(visible - 1);
     Drawn {
-        ring,
+        marker,
         across: place
             .head
-            .filter(|head| head.lane < visible && head.lane != ring)
-            .map(|head| (ring, head.lane)),
+            .filter(|head| head.lane < visible && head.lane != marker)
+            .map(|head| (marker, head.lane)),
     }
 }
 
@@ -304,7 +304,7 @@ mod tests {
         assert_eq!(
             drawn,
             Drawn {
-                ring: 5,
+                marker: 5,
                 across: Some((5, 1))
             }
         );
@@ -312,7 +312,7 @@ mod tests {
         assert_eq!(
             straight,
             Drawn {
-                ring: 0,
+                marker: 0,
                 across: None
             }
         );
@@ -320,12 +320,12 @@ mod tests {
 
     #[test]
     fn a_column_beyond_the_cell_falls_back_to_the_last_visible_lane() {
-        // The column 12 does not fit 7 lanes: the ring goes to lane 6, and the join reaches HEAD's
-        // node when that is visible.
+        // The column 12 does not fit 7 lanes: the marker goes to lane 6, and the join reaches
+        // HEAD's node when that is visible.
         assert_eq!(
             drawn_place(&place(12, Some(0)), 7),
             Drawn {
-                ring: 6,
+                marker: 6,
                 across: Some((6, 0))
             }
         );
@@ -333,7 +333,7 @@ mod tests {
         assert_eq!(
             drawn_place(&place(12, Some(11)), 7),
             Drawn {
-                ring: 6,
+                marker: 6,
                 across: None
             }
         );
@@ -341,14 +341,14 @@ mod tests {
         assert_eq!(
             drawn_place(&place(12, Some(6)), 7),
             Drawn {
-                ring: 6,
+                marker: 6,
                 across: None
             }
         );
         // No HEAD row yet: no join.
         assert_eq!(drawn_place(&place(12, None), 7).across, None);
         // The edge: the last lane that fits is still exact.
-        assert_eq!(drawn_place(&place(6, Some(0)), 7).ring, 6);
-        assert_eq!(drawn_place(&place(7, Some(0)), 7).ring, 6);
+        assert_eq!(drawn_place(&place(6, Some(0)), 7).marker, 6);
+        assert_eq!(drawn_place(&place(7, Some(0)), 7).marker, 6);
     }
 }

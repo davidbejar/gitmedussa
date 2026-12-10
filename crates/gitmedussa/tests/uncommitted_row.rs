@@ -112,11 +112,13 @@ fn the_row_says_its_label_and_only_the_counts_that_are_not_zero(cx: &mut TestApp
 }
 
 #[gpui::test]
-fn the_ring_sits_in_the_lane_of_head_and_a_dashed_link_reaches_heads_row(cx: &mut TestAppContext) {
+fn the_marker_sits_in_the_lane_of_head_and_a_dashed_link_reaches_heads_row(
+    cx: &mut TestAppContext,
+) {
     let (graph, cx, _tx) = open(cx, 50);
     set(&graph, cx, Some(dirty(Some(2))));
     assert!(present(cx, "wip-node"));
-    assert!(present(cx, "wip-link"), "the line below the ring");
+    assert!(present(cx, "wip-link"), "the line below the marker");
     for n in [0, 1] {
         assert!(present(cx, leak(format!("graph-row-{n}-link-up"))), "{n}");
         assert!(present(cx, leak(format!("graph-row-{n}-link-down"))), "{n}");
@@ -271,7 +273,7 @@ fn only_the_visible_rows_are_built_with_the_row_present(cx: &mut TestAppContext)
 // ---- the one-column graph beside a diff ----------------------------------------------------------
 
 #[gpui::test]
-fn the_one_column_graph_has_the_ring_and_the_link_down_to_head(cx: &mut TestAppContext) {
+fn the_one_column_graph_has_the_snake_head_and_the_link_down_to_head(cx: &mut TestAppContext) {
     let (graph, cx, _tx) = open(cx, 50);
     graph.update(cx, |g, cx| g.set_narrow(true, cx));
     set(&graph, cx, Some(dirty(Some(2))));
