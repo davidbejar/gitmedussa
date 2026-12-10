@@ -89,10 +89,10 @@ pub fn row_parts(summary: &UncommittedSummary) -> RowParts {
     }
 }
 
-/// Where the uncommitted row's ring and its dashed link are drawn.
+/// Where the uncommitted row's snake head and its dashed link are drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UncommittedPlace {
-    /// The lane of the ring and of the dashed line down to `HEAD`: `HEAD`'s own lane when
+    /// The lane of the snake head and of the dashed line down to `HEAD`: `HEAD`'s own lane when
     /// `HEAD` is the first commit row, otherwise a lane no line of the rows above `HEAD` uses.
     pub column: u16,
     /// `HEAD`'s commit, once it is among the loaded rows.
@@ -109,11 +109,11 @@ pub fn visible_lanes(graph_width: f32) -> u16 {
         .clamp(1., f32::from(u16::MAX)) as u16
 }
 
-/// What is drawn of the ring and the join to `HEAD`'s node in a graph cell that shows
+/// What is drawn of the snake head and the join to `HEAD`'s node in a graph cell that shows
 /// `visible_lanes` lanes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Drawn {
-    /// The lane of the ring and of the dashed line down to `HEAD`'s row.
+    /// The lane of the snake head and of the dashed line down to `HEAD`'s row.
     pub ring: u16,
     /// In `HEAD`'s row: the lanes the dashed join runs between (ring lane, `HEAD`'s lane); `None`
     /// when they are the same lane, when there is no `HEAD` row, or when `HEAD`'s node is not

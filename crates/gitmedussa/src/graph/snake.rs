@@ -8,6 +8,12 @@
 //! the row.
 
 use super::geometry::Rect;
+use crate::theme;
+use gpui::{
+    canvas, div, point, px, quad, size, BorderStyle, Bounds, Corners, Div, InteractiveElement,
+    LineCap, LineJoin, ParentElement, PathBuilder, PathStyle, Pixels, Rgba, StrokeOptions, Styled,
+    Window,
+};
 
 /// One quadratic curve of the outline: a control point and an end point.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -89,6 +95,84 @@ pub fn snake_head(centre_x: f32, scale: f32) -> SnakeHead {
         tongue_w: TONGUE_W,
         eyes: [at(-2., 5.5), at(2., 5.5)],
         eye_r: K,
+    }
+}
+
+/// The marker box of the uncommitted row: the snake `head` in the lane colour `color`, as a box
+/// at its place in the row. `node` names the box and `snake` the element inside it, for the
+/// tests. The pixels are not observable on the test platform (the standing exception for
+/// painting); the boxes are.
+pub fn snake_marker(head: SnakeHead, color: Rgba, node: &'static str, snake: &'static str) -> Div {
+    let bounds = head.bounds;
+    div()
+        .debug_selector(|| node.into())
+        .absolute()
+        .left(px(bounds.x))
+        .top(px(bounds.y))
+        .w(px(bounds.w))
+        .h(px(bounds.h))
+        .child(
+            div().debug_selector(|| snake.into()).size_full().child(
+                canvas(
+                    |_, _, _| (),
+                    move |cell, (), window, _| paint_snake(&head, cell, color, window),
+                )
+                .size_full(),
+            ),
+        )
+}
+
+/// Paints the head, tongue and eyes into `cell`, the box that sits at `head.bounds`. Not covered
+/// by a test: GPUI's test platform cannot read pixels, so the look is checked by eye. What is
+/// painted is a function of [`SnakeHead`], which the tests do cover.
+fn paint_snake(head: &SnakeHead, cell: Bounds<Pixels>, color: Rgba, window: &mut Window) {
+    let at = |(x, y): (f32, f32)| {
+        point(
+            cell.left() + px(x - head.bounds.x),
+            cell.top() + px(y - head.bounds.y),
+        )
+    };
+    // The tongue first: its stem starts at the top of the head, which covers the join.
+    let mut tongue =
+        PathBuilder::stroke(px(head.tongue_w)).with_style(PathStyle::Stroke(StrokeOptions {
+            line_width: head.tongue_w,
+            line_cap: LineCap::Round,
+            line_join: LineJoin::Round,
+            ..StrokeOptions::default()
+        }));
+    let [base, fork, left, right] = head.tongue;
+    tongue.move_to(at(base));
+    tongue.line_to(at(fork));
+    tongue.move_to(at(fork));
+    tongue.line_to(at(left));
+    tongue.move_to(at(fork));
+    tongue.line_to(at(right));
+    if let Ok(path) = tongue.build() {
+        window.paint_path(path, theme::accent());
+    }
+    let mut outline = PathBuilder::fill();
+    outline.move_to(at(head.start));
+    for curve in head.outline {
+        outline.curve_to(at(curve.to), at(curve.ctrl));
+    }
+    outline.close();
+    if let Ok(path) = outline.build() {
+        window.paint_path(path, color);
+    }
+    for eye in head.eyes {
+        let d = 2. * head.eye_r;
+        let square = Bounds::new(
+            at((eye.0 - head.eye_r, eye.1 - head.eye_r)),
+            size(px(d), px(d)),
+        );
+        window.paint_quad(quad(
+            square,
+            Corners::all(px(head.eye_r)),
+            theme::centre(),
+            0.,
+            gpui::transparent_black(),
+            BorderStyle::default(),
+        ));
     }
 }
 
