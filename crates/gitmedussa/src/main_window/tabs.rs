@@ -6,6 +6,7 @@
 
 use super::{MainView, OpenRequested};
 use crate::page::{PageId, PanelChoices, RepositoryPage};
+use gitmedussa_core::panel::FoldState;
 use gpui::{App, Context, EventEmitter, SharedString, Window};
 use std::path::{Path, PathBuf};
 
@@ -121,6 +122,14 @@ impl MainView {
         if let Some(id) = self.active {
             self.apply_choices(id, cx);
         }
+    }
+
+    /// What was folded in the left panel of every repository the window has had open since the
+    /// program started, the tabs open now included, for each folder: what the settings file
+    /// will keep (package 10 writes it; nothing is written here). A folder with nothing
+    /// folded is left out.
+    pub fn remembered_folds(&self, _cx: &App) -> Vec<(PathBuf, FoldState)> {
+        Vec::new()
     }
 
     /// Gives page `id`'s panels the window's choices. Lazy by design: a page in the background

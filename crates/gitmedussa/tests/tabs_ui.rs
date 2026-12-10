@@ -347,3 +347,50 @@ fn a_tab_opened_later_starts_with_the_choice_of_the_window(cx: &mut TestAppConte
     let panel = uncommitted(&mut rig);
     assert_eq!(panel.read_with(rig.cx, |p, _| p.layout()), FileLayout::Tree);
 }
+
+// ---- what was folded, for every repository --------------------------------------------------------
+
+fn click_panel_row(rig: &mut Rig<'_>, label: &str) {
+    let panel = rig.main.read_with(rig.cx, |m, _| m.left_panel().unwrap());
+    let ix = panel.read_with(rig.cx, |p, _| {
+        p.rows()
+            .iter()
+            .position(|r| r.label == label)
+            .unwrap_or_else(|| panic!("no row {label}"))
+    });
+    let selector: &'static str = Box::leak(format!("lp-row-{ix}").into_boxed_str());
+    click(rig, selector);
+}
+
+#[gpui::test]
+fn the_folds_of_every_tab_open_and_closed_can_be_read_for_the_settings(cx: &mut TestAppContext) {
+    let mut rig = open(cx);
+    rig.open_and_load(&folder("one"), 30);
+    click_panel_row(&mut rig, "LOCAL");
+    rig.open_and_load(&folder("two"), 30);
+    click_panel_row(&mut rig, "TAGS");
+    rig.open_and_load(&folder("three"), 30);
+    let two = rig.ids()[1];
+    rig.close(two);
+    let folds = rig.main.read_with(rig.cx, |m, cx| m.remembered_folds(cx));
+    let mut folders: Vec<_> = folds.iter().map(|(folder, _)| folder.clone()).collect();
+    folders.sort();
+    assert_eq!(
+        folders,
+        [folder("one"), folder("two")],
+        "the live tab and the closed one; `three` has nothing folded"
+    );
+    let local = gitmedussa_core::panel::FoldKey::Section(gitmedussa_core::panel::Section::Local);
+    let of = |name: &str| {
+        folds
+            .iter()
+            .find(|(folder_of, _)| *folder_of == folder(name))
+            .map(|(_, folds)| folds.clone())
+            .unwrap()
+    };
+    assert!(
+        !of("one").is_open(&local),
+        "a fold of a tab in the background"
+    );
+    assert!(of("two").is_open(&local));
+}
