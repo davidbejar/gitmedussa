@@ -43,6 +43,9 @@ pub(crate) fn count_text(
     }
 }
 
+/// What a count text was made from: the matches, the selected one's place, caught up, loading.
+type CountKey = (u32, Option<u32>, bool, bool);
+
 /// The search of one graph view.
 #[derive(Debug, Default)]
 pub(crate) struct GraphSearch {
@@ -56,7 +59,7 @@ pub(crate) struct GraphSearch {
     /// A row budget for a slice instead of the time budget; tests only.
     slice_rows: Option<usize>,
     /// The count text last made, with what it was made from.
-    shown: Option<((u32, Option<u32>, bool, bool), SharedString)>,
+    shown: Option<(CountKey, SharedString)>,
 }
 
 impl GraphSearch {

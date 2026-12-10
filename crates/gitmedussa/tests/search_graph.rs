@@ -323,7 +323,10 @@ fn the_search_goes_on_one_slice_a_frame_and_stops_when_it_has_caught_up(cx: &mut
     settle(cx);
     assert!(graph.read_with(cx, |g, _| g.search_caught_up()));
     let done = graph.read_with(cx, |g, _| g.search_advances());
-    assert!(done >= 10 && done <= 12, "100 rows in slices of 10: {done}");
+    assert!(
+        (10..=12).contains(&done),
+        "100 rows in slices of 10: {done}"
+    );
     // Idle: more frames and more time do nothing.
     for _ in 0..5 {
         cx.update(|window, app| window.simulate_next_frame(app));
