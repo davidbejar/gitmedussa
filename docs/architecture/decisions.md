@@ -680,10 +680,8 @@ then for now we assume mac ci working since windows does work. my assumption is 
 are expensive and in high demand hence github  rations their availability". Decided: a local macOS
 CI is owed to iteration 4 and needs that iteration's explanation and go; whether it is a script in
 the repository or a self-hosted runner is not decided. Update 2026-12-10: a script in the
-repository, to be
-to be built in iteration 4 (package 2), not a self-hosted runner. Working choice of the main agent, not
-part of
-the decision: for now, the merge of 14b (`8a24442`) and of the document update went in on green
+repository, to be built in iteration 4 (package 2), not a self-hosted runner. Working choice of
+the main agent, not part of the decision: for now, the merge of 14b (`8a24442`) and of the document update went in on green
 Windows CI plus the full local checks on macOS on the merge result (fmt, clippy, 2,538 Rust tests
 passed with 17 ignored, 259 Python tests, the orphans check). The rule "CI green on three platforms
 before a merge" was not met for macOS for these two merges.
