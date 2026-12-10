@@ -570,20 +570,19 @@ pub(crate) mod test_support {
 
     pub type Tx = UnboundedSender<LoadEvent<CommitBatch>>;
 
-    /// Opens a window with `open`, runs the scheduler until that open has run, and returns the
-    /// window. The same helper as `open_now` in `tests/common`, which says what it guarantees.
+    /// Opens a window with `open`, runs that open and nothing else (one scheduler tick), and
+    /// returns the window. The same helper as `open_now` in `tests/common`, which says what it
+    /// guarantees; it panics if the open was not the next task to run.
     pub fn open_now<V: 'static>(
         cx: &mut TestAppContext,
         open: impl FnOnce(&mut gpui::App) -> gpui::Task<gpui::Result<WindowHandle<V>>>,
     ) -> WindowHandle<V> {
         use futures::FutureExt as _;
-        let mut task = cx.update(open);
-        loop {
-            assert!(cx.executor().tick(), "the open is still queued");
-            if let Some(result) = (&mut task).now_or_never() {
-                return result.expect("the window can be opened");
-            }
-        }
+        let task = cx.update(open);
+        assert!(cx.executor().tick(), "the open is queued as a task");
+        task.now_or_never()
+            .expect("the open was the next task to run")
+            .expect("the window can be opened")
     }
 
     /// The folder every test window is "opened" on: nothing is read from it.
