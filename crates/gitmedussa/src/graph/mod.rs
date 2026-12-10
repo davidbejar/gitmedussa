@@ -37,6 +37,7 @@ pub use uncommitted::{HeadPos, UncommittedPlace, UncommittedSummary};
 pub use view::{
     bind_keys, GraphEvent, GraphView, PaintedRows, RefreshEvent, Selection, SelectionChanged,
 };
+pub(crate) use columns::Chosen;
 pub(crate) use view::{SharedColumns, NARROW_W};
 pub use wiring::{
     open_main_window_with_loader, open_main_window_with_options, open_main_window_with_refresh,

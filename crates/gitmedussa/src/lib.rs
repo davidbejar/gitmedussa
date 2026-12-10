@@ -9,6 +9,7 @@ mod main_window;
 mod overlay;
 mod page;
 mod refresh;
+mod session;
 mod shell;
 mod theme;
 
