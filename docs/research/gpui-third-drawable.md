@@ -26,10 +26,11 @@ What we observed (macOS, Apple Silicon, window of 2560 x 1600 pixels at scale 2.
 - `crates/gpui_apple/src/metal_renderer.rs` line 195 calls `layer.setMaximumDrawableCount(3)`.
   So three is the allowed maximum, and a window reaches it under load.
 - Some starts reach three by chance, with no input. Any scrolling takes the window to three.
-- In our tests it never went back down: not after 30 s idle, not with another window covering it,
+- In our tests it never went back down on its own, with the limit unchanged: not after 30 s idle, not with another window covering it,
   not after minimise and restore, not after hide and unhide.
-- In a probe, we set the layer's maximum to 2 and drew three frames. The third drawable was
-  released at once (IOSurface 49.9 to 33.3 MB).
+- In a probe, after 36.8 s at three drawables, we set the layer's maximum to 2 and asked for
+  three redraws. The window was at 33.3 MB of IOSurface at the next sample, 2.1 s later (49.9 to
+  33.3 MB). The drop happened in one run only.
 
 How to reproduce in general terms: open a GPUI window on a large retina display, wait 25 s and
 read the app's physical footprint and IOSurface total (for example with `footprint`). Repeat
@@ -38,7 +39,7 @@ launches. Then scroll a list for a while and read them again.
 Numbers (two GPUI pins, Zed commits `7ac54b3` and `0b8d056a5f11bb26f25ab3370523102612b20d84`,
 same levels on both):
 
-- Idle at 25 s: 78.3 to 79.4 MB (low) or 94.9 to 95.4 MB (high). High in 1 of 15 launches on
+- Idle at 25 s: 77.9 to 79.4 MB (low) or 94.9 to 95.4 MB (high). High in 1 of 15 launches on
   `7ac54b3` and 2 of 15 on `0b8d056`.
 - First-rows launches: peak footprint about 85 to 86 MB (low) or about 102 MB (high). High in
   15 of 50 on `7ac54b3` and 8 of 50 on `0b8d056`.
@@ -118,8 +119,12 @@ Frame counts per run were about 4,750 to 4,780. The median was 8.33 to 8.34 ms i
 A median of 8.3 ms suggests a 120 Hz display. Two runs per setting is a small sample.
 
 Release probe: in one run the IOSurface total stayed at 49,938,432 bytes from the first second
-until about 39 s, then dropped to 33,292,288 and the footprint fell from about 96 MB to about
-79 MB. A second probe started at 33,292,288 and went to 49,938,432 and more during activity.
+until about 38 s. The probe's own log shows: at 36.8 s the maximum was set to 2 (the layer
+reported 2) and three redraws were requested; the frame counter went from 34 to 36; at 38.9 s
+the surface was 33.3 MB and the footprint 79.1 MB (95.7 MB before). The outside sampler first
+saw 33,292,288 bytes at 39.25 s on its own clock, which started a little before the app's.
+So the drop follows the limit change within about 2 s. The log does not show which frame
+released it. The footprint fell from about 96 MB to about 79 MB. A second probe started at 33,292,288 and went to 49,938,432 and more during activity.
 
 ### Options and costs
 
