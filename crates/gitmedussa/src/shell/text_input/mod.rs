@@ -17,6 +17,7 @@ mod edit;
 use crate::shell::left_panel::icons::{icon, Icon};
 use crate::theme;
 use edit::LineEdit;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     actions, canvas, div, fill, point, px, size, App, Bounds, ClipboardItem, ContentMask, Context,
     ElementInputHandler, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
@@ -73,6 +74,7 @@ actions!(
 /// so one shared context serves any number of inputs: only the focused one gets a key.
 const KEY_CONTEXT: &str = "TextInput";
 const FONT_SIZE: f32 = 12.5;
+const HEIGHT: f32 = 30.;
 
 /// Binds the keys of every text input: Cmd on macOS and Ctrl elsewhere for select all, copy, cut
 /// and paste. Call once at start-up (and in tests).
@@ -150,6 +152,12 @@ pub struct TextInput {
     submit_keys: bool,
     vertical_keys: bool,
     select_all_on_focus: bool,
+    /// No border, background or rounded corners: the owner draws the field around the box.
+    bare: bool,
+    /// The box's height.
+    height: f32,
+    /// The size of the type.
+    font_size: f32,
     /// Whether the last draw found the box focused.
     was_focused: bool,
 }
@@ -175,6 +183,9 @@ impl TextInput {
             submit_keys: false,
             vertical_keys: false,
             select_all_on_focus: false,
+            bare: false,
+            height: HEIGHT,
+            font_size: FONT_SIZE,
             was_focused: false,
         }
     }
@@ -218,6 +229,15 @@ impl TextInput {
     /// Selects all the text when the box gets the keyboard (a click then does not move the caret).
     pub fn select_all_on_focus(mut self, on: bool) -> Self {
         self.select_all_on_focus = on;
+        self
+    }
+
+    /// Draws the box without border, background or rounded corners, `height` high with type
+    /// `font_size` big: for a field the owner draws around it (the finder's query).
+    pub fn bare(mut self, height: f32, font_size: f32) -> Self {
+        self.bare = true;
+        self.height = height;
+        self.font_size = font_size;
         self
     }
 
@@ -506,6 +526,7 @@ impl Render for TextInput {
         self.was_focused = focused;
         let debug_name = self.debug_name.clone();
         let icon_at = self.icon;
+        let (bare, height, font_size) = (self.bare, self.height, self.font_size);
         let input = cx.entity();
         let shaping = input.clone();
         let painting = input;
@@ -513,7 +534,7 @@ impl Render for TextInput {
             .relative()
             .flex_none()
             .w_full()
-            .h(px(30.))
+            .h(px(height))
             .child(
                 div()
                     .debug_selector(move || debug_name.to_string())
@@ -541,12 +562,21 @@ impl Render for TextInput {
                     .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
                     .cursor_text()
                     .size_full()
-                    .pl(px(if icon_at.is_some() { 30. } else { 10. }))
-                    .pr(px(10.))
-                    .rounded(px(7.))
-                    .border_1()
-                    .border_color(theme::border())
-                    .bg(theme::background())
+                    .pl(px(if icon_at.is_some() {
+                        30.
+                    } else if bare {
+                        0.
+                    } else {
+                        10.
+                    }))
+                    .pr(px(if bare { 0. } else { 10. }))
+                    .when(!bare, |field| {
+                        field
+                            .rounded(px(7.))
+                            .border_1()
+                            .border_color(theme::border())
+                            .bg(theme::background())
+                    })
                     .child(
                         canvas(
                             move |_, window, cx| {
@@ -568,7 +598,7 @@ impl Render for TextInput {
                                 };
                                 let line = window.text_system().shape_line(
                                     SharedString::from(text.to_string()),
-                                    px(FONT_SIZE),
+                                    px(font_size),
                                     &[run],
                                     None,
                                 );
