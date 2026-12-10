@@ -32,7 +32,7 @@ pub fn restored_state(first: &Path, others: &[PathBuf]) -> StartState {
         .map(absolute)
         .collect();
     let mut settings = Settings::new();
-    settings.tabs = TabSet::from_parts(paths, Some(0), Vec::new(), |path| lexical_id(path));
+    settings.tabs = TabSet::from_parts(paths, Some(0), Vec::new(), lexical_id);
     StartState::Restored(Box::new(Remembered::new(&settings, None)))
 }
 
