@@ -654,7 +654,8 @@ the tab changes.
   twice. Two tabs that turn out to be one repository (their identities are equal once loaded)
   become one: the newer closes and the older is shown.
   A folder with a `..` in it is never taken for a folder of an open repository (nothing is read
-  to find out where it leads): it opens a tab, and the duplicate rule merges it once loaded.
+  to find out where it leads), unless it is the very folder a tab opened: it opens a tab, and the
+  duplicate rule merges it once loaded.
 - `close_tab(id, cx) -> Option<ClosedTab>` (`path` and `identity`, for the recents),
   `close_active_tab`, `show_welcome` (closes every tab), `move_tab(id, to)`. The tab shown that
   closes gives way to its right neighbour, else its left (a neighbour that was never started
