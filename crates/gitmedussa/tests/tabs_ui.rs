@@ -597,7 +597,7 @@ const FIND: &str = if cfg!(target_os = "macos") {
 
 fn graph_focused(rig: &mut Rig<'_>) -> bool {
     let graph = rig.graph();
-    let handle = graph.read_with(rig.cx, |g, cx| gpui::Focusable::focus_handle(g, cx));
+    let handle = graph.read_with(rig.cx, gpui::Focusable::focus_handle);
     rig.cx.update(|window, _| handle.is_focused(window))
 }
 
