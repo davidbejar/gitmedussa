@@ -29,7 +29,7 @@ fn open(
     for event in events {
         tx.unbounded_send(event).unwrap();
     }
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),
@@ -57,7 +57,7 @@ fn open_again(
     for event in events {
         tx.unbounded_send(event).unwrap();
     }
-    let window = cx.update(|_, cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("other")),
             Some(session),
@@ -163,9 +163,11 @@ fn highlight_quads(cx: &mut VisualTestContext, row_bounds: Bounds<Pixels>) -> us
 #[gpui::test]
 fn the_selected_row_is_highlighted_in_the_accent_colour_and_no_other_is(cx: &mut TestAppContext) {
     let (_view, cx, _tx) = open(cx, history(50, true));
-    let (b3, b4) = (bounds(cx, row(3)), bounds(cx, row(4)));
+    let b3 = bounds(cx, row(3));
     assert_eq!(highlight_quads(cx, b3), 0);
     click(cx, row(3));
+    // The selection opened the right panel, so the rows are narrower now: measure them again.
+    let (b3, b4) = (bounds(cx, row(3)), bounds(cx, row(4)));
     assert_eq!(highlight_quads(cx, b3), 1);
     assert_eq!(highlight_quads(cx, b4), 0);
     click(cx, row(4));
@@ -628,12 +630,10 @@ fn the_first_rows_hook_waits_for_the_first_commit_row(cx: &mut TestAppContext) {
 
 // GPUI's test platform draws a dirty window at the end of every update and never presents (the
 // same limit as the tests of `on_first_frame_presented`): these tests prove the order, that arming
-// after `open_window` makes the window draw again and runs the callback once, after that draw has
-// finished. That the frame was really presented can only be seen on a real screen.
+// after the window's open has run makes the window draw again and runs the callback once, after
+// that draw has finished. That the frame was really presented can only be seen on a real screen.
 #[gpui::test]
-fn arming_in_the_same_update_that_opened_the_window_runs_the_hook_once_after_the_draw(
-    cx: &mut TestAppContext,
-) {
+fn arming_right_after_the_open_runs_the_hook_once_after_the_next_draw(cx: &mut TestAppContext) {
     cx.update(gitmedussa::bind_graph_keys);
     let (tx, session) = Session::injected();
     for event in history(10, true) {
@@ -642,13 +642,15 @@ fn arming_in_the_same_update_that_opened_the_window_runs_the_hook_once_after_the
     let runs = Rc::new(Cell::new(0));
     let window_free = Rc::new(Cell::new(false));
     let (counter, free) = (runs.clone(), window_free.clone());
-    let window = cx.update(|cx| {
-        let window = open_main_window_with_loader(
+    let window = open_now(cx, |cx| {
+        open_main_window_with_loader(
             StartState::Repository(PathBuf::from("x")),
             Some(session),
             Rc::new(|_, _| Session::injected().1),
             cx,
-        );
+        )
+    });
+    cx.update(|cx| {
         let graph = window
             .update(cx, |main, _, _| main.graph().unwrap())
             .unwrap();
@@ -658,7 +660,6 @@ fn arming_in_the_same_update_that_opened_the_window_runs_the_hook_once_after_the
                 free.set(window.update(cx, |_, _, _| ()).is_ok());
             })
         });
-        window
     });
     assert_eq!(
         runs.get(),
@@ -674,6 +675,66 @@ fn arming_in_the_same_update_that_opened_the_window_runs_the_hook_once_after_the
     cx.run_until_parked();
     assert_eq!(runs.get(), 1, "later frames do not run it again");
     drop(tx);
+}
+
+/// The application's own path: the bench arms the hook from `opened`, inside the open's task,
+/// right after the window's first draw (`launch` passes its wiring there).
+#[gpui::test]
+fn arming_from_the_wiring_inside_the_open_runs_the_hook_once_after_the_next_draw(
+    cx: &mut TestAppContext,
+) {
+    cx.update(gitmedussa::bind_graph_keys);
+    // The application's window reads the work tree and watches the folder, so it gets a real
+    // repository; the history comes from an injected load, so its rows are there at the open.
+    cx.executor().allow_parking();
+    let folder =
+        std::env::temp_dir().join(format!("gitmedussa-arm-in-open-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    gitmedussa_testrepo::make_small_repo(&folder, 3, 1).expect("a repository");
+    let (tx, session) = Session::injected();
+    for event in history(10, true) {
+        tx.unbounded_send(event).unwrap();
+    }
+    let runs = Rc::new(Cell::new(0));
+    let window_free = Rc::new(Cell::new(false));
+    let (counter, free) = (runs.clone(), window_free.clone());
+    let window = open_now(cx, |cx| {
+        gitmedussa::open_main_window_with_options(
+            StartState::Repository(folder.clone()),
+            Some(session),
+            Rc::new(|_, _| Session::injected().1),
+            |_, _| {},
+            move |window, cx| {
+                let graph = window
+                    .update(cx, |main, _, _| main.graph().unwrap())
+                    .unwrap();
+                graph.update(cx, |graph, cx| {
+                    graph.on_first_rows_presented(cx, move |cx| {
+                        counter.set(counter.get() + 1);
+                        free.set(window.update(cx, |_, _, _| ()).is_ok());
+                    })
+                });
+            },
+            cx,
+        )
+    });
+    assert_eq!(
+        runs.get(),
+        1,
+        "the rows were there at the open: the draw the wiring asked for runs it"
+    );
+    assert!(
+        window_free.get(),
+        "it ran after that draw, when the window can be updated again"
+    );
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert_eq!(runs.get(), 1, "later frames do not run it again");
+    drop(tx);
+    cx.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 // ---- the scrollbar while it is dragged ---------------------------------------------------------

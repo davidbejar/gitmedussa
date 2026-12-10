@@ -419,7 +419,8 @@ the thumb there. A new load takes the keyboard.
 
 **Hooks for the benchmark.** `GraphView::on_first_rows_presented(cx, callback)` runs `callback`
 once, after the first frame with at least one commit row has been presented (it defers to after the
-draw, as `on_first_frame_presented` does; arm it after `open_window` returns). `scroll_to_row`,
+draw, as `on_first_frame_presented` does; arm it once the window has drawn its first frame, as the
+application does from the wiring it passes to the open, never inside the open's build). `scroll_to_row`,
 `scroll_by(pixels)` and `scroll_top()` drive and read the scroll position; `row_count()` and
 `load_finished()` read the load. The window handle reaches the view with `MainView::graph()`.
 GPUI's test platform draws but never presents, so tests prove the order, not the presentation.
@@ -498,9 +499,13 @@ never copied, because it can name the folder.
   samples of the growth gate are the script's, from outside; the product does not read its own
   footprint.
 
-A bench run opens the window through `open_main_window_with_options`, whose `adjust` closure
-changes the window options before the window opens (`open_main_window_with_loader` is the same with
-no change, and a normal run passes nothing). `bench::pin_window` sets the size to exactly 1,280 by
+A bench run opens the window through `open_main_window_with_options`, like a normal run. Its
+`adjust` closure changes the window options before the window opens (`open_main_window_with_loader`
+is the same with no change, and a normal run passes nothing). GPUI opens the window in a task of
+its own, so every `open_main_window*` returns that task; its `opened` closure gets the window handle
+inside that task, right after the window's first draw and before any task the open started, and
+that is where the application starts the bench (`bench::start`), the Git silence watch, the
+first-frame line and the diff demo (GPUI rules S9). `bench::pin_window` sets the size to exactly 1,280 by
 800 logical points at a whole-point position, makes the window not resizable and lifts the 30 frames
 per second cap of an inactive window (GPUI rules A9). The result records `window_width`,
 `window_height`, `scale_factor`, `window_active` and `window_problem` (null, or a text when the size

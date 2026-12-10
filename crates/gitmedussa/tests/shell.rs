@@ -2,6 +2,8 @@
 //! GPUI's test platform: no window and no GPU. Element positions are read through debug selectors,
 //! which exist only in debug builds, so these tests run with plain `cargo test`.
 
+mod common;
+
 use gitmedussa::{MainView, OpenRequested, Refresh, StartState};
 use gitmedussa_core::Error;
 use gpui::{
@@ -17,21 +19,24 @@ fn repo() -> PathBuf {
     PathBuf::from("projects").join("lumen-notes")
 }
 
-/// Opens the main window with `start`, without letting it run: only the draw inside `open_window`
-/// has happened.
+/// Opens the main window with `start`, without letting it run: only the open's task has run, so
+/// only the window's own first draw has happened.
 fn open_raw(
     cx: &mut TestAppContext,
     start: StartState,
 ) -> (Entity<MainView>, &mut VisualTestContext) {
-    let window = cx.update(|cx| gitmedussa::open_main_window(start, cx));
+    let window = common::open_now(cx, |cx| gitmedussa::open_main_window(start, cx));
     let view = window.root(cx).expect("the window is open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     (view, cx)
 }
 
-/// Opens the main window with `start` and lets it settle.
+/// Opens the main window with `start` and lets it settle, with the right panel opened as a click
+/// on its strip opens it: these tests are about the frame with the panel open. (The window starts
+/// with the panel collapsed, nothing being selected: see `tests/right_panel_collapse.rs`.)
 fn open(cx: &mut TestAppContext, start: StartState) -> (Entity<MainView>, &mut VisualTestContext) {
     let (view, cx) = open_raw(cx, start);
+    view.update(cx, |view, cx| view.set_right_panel_open(true, cx));
     cx.run_until_parked();
     (view, cx)
 }
@@ -113,6 +118,19 @@ fn the_welcome_state_draws_the_frame_and_the_welcome_screen(cx: &mut TestAppCont
     for selector in ["error-message", "open-another-folder", "commit-graph-hint"] {
         assert!(!present(cx, selector), "`{selector}` should not be drawn");
     }
+}
+
+#[gpui::test]
+fn the_welcome_screen_starts_with_the_right_panel_collapsed_to_its_strip(cx: &mut TestAppContext) {
+    let (view, cx) = open_raw(cx, StartState::Welcome);
+    cx.run_until_parked();
+    assert!(!view.read_with(cx, |v, _| v.right_panel_open()));
+    assert!(present(cx, "right-panel-strip"));
+    assert!(!present(cx, "right-panel"));
+    assert!(!present(cx, "right-panel-resize"));
+    // A click on the strip opens the panel of no selection.
+    click(cx, "right-panel-strip");
+    assert!(present(cx, "staging-form"));
 }
 
 #[gpui::test]
@@ -204,7 +222,7 @@ fn the_user_can_dismiss_the_hint_and_it_stays_dismissed_for_this_repository(
 
 #[gpui::test]
 fn a_repository_given_at_start_is_in_the_very_first_drawn_frame(cx: &mut TestAppContext) {
-    // Nothing has run after `open_window`: only its own draw has happened.
+    // Nothing has run after the open's task: only the window's own draw has happened.
     let (view, cx) = open_raw(cx, StartState::Repository(repo()));
     assert!(present(cx, "tab-bar"));
     assert!(present(cx, "centre-slot"));

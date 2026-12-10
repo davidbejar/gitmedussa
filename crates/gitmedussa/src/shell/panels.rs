@@ -47,6 +47,39 @@ pub fn fit_to_window(left: f32, right: f32, total: f32) -> (f32, f32) {
     (left - from_left, right - from_right)
 }
 
+/// The width of the strip the right panel collapses to (a working choice of 2026-12-10, "about
+/// 28 points"): room for the arrow and the stacked letters of its label.
+pub const STRIP_W: f32 = 28.;
+
+/// How wide the right side of the row is for the layout: the stored right panel width `right`
+/// while the panel is open, the strip's width while it is collapsed. The stored width is not
+/// changed by collapsing, so the panel opens again at it.
+pub fn right_edge(open: bool, right: f32) -> f32 {
+    if open {
+        right
+    } else {
+        STRIP_W
+    }
+}
+
+/// [`fit_to_window`] with the right panel open or collapsed: collapsed, the right side is
+/// [`STRIP_W`], which never gives way, and only the left panel is cut.
+pub fn drawn_widths(left: f32, right: f32, open: bool, total: f32) -> (f32, f32) {
+    if open {
+        return fit_to_window(left, right, total);
+    }
+    let excess = left + STRIP_W + CENTRE_MIN - total;
+    let from_left = excess.min(left - LEFT_MIN).max(0.);
+    (left - from_left, STRIP_W)
+}
+
+/// The width the centre has while the right panel is open, in a row `total` wide with the stored
+/// widths `left` and `right`: what the graph chooses its layout from, open or collapsed.
+pub fn open_centre(left: f32, right: f32, total: f32) -> f32 {
+    let (left, right) = fit_to_window(left, right, total);
+    total - left - right
+}
+
 /// `desired` between `min` and the smaller of `max` and `room`, the minimum winning.
 fn clamp(desired: f32, min: f32, max: f32, room: f32) -> f32 {
     desired.min(max.min(room)).max(min)
@@ -166,6 +199,44 @@ mod tests {
             let (left, right) = fit_to_window(300., 350., total);
             assert!(left <= 300. && right <= 350., "{total}: {left} {right}");
         }
+    }
+
+    #[test]
+    fn collapsed_the_right_side_is_the_strip_and_open_it_is_the_stored_width() {
+        assert_eq!(right_edge(false, 380.), STRIP_W);
+        assert_eq!(right_edge(false, 600.), STRIP_W);
+        assert_eq!(right_edge(true, 380.), 380.);
+    }
+
+    #[test]
+    fn collapsed_the_centre_gets_the_panel_width_less_the_strip() {
+        let (left, right) = drawn_widths(240., 380., false, 1280.);
+        assert_eq!((left, right), (240., STRIP_W));
+        assert_eq!(1280. - left - right, 1280. - 240. - 380. + (380. - STRIP_W));
+        assert_eq!(drawn_widths(240., 380., true, 1280.), (240., 380.));
+    }
+
+    #[test]
+    fn collapsed_in_a_narrow_window_only_the_left_panel_gives_way() {
+        // 480 + 28 + 360 = 868: in 800 the left panel gives the 68.
+        assert_eq!(drawn_widths(480., 380., false, 800.), (412., STRIP_W));
+        assert_eq!(drawn_widths(240., 380., false, 300.), (LEFT_MIN, STRIP_W));
+    }
+
+    #[test]
+    fn collapsed_the_left_panel_may_be_dragged_into_the_room_the_panel_left() {
+        // Open, 1000 - 380 - 360 leaves 260; collapsed, 1000 - 28 - 360 leaves 612, so the
+        // maximum applies.
+        assert_eq!(clamp_left(470., 1000., right_edge(true, 380.)), 260.);
+        assert_eq!(clamp_left(470., 1000., right_edge(false, 380.)), 470.);
+        assert_eq!(clamp_left(5000., 1000., right_edge(false, 380.)), LEFT_MAX);
+    }
+
+    #[test]
+    fn the_open_centre_is_the_row_less_both_panels_as_drawn_open() {
+        assert_eq!(open_centre(240., 380., 1280.), 660.);
+        // 240 + 380 + 360 = 980: in 900 the right panel gives 80, the centre keeps its 360.
+        assert_eq!(open_centre(240., 380., 900.), 360.);
     }
 
     #[test]

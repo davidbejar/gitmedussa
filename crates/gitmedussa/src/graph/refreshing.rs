@@ -127,6 +127,9 @@ pub(crate) struct RefreshScope {
     /// The last refresh that ended was stopped by Git (or its folder read was): nothing more is
     /// read for it until its retry, a change on disk or a manual refresh.
     last_stopped: bool,
+    /// A watch was lost and the catch-up refresh it asks for has not started yet: the next
+    /// refresh that starts is that catch-up (see [`Run::after_lost_watch`]).
+    lost_watch_owed: bool,
     /// Applies the watchers' signals; dropped with the scope.
     _signals: Task<()>,
 }
@@ -158,6 +161,8 @@ struct Run {
     /// refresh had not answered: the history comparison waits for the answer, because Git may
     /// have been stopped (see [`refs_read`]).
     compare_waits: bool,
+    /// This refresh is the catch-up after a lost watch: the status bar says it refreshes.
+    after_lost_watch: bool,
 }
 
 impl RefreshScope {
@@ -202,6 +207,7 @@ impl RefreshScope {
             stale_owed: false,
             retry_owed: false,
             last_stopped: false,
+            lost_watch_owed: false,
             _signals: signals.unwrap_or_else(|| Task::ready(())),
         }
     }
@@ -234,6 +240,11 @@ impl RefreshScope {
     /// watcher has been tried.
     pub(crate) fn is_unwatched(&self) -> bool {
         self.first_load_done && self.is_off()
+    }
+
+    /// True while the catch-up refresh after a lost watch runs.
+    pub(crate) fn is_catching_up_after_lost_watch(&self) -> bool {
+        self.run.as_ref().is_some_and(|run| run.after_lost_watch)
     }
 
     /// The watcher's raw event count, when one runs.
@@ -386,6 +397,7 @@ fn on_signal(main: &mut MainView, (generation, signal): Tagged, cx: &mut Context
         WatchSignal::Lost(_) => {
             refresh.cancel_retry();
             refresh.drop_watch();
+            refresh.lost_watch_owed = true;
             cx.notify();
             refresh.schedule.signal(Changes::RESCAN)
         }
@@ -500,6 +512,7 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
             return;
         };
         // Not run: handed back to the schedule at once. The note says why.
+        refresh.lost_watch_owed = false;
         let next = refresh.schedule.refresh_finished(Outcome::Failed);
         begin(main, next, cx);
         return;
@@ -544,6 +557,7 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
         },
         retry: std::mem::take(&mut refresh.retry_attempt),
         compare_waits: false,
+        after_lost_watch: std::mem::take(&mut refresh.lost_watch_owed),
     };
     refresh.retry_wait = None;
     let origin = run.origin;

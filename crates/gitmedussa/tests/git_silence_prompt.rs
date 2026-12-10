@@ -2,6 +2,8 @@
 //! bar note of a refresh that was stopped. The watchdog's events are fed in by hand: no clock and
 //! no Git are needed.
 
+mod common;
+
 use gitmedussa::{open_main_window, MainView, StartState, REFRESH_STOPPED_NOTE};
 use gitmedussa_core::{SilenceAnswer, SilenceEvent};
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};
@@ -23,7 +25,7 @@ struct Window {
 }
 
 fn open(cx: &mut TestAppContext) -> (Window, &mut VisualTestContext) {
-    let handle = cx.update(|cx| open_main_window(StartState::Welcome, cx));
+    let handle = common::open_now(cx, |cx| open_main_window(StartState::Welcome, cx));
     let answers = Rc::new(RefCell::new(Vec::new()));
     let sink = Rc::clone(&answers);
     handle

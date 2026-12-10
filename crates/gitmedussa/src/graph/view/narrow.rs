@@ -13,6 +13,8 @@ use super::{
 };
 use crate::graph::geometry::{Item, ROW_H};
 use crate::graph::rowtext::RowText;
+use crate::graph::snake::{bottom_y, snake_head, snake_marker};
+use crate::graph::tail::{down_piece, head_distance, row_distance, taper_len};
 use crate::graph::uncommitted::link_of_commit_row;
 use crate::theme;
 use gitmedussa_core::{CommitRows, GraphLayout, RowIndex};
@@ -26,20 +28,20 @@ pub const NARROW_W: f32 = 44.;
 const LINE_X: f32 = 21.;
 /// The y where the upper line ends and the lower one starts: the middle of the row.
 const MID: f32 = ROW_H / 2.;
-/// The lane colour of the dashed line and ring of the work-tree row (the mockup's head colour).
+/// The lane colour of the tail and the snake head of the work-tree row (the mockup's head
+/// colour).
 const HEAD_LANE: u8 = 2;
-/// The size of a commit node, a merge dot, a stash square and the work-tree node.
+/// The size of a commit node, a merge dot and a stash square. The work-tree row has a snake head
+/// instead, see [`crate::graph::snake`].
 const COMMIT_D: f32 = 22.;
 const MERGE_D: f32 = 10.;
 const STASH_D: f32 = 12.;
-const WIP_D: f32 = 18.;
 /// The ring of the background colour around a node, on each side.
 const HALO: f32 = 2.;
 
 /// What a narrow row draws, taken from the row model.
 #[derive(Clone, Copy)]
 enum Kind {
-    Wip,
     Commit,
     Merge,
     Stash,
@@ -65,8 +67,8 @@ impl GraphView {
         let list = uniform_list(
             "graph-narrow-rows",
             len,
-            cx.processor(move |this, range: Range<usize>, _window, cx| {
-                this.narrow_rows(range, super::unix_now(), cx)
+            cx.processor(move |this, range: Range<usize>, window, cx| {
+                this.narrow_rows(range, super::unix_now(), window.scale_factor(), cx)
             }),
         )
         .track_scroll(&self.scroll)
@@ -102,6 +104,7 @@ impl GraphView {
         &mut self,
         range: Range<usize>,
         now: i64,
+        scale: f32,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let map = self.list_map();
@@ -121,15 +124,23 @@ impl GraphView {
         let head_row = head.map(|h| h.row);
         let pending = place.is_some_and(|place| place.pending);
         let link_color: Hsla = theme::lane_color(head.map_or(HEAD_LANE, |h| h.color)).into();
+        // The tail is as thin as it gets where it reaches the commit's circle.
+        let taper = taper_len(head_row.map(|row| head_distance(row, bottom_y(scale), 0.)));
         let mut elements = Vec::with_capacity(range.len());
         for index in range {
             let element = match map.item(index) {
                 Item::Wip => {
                     let selected = self.selected == Some(Selection::Wip);
+                    // The tail to `HEAD` leaves the flat bottom of the snake head.
+                    let snake = snake_head(LINE_X + 1., scale);
                     let strip = Strip {
                         up: false,
-                        up_dashed: false,
-                        down_dashed: head_row.is_some() || pending,
+                        up_linked: false,
+                        down_linked: head_row.is_some() || pending,
+                        down_top: snake.bottom,
+                        up_d: 0.,
+                        down_d: 0.,
+                        taper,
                         link_color,
                     };
                     let row = strip_row(
@@ -141,12 +152,17 @@ impl GraphView {
                         selected,
                         hoverable,
                     )
-                    .child(node(Kind::Wip, link_color, None, Name::Wip, None));
+                    .child(snake_marker(
+                        snake,
+                        link_color.into(),
+                        "narrow-wip-node",
+                        "narrow-wip-snake",
+                    ));
                     row.id("narrow-wip")
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(|this, _, window, cx| {
-                                this.select(Selection::Wip, window, cx)
+                            cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                                this.press_row(Selection::Wip, event.click_count, window, cx)
                             }),
                         )
                         .into_any_element()
@@ -169,12 +185,17 @@ impl GraphView {
                             } else {
                                 Kind::Commit
                             };
-                            // The dashed link from the uncommitted row runs down to `HEAD`'s row.
+                            // The tail from the uncommitted row runs down to `HEAD`'s row.
                             let link = link_of_commit_row(row, head_row, pending);
+                            let row_top = row_distance(index, bottom_y(scale));
                             let strip = Strip {
                                 up: index > 0,
-                                up_dashed: link.up,
-                                down_dashed: link.down,
+                                up_linked: link.up,
+                                down_linked: link.down,
+                                down_top: MID,
+                                up_d: row_top,
+                                down_d: row_top + f64::from(MID),
+                                taper,
                                 link_color,
                             };
                             let selected = match &self.frozen {
@@ -211,9 +232,11 @@ impl GraphView {
                                 .id(("narrow-row", row as usize))
                                 .on_mouse_down(
                                     MouseButton::Left,
-                                    cx.listener(move |this, _, window, cx| {
-                                        this.click_commit(row, window, cx)
-                                    }),
+                                    cx.listener(
+                                        move |this, event: &gpui::MouseDownEvent, window, cx| {
+                                            this.click_commit(row, event.click_count, window, cx)
+                                        },
+                                    ),
                                 )
                                 .into_any_element()
                         }
@@ -252,11 +275,19 @@ impl Name {
 struct Strip {
     /// Whether there is a line above the node (not on the first row).
     up: bool,
-    /// Whether that line is dashed: it leads to the work-tree row.
-    up_dashed: bool,
-    /// Whether the line below the node is dashed: it leads on to `HEAD`'s row.
-    down_dashed: bool,
-    /// The colour of the dashed parts: the lane colour of `HEAD`.
+    /// Whether that line is the snake's tail: it leads to the work-tree row.
+    up_linked: bool,
+    /// Whether the line below the node is the snake's tail: it leads on to `HEAD`'s row.
+    down_linked: bool,
+    /// The y where the line below the node starts.
+    down_top: f32,
+    /// The distance along the tail from the snake head to the start of the tail above the
+    /// node, and to the start of the one below it.
+    up_d: f64,
+    down_d: f64,
+    /// The length over which the tail narrows.
+    taper: f64,
+    /// The colour of the tail: the lane colour of `HEAD`.
     link_color: Hsla,
 }
 
@@ -268,20 +299,25 @@ fn strip_row(
     selected: bool,
     hoverable: bool,
 ) -> gpui::Div {
-    let line = |top: f32, dashed: bool, color: Hsla, which: &'static str| {
-        let line = div()
-            .absolute()
-            .left(px(LINE_X))
-            .top(px(top))
-            .h(px(MID))
-            .w(px(2.));
-        if dashed {
-            line.debug_selector(move || format!("{}-link-{which}", name.prefix()))
-                .border_l_2()
-                .border_dashed()
-                .border_color(color)
+    let line = |top: f32, tail: bool, color: Hsla, which: &'static str, d: f64| {
+        let len = if top < MID { MID } else { ROW_H - top };
+        if tail {
+            // The tail of the snake: bands, tapering, centred on the line.
+            down_piece(
+                move || format!("{}-link-{which}", name.prefix()),
+                LINE_X + 1.,
+                (top, len),
+                (d, strip.taper),
+                color.into(),
+            )
         } else {
-            line.bg(color)
+            div()
+                .absolute()
+                .left(px(LINE_X))
+                .top(px(top))
+                .h(px(len))
+                .w(px(2.))
+                .bg(color)
         }
     };
     let grey: Hsla = theme::input_border().into();
@@ -296,16 +332,18 @@ fn strip_row(
         .when(strip.up, |r| {
             r.child(line(
                 0.,
-                strip.up_dashed,
-                if strip.up_dashed { head } else { grey },
+                strip.up_linked,
+                if strip.up_linked { head } else { grey },
                 "up",
+                strip.up_d,
             ))
         })
         .child(line(
-            MID,
-            strip.down_dashed,
-            if strip.down_dashed { head } else { grey },
+            strip.down_top,
+            strip.down_linked,
+            if strip.down_linked { head } else { grey },
             "down",
+            strip.down_d,
         ))
 }
 
@@ -318,7 +356,6 @@ fn node(
     row: Option<RowIndex>,
 ) -> gpui::Div {
     let d = match kind {
-        Kind::Wip => WIP_D,
         Kind::Commit => COMMIT_D,
         Kind::Merge => MERGE_D,
         Kind::Stash => STASH_D,
@@ -333,7 +370,6 @@ fn node(
         .border_2()
         .border_color(color);
     let inner = match kind {
-        Kind::Wip => ring.rounded_full().bg(theme::centre()).into_any_element(),
         Kind::Merge => ring
             .debug_selector(inner_selector("merge"))
             .rounded_full()

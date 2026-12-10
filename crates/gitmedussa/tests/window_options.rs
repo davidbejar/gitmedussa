@@ -1,5 +1,7 @@
 //! The hook that lets a bench run adjust the window options, on GPUI's test platform.
 
+mod common;
+
 use gitmedussa::{
     open_main_window_with_loader, open_main_window_with_options, Session, StartState,
 };
@@ -13,7 +15,7 @@ fn loader() -> gitmedussa::StartLoad {
 #[gpui::test]
 fn the_adjust_function_changes_the_options_the_window_is_opened_with(cx: &mut TestAppContext) {
     cx.update(gitmedussa::bind_graph_keys);
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_options(
             StartState::Welcome,
             None,
@@ -24,6 +26,7 @@ fn the_adjust_function_changes_the_options_the_window_is_opened_with(cx: &mut Te
                     size(px(900.), px(700.)),
                 )));
             },
+            |_, _| {},
             cx,
         )
     });
@@ -38,12 +41,13 @@ fn the_adjust_function_sees_the_options_the_application_uses(cx: &mut TestAppCon
     cx.update(gitmedussa::bind_graph_keys);
     let seen = Rc::new(std::cell::RefCell::new(None));
     let recorder = seen.clone();
-    cx.update(|cx| {
+    common::open_now(cx, |cx| {
         open_main_window_with_options(
             StartState::Welcome,
             None,
             loader(),
             move |options, _| *recorder.borrow_mut() = Some(options.window_bounds),
+            |_, _| {},
             cx,
         )
     });
@@ -54,8 +58,9 @@ fn the_adjust_function_sees_the_options_the_application_uses(cx: &mut TestAppCon
 #[gpui::test]
 fn without_an_adjust_function_the_window_is_the_default_one(cx: &mut TestAppContext) {
     cx.update(gitmedussa::bind_graph_keys);
-    let window =
-        cx.update(|cx| open_main_window_with_loader(StartState::Welcome, None, loader(), cx));
+    let window = common::open_now(cx, |cx| {
+        open_main_window_with_loader(StartState::Welcome, None, loader(), cx)
+    });
     let viewport = window
         .update(cx, |_, window, _| window.viewport_size())
         .unwrap();

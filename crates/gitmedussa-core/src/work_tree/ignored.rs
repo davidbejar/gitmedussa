@@ -34,24 +34,41 @@
 //! rules and names by their exact case and the watcher's paths may carry another. The read
 //! then reports no folder at all, before any status run: nothing is silenced, which only costs
 //! extra refreshes. Whether the folder ignores case is found by looking up its `.git` again as
-//! `.GIT`, which writes nothing; `core.ignoreCase` by one more typed run (`IgnoreCase`), made
-//! only when the folder ignores case.
+//! `.GIT`, which writes nothing. `core.ignoreCase` is looked at only when the folder ignores
+//! case. It comes from the conversion config read that the status run needs anyway (it asks for
+//! that key too), when its value is in a form every supported Git reads alike (a word, empty,
+//! no value, a plain decimal number); any other form costs one more typed run (`IgnoreCase`),
+//! which asks the installed Git, and Git's answer or Git's error is the one used.
 //!
 //! # The bound
 //!
 //! At most [`MAX_IGNORED_FOLDERS`] are kept, the shallowest first (then in byte order); the rest
 //! are counted ([`IgnoredFolders::more`]). A folder left out only costs extra refreshes. The
 //! watcher's cost per event does not grow with the list (it looks up each folder above the
-//! changed path in a hash set), but replacing the list does: about 0.26 ms for 1,000 folders and
-//! 2.5 ms for 10,000, measured on the maintainer's Mac in a release build.
+//! changed path in a hash set, and the path itself in the set of folders above listed ones).
+//! Replacing the list does grow: the watcher builds both sets from the list. It runs on the
+//! main thread, and only when the list changed (the refresh hands over a list only then).
+//! Measured on the maintainer's Mac in a release build (the median of 41 builds of the sets
+//! from a ready list, load average about 3.4), for 1,000 folders: 0.10 ms for top-level names
+//! (`dN`); 0.30 ms for `packages/pN/node_modules`; 0.65 ms for `a/b/c/d/e/f/g/hN`; 1.15 ms
+//! for 1,000 separate chains 8 folders deep; 13.4 ms for 1,000 separate chains 30 folders deep
+//! (an artificial worst case: the copies of the folders above grow with the square of the
+//! depth). 10,000 top-level names took 0.92 ms. The set of folders above listed ones was
+//! estimated at about 80 KB for `packages/pN/node_modules`, 520 KB for the 8-deep chains and
+//! 5 MB for the 30-deep ones; nothing for top-level names.
 //!
 //! # When to read again
 //!
 //! An edit, creation, deletion or rename of a `.gitignore` in the work tree, of `info/exclude`
 //! or of `info/sparse-checkout` arrives as
 //! [`Changes::IGNORE_RULES`](crate::Changes::IGNORE_RULES), with
-//! [`Changes::WORK_FILES`](crate::Changes::WORK_FILES). Read the folders, and pass them to
-//! `set_ignored_dirs`:
+//! [`Changes::WORK_FILES`](crate::Changes::WORK_FILES). So does a creation or a rename that
+//! the system reports at the path of a listed folder or of a folder that holds one: the
+//! watcher hears only that path, never what moved with it (a folder renamed with the
+//! `.gitignore` it holds, a listed folder made again or replaced by a file). macOS reports any
+//! move inside the work tree as a rename. Windows is expected to report a move into another
+//! folder as removed and added (not verified on a Windows machine), so `target` moved to
+//! `old/target` raises nothing there. Read the folders, and pass them to `set_ignored_dirs`:
 //!
 //! 1. once after the repository is opened, before or right after the first status read;
 //! 2. again on every signal that holds
@@ -62,10 +79,18 @@
 //! 3. again on the catch-up refresh when the window becomes active, and on a manual refresh:
 //!    a global excludes file outside the repository is never watched.
 //!
-//! Renaming or moving a folder that holds a `.gitignore` is reported only as the folder's own
-//! change (measured on macOS: work files, no rules class), so the list can stay stale until one
-//! of the reads above. A listed folder that is itself deleted, renamed or replaced by a file is
-//! still heard, as a work-file change.
+//! A listed folder, or a folder above one, that is only deleted is a work-file change without
+//! the rules class: nothing is left there to change, whatever is made there later raises the
+//! class, and the old entry keeps a rebuild after a clean silent. On macOS a folder deleted a
+//! few seconds after it was made can still raise it (FSEvents repeats the creation flag).
+//!
+//! A folder moved to a new place that Git ignores as a whole is not listed until the next read
+//! (cost only, never a hidden change): when the place it left held no listed folder, and on
+//! Windows when it moved into another folder (see above).
+//!
+//! A known limit: an excludes file (`core.excludesFile`) inside the work tree is an ordinary
+//! work file to the watcher, so editing it does not raise the rules class; the reads in 3 above
+//! cover it.
 //!
 //! Read the status first and the folders after it, so the view is not later. If the new list
 //! no longer holds a folder the old one held (a rule was removed), read the status once more:
@@ -118,25 +143,29 @@ impl IgnoredFolders {
 ///
 /// `None` when there is no work tree to read, as for [`read_status`](crate::read_status).
 ///
-/// One run through the working-tree builder (every filter switched off, submodules not entered),
-/// read as it arrives; file entries are dropped as they come:
+/// The conversion config read (`git config`, which also gives `core.ignoreCase` for the guard,
+/// except in the rare forms that need one more `git config` run), then one run through the
+/// working-tree builder (every filter switched off, submodules not entered), read as it arrives;
+/// file entries are dropped as they come:
 ///
 /// ```text
 /// git --literal-pathspecs status --ignore-submodules=dirty --porcelain=v2 -z
 ///     --untracked-files=normal --ignored=matching --no-renames
 /// ```
 ///
-/// It costs about as much as a status read (it compares the tracked files too), plus one short
-/// `git config` run on a volume that ignores case (see "Git that keeps case" above). Blocks
-/// the calling thread until `git` is done; call it off the UI thread.
+/// It costs about as much as a status read (it compares the tracked files too). When the guard
+/// fires (see "Git that keeps case" above), the `git config` run is the only one. Blocks the
+/// calling thread until `git` is done; call it off the UI thread.
 pub fn ignored_folders(repo: &Repository) -> Result<Option<IgnoredFolders>> {
     let Some(work_tree) = repo.readable_work_tree() else {
         return Ok(None);
     };
-    if case_guard(volume_ignores_case(work_tree), || git_ignores_case(repo))? {
+    let config = ConversionConfig::read(repo)?;
+    if case_guard(volume_ignores_case(work_tree), || {
+        git_ignores_case(repo, &config)
+    })? {
         return Ok(Some(IgnoredFolders::default()));
     }
-    let config = ConversionConfig::read(repo)?;
     let mut stream = repo.stream(Run::IgnoredFolders { config: &config })?;
     let label = stream.label().to_string();
     let mut collector = Collector::new(MAX_IGNORED_FOLDERS);
@@ -200,8 +229,13 @@ fn probe_says_ignores_case(
 }
 
 /// The effective `core.ignoreCase` of `repo`, as Git reads it from every scope; not set is
-/// false, Git's own default.
-fn git_ignores_case(repo: &Repository) -> Result<bool> {
+/// false, Git's own default. From `config` when every supported Git reads its value alike;
+/// otherwise the installed Git is asked by the typed run `IgnoreCase`, and its answer, or its
+/// error, is the one used.
+fn git_ignores_case(repo: &Repository, config: &ConversionConfig) -> Result<bool> {
+    if let Some(value) = config.ignore_case() {
+        return Ok(value);
+    }
     match repo.run(Run::IgnoreCase) {
         Ok(out) => Ok(out.trim_ascii() == b"true"),
         // Exit code 1: the key is not set.
@@ -503,6 +537,112 @@ mod tests {
         assert!(probe_says_ignores_case(id, Ok(()), || id));
         assert!(!probe_says_ignores_case(id, Ok(()), || Some((1, 3))));
         assert!(probe_says_ignores_case(id, Ok(()), || None));
+    }
+
+    /// The whole answer against Git itself: each value is set in a real repository and the
+    /// answer must be what the installed `git config --type=bool --get` gives, whether the
+    /// conversion read gave it or Git was asked. The values are set after the open: Git refuses
+    /// to open a repository with a value it refuses.
+    #[test]
+    fn the_answer_is_the_installed_gits_for_every_form() {
+        use crate::git::Git;
+        use crate::test_support::{git, git_lenient, TempDir};
+        let dir = TempDir::new("ignore-case-against-git");
+        let root = dir.path().join("r");
+        std::fs::create_dir_all(&root).unwrap();
+        git(&root, ["init", "-q"]);
+        let repo = Git::start(None).unwrap().open(&root).unwrap();
+        let check = |what: &str| {
+            let config = ConversionConfig::read(&repo).unwrap();
+            let ours = git_ignores_case(&repo, &config);
+            let (ok, out) = git_lenient(
+                &root,
+                [
+                    "config",
+                    "--includes",
+                    "--type=bool",
+                    "--get",
+                    "core.ignorecase",
+                ],
+            );
+            if ok {
+                assert_eq!(ours, Ok(out.trim() == "true"), "{what}");
+            } else {
+                assert!(
+                    matches!(&ours, Err(Error::GitFailed { command, exit_code: Some(128), .. })
+                        if command == "git config"),
+                    "{what}: {ours:?}"
+                );
+            }
+        };
+        let unset = || {
+            let _ = git_lenient(&root, ["config", "--unset-all", "core.ignorecase"]);
+        };
+        for value in [
+            "true",
+            "yes",
+            "On",
+            "false",
+            "no",
+            "OFF",
+            "",
+            "0",
+            "-0",
+            "+0",
+            "1",
+            "+1",
+            "-1",
+            "2147483647",
+            "-2147483647",
+            "k",
+            "K",
+            "m",
+            "G",
+            "-2147483648",
+            "-2097152k",
+            "-2048m",
+            "-2g",
+            "-0x80000000",
+            "0x1",
+            "0X10",
+            "010",
+            "00",
+            "08",
+            "0k",
+            "1k",
+            "1M",
+            " 1",
+            "\t0",
+            "1 ",
+            "2147483648",
+            "-2147483649",
+            "maybe",
+            "1.0",
+            "+",
+            "-",
+            " ",
+        ] {
+            unset();
+            git(&root, ["config", "core.ignorecase", value]);
+            check(&format!("{value:?}"));
+        }
+        // Several values: one left to Git leaves the whole answer to it.
+        for (first, last) in [
+            ("true", "0x0"),
+            ("0x1", "false"),
+            ("maybe", "true"),
+            ("k", "1"),
+        ] {
+            unset();
+            git(&root, ["config", "--add", "core.ignorecase", first]);
+            git(&root, ["config", "--add", "core.ignorecase", last]);
+            check(&format!("{first:?}, then {last:?}"));
+        }
+        unset();
+        assert_eq!(
+            git_ignores_case(&repo, &ConversionConfig::read(&repo).unwrap()),
+            Ok(false)
+        );
     }
 
     #[test]

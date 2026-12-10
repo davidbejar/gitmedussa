@@ -9,7 +9,7 @@
 mod backend;
 mod draw;
 mod edit;
-mod icons;
+pub(crate) mod icons;
 mod input;
 mod link;
 mod view;

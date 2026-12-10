@@ -5,83 +5,130 @@
 <h1 align="center">gitMedussa</h1>
 
 <p align="center">
-  A light, fast and beautiful Git client for Windows and macOS, built around a visual commit graph.
+  <strong>See your whole Git history, instantly.</strong><br>
+  A fast, light and beautiful Git client for macOS and Windows, built around a visual commit graph.
 </p>
 
-> **Status: iterations 0 to 2 are merged. Iteration 3 (left panel, uncommitted changes, automatic
-> refresh) is built; its official benchmark passed all three gates, and it waits for the
-> maintainer's review.** The application opens a repository, draws its history as a graph, shows
-> commit details and diffs, a left panel, the uncommitted changes and stashes, and refreshes by
-> itself when files change (Cmd+R on macOS, Ctrl+R or F5 on Windows refresh by hand). The three
-> speed gates passed on the 100,000-commit test repository in iterations 1 to 3 (iteration 0 had
-> no repository to gate). What exists:
-> a Cargo workspace, CI on macOS and on Windows x64 and ARM64, unsigned installers (`.dmg` and
-> Windows setup), and a repeatable benchmark. See the [roadmap](docs/roadmap.md).
->
-> Minimum system: macOS 27 on Apple Silicon; Windows on x64 or ARM64.
+<p align="center">
+  <img src="docs/design/screenshots/main-window.png" alt="The gitMedussa main window on a sample repository: a coloured commit graph with branch labels, avatars and stash rows in the middle, the branch list with ahead and behind counts on the left, and the right panel collapsed to a thin Details strip" width="900">
+</p>
 
-## Where the project stands
+<p align="center">
+  <em>The current build (iteration 3) on a synthetic sample repository of about 100,000 commits.</em>
+</p>
 
-- **Research** on the early GitKraken interface: done.
-- **Design** of the main window, menus, diff, file history and blame, merge tool, interactive
-  rebase and fuzzy finder: approved. See the [design decisions](docs/design/decisions.md) and the
-  [mockup sources](docs/design/mockup/README.md).
-- **Technology**, decided so far: a core written in Rust; the Git already installed on the
-  machine does the Git work, nothing is bundled; first releases are unsigned builds for Apple
-  Silicon Macs and for Windows on x64 and ARM64. The research behind this is in
-  [docs/research/desktop-git-client-stack-options.md](docs/research/desktop-git-client-stack-options.md).
-- **UI toolkit**: GPUI, chosen on 2026-12-02 after a measured comparison with Slint. The numbers,
-  and the frame-timing marks the maintainer set aside, are in the
-  [probe results](docs/research/ui-toolkit-probe-results.md).
-- **Git read path**: a long-lived `git` process, no in-process Git library. See the
-  [architecture decisions](docs/architecture/decisions.md).
-- **Roadmap**: written, in four milestones. The first is a read-only viewer, built in iterations 0
-  to 5. Iterations 0 to 2 are done and iteration 3 is built; see their outcomes in the
-  [roadmap](docs/roadmap.md). Iteration 4 starts when the maintainer gives the go.
-- **Iteration 0**: an empty window, installers built by CI, and the benchmark, whose results are in
-  [docs/benchmarks/](docs/benchmarks/README.md).
-- **Iteration 1**: open a repository, see its history as a commit graph, and the first official
-  benchmark on 100,000 commits (all three gates passed); results in
-  [docs/benchmarks/](docs/benchmarks/README.md).
+Note on the pictures: the greyed-out toolbar buttons (Undo, Redo, Pull, Push, Branch, Stash and
+Pop), the search box and the staging and commit panel belong to features that are designed but
+not built yet. Today gitMedussa only reads. The right panel shows the details of a selected commit;
+in the pictures nothing is selected, so it is collapsed to a thin "Details" strip.
 
-The code is a Cargo workspace; see [crates/README.md](crates/README.md) for what each crate is for
-and how to build, test and run it.
+## What is gitMedussa?
 
-**Try it.** How to build the installers and install them is in
-[docs/development/packaging.md](docs/development/packaging.md).
+Every project has a story: who changed what, on which branch, and when. Git keeps that story, but
+it hides it behind a command line. A good Git client lets you simply look at it.
 
-## Why
+gitMedussa is a desktop Git client that draws your repository as a living map. Branches run side
+by side as coloured lanes, every commit has a face and a name, and one click shows you exactly
+what changed. It is made for developers, reviewers and team leads who want to understand a
+project's history at a glance, without waiting for a heavy application to catch up.
 
-Visual Git clients make team history readable: who committed what, on which branch, and when.
-The ones with the best interfaces tend to be heavy and slow. gitMedussa aims to keep the beautiful
-interface and drop the weight.
+It is free forever, with no paid tier, it is open source, and it needs no account. It works with
+the Git you already have and with the remotes and credentials you already use.
 
-Priorities, in order:
+## What it does
 
-1. **Efficiency and speed.** Very low memory use, instant start, smooth interaction on large
-   repositories (around 100,000 commits and hundreds of branches).
-2. **A beautiful interface.** Look and feel is a core feature.
-3. **One codebase for Windows and macOS.**
+**Today** (the first iterations of the first milestone are built):
 
-## Planned features
+- **A commit graph across all your branches.** Coloured lanes, branch and tag labels, an avatar
+  on every commit, and the message and date beside it. It is designed for histories of 100,000
+  commits and hundreds of branches.
+- **Commit details in one click.** Author, date, message, parents and the list of changed files,
+  with lines added and removed for each file. Click a parent to jump to it.
+- **Diffs you can read.** Unified, split and inline views, word-level highlighting so you see
+  the exact words that changed, and an option to ignore whitespace. Very large files wait for your
+  say-so instead of freezing the window.
+- **A left panel to navigate by name.** Local branches, remotes, tags and stashes, with real
+  counts, folders for branch names such as `feature/login`, a filter box, and how far each branch
+  is ahead of or behind its remote. One click jumps the graph to the item.
+- **Your uncommitted work, at a glance.** A work-in-progress row hangs from the commit you are on
+  and lists what is staged, unstaged and untracked, each with its diff.
+- **It keeps itself up to date.** Edit a file or commit from another program and the view follows,
+  with no reload.
+- **Safe by design.** This stage only reads. gitMedussa never changes your repository.
 
-- A commit graph across many branches, with author avatars and coloured branch lanes
-- Right-click actions on commits and branches: cherry-pick, revert, reset, create branch or tag
-- Drag one branch onto another to merge, rebase or fast-forward
-- Staging by file, hunk or line
-- Diff views (unified, split, inline) with word-level highlighting
-- File history and blame: when was this introduced, and by whom
-- Stashes, a merge conflict tool, interactive rebase, undo and redo
-- Repository tabs, a fuzzy finder and commit search
-- Pure Git: works with any remote using your existing credentials, with no account or sign-in
+<p align="center">
+  <img src="docs/design/screenshots/diff-view.png" alt="A file diff in gitMedussa in the unified view, with changed words highlighted inside the removed and added lines, beside the commit graph squeezed to one column" width="900">
+</p>
 
-The interface is dark only. The order in which these arrive is in the [roadmap](docs/roadmap.md).
+<p align="center">
+  <em>A diff in the unified view, with word-level highlighting. The diff shown is the
+  application's built-in sample document, not a commit of the sample repository, shown in the
+  window of that repository.</em>
+</p>
+
+<p align="center">
+  <img src="docs/design/screenshots/uncommitted-changes.png" alt="The top of the commit graph in gitMedussa: a work-in-progress row marked 2 unstaged and 2 untracked, with a snake marker whose banded tail runs down its own lane to the commit it hangs from, and the stash rows below it" width="900">
+</p>
+
+<p align="center">
+  <em>The uncommitted-changes row at the top of the graph ("2 unstaged, 2 untracked"), marked by a small
+  snake whose tapering, banded tail runs down its own lane to the commit it hangs from, with the
+  stash rows below. The current build on the same sample repository.</em>
+</p>
+
+**Coming** (designed and approved, not built yet):
+
+- Search for commits by message, author and hash, a fuzzy finder and a command palette
+- Repository tabs that come back the way you left them
+- File history and blame: who wrote this line, and when
+- Committing, branches, fetch, pull and push, and staging by file, hunk or line
+- Right-click actions on commits and branches (cherry-pick, revert, reset, tags), and dragging one
+  branch onto another to merge or rebase
+- A merge conflict tool and an interactive rebase
+
+You can see how all of these are meant to look in the [design mockups](docs/design/mockup/README.md), and the
+choices behind them are in the [design decisions](docs/design/decisions.md).
+
+## Why it is special
+
+**It is built to be fast, and to stay small.** Speed and low memory come before everything else,
+including features. gitMedussa is written in Rust with no garbage collector and draws its own
+interface on the graphics card through [GPUI](docs/architecture/decisions.md). Every iteration is
+measured against fixed limits on a repository of 100,000 commits and hundreds of branches. In the
+latest official run (iteration 3, on a MacBook Pro with an M1 Pro chip), the first rows of that
+history appeared after a median of 237 ms and the idle application used a median of 80 MB. The
+limits and every figure are in the [benchmark results](docs/benchmarks/README.md) and in the
+[roadmap](docs/roadmap.md#speed-gates-and-the-benchmark).
+
+**Beautiful is not a finish, it is a feature.** The look is designed first and approved before it
+is built: a dark interface in the spirit of the early, much-loved Git clients, redrawn with its
+own palette, type and icons. See the [design decisions](docs/design/decisions.md).
+
+**One native application for macOS and Windows.** One codebase, no browser engine inside.
+Apple Silicon Macs and Windows on x64 and ARM64 are the targets. Installers for all three are
+built by CI, and none has been released yet.
+
+**It works with the Git you have.** gitMedussa uses the Git already installed on your machine and
+bundles none of its own, so it behaves like the Git you know. It talks to any remote through your
+existing credentials: no sign-in, no account, no cloud.
+
+**Free forever, and open.** gitMedussa is free and will stay free: no paid tier, no account to
+create, and no feature behind a paywall. This is a promise, not a trial period. The source is
+released under the GPL-3.0 licence, so you can read it, build it, change it and share it. The copy
+you install is yours to keep.
+
+**An open showcase of agentic coding.** This repository is also an experiment in how software
+can be built with AI. A human maintainer sets the direction and makes every decision. AI
+subagents write the code in parallel, each piece tested first and reviewed by a second agent
+before it is merged. The method, and the history of every decision, is written down in the open:
+see [how the project is run](CLAUDE.md) and the
+[architecture decisions](docs/architecture/decisions.md).
 
 ## Inspiration
 
-gitMedussa is inspired by the early, free versions of GitKraken (2016 to 2017). The research
-behind that is in
-[docs/research/early-gitkraken-features-and-design.md](docs/research/early-gitkraken-features-and-design.md).
+gitMedussa is inspired by the early, free versions of GitKraken (2016 to 2017), and the
+[research behind that](docs/research/early-gitkraken-features-and-design.md) is in the
+repository.
 
 The name and the logo follow the same idea: where GitKraken has a kraken, gitMedussa has a Medusa
 whose snakes rise upward like the branch lanes of a commit graph. The artwork is in
@@ -90,11 +137,41 @@ whose snakes rise upward like the branch lanes of a commit graph. The artwork is
 gitMedussa is an independent project. It is not affiliated with or endorsed by GitKraken or its
 makers, and uses none of their code or assets.
 
-## How this project is built
+## Roadmap
 
-This repository is also a showcase of agentic coding with Claude Code. The working method (the
-maintainer is interviewed before each increment, subagents do the work, test-driven development,
-every change through a pull request) is described in [CLAUDE.md](CLAUDE.md).
+The product is built in four milestones, each with its own iterations. Every iteration ends with
+a working application and a speed measurement. The full plan is in the [roadmap](docs/roadmap.md).
+
+| Milestone | What you get | State |
+|---|---|---|
+| 1. Read-only viewer | Open a repository, the commit graph, commit details, diffs, the left panel, uncommitted changes, automatic refresh, then search, a fuzzy finder, tabs, file history and blame | In progress: four of six iterations built (0 to 3) |
+| 2. Writing | Stage, commit, create and switch branches, fetch, pull and push | Planned |
+| 3. Right-click and drag-and-drop | Merge, rebase, cherry-pick, reset, stash and tags, from menus and by dragging | Planned |
+| 4. Conflicts and rebase | A merge conflict tool and an interactive rebase | Planned |
+
+## Where the project stands
+
+*Status on 2026-12-10.*
+
+- **Built and merged:** iterations 0 to 3. The application opens a repository, draws its history
+  as a graph, shows commit details and diffs, the left panel, the uncommitted changes and stashes,
+  and refreshes by itself. Refresh by hand with Cmd+R on macOS, or Ctrl+R or F5 on Windows.
+- **Speed:** the iteration 3 benchmark, run on 2026-12-09 on commit `6f10aa7`, passed all three
+  limits on the 100,000-commit test repository: first rows after a median of 237 ms and at worst
+  244 ms over 10 launches (limit 300 ms), a median of 80.2 MB idle (limit 100 MB), and memory
+  growth of -4.1 % over five minutes of scrolling (limit 10 %). Measured on a MacBook Pro (M1 Pro,
+  16 GB); see the
+  [iteration 3 results](docs/benchmarks/iteration-3/attempt-1-20261209T131906Z/summary.md).
+- **Now and next:** a round of fixes after iteration 3 is in progress. Then comes iteration 4
+  (search, fuzzy finder and repository tabs), which starts when the maintainer gives the go. The
+  details are in the [roadmap](docs/roadmap.md).
+- **No public release yet.** CI builds unsigned installers for macOS (a `.dmg`) and for Windows
+  (a setup program for x64 and for ARM64). Because they are unsigned, both systems show a warning
+  when you open them. The minimum system is macOS 27 on Apple Silicon, or Windows on x64 or
+  ARM64. The Windows builds are built and tested by CI, but they have not yet been measured or
+  tried by hand on a Windows machine.
+- **Want to try it now?** Build it yourself, with
+  [packaging and installers](docs/development/packaging.md) and the [guide to the code](crates/README.md).
 
 ## Licence
 

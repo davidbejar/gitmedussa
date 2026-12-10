@@ -1,6 +1,8 @@
 //! The commit details panel against a real repository: the real loader, the real worker and the
 //! installed `git`, in the window. The panel is polled while the threads work.
 
+mod common;
+
 use gitmedussa::{
     open_main_window_with_options, real_loader, Counts, Files, MainView, Part, StartState,
 };
@@ -75,7 +77,7 @@ fn the_details_of_a_real_commit_arrive_in_the_panel(cx: &mut TestAppContext) {
     cx.update(gitmedussa::bind_graph_keys);
     cx.executor().allow_parking();
     let folder = repository("arrive");
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_options(
             StartState::Repository(folder.clone()),
             Some(gitmedussa::Session::start(
@@ -83,6 +85,7 @@ fn the_details_of_a_real_commit_arrive_in_the_panel(cx: &mut TestAppContext) {
                 gitmedussa_core::LoadOptions::default(),
             )),
             real_loader(),
+            |_, _| {},
             |_, _| {},
             cx,
         )

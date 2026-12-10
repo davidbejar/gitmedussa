@@ -106,10 +106,9 @@ fn files() -> FileListing {
 #[gpui::test]
 fn selecting_a_commit_shows_what_the_store_knows_at_once(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx, chain(50, 50));
-    assert!(
-        drawn(cx, "staging-form"),
-        "nothing selected: the panel as it was"
-    );
+    // Nothing selected: the right panel is collapsed to its strip (since 2026-12-10).
+    assert!(!drawn(cx, "staging-form"));
+    assert!(drawn(cx, "right-panel-strip"));
     click(cx, "graph-row-3");
     assert_eq!(shown_id(&rig, cx), Some(oid(3)));
     assert!(!drawn(cx, "staging-form"));
@@ -180,6 +179,10 @@ fn the_keys_move_the_details_with_the_selection(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_panel_keeps_the_width_of_the_right_panel_with_a_commit_shown(cx: &mut TestAppContext) {
     let (rig, cx) = open(cx, chain(50, 50));
+    // Opened by hand with nothing selected, as a click on its strip does.
+    rig.main
+        .update(cx, |m, cx| m.set_right_panel_open(true, cx));
+    cx.run_until_parked();
     let before = cx.debug_bounds("right-panel").unwrap();
     click(cx, "graph-row-3");
     let object = CommitObject {
@@ -446,6 +449,12 @@ fn a_second_repository_gets_its_own_worker(cx: &mut TestAppContext) {
         "the old commit is gone with the old repository"
     );
     assert!(first.is_closed());
+    // Nothing is selected in the new repository: the right panel is collapsed (since
+    // 2026-12-10), and opened it shows the panel of no selection.
+    assert!(drawn(cx, "right-panel-strip"));
+    rig.main
+        .update(cx, |m, cx| m.set_right_panel_open(true, cx));
+    cx.run_until_parked();
     assert!(drawn(cx, "staging-form"));
 }
 

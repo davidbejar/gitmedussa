@@ -9,7 +9,7 @@ use super::view::{
     unix_now, DiffCloseRequested, GraphEvent, GraphView, RefreshEvent, Selection, SelectionChanged,
 };
 use super::wip_diff::{self, OpenWipFile};
-use crate::main_window::{main_window_options, MainView, OpenRequested, StartState};
+use crate::main_window::{main_window_options, when_opened, MainView, OpenRequested, StartState};
 use crate::refresh::StartWatch;
 use crate::shell::commit_details::{
     CommitDetailsPanel, FileSelected, FilesArrived, PanelPressed, ParentSelected,
@@ -178,6 +178,13 @@ impl RepositoryScope {
             .is_some_and(RefreshScope::is_unwatched)
     }
 
+    /// True while the catch-up refresh after a lost watch runs.
+    pub(crate) fn catching_up_after_lost_watch(&self) -> bool {
+        self.refresh
+            .as_ref()
+            .is_some_and(RefreshScope::is_catching_up_after_lost_watch)
+    }
+
     /// True when the repository has a refresh to ask for.
     pub(crate) fn can_refresh(&self) -> bool {
         self.refresh.is_some()
@@ -251,12 +258,15 @@ pub fn real_worker() -> StartWorker {
 /// `first_load` is a load that was started before the window existed (the folder given on the
 /// command line): the very first frame already shows what it has produced so far. Later folders
 /// (the picker) arrive as [`OpenRequested`] and are started with `start_load`.
+///
+/// Like every `open_main_window*`, it returns GPUI's open task: the window exists once the task
+/// has run (see [`crate::open_main_window`]).
 pub fn open_main_window_with_loader(
     start: StartState,
     first_load: Option<Session>,
     start_load: StartLoad,
     cx: &mut App,
-) -> WindowHandle<MainView> {
+) -> Task<gpui::Result<WindowHandle<MainView>>> {
     open_window(
         start,
         first_load,
@@ -265,20 +275,28 @@ pub fn open_main_window_with_loader(
         None,
         None,
         |_, _| {},
+        |_, _| {},
         cx,
     )
 }
 
-/// [`open_main_window_with_loader`], where `adjust` may change the window options
-/// ([`main_window_options`]) before the window is opened. The bench runs use it to pin the window
-/// and lift the frame-rate cap of an inactive window; the application passes nothing.
+/// The application's window: [`open_main_window_with_loader`] with the real details worker, work
+/// tree reads and watcher. `adjust` may change the window options ([`main_window_options`]) before
+/// the window is opened; the bench runs use it to pin the window and lift the frame-rate cap of an
+/// inactive window, and the application passes nothing.
+///
+/// `opened` gets the window handle once, in the open's own task: after the window has drawn once,
+/// and before any task the open started runs (see [`crate::main_window::when_opened`]). What the
+/// application wires to the handle goes there, so start-up has no extra turn of the main thread's
+/// queue between the open and that wiring.
 pub fn open_main_window_with_options(
     start: StartState,
     first_load: Option<Session>,
     start_load: StartLoad,
     adjust: impl FnOnce(&mut WindowOptions, &App),
+    opened: impl FnOnce(WindowHandle<MainView>, &mut App) + 'static,
     cx: &mut App,
-) -> WindowHandle<MainView> {
+) -> Task<gpui::Result<WindowHandle<MainView>>> {
     open_window(
         start,
         first_load,
@@ -287,6 +305,7 @@ pub fn open_main_window_with_options(
         Some(real_work_tree()),
         Some(crate::refresh::real_watch()),
         adjust,
+        opened,
         cx,
     )
 }
@@ -300,7 +319,7 @@ pub fn open_main_window_with_worker(
     start_worker: StartWorker,
     adjust: impl FnOnce(&mut WindowOptions, &App),
     cx: &mut App,
-) -> WindowHandle<MainView> {
+) -> Task<gpui::Result<WindowHandle<MainView>>> {
     open_window(
         start,
         first_load,
@@ -309,6 +328,7 @@ pub fn open_main_window_with_worker(
         None,
         None,
         adjust,
+        |_, _| {},
         cx,
     )
 }
@@ -324,7 +344,7 @@ pub fn open_main_window_with_work_tree(
     start_work_tree: StartWorkTree,
     adjust: impl FnOnce(&mut WindowOptions, &App),
     cx: &mut App,
-) -> WindowHandle<MainView> {
+) -> Task<gpui::Result<WindowHandle<MainView>>> {
     open_window(
         start,
         first_load,
@@ -333,6 +353,7 @@ pub fn open_main_window_with_work_tree(
         Some(start_work_tree),
         None,
         adjust,
+        |_, _| {},
         cx,
     )
 }
@@ -349,7 +370,7 @@ pub fn open_main_window_with_refresh(
     start_work_tree: Option<StartWorkTree>,
     start_watch: crate::refresh::StartWatch,
     cx: &mut App,
-) -> WindowHandle<MainView> {
+) -> Task<gpui::Result<WindowHandle<MainView>>> {
     open_window(
         start,
         first_load,
@@ -357,6 +378,7 @@ pub fn open_main_window_with_refresh(
         start_details,
         start_work_tree,
         Some(start_watch),
+        |_, _| {},
         |_, _| {},
         cx,
     )
@@ -371,11 +393,12 @@ fn open_window(
     start_work_tree: Option<StartWorkTree>,
     start_watch: Option<StartWatch>,
     adjust: impl FnOnce(&mut WindowOptions, &App),
+    opened: impl FnOnce(WindowHandle<MainView>, &mut App) + 'static,
     cx: &mut App,
-) -> WindowHandle<MainView> {
+) -> Task<gpui::Result<WindowHandle<MainView>>> {
     let mut options = main_window_options(cx);
     adjust(&mut options, cx);
-    cx.open_window(options, |window, cx| {
+    cx.open_window(options, move |window, cx| {
         let main = cx.new(|cx| MainView::new(start, cx));
         let graph = cx.new(GraphView::new);
         main.update(cx, |main, cx| {
@@ -391,9 +414,9 @@ fn open_window(
                 cx,
             )
         });
+        when_opened(window, cx, opened);
         main
     })
-    .expect("the main window can be opened")
 }
 
 /// Connects `graph` to `main`: the status bar follows the load, and a folder the user opens is
@@ -628,6 +651,9 @@ fn connect_details(
         graph,
         window,
         |main, graph, event: &SelectionChanged, window, cx| {
+            // A selection opens the right panel and none collapses it; a choice made by hand
+            // ends here. First, before the branches below that return early.
+            main.selection_changed(event.0.is_some(), cx);
             // A note of the commit shown before goes with it.
             main.details()
                 .update(cx, |panel, cx| panel.set_note(None, cx));

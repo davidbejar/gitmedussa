@@ -70,11 +70,12 @@ are injected at start.
 
 ### Keeping the skills in step with the GPUI pin
 
-The pin is Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd` (git `rev` for `gpui` and
-`gpui_platform`). It was taken from the iteration 0 brief and equals the probe's pin; package a's
-trial report recommends options for the library question and the maintainer's decision of
-2026-12-04 (build our own parts on Zed's GPUI, keep this pin) is recorded in
-`docs/architecture/decisions.md`. **If the product ends up on any other GPUI snapshot,
+The pin is Zed commit `0b8d056a5f11bb26f25ab3370523102612b20d84` (git `rev` for `gpui` and
+`gpui_platform`), since 2026-12-10. The first pin, `7ac54b354902618be46dccf90c06edffdf0b87dd`, was
+taken from the iteration 0 brief and equals the probe's pin; package a's trial report recommends
+options for the library question and the maintainer's decision of 2026-12-04 (build our own parts
+on Zed's GPUI, keep this pin) is recorded in `docs/architecture/decisions.md`, with the move of
+2026-12-10 (past the macOS display-sleep fix). **If the product ends up on any other GPUI snapshot,
 redo everything below before UI work starts.** When the pin changes:
 
 1. Make sure the new commit is in cargo's git cache (any build of it does that), then update the

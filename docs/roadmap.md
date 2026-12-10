@@ -786,13 +786,21 @@ maintainer unless it is marked PROPOSAL.
   not counted in the Local count.
 - Ahead and behind counts for every local branch that tracks a remote, computed in the background
   after the panel is drawn. If this takes more than 500 ms for 500 branches on the 100,000-commit
-  data, only the checked-out branch gets counts, and the report says so.
+  data, only the checked-out branch gets counts, and the report says so. Replaced on 2026-12-10
+  (the maintainer's answers "Batches, parallel, cache", "3 second safety net" and "Retry on the
+  next refresh"): the counts are made in batches, the checked-out branch first, then the rows in
+  view, then the rest, with up to four Git processes at once, and are cached by the two commit
+  ids, so a refresh counts again only what moved. A 3 s safety net covers the whole count; past
+  it only the checked-out branch is counted on, and the next refresh tries again. The full
+  record is in the [architecture decisions](architecture/decisions.md).
 - PROPOSAL: the remote's own `HEAD` pointer (`origin/HEAD`) is not listed.
 
 **Stashes.**
 
 - Each stash is its own row in the graph, attached to the commit it was made on, as the mockup
   draws it (a dashed square). The stash's internal helper commits are never drawn.
+  Fix round after iteration 3: each stash row also carries a "STASH" badge in front of its message,
+  like the "WIP" badge, so a stash is not taken for uncommitted work.
 - Selecting a stash shows its message, date and branch, and one file list with everything the
   stash holds, the untracked files it saved included. Each file opens its diff against the commit
   the stash was made on.
@@ -800,8 +808,9 @@ maintainer unless it is marked PROPOSAL.
 **Uncommitted changes (read-only).**
 
 - The work-in-progress row is drawn only when the repository has uncommitted changes. It is joined
-  to `HEAD` by a dashed line. Its node is a hollow ring: a solid outlined circle with an empty
-  centre, in the lane colour.
+  to `HEAD` by a dashed line. Its node was built as a hollow ring (a solid outlined circle with an
+  empty centre, in the lane colour); since the fix round of 2026-12-10 it is a snake head, see
+  "An idea of the maintainer (2026-12-09)" in "Iteration 3 outcome".
 - Row text: "Uncommitted changes" followed by counts per kind (staged, unstaged, untracked), a zero
   count left out. The author, date and hash cells stay empty. During a merge, rebase, cherry-pick
   or revert, a notice such as "Merge in progress" stands in front.
@@ -838,7 +847,9 @@ maintainer unless it is marked PROPOSAL.
   button in the toolbar.
 - A folder that cannot be watched: a lasting note in the status bar, "Automatic refresh is off for
   this repository. Use Refresh." The manual Refresh still works, and the window still refreshes
-  once each time it becomes active.
+  once each time it becomes active. When a watch is lost, the one catch-up refresh shows the note
+  "Refreshing…" while it runs (decided 2026-12-10); when it ends and the watch is still lost,
+  the off note shows until the watch is back.
 - Watcher library: a first package measures the Rust `notify` crate against calling macOS and
   Windows directly, for memory and threads, on the benchmark repository against the 100 MB
   idle-memory gate. The subagent picks and reports. PROPOSAL for the pick rule: lower idle memory
@@ -970,19 +981,19 @@ list of the fixture commit, read from Git, 14.6 ms; to the final line counts 75.
 worker's cache 2.1 ms for both; a file click to the first painted rows 30.1 ms for a typical file
 and 41.0 ms for a file at the limit of 20,000 lines; a forced file (200,000 lines a side) 57.8 ms
 from "Load anyway" to the first painted rows. The footprint before any diff was 100.4 MB; with the
-diff open it ran from 137.7 down to 130.7 MB over five cycles, and after closing it stayed within 0.1
-MB of the open figure (130.6 MB at the last cycle); the summary notes that this macOS allocator
+diff open it ran from 137.7 down to 130.7 MB over five cycles, and after closing it stayed within
+0.1 MB of the open figure (130.6 MB at the last cycle); the summary notes that this macOS allocator
 does not give freed, grown buffers back. In iteration 2 fixes attempt 2 the figures were 98.5 MB
 before any diff and 136.8 to 149.3 MB open. These are the summary's figures; see it for the rest.
 
 **Compared with iteration 2 fixes, attempt 2** (the previous official result of this machine; the
 summary has the full table). What got slower: the first rows by about 29 ms (median 207.7 to 236.5
-ms, +28.8 ms, +13.9 %) and the empty-window start-up by about 33 ms (171.9 to 204.8 ms from `main`, +19.1 %),
-so both by roughly 30 ms; the scroll frame p95 from 8.8 to 10.0 ms (+14.0 %) and p99 from 11.5 to
-13.3 ms (+15.5 %). Idle footprint on the repository rose from 77.1 to 80.2 MB (+4.1 %) and the
-empty window's from 62.1 to 64.4 MB (+3.7 %). The scroll frame median stayed at 8.3 ms. The causes
-were not measured and none is claimed here. The gates have room: first rows are 56 ms under the
-limit.
+ms, +28.8 ms, +13.9 %) and the empty-window start-up by about 33 ms (171.9 to 204.8 ms from
+`main`, +19.1 %), so both by roughly 30 ms; the scroll frame p95 from 8.8 to 10.0 ms (+14.0 %) and
+p99 from 11.5 to 13.3 ms (+15.5 %). Idle footprint on the repository rose from 77.1 to 80.2 MB (+4.1
+%) and the empty window's from 62.1 to 64.4 MB (+3.7 %). The scroll frame median stayed at 8.3 ms.
+The causes were not measured and none is claimed here. The gates have room: first rows are 56 ms
+under the limit.
 
 **The known risk named before the run did not show in this run.** The memory investigation
 measured idle memory of 98.3 and 102.9 MB after refreshes, against the 100 MB gate. In this run the
@@ -1067,7 +1078,7 @@ recorded with the words given. The same list is in the
 - Trying on a real Windows machine: "will try after we merge iteration 3, we may add a bug fixing
   round before iteration 4."
 - The exit code 12 of the benchmark script: "Keep run, fix check after".
-- A local macOS CI (see "Checks" above), in the maintainer's words: "could we setup a local ci to
+- A local macOS CI (see "Checks" below), in the maintainer's words: "could we setup a local ci to
   run the mac CI? if so we can put it in the code, build it and test it for iteration 4, so we only
   rely on github for windows, and then for now we assume mac ci working since windows does work. my
   assumption is that mac resources are expensive and in high demand hence github  rations their
@@ -1190,12 +1201,27 @@ green. The maintainer said, word for word: "could we setup a local ci to run the
 can put it in the code, build it and test it for iteration 4, so we only rely on github for windows,
 and then for now we assume mac ci working since windows does work. my assumption is that mac
 resources are expensive and in high demand hence github  rations their availability". What followed
-was a working choice of the main agent for "for now": the merge of 14b (`8a24442`) and of this
-document update went in on green Windows CI plus the full local checks on macOS on the merge result
-(fmt, clippy, 2,538 Rust tests passed with 17 ignored, 259 Python tests, the orphans check). A local
-macOS CI is owed to iteration 4 and needs that iteration's explanation and go; whether it is a
-script in the repository or a self-hosted runner is not decided. The project rule "CI green on three
-platforms before a merge" was not met for macOS for these two merges.
+was a working choice of the main agent for "for now": merges went in on green Windows CI plus the
+full local checks on macOS on the merge result (fmt, clippy, 2,538 Rust tests passed with 17
+ignored, 259 Python tests, the orphans check). A local macOS CI is owed to iteration 4 and needs
+that iteration's explanation and go; whether it is a script in the repository or a self-hosted
+runner is not decided.
+
+Corrected on 2026-12-10, against the CI runs on GitHub and `git`. This part first said that the
+merge of 14b (`8a24442`) and the merge of the document update (`17c7a39`) went in without a macOS
+CI result. What the records show:
+
+- The second parent of `17c7a39` is `835b066`, and its tree is identical to the tree of `17c7a39`
+  (both `5355e88`). The CI run 48355991244 on `835b066` was green on all four jobs, macOS arm64
+  included, and the Package run 48355991207 on `835b066` was green. So a macOS result exists for
+  the exact content of `17c7a39`.
+- The two CI runs on `17c7a39` itself (48356631628 and 48356651275) had Windows x64, Windows ARM64
+  and the benchmark tools green and the macOS job cancelled in the queue. Both Package runs on
+  `17c7a39` (48356631841 and 48356651089) were green on all platforms.
+- The CI runs on the 14b merge `8a24442` that were read had the macOS job cancelled. This part did
+  not check whether the macOS jobs ran green on other commits of 14b's branch.
+
+The maintainer merged the pull request that carried these commits.
 
 **Test-first: uses of the approved exception.** Code written without a test because GPUI's test
 platform cannot observe it:
@@ -1243,10 +1269,11 @@ platform cannot observe it:
 - A usage limit cut subagents mid-task twice. Earlier subagents could not be resumed after a
   restart, so fresh authors and reviewers took over with full briefs.
 - The first try of package I ran on a locked screen and measured nothing.
-- The project rule "CI green on three platforms before a merge" was not met for macOS for the
-  merges of 14b (`8a24442`) and of this document update, because GitHub gave no macOS runner (see
-  "Checks"). It was decided as "for now" (a working choice of the main agent): green Windows CI and
-  the full local checks on macOS.
+- The project rule "CI green on three platforms before a merge" was not met on the merge commits
+  themselves for the CI workflow's macOS job, on the 14b merge (`8a24442`) and on the document
+  update (`17c7a39`), because GitHub gave no macOS runner (see "Checks"; the content of `17c7a39`
+  had a green macOS CI run on its second parent `835b066`). It was decided as "for now" (a working
+  choice of the main agent): green Windows CI and the full local checks on macOS.
 - The benchmark fix branch's history was rewritten and force-pushed once, on the main agent's
   instruction, before merge, to remove the machine's short host name from test examples and from
   one commit message. It was an unmerged work branch, and the results commits were untouched.
@@ -1290,9 +1317,9 @@ known oddity and nothing is rewritten.
 - Package I: moved to iteration 4 ("Iteration 4."), where it needs its own explanation and go.
 - A local macOS CI, for iteration 4 (it needs that iteration's explanation and go; a script in the
   repository or a self-hosted runner, not decided).
-- The fix round after iteration 3 ("A fix round after iteration 3"), which needs its own
-  explanation and go, together with the findings from trying the product by hand on Windows. Its
-  candidates are listed below, not yet explained, no go.
+- The fix round after iteration 3 ("A fix round after iteration 3"). It was explained and run on
+  2026-12-10; see "Iteration 3 fix round outcome" below. The findings from trying the product by
+  hand on Windows are not part of it.
 - Building anything from the memory investigation (a drawable limit, an arena) needs its own
   explanation and go.
 - Windows: nothing in this iteration was measured or tried by hand on a real Windows machine. The
@@ -1312,7 +1339,7 @@ in the [architecture decisions](architecture/decisions.md).
 | # | Question | The maintainer's answer | What it means |
 |---|---|---|---|
 | 1 | The watcher pick rule ("lower idle memory wins; within 1 MB, fewer dependencies") and the native watcher | "Rule and pick stand" | The rule is no longer a PROPOSAL. Windows stays unmeasured |
-| 2 | Move the GPUI pin past the upstream display-sleep fix | Asked "In the fix round" with a benchmark before and after; answer: "1, but we dont need to rerun the benchmarks" | In the fix round, with the full tests (the option's text said "with the full tests and a benchmark run before and after"), without an extra benchmark run |
+| 2 | Move the GPUI pin past the upstream display-sleep fix | Asked "In the fix round" with a benchmark before and after; answer: "1, but we dont need to rerun the benchmarks" | In the fix round, with the full tests (the option's text said "with the full tests and a benchmark run before and after"), without an extra benchmark run. (Note: superseded on 2026-12-10: the pin move is now a larger package with a benchmark before and after.) |
 | 3 | The extra `git config` run for `ignoreCase` | "Fold into existing run" | The value is read in the run that already reads the conversion settings, in the fix round. The `ignoreCase` cache was not built, because it cannot be exact |
 | 4 | An index change costs 5 Git processes instead of 2 | "Accept, look at 14b figures" | Accepted. The option's text said: "Accept it for now. The new change-to-view and idle processor measurements will show whether it matters; reduce it only if they do." The 14b change-to-view runs create a new untracked file, so they do not exercise an index change; the 5-process cost itself is not measured by them |
 | 5 | Ignored-folder gaps | "Fix 1 and 2 in the fix round" | In the fix round: a rename of a folder that holds a `.gitignore`, and a change on a listed folder's own path (which closes the Windows gap). An excludes file inside the work tree stays a known limit |
@@ -1332,11 +1359,13 @@ in the [architecture decisions](architecture/decisions.md).
 | 19 | The "automatic refresh is off" note during the catch-up after a lost watch | `3, "Refreshing" or something like that and refresh is off until the watch is back` | The wording changes in the fix round (something like "Refreshing" while the catch-up runs). Automatic refresh stays off, and the off note shows, until the watch is back. The exact wording and behaviour are confirmed when the fix round is explained; no final wording is set |
 | 20 | The stray-file history | "Merge as usual" (answered earlier, see above) | A known oddity of the history, nothing rewritten |
 
-**Candidates for the fix round after iteration 3 (not yet explained, no go).** They come from the
-answers above and, later, from the maintainer's hand test on Windows. None is planned work. The
-round needs its own explanation and go.
+**Candidates for the fix round after iteration 3.** They came from the answers above and, later,
+from the maintainer's hand test on Windows. The round was explained and run on 2026-12-10; what it
+built is in "Iteration 3 fix round outcome" below. The hand test on Windows has not happened.
 
 - Move the GPUI pin past the display-sleep fix, with the full tests and no extra benchmark run (2).
+  (Note: superseded on 2026-12-10: the pin move is now a larger package with a benchmark before
+  and after.)
 - Read the `ignoreCase` value in the run that already reads the conversion settings (3).
 - Close the two ignored-folder gaps: a renamed folder that holds a `.gitignore`, and a change on a
   listed folder's own path (5).
@@ -1370,18 +1399,381 @@ mockup; the uncommitted row's link details; the 250 ms stash wait and what shows
 missed; frozen rows during a rebuild; stash details capped at 1,000 files; filtered (LFS) files;
 the ahead/behind default.
 
-**An idea of the maintainer (2026-12-09), owed to iteration 4.** The maintainer said: "The
-dotted hollow circle that we use to indicate WIP not committed, we could use instead snake heads
-with the tongue out like in the logo of gitMedussa. It would align with the logo and I think would
-be a nice design touch." Asked where it belongs, the maintainer answered: "Iteration 4". It still
-needs that iteration's own explanation and go. Questions to settle then:
+**An idea of the maintainer (2026-12-09), built in the fix round after iteration 3.** The
+maintainer said: "The dotted hollow circle that we use to indicate WIP not committed, we could use
+instead snake heads with the tongue out like in the logo of gitMedussa. It would align with the
+logo and I think would be a nice design touch." Asked where it belongs, the maintainer first
+answered "Iteration 4"; on 2026-12-10 the maintainer moved it into the fix round and decided, in
+the words of the chosen options:
 
-- Placement: where the snake head sits in the work-in-progress row and how it joins the link to
-  the commit it hangs from.
-- Size: whether a snake head with a tongue stays readable at the row height of the graph.
-- The one-column graph beside the diff: how it looks in that narrow column.
-- Stash rows: whether they keep their own marker.
-- Both platforms checked by eye, on macOS and on Windows.
+- Which rows: "The WIP row only". The uncommitted-changes row gets the snake head. Stashes keep
+  their dashed circles, so the two kinds stay easy to tell apart.
+- Colour: "The lane's colour". Same colour as the lane it sits on, like every other node, so the
+  graph's colour coding stays intact. The tongue could take the logo's accent colour.
+- Placement: "Head up, body is the line". The head faces up with the tongue out above it, and the
+  dashed line down to the commit reads as the snake's body. About the size of a commit node.
+  (Changed by the rework below: the line became a tapering banded tail.)
+- Approval: "Merge, I look myself". No screenshot; it merges after review and the maintainer
+  judges it when running the app.
+
+First version built (replaced the same day, see below): a snake head with a green tongue on a
+dashed line, in the full graph and in the one-column graph beside a diff.
+
+**Rework of the snake head (2026-12-10).** The maintainer saw the first version on screen: "I think
+it doesn't look too much alike" to the logo. As built, that version had a small head, a green tongue
+that read as a sprout and a head on a hairline that read as a balloon. Two sheets of variants
+followed. The decisions, in the words of the chosen options: tongue colour "The lane's colour, as in
+the logo (Recommended)"; head shape "As in J"; tail "Banded, tapering (Recommended)" (thick at the
+head, about 7 points, thin at the commit, about 2 points, in solid segments with small gaps);
+priority "Balanced (Recommended)". Built: a shield-shaped head 12 points wide and 12 high with a
+short forked tongue in the lane colour and the logo's eyes, and the link to the commit drawn as the
+snake's tail, banded and tapering, in the lane colour, from the head down to the commit's circle, in
+the full graph and in the one-column graph. The shape, the numbers and the working choices of the
+build (taper length, short and bent tails, band shape) are in "Work-in-progress node, snake head and
+tail (rework)" in `docs/design/decisions.md`. The approved mockup still shows the old circle. Not
+judged without eyes: how it looks on macOS and on Windows, at the scalings of each, and whether it
+reads as a snake at a glance; that is the maintainer's look in the running app.
+
+**Placement of the tail (2026-12-10).** The maintainer saw a real capture and said: "The design
+looks good but the mock has an error, the snake comes from a branch that has a yellowish color, so
+the snake should follow that color, in the mock it is blue." The changes hang from the checked-out
+commit, so the colour (that commit's lane, blue for `main`) was right and the path was wrong: in a
+wide history the graph column stopped growing at 240 points, the snake's lane did not fit and the
+tail was drawn down the yellow branch's lane, behind its circle (the old dashed link did the same).
+Decision, 2026-12-10: "Fix the path, keep the colour (Recommended)". Width decision, 2026-12-10:
+"Grow, up to 360 points (Recommended)": the automatic graph column grows just enough to show the
+snake's lane, to at most 360 points (eleven lanes fully visible; twelve would need 372, open for
+the maintainer); beyond that, or when the user dragged the column narrower, the tail is drawn on
+the last visible lane, a documented limit. A dragged width still wins, and the message column
+keeps its minimum; the room comes from the message column first in the wide layout and from the
+labels first in the compact one (details in `docs/design/decisions.md`).
+
+**A collapsible right panel (2026-12-10), built in the fix round after iteration 3.** The
+maintainer asked: "Can we make the right panel collapsable with auto-collapse if no node is
+selected? In the case I saw that would allow the extra width to be visible and perhaps even more
+text of the commit messages." The decisions, in the words of the chosen options:
+
+- When: "In this fix round".
+- Collapsed shape: "A thin strip at the right edge".
+- Strip content: "An arrow and a vertical label". Label: "\"Details\" (Recommended)".
+- Manual toggle: "Yes, until the selection changes (Recommended)" (option text: clicking the strip
+  opens the panel even with nothing selected, and a small arrow in the open panel's header closes
+  it even with a commit selected; the manual choice holds until the next change of selection,
+  then the automatic rule applies again).
+- Motion: "1. We may put slide in iteration 4 if I observe it being too ugly" (option 1 was:
+  instantly, in one frame).
+- Clearing a selection: "Escape, and a click on the selected row (Recommended)" (option text:
+  Escape first closes an open diff; pressed again, or with no diff open, it clears the selection
+  and the panel collapses; clicking the already selected row also clears it).
+- Freed width: "To the commit message column (Recommended)" (the graph column keeps its own rule).
+- Models: "Opus high, reviewed by Sonnet high".
+
+Built: the panel is open while a commit, a stash or the uncommitted-changes row is selected, and
+collapsed to the strip while nothing is; the app starts collapsed; the panel opens again at the
+width it had. The strip says "Show details" when the pointer rests on it. Collapsed, none of the
+panel's content is built or laid out; opening it again reads nothing that is already loaded. The
+working choices of the build (strip width, stacked letters, the header arrow, the layout rule, the
+edge cases of Escape and clicks) are listed in "Right panel, collapsible" in
+`docs/design/decisions.md`; they are not decisions of the maintainer. Not judged without eyes: how
+the strip, the stacked label and the arrow look on macOS and on Windows.
+
+### Iteration 3 fix round outcome
+
+Written on 2026-12-10. Iteration 3 was merged into `main` by the maintainer on 2026-12-10 (pull
+request #23). The same day the maintainer said "go for the fix round", which covered the ten
+packages as explained and nothing beyond them. The round ran on the branch `iteration/3-fixes`,
+cut from `main` at `4c20e8d`; every package was built on its own branch `it3f/<name>`, reviewed by
+a second subagent and merged into it. The tip of this part of the record is `c92ea84`. The merge
+commits below are the first-parent merges of `iteration/3-fixes`, checked against
+`git log --first-parent origin/main..origin/iteration/3-fixes`. The model that made each merge is in
+its `Co-Authored-By` line. The numbers P1 to P11 are the main agent's working numbers of the round,
+not the maintainer's.
+
+**What was built.** Test counts are those the main agent recorded for the merge result; where the
+table has a dash, no count was recorded for that merge.
+
+| Package | What it was | Merge | Tests |
+|---|---|---|---|
+| P4 | The status bar shows one note at a time. The order is: incomplete history, Git not answering, refresh failed or repository gone, then "Refreshing…" or the "automatic refresh is off" note | `96f4187` | - |
+| P2 | `core.ignoreCase` is read in the run that already reads the conversion settings; the product parses a safe subset of the boolean values itself, and any other value falls back to the old single-key run | `9645fc6` | - |
+| P7 | A status bar note for a selected stash with no place in the graph | `8dd2a72` | - |
+| P3 | The watcher asks for the ignored folders again when a listed folder, or a folder above one, is created or renamed (the two gaps of 2026-12-09) | `422d58c` | - |
+| P8 | "Refreshing…" in the status bar while the catch-up after a lost watch runs | `c0b7a4c` | - |
+| | The note for the unplaced stash reads "This stash is not in the rows loaded." | `4be9e8b` | - |
+| P11 | The README rewritten as a teaser with screenshots, the roadmap and the status at the bottom | `37b120a` | - |
+| | The snake head, first version, on the uncommitted-changes row in both graphs | `a94717d` | - |
+| | The README promises that gitMedussa is free forever | `f7a0203` | - |
+| P6b | Ahead and behind counted in batches, four Git processes at most, cached by the two tips, retried on the next refresh | `85db39c` | 2,634 |
+| | Stash rows carry a "STASH" badge in front of their message | `0b789b3` | 2,641 |
+| P1 | The GPUI pin moves to `0b8d056` and the main window opens asynchronously | `036acab` | 2,644 |
+| | The snake rework (banded tapering tail, shield head) and a free lane for it up to 360 points | `1df4ded` | 2,679 |
+| | The rule that published screenshots redact the start of the status bar path | `1e0e0d8` | - |
+| | The GPUI third-drawable write-up, `docs/research/gpui-third-drawable.md` | `027346f` | - |
+| | The collapsible right panel | `c92ea84` | 2,733 |
+
+P5 (the batch size study) and P6 (the ahead and behind measurement) built nothing. Their figures
+are below. P9 is this document work.
+
+Authors and reviewers, from the main agent's notes (model, effort): P2, P3, P6b, P1 and the panel
+were written by Opus at high effort; P2, P3, P6b and P1 were reviewed by Opus at high effort, the
+panel by Sonnet at high effort. The snake head and its rework, the STASH badge, the README and the
+documents were written by Sonnet (high effort for the snake, medium for the badge, the mock-ups and
+the write-up); the screenshot rule by Haiku at low effort. The notes do not give the author model of
+P4, P7 and P8, nor the reviewer model of all of them. The pull request, when it is opened, carries
+the subagent table.
+
+The decisions of the maintainer that shaped these packages are in the next parts, each quoted. What
+the packages record of themselves is in the architecture and design decision files; this part does
+not repeat it.
+
+**P5, the batch size study (no change).** The refresh's comparison loads history in batches of 4,096
+commits after the first (package H cut them to 512 in iteration 3 for refreshes; the first load and
+a rebuild keep 4,096). The maintainer's answer of 2026-12-09 was "Measure first, in the fix round".
+Measured on 2026-12-10 on the maintainer's Mac, which he had freed ("Mac is free now"), with
+batches of 4,096, 1,024, 512 and 256 commits, dataset `synthetic-100k`:
+
+| Batch | First rows, median | Idle | Peak, median of 12 interleaved runs |
+|---|---|---|---|
+| 4,096 (as built) | 221 ms | 77.5, 94.6 and 77.3 MB (three runs) | 86.1 MB (range 68.8 to 102.7) |
+| 1,024 | 213 ms | about 95 MB | 103.2 MB |
+| 512 | 214 ms | about 95 to 97 MB | 104.7 MB |
+| 256 | not recorded | not recorded | 104.4 MB |
+
+Smaller batches did not lower the memory: they sat at the high level of the baseline's two idle
+levels, and their first-rows medians (213 and 214 ms against 221 ms) differ by less than 10 ms. One
+full pass per size was made; a second pass was blocked because the screen was locked. A rebuild was
+not exercised (it uses the same loader). The baseline's idle level was bimodal (about 77 and about
+95 MB) and was unexplained at that time; the benchmark of the pin move below explains it (one extra
+window drawable). The maintainer's answer to "no change" was "No change, investigate now", which led
+to that investigation. The code was not changed. Raw files were kept outside the repository.
+
+**P6, the ahead and behind measurement (nothing changed).** Before P6b, on the refs data set
+(`synthetic-100k-refs`: 400 branches with an upstream), Git 2.54, a loaded machine (load average 19
+to 38), 15 runs of the full count (`for-each-ref` with `%(upstream:track)` over `refs/heads`):
+
+- Median 1,306 ms (min 1,189, max 1,995); without a commit-graph file 1,512 ms.
+- About 4 ms per branch that differs from its upstream (290 of 400 differ).
+- One run for 40 branches 166 to 196 ms; batches of 25: first batch 119 ms, all counted 1,702 ms;
+  batches of 50: 232 and 1,428 ms; four parallel runs over the 290: 350 ms (840 ms at load 38 for
+  all 400).
+- A `rev-list` per branch about 8 s. `%(ahead-behind)` was not usable: 17.9 s at k=100, and it
+  needs Git 2.41 while the minimum is 2.31.
+
+Three options were put to the maintainer; he chose "Batches, parallel, cache" (below). Package
+P6b's own figures, on the same data set: the old full count median 1,137 ms
+(the two sources differ because the machine's load differed; both are recorded); with batches, the
+listing 13 to 22 ms, the first batch 128 to 154 ms, all counts 421 to 463 ms; a refresh where
+nothing moved 14 ms; 13 Git processes on the first open at 400 branches and 1 on an idle refresh.
+
+**The GPUI pin move: the benchmark before and after.** The build before is `0b789b3` (pin
+`7ac54b3`), the build after is `036acab` (pin `0b8d056`). They were run interleaved (ABBA), release
+builds, `synthetic-100k`, window of 2560 x 1600 pixels. Raw files were kept outside the repository.
+
+| Figure | Before (`0b789b3`) | After (`036acab`) |
+|---|---|---|
+| First rows, warm start, 50 launches each: median (min to max) | 225.5 ms (196.7 to 275.3) | 231.0 ms (209.1 to 264.7) |
+| Idle at 25 s, 15 launches each: median (min to max) | 78.9 MB (78.4 to 95.4) | 78.5 MB (77.9 to 95.2) |
+| Idle launches at the high level | 1 (95.4 MB) | 2 (94.9 and 95.2 MB) |
+| Growth over a 300 s scroll, two runs | -3.29 % and -2.24 % | +2.25 % and +4.33 % |
+
+- First rows: the mean difference is +4.1 ms (95 % interval -1.7 to +9.8, p = 0.19), no change
+  beyond noise. No launch was over 300 ms.
+- Idle peaks were 85.2 to 86.8 MB at the low level and 102.3 to 102.7 MB at the high level. The low
+  level after the move is 0.46 MB lower.
+- Scroll runs: start 107.1 and 103.8 MB, end 103.5 and 101.5 MB before; start 105.0 and 103.2 MB,
+  end 107.3 and 107.7 MB after; peaks 114.6 and 114.7 MB before, 114.0 and 114.3 MB after; frame
+  p95 about 9 ms, p99 about 11 ms, 57 to 71 frames over 16.67 ms of about 35,800.
+- All three gates passed on both builds (worst values 275.3 ms, 95.4 MB, +4.33 %). The margin of
+  the idle gate at the high level is about 4.6 MB.
+- This is a comparison of the two builds named above, not an official gate attempt.
+- Caveats. The run conditions were not met: 94 of the 130 launches started above the planned
+  load limit of 3 (highest 8.0). Data from a smoke accident was excluded. Two first-rows launches
+  on the before build (107.0 and 113.2 MB) and one on the after build (112.8 MB) had a peak that
+  is unexplained. The idle count of the high level is 1 and 2 in the summary; an earlier count by
+  the investigation was 2 of 15 on each pin. The summary's figures are used here. Any shift
+  between the builds may come from other upstream changes in the 110 commits of the move (the
+  glyph atlas rewrite, #67659, bears on idle memory), not from the product.
+
+**What the two idle levels are.** They differ by one extra window drawable, an IOSurface of
+16,646,144 bytes: low runs hold two, high runs hold three. A launch reaches three by chance at
+start-up, and any scroll puts the window at three, where it stays. The detail, the options, what
+is unknown and the text for the GPUI project are in
+[docs/research/gpui-third-drawable.md](research/gpui-third-drawable.md). The maintainer decided on
+2026-12-10:
+
+- The buffers: "1 and 4, in the sense that we go with 1 but we also report to upstream and see if
+  we get an answer before iteration 4 tackles this." Option 1 is to measure two drawing buffers
+  properly in iteration 4; option 4 is to prepare the evidence so he can raise it with the GPUI
+  project. Nobody has posted it.
+- The idle memory gate: "Decide with the buffer question in iteration 4".
+
+Both are owed to iteration 4. Package I (the third buffer) is therefore the subject of the first
+decision; the gate decision waits for it.
+
+**The close-out gate run: all three gates passed, first attempt.** The build is `c92ea84`, the
+tip of all the code of the round (the later merge `7982e33` changed documents only). It was
+measured on 2026-12-10 on the maintainer's Mac, with the same driver as the pin comparison above
+(it copies the official launch of `bench-mac.sh`), dataset `synthetic-100k` (100,000 commits),
+release build, a window of 2560 x 1600 pixels (1280 x 800 points at scale 2). It was the first
+attempt and was not repeated. One earlier start of the run was stopped before any counted launch
+because the screen was locked; it is not an attempt. The raw files are in the round's scratch
+folder, outside the repository. The figures below were recomputed from them; the main agent's
+notes agree with the raw files on every figure. The load average at the start of a launch was 2.25
+to 3.00; the driver waited 0 s, 15 s and 105 s for its conditions before the three blocks.
+
+| Gate | Limit | Figure | Verdict |
+|---|---|---|---|
+| First rows drawn, warm start, from launch | under 300 ms | median 246.9 ms over 30 launches, range 207.4 to 294.7, none over 300 | PASS |
+| Idle memory at 25 s | under 100 MB | median 78.4 MB over 9 launches, range 77.9 to 97.7 | PASS |
+| Memory growth after five minutes of scrolling | under 10 % | +0.17 % (103.8 MB at 15 s, 104.0 MB at 285 s) | PASS |
+
+Every single value, in launch order (three blocks of ten for the first rows, three of three for
+idle), in ms and in MB (decimal, as in the gates):
+
+| Block | First rows, ms | Idle at 25 s, MB |
+|---|---|---|
+| 1 | 236.2, 241.0, 248.2, 220.0, 264.4, 224.0, 293.8, 240.5, 249.7, 239.8 | 97.7, 78.7, 94.9 |
+| 2 | 237.9, 251.9, 264.4, 230.8, 254.8, 274.2, 268.0, 240.1, 235.9, 244.7 | 77.9, 78.4, 78.4 |
+| 3 | 257.0, 274.9, 265.8, 272.6, 294.7, 237.1, 263.5, 207.4, 245.6, 215.0 | 95.1, 78.2, 78.3 |
+
+- Six idle launches are at the low level (77.9 to 78.7 MB). Three are at the high level (94.9,
+  95.1 and 97.7 MB): the extra window drawable of the third-drawable note.
+- The scroll run: 35,808 frames, none dropped, a peak footprint of 114.8 MB.
+- Against the build before the snake rework and the collapsible panel (`036acab`; median 231.0 ms,
+  range 209.1 to 264.7 over 50 launches), the first-rows median is 15.9 ms higher (+6.9 %), and
+  the slowest launches (293.8 and 294.7 ms) are close to the gate. The measuring subagent judged
+  this probably beyond run-to-run noise. A likely explanation, not a measured one: the right
+  panel now starts collapsed, so at this window the centre is 1012 points instead of 660 and more
+  message text is shaped per row on the first frame. Nothing was measured to confirm it.
+- The idle high level reached 97.7 MB once, 2.3 MB under the gate.
+
+**Other decisions of the maintainer in the round**, quoted from the question dialog of
+2026-12-10 unless a message is named.
+
+- The note order in the status bar: "The order stands (Recommended)": incomplete history, Git
+  silence, refresh failed or repository gone, "Refreshing…" or the off note, then the stash note.
+- The "Refreshing…" note, two details: "Both stand (Recommended)". When the watch comes back
+  during the catch-up the note stays until the refresh ends; a retry while the watch is lost shows
+  the off note. What the maintainer chose for the off note itself: "Two notes in turn
+  (Recommended)": while the catch-up runs "Refreshing…", when it ends and the watch is still lost
+  "Automatic refresh is off" until the watch is back, then no note.
+- The stash note wording: "This stash is not in the rows loaded." It replaced the author's proposal
+  "This stash has no place in the graph.".
+- The two ignored-folder points of P3, (a) a deletion alone does not read the list again, and (b)
+  a folder moved into a newly ignored place is not added until the next read: "Both stand
+  (Recommended)". The PROPOSAL marks are removed in the
+  [architecture decisions](architecture/decisions.md).
+- The ahead and behind count: "Batches, parallel, cache"; the count limit "3 second safety net
+  (Recommended)" (it replaces the 500 ms rule); the fallback "Retry on the next refresh
+  (Recommended)". The details are in the architecture decisions.
+- The GPUI pin: "Do it now, larger package". It replaced the answer of 2026-12-09, "1, but we dont
+  need to rerun the benchmarks".
+- Screenshots: "Yes, capture now (Recommended)", under a temporary exception, in the maintainer's
+  words: "why your rules forbid you to take screenshots when I ask you explicitly to do so for a
+  very specific task and application? this is not greenlight for everything is just a temporary
+  and constrained exception". Scope as stated back: the gitMedussa window only, synthetic data
+  only, for README images in this round.
+- The README (his message): "The readme.md of the project needs also a fix, put it in this
+  iteration. The Readme should start with information about the project for someone that doesn't
+  have the context, what it is intended to do, what it features, why is special, what sets it
+  appart, then can eventually add roadmap, and what currently is leading, which is some kind of
+  status update should be at the bottom. Basically readme.md in a public repo should serve as a
+  teaser first, if someone comes to the project needs to be excited about it. Ideally it would
+  even include some screenshots, or mock ups. Probably write it as a marketing persona, not as an
+  engineer, leaving the engineer created content in deep links". Pictures: "A as hero, B and C
+  below (Recommended)".
+- The README logo tile: "Like 1 and there's no light theme for the app. We could revisit if we
+  ever put light theme in the app". Option 1 was to keep the dark tile.
+- The README claims: "Add \"free forever\"". On the wording he said: "As I said I want a marketing
+  specialist to write the Readme as a sales pitch. I reckon probably both are fine, one as a
+  highlight and another one as an elaborated PR to promote the tool. The fact is that I am not a
+  marketing specialist myself, so I'd recommend you spin 3 marketing agents, they come with wording
+  proposals and they reach an agreement? Would that be possible?". Three Sonnet agents (medium
+  effort) wrote proposals, read each other's, and met in two rounds and a vote. Their agreement
+  (a working result of the agents, which the maintainer was shown) is the short line "It is free
+  forever, with no paid tier, it is open source, and it needs no account." (2 of 3 votes) and the
+  paragraph "Free forever, and open." (3 of 3) now in the README.
+- Mac time: "Free now, start when ready" (the Mac stays unlocked and awake, and runs start when
+  their package is ready, without asking again in this round).
+- The snake head and the right panel decisions are recorded in the parts above ("An idea of the
+  maintainer" to "A collapsible right panel") and in the design decisions.
+- Screenshots in published documents: the maintainer said the status line shows the path, which is
+  good, except in the README screenshots; he asked for the start of the path to be hidden, with a
+  black or blurred box, so that only the part from the repository's folder onwards is visible, and
+  for this to become a rule. In the words of this record: the start of the path in the status bar
+  is redacted in every published screenshot. The rule is in `CLAUDE.md`. (His message gave an
+  example path with a home folder; it is not repeated here.)
+- Branch housekeeping, done on 2026-12-10 with the maintainer's agreement. His words: "Do as
+  recommended with those branches. I agree." What was recommended: tag the two probe branches as
+  `archive/...`, delete those two branches, and delete the branches already merged into `main`. The
+  tags are `archive/it3-drawables` and `archive/it3-mem-investigation`; 65 merged remote branches
+  were deleted.
+
+**Test-first: uses of the approved exception in this round.** Code written without a test because
+GPUI's test platform cannot observe it, collected from the packages' own records:
+
+- The snake head: `paint_snake` (the head, tongue and eyes), and in the rework the trivial paint
+  calls of the tail (`graph/tail.rs`).
+- The collapsible panel: the `CHEVRON_LEFT` icon path and the strip's letter glyphs and arrows.
+- The GPUI pin move: the window-opening wiring in `lib.rs`, the launch and the wiring of the first
+  window (the entry code).
+- The other packages of the round claim no use. The merge commits carry no report, so this was
+  checked against the packages' decision records and the main agent's notes only. The STASH badge
+  claims none; its text is not asserted because the test platform cannot read text.
+
+**Process slips of the round**, from the main agent's notes. The panel package: a known-red test
+(`418503a`), and later tests written after the code. Package P6b: the halt fix has no test, and a
+Red expectation was corrected in the Green commit. A quote fault was caught in review: the design
+record had put the main agent's own words ("too small, the tongue a sprout and the head a balloon
+on a hairline") among the maintainer's; only "I think it doesn't look too much alike" is his. It
+was corrected before the merge. The main agent told the maintainer wrongly that the snake's head
+narrowed to the tail's width; it was corrected to him.
+
+**Open points for the maintainer** (working choices of authors, not decisions; each is also in the
+decision files):
+
+- Snake: 360 points show eleven lanes, not twelve (twelve need 372). In the compact layout the
+  labels column shrinks to 40 points first when the graph grows. The tongue colour and the look of
+  the head, the seam at 125 % and 150 % scaling, and the size, are to be judged in the running app.
+- Panel: with the panel collapsed, the layout stays compact between about 1002 and 1353 points of
+  window width although the wide one would fit. A double click on the selected row collapses the
+  panel and opens it again, with one extra read of the details. Escape with a panel opened by hand
+  and nothing selected does nothing. The strip shows on the welcome page and the error page. A
+  refresh that removes the selected commit selects `HEAD`'s commit, so the panel stays open. A
+  slide animation may follow in iteration 4 ("1. We may put slide in iteration 4 if I observe it
+  being too ugly").
+- The wiring of the start-up work to the window handle (`when_opened`, a defer in the build
+  closure) is the author's working choice.
+- Batches of ahead and behind: 25 branches per batch, at most 64 names and 8 KiB per run, a cache
+  of 4,096 pairs, 40 rows before the first layout (all working choices).
+- The idle memory gate and the third drawable: owed to iteration 4 (above). The idle margin at the
+  high level is 2.3 MB (97.7 MB against 100 MB in the close-out gate run), tied to the
+  third-drawable question.
+- The first-rows cost of the collapsed start: about 16 ms at the median (246.9 against 231.0 ms),
+  with the worst launches (293.8 and 294.7 ms) near the 300 ms gate. To be measured and decided in
+  iteration 4; the options are the maintainer's.
+
+**Leftovers and open points carried forward.**
+
+- Windows hand tests, none done: close and quit (#67847), glyph edges at scaling (#67659),
+  right-to-left text, emoji, the taffy layout, tooltips on scroll, the macOS menu items (#67831),
+  display sleep and wake, the strip and its stacked label, and the snake head.
+- Git 2.31.0, the minimum: the reviewer of P6b could not run it, and no run on Git 2.31.0 is
+  recorded in this round.
+- `parse_autocrlf` reads values more loosely than Git does (found in P2, not fixed).
+- A Windows within-tree move of a listed ignored folder (`target` to `old/target`) is expected to
+  arrive as removed and added; unverified.
+- Flaky tests: `watch_real` (flaked 2 of 4 full runs in the pin move; the base failed 3 of 10 under
+  load), and a new one, `refs_later_than_the_wait_after_the_listing_hide_nothing` in
+  `load_stash_reftable`.
+- In `crates/gitmedussa-core/src/store/batch.rs`, the guard on the report order in `work()`
+  (`number > *last`) is untested (a refactor can remove it unseen), and `parse_batch` runs while
+  the lock is held.
+- The memory kept after a large diff stays a known issue (decided 2026-12-09); Windows behaviour
+  is unknown.
+- The threat model stays a PROPOSAL until the end-of-milestone security pass.
+- A local macOS CI is owed to iteration 4.
+- Only a real Windows machine shows that Stop kills the real `git.exe`.
 
 ### Iteration 4: search and filter, fuzzy finder, repository tabs
 
@@ -1507,7 +1899,7 @@ Settled before iteration 1 (the interview of 2026-12-04):
 | Point | Settled as | Where |
 |---|---|---|
 | Adopt the component library or build our own parts | Built by us on Zed's GPUI; `gpui-component` is not adopted | [architecture decisions](architecture/decisions.md) |
-| The GPUI pin | Stays on Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd` | [architecture decisions](architecture/decisions.md) |
+| The GPUI pin | Stays on Zed commit `7ac54b354902618be46dccf90c06edffdf0b87dd`; moved on 2026-12-10 to `0b8d056a5f11bb26f25ab3370523102612b20d84` (fix round after iteration 3) | [architecture decisions](architecture/decisions.md) |
 | Writing to a repository in milestone 1 | Never. A missing commit-graph file means a slower load and, for a history of 10,000 commits or more (the maintainer's decision of 2026-12-05), a hint with the Git command | [architecture decisions](architecture/decisions.md) |
 | When the long-lived `git` process is built | Iteration 2, with its first user | [architecture decisions](architecture/decisions.md) |
 | Exceptions to test-first | Code that GPUI's test platform cannot observe, listed in each end-of-iteration report | [CLAUDE.md](../CLAUDE.md) |
@@ -1588,13 +1980,15 @@ the open questions of the iteration 3 outcome. None is a decision.
 |---|---|---|
 | The official benchmark | Done: attempt 1 passed all three gates; the refs data set run is recorded, not gated. The idle memory risk (98.3 to 102.9 MB after refreshes) did not show; the maintainer on 2026-12-09: "I am currently ok with this, let's see if this becomes a problem later." | Iteration 3 outcome |
 | The recorded measurements of package 14b | Done: two recorded-only runs, recorded and not gated | Iteration 3 outcome |
-| Package I: the third window drawing buffer (about 16 MB) | Owed to iteration 4 (decided 2026-12-09: "Iteration 4."); needs its own explanation and go | Iteration 3 outcome; iteration 4 |
-| The open questions of iteration 3 | Answered 2026-12-09, all but the items listed as not asked and as still open. A fix round after iteration 3 ("A fix round after iteration 3") needs its own explanation and go; candidates are listed, none planned | Iteration 3 outcome |
-| The snake-head idea for the work-in-progress marker | Owed to iteration 4 ("Iteration 4"); needs that iteration's own explanation and go. Questions to settle: placement; size at row height; the one-column graph; stash rows; both platforms by eye | Iteration 3 outcome |
+| Package I: the third window drawing buffer (about 16 MB) | Owed to iteration 4 (decided 2026-12-09: "Iteration 4."; again 2026-12-10: "1 and 4, in the sense that we go with 1 but we also report to upstream and see if we get an answer before iteration 4 tackles this."); needs its own explanation and go. The idle memory gate waits for it: "Decide with the buffer question in iteration 4" | Iteration 3 fix round outcome; [GPUI third drawable](research/gpui-third-drawable.md); iteration 4 |
+| The open questions of iteration 3 | Answered 2026-12-09, all but the items listed as not asked and as still open. The fix round after iteration 3 was explained and run on 2026-12-10 | Iteration 3 outcome; Iteration 3 fix round outcome |
+| The snake-head idea for the work-in-progress marker | BUILT in the fix round after iteration 3 (the maintainer moved it forward on 2026-12-10); placement, size and look are in the design decisions. Open: how it looks by eye on both platforms | Iteration 3 fix round outcome |
 | The watcher pick rule ("lower idle memory wins; within 1 MB, fewer dependencies"), native calls picked; Windows not measured | Confirmed 2026-12-09: "Rule and pick stand" | Iteration 3 outcome; [watcher comparison](architecture/watcher-comparison.md) |
-| The pinned GPUI sits before an upstream fix for a window that can stop drawing after an external display sleeps and wakes | Decided 2026-12-09: move the pin in the fix round, with the full tests, without an extra benchmark run | Iteration 3 outcome |
+| The pinned GPUI sits before an upstream fix for a window that can stop drawing after an external display sleeps and wakes | Decided 2026-12-09: move the pin in the fix round, with the full tests, without an extra benchmark run. (Note: superseded on 2026-12-10: the pin move is now a larger package with a benchmark before and after.) | Iteration 3 outcome |
 | Watcher and refresh working choices of packages B, C, D, 11, E and H, and the stash choices of package F | Answered 2026-12-09, item by item (see the answers table); some changes are candidates for the fix round | Iteration 3 outcome |
 | Four commits of package C's branch hold a stray file that Windows cannot check out | Answered 2026-12-09: "Merge as usual". A known oddity of the history, nothing rewritten | Iteration 3 outcome |
 | `MainView::set_scope` does not notify | Open, not fixed | Iteration 3 outcome |
 | Windows: nothing in iteration 3 was measured or tried by hand on a real Windows machine | Open; the maintainer: "will try after we merge iteration 3, we may add a bug fixing round before iteration 4." | Iteration 3 outcome |
 | Three flaky test candidates with no owner | Open | Iteration 3 outcome |
+| The fix round after iteration 3: points for the maintainer (snake lanes, panel layout and edge cases, working choices) | Open; listed once in the fix round outcome, as is the list of leftovers carried forward | Iteration 3 fix round outcome |
+| Windows hand tests of the fix round (close and quit, glyph edges, right-to-left text, emoji, layout, tooltips on scroll, menu items, display sleep and wake, the strip, the snake) | Open; not done | Iteration 3 fix round outcome |

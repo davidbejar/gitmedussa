@@ -1,4 +1,4 @@
-//! Where the uncommitted row's ring and its dashed link are drawn: in `HEAD`'s own lane when
+//! Where the uncommitted row's marker and its dashed link are drawn: in `HEAD`'s own lane when
 //! `HEAD` is the first commit row, otherwise in a column that no line of the rows between the
 //! row and `HEAD` uses, joining `HEAD`'s node in `HEAD`'s row. On GPUI's test platform.
 
@@ -28,7 +28,7 @@ fn open<'a>(
     for event in history_from(parents, true) {
         tx.unbounded_send(event).unwrap();
     }
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),
@@ -92,10 +92,10 @@ fn head_in_lane_one_below_another_tip_gets_a_column_of_its_own(cx: &mut TestAppC
     assert_eq!((head.row, head.lane), (3, 1));
     assert_eq!(place.column, 2, "right of the two lanes the rows above use");
     assert!(!place.pending);
-    // The ring and the line are in that column, not in HEAD's lane.
+    // The marker and the line are in that column, not in HEAD's lane.
     let column = lane_x(cx, 0, 1, 2);
-    let ring = centre_x(cx, "wip-node");
-    assert!((ring - column).abs() < 1.5, "{ring} {column}");
+    let marker = centre_x(cx, "wip-node");
+    assert!((marker - column).abs() < 1.5, "{marker} {column}");
     for n in 0..3 {
         for half in ["up", "down"] {
             let x = centre_x(cx, &format!("graph-row-{n}-link-{half}"));
@@ -120,16 +120,16 @@ fn head_in_lane_one_below_another_tip_gets_a_column_of_its_own(cx: &mut TestAppC
 }
 
 #[gpui::test]
-fn the_ring_is_in_heads_own_lane_when_head_is_the_first_commit_row(cx: &mut TestAppContext) {
+fn the_marker_is_in_heads_own_lane_when_head_is_the_first_commit_row(cx: &mut TestAppContext) {
     let (graph, cx, _tx) = open(cx, THREE);
     set_head(&graph, cx, Some(0));
     let place = place(&graph, cx);
     assert_eq!((place.column, place.head.unwrap().lane), (0, 0));
-    let ring = centre_x(cx, "wip-node");
+    let marker = centre_x(cx, "wip-node");
     let node = centre_x(cx, "graph-row-0-avatar");
     assert!(
-        (ring - node).abs() < 1.5,
-        "right above HEAD's node: {ring} {node}"
+        (marker - node).abs() < 1.5,
+        "right above HEAD's node: {marker} {node}"
     );
     assert!(present(cx, "graph-row-0-link-up"));
     assert!(!present(cx, "graph-row-0-link-down"));
@@ -151,17 +151,20 @@ fn head_in_lane_one_and_in_lane_two_each_get_the_column_right_of_the_rows_above(
     assert_eq!(place_two.head.unwrap().lane, 2);
     assert_eq!(place_two.column, 3);
     let column = lane_x(cx, 0, 1, 3);
-    let ring = centre_x(cx, "wip-node");
-    assert!((ring - column).abs() < 1.5, "{ring} {column}");
+    let marker = centre_x(cx, "wip-node");
+    assert!((marker - column).abs() < 1.5, "{marker} {column}");
     assert!(present(cx, "graph-row-2-link-across"));
-    // The graph column grew to hold it: the ring is inside the cell.
+    // The graph column grew to hold it: the marker is inside the cell.
     let cell = bounds(cx, "graph-row-0-graph");
-    let ring_box = bounds(cx, "wip-node");
-    assert!(ring_box.right() <= cell.right(), "{ring_box:?} {cell:?}");
+    let marker_box = bounds(cx, "wip-node");
+    assert!(
+        marker_box.right() <= cell.right(),
+        "{marker_box:?} {cell:?}"
+    );
 }
 
 #[gpui::test]
-fn the_ring_colour_is_the_colour_of_heads_node(cx: &mut TestAppContext) {
+fn the_marker_colour_is_the_colour_of_heads_node(cx: &mut TestAppContext) {
     let (graph, cx, _tx) = open(cx, THREE);
     set_head(&graph, cx, Some(2));
     let head = place(&graph, cx).head.unwrap();
@@ -197,7 +200,7 @@ fn head_far_down_a_long_history_still_has_a_free_column_at_the_top(cx: &mut Test
 }
 
 #[gpui::test]
-fn while_head_is_not_loaded_the_ring_waits_in_a_column_and_the_line_runs_down(
+fn while_head_is_not_loaded_the_marker_waits_in_a_column_and_the_line_runs_down(
     cx: &mut TestAppContext,
 ) {
     let (graph, cx, _tx) = open(cx, THREE);
@@ -224,7 +227,7 @@ fn place_pending(graph: &Entity<GraphView>, cx: &mut VisualTestContext) -> bool 
 }
 
 #[gpui::test]
-fn a_head_that_moves_moves_the_ring_and_the_link(cx: &mut TestAppContext) {
+fn a_head_that_moves_moves_the_marker_and_the_link(cx: &mut TestAppContext) {
     let (graph, cx, _tx) = open(cx, REPRO);
     set_head(&graph, cx, Some(3));
     assert_eq!(place(&graph, cx).head.unwrap().row, 3);
@@ -321,8 +324,8 @@ fn drag_graph_by(cx: &mut VisualTestContext, delta: f32) {
     cx.run_until_parked();
 }
 
-/// The lane the ring is drawn in, from its x.
-fn ring_lane(cx: &mut VisualTestContext) -> u16 {
+/// The lane the marker is drawn in, from its x.
+fn marker_lane(cx: &mut VisualTestContext) -> u16 {
     let x0 = centre_x(cx, "graph-row-0-avatar");
     let x1 = centre_x(cx, "graph-row-1-avatar");
     ((centre_x(cx, "wip-node") - x0) / (x1 - x0)).round() as u16
@@ -346,7 +349,7 @@ fn a_column_beyond_the_cell_is_drawn_in_the_last_visible_lane_and_joins_heads_no
     );
     let last = visible(graph_width(cx)) - 1;
     assert!(last < 12);
-    assert_eq!(ring_lane(cx), last);
+    assert_eq!(marker_lane(cx), last);
     let column = lane_x(cx, 0, 1, last);
     for n in 0..13 {
         let x = centre_x(cx, &format!("graph-row-{n}-link-down"));
@@ -368,7 +371,7 @@ fn when_heads_node_is_beyond_the_cell_too_the_line_ends_at_its_row(cx: &mut Test
     let place = place(&graph, cx);
     assert_eq!((place.head.unwrap().lane, place.column), (11, 12));
     let last = visible(graph_width(cx)) - 1;
-    assert_eq!(ring_lane(cx), last);
+    assert_eq!(marker_lane(cx), last);
     assert!(
         present(cx, "graph-row-11-link-up"),
         "the line ends in HEAD's row"
@@ -393,12 +396,12 @@ fn the_choice_follows_the_width_of_the_cell_below_at_and_above_the_limit_and_aft
         let width = graph_width(cx);
         assert!((width - target).abs() < 1.1, "{width} {target}");
         let wanted = (visible(width) - 1).min(12);
-        assert_eq!(ring_lane(cx), wanted, "width {width}");
+        assert_eq!(marker_lane(cx), wanted, "width {width}");
         let column = lane_x(cx, 0, 1, wanted);
         let x = centre_x(cx, "graph-row-5-link-down");
         assert!(
             (x - column).abs() < 1.5,
-            "width {width}: the line follows the ring"
+            "width {width}: the line follows the marker"
         );
         // The join is drawn exactly while it has a distance to cover.
         assert_eq!(present(cx, "graph-row-13-link-across"), wanted != 0);
@@ -406,8 +409,8 @@ fn the_choice_follows_the_width_of_the_cell_below_at_and_above_the_limit_and_aft
     // Below the limit the lane is the last one that fits; at and above, the exact column.
     let now = graph_width(cx);
     drag_graph_by(cx, 394.5 - now);
-    assert_eq!(ring_lane(cx), 11);
+    assert_eq!(marker_lane(cx), 11);
     let now = graph_width(cx);
     drag_graph_by(cx, 397.5 - now);
-    assert_eq!(ring_lane(cx), 12);
+    assert_eq!(marker_lane(cx), 12);
 }

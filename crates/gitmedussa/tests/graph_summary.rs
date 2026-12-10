@@ -29,7 +29,7 @@ fn open(
     for event in events {
         tx.unbounded_send(event).unwrap();
     }
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),
@@ -113,12 +113,15 @@ fn selecting_what_is_selected_already_says_nothing(cx: &mut TestAppContext) {
     let (graph, cx, _tx) = open(cx, events);
     click(cx, "graph-row-0");
     let log = log_selection(cx, &graph);
-    click(cx, "graph-row-0");
+    // A jump to the selected commit (a ref in the left panel) selects what is selected already. (A
+    // second click on the selected row clears the selection since 2026-12-10.)
+    cx.update(|window, app| graph.update(app, |g, cx| g.select_commit_row(0, window, cx)));
+    cx.run_until_parked();
     cx.simulate_keystrokes("up up up"); // wip row, then stuck at the top
     assert_eq!(
         *log.borrow(),
         [SelectionChanged(Some(Selection::Wip))],
-        "up at the top changes nothing, and neither does a second click"
+        "up at the top changes nothing, and neither does a jump to the selected commit"
     );
 }
 

@@ -3,15 +3,17 @@
 use crate::diff::{DiffEvent, DiffView, SharedChoices};
 use crate::graph::{GraphView, RepositoryScope, NARROW_W};
 use crate::refresh::RefreshReason;
+use crate::shell::collapse::Collapse;
 use crate::shell::commit_details::CommitDetailsPanel;
 use crate::shell::git_prompt::GitSilence;
 use crate::shell::left_panel::{PanelBackend, PanelView};
 use crate::shell::panels::Edge;
 use crate::shell::stash_details::StashPanel;
+use crate::shell::status_note::NoteKind;
 use crate::shell::uncommitted::UncommittedPanel;
 use crate::shell::{
-    git_prompt, left_panel, messages, notices, panels, right_panel, status_bar, tab_bar, toolbar,
-    welcome,
+    git_prompt, left_panel, messages, notices, panels, right_panel, status_bar, status_note,
+    tab_bar, toolbar, welcome,
 };
 use crate::theme;
 use futures::StreamExt as _;
@@ -19,8 +21,9 @@ use gitmedussa_core::{Error, SilenceAnswer, SilenceEvent, PRODUCT_NAME};
 use gpui::PathPromptOptions;
 use gpui::{
     actions, div, prelude::*, px, size, AnyView, App, Bounds, ClickEvent, Context, DragMoveEvent,
-    Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, SharedString,
-    Subscription, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
+    Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, Pixels, Result,
+    SharedString, Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowHandle,
+    WindowOptions,
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -55,6 +58,14 @@ pub fn refresh_keys(macos: bool) -> &'static [&'static str] {
 /// long as no watcher runs, and gives way to any note of a refresh.
 pub const AUTOMATIC_REFRESH_OFF_NOTE: &str =
     "Automatic refresh is off for this repository. Use Refresh.";
+
+/// The status bar note while the catch-up refresh after a lost watch runs (decided 2026-12-10).
+/// When that refresh ends and the watch is still lost, [`AUTOMATIC_REFRESH_OFF_NOTE`] shows.
+pub const REFRESHING_NOTE: &str = "Refreshing\u{2026}";
+
+/// The status bar note of a selected stash that is not in the rows loaded (decided 2026-12-10).
+/// It shows while that stash is the one the user chose and it still has no row.
+pub const STASH_UNPLACED_NOTE: &str = "This stash is not in the rows loaded.";
 
 /// The key that opens a repository: Cmd+O on macOS, Ctrl+O elsewhere.
 const OPEN_KEY: &str = if cfg!(target_os = "macos") {
@@ -96,24 +107,36 @@ pub fn install_app_menus(cx: &mut App) {
 /// The note of the status bar (see [`MainView::note`]).
 #[derive(Clone, Copy)]
 enum Note<'a> {
+    /// The partial graph is shown: [`messages::HISTORY_INCOMPLETE`], a button back to the page.
+    Incomplete,
     /// A note the window keeps: Git's silence or the last refresh's.
     Kept(&'a SharedString),
     /// No watcher runs: [`AUTOMATIC_REFRESH_OFF_NOTE`].
     WatchOff,
+    /// A stash the user chose has no row: [`STASH_UNPLACED_NOTE`].
+    StashUnplaced,
+    /// The catch-up after a lost watch runs: [`REFRESHING_NOTE`].
+    Refreshing,
 }
 
 impl<'a> Note<'a> {
     fn text(self) -> &'a str {
         match self {
+            Note::Incomplete => messages::HISTORY_INCOMPLETE,
             Note::Kept(note) => note.as_ref(),
             Note::WatchOff => AUTOMATIC_REFRESH_OFF_NOTE,
+            Note::StashUnplaced => STASH_UNPLACED_NOTE,
+            Note::Refreshing => REFRESHING_NOTE,
         }
     }
 
     fn shared(self) -> SharedString {
         match self {
+            Note::Incomplete => SharedString::new_static(messages::HISTORY_INCOMPLETE),
             Note::Kept(note) => note.clone(),
             Note::WatchOff => SharedString::new_static(AUTOMATIC_REFRESH_OFF_NOTE),
+            Note::StashUnplaced => SharedString::new_static(STASH_UNPLACED_NOTE),
+            Note::Refreshing => SharedString::new_static(REFRESHING_NOTE),
         }
     }
 }
@@ -184,6 +207,9 @@ pub struct MainView {
     /// The user chose "Show the rows loaded": the graph of the rows that arrived before `error`
     /// is shown, with a note, in place of the error page. Only ever true while `error` is set.
     partial_shown: bool,
+    /// The stash the user chose in the left panel that has no row in the graph, while it has
+    /// none and the selection has not moved. It makes the status bar note of that stash.
+    unplaced_stash: Option<gitmedussa_core::ObjectId>,
     commits_loaded: usize,
     load_finished: bool,
     /// The status bar text for the commit count, rebuilt when its inputs change.
@@ -204,6 +230,9 @@ pub struct MainView {
     branch: SharedString,
     left_width: f32,
     right_width: f32,
+    /// Whether the right panel is open or collapsed to the strip; `right_width` is kept while it
+    /// is collapsed.
+    collapse: Collapse,
     /// A folder picker is open: another click does not open a second one.
     picker_open: bool,
     /// Keeps the window's actions (open, close) reachable when nothing inside has the focus, as on
@@ -258,6 +287,7 @@ impl MainView {
             repository_label: SharedString::new_static(NO_REPOSITORY),
             error: None,
             partial_shown: false,
+            unplaced_stash: None,
             commits_loaded: 0,
             load_finished: false,
             status: SharedString::default(),
@@ -270,6 +300,7 @@ impl MainView {
             branch: SharedString::new_static(NO_BRANCH),
             left_width: panels::LEFT_DEFAULT,
             right_width: panels::RIGHT_DEFAULT,
+            collapse: Collapse::default(),
             picker_open: false,
             focus: cx.focus_handle(),
             refocus,
@@ -303,6 +334,7 @@ impl MainView {
         self.refresh_note = None;
         self.error = None;
         self.partial_shown = false;
+        self.unplaced_stash = None;
         self.commits_loaded = 0;
         self.load_finished = false;
         self.hint_visible = false;
@@ -312,6 +344,8 @@ impl MainView {
         self.branch = SharedString::new_static(NO_BRANCH);
         self.show_uncommitted = false;
         self.show_stash = false;
+        // The graph starts with nothing selected and says nothing: the panel collapses.
+        self.collapse.selection_changed(false);
         self.rebuild_status();
     }
 
@@ -412,6 +446,42 @@ impl MainView {
     /// The width of the right panel as the user set it; see [`MainView::left_panel_width`].
     pub fn right_panel_width(&self) -> Pixels {
         px(self.right_width)
+    }
+
+    /// Whether the right panel is open; collapsed, only the strip at the right edge is drawn.
+    pub fn right_panel_open(&self) -> bool {
+        self.collapse.is_open()
+    }
+
+    /// Opens (`true`) or collapses the right panel as the user does by hand, with a click on the
+    /// strip or on the arrow in the panel's header. The choice holds until the selection changes.
+    pub fn set_right_panel_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        if self.collapse.choose(open) {
+            cx.notify();
+        }
+    }
+
+    /// The graph's selection changed; `selected` says whether something is selected now. The
+    /// panel follows the automatic rule again.
+    pub(crate) fn selection_changed(&mut self, selected: bool, cx: &mut Context<Self>) {
+        if self.collapse.selection_changed(selected) {
+            cx.notify();
+        }
+    }
+
+    /// The strip or the header arrow was clicked: opens or collapses the panel, and gives the keys
+    /// back to the diff when one is shown, else to the graph, so that the arrows and Escape go on
+    /// from the selection.
+    fn toggle_by_hand(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_right_panel_open(open, cx);
+        let page = self.error.is_some() && !self.partial_shown;
+        let drawn = self.repository.is_some() && !page && self.centre.is_some();
+        let focus = match (&self.diff, &self.graph) {
+            (Some((diff, _)), _) if drawn => diff.focus_handle(cx),
+            (None, Some(graph)) if drawn => graph.focus_handle(cx),
+            _ => self.focus.clone(),
+        };
+        window.focus(&focus, cx);
     }
 
     /// The graph view of this window, when the loader is wired in (see
@@ -547,18 +617,35 @@ impl MainView {
         }
     }
 
-    /// The status bar note, most urgent first: Git's silence, the last refresh's (failed, or the
-    /// repository is gone), and last the lasting one, that nothing watches the repository. The
-    /// window draws this and the tests read it: there is no other place that picks the note.
+    /// The one status bar note, the most important of those that apply (see
+    /// [`status_note::chosen`]). The window draws this and the tests read it: there is no other
+    /// place that picks the note. A note hidden by a more important one is not dropped: it shows
+    /// when the more important one goes away, because this runs at every frame.
     fn note(&self) -> Option<Note<'_>> {
-        self.stored_note()
-            .map(Note::Kept)
-            .or_else(|| self.watch_is_missing().then_some(Note::WatchOff))
+        match status_note::chosen(self.applying_notes())? {
+            NoteKind::HistoryIncomplete => Some(Note::Incomplete),
+            NoteKind::GitSilent => self.silence.note().map(Note::Kept),
+            NoteKind::RefreshStopped => self.refresh_note.as_ref().map(Note::Kept),
+            NoteKind::WatchOff => Some(Note::WatchOff),
+            NoteKind::StashUnplaced => Some(Note::StashUnplaced),
+            NoteKind::Refreshing => Some(Note::Refreshing),
+        }
     }
 
-    /// The notes the window keeps: Git's silence first, else the last refresh's.
-    fn stored_note(&self) -> Option<&SharedString> {
-        self.silence.note().or(self.refresh_note.as_ref())
+    /// The notes that apply now. A new note adds its line here and its variant to [`NoteKind`].
+    fn applying_notes(&self) -> impl Iterator<Item = NoteKind> + '_ {
+        [
+            self.partial_shown.then_some(NoteKind::HistoryIncomplete),
+            self.silence.note().map(|_| NoteKind::GitSilent),
+            self.refresh_note.as_ref().map(|_| NoteKind::RefreshStopped),
+            (self.watch_is_missing() && !self.catching_up_after_lost_watch())
+                .then_some(NoteKind::WatchOff),
+            self.catching_up_after_lost_watch()
+                .then_some(NoteKind::Refreshing),
+            self.unplaced_stash.map(|_| NoteKind::StashUnplaced),
+        ]
+        .into_iter()
+        .flatten()
     }
 
     /// True when the open repository's first load has ended and no watcher runs: the note that
@@ -572,10 +659,39 @@ impl MainView {
                 .is_some_and(|scope| scope.watch_is_missing())
     }
 
+    /// True when the catch-up refresh after a lost watch runs. Not while the error page shows:
+    /// the page is the whole message then. The note stays until that refresh ends, also when
+    /// the watch is back before (the end of the refresh redraws the window).
+    fn catching_up_after_lost_watch(&self) -> bool {
+        (self.error.is_none() || self.partial_shown)
+            && self
+                .scope
+                .as_ref()
+                .is_some_and(|scope| scope.catching_up_after_lost_watch())
+    }
+
     /// True when a Refresh can run: a repository is open and its refresh is wired. Without one
     /// the Refresh action has no handler, which greys the menu item.
     fn can_refresh(&self) -> bool {
         self.scope.as_ref().is_some_and(|scope| scope.can_refresh())
+    }
+
+    /// Sets the stash the user chose that has no row in the graph, or none. The status bar shows
+    /// its note until this is set again.
+    pub(crate) fn set_unplaced_stash(
+        &mut self,
+        id: Option<gitmedussa_core::ObjectId>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.unplaced_stash != id {
+            self.unplaced_stash = id;
+            cx.notify();
+        }
+    }
+
+    /// The stash the unplaced note is about, if the note applies.
+    pub(crate) fn unplaced_stash(&self) -> Option<gitmedussa_core::ObjectId> {
+        self.unplaced_stash
     }
 
     /// Shows `note` in the status bar until the next refresh starts.
@@ -754,6 +870,8 @@ impl MainView {
         self.diff = None;
         self.show_uncommitted = false;
         self.show_stash = false;
+        // The graph stops with nothing selected and says nothing: the panel collapses.
+        self.collapse.selection_changed(false);
         self.panel
             .update(cx, |panel, cx| panel.set_repository(None, cx));
         self.sync_narrow(cx);
@@ -882,7 +1000,11 @@ impl MainView {
         let total = f32::from(row.size.width);
         let (width, slot) = match handle {
             PanelHandle::Left => (
-                panels::clamp_left(f32::from(pointer_x - row.left()), total, self.right_width),
+                panels::clamp_left(
+                    f32::from(pointer_x - row.left()),
+                    total,
+                    panels::right_edge(self.collapse.is_open(), self.right_width),
+                ),
                 &mut self.left_width,
             ),
             PanelHandle::Right => (
@@ -909,12 +1031,18 @@ const NO_REPOSITORY: &str = "No repository";
 
 impl Render for MainView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The panels as drawn: the stored widths, cut when the window is too small for them.
-        let (left, right) = panels::fit_to_window(
-            self.left_width,
-            self.right_width,
-            f32::from(window.viewport_size().width),
-        );
+        // The panels as drawn: the stored widths, cut when the window is too small for them, and
+        // the strip in place of the right panel while it is collapsed.
+        let open = self.collapse.is_open();
+        let total = f32::from(window.viewport_size().width);
+        let (left, right) = panels::drawn_widths(self.left_width, self.right_width, open, total);
+        if let Some(graph) = &self.graph {
+            // The graph shares out the centre at the width it gets in this frame, not the one it
+            // measured in the last: opening or closing the panel draws one frame, not two. Its
+            // layout follows the centre the open panel leaves, so collapsing switches no layout.
+            let layout = panels::open_centre(self.left_width, self.right_width, total);
+            graph.read(cx).expect_width(total - left - right, layout);
+        }
         let (left, right) = (px(left), px(right));
         if std::mem::take(&mut self.refocus) {
             window.focus(&self.focus, cx);
@@ -1017,25 +1145,34 @@ impl Render for MainView {
             )
             .child(left_panel::left_panel(left, left_body))
             .child(centre)
-            .child(right_panel::right_panel(
-                right,
-                if self.show_uncommitted {
-                    self.uncommitted.clone().into_any_element()
-                } else if self.show_stash {
-                    self.stash_panel.clone().into_any_element()
-                } else {
-                    self.details.clone().into_any_element()
-                },
-            ))
+            .map(|row| {
+                if !open {
+                    // Collapsed, none of the panel's content is built or laid out.
+                    return row.child(right_panel::strip(
+                        cx.listener(|this, _, window, cx| this.toggle_by_hand(true, window, cx)),
+                    ));
+                }
+                row.child(right_panel::right_panel(
+                    right,
+                    if self.show_uncommitted {
+                        self.uncommitted.clone().into_any_element()
+                    } else if self.show_stash {
+                        self.stash_panel.clone().into_any_element()
+                    } else {
+                        self.details.clone().into_any_element()
+                    },
+                    cx.listener(|this, _, window, cx| this.toggle_by_hand(false, window, cx)),
+                ))
+                .child(panels::handle(
+                    "right-panel-resize",
+                    PanelHandle::Right,
+                    Edge::Right(right),
+                ))
+            })
             .child(panels::handle(
                 "left-panel-resize",
                 PanelHandle::Left,
                 Edge::Left(left),
-            ))
-            .child(panels::handle(
-                "right-panel-resize",
-                PanelHandle::Right,
-                Edge::Right(right),
             ));
 
         div()
@@ -1081,13 +1218,17 @@ impl Render for MainView {
                 self.repository_label.clone(),
                 self.branch.clone(),
                 self.status.clone(),
-                self.note().map(|note| note.shared()),
-                self.incomplete_note().map(|note| {
-                    status_bar::incomplete_note(
-                        note,
-                        cx.listener(|this, _, _window, cx| this.show_error_page(cx)),
-                    )
-                }),
+                self.note()
+                    .filter(|note| !matches!(note, Note::Incomplete))
+                    .map(Note::shared),
+                self.note()
+                    .filter(|note| matches!(note, Note::Incomplete))
+                    .map(|_| {
+                        status_bar::incomplete_note(
+                            messages::HISTORY_INCOMPLETE,
+                            cx.listener(|this, _, _window, cx| this.show_error_page(cx)),
+                        )
+                    }),
             ))
     }
 }
@@ -1108,16 +1249,40 @@ pub fn main_window_options(cx: &App) -> WindowOptions {
 }
 
 /// Opens the main window showing `start`.
-pub fn open_main_window(start: StartState, cx: &mut App) -> WindowHandle<MainView> {
+///
+/// GPUI opens a window in a foreground task of its own: the window exists, and has drawn once,
+/// when the returned task has run. Dropping the task before then cancels the open. The task fails
+/// only when the platform cannot make a window or the application is quitting.
+pub fn open_main_window(start: StartState, cx: &mut App) -> Task<Result<WindowHandle<MainView>>> {
     cx.open_window(main_window_options(cx), |_window, cx| {
         cx.new(|cx| MainView::new(start, cx))
     })
-    .expect("the main window can be opened")
+}
+
+/// Runs `opened` with the main window when its open has finished: call it from the build closure
+/// given to `App::open_window`, as its last step.
+///
+/// The open runs in a foreground task of its own, inside one update that is the outermost one, so
+/// an effect deferred here runs when that update ends: after the window has drawn once and been
+/// stored, in the same turn of the main thread's queue, before any task the open started. Awaiting
+/// the open's task instead would run `opened` one turn later, as a separate entry in that queue,
+/// where a frame can come first (GPUI rules S9). Effects queued after this one in the same update
+/// (the window's appearance callback, effects of the first draw) run after `opened`.
+pub(crate) fn when_opened(
+    window: &Window,
+    cx: &mut App,
+    opened: impl FnOnce(WindowHandle<MainView>, &mut App) + 'static,
+) {
+    let handle = window
+        .window_handle()
+        .downcast::<MainView>()
+        .expect("the main window's root view is a MainView");
+    cx.defer(move |cx| opened(handle, cx));
 }
 
 /// Runs `callback` once, when the platform has drawn and presented the next frame of `window`.
 ///
-/// Call it after `open_window` returned: the draw inside `open_window` has no `present()`. It makes
+/// Call it after the window has opened: the draw inside the open has no `present()`. It makes
 /// the window draw once more, so the next frame renders the view and `render` can ask GPUI to run
 /// the callback at the end of that frame. GPUI's frame callback draws and presents inside one
 /// update, and effects deferred during it run when that update ends, after `present()` returned
@@ -1130,7 +1295,7 @@ pub fn on_first_frame_presented(
     window
         .update(cx, |view, _window, cx| {
             view.on_frame.push(Box::new(callback));
-            // `open_window` has already drawn once, without presenting. Without this, the
+            // The open has already drawn once, without presenting. Without this, the
             // platform's next frame would only present that old draw, and `render` would run in a
             // later frame (about 40 ms later on the maintainer's Mac). With it, the first presented
             // frame is the one that runs the callback.

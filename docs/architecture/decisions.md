@@ -33,7 +33,7 @@ Design decisions are in [docs/design/decisions.md](../design/decisions.md).
 | Benchmark results | Results are recorded in the repository under `docs/benchmarks/`, one folder per iteration attempt, with an index in its README. See [docs/benchmarks/README.md](../benchmarks/README.md). | 2026-12-03 |
 | Parallel work | Parallel subagents work in separate git worktrees under `.worktrees/`, each with its own build folder, at most two builds at once. See [parallel-work.md](../development/parallel-work.md). | 2026-12-03 |
 | UI parts | UI parts are built by us on Zed's GPUI. `gpui-component` is not adopted: the trial put it outside all three limits (start-up, idle memory, binary size), see `spikes/trial-gpui-component/NOTES.md`. | 2026-12-04 |
-| GPUI pin | The GPUI pin stays on the Zed commit in use, `7ac54b354902618be46dccf90c06edffdf0b87dd`, the same as the probe. | 2026-12-04 |
+| GPUI pin | The GPUI pin stays on the Zed commit in use, `7ac54b354902618be46dccf90c06edffdf0b87dd`, the same as the probe. Moved on 2026-12-10 to `0b8d056a5f11bb26f25ab3370523102612b20d84`: see "Decision of 2026-12-10 (fix round after iteration 3): the GPUI pin" at the end. | 2026-12-04 |
 | Milestone 1 never writes into a repository | When the commit-graph file is missing, the history loads slower and, when the history has 10,000 commits or more (the maintainer's decision of 2026-12-05), the application shows a hint with the Git command that creates it. It does not create the file itself. Measured on the Mac, first commit after about 65 to 95 ms with the file and 520 to 630 ms without it (`spikes/git-cost/README.md`). | 2026-12-04 |
 | When the long-lived `git` process is built | The long-lived `git` process for single-object reads is built in iteration 2, together with its first user (commit details and diffs). Iteration 1 reads the history with one streaming `git` run per load. This refines the "Git read path" row above, which stays as decided. | 2026-12-04 |
 | Test-first exception | Code that GPUI's test platform cannot observe (pixel painting, window size and placement, the program entry point, quit behaviour) may be written without a test. Everything else stays test-first, and each end-of-iteration report lists exactly which code used this exception. This is a standing exception to test-driven development, approved by the maintainer; it is also in `CLAUDE.md`. | 2026-12-04 |
@@ -100,6 +100,7 @@ against the tags).
 | `check-attr -z --stdin`, `ls-files --debug -z`, `ls-files --others --exclude-standard -z`, `git --literal-pathspecs`, `config -z --includes --get-regexp` | Attributes of working files, recorded sizes, untracked folder listing, filter drivers (iteration 3) | 2.31.0 or older | hard | `Documentation/git-check-attr.txt`, `git-ls-files.txt`, `git.txt` and `git-config.txt` at v2.31.0 |
 | `log -g --ignore-missing` on `refs/stash` | Listing every stash without the `stash` or `reflog` commands (iteration 3) | 2.31.0 or older | hard | `Documentation/rev-list-options.txt` at v2.31.0 (`--walk-reflogs`, `--ignore-missing`); `revision.c` at v2.31.0: a missing argument under `--ignore-missing` still counts as given, so nothing else is walked |
 | `for-each-ref --format` with `%(HEAD)`, `log -z --format=%H %P %an %ae %at %s` | The loader's ref list and walk | 1.9 and older | hard | RelNotes 1.9.0 (`%(HEAD)`) |
+| `for-each-ref --format=%(refname)%00%(objectname)%00%(upstream)%00%(upstream:track) -- <ref names>` | Counting ahead and behind in batches, by exact ref name (fix round after iteration 3) | 2.31.0 or older | hard | `Documentation/git-for-each-ref.txt` at v2.31.0 (`%(upstream)` with `:track`, `%(objectname)`; a pattern matches "completely or from the beginning up to a slash", so the caller keeps only the names it asked for); `builtin/for-each-ref.c` at v2.31.0 calls `parse_options` with no flags, so `--` ends the options |
 
 **What users have.**
 
@@ -314,25 +315,30 @@ git dir: it then claims the repository as its work tree, as a linked worktree or
 dir does.
 
 **Typed runs (package 2b).** Nobody outside the Git engine can express a Git run. The engine
-(`crates/gitmedussa-core/src/git/run.rs`) holds a closed set of typed runs, one per run the
-product makes: `--version`, the open (`rev-parse`), the history (`log`), the refs, `HEAD`, the
-remotes, three tracking listings (`for-each-ref`), the two object readers (`cat-file --batch`
-and `--batch-check`), `check-attr`, the conversion config read (`config`), the `core.ignoreCase`
-read (`config --type=bool --get`, added by fixes package B), the changed files (`diff-tree`, two
-runs), the stashes (`log -g`, which the history load runs in a reftable repository only), the ref
-format (`rev-parse --show-ref-format`), `status`, the ignored folders for the file watcher
-(`status --ignored=matching`), the index sizes and the untracked folder (`ls-files`). It builds
-every command line from a fixed template; a caller passes typed
-values only: object ids (hex by construction), a ref name checked like `git check-ref-format`
-and never starting with `-` (the one ref name on a command line starts with `refs/heads/` by
-construction), paths (after `--`, with `--literal-pathspecs`, or through stdin), numbers and
-closed enums. There is no public builder, no option or format string, no environment variable
-and no feature flag. The engine guarantees, for every run:
+(`crates/gitmedussa-core/src/git/run.rs`) holds a closed set of typed runs, one per run the product
+makes: `--version`, the open (`rev-parse`), the history (`log`), the refs, `HEAD`, the remotes,
+four tracking listings (`for-each-ref`: the upstreams with every tip, every count, the count of one
+branch, and the count of a batch of named branches), the two object readers (`cat-file --batch` and
+`--batch-check`), `check-attr`, the conversion config read (`config`, which since the fix round
+after iteration 3 also reads `core.ignoreCase`), the `core.ignoreCase` read (`config --type=bool
+--get`, added by fixes package B; since the fix round, made only for a value whose meaning differs
+between the supported Git versions or that Git refuses), the changed files (`diff-tree`, two runs),
+the stashes (`log -g`, which the history load runs in a reftable repository only), the ref format
+(`rev-parse --show-ref-format`), `status`, the ignored folders for the file watcher (`status
+--ignored=matching`), the index sizes and the untracked folder (`ls-files`). It builds every command
+line from a fixed template; a caller passes typed values only: object ids (hex by construction), a
+ref name checked like `git check-ref-format` and never starting with `-` (a single ref name on a
+command line starts with `refs/heads/` by construction; the batch count's names follow `--`, are
+under `refs/heads/` or `refs/remotes/`, contain no glob character, and are at most 64 names and
+8 KiB, well inside the 32,767 characters of a Windows command line), paths (after `--`, with
+`--literal-pathspecs`, or through stdin), numbers and closed enums. There is no public builder, no
+option or format string, no environment variable and no feature flag. The engine guarantees, for
+every run:
 
 - an explicit `--format` with a `%` wherever Git would read `format.pretty` or a `pretty.<name>`
   alias; no `%G` or `%(signature)`, no `--show-signature`, `--output`, `-O`, `--remerge-diff`,
   `-v` on `status`, `--ext-diff` or `--textconv`; `config` only in two fixed read forms (the
-  conversion keys, and `core.ignoreCase`);
+  conversion keys with `core.ignoreCase`, and `core.ignoreCase` alone);
 - `--no-ext-diff --no-textconv --submodule=short` right after `log` and `diff-tree`; every
   filter driver switched off for `status` and `ls-files`, and `--ignore-submodules=dirty` on
   `status`;
@@ -447,6 +453,47 @@ close-out. The maintainer gave the go for them on 2026-12-08 and they are built;
     INDEX, on that class, on RESCAN, on the window-return
     catch-up and on a manual refresh; an ordinary file edit costs one status read. (Fixes
     package.)
+
+    Built in the fix round after iteration 3, for item 5 of the answers of 2026-12-09 (package
+    `it3f/ignored-gaps`). The watcher hears only the path of a folder that is made, renamed or
+    moved, never what moved with it. So when that path is a listed folder, or a folder that holds
+    one, the watcher now adds the ignore-rules class to the work files, and the refresh reads the
+    list again. What raises it: on Windows a record that says the path was added or renamed
+    (old or new name); on macOS an event flagged created or renamed. The cost: one folder read
+    (usually two `git` processes; one when the case guard fires, three for a rare
+    `core.ignoreCase` form) on top of the status read, one more status read when the new list
+    lost a folder, and at most one folder read per signal however many such events it groups.
+    Gap 1 (a renamed folder that held a `.gitignore` and a listed folder below it) and gap 2 (a
+    listed folder made again, renamed, or replaced by a file) are closed, and with gap 2 the
+    Windows gap: a file that replaced a listed folder leaves the new list, so its edits are heard
+    again. Still without a folder read: any change inside a listed folder, a change of a listed
+    folder's metadata, and on Windows a record that only says such a folder was modified. Gap 3
+    stays a known limit: an excludes file (`core.excludesFile`) inside the work tree is an
+    ordinary work file to the watcher, so editing it does not read the list again; the
+    window-return catch-up and a manual Refresh do.
+
+    Two choices of the package's author, confirmed by the maintainer on 2026-12-10 in the question
+    dialog with the answer "Both stand (Recommended)":
+
+    - (a) A deletion alone, of a listed folder or of a folder that holds one, does not read the
+      list again, although the package brief listed "deleted" among the changes that should.
+      Nothing is left at that path to change, and whatever is made there later does read the
+      list again. Reading it on the deletion would drop `target` from the list right after
+      `cargo clean` (or `node_modules` after removing it), so the rebuild that follows would
+      cost a status read for each signal until the next read of the list. The cost of the
+      choice: the list keeps an entry for a path that is gone, which drops nothing. On macOS a
+      folder deleted a few seconds after it was made may still cost one folder read, because
+      FSEvents repeats the creation flag (measured: made 5 s before the deletion, reported made
+      and removed; made 20 s before, removed only).
+    - (b) A folder moved to a new place that Git ignores as a whole is not added to the list
+      until the next read of the list. This costs extra status reads for changes inside it,
+      never a hidden change. It happens when the place it left held no listed folder (a folder
+      renamed to a name a rule ignores), and on Windows also when a listed folder, or a folder
+      that holds one, is moved into another folder inside the work tree (`target` to
+      `old/target`): `ReadDirectoryChangesW` is expected to report such a move as removed and
+      added, not as a rename, so neither record raises the class. That Windows behaviour is
+      expected from the documented records, not verified on a Windows machine. macOS reports
+      both paths of the move as renamed, which raises the class.
 17. A deleted ignored folder replaced by a file of the same name is missed until the next change
     (`IgnoredDirs::covers` matches the folder's own path). Known issue; fixed in the same watcher
     change as item 16.
@@ -481,7 +528,9 @@ close-out. The maintainer gave the go for them on 2026-12-08 and they are built;
 **Earlier packages**
 
 29. Ahead/behind default is Auto: count for all branches; past 500 ms, show counts only for the
-    checked-out branch for the rest of the session.
+    checked-out branch for the rest of the session. Replaced on 2026-12-10: the count runs in
+    batches with a 3 s safety net, and a fallback is tried again on the next refresh (see
+    "Decisions of 2026-12-10 (fix round after iteration 3, ahead and behind)").
 30. Filtered (Git LFS) files: a same-size change cannot be judged; it is counted and the count is
     shown. Accepted.
 31. The Git engine's environment rule is decided: Git inherits the environment except every
@@ -648,7 +697,9 @@ not planned work: the round needs its own explanation and go.
 2. Move the GPUI pin past the upstream display-sleep fix: Asked "In the fix round" with a benchmark
    before and after; answer: "1, but we dont need to rerun the benchmarks". In the fix round, with
    the full tests (the option's text said "with the full tests and a benchmark run before and
-   after"), without an extra benchmark run.
+   after"), without an extra benchmark run. (Note: superseded on 2026-12-10: the pin move is now a
+   larger package with a benchmark before and after; see the GPUI pin decision of 2026-12-10
+   below.)
 3. The extra `git config` run for `ignoreCase`: "Fold into existing run". The value is read in the
    run that already reads the conversion settings, in the fix round. The `ignoreCase` cache was not
    built, because it cannot be exact.
@@ -717,3 +768,84 @@ roadmap outcome.
 **Leftover test processes.** The maintainer approved stopping three test processes left over
 from 2026-12-07 (stash listing runs blocked on a pipe, from an early version of a test). They were
 stopped. The test now cleans up after itself (package F's `Unblock` guard).
+
+## Decisions of 2026-12-10 (fix round after iteration 3, ahead and behind)
+
+Answered by the maintainer in the question dialog, after item 13 of 2026-12-09 ("Ahead and behind
+falling back at 400 tracking branches"). Each is recorded with the chosen option, verbatim. They
+replace item 29 of the earlier packages, which stays above as it was.
+
+1. How to count: "Batches, parallel, cache". The counts are made in batches: the checked-out
+   branch first, then the rows in view, then the rest. Up to four Git processes run at once. The
+   counts are cached by the two commit ids (the branch tip and the upstream tip), so a refresh
+   counts again only what moved.
+2. Count limit: "3 second safety net (Recommended)". The 500 ms rule is replaced. A budget of 3 s
+   covers the whole batched count: past it, the running batches are stopped, nothing more
+   starts, the counts already in stay, and the checked-out branch is counted alone.
+3. Fallback: "Retry on the next refresh (Recommended)". A repository whose count fell back is not
+   kept on the checked-out branch for the session: each later refresh tries the batched count
+   again, and the counts already cached are kept, so repeated attempts go further.
+
+Not asked, and so working choices of the build (package 6b of the fix round), not decisions:
+
+- 25 branches per batch, from measurements on the 100,000-commit data set with 400 tracking
+  branches: smaller batches pay process start-up, larger ones delay the first counts.
+- The engine's bounds for one batch run: at most 64 ref names and 8 KiB of names.
+- The cache: at most 4096 pairs (about 230 KB); after each listing it keeps only that listing's
+  pairs, and past the bound new pairs are not stored. It is kept in memory per open repository
+  and dropped on close. Counts are stored only when the batch run itself showed both tips as the
+  listing did.
+- Before the list has been laid out, its first 40 rows count as the rows in view.
+- A branch whose name is not UTF-8, is not a valid ref name, or does not fit in one run is shown
+  without counts and never goes to Git.
+
+Known limits of the build, not decisions: a branch whose upstream lies outside `refs/heads` and
+`refs/remotes` (a fetch refspec that maps elsewhere) is never cached, because the listing does not
+give that tip and neither the listing nor the batch run is widened for it; and past 4,096 pairs
+(more than about 4,000 branches tracking a remote branch) new pairs are not cached. In both cases
+an unmoved branch shows no counts on a refresh until its batch is in again. Git reads each name of
+a batch run, and the one name of the single-branch count, as a pattern that also matches the refs
+below it, so a repository with many refs below a branch name makes one run list and count each of
+them, and none of those lines is kept. The 3 s safety net bounds that work for the batch runs.
+The count of the checked-out branch alone (`Run::TrackingOf`), which also runs after the net has
+run out, has no budget: the end of the budget does not stop it (`run` in
+`crates/gitmedussa-core/src/panel/tracking.rs`). Only the number of refs below that one branch
+name bounds it. Corrected on 2026-12-10: the sentence before said that only the net bounds that
+work.
+
+## Decision of 2026-12-10 (fix round after iteration 3): the GPUI pin
+
+On 2026-12-10 the maintainer chose the option "Do it now, larger package". That option was put to
+him as including a benchmark run before and after, by the main agent. The pin moves past the
+upstream fix for a macOS window that stops drawing after an external display sleeps and wakes, in
+the fix round, with what that forces: the product opens its window asynchronously and the test
+helpers are reworked.
+
+- The pin is Zed commit `0b8d056a5f11bb26f25ab3370523102612b20d84` (2026-12-05), "gpui_macos:
+  Rebuild the view's display link when a window becomes visible (#67878)": the smallest commit that
+  contains the fix. `spikes/` keeps the old pin.
+- Every commit with the fix also contains #66285: `App::open_window` returns a `Task` and opens the
+  window when that task runs. The product's `open_main_window*` return that task.
+- Working choice of the package's author, not a decision of the maintainer: what the application
+  wires to the window handle (the first-frame line, the Git silence watch, the bench, the diff
+  demo, activation) runs in a defer registered by the open's build closure, in the open's own
+  update, after its first draw, in the same turn of the main queue. Awaiting the task, as Zed's own
+  call sites do, would add one more turn.
+- Dependencies, all through GPUI: `chrono`, `iana-time-zone` and `iana-time-zone-haiku` are gone;
+  `jiff`, `jiff-core`, `jiff-static`, `jiff-tzdb` and `jiff-tzdb-platform` are new; `taffy` moves
+  from 0.15.0 to 0.16.1. No direct dependency changes.
+
+## Decisions of 2026-12-10 (fix round after iteration 3): the third window drawable
+
+The two idle memory levels of a macOS window (about 78 and about 95 MB) differ by one window
+drawable of 16,646,144 bytes; the evidence is in
+[the research note](../research/gpui-third-drawable.md). The maintainer decided, in the question
+dialog:
+
+1. The buffers: "1 and 4, in the sense that we go with 1 but we also report to upstream and see if
+   we get an answer before iteration 4 tackles this." Iteration 4 measures two drawing buffers
+   properly; the evidence is prepared so that the maintainer can raise it with the GPUI project.
+2. The idle memory gate: "Decide with the buffer question in iteration 4".
+
+Nothing is built for either. Both are owed to iteration 4, which needs its own explanation and go.
+

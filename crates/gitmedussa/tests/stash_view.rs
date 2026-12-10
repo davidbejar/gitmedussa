@@ -35,7 +35,7 @@ fn open(cx: &mut TestAppContext) -> (Entity<MainView>, Entity<GraphView>, &mut V
         stashes_unresolved: false,
     })
     .unwrap();
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),
@@ -125,7 +125,7 @@ fn open_then_send(
 ) -> (Seen, &mut VisualTestContext) {
     cx.update(gitmedussa::bind_graph_keys);
     let (tx, session) = Session::injected();
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),

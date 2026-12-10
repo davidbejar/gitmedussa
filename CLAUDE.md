@@ -77,6 +77,13 @@ every Claude Code session here.
 - **The maintainer releases.** Never merge into main, tag, publish, or start the next iteration
   without an explicit instruction, including when the maintainer is away. The pull request that
   ends an iteration is the only one opened without asking.
+- **Published screenshots hide the start of the path.** In any screenshot of the application that is
+  committed or published (the README, the documents), the beginning of the file path shown in the
+  status bar is redacted with a black box or a blur, so that the path is readable only from the
+  repository's folder onwards and never shows a home folder or a user name. Whoever takes the
+  screenshot applies this, and whoever reviews it checks it before the image is committed. This
+  rule gives no permission to capture the screen: that still needs the maintainer's explicit
+  permission each time.
 
 ## Models
 

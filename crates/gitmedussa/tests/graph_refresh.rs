@@ -66,7 +66,7 @@ fn show(cx: &mut TestAppContext, first: u32, total: u32) -> Shown<'_> {
     cx.update(gitmedussa::bind_graph_keys);
     let (tx, s) = session(load(first, total, total, main_at(first)));
     std::mem::forget(tx);
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_loader(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(s),
@@ -415,6 +415,56 @@ fn a_selected_commit_that_is_gone_moves_the_selection_to_head(cx: &mut TestAppCo
         *t.refresh.borrow(),
         vec![RefreshEvent::SelectedGone, RefreshEvent::Rebuilt]
     );
+}
+
+/// The window of `t`, to read whether its right panel is open.
+fn main_view(t: &mut Shown<'_>) -> Entity<MainView> {
+    t.cx.update(|window, _| window.root::<MainView>())
+        .flatten()
+        .expect("the main window")
+}
+
+#[gpui::test]
+fn a_selected_commit_that_is_gone_leaves_the_right_panel_open_on_head(cx: &mut TestAppContext) {
+    let mut t = show(cx, 0, 300);
+    t.select(0);
+    let main = main_view(&mut t);
+    assert!(main.read_with(t.cx, |m, _| m.right_panel_open()));
+    // Closed by hand: the selection that moves to `HEAD` is a change, so the rule applies again.
+    main.update(t.cx, |m, cx| m.set_right_panel_open(false, cx));
+    let (_tx, s) = session(load(1, 300, 64, main_at(1)));
+    t.check(s);
+    assert_eq!(t.selected_id(), Some(oid(1)));
+    assert!(
+        main.read_with(t.cx, |m, _| m.right_panel_open()),
+        "the selection moved to HEAD, it did not end"
+    );
+}
+
+#[gpui::test]
+fn escape_and_a_click_on_the_selected_row_do_nothing_while_frozen(cx: &mut TestAppContext) {
+    let mut t = show(cx, 3, 300);
+    t.scroll_to(150);
+    t.select(152);
+    let main = main_view(&mut t);
+    let mut b = CommitBatchBuilder::new();
+    let (tx, s) = session(vec![
+        LoadEvent::Opened(info(false, CommitGraph::Single)),
+        LoadEvent::Commits(chain_batch(&mut b, 0, 64, 300)),
+    ]);
+    t.rebuild(s);
+    t.cx.run_until_parked();
+    assert!(t.frozen());
+    t.cx.simulate_keystrokes("escape");
+    assert!(t.selections.borrow().is_empty(), "no selection goes out");
+    assert!(main.read_with(t.cx, |m, _| m.right_panel_open()));
+    let _ = tx.unbounded_send(LoadEvent::Commits(chain_batch(&mut b, 64, 236, 300)));
+    t.cx.run_until_parked();
+    // The commit that was selected is selected again, and the panel stayed open.
+    t.graph.read_with(t.cx, |g, _| {
+        assert_eq!(g.selection(), Some(Selection::Commit(155)))
+    });
+    assert!(main.read_with(t.cx, |m, _| m.right_panel_open()));
 }
 
 #[gpui::test]

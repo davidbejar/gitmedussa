@@ -125,7 +125,7 @@ fn open<'a>(
     });
     let made = Arc::clone(&spy);
     let start: StartWorkTree = Rc::new(move |_| made.clone() as Arc<dyn WorkTreePort>);
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_work_tree(
             StartState::Repository(PathBuf::from("projects").join("lumen-notes")),
             Some(session),

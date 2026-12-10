@@ -186,7 +186,7 @@ fn open(cx: &mut TestAppContext, events: Vec<LoadEvent<CommitBatch>>) -> Rig<'_>
     let start_work_tree: StartWorkTree = Rc::new(move |_| shared.clone() as Arc<dyn WorkTreePort>);
     let start_details: StartWorker =
         Rc::new(|_: &Path, _, _| Box::new(Silent(AtomicU64::new(0))) as Box<dyn DetailsPort>);
-    let window = cx.update(|cx| {
+    let window = common::open_now(cx, |cx| {
         open_main_window_with_refresh(
             StartState::Repository(folder),
             Some(session),
@@ -293,6 +293,12 @@ impl Rig<'_> {
         self.main.read_with(self.cx, |m, cx| {
             m.details().read(cx).shown().map(|shown| shown.summary.id)
         })
+    }
+
+    /// The status bar note the window shows now.
+    fn note(&mut self) -> Option<String> {
+        self.main
+            .read_with(self.cx, |m, _| m.status_note().map(str::to_string))
     }
 
     /// The user presses "Show the rows loaded".
@@ -487,13 +493,21 @@ fn a_failing_refresh_keeps_the_partial_graph_and_its_note(cx: &mut TestAppContex
     assert_eq!(rig.rows(), 40);
     assert!(rig.present("status-incomplete"));
     assert!(!rig.present("error-message"));
-    let note = rig
-        .main
-        .read_with(rig.cx, |m, _| m.status_note().map(str::to_string));
+    // One note at a time: the incomplete history hides the note of the failed refresh.
+    assert_eq!(rig.note().as_deref(), Some("History is incomplete."));
+    assert!(!rig.present("status-note"), "the other note is hidden");
+    // The hidden note shows by itself when the incomplete one goes away, with no other event.
+    rig.click("status-incomplete");
+    assert!(!rig.present("status-incomplete"));
     assert_eq!(
-        note.as_deref(),
+        rig.note().as_deref(),
         Some("Refresh failed. What is shown may be out of date.")
     );
+    assert!(rig.present("status-note"));
+    // And it goes again when the rows are shown again.
+    rig.show_rows();
+    assert!(rig.present("status-incomplete"));
+    assert!(!rig.present("status-note"));
 }
 
 #[gpui::test]

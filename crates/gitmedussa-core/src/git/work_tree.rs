@@ -81,7 +81,7 @@ impl FilterDriver {
 }
 
 /// What the config says about converting working files: the filter drivers and
-/// `core.autocrlf`.
+/// `core.autocrlf`; and, read in the same run, `core.ignoreCase`.
 ///
 /// Made only by [`ConversionConfig::read`] (and, in the engine's tests, by its parser): the
 /// working-tree runs take one as the proof that the config was read.
@@ -89,10 +89,26 @@ impl FilterDriver {
 pub(crate) struct ConversionConfig {
     drivers: Vec<FilterDriver>,
     autocrlf: AutoCrlf,
+    ignore_case: IgnoreCase,
+}
+
+/// How `core.ignoreCase` is set, as the conversion config read found it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum IgnoreCase {
+    /// Not set: false, Git's default.
+    #[default]
+    NotSet,
+    /// The last value, as every supported Git reads it.
+    Set(bool),
+    /// At least one value is in a form only the installed Git can read for sure (see
+    /// [`same_in_every_git`]). Git reads every value, so one such value, wherever it is, leaves
+    /// the whole answer to Git.
+    AskGit,
 }
 
 impl ConversionConfig {
-    /// Reads the filter drivers and `core.autocrlf` from every scope, includes followed.
+    /// Reads the filter drivers, `core.autocrlf` and `core.ignoreCase` from every scope,
+    /// includes followed.
     pub(crate) fn read(repo: &Repository) -> Result<ConversionConfig> {
         match repo.run(Run::ConversionConfig) {
             Ok(out) => Ok(ConversionConfig::parse(&out)),
@@ -110,6 +126,7 @@ impl ConversionConfig {
         let mut config = ConversionConfig {
             drivers: Vec::new(),
             autocrlf: AutoCrlf::False,
+            ignore_case: IgnoreCase::NotSet,
         };
         for record in out.split(|&b| b == 0).filter(|r| !r.is_empty()) {
             let (key, value) = match record.iter().position(|&b| b == b'\n') {
@@ -118,6 +135,15 @@ impl ConversionConfig {
             };
             if key.eq_ignore_ascii_case(b"core.autocrlf") {
                 config.autocrlf = parse_autocrlf(value);
+                continue;
+            }
+            if key.eq_ignore_ascii_case(b"core.ignorecase") {
+                if config.ignore_case != IgnoreCase::AskGit {
+                    config.ignore_case = match same_in_every_git(value) {
+                        Some(value) => IgnoreCase::Set(value),
+                        None => IgnoreCase::AskGit,
+                    };
+                }
                 continue;
             }
             let Some(rest) = key.strip_prefix(b"filter.") else {
@@ -152,6 +178,17 @@ impl ConversionConfig {
     /// How `core.autocrlf` is set.
     pub(crate) fn autocrlf(&self) -> AutoCrlf {
         self.autocrlf
+    }
+
+    /// The effective `core.ignoreCase` when every supported Git would give the same answer:
+    /// not set is false, Git's default. `None` when only the installed Git can answer (the
+    /// typed run `IgnoreCase` asks it). The rest of the read does not depend on it.
+    pub(crate) fn ignore_case(&self) -> Option<bool> {
+        match self.ignore_case {
+            IgnoreCase::NotSet => Some(false),
+            IgnoreCase::Set(value) => Some(value),
+            IgnoreCase::AskGit => None,
+        }
     }
 
     /// Whether any driver would run a program when Git reads a working file.
@@ -235,6 +272,52 @@ fn parse_autocrlf(value: Option<&[u8]>) -> AutoCrlf {
     }
 }
 
+/// A config value as every supported Git (2.31.0 to now) reads a boolean, or `None` when the
+/// value is in a form where those versions may differ, or that Git refuses: the answer must then
+/// come from the installed Git itself.
+///
+/// Read here: a key without a value (true), an empty value (false), `true`, `yes`, `on`, `false`,
+/// `no` and `off` in any case (`git_parse_maybe_bool_text`, the same in every version), and a
+/// plain decimal integer: an optional sign, then `0` or digits that do not start with `0`, from
+/// -2147483647 to 2147483647, true when not zero. Git reads such a number with `strtoimax` and
+/// `git_parse_signed` alike in every version: no blanks, no `0x` or octal prefix, no unit, and
+/// inside the range of an `int` by both the check of 2.31.0 (`|n| <= max`) and the one of today
+/// (`-max - 1 <= n <= max`).
+///
+/// Left to Git, among others: a unit alone (`k`), which Git before 2.39 reads as 0 and later
+/// refuses; -2147483648 in any spelling, which Git before 2.50 refuses and later accepts; hex,
+/// octal, units and blanks, which no version is known to read differently but are not needed
+/// here; and every value Git refuses.
+fn same_in_every_git(value: Option<&[u8]>) -> Option<bool> {
+    let Some(value) = value else {
+        return Some(true);
+    };
+    if value.is_empty() {
+        return Some(false);
+    }
+    let is = |word: &[u8]| value.eq_ignore_ascii_case(word);
+    if is(b"true") || is(b"yes") || is(b"on") {
+        return Some(true);
+    }
+    if is(b"false") || is(b"no") || is(b"off") {
+        return Some(false);
+    }
+    let digits = match value {
+        [b'+' | b'-', rest @ ..] => rest,
+        _ => value,
+    };
+    let plain = digits == b"0"
+        || (!digits.is_empty()
+            && digits.len() <= 10
+            && digits[0] != b'0'
+            && digits.iter().all(u8::is_ascii_digit));
+    if !plain {
+        return None;
+    }
+    let magnitude: u64 = std::str::from_utf8(digits).ok()?.parse().ok()?;
+    (magnitude <= i32::MAX as u64).then_some(magnitude != 0)
+}
+
 /// Config key bytes as an environment value.
 fn os_string(bytes: Vec<u8>) -> Result<OsString> {
     #[cfg(unix)]
@@ -291,6 +374,134 @@ mod tests {
         ] {
             assert_eq!(parse_autocrlf(value), want, "{value:?}");
         }
+    }
+
+    /// What `ignore_case` gives for `core.ignorecase` set once to `value` (`None`: a key without
+    /// a value).
+    fn ignore_case_of(value: Option<&[u8]>) -> Option<bool> {
+        let mut out = b"core.ignorecase".to_vec();
+        if let Some(value) = value {
+            out.push(b'\n');
+            out.extend_from_slice(value);
+        }
+        out.push(0);
+        ConversionConfig::parse(&out).ignore_case()
+    }
+
+    /// Values every supported Git (2.31.0 to now) reads the same way, and what they mean.
+    const SAME_IN_EVERY_GIT: &[(&str, bool)] = &[
+        ("true", true),
+        ("TRUE", true),
+        ("yes", true),
+        ("On", true),
+        ("false", false),
+        ("No", false),
+        ("oFF", false),
+        ("", false),
+        ("0", false),
+        ("-0", false),
+        ("+0", false),
+        ("1", true),
+        ("+1", true),
+        ("-1", true),
+        ("2", true),
+        ("123456", true),
+        ("2147483647", true),
+        ("-2147483647", true),
+    ];
+
+    /// Values left to Git: forms whose meaning differs between the supported versions (a unit
+    /// alone, the lowest `int`), forms only some of them would read alike, and values Git
+    /// refuses.
+    const LEFT_TO_GIT: &[&str] = &[
+        "k",
+        "K",
+        "m",
+        "G",
+        "-2147483648",
+        "-2097152k",
+        "-2048m",
+        "-2g",
+        "-0x80000000",
+        "-020000000000",
+        "0x1",
+        "0X10",
+        "010",
+        "00",
+        "08",
+        "0k",
+        "1k",
+        "1M",
+        " 1",
+        "\t0",
+        "1 ",
+        "2147483648",
+        "-2147483649",
+        "99999999999999999999999",
+        "maybe",
+        "truee",
+        "1.0",
+        "+",
+        "-",
+        "--1",
+        "+-1",
+        " ",
+    ];
+
+    #[test]
+    fn core_ignore_case_in_a_form_every_git_reads_alike_is_read_here() {
+        for (value, want) in SAME_IN_EVERY_GIT {
+            assert_eq!(
+                ignore_case_of(Some(value.as_bytes())),
+                Some(*want),
+                "{value:?}"
+            );
+        }
+        // A key without a value is true; not set is false, Git's default.
+        assert_eq!(ignore_case_of(None), Some(true));
+        assert_eq!(ConversionConfig::parse(b"").ignore_case(), Some(false));
+        assert_eq!(
+            ConversionConfig::parse(b"core.autocrlf\ntrue\0").ignore_case(),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn every_other_form_of_core_ignore_case_is_left_to_git() {
+        for value in LEFT_TO_GIT {
+            assert_eq!(ignore_case_of(Some(value.as_bytes())), None, "{value:?}");
+        }
+    }
+
+    #[test]
+    fn the_last_value_wins_only_when_every_value_is_read_alike_by_every_git() {
+        let parse = |out: &[u8]| ConversionConfig::parse(out).ignore_case();
+        assert_eq!(
+            parse(b"core.ignorecase\ntrue\0core.ignorecase\nfalse\0"),
+            Some(false)
+        );
+        assert_eq!(parse(b"core.ignorecase\nno\0core.ignorecase\0"), Some(true));
+        // Git reads every value, so one left to Git leaves the whole answer to it.
+        assert_eq!(
+            parse(b"core.ignorecase\n0x1\0core.ignorecase\ntrue\0"),
+            None
+        );
+        assert_eq!(parse(b"core.ignorecase\ntrue\0core.ignorecase\nk\0"), None);
+        assert_eq!(
+            parse(b"core.ignorecase\nmaybe\0core.ignorecase\nfalse\0"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_value_left_to_git_does_not_fail_the_conversion_config() {
+        let config = ConversionConfig::parse(
+            b"filter.lfs.clean\ngit-lfs clean\0core.ignorecase\nmaybe\0core.autocrlf\ninput\0",
+        );
+        assert!(config.driver(b"lfs").unwrap().converts_on_the_way_in());
+        assert_eq!(config.autocrlf(), AutoCrlf::Input);
+        assert!(config.neutralising_env().is_ok());
+        assert_eq!(config.ignore_case(), None);
     }
 
     #[test]

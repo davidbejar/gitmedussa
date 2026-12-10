@@ -1,5 +1,7 @@
 //! Headless tests of the main window, on GPUI's test platform (no window, no GPU).
 
+mod common;
+
 use gitmedussa_core::PRODUCT_NAME;
 use gpui::{rgb, Hsla, TestAppContext, VisualTestContext};
 
@@ -14,15 +16,17 @@ fn the_main_window_title_is_the_product_name(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn opening_the_main_window_opens_exactly_one_window(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        gitmedussa::open_main_window(gitmedussa::StartState::Welcome, cx);
+    common::open_now(cx, |cx| {
+        gitmedussa::open_main_window(gitmedussa::StartState::Welcome, cx)
     });
     assert_eq!(cx.windows().len(), 1);
 }
 
 /// Opens the main window and lets it draw one frame.
 fn open_and_draw(cx: &mut TestAppContext) -> &mut VisualTestContext {
-    let window = cx.update(|cx| gitmedussa::open_main_window(gitmedussa::StartState::Welcome, cx));
+    let window = common::open_now(cx, |cx| {
+        gitmedussa::open_main_window(gitmedussa::StartState::Welcome, cx)
+    });
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     cx.run_until_parked();
     cx
@@ -77,7 +81,7 @@ fn the_product_name_element_is_as_wide_as_the_product_name_in_the_view_font(
     assert!((bounds.size.width - expected).abs() < gpui::px(2.));
 }
 
-/// Opens the main window, arms the frame callback after `open_window` returned, and counts how
+/// Opens the main window, arms the frame callback after the open has run, and counts how
 /// often it ran. Also records whether the window could be updated from inside the callback, which
 /// is only possible when the draw that ran it has finished.
 struct Armed {
@@ -89,14 +93,15 @@ struct Armed {
 fn open_and_arm(cx: &mut TestAppContext) -> Armed {
     let runs = std::rc::Rc::new(std::cell::Cell::new(0));
     let window_free = std::rc::Rc::new(std::cell::Cell::new(false));
-    let window = cx.update(|cx| {
-        let window = gitmedussa::open_main_window(gitmedussa::StartState::Welcome, cx);
+    let window = common::open_now(cx, |cx| {
+        gitmedussa::open_main_window(gitmedussa::StartState::Welcome, cx)
+    });
+    cx.update(|cx| {
         let (runs, window_free) = (runs.clone(), window_free.clone());
         gitmedussa::on_first_frame_presented(window, cx, move |cx| {
             runs.set(runs.get() + 1);
             window_free.set(window.update(cx, |_, _, _| ()).is_ok());
         });
-        window
     });
     Armed {
         window,
@@ -106,12 +111,12 @@ fn open_and_arm(cx: &mut TestAppContext) -> Armed {
 }
 
 // GPUI's test platform draws a dirty window at the end of every update and never presents, so these
-// tests prove the order (armed after `open_window`, run once, after the draw has finished) and not
+// tests prove the order (armed after the open, run once, after the draw has finished) and not
 // the presentation. That the platform really presented the frame can only be seen on a real screen.
 
 #[gpui::test]
 fn arming_the_callback_makes_the_window_draw_again(cx: &mut TestAppContext) {
-    // `open_window` has already drawn the view once, and a clean window would not render again, so
+    // The open has already drawn the view once, and a clean window would not render again, so
     // the callback (which is registered by `render`) could never run. Arming must dirty the window.
     let armed = open_and_arm(cx);
     assert_eq!(armed.runs.get(), 1);
@@ -140,8 +145,10 @@ fn the_frame_callback_runs_after_the_draw_has_finished(cx: &mut TestAppContext) 
 #[gpui::test]
 fn two_frame_callbacks_both_run_once(cx: &mut TestAppContext) {
     let runs = std::rc::Rc::new(std::cell::Cell::new(0));
+    let window = common::open_now(cx, |cx| {
+        gitmedussa::open_main_window(gitmedussa::StartState::Welcome, cx)
+    });
     cx.update(|cx| {
-        let window = gitmedussa::open_main_window(gitmedussa::StartState::Welcome, cx);
         for _ in 0..2 {
             let runs = runs.clone();
             gitmedussa::on_first_frame_presented(window, cx, move |_| runs.set(runs.get() + 1));
