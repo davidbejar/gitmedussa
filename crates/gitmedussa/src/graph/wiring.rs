@@ -9,18 +9,20 @@ use super::view::{
     unix_now, DiffCloseRequested, GraphEvent, GraphView, RefreshEvent, Selection, SelectionChanged,
 };
 use super::wip_diff::{self, OpenWipFile};
+use crate::history::ViewKind;
 use crate::main_window::{main_window_options, when_opened, MainView, OpenRequested, StartState};
 use crate::page::{PageId, PagePanels};
 use crate::refresh::StartWatch;
 use crate::shell::commit_details::{
-    CommitDetailsPanel, FileSelected, FilesArrived, PanelPressed, ParentSelected,
+    CommitDetailsPanel, FileHistoryRequested, FileSelected, FilesArrived, PanelPressed,
+    ParentSelected,
 };
 use crate::shell::left_panel::connect_panel;
 use crate::shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
 use crate::shell::stash_details::{StashFileChosen, StashPressed};
 use crate::shell::uncommitted::{
     real_work_tree, FileChosen, StartWorkTree, StatusApplied, StatusFailed, UncommittedPanel,
-    UncommittedPressed, WorkTreePort,
+    UncommittedPressed, WorkFileHistoryRequested, WorkTreePort,
 };
 use futures::channel::mpsc::UnboundedSender;
 use futures::StreamExt;
@@ -828,6 +830,13 @@ fn connect_details(
     subscriptions.push(cx.subscribe_in(
         &panel,
         window,
+        move |main, _, event: &FileHistoryRequested, window, cx| {
+            main.open_file_history(&event.path, event.commit, ViewKind::Diff, window, cx);
+        },
+    ));
+    subscriptions.push(cx.subscribe_in(
+        &panel,
+        window,
         move |main, _, _: &FilesArrived, window, cx| file_diff::files_arrived(main, id, window, cx),
     ));
     // The uncommitted state: the graph's row follows the panel's lists, a file of a list opens its
@@ -850,6 +859,17 @@ fn connect_details(
             wip_diff::open(main, id, chosen, window, cx)
         },
     ));
+    subscriptions.push(cx.subscribe_in(
+        &uncommitted,
+        window,
+        move |main, _, event: &WorkFileHistoryRequested, window, cx| {
+            main.open_history_at_head(id, &event.path, window, cx)
+        },
+    ));
+    // The history of a working file starts at HEAD: its icon and button show once HEAD is known.
+    subscriptions.push(cx.subscribe(graph, move |main, _, _: &GraphEvent, cx| {
+        sync_working_history(main, id, cx)
+    }));
     let stashes = panels.stash.clone();
     subscriptions.push(cx.subscribe_in(
         &stashes,
@@ -984,4 +1004,16 @@ fn sync(main: &mut MainView, id: PageId, graph: &Entity<GraphView>, cx: &mut Con
         main.work_tree_found(id, cx);
         main.close_duplicate_of(id, cx);
     }
+}
+
+/// Tells the uncommitted panel and the open working file's diff whether `HEAD` is known, which
+/// decides if their history icon and button are shown.
+fn sync_working_history(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
+    let known = main.head_of_page(id, cx).is_some();
+    if let Some(panels) = main.panels(id) {
+        panels
+            .uncommitted
+            .update(cx, |panel, cx| panel.set_history_enabled(known, cx));
+    }
+    wip_diff::sync_history_button(main, id, cx);
 }

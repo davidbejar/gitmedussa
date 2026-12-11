@@ -71,7 +71,8 @@ pub use shell::commit_details::{
     format as details_format,
     model::{Counts, Files, Part, Shown},
     text::{counts_text, files_heading, CountsText, HeaderText},
-    CommitDetailsPanel, DetailsChoices, FileLayout, FileSelected, PanelPressed, ParentSelected,
+    CommitDetailsPanel, DetailsChoices, FileHistoryRequested, FileLayout, FileSelected,
+    PanelPressed, ParentSelected,
 };
 pub use shell::git_prompt::{
     GitSilence, KEEP_WAITING, NOT_ANSWERING, REFRESH_STOPPED_NOTE, STOP as STOP_WAITING,
@@ -96,7 +97,7 @@ pub use shell::uncommitted::{
     build_rows as build_uncommitted_rows, real_work_tree, FileChosen, FileFound, FolderState,
     List as UncommittedList, Mark as UncommittedMark, RealWorkTree, Row as UncommittedRow,
     Snapshot as UncommittedSnapshot, StartWorkTree, StatusApplied, StatusFailed, UncommittedPanel,
-    UncommittedPressed, WorkTreePort, LIST_LIMIT,
+    UncommittedPressed, WorkFileHistoryRequested, WorkTreePort, LIST_LIMIT,
 };
 
 /// Runs the application for the command line `args` (without the program name) and returns the
