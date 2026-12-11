@@ -10,7 +10,7 @@ use gpui::{
 };
 
 /// One step of an icon path, in the 24 by 24 grid.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Op {
     /// Starts a new line at a point.
     M(f32, f32),

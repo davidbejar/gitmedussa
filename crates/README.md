@@ -860,8 +860,10 @@ the frame. No image is decoded and no SVG renderer is linked: an `Image` of form
 reachable); the paths add 16.7 KB. The mark's eyes, crossing gaps and node centres are the ground's
 colour (`Ink::Knockout`), given as the card's own colour. While the dialog is closed the window
 holds nothing of it: the slot is empty. Tests: `tests/about.rs` (the ways in, the content, closing,
-the keyboard, the link, nothing held when closed) and the unit tests of `src/logo.rs` (the table
-against the SVG file: one shape for each element, every colour, the order).
+the keyboard, the link, nothing held when closed) and the unit tests of `src/logo.rs` (a parser in the
+tests reads each element of the SVG file and compares its steps, coordinates, radius, colours and
+stroke width with the table exactly, in order; it fails on any command or attribute it does not
+know). How the painted paths look is checked by eye only.
 
 ## Build, test and run
 

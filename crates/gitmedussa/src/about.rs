@@ -21,24 +21,25 @@ pub const REPOSITORY_URL: &str = "https://github.com/davidbejar/gitmedussa";
 /// The link's text: the address without the scheme.
 pub const REPOSITORY_TEXT: &str = "github.com/davidbejar/gitmedussa";
 
-/// What the card says, for tests.
+/// What the card says. Made once when the dialog opens, kept while it is open, drawn by [`card`]
+/// and returned by `MainView::about_card`, so a test reads what is drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AboutCard {
     /// The product name.
-    pub name: &'static str,
+    pub name: SharedString,
     /// The version line, as [`crate::version::version_text`] gives it.
-    pub version: String,
+    pub version: SharedString,
     /// The text of the link.
-    pub link: &'static str,
+    pub link: SharedString,
 }
 
 impl AboutCard {
     /// What the card says now.
     pub(crate) fn current() -> AboutCard {
         AboutCard {
-            name: PRODUCT_NAME,
-            version: crate::version::version_text(),
-            link: REPOSITORY_TEXT,
+            name: SharedString::new_static(PRODUCT_NAME),
+            version: crate::version::version_text().into(),
+            link: SharedString::new_static(REPOSITORY_TEXT),
         }
     }
 }
@@ -56,8 +57,9 @@ pub(crate) fn open_repository_page(cx: &mut App) {
 
 /// The card: logo, name, version line and link. `focus` is the handle the window gives the
 /// keyboard to, so that Escape reaches the layer around the card.
-pub(crate) fn card(focus: &FocusHandle, version: SharedString) -> impl IntoElement {
-    let (git, medussa) = PRODUCT_NAME.split_at(3);
+pub(crate) fn card(focus: &FocusHandle, says: &AboutCard) -> impl IntoElement {
+    let (git, medussa) = says.name.split_at(3);
+    let (git, medussa) = (git.to_string(), medussa.to_string());
     // The mark's eyes and the gaps where its snakes cross take the colour of the card.
     let logo = div()
         .debug_selector(|| "about-logo".into())
@@ -79,7 +81,7 @@ pub(crate) fn card(focus: &FocusHandle, version: SharedString) -> impl IntoEleme
         .text_color(theme::link())
         .hover(|style| style.underline())
         .on_click(|_, _, cx| open_repository_page(cx))
-        .child(REPOSITORY_TEXT);
+        .child(says.link.clone());
     div()
         .id("about-card")
         .debug_selector(|| "about-card".into())
@@ -104,7 +106,7 @@ pub(crate) fn card(focus: &FocusHandle, version: SharedString) -> impl IntoEleme
                 .debug_selector(|| "about-version".into())
                 .text_size(px(13.))
                 .text_color(theme::muted())
-                .child(version),
+                .child(says.version.clone()),
         )
         .child(link)
 }

@@ -201,9 +201,19 @@ fn the_card_shows_the_name_the_version_line_and_the_link(cx: &mut TestAppContext
     let card = main
         .read_with(cx, |main, _| main.about_card())
         .expect("the dialog is open");
-    assert_eq!(card.name, "gitMedussa");
-    assert_eq!(card.version, gitmedussa::version::version_text());
-    assert_eq!(card.link, "github.com/davidbejar/gitmedussa");
+    assert_eq!(card.name.as_ref(), "gitMedussa");
+    assert_eq!(card.version.as_ref(), gitmedussa::version::version_text());
+    assert_eq!(card.link.as_ref(), "github.com/davidbejar/gitmedussa");
+    // The text is laid out: a part with no text has no width. The widths follow the state the
+    // card is drawn from.
+    for (part, wider_than) in [
+        ("about-name", 100.),
+        ("about-version", 60.),
+        ("about-link", 120.),
+    ] {
+        let width = cx.debug_bounds(part).unwrap().size.width;
+        assert!(width > px(wider_than), "{part} is {width:?} wide");
+    }
     for part in ["about-logo", "about-name", "about-version", "about-link"] {
         assert!(cx.debug_bounds(part).is_some(), "{part} is drawn");
     }

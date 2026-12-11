@@ -7,7 +7,10 @@
 //! ([`Ink::Knockout`]) so the mark sits on any card without a tile behind it.
 //!
 //! The pixels it paints are not observable on the test platform (the standing exception for
-//! painting); the table is checked against the SVG file in the tests.
+//! painting). What is checked is the table: a small parser in the tests reads every element of the
+//! SVG file and compares its steps, coordinates, radius, colours, stroke width and order with
+//! [`SHAPES`] exactly; it fails on any command or attribute it does not know. How the paths look
+//! once painted (anti-aliasing, the fill rule) is checked by eye only.
 
 use crate::shell::left_panel::icons::{trace, Op, Op::Circle, Op::C, Op::L, Op::M, Op::Q, Op::Z};
 use gpui::{
@@ -406,6 +409,123 @@ mod tests {
                 Ink::Rgb(u32::from_str_radix(&hex[1..], 16).unwrap())
             };
             assert!(inks.contains(&ink), "{hex} is used by a shape");
+        }
+    }
+
+    /// The attributes of one element, in the file's order.
+    fn attributes(line: &str) -> Vec<(&str, &str)> {
+        let mut found = Vec::new();
+        let mut rest = line;
+        while let Some(eq) = rest.find("=\"") {
+            let name = rest[..eq].rsplit(' ').next().unwrap();
+            let value_start = eq + 2;
+            let value_len = rest[value_start..].find('"').expect("a closed value");
+            found.push((name, &rest[value_start..value_start + value_len]));
+            rest = &rest[value_start + value_len + 1..];
+        }
+        found
+    }
+
+    /// The steps of a path's `d`: absolute M, L, H, V, Q, C and Z only; anything else panics.
+    fn steps(d: &str) -> Vec<Op> {
+        let mut ops = Vec::new();
+        let (mut x, mut y) = (0f32, 0f32);
+        let mut tokens: Vec<String> = Vec::new();
+        for ch in d.chars() {
+            if ch.is_ascii_alphabetic() {
+                tokens.push(ch.to_string());
+                tokens.push(String::new());
+            } else if ch == ' ' || ch == ',' {
+                tokens.push(String::new());
+            } else {
+                assert!(
+                    ch.is_ascii_digit() || ch == '.' || ch == '-',
+                    "odd {ch:?} in {d}"
+                );
+                tokens.last_mut().expect("a command first").push(ch);
+            }
+        }
+        let mut tokens = tokens
+            .into_iter()
+            .filter(|token| !token.is_empty())
+            .peekable();
+        while let Some(command) = tokens.next() {
+            let mut numbers = Vec::new();
+            while let Some(next) = tokens.peek() {
+                if next.chars().next().unwrap().is_ascii_alphabetic() {
+                    break;
+                }
+                numbers.push(tokens.next().unwrap().parse::<f32>().expect("a number"));
+            }
+            let n = numbers.as_slice();
+            match (command.as_str(), n.len()) {
+                ("M", 2) => ops.push(M(n[0], n[1])),
+                ("L", 2) => ops.push(L(n[0], n[1])),
+                ("H", 1) => ops.push(L(n[0], y)),
+                ("V", 1) => ops.push(L(x, n[0])),
+                ("Q", 4) => ops.push(Q(n[0], n[1], n[2], n[3])),
+                ("C", 6) => ops.push(C(n[0], n[1], n[2], n[3], n[4], n[5])),
+                ("Z", 0) => ops.push(Z),
+                other => panic!("a command this test does not accept: {other:?} in {d}"),
+            }
+            match command.as_str() {
+                "H" => x = n[0],
+                "V" => y = n[0],
+                "Z" => {}
+                _ => (x, y) = (n[n.len() - 2], n[n.len() - 1]),
+            }
+        }
+        ops
+    }
+
+    fn ink(value: &str) -> Ink {
+        assert!(value.starts_with('#') && value.len() == 7, "{value}");
+        if value == "#16181d" {
+            Ink::Knockout
+        } else {
+            Ink::Rgb(u32::from_str_radix(&value[1..], 16).unwrap())
+        }
+    }
+
+    #[test]
+    fn every_shape_is_its_element_of_the_svg_exactly() {
+        let elements: Vec<&str> = SOURCE
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("<path ") || line.starts_with("<circle "))
+            .collect();
+        assert_eq!(elements.len(), SHAPES.len());
+        for (at, (line, shape)) in elements.iter().zip(SHAPES).enumerate() {
+            let (mut ops, mut fill, mut stroke, mut width) = (None, None, None, None);
+            let (mut cx, mut cy, mut r) = (None, None, None);
+            for (name, value) in attributes(line) {
+                match name {
+                    "d" => ops = Some(steps(value)),
+                    "cx" => cx = Some(value.parse::<f32>().unwrap()),
+                    "cy" => cy = Some(value.parse::<f32>().unwrap()),
+                    "r" => r = Some(value.parse::<f32>().unwrap()),
+                    "fill" => fill = Some(ink(value)),
+                    "stroke" => stroke = Some(ink(value)),
+                    "stroke-width" => width = Some(value.parse::<f32>().unwrap()),
+                    other => panic!("element {at}: an attribute this test does not know: {other}"),
+                }
+            }
+            let ops = match (ops, cx, cy, r) {
+                (Some(ops), None, None, None) => ops,
+                (None, Some(cx), Some(cy), Some(r)) => vec![Circle(cx, cy, r)],
+                _ => panic!("element {at} is neither a path nor a circle: {line}"),
+            };
+            assert_eq!(shape.ops, ops.as_slice(), "element {at}: steps");
+            assert_eq!(shape.fill, fill, "element {at}: fill");
+            assert_eq!(
+                shape.stroke,
+                stroke.map(|ink| (ink, width.expect("a width"))),
+                "element {at}: stroke"
+            );
+            assert!(
+                stroke.is_some() || width.is_none(),
+                "element {at}: a width with no stroke"
+            );
         }
     }
 

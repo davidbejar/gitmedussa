@@ -4,7 +4,7 @@
 use super::MainView;
 use crate::about::{self, AboutCard};
 use crate::overlay::{keep_focus, Layer, Restore};
-use gpui::{Context, FocusHandle, SharedString, Window};
+use gpui::{Context, FocusHandle, Window};
 
 /// What the window keeps for the About dialog.
 #[derive(Default)]
@@ -17,7 +17,8 @@ struct Open {
     /// What the card tracks: it holds the keyboard while the dialog is open.
     focus: FocusHandle,
     restore: Restore,
-    version: SharedString,
+    /// What the card says, made once at open.
+    says: AboutCard,
 }
 
 impl MainView {
@@ -28,7 +29,7 @@ impl MainView {
 
     /// What the card says, while the dialog is open.
     pub fn about_card(&self) -> Option<AboutCard> {
-        self.about.open.as_ref().map(|_| AboutCard::current())
+        self.about.open.as_ref().map(|open| open.says.clone())
     }
 
     /// The handle the card holds the keyboard with, while the dialog is open.
@@ -51,7 +52,7 @@ impl MainView {
         self.about.open = Some(Open {
             focus,
             restore,
-            version: crate::version::version_text().into(),
+            says: AboutCard::current(),
         });
         cx.notify();
     }
@@ -78,7 +79,7 @@ impl MainView {
         if let Some(displaced) = keep_focus(&open.focus, window, cx) {
             open.restore.hand_over(&displaced);
         }
-        let card = about::card(&open.focus, open.version.clone());
+        let card = about::card(&open.focus, &open.says);
         Some(
             Layer::new(card)
                 .dim()
