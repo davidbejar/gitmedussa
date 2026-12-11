@@ -120,6 +120,11 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The About dialog holds the keyboard and the keys that open the finder do nothing behind
+        // it, as the window's other keys do nothing behind the finder.
+        if self.about_is_open() {
+            return;
+        }
         if let Some(open) = &self.finder.open {
             let same = open.view.read(cx).mode() == mode;
             self.close_finder(window, cx);
@@ -151,7 +156,7 @@ impl MainView {
     }
 
     /// Closes the finder, drops it and gives the keyboard back to what had it.
-    fn close_finder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_finder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(open) = self.finder.open.take() {
             open.restore.give_back(window, cx);
             cx.notify();

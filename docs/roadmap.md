@@ -1940,7 +1940,7 @@ working choices.
 - Package 11: commit search in the window, matches highlighted and the rest dimmed, with a count.
 - Package 12: the overlay layer and the finder.
 - Package 13: the finder's sources (repositories, branches, tags, stashes, changed files) and its
-  commands (16 that run, 12 greyed out).
+  commands (16 that run, 12 greyed out; 17 that run since About in 0.4.1).
 - Package 14: the benchmark records the three new figures.
 - Fix: reading the settings file on Windows waits a moment for a file another program holds (CI
   found a race with the replacing write).

@@ -11,6 +11,7 @@ mod view;
 
 pub use real::RealSource;
 pub use source::{platform_keys, Entry, EntryIcon, EntryId, FinderMode, FinderSource, Group};
+pub(crate) use view::panel_shadows;
 pub use view::{
     bind_finder_keys, FinderEvent, FinderView, OpenFinder, OpenFinderCommands, PANEL_TOP,
 };

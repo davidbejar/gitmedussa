@@ -5,11 +5,13 @@
 //! The pixels they paint are not observable on the test platform (the standing exception for
 //! painting); where they sit in the rows is.
 
-use gpui::{canvas, point, px, Bounds, IntoElement, PathBuilder, Pixels, Rgba, Styled, Window};
+use gpui::{
+    canvas, point, px, Bounds, IntoElement, PathBuilder, Pixels, Point, Rgba, Styled, Window,
+};
 
 /// One step of an icon path, in the 24 by 24 grid.
-#[derive(Clone, Copy)]
-enum Op {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Op {
     /// Starts a new line at a point.
     M(f32, f32),
     /// A straight line to a point.
@@ -24,7 +26,7 @@ enum Op {
     Circle(f32, f32, f32),
 }
 
-use Op::{Circle, C, L, M, Q, Z};
+pub(crate) use Op::{Circle, C, L, M, Q, Z};
 
 const CHEVRON_DOWN: &[Op] = &[M(6., 9.), L(12., 15.), L(18., 9.)];
 const CHEVRON_RIGHT: &[Op] = &[M(9., 6.), L(15., 12.), L(9., 18.)];
@@ -397,6 +399,14 @@ fn paint(ops: &[Op], bounds: Bounds<Pixels>, stroke: f32, color: Rgba, window: &
     let scale = f32::from(bounds.size.width) / 24.;
     let at = |x: f32, y: f32| point(bounds.left() + px(x * scale), bounds.top() + px(y * scale));
     let mut path = PathBuilder::stroke(px((stroke * scale).max(1.)));
+    trace(&mut path, ops, at);
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
+    }
+}
+
+/// Adds `ops` to `path`, each point of the grid placed by `at`.
+pub(crate) fn trace(path: &mut PathBuilder, ops: &[Op], at: impl Fn(f32, f32) -> Point<Pixels>) {
     for op in ops {
         match *op {
             M(x, y) => path.move_to(at(x, y)),
@@ -417,8 +427,5 @@ fn paint(ops: &[Op], bounds: Bounds<Pixels>, stroke: f32, color: Rgba, window: &
                 path.close();
             }
         }
-    }
-    if let Ok(path) = path.build() {
-        window.paint_path(path, color);
     }
 }

@@ -734,10 +734,11 @@ recent repositories, the view choices and the left panel's folds. Pure rules and
 side. The pattern of the layer is rule M11 of the `gpui-rules` skill.
 
 **The layer** (`overlay::Layer`). `Layer::new(content).dim().top(px(64.)).on_dismiss(|window, cx|
-..)` draws `deferred`, over the whole window, with an `occlude`d element: nothing behind can be
-clicked, hovered or scrolled. `dim()` is the mockup's scrim (`theme::scrim()`); a press outside the
-content, and Escape when no more specific Escape binding applies (`Dismiss`, key context `Overlay`),
-call `on_dismiss`. `Restore::capture(window, cx, &fallback)` remembers who had the keyboard,
+..)` (`.centred()` puts the content in the middle of the window instead of at the top) draws
+`deferred`, over the whole window, with an `occlude`d element: nothing behind can be clicked,
+hovered or scrolled. `dim()` is the mockup's scrim (`theme::scrim()`); a press outside the content,
+and Escape when no more specific Escape binding applies (`Dismiss`, key context `Overlay`), call
+`on_dismiss`. `Restore::capture(window, cx, &fallback)` remembers who had the keyboard,
 `restore.give_back(window, cx)` returns it (to the fallback if that holder is gone), and
 `keep_focus(&handle, window, cx)` takes it back into the content when something behind took it (call
 it every frame the layer is drawn). It returns what had the keyboard; give that to
@@ -765,9 +766,9 @@ yet` say so for such a row). With nothing matching it says `Nothing matches "que
 the mockup. The matched characters are in the accent colour and bold. Fonts follow the system, as
 everywhere in the product.
 
-**The window's own source** (`finder::RealSource`, in `src/finder/real.rs`; every window starts
-with it). The pure parts are `src/finder/sources.rs` (entries for repositories, refs and files, and
-the id parser) and `src/finder/commands.rs` (the `Command` enum, which of them can run, key hints).
+**The window's own source** (`finder::RealSource`, in `src/finder/real.rs`; every window starts with
+it). The pure parts are `src/finder/sources.rs` (entries for repositories, refs and files, and the
+id parser) and `src/finder/commands.rs` (the `Command` enum, which of them can run, key hints).
 `entries` is asked once per open and builds from memory only: the tabs, the refs and stashes the
 graph loaded, the files the right panel lists. No Git run, no file system read. Everything mode
 lists the groups; Commands mode lists commands only. Ids are `repo:<page id>`, `recent:<path>`,
@@ -779,13 +780,13 @@ file id carries its path, so a refresh in between cannot open another file). A r
 `left_panel::jump_to_commit`, the function the left panel's click uses; a file through
 `select_file_at`, `select_entry` or `choose_file`, the calls a click in the right panel makes.
 Commands dispatch the real actions (Open, Refresh, FocusSearch, CloseTab, NextTab, PreviousTab,
-Quit) or set the choice (details panel, diff layout, word diff, whitespace, Path/Tree), and the
-write commands are listed greyed out and never run. A command's key hint comes from the same
+About, Quit) or set the choice (details panel, diff layout, word diff, whitespace, Path/Tree), and
+the write commands are listed greyed out and never run. A command's key hint comes from the same
 constant the binding uses (`main_window::OPEN_KEY`, `NEXT_TAB_KEY`, ...);
-`tests/finder_sources_tabs.rs` checks each hint against `window.bindings_for_action`. Recent repositories come through one seam,
-`recent_repositories` in `real.rs`, which returns `MainView::recent_repositories()` (the saved
-recents and the open tabs, at most ten; tested in `tests/session_finder.rs`);
-`RealSource::with_recents` feeds another list in tests. Tests:
+`tests/finder_sources_tabs.rs` checks each hint against `window.bindings_for_action`. Recent
+repositories come through one seam, `recent_repositories` in `real.rs`, which returns
+`MainView::recent_repositories()` (the saved recents and the open tabs, at most ten; tested in
+`tests/session_finder.rs`); `RealSource::with_recents` feeds another list in tests. Tests:
 `tests/finder_sources_tabs.rs`, `tests/finder_sources_files.rs` and the unit tests of the two
 modules; the cost of building 5,700 entries is a unit test in `sources.rs` (release only).
 
@@ -839,6 +840,31 @@ keystroke builds one `Vec<Candidate>` again (about 40 bytes each) before the mat
 `tests/finder_view.rs` (the panel), `tests/overlay_layer.rs` (the layer), `tests/finder_window.rs`
 (inside the window), and the model's unit tests in `src/finder/model.rs`; `tests/finder_timing.rs`
 prints the open and keystroke times with 5,000 entries (run it with `--release`).
+
+## The About dialog
+
+`src/about.rs` is the card (an element function) and `src/main_window/about_slot.rs` is the window's
+side, on the overlay layer the finder uses (`Layer::new(card).dim().centred()`). It is reached by
+the `About` action: the Mac's application menu item "About gitMedussa" (above a separator and Quit)
+and the finder command "About gitMedussa" (`cmd:about`, on both systems, no key) both dispatch it,
+and the root of the window handles it. Opening it closes the finder first; a second request while it
+is open does nothing; `toggle_finder` does nothing while it is open. The card shows the logo, the
+name, `version::version_text()` and the link text `github.com/davidbejar/gitmedussa`; a click on the
+link calls `cx.open_url` with `about::REPOSITORY_URL` in `open_repository_page`, the one place that
+opens it (the test platform records the address and opens nothing).
+
+The logo is `docs/design/logo/gitmedussa-mark.svg`, painted as paths by `src/logo.rs`: a constant
+table of the SVG's 35 elements on its 120 by 120 grid (fills and round-capped strokes, in the file's
+order), built with the same `Op` steps as the icons (`icons::trace`) and painted by `paint_path` in
+the frame. No image is decoded and no SVG renderer is linked: an `Image` of format SVG drawn with
+`img` was tried first and added 1.8 MB to the release binary (GPUI's image decoders and resvg become
+reachable); the paths add 16.7 KB. The mark's eyes, crossing gaps and node centres are the ground's
+colour (`Ink::Knockout`), given as the card's own colour. While the dialog is closed the window
+holds nothing of it: the slot is empty. Tests: `tests/about.rs` (the ways in, the content, closing,
+the keyboard, the link, nothing held when closed) and the unit tests of `src/logo.rs` (a parser in
+the tests reads each element of the SVG file and compares its steps, coordinates, radius, colours
+and stroke width with the table exactly, in order; it fails on any command or attribute it does not
+know). How the painted paths look is checked by eye only.
 
 ## Build, test and run
 

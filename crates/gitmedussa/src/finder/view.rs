@@ -278,7 +278,7 @@ const NO_MATCH_HINT: &str = "Try part of a branch name, a command such as Stash,
 const NO_ENTRIES: &str = "Nothing to show yet";
 const NO_ENTRIES_HINT: &str = "Open a repository to see its branches, files and commands.";
 
-fn panel_shadows() -> Vec<BoxShadow> {
+pub(crate) fn panel_shadows() -> Vec<BoxShadow> {
     let black = |alpha: f32| Hsla::from(theme::with_alpha(gpui::rgb(0x000000), alpha));
     vec![
         BoxShadow {

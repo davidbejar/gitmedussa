@@ -474,6 +474,7 @@ fn the_usable_commands_rank_above_the_writes(cx: &mut TestAppContext) {
     let all = labels(&mut rig);
     let position = |label: &str| all.iter().position(|l| l == label).expect(label);
     assert!(position("Quit gitMedussa") < position("Undo"));
+    assert!(position("About gitMedussa") < position("Undo"));
     assert!(position("Refresh") < position("Stage all changes"));
 }
 

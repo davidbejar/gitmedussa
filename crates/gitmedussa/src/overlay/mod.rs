@@ -53,6 +53,7 @@ pub struct Layer {
     content: AnyElement,
     dim: bool,
     top: Option<Pixels>,
+    centred: bool,
     dismiss: Option<Dismissed>,
 }
 
@@ -63,6 +64,7 @@ impl Layer {
             content: content.into_any_element(),
             dim: false,
             top: None,
+            centred: false,
             dismiss: None,
         }
     }
@@ -76,6 +78,12 @@ impl Layer {
     /// Puts the content `top` below the window's top edge.
     pub fn top(mut self, top: Pixels) -> Self {
         self.top = Some(top);
+        self
+    }
+
+    /// Puts the content in the middle of the window, both ways. It replaces [`Layer::top`].
+    pub fn centred(mut self) -> Self {
+        self.centred = true;
         self
     }
 
@@ -104,7 +112,10 @@ impl RenderOnce for Layer {
             .flex_col()
             .items_center()
             .when(self.dim, |layer| layer.bg(theme::scrim()))
-            .when_some(self.top, |layer, top| layer.pt(top))
+            .when(self.centred, |layer| layer.justify_center())
+            .when_some(self.top.filter(|_| !self.centred), |layer, top| {
+                layer.pt(top)
+            })
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 if let Some(dismiss) = &on_press {
                     dismiss(window, cx);
