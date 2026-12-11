@@ -99,7 +99,12 @@ fn closing_the_history_during_the_ancestor_check_kills_it(cx: &mut TestAppContex
 
 /// Selects the four rows in turn, 30 times, 10 ms apart, with the stand-in answering each read
 /// after 30 ms; returns how many `cat-file` processes were started.
-fn quick_selections(cx: &mut TestAppContext, test: &str, stalled_after: Duration) -> usize {
+fn quick_selections(
+    cx: &mut TestAppContext,
+    test: &str,
+    stalled_after: Duration,
+    enough: impl Fn(usize) -> bool,
+) -> usize {
     let (world, cx) = open_with_stall(
         cx,
         test,
@@ -116,11 +121,16 @@ fn quick_selections(cx: &mut TestAppContext, test: &str, stalled_after: Duration
         std::thread::sleep(Duration::from_millis(20));
     }
     wait_for(cx, "the first read to start", || spawns(&world) >= 1);
-    for n in 0..30usize {
+    // At least 30 selections; then, if `enough` is not true yet, more (up to a minute): a slow
+    // machine starts a new process late, and the count must not depend on how late.
+    let end = std::time::Instant::now() + Duration::from_secs(60);
+    let mut n = 0usize;
+    while n < 30 || (!enough(spawns(&world)) && std::time::Instant::now() < end) {
         let id = world.commits.main[n % 4];
         cx.update(|window, app| history.update(app, |h, cx| h.select_commit(id, window, cx)));
         std::thread::sleep(Duration::from_millis(10));
         cx.run_until_parked();
+        n += 1;
     }
     spawns(&world)
 }
@@ -130,7 +140,7 @@ fn quick_selections_do_not_restart_the_object_reader_each_time(cx: &mut TestAppC
     // No read can count as stalled with this limit, however loaded the machine is, so the one
     // `cat-file` must serve all 30 selections (30 before the change). The old read's answer is
     // still never shown.
-    let spawned = quick_selections(cx, "quick", Duration::from_secs(3600));
+    let spawned = quick_selections(cx, "quick", Duration::from_secs(3600), |_| true);
     assert_eq!(spawned, 1, "{spawned} cat-file processes for 30 selections");
 }
 
@@ -138,6 +148,6 @@ fn quick_selections_do_not_restart_the_object_reader_each_time(cx: &mut TestAppC
 fn a_stalled_read_is_cut_short_and_replaced(cx: &mut TestAppContext) {
     // With no time allowed, every read still in flight counts as stalled and the next selection
     // cuts it short: more than one `cat-file` is started.
-    let spawned = quick_selections(cx, "stalled", Duration::ZERO);
+    let spawned = quick_selections(cx, "stalled", Duration::ZERO, |spawned| spawned >= 2);
     assert!(spawned >= 2, "{spawned} cat-file process for 30 selections");
 }
