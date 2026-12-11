@@ -156,23 +156,34 @@ impl LongFileState {
     /// deleting are equally likely, so the file stays about as long as it began.
     fn edit(&mut self) {
         self.revision += 1;
+        let mut changed = false;
         for _ in 0..1 + self.rng.below(3) {
             let at = self.rng.index(self.lines.len());
             let roll = self.rng.below(100);
             if roll < 70 {
                 let count = (1 + self.rng.index(3)).min(self.lines.len() - at);
                 for i in 0..count {
-                    self.lines[at + i] = self.new_line();
+                    let line = self.new_line();
+                    // A blank line that replaces a blank line is no change.
+                    changed |= line != self.lines[at + i];
+                    self.lines[at + i] = line;
                 }
             } else if roll < 85 {
                 for _ in 0..1 + self.rng.below(2) {
                     let line = self.new_line();
                     self.lines.insert(at, line);
+                    changed = true;
                 }
             } else if self.lines.len() > 100 {
                 let count = (1 + self.rng.index(2)).min(self.lines.len() - at);
                 self.lines.drain(at..at + count);
+                changed = true;
             }
+        }
+        if !changed {
+            // Every commit that is counted must change the file, or `git log` would not list it.
+            let at = self.rng.index(self.lines.len());
+            self.lines[at] = format!("// touched in r{}", self.revision);
         }
     }
 
