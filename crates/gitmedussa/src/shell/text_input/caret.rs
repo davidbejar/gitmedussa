@@ -16,20 +16,27 @@ pub const TEXT_INSET: f32 = CARET_W + CARET_GAP;
 /// The left padding of the box, less the inset, so that the text stays where it was drawn before
 /// the inset existed. A padding smaller than the inset (a bare box) is left alone.
 pub fn padding_left(base: f32) -> f32 {
-    base
+    if base >= TEXT_INSET {
+        base - TEXT_INSET
+    } else {
+        base
+    }
 }
 
 /// The x of the caret, from the left edge of the box before scrolling: in an empty box it sits in
 /// the inset; otherwise it sits at `text_x` (the x of the caret inside the text, from the text's
-/// own start).
-pub fn caret_x(empty: bool, text_x: f32) -> f32 {
-    let _ = empty;
-    text_x
+/// own start), moved by the inset and the scroll.
+pub fn caret_x(empty: bool, text_x: f32, scroll: f32) -> f32 {
+    if empty {
+        0.
+    } else {
+        text_start(scroll) + text_x
+    }
 }
 
 /// The x where the text, or the placeholder, starts, from the left edge of the box.
 pub fn text_start(scroll: f32) -> f32 {
-    -scroll
+    TEXT_INSET - scroll
 }
 
 #[cfg(test)]
@@ -38,8 +45,8 @@ mod tests {
 
     #[test]
     fn the_empty_caret_ends_before_the_placeholder_starts_with_a_gap() {
-        let caret_end = caret_x(true, 0.) + CARET_W;
-        assert_eq!(caret_x(true, 0.), 0.);
+        let caret_end = caret_x(true, 0., 0.) + CARET_W;
+        assert_eq!(caret_x(true, 0., 0.), 0.);
         assert_eq!(text_start(0.) - caret_end, CARET_GAP);
     }
 
@@ -51,14 +58,14 @@ mod tests {
 
     #[test]
     fn a_caret_in_typed_text_sits_on_the_letter_edge_after_the_inset() {
-        assert_eq!(caret_x(false, 0.), TEXT_INSET);
-        assert_eq!(caret_x(false, 12.5), TEXT_INSET + 12.5);
+        assert_eq!(caret_x(false, 0., 0.), TEXT_INSET);
+        assert_eq!(caret_x(false, 12.5, 0.), TEXT_INSET + 12.5);
     }
 
     #[test]
     fn scrolling_moves_the_text_and_the_caret_together() {
         assert_eq!(text_start(20.), TEXT_INSET - 20.);
-        assert_eq!(caret_x(false, 30.) - text_start(20.), 20. + 30.);
+        assert_eq!(caret_x(false, 30., 20.) - text_start(20.), 30.);
     }
 
     #[test]
