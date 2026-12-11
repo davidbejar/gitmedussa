@@ -385,6 +385,7 @@ impl HistoryView {
 
     pub(super) fn show_later(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
+        let before = self.model.selected();
         let Some(shift) = self.model.show_later() else {
             return;
         };
@@ -396,6 +397,9 @@ impl HistoryView {
             offset.x,
             offset.y - px(ROW_H * shift.items_down as f32),
         ));
+        if before.is_none() && self.model.selected().is_some() {
+            self.selection_moved(cx);
+        }
         cx.notify();
     }
 
