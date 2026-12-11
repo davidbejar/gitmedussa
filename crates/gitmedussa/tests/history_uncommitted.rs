@@ -141,16 +141,59 @@ fn a_file_staged_for_deletion_makes_the_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_file_renamed_in_the_index_has_a_row_under_its_old_name(cx: &mut TestAppContext) {
-    // Not committed yet: under the old name `HEAD` has the file and the disk has not.
+fn a_file_renamed_in_the_index_says_where_it_went_and_is_read_there(cx: &mut TestAppContext) {
+    // Not committed yet: under the old name `HEAD` has the file, and the disk has it as `moved.txt`.
     let (rig, cx) = rig(cx, "staged-rename", |dir| {
         git(dir, &["mv", "notes.txt", "moved.txt"]);
+        write(dir, "moved.txt", "moved and edited\n");
     });
     let history = rig.show_notes(cx, 0);
     until(cx, "the row", |cx| has_row(&history, cx));
     select_row(&history, cx);
     let (old, new) = shown(&history, cx, "text");
-    assert_eq!((old.as_str(), new.as_str()), (HEAD_TEXT, ""));
+    assert_eq!(
+        (old.as_str(), new.as_str()),
+        (HEAD_TEXT, "moved and edited\n")
+    );
+    assert_eq!(
+        history.read_with(cx, |h, _| h.extra_detail()).as_ref(),
+        "Renamed to moved.txt"
+    );
+}
+
+#[gpui::test]
+fn a_file_renamed_without_a_change_says_so_and_shows_nothing_differs(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(cx, "staged-rename-same", |dir| {
+        git(dir, &["mv", "notes.txt", "moved.txt"]);
+    });
+    let history = rig.show_notes(cx, 0);
+    until(cx, "the row", |cx| has_row(&history, cx));
+    select_row(&history, cx);
+    shown(&history, cx, "unchanged");
+    assert_eq!(
+        history.read_with(cx, |h, _| h.extra_detail()).as_ref(),
+        "Renamed to moved.txt"
+    );
+}
+
+#[gpui::test]
+fn a_file_staged_for_deletion_and_back_in_an_untracked_folder_is_not_deleted(
+    cx: &mut TestAppContext,
+) {
+    // `docs/guide.txt` is the only file of its folder: once it leaves the index the status lists
+    // `docs/` as one untracked item.
+    let (rig, cx) = open_with_work_tree(cx, "folder", "pass", Head::Branch(0), |dir| {
+        std::fs::create_dir_all(dir.join("docs")).unwrap();
+        write(dir, "docs/guide.txt", "guide\n");
+        git(dir, &["add", "docs/guide.txt"]);
+        git(dir, &["commit", "-q", "-m", "guide"]);
+        git(dir, &["rm", "-q", "--cached", "docs/guide.txt"]);
+    });
+    let history = rig.show_path(cx, "docs/guide.txt");
+    until(cx, "the row", |cx| has_row(&history, cx));
+    select_row(&history, cx);
+    let (old, new) = shown(&history, cx, "unchanged");
+    let _ = (old, new);
 }
 
 #[gpui::test]

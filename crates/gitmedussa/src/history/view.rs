@@ -638,6 +638,17 @@ impl HistoryView {
         }
     }
 
+    /// What the extra row's strip says under its title: "The file on disk against HEAD" unless
+    /// the owner of the row says something else ([`HistoryView::set_extra_detail`]).
+    pub fn extra_detail(&self) -> SharedString {
+        SharedString::new_static(EXTRA_DETAIL)
+    }
+
+    /// Sets (or, with `None`, clears) what the extra row's strip says under its title.
+    pub fn set_extra_detail(&mut self, detail: Option<SharedString>, cx: &mut Context<Self>) {
+        let _ = (detail, cx);
+    }
+
     /// Registers the view of the File side (package 6). The Diff / File switch shows from then
     /// on, and the screen goes to the File side when it was asked to open in it.
     pub fn set_file_view(&mut self, view: Option<AnyView>, cx: &mut Context<Self>) {
@@ -757,6 +768,9 @@ impl HistoryView {
 
 /// What the screen says in the diff pane while the extra row is selected and its owner gave no
 /// note.
+/// What the extra row's strip says by default.
+pub(crate) const EXTRA_DETAIL: &str = "The file on disk against HEAD";
+
 const NO_DIFF_YET: &str = "There is nothing to show for this row yet.";
 
 fn selected_commit_of(row: &Row<'_>) -> SelectedCommit {

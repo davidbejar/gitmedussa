@@ -194,6 +194,27 @@ impl Rig {
         settle(cx, 150);
     }
 
+    /// Opens the history of `path` from the newest commit of `main`, with the status read first.
+    /// The rows are not waited for: the row of the uncommitted changes needs only the status.
+    pub fn show_path(&self, cx: &mut VisualTestContext, path: &str) -> Entity<HistoryView> {
+        self.wait_for_status(cx);
+        let start = self.world.commits.main[0];
+        let opened = cx.update(|window, app| {
+            self.world.main.update(app, |main, cx| {
+                main.open_file_history(
+                    path.as_bytes(),
+                    start,
+                    gitmedussa::ViewKind::Diff,
+                    window,
+                    cx,
+                )
+            })
+        });
+        assert!(opened);
+        cx.run_until_parked();
+        self.history(cx).expect("the history is open")
+    }
+
     /// Opens the history of `notes.txt` from commit `main[n]`, with the status read first, and
     /// waits for its four rows.
     pub fn show_notes(&self, cx: &mut VisualTestContext, n: usize) -> Entity<HistoryView> {

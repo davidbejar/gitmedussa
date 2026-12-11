@@ -117,3 +117,61 @@ fn the_extra_row_has_a_strip_with_its_title_and_show_in_graph(cx: &mut TestAppCo
         "no commit is meant"
     );
 }
+
+#[gpui::test]
+fn the_strip_of_the_extra_row_says_what_its_owner_says(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let (history, _calls) = with_rows(&rig, cx);
+    set_extra(&history, cx, true);
+    assert_eq!(
+        history.read_with(cx, |h, _| h.extra_detail()).as_ref(),
+        "The file on disk against HEAD"
+    );
+    history.update(cx, |h, cx| {
+        h.set_extra_detail(Some("Renamed to b.txt".into()), cx)
+    });
+    assert_eq!(
+        history.read_with(cx, |h, _| h.extra_detail()).as_ref(),
+        "Renamed to b.txt"
+    );
+    history.update(cx, |h, cx| h.set_extra_detail(None, cx));
+    assert_eq!(
+        history.read_with(cx, |h, _| h.extra_detail()).as_ref(),
+        "The file on disk against HEAD"
+    );
+}
+
+#[gpui::test]
+fn the_extra_row_going_away_with_no_commit_rows_yet_clears_the_pane(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let calls = arm(&rig, cx);
+    let history = open_history(&rig, cx, "a.rs", 30, ViewKind::Diff);
+    let _ = calls;
+    // No rows have arrived: the extra row is the only row.
+    set_extra(&history, cx, true);
+    select_extra(&history, cx);
+    history.update(cx, |h, cx| {
+        let document = gitmedussa::DiffDocument::loading(gitmedussa::DiffHeader::new(
+            "a.rs",
+            gitmedussa::ChangeStatus::Modified,
+        ));
+        h.show_extra_document(document, cx)
+    });
+    cx.run_until_parked();
+    let view = history.read_with(cx, |h, _| h.diff_view());
+    assert!(matches!(
+        view.read_with(cx, |v, _| v
+            .document()
+            .map(|d| matches!(d.body, gitmedussa::DiffBody::Loading))),
+        Some(true)
+    ));
+    set_extra(&history, cx, false);
+    assert!(
+        view.read_with(cx, |v, _| v.document().is_some_and(|d| matches!(
+            d.body,
+            gitmedussa::DiffBody::Unavailable(_)
+        ))),
+        "the diff of the row that went away is not left on show"
+    );
+    assert!(!drawn(cx, "history-extra-strip"));
+}
