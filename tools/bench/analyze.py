@@ -918,15 +918,19 @@ def level_of(drawables, drawable_bytes):
     return {2: "low", 3: "high"}.get(drawables, "%d drawables" % drawables)
 
 
-def window_buffer_run(launch, mem_sample):
+def window_buffer_run(launch, mem_sample, fallback_bytes=None):
     """The IOSurface figure of one launch beside its footprint, or None when the sample has none (an
     older result, or a call of `footprint` that failed). Malformed fields never void the launch: they
-    are left out."""
+    are left out. `fallback_bytes` is the drawable size to use when the result does not say what its
+    window was (the idle run of the empty window does not)."""
     total = number(mem_sample.get("iosurface_bytes")) if mem_sample else None
     if total is None:
         return None
     result = launch.get("result") or {}
     per = drawable_bytes_of(result)
+    source = "window" if per else None
+    if per is None and fallback_bytes:
+        per, source = fallback_bytes, "other runs"
     drawables = None
     if per:
         ratio = total / per
@@ -941,6 +945,7 @@ def window_buffer_run(launch, mem_sample):
         "iosurface_bytes": int(total),
         "iosurface_regions": None if regions is None else int(regions),
         "drawable_bytes": per,
+        "drawable_bytes_from": source,
         "drawables": drawables,
         "level": level_of(drawables, per),
     }
@@ -949,9 +954,14 @@ def window_buffer_run(launch, mem_sample):
 def window_buffers_section(idle_launches, tab_launches):
     """The window-buffer figure of every idle run that has one: the idle runs of the empty window and
     of the dataset (valid launches) and the idle run with three tabs (a counted recorded launch)."""
+    launches = list(idle_launches) + list(tab_launches)
+    # The product pins the window of every run to one size: a run that does not report its window takes
+    # the size the other runs agree on, and none when they do not agree.
+    known = set(drawable_bytes_of(l.get("result") or {}) for l in launches) - {None}
+    fallback = known.pop() if len(known) == 1 else None
     runs = []
-    for launch in list(idle_launches) + list(tab_launches):
-        run = window_buffer_run(launch, sample(launch, "idle"))
+    for launch in launches:
+        run = window_buffer_run(launch, sample(launch, "idle"), fallback)
         if run is not None:
             runs.append(run)
     if not runs:
@@ -1434,6 +1444,12 @@ def render_window_buffers(section):
             "-" if run["iosurface_regions"] is None else run["iosurface_regions"],
             "-" if run["drawables"] is None else run["drawables"], run["level"]))
     add("")
+    borrowed = [r["name"] for r in section["runs"] if r.get("drawable_bytes_from") == "other runs"]
+    if borrowed:
+        add("%s reports no window size, so it takes the size the other runs report." % ", ".join(borrowed)
+            if len(borrowed) == 1 else
+            "%s report no window size, so they take the size the other runs report." % ", ".join(borrowed))
+        add("")
     return lines
 
 

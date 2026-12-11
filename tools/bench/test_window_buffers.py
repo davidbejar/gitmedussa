@@ -103,13 +103,31 @@ class Figures(Rig):
         run = self.set_idle_iosurface([DRAWABLE * 4])["window_buffers"]["runs"][0]
         self.assertEqual((run["drawables"], run["level"]), (4, "4 drawables"))
 
-    def test_without_a_window_size_the_bytes_are_kept_and_the_level_is_unknown(self):
-        self.set_result("idle-repo-01.json", window_width=None, window_height=None, scale_factor=None)
+    def test_without_a_window_size_anywhere_the_bytes_are_kept_and_the_level_is_unknown(self):
+        for name in ("idle-repo-01.json", "idle-repo-02.json", "idle-repo-03.json"):
+            self.set_result(name, window_width=None, window_height=None, scale_factor=None)
         run = self.set_idle_iosurface([TWO])["window_buffers"]["runs"][0]
         self.assertEqual(run["iosurface_bytes"], TWO)
         self.assertIsNone(run["drawables"])
         self.assertIsNone(run["drawable_bytes"])
         self.assertEqual(run["level"], "unknown")
+
+    def test_a_run_without_a_window_size_takes_the_one_the_other_runs_agree_on(self):
+        # The idle run of the empty window does not report its window; the product pins the window of
+        # every run to the same size, so the runs that do report it say what it was.
+        self.set_result("idle-repo-01.json", window_width=None, window_height=None, scale_factor=None)
+        runs = self.set_idle_iosurface([TWO, TWO, THREE])["window_buffers"]["runs"]
+        self.assertEqual([(r["drawables"], r["level"]) for r in runs], [(2, "low"), (2, "low"), (3, "high")])
+        self.assertEqual(runs[0]["drawable_bytes"], DRAWABLE)
+        self.assertEqual(runs[0]["drawable_bytes_from"], "other runs")
+        self.assertEqual(runs[1]["drawable_bytes_from"], "window")
+
+    def test_runs_that_disagree_on_the_window_size_give_no_size_to_a_run_without_one(self):
+        self.set_result("idle-repo-01.json", window_width=None, window_height=None, scale_factor=None)
+        self.set_result("idle-repo-03.json", window_width=1000.0, window_height=700.0, scale_factor=1.0)
+        runs = self.set_idle_iosurface([TWO, TWO, TWO])["window_buffers"]["runs"]
+        self.assertEqual(runs[0]["level"], "unknown")
+        self.assertIsNone(runs[0]["drawable_bytes"])
 
     def test_a_malformed_figure_is_ignored_and_never_voids_the_run(self):
         for bad in ("many", -5, True, None, float("nan")):
@@ -190,6 +208,15 @@ class Text(Rig):
         start = with_figure.index("### Window buffers (IOSurface), recorded, not gated")
         end = with_figure.index("\n## ", start)
         self.assertEqual(with_figure[:start] + with_figure[end + 1:], self.text(self.without))
+
+    def test_a_run_that_took_its_window_size_from_the_other_runs_is_said_to_have_done_so(self):
+        self.set_result("idle-repo-01.json", window_width=None, window_height=None, scale_factor=None)
+        text = self.text(self.set_idle_iosurface([TWO, TWO, THREE]))
+        self.assertIn("idle-repo-01 reports no window size, so it takes the size the other runs report.", text)
+        self.assertEqual(text.count("takes the size the other runs report"), 1)
+
+    def test_no_such_note_when_every_run_reports_its_window(self):
+        self.assertNotIn("takes the size", self.text(self.set_idle_iosurface([TWO, TWO, THREE])))
 
     def test_the_section_stands_between_the_figures_and_the_frame_timing(self):
         text = self.text(self.set_idle_iosurface([TWO, TWO, THREE]))
