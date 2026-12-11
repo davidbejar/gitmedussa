@@ -47,8 +47,16 @@ fn beat_forever(file: &Path) -> ! {
     temporary.push(".tmp");
     let temporary = PathBuf::from(temporary);
     let mut n = 0u64;
-    // A process nobody stopped ends by itself after two minutes.
+    #[cfg(unix)]
+    let parent = std::os::unix::process::parent_id();
+    // A process nobody stopped ends by itself after two minutes, and at once when the test that
+    // started it is gone (it was then re-parented). Its folder is named after the test's process
+    // id, so `tools/check-test-orphans.sh` finds one that is left.
     while n < 6000 {
+        #[cfg(unix)]
+        if std::os::unix::process::parent_id() != parent {
+            std::process::exit(0);
+        }
         n += 1;
         if std::fs::write(&temporary, n.to_string()).is_ok() {
             let _ = std::fs::rename(&temporary, file);

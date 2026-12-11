@@ -1378,7 +1378,7 @@ row first comes into view and kept for 512 rows, so a frame builds no string for
 
 **Memory.** A chunk is sized exactly (`shrink`) and a path that repeats is stored once. A realistic
 row (author 18 bytes, subject 68, path 69) takes 158 bytes; before the change it was 264. 100,000
-rows are about 15.8 MB.
+rows are about 15.8 MB (the rows' chunks only).
 
 **Seams for the next packages.** All are on `HistoryView`, which `MainView::history_view()` gives.
 `MainView::open_file_history(path, start, kind, window, cx)` is the one way in and does not change.
@@ -1417,7 +1417,7 @@ rows are about 15.8 MB.
 
 **Limits.**
 
-- All rows are kept in memory (about 158 bytes each). 100,000 rows are 15.8 MB; a file with more is
+- All rows are kept in memory (about 158 bytes each). 100,000 rows are 15.8 MB for the chunks alone; a file with more is
   not expected.
 - The later run follows at most 32 moves of the file after the start (the core's cap).
 - A start that is not on the checked-out branch gets no later commits.
