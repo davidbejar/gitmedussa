@@ -3,7 +3,7 @@
 #[path = "history_common/mod.rs"]
 mod history_common;
 
-use gitmedussa::{bind_menu_keys, StartWorkTree, StashPanel, WorkTreePort};
+use gitmedussa::{StartWorkTree, StashPanel, WorkTreePort};
 use gitmedussa_core::{
     changed_files_from_output, ChangedFiles, CommitBatch, LoadEvent, Result, Stash, StashFiles,
     UntrackedFolder, WorkTreeDiff, WorkTreeFileRequest, WorkTreeStatus,
@@ -58,7 +58,6 @@ fn events() -> Vec<LoadEvent<CommitBatch>> {
 
 fn ready(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
     cx.update(|app| {
-        bind_menu_keys(app);
         gitmedussa::bind_main_keys(app);
     });
     let files = StashFiles {
@@ -169,4 +168,29 @@ fn the_rows_own_left_click_still_opens_its_diff(cx: &mut TestAppContext) {
         Some(0)
     );
     assert!(rig.main.read_with(cx, |m, _| m.file_menu().is_none()));
+}
+
+#[gpui::test]
+fn escape_gives_the_keyboard_back_to_what_had_it(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    let before = cx.update(|window, app| window.focused(app));
+    right_click(cx, "stash-row-0");
+    assert!(rig.main.read_with(cx, |m, _| m.file_menu().is_some()));
+    cx.simulate_keystrokes("escape");
+    assert!(rig.main.read_with(cx, |m, _| m.file_menu().is_none()));
+    let after = cx.update(|window, app| window.focused(app));
+    assert_eq!(after, before);
+}
+
+#[gpui::test]
+fn showing_the_stash_again_takes_the_target_mark_off(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    right_click(cx, "stash-row-1");
+    let panel = panel(&rig, cx);
+    assert_eq!(panel.read_with(cx, |p, _| p.menu_mark()), Some(1));
+    let shown = panel
+        .read_with(cx, |p, _| p.shown_stash().cloned())
+        .expect("a stash");
+    panel.update(cx, |p, cx| p.show(shown, 0, cx));
+    assert_eq!(panel.read_with(cx, |p, _| p.menu_mark()), None);
 }

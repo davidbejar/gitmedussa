@@ -1,5 +1,7 @@
 //! The overlay layer: something drawn over the whole window that takes the keyboard while it is
-//! open and gives it back when it closes. The finder uses it; menus will too.
+//! open and gives it back when it closes. The finder and the About dialog use it. The pop-up
+//! menu ([`menu_view`]) does not use [`Layer`], which blocks the whole window's mouse: a right
+//! press outside the menu must reach the row under it. It shares [`Restore`] and [`keep_focus`].
 //!
 //! # The pattern
 //!

@@ -7,8 +7,8 @@ mod history_common;
 mod uncommitted_common;
 
 use gitmedussa::{
-    bind_menu_keys, ContextMenu, RealWorkTree, StartWorkTree, UncommittedList as List,
-    UncommittedPanel, WorkTreePort,
+    ContextMenu, RealWorkTree, StartWorkTree, UncommittedList as List, UncommittedPanel,
+    WorkTreePort,
 };
 use gitmedussa_core::ObjectId;
 use gpui::{Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
@@ -25,7 +25,6 @@ fn ready<'a>(
     repo: &Repo,
 ) -> (Rig, Rc<RefCell<Calls>>, &'a mut VisualTestContext) {
     cx.update(|app| {
-        bind_menu_keys(app);
         gitmedussa::bind_history_keys(app);
         gitmedussa::bind_main_keys(app);
     });
@@ -211,4 +210,18 @@ fn the_rows_own_left_click_still_opens_its_diff(cx: &mut TestAppContext) {
     click(cx, row);
     assert!(rig.has_diff(cx));
     assert!(menu(&rig, cx).is_none());
+}
+
+#[gpui::test]
+fn escape_gives_the_keyboard_back_to_what_had_it(cx: &mut TestAppContext) {
+    let repo = messy("menu-wip-keys");
+    let (rig, _calls, cx) = ready(cx, &repo);
+    let before = cx.update(|window, app| window.focused(app));
+    let row = row_of(&rig, cx, List::Unstaged, "edit.txt");
+    right_click(cx, row);
+    assert!(menu(&rig, cx).is_some());
+    cx.simulate_keystrokes("escape");
+    assert!(menu(&rig, cx).is_none());
+    let after = cx.update(|window, app| window.focused(app));
+    assert_eq!(after, before);
 }

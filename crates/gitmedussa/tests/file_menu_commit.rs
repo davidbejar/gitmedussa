@@ -5,9 +5,7 @@
 #[path = "history_common/mod.rs"]
 mod history_common;
 
-use gitmedussa::{
-    bind_menu_keys, ChangeStatus, CommitDetailsPanel, ContextMenu, HistoryView, MenuEvent, ViewKind,
-};
+use gitmedussa::{ChangeStatus, CommitDetailsPanel, ContextMenu, HistoryView, MenuEvent, ViewKind};
 use gitmedussa_core::{changed_files_from_output, DetailsReply, FileListing};
 use gpui::{
     point, px, Entity, Focusable, Modifiers, MouseButton, Pixels, Point, TestAppContext,
@@ -19,7 +17,6 @@ use std::rc::Rc;
 
 fn ready(cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
     cx.update(|app| {
-        bind_menu_keys(app);
         gitmedussa::bind_history_keys(app);
         gitmedussa::bind_main_keys(app);
     });
@@ -473,12 +470,18 @@ fn closing_the_tab_with_a_menu_open_drops_the_menu(cx: &mut TestAppContext) {
             .update(app, |main, cx| main.select_page(first, window, cx));
     });
     right_click_row(cx, "details-row-0");
-    assert!(menu(&rig, cx).is_some());
+    let open = menu(&rig, cx).expect("a menu is open");
+    let weak = open.downgrade();
+    drop(open);
     rig.main.update(cx, |main, cx| {
         main.close_tab(first, cx);
     });
     cx.run_until_parked();
     assert!(menu(&rig, cx).is_none());
+    assert!(
+        weak.upgrade().is_none(),
+        "the menu itself is gone, not only hidden"
+    );
     // The other tab is shown now and has its keys.
     let shown = rig.main.read_with(cx, |main, _| {
         main.tabs().iter().find(|t| t.active).map(|t| t.id)
@@ -520,4 +523,21 @@ fn the_menu_takes_the_keyboard_back_when_something_behind_takes_it(cx: &mut Test
     cx.simulate_keystrokes("escape");
     assert!(menu(&rig, cx).is_none());
     cx.update(|window, _| assert!(graph_focus.is_focused(window)));
+}
+
+#[gpui::test]
+fn showing_another_commit_takes_the_target_mark_off(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    commit_selected(&rig, cx);
+    right_click_row(cx, "details-row-1");
+    assert_eq!(mark(&rig, cx), Some(1));
+    rig.graph.update_in(cx, |graph, window, cx| {
+        graph.select_commit_row(4, window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        mark(&rig, cx),
+        None,
+        "row 1 of the next commit is not the target"
+    );
 }
