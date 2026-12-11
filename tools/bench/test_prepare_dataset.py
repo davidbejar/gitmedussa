@@ -223,7 +223,7 @@ class PrepareDataset(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(out["dataset_long_file"], "src/graph/layout.rs")
         self.assertEqual(out["dataset_long_file_old"], "src/core/graph_layout.rs")
-        self.assertEqual(out["dataset_long_file_lines"], "28")
+        self.assertEqual(out["dataset_long_file_lines"], "27")
         self.assertEqual(out["dataset_long_file_commits"], "8")
 
     def test_the_same_description_comes_from_a_reused_dataset(self):

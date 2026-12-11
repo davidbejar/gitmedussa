@@ -1408,11 +1408,16 @@ def render_recorded_only(s):
         s["start_utc"], (c.get("git_commit") or "?")[:10], "clean" if c.get("tree_clean") else "NOT clean"))
     lines.append("")
     lines.extend(render_speed_section(s))
+    buffers = s.get("window_buffers") or {}
+    if buffers.get("status") == RECORDED:
+        lines.extend(render_window_buffers(buffers))
     d = s.get("dataset")
     lines.append("## Run conditions")
     lines.append("")
     if d:
         lines.append("- Dataset prepared: %s, %s commits, head `%s`." % (d.get("name"), d.get("commits"), (d.get("head") or "?")[:10]))
+        if long_file_line(d):
+            lines.append(long_file_line(d))
     lines.append("- Power: %s." % c.get("power"))
     lines.append("- Load average at start %s, at end %s." % (c.get("load_average_start"), c.get("load_average_end")))
     lines.append("- Toolchain: %s." % c.get("rustc"))
@@ -1424,6 +1429,18 @@ def render_recorded_only(s):
             lines.append("- %s: %s" % (x["file"], x["reason"]))
     lines.append("")
     return "\n".join(lines)
+
+
+def long_file_line(dataset):
+    """The line that names the long file of the dataset (the blame benchmark's), or None when the
+    dataset has none."""
+    long_file = dataset.get("long_file") if isinstance(dataset, dict) else None
+    if not (isinstance(long_file, dict) and long_file.get("path")):
+        return None
+    return "- Long file for blame: `%s` (moved from `%s`), %s lines, %s commits." % (
+        long_file.get("path"), long_file.get("old_path"),
+        thousands(long_file["lines"]) if type(long_file.get("lines")) is int else "?",
+        thousands(long_file["commits"]) if type(long_file.get("commits")) is int else "?")
 
 
 def render_window_buffers(section):
@@ -1621,12 +1638,9 @@ def render_markdown(s):
     if d:
         add("- Dataset prepared: %s, %s commits, head `%s`, commit-graph %s." % (
             d.get("name"), d.get("commits"), (d.get("head") or "?")[:10], "present" if d.get("commit_graph") else "MISSING"))
-        long_file = d.get("long_file")
-        if isinstance(long_file, dict) and long_file.get("path"):
-            add("- Long file for blame: `%s` (moved from `%s`), %s lines, %s commits." % (
-                long_file.get("path"), long_file.get("old_path"),
-                thousands(long_file["lines"]) if type(long_file.get("lines")) is int else "?",
-                thousands(long_file["commits"]) if type(long_file.get("commits")) is int else "?"))
+        line = long_file_line(d)
+        if line:
+            add(line)
     else:
         add("- Dataset prepared: none (empty-window runs only).")
     add("- Power: %s." % c.get("power"))

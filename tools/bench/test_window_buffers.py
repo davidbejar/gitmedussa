@@ -252,5 +252,42 @@ class LongFileLine(Rig):
         self.assertEqual([l for l in with_line if not l.startswith("- Long file for blame")], plain)
 
 
+class RecordedOnly(Rig):
+    """A `--recorded-only` run has no gate launch, but it has the idle run with three tabs."""
+
+    def made(self, long_file=True):
+        path = os.path.join(self.folder, "machine.json")
+        with open(path) as f:
+            machine = json.load(f)
+        machine.update(plan={}, recorded_only=True, recorded_plan={"idle-tabs": 1})
+        if long_file:
+            machine["dataset"]["long_file"] = dict(LongFileLine.LONG)
+        write_json(path, machine)
+        write_json(os.path.join(self.folder, "runs", "idle-tabs-01.json"), tabs_result(window_width=1280.0, window_height=800.0, scale_factor=2.0))
+        mem = tabs_mem()
+        mem[0].update(iosurface_bytes=THREE, iosurface_regions=10)
+        lines = [l for l in self.launches() if l["scenario"] != "idle-repo"]
+        lines.append(launch_line("runs/idle-tabs-01.json", "idle-tabs", 1, mem=mem))
+        self.write_launches(lines)
+        return analyze.render_markdown(self.run_analysis())
+
+    def test_the_summary_of_a_recorded_only_run_shows_the_window_buffers_and_the_long_file(self):
+        text = self.made()
+        self.assertIn("# Recorded measurements only", text)
+        self.assertIn("| idle-tabs-01 | 95.0 | 49.9 | 10 | 3 | high |", text)
+        self.assertIn("- Long file for blame: `src/graph/layout.rs`", text)
+
+    def test_and_nothing_of_them_without_the_figures(self):
+        self.made(long_file=False)
+        lines = self.launches()
+        for line in lines:
+            for sample in line["mem"]:
+                sample.pop("iosurface_bytes", None)
+        self.write_launches(lines)
+        text = analyze.render_markdown(self.run_analysis())
+        self.assertNotIn("Window buffers", text)
+        self.assertNotIn("Long file for blame", text)
+
+
 if __name__ == "__main__":
     unittest.main()

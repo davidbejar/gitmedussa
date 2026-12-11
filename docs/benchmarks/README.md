@@ -85,7 +85,9 @@ the IOSurface total, the regions, the number of drawables and the level (`low` f
 three). The number of drawables is the IOSurface total divided by the size of one drawable, which the
 analysis takes from the window the result reports (`window_width`, `window_height`, `scale_factor`: pixels
 times 4 bytes plus 262,144 bytes, 16,646,144 bytes at 1280 x 800 and scale 2.0). A total that is not a whole
-number of drawables (within 0.2) is listed as `unclear`, and a result with no window size as `unknown`. The
+number of drawables (within 0.2) is listed as `unclear`. A run that does not report its window (the idle run
+of the empty window does not) takes the size the other runs agree on, and the summary says so; when they do not
+agree, or none reports one, its level is `unknown`. The
 section appears only when a run has the figure, so older summaries read as they did, and no other line of the
 summary changes. Gates, verdict and every other figure are the same with and without it.
 
@@ -107,10 +109,8 @@ commits carry the file, because a merge keeps the tree of its first parent.
 `prepare-dataset.sh` describes the file from the dataset itself, also when it reuses one (`dataset_long_file`,
 `dataset_long_file_old`, `dataset_long_file_lines`, `dataset_long_file_commits`), `bench-mac.sh` writes it into
 `machine.json` under `dataset.long_file` (`path`, `old_path`, `lines`, `commits`), and `summary.md` has one added
-line in its run conditions, "Long file for blame", so a later result can name the file it measured. On the
-maintainer's Mac, with other builds running (so only a rough guide), `git log --follow` of the path took 0.7 to 1.0 s
-and `git blame --incremental` 1.1 to 1.7 s (1.3 to 2.3 s with `-M` or `-C`; the dataset has no copied lines, so `-C`
-costs little here).
+line in its run conditions, "Long file for blame", so a later result can name the file it measured. A
+`--recorded-only` summary has both added parts too.
 
 ## The diff measurements (recorded, not gated)
 
