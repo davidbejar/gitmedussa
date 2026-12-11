@@ -206,8 +206,6 @@ fn wire(
         });
     }
     watch_git_silence(window, cx);
-    #[cfg(windows)]
-    let _ = window.update(cx, |_, window, _| title_bar::install(window));
     if let Some(store) = store {
         let _ = window.update(cx, |main, window, cx| {
             main.attach_settings(store, window, cx)
