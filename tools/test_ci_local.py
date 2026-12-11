@@ -257,6 +257,7 @@ class Drift(unittest.TestCase):
         want = [cmds[k] for k in ("fmt", "clippy", "test", "orphans", "release", "bench_tools")]
         want.append(SELF_TEST)  # the bench-tools job runs this script's own test too
         want.append("tools/test-check-test-orphans.sh")  # and the orphan check's shell test
+        want.append("python3 -m unittest discover -s tools -p 'test_workflows.py'")  # workflow safety
         self.assertEqual(sorted(ci), sorted(want))
 
     def test_package_yml_commands_are_the_script_commands(self):

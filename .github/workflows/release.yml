@@ -34,6 +34,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check the checkout is the run's commit
+        run: |
+          head=$(git rev-parse HEAD)
+          [ "$head" = "$GITHUB_SHA" ] || { echo "checked out $head, not the run's commit $GITHUB_SHA"; exit 1; }
       - name: Check the tag against the version
         id: tag
         env:
@@ -63,9 +67,11 @@ jobs:
     needs: check
     permissions:
       contents: read
+    # Runs in this tag-push run, so it checks out github.sha: the commit the check job compared
+    # with the tag on GitHub. publish checks the tag again before anything is made public.
     uses: ./.github/workflows/package.yml
     with:
-      commit: ${{ needs.check.outputs.commit }}
+      release: true
 
   publish:
     name: publish

@@ -121,3 +121,5 @@ jobs:
         run: tools/test-check-test-orphans.sh
       - name: Test the release script
         run: packaging/release/test-release.sh
+      - name: Test the workflow safety checks
+        run: python3 -m unittest discover -s tools -p 'test_workflows.py'
