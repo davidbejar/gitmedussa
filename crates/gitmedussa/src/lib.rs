@@ -3,16 +3,22 @@
 mod bench;
 mod cli;
 mod diff;
+mod finder;
 mod graph;
 mod main_window;
+mod overlay;
+mod page;
 mod refresh;
+mod session;
 mod shell;
 mod theme;
 
 use cli::Command;
+use gitmedussa_core::settings::SettingsStore;
 use gitmedussa_core::LoadOptions;
 use gpui::{App, AppContext as _, QuitMode};
 use std::ffi::OsString;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -24,20 +30,29 @@ pub use diff::{
     FOREGROUND_BUILD_HUNKS, FOREGROUND_BUILD_LINES, HEADER_H, HUNK_GAP, LINE_H, MAX_LINE_BYTES,
     NO_NEWLINE_MARKER, TAB_WIDTH,
 };
+pub use finder::{
+    bind_finder_keys, platform_keys, Entry, EntryIcon, EntryId, FinderEvent, FinderMode,
+    FinderSource, FinderView, Group, OpenFinder, OpenFinderCommands, RealSource,
+};
 pub use graph::{
     bind_keys as bind_graph_keys, open_main_window_with_loader, open_main_window_with_options,
     open_main_window_with_refresh, open_main_window_with_work_tree, open_main_window_with_worker,
     real_loader, real_worker, Checked, CommitSummary, DetailsPort, GraphEvent, GraphView, HeadPos,
-    LoadStatus, OpenedHook, PaintedRows, ParentLink, RefreshEvent, Selection, SelectionChanged,
-    Session, StartLoad, StartWorker, UncommittedPlace, UncommittedSummary, STOPPED_RETRY_AFTER,
-    UNWATCHED_CATCH_UP_QUIET,
+    LoadStatus, OpenedHook, PaintedRows, ParentLink, RefreshEvent, RowMark, Selection,
+    SelectionChanged, Session, StartLoad, StartWorker, UncommittedPlace, UncommittedSummary,
+    STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET,
 };
 pub use main_window::{
     bind_main_keys, install_app_menus, main_window_options, on_first_frame_presented,
-    open_main_window, refresh_keys, CloseRepository, MainView, OpenRepository, OpenRequested, Quit,
-    Refresh, StartState, AUTOMATIC_REFRESH_OFF_NOTE, REFRESHING_NOTE, STASH_UNPLACED_NOTE,
+    open_main_window, refresh_keys, CloseTab, ClosedTab, FocusSearch, MainView, NextTab,
+    OpenRepository, OpenRequested, PreviousTab, Quit, Refresh, SaveWriter, SelectTab, StartState,
+    TabEvent, TabInfo, AUTOMATIC_REFRESH_OFF_NOTE, FOCUS_SEARCH_KEY, REFRESHING_NOTE, SAVE_PAUSE,
+    STASH_UNPLACED_NOTE,
 };
+pub use overlay::{bind_overlay_keys, keep_focus, Dismiss, Layer, Restore};
+pub use page::{PageId, PanelChoices};
 pub use refresh::{real_watch, RefreshReason, StartWatch, WatchPort, WatchSink};
+pub use session::Remembered;
 pub use shell::commit_details::{
     format as details_format,
     model::{Counts, Files, Part, Shown},
@@ -47,9 +62,10 @@ pub use shell::commit_details::{
 pub use shell::git_prompt::{
     GitSilence, KEEP_WAITING, NOT_ANSWERING, REFRESH_STOPPED_NOTE, STOP as STOP_WAITING,
 };
+pub use shell::left_panel::icons::Icon;
 pub use shell::left_panel::{
-    bind_filter_keys, FilterChanged, FilterInput, FilterReleased, PanelBackend, PanelEvent,
-    PanelView, RealBackend, TrackingOutcome, TrackingSink,
+    bind_filter_keys, FilterInput, PanelBackend, PanelEvent, PanelView, RealBackend,
+    TrackingOutcome, TrackingSink,
 };
 pub use shell::messages::COMMIT_GRAPH_HINT_MIN_COMMITS;
 pub use shell::panels::STRIP_W as RIGHT_STRIP_W;
@@ -58,6 +74,8 @@ pub use shell::stash_details::{
     model::{Entry as StashEntry, Listing as StashListing, Part as StashPart},
     StashFileChosen, StashPanel, StashPressed,
 };
+pub use shell::tab_bar::{TAB_MAX_W, TAB_MIN_W};
+pub use shell::text_input::{bind_text_input_keys, TextInput, TextInputEvent};
 pub use shell::uncommitted::{
     build_rows as build_uncommitted_rows, real_work_tree, FileChosen, FileFound, FolderState,
     List as UncommittedList, Mark as UncommittedMark, RealWorkTree, Row as UncommittedRow,
@@ -89,8 +107,8 @@ pub fn run(t0: Instant, args: impl IntoIterator<Item = OsString>) -> ExitCode {
         Ok(Command::Version) => {
             println!("{}", cli::version_line());
         }
-        Ok(Command::Run { path }) => launch(StartState::from_command_line(path), None, t0),
-        Ok(Command::Bench(args)) => launch(args.start_state(), Some(args), t0),
+        Ok(Command::Run { path }) => launch(path, None, t0),
+        Ok(Command::Bench(args)) => launch(None, Some(args), t0),
         Err(error) => {
             eprintln!("gitmedussa: {error}\n{}", cli::USAGE);
             return ExitCode::from(2);
@@ -99,19 +117,31 @@ pub fn run(t0: Instant, args: impl IntoIterator<Item = OsString>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
+fn launch(command_line: Option<PathBuf>, bench: Option<cli::BenchArgs>, t0: Instant) {
+    // The settings file is read once, here, before GPUI starts: one small file. A bench run reads
+    // and writes none.
+    let store = store_for_run(bench.is_some(), SettingsStore::open_default);
+    let start = match (&bench, &store) {
+        (Some(args), _) => args.start_state(),
+        // The saved tabs, and the folder given on the command line (shown in addition).
+        (None, Some(store)) => {
+            let given = command_line.map(|path| std::path::absolute(&path).unwrap_or(path));
+            StartState::Restored(Box::new(Remembered::new(
+                store.settings(),
+                given.as_deref(),
+            )))
+        }
+        (None, None) => StartState::from_command_line(command_line),
+    };
     // A folder given on the command line is loaded before GPUI starts, so that Git runs while the
     // window opens; the receiving end moves into the `run` closure, and the window's first frame
     // already shows what has arrived (GPUI rules S7 and S8).
-    let first_load = match &start {
-        StartState::Repository(path) => {
-            let mut session = Session::start(path, LoadOptions::default());
-            // The watcher starts when the load has opened the repository, before the history.
-            session.watch_with(real_watch());
-            Some(session)
-        }
-        StartState::Welcome => None,
-    };
+    let first_load = start.first_path().map(|path| {
+        let mut session = Session::start(path, LoadOptions::default());
+        // The watcher starts when the load has opened the repository, before the history.
+        session.watch_with(real_watch());
+        session
+    });
     let is_bench = bench.is_some();
     // GPUI's default keeps a macOS application alive with no windows. The first window is the whole
     // application for now, so closing it quits on both systems.
@@ -136,7 +166,7 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
                         bench::pin_window(options, cx);
                     }
                 },
-                move |window, cx| wire(window, bench, t0, cx),
+                move |window, cx| wire(window, bench, t0, store, cx),
                 cx,
             );
             // Holding the task keeps the open from being cancelled. A window that cannot be opened
@@ -148,12 +178,19 @@ fn launch(start: StartState, bench: Option<cli::BenchArgs>, t0: Instant) {
         });
 }
 
+/// The settings store of this run: none in a bench mode (nothing is read and nothing is ever
+/// written there, whatever `GITMEDUSSA_SETTINGS_DIR` says), else what `open` makes.
+fn store_for_run(bench: bool, open: impl FnOnce() -> SettingsStore) -> Option<SettingsStore> {
+    (!bench).then(open)
+}
+
 /// What the application connects to its window, in this order, once the window has drawn its
 /// first frame: inside the open's own task, before any task the open started has run.
 fn wire(
     window: gpui::WindowHandle<MainView>,
     bench: Option<cli::BenchArgs>,
     t0: Instant,
+    store: Option<SettingsStore>,
     cx: &mut App,
 ) {
     if std::env::var_os("GITMEDUSSA_DEBUG").is_some() {
@@ -162,6 +199,11 @@ fn wire(
         });
     }
     watch_git_silence(window, cx);
+    if let Some(store) = store {
+        let _ = window.update(cx, |main, window, cx| {
+            main.attach_settings(store, window, cx)
+        });
+    }
     if let Some(args) = bench {
         bench::start(args, t0, window, cx);
     }
@@ -205,4 +247,21 @@ fn show_diff_demo(window: gpui::WindowHandle<MainView>, value: &str, cx: &mut Ap
             main.set_diff(view, window, cx);
         })
         .ok();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bench_run_never_opens_the_settings() {
+        let store = store_for_run(true, || panic!("a bench run must not read the settings"));
+        assert!(store.is_none());
+    }
+
+    #[test]
+    fn a_normal_run_opens_them() {
+        let store = store_for_run(false, || SettingsStore::open(None));
+        assert!(store.is_some());
+    }
 }

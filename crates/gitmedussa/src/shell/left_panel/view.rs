@@ -24,8 +24,9 @@
 //!   step again.
 
 use super::backend::{PanelBackend, RealBackend};
-use super::input::{FilterChanged, FilterInput, FilterReleased};
+use super::icons::Icon;
 use crate::graph::GraphView;
+use crate::shell::text_input::{TextInput as FilterInput, TextInputEvent};
 use futures::StreamExt as _;
 use gitmedussa_core::panel::{
     filter_model, flatten_into, FilterResult, FoldKey, FoldState, PanelCounts, PanelEntry,
@@ -37,6 +38,7 @@ use gpui::{
     UniformListScrollHandle, WeakEntity,
 };
 use std::any::Any;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -97,6 +99,9 @@ fn open_for(
     remotes
 }
 
+/// What was folded in each repository folder closed since the program started.
+pub(crate) type SharedFolds = Rc<RefCell<HashMap<PathBuf, FoldState>>>;
+
 /// The view.
 pub struct PanelView {
     backend: Arc<dyn PanelBackend>,
@@ -117,8 +122,9 @@ pub struct PanelView {
     model: PanelModel,
     checked_out: Option<String>,
     fold: FoldState,
-    /// What was folded in the repositories closed since the program started.
-    folds: HashMap<PathBuf, FoldState>,
+    /// What was folded in the repositories closed since the program started; shared by the
+    /// left panels of a window's pages.
+    folds: SharedFolds,
     filter_text: String,
     filter: FilterResult,
     tracking: Tracking,
@@ -162,15 +168,20 @@ impl EventEmitter<PanelEvent> for PanelView {}
 impl PanelView {
     /// A panel with no repository and the real Git.
     pub fn new(cx: &mut Context<Self>) -> PanelView {
-        let input = cx.new(FilterInput::new);
-        let subscriptions = vec![
-            cx.subscribe(&input, |this, _, _: &FilterChanged, cx| {
-                this.filter_changed(cx)
-            }),
-            cx.subscribe(&input, |_, _, _: &FilterReleased, cx| {
-                cx.emit(PanelEvent::ReleaseFocus)
-            }),
-        ];
+        let input = cx.new(|cx| {
+            FilterInput::new(cx)
+                .placeholder("Filter")
+                .icon(Icon::Filter)
+                .debug_name("lp-filter")
+        });
+        let subscriptions =
+            vec![
+                cx.subscribe(&input, |this, _, event: &TextInputEvent, cx| match event {
+                    TextInputEvent::Changed(_) => this.filter_changed(cx),
+                    TextInputEvent::Released => cx.emit(PanelEvent::ReleaseFocus),
+                    _ => {}
+                }),
+            ];
         let mut view = PanelView {
             backend: Arc::new(RealBackend::default()),
             folder: None,
@@ -185,7 +196,7 @@ impl PanelView {
             model: PanelModel::default(),
             checked_out: None,
             fold: FoldState::new(),
-            folds: HashMap::new(),
+            folds: SharedFolds::default(),
             filter_text: String::new(),
             filter: FilterResult::inactive(),
             tracking: Tracking::empty(),
@@ -215,9 +226,24 @@ impl PanelView {
         view
     }
 
+    /// A panel with no repository that remembers what was folded in `folds`, shared with the
+    /// other panels of the window.
+    pub(crate) fn with_folds(folds: SharedFolds, cx: &mut Context<Self>) -> PanelView {
+        PanelView {
+            folds,
+            ..PanelView::new(cx)
+        }
+    }
+
     /// Replaces the Git work (tests).
     pub fn set_backend(&mut self, backend: Arc<dyn PanelBackend>) {
         self.backend = backend;
+    }
+
+    /// The folder shown and what is folded in it, when anything is.
+    pub(crate) fn fold_snapshot(&self) -> Option<(PathBuf, FoldState)> {
+        let folder = self.folder.clone()?;
+        (!self.fold.is_empty()).then(|| (folder, self.fold.clone()))
     }
 
     /// Switches to the repository at `folder` (`None`: no repository). Everything of the one
@@ -231,11 +257,13 @@ impl PanelView {
         }
         if let Some(old) = self.folder.take() {
             self.backend.close(&old);
-            self.folds.insert(old, std::mem::take(&mut self.fold));
+            self.folds
+                .borrow_mut()
+                .insert(old, std::mem::take(&mut self.fold));
         }
         self.fold = folder
             .as_ref()
-            .and_then(|folder| self.folds.remove(folder))
+            .and_then(|folder| self.folds.borrow_mut().remove(folder))
             .unwrap_or_default();
         self.folder = folder;
         self.epoch += 1;

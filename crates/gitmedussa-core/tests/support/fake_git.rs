@@ -49,24 +49,26 @@
 //!   `fail-refs` (the `for-each-ref` run fails at once), `fail-after-status` (a `status` run prints
 //!   what the real `git` prints and then exits with an error), `slow-counting <ms>` (the
 //!   `for-each-ref` run that counts every local branch (`refs/heads` and a format with
-//!   `upstream:track`, not the count of one branch) sleeps that long first: a count that only a
-//!   kill can end in time), `slow-batches <ms>` (a `for-each-ref` run that counts a batch of
-//!   branches, one whose format has `%(objectname)` and `upstream:track`, sleeps that long
-//!   first), `slow-batch-with <ref> <ms>` (such a batch run that names the full ref `<ref>`
-//!   sleeps that long first), `fail-batch-with <ref>` (such a batch run that names the full ref
-//!   `<ref>` fails at once), `refs-unresolved` (the `for-each-ref` run prints what the real `git`
-//!   prints and one more line: a tag whose tag is no commit, as Git 2.31 prints for a tag of a tag,
-//!   which `git log --tags` still walks). For the stash listing (a run with `-g`): `delay-stashes
-//!   <ms>` (it waits that long first), `fail-stashes` (it fails at once), `hang-stashes` (it writes
-//!   `heartbeat`, prints nothing and beats forever), `odd-stashes` (it prints a list of another
+//!   `upstream:track`, not the count of one branch) writes `counting-pid` and then
+//!   `counting-started` beside the program
+//!   and sleeps that long: a count that only a kill can end in time), `slow-batches <ms>` (a
+//!   `for-each-ref` run that counts a batch of branches, one whose format has `%(objectname)` and
+//!   `upstream:track`, sleeps that long first), `slow-batch-with <ref> <ms>` (such a batch run
+//!   that names the full ref `<ref>` sleeps that long first), `fail-batch-with <ref>` (such a
+//!   batch run that names the full ref `<ref>` fails at once), `refs-unresolved` (the
+//!   `for-each-ref` run prints what the real `git` prints and one more line: a tag whose tag is
+//!   no commit, as Git 2.31 prints for a tag of a tag, which `git log --tags` still walks). For
+//!   the stash listing (a run with `-g`): `delay-stashes <ms>` (it waits that long first),
+//!   `fail-stashes` (it fails at once), `hang-stashes` (it writes `heartbeat`, prints nothing and
+//!   beats forever), `odd-stashes` (it prints a list of another
 //!   shape and ends well), `flood-stashes` (it prints the real list again and again, over 16 MiB),
 //!   `history-first` (a history run writes `history-started` beside the program; a format run,
 //!   `--show-ref-format`, and a listing wait up to 20 s for it, before they are recorded, and fail
 //!   without it: they run only once the history has started, and are recorded after it),
-//!   `fail-format` (a format run fails at once), `refs-after-stashes <ms>` (the `for-each-ref` run
-//!   waits until a listing has ended, which writes `stashes-ended` beside the program, then that
-//!   long), `stashes-after-refs <ms>` (the listing waits until a `for-each-ref` run has ended,
-//!   which writes `refs-ended`, then that long). It answers `--version` like the real `git`.
+//!   `fail-format` (a format run fails at once), `refs-until-released` (the `for-each-ref` run
+//!   waits until the test writes `release-refs` beside the program), `stashes-after-refs <ms>`
+//!   (the listing waits until a `for-each-ref` run has ended, which writes `refs-ended`, then that
+//!   long). It answers `--version` like the real `git`.
 //! - `record`: append every argument and then every environment variable (`NAME=value`, sorted)
 //!   to `record.txt` beside the program, each on its own line, after a `--run--` line; `--version`
 //!   included. Prints nothing else and exits 0.
@@ -358,19 +360,14 @@ fn main() {
                 eprintln!("fatal: refused by the fake git");
                 exit(3);
             }
-            // `refs-after-stashes <ms>`: the refs run waits (up to 20 s) until a listing has
-            // ended, then that long.
-            let after_stashes = directives
-                .iter()
-                .find_map(|d| d.strip_prefix("refs-after-stashes "))
-                .and_then(|ms| ms.trim().parse::<u64>().ok());
-            if let (Some(ms), true) = (after_stashes, has("for-each-ref")) {
+            // `refs-until-released`: the refs run waits (up to two minutes, less when its parent
+            // is gone) until the test writes `release-refs` beside the program.
+            if directives.contains(&"refs-until-released") && has("for-each-ref") {
                 let start = Instant::now();
-                while !beside("stashes-ended").exists() && start.elapsed() < Duration::from_secs(20)
+                while !beside("release-refs").exists() && start.elapsed() < Duration::from_secs(120)
                 {
                     sleep_checking(10);
                 }
-                sleep_checking(ms);
             }
             let refs_delay = directives
                 .iter()
@@ -389,7 +386,10 @@ fn main() {
                     && has("refs/heads")
                     && args.iter().any(|a| a.contains("upstream:track")),
             ) {
-                std::thread::sleep(Duration::from_millis(ms));
+                // Tells the test that the count run is going on and now only a kill ends it.
+                let _ = std::fs::write(beside("counting-pid"), std::process::id().to_string());
+                let _ = std::fs::write(beside("counting-started"), b"x");
+                sleep_checking(ms);
             }
             let batch = has("for-each-ref")
                 && args
@@ -475,10 +475,6 @@ fn main() {
                 .args(&args)
                 .status()
                 .expect("start the real git");
-            if has("-g") {
-                // For `refs-after-stashes`: the listing has ended (its output is all written).
-                let _ = std::fs::write(beside("stashes-ended"), b"x");
-            }
             if has("for-each-ref") {
                 // For `stashes-after-refs`: the refs run has ended.
                 let _ = std::fs::write(beside("refs-ended"), b"x");

@@ -211,7 +211,7 @@ fn the_user_can_dismiss_the_hint_and_it_stays_dismissed_for_this_repository(
     assert!(!present(cx, "commit-graph-hint"));
     // Another repository starts afresh.
     view.update(cx, |view, cx| {
-        view.open_repository(repo().join("other"), cx)
+        view.open_repository(repo().with_file_name("other"), cx)
     });
     view.update(cx, |view, cx| view.set_commit_graph_hint_visible(true, cx));
     cx.run_until_parked();
@@ -274,11 +274,14 @@ fn opening_a_repository_forgets_everything_of_the_one_before(cx: &mut TestAppCon
         view.show_error(Error::GitNotFound, cx);
     });
     view.update(cx, |view, cx| {
-        view.open_repository(repo().join("other"), cx)
+        view.open_repository(repo().with_file_name("other"), cx)
     });
     cx.run_until_parked();
     view.read_with(cx, |view, _| {
-        assert_eq!(view.repository_path(), Some(repo().join("other").as_path()));
+        assert_eq!(
+            view.repository_path(),
+            Some(repo().with_file_name("other").as_path())
+        );
         assert!(view.error().is_none());
         assert_eq!(view.commits_loaded(), 0);
         assert!(!view.load_finished());

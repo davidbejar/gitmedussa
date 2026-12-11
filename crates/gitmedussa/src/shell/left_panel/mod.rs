@@ -8,15 +8,14 @@
 
 mod backend;
 mod draw;
-mod edit;
 pub(crate) mod icons;
-mod input;
 mod link;
 mod view;
 
+pub use super::text_input::{bind_filter_keys, TextInput as FilterInput};
 pub use backend::{PanelBackend, RealBackend, TrackingSink};
-pub use input::{bind_filter_keys, FilterChanged, FilterInput, FilterReleased};
-pub(crate) use link::connect_panel;
+pub(crate) use link::{connect_panel, jump_to_commit};
+pub(crate) use view::SharedFolds;
 pub use view::{PanelEvent, PanelView, TrackingOutcome};
 
 use super::{dimmed, section_count_chip};

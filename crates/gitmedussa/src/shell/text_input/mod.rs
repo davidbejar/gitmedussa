@@ -1,5 +1,6 @@
-//! The filter box: a single-line text input. GPUI has none, so this one is built here from the
-//! platform's text input protocol ([`EntityInputHandler`]), the pure editing in [`super::edit`]
+//! The shared single-line text input (the filter box, the commit search, the finder's query).
+//! GPUI has none, so this one is built here from the
+//! platform's text input protocol ([`EntityInputHandler`]), the pure editing in [`edit`]
 //! and a canvas that shapes and paints the line, the selection and the caret.
 //!
 //! What the user can do: type, backspace, delete, left and right (with shift to select), home and
@@ -11,9 +12,12 @@
 //! The pixels painted by the canvas are not observable on the test platform (the standing
 //! exception for painting); the editing, the keys and the platform's text input are.
 
-use super::edit::LineEdit;
-use super::icons::{icon, Icon};
+mod edit;
+
+use crate::shell::left_panel::icons::{icon, Icon};
 use crate::theme;
+use edit::LineEdit;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     actions, canvas, div, fill, point, px, size, App, Bounds, ClipboardItem, ContentMask, Context,
     ElementInputHandler, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
@@ -23,7 +27,7 @@ use gpui::{
 use std::ops::Range;
 
 actions!(
-    filter_input,
+    text_input,
     [
         /// Delete the character before the caret, or the selection.
         Backspace,
@@ -54,17 +58,27 @@ actions!(
         /// Cut the selected text.
         Cut,
         /// Empty the box; in an empty box, give the keyboard back.
-        ClearOrLeave
+        ClearOrLeave,
+        /// Enter: submit.
+        Submit,
+        /// Shift+Enter: submit backwards.
+        SubmitBack,
+        /// Up arrow, for the owner.
+        Up,
+        /// Down arrow, for the owner.
+        Down
     ]
 );
 
-const KEY_CONTEXT: &str = "FilterInput";
-const PLACEHOLDER: &str = "Filter";
+/// The key context every input carries. Bindings are looked up from the focused element upward,
+/// so one shared context serves any number of inputs: only the focused one gets a key.
+const KEY_CONTEXT: &str = "TextInput";
 const FONT_SIZE: f32 = 12.5;
+const HEIGHT: f32 = 30.;
 
-/// Binds the keys of the filter box: Cmd on macOS and Ctrl elsewhere for select all, copy, cut
+/// Binds the keys of every text input: Cmd on macOS and Ctrl elsewhere for select all, copy, cut
 /// and paste. Call once at start-up (and in tests).
-pub fn bind_filter_keys(cx: &mut App) {
+pub fn bind_text_input_keys(cx: &mut App) {
     let context = Some(KEY_CONTEXT);
     cx.bind_keys([
         KeyBinding::new("backspace", Backspace, context),
@@ -78,6 +92,10 @@ pub fn bind_filter_keys(cx: &mut App) {
         KeyBinding::new("shift-home", SelectHome, context),
         KeyBinding::new("shift-end", SelectEnd, context),
         KeyBinding::new("escape", ClearOrLeave, context),
+        KeyBinding::new("enter", Submit, context),
+        KeyBinding::new("shift-enter", SubmitBack, context),
+        KeyBinding::new("up", Up, context),
+        KeyBinding::new("down", Down, context),
     ]);
     if cfg!(target_os = "macos") {
         cx.bind_keys([
@@ -98,16 +116,28 @@ pub fn bind_filter_keys(cx: &mut App) {
     }
 }
 
-/// Emitted when the text of the box changes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FilterChanged;
+/// What a [`TextInput`] tells its owner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TextInputEvent {
+    /// The text changed; the new text.
+    Changed(SharedString),
+    /// Escape in an empty box: the keyboard should go back.
+    Released,
+    /// Enter (`back: false`) or Shift+Enter (`back: true`), when the box was asked for them.
+    Submitted {
+        /// Shift was held.
+        back: bool,
+    },
+    /// Up arrow, when the box was asked for it.
+    Up,
+    /// Down arrow, when the box was asked for it.
+    Down,
+}
 
-/// Emitted when Escape is pressed with nothing left to clear: the keyboard goes back to the graph.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FilterReleased;
+impl EventEmitter<TextInputEvent> for TextInput {}
 
 /// The input.
-pub struct FilterInput {
+pub struct TextInput {
     edit: LineEdit,
     focus: FocusHandle,
     /// The line as the last frame shaped it, and the box it was painted in (for the mouse and
@@ -116,29 +146,119 @@ pub struct FilterInput {
     bounds: Option<Bounds<Pixels>>,
     /// How far the text is scrolled to the left.
     scroll_x: Pixels,
+    placeholder: SharedString,
+    icon: Option<Icon>,
+    debug_name: SharedString,
+    submit_keys: bool,
+    vertical_keys: bool,
+    select_all_on_focus: bool,
+    /// No border, background or rounded corners: the owner draws the field around the box.
+    bare: bool,
+    /// The box's height.
+    height: f32,
+    /// The size of the type.
+    font_size: f32,
+    /// Whether the last draw found the box focused.
+    was_focused: bool,
 }
 
-impl EventEmitter<FilterChanged> for FilterInput {}
-impl EventEmitter<FilterReleased> for FilterInput {}
-
-impl Focusable for FilterInput {
+impl Focusable for TextInput {
     fn focus_handle(&self, _cx: &App) -> FocusHandle {
         self.focus.clone()
     }
 }
 
-impl FilterInput {
+impl TextInput {
     /// An empty box.
-    pub fn new(cx: &mut Context<Self>) -> FilterInput {
-        FilterInput {
+    pub fn new(cx: &mut Context<Self>) -> TextInput {
+        TextInput {
             edit: LineEdit::new(),
             focus: cx.focus_handle(),
             layout: None,
             bounds: None,
             scroll_x: px(0.),
+            placeholder: SharedString::default(),
+            icon: None,
+            debug_name: SharedString::new_static("text-input"),
+            submit_keys: false,
+            vertical_keys: false,
+            select_all_on_focus: false,
+            bare: false,
+            height: HEIGHT,
+            font_size: FONT_SIZE,
+            was_focused: false,
         }
     }
 
+    /// Sets the placeholder shown while the box is empty (default: none).
+    pub fn placeholder(mut self, text: impl Into<SharedString>) -> Self {
+        self.placeholder = text.into();
+        self
+    }
+
+    /// The placeholder.
+    pub fn placeholder_text(&self) -> SharedString {
+        self.placeholder.clone()
+    }
+
+    /// Shows a leading icon (default: none).
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// Whether a leading icon is shown.
+    pub fn has_icon(&self) -> bool {
+        self.icon.is_some()
+    }
+
+    /// Asks for Enter and Shift+Enter as [`TextInputEvent::Submitted`]. Without this the keys
+    /// pass on to whatever is above the box.
+    pub fn submit_keys(mut self, on: bool) -> Self {
+        self.submit_keys = on;
+        self
+    }
+
+    /// Asks for Up and Down as [`TextInputEvent::Up`] and [`TextInputEvent::Down`] (the caret
+    /// stays). Without this the keys pass on to whatever is above the box.
+    pub fn vertical_keys(mut self, on: bool) -> Self {
+        self.vertical_keys = on;
+        self
+    }
+
+    /// Selects all the text when the box gets the keyboard (a click then does not move the caret).
+    pub fn select_all_on_focus(mut self, on: bool) -> Self {
+        self.select_all_on_focus = on;
+        self
+    }
+
+    /// Draws the box without border, background or rounded corners, `height` high with type
+    /// `font_size` big: for a field the owner draws around it (the finder's query).
+    pub fn bare(mut self, height: f32, font_size: f32) -> Self {
+        self.bare = true;
+        self.height = height;
+        self.font_size = font_size;
+        self
+    }
+
+    /// Names the box for `debug_bounds` in tests (default `text-input`).
+    pub fn debug_name(mut self, name: &'static str) -> Self {
+        self.debug_name = SharedString::new_static(name);
+        self
+    }
+
+    /// Sets the text from the owner and puts the caret at its end. This emits nothing: the owner
+    /// knows what it set. (Typing, [`TextInput::clear`] and Escape do emit.)
+    pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.edit.clear();
+        self.edit.insert(text);
+        cx.notify();
+    }
+
+    /// The selected text.
+    pub fn selected_text(&self) -> &str {
+        self.edit.selected_text()
+    }
     /// The text.
     pub fn text(&self) -> &str {
         self.edit.text()
@@ -152,7 +272,9 @@ impl FilterInput {
 
     fn edited(&mut self, changed: bool, cx: &mut Context<Self>) {
         if changed {
-            cx.emit(FilterChanged);
+            cx.emit(TextInputEvent::Changed(SharedString::from(
+                self.edit.text().to_string(),
+            )));
         }
         cx.notify();
     }
@@ -241,14 +363,56 @@ impl FilterInput {
         if self.edit.clear() {
             self.edited(true, cx);
         } else {
-            cx.emit(FilterReleased);
+            cx.emit(TextInputEvent::Released);
+        }
+    }
+
+    fn submit(&mut self, _: &Submit, _: &mut Window, cx: &mut Context<Self>) {
+        self.submitted(false, cx);
+    }
+
+    fn submit_back(&mut self, _: &SubmitBack, _: &mut Window, cx: &mut Context<Self>) {
+        self.submitted(true, cx);
+    }
+
+    fn submitted(&mut self, back: bool, cx: &mut Context<Self>) {
+        if self.edit.marked().is_some() {
+            // Enter belongs to the input method: it confirms the composition, nothing more.
+            // (The platforms hand the key to the method first; this guards a platform that
+            // does not.)
+            self.edit.unmark();
+            cx.notify();
+        } else if self.submit_keys {
+            cx.emit(TextInputEvent::Submitted { back });
+        } else {
+            cx.propagate();
+        }
+    }
+
+    fn up(&mut self, _: &Up, _: &mut Window, cx: &mut Context<Self>) {
+        self.vertical(TextInputEvent::Up, cx);
+    }
+
+    fn down(&mut self, _: &Down, _: &mut Window, cx: &mut Context<Self>) {
+        self.vertical(TextInputEvent::Down, cx);
+    }
+
+    fn vertical(&mut self, event: TextInputEvent, cx: &mut Context<Self>) {
+        if self.vertical_keys {
+            cx.emit(event);
+        } else {
+            cx.propagate();
         }
     }
 
     /// A press in the box takes the keyboard and puts the caret where it landed.
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let was_focused = self.focus.is_focused(window);
         window.focus(&self.focus, cx);
-        if let (Some(line), Some(bounds)) = (&self.layout, self.bounds) {
+        if self.select_all_on_focus && !was_focused {
+            // Taking the keyboard selects everything; the caret stays out of it.
+            self.edit.select_all();
+        } else if let (Some(line), Some(bounds)) = (&self.layout, self.bounds) {
             let x = event.position.x - bounds.left() + self.scroll_x;
             self.edit.set_cursor(line.closest_index_for_x(x));
         }
@@ -256,7 +420,7 @@ impl FilterInput {
     }
 }
 
-impl EntityInputHandler for FilterInput {
+impl EntityInputHandler for TextInput {
     fn text_for_range(
         &mut self,
         range: Range<usize>,
@@ -352,8 +516,17 @@ struct Shaped {
     placeholder: bool,
 }
 
-impl Render for FilterInput {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl Render for TextInput {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Seen at the draw: the keyboard arrived since the last one.
+        let focused = self.focus.is_focused(window);
+        if focused && !self.was_focused && self.select_all_on_focus {
+            self.edit.select_all();
+        }
+        self.was_focused = focused;
+        let debug_name = self.debug_name.clone();
+        let icon_at = self.icon;
+        let (bare, height, font_size) = (self.bare, self.height, self.font_size);
         let input = cx.entity();
         let shaping = input.clone();
         let painting = input;
@@ -361,10 +534,10 @@ impl Render for FilterInput {
             .relative()
             .flex_none()
             .w_full()
-            .h(px(30.))
+            .h(px(height))
             .child(
                 div()
-                    .debug_selector(|| "lp-filter".into())
+                    .debug_selector(move || debug_name.to_string())
                     .key_context(KEY_CONTEXT)
                     .track_focus(&self.focus)
                     .on_action(cx.listener(Self::backspace))
@@ -382,15 +555,28 @@ impl Render for FilterInput {
                     .on_action(cx.listener(Self::copy))
                     .on_action(cx.listener(Self::cut))
                     .on_action(cx.listener(Self::clear_or_leave))
+                    .on_action(cx.listener(Self::submit))
+                    .on_action(cx.listener(Self::submit_back))
+                    .on_action(cx.listener(Self::up))
+                    .on_action(cx.listener(Self::down))
                     .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
                     .cursor_text()
                     .size_full()
-                    .pl(px(30.))
-                    .pr(px(10.))
-                    .rounded(px(7.))
-                    .border_1()
-                    .border_color(theme::border())
-                    .bg(theme::background())
+                    .pl(px(if icon_at.is_some() {
+                        30.
+                    } else if bare {
+                        0.
+                    } else {
+                        10.
+                    }))
+                    .pr(px(if bare { 0. } else { 10. }))
+                    .when(!bare, |field| {
+                        field
+                            .rounded(px(7.))
+                            .border_1()
+                            .border_color(theme::border())
+                            .bg(theme::background())
+                    })
                     .child(
                         canvas(
                             move |_, window, cx| {
@@ -398,7 +584,7 @@ impl Render for FilterInput {
                                 let style = window.text_style();
                                 let placeholder = this.edit.is_empty();
                                 let (text, color) = if placeholder {
-                                    (PLACEHOLDER, theme::muted())
+                                    (this.placeholder.as_ref(), theme::muted())
                                 } else {
                                     (this.edit.text(), theme::text())
                                 };
@@ -412,7 +598,7 @@ impl Render for FilterInput {
                                 };
                                 let line = window.text_system().shape_line(
                                     SharedString::from(text.to_string()),
-                                    px(FONT_SIZE),
+                                    px(font_size),
                                     &[run],
                                     None,
                                 );
@@ -429,18 +615,20 @@ impl Render for FilterInput {
                         .size_full(),
                     ),
             )
-            .child(div().absolute().left(px(9.)).top(px(8.)).child(icon(
-                Icon::Filter,
-                14.,
-                2.,
-                theme::muted(),
-            )))
+            .children(icon_at.map(|which| {
+                div().absolute().left(px(9.)).top(px(8.)).child(icon(
+                    which,
+                    14.,
+                    2.,
+                    theme::muted(),
+                ))
+            }))
     }
 }
 
 /// Paints the line, the selection and the caret, and hands the platform the input handler.
 fn paint_line(
-    input: &gpui::Entity<FilterInput>,
+    input: &gpui::Entity<TextInput>,
     bounds: Bounds<Pixels>,
     shaped: Shaped,
     window: &mut Window,
@@ -513,4 +701,9 @@ fn paint_line(
             ));
         }
     });
+}
+
+/// The old name of [`bind_text_input_keys`], kept for the left panel's callers.
+pub fn bind_filter_keys(cx: &mut App) {
+    bind_text_input_keys(cx);
 }

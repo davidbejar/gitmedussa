@@ -105,6 +105,25 @@ impl FoldState {
         self.filtered.retain(|key, _| existing.contains(key));
     }
 
+    /// The choices that differ from the default, as `(what, open)`: what the settings file keeps.
+    /// The choices made while a filter was on are not part of it.
+    pub fn choices(&self) -> Vec<(FoldKey, bool)> {
+        self.normal
+            .iter()
+            .map(|(key, open)| (key.clone(), *open))
+            .collect()
+    }
+
+    /// A state with these choices (see [`FoldState::choices`]); a choice equal to the default is
+    /// dropped, and of a key given twice the last one counts.
+    pub fn from_choices(choices: impl IntoIterator<Item = (FoldKey, bool)>) -> FoldState {
+        let mut state = FoldState::new();
+        for (key, open) in choices {
+            state.set_open(key, open, false);
+        }
+        state
+    }
+
     /// How many choices are stored (the ones that differ from the default).
     pub fn len(&self) -> usize {
         self.normal.len()
@@ -211,6 +230,41 @@ mod tests {
         assert!(fold.is_open(&FoldKey::Section(Section::Tags)));
         assert!(fold.is_open(&folder(None, "gone")), "back to the default");
         assert!(fold.is_open(&FoldKey::Remote("old".into())));
+    }
+
+    #[test]
+    fn the_choices_can_be_read_out_and_rebuilt() {
+        let mut fold = FoldState::new();
+        fold.set_open(folder(None, "feature"), false, false);
+        fold.set_open(FoldKey::Section(Section::Tags), true, false);
+        fold.set_open(folder(None, "kept"), false, true);
+        let mut choices = fold.choices();
+        choices.sort_by_key(|(key, _)| format!("{key:?}"));
+        assert_eq!(
+            choices,
+            [
+                (folder(None, "feature"), false),
+                (FoldKey::Section(Section::Tags), true),
+            ]
+        );
+        let rebuilt = FoldState::from_choices(choices);
+        assert_eq!(rebuilt.len(), 2);
+        assert!(!rebuilt.is_open(&folder(None, "feature")));
+        assert!(rebuilt.is_open(&FoldKey::Section(Section::Tags)));
+        assert_eq!(rebuilt.filter_choice(&folder(None, "kept")), None);
+    }
+
+    #[test]
+    fn rebuilding_drops_what_is_the_default_and_keeps_the_last_of_a_repeated_key() {
+        let tags = FoldKey::Section(Section::Tags);
+        let rebuilt = FoldState::from_choices([
+            (FoldKey::Section(Section::Local), true),
+            (tags.clone(), true),
+            (tags.clone(), false),
+        ]);
+        assert!(rebuilt.is_empty(), "{:?}", rebuilt.choices());
+        let rebuilt = FoldState::from_choices([(tags.clone(), false), (tags.clone(), true)]);
+        assert_eq!(rebuilt.choices(), [(tags, true)]);
     }
 
     #[test]

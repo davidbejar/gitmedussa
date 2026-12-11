@@ -110,6 +110,8 @@ Classes (a rule can have several):
 | M8 | A, C |
 | M9 | A, E |
 | M10 | A, B |
+| M11 | A, B |
+| M12 | A, B |
 | A1 | A |
 | A2 | A, B |
 | A3 | A, B, E |
@@ -126,6 +128,7 @@ Classes (a rule can have several):
 | I2 | A, B |
 | I3 | B |
 | I4 | B |
+| I5 | A, B |
 | W1 | A, C |
 | W2 | A, C |
 | W3 | B, C |

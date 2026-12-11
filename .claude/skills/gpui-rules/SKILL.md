@@ -434,6 +434,55 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   `gpui:src/elements/div.rs#pub fn drag<'b>(&self, cx: &'b App) -> &'b T`,
   `probe:src/app.rs#on_drag_move(`, `probe:tests/interactions.rs#fn dragging_the_divider_resizes_the_graph_column`.
 
+- **M11. An overlay layer (the finder, later the menus) is a sibling of the window's shell, drawn
+  `deferred`, with an `occlude`d full-window element; the keyboard goes in on open and back on close.**
+  Five facts decide the shape, each read in the source:
+  1. `occlude()` sets `HitboxBehavior::BlockMouse`: every hitbox behind it is ignored for hover,
+     press and the wheel (`should_handle_scroll` is false too), so nothing behind can be clicked or
+     scrolled. `block_mouse_except_scroll` is the variant that lets the wheel through. A press on
+     the layer element itself, outside its `occlude`d child, is the click on the scrim.
+  2. `deferred(..).with_priority(n)` paints after the whole tree and keeps the node it was declared
+     in as the parent of its dispatch path (`defer_draw`), so an action started inside the layer
+     still climbs through every ancestor of the declaration point.
+  3. Because of 2, put the layer **beside** the element that carries the window's `on_action`
+     handlers, not inside it, or Cmd+O and Cmd+R reach the window's handlers from the layer's text
+     box. (`occlude` blocks the mouse only, never the keys.) The window's root is then a plain
+     `div().size_full().relative()` with the shell and the layer as children; actions the layer
+     should still pass on (the key that opens it, to toggle) are handled on that root.
+  4. A binding in a deeper key context wins over a shallower one, so the text input's Escape
+     (`ClearOrLeave`, clears first) beats the layer's `Dismiss` (Escape in context `Overlay`). To
+     close at once instead, catch the input's action in the capture phase on an ancestor with
+     `capture_action` and call `cx.stop_propagation()`: the capture handlers run first, and a stop
+     there keeps the action from the bubble phase where the input's own handler is. Bubble-phase
+     `on_action` handlers stop propagation by themselves; capture-phase ones do not.
+  5. The keyboard: remember `window.focused(cx)` as a `WeakFocusHandle` before opening, give it
+     back on close (the fallback if the handle's owner is gone), and call `window.focus` on the
+     content's handle again at every frame it is not inside (`contains_focused`): the window's
+     own `refocus` and `window.focus` calls from loads and errors run behind the layer.
+  6. With nothing focused (the focused handle was dropped with its page), a key is looked up from the
+     root node of the dispatch tree, which is the root view's own element: no `div`'s `on_action`
+     is on that path, so no window key works. `MainView::render` gives the keyboard back to its
+     own handle when nothing has it. Proof: `gpui:src/window.rs#fn focus_node_id_in_rendered_frame`.
+  `on_mouse_down_out` is not needed (M3's reason stands for menus with submenus). Our code:
+  `repo:crates/gitmedussa/src/overlay/mod.rs#pub struct Layer`, `repo:crates/gitmedussa/src/overlay/mod.rs#pub fn keep_focus`,
+  `repo:crates/gitmedussa/src/main_window/finder_slot.rs#fn finder_layer`. Proof:
+  `gpui:src/window.rs#hitbox.should_handle_scroll() == false`, `gpui:src/window.rs#if hitbox.behavior == HitboxBehavior::BlockMouse {`,
+  `gpui:src/window.rs#let parent_node = self.next_frame.dispatch_tree.active_node_id().unwrap();`,
+  `gpui:src/window.rs#// Capture phase for window actions.`, `gpui:src/window.rs#Actions stop propagation by default during the bubble phase`,
+  `gpui:src/elements/div.rs#during the capture phase.`, `gpui:src/keymap.rs#Precedence is defined by the depth in the tree`,
+  `gpui:src/app.rs#pub fn stop_propagation`, `gpui:src/window.rs#pub fn focused(&self, cx: &App) -> Option<FocusHandle>`.
+  Tested: `repo:crates/gitmedussa/tests/overlay_layer.rs#with_a_layer_nothing_behind_can_be_clicked_or_scrolled`,
+  `repo:crates/gitmedussa/tests/finder_window.rs#the_keys_of_the_window_do_nothing_while_the_finder_is_open`.
+- **M12. A list of lines of different heights, with a known height each, is built by hand from a scroll
+  container and two spacers; `uniform_list` cannot do it (L2).** Keep the line tops in a vector
+  (the finder's `Model`), take the scroll offset from the `ScrollHandle` (clamped, L9), build only the
+  lines that meet the view plus an overscan between a spacer as high as what is above and one as high
+  as what is below, and scroll to a line with `handle.set_offset(point(px(0.), px(-offset)))`.
+  The state is then pure arithmetic and a plain `#[test]`. The wheel works as in any
+  `overflow_y_scroll` box (`track_scroll`). Proof: `gpui:src/elements/div.rs#pub fn set_offset(&self, position`,
+  `repo:crates/gitmedussa/src/finder/model.rs#pub fn visible_lines`,
+  `repo:crates/gitmedussa/tests/finder_view.rs#thousands_of_entries_draw_only_the_rows_in_view`.
+
 ## 10. Async work, threads, timers, frames
 
 - **A1. All entity and UI work runs on one foreground thread. Anything that can take more than a
@@ -529,6 +578,15 @@ checked). Tests of GPUI behaviour: also load the `gpui-test` skill and its `PINN
   Proof: `probe:src/text_input.rs#ClipboardItem::new_string`.
 - **I4. Tests type with `cx.simulate_input("text")` after clicking the input.** Proof:
   `probe:tests/interactions.rs#simulate_input`.
+- **I5. Many inputs in one window share one key context; only the focused one gets a key.**
+  Bindings resolve from the focused element upward, so bind once under `"TextInput"` and give
+  every input `key_context` + `track_focus`. An action an input does not want (Enter, Up) must
+  call `cx.propagate()` or it is swallowed. Focus-in listeners (`cx.on_focus_in`) run only from a
+  draw and only for an active window, so do "on focus" work by comparing `is_focused(window)` in
+  `render` with the value of the last draw; a test needs a frame after `window.focus` (a
+  `simulate_*` call draws). Proof: `gpui:src/window.rs#self.focus_listeners`,
+  `gpui:src/window.rs#pub fn focus(&mut self, handle: &FocusHandle`,
+  `repo:crates/gitmedussa/src/shell/text_input/mod.rs#was_focused`.
 
 ## 12. macOS and Windows
 

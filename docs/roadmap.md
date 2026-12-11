@@ -86,9 +86,15 @@ The data is the synthetic 100,000-commit repository, on the maintainer's Mac.
 
 | Gate | Limit |
 |---|---|
-| First rows drawn, warm start | under 300 ms |
-| Idle memory | under 100 MB |
+| First rows drawn, warm start | under 350 ms |
+| Idle memory | under 120 MB |
 | Memory growth after five minutes of scrolling | under 10% |
+
+The limits were 300 ms and 100 MB until 2026-12-10. The maintainer lifted them from iteration 4 on:
+"Lift to 350 ms" and "Lift to 120 MB now", with the words "Probably for 100k repo, we should lift a
+bit the gates, I am quite happy with the speed and memory footprint of the app so far." The growth
+limit is unchanged. The figures of iterations 0 to 3 below were judged against the old limits and
+stay as recorded. The first-rows gate is applied as before (the same figure is compared).
 
 Frame timing is recorded and reported. A clear drop from the previous iteration is flagged in the
 report, but it does not fail an iteration. The maintainer set the two frame-timing marks aside for
@@ -1068,7 +1074,7 @@ recorded with the words given. The same list is in the
 - The idle memory gate risk: "I am currently ok with this, let's see if this becomes a problem
   later."
 - Package I (the third window drawing buffer investigation): "Iteration 4." It needs its own
-  explanation and go there.
+  explanation and go there. Update 2026-12-10: moved to iteration 5 (see "Iteration 4" below).
 - The four commits that hold a stray file Windows cannot check out: "Merge as usual". A known
   oddity of the history; nothing is rewritten.
 - Follow-ups from the open questions: "A fix round after iteration 3". It needs its own
@@ -1082,7 +1088,9 @@ recorded with the words given. The same list is in the
   run the mac CI? if so we can put it in the code, build it and test it for iteration 4, so we only
   rely on github for windows, and then for now we assume mac ci working since windows does work. my
   assumption is that mac resources are expensive and in high demand hence github  rations their
-  availability". It is owed to iteration 4 and needs that iteration's own explanation and go. The
+  availability". It is owed to iteration 4 and needs that iteration's own explanation and go
+  (Update 2026-12-10:
+  to be built in iteration 4, package 2, as a script in the repository). The
   "for now" merges on green Windows CI plus local macOS checks were a working choice of the main
   agent.
 
@@ -1188,7 +1196,9 @@ test now cleans up after itself (package F's `Unblock` guard).
 **Package I (not done, owed).** The investigation of the third drawing buffer builds nothing. Its
 first try ran on a locked screen and measured nothing, so it is incomplete. The maintainer decided
 on 2026-12-09: "Move it out of iteration 3", and later the same day: "Iteration 4." It is owed to
-iteration 4, where it needs its own explanation and go.
+iteration 4, where it needs its own explanation and go. Update 2026-12-10: moved on to iteration 5
+("Postpone
+it to iteration 5").
 
 **Checks.** CI on the iteration branch is green at `0ac2923` (workflows CI and Package, on macOS
 arm64, Windows x64 and Windows ARM64). The official benchmark passed (above); the two
@@ -1205,7 +1215,7 @@ was a working choice of the main agent for "for now": merges went in on green Wi
 full local checks on macOS on the merge result (fmt, clippy, 2,538 Rust tests passed with 17
 ignored, 259 Python tests, the orphans check). A local macOS CI is owed to iteration 4 and needs
 that iteration's explanation and go; whether it is a script in the repository or a self-hosted
-runner is not decided.
+runner is not decided. Update 2026-12-10: a script in the repository, package 2 of iteration 4.
 
 Corrected on 2026-12-10, against the CI runs on GitHub and `git`. This part first said that the
 merge of 14b (`8a24442`) and the merge of the document update (`17c7a39`) went in without a macOS
@@ -1292,16 +1302,34 @@ merge). Commit `ef647f1` removes the file. The final tree is clean and CI is gre
 decided on 2026-12-09: "Merge as usual". Those four commits will be in `main`'s history; it is a
 known oddity and nothing is rewritten.
 
-**Flaky test candidates (no owner yet).**
+**Flaky test candidates (investigated in iteration 4, package 3).**
 
-- `panel_tracking`: `a_step_stopped_while_the_count_runs...` (it depends on timing).
+- `panel_tracking`: `a_step_stopped_while_the_count_runs...` timed one real count and used that
+  time as the clock of a second run. Cause confirmed by reading the test (the race is the
+  machine's speed between two runs; not reproduced on demand). Fixed: it uses a fake `git`
+  that sleeps until killed, stops it when the fake says its count has started, requires the
+  join within 10 s and checks that the count process is gone.
 - `watch_real::the_products_own_status_read_writes_nothing_the_watcher_reports` saw
-  `WORK_FILES|RESCAN` once, and passed 3 of 3 on rerun.
+  `WORK_FILES|RESCAN`. The watcher sends a rescan when the system drops events (seen in the
+  burst tests) or delivers the creation of the repository folder late, which a busy machine
+  does. The product was right; the test asked for a silence the system cannot promise. The
+  cause is PROBABLE, NOT PROVEN (found by reasoning and by reading the stream's events; the
+  failure was not reproduced on demand). Changed: the test checks the files of the git dir
+  directly, treats a round with a rescan as inconclusive and reads again, asserts no `INDEX`
+  signal in a conclusive round, and the watcher must report the control's index rewrite. The
+  same fragility may remain in other `watch_real` tests that assert no rescan; none has been
+  seen to fail. A file made and removed in the git dir within the read, under a name the
+  watcher does not drop, is a rescan and cannot be told from a dropped event.
+- `load_stash_reftable::refs_later_than_the_wait_after_the_listing_hide_nothing` assumed the
+  load starts its stash wait within two seconds of the listing's end. Cause confirmed: forcing a
+  stall of 2.5 s between the end of the listing and the start of the wait made the old test
+  fail. Fixed: the refs run waits for a release the test gives when the first rows arrive;
+  with the same forced stall the new test passes.
+- `watch/tests.rs`: `a_panicking_sink_loses_the_watch_without_crossing_the_boundary` is not
+  flaky; the panic message is printed because the panic is on a dispatch thread, which the test
+  harness does not capture. Nothing to do.
 - Windows ARM64 CI: 13 `work_tree_diff` tests failed once with Git exit code 0xC0000142 (a runner
-  fault; the rerun passed).
-- `gitmedussa-core`, `watch/tests.rs`:
-  `a_panicking_sink_loses_the_watch_without_crossing_the_boundary` printed its deliberate panic
-  under load and passed 10 of 10 run alone. This is not a failure; a note only.
+  fault; the rerun passed). Not investigated; the cause is unexplained.
 
 **Known issues, nothing built.**
 
@@ -1315,8 +1343,11 @@ known oddity and nothing is rewritten.
 **Owed after this iteration.**
 
 - Package I: moved to iteration 4 ("Iteration 4."), where it needs its own explanation and go.
+  Update 2026-12-10: moved on to iteration 5.
 - A local macOS CI, for iteration 4 (it needs that iteration's explanation and go; a script in the
-  repository or a self-hosted runner, not decided).
+  repository or a self-hosted runner, not decided). Update 2026-12-10: a script in the repository,
+  package 2
+  of iteration 4.
 - The fix round after iteration 3 ("A fix round after iteration 3"). It was explained and run on
   2026-12-10; see "Iteration 3 fix round outcome" below. The findings from trying the product by
   hand on Windows are not part of it.
@@ -1353,7 +1384,7 @@ in the [architecture decisions](architecture/decisions.md).
 | 13 | Ahead and behind falling back at 400 tracking branches (new, from the refs run) | "Look at it in the fix round" | In the fix round. A note: the question as put to the maintainer said "the full count took about 540 ms", which was imprecise. The 539.7 ms is the step's own time in checked-out-only mode: the 500 ms budget was reached, the full count was cut, and the product fell back to the checked-out branch. The full count's own time was not measured |
 | 14 | Two silence questions in a row in a hanging reftable repository | "Accept it" | No change |
 | 15 | A stash whose place in the graph is not known | "A note in the status bar" | In the fix round |
-| 16 | The snake-head idea (new) | "Iteration 4" | Owed to iteration 4, which still needs its own explanation and go (see below) |
+| 16 | The snake-head idea (new) | "Iteration 4" | Owed to iteration 4; built in the fix round after iteration 3 instead (see below) |
 | 17 | Five stash reading details: a stopped stash read shows the refresh as stopped; a failed read shows no stashes; an unknown storage format means the files format; in a reftable repository the 250 ms wait starts after the listing ends; a Git too old for a reftable repository shows Git's own text | "All five stand" | No change |
 | 18 | A catch-up always re-reads the status, and the folder list is handed to the watcher only when it changed | "Both stand" | No change |
 | 19 | The "automatic refresh is off" note during the catch-up after a lost watch | `3, "Refreshing" or something like that and refresh is off until the watch is back` | The wording changes in the fix round (something like "Refreshing" while the catch-up runs). Automatic refresh stays off, and the off note shows, until the watch is back. The exact wording and behaviour are confirmed when the fix round is explained; no final wording is set |
@@ -1461,7 +1492,8 @@ text of the commit messages." The decisions, in the words of the chosen options:
   it even with a commit selected; the manual choice holds until the next change of selection,
   then the automatic rule applies again).
 - Motion: "1. We may put slide in iteration 4 if I observe it being too ugly" (option 1 was:
-  instantly, in one frame).
+  instantly, in one frame). Settled on 2026-12-10: not built ("Number 2 is not needed, to me it
+  looks good as it is, and is fast, which is normally a priority in this project.").
 - Clearing a selection: "Escape, and a click on the selected row (Recommended)" (option text:
   Escape first closes an open diff; pressed again, or with no diff open, it clears the selection
   and the panel collapses; clicking the already selected row also clears it).
@@ -1607,8 +1639,9 @@ is unknown and the text for the GPUI project are in
   project. Nobody has posted it.
 - The idle memory gate: "Decide with the buffer question in iteration 4".
 
-Both are owed to iteration 4. Package I (the third buffer) is therefore the subject of the first
-decision; the gate decision waits for it.
+Both were owed to iteration 4. Update 2026-12-10: package I moved to iteration 5 and the gate was
+lifted (see
+"Iteration 4" below).
 
 **The close-out gate run: all three gates passed, first attempt.** The build is `c92ea84`, the
 tip of all the code of the round (the later merge `7982e33` changed documents only). It was
@@ -1740,22 +1773,26 @@ decision files):
   panel and opens it again, with one extra read of the details. Escape with a panel opened by hand
   and nothing selected does nothing. The strip shows on the welcome page and the error page. A
   refresh that removes the selected commit selects `HEAD`'s commit, so the panel stays open. A
-  slide animation may follow in iteration 4 ("1. We may put slide in iteration 4 if I observe it
-  being too ugly").
+  slide animation was left to iteration 4 ("1. We may put slide in iteration 4 if I observe it
+  being too ugly"); settled on 2026-12-10: not built.
 - The wiring of the start-up work to the window handle (`when_opened`, a defer in the build
   closure) is the author's working choice.
 - Batches of ahead and behind: 25 branches per batch, at most 64 names and 8 KiB per run, a cache
   of 4,096 pairs, 40 rows before the first layout (all working choices).
-- The idle memory gate and the third drawable: owed to iteration 4 (above). The idle margin at the
+- The idle memory gate and the third drawable: were owed to iteration 4 (above); settled on
+  2026-12-10: the gate is lifted to 120 MB and package I moved to iteration 5. The idle margin at
+  the
   high level is 2.3 MB (97.7 MB against 100 MB in the close-out gate run), tied to the
   third-drawable question.
 - The first-rows cost of the collapsed start: about 16 ms at the median (246.9 against 231.0 ms),
   with the worst launches (293.8 and 294.7 ms) near the 300 ms gate. To be measured and decided in
-  iteration 4; the options are the maintainer's.
+  iteration 4; the options are the maintainer's. Settled on 2026-12-10: accepted, not investigated
+  ("Frankly 16ms are not something a human notices, not worth bothering"), and the gate is 350 ms.
 
 **Leftovers and open points carried forward.**
 
-- Windows hand tests, none done: close and quit (#67847), glyph edges at scaling (#67659),
+- Windows hand tests, none done by 2026-12-09 (a first try on 2026-12-10 is noted under "Iteration
+  4"): close and quit (#67847), glyph edges at scaling (#67659),
   right-to-left text, emoji, the taffy layout, tooltips on scroll, the macOS menu items (#67831),
   display sleep and wake, the strip and its stacked label, and the snake head.
 - Git 2.31.0, the minimum: the reviewer of P6b could not run it, and no run on Git 2.31.0 is
@@ -1765,43 +1802,189 @@ decision files):
   arrive as removed and added; unverified.
 - Flaky tests: `watch_real` (flaked 2 of 4 full runs in the pin move; the base failed 3 of 10 under
   load), and a new one, `refs_later_than_the_wait_after_the_listing_hide_nothing` in
-  `load_stash_reftable`.
+  `load_stash_reftable`. Investigated in iteration 4 (package 3); see the list above (one cause probable, not proven).
 - In `crates/gitmedussa-core/src/store/batch.rs`, the guard on the report order in `work()`
   (`number > *last`) is untested (a refactor can remove it unseen), and `parse_batch` runs while
   the lock is held.
 - The memory kept after a large diff stays a known issue (decided 2026-12-09); Windows behaviour
   is unknown.
 - The threat model stays a PROPOSAL until the end-of-milestone security pass.
-- A local macOS CI is owed to iteration 4.
+- A local macOS CI: planned for iteration 4 (package 2).
 - Only a real Windows machine shows that Stop kills the real `git.exe`.
 
 ### Iteration 4: search and filter, fuzzy finder, repository tabs
 
 **Goal.** Find things quickly and come back to the same place.
 
-**Demo.** Search commits by message, author and hash. Open the fuzzy finder, and the command palette
-with read-only commands. Open several repositories in tabs, quit, and find them again at the next
-launch.
+**Demo.** Search commits by message line, author and hash. Open the finder with Cmd/Ctrl+P, and
+the command palette with Cmd/Ctrl+Shift+P. Open several repositories in tabs, quit, and find them
+again at the next launch.
 
-**Mockup screen.** Finder. The command palette arrives here with read-only commands only
-(PROPOSAL).
+**Mockup screen.** Finder.
 
-**Main work packages (indicative; the detailed table comes when this iteration is explained).**
+**Decisions of the interview of 2026-12-10.** The maintainer answered in the question dialog and
+gave the go for the iteration as explained ("ok, undertood. Go."). The full record is in the
+[architecture decisions](architecture/decisions.md) and the [design decisions](design/decisions.md).
 
-| Package | Model and effort |
-|---|---|
-| Commit search and filter by message, author and hash, fast at 100,000 commits. | Sonnet, high |
-| Fuzzy finder. | Sonnet, high |
-| Command palette with the read-only commands. | Sonnet, medium |
-| Repository tabs. | Sonnet, high |
-| Saving and restoring the open tabs between launches. | Sonnet, medium |
+- Gates: first rows 350 ms and idle memory 120 MB from this iteration on ("Lift to 350 ms", "Lift to
+  120 MB now"); growth stays under 10%. The collapsed start's first-rows cost (about 16 ms) is
+  accepted: "Frankly 16ms are not something a human notices, not worth bothering". No measurement
+  step before the work. The end-of-iteration benchmark gates on the two limits and records,
+  without gating: search time on 100,000 commits, memory with three tabs open, and first rows with
+  restored tabs.
+- Package I (the third window drawing buffer) moves to iteration 5: "Postpone it to iteration 5,
+  hopefully by then there's something in the discussion, otherwise we reconsider between options 1,
+  2 and 3, or others". The upstream discussion (zed-industries/zed discussion 68093) had no reply
+  on 2026-12-10. The idle gate no longer waits for it.
+- The panel slide animation is not built: "Number 2 is not needed, to me it looks good as it is,
+  and is fast, which is normally a priority in this project."
+- Search: typing in "Search commits" keeps the graph whole; matching rows are highlighted and the
+  others dimmed, with a match count and next/previous (Enter, Shift+Enter). It looks in the first
+  message line, the author and the hash, not the message body. Working choices, not asked:
+  substring, case-insensitive; the hash by prefix; results grow while the history loads.
+- Finder: open and recent repositories; branches, tags and stashes (Enter jumps to the item in the
+  graph); changed files (Enter opens the diff: "Also files, opening the diff"); and commands.
+  Commands are what the app can do, plus the mockup's write commands greyed out ("Same, plus writes
+  greyed out"); a greyed-out command cannot run. Working choices, not asked: the files are those of
+  the selected commit or of the work in progress; greyed-out commands rank below usable ones.
+- Keys (Cmd on the Mac, Ctrl on Windows): +P finder with everything; +Shift+P commands only; +F
+  caret in "Search commits"; +1..9 and Ctrl+Tab switch tabs.
+- Matcher: `nucleo-matcher` alone, without `nucleo` and without rayon. The package measures the
+  binary size before and after; more than 300 KB added comes back to the maintainer.
+- Tabs: a background tab stays loaded; file watching goes on but the refresh runs when the tab is
+  selected again. Opening a folder already open (or a subfolder of it) switches to its tab.
+- Saving: open tabs, the active tab, 10 recent repositories, and the view choices, in one small
+  line-based text file in the per-user application folder, written and parsed by us, no new
+  dependency, never inside a repository. At launch only the active tab loads. A saved tab whose
+  folder is gone keeps its tab and shows the message page with Close and Choose folder. Working
+  choice, not asked: view choices are saved once for the app.
+- A local macOS CI as a script in the repository, not a self-hosted runner. The flaky tests are
+  investigated and fixed.
+- At most two builds or test runs at once.
 
-Owed to this iteration: package I, the investigation of the third window drawing buffer (the
-maintainer on 2026-12-09: "Iteration 4."), the snake-head idea for the work-in-progress marker
-("Iteration 4"), and a local macOS CI (not decided: a script in the repository or a self-hosted
-runner). Each needs this iteration's own explanation and go.
+**Windows, tried on 2026-12-10.** The maintainer opened gitMedussa's own repository (1,334 commits)
+on Windows: the first recorded run of a real repository there. Task Manager showed 34.7 MB (private
+working set, not the same measure as the macOS footprint). The general view and the "Show details"
+tooltip looked right ("I have not found anything, this screenshot shows the tooltip and the
+general view, it looks good to me"). On the Mac the same repository showed 84.7 MB in Activity
+Monitor at first and 51.1 MB after a while; not investigated. Still untried: close and quit, glyph
+edges at scaling, right-to-left text, emoji, display sleep and wake, and that Stop kills the real
+`git.exe`.
+
+**Work packages.** Author and reviewer, model and effort. Merges are done by Haiku, low. Packages 1
+to 8 go first, at most two builds at once; then 9, 11 and 12 after 5; then 10 and 13; then 14 and
+15.
+
+| # | Package | Author | Reviewer |
+|---|---|---|---|
+| 1 | Decisions and gates | Sonnet, low | Sonnet, low |
+| 2 | Local macOS CI script | Sonnet, medium | Sonnet, low |
+| 3 | Flaky tests | Sonnet, high | Sonnet, medium |
+| 4 | Shared text input | Sonnet, medium | Sonnet, medium |
+| 5 | Per-repository unit, one per tab, no behaviour change | Opus, high | Opus, medium |
+| 6 | Settings store in the core | Sonnet, high | Sonnet, medium |
+| 7 | Commit search in the core | Sonnet, high | Opus, medium |
+| 8 | Matcher in the core, `nucleo-matcher` | Sonnet, medium | Sonnet, medium |
+| 9 | Tabs | Sonnet, high | Opus, medium |
+| 10 | Save and restore | Sonnet, high | Sonnet, medium |
+| 11 | Search in the window | Sonnet, high | Sonnet, medium |
+| 12 | Overlay and finder | Sonnet, high | Sonnet, medium |
+| 13 | Finder sources and commands | Sonnet, high | Sonnet, medium |
+| 14 | Benchmark extension, recorded not gated | Sonnet, medium | Sonnet, medium |
+| 15 | Close-out | Sonnet, medium | Sonnet, medium |
+
+Package I is not in this iteration (see above). The snake-head idea, first owed here, was built in
+the fix round after iteration 3.
 
 **Risks.** Search over 100,000 commits must not hold memory beyond the budget or block drawing.
+Memory with several tabs open is recorded, not gated, in this iteration.
+*As built (package 14):* the benchmark records, without a gate, the search time on 100,000 commits (two
+queries), the idle memory with three tabs open and the first rows with restored tabs, in their own section of
+the summary; see [the benchmark README](benchmarks/README.md#search-tabs-and-restored-tabs-recorded-not-gated).
+
+### Iteration 4 outcome
+
+Written on 2026-12-11. The iteration is finished and waits for the maintainer's merge and demo
+(nothing of it has been merged into `main`, and iteration 5 has not been planned or started). The
+work ran on the branch `iteration/4-search-finder-tabs`; every package was built on its own branch,
+reviewed by a second subagent and merged into it by a Haiku subagent. The tip before the close-out
+was `e5b8c2b`. Commits name the model that made them. The pull request carries the full table of
+packages, subagents (model, effort, tokens, duration) and the list of working choices.
+
+**What was built.** Fourteen packages and one fix, all merged into the iteration branch.
+
+- Package 1: the gates lifted to 350 ms and 120 MB, and the decisions recorded.
+- Package 2: a local macOS CI script, `tools/ci-local.sh`, with the same steps as CI.
+- Package 3: the flaky tests investigated and fixed (one cause probable, not proven).
+- Package 4: one shared single-line text input.
+- Package 5: one repository page per open repository, no behaviour change.
+- Package 6: the settings store in the core, a per-user text file.
+- Package 7: commit search in the core, in bounded slices.
+- Package 8: the fuzzy matcher in the core, on `nucleo-matcher` without rayon (148,752 bytes added
+  to the binary, under the 300 KB limit).
+- Package 9: repository tabs.
+- Package 10: tabs, recent repositories and view choices saved and restored.
+- Package 11: commit search in the window, matches highlighted and the rest dimmed, with a count.
+- Package 12: the overlay layer and the finder.
+- Package 13: the finder's sources (repositories, branches, tags, stashes, changed files) and its
+  commands (16 that run, 12 greyed out).
+- Package 14: the benchmark records the three new figures.
+- Fix: reading the settings file on Windows waits a moment for a file another program holds (CI
+  found a race with the replacing write).
+- Package 15: this close-out.
+
+**Benchmark: official attempt 1 passed all three gates** (the first attempt of three). The run is
+on commit `e5b8c2b`, clean working tree, on the maintainer's Mac (M1 Pro, 16 GB, mains power),
+dataset `synthetic-100k` (100,000 commits), release build. The script waited 0 s for its
+conditions (load average 6.71 at the start, 5.34 at the end). Summary:
+[iteration-4/attempt-1-20261210T212136Z](benchmarks/iteration-4/attempt-1-20261210T212136Z/summary.md).
+
+| Gate | Limit | Iteration 4 | Iteration 3 |
+|---|---|---|---|
+| First rows drawn, warm start | under 350 ms (was 300) | median 211 ms, worst of 10 launches 225 ms: PASS | median 237, worst 244 |
+| Idle memory | under 120 MB (was 100) | median 78.5 MB, worst of 3 runs 79.2 MB: PASS | median 80.2, worst 80.5 |
+| Memory growth after five minutes of scrolling | under 10% | 0.1 % (103.2 MB to 103.4 MB): PASS | -4.1 % |
+
+Recorded, not gated (decision of 2026-12-10):
+
+- Search over 100,000 commits, from the query to the count settled: median 148 ms for a common word
+  ("the", 28,825 matches, 18 slices) and 42 ms for a word that matches nothing (4 slices). The
+  figure is paced by frames (one slice of about half a millisecond per frame), so it is the time a
+  user waits, not processor time.
+- Idle memory with three tabs of 100,000 commits each, all loaded: median 104.2 MB, worst of 3
+  runs 120.4 MB. This is the worst case, three full histories.
+- First rows with three restored tabs: median 227 ms, worst of 10 launches 232 ms (one tab loads).
+
+The empty window to first frame was 195.6 ms from `main` (median), against 186.2 ms in the last
+earlier result of this machine, which is the iteration 3 refs run (+5.0 %); the empty window's idle
+footprint was 61.7 MB against 65.4 MB. The scroll frame median stayed at 8.3 ms (p95 8.6 ms, p99
+10.8 ms; 0.2 % of 35,824 frames over 16.67 ms). The summary has the diff, speed and frame figures.
+
+**Postponed.** Package I, the investigation of the third window drawing buffer, moved to iteration
+5 by the maintainer on 2026-12-10. The upstream discussion had no reply that day. The panel slide
+animation was not built, by the maintainer's decision.
+
+**Windows.** Nothing of this iteration has been tried on Windows. CI builds and tests it for x64
+and ARM64. Still untried from earlier iterations: close and quit, glyph edges at scaling,
+right-to-left text, emoji, display sleep and wake, and that Stop kills the real `git.exe`.
+
+**Open points that matter** (the pull request lists every working choice, none of them asked).
+
+- Nobody has seen the new screens by eye except in the close-out screenshot: the tab bar, the search
+  box and count, the dimming, the finder and its icons. The maintainer's demo is the first look.
+- The working choices are listed for the maintainer to confirm or change: search matching and
+  dimming; tab order, closing and width; the finder's wording, row limits and command list; what is
+  saved and when; the three-tabs benchmark worst case.
+- The design decisions file says the error page offers "Close and Choose folder"; the product's page
+  offers "Retry" and "Open another folder". Neither was changed.
+- A settings file that is damaged gives the defaults without a notice (there is no place for one).
+- Not explained: the Windows ARM64 `work_tree_diff` fault 0xC0000142 seen in CI before this
+  iteration; one failure of `stash_record_port_silence` under heavy load; one hung
+  `work_tree_status` test binary; one `hdiutil` failure in the local package step. None was
+  reproduced.
+- Several `Red:` commits do not compile because the API did not exist yet, and some tests were
+  written after the code; the pull request lists them. Code written under the standing exception:
+  the pixel painting of the tab bar, the finder and the overlay, `launch` and `wire`, and quit.
 
 ### Iteration 5: file history and blame
 
@@ -1820,6 +2003,11 @@ that last changed it, and jump from there to the commit.
 | Blame data: reading and parsing the blame output. | Sonnet, high |
 | History and blame views per the mockup. | Sonnet, high |
 | Jump from a blamed line or a history entry to its commit in the graph. | Sonnet, medium |
+
+Moved here from iteration 4 on 2026-12-10: package I, the investigation of the third window drawing
+buffer ("Postpone it to iteration 5, hopefully by then there's something in the discussion,
+otherwise we reconsider between options 1, 2 and 3, or others"). It needs this iteration's own
+explanation and go.
 
 **Risks.** Blame on a long file with a long history is slow in Git itself; the view must show
 partial results while it waits.
@@ -1925,7 +2113,7 @@ Still open, for the maintainer:
 | PROPOSAL, in use: graph layout switch and benchmark window rules (see the [architecture decisions](architecture/decisions.md)) | The maintainer confirms |
 | The app icon's tile | The maintainer |
 | PROPOSAL: the model, effort and reviewer for each package | Each iteration's explanation |
-| PROPOSAL: command palette with read-only commands in iteration 4 | Iteration 4 explanation |
+| Command palette in iteration 4: commands the app can do, plus the mockup's write commands greyed out | DECIDED 2026-12-10 ("Same, plus writes greyed out"); see Iteration 4 |
 
 Raised by the maintainer after trying iteration 1 (2026-12-04):
 
@@ -1934,7 +2122,7 @@ Raised by the maintainer after trying iteration 1 (2026-12-04):
 | Copy button on the commit-graph hint | In iteration 2 (decided 2026-12-04) | Iteration 2 above |
 | Letting gitMedussa run `git commit-graph write --reachable` itself, from a button on the hint | DECIDED 2026-12-04: no. Copy button only; milestone 1 stays read-only. | [architecture decisions](architecture/decisions.md) |
 | The Windows program has no embedded icon: the Start menu, the taskbar and the title bar show a generic icon. The installer file has the icon, the executable does not (there is no Windows resource build step), and the CI smoke test only checks that the shortcut exists. Wrong since iteration 0. | DECIDED 2026-12-04: fix in iteration 2 (embed `packaging/icons/gitmedussa.ico` in the executable; add a check to the Windows smoke test). | Iteration 2 above |
-| A repository that is open cannot be swapped for another: the folder picker is reachable only from the welcome screen and from the error messages, so the maintainer had to quit and start again. | DECIDED 2026-12-04: iteration 2, with File > Open Repository, Cmd+O / Ctrl+O, the "+" beside the tab and Close repository. Tabs stay in iteration 4. | Iterations 2 and 4 above |
+| A repository that is open cannot be swapped for another: the folder picker is reachable only from the welcome screen and from the error messages, so the maintainer had to quit and start again. | DECIDED 2026-12-04: iteration 2, with File > Open Repository, Cmd+O / Ctrl+O, the "+" beside the tab and Close repository. Tabs come in iteration 4. | Iterations 2 and 4 above |
 | The WIP row is always drawn, on a clean repository too, because iteration 1 runs no Git command for it. It is not joined to the `HEAD` commit by a line, and its dashed node can pass for a loading spinner. | DECIDED 2026-12-06: iteration 3. The row is drawn only when the repository has uncommitted changes, is joined to `HEAD` by a dashed line, and its node is a hollow ring (a solid outlined circle with an empty centre in the lane colour). BUILT in iteration 3 (packages 7 and 7b). | Iteration 3 outcome |
 | The left panel counts (local, remote, stashes, tags) show 0. | BUILT in iteration 3 (packages 4, 5 and 5b), with real counts | Iteration 3 outcome |
 | Commit messages are cut short beside empty space, in the compact and in the six-column layout: the graph column is sized for the widest point of the whole history, and the branch and tag column keeps its width when mostly empty. | DECIDED 2026-12-04: after milestone 1, not iteration 2. | After milestone 1 |
@@ -1965,10 +2153,10 @@ except the proposals, which the maintainer confirms or changes.
 | Working-tree diffs need protection against clean filters; showing signatures would start `gpg.program`; `stash` and `reflog` have no safe builder; the work-tree check and replacing `GIT_IMPLICIT_WORK_TREE` | BUILT in iteration 3 (packages 2 and 2b) | Iteration 3 outcome |
 | The parent lookup scans the store (about 1.1 to 1.5 ms at 100,000 commits when the parent is not loaded) | Open | Iteration 2 outcome |
 | Three small test gaps in the core worker: the tests cannot tell "cancel at once" from "cancel when stalled" for large reads and MD5 streams, and `release_file` cancelling a small read at once is untested | Open | `crates/gitmedussa-core/src/details/` |
-| One test counts frees of a 1,009-byte block process-wide; timing tests in `diff_words.rs` now run in parallel | Open | Tests |
+| One test counts frees of a 1,009-byte block process-wide; timing tests in `diff_words.rs` now run in parallel | Iteration 4 (package 3): the count is per thread now (hardening; no failure was ever seen); the `diff_words.rs` bounds are 100 times or more above the measured times and stay | Tests |
 | Many doc-comment lines are over 100 columns (about 50 in `crates`, among them `git/mod.rs:23` and `git/repo.rs:120`) | Comment lines in `.rs` files rewrapped in the iteration 3 close-out; some prose lines in `crates/README.md` and in other documents are still longer | `crates/` |
 | The local toolchain lacks `libLLVM.dylib` (`rust-objcopy` warns on release builds) | Open; listed as a known issue in iteration 3, not fixed | Local setup |
-| The orphan-check script (`tools/check-test-orphans.sh`) fails falsely when another test run is going on the same machine | Open | `tools/` |
+| The orphan-check script (`tools/check-test-orphans.sh`) fails falsely when another test run is going on the same machine | Fixed in iteration 4 (package 3): it counts only fixtures whose test binary is gone | `tools/` |
 | After reopening a repository, focus was seen not on the graph in a test rig. Not caused by this iteration; unresolved | Open | Iteration 2 outcome |
 | Start-up and first rows were 4.9 to 12.8 % slower than in iteration 1 in the official run, inside the gates. The run started under a load average of 24.38. The cause is not investigated. The official attempt is not re-run | The maintainer chooses: accept, an unofficial re-check on a quiet machine, or investigate in iteration 3 | Iteration 2 outcome |
 | Test-first slips of iteration 2 (packages 2, 4, 7, 8, 9, 10 and 12) | The maintainer decides whether they stand | Iteration 2 outcome |
@@ -1980,7 +2168,7 @@ the open questions of the iteration 3 outcome. None is a decision.
 |---|---|---|
 | The official benchmark | Done: attempt 1 passed all three gates; the refs data set run is recorded, not gated. The idle memory risk (98.3 to 102.9 MB after refreshes) did not show; the maintainer on 2026-12-09: "I am currently ok with this, let's see if this becomes a problem later." | Iteration 3 outcome |
 | The recorded measurements of package 14b | Done: two recorded-only runs, recorded and not gated | Iteration 3 outcome |
-| Package I: the third window drawing buffer (about 16 MB) | Owed to iteration 4 (decided 2026-12-09: "Iteration 4."; again 2026-12-10: "1 and 4, in the sense that we go with 1 but we also report to upstream and see if we get an answer before iteration 4 tackles this."); needs its own explanation and go. The idle memory gate waits for it: "Decide with the buffer question in iteration 4" | Iteration 3 fix round outcome; [GPUI third drawable](research/gpui-third-drawable.md); iteration 4 |
+| Package I: the third window drawing buffer (about 16 MB) | DECIDED 2026-12-10: moved to iteration 5. "Postpone it to iteration 5, hopefully by then there's something in the discussion, otherwise we reconsider between options 1, 2 and 3, or others" (1: measure only; 2: measure, then patch our GPUI pin if clean; 3: drop it). Before this it was owed to iteration 4 (decided 2026-12-09: "Iteration 4."). The idle memory gate no longer waits for it: lifted to 120 MB ("Lift to 120 MB now") | [GPUI third drawable](research/gpui-third-drawable.md); iteration 5 |
 | The open questions of iteration 3 | Answered 2026-12-09, all but the items listed as not asked and as still open. The fix round after iteration 3 was explained and run on 2026-12-10 | Iteration 3 outcome; Iteration 3 fix round outcome |
 | The snake-head idea for the work-in-progress marker | BUILT in the fix round after iteration 3 (the maintainer moved it forward on 2026-12-10); placement, size and look are in the design decisions. Open: how it looks by eye on both platforms | Iteration 3 fix round outcome |
 | The watcher pick rule ("lower idle memory wins; within 1 MB, fewer dependencies"), native calls picked; Windows not measured | Confirmed 2026-12-09: "Rule and pick stand" | Iteration 3 outcome; [watcher comparison](architecture/watcher-comparison.md) |
@@ -1988,7 +2176,7 @@ the open questions of the iteration 3 outcome. None is a decision.
 | Watcher and refresh working choices of packages B, C, D, 11, E and H, and the stash choices of package F | Answered 2026-12-09, item by item (see the answers table); some changes are candidates for the fix round | Iteration 3 outcome |
 | Four commits of package C's branch hold a stray file that Windows cannot check out | Answered 2026-12-09: "Merge as usual". A known oddity of the history, nothing rewritten | Iteration 3 outcome |
 | `MainView::set_scope` does not notify | Open, not fixed | Iteration 3 outcome |
-| Windows: nothing in iteration 3 was measured or tried by hand on a real Windows machine | Open; the maintainer: "will try after we merge iteration 3, we may add a bug fixing round before iteration 4." | Iteration 3 outcome |
-| Three flaky test candidates with no owner | Open | Iteration 3 outcome |
+| Windows: nothing in iteration 3 was measured or tried by hand on a real Windows machine | The maintainer tried it on 2026-12-10 (see Iteration 4); the rest stays open: "will try after we merge iteration 3, we may add a bug fixing round before iteration 4." | Iteration 3 outcome |
+| Three flaky test candidates with no owner | Investigated in iteration 4 (package 3): two fixed with a confirmed cause, one changed on a probable cause, the Windows ARM64 fault unexplained; see the flaky test list above | Iteration 3 outcome |
 | The fix round after iteration 3: points for the maintainer (snake lanes, panel layout and edge cases, working choices) | Open; listed once in the fix round outcome, as is the list of leftovers carried forward | Iteration 3 fix round outcome |
 | Windows hand tests of the fix round (close and quit, glyph edges, right-to-left text, emoji, layout, tooltips on scroll, menu items, display sleep and wake, the strip, the snake) | Open; not done | Iteration 3 fix round outcome |

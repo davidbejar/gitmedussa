@@ -10,7 +10,12 @@ frozen reference code outside the workspace.
   pass between each other (see "Shared types" below), the Git engine (see "Git engine" below)
   the commit loader with its compact commit store (see "Commit loader and store" below) and the
   graph lane layout (see "Graph layout" below). It also holds the file watcher (`watch`) and the
-  refresh planning (`refresh`); see the [architecture decisions](../docs/architecture/decisions.md).
+  refresh planning (`refresh`), and the finder's fuzzy matching (see "Fuzzy matching" below); see
+  the [architecture decisions](../docs/architecture/decisions.md).
+  Its `settings` module is what the program remembers between launches (open tabs, recent
+  repositories, view choices, panel folds): plain data, a text file in the per-user application
+  folder and an atomic, change-only store. The format is in
+  [settings-file.md](../docs/development/settings-file.md).
 - `gitmedussa` is the application. It builds the `gitmedussa` program with GPUI and depends on the
   core crate. It opens one window, with the native title bar, that draws the Main mockup: tab bar,
   toolbar, a left and a right panel you can drag wider or narrower, a centre that holds the welcome
@@ -199,7 +204,7 @@ graph view's model owns the channel and the store; the loader knows neither.
 | `LoadHandle` | `cancel()` (kills `git`, the thread ends promptly, no further event), `is_finished()`, `join()` (waits for the thread). Dropping it cancels. |
 | `CommitBatch` | The owned, `Send`, compact chunk in `LoadEvent::Commits`: `len()`, `id(i)`, `heap_bytes()`. Not `Clone`; it moves into the store. |
 | `CommitBatchBuilder` | Builds batches: `push(CommitView)`, `len()`, `take_batch()`. It interns authors across the batches it makes, so one builder serves one load. The loader uses it; tests and the view's own tests can too. |
-| `CommitTable` | The store: implements `CommitRows` and `CommitStore<Batch = CommitBatch>`. Also `new()`, `author_count()`, `heap_bytes()`. |
+| `CommitTable` | The store: implements `CommitRows` and `CommitStore<Batch = CommitBatch>`. Also `new()`, `id()` (unique per table), `author_count()`, `heap_bytes()`. |
 
 **Events, in order.** `Opened(RepositoryInfo)`; then commit batches and one `RefsKnown` (either
 may come first, and `RefsKnown` goes out the moment it is ready after `Opened`); then one
@@ -306,6 +311,109 @@ what a test scripts) for a log that is cut short, dies, hangs or garbles, a fail
 dubious ownership, the retry without `HEAD`, and every way to stop. Unit tests cover the field
 reader, the record parser (hostile bytes included), the ref parser, the batch and the store.
 
+## Commit search
+
+`gitmedussa_core::CommitSearch` (in `store`) searches a `CommitTable` for the box "Search commits".
+It runs on the thread that owns the table, in slices, so drawing never waits; the view highlights
+the matches and dims the other rows, the graph stays whole.
+
+| Item | What it does |
+|---|---|
+| `CommitSearch::new()`, `set_query(&str) -> bool` | The query. True when it changed (the results start again). The query is trimmed and cut at 256 characters; an empty one is no search and frees what it held. The same query again changes nothing. |
+| `advance(&table, max_rows) -> Advance` | Looks at up to `max_rows` more rows and the authors they need (one row of budget each). Also stops at about 32 KB of subject text. `Advance { rows, authors, new_matches }`. |
+| `advance_within(&table, Duration) -> Advance` | Calls `advance` in steps of 512 rows until the time has passed or the search has caught up; always does one step. |
+| `is_caught_up(&table)` | True when every loaded row has been looked at, or there is no query. Rows appended later make it false: the search goes on from where it was. |
+| `is_match(row)`, `ordinal(row)`, `match_count()` | O(1) test (for painting), the place of a match from 1 ("12 of 340"), the matches so far. |
+| `next_match(row)`, `prev_match(row)`, `nth_match(k)` | From a row, the next or previous match, wrapping; no row is scanned (counts and a few popcounts). |
+| `restart()`, `scanned_rows()`, `heap_bytes()`, `query()`, `is_active()` | A new table is noticed by itself (`CommitTable::id()` is unique per table); `restart` forces it. |
+
+Per frame: `if !search.is_caught_up(&table) { search.advance_within(&table, 500 us); }`, then
+request another frame while it is not caught up. Matches keep their numbers while more are found.
+
+**What matches** (working choices, easy to change in `store/needle.rs`): the query occurs as a
+substring, ignoring case, in the subject (first message line), the author name or the author
+email; or, when it is 4 to 40 hex digits, the commit id starts with it (compared by nibbles). The
+body is not searched. Case is folded one character at a time: ASCII letters, and any other
+character whose lower case is one non-ASCII character. Limits: no normalisation (`é` and `e` plus
+a combining accent differ), no full case folding (`ß` and `SS`, final `ς` and `σ` differ), no
+locale rules (Turkish I), and a non-ASCII letter never matches an ASCII one (the Kelvin sign is
+not `k`). An ASCII query is searched byte by byte, which gives the same result.
+
+**How it is built.** The subject text of a slice is searched as one stretch and each hit is mapped
+back to its row (a hit that runs over the end of a subject is dropped); no `commit(row)` per row.
+Each author is tested once (a bit per author), then rows are tested by author number. The result
+is a bit per row plus one count for every 512 rows: 13 KB at 100,000 rows, 130 KB at 1,000,000,
+whatever the query matches. A search allocates a constant number of times, not per commit
+(`tests/search_alloc.rs`).
+
+**Measured** (Apple M1 Pro, release build; the machine was busy, load average 12 to 25 with about ten
+compiler processes, so read these as rough and a little pessimistic). `cargo run --release -p
+gitmedussa-core --example search-timing -- [rows | repository folder] [runs]` builds a synthetic
+table (100,000 rows by default) or loads a repository such as `synthetic-100k`, and prints, for
+eight queries, the best and median time of a whole search and the time of one slice. On 100,000
+synthetic commits (medians of 7): a rare word 0.47 ms, a common letter 1.9 ms, a word in 16% of
+the subjects 3.1 ms, an author 2.0 ms, no match 0.4 ms, a 7-digit hash prefix 0.7 ms; a non-ASCII
+query 3.5 ms (it goes row by row, with no byte scan). At 1,000,000 rows about ten times that.
+One 512-row step takes 2 to 20 microseconds on average (worst seen 70), one call is capped at 32 KB
+of subject text (about 1,000 rows here). The ignored test `contiguous_scan_against_a_commit_per_row`
+in `store/search.rs` runs the same matcher over `commit(row)`: the contiguous scan was 5 to 11
+times faster on ASCII queries and 2.7 times on a non-ASCII one. The result set holds 13.4 KB at
+100,000 rows and 133 KB at 1,000,000, even when every row matches; `is_match` over every row takes
+0.06 ms at 100,000 and 10,000 `next_match` steps 0.6 ms. Narrowing the previous result when a query
+is extended was not built: the full search of a new query costs under 4 ms at 100,000 rows.
+
+**Bounded work.** Matching is linear in the text and does not depend on the query's length: an
+ASCII query looks for its rarest byte and compares around it, and when those comparisons cost more
+than about twice the distance travelled (a long query of the text's own repeated byte) the rest of
+the subject is searched by the linear search (Knuth, Morris, Pratt); a non-ASCII query always
+uses that. A call of `advance` is kept to 512 rows (authors count as rows) and about 32 KB of
+subject and author text together; author text is charged against the same 32 KB. The tests count
+comparisons (`needle.rs`, test only) and require one step to make at most 8 for each byte it may
+look at, for queries of 16, 64 and 255 characters on 1,024-character subjects, 2,048-character
+subjects of U+FFFD, 2,000-byte subjects of one repeated byte, and 2,000 authors of 500 characters.
+A step is not cut inside one subject (a few KB at most) or one author (about 2 KB).
+
+### Commit search in the window
+
+The toolbar's "Search commits" box is a `TextInput` (placeholder, `Icon::Search`, `submit_keys`,
+`select_all_on_focus`) owned by the window (`shell/search_box.rs`, `MainView::search_input()`). The
+search itself belongs to the page: each `GraphView` holds a `GraphSearch` (`graph/search.rs`) around
+a `CommitSearch`, so each tab keeps its own query and results, and nothing is allocated until a
+query is set. Without a repository the box is the old dimmed label and takes nothing.
+
+- **One slice per frame.** `MainView::render` calls `SearchBox::frame`, which calls
+  `GraphView::drive_search()` (one `advance_within` of 500 microseconds, only while the search is
+  behind) and asks for another frame with `window.request_animation_frame()` only while it still
+  is. No timer and no thread; with no query, or caught up, a frame does nothing here. Rows that
+  arrive and a replaced table make the search "behind" again by themselves (the engine sees the new
+  table's id). The search runs before the toolbar reads the count and before the rows are planned,
+  so the count and the rows of one frame agree. While the view is frozen behind a refresh nothing
+  is advanced and no row is marked; the search goes on on the new table when the freeze ends.
+- **Marks.** For each visible commit row the view asks `GraphSearch::mark` once when it plans the
+  rows: `RowMark::Match` (a faint accent wash, 10 % alpha, under the 17 % of the selected row),
+  `RowMark::Dim` (the row at 0.32 opacity, the mockup's `op`), or `Plain` (no query, a row not
+  looked at yet, or the selected row, which is never dimmed or washed). Stash rows are rows of the
+  table and are searched like any commit; the work-tree row is never marked (the mockup's `isWip`).
+  The strip beside an open diff is marked the same way. `GraphView::search_marks()` reads back the
+  planned rows (tests).
+- **The count** (left of the box, 11.5 px muted): "12 of 340" with a match selected, "340 matches",
+  "1 match", "No matches" (only when caught up and the load has ended), nothing while no match has
+  been found and rows may still come. It is rebuilt only when what it says changes.
+- **Stepping.** Enter and Shift+Enter call `GraphView::step_search(back, cx)`: the next match after
+  the selected commit (the first with none selected), the previous one, or the last with none
+  selected, wrapping. It selects as a click does (details panel, scroll: nearest when on screen,
+  else centred) but does not move the keyboard (`select_commit_row_keeping_focus`). Typing never
+  jumps. Escape clears the box, a second Escape gives the keyboard to the graph.
+- **Keys.** `FocusSearch` (action), Cmd+F on macOS and Ctrl+F elsewhere (`FOCUS_SEARCH_KEY`, bound by
+  `bind_main_keys`; View > Search Commits on macOS). Handled only while a graph is shown.
+- **For a bench mode or the command palette:** `MainView::graph()` then `set_search_query(text,
+  cx)`, `clear_search(cx)`, `step_search(back, cx)`, `search_caught_up()`, `search_match_count()`,
+  `search_count_text()`, `search_advances()` (slices run, a seam), `search_heap_bytes()`, and
+  `MainView::search_input()` plus the `FocusSearch` action to put the caret in the box.
+  `set_search_slice_rows(Some(n))` replaces the time budget by a row budget (tests).
+
+Selectors: `toolbar-search` (the box), `toolbar-search-count`.
+
 ## Graph layout
 
 `gitmedussa-core::layout` holds `LaneLayout`, the `GraphLayout` the graph view uses, and
@@ -338,6 +446,45 @@ jump); 2.95 bytes per row plus a checkpoint every 256 rows, 0.7 MB persistent in
 lanes for 417 lines open, against 7,770 for a layout that never reuses a lane. No allocation per
 commit in the steady state and none per window once warm (`tests/layout_alloc.rs`).
 
+## Fuzzy matching (the finder)
+
+`gitmedussa-core::fuzzy` scores and ranks what a person types against a list: the finder's
+branches, tags, stashes, files, repositories and commands. The scoring is done by the
+`nucleo-matcher` crate (the scoring part of the Helix editor's matcher; MPL-2.0, compatible with
+the project's GPL-3.0). Decided by the maintainer on 2026-12-10: that crate alone, not the
+high-level `nucleo`, and no rayon thread pool. Nothing outside the module names the crate: the
+rest of the product uses `FuzzyMatcher`, `Candidate`, `MatchKind` and `Hit`, so it can be replaced.
+
+```rust
+let mut matcher = FuzzyMatcher::new();           // keep it: it holds ~135 KB of buffers
+matcher.set_query("mw crates");                  // once per keystroke
+let candidates: Vec<Candidate> = files.iter().enumerate()
+    .map(|(i, f)| Candidate::new(f, MatchKind::Path).with_order(i as u32).with_group(2))
+    .collect();                                  // borrows the texts; tier 1 = greyed out
+let hits = matcher.top(&candidates, 50);         // Vec<Hit { index, score, positions }>
+let groups = matcher.top_by_group(&candidates, 50); // Vec<GroupHits { group, total, hits }>
+let ranges = fuzzy::byte_ranges(text, &hit.positions); // byte ranges to highlight
+```
+
+- **Case and accents.** Smart case: a query word in lower case matches any case; one with a
+  capital must match it. Normalisation is on, one way: `e` finds `é`, `é` does not find `e`.
+- **Words.** A query is split on white space; every word must match; scores add up.
+- **Kinds.** `Name` (refs) and `Path` (files) reward a match at the start of a segment after `/`,
+  `-`, `_` or `.`; for a path the file name counts twice (when every word matches inside it, that
+  match is added and is the one highlighted). `Words` (repositories, commands) rewards word starts.
+- **Order.** `tier` (lower first; greyed-out commands are tier 1), then score, then the caller's
+  `order` (for example recency), then the shorter text, then the list position. An empty query
+  matches everything in `tier`, `order`, list order, with no positions.
+- **Cost.** Scoring a candidate allocates nothing once warm (`tests/fuzzy_alloc.rs`). `top` finds
+  the best N with a partial selection and works the positions out only for those N.
+  `tests/fuzzy_bench.rs` (ignored; release) measures 5,000 candidates.
+- **Groups.** The mockup shows results by kind, each with a title and a count, and the groups in
+  a fixed order. `Candidate::group` carries the kind; `top_by_group` returns the groups that have
+  a match in ascending group number, each with `total` (the count to show) and its best hits. A
+  group's hits are the same as the overall ranking restricted to that group.
+- **Positions** are character indices (the `unicode-segmentation` feature of the crate is off on
+  purpose, since it would count graphemes); `byte_ranges` turns them into byte ranges.
+
 ## Graph view and loader wiring
 
 The graph view is `gitmedussa::graph` (public names re-exported at the crate root). Its code is
@@ -350,9 +497,11 @@ There is no lock, and the main thread never `join`s the loader.
 
 **One struct per load.** `Session` holds the `LoadHandle`, the receiver, the `CommitTable` (store),
 the `LaneLayout`, the repository info and the `LoadStatus` (`Loading`, `Finished`, `Failed`,
-`Stopped`). `GraphView` owns `Option<Session>` and replaces it as a whole when a repository is
-opened: the old handle is dropped (which stops its load), the old receiver is dropped, and the old
-drain task is cancelled in the same step. A new load starts a fresh channel. `Session::start`
+`Stopped`). `GraphView` owns `Option<Session>` and replaces it as a whole when a refresh reloads
+the history: the old handle is dropped (which stops its load), the old receiver is dropped, and the
+old drain task is cancelled in the same step. A new load starts a fresh channel. Each repository
+the window opens gets a graph view of its own (see "Repository pages" below); closing it stops
+the view's load before the view is dropped. `Session::start`
 needs no window or GPUI app, so `launch` starts the load for a folder on the command line before
 `application().run`, and the first frame shows the rows that had arrived.
 
@@ -363,8 +512,9 @@ for the rows that returned (so the store and layout always have the same row cou
 the cached label text; `Finished` marks the load finished; `Failed` shows the error. The checked-out branch (or "HEAD
 detached at" and the short id) is taken from the refs and shown in the toolbar and the status bar. A channel that
 closes with no final event is a failure, unless the view stopped the load itself. After each drain
-`GraphView` emits `GraphEvent`; `wiring.rs` listens and updates the window (status count, hint,
-error). The row count shown in the status bar changes once per drain, not once per batch.
+`GraphView` emits `GraphEvent`; `wiring.rs` listens and updates the repository's page (status
+count, hint, error). The row count shown in the status bar changes once per drain, not once per
+batch.
 
 **Painting.** `uniform_list` asks for the visible rows only. `rows()` fills a single reused
 `RowWindow` with `fill_window` for the visible commit range, then builds the row elements, taking
@@ -397,7 +547,9 @@ the two columns next to the divider (`columns::drag`, a pure function) and moves
 the graph, author, date, SHA and compact date columns trade with their neighbour, the message
 column takes or gives what is left and keeps its 160 px. Limits: branch/tag 40 to 420, graph 72
 to 720, author 72 to 400, date 56 to 240, SHA 56 to 160, compact date 56 to 240. The chosen
-widths (`columns::Chosen`) live in the view for the session and are not saved; a column that was
+widths (`columns::Chosen`) live in the window, shared by the graph views of all
+its repositories (`SharedColumns`, read once per frame), and are saved with the other view
+choices (the settings file, iteration 4); a column that was
 not dragged keeps its own width (the graph its automatic one). Which layout is used depends on
 the centre's width alone, never on the chosen widths; if the window shrinks, too much chosen is
 given back graph first, then branch/tag, then author, date and SHA.
@@ -425,6 +577,269 @@ application does from the wiring it passes to the open, never inside the open's 
 `load_finished()` read the load. The window handle reaches the view with `MainView::graph()`.
 GPUI's test platform draws but never presents, so tests prove the order, not the presentation.
 
+## Repository pages
+
+Everything of one open repository is gathered in a `RepositoryPage` (`src/page.rs`), so that the
+window can hold one per tab. The window (`MainView`) holds a list of pages in tab order and the id
+of the page shown (see "Tabs" below). Tests are `tests/repository_page.rs`, `tests/tabs.rs`,
+`tests/tabs_ui.rs` and the page tests in `tests/refresh_window.rs`.
+
+**What a page holds.** The folder opened and the top of its work tree; its status (tab title,
+label, branch, commits loaded, load finished, error and the partial graph, hint, refresh note,
+unplaced stash); its graph view (history, scroll, selection); the diff it shows; its panels (left
+panel, commit details, uncommitted changes, stash details: `PagePanels`); the subscriptions that
+connect them; and its `RepositoryScope` (details worker, work tree's port, refresh schedule and
+watcher).
+
+**What the window keeps.** What is one per window or an app-wide view choice: the panel widths,
+whether the right panel is open, the folder picker, the focus, the diff view choices, the graph's
+column widths (`SharedColumns`), Path or Tree in the right panel (`PanelChoices`, read back from a
+page that goes away and given to each new page), what was folded in the left panel per repository
+folder (`SharedFolds`), a stand-in for the left panel's Git work (tests), how to start a page
+(`Starters`), and Git's silence prompt (the watchdog speaks for the whole process).
+
+**Page ids.** The page is a plain struct, not an entity. Every subscription and task of a page
+carries its `PageId` and finds the page through the window; work for a page that is gone finds
+nothing and stops. A page's subscriptions are stored in the page, so they end with it.
+
+**Life of a page.**
+
+- `MainView::add_page(path)` makes a page and starts nothing: no load, no watcher, no worker,
+  no Git run (the left panel opens its repository only once the graph has refs).
+- `MainView::start_page(id)` makes its graph view, connects it, and starts the load, the
+  details worker, the work tree's port and, once the load has opened the repository, the watcher.
+  A page starts once. `open_repository` is `add_page` and then `OpenRequested(path, id)`, on
+  which the loader wiring starts page `id` (that page and no other).
+- `MainView::deactivate_page(id)` / `activate_page(id)`: in the background the watcher goes on and
+  the refreshes are held (`RefreshSchedule::set_shown`); shown again, the page refreshes once if
+  something was heard meanwhile. `MainView` calls them when it changes the page shown.
+- Closing (`RepositoryPage::close`): the load, the refresh and its watcher, the details worker,
+  the work tree's port and the left panel's Git work stop at once, even while someone still holds
+  the page's views; then the page is dropped.
+- `MainView::repository_identity()` is the top of the work tree once the load found it, else the
+  folder opened. `MainView::page_for_folder(folder)` finds the page whose identity or opened
+  folder is the folder or holds it (Git names the top with links resolved), by path components
+  (`projects/one-two` is not in `projects/one`), with no Git run
+  and nothing read from the disk.
+
+## Tabs
+
+The window keeps `pages: Vec<RepositoryPage>` (the tab order) and `active: Option<PageId>`; the
+tab bar draws one tab for each page, and the welcome screen, with one tab that cannot be closed,
+when the list is empty. Code is in `src/main_window/tabs.rs`, the bar in `src/shell/tab_bar.rs`.
+
+**What a tab in the background costs.** Nothing on the screen: its graph, panels and diff are not
+drawn, and a change of the page reaches the window only through `MainView::notify_page(id)`,
+which redraws only when the page is shown (the page's own setters use `RepositoryPage::changed`
+the same way; the tab bar reads only the page's texts, so a title change still redraws). What
+runs for it goes on: the load, the watcher and the details worker. Its refreshes are held and run
+once when the tab is shown (`RefreshSchedule::set_shown`); a repository that has no working
+watcher is compared once when its tab is shown, as a window return does (`catch_up_now`, after
+the quiet period). The window's activation is passed to every page's schedule, but only the page
+shown checks its folder; a page in the background checks it when shown. Git's silence prompt is
+the window's (the events name no repository), so it stays window-level; the note is cleared when
+the tab changes.
+
+**The tab list, for the saving of tabs, the finder and the commands.**
+
+- `tabs() -> Vec<TabInfo>`: `id`, `path` (the folder opened), `identity` (the top of the work
+  tree once the load found it), `title`, `active`, `started`, in order. `page_at(index)`,
+  `tab_index(id)`, `active_page()`.
+- `add_page(path, cx) -> PageId`: a tab at the end, nothing started; shown only when there is no
+  tab shown. Use it to restore saved tabs; `select_page(id, window, cx)` shows a tab and starts
+  it when it was never started (`select_tab_at`, `select_next_tab`, `select_previous_tab` are
+  the same for the keys).
+- `open_repository(path, cx)`: switches to the tab of that repository when one is open
+  (the folder or a folder inside its work tree, with no `.git` entry between them: a submodule
+  or a worktree gets its own tab), else adds a tab, shows it and starts it. Nothing is loaded
+  twice. Two tabs that turn out to be one repository (their identities are equal once loaded)
+  become one: the newer closes and the older is shown.
+  A folder with a `..` in it is never taken for a folder of an open repository (nothing is read
+  to find out where it leads), unless it is the very folder a tab opened: it opens a tab, and the
+  duplicate rule merges it once loaded.
+- `close_tab(id, cx) -> Option<ClosedTab>` (`path` and `identity`, for the recents),
+  `close_active_tab`, `show_welcome` (closes every tab), `move_tab(id, to)`. The tab shown that
+  closes gives way to its right neighbour, else its left (a neighbour that was never started
+  loads at the next frame); the last shows the welcome screen. Closing stops the load, the
+  watcher, the worker and the left panel's Git work at once.
+- Events (`TabEvent`, on the window's entity): `Opened { id, index }`, `Selected { id, index }`,
+  `Closed { tab, index }`, `Moved { id, from, to }`, `Reloaded { old, new, index }` (the page of
+  a tab was made again in place: Retry, or a repository that moved on disk; the tab keeps its
+  place and gets a new id). The sequences, each pinned by a test in `tests/tabs.rs` or
+  `tests/tabs_ui.rs`: opening a new folder is `Opened` then `Selected`; opening a folder that is
+  open is `Selected` (none when it is the tab shown); closing the tab shown is `Closed` then
+  `Selected` of the neighbour (only `Closed` for the last tab or a background tab); a duplicate
+  found while shown is `Closed` (the newer) then `Selected` (the older); Retry on the tab shown
+  is one `Reloaded` and no `Selected`; a repository that moved while its tab was in the
+  background is `Reloaded` then `Selected` (the new id) when the tab is selected; the welcome
+  screen is one `Closed` per tab, from the last to the first. A store that applies the events in
+  order never holds an id that is gone.
+- `panel_choices(cx)` and `set_panel_choices` are the window's Path or Tree choices: a change in
+  the tab shown goes to the other tabs when they are shown. `remembered_folds(cx)` is what was
+  folded in the left panel of every repository this run, open tabs and closed ones.
+
+**Keys and actions.** `SelectTab(n)` (Cmd/Ctrl+1..9, a data action), `NextTab` (Ctrl+Tab),
+`PreviousTab` (Ctrl+Shift+Tab), `CloseTab` (Cmd/Ctrl+W), and `OpenRepository` (Cmd/Ctrl+O, the
+"+"), which adds a tab. The Mac File menu has Open Repository and Close Tab; the View menu has
+Refresh, Next Tab and Previous Tab.
+
+**Tab bar.** Tabs are as wide as their title, at most 240 px and at least 100 px; when the
+minimum widths do not fit, the strip scrolls sideways (wheel or trackpad) and the window scrolls
+the tab it shows into view. The tooltip is the whole path. A middle click closes a tab.
+
+## Saving and restoring
+
+What the window remembers between launches, in the settings file (format:
+[settings-file.md](../docs/development/settings-file.md)): the open tabs and the active one, the
+recent repositories, the view choices and the left panel's folds. Pure rules and data are in
+`src/session/` (tested with no window); the window's side is `src/main_window/session.rs`.
+
+- **Start.** `launch` reads the file once, before GPUI starts (one small file read), unless it is
+  a `--bench` run, which reads and writes no settings (`store_for_run`). The result is
+  `StartState::Restored(Box<Remembered>)`: `Remembered::new(&settings, command_line)` holds the
+  `TabSet`, the `ViewSettings` and the folds, and the folder given on the command line is opened
+  in addition to the saved tabs (the tab that has it when there is one) and shown. The window
+  makes its pages in `MainView::new`: view choices and folds first (pages copy them), then the
+  tabs with `add_page`, none started, then the active one shown. `launch` starts the history load
+  of the active tab before the window opens, as it does for a folder on the command line; the
+  others load the first time they are selected. A tab whose folder is gone, or is not a
+  repository, is kept and shows the message page when it is started (`tests/session_missing.rs`).
+  `StartState::first_path()` is the folder to load first.
+- **Recents.** `MainView::recent_repositories() -> &[PathBuf]`, most recent first, at most ten, kept
+  with or without a store. A repository enters when it is opened or shown and moves to the front
+  when it is opened or shown again; closing its tab keeps it; the open tabs are in the list. It
+  is listed by its repository (the top of the work tree once loaded). The file keeps the ones that
+  are not open tabs (`Recents::tab_set`), so a start changes nothing on disk.
+- **Saving.** `MainView::attach_settings(store, window, cx)` (the program does it in `wire`, once
+  the window has drawn; tests use `attach_settings_with(store, writer, window, cx)` with a
+  `SaveWriter` that counts). A tab event, a change of window focus, a drag of a panel
+  divider, a change of Path or Tree (`set_panel_choices`) or a choice in the diff view
+  (mode, word diff, ignore whitespace, whole file) asks for a save; a pause of `SAVE_PAUSE` (0.4 s) follows; then the snapshot is taken
+  on the main thread (`settings_snapshot(cx)`, the tabs, view choices and folds of the live window
+  over the store's settings) and `begin_save` / `PendingSave::write` / `finish_save` run, the write on
+  the background executor. `Saver` makes it one write for a burst and at most one more after a
+  write in flight; a failed write is not repeated until something changes. `save_settings_now(cx)`
+  is the synchronous write the quit action and the window's close call. A `MainView` with no
+  store touches no file.
+- **Never written.** A file of a newer format version (`SettingsStore::newer_version`) is kept as
+  it is for the whole run. A damaged or foreign file gives the defaults and is replaced by the
+  next save.
+- **Not seen as events.** The column widths and the folds are shared cells with no event; they
+  are sampled when a write starts.
+
+## Overlay layer and the finder
+
+`src/overlay/` is the layer over the window; `src/finder/` is the fuzzy finder of
+`docs/design/mockup/Finder.dc.html`, built on it; `src/main_window/finder_slot.rs` is the window's
+side. The pattern of the layer is rule M11 of the `gpui-rules` skill.
+
+**The layer** (`overlay::Layer`). `Layer::new(content).dim().top(px(64.)).on_dismiss(|window, cx|
+..)` draws `deferred`, over the whole window, with an `occlude`d element: nothing behind can be
+clicked, hovered or scrolled. `dim()` is the mockup's scrim (`theme::scrim()`); a press outside the
+content, and Escape when no more specific Escape binding applies (`Dismiss`, key context `Overlay`),
+call `on_dismiss`. `Restore::capture(window, cx, &fallback)` remembers who had the keyboard,
+`restore.give_back(window, cx)` returns it (to the fallback if that holder is gone), and
+`keep_focus(&handle, window, cx)` takes it back into the content when something behind took it (call
+it every frame the layer is drawn). It returns what had the keyboard; give that to
+`restore.hand_over(&holder)`, so the keyboard goes back there and not to a view that is gone. The
+window draws the layer as a **sibling** of its shell, so the shell's own actions (Open, Close,
+Refresh) are not above the layer's text box.
+
+**Keys.** Cmd+P (Ctrl+P on Windows) is `OpenFinder`: everything in one box. Cmd+Shift+P
+(Ctrl+Shift+P) is `OpenFinderCommands`: commands only. Both are bound with no key context, in
+`bind_main_keys` (through `bind_finder_keys`), and handled on the window's root: the key again
+closes the finder, the other key switches the mode. Inside the finder: Up and Down move the
+selection and wrap at the ends (as the mockup's script does); Page Up and Page Down move a page and
+stop at the ends; Enter runs the selected entry; a click on a row runs it; Escape closes at once
+(the input's own Escape, which would first empty the box, is caught on the panel); a press on the
+dimmed window closes. Cmd+Q still quits (it is a global action). Home and End move the caret.
+Hovering tints a row and does not move the selection. Typing puts the selection on the first row
+that is usable and not `current`, and scrolls to the top.
+
+**What the finder shows.** The panel is 640 wide (the window less 32 in a narrower one), 64 from the
+top. The results are at most 470 high (the window less 250 when smaller, never under two rows). Each
+group has a title and a count of all its matches; at most 100 rows of a group are listed. Only the
+lines in view are built, between two spacers (rule M12), so 5,000 entries cost a screenful. The
+footer has the key legend and, on the right, `N results, Enter to run` (`current` and `not available
+yet` say so for such a row). With nothing matching it says `Nothing matches "query"` and the hint of
+the mockup. The matched characters are in the accent colour and bold. Fonts follow the system, as
+everywhere in the product.
+
+**The window's own source** (`finder::RealSource`, in `src/finder/real.rs`; every window starts
+with it). The pure parts are `src/finder/sources.rs` (entries for repositories, refs and files, and
+the id parser) and `src/finder/commands.rs` (the `Command` enum, which of them can run, key hints).
+`entries` is asked once per open and builds from memory only: the tabs, the refs and stashes the
+graph loaded, the files the right panel lists. No Git run, no file system read. Everything mode
+lists the groups; Commands mode lists commands only. Ids are `repo:<page id>`, `recent:<path>`,
+`ref:HEAD`, `ref:refs/heads/<name>`, `ref:refs/remotes/<name>`, `ref:refs/tags/<name>`,
+`ref:refs/stash/<commit hex>`, `file:<list>:<index>:<path>` (list is `commit`, `stash`, `staged`,
+`unstaged` or `untracked`) and `cmd:<name>`. `run` gets only the id, after the finder closed, so it
+parses it and looks the thing up again in the state of that moment; anything gone does nothing (the
+file id carries its path, so a refresh in between cannot open another file). A ref jumps through
+`left_panel::jump_to_commit`, the function the left panel's click uses; a file through
+`select_file_at`, `select_entry` or `choose_file`, the calls a click in the right panel makes.
+Commands dispatch the real actions (Open, Refresh, FocusSearch, CloseTab, NextTab, PreviousTab,
+Quit) or set the choice (details panel, diff layout, word diff, whitespace, Path/Tree), and the
+write commands are listed greyed out and never run. A command's key hint comes from the same
+constant the binding uses (`main_window::OPEN_KEY`, `NEXT_TAB_KEY`, ...);
+`tests/finder_sources_tabs.rs` checks each hint against `window.bindings_for_action`. Recent repositories come through one seam,
+`recent_repositories` in `real.rs`, which returns `MainView::recent_repositories()` (the saved
+recents and the open tabs, at most ten; tested in `tests/session_finder.rs`);
+`RealSource::with_recents` feeds another list in tests. Tests:
+`tests/finder_sources_tabs.rs`, `tests/finder_sources_files.rs` and the unit tests of the two
+modules; the cost of building 5,700 entries is a unit test in `sources.rs` (release only).
+
+**The source interface** (`finder::FinderSource`, for the window's owner).
+
+```rust
+struct Real;
+impl FinderSource for Real {
+    // Asked once, when the finder opens; the list is kept while it is open. `main` is the window.
+    fn entries(&self, mode: FinderMode, main: &MainView, cx: &App) -> Vec<Entry> {
+        vec![
+            Entry::new("cmd:refresh", "Refresh", Group::COMMANDS)   // id, label (matched), group
+                .description("Read the repository again")
+                .icon(EntryIcon::plain(Icon::Fetch))        // or EntryIcon::new(icon, colour)
+                .keys(platform_keys(&["\u{2318}", "R"], &["Ctrl", "R"]))
+                .kind(MatchKind::Words)                     // Name (refs), Path (files), Words
+                .order(1),                                  // recency: lower first
+            Entry::new("cmd:push", "Push", Group::COMMANDS).disabled(), // greyed out
+        ]
+    }
+    // The finder has closed and the keyboard is back where it was.
+    fn run(&self, id: &EntryId, main: &mut MainView, window: &mut Window,
+           cx: &mut Context<MainView>) {
+        match id.as_str() {
+            "cmd:refresh" => window.dispatch_action(Box::new(Refresh), cx),
+            _ => {}
+        }
+    }
+}
+// main.set_finder_source(Rc::new(Real));   // takes effect at the next open
+```
+
+`FinderMode::Everything` or `Commands` tells the source what to list (the source decides; the finder
+only changes its placeholder and the key hint). Groups are `Group::new(number, "TITLE")`; the
+mockup's four are `Group::BRANCHES`, `COMMANDS`, `FILES`, `REPOSITORIES` (0 to 3), and a lower
+number is listed first. An entry's `current` flag (`.current()`) means "this is the checked-out
+branch or the open tab": the finder does not select it first. A disabled entry shows dimmed, cannot
+be run by Enter or a click, and ranks below the usable ones of its group (`Candidate::tier`). The
+finder itself emits `FinderEvent::Run(EntryId)` or `FinderEvent::Closed`; the window turns `Run`
+into `source.run(..)` after closing the finder. Icons are `shell::left_panel::icons::Icon` (the
+finder added `Search`, `Undo`, `Redo`, `StageAll`, `UnstageAll`, `Discard`, `StashPut`, `StashPop`,
+`NewBranch`, `Fetch`, `Diff`, `History`, `Repo`; `Branch`, `Cloud`, `Stash`, `Tag`, `Folder` already
+existed), drawn in the 30 px box of the row. Key hints are the text of each chip, one string per
+key: use `platform_keys(mac, other)` to pick by platform. `MainView::use_built_in_finder_source()`
+puts back the two-command source ("Open repository..." and "Refresh") that tests use.
+
+**Cost.** Closed, the finder is a `None` in the window and a source: no entity, no matcher, no
+candidate list, no drawing. Opened, it makes one entity, the query box (an entity) and one
+`FuzzyMatcher` (about 135 KB), all dropped on close. The candidates borrow the labels, so a
+keystroke builds one `Vec<Candidate>` again (about 40 bytes each) before the matcher runs. Tests:
+`tests/finder_view.rs` (the panel), `tests/overlay_layer.rs` (the layer), `tests/finder_window.rs`
+(inside the window), and the model's unit tests in `src/finder/model.rs`; `tests/finder_timing.rs`
+prints the open and keystroke times with 5,000 entries (run it with `--release`).
+
 ## Build, test and run
 
 Run these from the repository root. You need the Rust toolchain pinned in
@@ -448,9 +863,13 @@ are in [docs/benchmarks/README.md](../docs/benchmarks/README.md).
 
 - `gitmedussa <folder>` opens the window already showing that folder (a relative folder is made
   absolute first; it is not checked here: whether it is a Git repository is for the loader to
-  say). With no argument the window opens at the welcome screen. The folder cannot be combined
-  with other arguments.
+  say). With no argument the window opens with the tabs of the last run (see "Saving and
+  restoring"), or at the welcome screen when there were none. A folder is shown in addition to the
+  saved tabs. The folder cannot be combined with other arguments. `GITMEDUSSA_SETTINGS_DIR`, when
+  set, names the folder of the settings file instead of the user's own.
 - `--version` prints `gitMedussa <version>` and exits 0 without a window.
+- Every `--bench` run reads and writes no settings, whatever `GITMEDUSSA_SETTINGS_DIR` says, and
+  starts at the welcome screen (or on its `--repo` folder).
 - `--bench startup --out <file> [--launch-epoch-ms <n>]` opens the main window and, when the first
   frame has been presented, writes a JSON result to `<file>` and exits 0.
 - `--bench idle --seconds <n> --out <file> [--launch-epoch-ms <n>]` does the same, then stays idle
@@ -569,6 +988,17 @@ file in a throwaway copy of the data set and publishes its clock reading; the pr
 next presented frame against it. The idle processor use needs no scenario of its own: the script reads `ps`
 twice during the product's `idle` scenario. See
 [docs/benchmarks/README.md](../docs/benchmarks/README.md).
+
+**The `search` and `idle-tabs` scenarios** (`bench/search.rs`, `bench/tabs.rs`, iteration 4): recorded, never
+gated. Both go through the same gateway. `search` sets each of two queries on the graph view
+(`set_search_query`) and polls every millisecond for `search_caught_up()`, one discarded and five timed
+repetitions, clearing the query between; the queries are single-line and short (the search box alters others and
+the window would redraw for ever). `idle-tabs` takes `--tab <folder>` once for each other repository
+(`RepoUse::Tabs`; `BenchArgs::tabs`, `Run::tabs`; any other scenario refuses `--tab`): it opens each as
+`MainView::open_repository` does, waits for its load, shows the first tab again, and is idle for `--seconds`; the
+script reads the memory from outside. Neither opens a settings store. `first-rows-restored` (`bench/restored.rs`) takes `--tab` too and starts from
+`StartState::Restored` built in memory (`bench::restored_state`, returned by `BenchArgs::start_state`): `--repo` is
+tab 0 and the active one, each `--tab` follows; it is `first-rows` plus `tabs_open` and `tabs_started`.
 
 Tests are written first: a commit that adds a failing test comes before the commit that makes it
 pass.

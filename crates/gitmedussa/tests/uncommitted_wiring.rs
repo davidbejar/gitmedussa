@@ -89,7 +89,7 @@ impl Rig {
     }
 
     fn panel(&self, cx: &mut VisualTestContext) -> Entity<UncommittedPanel> {
-        self.main.read_with(cx, |m, _| m.uncommitted())
+        self.main.read_with(cx, |m, _| m.uncommitted().unwrap())
     }
 
     fn diff(&self, cx: &mut VisualTestContext) -> Option<Entity<DiffView>> {
@@ -752,11 +752,12 @@ fn closing_the_repository_lets_go_of_the_port_and_the_panel_reads_nothing_more(
     click(cx, "wip-row");
     click(cx, row(List::Staged, 0));
     let wip_view = rig.diff(cx).unwrap();
-    cx.dispatch_action(gitmedussa::CloseRepository);
+    // The panel of the repository that is closed: it goes with the repository.
+    let panel = rig.panel(cx);
+    cx.dispatch_action(gitmedussa::CloseTab);
     cx.run_until_parked();
     assert!(rig.diff(cx).is_none());
     let before = rig.statuses();
-    let panel = rig.panel(cx);
     panel.update(cx, |p, cx| p.refresh(cx));
     cx.run_until_parked();
     assert_eq!(rig.statuses(), before, "the port is gone");

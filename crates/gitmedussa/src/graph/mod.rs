@@ -12,6 +12,7 @@ mod refreshing;
 mod rowtext;
 pub(crate) mod scrollbar;
 pub(crate) mod scrollbar_view;
+mod search;
 mod session;
 mod snake;
 pub(crate) mod stash_diff;
@@ -23,8 +24,10 @@ mod view;
 pub(crate) mod wip_diff;
 mod wiring;
 
-pub(crate) use refreshing::{refresh_now, running_origin};
+pub(crate) use columns::Chosen;
+pub(crate) use refreshing::{page_shown, refresh_now, running_origin};
 pub use refreshing::{STOPPED_RETRY_AFTER, UNWATCHED_CATCH_UP_QUIET};
+pub use search::RowMark;
 pub use session::{Checked, LoadStatus, OpenedHook, Session};
 pub use summary::{CommitSummary, ParentLink};
 #[allow(unused_imports)]
@@ -32,13 +35,13 @@ pub(crate) use uncommitted::{
     link_of_commit_row, operation_notice, row_parts, CountKind, ROW_LABEL,
 };
 pub use uncommitted::{HeadPos, UncommittedPlace, UncommittedSummary};
-pub(crate) use view::NARROW_W;
 pub use view::{
     bind_keys, GraphEvent, GraphView, PaintedRows, RefreshEvent, Selection, SelectionChanged,
 };
-pub(crate) use wiring::RepositoryScope;
+pub(crate) use view::{SharedColumns, NARROW_W};
 pub use wiring::{
     open_main_window_with_loader, open_main_window_with_options, open_main_window_with_refresh,
     open_main_window_with_work_tree, open_main_window_with_worker, real_loader, real_worker,
     DetailsPort, StartLoad, StartWorker,
 };
+pub(crate) use wiring::{start_page, RepositoryScope, Starters};

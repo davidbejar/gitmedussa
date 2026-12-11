@@ -623,7 +623,13 @@ fn opening_another_repository_closes_the_diff_and_drops_it(cx: &mut TestAppConte
         m.open_repository(std::path::PathBuf::from("projects").join("other"), cx)
     });
     cx.run_until_parked();
+    // The new tab has no diff; the first tab keeps its own until it closes.
     assert!(!rig.has_diff(cx));
+    rig.main.update(cx, |m, cx| {
+        let id = m.tabs()[0].id;
+        m.close_tab(id, cx);
+    });
+    cx.run_until_parked();
     assert!(view.upgrade().is_none(), "nothing of the diff is kept");
     assert_eq!(
         rig.logs.borrow().len(),
@@ -752,6 +758,13 @@ fn a_large_text_is_freed_off_the_ui_thread_when_another_repository_opens(cx: &mu
     });
     assert!(!rig.has_diff(cx));
     assert!(buffer.upgrade().is_some());
+    cx.run_until_parked();
+    // The first repository stays in its tab, and so does its diff text: it is freed (off the
+    // UI thread) when that tab closes.
+    act_now(&rig, cx, |m, cx| {
+        let id = m.tabs()[0].id;
+        m.close_tab(id, cx);
+    });
     cx.run_until_parked();
     assert!(buffer.upgrade().is_none());
 }

@@ -286,7 +286,13 @@ fn opening_another_folder_starts_a_new_load_and_puts_the_graph_in_the_centre_aga
             "the count of the old repository is gone"
         );
     });
-    assert_eq!(rows(&view, cx), 0, "the old rows are gone");
+    assert_eq!(rows(&view, cx), 0, "the old rows are not the ones shown");
+    // The first repository goes on in its tab; closing the tab drops its load.
+    view.update(cx, |main, cx| {
+        let id = main.tabs()[0].id;
+        main.close_tab(id, cx);
+    });
+    cx.run_until_parked();
     assert!(
         first_tx
             .unbounded_send(LoadEvent::Finished {
@@ -313,9 +319,11 @@ fn a_window_without_a_first_load_still_loads_folders_the_user_opens(cx: &mut Tes
     let view = window.root(cx).expect("the window is open");
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     cx.run_until_parked();
+    // Since package 5 of iteration 4 each repository page has a graph view of its own: there
+    // is none before a folder is opened (it was one for the window, there from the start).
     assert!(
-        view.read_with(cx, |main, _| main.graph().is_some()),
-        "the graph exists from the start"
+        view.read_with(cx, |main, _| main.graph().is_none()),
+        "no graph before a repository is opened"
     );
     cx.update(|_, cx| {
         view.update(cx, |main, cx| main.open_repository(repo(), cx));

@@ -8,11 +8,12 @@
 //! drawn. A row is as high as a row of the full graph, so one scroll position serves both.
 
 use super::{
-    initials_disc, selected_background, CloseOpenDiff, DiffCloseRequested, GraphView, Selection,
-    KEY_CONTEXT,
+    initials_disc, searched, selected_background, CloseOpenDiff, DiffCloseRequested, GraphView,
+    Selection, KEY_CONTEXT,
 };
 use crate::graph::geometry::{Item, ROW_H};
 use crate::graph::rowtext::RowText;
+use crate::graph::search::RowMark;
 use crate::graph::snake::{bottom_y, snake_head, snake_marker};
 use crate::graph::tail::{down_piece, head_distance, row_distance, taper_len};
 use crate::graph::uncommitted::link_of_commit_row;
@@ -118,6 +119,8 @@ impl GraphView {
             session.layout().fill_window(rows, &mut painted.window);
         }
         let store = session.store();
+        let searching = self.frozen.is_none() && self.search.is_active();
+        self.marks.clear();
         let hoverable = !self.scrollbar.dragging();
         let place = self.place.filter(|_| map.has_wip);
         let head = place.and_then(|place| place.head);
@@ -203,8 +206,19 @@ impl GraphView {
                                 None => self.selected == Some(Selection::Commit(row)),
                             };
                             let lane_color: Hsla = theme::lane_color(color).into();
+                            let mark = if searching {
+                                let mark = self.search.mark(store, row);
+                                self.marks.push((row, mark));
+                                mark
+                            } else {
+                                RowMark::Plain
+                            };
                             let element = strip_row(
-                                div().debug_selector(move || format!("narrow-row-{row}")),
+                                searched(
+                                    div().debug_selector(move || format!("narrow-row-{row}")),
+                                    mark,
+                                    selected,
+                                ),
                                 strip,
                                 Name::Row(row),
                                 selected,

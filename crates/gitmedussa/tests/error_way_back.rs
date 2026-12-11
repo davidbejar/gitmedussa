@@ -236,8 +236,10 @@ impl Rig<'_> {
         self.cx.run_until_parked();
     }
 
+    /// The rows of the graph shown: a retry gives the folder a graph view of its own.
     fn rows(&mut self) -> u32 {
-        self.graph.read_with(self.cx, |g, _| g.row_count())
+        let graph = self.main.read_with(self.cx, |m, _| m.graph().unwrap());
+        graph.read_with(self.cx, |g, _| g.row_count())
     }
 
     fn loads(&self) -> usize {
@@ -291,7 +293,11 @@ impl Rig<'_> {
 
     fn shown_in_details(&mut self) -> Option<ObjectId> {
         self.main.read_with(self.cx, |m, cx| {
-            m.details().read(cx).shown().map(|shown| shown.summary.id)
+            m.details()
+                .unwrap()
+                .read(cx)
+                .shown()
+                .map(|shown| shown.summary.id)
         })
     }
 
@@ -430,7 +436,7 @@ fn a_jump_from_the_left_panel_to_a_commit_that_was_not_loaded_does_nothing(
 ) {
     let mut rig = open(cx, partial(40, Some(broke())));
     rig.show_rows();
-    let panel = rig.main.read_with(rig.cx, |m, _| m.left_panel());
+    let panel = rig.main.read_with(rig.cx, |m, _| m.left_panel().unwrap());
     panel.update(rig.cx, |_, cx| cx.emit(PanelEvent::Jump(oid(25))));
     rig.cx.run_until_parked();
     let selection = rig.graph.read_with(rig.cx, |g, _| g.selection());
@@ -533,18 +539,24 @@ fn a_refresh_that_fails_after_it_started_a_new_graph_stays_on_the_graph(cx: &mut
 fn another_repository_starts_without_the_partial_graph(cx: &mut TestAppContext) {
     let mut rig = open(cx, partial(40, Some(broke())));
     rig.show_rows();
-    rig.main
-        .update(rig.cx, |m, cx| m.open_repository(std::env::temp_dir(), cx));
+    rig.main.update(rig.cx, |m, cx| {
+        m.open_repository(PathBuf::from("another"), cx)
+    });
     rig.cx.run_until_parked();
     assert!(!rig.partial_shown());
     assert_eq!(rig.error(), None);
     assert!(!rig.present("status-incomplete"));
-    rig.feed(partial(5, Some(broke())));
+    rig.feed(as_repo(partial(5, Some(broke())), "another"));
     assert!(
         rig.present("error-message"),
         "the next failure shows its page"
     );
     assert!(!rig.partial_shown());
+    // Closing the new tab shows the first one again, with its partial graph; closing that one
+    // leaves nothing.
+    rig.main.update(rig.cx, |m, cx| m.close_repository(cx));
+    rig.cx.run_until_parked();
+    assert!(rig.partial_shown());
     rig.main.update(rig.cx, |m, cx| m.close_repository(cx));
     rig.cx.run_until_parked();
     assert!(!rig.partial_shown());

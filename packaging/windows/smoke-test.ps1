@@ -59,6 +59,8 @@ if ($icon -eq [IntPtr]::Zero) { Fail 'the executable has no embedded icon (RT_GR
 Write-Host 'OK: the executable has an embedded icon (RT_GROUP_ICON id 1)'
 
 # Start the program for a few seconds.
+# A settings folder of its own: the smoke test never reads or writes the runner user's settings.
+$env:GITMEDUSSA_SETTINGS_DIR = Join-Path $env:TEMP 'gitmedussa-smoke-settings'
 $env:GITMEDUSSA_DEBUG = '1'
 $err = Join-Path $env:TEMP 'run.err'
 $run = Start-Process -FilePath $exe -PassThru -RedirectStandardError $err

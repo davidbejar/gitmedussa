@@ -625,7 +625,9 @@ fn start(ready: Ready, exit: Exit, plan: Plan, cx: &mut App) {
     let Ok(main) = ready.window.read(cx) else {
         return fail(&ready.run, &exit, WINDOW_GONE);
     };
-    let details = main.details();
+    let Some(details) = main.details() else {
+        return fail(&ready.run, &exit, WINDOW_GONE);
+    };
     let finished = Rc::new(Cell::new(false));
     deadline(
         &ready.run,
@@ -763,6 +765,7 @@ mod tests {
             launch_epoch_ms: None,
             repo: Some(folder.to_owned()),
             dataset: Some("synthetic-100k-diff".to_owned()),
+            tabs: Vec::new(),
         }
     }
 

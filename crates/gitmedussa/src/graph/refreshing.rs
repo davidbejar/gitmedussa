@@ -43,6 +43,7 @@ use super::session::Session;
 use super::view::{GraphView, RefreshEvent};
 use super::wiring::StartLoad;
 use crate::main_window::MainView;
+use crate::page::PageId;
 use crate::refresh::{lock, RefreshReason, Tagged, WatchHandoff, WatchSink};
 use futures::StreamExt;
 use gitmedussa_core::refresh::{
@@ -81,6 +82,9 @@ pub(crate) struct RefreshScope {
     first_load_done: bool,
     /// The window was active when last told.
     active: bool,
+    /// The window was activated while this page was in the background: the folder is checked
+    /// when the page is shown again (see [`window_changed`]).
+    check_owed: bool,
     /// The last history compare could not be used: the next refresh compares again.
     history_owed: bool,
     /// Who started the refresh that ended in the round of effects now running; cleared when it
@@ -168,6 +172,7 @@ struct Run {
 impl RefreshScope {
     /// The refresh of the repository whose first load took `handoff`, in a window with `facts`.
     pub(crate) fn new(
+        id: PageId,
         mut handoff: WatchHandoff,
         start_load: StartLoad,
         facts: WindowFacts,
@@ -177,7 +182,7 @@ impl RefreshScope {
             cx.spawn(async move |main, cx| {
                 while let Some(tagged) = rx.next().await {
                     if main
-                        .update(cx, |main, cx| on_signal(main, tagged, cx))
+                        .update(cx, |main, cx| on_signal(main, id, tagged, cx))
                         .is_err()
                     {
                         break;
@@ -191,6 +196,7 @@ impl RefreshScope {
             start_load,
             first_load_done: false,
             active: facts.active,
+            check_owed: false,
             history_owed: false,
             just_ended: None,
             gone: false,
@@ -301,10 +307,10 @@ impl RefreshScope {
     }
 
     /// Starts the pause after which the stopped refresh is tried once more.
-    fn wait_to_retry(&mut self, cx: &mut Context<MainView>) {
+    fn wait_to_retry(&mut self, id: PageId, cx: &mut Context<MainView>) {
         self.retry_wait = Some(cx.spawn(async move |main, cx| {
             cx.background_executor().timer(STOPPED_RETRY_AFTER).await;
-            main.update(cx, retry_due).ok();
+            main.update(cx, |main, cx| retry_due(main, id, cx)).ok();
         }));
     }
 
@@ -353,22 +359,22 @@ impl RefreshScope {
 
 /// The scope's refresh, the graph and the repository's folder, when a repository with a refresh
 /// is open.
-fn parts(main: &mut MainView) -> Option<(Entity<GraphView>, std::path::PathBuf)> {
-    let scope = main.scope_mut()?;
+fn parts(main: &mut MainView, id: PageId) -> Option<(Entity<GraphView>, std::path::PathBuf)> {
+    let scope = main.scope_mut(id)?;
     scope.refresh.as_ref()?;
     Some((scope.graph.clone(), scope.path().to_path_buf()))
 }
 
-fn refresh_of(main: &mut MainView) -> Option<&mut RefreshScope> {
-    main.scope_mut()?.refresh.as_mut()
+fn refresh_of(main: &mut MainView, id: PageId) -> Option<&mut RefreshScope> {
+    main.scope_mut(id)?.refresh.as_mut()
 }
 
 /// Who started the refresh that runs now, or that ended a moment ago in the same round of
 /// effects (a rebuild that has loaded everything says so before it tells the panel its refs):
 /// the user for a manual one, the refresh itself for an automatic one. The user's when none
 /// does (a first load, a load the user asked for).
-pub(crate) fn running_origin(main: &mut MainView) -> RunOrigin {
-    refresh_of(main)
+pub(crate) fn running_origin(main: &mut MainView, id: PageId) -> RunOrigin {
+    refresh_of(main, id)
         .and_then(|refresh| {
             refresh
                 .run
@@ -380,13 +386,19 @@ pub(crate) fn running_origin(main: &mut MainView) -> RunOrigin {
 }
 
 /// A watcher sent `signal`.
-fn on_signal(main: &mut MainView, (generation, signal): Tagged, cx: &mut Context<MainView>) {
-    let Some(refresh) = refresh_of(main) else {
+fn on_signal(
+    main: &mut MainView,
+    id: PageId,
+    (generation, signal): Tagged,
+    cx: &mut Context<MainView>,
+) {
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     if lock(&refresh.handoff.slot).generation != generation {
         return; // from a watcher that was replaced
     }
+    let mut lost = false;
     let start = match signal {
         WatchSignal::Changed(changes) => {
             if !changes.is_empty() {
@@ -398,74 +410,124 @@ fn on_signal(main: &mut MainView, (generation, signal): Tagged, cx: &mut Context
             refresh.cancel_retry();
             refresh.drop_watch();
             refresh.lost_watch_owed = true;
-            cx.notify();
+            lost = true;
             refresh.schedule.signal(Changes::RESCAN)
         }
     };
-    begin(main, start, cx);
+    if lost {
+        main.notify_page(id, cx);
+    }
+    begin(main, id, start, cx);
+}
+
+/// Page `id` went to the background (`shown` false) or came back. In the background its watcher
+/// goes on and what it hears is held; shown again, it refreshes once if something was heard
+/// meanwhile (see [`RefreshSchedule::set_shown`]).
+pub(crate) fn page_shown(main: &mut MainView, id: PageId, shown: bool, cx: &mut Context<MainView>) {
+    let Some(refresh) = refresh_of(main, id) else {
+        return;
+    };
+    let mut start = refresh.schedule.set_shown(shown);
+    let (owed, unwatched) = (
+        std::mem::take(&mut refresh.check_owed),
+        refresh.is_unwatched(),
+    );
+    if shown {
+        // A repository nobody watches may have changed while its tab was away: it is compared
+        // once, as a window return does (and as that does, not within the quiet period of a
+        // refresh).
+        if start.is_none() && unwatched {
+            if let Some(refresh) = refresh_of(main, id) {
+                start = refresh.schedule.catch_up_now();
+            }
+        }
+        // The window was activated while the tab was away: its folder is checked now.
+        if owed && start.is_none() {
+            check_folder(main, id, cx);
+        }
+    }
+    begin(main, id, start, cx);
 }
 
 /// The user asked for a refresh.
-pub(crate) fn refresh_now(main: &mut MainView, _reason: RefreshReason, cx: &mut Context<MainView>) {
-    let Some(refresh) = refresh_of(main) else {
+pub(crate) fn refresh_now(
+    main: &mut MainView,
+    id: PageId,
+    _reason: RefreshReason,
+    cx: &mut Context<MainView>,
+) {
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     refresh.cancel_retry();
     let start = refresh.schedule.refresh_now();
-    begin(main, start, cx);
+    begin(main, id, start, cx);
 }
 
 /// The pause after a stopped automatic refresh is over: everything is read again, once. In a
 /// window that does not allow a refresh the schedule holds it, and it runs when the window is
 /// back; nothing forces it.
-fn retry_due(main: &mut MainView, cx: &mut Context<MainView>) {
-    let Some(refresh) = refresh_of(main) else {
+fn retry_due(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     refresh.retry_wait = None;
     refresh.retry_attempt = true;
     let start = refresh.schedule.signal(Changes::RESCAN);
-    begin(main, start, cx);
+    begin(main, id, start, cx);
 }
 
 /// The window's facts may have changed: on activation the watcher is checked first.
-pub(crate) fn window_changed(main: &mut MainView, window: &Window, cx: &mut Context<MainView>) {
+pub(crate) fn window_changed(
+    main: &mut MainView,
+    id: PageId,
+    window: &Window,
+    cx: &mut Context<MainView>,
+) {
     let facts = WindowFacts {
         visible: window.is_visible(),
         active: window.is_window_active(),
     };
-    let Some(refresh) = refresh_of(main) else {
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     let activated = facts.active && !refresh.active;
     refresh.active = facts.active;
+    // Only the page shown reacts to the window: the others keep the schedule up to date (a
+    // return is caught up when their tab is shown) and check their folder then.
     if activated {
-        check_folder(main, cx);
+        if main.is_active(id) {
+            check_folder(main, id, cx);
+        } else if let Some(refresh) = refresh_of(main, id) {
+            refresh.check_owed = true;
+        }
     }
-    let Some(refresh) = refresh_of(main) else {
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     let start = refresh.schedule.window_changed(facts);
-    begin(main, start, cx);
+    begin(main, id, start, cx);
 }
 
 /// Asks the watcher whether the repository's folder is still where it was, on a window return
 /// and at the start of each refresh (decision item 18). Returns false when the repository is
 /// gone: the note says so, and the automatic refreshes stop (see [`RefreshScope::still_there`]).
-fn check_folder(main: &mut MainView, cx: &mut Context<MainView>) -> bool {
-    let Some(path) = main.scope_mut().map(|scope| scope.path().to_path_buf()) else {
+fn check_folder(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) -> bool {
+    let Some(path) = main.scope_mut(id).map(|scope| scope.path().to_path_buf()) else {
         return true;
     };
-    let Some(refresh) = refresh_of(main) else {
+    let Some(refresh) = refresh_of(main, id) else {
         return true;
     };
     let was_off = refresh.is_off();
     let there = refresh.still_there(&path);
     if refresh.is_off() != was_off {
-        cx.notify();
+        main.notify_page(id, cx);
     }
     if !there {
-        main.set_refresh_note(REPOSITORY_GONE_NOTE, cx);
+        if let Some(page) = main.page_mut(id) {
+            page.set_refresh_note(REPOSITORY_GONE_NOTE, cx);
+        }
     }
     there
 }
@@ -473,6 +535,7 @@ fn check_folder(main: &mut MainView, cx: &mut Context<MainView>) -> bool {
 /// The graph's load may have ended: the first one lets the refreshes start.
 pub(crate) fn graph_changed(
     main: &mut MainView,
+    id: PageId,
     graph: &Entity<GraphView>,
     cx: &mut Context<MainView>,
 ) {
@@ -480,7 +543,7 @@ pub(crate) fn graph_changed(
         graph.read(cx).load_status(),
         super::session::LoadStatus::Loading
     );
-    let Some(refresh) = refresh_of(main) else {
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     if refresh.first_load_done || !ended {
@@ -490,48 +553,51 @@ pub(crate) fn graph_changed(
     // A first load that could not settle its stashes is compared again at the next refresh.
     refresh.history_owed |= graph.read(cx).stashes_unresolved();
     refresh.heard_at_rest = refresh.heard();
-    read_record_at_rest(main, cx);
-    let Some(refresh) = refresh_of(main) else {
+    read_record_at_rest(main, id, cx);
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     let start = refresh.schedule.first_load_finished();
-    begin(main, start, cx);
+    begin(main, id, start, cx);
 }
 
 /// Starts the refresh `start`, when there is one.
-fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) {
+fn begin(main: &mut MainView, id: PageId, start: Option<Start>, cx: &mut Context<MainView>) {
     let Some(start) = start else {
         return;
     };
-    let Some((graph, path)) = parts(main) else {
+    let Some((graph, path)) = parts(main, id) else {
         return;
     };
     // A manual refresh runs whatever this says; it then finds out for itself.
-    if !check_folder(main, cx) && !start.manual {
-        let Some(refresh) = refresh_of(main) else {
+    if !check_folder(main, id, cx) && !start.manual {
+        let Some(refresh) = refresh_of(main, id) else {
             return;
         };
         // Not run: handed back to the schedule at once. The note says why.
         refresh.lost_watch_owed = false;
         let next = refresh.schedule.refresh_finished(Outcome::Failed);
-        begin(main, next, cx);
+        begin(main, id, next, cx);
         return;
     }
     let now = cx.background_executor().now();
-    if let Some(refresh) = refresh_of(main) {
+    if let Some(refresh) = refresh_of(main, id) {
         if refresh.catch_up_is_quiet(&start, now) {
             // Not run: handed back to the schedule at once, and the note stays as it is.
             let next = refresh.schedule.refresh_finished(Outcome::Done);
-            begin(main, next, cx);
+            begin(main, id, next, cx);
             return;
         }
     }
-    main.clear_status_note(cx);
+    main.clear_page_status_note(id, cx);
     let with_status = main
-        .scope_mut()
+        .scope_mut(id)
         .is_some_and(|scope| scope.work_tree_mut().is_some());
-    let uncommitted = main.uncommitted();
-    let Some(refresh) = refresh_of(main) else {
+    let Some(panels) = main.panels(id) else {
+        return;
+    };
+    let uncommitted = panels.uncommitted.clone();
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     let watch = if refresh.is_off() {
@@ -565,13 +631,14 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
     // and a stash change compares the history.
     if plan.reads.contains(Reads::REMOTES) {
         // The left panel's remote names: the panel reads them only when it opens otherwise.
-        main.left_panel()
+        panels
+            .left
             .update(cx, |panel, cx| panel.read_remotes_again(origin, cx));
     }
     let port = main
-        .scope_mut()
+        .scope_mut(id)
         .and_then(|scope| scope.work_tree_mut().map(|tree| tree.port.clone()));
-    let Some(refresh) = refresh_of(main) else {
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     let mut refs_port = None;
@@ -597,9 +664,9 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
     // The status read first: when Git stops it, the refs read that ends after it starts no
     // history load.
     if read_status {
-        ask_status(main, &uncommitted, origin, cx);
+        ask_status(main, id, &uncommitted, origin, cx);
     }
-    if let (Some(port), Some(refresh)) = (refs_port, refresh_of(main)) {
+    if let (Some(port), Some(refresh)) = (refs_port, refresh_of(main, id)) {
         let record_read = refresh.record_at_rest.start();
         refresh.refs_read = Some(cx.spawn(async move |main, cx| {
             let read = cx
@@ -610,12 +677,12 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
                     Ok((refs, record))
                 })
                 .await;
-            main.update(cx, |main, cx| refs_read(main, read, record_read, cx))
+            main.update(cx, |main, cx| refs_read(main, id, read, record_read, cx))
                 .ok();
         }));
     }
     if done {
-        finish(main, cx);
+        finish(main, id, cx);
     }
 }
 
@@ -623,12 +690,13 @@ fn begin(main: &mut MainView, start: Option<Start>, cx: &mut Context<MainView>) 
 /// answers it.
 fn ask_status(
     main: &mut MainView,
+    id: PageId,
     uncommitted: &Entity<crate::shell::uncommitted::UncommittedPanel>,
     origin: RunOrigin,
     cx: &mut Context<MainView>,
 ) {
     let number = uncommitted.update(cx, |panel, cx| panel.refresh_as(origin, cx));
-    if let Some(run) = refresh_of(main).and_then(|refresh| refresh.run.as_mut()) {
+    if let Some(run) = refresh_of(main, id).and_then(|refresh| refresh.run.as_mut()) {
         run.status_read = number;
     }
 }
@@ -662,11 +730,11 @@ type RefsAndRecord = (Vec<GitRef>, Vec<(ObjectId, usize)>);
 
 /// Reads the stash record in the background as the record at rest: what a later catch-up
 /// compares its own read with.
-fn read_record_at_rest(main: &mut MainView, cx: &mut Context<MainView>) {
+fn read_record_at_rest(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
     let port = main
-        .scope_mut()
+        .scope_mut(id)
         .and_then(|scope| scope.work_tree_mut().map(|tree| tree.port.clone()));
-    let Some(refresh) = refresh_of(main) else {
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     let Some(port) = port else {
@@ -680,7 +748,7 @@ fn read_record_at_rest(main: &mut MainView, cx: &mut Context<MainView>) {
             .spawn(async move { port.read_stash_record(RunOrigin::Refresh) })
             .await;
         main.update(cx, |main, _| {
-            if let (Ok(record), Some(refresh)) = (read, refresh_of(main)) {
+            if let (Ok(record), Some(refresh)) = (read, refresh_of(main, id)) {
                 refresh.record_at_rest.ended(number, record);
                 refresh.record_read = None;
             }
@@ -695,14 +763,15 @@ fn read_record_at_rest(main: &mut MainView, cx: &mut Context<MainView>) {
 /// same refresh has answered without Git being stopped.
 fn refs_read(
     main: &mut MainView,
+    id: PageId,
     read: Result<RefsAndRecord>,
     record_read: u64,
     cx: &mut Context<MainView>,
 ) {
-    let Some((graph, _)) = parts(main) else {
+    let Some((graph, _)) = parts(main, id) else {
         return;
     };
-    let Some(refresh) = refresh_of(main) else {
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     refresh.refs_read = None;
@@ -756,23 +825,26 @@ fn refs_read(
     let done = !moved && !run.status && !run.history;
     refresh.run = Some(run);
     if compare_now {
-        compare_moved(main, cx);
+        compare_moved(main, id, cx);
     } else if done {
-        finish(main, cx);
+        finish(main, id, cx);
     }
 }
 
 /// The refs (or the stash record) moved and nothing stopped the refresh: compares the history,
 /// asks for the status when this refresh has not, and reads the remote names again.
-fn compare_moved(main: &mut MainView, cx: &mut Context<MainView>) {
-    let Some((graph, path)) = parts(main) else {
+fn compare_moved(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
+    let Some((graph, path)) = parts(main, id) else {
         return;
     };
     let with_status = main
-        .scope_mut()
+        .scope_mut(id)
         .is_some_and(|scope| scope.work_tree_mut().is_some());
-    let uncommitted = main.uncommitted();
-    let Some(refresh) = refresh_of(main) else {
+    let Some(panels) = main.panels(id) else {
+        return;
+    };
+    let uncommitted = panels.uncommitted.clone();
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     let Some(mut run) = refresh.run.take() else {
@@ -791,31 +863,36 @@ fn compare_moved(main: &mut MainView, cx: &mut Context<MainView>) {
     let origin = run.origin;
     refresh.run = Some(run);
     if read_status {
-        ask_status(main, &uncommitted, origin, cx);
+        ask_status(main, id, &uncommitted, origin, cx);
     }
     // The refs moved: the remote names may have too.
-    main.left_panel()
+    panels
+        .left
         .update(cx, |panel, cx| panel.read_remotes_again(origin, cx));
     if done {
-        finish(main, cx);
+        finish(main, id, cx);
     }
 }
 
 /// The status read of the running refresh ended; `error` when it failed.
 pub(crate) fn status_read(
     main: &mut MainView,
+    id: PageId,
     read: std::result::Result<bool, &Error>,
     cx: &mut Context<MainView>,
 ) {
-    let ended = main.uncommitted().read(cx).reads_ended();
-    let Some(refresh) = refresh_of(main) else {
+    let Some(panels) = main.panels(id) else {
+        return;
+    };
+    let ended = panels.uncommitted.read(cx).reads_ended();
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     let heard_now = refresh.heard();
     let mut deaf = false;
     let Some(run) = refresh.run.as_mut() else {
         // Not a refresh's read: the first one after the repository was opened.
-        ignored_owed(main, RunOrigin::User, false, cx);
+        ignored_owed(main, id, RunOrigin::User, false, cx);
         return;
     };
     if !run.status || ended < run.status_read {
@@ -842,11 +919,11 @@ pub(crate) fn status_read(
         refresh.deaf_watch();
     }
     // After the deaf watch was started again: the folders go to the watcher that runs now.
-    ignored_after_status(main, origin, retry, stopped, cx);
+    ignored_after_status(main, id, origin, retry, stopped, cx);
     if compare_now {
-        compare_moved(main, cx);
+        compare_moved(main, id, cx);
     } else if done {
-        finish(main, cx);
+        finish(main, id, cx);
     }
 }
 
@@ -857,20 +934,21 @@ pub(crate) fn status_read(
 /// other refresh reads them only for a watcher that has had no read.
 fn ignored_after_status(
     main: &mut MainView,
+    id: PageId,
     origin: RunOrigin,
     retry: bool,
     stopped: bool,
     cx: &mut Context<MainView>,
 ) {
-    let Some(refresh) = refresh_of(main) else {
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     if !refresh.ignored.take_wanted() {
-        ignored_owed(main, origin, retry, cx);
+        ignored_owed(main, id, origin, retry, cx);
         return;
     }
     if !stopped {
-        read_ignored(main, origin, retry, cx);
+        read_ignored(main, id, origin, retry, cx);
         return;
     }
     if let Some(watcher) = refresh.watcher() {
@@ -883,8 +961,14 @@ fn ignored_after_status(
 
 /// Reads the ignored folders, as `origin`, when the watcher that runs has had no read: the
 /// first one after the repository was opened, or one started again.
-fn ignored_owed(main: &mut MainView, origin: RunOrigin, retry: bool, cx: &mut Context<MainView>) {
-    let owed = refresh_of(main)
+fn ignored_owed(
+    main: &mut MainView,
+    id: PageId,
+    origin: RunOrigin,
+    retry: bool,
+    cx: &mut Context<MainView>,
+) {
+    let owed = refresh_of(main, id)
         .and_then(|refresh| {
             refresh
                 .watcher()
@@ -892,18 +976,24 @@ fn ignored_owed(main: &mut MainView, origin: RunOrigin, retry: bool, cx: &mut Co
         })
         .unwrap_or(false);
     if owed {
-        read_ignored(main, origin, retry, cx);
+        read_ignored(main, id, origin, retry, cx);
     }
 }
 
 /// Starts a read of the ignored folders in the background, as `origin`, for the watcher that
 /// runs, in place of any read still running; `retry` when the refresh that starts it is the
 /// retry of a stopped one. Nothing without a watcher or a work tree port.
-fn read_ignored(main: &mut MainView, origin: RunOrigin, retry: bool, cx: &mut Context<MainView>) {
+fn read_ignored(
+    main: &mut MainView,
+    id: PageId,
+    origin: RunOrigin,
+    retry: bool,
+    cx: &mut Context<MainView>,
+) {
     let port = main
-        .scope_mut()
+        .scope_mut(id)
         .and_then(|scope| scope.work_tree_mut().map(|tree| tree.port.clone()));
-    let Some(refresh) = refresh_of(main) else {
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     let (Some(port), Some(watcher)) = (port, refresh.watcher()) else {
@@ -916,7 +1006,7 @@ fn read_ignored(main: &mut MainView, origin: RunOrigin, retry: bool, cx: &mut Co
             .spawn(async move { port.ignored_folders(origin) })
             .await;
         main.update(cx, |main, cx| {
-            ignored_read(main, number, watcher, retry, found, cx)
+            ignored_read(main, id, number, watcher, retry, found, cx)
         })
         .ok();
     }));
@@ -929,13 +1019,14 @@ fn read_ignored(main: &mut MainView, origin: RunOrigin, retry: bool, cx: &mut Co
 /// that Git's watchdog stopped is retried (see [`folder_read_stopped`]).
 fn ignored_read(
     main: &mut MainView,
+    id: PageId,
     number: u64,
     watcher: u32,
     retry: bool,
     found: Found,
     cx: &mut Context<MainView>,
 ) {
-    let Some(refresh) = refresh_of(main) else {
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     if !refresh.ignored.is_current(number) {
@@ -955,11 +1046,11 @@ fn ignored_read(
     if let Some(give) = give {
         refresh.give_ignored(watcher, give.dirs);
         if give.stale {
-            stale_reread(main, cx);
+            stale_reread(main, id, cx);
         }
     }
     if stopped {
-        folder_read_stopped(main, cx);
+        folder_read_stopped(main, id, cx);
     }
 }
 
@@ -969,8 +1060,8 @@ fn ignored_read(
 /// and nothing else runs next: its retry reads everything (decided rule: only a change on disk,
 /// a lost watch or a manual refresh replaces the retry), or, when it is not retried, nothing is
 /// read until one of those.
-fn stale_reread(main: &mut MainView, cx: &mut Context<MainView>) {
-    let Some(refresh) = refresh_of(main) else {
+fn stale_reread(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     if refresh.run.is_some() {
@@ -982,15 +1073,15 @@ fn stale_reread(main: &mut MainView, cx: &mut Context<MainView>) {
         return;
     }
     let start = refresh.schedule.signal(Changes::WORK_FILES);
-    begin(main, start, cx);
+    begin(main, id, start, cx);
 }
 
 /// A folder read of an automatic refresh (not of its retry) was stopped by Git's watchdog: the
 /// refresh is retried as a stopped one is, once after [`STOPPED_RETRY_AFTER`], reading
 /// everything, unless a retry waits already. While a refresh runs, decided when it ends.
 /// Working choice of the main agent, an open question for the maintainer.
-fn folder_read_stopped(main: &mut MainView, cx: &mut Context<MainView>) {
-    let Some(refresh) = refresh_of(main) else {
+fn folder_read_stopped(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     if refresh.run.is_some() {
@@ -999,29 +1090,33 @@ fn folder_read_stopped(main: &mut MainView, cx: &mut Context<MainView>) {
     }
     refresh.last_stopped = true;
     if refresh.retry_wait.is_none() {
-        refresh.wait_to_retry(cx);
+        refresh.wait_to_retry(id, cx);
     }
 }
 
 /// The graph said what a refresh did to it.
 pub(crate) fn graph_refreshed(
     main: &mut MainView,
+    id: PageId,
     event: &RefreshEvent,
     cx: &mut Context<MainView>,
 ) {
-    let Some((graph, path)) = parts(main) else {
+    let Some((graph, path)) = parts(main, id) else {
         return;
     };
     match event {
         RefreshEvent::SelectedGone => {
             // Beside `HEAD`'s commit, selected in its place, until the user selects something.
-            main.details()
-                .update(cx, |panel, cx| panel.set_note(Some(COMMIT_GONE_NOTE), cx));
+            if let Some(panels) = main.panels(id) {
+                panels
+                    .details
+                    .update(cx, |panel, cx| panel.set_note(Some(COMMIT_GONE_NOTE), cx));
+            }
             return;
         }
         RefreshEvent::RowsMoved => return,
         RefreshEvent::Restart => {
-            let Some(refresh) = refresh_of(main) else {
+            let Some(refresh) = refresh_of(main, id) else {
                 return;
             };
             let origin = refresh
@@ -1034,16 +1129,18 @@ pub(crate) fn graph_refreshed(
         }
         RefreshEvent::Failed(error) => {
             let gone = !path.exists();
-            main.set_refresh_note(
-                if gone {
-                    REPOSITORY_GONE_NOTE
-                } else {
-                    REFRESH_FAILED_NOTE
-                },
-                cx,
-            );
+            if let Some(page) = main.page_mut(id) {
+                page.set_refresh_note(
+                    if gone {
+                        REPOSITORY_GONE_NOTE
+                    } else {
+                        REFRESH_FAILED_NOTE
+                    },
+                    cx,
+                );
+            }
             let stopped = matches!(error, Error::GitStopped { .. });
-            if let Some(refresh) = refresh_of(main) {
+            if let Some(refresh) = refresh_of(main, id) {
                 refresh.history_owed = true;
                 if let Some(run) = refresh.run.as_mut() {
                     run.outcome = if stopped {
@@ -1055,13 +1152,15 @@ pub(crate) fn graph_refreshed(
             }
         }
         RefreshEvent::Retry => {
-            if let Some(refresh) = refresh_of(main) {
+            if let Some(refresh) = refresh_of(main, id) {
                 refresh.history_owed = true;
             }
         }
         RefreshEvent::Labels | RefreshEvent::Rebuilt => {
             // A stash shown in the details panel follows its new number and message.
-            let panel = main.stash_panel();
+            let Some(panel) = main.panels(id).map(|panels| panels.stash) else {
+                return;
+            };
             let renamed = panel.read(cx).shown_stash().and_then(|shown| {
                 graph
                     .read(cx)
@@ -1073,7 +1172,7 @@ pub(crate) fn graph_refreshed(
             if let Some(stash) = renamed {
                 panel.update(cx, |panel, cx| panel.retitle(&stash, cx));
             }
-            let Some(refresh) = refresh_of(main) else {
+            let Some(refresh) = refresh_of(main, id) else {
                 return;
             };
             // A rebuild whose load left its stashes unresolved owes a comparison: owed before
@@ -1090,7 +1189,7 @@ pub(crate) fn graph_refreshed(
             }
         }
     }
-    let Some(refresh) = refresh_of(main) else {
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     let Some(run) = refresh.run.as_mut() else {
@@ -1101,14 +1200,14 @@ pub(crate) fn graph_refreshed(
     }
     run.history = false;
     if !run.status && !run.refs {
-        finish(main, cx);
+        finish(main, id, cx);
     }
 }
 
 /// The running refresh has read everything it had to: the next one may start. A watcher started
 /// again on other folders opens the repository again.
-fn finish(main: &mut MainView, cx: &mut Context<MainView>) {
-    let Some(refresh) = refresh_of(main) else {
+fn finish(main: &mut MainView, id: PageId, cx: &mut Context<MainView>) {
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     let Some(run) = refresh.run.take() else {
@@ -1119,7 +1218,7 @@ fn finish(main: &mut MainView, cx: &mut Context<MainView>) {
     cx.defer(move |cx| {
         main_view
             .update(cx, |main, _| {
-                if let Some(refresh) = refresh_of(main) {
+                if let Some(refresh) = refresh_of(main, id) {
                     refresh.just_ended = None;
                 }
             })
@@ -1131,9 +1230,9 @@ fn finish(main: &mut MainView, cx: &mut Context<MainView>) {
         refresh.last_done = Some(cx.background_executor().now());
     }
     if run.compared {
-        read_record_at_rest(main, cx);
+        read_record_at_rest(main, id, cx);
     }
-    let Some(refresh) = refresh_of(main) else {
+    let Some(refresh) = refresh_of(main, id) else {
         return;
     };
     let mut next = refresh.schedule.refresh_finished(run.outcome);
@@ -1143,7 +1242,7 @@ fn finish(main: &mut MainView, cx: &mut Context<MainView>) {
     // An automatic refresh that Git's silence stopped is retried once, unless a change that came
     // meanwhile starts the next refresh, or this was the retry.
     if stopped && run.origin == RunOrigin::Refresh && !run.retry && next.is_none() && !moved {
-        refresh.wait_to_retry(cx);
+        refresh.wait_to_retry(id, cx);
     }
     refresh.last_stopped = stopped;
     // The status read owed for a list that lost a folder (see [`stale_reread`]): one more
@@ -1153,15 +1252,19 @@ fn finish(main: &mut MainView, cx: &mut Context<MainView>) {
         let alone = refresh.schedule.signal(Changes::WORK_FILES);
         next = next.or(alone);
     }
-    cx.notify();
+    main.notify_page(id, cx);
     if moved {
-        if let Some(path) = main.repository_path().map(Path::to_path_buf) {
-            main.open_repository(path, cx);
+        // Opened again in the same tab, which replaces the page. A page in the background
+        // opens again when its tab is shown, not before.
+        if main.is_active(id) {
+            main.reload_page(id, cx);
+        } else if let Some(page) = main.page_mut(id) {
+            page.reopen_on_select = true;
         }
         return;
     }
     // A watcher this refresh started again (where its load opened the repository) gets its
     // list.
-    ignored_owed(main, run.origin, run.retry, cx);
-    begin(main, next, cx);
+    ignored_owed(main, id, run.origin, run.retry, cx);
+    begin(main, id, next, cx);
 }

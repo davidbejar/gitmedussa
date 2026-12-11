@@ -17,7 +17,7 @@ use super::{
     ScenarioDef, EXIT_LOAD_FAILED, EXIT_NO_FRAME,
 };
 use crate::{GraphView, LoadStatus, MainView, StartState};
-use gpui::{App, Entity, Subscription, Window, WindowHandle};
+use gpui::{App, AsyncApp, Entity, Subscription, Window, WindowHandle};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -66,12 +66,12 @@ pub(super) struct Failure {
     pub(super) code: i32,
 }
 
-const NOT_OPEN: Failure = Failure {
+pub(super) const NOT_OPEN: Failure = Failure {
     status: "repository-not-open",
     error: "the window does not show the repository of the run",
     code: EXIT_LOAD_FAILED,
 };
-const LOAD_FAILED: Failure = Failure {
+pub(super) const LOAD_FAILED: Failure = Failure {
     status: "load-failed",
     error: "the load of the repository failed",
     code: EXIT_LOAD_FAILED,
@@ -143,13 +143,13 @@ fn window_problem(figures: &WindowFigures, scenario: &str) -> Option<String> {
 }
 
 /// What the load has done, as far as the run is concerned.
-enum LoadState {
+pub(super) enum LoadState {
     Loading,
     Finished(u32),
     Failed(Failure),
 }
 
-fn load_state(graph: &GraphView) -> LoadState {
+pub(super) fn load_state(graph: &GraphView) -> LoadState {
     match graph.load_status() {
         LoadStatus::Loading => LoadState::Loading,
         LoadStatus::Finished { total } => {
@@ -325,6 +325,28 @@ pub(super) fn gateway(
     let again = check.clone();
     *subscription.borrow_mut() = Some(cx.observe(&graph, move |graph, cx| again(&graph, cx)));
 }
+
+/// Waits, polling every millisecond on the foreground thread, until `done` says so: the
+/// milliseconds since `since` at that moment. `None` when `stop` was set first (the run's deadline
+/// ended it). The figure is the end of the work plus up to a millisecond.
+pub(super) async fn poll_until(
+    cx: &mut AsyncApp,
+    since: Instant,
+    stop: &Cell<bool>,
+    mut done: impl FnMut(&mut App) -> bool,
+) -> Option<f64> {
+    loop {
+        if stop.get() {
+            return None;
+        }
+        if cx.update(|app| done(app)) {
+            return Some(since.elapsed().as_secs_f64() * 1000.0);
+        }
+        cx.background_executor().timer(POLL).await;
+    }
+}
+
+const POLL: Duration = Duration::from_millis(1);
 
 /// Marks the run as over so that no other callback or timer of it does anything.
 fn settle(progress: &Rc<RefCell<Progress>>, flags: (&Rc<Cell<bool>>, &Rc<Cell<bool>>)) {
@@ -576,6 +598,7 @@ mod tests {
             launch_epoch_ms: Some(now - 5),
             repo: Some(fake_repo()),
             dataset: Some(DATASET.to_owned()),
+            tabs: Vec::new(),
         }
     }
 
