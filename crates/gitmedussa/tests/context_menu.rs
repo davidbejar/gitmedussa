@@ -84,6 +84,7 @@ fn window(cx: &mut TestAppContext) -> (Entity<Host>, &mut VisualTestContext) {
         subscription: None,
     });
     cx.simulate_resize(size(px(800.), px(600.)));
+    cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
     (host, cx)
 }

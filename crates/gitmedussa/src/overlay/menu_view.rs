@@ -10,10 +10,19 @@
 //! its owner focuses it (see [`super::Restore`] and [`super::keep_focus`]).
 
 use super::menu::{MenuItem, MenuState};
+use crate::theme;
 use gpui::{
-    actions, App, Context, EventEmitter, FocusHandle, Focusable, IntoElement, KeyBinding, Pixels,
-    Point, Render, Subscription, Window,
+    actions, anchored, deferred, div, prelude::FluentBuilder as _, px, App, Context, EventEmitter,
+    FocusHandle, Focusable, InteractiveElement, IntoElement, KeyBinding, MouseButton,
+    MouseDownEvent, ParentElement, Pixels, Point, Render, StatefulInteractiveElement, Styled,
+    Subscription, Window,
 };
+
+/// The mockup's menu: at least this wide.
+const MIN_WIDTH: f32 = 200.;
+
+/// The height of an item.
+const ITEM_HEIGHT: f32 = 28.;
 
 actions!(
     context_menu,
@@ -78,7 +87,12 @@ impl ContextMenu {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> ContextMenu {
-        let activation = cx.observe_window_activation(window, |_, _, _| {});
+        // The window lost the keyboard (the user went to another application): the menu goes.
+        let activation = cx.observe_window_activation(window, |_, window, cx| {
+            if !window.is_window_active() {
+                cx.emit(MenuEvent::Closed);
+            }
+        });
         ContextMenu {
             state: MenuState::new(items),
             position,
@@ -98,8 +112,105 @@ impl ContextMenu {
     }
 }
 
+impl ContextMenu {
+    /// Chooses item `index` when it can be chosen.
+    fn choose(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(index) = self.state.choose(index) {
+            cx.emit(MenuEvent::Chosen(index));
+        }
+    }
+
+    /// One item: its label, the highlight, and (when enabled) the pointer and the click.
+    fn item(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let item = &self.state.items()[index];
+        let highlighted = self.state.highlighted() == Some(index);
+        let line = div()
+            .id(("context-menu-item", index))
+            .debug_selector(move || format!("context-menu-item-{index}"))
+            .flex()
+            .items_center()
+            .flex_none()
+            .h(px(ITEM_HEIGHT))
+            .px(px(10.))
+            .rounded(px(5.))
+            .whitespace_nowrap()
+            .text_size(px(13.))
+            .child(item.label.clone());
+        if !item.enabled {
+            // Dim, no pointer, no click: the panel behind it still takes the press.
+            return line.text_color(theme::muted()).into_any_element();
+        }
+        line.text_color(theme::text())
+            .cursor_pointer()
+            .when(highlighted, |line| {
+                line.bg(theme::with_alpha(theme::accent(), 0.18))
+            })
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                let changed = if *hovered {
+                    this.state.highlight(index)
+                } else {
+                    this.state.unhighlight(index)
+                };
+                if changed {
+                    cx.notify();
+                }
+            }))
+            .on_click(cx.listener(move |this, _, _, cx| this.choose(index, cx)))
+            .into_any_element()
+    }
+}
+
 impl Render for ContextMenu {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        gpui::div()
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let items: Vec<_> = (0..self.state.items().len())
+            .map(|index| self.item(index, cx))
+            .collect();
+        let panel = div()
+            .id("context-menu")
+            .debug_selector(|| "context-menu".into())
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus)
+            // The menu takes the mouse: nothing behind it is pressed, hovered or scrolled.
+            .occlude()
+            .flex()
+            .flex_col()
+            .min_w(px(MIN_WIDTH))
+            .p(px(5.))
+            .bg(theme::chip())
+            .border_1()
+            .border_color(theme::input_border())
+            .rounded(px(8.))
+            .shadow_lg()
+            .on_action(cx.listener(|this, _: &SelectNextItem, _, cx| {
+                this.state.next();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &SelectPreviousItem, _, cx| {
+                this.state.previous();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ChooseItem, _, cx| {
+                if let Some(index) = this.state.chosen() {
+                    this.choose(index, cx);
+                }
+            }))
+            .on_action(cx.listener(|_, _: &CloseMenu, _, cx| cx.emit(MenuEvent::Closed)))
+            // A press outside, heard before anything else (capture phase).
+            .on_mouse_down_out(cx.listener(|_, event: &MouseDownEvent, _, cx| {
+                if event.button != MouseButton::Right {
+                    // The press that closes the menu is not a press on what is under it.
+                    cx.stop_propagation();
+                }
+                cx.emit(MenuEvent::Closed);
+            }))
+            .children(items);
+        // Around the panel, the wheel closes the menu and goes on to what is behind.
+        let around = div()
+            .id("context-menu-layer")
+            .absolute()
+            .inset_0()
+            .on_scroll(cx.listener(|_, _, _, cx| cx.emit(MenuEvent::Closed)))
+            .child(anchored().position(self.position).child(panel));
+        deferred(around).with_priority(2)
     }
 }
