@@ -21,10 +21,15 @@
 use super::index::Indexed;
 use crate::history::source::Stop;
 use futures::channel::mpsc::UnboundedSender;
-use gitmedussa_core::blame::{BlameBatch, BlameFile, BlameOptions, BlameSource, FileText};
-use gitmedussa_core::{Error, ObjectId, Result};
+use gitmedussa_core::blame::{
+    blame_file_at, blame_file_on_disk, BlameBatch, BlameFile, BlameOptions, BlameRun, BlameSource,
+    FileText,
+};
+use gitmedussa_core::{Error, Git, ObjectCancel, ObjectId, ObjectReader, Repository, Result};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
 
 /// What a source sends to the view.
 #[derive(Debug)]
@@ -134,32 +139,206 @@ pub fn file_source_with_git(git: PathBuf) -> StartFileView {
 }
 
 struct RealFileSource {
-    _folder: PathBuf,
-    _git: Option<PathBuf>,
-    _stop: Stop,
+    folder: PathBuf,
+    git: Option<PathBuf>,
+    /// True once [`FileSource::stop`] was called: nothing starts after it.
+    stopped: bool,
+    /// The kill of the blame run in flight.
+    blame: Option<Stop>,
+    texts: Option<TextWorker>,
 }
 
 impl RealFileSource {
     fn new(folder: &Path, git: Option<PathBuf>) -> RealFileSource {
         RealFileSource {
-            _folder: folder.to_path_buf(),
-            _git: git,
-            _stop: Stop::new(),
+            folder: folder.to_path_buf(),
+            git,
+            stopped: false,
+            blame: None,
+            texts: None,
         }
     }
 }
 
-impl FileSource for RealFileSource {
-    fn load(&mut self, _job: TextJob, _out: FileSender) {}
-
-    fn start_blame(&mut self, _job: BlameJob, _out: FileSender) {}
-
-    fn stop_blame(&mut self) {}
-
-    fn stop(&mut self) {}
+fn open(folder: &Path, git: Option<&Path>) -> Result<Repository> {
+    Git::start(git)?.open(folder)
 }
 
-#[allow(dead_code)]
-fn cancelled() -> Error {
-    Error::cancelled("git blame")
+fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
+    // A thread that cannot be made leaves the view waiting; the error is the thread's own.
+    let _ = std::thread::Builder::new().name(name.into()).spawn(work);
+}
+
+impl FileSource for RealFileSource {
+    fn load(&mut self, job: TextJob, out: FileSender) {
+        if self.stopped {
+            return;
+        }
+        let worker = self
+            .texts
+            .get_or_insert_with(|| TextWorker::start(self.folder.clone(), self.git.clone()));
+        worker.ask(job, out);
+    }
+
+    fn start_blame(&mut self, job: BlameJob, out: FileSender) {
+        if self.stopped {
+            return;
+        }
+        self.stop_blame();
+        let stop = Stop::new();
+        self.blame = Some(stop.clone());
+        let (folder, git) = (self.folder.clone(), self.git.clone());
+        spawn("file-view-blame", move || {
+            let run = job.run;
+            let result = (|| {
+                let repo = open(&folder, git.as_deref())?;
+                if stop.is_stopped() {
+                    return Err(Error::cancelled("git blame"));
+                }
+                let blame = BlameRun::start(&repo, job.source, &job.path, job.options)?;
+                let canceller = blame.canceller();
+                let for_stop = canceller.clone();
+                // A stop that came while `git` was starting kills it now.
+                stop.register(move || for_stop.cancel());
+                blame.read(|batch| {
+                    // A view that is gone (its receiver dropped) ends the run too.
+                    if stop.is_stopped()
+                        || out
+                            .unbounded_send(FileMessage::Blame { run, batch })
+                            .is_err()
+                    {
+                        canceller.cancel();
+                    }
+                })
+            })();
+            let _ = out.unbounded_send(FileMessage::BlameEnded { run, result });
+        });
+    }
+
+    fn stop_blame(&mut self) {
+        if let Some(run) = self.blame.take() {
+            run.stop();
+        }
+    }
+
+    fn stop(&mut self) {
+        self.stopped = true;
+        self.stop_blame();
+        // Dropping the worker ends its thread and its `cat-file`.
+        self.texts = None;
+    }
+}
+
+impl Drop for RealFileSource {
+    fn drop(&mut self) {
+        FileSource::stop(self);
+    }
+}
+
+/// What the file turned out to be, with its lines indexed.
+fn content_of(file: BlameFile) -> FileContent {
+    match file {
+        BlameFile::Text(text) => match Indexed::build(&text.data) {
+            Some(indexed) => {
+                debug_assert_eq!(indexed.lines(), text.lines);
+                FileContent::Text(Loaded { text, indexed })
+            }
+            // Past what a line table can address: the size limits come first, so this is only a
+            // guard.
+            None => FileContent::Other(BlameFile::TooLarge {
+                size: text.data.len() as u64,
+                lines: Some(u64::from(text.lines)),
+                forcible: false,
+            }),
+        },
+        other => FileContent::Other(other),
+    }
+}
+
+/// The thread that reads the text of the files, with one `cat-file` kept for the view.
+struct TextWorker {
+    jobs: mpsc::Sender<(TextJob, FileSender)>,
+    latest: Arc<AtomicU64>,
+    /// The reader's canceller, once the thread has made the reader.
+    cancel: Arc<Mutex<Option<ObjectCancel>>>,
+}
+
+impl TextWorker {
+    fn start(folder: PathBuf, git: Option<PathBuf>) -> TextWorker {
+        let (jobs, inbox) = mpsc::channel::<(TextJob, FileSender)>();
+        let latest = Arc::new(AtomicU64::new(0));
+        let cancel: Arc<Mutex<Option<ObjectCancel>>> = Arc::default();
+        let (seen, hook) = (Arc::clone(&latest), Arc::clone(&cancel));
+        spawn("file-view-text", move || {
+            let mut made: Option<(Repository, ObjectReader)> = None;
+            while let Ok((mut job, mut out)) = inbox.recv() {
+                while let Ok(newer) = inbox.try_recv() {
+                    (job, out) = newer;
+                }
+                if job.job != seen.load(Ordering::SeqCst) {
+                    continue;
+                }
+                let result = (|| {
+                    if made.is_none() {
+                        let repo = open(&folder, git.as_deref())?;
+                        let reader = ObjectReader::new(&repo);
+                        *hook.lock().unwrap_or_else(PoisonError::into_inner) =
+                            Some(reader.canceller());
+                        // A stop that came while the reader was made saw no canceller to use.
+                        if seen.load(Ordering::SeqCst) == u64::MAX {
+                            reader.canceller().cancel();
+                        }
+                        made = Some((repo, reader));
+                    }
+                    let (repo, reader) = made.as_mut().expect("the reader was made");
+                    let file = match job.wanted {
+                        Wanted::Commit(commit) => {
+                            blame_file_at(reader, commit, &job.path, job.force)?
+                        }
+                        Wanted::WorkTree => blame_file_on_disk(repo, &job.path, job.force)?,
+                    };
+                    Ok(content_of(file))
+                })();
+                if job.job != seen.load(Ordering::SeqCst) {
+                    continue; // a newer file was asked for while this one was read
+                }
+                if out
+                    .unbounded_send(FileMessage::Text {
+                        job: job.job,
+                        result,
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        TextWorker {
+            jobs,
+            latest,
+            cancel,
+        }
+    }
+
+    fn ask(&self, job: TextJob, out: FileSender) {
+        self.latest.store(job.job, Ordering::SeqCst);
+        // Only a read that has stalled is cut short: killing a read that is going well would
+        // start a new `cat-file` for every selection. The worker drops the answer of a request
+        // that is no longer the latest, so a slow old read is never shown.
+        if let Some(cancel) = &*self.cancel.lock().unwrap_or_else(PoisonError::into_inner) {
+            cancel.cancel_if_stalled(gitmedussa_core::details::STALLED_READ_AFTER);
+        }
+        let _ = self.jobs.send((job, out));
+    }
+}
+
+impl Drop for TextWorker {
+    fn drop(&mut self) {
+        // The thread ends when the jobs channel closes (this struct's field drops after this); a
+        // read in flight is cut short.
+        self.latest.store(u64::MAX, Ordering::SeqCst);
+        if let Some(cancel) = &*self.cancel.lock().unwrap_or_else(PoisonError::into_inner) {
+            cancel.cancel();
+        }
+    }
 }

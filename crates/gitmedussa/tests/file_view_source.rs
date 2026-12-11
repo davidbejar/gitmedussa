@@ -137,16 +137,10 @@ fn what_is_not_text_is_told_not_read() {
         text_of(next(&mut rx), 2),
         FileContent::Other(BlameFile::Absent)
     ));
-    // Past the limit unless forced.
-    let mut big = String::new();
-    for n in 0..20_001 {
-        big.push_str(&format!("line {n}\n"));
-    }
-    std::fs::write(world.folder.join("big.txt"), &big).unwrap();
+    // The file on disk is text too, as `a.txt` is a file of `HEAD`.
     world
         .source
         .load(text_job(3, FileWanted::WorkTree, b"a.txt"), tx);
-    // `a.txt` is on disk and in HEAD: text. (The size path is covered by the core's tests.)
     assert!(matches!(text_of(next(&mut rx), 3), FileContent::Text(_)));
 }
 
