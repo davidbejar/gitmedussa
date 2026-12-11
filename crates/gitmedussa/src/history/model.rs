@@ -32,37 +32,61 @@ pub struct Rows {
 impl Rows {
     /// The number of rows.
     pub fn len(&self) -> usize {
-        todo!()
+        self.ends.last().copied().unwrap_or(0)
     }
 
     /// True when there is no row.
     pub fn is_empty(&self) -> bool {
-        todo!()
+        self.len() == 0
     }
 
     /// Adds `chunk` after the rows that are here (older than them).
     pub fn push(&mut self, chunk: Chunk) {
-        todo!("{chunk:?}")
+        if chunk.is_empty() {
+            return;
+        }
+        self.ends.push(self.len() + chunk.len());
+        self.chunks.push(chunk);
     }
 
     /// The row at `index`.
     pub fn get(&self, index: usize) -> Option<Row<'_>> {
-        todo!("{index}")
+        let at = self.ends.partition_point(|&end| end <= index);
+        let chunk = self.chunks.get(at)?;
+        let base = if at == 0 { 0 } else { self.ends[at - 1] };
+        chunk.get(index - base)
     }
 
     /// The index of the row of commit `id`, if it is here.
     pub fn position(&self, id: ObjectId) -> Option<usize> {
-        todo!("{id:?}")
+        let mut base = 0;
+        for chunk in &self.chunks {
+            if let Some(found) =
+                (0..chunk.len()).find(|&i| chunk.get(i).is_some_and(|r| r.id() == id))
+            {
+                return Some(base + found);
+            }
+            base += chunk.len();
+        }
+        None
     }
 
     /// Puts `newer` before the rows that are here.
     pub fn prepend(&mut self, newer: Rows) {
-        todo!("{newer:?}")
+        let mut chunks = newer.chunks;
+        chunks.append(&mut self.chunks);
+        self.chunks = chunks;
+        let mut total = 0;
+        self.ends.clear();
+        for chunk in &self.chunks {
+            total += chunk.len();
+            self.ends.push(total);
+        }
     }
 
     /// The bytes of heap memory the rows hold.
     pub fn retained_bytes(&self) -> usize {
-        todo!()
+        self.chunks.iter().map(Chunk::retained_bytes).sum()
     }
 }
 
@@ -153,7 +177,16 @@ pub struct Model {
 impl Model {
     /// A list for the history that starts at commit `start`.
     pub fn new(start: ObjectId) -> Model {
-        todo!("{start:?}")
+        Model {
+            start,
+            rows: Rows::default(),
+            later: Later::NoLine,
+            extra: None,
+            selected: None,
+            selected_row: None,
+            status: Status::Loading,
+            revision: 0,
+        }
     }
 
     /// The commit the user came from.
@@ -163,32 +196,58 @@ impl Model {
 
     /// How many times the list changed (a chunk, the later commits, the extra row, an end).
     pub fn revision(&self) -> u64 {
-        todo!()
+        self.revision
     }
 
     /// The number of commit rows.
     pub fn row_count(&self) -> usize {
-        todo!()
+        self.rows.len()
     }
 
     /// The commit row `row`.
     pub fn row(&self, row: usize) -> Option<Row<'_>> {
-        todo!("{row}")
+        self.rows.get(row)
+    }
+
+    fn extra_items(&self) -> usize {
+        usize::from(self.extra.is_some())
+    }
+
+    fn line_items(&self) -> usize {
+        usize::from(self.later_offered().is_some())
     }
 
     /// The number of items in the list.
     pub fn item_count(&self) -> usize {
-        todo!()
+        self.extra_items() + self.line_items() + self.rows.len()
     }
 
     /// The item at `index`.
     pub fn item(&self, index: usize) -> Option<Item> {
-        todo!("{index}")
+        let mut rest = index;
+        if self.extra.is_some() {
+            if rest == 0 {
+                return Some(Item::Extra);
+            }
+            rest -= 1;
+        }
+        if let Some(count) = self.later_offered() {
+            if rest == 0 {
+                return Some(Item::LaterLine(count));
+            }
+            rest -= 1;
+        }
+        (rest < self.rows.len()).then_some(Item::Row(rest))
     }
 
     /// The index of the selected item.
     pub fn selected_item(&self) -> Option<usize> {
-        todo!()
+        match self.selected? {
+            Selected::Extra => Some(0),
+            Selected::Commit(_) => {
+                Some(self.extra_items() + self.line_items() + self.selected_row?)
+            }
+        }
     }
 
     /// What is selected.
@@ -198,7 +257,7 @@ impl Model {
 
     /// The selected commit's row, when a commit is selected.
     pub fn selected_row(&self) -> Option<Row<'_>> {
-        todo!()
+        self.rows.get(self.selected_row?)
     }
 
     /// How the earlier run stands.
@@ -208,12 +267,19 @@ impl Model {
 
     /// The count the line offers, once the later run ended with commits and they are not added.
     pub fn later_offered(&self) -> Option<usize> {
-        todo!()
+        match &self.later {
+            Later::Offered(rows) => Some(rows.len()),
+            _ => None,
+        }
     }
 
     /// The bytes of heap memory the rows hold (the later ones too).
     pub fn retained_bytes(&self) -> usize {
-        todo!()
+        let later = match &self.later {
+            Later::NoLine => 0,
+            Later::Running(rows) | Later::Offered(rows) => rows.retained_bytes(),
+        };
+        self.rows.retained_bytes() + later
     }
 
     /// The extra row, if there is one.
@@ -221,59 +287,157 @@ impl Model {
         self.extra.as_ref()
     }
 
+    fn select_row(&mut self, row: usize) -> bool {
+        let Some(id) = self.rows.get(row).map(|r| r.id()) else {
+            return false;
+        };
+        let changed = self.selected != Some(Selected::Commit(id));
+        self.selected = Some(Selected::Commit(id));
+        self.selected_row = Some(row);
+        changed
+    }
+
     /// Adds `chunk` below the rows that are here. The first rows select the start commit, or the
     /// first row when the start is not one.
     pub fn push(&mut self, chunk: Chunk) -> Pushed {
-        todo!("{chunk:?}")
+        let first = self.rows.is_empty() && !chunk.is_empty();
+        self.rows.push(chunk);
+        self.revision += 1;
+        let mut selection_changed = false;
+        if first && self.selected.is_none() {
+            // The start is the first entry or it is not a row at all: the newest entry is the
+            // newest commit at or before the start that changed the file.
+            selection_changed = self.select_row(0);
+        }
+        Pushed {
+            first,
+            selection_changed,
+        }
     }
 
     /// The earlier run ended: `Ok`, or the message of its failure.
     pub fn ended(&mut self, result: Result<(), String>) {
-        todo!("{result:?}")
+        self.status = match result {
+            Ok(()) => Status::Complete,
+            Err(message) => Status::Failed(message),
+        };
+        self.revision += 1;
     }
 
     /// Commits of the later run arrive; they are kept, not shown, until the run ends.
     pub fn push_later(&mut self, chunk: Chunk) {
-        todo!("{chunk:?}")
+        match &mut self.later {
+            Later::NoLine => {
+                let mut rows = Rows::default();
+                rows.push(chunk);
+                self.later = Later::Running(rows);
+            }
+            Later::Running(rows) => rows.push(chunk),
+            Later::Offered(_) => {}
+        }
     }
 
     /// The later run ended without a failure. With commits the line is offered; with none, no
     /// line shows.
     pub fn later_ended(&mut self) {
-        todo!()
+        if let Later::Running(rows) = std::mem::take(&mut self.later) {
+            if !rows.is_empty() {
+                self.later = Later::Offered(rows);
+                self.revision += 1;
+            }
+        }
     }
 
     /// The later run failed or was skipped: no line shows and what was kept is dropped.
     pub fn later_dropped(&mut self) {
-        todo!()
+        if !matches!(self.later, Later::NoLine) {
+            self.later = Later::NoLine;
+            self.revision += 1;
+        }
     }
 
     /// The user clicked the line: the later commits are added above, the line goes. The selected
     /// commit stays selected. `None` when no line is offered.
     pub fn show_later(&mut self) -> Option<Shift> {
-        todo!()
+        let Later::Offered(rows) = std::mem::take(&mut self.later) else {
+            return None;
+        };
+        let added = rows.len();
+        self.rows.prepend(rows);
+        if let Some(row) = &mut self.selected_row {
+            *row += added;
+        }
+        self.revision += 1;
+        Some(Shift {
+            rows_added: added,
+            items_down: added as isize - 1,
+        })
     }
 
     /// Sets the extra row (or takes it away: a selection of it moves to the first row).
     pub fn set_extra(&mut self, extra: Option<Extra>) -> bool {
-        todo!("{extra:?}")
+        if self.extra == extra {
+            return false;
+        }
+        self.extra = extra;
+        if self.extra.is_none() && self.selected == Some(Selected::Extra) {
+            self.selected = None;
+            self.select_row(0);
+        }
+        self.revision += 1;
+        true
     }
 
     /// Selects the item at `index` (a click). The line is not selectable. True when the selection
     /// changed.
     pub fn select_item(&mut self, index: usize) -> bool {
-        todo!("{index}")
+        match self.item(index) {
+            Some(Item::Row(row)) => self.select_row(row),
+            Some(Item::Extra) => {
+                let changed = self.selected != Some(Selected::Extra);
+                self.selected = Some(Selected::Extra);
+                self.selected_row = None;
+                changed
+            }
+            Some(Item::LaterLine(_)) | None => false,
+        }
     }
 
     /// Selects commit `id` when it is a row. True when the selection changed.
     pub fn select_id(&mut self, id: ObjectId) -> bool {
-        todo!("{id:?}")
+        match self.rows.position(id) {
+            Some(row) => self.select_row(row),
+            None => false,
+        }
     }
 
     /// Moves the selection `by` selectable items (the line is skipped), stopping at the ends.
     /// True when the selection changed.
     pub fn move_selection(&mut self, by: isize) -> bool {
-        todo!("{by}")
+        let extra = self.extra_items();
+        let count = extra + self.rows.len();
+        if count == 0 {
+            return false;
+        }
+        let current = match self.selected {
+            Some(Selected::Extra) => Some(0),
+            Some(Selected::Commit(_)) => self.selected_row.map(|row| extra + row),
+            None => None,
+        };
+        let target = match current {
+            Some(at) => (at as isize + by).clamp(0, count as isize - 1) as usize,
+            None => 0,
+        };
+        if current == Some(target) {
+            return false;
+        }
+        if target < extra {
+            self.selected = Some(Selected::Extra);
+            self.selected_row = None;
+            true
+        } else {
+            self.select_row(target - extra)
+        }
     }
 }
 
@@ -402,7 +566,11 @@ mod tests {
         assert_eq!(model.item_count(), 4, "the line is an item");
         assert_eq!(model.item(0), Some(Item::LaterLine(4)));
         assert_eq!(model.item(1), Some(Item::Row(0)));
-        assert_eq!(model.selected_item(), Some(1), "the selected row moved down");
+        assert_eq!(
+            model.selected_item(),
+            Some(1),
+            "the selected row moved down"
+        );
     }
 
     #[test]
@@ -462,7 +630,11 @@ mod tests {
         assert_eq!(model.item(0), Some(Item::Extra));
         assert_eq!(model.item(1), Some(Item::Row(0)));
         assert_eq!(selected_id(&model), Some(id(10)));
-        assert_eq!(model.selected_item(), Some(1), "the selected row moved down");
+        assert_eq!(
+            model.selected_item(),
+            Some(1),
+            "the selected row moved down"
+        );
         assert!(model.move_selection(-1));
         assert_eq!(model.selected(), Some(Selected::Extra));
         assert_eq!(model.selected_item(), Some(0));
@@ -502,11 +674,11 @@ mod tests {
 
     #[test]
     fn every_change_of_the_list_counts_once() {
-        let mut model = Model::new(id(10));
+        let mut model = Model::new(id(10_000));
         let before = model.revision();
-        model.push(chunk(10, 1));
-        model.push(chunk(9, 600));
-        model.push(chunk(399, 2));
+        model.push(chunk(10_000, 1));
+        model.push(chunk(9_999, 600));
+        model.push(chunk(9_399, 2));
         assert_eq!(model.revision(), before + 3);
     }
 
