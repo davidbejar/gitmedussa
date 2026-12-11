@@ -62,7 +62,7 @@
 //!
 //! A path is the name of one file in Git's form (`/` between the parts, bytes as they are). It
 //! is refused when empty, with a NUL, with an empty, `.` or `..` part, and on Windows with a
-//! backslash or a colon. On Windows, so a tree entry whose name holds a colon or a backslash
+//! backslash or a colon. So on Windows a tree entry whose name holds a colon or a backslash
 //! (possible in a repository made elsewhere) is answered `Absent` by [`path_at`].
 //!
 //! # Memory and cost

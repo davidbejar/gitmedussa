@@ -364,6 +364,9 @@ pub struct MainView {
     recents: Recents,
     /// The settings store and what writes it, once [`MainView::attach_settings`] gave one.
     link: Option<session::Link>,
+    /// The sentence of the settings notice (a settings file that could not be read), while it is
+    /// shown. It belongs to the window, not to a page, so the welcome screen shows it too.
+    settings_notice: Option<SharedString>,
 }
 
 impl EventEmitter<OpenRequested> for MainView {}
@@ -416,6 +419,7 @@ impl MainView {
             search: SearchBox::new(cx),
             recents,
             link: None,
+            settings_notice: None,
         };
         match start {
             StartState::Welcome => {}
@@ -571,6 +575,19 @@ impl MainView {
     /// Whether the load is finished.
     pub fn load_finished(&self) -> bool {
         self.shown().is_some_and(|page| page.load_finished)
+    }
+
+    /// The sentence of the settings notice while it is shown, `None` when there is none or it was
+    /// dismissed. It is shown above the centre, with or without a repository.
+    pub fn settings_notice(&self) -> Option<&str> {
+        self.settings_notice.as_deref()
+    }
+
+    /// Closes the settings notice. It does not come back in this run.
+    pub fn dismiss_settings_notice(&mut self, cx: &mut Context<Self>) {
+        if self.settings_notice.take().is_some() {
+            cx.notify();
+        }
     }
 
     /// Whether the commit-graph hint is shown.
@@ -1339,6 +1356,12 @@ impl Render for MainView {
                     }),
                 ))
             })
+            .children(self.settings_notice.clone().map(|text| {
+                notices::settings_notice(
+                    text,
+                    cx.listener(|this, _, _window, cx| this.dismiss_settings_notice(cx)),
+                )
+            }))
             .when(current.is_some_and(|page| page.hint_visible), |column| {
                 column.child(notices::commit_graph_hint(cx.listener(
                     |this, _, _window, cx| {

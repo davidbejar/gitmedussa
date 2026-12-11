@@ -411,6 +411,10 @@ fn open_window(
     let mut options = main_window_options(cx);
     adjust(&mut options, cx);
     cx.open_window(options, move |window, cx| {
+        // The native title bar is made dark first of all, before the root view is built and
+        // before the first draw. Test windows have no handle, so this does nothing there.
+        #[cfg(windows)]
+        crate::title_bar::install(window);
         let main = cx.new(|cx| MainView::new(start, cx));
         let starters = Starters {
             start_load,

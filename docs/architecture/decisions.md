@@ -898,6 +898,13 @@ The maintainer gave the go for the iteration as explained ("ok, undertood. Go.")
   existing message page when selected, with Close and Choose folder.
 - Working choice (not asked, not a decision): view choices and column widths are saved once for the
   app, not per repository.
+- A settings file that cannot be read at start is kept, not replaced (decision of the maintainer,
+  2026-12-11, iteration 5: "keep the unreadable file aside as a backup and show a notice"). It
+  closes the open point of iteration 4. A file that was read but is not ours is moved aside inside
+  the settings folder and a notice names the backup; a file that could not even be opened is left
+  where it is and nothing is saved in that run. The backup name, the cap of five and the text of
+  the notice are working choices of the package; see
+  [the settings file](../development/settings-file.md).
 
 **Matcher.** The `nucleo-matcher` crate alone, without `nucleo` and without rayon. The package
 measures the binary size before and after; more than 300 KB added comes back to the maintainer.
@@ -970,6 +977,100 @@ Decided by the maintainer on 2026-12-11. The round is version 0.4.1.
 - Claude (a subagent) pushes the tag, but only on the maintainer's explicit word each time, after
   the maintainer has merged the pull request (for example when the maintainer says to release
   0.4.1). Never without that instruction.
+
+## Decisions of 2026-12-11 (interview for iteration 5): file history and blame
+
+Answered by the maintainer in the question dialog on 2026-12-11. The user-facing decisions are in
+the [design decisions](../design/decisions.md). Nothing of this iteration is built yet.
+
+**Reading the history of a file.**
+
+- The history of one path is a streamed `git log --follow`, which works for a single path only.
+  A second run, in the background, looks for later commits of the file between the commit the user
+  came from and the checked-out commit (HEAD); the screen offers them as "Show N later commits".
+- Measured on the maintainer's Mac (M1 Pro) with git 2.54, on Zed's repository (41,203 commits, no
+  commit-graph file): the log of one file with `--follow` gives its first byte after about 20 ms
+  and ends after about 0.8 s. It walks the whole history even for a file with one commit.
+
+**Blame.**
+
+- Blame is a streamed `git blame --incremental`. `--porcelain` prints nothing until it ends, so it
+  cannot show partial results. `--incremental` reports lines out of order, newest commits first,
+  and does not include the file's text; the text is read separately.
+- Measured on the same machine and repository, for a 13,462-line file with 2,815 commits: the first
+  bytes after about 25 ms and the end after 3.1 s; with the moved-lines switch (`-M`) 5.6 s; with
+  the copied-lines switch (`-C`) 13.7 s and about 600 MB in the git process.
+- The two switches are off at every start. Closing the screen or selecting another commit stops the
+  git run.
+
+**Settings file.** A settings file that cannot be read at start is kept aside as a backup and a
+notice is shown. It is not silently replaced by defaults.
+
+**Windows title bar.** The native bar is forced dark with a Windows call and its colour set to
+match the app, not drawn by the application.
+
+**Benchmark.** History and blame figures are recorded, not gated. The synthetic dataset gains one
+long file with a long history and a rename. Recorded: the time to the first history entry, to the
+full list, to the first blame result and to complete blame, and the idle memory with the history
+screen open. The three existing gates stay the only gates.
+
+**Third window buffer.** Postponed again; it is not in this iteration. The chosen option was
+"Postpone again, not in iteration 5": leave it out and look at the discussion again when the review
+iterations are planned (the clause is from the option's text). The benchmark reports the
+window-buffer (IOSurface) memory beside the footprint. The upstream discussion
+(zed-industries/zed, discussion 68093) had no reply on 2026-12-11; see the
+[research note](../research/gpui-third-drawable.md).
+
+**Version.** 0.5.0, in the workspace `Cargo.toml` only. It is released later, on the maintainer's
+word; no subagent tags or releases anything in this iteration.
+
+## Iteration 5: the native title bar on Windows
+
+Decided by the maintainer on 2026-12-11 (decision 10 of the iteration 5 interview): force the
+system's own title bar dark and colour it to match the application. It is not a self-drawn bar, and
+the window keeps its native bar (`appears_transparent` stays false). Everything below that says
+"working choice" is the author's, not the maintainer's.
+
+- **Mechanism.** The code is `crates/gitmedussa/src/title_bar.rs`. On Windows it calls
+  `DwmSetWindowAttribute` on the window's `HWND` (taken from GPUI's `Window` through
+  `raw-window-handle`) with three attributes, in this order: `DWMWA_USE_IMMERSIVE_DARK_MODE` set
+  to TRUE (dark bar and light buttons; Windows 10 from build 18985 and Windows 11),
+  `DWMWA_CAPTION_COLOR` and `DWMWA_TEXT_COLOR` (Windows 11, build 22000 and later).
+- **Why a call of our own.** GPUI at the pinned commit sets only the dark-mode switch, from the
+  system's appearance, so a Windows in light mode gets a white bar above the dark interface. It
+  never sets the two colours for the main window and has no way to force dark.
+- **When it runs.** Once, as the first statement of the closure that builds the window's root view
+  (`open_window` in `graph/wiring.rs`), and again from `observe_window_appearance`. GPUI shows the
+  window before that closure runs, with its own switch set from the system's appearance, so on a
+  Windows in light mode the bar can still be light for a moment: the call narrows that gap and
+  cannot close it. A possible follow-up for the maintainer, if a flash is still seen: open the
+  window with `show: false` and activate it after the call. It is not built. GPUI re-applies its
+  own switch in the handler of the system's theme change (`ImmersiveColorSet`) and only spawns the
+  task that tells the observers, so the observer runs after GPUI's call and the bar stays dark.
+  GPUI also tells the observers once after the root view is built (`App::open_window_sync`). Test
+  windows have no handle (`TestWindow::window_handle` gives `NotSupported`), so the call returns
+  at once there. This order is read from the GPUI source, not seen on a Windows machine.
+- **Colours (working choice).** The bar takes the colour of the tab strip right below it
+  (`theme::background`, `#16181d`) and the title takes the primary text colour (`theme::text`).
+  The window border (`DWMWA_BORDER_COLOR`) is left to the system: setting it would be one more
+  thing to check on a machine we cannot see. My reading, not seen, is that the system's border
+  follows dark mode.
+- **Windows 10 (working choice).** The two colour calls fail with an error code and are ignored,
+  one by one, without a notice and without a version check. The dark switch still works, so the bar
+  is dark with the system's own dark colour. Before build 18985 the switch itself may fail and the
+  bar stays light. Not seen on a Windows machine.
+- **Crates.** `windows-sys` 0.61.2 (feature `Win32_Graphics_Dwm`) and `raw-window-handle` 0.6,
+  both under `cfg(windows)`. Both were already in the lock file; no package is added. `windows-sys`
+  rather than `windows`: a flat declaration of one function, no wrapper code, and the core already
+  uses it for the file watcher.
+- **Tests.** The colour conversion (`COLORREF`, `0x00BBGGRR`, alpha dropped) and the list of
+  settings are pure and tested on every platform. A Windows-only test checks the attribute numbers
+  against `windows-sys` and that a handle that is not a window gives an error, not a panic. The
+  call on a real window is not tested.
+- **Things to know on Windows 11 (not seen).** The caption and text colours replace the user's
+  setting "Show accent colour on title bars", and may remove the visible difference between an
+  active and an inactive window. The folder picker is the system's own dialog and follows the
+  system theme, not the application's.
 
 ## Blame in the core (iteration 5, package 3)
 

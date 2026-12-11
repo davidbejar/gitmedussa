@@ -20,6 +20,15 @@ futures = "0.3"
 gpui.workspace = true
 gpui_platform.workspace = true
 
+# The Windows title bar (src/title_bar.rs). Both crates are already in the lock file through GPUI
+# (windows-sys 0.61.2, raw-window-handle 0.6.2), so no package is added. windows-sys, not
+# `windows`: it is a flat list of declarations with no wrapper code, the one call needs nothing
+# more, and the core already uses it for the file watcher. `raw-window-handle` gives the window's
+# HWND from GPUI's `Window`.
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # No `metal` shader compiler is needed on the build machine: the shaders are compiled at run time.
 gpui_platform = { workspace = true, features = ["runtime_shaders"] }
