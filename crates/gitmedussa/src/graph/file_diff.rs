@@ -505,6 +505,20 @@ pub(crate) fn empty_view_of(view: &Entity<DiffView>, header: &DiffHeader, cx: &m
     free_in_background(held, cx);
 }
 
+/// Where the history of the commit file shown starts: its path and the commit. `None` when no
+/// commit file is open; `Some(None)` when the open file is a stash's or waits for another
+/// commit's list (no history from there).
+pub(crate) fn commit_file_history_target(
+    main: &mut MainView,
+    id: PageId,
+) -> Option<Option<(Vec<u8>, ObjectId)>> {
+    let open = main
+        .scope_mut(id)
+        .and_then(|scope| scope.details_mut())
+        .and_then(|details| details.file.as_ref())?;
+    Some((!open.stash && !open.following).then(|| (open.request.path.to_vec(), open.commit)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -533,18 +547,4 @@ mod tests {
         let few: String = (0..100).map(|i| format!("{i}\n")).collect();
         assert!(!drops_off_thread(&text(few.as_bytes(), few.as_bytes())));
     }
-}
-
-/// Where the history of the commit file shown starts: its path and the commit. `None` when no
-/// commit file is open; `Some(None)` when the open file is a stash's or waits for another
-/// commit's list (no history from there).
-pub(crate) fn commit_file_history_target(
-    main: &mut MainView,
-    id: PageId,
-) -> Option<Option<(Vec<u8>, ObjectId)>> {
-    let open = main
-        .scope_mut(id)
-        .and_then(|scope| scope.details_mut())
-        .and_then(|details| details.file.as_ref())?;
-    Some((!open.stash && !open.following).then(|| (open.request.path.to_vec(), open.commit)))
 }

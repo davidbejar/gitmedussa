@@ -316,6 +316,15 @@ pub(super) fn closed(open: OpenWipFile, cx: &mut gpui::App) {
     free_in_background(held, cx);
 }
 
+/// The path of the working file whose diff is shown, as bytes.
+pub(crate) fn working_file_path(main: &mut MainView, id: PageId) -> Option<Vec<u8>> {
+    let open = main
+        .scope_mut(id)
+        .and_then(|scope| scope.work_tree_mut())
+        .and_then(|work_tree| work_tree.file.as_ref())?;
+    Some(open.path.to_vec())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -436,13 +445,4 @@ mod tests {
         now.old_path = Some(b"b.txt".to_vec().into());
         assert!(!can_keep(&was, &now), "old path");
     }
-}
-
-/// The path of the working file whose diff is shown, as bytes.
-pub(crate) fn working_file_path(main: &mut MainView, id: PageId) -> Option<Vec<u8>> {
-    let open = main
-        .scope_mut(id)
-        .and_then(|scope| scope.work_tree_mut())
-        .and_then(|work_tree| work_tree.file.as_ref())?;
-    Some(open.path.to_vec())
 }
