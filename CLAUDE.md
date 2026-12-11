@@ -33,9 +33,10 @@ Subagents writing GPUI code are pointed to the project skills in `.claude/skills
 
 The product carries versions from now on. Iteration 4 is version 0.4.0 and its fix round is 0.4.1;
 milestone 1 will be version 1.0.0. Looking back, iteration 3 was 0.3.0 and its fix round 0.3.1;
-nothing in the past is changed or re-tagged for them. The scheme that follows is `0.<iteration>.0`
-for an iteration, `0.<iteration>.<n>` for its fix rounds and `1.0.0` at milestone 1. Versions after
-1.0.0 are not decided.
+nothing in the past is changed or re-tagged for them. The examples give a
+pattern, `0.<iteration>.0` for an iteration and `0.<iteration>.<n>` for its fix rounds, and `1.0.0`
+at milestone 1; the pattern is a reading of them, not a separate decision. Versions after 1.0.0 are
+not decided.
 
 The version lives in one place: the workspace version in `Cargo.toml`. The installers' file names
 follow it, and the application shows it as "Version 0.4.1 (e7dfba7)": the version and the short
@@ -92,8 +93,8 @@ every Claude Code session here.
   without an explicit instruction, including when the maintainer is away. The pull request that
   ends an iteration is the only one opened without asking. A release is made by pushing the
   version tag (see Versions). A subagent pushes it only on the maintainer's explicit word for that
-  version, each time, after the maintainer has merged the pull request: for example "release
-  0.4.1". Never without that instruction.
+  version, each time, after the maintainer has merged the pull request (for example
+  when the maintainer says to release 0.4.1). Never without that instruction.
 - **Published screenshots hide the start of the path.** In any screenshot of the application that is
   committed or published (the README, the documents), the beginning of the file path shown in the
   status bar is redacted with a black box or a blur, so that the path is readable only from the

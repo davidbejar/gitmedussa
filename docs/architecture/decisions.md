@@ -947,9 +947,9 @@ Decided by the maintainer on 2026-12-11. The round is version 0.4.1.
 - The product carries versions from now on. Iteration 4 is version 0.4.0 and its fix round is
   0.4.1. Milestone 1 will be version 1.0.0. Looking back, iteration 3 was 0.3.0 and its fix round
   0.3.1; nothing in the past is changed or re-tagged for them.
-- The scheme that follows from these examples: `0.<iteration>.0` for an iteration,
-  `0.<iteration>.<n>` for its fix rounds, `1.0.0` at milestone 1. Versions after 1.0.0 are not
-  decided.
+- The examples give a pattern, `0.<iteration>.0` for an iteration and `0.<iteration>.<n>` for its
+  fix rounds, and `1.0.0` at milestone 1; the pattern is a reading of them, not a separate
+  decision. Versions after 1.0.0 are not decided.
 - The version lives in one place, the workspace version in `Cargo.toml`. The installers' file names
   follow it. The application shows it as "Version 0.4.1 (e7dfba7)": the version and the short
   commit of the build. Where the application shows it is in the
@@ -968,5 +968,5 @@ Decided by the maintainer on 2026-12-11. The round is version 0.4.1.
 - Every release below 1.0.0 is marked as a pre-release, with a note that the installers are
   unsigned and how to open them on macOS and Windows.
 - Claude (a subagent) pushes the tag, but only on the maintainer's explicit word each time, after
-  the maintainer has merged the pull request: for example "release 0.4.1". Never without that
-  instruction.
+  the maintainer has merged the pull request (for example when the maintainer says to release
+  0.4.1). Never without that instruction.

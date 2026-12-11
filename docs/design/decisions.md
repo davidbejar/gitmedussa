@@ -168,7 +168,8 @@ Decided by the maintainer on 2026-12-11.
 | Topic | Decision | Date |
 |---|---|---|
 | About dialog | The application shows its version in an About dialog: a card inside the main window, on the overlay layer the finder uses. It holds the logo, the name gitMedussa, the version line and a link to the GitHub repository. No author. The version line reads "Version 0.4.1 (e7dfba7)": the version and the short commit of the build. | 2026-12-11 |
-| Reaching About | From "About gitMedussa" above Quit in the Mac's application menu, and from an "About gitMedussa" finder command on both systems. Windows has no menu bar, so the finder command is its way in. | 2026-12-11 |
+| Reaching About | From "About gitMedussa" above Quit in the Mac's application menu, and from an "About gitMedussa" finder command on both systems. | 2026-12-11 |
+| Reaching About, reason | Note, not a decision: Windows has no menu bar, which is why the finder command exists; the maintainer chose it knowing this. | 2026-12-11 |
 | Search arrows | Two arrow buttons inside the search box, at its right end: up for the previous match and down for the next. They show only when there are matches. They do what Shift+Enter and Enter do. The down arrow takes the accent colour while the keyboard is in the box, so it is evident that Enter goes to the next match. No tooltips. | 2026-12-11 |
 | Short count | In a narrow window the count reads "2/2" in place of "2 of 2", and "0/2" when no match is selected. | 2026-12-11 |
 | Saved root | Once a tab has loaded, the saved tab and the recent-repositories entry hold the repository's root folder, not the folder that was opened. The bug this fixes: a restored tab that was opened from a subfolder showed the subfolder's name until it loaded. | 2026-12-11 |

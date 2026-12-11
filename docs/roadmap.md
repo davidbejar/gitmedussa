@@ -65,12 +65,14 @@ the model and reasoning effort that suits its chunk.
 10. **One pull request.** The maintainer gets one pull request from the iteration branch into main,
     with the report below and builds to try. The maintainer merges it, and starts the next iteration
     with an explicit instruction.
-11. **Version and release.** An iteration ends with a version: `0.<iteration>.0`, and
-    `0.<iteration>.<n>` for its fix rounds (iteration 4 is 0.4.0, its fix round 0.4.1; milestone 1
-    will be 1.0.0). The version is set in `Cargo.toml` before the pull request. After the
-    maintainer has merged it, a release is made only on the maintainer's explicit word for that
-    version, for example "release 0.4.1": a subagent pushes the tag `v<version>`, and a CI workflow
-    checks it and publishes the GitHub release with the three installers. The decision is in the
+11. **Version and release.** An iteration ends with a version. The maintainer's examples are:
+    iteration 4 is 0.4.0, its fix round 0.4.1, and milestone 1 will be 1.0.0. The pattern
+    `0.<iteration>.0` and `0.<iteration>.<n>` is a reading of them, not a separate decision. The
+    version lives in `Cargo.toml`; setting it before the pull request is the working reading of this
+    plan, not a separate decision. After the maintainer has merged the pull request, a release is
+    made only on the maintainer's explicit word for that version (for example when the maintainer
+    says to release 0.4.1): a subagent pushes the tag `v<version>`, and a CI workflow checks it and
+    publishes the GitHub release with the three installers. The decision is in the
     [architecture decisions](architecture/decisions.md).
 
 ### The end-of-iteration report
@@ -1913,10 +1915,10 @@ the summary; see [the benchmark README](benchmarks/README.md#search-tabs-and-res
 
 ### Iteration 4 outcome
 
-Written on 2026-12-11. The iteration is finished. The maintainer merged it into `main` on
-2026-12-11 (pull request #25; merged at 04:17 UTC), and it is version 0.4.0, tagged `v0.4.0` on
-that commit (`e7dfba7`) without a release. Iteration 5 has not been planned or started. The
-work ran on the branch `iteration/4-search-finder-tabs`; every package was built on its own branch,
+Written on 2026-12-11. The iteration is finished. Updated on 2026-12-11 after the merge: the
+maintainer merged it into `main` on 2026-12-11 (pull request #25; merged at 04:17 UTC), and it is
+version 0.4.0, tagged `v0.4.0` on that commit (`e7dfba7`) without a release. Iteration 5 has not been
+planned or started. The work ran on the branch `iteration/4-search-finder-tabs`; every package was built on its own branch,
 reviewed by a second subagent and merged into it by a Haiku subagent. The tip before the close-out
 was `e5b8c2b`. Commits name the model that made them. The pull request carries the full table of
 packages, subagents (model, effort, tokens, duration) and the list of working choices.
