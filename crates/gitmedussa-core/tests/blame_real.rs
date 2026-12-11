@@ -408,25 +408,29 @@ fn paths_that_are_not_one_file_name_never_reach_git() {
 #[test]
 fn names_that_look_like_options_patterns_or_lines_are_files_like_any_other() {
     let (_d, mut r) = new_repo("hostile-names");
+    // Names every file system takes.
     let mut names: Vec<&[u8]> = vec![
         b"-x",
         b"--output=out.txt",
         b"-p",
-        b"a\nb.txt",
-        b"*",
-        b"*.txt",
         b"[ab].txt",
         b"with space.txt",
-        b"quo\"te.txt",
-        b":(top)x",
-        b":/y",
         b"HEAD",
         b"dir/-z",
-        b"tab\there.txt",
     ];
+    // Windows refuses these characters in a name; Unix does not.
     if cfg!(unix) {
-        names.push(b"back\\slash.txt");
-        names.push(b"caf\xc3\xa9.txt");
+        names.extend_from_slice(&[
+            b"a\nb.txt",
+            b"*",
+            b"*.txt",
+            b"quo\"te.txt",
+            b":(top)x",
+            b":/y",
+            b"tab\there.txt",
+            b"back\\slash.txt",
+            b"caf\xc3\xa9.txt",
+        ]);
     }
     // Linux keeps any bytes in a name; macOS and Windows file systems refuse some.
     if cfg!(target_os = "linux") {
@@ -716,7 +720,7 @@ fn the_users_blame_and_diff_settings_do_not_change_the_answer() {
 #[test]
 fn the_indent_heuristic_setting_does_not_change_the_answer() {
     // A pair of versions of a file where Git's default and `diff.indentHeuristic=false` draw the
-    // changed lines differently (found by a search, see decisions.md).
+    // changed lines differently (found by a random search of small indented files).
     let (_d, mut r) = new_repo("indent");
     r.write(b"f.txt", "\n  x\n  {\n{\n    b\n  {\n    a\n  }\n  x\n{\n    b\n}\n  }\n    b\n  {\n    b\n}\n\n    a\n}\n    a\n  }\n    a\n{\n    a\n    a\n  {\n  {\n    b\n    b\n".as_bytes()).unwrap();
     r.commit(b"Ann", "first").unwrap();
@@ -874,6 +878,8 @@ fn dropping_a_run_kills_git() {
 fn a_cancel_before_the_read_ends_it_at_once() {
     let (_d, repo, fake, c2) = hanging("early");
     let run = BlameRun::start(&repo, BlameSource::Commit(id(&c2)), b"f.txt", NONE).unwrap();
+    // `heartbeat_stops` is false for a file that never appeared, so the fake must have begun to
+    // beat before the cancel for the check to mean that the beat stopped.
     wait_for_file(&heartbeat(&fake));
     run.canceller().cancel();
     let result = within(20, "the read ends", move || run.read(|_| {}));
@@ -939,7 +945,7 @@ fn binary_and_large_files_are_refused_by_the_diff_views_rules() {
 }
 
 #[test]
-fn a_submodule_a_missing_blob_and_a_link_are_told_apart() {
+fn a_submodule_and_a_missing_blob_are_told_apart() {
     let (_d, mut r) = new_repo("kinds");
     r.write(b"f.txt", b"a\n").unwrap();
     let c1 = r.commit(b"Ann", "first").unwrap();
@@ -962,24 +968,38 @@ fn a_submodule_a_missing_blob_and_a_link_are_told_apart() {
         blame_file_at(&mut reader, id(&c2), b"sub", false).unwrap(),
         BlameFile::Submodule
     );
-    // A tree that names a blob the repository does not have.
-    r.git(&[
-        "update-index",
-        "--add",
-        "--cacheinfo",
-        &format!("100644,{},ghost.txt", "cd".repeat(20)),
-    ])
-    .unwrap();
+    // A tree that names a blob the repository does not have, made with `mktree --missing`.
+    let ghost = "cd".repeat(20);
+    let tree = {
+        let listing = format!("100644 blob {ghost}\tghost.txt\n");
+        let path = r.dir().join(".git").join("ghost-listing");
+        std::fs::write(&path, listing).unwrap();
+        let out = std::process::Command::new(system_git())
+            .current_dir(r.dir())
+            .args(["mktree", "--missing"])
+            .stdin(std::fs::File::open(&path).unwrap())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    };
     let c3 = r
-        .commit_staged(b"Ann", "a blob that is gone")
-        .unwrap_or_default();
-    if !c3.is_empty() {
-        let mut reader = ObjectReader::new(&repo);
-        assert_eq!(
-            blame_file_at(&mut reader, id(&c3), b"ghost.txt", false).unwrap(),
-            BlameFile::Missing
-        );
-    }
+        .git(&[
+            "-c",
+            "user.name=A",
+            "-c",
+            "user.email=a@example.com",
+            "commit-tree",
+            &tree,
+            "-m",
+            "a blob that is gone",
+        ])
+        .unwrap();
+    let mut reader = ObjectReader::new(&repo);
+    assert_eq!(
+        blame_file_at(&mut reader, id(c3.trim()), b"ghost.txt", false).unwrap(),
+        BlameFile::Missing
+    );
 }
 
 #[test]
@@ -1013,32 +1033,124 @@ fn a_file_that_uses_a_filter_on_disk_is_refused_and_no_filter_runs() {
     let _ = c1;
 }
 
+#[test]
+fn a_file_with_a_working_tree_encoding_is_refused_on_disk() {
+    let (_d, mut r) = new_repo("encoding-attr");
+    r.write(b".gitattributes", b"*.u16 working-tree-encoding=UTF-16LE\n")
+        .unwrap();
+    r.write(b"a.u16", b"x\0\n\0").unwrap();
+    r.write(b"b.txt", b"x\n").unwrap();
+    r.commit(b"Ann", "first").unwrap();
+    let repo = open(r.dir());
+    assert_eq!(
+        blame_file_on_disk(&repo, b"a.u16", false).unwrap(),
+        BlameFile::UsesEncoding
+    );
+    assert!(matches!(
+        blame_file_on_disk(&repo, b"b.txt", false).unwrap(),
+        BlameFile::Text(_)
+    ));
+}
+
+#[test]
+fn the_file_on_disk_follows_the_diff_views_limits_and_does_not_follow_links() {
+    let (_d, mut r) = new_repo("disk-limits");
+    r.write(b"f.txt", b"a\n").unwrap();
+    r.commit(b"Ann", "first").unwrap();
+    let repo = open(r.dir());
+    r.write(b"big.txt", &vec![b'y'; 5 * 1024 * 1024 + 1])
+        .unwrap();
+    r.write(b"many.txt", "x\n".repeat(20_001).as_bytes())
+        .unwrap();
+    let mut nul = vec![b'a'; 100];
+    nul[10] = 0;
+    r.write(b"nul.dat", &nul).unwrap();
+    assert!(matches!(
+        blame_file_on_disk(&repo, b"big.txt", false).unwrap(),
+        BlameFile::TooLarge { forcible: true, .. }
+    ));
+    assert!(matches!(
+        blame_file_on_disk(&repo, b"big.txt", true).unwrap(),
+        BlameFile::Text(_)
+    ));
+    assert!(matches!(
+        blame_file_on_disk(&repo, b"many.txt", false).unwrap(),
+        BlameFile::TooLarge {
+            lines: Some(20_001),
+            forcible: true,
+            ..
+        }
+    ));
+    assert!(matches!(
+        blame_file_on_disk(&repo, b"many.txt", true).unwrap(),
+        BlameFile::Text(t) if t.lines == 20_001
+    ));
+    assert_eq!(
+        blame_file_on_disk(&repo, b"nul.dat", false).unwrap(),
+        BlameFile::Binary { size: 100 }
+    );
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("f.txt", r.dir().join("link")).unwrap();
+        // Git blames a link's target path as its text; the link is not followed.
+        match blame_file_on_disk(&repo, b"link", false).unwrap() {
+            BlameFile::Text(t) => assert_eq!(t.data, b"f.txt"),
+            other => panic!("{other:?}"),
+        }
+        std::fs::create_dir(r.dir().join("real")).unwrap();
+        std::fs::write(r.dir().join("real").join("g.txt"), "g\n").unwrap();
+        std::os::unix::fs::symlink("real", r.dir().join("via")).unwrap();
+        assert_eq!(
+            blame_file_on_disk(&repo, b"via/g.txt", false).unwrap(),
+            BlameFile::NotOnDisk
+        );
+    }
+}
+
 // ---- names and encodings --------------------------------------------------------------------
 
-#[cfg(unix)]
+/// Writes a commit object from raw bytes, as `git hash-object` takes them.
+fn raw_commit(r: &BlameRepo, bytes: &[u8]) -> String {
+    use std::io::Write;
+    let mut child = std::process::Command::new(system_git())
+        .current_dir(r.dir())
+        .args(["hash-object", "-t", "commit", "-w", "--stdin"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(bytes).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
 #[test]
 fn authors_in_other_encodings_come_out_as_text() {
-    let (_d, mut r) = new_repo("encoding");
+    let (_d, r) = new_repo("encoding");
     r.write(b"f.txt", b"a\nb\n").unwrap();
-    // Without an `encoding` header: the bytes are not UTF-8 and are replaced.
-    let c1 = r.commit(b"Andr\xe9", "first").unwrap();
-    r.git(&["config", "i18n.commitEncoding", "ISO-8859-1"])
-        .unwrap();
+    r.git(&["add", "-A"]).unwrap();
+    let tree1 = r.git(&["write-tree"]).unwrap().trim().to_string();
     r.write(b"f.txt", b"a\nB\n").unwrap();
-    // With one, Git converts it to the encoding the engine asks for (UTF-8).
-    let c2 = r.commit(b"Ren\xe9e", "second").unwrap();
+    r.git(&["add", "-A"]).unwrap();
+    let tree2 = r.git(&["write-tree"]).unwrap().trim().to_string();
+    // No `encoding` header and a byte that is not UTF-8: the name gets a replacement character.
+    let mut first = format!("tree {tree1}\nauthor Andr").into_bytes();
+    first.push(0xe9);
+    first.extend_from_slice(b" <a@example.com> 1893456000 +0000\ncommitter C <c@example.com> 1893456000 +0000\n\nfirst\n");
+    let c1 = raw_commit(&r, &first);
+    // With an `encoding` header Git converts the name to the UTF-8 the engine asks for.
+    let mut second = format!("tree {tree2}\nparent {c1}\nauthor Ren").into_bytes();
+    second.push(0xe9);
+    second.extend_from_slice(b"e <r@example.com> 1893456060 +0000\ncommitter C <c@example.com> 1893456060 +0000\nencoding ISO-8859-1\n\nsecond\n");
+    let c2 = raw_commit(&r, &second);
     let repo = open(r.dir());
     let model = blame_at(&repo, &c2, b"f.txt", NONE).unwrap();
     assert_eq!(model.line(0).unwrap().commit.unwrap().id, id(&c1));
-    // Without an `encoding` header Git hands the bytes over as they are or converts them; either
-    // way the author is text that starts as it should.
-    assert!(model
-        .line(0)
-        .unwrap()
-        .commit
-        .unwrap()
-        .author
-        .starts_with("Andr"));
+    assert_eq!(
+        model.line(0).unwrap().commit.unwrap().author,
+        "Andr\u{fffd}"
+    );
     assert_eq!(model.line(1).unwrap().commit.unwrap().author, "Ren\u{e9}e");
 }
 

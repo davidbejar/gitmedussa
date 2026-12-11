@@ -137,11 +137,13 @@ impl BlameRun {
                 Ok(n) => {
                     let mut batch = BlameBatch::default();
                     if let Err(e) = parser.feed(&block[..n], &mut batch) {
-                        return Err(if cancelled() {
-                            Error::cancelled(label)
-                        } else {
-                            e
-                        });
+                        if cancelled() {
+                            return Err(Error::cancelled(label));
+                        }
+                        // Git failing says more than the output it left behind.
+                        drop(parser);
+                        stream.finish()?;
+                        return Err(e);
                     }
                     if !batch.is_empty() {
                         on_batch(batch);
