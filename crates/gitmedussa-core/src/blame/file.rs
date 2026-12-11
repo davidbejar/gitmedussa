@@ -195,7 +195,7 @@ fn too_large_by_size(size: u64, force: bool) -> Option<BlameFile> {
             SizeLimit::default().check_sizes(size, 0),
             SizeCheck::TooLarge(_)
         ))
-    .then(|| BlameFile::TooLarge {
+    .then_some(BlameFile::TooLarge {
         size,
         lines: None,
         forcible: true,
