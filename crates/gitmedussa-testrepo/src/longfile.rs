@@ -204,7 +204,7 @@ impl LongFileState {
                 self.rng.choose(&WORDS),
                 self.revision
             ),
-            3 | 4 | 5 => format!("{indent}let {name}_{n} = {call}({name}, {n});"),
+            3..=5 => format!("{indent}let {name}_{n} = {call}({name}, {n});"),
             6 | 7 => format!("{indent}self.{name}.{call}({n});"),
             8 => format!("{indent}if {name} > {n} {{ return {call}({name}); }}"),
             _ => format!("{indent}{name}_{n} += {call}(&{name}, {n}) as usize;"),
