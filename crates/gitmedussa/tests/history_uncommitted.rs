@@ -221,10 +221,7 @@ fn the_row_is_above_the_later_commits_line(cx: &mut TestAppContext) {
     // Started on the second newest commit of the checked-out branch: one later commit.
     let history = rig.show_notes(cx, 1);
     until(cx, "the row and the line", |cx| {
-        has_row(&history, cx)
-            && history.read_with(cx, |h, _| {
-                h.model().item(1).is_some_and(|i| i != HistoryItem::Extra)
-            })
+        has_row(&history, cx) && history.read_with(cx, |h, _| h.model().later_offered().is_some())
     });
     let items: Vec<HistoryItem> = history.read_with(cx, |h, _| {
         (0..3).filter_map(|ix| h.model().item(ix)).collect()

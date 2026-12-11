@@ -235,16 +235,23 @@ impl Owner {
         *self.current.borrow_mut() = Some(stop.clone());
         let shown = history.read(cx).diff_view().read(cx).document().cloned();
         let (port, status, read_stop) = (self.port.clone(), file.status, stop.clone());
+        // A read that waits on Git can wait long: it has a thread of its own (not the shared
+        // pool), and its answer comes back over a channel.
+        let (answer, answered) = futures::channel::oneshot::channel();
+        let spawned = std::thread::Builder::new()
+            .name("history-uncommitted-diff".into())
+            .spawn(move || {
+                let diff = port.diff_stoppable(&request, origin, &read_stop);
+                let document = work_tree_document(header, &request, status, diff);
+                let same = shown.is_some_and(|shown| same_document(&shown, &document));
+                let _ = answer.send((!same && !read_stop.is_stopped()).then_some(document));
+            });
+        if spawned.is_err() {
+            self.read = None;
+            return;
+        }
         let task = cx.spawn(async move |this, cx| {
-            let document = cx
-                .background_executor()
-                .spawn(async move {
-                    let diff = port.diff_stoppable(&request, origin, &read_stop);
-                    let document = work_tree_document(header, &request, status, diff);
-                    let same = shown.is_some_and(|shown| same_document(&shown, &document));
-                    (!same && !read_stop.is_stopped()).then_some(document)
-                })
-                .await;
+            let document = answered.await.ok().flatten();
             this.update(cx, |this, cx| this.arrived(document, cx)).ok();
         });
         self.read = Some(Read { _task: task, stop });
