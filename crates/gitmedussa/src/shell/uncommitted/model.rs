@@ -648,9 +648,9 @@ mod tests {
         // The status kind says HEAD (ours) lacks the path.
         assert_eq!(ask(Conflict::DeletedByUs), None);
         assert_eq!(ask(Conflict::AddedByThem), None);
-        assert_eq!(ask(Conflict::BothAdded), None);
         assert_eq!(ask(Conflict::BothDeleted), None);
-        // Otherwise HEAD has it.
+        // Otherwise HEAD has it: in "both added" our side added it too.
+        assert_eq!(ask(Conflict::BothAdded), Some(b"c.rs".to_vec()));
         assert_eq!(ask(Conflict::BothModified), Some(b"c.rs".to_vec()));
         assert_eq!(ask(Conflict::DeletedByThem), Some(b"c.rs".to_vec()));
         assert_eq!(ask(Conflict::AddedByUs), Some(b"c.rs".to_vec()));
