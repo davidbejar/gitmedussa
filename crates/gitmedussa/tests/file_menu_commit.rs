@@ -566,3 +566,33 @@ fn going_back_to_the_welcome_screen_drops_the_menu(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(weak.upgrade().is_none(), "the menu went with every tab");
 }
+
+#[gpui::test]
+fn loading_the_repository_again_drops_the_menu_and_the_keys_work_again(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    commit_selected(&rig, cx);
+    right_click_row(cx, "details-row-0");
+    let weak = menu(&rig, cx).expect("a menu is open").downgrade();
+    rig.main.update(cx, |main, cx| main.retry(cx));
+    cx.run_until_parked();
+    assert!(menu(&rig, cx).is_none());
+    assert!(
+        weak.upgrade().is_none(),
+        "the menu went with the old page, it is not only hidden"
+    );
+    cx.simulate_keystrokes("secondary-p");
+    assert!(
+        rig.main.read_with(cx, |m, _| m.finder_view().is_some()),
+        "a key of the window works again"
+    );
+}
+
+#[gpui::test]
+fn showing_nothing_takes_the_target_mark_off(cx: &mut TestAppContext) {
+    let (rig, cx) = ready(cx);
+    commit_selected(&rig, cx);
+    right_click_row(cx, "details-row-1");
+    assert_eq!(mark(&rig, cx), Some(1));
+    rig.panel.update(cx, |panel, cx| panel.clear(cx));
+    assert_eq!(mark(&rig, cx), None);
+}

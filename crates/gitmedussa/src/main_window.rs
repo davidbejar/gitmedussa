@@ -974,7 +974,7 @@ impl MainView {
     }
 
     /// Loads the repository of the tab shown again, in the same tab.
-    fn retry(&mut self, cx: &mut Context<Self>) {
+    pub fn retry(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.active {
             self.reload_page(id, cx);
         }
