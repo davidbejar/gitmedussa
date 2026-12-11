@@ -111,9 +111,9 @@ including features. gitMedussa is written in Rust with no garbage collector and 
 interface on the graphics card through [GPUI](docs/architecture/decisions.md). Every iteration is
 measured against fixed limits on a repository of 100,000 commits and hundreds of branches. In the
 latest official run (iteration 4, on a MacBook Pro with an M1 Pro chip), the first rows of that
-history appeared after a median of 211 ms and the idle application used a median of 79 MB. The
-fix round's run is under "Where the project stands". The
-limits and every figure are in the [benchmark results](docs/benchmarks/README.md) and in the
+history appeared after a median of 211 ms and the idle application used a median of 79 MB. The fix
+round's run is under "Where the project stands". The limits and every figure are in the
+[benchmark results](docs/benchmarks/README.md) and in the
 [roadmap](docs/roadmap.md#speed-gates-and-the-benchmark).
 
 **Beautiful is not a finish, it is a feature.** The look is designed first and approved before it
