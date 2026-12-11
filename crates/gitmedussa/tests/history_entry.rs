@@ -487,7 +487,12 @@ fn a_click_while_the_diff_waits_for_another_commit_opens_nothing(cx: &mut TestAp
     click(cx, "details-row-0");
     rig.answer(cx, text("a\n", "b\n"));
     // Another commit is selected in the graph: the diff stays, loading, and waits for its list.
-    click(cx, "graph-row-4");
+    cx.update(|window, app| {
+        rig.graph.update(app, |graph, cx| {
+            graph.select_commit_id(&oid(4), window, cx);
+        })
+    });
+    cx.run_until_parked();
     assert!(rig.has_diff(cx), "the diff waits");
     if drawn(cx, "diff-history") {
         click(cx, "diff-history");
