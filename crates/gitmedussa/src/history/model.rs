@@ -217,6 +217,11 @@ impl Model {
         usize::from(self.later_offered().is_some())
     }
 
+    /// How many items come before the first commit row: the extra row and the later line.
+    pub fn items_above_rows(&self) -> usize {
+        self.extra_items() + self.line_items()
+    }
+
     /// The number of items in the list.
     pub fn item_count(&self) -> usize {
         self.extra_items() + self.line_items() + self.rows.len()

@@ -324,6 +324,7 @@ impl HistoryView {
     /// Applies every message that was waiting, as one change of the screen.
     fn apply(&mut self, messages: Vec<Message>, cx: &mut Context<Self>) {
         let mut moved = false;
+        let above = self.model.items_above_rows();
         for message in messages {
             match message {
                 Message::Rows(chunk) => moved |= self.model.push(chunk).selection_changed,
@@ -344,10 +345,25 @@ impl HistoryView {
                 }
             }
         }
+        self.keep_place(above);
         if moved {
             self.selection_moved(cx);
         }
         cx.notify();
+    }
+
+    /// Items were put above the rows (or taken away): when the list is scrolled, the offset moves
+    /// by as much, so the rows in view stay where they are. At the top nothing is changed: the new
+    /// item shows there.
+    fn keep_place(&mut self, above_before: usize) {
+        let delta = self.model.items_above_rows() as isize - above_before as isize;
+        if delta == 0 || self.scroll_top() <= 0. {
+            return;
+        }
+        let base = self.scroll.0.borrow().base_handle.clone();
+        let offset = base.offset();
+        let y = (offset.y - px(ROW_H * delta as f32)).min(px(0.));
+        base.set_offset(point(offset.x, y));
     }
 
     /// The selection is on another row: the strip and the diff follow.
@@ -434,8 +450,10 @@ impl HistoryView {
         cx: &mut Context<Self>,
     ) {
         self.extra_note = note;
+        let above = self.model.items_above_rows();
         let changed = self.model.set_extra(label.map(|label| Extra { label }));
         if changed {
+            self.keep_place(above);
             if self.model.selected() == Some(Selected::Extra) || self.model.selected().is_none() {
                 self.selection_moved(cx);
             }
