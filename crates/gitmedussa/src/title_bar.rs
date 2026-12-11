@@ -103,9 +103,11 @@ pub fn set_attribute(hwnd: isize, setting: Setting) -> Result<(), i32> {
 /// works. Nothing is shown to the user.
 #[cfg(windows)]
 pub fn apply(window: &gpui::Window) {
-    use raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-    let Ok(handle) = window.window_handle() else {
+    // The full path of the trait method: `Window` also has a method of its own named
+    // `window_handle`, which gives GPUI's `AnyWindowHandle` and would be called instead.
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
         return;
     };
     let RawWindowHandle::Win32(handle) = handle.as_raw() else {
