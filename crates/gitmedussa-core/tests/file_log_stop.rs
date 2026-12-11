@@ -66,11 +66,49 @@ fn a_cancel_during_the_ancestor_check_ends_the_wait_and_kills_the_process() {
 #[test]
 fn a_cancel_made_before_the_start_starts_nothing() {
     let s = setup("later-cancel-before", "merge-base-hang");
+    // A process that was started and killed at once would leave no mark (it may be killed before
+    // its first beat). So the program is taken away after the repository was opened: a start
+    // would fail to spawn, and the result would be an I/O error, not `Cancelled`.
+    std::fs::remove_file(&s.fake).unwrap();
     let cancel = FileLogCancel::new();
     cancel.cancel();
     let result = FileLogRun::start_later_with(&s.repo, &s.request, &cancel);
     assert!(matches!(result, Err(Error::Cancelled { .. })), "{result:?}");
     assert!(!heartbeat(&s.fake).exists(), "no process was started");
+}
+
+#[test]
+fn the_callers_cancel_stops_the_later_log_once_it_runs() {
+    // The check passes (the real answer), then the log hangs: the caller's cancel must be the one
+    // that stops it, not a cancel the run made for itself.
+    let s = setup("later-cancel-log", "log-hang");
+    let cancel = FileLogCancel::new();
+    let run = FileLogRun::start_later_with(&s.repo, &s.request, &cancel)
+        .unwrap()
+        .expect("an ancestor");
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(run.collect_with(|_| true));
+    });
+    wait_for_file(&heartbeat(&s.fake));
+    let at = Instant::now();
+    cancel.cancel();
+    let result = rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the run ended");
+    assert!(matches!(result, Err(Error::Cancelled { .. })), "{result:?}");
+    assert!(at.elapsed() < Duration::from_secs(5), "{:?}", at.elapsed());
+    assert!(heartbeat_stops(&heartbeat(&s.fake)), "the log was killed");
+}
+
+#[test]
+fn a_failing_ancestor_check_is_an_error_not_an_answer() {
+    // An unknown start id makes `git merge-base --is-ancestor` exit 128: neither "no" (which would
+    // hide the later line for good) nor "yes".
+    let mut s = setup("later-check-fails", "pass");
+    s.request.start = ObjectId::from_bytes([0xab; 20]);
+    let result = FileLogRun::start_later_with(&s.repo, &s.request, &FileLogCancel::new());
+    assert!(matches!(result, Err(Error::GitFailed { .. })), "{result:?}");
 }
 
 #[test]
