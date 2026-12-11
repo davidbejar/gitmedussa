@@ -183,7 +183,15 @@ pub(super) fn read_file(fs: &dyn Fs, file: &Path) -> FileRead {
     match retry_while_held_open(|| fs.read(file, MAX_FILE_BYTES)) {
         Ok(bytes) if bytes.len() > MAX_FILE_BYTES => FileRead::TooLarge,
         Ok(bytes) => FileRead::Bytes(bytes),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => FileRead::Missing,
+        // A part of the path that is a file (or a missing folder) means there is no settings file.
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            FileRead::Missing
+        }
         Err(error) if is_held_open(&error) => FileRead::Busy(error.kind()),
         Err(error) => FileRead::Unreadable(error.kind()),
     }
@@ -325,6 +333,17 @@ pub(super) mod tests {
             FileRead::Missing
         ));
         assert_eq!(fs.reads.get(), 1, "no second try, so no pause");
+    }
+
+    #[test]
+    fn a_file_in_place_of_a_folder_of_the_path_means_there_is_no_settings_file() {
+        let dir = TempDir::new("settings-read-not-a-dir");
+        let blocker = dir.path().join("blocker");
+        std::fs::write(&blocker, b"x").unwrap();
+        assert!(matches!(
+            read_file(&RealFs, &blocker.join("inner").join("settings.txt")),
+            FileRead::Missing
+        ));
     }
 
     #[test]

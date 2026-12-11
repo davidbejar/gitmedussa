@@ -23,9 +23,10 @@
 use super::{MainView, TabEvent};
 use crate::page::PageId;
 use crate::session::{fill, view, Folds, Remembered, Saver, Step, TabRow};
+use crate::shell::messages::settings_notice_text;
 use gitmedussa_core::panel::FoldState;
 use gitmedussa_core::settings::{PendingSave, SaveDone, SaveOutcome, Settings, SettingsStore};
-use gpui::{App, Context, Subscription, Window};
+use gpui::{App, Context, SharedString, Subscription, Window};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -72,11 +73,19 @@ impl MainView {
     /// the writes).
     pub fn attach_settings_with(
         &mut self,
-        store: SettingsStore,
+        mut store: SettingsStore,
         writer: SaveWriter,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // What the store found at start-up and the person should know: a settings file that could
+        // not be read (kept aside, or left as it is). It is shown once, over any screen.
+        self.settings_notice = store
+            .take_notices()
+            .iter()
+            .find_map(settings_notice_text)
+            .map(SharedString::from);
+        cx.notify();
         let subscriptions = vec![
             cx.observe_window_activation(window, |this, _, cx| this.request_save(cx)),
             // The quit action: the windows are still there when this runs.
@@ -235,7 +244,10 @@ impl MainView {
         let Some(link) = self.link.as_mut() else {
             return;
         };
-        if link.store.newer_version().is_some() || link.store.folder().is_none() {
+        if link.store.newer_version().is_some()
+            || link.store.is_left_alone()
+            || link.store.folder().is_none()
+        {
             return;
         }
         if link.saver.changed() == Step::Wait {

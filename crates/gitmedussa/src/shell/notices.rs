@@ -8,7 +8,7 @@ use crate::theme;
 use gitmedussa_core::Error;
 use gpui::{
     div, px, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, Window,
+    SharedString, StatefulInteractiveElement, Styled, Window,
 };
 
 /// The monospace family of the system, for commands.
@@ -149,6 +149,51 @@ pub fn commit_graph_hint(
             div()
                 .id("commit-graph-hint-dismiss")
                 .debug_selector(|| "commit-graph-hint-dismiss".into())
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_none()
+                .w(px(24.))
+                .h(px(24.))
+                .rounded(px(6.))
+                .text_color(theme::muted())
+                .cursor_pointer()
+                .hover(|style| style.bg(theme::chip()))
+                .on_click(on_dismiss)
+                .child("\u{d7}"),
+        )
+}
+
+/// The settings notice: a strip above the centre, with a plain sentence and a close button. It
+/// does not block anything, and it is drawn with or without a repository. `on_dismiss` runs when
+/// the strip is closed. Pixel painting: no test looks at its colours or its size.
+pub fn settings_notice(
+    text: impl Into<SharedString>,
+    on_dismiss: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .debug_selector(|| "settings-notice".into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(12.))
+        .px(px(12.))
+        .py(px(8.))
+        .bg(theme::toolbar())
+        .border_b_1()
+        .border_color(theme::border())
+        .text_size(px(12.5))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_color(theme::muted())
+                .child(text.into()),
+        )
+        .child(
+            div()
+                .id("settings-notice-dismiss")
+                .debug_selector(|| "settings-notice-dismiss".into())
                 .flex()
                 .items_center()
                 .justify_center()
