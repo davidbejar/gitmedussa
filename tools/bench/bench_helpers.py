@@ -2,6 +2,7 @@
 """Helpers of bench-mac.sh for the recorded speed measurements (RECORDED, NOT GATED).
 
     bench_helpers.py cpu PID                      print the CPU time of a process as a JSON fragment
+    bench_helpers.py iosurface PID                print the IOSurface memory of a process as a JSON fragment
     bench_helpers.py copy SRC DST                 make the throwaway copy of a dataset, print its path
     bench_helpers.py drive --sync-dir D --repo R  make the on-disk changes of the change-to-view run
 
@@ -70,6 +71,36 @@ def cpu_sample(pid):
     if out.returncode != 0 or parse_ps_time(text) is None:
         return {}
     return {"cpu_time": text, "epoch_ms_before": round(before, 3), "epoch_ms_after": round(after, 3)}
+
+
+_IOSURFACE_ROW = re.compile(r"^\s*(\d+) B\s+\d+ B\s+\d+ B\s+(\d+)\s+IOSurface\s*$", re.M)
+_TOTAL_ROW = re.compile(r"^\s*\d+ B\s+\d+ B\s+\d+ B\s+\d+\s+TOTAL\s*$", re.M)
+
+
+def parse_iosurface(text):
+    """The window-buffer memory in the output of `/usr/bin/footprint -f bytes PID` (the category table):
+    the dirty bytes and the number of regions of the `IOSurface` row, as the fields of a launch's memory
+    sample. The row is absent when the process holds no such memory: that reads as 0 bytes and 0 regions,
+    but only when the table is whole (its TOTAL row is there). Anything else gives `{}`, so a sample is
+    never made up from a failed or cut-off call."""
+    if not isinstance(text, str) or not _TOTAL_ROW.search(text):
+        return {}
+    row = _IOSURFACE_ROW.search(text)
+    if row is None:
+        return {"iosurface_bytes": 0, "iosurface_regions": 0}
+    return {"iosurface_bytes": int(row.group(1)), "iosurface_regions": int(row.group(2))}
+
+
+def iosurface_sample(pid, runner=subprocess.run):
+    """The IOSurface fields for a running process, read with the categories (the idle footprint of the
+    gate is read by another call, without them). `{}` when the tool fails or says nothing usable."""
+    try:
+        out = runner(["/usr/bin/footprint", "-f", "bytes", str(int(pid))], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {}
+    if out.returncode != 0:
+        return {}
+    return parse_iosurface(out.stdout)
 
 
 def _git_status(folder):
@@ -155,6 +186,9 @@ def main(argv):
     copy = sub.add_parser("copy")
     copy.add_argument("src")
     copy.add_argument("dst")
+    surface = sub.add_parser("iosurface")
+    surface.add_argument("pid", type=int, nargs="?")
+    surface.add_argument("--from-file", help="read the output of footprint from a file (for tests)")
     run = sub.add_parser("drive")
     run.add_argument("--sync-dir", required=True)
     run.add_argument("--repo", required=True)
@@ -162,6 +196,17 @@ def main(argv):
     args = parser.parse_args(argv)
     if args.command == "cpu":
         fields = cpu_sample(args.pid)
+        if fields:
+            print(json.dumps(fields)[1:-1])
+        return 0
+    if args.command == "iosurface":
+        if args.from_file:
+            with open(args.from_file) as f:
+                fields = parse_iosurface(f.read())
+        elif args.pid is not None:
+            fields = iosurface_sample(args.pid)
+        else:
+            parser.error("iosurface needs a PID or --from-file")
         if fields:
             print(json.dumps(fields)[1:-1])
         return 0
