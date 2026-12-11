@@ -574,3 +574,95 @@ fn the_hovered_row_is_forgotten_when_the_list_is_replaced(cx: &mut TestAppContex
     rig.panel.update(cx, |p, cx| p.clear(cx));
     assert_eq!(rig.panel.read_with(cx, |p, _| p.hovered_row()), None);
 }
+
+// ---- One file, two rows: both ask for the same name -------------------------------------------
+
+/// [`wip_repo`], then the renamed `kept.txt` and the added `new.txt` edited on disk too: each is
+/// in the staged list and in the unstaged list (`edit.txt`, `kept.txt`, `new.txt` there).
+fn edited_after_staging(label: &str) -> Repo {
+    let repo = wip_repo(label);
+    repo.write("kept.txt", "edited on disk\n");
+    repo.write("new.txt", "edited on disk\n");
+    repo
+}
+
+#[gpui::test]
+fn the_unstaged_row_of_a_renamed_file_asks_for_the_name_at_head(cx: &mut TestAppContext) {
+    let repo = edited_after_staging("entry-both-icon");
+    let (rig, cx, calls) = open_wip(cx, &repo, Some(head_at_2()));
+    hover(cx, "uncommitted-unstaged-row-1");
+    click(cx, "uncommitted-unstaged-history-1");
+    assert!(rig.main.read_with(cx, |m, _| m.has_history()));
+    assert_eq!(calls.borrow().logs[0].0.path, b"keep.txt");
+    assert_eq!(calls.borrow().logs[0].0.start, oid(2));
+}
+
+#[gpui::test]
+fn the_button_of_the_unstaged_diff_of_a_renamed_file_asks_for_the_name_at_head(
+    cx: &mut TestAppContext,
+) {
+    let repo = edited_after_staging("entry-both-button");
+    let (rig, cx, calls) = open_wip(cx, &repo, Some(head_at_2()));
+    choose(&rig, cx, List::Unstaged, b"kept.txt");
+    click(cx, "diff-history");
+    assert_eq!(calls.borrow().logs[0].0.path, b"keep.txt");
+}
+
+#[gpui::test]
+fn the_unstaged_row_of_a_new_file_edited_after_staging_has_no_history(cx: &mut TestAppContext) {
+    let repo = edited_after_staging("entry-both-new");
+    let (rig, cx, _calls) = open_wip(cx, &repo, Some(head_at_2()));
+    hover(cx, "uncommitted-unstaged-row-2");
+    assert!(
+        !drawn(cx, "uncommitted-unstaged-history-2"),
+        "new.txt is new to the index: no commit has it"
+    );
+    choose(&rig, cx, List::Unstaged, b"new.txt");
+    assert!(drawn(cx, "diff-header"));
+    assert!(!drawn(cx, "diff-history"));
+}
+
+// ---- Two spots that were not pinned ------------------------------------------------------------
+
+#[gpui::test]
+fn the_hovered_row_of_the_uncommitted_panel_is_forgotten_when_its_rows_are_rebuilt(
+    cx: &mut TestAppContext,
+) {
+    let repo = wip_repo("entry-rebuild");
+    let (rig, cx, _calls) = open_wip(cx, &repo, Some(head_at_2()));
+    hover(cx, "uncommitted-unstaged-row-0");
+    let panel = rig.main.read_with(cx, |m, _| m.uncommitted().unwrap());
+    assert_eq!(
+        panel.read_with(cx, |p, _| p.hovered_row()),
+        Some((List::Unstaged, 0))
+    );
+    // The layout changes the rows under a pointer that did not move.
+    panel.update(cx, |p, cx| p.set_layout(gitmedussa::FileLayout::Tree, cx));
+    assert_eq!(panel.read_with(cx, |p, _| p.hovered_row()), None);
+}
+
+fn refresh_panel(rig: &Rig, cx: &mut VisualTestContext) {
+    let panel = rig.main.read_with(cx, |m, _| m.uncommitted().unwrap());
+    panel.update(cx, |p, cx| p.refresh(cx));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_button_follows_the_file_when_its_status_changes_under_the_open_diff(
+    cx: &mut TestAppContext,
+) {
+    let repo = wip_repo("entry-status-change");
+    let (rig, cx, _calls) = open_wip(cx, &repo, Some(head_at_2()));
+    choose(&rig, cx, List::Staged, b"kept.txt");
+    assert!(drawn(cx, "diff-history"), "a staged rename has a history");
+    // Unstaged again, the file is an untracked one: no history.
+    repo.git(&["reset", "-q", "--", "kept.txt", "keep.txt"]);
+    refresh_panel(&rig, cx);
+    assert!(rig.has_diff(cx), "the diff follows the file");
+    assert!(drawn(cx, "diff-header"));
+    assert!(!drawn(cx, "diff-history"), "the file is untracked now");
+    // Staged again, it is a rename again.
+    repo.git(&["add", "kept.txt", "keep.txt"]);
+    refresh_panel(&rig, cx);
+    assert!(drawn(cx, "diff-history"), "a staged rename again");
+}
