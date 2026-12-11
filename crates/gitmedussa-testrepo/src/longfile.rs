@@ -200,3 +200,41 @@ impl LongFileState {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn small() -> LongFile {
+        LongFile {
+            lines: 120,
+            edit_permille: 1000,
+            ..LongFile::default()
+        }
+    }
+
+    /// Every change the generator counts must change the text, or the commit would leave the tree
+    /// as it was and `git log -- path` would not list it. A replaced blank line replaced by another
+    /// blank line is the way to get this wrong.
+    #[test]
+    fn every_counted_change_changes_the_text() {
+        for seed in 1..=4 {
+            let mut state = LongFileState::new(small(), seed);
+            let mut last = state.next(1, 100_000).expect("the creation").body;
+            for mark in 2..6_000 {
+                let change = state.next(mark, 100_000).expect("every call edits");
+                assert_ne!(change.body, last, "seed {seed}, call {mark}: no change");
+                last = change.body;
+            }
+        }
+    }
+
+    #[test]
+    fn the_summary_counts_the_creation_and_every_edit() {
+        let mut state = LongFileState::new(small(), 1);
+        for mark in 1..=50 {
+            state.next(mark, 100);
+        }
+        assert_eq!(state.summary().commits, 50);
+    }
+}
