@@ -122,6 +122,9 @@ pub struct PanelView {
     model: PanelModel,
     checked_out: Option<String>,
     fold: FoldState,
+    /// The name the folds of the folder shown are kept under: the folder itself, until
+    /// [`PanelView::set_fold_key`] names the repository it is in.
+    fold_key: Option<PathBuf>,
     /// What was folded in the repositories closed since the program started; shared by the
     /// left panels of a window's pages.
     folds: SharedFolds,
@@ -196,6 +199,7 @@ impl PanelView {
             model: PanelModel::default(),
             checked_out: None,
             fold: FoldState::new(),
+            fold_key: None,
             folds: SharedFolds::default(),
             filter_text: String::new(),
             filter: FilterResult::inactive(),
@@ -240,10 +244,30 @@ impl PanelView {
         self.backend = backend;
     }
 
-    /// The folder shown and what is folded in it, when anything is.
+    /// The repository shown, as its folds are named, and what is folded in it, when anything is.
     pub(crate) fn fold_snapshot(&self) -> Option<(PathBuf, FoldState)> {
-        let folder = self.folder.clone()?;
-        (!self.fold.is_empty()).then(|| (folder, self.fold.clone()))
+        let key = self.fold_key.clone().or_else(|| self.folder.clone())?;
+        (!self.fold.is_empty()).then(|| (key, self.fold.clone()))
+    }
+
+    /// Names the folds of the folder shown by `key`, the top of its repository's work tree: a
+    /// folder opened inside a repository and the repository's top are one repository, so what
+    /// was folded is found under the top whichever of them was opened. What is folded now stays;
+    /// when nothing is, what was kept under `key` (a closed tab of the same repository) comes
+    /// back. Nothing happens with no folder shown.
+    pub(crate) fn set_fold_key(&mut self, key: &Path, cx: &mut Context<Self>) {
+        if self.folder.is_none() || self.fold_key.as_deref() == Some(key) {
+            return;
+        }
+        if self.fold.is_empty() {
+            let kept = self.folds.borrow_mut().remove(key);
+            if let Some(kept) = kept {
+                self.fold = kept;
+                self.reflatten();
+                cx.notify();
+            }
+        }
+        self.fold_key = Some(key.to_path_buf());
     }
 
     /// Switches to the repository at `folder` (`None`: no repository). Everything of the one
@@ -257,9 +281,10 @@ impl PanelView {
         }
         if let Some(old) = self.folder.take() {
             self.backend.close(&old);
+            let key = self.fold_key.take().unwrap_or(old);
             self.folds
                 .borrow_mut()
-                .insert(old, std::mem::take(&mut self.fold));
+                .insert(key, std::mem::take(&mut self.fold));
         }
         self.fold = folder
             .as_ref()

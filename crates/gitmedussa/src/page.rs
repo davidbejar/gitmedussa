@@ -318,7 +318,7 @@ impl RepositoryPage {
         self.status = status_bar::status_text(true, self.commits_loaded, loading).into();
     }
 
-    /// Names the repository by the top of its work tree; see [`MainView::set_work_tree`]. True
+    /// Names the repository by the top of its work tree; see `sync` in `crate::graph::wiring`. True
     /// when the top is new (the page's identity changed); called after every drain, it then
     /// allocates nothing.
     pub(crate) fn set_work_tree(&mut self, top: &Path, cx: &mut Context<MainView>) -> bool {

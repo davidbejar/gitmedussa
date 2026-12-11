@@ -12,7 +12,7 @@ pub(crate) struct TabRow {
     pub id: PageId,
     /// The folder that was opened.
     pub path: PathBuf,
-    /// The repository the tab stands for (the top of its work tree once loaded).
+    /// The repository the tab stands for (the top of its work tree once loaded); what is saved.
     pub identity: PathBuf,
     pub active: bool,
 }
@@ -62,9 +62,7 @@ impl Recents {
     /// Takes in what a tab event says. `rows` are the tabs now, which may be later than the
     /// event (a subscriber runs after the update that emitted it).
     pub fn apply(&mut self, event: &TabEvent, rows: &[TabRow]) {
-        for row in rows {
-            self.rename(&row.path, &row.identity);
-        }
+        self.name_by_identity(rows);
         match event {
             TabEvent::Opened { id, .. } | TabEvent::Selected { id, .. } => {
                 if let Some(row) = rows.iter().find(|row| row.id == *id) {
@@ -81,13 +79,23 @@ impl Recents {
         }
     }
 
+    /// The loads of some tabs found the top of their repository: each entry listed by the
+    /// folder a tab was opened as is listed by the top from now on, and a repeat is dropped.
+    pub fn name_by_identity(&mut self, rows: &[TabRow]) {
+        for row in rows {
+            self.rename(&row.path, &row.identity);
+        }
+    }
+
     /// The tab list the settings file keeps for `rows`: the tabs in order with the active one,
-    /// and the recents that are not open tabs.
+    /// and the recents that are not open tabs. A tab is saved by its repository: the top of its
+    /// work tree once the load has found it (so a restored tab has the repository's name before
+    /// it loads), the folder that was opened until then and for a repository with no work tree.
     pub fn tab_set(&self, rows: &[TabRow]) -> TabSet {
-        let tabs = rows.iter().map(|row| row.path.clone()).collect();
+        let tabs = rows.iter().map(|row| row.identity.clone()).collect();
         let active = rows.iter().position(|row| row.active);
-        // Two spellings are one repository when their identities are: a tab is compared by its
-        // repository, a recent by its own path (which is a repository already).
+        // Two spellings are one repository when their identities are: a recent that was listed
+        // by the folder a tab was opened as is the tab's repository.
         let id = |path: &Path| {
             let identity = rows
                 .iter()
@@ -406,12 +414,38 @@ mod tests {
         tab.identity = p("top");
         recents.apply(&selected(1, 0), &[tab.clone()]);
         assert_eq!(recents.list(), [p("top")]);
-        // The file keeps the folder that was opened as the tab.
-        assert_eq!(recents.tab_set(&[tab]).tabs(), [p("top/sub")]);
+        // The file keeps the repository's top as the tab, not the folder that was opened.
+        assert_eq!(recents.tab_set(&[tab]).tabs(), [p("top")]);
     }
 
     #[test]
-    fn the_saved_tabs_are_the_opened_folders_without_repeats() {
+    fn a_tab_not_loaded_yet_is_saved_as_the_folder_that_was_opened() {
+        // Nothing is read from the disk to find a top: the identity is the opened folder.
+        let recents = Recents::default();
+        let rows = [row(1, "top/sub", true)];
+        assert_eq!(recents.tab_set(&rows).tabs(), [p("top/sub")]);
+    }
+
+    #[test]
+    fn two_tabs_with_one_top_are_saved_once() {
+        let recents = Recents::default();
+        let rows = [
+            TabRow {
+                identity: p("top"),
+                ..row(1, "top/sub", true)
+            },
+            TabRow {
+                identity: p("top"),
+                ..row(2, "top", false)
+            },
+        ];
+        let kept = recents.tab_set(&rows);
+        assert_eq!(kept.tabs(), [p("top")]);
+        assert_eq!(kept.active(), Some(0));
+    }
+
+    #[test]
+    fn the_saved_tabs_are_the_repositories_without_repeats() {
         let recents = Recents::default();
         let rows = [row(1, "a", false), row(2, "a", true), row(3, "b", false)];
         let kept = recents.tab_set(&rows);

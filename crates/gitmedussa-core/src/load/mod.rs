@@ -316,6 +316,7 @@ fn load(job: &Job) -> Result<Option<Loaded>, Error> {
         common_dir: repo.common_dir().to_path_buf(),
         is_bare: repo.is_bare(),
         commit_graph: repo.commit_graph(),
+        opened_inside_work_tree: repo.readable_work_tree().is_some(),
     };
     if !job.sink.send_opened(info) {
         return Ok(None);

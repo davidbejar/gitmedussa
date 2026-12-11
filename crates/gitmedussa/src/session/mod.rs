@@ -20,6 +20,7 @@ mod snapshot;
 pub(crate) mod view;
 
 pub(crate) use recents::{Recents, TabRow};
+pub(crate) use restore::git_entry_between;
 pub use restore::Remembered;
 pub(crate) use saver::{Saver, Step};
 pub(crate) use snapshot::{fill, Folds};

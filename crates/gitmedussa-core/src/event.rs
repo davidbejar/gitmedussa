@@ -50,6 +50,11 @@ pub struct RepositoryInfo {
     pub common_dir: PathBuf,
     /// True for a bare repository.
     pub is_bare: bool,
+    /// Whether the opened folder is inside the work tree (or is it) and the work tree claims
+    /// this git dir as its own (see [`Repository::readable_work_tree`](crate::Repository)). False
+    /// when there is no work tree, and when `core.worktree` names a folder elsewhere: the work
+    /// tree is not where the user opened, so nothing is named, saved or opened by it.
+    pub opened_inside_work_tree: bool,
     /// Whether a commit-graph file exists. When it is [`CommitGraph::Missing`] the first rows come
     /// late (over 500 ms at 100,000 commits) and the window shows a hint.
     pub commit_graph: CommitGraph,
@@ -121,6 +126,7 @@ mod tests {
             common_dir: std::path::PathBuf::from("/work/repo/.git"),
             is_bare: false,
             commit_graph: CommitGraph::Missing,
+            opened_inside_work_tree: true,
         };
         let event: LoadEvent<Batch> = LoadEvent::Opened(info.clone());
         assert_eq!(event.clone(), LoadEvent::Opened(info));

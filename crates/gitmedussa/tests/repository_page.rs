@@ -297,6 +297,7 @@ fn a_folder_inside_an_open_repository_belongs_to_its_page(cx: &mut TestAppContex
         common_dir: repo("one").join(".git"),
         is_bare: false,
         commit_graph: CommitGraph::Single,
+        opened_inside_work_tree: true,
     })]);
     cx.run_until_parked();
     main.read_with(cx, |m, _| {
@@ -331,6 +332,7 @@ fn the_folder_opened_still_belongs_to_its_page_when_git_names_the_top_otherwise(
         common_dir: repo("one").join(".git"),
         is_bare: false,
         commit_graph: CommitGraph::Single,
+        opened_inside_work_tree: true,
     })]);
     cx.run_until_parked();
     let found = |cx: &mut VisualTestContext, folder: PathBuf| {
